@@ -212,8 +212,7 @@ end PortedLayouts
 above the lane bits, the lane adds nothing to it. With no carry in or out, the head entry on a
 digit value below the radix is that value's equality weight.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:102` (in
-`PointerFactorPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new` -/
 theorem headWeight_of_laneFree (widths : List ℕ) (lanes : ℕ) (address : ℕ → F128) (lane u v : ℕ)
     (free : lanes ≤ digitStart widths u) (hv : v < 2 ^ digitWidth widths u) :
     headWeight widths lanes address lane u false false v =
@@ -264,8 +263,7 @@ from its head entry with no carry in or out, and only when the digit starts abov
 Why it is a law. The plan's `directHead` is an input here. Rust sets it to the first entry of
 the digit's carry matrix when the digit does not vary with the lane.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:102` (in
-`PointerFactorPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new` -/
 def DirectHeadsLaneFree : Prop :=
   ∀ (π : Fin ports) (u : ℕ) carryIn carryOut,
     plan.directHead π u = some (carryIn, carryOut) →
@@ -285,8 +283,8 @@ constant read.
 Why it is a law. `plan.shape` is an input here. Rust builds the candidates from the same read
 plan that gives the members their reads, so every read the members use is a candidate.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:270` (`PortFamily::grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:77` (`ReadPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new` -/
 structure ListsReads : Prop where
   /-- Every cycle digit at the read endpoint, and at the value endpoint when the family writes. -/
   cycle : ∀ (e : CycleEndpoint) (u : Fin layouts.cycleWidths.length),

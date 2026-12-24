@@ -153,7 +153,7 @@ the verifier accepts with output `post` only on a bad draw, with the error of th
 Read `cert` as the port reduction's soundness for the state "the host input holds at every
 draw", such as `portProtocol_checked_lawful` gives.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:178` (`member_target`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target` -/
 theorem portProtocol_checked_residual (family : PortedFamily O S) (statement : S)
     (data : O.Data) (id : PortId) (listed : id ∈ ids) (named : contracts id = family.contract)
     {post : PortOutput contracts ids ×
@@ -174,7 +174,7 @@ error is the phase error, the host error and nothing for the final check.
 
 The premises `lawful`, `agree` and `finish` are those of `portProtocol_checked_of_lawful`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports` -/
 theorem portProtocol_checked_residual_of_lawful (family : PortedFamily O S) (statement : S)
     (data : O.Data) (id : PortId) (listed : id ∈ ids) (named : contracts id = family.contract)
     {post : PortOutput contracts ids ×

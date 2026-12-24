@@ -14,10 +14,10 @@ the family's claims.
 
 * `evaluate_deferred_ports` walks the deferred families in order. It hands each family the next
   `claim_count` deferred coefficients, and adds up the families' results. An error rejects
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:947`).
+  (`batch/deferred.rs::evaluate_deferred_ports`).
 * `evaluate_with_scratch` rejects when the coefficients are not one per value. It reads the values
   only for that count
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:513`).
+  (`batch/deferred.rs::DeferredPortFamily::evaluate_with_scratch`).
 * The member's terminal adds this sum to the regular claims' part
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/evaluate.rs:63`).
 
@@ -101,8 +101,7 @@ def terminalSum (γ : List F128) (r : Fin logT → F128)
 `none` (a rejection) when the coefficients are not one per value. Rust's fused pass is not
 modelled, so its agreement with this result is not proved here.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:496`
-(`evaluate_with_scratch`) -/
+`batch/deferred.rs::evaluate_with_scratch` -/
 def terminal (γ : List F128) (r : Fin logT → F128)
     (C : Fin view.traceColumns → F128) : Option F128 :=
   if γ.length = family.values.length then some (family.terminalSum γ r C) else none
@@ -147,7 +146,7 @@ How to read it. `γ` is the group's regular coefficients and `γs` the slices of
 coefficients, as `bind` draws them. Production adds the claims' part in the regular terminal and
 each family's part in `evaluate_deferred_ports`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:156` (`bind`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::bind` -/
 theorem listTerm_registeredGroup (group : RegisteredGroup view) (γ : List F128)
     (γs : List (List F128)) (length_eq : group.claims.length = γ.length)
     (lengths : List.Forall₂ (fun family γ => γ.length = family.values.length) group.families γs)

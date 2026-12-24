@@ -269,9 +269,9 @@ Read `integerSegments_adviceLayout logT chunks r nonzero`. `chunks` is the point
 over `logT` trace bits. `nonzero` says some M class has a capacity. Without it the advice widths
 are undefined.
 
-`crates/binary-jolt-arith/src/integer/advice.rs:157` (`AdviceLayout::segments`),
-`crates/binary-jolt-arith/src/integer/advice.rs:228` (`AdviceLayout::word_log_stride`),
-`crates/binary-jolt-arith/src/family/capacity/table.rs:152` (`piece_exponents`) -/
+`crates/binary-jolt-arith/src/integer/advice.rs::AdviceLayout::segments`,
+`crates/binary-jolt-arith/src/integer/advice.rs::AdviceLayout::word_log_stride`,
+`crates/binary-jolt-arith/src/family/capacity/table.rs::piece_exponents` -/
 theorem integerSegments_adviceLayout (logT chunks : ℕ) (r : Full.IntegerReservation)
     (nonzero : r.total ≠ 0) :
     Spec.integerSegments logT
@@ -299,9 +299,8 @@ Read `integerRects_of_instance i`. Today's check gives the rectangle sizes as to
 after the crossing prefix. Today's search gives the M layout from the reservation's capacities,
 padded or not. `integerSegments_adviceLayout` equates the two segment lists.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`),
-`crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`) -/
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
+`crates/binary-jolt-arith/src/integer/advice.rs::AdviceLayout::padded` -/
 theorem integerRects_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     (fullPlacement core).integerRects.map Full.Rect.logCells =
       (fullPlacement core).integerSegments := by
@@ -350,9 +349,8 @@ with the M rectangle clause proved.
 
 Read `placementAdmitted_of_instance mirrors i`.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem placementAdmitted_of_instance (mirrors : Full.Epoch1.Mirrors) {core : Spec.Epoch1.Shape}
     (i : Spec.Epoch1.Instance core) :
     Full.Epoch1.PlacementAdmitted mirrors core.logT core.logKRam.toNat core.logKBytecode
@@ -365,8 +363,8 @@ theorem placementAdmitted_of_instance (mirrors : Full.Epoch1.Mirrors) {core : Sp
 Read `headerAdmitted_of_instance i placementChosen present`. `placementChosen` says the
 placement mirror selects the full placement. `present` says the planner accepts the header.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 theorem headerAdmitted_of_instance {mirrors : Full.Epoch1.Mirrors} {core : Spec.Epoch1.Shape}
     (i : Spec.Epoch1.Instance core)
     (placementChosen : mirrors.choosePlacement core.configuration core.logT core.logKRam.toNat
@@ -383,8 +381,8 @@ Read `planHeaderAdmitted_of_instance law i placementChosen present`. `law` says 
 selects only plans whose levels form an admitted chain. The other premises are those of
 `headerAdmitted_of_instance`.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 theorem planHeaderAdmitted_of_instance {mirrors : Full.Epoch1.Mirrors}
     {core : Spec.Epoch1.Shape} (law : PlannerLevelsLaw mirrors) (i : Spec.Epoch1.Instance core)
     (placementChosen : mirrors.choosePlacement core.configuration core.logT core.logKRam.toNat

@@ -44,8 +44,7 @@ $r$ of the value stage's `highIncrementTable` at $p$.
 
 How to read it: both sides are $\sum_j \mathrm{eq}(r, j) \sum_b \mathrm{eq}(p, b)\, H(b, j)$.
 They agree by definition.
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:162`
-(`derive_opening_points`) -/
+`value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points` -/
 theorem highExtension_eq_highIncrementTable (vc : Memory.Value.ValueConfig)
     (high : Memory.Value.HighIncrementTable vc) (data : vc.Oracle.Data)
     (p : Fin Integer.Bridge.wordBits → F128) (r : Fin vc.logT → F128) :
@@ -70,9 +69,8 @@ Why each premise is there.
 * `hBit`, `hPoint`: Rust reads the opening at $r_{\mathrm{bit}}$ and at the value stage's $r_5$,
   the points the record reduction is prepared with.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:133` (`verify`),
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:162`
-(`derive_opening_points`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points` -/
 theorem BinaryHost.highHandOver_of_pairOutput {drawCount : ℕ}
     (host : BinaryHost view drawCount outerSpec joinSpec bytecodeSpec) (z : host.Joined)
     {vc : Memory.Value.ValueConfig} (hT : vc.logT = view.logT)

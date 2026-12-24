@@ -16,7 +16,7 @@ rank three. When rank three read all zeros, both checks failed.
 * `encodes`: the honest cells satisfy `DigitPointer.Encodes` on the four-rank cube.
 * `paddingRead_suffix`: the padding read vanishes at rank three for every padding vector.
 
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:91` (`BinaryRecordShape::read_claims`)
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims`
 -/
 
 namespace BinaryJoltQed.Tests.Piop.BinaryPointerSuffix

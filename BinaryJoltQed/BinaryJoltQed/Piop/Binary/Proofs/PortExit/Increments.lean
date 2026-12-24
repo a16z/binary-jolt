@@ -55,10 +55,9 @@ Why `passed` is there. The reduction's statement is built from `a`. Its soundnes
 about `a` that only the earlier stage's output test gives, such as `trueIncrement` in
 `incrementsChecked_of_ports`. The output test of the joined run asks for that test too.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
-(`PortBatchInputs::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:157` (`member_target`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`PortFamily::plan_write`) -/
+`batch/pipeline.rs::PortBatchInputs::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_write` -/
 def IncrementsChecked (inventory : PortInventory O)
     (claims : PortedClaims inventory.providerCount) (data : O.Data)
     (reduction : A → Choreo .oracle (.base O) O Unit Unit B q) (passed : A → Prop)
@@ -90,7 +89,7 @@ runs on `data`. The pair read batch keeps its data (`pairBatch_keeps`), and
 `memoryHolds_checked` gives `memory` for it.
 
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports` -/
 theorem holds_checked (link : host.CycleJoin stage) (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)
     (reported : host.Joined → PortedClaims inventory.providerCount)

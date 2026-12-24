@@ -14,13 +14,12 @@ members. The link members are the members Rust plans, with no free member left.
 ## What Rust does
 
 Rust plans a ported family's record members, then its link members, and runs them in that order
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:386`, in
-`FamilyPlan::new`; `geometry.rs:765`, in `port_schedule`). The record members are
-`PortAccess`, `PortWrite`, `PortBounds`, `PortOneHot`
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:98`, `member_relations`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::FamilyPlan::new`;
+`geometry.rs::port_schedule`). The record members are `PortAccess`, `PortWrite`, `PortBounds`,
+`PortOneHot` (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::member_relations`).
 The kind of link follows the family's kind
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:89`, in
-`LateInputs::links`). So the member lists are:
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links`). So the
+member lists are:
 
 * Keccak partition, five members: `PortAccess`, `PortWrite`, `PortBounds`, `PortOneHot`,
   `LinkAddr`. The link is the router's flag link, with no weight.
@@ -72,8 +71,7 @@ How to read it. `called` lists the flavours that the port plan activates. `recor
 committed table, `bitPoint` the bridge's word-bit point $p$, and `endpoints` the bridge's
 endpoints. `address` holds what `LinkAddr` reads over the partition's record coordinates.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:90` (in
-`LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 structure LinkedKeccak (O : OracleBundle) (S : Type) (sponge : Bool) where
   /-- The flavours that the port plan activates. -/
   called : Fin 2 → Bool
@@ -104,8 +102,7 @@ abbrev descriptor : PortedDescriptor O S :=
 
 /-- **The linked contract of a Keccak partition**: its four record members, then `LinkAddr`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:386` (in
-`FamilyPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::FamilyPlan::new` -/
 def contract : PortFamilyContract O S :=
   ((PortedFamily.ofDescriptor port.descriptor port.laws).withLinks
     (keccakAddressLinks port.address)).contract
@@ -128,8 +125,7 @@ its `LinkAddr` and `LinkWeights` members.
 How to read it. `live` is the class's live record count. The other descriptor inputs read as in
 `LinkedKeccak`. `weights` holds what `LinkWeights` reads, with target $w_c$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:97` (in
-`LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 structure LinkedBigint (O : OracleBundle) (S : Type) (flavour : Fin 10) where
   /-- The class's admitted capacity. -/
   capacity : ℕ
@@ -163,8 +159,7 @@ abbrev descriptor : PortedDescriptor O S :=
 /-- **The linked contract of an Xbigint class**: its four record members, then `LinkAddr` and
 `LinkWeights`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:386` (in
-`FamilyPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::FamilyPlan::new` -/
 def contract : PortFamilyContract O S :=
   ((PortedFamily.ofDescriptor port.descriptor port.laws).withLinks
     (bigintAddressLinks port.address port.weights)).contract
@@ -198,8 +193,7 @@ Why each premise is there:
 The proof uses `withLinks_claims_agree` at the block of the family's first member, which holds
 the honest fields at the batch's mirror draws.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem LinkedKeccak.familyTermsAgree {sponge : Bool} (port : LinkedKeccak O S sponge)
     (readers : port.ReaderLaws) (listed : PortId.keccak sponge ∈ ids)
     (named : contracts (.keccak sponge) = port.contract) :
@@ -214,8 +208,7 @@ Why each premise is there:
 * `listed`, `named`: the batch runs the class's linked contract under its name.
 * `readers`: the reader laws of the record members, `LinkAddr` and `LinkWeights`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem LinkedBigint.familyTermsAgree {flavour : Fin 10} (port : LinkedBigint O S flavour)
     (readers : port.ReaderLaws) (listed : PortId.bigint flavour ∈ ids)
     (named : contracts (.bigint flavour) = port.contract) :
@@ -227,8 +220,7 @@ theorem LinkedBigint.familyTermsAgree {flavour : Fin 10} (port : LinkedBigint O 
 `LinkedKeccak` contract, an Xbigint class a `LinkedBigint` contract, each with its reader laws.
 A straddle family runs a crossing contract, with the batch's geometry, tables and input map.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:89` (in
-`LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 def LinkedFamilyNamed (geometry : Geometry) (view : O.Data → Tables geometry)
     (input : S → Input geometry) : PortId → Prop
   | .keccak sponge => ∃ port : LinkedKeccak O S sponge,
@@ -246,8 +238,7 @@ Why each premise is there:
 * `unused`: the crossing tables leave every family's ranks past its capacity unused. Only a
   straddle family needs it.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem familyTermsAgree_of_linked (geometry : Geometry) (view : O.Data → Tables geometry)
     (input : S → Input geometry)
     (unused : ∀ data family, PastCapacityUnused geometry family (view data family))
@@ -275,8 +266,7 @@ theorem familyTermsAgree_of_linked (geometry : Geometry) (view : O.Data → Tabl
 /-- **The host's premise from each family's agreement.** If the native terms, the earlier claims
 and the claims of every listed family agree, the batch's terms agree at every draw.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem termsAgree_of_families (nativeAgree : Hosted.NativeTermsAgree native)
     (early : PrecedingTermsAgree contracts ids native preceding statement)
     (families : ∀ id ∈ ids, FamilyTermsAgree contracts ids native preceding statement id)
@@ -298,8 +288,7 @@ Why each premise is there:
 * `unused`: the crossing tables leave the ranks past each capacity unused.
 * `nativeAgree`, `early`: the native terms and the earlier claims agree.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem termsAgree_of_linked (geometry : Geometry) (view : O.Data → Tables geometry)
     (input : S → Input geometry)
     (named : ∀ id ∈ ids, LinkedFamilyNamed contracts geometry view input id)
@@ -325,8 +314,7 @@ Why each premise is there:
   past its capacity unused.
 * `nativeAgree`, `early`: the native terms and the earlier claims agree.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem termsAgree_of_linked_keccak_bigint {sponge : Bool} (keccak : LinkedKeccak O S sponge)
     (keccakReaders : keccak.ReaderLaws)
     (keccakNamed : contracts (.keccak sponge) = keccak.contract)

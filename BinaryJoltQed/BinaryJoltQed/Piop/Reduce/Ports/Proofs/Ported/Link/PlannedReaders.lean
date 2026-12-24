@@ -51,7 +51,7 @@ open General
 /-- **A written port of a Keccak flavour has words.** It holds for each flavour's port list, by
 computation.
 
-`crates/binary-jolt-isa/src/ports.rs:42` (`PortCall::ports`) -/
+`crates/binary-jolt-isa/src/ports.rs::PortCall::ports` -/
 theorem keccakPorts_words : ∀ (sponge : Bool) (f : Fin 2) (π : Fin (keccakPortCount sponge)),
     ((((keccakFlavour sponge f).ports[(π : ℕ)]?).map fun port => port.direction.writes).getD
       false) = true →
@@ -61,7 +61,7 @@ theorem keccakPorts_words : ∀ (sponge : Bool) (f : Fin 2) (π : Fin (keccakPor
 /-- **A routed Keccak port has words.** A port with an output view is a port of an active
 flavour, and every port of a Keccak flavour has words.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:77` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 theorem keccakRoutes_words (sponge : Bool) (called : Fin 2 → Bool) (f : Fin 2)
     (π : Fin (keccakPortCount sponge)) (h : keccakRoutes sponge called f π = true) :
     0 < keccakWords sponge called f π := by
@@ -74,7 +74,7 @@ theorem keccakRoutes_words (sponge : Bool) (called : Fin 2 → Bool) (f : Fin 2)
 
 /-- **A routed Xbigint port has words.** Every port of an Xbigint call holds one 256-bit integer.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:77` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 theorem bigintRoutes_words (flavour : Fin 10) (f : Fin 1) (π : Fin (bigintPortCount flavour))
     (_h : bigintRoutes flavour f π = true) : 0 < bigintWords flavour f π := by
   revert f π
@@ -83,7 +83,7 @@ theorem bigintRoutes_words (flavour : Fin 10) (f : Fin 1) (π : Fin (bigintPortC
 
 /-- **An Xbigint class writes**: its result port has an output view and words.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`writes`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::writes` -/
 theorem bigint_lowersWrites (flavour : Fin 10) :
     lowersWrites (bigintWords flavour) (bigintRoutes flavour) = true := by
   revert flavour
@@ -101,7 +101,7 @@ variable {flavours ports : ℕ}
 come in flag order, then each flavour's ports in order. A flavour that is not called has no
 words, so it adds no pair.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:253` (`active`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::active` -/
 def activePairs (words : Fin flavours → Fin ports → ℕ) : List (ℕ × ℕ) :=
   (List.finRange flavours).flatMap fun f =>
     ((List.finRange ports).filter fun π => 0 < words f π).map
@@ -110,7 +110,7 @@ def activePairs (words : Fin flavours → Fin ports → ℕ) : List (ℕ × ℕ)
 /-- **The terms of a flag link**: each active pair's port under its flavour's flag, in Rust's
 order.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:178` (in `link_shape`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape` -/
 def flagLinkTerms (words : Fin flavours → Fin ports → ℕ) : List (Fin ports × LinkSelector) :=
   (List.finRange flavours).flatMap fun f =>
     ((List.finRange ports).filter fun π => 0 < words f π).map fun π => (π, LinkSelector.flag f)
@@ -118,7 +118,7 @@ def flagLinkTerms (words : Fin flavours → Fin ports → ℕ) : List (Fin ports
 /-- **The terms of a class link**: the first `registers` ports, each under the live tile.
 `registers` is the number of the class's used registers, which come first in port order.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:191` (in `link_shape`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape`,
 `crates/binary-jolt-verifier/src/claims/router_cycle/ports.rs:356` (`ClassLink::registers`) -/
 def classLinkTerms (registers : ℕ) : List (Fin ports × LinkSelector) :=
   ((List.finRange ports).take registers).map fun π => (π, LinkSelector.live)
@@ -126,7 +126,7 @@ def classLinkTerms (registers : ℕ) : List (Fin ports × LinkSelector) :=
 /-- **A `LinkAddr` member on the flag-link terms follows the router's flag link** over the
 lowering's active pairs.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:178` (in `link_shape`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape` -/
 theorem flagLinkTerms_followsLink {recordBits : ℕ} (router : LinkAddressReads O S recordBits)
     (reads : FamilyReadPlan ports) (layouts : PortedLayouts ports)
     (words : Fin flavours → Fin ports → ℕ) (constantRead : EndpointKey → Bool) :
@@ -138,7 +138,7 @@ theorem flagLinkTerms_followsLink {recordBits : ℕ} (router : LinkAddressReads 
 
 /-- **Every flag of a flag link is sent**: a term's flavour has a port with words.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:253` (`active`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::active` -/
 theorem flagLinkTerms_sent {recordBits : ℕ} (words : Fin flavours → Fin ports → ℕ) :
     ∀ term ∈ flagLinkTerms words, ∀ f, term.2 = .flag f →
       f ∈ sentFlags (FamilySelector.flags (recordBits := recordBits)).source words := by
@@ -166,7 +166,7 @@ theorem classLinkTerms_sent {recordBits : ℕ} (registers : ℕ)
 /-- **A `LinkAddr` member on the class-link terms follows the router's class link**, when the
 class has at most as many used registers as ports.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:191` (in `link_shape`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape` -/
 theorem classLinkTerms_followsLink {recordBits : ℕ} (router : LinkAddressReads O S recordBits)
     (reads : FamilyReadPlan ports) (layouts : PortedLayouts ports)
     (words : Fin flavours → Fin ports → ℕ) (constantRead : EndpointKey → Bool) {registers : ℕ}
@@ -223,7 +223,7 @@ Why each premise is there:
 * `unstraddled`: a Keccak partition reads its byte addresses, so it is not a straddle family.
 * `flags`: a flag selector of the link names a flag that the endpoint sends.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:90` (in `LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 theorem LinkedKeccak.onReadPlan_readerLaws
     (laws : (keccakDescriptor sponge called capacity records bitPoint endpoints
       keccakPlannedGeometry).DegreeLaws)
@@ -294,7 +294,7 @@ theorem LinkedKeccak.onReadPlan_familyTermsAgree
 
 Why each premise is there: as in `onReadPlan_readerLaws`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:178` (in `link_shape`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape` -/
 theorem LinkedKeccak.onRouter_readerLaws
     (laws : (keccakDescriptor sponge called capacity records bitPoint endpoints
       keccakPlannedGeometry).DegreeLaws)
@@ -358,7 +358,7 @@ Why each premise is there:
 * `flags`: a flag selector of the link names a sent flag. A tiled class sends no flag, so the
   link has no flag selector.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:97` (in `LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 theorem LinkedBigint.onReadPlan_readerLaws
     (laws : (bigintDescriptor flavour capacity live records bitPoint endpoints
       bigintPlannedGeometry).DegreeLaws)
@@ -430,7 +430,7 @@ theorem LinkedBigint.onReadPlan_familyTermsAgree
 first `registers` ports under the live tile, and its tile is the class's live tile. The other
 parts are the router's, with the read plan's address plans.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:191` (in `link_shape`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape` -/
 def LinkAddressReads.forBigintClass (registers : ℕ) : LinkAddressReads O S
     (bigintRecordBits capacity) :=
   ({ router with tile := bigintSelector live 0 } : LinkAddressReads O S
@@ -441,7 +441,7 @@ def LinkAddressReads.forBigintClass (registers : ℕ) : LinkAddressReads O S
 `LinkAddr` member's link point $r_{{\rm link},c}$, and their tile is the class's live tile.
 `weight` is the sent weight $w_c$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:137` (`plan_link_weights`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_weights` -/
 def ClassLinkReads.forBigintClass (weight : S → F128) :
     ClassLinkReads O S (bigintRecordBits capacity) :=
   layouts.classLinkReads (laneBits := bigintLaneBits flavour) points indicator
@@ -455,7 +455,7 @@ remains.
 
 Why each premise is there: as in `onReadPlan_readerLaws`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:97` (in `LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 theorem LinkedBigint.onRouter_readerLaws (registers : ℕ) (weight : S → F128)
     (laws : (bigintDescriptor flavour capacity live records bitPoint endpoints
       bigintPlannedGeometry).DegreeLaws)
@@ -480,8 +480,8 @@ theorem LinkedBigint.onRouter_readerLaws (registers : ℕ) (weight : S → F128)
 member's terms are the link's terms, when the class has at most as many used registers as
 ports. Both members read the router's link point, and both tiles are the class's live tile.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:191` (in `link_shape`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:137` (`plan_link_weights`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_weights` -/
 theorem LinkedBigint.onRouter_followsLink (registers : ℕ) (weight : S → F128)
     (laws : (bigintDescriptor flavour capacity live records bitPoint endpoints
       bigintPlannedGeometry).DegreeLaws)

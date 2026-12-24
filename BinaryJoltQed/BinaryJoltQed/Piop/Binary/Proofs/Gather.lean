@@ -179,7 +179,7 @@ theorem cycleSource_value (load store : Bool) (data : O.Data) (bitPoint : Fin wo
 
 /-- **The provider has the fixed sources of its kind**: each gather pushes one trace product,
 and each product's source value is its gather's fixed source.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:168` (`CycleGather::with_reflected`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::with_reflected` -/
 theorem binaryProvider_fixed (load store : Bool) (rho tau : Fin view.logRecords → F128)
     (values : Fin 3 → F128) (lambdas : Fin 5 → F128) (pointer : ℕ → ℕ) :
     (view.binaryProvider load store rho tau values lambdas pointer).Fixed load store := by
@@ -201,7 +201,7 @@ openings that a binary product uses from that list, in the straddle layout `load
 `RdOut` and the reflected words come from the true trailing values (`binaryReads`). The premise
 is the source connection: the caller proves it from the openings. For `Advice` it needs the
 native scalar to agree at every word-bit point, since the table is constant in the bit.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:304` (`SourceId::native_claim_with_high`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
 theorem binaryProvider_sourcesAgree (load store : Bool) (rho tau : Fin view.logRecords → F128)
     (values : Fin 3 → F128) (lambdas : Fin 5 → F128) (pointer : ℕ → ℕ) (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin view.logT → F128) (native : List F128)
@@ -251,7 +251,7 @@ gathers, is $\sum_c \lambda_c (t_c - v_c)$ over the five registered claims.
 
 Each claim's value goes to exactly one gather, the gather of its first source. Each claim's
 weight on a source goes to that source's gather.
-`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:43` (`register_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs::register_claim` -/
 theorem gatherResidual_eq (rho tau : Fin view.logRecords → F128) (values : Fin 3 → F128)
     (lambdas : Fin 5 → F128) (pointer : ℕ → ℕ) (data : O.Data) :
     ((view.binaryGathers rho tau values lambdas pointer).map fun g =>
@@ -382,7 +382,7 @@ vector does so with probability at most $1 / |\mathbb{F}|$.
 
 How to read it: `prior` is the rest of the join's input claim, fixed before the coefficients.
 The premise names one claim whose value differs from its true total.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem card_gatherBad_le (rho tau : Fin view.logRecords → F128) (values : Fin 3 → F128)
     (pointer : ℕ → ℕ) (data : O.Data) (prior : F128)
     (hFalse : ∃ claim, view.claimTrace rho tau pointer data claim ≠

@@ -41,7 +41,7 @@ flavour.
 Rust admits an active record only with one flag set (`flavour`). A key's plan activates both
 flavours (`keccakKeyCalls`), so for a key the second condition always holds.
 
-`crates/binary-jolt-arith/src/records.rs:103` (`KeccakRecord::flavour`) -/
+`crates/binary-jolt-arith/src/records.rs::KeccakRecord::flavour` -/
 def KeccakCalled (called : Fin 2 → Bool) (record : KeccakPortRecord) : Prop :=
   (record.flags = #v[true, false] ∧ called 0 = true) ∨
     (record.flags = #v[false, true] ∧ called 1 = true)
@@ -166,7 +166,7 @@ Why each premise is there:
 * `active`: every active record sets one flag, of a flavour that the port plan activates.
   Rust's record admission gives the flag. A key's plan activates both flavours.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:27` (`port_family`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family` -/
 theorem keccakDescriptor_incrementLaws (statement : S) (data : O.Data)
     (fits : (records data).length ≤ capacity)
     (active : ∀ record ∈ records data, KeccakCalled called record) :

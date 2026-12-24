@@ -44,8 +44,7 @@ the table may hold idle rows.
 Read `g.records c n` as the record at rank `n` of corner `c`. The partition of the corner fixes
 the descriptor's `sponge` as `partitionSponge (cornerPartition keccak c)`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:119`,
-`KeccakPortShape::records` -/
+`keccak_port/record.rs::KeccakPortShape::records` -/
 def cornerPortTable (g : CornerRecords keccak entries) (c : Fin keccak.partitions.length) :
     List KeccakPortRecord :=
   List.ofFn fun n : Fin (cornerCapacity keccak entries c) => g.records c n
@@ -72,8 +71,7 @@ theorem cornerPortTable_length_le (g : CornerRecords keccak entries)
 /-- **The descriptor's record bits are the corner's exponent**: the bit width of `capacity - 1`
 is the corner's local exponent, by Rust's exponent rule.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:408`,
-`KeccakPortShape::record_bits` -/
+`keccak_port/shape.rs::KeccakPortShape::record_bits` -/
 theorem keccakRecordBits_cornerCapacity (g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) :
     keccakRecordBits (cornerCapacity keccak entries c) = cornerLog keccak c := by

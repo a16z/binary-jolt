@@ -46,7 +46,7 @@ def CycleEndpoint.place : CycleEndpoint → CyclePlace
 is $\mathrm{eq}(a_u, s \bmod 2^w)$ when $s$ carries `carryOut`, and zero otherwise. It is
 `headEntry` with the base's digit replaced by `v`.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95` (`PointerFactorPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new` -/
 def headWeight (widths : List ℕ) (lanes : ℕ) (address : ℕ → F128) (lane u : ℕ)
     (carryIn carryOut : Bool) (v : ℕ) : F128 :=
   let sum := v + laneDigit widths lanes lane u + carryIn.toNat
@@ -57,7 +57,7 @@ def headWeight (widths : List ℕ) (lanes : ℕ) (address : ℕ → F128) (lane 
 /-- **The weight of a carry read on digit value `v`**: the generate read $[v + a \ge 2^w]$ or the
 propagate read $[v + a = 2^w - 1]$. It is `carryRead` with the base's digit replaced by `v`.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:101` (`ScalarPlan::bind`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::bind` -/
 def carryWeight (widths : List ℕ) (u addend : ℕ) (generate : Bool) (v : ℕ) : F128 :=
   let digit := v + addend
   if generate then (if 2 ^ digitWidth widths u ≤ digit then 1 else 0)
@@ -70,8 +70,8 @@ exclusive or of the words with and without the carry.
 How to read it. A word index becomes a byte address by three low zero bits, so digit `u` starts
 at bit $3 + s_u$. `origin` is the RAM's lowest address divided by eight.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:26` (`address_word`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:59` (`ScalarPlan::byte_address`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::address_word`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::byte_address` -/
 def addressWord (widths : List ℕ) (origin u : ℕ) (delta : Bool) (v : ℕ) : ℕ :=
   let bits (carry : ℕ) :=
     (v + digitOf widths origin u + carry) % 2 ^ digitWidth widths u * 2 ^ (3 + digitStart widths u)
@@ -80,7 +80,7 @@ def addressWord (widths : List ℕ) (origin u : ℕ) (delta : Bool) (v : ℕ) : 
 /-- **The weight of the base's padding read on digit value `v`**: $1 + e(0)$, one on a nonzero
 value and zero on zero.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`AuxRead::add_padding`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::add_padding` -/
 def paddingWeight (v : ℕ) : F128 :=
   if v = 0 then 0 else 1
 
@@ -109,7 +109,7 @@ That digit has width zero, so its only value is zero, and its weight there can b
 result reads a real digit only for an index inside the layout. The geometry's columns take
 such indices, and the plan's candidates take cycle indices below `cycleWidths.length`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:406` (`PortReads::read`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::PortReads::read` -/
 def keyDigitRead (points : PortedPoints) (origin lane : ℕ) :
     EndpointKey → Option (PointerOf × ℕ × DigitRead)
   | .cycle place u => some (.cycle, u, layouts.digitReadOf .cycle u fun v =>
@@ -154,11 +154,10 @@ Why both filters. Rust walks the used ports (words above zero) of each active fl
 port's increment forms are empty unless its increment is stored, which happens exactly when the
 port has an output view.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:253` (`FamilyLowering::active`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:89` (`PortLowering::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123`
-(`PortLowering::increment_forms`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::word_functionals`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::active`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new`,
+`direction.rs::PortLowering::increment_forms` -/
 def wordForms {flavours ports : ℕ} (words : Fin flavours → Fin ports → ℕ)
     (routes : Fin flavours → Fin ports → Bool) : List (ℕ × ℕ) :=
   ((List.finRange flavours).flatMap fun f =>
@@ -168,7 +167,7 @@ def wordForms {flavours ports : ℕ} (words : Fin flavours → Fin ports → ℕ
 /-- **The flavours whose flag is sent**: the active flavours with a flag selector, in flag
 order. A flavour is active when some port has words.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:297` (in `grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped` -/
 def sentFlags {recordBits flavours ports : ℕ} (source : Fin flavours → SelectorSource recordBits)
     (words : Fin flavours → Fin ports → ℕ) : List ℕ :=
   ((List.finRange flavours).filter fun f =>
@@ -189,7 +188,7 @@ columns. The padding read sums its digits' linear parts, weighed by the padding 
 `draws`. A word form is its masked increment and a flag its selector column. `routes` says
 which ports have an output view, and so a word form.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:470` (`PortFamily::endpoint`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::endpoint` -/
 def keyLinear (points : PortedPoints) (origin : ℕ) (words : Fin flavours → Fin ports → ℕ)
     (routes : Fin flavours → Fin ports → Bool) (selector : Fin flavours → Vertex recordBits → F128)
     (increment : Fin ports → Vertex laneBits → Vertex recordBits → F128)
@@ -211,7 +210,7 @@ def keyLinear (points : PortedPoints) (origin : ℕ) (words : Fin flavours → F
 /-- **The public constant of a key's read** at each lane: its digit read's constant, and zero
 for a word form, a flag or a padding read. On an affine layout the padding constant cancels.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:536` (`PortReads::constant`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::PortReads::constant` -/
 def keyConstant (points : PortedPoints) (origin : ℕ) (key : EndpointKey)
     (lane : Vertex laneBits) : F128 :=
   match layouts.keyDigitRead points origin (vertexIndex lane) key with
@@ -227,9 +226,8 @@ is the committed column of value `v` of digit `u` of pointer `p`, on record `g`.
 need not be one-hot. `PortedGeometry.ofLayouts` takes its summand columns from this value. So
 the members' summands and the sent fields use the same affine functionals.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:616` (`segment_reads_with`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:25`
-(`tensor_claims_with`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::segment_reads_with`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with` -/
 def digitValue (points : PortedPoints) (origin lane : ℕ)
     (indicator : PointerOf → ℕ → Vertex recordBits → ℕ → F128) (key : EndpointKey)
     (g : Vertex recordBits) : F128 :=

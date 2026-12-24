@@ -16,10 +16,10 @@ the default limit on work.
 
 CI's generated-table check does not cover `auxiliaryRows`. A reader can compare it by hand.
 Rust's records for sets 7 to 10 are the byte rows of `JOHNSON_ROWS` in
-`crates/binary-jolt-verifier/src/whir/trace_johnson.rs:210-345`: set 7 at lines 210 to 243,
+`crates/binary-jolt-verifier/src/whir/trace_johnson.rs::JOHNSON_ROWS`: set 7 at lines 210 to 243,
 set 8 at 244 to 277, set 9 at 278 to 311 and set 10 at 312 to 345. Row `t` there is
 row exponent `t`. An empty row `&[]` is `none` here. Rust decodes a row with
-`crates/binary-jolt-verifier/src/whir/johnson.rs:115` (`Schedule::decode`).
+`crates/binary-jolt-verifier/src/whir/johnson.rs::Schedule::decode`.
 
 ## Main results
 
@@ -35,7 +35,7 @@ namespace BinaryJoltQed.Verifier.Whir
 the trace sets 1 to 6. Set `6 + j` has no record for the `j` largest exponents, so its limit is
 `32 - j`.
 
-`crates/binary-jolt-verifier/src/whir/johnson.rs:94` (`public_trace_record`) -/
+`crates/binary-jolt-verifier/src/whir/johnson.rs::public_trace_record` -/
 def publicRowLimit (set : ℕ) : ℕ := if set ≤ 6 then 32 else 38 - set
 
 /-- **The checks on one entry of `auxiliaryRows`.** Entry `[set][row]` belongs to parameter set
@@ -116,7 +116,7 @@ theorem auxiliaryRows_isSome {set : Fin 4} {row : Fin 32}
 sets run from 1 through 10. The row exponents run from 1 through `publicRowLimit set`: 32 for
 sets 1 to 6, and `38 - set` for sets 7 to 10.
 
-`crates/binary-jolt-verifier/src/whir/johnson.rs:72` (`Schedule::public_trace`) -/
+`crates/binary-jolt-verifier/src/whir/johnson.rs::Schedule::public_trace` -/
 theorem publicSchedule_exists {parameterSet : UInt8} {geometry : BitsGeometry}
     (hSet : 1 ≤ parameterSet.toNat ∧ parameterSet.toNat ≤ 10)
     (hRows : 1 ≤ geometry.logRows ∧ geometry.logRows ≤ publicRowLimit parameterSet.toNat) :
@@ -139,8 +139,8 @@ theorem publicSchedule_exists {parameterSet : UInt8} {geometry : BitsGeometry}
 /-- **Every schedule the lookup returns is valid, has the geometry's row exponent and comes from
 one of the ten parameter sets.**
 
-`crates/binary-jolt-verifier/src/whir/johnson.rs:72` (`Schedule::public_trace`),
-`crates/binary-jolt-verifier/src/whir/params.rs:118` (`PARAMETER_SETS`) -/
+`crates/binary-jolt-verifier/src/whir/johnson.rs::Schedule::public_trace`,
+`crates/binary-jolt-verifier/src/whir/params.rs::PARAMETER_SETS` -/
 theorem publicSchedule_valid {parameterSet : UInt8} {geometry : BitsGeometry} {schedule : Schedule}
     (hLookup : publicSchedule parameterSet geometry = some schedule) :
     schedule.valid ∧ schedule.logRows = geometry.logRows ∧ 1 ≤ parameterSet ∧

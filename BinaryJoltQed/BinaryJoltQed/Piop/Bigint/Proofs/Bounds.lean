@@ -47,9 +47,8 @@ theorem sum_two_pow_sub_one_lt {ι : Type*} (s : Finset ι) (w : ι → ℕ) :
 /-- **An admitted trace exponent is at most 31**, Rust's `LOG_T_MAX`.
 
 Why the premise: the registration rejects a larger trace exponent before it reads the mask.
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:166`
-(`RegistrationDescriptor::check_trace_exponent`),
-`crates/binary-jolt-verifier/src/statement.rs:74` (`LOG_T_MAX`) -/
+`descriptor/domain.rs::RegistrationDescriptor::check_trace_exponent`,
+`crates/binary-jolt-verifier/src/statement.rs::LOG_T_MAX` -/
 theorem logT_le_of_traceAdmitted {r : Full.Epoch1.Registration} {logT : ℕ}
     (h : r.traceAdmitted logT = true) : logT ≤ Full.logTMax := by
   simp only [Full.Epoch1.Registration.traceAdmitted, Bool.and_eq_true, decide_eq_true_eq] at h
@@ -59,7 +58,7 @@ theorem logT_le_of_traceAdmitted {r : Full.Epoch1.Registration} {logT : ℕ}
 at most 63, Rust's `usize::BITS - 1`.
 
 How to read it: `blockLog` is the same exponent without the cap.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:334` (`block_log`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::block_log` -/
 noncomputable def cappedBlockLog (start stop : ℕ) : ℕ :=
   min (if start = 0 then 63 else multiplicity 2 start) (Nat.log 2 (stop - start))
 
@@ -76,7 +75,7 @@ private theorem log_two_le_63 {n : ℕ} (h : n < 2 ^ 64) : Nat.log 2 n ≤ 63 :=
 
 Why the premise: a range that ends below $2^{64}$ is shorter than $2^{64}$. So its largest
 block exponent is at most 63. Rust's ranges end below $2^{64}$, as `usize` values.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:334` (`block_log`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::block_log` -/
 theorem cappedBlockLog_eq_blockLog {start stop : ℕ} (h : stop < 2 ^ 64) :
     cappedBlockLog start stop = blockLog start stop := by
   have hlog := log_two_le_63 (lt_of_le_of_lt (Nat.sub_le stop start) h)
@@ -90,7 +89,7 @@ variable {O : OracleBundle} (R : RecordReduction O)
 /-- **The stored indicators number fewer than $2^{\log T}$.**
 
 Why: digit $i$ stores $2^{w_i} - 1$ indicators, and the digit widths $w_i$ add up to $\log T$.
-`crates/binary-jolt-arith/src/family/pointer.rs:79` (`Pointer::committed_bits`) -/
+`crates/binary-jolt-arith/src/family/pointer.rs::Pointer::committed_bits` -/
 theorem indicatorCount_lt : R.indicatorCount < 2 ^ R.logT := by
   unfold indicatorCount
   exact (sum_two_pow_sub_one_lt _ _).trans_eq (congrArg (2 ^ ·) R.pointer.covers)
@@ -101,8 +100,8 @@ Read it as: if the trace exponent is at most 64, Rust's capped exponent is `bloc
 range that ends at or before the last stored indicator. Every block range of `packedRead` does.
 
 Why the premise: an admitted trace has $\log T \le 31$, by `logT_le_of_traceAdmitted`.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:334` (`block_log`),
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:250` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::block_log`,
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 theorem cappedBlockLog_eq_of_le (hT : R.logT ≤ 64) {start stop : ℕ}
     (h : stop ≤ R.indicatorCount) : cappedBlockLog start stop = blockLog start stop :=
   cappedBlockLog_eq_blockLog (lt_of_le_of_lt h (lt_of_lt_of_le R.indicatorCount_lt

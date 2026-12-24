@@ -113,7 +113,7 @@ Read the input language as the combined claims `x.1` whose value `x.1.1` equals 
 
 The premises `hu` and `hv` are the facts about each layer after its opening
 (`Layer.TailSound`). The openings are not used, so a tick with another opening reuses this.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 theorem tickSumcheck_secure {u : Layer O X} {v : Layer O Y} {outX : Set (X × O.Data)}
     {outY : Set (Y × O.Data)} (hu : u.TailSound outX) (hv : v.TailSound outY)
     (cu : u.Claim) (cv : v.Claim) :

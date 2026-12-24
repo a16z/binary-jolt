@@ -47,7 +47,7 @@ private theorem mem_spanRanks {span : ℕ × ℕ} {rank : ℕ} :
 
 /-- **The rank spans of a count tile the ranks below it**, in order: listing the ranks of each
 span, widest span first, gives $0, 1, \ldots, n - 1$.
-`crates/binary-jolt-arith/src/family/capacity.rs:98` (`ranges`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs::ranges` -/
 theorem flatMap_dyadicRanges (n : ℕ) :
     (dyadicRanges n).flatMap (fun span => (List.range (2 ^ span.2)).map (span.1 + ·)) =
       List.range n := by
@@ -55,7 +55,7 @@ theorem flatMap_dyadicRanges (n : ℕ) :
   exact Records.PublicTiles.dyadic_ranges n
 
 /-- **Each rank span lies below the count.**
-`crates/binary-jolt-arith/src/family/capacity.rs:98` (`ranges`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs::ranges` -/
 theorem dyadicRanges_fits {n : ℕ} {span : ℕ × ℕ} (h : span ∈ dyadicRanges n) :
     span.1 + 2 ^ span.2 ≤ n := by
   have hPos : 1 ≤ 2 ^ span.2 := Nat.one_le_two_pow
@@ -67,14 +67,14 @@ theorem dyadicRanges_fits {n : ℕ} {span : ℕ × ℕ} (h : span ∈ dyadicRang
   omega
 
 /-- **Each rank span starts at a multiple of its size.**
-`crates/binary-jolt-arith/src/family/capacity.rs:98` (`ranges`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs::ranges` -/
 theorem dyadicRanges_aligned {n : ℕ} {span : ℕ × ℕ} (h : span ∈ dyadicRanges n) :
     2 ^ span.2 ∣ span.1 := by
   obtain ⟨exponent, -, rfl⟩ := List.mem_map.mp h
   exact (pow_dvd_pow 2 (Nat.le_succ exponent)).mul_left _
 
 /-- **Two rank spans at different positions share no rank.**
-`crates/binary-jolt-arith/src/family/capacity.rs:98` (`ranges`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs::ranges` -/
 theorem dyadicRanges_pairwise_disjoint (n : ℕ) :
     (dyadicRanges n).Pairwise fun s t =>
       ∀ rank, ¬ (s.1 ≤ rank ∧ rank < s.1 + 2 ^ s.2 ∧ t.1 ≤ rank ∧ rank < t.1 + 2 ^ t.2) := by
@@ -89,7 +89,7 @@ theorem dyadicRanges_pairwise_disjoint (n : ℕ) :
 
 /-- **The pieces of a table, cell span outside and rank span inside.** This restates the shared
 spans `Integer.Records.recordSpans` over the first index and exponent of each span.
-`crates/binary-jolt-arith/src/family/capacity/table.rs:156` (`pieces`) -/
+`crates/binary-jolt-arith/src/family/capacity/table.rs::pieces` -/
 theorem recordPieces_eq_flatMap (width ranks : ℕ) :
     recordPieces width ranks = (dyadicRanges width).flatMap fun cells =>
       (dyadicRanges ranks).map fun span => (⟨span.1, span.2, cells.1, cells.2⟩ : RecordPiece) := by
@@ -150,7 +150,7 @@ private theorem pairwise_zipWith_left {α β γ : Type} {f : α → β → γ} {
 
 /-- **No two rectangles hold the same rank and offset**: at each rank and offset, one of any
 two rectangles has no address.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:166` (`RecordRects::new`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new` -/
 theorem recordRects_pairwise_disjoint (rects : List Full.Rect) (ranks width logT : ℕ) :
     (recordRects rects ranks width).Pairwise fun s t =>
       ∀ rank offset, s.address logT rank offset = none ∨ t.address logT rank offset = none := by
@@ -167,7 +167,7 @@ theorem recordRects_pairwise_disjoint (rects : List Full.Rect) (ranks width logT
 
 /-- **Rectangle `k` holds rank span `k` modulo the number of rank spans**, as `linear_claims`
 pairs them.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:201` (`RecordRects::rank_spans`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::rank_spans` -/
 theorem recordRects_rankSpan {rects : List Full.Rect} {ranks width k : ℕ}
     (hk : k < (recordRects rects ranks width).length) :
     (dyadicRanges ranks).getD (k % (dyadicRanges ranks).length) (0, 0) =
@@ -212,8 +212,8 @@ capacity, some cell width and the allocator's rectangles, then `PackedSpans` hol
 Why the premise: Rust builds the pointer's rectangles with `pointer_rects`, which calls
 `RecordRects::new` on the class capacity and the number of stored indicators. The four facts do
 not depend on the width or on the rectangles' positions.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:166` (`RecordRects::new`),
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:77` (`BigintPointer::placed_spans`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new`,
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::placed_spans` -/
 theorem packedSpans_of_recordRects {rects : List Full.Rect} {width : ℕ}
     (h : R.pointer.spans = recordRects rects R.capacity width) : R.PackedSpans where
   disjoint := by

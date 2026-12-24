@@ -41,7 +41,7 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 
 Read `expectedUnits whole frac`. It is `whole * 2^128 + frac`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:14` (`ExpectedBytes`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::ExpectedBytes` -/
 def expectedUnits (whole frac : ℕ) : ℕ :=
   whole * 2 ^ 128 + frac
 
@@ -50,7 +50,7 @@ pair (whole, fraction). It compares the whole parts first, then the fractions.
 
 The premises say that both fractions are below `2^128`, as Rust's `u128` field is.
 
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:13` (`ExpectedBytes`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::ExpectedBytes` -/
 theorem expectedUnits_lt_iff {w₁ f₁ w₂ f₂ : ℕ} (h₁ : f₁ < 2 ^ 128) (h₂ : f₂ < 2 ^ 128) :
     expectedUnits w₁ f₁ < expectedUnits w₂ f₂ ↔ w₁ < w₂ ∨ (w₁ = w₂ ∧ f₁ < f₂) := by
   unfold expectedUnits
@@ -75,7 +75,7 @@ theorem expectedUnits_lt_iff {w₁ f₁ w₂ f₂ : ℕ} (h₁ : f₁ < 2 ^ 128)
 
 The premises say that both denominators are nonzero. Rust's `Ratio::new` rejects a zero one.
 
-`crates/binary-jolt-verifier/src/bitz/plan/arith.rs:116` (`Ratio::cmp`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/arith.rs::Ratio::cmp` -/
 theorem ratio_lt_iff {a b c d : ℕ} (hb : b ≠ 0) (hd : d ≠ 0) :
     ((a : ℚ≥0) / b < (c : ℚ≥0) / d) ↔ a * d < c * b := by
   have hb' : (0 : ℚ≥0) < b := by exact_mod_cast Nat.pos_of_ne_zero hb
@@ -89,7 +89,7 @@ each later row four bits lower.
 Read `packRows rows`. It is the sum of `rows[i] * 16^(31 - i)`. For chains of one length with rows
 below 16, its order is the lexicographic order of the rows.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:245` (`Rows::prepend`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Rows::prepend` -/
 def packRows (rows : List ℕ) : ℕ :=
   (rows.zipIdx.map fun (r, i) => r * 16 ^ (31 - i)).sum
 
@@ -104,7 +104,7 @@ Read a value `s`.
 * `symbols` is the initial code-symbol bytes of the auxiliary root.
 * `rows` is the row chain, first level first.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:347` (`Score`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Score` -/
 structure Score where
   /-- The P5 cost, in units of `2^-128` bytes. -/
   cost : ℕ
@@ -126,7 +126,7 @@ abbrev Score.Key := ℕ ×ₗ ℕ ×ₗ ℕ ×ₗ ℚ≥0 ×ₗ ℕ ×ₗ ℕ ×
 
 /-- **The comparison key of a score, field by field in Rust's order.**
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:346` (`Score`, derived `Ord`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Score` (`Score`, derived `Ord`) -/
 def Score.key (s : Score) : Score.Key :=
   toLex (s.cost, toLex (s.bytes, toLex (s.work, toLex (s.grind,
     toLex (s.symbols, toLex (s.rows.length, packRows s.rows))))))
@@ -154,7 +154,7 @@ instance : LinearOrder Score :=
 /-- **The score order is lexicographic on Rust's fields.** One score is below another when its
 key is below, or the keys agree and its rows are lexicographically below.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:346` (`Score`, derived `Ord`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Score` (`Score`, derived `Ord`) -/
 theorem Score.lt_iff (s t : Score) :
     s < t ↔ s.key < t.key ∨ (s.key = t.key ∧ s.rows < t.rows) := by
   change s.fullKey < t.fullKey ↔ _

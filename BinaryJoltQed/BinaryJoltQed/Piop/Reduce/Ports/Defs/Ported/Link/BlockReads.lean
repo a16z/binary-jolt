@@ -10,12 +10,12 @@ the way Rust does, from a read's weights on the pointer layout.
 
 `link_reads` gives each cycle, mirrored or padding output one aux read: a weight on each layout
 column of the cycle pointer and a public constant
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275`, `link_reads`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_reads`).
 `link_claims` translates that read to each committed block of the cycle segment
 (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:52`). Local column `l`
 of a block is committed indicator `start + l`. If that indicator lies in a committed chunk, its
 weight is the read's weight on the matching layout column; otherwise it is zero
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:282`, `block_weights_with`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::block_weights_with`).
 Rust keeps a block when one of its local weights is not zero
 (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:53`).
 
@@ -23,15 +23,16 @@ A flag is read with weight one on its column of the two-column flag segment
 (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:38`).
 
 `tensor_claims` then lifts a block's local weights to the committed cells and adds a public
-correction to the claimed value (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`).
-Both are linear in the local weights. This file takes the lift as a pair of linear maps per block.
+correction to the claimed value
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims`). Both are
+linear in the local weights. This file takes the lift as a pair of linear maps per block.
 
 ## How to read the model
 
 * The read's layout weights are a function `aux : ℕ → F128`, zero off the layout.
   Rust stores a single-digit read only on its digit's chunk
-  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:171`, `digit_weights`). Its dense form
-  is zero on the other chunks (`pointer.rs:178`, `weight_storage`). So both paths give the
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::digit_weights`). Its dense form
+  is zero on the other chunks (`pointer.rs::weight_storage`). So both paths give the
   weights of this file. This agreement is a Rust-side remark; the model does not prove it.
 * A committed indicator is matched to the first chunk that holds it, as `layout_column` does.
   Rust copies every chunk's overlap with the block (`copiedColumnWeights`). The two agree when
@@ -65,7 +66,7 @@ open Interactive Verifier.Transcript
 The chunk holds committed indicators `committedStart` to `committedStart + width - 1`. Its layout
 columns start at `layoutStart`, in the same order.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:223` (`PointerSegments`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PointerSegments` -/
 structure PointerChunkPlace where
   /-- The first committed indicator of the chunk. -/
   committedStart : ℕ
@@ -78,7 +79,7 @@ structure PointerChunkPlace where
 
 The first chunk that holds `column` decides. The column keeps its offset in the chunk.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:231` (`layout_column`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::layout_column` -/
 def layoutColumn? (chunks : List PointerChunkPlace) (column : ℕ) : Option ℕ :=
   (chunks.find? fun chunk =>
       decide (chunk.committedStart ≤ column ∧ column < chunk.committedStart + chunk.width)).map
@@ -89,7 +90,7 @@ def layoutColumn? (chunks : List PointerChunkPlace) (column : ℕ) : Option ℕ 
 The block holds committed indicators `start` to `start + width - 1`. Local column `l` reads the
 layout weight of indicator `start + l`, or zero if no chunk holds it.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:282` (`block_weights_with`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::block_weights_with` -/
 def blockColumnWeights (chunks : List PointerChunkPlace) (start width : ℕ) (aux : ℕ → F128) :
     Fin width → F128 :=
   fun column => ((layoutColumn? chunks (start + column.val)).map aux).getD 0
@@ -102,7 +103,7 @@ def PointerChunkPlace.Holds (chunk : PointerChunkPlace) (column : ℕ) : Prop :=
 
 Rust's copy path relies on this (`block_weights`: "The chunks are disjoint").
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:271` (`block_weights`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::block_weights` -/
 def ChunksDisjoint (chunks : List PointerChunkPlace) : Prop :=
   chunks.Pairwise fun first second => ∀ column, first.Holds column → ¬ second.Holds column
 
@@ -110,7 +111,7 @@ open Classical in
 /-- **Rust's copy of one chunk's overlap with a block.** Local column `l` takes the layout
 weight of indicator `start + l` if the chunk holds it, and keeps `weights l` otherwise.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:331` (in `block_weights_with`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::block_weights_with` -/
 def copyChunk (start width : ℕ) (aux : ℕ → F128) (weights : Fin width → F128)
     (chunk : PointerChunkPlace) : Fin width → F128 :=
   fun column => if chunk.Holds (start + column.val)
@@ -120,7 +121,7 @@ def copyChunk (start width : ℕ) (aux : ℕ → F128) (weights : Fin width → 
 chunk order. `copiedColumnWeights_eq` proves that this equals `blockColumnWeights` for disjoint
 chunks.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:330` (in `block_weights_with`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::block_weights_with` -/
 def copiedColumnWeights (chunks : List PointerChunkPlace) (start width : ℕ) (aux : ℕ → F128) :
     Fin width → F128 :=
   chunks.foldl (copyChunk start width aux) 0
@@ -131,7 +132,7 @@ def copiedColumnWeights (chunks : List PointerChunkPlace) (start width : ℕ) (a
 block's rectangles, times the weight of each column. `correction` is what the lift adds to the
 claimed value, for public zero records that store indicators. Both are linear.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:213` (`PointerSegment`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PointerSegment`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:111` (lift),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:117` (correction) -/
 structure PointerBlockPlace (cycles columns : ℕ) where
@@ -155,7 +156,7 @@ def PointerBlockPlace.read {cycles columns : ℕ} (block : PointerBlockPlace cyc
 
 /-- **An aux read**: a weight on each layout column of the cycle pointer, and a public constant.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:31` (`AuxRead`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead` -/
 structure EarlyAuxRead where
   /-- The weight on each layout column, zero off the layout. -/
   weights : ℕ → F128
@@ -165,7 +166,7 @@ structure EarlyAuxRead where
 /-- **One early output and its read.** A flag names its column of the flag segment. A cycle,
 mirrored or padding output carries its aux read.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_reads` -/
 inductive EarlyLinkOutput where
   /-- A flag, with its column of the flag segment. -/
   | flag (column : Fin 2)
@@ -176,7 +177,7 @@ inductive EarlyLinkOutput where
 
 `lift` places the flag segment's two column weights on the committed cells.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:38` (in `link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims` -/
 def earlyFlagRead {cycles columns : ℕ}
     (lift : (Fin 2 → F128) →ₗ[F128] (Fin cycles → Fin columns → F128)) (column : Fin 2) :
     EarlyOutputRead cycles columns :=
@@ -185,7 +186,7 @@ def earlyFlagRead {cycles columns : ℕ}
 /-- **A pointer output's read**: the read on each block of the cycle segment, in block order,
 and the aux read's constant.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:46` (in `link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims` -/
 def earlyPointerRead {cycles columns : ℕ} (chunks : List PointerChunkPlace)
     (blocks : List (PointerBlockPlace cycles columns)) (aux : EarlyAuxRead) :
     EarlyOutputRead cycles columns :=
@@ -195,7 +196,7 @@ def earlyPointerRead {cycles columns : ℕ} (chunks : List PointerChunkPlace)
 
 `flagLift` lifts the flag segment. `chunks` and `blocks` place the cycle segment.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:36` (in `link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims` -/
 def earlyReadOf {cycles columns : ℕ}
     (flagLift : (Fin 2 → F128) →ₗ[F128] (Fin cycles → Fin columns → F128))
     (chunks : List PointerChunkPlace) (blocks : List (PointerBlockPlace cycles columns)) :
@@ -228,7 +229,7 @@ def IsEqCombination {n : ℕ} {M : Type} [AddCommGroup M] [Module F128 M]
 Why the two laws are there. Rust builds both from the endpoint's equality weights on the
 records. So each is the equality combination of its values at the record vertices.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:213` (`PointerSegment`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PointerSegment`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:111` (lift),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:117` (correction) -/
 structure RecordBlockPlace (recordBits cycles columns : ℕ) where
@@ -265,9 +266,9 @@ the flag segment at the endpoint `r`. `chunks` and `blocks` place the cycle segm
 Why `flagLift_combination` is there. Rust lifts the flag weights with the endpoint's equality
 weights too, as for each block.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:368` (`early_members`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:14` (`link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::early_members`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_reads`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims` -/
 structure KeccakEarlyLink (O : OracleBundle) (wire cycles columns : ℕ) where
   /-- The number of record bits of the partition. -/
   recordBits : ℕ
@@ -305,7 +306,7 @@ variable {wire cycles columns : ℕ} (link : KeccakEarlyLink O wire cycles colum
 /-- **The verifier's reads of the early outputs at the endpoint `point`**, built from Rust's
 weights.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:36` (in `link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims` -/
 def reads (point : Fin link.recordBits → F128) : Fin wire → EarlyOutputRead cycles columns :=
   fun o => earlyReadOf (link.flagLift point) link.chunks
     (link.blocks.map fun block => block.atPoint point) (link.outputs o)

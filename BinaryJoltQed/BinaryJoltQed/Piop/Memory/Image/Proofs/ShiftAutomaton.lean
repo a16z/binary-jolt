@@ -36,20 +36,20 @@ variable {m : ℕ}
 /-! ### The automaton -/
 
 /-- **Bit `bit` of the start address**, Rust `((start >> bit) & 1) != 0` as a number.
-`crates/binary-jolt-verifier/src/public/image_init.rs:18` (`shift_eq`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::shift_eq` -/
 def startBit (start bit : ℕ) : ℕ :=
   start / 2 ^ bit % 2
 
 /-- **The weight of an offset bit at bit `bit`**: $1 - u_b$ for a clear bit and $u_b$ for a set
 one. Above the offset's $m$ bits the offset bit is clear: weight $1$ if clear, $0$ if set.
-`crates/binary-jolt-verifier/src/public/image_init.rs:21` (`shift_eq`, `choices`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::shift_eq` (`choices`) -/
 def offsetWeight (u : Fin m → F128) (bit : ℕ) (set : Bool) : F128 :=
   if h : bit < m then (if set then u ⟨bit, h⟩ else 1 - u ⟨bit, h⟩)
   else (if set then 0 else 1)
 
 /-- **The weight of an address bit**: $1 - a_b$ for a clear bit and $a_b$ for a set one. The
 address bit is the parity of the sum.
-`crates/binary-jolt-verifier/src/public/image_init.rs:27` (`shift_eq`, `address_weight`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::shift_eq` (`address_weight`) -/
 def addressWeight (address : F128) (set : Bool) : F128 :=
   if set then address else 1 - address
 
@@ -57,7 +57,7 @@ def addressWeight (address : F128) (set : Bool) : F128 :=
 For each incoming carry and offset bit, the sum is the start bit plus the offset bit plus the
 carry. The new weight of carry `destination` adds the old weight, the offset weight and the address
 weight of every sum with that outgoing carry. A sum is at most $3$, so its carry is $0$ or $1$.
-`crates/binary-jolt-verifier/src/public/image_init.rs:17` (`shift_eq`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::shift_eq` -/
 def shiftStep (start : ℕ) (u : Fin m → F128) (bit : ℕ) (address : F128)
     (carry : Fin 2 → F128) : Fin 2 → F128 :=
   fun destination => ∑ incoming : Fin 2, ∑ offsetBit : Fin 2,
@@ -68,7 +68,7 @@ def shiftStep (start : ℕ) (u : Fin m → F128) (bit : ℕ) (address : F128)
 
 /-- **The carry weights after the first `n` address bits.** They start at weight $1$ for carry $0$
 and weight $0$ for carry $1$. Each bit runs `shiftStep` with its address coordinate.
-`crates/binary-jolt-verifier/src/public/image_init.rs:16` (`shift_eq`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::shift_eq` -/
 def shiftCarry (start : ℕ) (u : Fin m → F128) :
     (n : ℕ) → (Fin n → F128) → Fin 2 → F128
   | 0, _ => ![1, 0]
@@ -80,7 +80,7 @@ def shiftCarry (start : ℕ) (u : Fin m → F128) :
 How to read the Lean: `address` is the RAM address point $a$, of `n` coordinates, and `u` the
 offset point of $m$ coordinates. Rust rejects $m > n$ and $n > 64$ before it runs. The Lean
 automaton runs on any dimensions, and `start` is any natural number.
-`crates/binary-jolt-verifier/src/public/image_init.rs:9` (`shift_eq`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::shift_eq` -/
 def shiftAutomaton {n : ℕ} (address : Fin n → F128) (start : ℕ) (u : Fin m → F128) : F128 :=
   shiftCarry start u n address 0
 
@@ -264,7 +264,7 @@ $j \mapsto \mathrm{eq}(a, \mathrm{start} + j)$ at $u$.
 
 Why the shape: `fits` keeps every sum `start + j` below $2^{\mathtt{logKRam}}$, so no path
 overflows. It also gives $m \le$ `logKRam`.
-`crates/binary-jolt-verifier/src/public/image_init.rs:9` (`shift_eq`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::shift_eq` -/
 theorem shiftAutomaton_eq_eval (shape : ImageShape) (address : Fin shape.logKRam → F128)
     (u : Fin (2 + shape.rowBits) → F128) :
     shiftAutomaton address shape.start u = MvPolynomial.eval u (shiftPolynomial shape address) := by

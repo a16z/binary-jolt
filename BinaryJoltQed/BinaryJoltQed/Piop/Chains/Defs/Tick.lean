@@ -37,7 +37,7 @@ variable {O : OracleBundle} {X Y : Type}
 /-! ### The batched summand of a shared tick -/
 
 /-- The number of rounds of a shared tick: the larger of the two layers' rounds.
-`crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Tick::shared_degrees` -/
 def tickRounds (u : Layer O X) (v : Layer O Y) : ℕ :=
   max u.rounds v.rounds
 
@@ -51,7 +51,7 @@ theorem rounds_le_tickRounds_right (u : Layer O X) (v : Layer O Y) : v.rounds �
 
 /-- The first `n` coordinates of a point with `total ≥ n` coordinates. A layer in a shared tick
 uses the first rounds of the tick, so its point is this head of the tick's point.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:413` (`Tick::verify`, `bitz_point`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` (`bitz_point`) -/
 def headPoint {total : ℕ} (n : ℕ) (fits : n ≤ total) (point : Fin total → F128) :
     Fin n → F128 :=
   fun j => point (Fin.castLE fits j)
@@ -69,7 +69,7 @@ def tailSelector (total n : ℕ) : MvPolynomial (Fin total) F128 :=
   ∏ j ∈ Finset.univ.filter (fun j : Fin total => n ≤ (j : ℕ)), (1 - MvPolynomial.X j)
 
 /-- **The tail scale**: the tail selector at a point, the product of $1 - r_j$ over $j \ge n$.
-`jolt-sumcheck/src/batch.rs:227` (`BatchPrelude::member_output_scale`) -/
+`jolt-sumcheck/src/batch.rs::BatchPrelude::member_output_scale` -/
 def tailScale {total : ℕ} (n : ℕ) (point : Fin total → F128) : F128 :=
   ∏ j ∈ Finset.univ.filter (fun j : Fin total => n ≤ (j : ℕ)), (1 - point j)
 
@@ -77,7 +77,7 @@ def tailScale {total : ℕ} (n : ℕ) (point : Fin total → F128) : F128 :=
 $\alpha_0 \cdot P_0 \cdot \mathrm{sel}_0 + \alpha_1 \cdot P_1 \cdot \mathrm{sel}_1$.
 Here $P_i$ is the summand of layer $i$ on the first rounds, and $\mathrm{sel}_i$ is its tail
 selector. Rust gives each layer the window that starts at round `0`.
-`crates/binary-jolt-verifier/src/chains.rs:113` (`Tick::prelude`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Tick::prelude` -/
 def tickPolynomial (u : Layer O X) (v : Layer O Y) (cu : u.Claim) (cv : v.Claim)
     (coefficients : Fin 2 → F128) (data : O.Data) : MvPolynomial (Fin (tickRounds u v)) F128 :=
   C (coefficients 0) * tailSelector (tickRounds u v) u.rounds *
@@ -93,7 +93,7 @@ def headDegree {n : ℕ} (degrees : Fin n → ℕ) (j : ℕ) : ℕ :=
 /-- **The degree of each round of a shared tick**: the larger of the two layers' padded
 degrees. With BitZ degree `5` and Keccak degree `3`, this is `5` on the BitZ rounds and `3`
 after them, as in Rust (`tickSchedule_eq_of_constant` in the proofs).
-`crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Tick::shared_degrees` -/
 def tickSchedule (u : Layer O X) (v : Layer O Y) (j : Fin (tickRounds u v)) : ℕ :=
   max (headDegree u.degrees j) (headDegree v.degrees j)
 
@@ -107,13 +107,13 @@ def tickPoint (u : Layer O X) (v : Layer O Y) (challenges : List F128) :
   pointOfChallenges (tickRounds u v) challenges
 
 /-- The first layer's part of a tick point: its first `u.rounds` coordinates.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:413` (`Tick::verify`, `bitz_point`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` (`bitz_point`) -/
 def firstPoint (u : Layer O X) (v : Layer O Y) (point : Fin (tickRounds u v) → F128) :
     Fin u.rounds → F128 :=
   headPoint u.rounds (rounds_le_tickRounds_left u v) point
 
 /-- The second layer's part of a tick point: its first `v.rounds` coordinates.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:416` (`Tick::verify`, `keccak_point`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` (`keccak_point`) -/
 def secondPoint (u : Layer O X) (v : Layer O Y) (point : Fin (tickRounds u v) → F128) :
     Fin v.rounds → F128 :=
   headPoint v.rounds (rounds_le_tickRounds_right u v) point
@@ -121,7 +121,7 @@ def secondPoint (u : Layer O X) (v : Layer O Y) (point : Fin (tickRounds u v) �
 /-- **The value the terminal check expects**, from the reports `ru` and `rv`:
 $\alpha_0 \cdot s_0 \cdot t_0 + \alpha_1 \cdot s_1 \cdot t_1$, with $s_i$ the tail scale and
 $t_i$ the term of layer $i$ at its own point.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:431` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def tickExpected (u : Layer O X) (v : Layer O Y) (cu : u.Claim) (cv : v.Claim)
     (coefficients : Fin 2 → F128) (point : Fin (tickRounds u v) → F128)
     (ru : u.Report) (rv : v.Report) : F128 :=
@@ -142,7 +142,7 @@ abbrev tickReportsSpec (u : Layer O X) (v : Layer O Y) : OracleProtocolSpec :=
 report, then the second layer's report, each at its layer's point. The verifier checks that the
 final claim of the rounds equals `tickExpected`. The output is each layer's claim, point and
 report.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:408` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def tickReports (u : Layer O X) (v : Layer O Y) (cu : u.Claim) (cv : v.Claim)
     (coefficients : Fin 2 → F128) :
     Step O (Final O (tickBound u v)) (u.Ending × v.Ending) (tickReportsSpec u v) :=
@@ -163,7 +163,7 @@ abbrev tickClosingSpec (u : Layer O X) (v : Layer O Y) : OracleProtocolSpec :=
   FreeM.append u.closeSpec fun _ => v.closeSpec
 
 /-- **The closings of a shared tick**: the first layer's closing, then the second layer's.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:443` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def tickClosings (u : Layer O X) (v : Layer O Y) :
     Step O (u.Ending × v.Ending) (X × Y) (tickClosingSpec u v) :=
   fun z => (u.closing z.1).bind fun x => (v.closing z.2).mapStmt fun y => (x, y)
@@ -201,7 +201,7 @@ coefficients and combines the two claimed sums with them (ArkLib's `Batching.com
 Rust draws $\alpha_0$, then $\alpha_1$, with no message between them, so this is the same draw.
 Both are plain samples from the whole field, with no redraw. Only the product point, drawn just
 before them in the Keccak opening, avoids the subfield.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:366` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def drawCoefficients :
     Step O (Fin 2 → F128) Combined (Batching.combineClaimsProtocolSpec (Fin 2 → F128)) :=
   fun claims => Batching.combineClaims (Stmt := fun _ => Unit) (B := O)
@@ -233,7 +233,7 @@ abbrev tickSpec (u : Layer O X) (v : Layer O Y) : OracleProtocolSpec :=
 5. The prover sends the two reports, and the verifier checks the final claim (`tickReports`).
 6. The first layer closes, then the second layer closes.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def tick (u : Layer O X) (v : Layer O Y) : Step O (X × Y) (X × Y) (tickSpec u v) :=
   fun x => (u.opening x.1).bind fun cu => (v.opening x.2).bind fun cv => tickBatch u v (cu, cv)
 

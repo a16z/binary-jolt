@@ -68,11 +68,10 @@ Why each field is there.
 Rust's members come in a fixed order: Keccak, integer, binary, big integer, then ports. A
 concrete batch that follows Rust puts the binary record member at `record` in that order. This
 structure does not check the order.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:632` (`finish_stream`),
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:591` (`append_outputs`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:302`
-(`RecordCheck::output_claims`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish_stream`,
+`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`,
+`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`,
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordCheck::output_claims` -/
 structure BinaryHost.BytecodeBatch.HostedOutput
     (batch : host.BytecodeBatch digits writes)
     (sigma : host.Output → Fin view.logRecords → F128) (lambdas : host.Output → Fin 5 → F128)

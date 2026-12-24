@@ -50,8 +50,8 @@ The count does not read the Xbigint flag. With only M classes present, Rust's `c
 `ClassKind::M` in both versions, and the Xbigint planner lays out M capacities as the M planner
 does (`Piop/Integer/Proofs/Bigint/Layout/MPlanner.lean`).
 
-`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs:40` (`multiplications`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:374` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 def mPerClassFqMultiplications (entries : Full.Epoch1.RecordEntries) : Option ℕ :=
   Planner.layoutProducts (Planner.primaryLayout (headerMCapacities entries))
 
@@ -63,8 +63,8 @@ plan before it prices a schedule.
 Read `requestFqMultiplicationsWith xbigintPerClass xbigint req`. `xbigintPerClass xbigint req` is
 Rust's `frontend::multiplications` at a request with an Xbigint class present.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:393` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:490` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def requestFqMultiplicationsWith (xbigintPerClass : Bool → ScheduleRequest → ℕ) (xbigint : Bool)
     (req : ScheduleRequest) : ℕ :=
   match req.sharedWidth with
@@ -76,7 +76,7 @@ def requestFqMultiplicationsWith (xbigintPerClass : Bool → ScheduleRequest →
 /-- **The frontend facts with the M per-class count as a definition.** Only the per-class count
 of a header with an Xbigint class stays a parameter.
 
-`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs:40` (`multiplications`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications` -/
 def frontendFactsWith (xbigintPerClass : Bool → ScheduleRequest → ℕ) : FrontendFacts where
   fqMultiplications := requestFqMultiplicationsWith xbigintPerClass
   late := requestLate

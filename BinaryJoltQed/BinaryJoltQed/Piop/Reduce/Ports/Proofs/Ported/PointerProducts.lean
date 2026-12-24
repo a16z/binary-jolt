@@ -35,7 +35,7 @@ variable {ports : ℕ} (layouts : PortedLayouts ports)
 `lane`: the head factor of each digit with the path's carries. It is the factor that
 `PortedGeometry.ofLayouts` gives as the field `head`.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:348` (`visit_products`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::visit_products` -/
 def headProduct (address : ℕ → F128) (π : Fin ports) (base lane : ℕ) (path : List Bool) :
     F128 :=
   ∏ k : Fin (layouts.baseWidths π).length,
@@ -51,7 +51,7 @@ which no path carries. The lane premise matches the lane bits that the head read
 
 `PortedLayouts.headProductsHonest` in `PointerHonest.lean` proves it.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95` (`PointerFactorPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new` -/
 def HeadProductsHonest (address : ℕ → F128) : Prop :=
   ∀ (π : Fin ports) (base lane : ℕ), lane < 2 ^ layouts.portLaneBits π →
     base + lane < 2 ^ (layouts.baseWidths π).sum →
@@ -62,7 +62,7 @@ def HeadProductsHonest (address : ℕ → F128) : Prop :=
 on base value `base`: the generate read of digit `j` times the propagate reads of every later
 digit. It is the product of the factors that `PortedGeometry.ofLayouts` gives as `carry`.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:208` (`carry_factors`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::carry_factors` -/
 def carryProduct (π : Fin ports) (words base j : ℕ) : F128 :=
   ∏ k ∈ Finset.range ((layouts.baseWidths π).length - j),
     carryRead (layouts.baseWidths π) base (j + k)
@@ -77,8 +77,8 @@ the digits of the addend are those of $n - 1$.
 
 `PortedLayouts.carryProductsHonest` in `PointerHonest.lean` proves it.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:47` (`ScalarPlan::bounds`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:208` (`carry_factors`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::bounds`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::carry_factors` -/
 def CarryProductsHonest : Prop :=
   ∀ (π : Fin ports) (words base : ℕ), 0 < words →
     words ≤ 2 ^ (layouts.baseWidths π).sum → base < 2 ^ (layouts.baseWidths π).sum →

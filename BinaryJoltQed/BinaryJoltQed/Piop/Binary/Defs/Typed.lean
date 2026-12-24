@@ -43,12 +43,12 @@ def bitColumn (w : Rv64i.Word) : ℕ → F128 :=
 
 Rust stores a scalar source as one value per cycle, constant in the word-bit coordinates. The
 `ADVICE` selector is such a source. It is not a word with the selector at bit 0.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:160` (`SourceShape::Scalar`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceShape::Scalar` -/
 def scalarColumn (selector : Bool) : ℕ → F128 :=
   fun _ => if selector then 1 else 0
 
 /-- **The gather source of an Xgf128 source**: the source of the same name.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:15` (`SOURCES`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::SOURCES` -/
 def gfSourceId : GfSource → SourceId
   | .rs1Value => .rs1Value
   | .rs2Value => .rs2Value
@@ -66,7 +66,7 @@ def gfTerm (term : GfSource × ℕ) : RoleTerm :=
 
 /-- **The Xgf128 sources that the product roles read**: all but the `ADVICE` selector and the
 immediate. Those two feed only the membership claims.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46` (`roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles` -/
 def gfRoleSource : GfSource → Bool
   | .advice | .imm => false
   | _ => true
@@ -74,8 +74,8 @@ def gfRoleSource : GfSource → Bool
 /-- **The trace column of an Xgf128 source at an honest cycle.** A word source is the Boolean
 column of its word. The `ADVICE` selector is a scalar source, so its column is the selector at
 every word bit.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:248` (`SourceId::shape`),
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:304` (`SourceId::native_claim_with_high`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::shape`,
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
 def gfCycleColumn (s : GfSources) : GfSource → ℕ → F128
   | .advice => scalarColumn s.advice
   | src => bitColumn (s.read src)
@@ -115,8 +115,8 @@ Why the premises take this form: the trace provides `ADVICE` as a scalar, consta
 word bits. Asking for the word 0 or 1 there would exclude every honest row. The immediate feeds
 only the membership claim, so the product relation does not constrain it.
 `GfColumns.of_honest` in `Proofs/Typed.lean` shows that honest rows satisfy these premises.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46` (`roles`),
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:156` (`SourceShape`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles`,
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceShape` -/
 structure GfColumns (data : O.Data) (record : ℕ) (r : GfRecord) (s : GfSources) : Prop where
   /-- The record's class names its operation. -/
   class_eq : ∃ c, view.classOf record = some c ∧ gfOp c = r.op

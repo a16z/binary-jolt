@@ -44,14 +44,14 @@ largest $l$ with $2^l$ dividing `start` and $2^l \le$ `stop - start`.
 
 How to read it: `multiplicity 2 start` is Rust's `trailing_zeros`. Rust caps a zero start at 63.
 The cap never binds on a range that ends below $2^{64}$. `cappedBlockLog_eq_blockLog` proves it.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:334` (`block_log`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::block_log` -/
 def blockLog (start stop : ℕ) : ℕ :=
   if start = 0 then Nat.log 2 (stop - start)
   else min (multiplicity 2 start) (Nat.log 2 (stop - start))
 
 /-- **The largest aligned blocks** that cover the offsets from `start` to `stop`, low first. Each
 entry is a block's first offset and size exponent.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:324` (`aligned_blocks`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::aligned_blocks` -/
 def alignedBlocks (start stop : ℕ) : List (ℕ × ℕ) :=
   if lt : start < stop then
     (start, blockLog start stop) :: alignedBlocks (start + 2 ^ blockLog start stop) stop
@@ -71,14 +71,14 @@ rectangles with the rank spans in turn, since each span of offsets repeats every
 
 How to read it: the capacity's rank spans, widest first, taken at position `k` modulo their
 count.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:215` (`linear_claims`),
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:201` (`RecordRects::rank_spans`),
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims`,
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::rank_spans`,
 `crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:79` (`pointer_rects`) -/
 def rankSpan (k : ℕ) : ℕ × ℕ :=
   (dyadicRanges R.capacity).getD (k % (dyadicRanges R.capacity).length) (0, 0)
 
 /-- **The number of stored indicators** of one record: $\sum_u (2^{w_u} - 1)$.
-`crates/binary-jolt-arith/src/family/pointer.rs:79` (`Pointer::committed_bits`) -/
+`crates/binary-jolt-arith/src/family/pointer.rs::Pointer::committed_bits` -/
 def indicatorCount : ℕ :=
   ∑ index, (2 ^ R.pointer.width index - 1)
 
@@ -93,7 +93,7 @@ def cellValue (data : O.Data) : Option (ℕ × ℕ) → F128
     else 0
 
 /-- **The stored indicator at a rank and offset inside one rectangle**, zero outside it.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:207` (`RecordRects::locate`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::locate` -/
 def spanCell (data : O.Data) (span : Integer.Bridge.RecordSpan) (rank offset : ℕ) : F128 :=
   R.cellValue data (span.address R.logT rank offset)
 
@@ -108,8 +108,8 @@ the scale times the weight times $\mathrm{eq}(\rho_{<l}, i)$ times the stored in
 How to read it: `first` is the absolute offset of the read's first weight, so the weight of
 offset $o$ is `table (o - first)`. The rank span $(f, l)$ gives the low point $\rho_{<l}$ and
 the scale $\mathrm{eq}(\rho_{\ge l}, f / 2^l)$.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:215` (`linear_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:272` (`RecordWindows::window`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::RecordWindows::window` -/
 def offsetRead (data : O.Data) (point : Fin R.logRecords → F128) (table : ℕ → F128)
     (first : ℕ) (k : Fin R.pointer.spans.length) (offset : ℕ) : F128 :=
   ∑ i ∈ Finset.range (2 ^ R.pointer.spans[k.1].logRecords),
@@ -124,7 +124,7 @@ offset $s$ and size exponent $l$.
 How to read it: the table window weighs the $2^l$ cells from $s$. The fixed-bit selector
 matches the higher local bits of $s$. Since $2^l$ divides $s$, together they pick the local
 offsets $s + j$ for $j < 2^l$.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:252` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 def blockRead (data : O.Data) (point : Fin R.logRecords → F128) (table : ℕ → F128)
     (first : ℕ) (k : Fin R.pointer.spans.length) (block : ℕ × ℕ) : F128 :=
   ∑ j ∈ Finset.range (2 ^ block.2),
@@ -136,7 +136,7 @@ and have length `len`. Each rectangle reads the aligned blocks of the covered of
 How to read it: the covered offsets run from `first` to the end of the weights, cut at the
 indicator count. A rectangle's local range is that range shifted by its first offset and cut
 at its width.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:198` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 def packedRead (data : O.Data) (point : Fin R.logRecords → F128) (first len : ℕ)
     (table : ℕ → F128) : F128 :=
   ∑ k : Fin R.pointer.spans.length,
@@ -147,13 +147,13 @@ def packedRead (data : O.Data) (point : Fin R.logRecords → F128) (first len : 
       (R.blockRead data point table first k)).sum
 
 /-- **A packed claim holds**: the sum of its reads is the claimed value.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:836` (`TensorClaim`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::TensorClaim` -/
 def PackedClaimHolds (data : O.Data) (point : Fin R.logRecords → F128) (first len : ℕ)
     (table : ℕ → F128) (value : F128) : Prop :=
   R.packedRead data point first len table = value
 
 /-- **The weights of a digit's direct read**, from the digit's first stored offset.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:166` (`AuxRead::stored_weights`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::stored_weights` -/
 def digitTable (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (index : Fin R.digitCount) : ℕ → F128 :=
   fun j => if h : j < 2 ^ R.pointer.width index - 1 then
@@ -161,8 +161,7 @@ def digitTable (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128
 
 /-- **A digit-indexed weight as one array** over all stored offsets. Offset
 `offset u + e` holds the weight of entry `e` of digit `u`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:120`
-(`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 def flatWeight (weight : ∀ index : Fin R.digitCount, Fin (2 ^ R.pointer.width index - 1) → F128) :
     ℕ → F128 :=
   fun offset => ∑ index, ∑ entry,
@@ -173,8 +172,7 @@ its own offsets, then the combined read over all stored offsets.
 
 How to read it: the values are those of `ReadClaimsHold`. Rust also has a fused form for narrow
 spans. It reads the same cells with the same weights.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:106`
-(`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 def PackedReadClaimsHold (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : Fin R.mirrorCount → F128) (point : Fin R.logRecords → F128)
     (values : Fin R.outputCount → F128) : Prop :=
@@ -197,7 +195,7 @@ What the facts leave out: they do not say that every cell has a rectangle. A cel
 rectangle reads zero, so the packed and logical claims still agree. Accepted placement supplies
 the rest. `RecordRects::new` checks the rectangle count, each rectangle's exponent and its row
 bound. It also pairs the rectangles with an exact partition of the record cells.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:166` (`RecordRects::new`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new` -/
 structure PackedSpans : Prop where
   /-- No two rectangles hold the same rank and offset. -/
   disjoint : R.pointer.spans.Pairwise fun s t =>

@@ -636,7 +636,7 @@ structure Registered (bundle : OracleBundle) (logT : ℕ) (families : Families) 
   fixed : ∀ p ∈ products ++ bigint.toList, p.Fixed families.load.isSome families.store.isSome
   /-- **Each binary product pushes its gathers only to the cycle join**: every product of its
   gathers is a trace product, so none reaches a port field.
-  `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+  `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
   products_trace : ∀ p ∈ products, ∀ g ∈ p.gathers, ∀ q ∈ g.products, q.route = Route.trace
   /-- **Xbigint's pushed weights belong to the classes in order**: the `i`-th `Advice` and `Imm`
   trace products are on class `i`'s record table. Rust also requires each weight's word offset to

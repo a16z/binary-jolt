@@ -14,16 +14,15 @@ aux reads of the cycle certificate and the lifts of the cycle blocks are fields 
 ## What Rust does
 
 * The outputs are two flags, the cycle reads, the mirrored reads and the padding pieces, in that
-  order (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:229`,
-  `link_output_iter`).
+  order (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_output_iter`).
 * Each pointer output carries the aux read that `link_reads` returns
-  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275`).
+  (`keccak_port/link.rs::KeccakPortShape::link_reads`).
 * The cycle chunks are those of the cycle pointer
-  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:242`, `cycle_segments`).
+  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::cycle_segments`).
 * A flag is read with weight one on its column of the flag segment
   (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:38`). `tensor_claims`
   lifts it with the endpoint's equality weight on each record's flag cell
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims`).
 
 ## Where the inputs are built
 
@@ -81,7 +80,7 @@ def cellValue {cycles columns : ℕ} (cells : Fin cycles → Fin columns → F12
 How to read it. `flagCell rank f` is the committed cell of flag `f` of that record, or `none`
 when the record has no cells.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:519` (`KeccakPortShape::cell`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::KeccakPortShape::cell` -/
 def vertexFlagLift {cycles columns : ℕ} (flagCell : ℕ → Fin 2 → Option (Fin cycles × Fin columns))
     (rank : ℕ) : (Fin 2 → F128) →ₗ[F128] (Fin cycles → Fin columns → F128) :=
   ∑ f : Fin 2, (LinearMap.proj f).smulRight (cellIndicator (flagCell rank f))
@@ -89,8 +88,8 @@ def vertexFlagLift {cycles columns : ℕ} (flagCell : ℕ → Fin 2 → Option (
 /-- **The flag lift at the endpoint `point`**: each record's flag lift, weighed by the equality
 weight of the endpoint at the record's vertex.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 def recordFlagLift {recordBits cycles columns : ℕ}
     (flagCell : ℕ → Fin 2 → Option (Fin cycles × Fin columns)) (point : Fin recordBits → F128) :
     (Fin 2 → F128) →ₗ[F128] (Fin cycles → Fin columns → F128) :=
@@ -125,8 +124,8 @@ theorem recordFlagLift_combination {recordBits cycles columns : ℕ}
 returns them: one per cycle read, mirrored read and padding piece. With them comes the public
 constant of the mirror certificate that `link_reads` builds at the same point.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:467` (`new_with_tables`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_reads`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::new_with_tables` -/
 structure KeccakCycleReads (shape : KeccakEarlyShape) where
   /-- The read of each cycle chunk. -/
   cycle : Fin shape.cycleChunks → EarlyAuxRead
@@ -140,7 +139,7 @@ structure KeccakCycleReads (shape : KeccakEarlyShape) where
 /-- **The early outputs in Rust's order**: the two flags, then the cycle reads, the mirrored
 reads and the padding pieces, each with its aux read.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:229` (`link_output_iter`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_output_iter` -/
 def KeccakCycleReads.output {shape : KeccakEarlyShape} (reads : KeccakCycleReads shape)
     (o : Fin shape.wire) : EarlyLinkOutput :=
   if flag : o.val < 2 then .flag ⟨o.val, flag⟩
@@ -163,7 +162,7 @@ theorem KeccakCycleReads.output_flagPosition {shape : KeccakEarlyShape}
 
 /-- **The values of the link that the prover sends or the verifier draws.**
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:368` (`early_members`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::early_members` -/
 structure KeccakLinkValues (recordBits : ℕ) where
   /-- The record point $r_{\rm link}$ of the router's flag link. -/
   linkPoint : Fin recordBits → F128
@@ -187,7 +186,7 @@ committed cell of flag `f` of the record of rank `rank`. `reads` are the aux rea
 pointer outputs. `blocks` are the committed blocks of the cycle segment with their lifts.
 `values` are the sent and drawn values.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::finish_link` -/
 structure KeccakLinkInputs (view : Cycles.SizedTable logT O) (shape : KeccakEarlyShape) where
   /-- The number of record bits of the partition. -/
   recordBits : ℕ
@@ -209,9 +208,9 @@ variable {view : Cycles.SizedTable logT O} {shape : KeccakEarlyShape}
 chunks are the cycle pointer's. The outputs follow Rust's order. The flag lift reads the flag
 cells.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:229` (`link_output_iter`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:242` (`cycle_segments`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:14` (`link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_output_iter`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::cycle_segments`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims` -/
 def link : KeccakEarlyLink O shape.wire (2 ^ logT) (256 * 2 ^ view.logCommittedSheets) where
   recordBits := inputs.recordBits
   linkPoint := inputs.values.linkPoint
@@ -250,7 +249,7 @@ Why each premise is there. `member`: the partition is one of the routed partitio
 endpoint and these outputs. `passed`: the checks Rust makes at once pass. `holds`: the cycle
 reduction's family claims are true of `data`. `inFamily`: each routed claim is a family claim.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::finish_link` -/
 theorem sentOutputsAreColumns {n : ℕ} {family : Fin n → Cycles.TensorClaim view}
     (draws : KeccakEarlyDraws shape) (data : O.Data)
     (point : Fin inputs.recordBits → F128) (sent : List F128) (routed : KeccakRoutedClaims view)

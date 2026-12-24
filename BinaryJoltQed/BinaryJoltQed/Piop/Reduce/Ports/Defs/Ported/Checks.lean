@@ -81,7 +81,7 @@ def recordEqualityFactor (slice : descriptor.Draws) : descriptor.RecordFormula :
 How to read it. A port is used when $n_{f,\pi} > 0$. Each carry product is one Rust term. A
 bound with no carry product adds nothing.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:236` (`plan_bounds`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_bounds` -/
 def boundsFormula (slice : descriptor.Draws) : descriptor.RecordFormula :=
   ∑ f, ∑ π, if 0 < descriptor.words f π then
     ∑ product, C (slice (descriptor.etaIndex π)) * descriptor.recordEqualityFactor slice *
@@ -102,8 +102,8 @@ The sums over `u` run over all digits; an uncertified digit has weight zero, so 
 The padding read $G = \sum_u \beta''_u (1 + e_u(0))$ is one column, `paddingTable`. The padding
 terms appear only when the base has a padding block. The flavours `f` are `paddingFlavours π`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:285` (`plan_one_hot`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:348` (`mirror_summand`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_one_hot`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirror_summand` -/
 def oneHotFormula (statement : S) (slice : descriptor.Draws) : descriptor.RecordFormula :=
   ∑ π, descriptor.recordEqualityFactor slice *
     (∑ u, C (descriptor.mirrorWeight slice π u) * readVariable (.direct π u) *
@@ -130,7 +130,7 @@ def OneHotFits : Prop :=
 Read `first` as the index of the family's first member. The premises say the round degrees are
 positive and fit the summand.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:217` (`PortFamily::bounds`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::bounds` -/
 def boundsMember (positive : ∀ round, 0 < descriptor.boundsDegrees round)
     (fits : descriptor.BoundsFits) (first : ℕ) (slice : descriptor.Draws) :
     HostedMember O ⟨_, descriptor.boundsDegrees, positive, 0, false⟩ :=
@@ -143,7 +143,7 @@ def boundsMember (positive : ∀ round, 0 < descriptor.boundsDegrees round)
 Read `first` as the index of the family's first member. The premises say the round degrees are
 positive and fit the summand.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:276` (`PortFamily::one_hot`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::one_hot` -/
 def oneHotMember (positive : ∀ round, 0 < descriptor.oneHotDegrees round)
     (fits : descriptor.OneHotFits) (first : ℕ) (statement : S) (slice : descriptor.Draws) :
     HostedMember O ⟨_, descriptor.oneHotDegrees, positive, 0, false⟩ :=

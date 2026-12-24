@@ -39,19 +39,17 @@ phase.
 
 Other files that state the comparison phases' absence point here for these lines.
 
-* `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:32` (`RamPortPlan`, lines 32 to
+* `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan` (lines 32 to
   37): the families and the port bytecode.
-* `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:51` (`RamPortFamily`, lines 51
+* `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortFamily` (lines 51
   to 57): the fields `id`, `writes` and `lowering`, and no comparison.
-* `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:194` (`RamPortPlan::accessors`,
-  lines 194 to 196): the virtual readers only, by `RamPortFamily::reads_virtually` (lines 218
-  to 222).
-* `crates/binary-jolt-verifier/src/grinding.rs:552` (`insert_read_phases`, lines 552 to 581):
+* `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::accessors` (lines 194
+  to 196): the virtual readers only, by `RamPortFamily::reads_virtually` (lines 218 to 222).
+* `crates/binary-jolt-verifier/src/grinding.rs::insert_read_phases` (lines 552 to 581):
   only the `RegisterRead` coefficients $\gamma$, joined to the `Output` draw of $\tau$, and the
   `RamProtect` phase. It adds no comparison phase.
-* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:219` (`RamProtection::groups`,
-  lines 219 to 230): the writer address, $\gamma_p$ and one fold when some family reads
-  virtually.
+* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::groups` (lines 219
+  to 230): the writer address, $\gamma_p$ and one fold when some family reads virtually.
 -/
 
 namespace BinaryJoltQed.Piop.Memory.Read

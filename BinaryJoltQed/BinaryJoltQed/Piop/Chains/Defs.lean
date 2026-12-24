@@ -61,8 +61,8 @@ instance alignedSpecRev.uniform : (us : List (Layer O X)) → (vs : List (Layer 
 /-- **Two end-aligned lists of layers**, both in reverse protocol order. Their heads are the last
 layers, and they meet in the last shared tick. Removing both heads leaves the earlier ticks.
 When one list runs out, the other list's remaining layers run alone, before every shared tick.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains` -/
 def alignedRev : (us : List (Layer O X)) → (vs : List (Layer O Y)) →
     Step O (X × Y) (X × Y) (alignedSpecRev us vs)
   | [], [] => frameFirst (aloneRev ([] : List (Layer O X)))
@@ -104,8 +104,8 @@ stream's statement and the second stream's statement.
 * With one stream, it runs alone, and the absent stream's statement passes through unchanged.
 * With neither stream, nothing happens.
 
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`),
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains`,
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:103` -/
 def chains : (first : Option (LayerStream O X)) → (second : Option (LayerStream O Y)) →
     Step O (X × Y) (X × Y) (chainsSpec first second)
@@ -204,9 +204,9 @@ instance mergedAlignedSpecRev.uniform : (us : List (Layer O X)) → (vs : List (
 /-- **Two end-aligned lists of layers with merged shared ticks**, both in reverse protocol order.
 It is `alignedRev` with `mergedTick` for each shared tick. Each shared tick draws the second
 layer's last point and the two batching coefficients as one challenge.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def mergedAlignedRev : (us : List (Layer O X)) → (vs : List (SplitLayer O Y)) →
     Step O (X × Y) (X × Y) (mergedAlignedSpecRev us vs)
   | [], [] => frameFirst (aloneRev ([] : List (Layer O X)))
@@ -247,9 +247,9 @@ with `mergedTick` for each shared tick. Each shared tick draws the second layer'
 the two batching coefficients as one challenge, as Rust does. The second stream carries the split
 openings. Without both streams, it is `chains` of the streams alone.
 
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:366` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def mergedChains : (first : Option (LayerStream O X)) → (second : Option (SplitStream O Y)) →
     Step O (X × Y) (X × Y) (mergedChainsSpec first second)
   | some a, some b => mergedAlignedRev a.layers.reverse b.layers.reverse

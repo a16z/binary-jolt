@@ -49,7 +49,7 @@ def immWord (imm : Weight F128) (cycle : ℕ) : F128 :=
 bit is one and whose `Imm` word is the class code.
 
 How to read it: `advice` and `imm` are the two source tables on the trace.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:136` (`membership_weights`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership_weights` -/
 def MembershipHolds (advice imm : Weight F128) : Prop :=
   ∀ record < c.reduction.live,
     advice (c.pointer record) 0 = 1 ∧ immWord imm (c.pointer record) = c.code
@@ -69,7 +69,7 @@ def immTrace (logT : ℕ) (imm : Weight F128) (tau : Fin c.reduction.logRecords 
 $\ell(\tau)$, and the `Imm` side is $c\, \ell(\tau)$.
 
 How to read it: these are the two claims that `register` pushes for the class.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:350` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def SumsClose (logT : ℕ) (advice imm : Weight F128) (tau : Fin c.reduction.logRecords → F128) :
     Prop :=
   c.adviceTrace logT advice tau = c.reduction.registrationMass tau ∧
@@ -90,7 +90,7 @@ variable {O : OracleBundle}
 coefficients $\gamma_{A,j} = \gamma_j(0)$ and $\gamma_{I,j} = \gamma_j(1)$.
 
 How to read it: `gammas` is indexed by class, then by source, in Rust's draw order.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:386` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def drawnClasses {n : ℕ} (classes : Fin n → ClassRecords O)
     (taus : ∀ j, Fin (classes j).reduction.logRecords → F128) (gammas : Fin n → Fin 2 → F128) :
     List (MemberClass O) :=
@@ -101,7 +101,7 @@ gathers sum with `other` to zero.
 
 How to read it: `other` is the residual of the rest of the router. It is fixed before the
 draw of the coefficients. `advice` and `imm` are the source tables on the trace.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:388` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def MembershipGathersClose {n : ℕ} (logT : ℕ) (classes : Fin n → ClassRecords O)
     (taus : ∀ j, Fin (classes j).reduction.logRecords → F128) (advice imm : O.Data → Weight F128)
     (data : O.Data) (other : F128) (gammas : Fin n → Fin 2 → F128) : Prop :=

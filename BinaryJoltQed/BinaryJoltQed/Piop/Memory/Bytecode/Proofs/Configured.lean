@@ -353,7 +353,7 @@ It is the private `folds_at`, made public for later modules.
 How to read it. `configuredFoldsAt` is what the verifier computes from the column readings.
 `configuredFoldTable` is the table of one group, and `mleAt x` its extension at `x`.
 
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:349` (`finish`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 theorem configuredFoldsAt_eq_foldTables (occ : Occupancy) (points : Points admitted)
     (γ : Fin (17 + addedDraws native occ) → F128) (x : Fin admitted.logKBytecode → F128) :
     configuredFoldsAt admitted native occ points γ x =

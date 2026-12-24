@@ -164,7 +164,7 @@ Why each premise is there:
 * `branches`: the continuation tests the claim that the sum is zero. In Rust that is the
   sumcheck of the link's batch, followed by the check of the member's terminal.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:206` (in `members`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::members` -/
 theorem groupFlags_checked (records : List KeccakPortRecord) (m : ℕ)
     {k : F128 × (Fin m → F128) → Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
     {post : A → M.Data → Prop}
@@ -197,7 +197,7 @@ Why each premise is there:
 
 In Rust this draw is `r_link` of the router's flag link, before the Keccak link starts.
 
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:186` (`draw_flag`) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::draw_flag` -/
 theorem groupFlagsPoint_checked (records : List KeccakPortRecord) (m : ℕ)
     {k : (Fin m → F128) → Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
     {post : A → M.Data → Prop}
@@ -233,8 +233,8 @@ Why each premise is there:
 In Rust the block is $\rho_0$, $\rho_1$, the prefix, then each cycle chunk's mirror coefficient,
 when the chunk needs one, and its padding coefficient. So `i` is `2`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::split` -/
 theorem groupFlagsBlock_checked (records : List KeccakPortRecord) (m : ℕ) (r : Fin m → F128)
     {n : ℕ} (i : Fin n)
     {k : (Fin n → F128) → Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}

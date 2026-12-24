@@ -31,7 +31,7 @@ open Integer.Bridge (RecordSpan)
 
 /-- **The number of pieces** of a table is the number of cell spans times the number of rank
 spans.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:167` (`RecordRects::new`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new` -/
 theorem length_recordPieces (width ranks : ℕ) :
     (recordPieces width ranks).length =
       (dyadicRanges width).length * (dyadicRanges ranks).length := by
@@ -45,7 +45,7 @@ theorem length_recordPieces (width ranks : ℕ) :
 /-- **Piece `j` lies on cell span `j / S`**, where $S$ is the number of rank spans.
 
 How to read it: the piece's first cell and size exponent are those of that cell span.
-`crates/binary-jolt-arith/src/family/capacity/table.rs:156` (`pieces`) -/
+`crates/binary-jolt-arith/src/family/capacity/table.rs::pieces` -/
 theorem recordPieces_getElem_cells {width ranks j : ℕ}
     (hj : j < (recordPieces width ranks).length) :
     ∃ cells, (dyadicRanges width)[j / (dyadicRanges ranks).length]? = some cells ∧
@@ -79,7 +79,7 @@ theorem recordPieces_getElem_cells {width ranks j : ℕ}
 
 How to read it: rectangles `j` and `k` lie in one segment when `j / S = k / S`, with $S$ the
 number of rank spans.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:171` (`RecordRects::new`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new` -/
 theorem recordRects_sameSegment {rects : List Full.Rect} {ranks width j k : ℕ}
     (hj : j < (recordRects rects ranks width).length)
     (hk : k < (recordRects rects ranks width).length)
@@ -112,7 +112,7 @@ as many allocator rectangles as pieces, then `FusedSpans` holds.
 Why the premises: `h` says Rust built the pointer's rectangles with `RecordRects::new`.
 `rectangleCount` is the first check of `RecordRects::new`, which rejects any other count. With it
 the rectangles split into whole segments.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:167` (`RecordRects::new`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new` -/
 theorem fusedSpans_of_recordRects {rects : List Full.Rect} {width : ℕ}
     (h : R.pointer.spans = recordRects rects R.capacity width)
     (rectangleCount : rects.length = (recordPieces width R.capacity).length) :
@@ -138,8 +138,8 @@ from the rectangles.
 
 Why the premises: `h` says Rust built the pointer's rectangles with `RecordRects::new`.
 `rectangleCount` is that function's count check.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:204` (`linear_claims`),
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:167` (`RecordRects::new`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims`,
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new` -/
 theorem verifierReadClaimsHold_iff_of_recordRects {rects : List Full.Rect} {width : ℕ}
     (h : R.pointer.spans = recordRects rects R.capacity width)
     (rectangleCount : rects.length = (recordPieces width R.capacity).length)

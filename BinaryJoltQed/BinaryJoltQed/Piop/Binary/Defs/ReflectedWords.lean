@@ -45,7 +45,7 @@ register `2t` is `2t + 1`, and the partner of `2t + 1` is `2t`.
 How to read it: flipping bit zero adds one to an even index and subtracts one from an odd one.
 Rust flips the low coordinate `x` of the register point to `1 + x`, which on a Boolean point is
 the same flip.
-`crates/binary-jolt-verifier/src/points.rs:20` (`reflect_register`) -/
+`crates/binary-jolt-verifier/src/points.rs::reflect_register` -/
 def pairedRegister (u : Fin 32) : Fin 32 := if u.val % 2 = 0 then u + 1 else u - 1
 
 section Tables
@@ -65,8 +65,8 @@ when `l < j` and `RdWa` selects the partner of `u` at cycle `l`.
 Why this form: Rust's register value evaluation has the native terms and, with the GF family,
 the reflected term `RdWa(reflected point) * LinkTable`. `Memory.Read.pairRegisterState` is the
 same state over the read batch's tables.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:161` (`output_expression`),
-`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:155` (`from_points`) -/
+`claims/val_evaluation.rs::RegistersValEvaluationSymbolic::output_expression`,
+`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::from_points` -/
 def pairState (u : Fin 32) (i : Fin 64) (j : Fin T) : R :=
   Protocol.Tables.regVal widths bits pub u i j +
     ∑ l : Fin T, (if l < j then 1 else 0) *
@@ -85,7 +85,7 @@ selector times the pair state.
 Why the pair state: Rust's register read checking claims these values against the register
 value polynomial, which counts pair writes when the GF family is present. With zero high
 increments they are the native tables `Rs1`, `Rs2` and `RdPre` (`registerRead_zero`).
-`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs:167` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::output_expression` -/
 def registerRead (r : Fin 3) (i : Fin 64) (j : Fin T) : R :=
   ∑ u : Fin 32, registerSelector widths bits pub r u j * pairState widths bits pub high u i j
 
@@ -94,8 +94,8 @@ def registerRead (r : Fin 3) (i : Fin 64) (j : Fin T) : R :=
 How to read it: the row's pair bit is `Configured.rowPair`, which is Rust's `BytecodeRow::pair`
 (`Configured.rowPair_iff`). The fetch sums it against the cycle's bytecode address selector.
 Rust's bytecode read checks the `Tag` opening against this bit.
-`crates/binary-jolt-verifier/src/public/bytecode.rs:544` (`BytecodeWeights::row_parts`),
-`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:135` (`BytecodeConsumer::row_value`) -/
+`crates/binary-jolt-verifier/src/public/bytecode.rs::BytecodeWeights::row_parts`,
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeConsumer::row_value` -/
 def pairTag (j : Fin T) : R :=
   Protocol.Tables.fetch widths bits
     (fun k => Protocol.Tables.ofBool (Protocol.Configured.rowPair cfg pub k)) j
@@ -105,7 +105,7 @@ def pairTag (j : Fin T) : R :=
 
 How to read it: `reflectedSelector r u j` is 1 when register `u` is the partner of the row's
 register at cycle `j`. Rust adds each selector weight at the flipped index, in pairs.
-`crates/binary-jolt-verifier/src/public/bytecode.rs:415` (`BytecodeWeights::with_lift`) -/
+`crates/binary-jolt-verifier/src/public/bytecode.rs::BytecodeWeights::with_lift` -/
 def reflectedSelector (r : Fin 3) (u : Fin 32) (j : Fin T) : R :=
   registerSelector widths bits pub r (pairedRegister u) j
 
@@ -120,7 +120,7 @@ register `b ^^^ 1` before cycle `j`. When it fetches any other row, it is zero.
 Why this form: Rust's register read checking has exactly these factors in its reflected terms,
 with the selector opened at the reflected address point and the same register value as the
 ordinary reads. `Memory.Read.highReadTable` is the same table over the read batch's tables.
-`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs:167` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::output_expression` -/
 def reflectedRead (r : Fin 3) (i : Fin 64) (j : Fin T) : R :=
   ∑ u : Fin 32, reflectedSelector widths bits pub r u j *
     pairState widths bits pub high u i j * pairTag cfg widths bits pub j

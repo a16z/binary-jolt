@@ -52,7 +52,7 @@ record space gets the cycle its digits spell. A record outside it gets cycle zer
 
 How to read it: `PointerLayout.decodedCycle` reads the selected digit values in mixed radix.
 Records at index $2^m$ or above have no committed digits. The membership sums never read them.
-`crates/binary-jolt-arith/src/family/pointer.rs:111` (`Pointer::cycle`) -/
+`crates/binary-jolt-arith/src/family/pointer.rs::Pointer::cycle` -/
 def decodedPointer (record : ℕ) : ℕ :=
   if inside : record < 2 ^ R.logRecords then (R.pointer.decodedCycle data ⟨record, inside⟩).val
   else 0
@@ -85,7 +85,7 @@ the live records fit the record space, and every live pointer lies inside the tr
 
 Why it holds: the pointer layout requires $m \le \log T$, as Rust's record shape does. The
 capacity bounds the live count.
-`crates/binary-jolt-verifier/src/bitz/bridge/records.rs:119` (`RecordShape::new`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordShape::new` -/
 theorem decodedTable_valid : (R.decodedTable data).Valid R.logT :=
   ⟨R.pointer.records_le, R.live_le_records, fun record _ => R.decodedPointer_lt data record⟩
 
@@ -96,7 +96,7 @@ cycle.** It is one at the cycle `decodedPointer` names and zero at every other c
 
 Why the premise: `OneHot` is the state that the pointer certificate yields. Without it the
 committed indicator need not single out one cycle.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:194` (`AuxRead::evaluate`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::evaluate` -/
 theorem indicator_eq_decodedPointer (hot : R.pointer.OneHot R.live data)
     (record : Fin (2 ^ R.logRecords)) (cycle : Fin (2 ^ R.logT)) :
     R.pointer.indicator data record cycle =
@@ -112,7 +112,7 @@ How to read it: the left side is `RecordTable.push` of the decoded table. The ri
 trace table that the cycle member reads, as the M table's `pushedWeightTable` writes it.
 
 Why the premise: `OneHot` makes each $P_i$ the indicator of the decoded cycle.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:194` (`AuxRead::evaluate`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::evaluate` -/
 theorem push_decodedTable (hot : R.pointer.OneHot R.live data) (weight : Weight F128)
     (cycle : Fin (2 ^ R.logT)) (bit : ℕ) :
     (R.decodedTable data).push weight cycle bit = ∑ record : Fin (2 ^ R.logRecords),
@@ -138,7 +138,7 @@ record reduction, the decoded cycle of each record, and the class's code.
 
 How to read it: this is `classRecords` with `RecordReduction.decodedPointer` as the pointer.
 The committed data fixes the pointer before the registration draws.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:348` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def decodedRecords : ClassRecords O :=
   c.classRecords R (R.decodedPointer data)
 

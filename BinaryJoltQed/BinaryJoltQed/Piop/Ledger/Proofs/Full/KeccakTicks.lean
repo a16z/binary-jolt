@@ -24,7 +24,8 @@ A shared tick's charges sit in these ledger rows:
 * `tickError_le_tickEvents`: one shared tick of the chain against the ledger's tick events.
 * `tickSchedule_error_le`: all ticks of the chain against the ledger's tick schedule.
 
-The degrees are `Tick::shared_degrees` at `crates/binary-jolt-verifier/src/chains.rs:134`.
+The degrees are `Tick::shared_degrees` at
+`crates/binary-jolt-verifier/src/chains.rs::Tick::shared_degrees`.
 -/
 
 noncomputable section
@@ -122,7 +123,7 @@ theorem list_sum_map_range (f : ℕ → ℕ) :
 
 /-- **The ledger's shared degrees are the chain's, with partner degree `5`.** Both give round
 `j` the degree `5` while the BitZ layer runs and `3` after it. Rust's `ARITY + 1` is `5`.
-`crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Tick::shared_degrees` -/
 theorem sum_sharedDegrees (bitzRounds keccakRounds : ℕ) :
     (sharedDegrees bitzRounds keccakRounds).sum = sharedRoundsTotal bitzRounds keccakRounds 5 :=
   list_sum_map_range (sharedRoundDegree bitzRounds 5) _
@@ -139,7 +140,7 @@ theorem sharedRoundsTotal_mono (R K : ℕ) {d e : ℕ} (h : d ≤ e) :
 /-- **The product row covers the product point and the coefficients.** The product point costs
 `46 / (2 ^ 128 - 2 ^ 64)` and the two coefficients `1 / 2 ^ 128`. Their sum is at most the
 ledger's charge on a shared tick's product row, `47 / (2 ^ 128 - 2 ^ 64)`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:366` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` (`alpha_b`, `alpha_k`) -/
 theorem productRow_error_le :
     ((46 : ℕ) : ℝ≥0∞) / (productPointCount : ℝ≥0∞) + ((1 : ℕ) : ℝ≥0∞) / ((2 ^ 128 : ℕ) : ℝ≥0∞) ≤
       (Charge.subfieldFree 47).error := by
@@ -184,7 +185,7 @@ theorem eventsError_layerChecks (layer : ℕ) :
 
 /-- **The ledger events that price the BitZ layer of a shared tick**: the draw of its child
 point. The chain's opening and closing of the BitZ layer are charged here.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 def tickPartnerEvents (bitz : ℕ) : List Event :=
   lift (Epoch1.draw (.exponentChild bitz) (.phase 1) [group (.point 2) 0])
 
@@ -228,7 +229,7 @@ that tick. Premises:
 
 The product point and coefficients fit the product row (`productRow_error_le`). Round `j` fits
 ledger round `j`, since its degree is at most that of `sharedDegrees`. `β` fits the `β` row.
-`crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Tick::shared_degrees` -/
 theorem tickError_le_tickEvents {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
     (keccak : KeccakShape) (bitz layer : ℕ) {opening closing : ℝ≥0∞} {D : ℕ} (hD : D ≤ 5)
     (hpartner : opening + closing ≤ eventsError (tickPartnerEvents bitz)) :
@@ -317,7 +318,7 @@ whole tick schedule. Premises:
 * the BitZ degrees are at most `D ≤ 5`, Rust's `ARITY + 1`;
 * each lone BitZ layer costs at most the ledger's lone layer;
 * each BitZ layer's opening and closing in a shared tick cost at most its child draw.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks` -/
 theorem tickSchedule_error_le {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
     (keccak : KeccakShape) (shape : BinaryJoltQed.Piop.Keccak.Shape)
     (hrounds : shape.layerRounds = keccak.layerRounds) (alone opening closing : ℕ → ℝ≥0∞)

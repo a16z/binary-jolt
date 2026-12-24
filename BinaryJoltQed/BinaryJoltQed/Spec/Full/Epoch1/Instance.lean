@@ -108,7 +108,7 @@ zero there. The public row arrays must agree, since the relation reads them.
 `SourceProgram` fixes every field of a valid row. This fixes the invalid rows. It is the
 `invalid` field of `Configured.RowsEncoded`, which today's programs carry
 (`Configured.RowsEncoded.invalidRowsZero`).
-`crates/binary-jolt-arith/src/bytecode/lower.rs:383` (`Bytecode::place_sorted`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::place_sorted` -/
 def InvalidRowsZero {a b : ℕ} (pub : PublicRows a b) : Prop :=
   ∀ k, pub.valid k = false →
     (∀ q, pub.variant k q = false) ∧ (∀ s, pub.shiftKind k s = false) ∧
@@ -148,11 +148,11 @@ structure PublicSource (I : InstructionSet) (configuration : Configuration) (fra
   invalidZero : InvalidRowsZero (rows.toRows frame.metadata.pcBase frame.logKBytecode)
   /-- The image starts at or above the RAM word of `RAM_START_ADDRESS`, above the public I/O.
   Rust's `ImageInsideIo` check passes. Read `floor` as Rust's `image_floor`.
-  `crates/binary-jolt-verifier/src/statement.rs:699` (`CheckedInputs::check_finish`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
   imageFloor : ∃ floor, frame.memoryLayout.remapped ramStart = .ok floor ∧
     floor ≤ imageStartOf frame.lowestAddress image
   /-- The padded image region ends inside RAM. Rust's `ImageOutsideRam` check passes.
-  `crates/binary-jolt-verifier/src/statement.rs:702` (`CheckedInputs::check_finish`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
   imageEnd : imageStartOf frame.lowestAddress image + 2 ^ logImageWordsOf image ≤
     2 ^ frame.logKRam
   /-- The source program agrees with the rows and the initial RAM. -/
@@ -189,8 +189,7 @@ def ProgramData (I : InstructionSet) (oracle : CommittedOracle I) (configuration
 exponent comes from the image. The static table exponent is one face bit over the longer face:
 the program table, or the image at four words per row. A committed key's exponents are checked
 by `ProgramIndex.Admitted`, so this asks nothing of a committed table.
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:116`
-(`RegistrationDescriptor::validate_metadata_restrictions`),
+`descriptor/domain.rs::RegistrationDescriptor::validate_metadata_restrictions`,
 `crates/binary-jolt-verifier/src/commitment.rs::StaticGeometry::log_rows` -/
 def ProgramData.Registered {I : InstructionSet} {oracle : CommittedOracle I}
     (r : Full.Epoch1.Registration) {frame : Frame} :
@@ -228,15 +227,14 @@ structure Instance (I : InstructionSet) (oracle : CommittedOracle I) (s : Shape)
     key.toProgramMetadata = frame.metadata ∧ key.extent.toNat = frame.extent
   /-- A committed key's lowest address is the memory layout's, the lower advice start.
   Rust's `LowestAddressMismatch` check passes.
-  `crates/binary-jolt-verifier/src/statement.rs:571`
-  (`CheckedInputs::check_public_memory_bounds`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_public_memory_bounds` -/
   keyLowestAddress : ∀ key, s.index = .committed key →
     key.lowestAddress.toNat = frame.memoryLayout.lowestAddress
   /-- A committed key's image starts at or above the RAM word of `RAM_START_ADDRESS`, so the
   public I/O and advice words lie below it. Rust's `ImageInsideIo` check passes. Read `floor`
   as Rust's `image_floor`, the remapped word index of `RAM_START_ADDRESS`.
   `crates/binary-jolt-verifier/src/statement.rs:683` (`image_floor`),
-  `crates/binary-jolt-verifier/src/statement.rs:699` (`CheckedInputs::check_finish`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
   keyAboveIo : ∀ key, s.index = .committed key →
     ∃ floor, frame.memoryLayout.remapped ramStart = .ok floor ∧ floor ≤ key.imageStart.toNat
   /-- The advice region starts at the remapped untrusted advice address and has its capacity. -/
@@ -247,17 +245,16 @@ structure Instance (I : InstructionSet) (oracle : CommittedOracle I) (s : Shape)
   /-- The statement fits the registration's statement caps. The public I/O words, with both
   control words, are at most the cap and `2^22`. The layout's untrusted advice size is at most
   the advice cap.
-  `crates/binary-jolt-verifier/src/admission/descriptor/production.rs:95`
-  (`RegistrationDescriptor::validate_statement_caps`),
-  `crates/binary-jolt-verifier/src/admission/bounds.rs:297` (`ContextBound::io_words`) -/
+  `descriptor/production.rs::RegistrationDescriptor::validate_statement_caps`,
+  `crates/binary-jolt-verifier/src/admission/bounds.rs::ContextBound::io_words` -/
   statementCaps : wordCount frame.inputs + wordCount frame.outputs + 2 ≤
       min s.registration.statementCaps.publicIoWordsMax (2 ^ 22) ∧
     frame.memoryLayout.maxUntrustedAdviceSize.toNat ≤ s.registration.statementCaps.adviceBytesMax
   /-- Under `ap` the final PC is not in the odd tail: its row lies below the extent. Rows at or
   past the extent sit at odd PCs under `ap`, so Rust's `FinalPcPastExtent` check rejects them.
   `FinalPcChecked` in the frame covers the other checks of `check_final_pc`.
-  `crates/binary-jolt-verifier/src/statement.rs:475` (`check_final_pc`),
-  `crates/binary-jolt-arith/src/bytecode/grid.rs:102` (`Grid::in_odd_tail`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::check_final_pc`,
+  `crates/binary-jolt-arith/src/bytecode/grid.rs::Grid::in_odd_tail` -/
   finalInText : s.configuration.ap = true →
     (frame.finalPc.toNat - frame.metadata.pcBase.toNat) / 4 < frame.extent
   /-- The public program, or the committed table. -/

@@ -27,8 +27,8 @@ Over $\mathbb{F}_{2^{128}}$ it equals $(1 + h) v_i + h v_{128+i}$.
 
 In Lean, `Fin.castAdd 128 i` is column $i$ and `Fin.natAdd 128 i` is column $128 + i$.
 
-The image batch folds in `crates/binary-jolt-verifier/src/whir/bridge.rs:12` (`slice_claims`).
-The advice batch folds in `crates/binary-jolt-verifier/src/advice/reduction.rs:218` (`finish`). -/
+The image batch folds in `crates/binary-jolt-verifier/src/whir/bridge.rs::slice_claims`.
+The advice batch folds in `crates/binary-jolt-verifier/src/advice/reduction.rs::finish`. -/
 def columnPartials (values : Fin 256 → F128) (h : F128) : Fin 128 → F128 :=
   fun i => values (Fin.castAdd 128 i) + h * (values (Fin.castAdd 128 i) + values (Fin.natAdd 128 i))
 

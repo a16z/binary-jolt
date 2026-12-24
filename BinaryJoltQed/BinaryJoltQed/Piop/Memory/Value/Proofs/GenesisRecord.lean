@@ -41,7 +41,7 @@ private theorem add_twice (a b : F128) : a + b + b = a := by
 /-- **The verifier combines the claims with the genesis term.** On `genesisView`, the two RAM
 claims that the first draw combines (`ramClaims`) are $\mathrm{RamVal} + g$ and
 $\mathrm{RamFinal} + g$, with $g$ = `genesis record`.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251`, `input_expression` -/
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression` -/
 theorem genesisView_ramClaims (record : R) :
     (fun index => (ramClaims config (projectInput (genesisView config view genesis) record)
       index).1) =

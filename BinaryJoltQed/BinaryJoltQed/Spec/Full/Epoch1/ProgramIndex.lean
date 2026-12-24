@@ -41,15 +41,15 @@ check: the families are the catalogue rows of `cfg`, each family bound is at mos
 records, the first row sits at a multiple of four, the instructions fit the table, the PCs do
 not wrap, the static table fits and the image exponent is between 2 and 26.
 
-`crates/binary-jolt-verifier/src/key.rs:192` (`ProgramMetadata`),
-`crates/binary-jolt-verifier/src/key.rs:221` (`ProgramMetadata::validate`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramMetadata`,
+`crates/binary-jolt-verifier/src/key.rs::ProgramMetadata::validate` -/
 abbrev ValidMetadata (cfg : Configuration) : Type := Full.ValidMetadata cfg
 
 /-- How the verifier knows the program: as public rows, or as a committed key. It is the
 full-statement type `Full.ProgramIndex`, which this module reuses. `ProgramIndex cfg` is indexed
 by the configuration, so a key always matches it. `Full.ProgramIndex.mode` gives its mode.
 
-`crates/binary-jolt-verifier/src/program.rs:268` (`Program`) -/
+`crates/binary-jolt-verifier/src/program.rs::Program` -/
 abbrev ProgramIndex (cfg : Configuration) : Type := Full.ProgramIndex cfg
 
 /-- The registration `r` accepts the program index.
@@ -58,8 +58,7 @@ The WHIR parameter set is supported, and the program mode is the registration's 
 committed key also has its table exponents in the registration's size masks. Read
 `p.Admitted r` for an index `p` over the configuration of `r`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:94`
-(`RegistrationDescriptor::validate_metadata_restrictions`) -/
+`descriptor/domain.rs::RegistrationDescriptor::validate_metadata_restrictions` -/
 def ProgramIndex.Admitted (r : Full.Epoch1.Registration) :
     ProgramIndex r.configuration → Prop
   | .publicProgram =>
@@ -83,9 +82,9 @@ from `lowestAddress + 8 i`, so the end rounds up to a whole word.
 Read `codeRamEnd lowest pcBase extent`. Rust subtracts with `checked_sub`, which is the `none`
 case here. Every instruction slot has four bytes, the stride `Stride::FULL`.
 
-`crates/binary-jolt-verifier/src/statement/code_end.rs:5` (`code_ram_end`),
-`crates/binary-jolt-arith/src/bytecode/grid.rs:141` (`Grid::code_bytes`),
-`crates/binary-jolt-isa/src/grid.rs:20` (`Stride::FULL`) -/
+`crates/binary-jolt-verifier/src/statement/code_end.rs::code_ram_end`,
+`crates/binary-jolt-arith/src/bytecode/grid.rs::Grid::code_bytes`,
+`crates/binary-jolt-isa/src/grid.rs::Stride::FULL` -/
 def codeRamEnd (lowest pcBase extent : ℕ) : Option ℕ :=
   if lowest ≤ pcBase then some ((pcBase - lowest + 4 * extent + 7) / 8) else none
 
@@ -103,13 +102,12 @@ statement, so the instance checks it. Rust also checks that the image starts abo
 I/O region and that the key's lowest address is the memory layout's. The statement fixes both,
 so the instance carries them: `Instance.keyAboveIo` and `Instance.keyLowestAddress`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:173`
-(`RegistrationDescriptor::validate_context`),
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-arith/src/layout.rs:450` (`Layout::check_domain`),
-`crates/binary-jolt-verifier/src/statement.rs:672` (`CheckedInputs::check_finish`),
-`crates/binary-jolt-verifier/src/format.rs:180` (`RecordBlock::read`),
-`crates/binary-jolt-verifier/src/key.rs:82` (`FamilyEntry::admit_records`) -/
+`descriptor/domain.rs::RegistrationDescriptor::validate_context`,
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-arith/src/layout.rs::Layout::check_domain`,
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish`,
+`crates/binary-jolt-verifier/src/format.rs::RecordBlock::read`,
+`crates/binary-jolt-verifier/src/key.rs::FamilyEntry::admit_records` -/
 structure KeyFits {cfg : Configuration} (key : ValidMetadata cfg) (logKRam logKBytecode : ℕ)
     (records : Full.Epoch1.RecordEntries) : Prop where
   /-- The key and the shape have the same program-table exponent. -/

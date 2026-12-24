@@ -4,8 +4,8 @@ import BinaryJoltQed.Piop.Binary.Proofs.CycleCover
 # The members' outputs from true tensor claims, family by family
 
 `MembersFromTensors` asks that true tensor claims of the cycle reduction give every member's
-outputs. Rust builds the tensor claims family by family in `family_claims`
-(`crates/binary-jolt-verifier/src/verifier/reduce.rs:72`). The port claims come from
+outputs. Rust builds the tensor claims family by family in
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims`. The port claims come from
 `PortClaims::new_fused` and join the Keccak and Xbigint claims (`PortClaims::join`). The crossing
 claims become the straddle group (`FamilyClaims::extend_straddles`).
 
@@ -63,7 +63,7 @@ theorem membersFromTensors_of_each {project : X → ConfiguredInput view sh}
 Why the premise is there. `silent` says the member's shape has no outputs. In today's port
 families only the first member of a family has outputs.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:337` (`family_checks`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::family_checks` -/
 theorem memberFromTensors_of_silent (project : X → ConfiguredInput view sh)
     (host : X → HostOutput shape shapes) (members : X → HostedMembers O shapes) (data : O.Data)
     (member : Fin shapes.length) (silent : (shapes.get member).outputCount = 0) :
@@ -82,7 +82,7 @@ variable {S : Type} (contracts : PortId → PortFamilyContract O S)
 blocks of the listed families, in list order. `portOwner ids k` names the family of the `k`-th
 port member, and is `none` past the last block.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470` (`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 def portOwner : List PortId → ℕ → Option PortId
   | [], _ => none
   | id :: rest, k =>
@@ -122,7 +122,7 @@ Why it is a named fact. Rust's record claims enter the cycle reduction through t
 binary and arithmetic groups of `family_claims`. `recordMembersFromTensors_of_records` proves it
 from each record kind's weight law, `RecordTensors.Reads`.
 
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:72` (`family_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` -/
 def RecordMembersFromTensors : Prop :=
   ∀ member : Fin (claimShapes preceding ++ portShapes contracts ids).length,
     member.val < preceding.length →
@@ -138,7 +138,7 @@ names. The fact covers the members of `id`'s block.
 Why it is a named fact. Rust turns a family's port endpoints into tensor claims in
 `PortClaims::new_fused`. Whether those claims fix the member's outputs depends on the family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:140` (`new_fused`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::new_fused` -/
 def FamilyMembersFromTensors (id : PortId) : Prop :=
   ∀ member : Fin (claimShapes preceding ++ portShapes contracts ids).length,
     preceding.length ≤ member.val →
@@ -187,7 +187,7 @@ Why it is a named fact. Rust appends the Keccak port claims to the Keccak record
 claims (`PortClaims::join`), and registers them once with `FamilyClaims::extend_keccak`. That
 the routed claims fix the Keccak port member's fields is not yet proved.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:106` (`extend_keccak`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak` -/
 abbrev KeccakMembersFromTensors (sponge : Bool) : Prop :=
   FamilyMembersFromTensors contracts ids preceding project host members data (.keccak sponge)
 
@@ -197,7 +197,7 @@ Why it is a named fact. Rust appends the Xbigint port claims to the advice and b
 (`PortClaims::join`), and registers them once with `FamilyClaims::extend_bigint`. That those
 claims fix the Xbigint port member's fields is not yet proved.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:86` (`extend_bigint`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_bigint` -/
 abbrev BigintMembersFromTensors (flavour : Fin 10) : Prop :=
   FamilyMembersFromTensors contracts ids preceding project host members data (.bigint flavour)
 
@@ -209,7 +209,7 @@ Why it is a named fact. Rust takes the crossing claims out of the port claims
 (`FamilyClaims::extend_straddles`). That those claims fix the crossing members' fields is not
 yet proved.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:144` (`extend_straddles`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_straddles` -/
 def CrossingMembersFromTensors (sponge : Bool) (flavour : Fin 10) : Prop :=
   ∀ id, id ≠ .keccak sponge → id ≠ .bigint flavour →
     FamilyMembersFromTensors contracts ids preceding project host members data id
@@ -217,7 +217,7 @@ def CrossingMembersFromTensors (sponge : Bool) (flavour : Fin 10) : Prop :=
 /-- **The two-family exit's members from true tensor claims.** The earlier record members, the
 Keccak family, the Xbigint family and the crossing families together give `MembersFromTensors`.
 
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:72` (`family_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` -/
 theorem membersFromTensors_two_family (sponge : Bool) (flavour : Fin 10)
     (records : RecordMembersFromTensors contracts ids preceding project host members data)
     (keccak : KeccakMembersFromTensors contracts ids preceding project host members data sponge)

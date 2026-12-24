@@ -67,7 +67,7 @@ the claim that the kept blocks' cell weights sum to the sent value plus the cons
 corrections. With no block kept, it checks that the sent value plus the constant is zero. In
 every case the check holds exactly when the sent value is the read's value on the cells.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:36` (in `link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims` -/
 theorem outputCheck_holds_iff {cycles columns : ℕ} (read : EarlyOutputRead cycles columns)
     (value : F128) (cells : Fin cycles → Fin columns → F128) :
     (outputCheck read value).Holds cells ↔ value = read.value cells := by
@@ -108,8 +108,8 @@ has the right length and every unopened output is minus its constant. `opened`: 
 tensor claim is true of the committed cells; the cycle reduction proves this. `columnsAreReads`:
 the model's record columns are what the reads compute from those cells.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:14` (`link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::finish_link`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims` -/
 theorem EarlyPartition.sentOutputsAreColumns_of_checks {cycles columns : ℕ}
     (P : EarlyPartition O) (data : O.Data) (point : Fin P.recordBits → F128)
     (reads : Fin P.wire → EarlyOutputRead cycles columns)

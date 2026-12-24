@@ -49,7 +49,7 @@ def pathCarryIn (path : List Bool) : ℕ → Bool
 /-- **The honest pointers of a family's records**: the cycle $\sigma(g)$ and the base
 $A_\pi(g)$ of each record, as numbers.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:485` (`PortFamily`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily` -/
 structure PortedRecords (O : OracleBundle) (recordBits ports : ℕ) where
   /-- The cycle pointer of each record. -/
   cycle : O.Data → Vertex recordBits → ℕ
@@ -58,7 +58,7 @@ structure PortedRecords (O : OracleBundle) (recordBits ports : ℕ) where
 
 /-- **The claims of the earlier stages** that the members' targets read.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:94` (`PortFamily::members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::members` -/
 structure PortedClaims (S : Type) where
   /-- The fold $\gamma_{0,P}$ of the virtual read view. -/
   virtualFold : S → F128
@@ -73,7 +73,7 @@ structure PortedClaims (S : Type) where
 
 /-- **The round degrees of the four members**, derived elsewhere from the column scopes.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:76` (`MemberPlan::degrees_for`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan::degrees_for` -/
 structure PortedDegrees (laneBits recordBits : ℕ) where
   /-- The access member's degrees. -/
   access : Fin (laneBits + recordBits) → ℕ
@@ -100,16 +100,15 @@ def generators (π : Fin ports) (words : ℕ) : List ℕ :=
 /-- **The unweighted padding read of digit `u` of a base value**: $1 + e_u(0)$, which is one
 when the digit is nonzero and zero otherwise. Rust weighs it by the digit's padding draw.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`AuxRead::add_padding`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::add_padding` -/
 def paddingRead (widths : List ℕ) (base u : ℕ) : F128 :=
   if digitOf widths base u = 0 then 0 else 1
 
 /-- **The padding read $G_\pi$ of a base value**: $\sum_u \beta''_u\,(1 + e_u(0))$, each digit's
 padding read weighed by its padding draw among the family's mirror draws `draws`.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`AuxRead::add_padding`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:514` (in
-`MirrorCertificate::new_with_tables`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::add_padding`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::new_with_tables` -/
 def weighedPadding (draws : Fin layouts.mirrorDraws → F128) (π : Fin ports) (base : ℕ) :
     F128 :=
   ∑ u, draws (layouts.paddingSlotOf π u) * paddingRead (layouts.baseWidths π) base u
@@ -119,7 +118,7 @@ end PortedLayouts
 /-- **The honest indicator columns of the records' pointers**: on record `g`, the column of
 value `v` of digit `u` is one when the pointer's digit `u` is `v`, and zero otherwise.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit` -/
 def PortedRecords.indicator {O : OracleBundle} {recordBits ports : ℕ}
     (records : PortedRecords O recordBits ports) (layouts : PortedLayouts ports) (data : O.Data)
     (pointer : PointerOf) (u : ℕ) (g : Vertex recordBits) (v : ℕ) : F128 :=
@@ -140,7 +139,7 @@ pointer. Another stage certifies the cycle pointer, and which one depends on the
 * A Keccak partition: the Keccak link stage builds the cycle pointer's certificate at the link
   point $r_3$ (`link/members.rs:178` to `:202`). Its `OneHot` record member reads the certified
   digits of the cycle layout, each with its mirror column. It also reads the cycle's padding
-  blocks, which enter with the record's two flag columns (`link/pointer.rs:407`, `mirror_terms`).
+  blocks, which enter with the record's two flag columns (`link/pointer.rs::mirror_terms`).
   It is weighted at the record point with target zero, so it binds every record row.
 * An Xbigint class: the family's cycle layout is the class's record pointer. The bigint record
   reduction certifies that pointer at $r_3$ with `PointerCertificate::bigint`, over the class's
@@ -153,22 +152,21 @@ pointer. Another stage certifies the cycle pointer, and which one depends on the
 development does not yet state these checks for a ported family, so the law is a premise of the
 honest specialization only.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:276` (`PortFamily::one_hot`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:247` (`cycle_certificate`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::one_hot`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::cycle_certificate`,
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:136` (its use),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178` to `:202` (the
 `OneHot` member),
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:383` (`port_family`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:138` to `:164` (in
-`BigintRecordReduction::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325` to `:334`
-(`BigintRecordCheck::expected_final_claim`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:14`
-(`PointerCertificate::bigint`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:108` (the cycle
-certificate of a straddle family),
-`crates/binary-jolt-verifier/src/stages/link/record.rs:315` (`RecordCheck::one_hot`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::port_family`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:138` to
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325` to
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim`,
+`bigint_record/terminal.rs::PointerCertificate::bigint`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:108` (the cycle certificate
+of a straddle family),
+`crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::one_hot`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit` -/
 def PortedRecords.Encodes {O : OracleBundle} {recordBits ports : ℕ}
     (records : PortedRecords O recordBits ports) (layouts : PortedLayouts ports)
     (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128) : Prop :=
@@ -183,9 +181,8 @@ law `AliasesShareLinearParts` says what they mean. `source f` is the selector of
 router link carries a class weight. Rust computes it once per batch and passes it to every
 family's read plan.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:745`
-(`port_schedule_with_links_cached`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped`,
+`batch/geometry.rs::port_schedule_with_links_cached` -/
 structure PortedPlan (recordBits flavours ports : ℕ) where
   /-- The reads of each base digit, the cycle endpoints and the padded ports. -/
   shape : EndpointShape ports
@@ -212,7 +209,7 @@ variable {recordBits flavours ports : ℕ} (plan : PortedPlan recordBits flavour
 /-- **Whether the family's selector is a live tile**: every flavour's selector is a public
 tile. Rust's selector is one choice for the whole family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:46` (`Selector`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::Selector` -/
 def tiled : Bool :=
   decide (∀ f, (plan.source f).isTile = true)
 
@@ -224,7 +221,7 @@ def cyclePlaces : List CyclePlace :=
 /-- **The sent fields of the family**: the groups of the candidate reads, in Rust's order. The
 word forms and the sent flags come from the lowering, and the cycle digits from the layouts.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 def groups (layouts : PortedLayouts ports) (words : Fin flavours → Fin ports → ℕ)
     (routes : Fin flavours → Fin ports → Bool) : List EndpointGroup :=
   groupCandidates plan.constantRead plan.aliasClass
@@ -257,8 +254,7 @@ def endpointConstant (endpoint : PortedEnd) (key : EndpointKey) : F128 :=
 
 /-- **A reader's value at the endpoint**: the field of the key's group plus the key's constant.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:548`
-(`endpoint_values_for_verifier`) -/
+`ports/endpoint.rs::endpoint_values_for_verifier` -/
 def read (endpoint : PortedEnd) (key : EndpointKey) : F128 :=
   readerValue (plan.groups layouts words routes)
     (plan.endpointConstant (laneBits := laneBits) layouts points endpoint) endpoint.fields key
@@ -278,8 +274,8 @@ column is the value of the same read on those columns (`digitValue`). On columns
 pointers, the columns are those of `Layouts.lean` (`ofLayouts_cycle_of_encodes` and its
 siblings).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:500` (`PortFamily::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new` -/
 def PortedGeometry.ofLayouts {O : OracleBundle} {S : Type}
     {laneBits recordBits flavours ports : ℕ} (layouts : PortedLayouts ports)
     (points : PortedPoints) (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128)

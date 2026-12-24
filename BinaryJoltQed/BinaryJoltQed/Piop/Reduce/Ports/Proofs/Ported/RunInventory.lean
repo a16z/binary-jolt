@@ -72,7 +72,7 @@ theorem cornerPartition_eq {c c' : Fin keccak.partitions.length}
 /-- **The corner of partition `sponge`**: the corner whose partition is `sponge`, if the
 partition is occupied. Read `sponge = true` as the sponge partition, `false` as the short one.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:537` (`Routing::partition`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::partition` -/
 def cornerOf (keccak : KeccakShape) (sponge : Bool) : Option (Fin keccak.partitions.length) :=
   (List.finRange keccak.partitions.length).find? fun c =>
     partitionSponge (cornerPartition keccak c) == sponge
@@ -122,8 +122,7 @@ its table `bigint flavour` and live count `live flavour`.
 
 How to read it. `corner data` is the Keccak records that `data` commits, by corner and rank.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:119`
-(`KeccakPortShape::records`) -/
+`keccak_port/record.rs::KeccakPortShape::records` -/
 def PortedTables.ofCorners (corner : O.Data → CornerRecords keccak entries)
     (bigint : (flavour : Fin 10) → O.Data → List (BigintPortRecord flavour))
     (live : Fin 10 → ℕ) : PortedTables O where
@@ -168,7 +167,7 @@ theorem PortedTables.ofCorners_exclusive (data : O.Data)
 crossing records of `base`. Every Keccak partition and Xbigint class takes its records from the
 run's tables (`PortedTables.ofCorners`).
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 def PortedTables.runInventory (base : PortInventory O) : PortInventory O :=
   (PortedTables.ofCorners corner bigint live).inventory base
 

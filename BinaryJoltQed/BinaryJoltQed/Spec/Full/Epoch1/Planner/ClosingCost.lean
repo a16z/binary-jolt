@@ -392,7 +392,7 @@ in units of `2^-128` bytes. `none` marks a pair without a row.
 
 Read `openingBytes[ρ - 1][t - 1]`. A script copied the table from Rust.
 
-`crates/binary-jolt-verifier/src/bitz/plan/tables.rs:131` (`OPENING_BYTES`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/tables.rs::OPENING_BYTES` -/
 def openingBytes : List (List (Option (ℕ × ℕ))) :=
   [openingRow1, openingRow2, openingRow3, openingRow4, openingRow5, openingRow6, openingRow7, openingRow8, openingRow9, openingRow10]
 
@@ -417,8 +417,8 @@ bytes, the table has an entry at `t = max(1, c - 8)`.
 
 Read the statement as a finite check over `c = i + 7` and `ρ = j + 1`. The kernel checks it.
 
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:118` (`closing`),
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:138` (`choose_rate`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::closing`,
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::choose_rate` -/
 theorem openingBytes_present :
     ((List.range 30).all fun i => (List.range 8).all fun j =>
       !decide (2 ^ (i + 7 + (j + 1)) / 8 ≤ 2 ^ 30) ||
@@ -434,8 +434,8 @@ Read `closingKey logCapacity rate`. It is the value of `PlannerParts.closing` th
 for `rate ≥ 1`, `logCapacity ≥ 7` and a pair with a table entry. Rust fails outside that
 domain. The model then gives the fallback that the module note describes, not 0.
 
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:118` (`closing`),
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:34` (`ExpectedBytes::add`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::closing`,
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::ExpectedBytes::add` -/
 def closingKey (logCapacity rate : ℕ) : ℕ :=
   openingUnits rate (max 1 (logCapacity - 8)) +
     (64 + 16 * (2 * (logCapacity - 7) + 128)) * 2 ^ 128

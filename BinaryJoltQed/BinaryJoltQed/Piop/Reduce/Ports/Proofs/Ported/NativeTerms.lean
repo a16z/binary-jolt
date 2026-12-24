@@ -66,8 +66,7 @@ Why each premise is there:
 * `laws`: each record member has the own-terminal law, such as
   `integerRecord_ownTerminalLaw`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem termsAgree_of_bytecode_host (trace : bundle.Data → BitTable admitted)
     (native : NativeConfiguration admitted) (occupancy : Occupancy) (points : Points admitted)
     (coefficients : Fin (17 + addedDraws native occupancy) → F128)

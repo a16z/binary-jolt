@@ -38,7 +38,7 @@ variable {O : OracleBundle} (R : RecordReduction O)
 
 /-- **On honest reads the mirror constant cancels**: the terminal claim is the weighted digit
 product plus the equality weight times the folded residual, since $c + c = 0$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 theorem terminalClaim_ofReads (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : Fin R.mirrorCount → F128) (point : Fin R.logRecords → F128)
     (values : Fin R.outputCount → F128) (weight equality : F128)
@@ -61,7 +61,7 @@ private theorem sum_range_eq_sum_fin (f : ℕ → F128) :
 
 /-- **Rust's membership weight is the extension of the record weights** at $\rho$: the coverage
 coefficient on the live mass, plus each tensor's weighted live mass.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 theorem membershipWeight_eq (draws : ClassDraws R)
     (membership : List (MembershipTensor R.logRecords)) (point : Fin R.logRecords → F128) :
     R.membershipWeight draws membership point =
@@ -121,8 +121,7 @@ The live mask replaces the live indicator in $\mathrm{res}$. The cap never cuts 
 
 Why the premise: the terminal reads the opened values, while the summand reads the committed
 tables. `ReadsHold` ties the two.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
-(`BigintRecordCheck::expected_final_claim`) -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
 theorem terminal_eq_eval_summand (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : ClassDraws R) (membership : List (MembershipTensor R.logRecords))
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128)
@@ -157,7 +156,7 @@ equality weight is linear and the residual is quadratic, which gives degree $3$.
 
 How to read it: this is the degree premise of the hosted record member, in the member's own
 bound `degree`. Binary's counterpart is `Integer.Bridge.record_degree`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:89` (`degrees_for`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::degrees_for` -/
 theorem degreeOf_summand_le (cycle : Fin R.logT → F128) (draws : ClassDraws R)
     (membership : List (MembershipTensor R.logRecords)) (data : O.Data)
     (coordinate : Fin R.logRecords) :
@@ -189,8 +188,7 @@ theorem member_summand (cycle : Fin R.logT → F128) (draws : ClassDraws R)
 `terminal_eq_eval_summand` with the degree cap removed by `member_summand`.
 
 Why the premise: `hReads` says the opened values are the honest folded reads at `point`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
-(`BigintRecordCheck::expected_final_claim`) -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
 theorem terminal_eq_eval_memberSummand (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : ClassDraws R) (membership : List (MembershipTensor R.logRecords))
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128)
@@ -202,7 +200,7 @@ theorem terminal_eq_eval_memberSummand (data : O.Data) (cycle : Fin R.logT → F
 
 /-- **The honest prover's values hold**: they are the honest folded reads, so the verifier's
 claims on them hold too.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:76` (`bigint_outputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_outputs` -/
 theorem readsHold_honestValues (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : Fin R.mirrorCount → F128) (point : Fin R.logRecords → F128) :
     R.ReadsHold data cycle draws point (R.honestValues data cycle draws point) ∧

@@ -12,7 +12,7 @@ output. It then states the exit theorem with the member fact asked only on linke
 ## What Rust does
 
 The port batch reads each family's fields from the host's member outputs
-(`with_port_members`, `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members`).
 So the packet the cycle reduction reads is always the one the host produced.
 
 ## Main statements
@@ -48,7 +48,7 @@ one `portOutput` extracts from the host output, at the packet's own draws.
 How to read it. `r.2.1` is the output pair of the run `r`: the packet `r.2.1.1` and the host
 output `r.2.1.2`. The statement holds for every transcript, passing or not.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470` (`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem portProtocol_linked {shape : NativeShape} (native : NativePart O shape)
     (nativeTargets : Fin shape.claimCount → F128) (statement : S) (d : O.Data)
     (tr : OracleTranscript (portProtocolSpec contracts ids shape (claimShapes preceding))) :
@@ -92,7 +92,7 @@ second is the port reduction's final check.
 Why each premise is there. They are those of `cyclesCoverExit_hosted`. `members` ranges over
 `LinkedExitOutput`, since the family facts are proved there.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 theorem cyclesCoverExit_hosted_linked (view : TableView admitted O) (sh : BatchShape admitted)
     (trace : O.Data → BitTable admitted) (native : NativeConfiguration admitted)
     (occupancy : Occupancy) (points : A → Points admitted)
@@ -139,8 +139,8 @@ output (`portProtocol_linked`). So the cycle reduction need only cover linked ou
 Why each premise is there. They are those of `checked_ported_through_opening_of_passing`, with
 `members` on linked outputs.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 theorem checked_ported_through_opening_of_linked {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p]
     {s : Choreo .oracle (.base O) O Unit Unit A p} {data : O.Data} {state : Prop}

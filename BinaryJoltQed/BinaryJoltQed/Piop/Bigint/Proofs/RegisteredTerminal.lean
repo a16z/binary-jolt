@@ -32,8 +32,7 @@ membership weight replaced by the extension at $\rho$ of the registered record w
 
 How to read it: `gather` holds the class's registration point and gather coefficients.
 `bitPoint` is the cycle's word-bit point, which Rust passes to `bigint_terminal`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
-(`BigintRecordCheck::expected_final_claim`) -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
 theorem terminal_registered (cycle : Fin R.logT → F128) (draws : ClassDraws R)
     (gather : GatherDraws R) (bitPoint : Fin wordBits → F128) (point : Fin R.logRecords → F128)
     (values : Fin R.outputCount → F128) :
@@ -46,8 +45,7 @@ theorem terminal_registered (cycle : Fin R.logT → F128) (draws : ClassDraws R)
 given honest opened values. This is `terminal_eq_eval_summand` for the registered tensors.
 
 Why the premise: `hReads` says the opened values are the honest folded reads at `point`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
-(`BigintRecordCheck::expected_final_claim`) -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
 theorem terminal_registered_eq_eval_summand (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : ClassDraws R) (gather : GatherDraws R) (bitPoint : Fin wordBits → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128)
@@ -61,8 +59,7 @@ given honest opened values. This is `terminal_eq_eval_memberSummand` for the reg
 tensors.
 
 Why the premise: `hReads` says the opened values are the honest folded reads at `point`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
-(`BigintRecordCheck::expected_final_claim`) -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
 theorem terminal_registered_eq_eval_memberSummand (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : ClassDraws R) (gather : GatherDraws R) (bitPoint : Fin wordBits → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128)

@@ -332,7 +332,7 @@ The split check fixes the opening's input target only when $s \ne 1$. The event 
 probability $1/|\mathbb{F}|$ over the round's uniform challenge. One more unit of loss charges it.
 
 The nonce stays at the round's degree. Rust's grinding table prices these rounds at degree 2.
-`crates/binary-jolt-keccak/src/schedule.rs:75`, `challenge_policy` -/
+`crates/binary-jolt-keccak/src/schedule.rs::challenge_policy` -/
 def Window.selectorLoss (window : Window) (index : ℕ) : ℕ :=
   match window.stage with
   | .keccakMiddle | .keccakInputs => if index + 1 = window.degrees.length then 1 else 0

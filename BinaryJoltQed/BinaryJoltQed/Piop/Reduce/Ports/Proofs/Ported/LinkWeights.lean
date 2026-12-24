@@ -53,8 +53,7 @@ at any mirror draws, reader `u` gives the value of cycle digit `u` at the member
 How to read it. The member's point is the last `recordBits` coordinates of the host's point.
 `fits` says the host's point covers the family's window.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:442` (in
-`FamilyPlan::index_openings`) -/
+`batch/geometry.rs::FamilyPlan::index_openings` -/
 def OpensLinkCycle : Prop :=
   ∀ (data : O.Data) (mirror : Fin descriptor.mirrorDraws → F128) {n : ℕ}
     (point : Fin n → F128), descriptor.laneBits + descriptor.recordBits ≤ n → ∀ chunk,
@@ -94,7 +93,7 @@ Why each premise is there:
 * `address`: `LinkAddr`'s own law. Its summand is not stated in this development yet.
 * `opens`: the reader law of `LinkWeights`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:111` (`link_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::link_members` -/
 theorem bigintClassLinks_readFields {address : LinkMember O S}
     (addressReads : descriptor.LinksReadFields [address])
     (opens : reads.OpensLinkCycle descriptor) :

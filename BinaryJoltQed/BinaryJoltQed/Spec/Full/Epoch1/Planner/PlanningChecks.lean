@@ -9,20 +9,20 @@ that Rust makes before it plans, and proves that today's instance passes them.
 
 Rust reaches the planner on two paths, both under `crates/binary-jolt-verifier/src/bitz/`.
 
-* Without Xbigint, `select_records` (`prepared.rs:308`) calls `plan_m` (`plan/mod.rs:162`) on
-  the M counts. `plan_m` rejects bigint counts, but its input has none. Then `plan`
-  (`plan/mod.rs:150`) runs `plan_selected` (`plan/mod.rs:271`). That checks the trace length,
-  the execution model, and builds the present classes with `present_for` (`plan/mod.rs:339`).
-* With Xbigint, `plan_bigint_with_frontier` (`plan/mod.rs:242`) checks the trace length and the
+* Without Xbigint, `prepared.rs::select_records` calls `plan/mod.rs::plan_m` on
+  the M counts. `plan_m` rejects bigint counts, but its input has none. Then `plan/mod.rs::plan`
+  runs `plan/mod.rs::plan_selected`. That checks the trace length, the execution model, and builds
+  the present classes with `plan/mod.rs::present_for`.
+* With Xbigint, `plan/mod.rs::plan_bigint_with_frontier` checks the trace length and the
   execution model. It builds the present M classes, then each present Xbigint class, whose count
   must be at most `2^logT`.
 
-The execution model check (`plan/version.rs:217`) first validates the version with `check`
-(`plan/version.rs:258`). That asks, among other constant checks, that the weights, the GKR
-constants and the row cap lie in supported ranges. Then it compares the version with the
-default of its kind. The model leaves both out. It assumes that the planner runs a frozen
-version, `BitzVersion::DEFAULT` or `BitzVersion::XBIGINT`, that passes the validation. No lemma
-here proves that.
+The execution model check (`plan/version.rs:217`) first validates the version with
+`plan/version.rs::check`. That asks, among other constant checks, that the weights, the GKR
+constants and the row cap lie in supported ranges. Then it compares the version with the default of
+its kind. The model leaves both out. It assumes that the planner runs a frozen version,
+`BitzVersion::DEFAULT` or `BitzVersion::XBIGINT`, that passes the validation. No lemma here proves
+that.
 
 The M check reads the counts of a valid capacity header. The M-only path does not ask whether
 each class is enabled. It relies on its caller to pass only enabled classes.
@@ -31,9 +31,9 @@ These are the checks before planning, a prefix of Rust's failures. The layout, t
 choice, the pricing and the pointer geometry can still fail later. `plannerAdmits` says nothing
 about those.
 
-A present M class passes `Present::new` (`plan/layout.rs:65`) when its capacity has a next power
-of two in `u64`, that is, when it is at most `2^63`. An Xbigint class passes `Present::bigint`
-(`plan/layout.rs:74`) always, since Rust draws it from `IntegerClass::BIGINT`.
+A present M class passes `plan/layout.rs::Present::new` when its capacity has a next power
+of two in `u64`, that is, when it is at most `2^63`. An Xbigint class passes
+`plan/layout.rs::Present::bigint` always, since Rust draws it from `IntegerClass::BIGINT`.
 
 ## Main definitions
 
@@ -55,7 +55,7 @@ each present M class. It fails with `Overflow` above `2^63`.
 
 Read `mCapacitiesFit entries`. An absent class has capacity 0 and passes.
 
-`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:65` (`Present::new`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/layout.rs::Present::new` -/
 def mCapacitiesFit (entries : Full.Epoch1.RecordEntries) : Bool :=
   (List.finRange 13).all fun opcode => decide (entries.capacityOf (.m opcode) ≤ 2 ^ 63)
 
@@ -64,7 +64,7 @@ def mCapacitiesFit (entries : Full.Epoch1.RecordEntries) : Bool :=
 
 Read `bigintWithinTrace logT entries`. The trace has `2^logT` cycles.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:242` (`plan_bigint_with_frontier`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_bigint_with_frontier` -/
 def bigintWithinTrace (logT : ℕ) (entries : Full.Epoch1.RecordEntries) : Bool :=
   (List.finRange 10).all fun flavour => decide (entries.capacityOf (.bigint flavour) ≤ 2 ^ logT)
 
@@ -76,9 +76,9 @@ Read `plannerAdmits cfg logT entries`. It is the value of `PlannerParts.admits` 
 The Xbigint check applies only when `cfg.xbigint` holds, since only that path reads Xbigint
 counts.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:329` (`check_trace_length`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:339` (`present_for`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:242` (`plan_bigint_with_frontier`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::check_trace_length`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::present_for`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_bigint_with_frontier` -/
 def plannerAdmits (cfg : Configuration) (logT : ℕ) (entries : Full.Epoch1.RecordEntries) : Bool :=
   decide (1 ≤ logT) && decide (logT ≤ Full.logTMax) && mCapacitiesFit entries &&
     (!cfg.xbigint || bigintWithinTrace logT entries)
@@ -116,7 +116,7 @@ its capacities are below `2^32`, and it has no Xbigint. It covers only configura
 Read `plannerAdmits_of_instance i`. The planner reads the reserved header, as in
 `PlannerPresenceLaw`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:150` (`plan`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan` -/
 theorem plannerAdmits_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     plannerAdmits core.configuration core.logT core.records.reserved = true := by
   have trace := trace_of_instance i

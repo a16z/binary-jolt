@@ -95,9 +95,9 @@ Why it is a law. The descriptor's readers and fields are parameters of its geome
 out the fields by the family's endpoint plan, and each reader names a field of that plan. This
 law says the two layouts match.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`), `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`
-(`PortClaims::new_fused`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`PortClaims::new_fused`)
+-/
 structure FieldsOpenColumns (descriptor : PortedDescriptor O S) : Prop where
   /-- Routed ports and padding flavours are active. -/
   shape : descriptor.SentShape

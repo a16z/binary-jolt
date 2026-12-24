@@ -36,8 +36,8 @@ The relations to the bit tables of the advice and the image are in
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:149`, `verify`.
-* `crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:285`, `with_advice_eval`.
-* `crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251`, `input_expression`.
+* `value/val_evaluation.rs::RamValEvaluation::with_advice_eval`, `with_advice_eval`.
+* `claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression`, `input_expression`.
 -/
 
 noncomputable section
@@ -56,7 +56,7 @@ program mode.
   Rust uses only after checking that its point is the point of the value batch.
 
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:154`, `verify`;
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`, `checked_ram_initial_image` -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::checked_ram_initial_image` -/
 inductive ImageSource (logKRam : ℕ) where
   /-- A public program, with its image words. -/
   | publicImage (words : Fin (2 ^ logKRam) → BitVec 64)
@@ -75,8 +75,8 @@ def ImageSource.valueAt {logKRam : ℕ} : ImageSource logKRam → (Fin logKRam �
 advice, plus the image evaluation. Rust adds the advice to the input evaluation
 (`with_advice_eval`), and the relation adds the image opening to that sum (`input_expression`).
 `advice` is `none` without advice and `some e` with it.
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:285`, `with_advice_eval`;
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251`, `input_expression` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs::with_advice_eval`;
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression` -/
 def genesisTerm (input : F128) (advice : Option F128) (image : F128) : F128 :=
   input + advice.getD 0 + image
 

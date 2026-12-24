@@ -34,8 +34,8 @@ open BinaryJoltQed.Piop.Ports (KeccakPortRecord)
 checks: the product of the two flags is zero on every row. The flags are bits by construction.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:206` (`link_members`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:63` (`input_terms`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:17` (`FLAG_BITS`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::input_terms`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::FLAG_BITS` -/
 def KeccakFlagsExclusive (record : KeccakPortRecord) : Prop :=
   ¬(record.flags[(0 : Fin 2)] = true ∧ record.flags[(1 : Fin 2)] = true)
 
@@ -46,8 +46,8 @@ A key's plan activates every flavour of each occupied partition (`keccakKeyCalls
 key this premise holds for every row. Only the port fixture's plan, built from its port
 bytecode, can leave a flavour out.
 
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:77` (`RamPortPlan::of_configuration`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::of_configuration`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::new` -/
 def KeccakFlagsCalled (called : Fin 2 → Bool) (record : KeccakPortRecord) : Prop :=
   ∀ f : Fin 2, record.flags[f] = true → called f = true
 

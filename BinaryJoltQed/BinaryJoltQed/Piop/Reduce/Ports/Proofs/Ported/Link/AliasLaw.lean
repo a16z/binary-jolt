@@ -47,8 +47,8 @@ How to read it. `headConstant π u cin cout` and `headClass π u cin cout` are R
 alias tests for the head entry of digit `u` of port `π` with carries `cin` and `cout`. Rust
 gives a head a class other than zero only on a one-bit digit: the set of entries it reads.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:89` (`Linear::support`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:155` (`Linear::alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::support`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::alias_index` -/
 structure HeadClassesRight : Prop where
   /-- A skipped head read has zero coefficients. -/
   skipped : ∀ π u cin cout, headConstant π u cin cout = true → ∀ lane v, 0 < v →
@@ -174,7 +174,7 @@ Why each premise is there:
 * `carries`: a carry read's tests read its addend as a digit value. The read plan's carries
   have one (`FamilyReadPlan.addend_lt_of_mem_carries`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 theorem aliasesShareLinearParts_of_classes (shape : EndpointShape ports)
     {places : List CyclePlace} {forms : ℕ} {flags : List ℕ} {cycleChunks : ℕ}
     (heads : layouts.HeadClassesRight points origin headConstant headClass)

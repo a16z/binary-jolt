@@ -105,7 +105,7 @@ summand sums to $e$ over the cube holds exactly when $e$ is the true advice eval
 (`adviceEvalAt`). The sum of $g$ over the cube is the sum of the two table products by definition
 of the multilinear extension.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:132`, `instance` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::instance` -/
 theorem adviceSummand_initial_iff (aRam : Fin config.logKRam → F128) (p : Fin 6 → F128)
     (e : F128) (data : config.Oracle.Data) :
     ((e, initialWords config), data) ∈
@@ -128,7 +128,7 @@ point $u$, the claim $c$ about the summand holds exactly when $c$ is `terminalVa
 at the true column values at the row part of $u$ (`columnAt`). The extension of a word lift at
 $u$ splits into the slot part and the row part of $u$, which gives the lane sum.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 theorem adviceSummand_terminal_iff (aRam : Fin config.logKRam → F128) (p : Fin 6 → F128)
     (c : F128) (fixed : FixedWords config 0) (data : config.Oracle.Data) :
     ((c, fixed), data) ∈ (adviceSummand config aRam p).language ![0, 1] 0 ↔
@@ -165,7 +165,7 @@ private def reportColumns (statement : InputStatement config R) (e : F128) :
 /-- **The advice batch after its evaluation message**: the Sum-check rounds from the claimed
 evaluation $e$, then the last stage, which reports the column partials. The batch is the
 message $e$ followed by this script, so a proof about one run of the batch reads its tail here.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 def afterEvaluation (statement : InputStatement config R) (e : F128) :
     Stage config.Oracle (OutputStatement config R)
       (FreeM.append (quadraticCodec.sumcheckProtocolSpec config.region.logWords) fun _ =>
@@ -310,7 +310,7 @@ along any execution of the advice reduction sum to at most $(1 + 2w)/2^{128}$: $
 the $w$ rounds and $1/q$ for the column point, with $q = 2^{128}$. An execution (a `Path`) is one
 sequence of prover messages and verifier challenges, so the bound holds for an adaptive prover.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem advice_path_error_le (logWords : ℕ) (path : Path (adviceProtocolSpec logWords)) :
     ∑ node ∈ challengeNodesOn oracleRoles (adviceProtocolSpec logWords) path,
         adviceRoundError logWords node
@@ -391,7 +391,7 @@ evaluation, and the partials are the true partials.
 
 The configuration is checked, so the region and the number of rounds are Rust's.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem advice_complete (checked : CheckedConfig) {R : Type}
     (carried : R → F128 → checked.Oracle.Data → Prop)
     (oracle : StatefulOracle unifSpec
@@ -415,8 +415,8 @@ replacing the true evaluation by $e$ costs at most these errors.
 
 The configuration is checked, so the region and the number of rounds are Rust's.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream`;
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream`;
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 theorem advice_round_by_round_sound (checked : CheckedConfig) {R : Type}
     (carried : R → F128 → checked.Oracle.Data → Prop) :
     (Choreo.oracleVerifier («protocol» checked.toConfig R)).rbrSoundness
@@ -430,7 +430,7 @@ the two languages with an empty auxiliary witness. The advice table is attached 
 oracle data, so there is nothing left to extract, and this is no stronger than round-by-round
 soundness.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem advice_knowledge_sound (checked : CheckedConfig) {R : Type}
     (carried : R → F128 → checked.Oracle.Data → Prop) :
     (Choreo.oracleVerifier («protocol» checked.toConfig R)).rbrKnowledgeSoundness

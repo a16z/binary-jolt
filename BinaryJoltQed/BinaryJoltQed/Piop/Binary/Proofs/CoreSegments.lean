@@ -54,7 +54,7 @@ the core table is a bit. The epoch-1 tables meet it with no condition
 under `HostTableBoolean`. `hHigh` says every high increment is a bit: with the GF family, the
 register words read the high halves of earlier pair writes. The other premises are those of
 `checked_columnZbcSegment`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 theorem checked_coreZbcSegment
     (family : PlacedBinaryFamily O table admitted.logT false)
@@ -133,7 +133,7 @@ How to read it: this is `checked_columnGfSegment` with the base view
 
 Why the premises: `hCells` and `hHigh` replace `hTrace`, as for Zbc. The other premises are those of
 `checked_columnGfSegment`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 theorem checked_coreGfSegment
     (family : PlacedBinaryFamily O table admitted.logT true)

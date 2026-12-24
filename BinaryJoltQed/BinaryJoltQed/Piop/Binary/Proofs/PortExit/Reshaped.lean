@@ -227,9 +227,8 @@ Why each premise is there. `memory` and `keeps` are the memory segment, as in
 with `a`. `port` is the port reduction's certificate at `a`, for an output that passes the memory
 test. A per-output exit such as `portChecked_of_committed_tables` gives it.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:52`
-(`PortBatchInputs::new`), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:121`
-(in `verify`) -/
+`batch/pipeline.rs::PortBatchInputs::new`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem holds_checked_of_reshaped_ports (link : host.CycleJoin stage)
     (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)

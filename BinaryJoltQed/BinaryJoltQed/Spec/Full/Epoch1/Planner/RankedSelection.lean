@@ -35,7 +35,7 @@ variable {K : Type} [LinearOrder K]
 /-- **One candidate of the select loop, with a score of any ordered type.** This is
 `candidateScore`, with the price given apart from the parts.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:535` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def candidateScoreBy (parts : PlannerParts) (price : Bool → ScheduleRequest → ℕ → List ℕ → Option K)
     (xbigint : Bool) (req : ScheduleRequest) (rMax : ℕ) (rows : List ℕ) : Option (Option K) :=
   if (terminalColumnLog req.logN rows).isNone || auxAborts req.logN rows then none
@@ -45,7 +45,7 @@ def candidateScoreBy (parts : PlannerParts) (price : Bool → ScheduleRequest �
 /-- **Keep the better of the current best and a candidate.** A candidate replaces the best only
 with a strictly smaller score.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:595` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def keepBetterBy (rMax : ℕ) (prime : _root_.BinaryJoltQed.Full.PrimeSource) (rows : List ℕ)
     (score : K) : Option (K × ScheduleChoice) → Option (K × ScheduleChoice)
   | some (least, choice) =>
@@ -80,7 +80,7 @@ score.
 Read `selectScheduleBy parts price xbigint req`. The outer `none` aborts the plan. `some none`
 means that no schedule meets the caps.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:498` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def selectScheduleBy (parts : PlannerParts)
     (price : Bool → ScheduleRequest → ℕ → List ℕ → Option K) (xbigint : Bool)
     (req : ScheduleRequest) : Option (Option ScheduleChoice) :=

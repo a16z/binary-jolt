@@ -57,8 +57,7 @@ each record's cycle is one, the value the trace gives at a cycle with a call. Th
 the premise `odd` of `PortRecord.keepsProtected_of_portsKeepProtected`.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:164` (`LinkCount`),
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:14`
-(`check_port_advice_coverage`) -/
+`ports/coverage.rs::check_port_advice_coverage` -/
 theorem odd_of_countMember {M R : Type} [Ring M] [CharP M 2] [Nontrivial M] (cycle : R → ℕ)
     {records : List R}
     (count : ∀ record ∈ records,

@@ -65,7 +65,7 @@ inductive Member
 * `bigint` is `bigintSet`. Its reference semantics is the Lean clause `Bigint.execute` in Sail's
   monad. It uses Sail's physical `read_ram` and `write_ram`, without PMP, PMA or MMIO checks.
 
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 def Member.set : Member → InstructionSet
   | .base => rv64im
   | .zbc => zbcSet
@@ -76,7 +76,7 @@ def Member.set : Member → InstructionSet
 /-- Whether the configuration has the member's extension. The base set is in every
 configuration. Each other member has its own flag: `zbc`, `xgf128`, `xkeccak` or `xbigint`.
 The M flag gates single base instructions, through `rv64im.Enabled`.
-`crates/binary-jolt-arith/src/configuration.rs:24` (`Configuration`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Configuration` -/
 def Member.present (cfg : Configuration) : Member → Bool
   | .base => true
   | .zbc => cfg.zbc
@@ -97,7 +97,7 @@ whose flag is off contributes no instruction and decodes no word (`not_decodes_o
 The reference semantics differ by member, as `Member.set` lists. Sail runs the base set and Zbc
 itself. Xgf128, Xkeccak and Xbigint run Lean clauses in Sail's monad, since Sail has no model of
 them. The Xkeccak and Xbigint clauses access RAM without PMP, PMA or MMIO checks.
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 abbrev fullSet (cfg : Configuration) : InstructionSet :=
   InstructionSet.union fun m : PresentMember cfg => m.1.set
 
@@ -113,7 +113,7 @@ theorem Member.set_lawful : (m : Member) → m.set.Lawful
 
 /-- A word decodes in at most one member. If it decodes in members `m` and `m'`, they are the
 same member. `InstructionSet/Full/Disjoint.lean` proves this for each pair.
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 theorem Member.decodes_apart {bits : BitVec 32} {m m' : Member} {i : m.set.Instr}
     {j : m'.set.Instr} (first : m.set.Decodes bits i) (second : m'.set.Decodes bits j) :
     m = m' := by
@@ -161,7 +161,7 @@ lists no instruction of `m`, by the type of its instructions.
 
 Why `decodes` is a premise: decoding is disjoint across members (`Member.decodes_apart`). So
 the word decodes in no present member either.
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 theorem not_decodes_of_absent {cfg : Configuration} {m : Member} (absent : m.present cfg = false)
     {bits : BitVec 32} {j : m.set.Instr} (decodes : m.set.Decodes bits j)
     (i : (fullSet cfg).Instr) : ¬(fullSet cfg).Decodes bits i := by
@@ -174,7 +174,7 @@ theorem not_decodes_of_absent {cfg : Configuration} {m : Member} (absent : m.pre
 
 /-- The configuration has none of Zbc, Xgf128, Xkeccak and Xbigint. M and Zicclsm are free.
 These are masks 0 to 3, today's configurations.
-`crates/binary-jolt-arith/src/configuration.rs:24` (`Configuration`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Configuration` -/
 def BaseConfiguration (cfg : Configuration) : Prop :=
   cfg.zbc = false ∧ cfg.xgf128 = false ∧ cfg.xkeccak = false ∧ cfg.xbigint = false
 

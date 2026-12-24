@@ -30,7 +30,7 @@ variable {O : OracleBundle} {X Y : Type}
 
 /-- **The protocol of one tick** of two optional layers: the merged tick when both are present,
 the lone layer when one is, and nothing when neither is.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:298` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains` -/
 def tickSpecOf : Option (Layer O X) → Option (SplitLayer O Y) → OracleProtocolSpec
   | some u, some v => mergedTickSpec u v.layer v.split
   | some u, none => u.aloneSpec
@@ -108,7 +108,7 @@ theorem mergedAlignedSpecRev_append (p : ℕ → OracleProtocolSpec) :
 /-- **The chain of two streams with merged ticks, tick by tick.** Let the longer stream have `n`
 layers, and let tick `n - 1 - j` of `p` be the tick of the layers `j` from the end of both
 streams. Then the chain followed by `q` is the repetition of `p` followed by `q`.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks` -/
 theorem mergedChainsSpec_append (a : LayerStream O X) (b : SplitStream O Y) {n : ℕ}
     (len : max a.layers.length b.layers.length = n) (p : ℕ → OracleProtocolSpec)
     (q : OracleProtocolSpec)

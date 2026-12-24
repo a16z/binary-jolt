@@ -81,7 +81,7 @@ theorem toPoly_product (a b : Rv64i.Word) :
 /-- **The field product of two words is their carry-less product.** Read the words as field
 elements through the polynomial basis. Their field product is the reading of the carry-less
 product, since its degree is at most 126 and the field never reduces it.
-`crates/binary-jolt-isa/src/binary_multiply.rs:49` (`carryless_product`) -/
+`crates/binary-jolt-isa/src/binary_multiply.rs::carryless_product` -/
 theorem ofBitVec_product (a b : Rv64i.Word) :
     ofBitVec (Full.Zbc.product a b) = ofBitVec (a.setWidth 128) * ofBitVec (b.setWidth 128) := by
   apply eq_of_toQuot_eq

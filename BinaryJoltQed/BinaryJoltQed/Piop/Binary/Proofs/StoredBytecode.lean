@@ -55,8 +55,8 @@ join's points.
 Why it holds: the batch's output keeps the draws and the reads, so they are functions of `w`.
 Rust's hosted batch appends each member's outputs to the transcript and defers them to the
 openings. The hosted output language asks each to be the member's output at its point.
-`crates/binary-jolt-verifier/src/stages/hosted.rs:591` (`append_outputs`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def BinaryHost.BytecodeBatch.RecordReadsSplit (Rest : host.Output → O.Data → Prop)
     (sigma : host.Output → Fin view.logRecords → F128) (lambdas : host.Output → Fin 5 → F128)
     (draws : (w : host.Output) → Fin (view.records digits writes (host.endpoint (batch.report w).1)
@@ -98,9 +98,8 @@ term, and the word read.
 Why the premises: `hPlaced` gives a positive capacity. `hRounds` says the view's record
 dimension is $\lceil \log_2 B \rceil$, the length that Rust's `RecordPieces::new` accepts.
 The view fixes its record dimension, so this premise stays.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:90` (`BinaryRecordShape::read_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:38`
-(`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem done_iff_readClaimsHold
     (hSplit : batch.RecordReadsSplit Rest sigma lambdas draws point values)
     (hPlaced : Full.Epoch1.binaryRectsOf placement view.logT logKRam logKBytecode entries gf =

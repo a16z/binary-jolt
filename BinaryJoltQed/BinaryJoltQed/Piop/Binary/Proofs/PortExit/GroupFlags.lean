@@ -70,8 +70,8 @@ Why it is a named statement. Lean's early partition takes its columns as an inpu
 `GroupFlags` member's sum is $\sum_x p \cdot \mathrm{eq}(r, x) \cdot Fl_1(x) \cdot Fl_0(x)$
 over these columns. With this statement that sum is `keccakGroupFlagsSum` of the corner table.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:206` (in `members`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:17` (`FLAG_BITS`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::members`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::FLAG_BITS` -/
 def FlagColumnsMatch (P : EarlyPartition O) (corner : O.Data → CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) : Prop :=
   ∃ bits : P.recordBits = cornerLog keccak c, ∀ data f x,

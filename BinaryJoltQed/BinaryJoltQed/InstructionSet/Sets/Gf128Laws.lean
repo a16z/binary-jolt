@@ -132,7 +132,7 @@ end Gf128Set
 /-- A word encodes an Xgf128 instruction exactly when it is that instruction's encoding
 `Instr.encode`. A later union of instruction sets uses this to show that the words of two
 sets are disjoint.
-`crates/binary-jolt-isa/src/binary_multiply.rs:20` (`BinaryMultiply::from_key`) -/
+`crates/binary-jolt-isa/src/binary_multiply.rs::BinaryMultiply::from_key` -/
 theorem gf128Set_decodes_iff (bits : BitVec 32) (i : Instr) :
     gf128Set.Decodes bits i ↔ bits = i.encode :=
   Ext.Gf128.decode_eq_some_iff
@@ -140,7 +140,7 @@ theorem gf128Set_decodes_iff (bits : BitVec 32) (i : Instr) :
 /-- **The Xgf128 instruction set satisfies the laws of an instruction set.** Decoding is unique.
 Lowering accepts exactly the configurations with Xgf128 and sets no `Exit`. One machine step is
 one retiring Sail step along the execute clause, with agreeing states.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:305` (`Bytecode::family_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::family_row` -/
 theorem gf128Set_lawful : gf128Set.Lawful := by
   constructor
   · intro bits i j first second

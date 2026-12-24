@@ -17,14 +17,14 @@ which must equal the sent weight $w_c = W_c(r_3)$.
 Here $E(g) = \mathrm{eq}(r_{{\rm link},c}, g)$ is the equality column at the class link's record
 point. $\mathrm{live}$ is the class's public tile. $\Phi_{r_3,u}$ reads digit $u$ of the cycle
 pointer at the link cycle point $r_3$
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:137`,
-`plan_link_weights`). Every coefficient is one
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:127`, `link_weights`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_weights`). Every
+coefficient is one
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::link_weights`).
 
 The member uses no lane coordinate, so its window is the record coordinates. Its one product has
 two factors before the cycle digits, so each round has degree two plus the number of cycle digits
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713`, `Builder::finish`;
-`crates/binary-jolt-verifier/src/stages/link/record.rs:488`, `RecordCheck::scoped_degrees`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish`;
+`crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::scoped_degrees`).
 
 ## How the Lean reads it
 
@@ -65,7 +65,7 @@ tile. `cycle data u g` is digit `u` of record `g`'s cycle pointer, read at $r_3$
 `cycleValue endpoint u` is that digit's reader at the family's endpoint. `weight` is the sent
 weight $w_c$, the member's target.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:137` (`plan_link_weights`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_weights` -/
 structure ClassLinkReads (O : OracleBundle) (S : Type) (recordBits : ℕ) where
   /-- The number of digits of the cycle pointer. -/
   cycleChunks : ℕ
@@ -83,7 +83,7 @@ structure ClassLinkReads (O : OracleBundle) (S : Type) (recordBits : ℕ) where
 /-- **The round degree of `LinkWeights`**: the equality column, the tile, and one factor per
 cycle digit.
 
-`crates/binary-jolt-verifier/src/stages/link/record.rs:494` (in `RecordCheck::scoped_degrees`) -/
+`crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::scoped_degrees` -/
 def linkWeightsDegree (cycleChunks : ℕ) : ℕ :=
   cycleChunks + 2
 
@@ -94,8 +94,7 @@ variable {recordBits : ℕ} (reads : ClassLinkReads O S recordBits)
 /-- **The summand of `LinkWeights`**: $E(g)\,\mathrm{live}(g)\,\prod_u \Phi_{r_3,u}(g)$, over
 the record coordinates.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:155` (in
-`plan_link_weights`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_weights` -/
 def summand (statement : S) (data : O.Data) : MvPolynomial (Fin recordBits) F128 :=
   equalityPolynomial (reads.linkPoint statement) * recordColumn reads.tile *
     ∏ chunk, recordColumn (reads.cycle data chunk)
@@ -103,8 +102,7 @@ def summand (statement : S) (data : O.Data) : MvPolynomial (Fin recordBits) F128
 /-- **The terminal of `LinkWeights`**: the equality column and the tile at the member's point,
 times the endpoint's cycle digit readers. The family's first member has index `first`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:442` (in
-`FamilyPlan::index_openings`) -/
+`batch/geometry.rs::FamilyPlan::index_openings` -/
 def terminal (statement : S) (first : ℕ) (view : HostView recordBits 0) : F128 :=
   eval view.windowPoint (equalityPolynomial (reads.linkPoint statement)) *
     eval view.windowPoint (recordColumn reads.tile) *
@@ -129,7 +127,7 @@ theorem degreeOf_linkWeightsSummand_le {recordBits : ℕ} (reads : ClassLinkRead
 round of degree `linkWeightsDegree`. Its target is the sent weight $w_c$. It sends no fields and
 reads the family's endpoint at the first member index.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:127` (`link_weights`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::link_weights` -/
 def linkWeightsMember {recordBits : ℕ} (reads : ClassLinkReads O S recordBits) :
     LinkMember O S where
   windowLength := recordBits
@@ -144,7 +142,7 @@ def linkWeightsMember {recordBits : ℕ} (reads : ClassLinkReads O S recordBits)
 
 /-- **The ledger charges `LinkWeights` its round degree on every record round.**
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:76` (`MemberPlan::degrees_for`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan::degrees_for` -/
 theorem linkDegrees_linkWeightsMember {recordBits : ℕ} (reads : ClassLinkReads O S recordBits) :
     linkDegrees [linkWeightsMember reads] =
       [List.replicate recordBits (linkWeightsDegree reads.cycleChunks)] := by
@@ -153,7 +151,7 @@ theorem linkDegrees_linkWeightsMember {recordBits : ℕ} (reads : ClassLinkReads
 /-- **An Xbigint class's link members**: `LinkAddr`, then the `LinkWeights` member of `reads`.
 `bigintAddressLinks` calls it with the `LinkAddr` member of `Link/Address.lean`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:111` (`link_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::link_members` -/
 def bigintClassLinks {recordBits : ℕ} (address : LinkMember O S)
     (reads : ClassLinkReads O S recordBits) : List (LinkMember O S) :=
   bigintLinks address (linkWeightsMember reads)

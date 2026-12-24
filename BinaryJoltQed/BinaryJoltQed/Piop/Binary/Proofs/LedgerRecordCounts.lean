@@ -17,13 +17,12 @@ the record reduction that the binary component runs (`BinaryView.records`).
 The packed high read is a claim on the family's committed word cells at the record endpoint. Its
 value is the endpoint's high value. It is not the count. The count $C$ and its coefficient
 $\beta$ enter only the input target $\beta C$, with the write term for Xgf128.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:150` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:164` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:186` (`ProductClaims::finish`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::ProductClaims::finish`
 
 Both rest on two facts about any record reduction with a stored pointer: its draw length
 (`drawCount_eq_coordinates`) and its read count (`readCount_add_one`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 
 namespace BinaryJoltQed.Piop.Binary
@@ -59,7 +58,7 @@ theorem storedRecordGroups_coordinates (product : Product) (dims : ProductShape)
 How to read the premises: the reduction's sources, count coefficient and write coefficient are
 the product's $k$ record coefficients. Its record dimension is $m$ and its pointer has $d$
 digits. The mirror draws are then $2d$ on both sides.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem drawCount_eq_coordinates (R : RecordReduction O) (product : Product) (dims : ProductShape)
     (hSources : R.sources.length + 1 + R.writeCount = product.recordCoefficients)
     (hRecords : R.logRecords = dims.recordBits) (hDigits : R.digitCount = dims.digits) :
@@ -74,8 +73,7 @@ $d$ direct, $d$ mirrored and one padding read, and with the write term $d + 1$ m
 
 How to read the premises: the reduction has the write term exactly for the Xgf128 product, and
 its pointer has $d$ digits.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:509`
-(`BinaryRecordShape::output_count`) -/
+`binary/descriptor.rs::BinaryRecordShape::output_count` -/
 theorem readCount_add_one (R : RecordReduction O) (product : Product) (dims : ProductShape)
     (hWrites : R.writes = decide (product = .gf)) (hDigits : R.digitCount = dims.digits) :
     R.readCount + 1 = dims.storedOutputs product := by

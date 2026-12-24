@@ -60,7 +60,7 @@ open BinaryJoltQed.Piop.Ledger.Full (KeccakShape)
 /-- **A routed port of a Keccak partition has words.** A port has an output view only when it
 is written, and every written Keccak port holds at least one word.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:77` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 theorem keccakRoutes_words_pos (sponge : Bool) :
     ∀ f π, keccakRoutes sponge keccakKeyCalls f π = true →
       0 < keccakWords sponge keccakKeyCalls f π := by
@@ -69,7 +69,7 @@ theorem keccakRoutes_words_pos (sponge : Bool) :
 /-- **A routed port of an Xbigint class has words.** Only the result port is written, and it
 holds four words.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:77` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 theorem bigintRoutes_words_pos (flavour : Fin 10) :
     ∀ f π, bigintRoutes flavour f π = true → 0 < bigintWords flavour f π := by
   revert flavour
@@ -78,7 +78,7 @@ theorem bigintRoutes_words_pos (flavour : Fin 10) :
 /-- **A Keccak partition whose key calls both flavours writes.** Some called flavour has a
 written port with words, so the plan lists the value endpoint. It holds by computation.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`writes`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::writes` -/
 theorem keccakKey_lowersWrites (sponge : Bool) :
     Reduce.Ports.Ported.lowersWrites (keccakWords sponge keccakKeyCalls)
       (keccakRoutes sponge keccakKeyCalls) = true := by
@@ -122,9 +122,9 @@ Why each new premise is there:
 
 The other premises read as in `portChecked_of_keccak_bigint`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:178` (in `link_shape`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape` -/
 theorem portChecked_of_read_plans (inventory : PortInventory O)
     (claims : PortedClaims inventory.providerCount) (data : O.Data) (statement : S)
     {admitted : Verifier.Admitted} (trace : O.Data → BitTable admitted)

@@ -77,7 +77,7 @@ How to read it: `cfg` is the configuration, which decides each program row's pai
 
 Why the high increment is here: the reflected words read the register state with the high
 halves of pair writes. Rust fixes it in `memory.value` (`TraceSources.HighAsRust`).
-`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs:167` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::output_expression` -/
 structure PairContext {F : Type} [Field F] [CharP F 2] (ctx : EvalContext F) where
   /-- The configuration, which fixes each row's pair bit. -/
   cfg : Bytecode.Configuration
@@ -105,8 +105,8 @@ words `reflectedRead` on $6 + t$ variables, bit part first. Every other opening 
 
 How to read it: `B` is the committed row, as in the catalogue. The opening points are those of
 Rust: the tag at $r_4$, the high words at $(p, r_3)$.
-`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:135` (`BytecodeConsumer::row_value`),
-`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs:167` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeConsumer::row_value`,
+`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::output_expression` -/
 def VirtualPolynomial.pairTable : VirtualPolynomial → Option (BooleanTable F)
   | .tag => some (ofOne ctx.logT (pairTag pc.cfg ctx.widths B ctx.pub))
   | .rs1HiValue => some (ofTwo 6 ctx.logT (reflectedRead pc.cfg ctx.widths B ctx.pub pc.high 0))
@@ -152,7 +152,7 @@ variable (ctx : EvalContext F128) (readBits : Memory.Read.ReadBits (readConfigOf
 Why the premise is there: the read batch takes its tag as a parameter
 (`Memory.Read.PairReads.tag`). Rust's bytecode read checks the `Tag` opening against the
 catalogue's reading, the fetched pair bit.
-`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:135` (`BytecodeConsumer::row_value`) -/
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeConsumer::row_value` -/
 theorem tag_eq_pairTag_of_reading {tag : Fin (2 ^ ctx.logT) → F128}
     (hTag : VirtualPolynomial.pairTable ctx (Memory.Read.readFieldTable readBits) pc .tag =
       some (ofOne ctx.logT tag)) :
@@ -166,7 +166,7 @@ the tag table that the catalogue reads for `Tag`. Its true values of `Rs1Hi`, `R
 
 Why each premise is there: `hTag` says the tag table is the catalogue's reading, which Rust's
 bytecode read checks. The high increment is the pair context's.
-`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs:167` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::output_expression` -/
 theorem trueHighReads_of_tagReading {tag : Fin (2 ^ ctx.logT) → F128}
     (hTag : VirtualPolynomial.pairTable ctx (Memory.Read.readFieldTable readBits) pc .tag =
       some (ofOne ctx.logT tag))

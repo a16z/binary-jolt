@@ -8,16 +8,17 @@ For `withPlanner mirrors parts.toParts` it does not hold for every choice of the
 when the prime choice aborts at every row cap, the planner returns no plan on any header with a
 reserved record (`not_plannerPresenceLaw_of_primeAborts`). Rust agrees with that reading: its
 verifier runs the planner on the reserved header and rejects the header when the planner fails
-(`crates/binary-jolt-verifier/src/admission/descriptor/joint.rs:190`, `joint_shape`). No check
+(`crates/binary-jolt-verifier/src/admission/descriptor/joint.rs::joint_shape`). No check
 before the planner makes it succeed.
 
 The planner fails at three places on the per-class path, before its shared fallback.
 
 * Rust's checks before planning. Today's instance passes them (`plannerAdmits_of_instance`).
-* The layout bound `log_N ≤ 36` (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:376`,
-  `LayoutTooLarge`). Today's instance passes it (`slotSpanLogBits_le_of_instance`): its M classes
-  reserve at most `2^27` records, of at most 320 logical bits each.
-* The schedule search and the level check (`mod.rs:412`, `NoSchedule`), with the shared fallback
+* The layout bound `log_N ≤ 36`
+  (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::LayoutTooLarge`). Today's instance passes it
+  (`slotSpanLogBits_le_of_instance`): its M classes reserve at most `2^27` records, of at most 320
+  logical bits each.
+* The schedule search and the level check (`mod.rs::NoSchedule`), with the shared fallback
   (`mod.rs:284`). These read the prime choice and the price, which `TabledParts` leaves abstract.
 
 So the law follows from the search alone. `ScheduleSearchPlans` states that the search ends in a
@@ -70,7 +71,7 @@ record.** The per-class search selects nothing, and so does the shared search.
 
 Read `plannerPlan_ne_of_primeAborts abort reserved plan`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:271` (`plan_selected`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected` -/
 theorem plannerPlan_ne_of_primeAborts {parts : PlannerParts}
     (abort : ∀ xbigint req rMax, parts.prime xbigint req rMax = none) {cfg : Configuration}
     {logT : ℕ} {entries : Full.Epoch1.RecordEntries}
@@ -189,8 +190,8 @@ most 320 logical bits, and there is no Xbigint record.
 
 Read `slotSpanLogBits_le_of_instance i`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:376` (`plan_present_with`, `LayoutTooLarge`),
-`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs:15` (`MAX_M_RECORDS`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` (`LayoutTooLarge`),
+`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs::MAX_M_RECORDS` -/
 theorem slotSpanLogBits_le_of_instance {core : Spec.Epoch1.Shape}
     (i : Spec.Epoch1.Instance core) :
     slotSpanLogBits core.records.reserved ≤ _root_.BinaryJoltQed.Full.bitzLogNMax := by
@@ -220,9 +221,9 @@ gives a plan.
 Read `SearchPlans parts cfg logT entries`. It is the part of `plannerPlan` after Rust's checks
 before planning and after the layout bound.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:271` (`plan_selected`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:441` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def SearchPlans (parts : PlannerParts) (cfg : Configuration) (logT : ℕ)
     (entries : Full.Epoch1.RecordEntries) : Prop :=
   match selectSchedule parts cfg.xbigint (perClassRequest entries) with
@@ -242,10 +243,9 @@ Read `ScheduleSearchPlans parts`. No Rust check enforces it: Rust runs the searc
 and rejects the header with `NoSchedule` when it fails. The registration bounds the M records by
 `MAX_M_RECORDS`, which fits the layout and does not bound the search.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:498` (`ScheduleRequest::select`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:412` (`plan_present_with`, `NoSchedule`),
-`crates/binary-jolt-verifier/src/admission/descriptor/joint.rs:190`
-(`RegistrationDescriptor::joint_shape`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` (`NoSchedule`),
+`descriptor/joint.rs::RegistrationDescriptor::joint_shape` -/
 def ScheduleSearchPlans (parts : TabledParts) : Prop :=
   ∀ core : Spec.Epoch1.Shape, Spec.Epoch1.Instance core →
     Full.Epoch1.integerReserved core.records.reserved +
@@ -306,7 +306,7 @@ instance. The one premise is the search.
 
 Read `plannerPresenceLaw_withTabledPlanner mirrors search`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:150` (`plan`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan` -/
 theorem plannerPresenceLaw_withTabledPlanner (mirrors : Full.Epoch1.Mirrors) {parts : TabledParts}
     (search : ScheduleSearchPlans parts) :
     PlannerPresenceLaw (withPlanner mirrors parts.toParts) := fun core i reserved =>

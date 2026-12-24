@@ -81,7 +81,7 @@ variable {shape : Shape} (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
 
 Why `bigintCells`: a class without cells in the placement has an empty table.
 
-`crates/binary-jolt-prover/src/prover/bigint.rs:694` (`collect_jobs`) -/
+`crates/binary-jolt-prover/src/prover/bigint.rs::collect_jobs` -/
 theorem classLive_le_committedClassTables {flavour : Fin 10}
     (bigintCells : (classCells shape mirrors flavour).isSome = true)
     (data : (committedBundle shape).Data) :
@@ -108,11 +108,11 @@ Such a certificate would give this statement, except on a bad draw.
 `card_keccakGroupFlagsMiss_le` bounds the bad draws of one corner by a fraction $(m + 1)/|F|$,
 with $m$ the corner's record bits.
 
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:186` (`draw_flag`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:333` (`draw_link`),
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::draw_flag`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::draw_link`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:173` (`hosts.extend(early.inputs())`,
 before the port hosts),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:206` (in `members`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::members` -/
 def GroupFlagsAccepted {O : OracleBundle} {keccak : KeccakShape}
     {entries : _root_.BinaryJoltQed.Full.Epoch1.RecordEntries}
     (corner : O.Data → CornerRecords keccak entries) (data : O.Data) : Prop :=
@@ -162,7 +162,7 @@ Why each new premise is there:
 
 The other premises read as in `portChecked_of_read_plans`.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 theorem portChecked_of_committed_tables
     (claims : PortedClaims (committedInventory compatible hlogs mirrors config
       sameT).providerCount) (data : (committedBundle shape).Data) (statement : S)

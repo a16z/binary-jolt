@@ -43,8 +43,7 @@ crossing input read from the statement by `input`.
 Read `S` as the statement of a batch that may also host ported families. At `S = Input
 geometry` and `input = id` this is `zicclsmContract` itself (`crossingContract_id`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:346`
-(`family_checks_with_degrees`) -/
+`reduce/ports/batch/carrier.rs::family_checks_with_degrees` -/
 def crossingContract (geometry : Geometry) (family : StraddleFamily)
     (view : O.Data → Tables geometry) (input : S → Input geometry) :
     General.PortFamilyContract O S where
@@ -68,8 +67,7 @@ variable (geometry : Geometry) (family : StraddleFamily) (view : O.Data → Tabl
 /-- **The family's first claim is its `LinkWeights` claim.** This is the member that sends the
 family's fields.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:346`
-(`family_checks_with_degrees`) -/
+`reduce/ports/batch/carrier.rs::family_checks_with_degrees` -/
 theorem crossing_claims_head (statement : S)
     (slice : Fin (crossingContract geometry family view input).drawCount → F128) (first : ℕ) :
     ∃ rest, (crossingContract geometry family view input).claims statement slice first =
@@ -80,7 +78,7 @@ theorem crossing_claims_head (statement : S)
 /-- **The honest block of the `LinkWeights` claim is the family's honest fields** at the last
 `m + 1` coordinates of the host point, the lane and the record point.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:64` (`FamilyEnd::at`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyEnd::at` -/
 theorem crossing_outputBlock (inputValue : Input geometry)
     (params : Epoch1.Parameters geometry family) (first : ℕ) (data : O.Data) {n : ℕ}
     (point : Fin n → F128) :
@@ -137,9 +135,8 @@ Why each premise is there:
   which sum over the allocated ranks only. The summands range over all ranks.
 * `block`: the block at `first` is the `LinkWeights` member's honest output.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200`
-(`expected_final_claim`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:64` (`FamilyEnd::at`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::expected_final_claim`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyEnd::at` -/
 theorem crossing_claims_agree (statement : S)
     (slice : Fin (crossingContract geometry family view input).drawCount → F128) (first : ℕ)
     (data : O.Data) {n : ℕ} (point : Fin n → F128)

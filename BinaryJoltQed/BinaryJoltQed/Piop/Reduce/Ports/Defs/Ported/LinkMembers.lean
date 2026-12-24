@@ -10,22 +10,21 @@ members and the family that carries them.
 ## What Rust does
 
 Rust plans a family's record members, then its link members, and runs them in that order
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:386`, in
-`FamilyPlan::new`; `geometry.rs:765`, in `port_schedule`). The full member list is:
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::FamilyPlan::new`;
+`geometry.rs::port_schedule`). The full member list is:
 
 * Keccak partition: `PortAccess`, `PortWrite`, `PortBounds`, `PortOneHot`, then `LinkAddr`.
 * Xbigint class: `PortAccess`, `PortWrite`, `PortBounds`, `PortOneHot`, then `LinkAddr` and
   `LinkWeights`.
 
 The kind of link follows the family's kind
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:89`, in
-`LateInputs::links`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links`).
 A Keccak family takes the router's flag link, with no weight. An Xbigint class takes the
 router's class link and its weight $w_c$. A straddle family has no link.
 
 *Draws.* `LinkAddr` takes its coefficients from the router's link draws
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:113`).
-`LinkWeights` binds every coefficient to one (`batch/links.rs:134`, in `link_weights`).
+`LinkWeights` binds every coefficient to one (`batch/links.rs::link_weights`).
 So neither link member reads a parameter draw of the family. The router draws the link before
 the batch, so the model reads the link members from the statement.
 
@@ -33,11 +32,11 @@ the batch, so the model reads the link members from the statement.
 `LinkWeights`'s target is $w_c$ (`late.rs:90`, `late.rs:97`).
 
 *Terminals.* A link member's openings index the family's one endpoint
-(`geometry.rs:442`, in `FamilyPlan::index_openings`). So its terminal reads the block of the
+(`geometry.rs::FamilyPlan::index_openings`). So its terminal reads the block of the
 family's first member, and it sends no fields of its own.
 
 *Degrees.* The ledger charges each link member's degrees after the record members' degrees
-(`geometry.rs:768`, in `port_schedule`).
+(`geometry.rs::port_schedule`).
 
 ## How the Lean reads it
 
@@ -77,8 +76,7 @@ is its claimed sum. Neither takes the family's draws: the router drew the link e
 The shape has no outputs, since only the family's first member sends fields. It does not
 defer, since the batch rejects a deferred terminal.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:111`
-(`PortFamily::link_members`) -/
+`reduce/ports/batch/links.rs::PortFamily::link_members` -/
 structure LinkMember (O : OracleBundle) (S : Type) where
   /-- The number of rounds of the member's window. -/
   windowLength : ℕ
@@ -118,8 +116,7 @@ theorem linkClaims_shapes (links : List (LinkMember O S)) (statement : S) (first
 
 /-- **The ledger degrees of link members**: each member's round degrees as a list, in order.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:768` (in
-`port_schedule`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::port_schedule` -/
 def linkDegrees (links : List (LinkMember O S)) : List (List ℕ) :=
   links.map fun link => List.ofFn link.degrees
 
@@ -130,8 +127,7 @@ residual are those of `family`. The members after the write member are `PortBoun
 How to read it. The link members see the statement and the first member index only. So they
 never read $\mu'$ or any other draw of the family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:386` (in
-`FamilyPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::FamilyPlan::new` -/
 def PortedFamily.withLinks (family : PortedFamily O S) (links : List (LinkMember O S)) :
     PortedFamily O S :=
   { family with
@@ -144,16 +140,14 @@ def PortedFamily.withLinks (family : PortedFamily O S) (links : List (LinkMember
 
 /-- **The link members of a Keccak partition**: `LinkAddr` alone, from the router's flag link.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:90` (in
-`LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 def keccakLinks (address : LinkMember O S) : List (LinkMember O S) :=
   [address]
 
 /-- **The link members of an Xbigint class**: `LinkAddr`, then `LinkWeights` with target $w_c$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:97` (in
-`LateInputs::links`), `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:390`
-(in `FamilyPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::FamilyPlan::new` -/
 def bigintLinks (address weights : LinkMember O S) : List (LinkMember O S) :=
   [address, weights]
 

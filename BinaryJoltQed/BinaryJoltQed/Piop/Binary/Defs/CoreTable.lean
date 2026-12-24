@@ -53,7 +53,7 @@ Why `high` is an input: Rust opens it as the GF link's `LinkTable` in the regist
 evaluation. The link's tables are not modeled, so the memory batches take it as a parameter too
 (`Memory.Read.HighIncrements`). It is zero when no GF family is present, and then every register
 source is the native one (`pairState_zero`, `registerRead_zero`).
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:161` (`output_expression`) -/
+`claims/val_evaluation.rs::RegistersValEvaluationSymbolic::output_expression` -/
 structure TraceSources (admitted : Admitted) (O : OracleBundle) where
   /-- The core's committed table. -/
   table : TableView admitted O
@@ -81,8 +81,8 @@ How to read it: `Rs1Value`, `Rs2Value` and `RdPreValue` are the register reads o
 with pair writes (`registerRead`). `RdOut` is `RdPreValue + Inc`, as Rust decomposes it. `Imm`
 is the native table `Imm`. The three high words are the reflected reads (`reflectedRead`). All
 are read on sheet zero.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:317` (`SourceId::native_claim_with_high`),
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:165` (`SourceId::affine`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high`,
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::affine` -/
 def wordTable (data : O.Data) (source : SourceId) (i : Fin 64) (j : Fin (2 ^ admitted.logT)) :
     F128 :=
   let widths := admitted.widths
@@ -102,7 +102,7 @@ def wordTable (data : O.Data) (source : SourceId) (i : Fin 64) (j : Fin (2 ^ adm
   | _ => 0
 
 /-- **The `ADVICE` selector at each cycle**: the fetch of the program's advice-row indicator.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:328` (`SourceId::native_claim_with_high`)
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high`
 -/
 def adviceTable (data : O.Data) (j : Fin (2 ^ admitted.logT)) : F128 :=
   Protocol.Tables.fetch admitted.widths (sources.bits data)
@@ -113,7 +113,7 @@ def adviceTable (data : O.Data) (j : Fin (2 ^ admitted.logT)) : F128 :=
 How to read it: a word source is its word table at bits below 64 and zero from bit 64 on. A
 scalar source, here only `ADVICE`, is constant in the bit. Every cycle past the trace reads
 zero.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:248` (`SourceId::shape`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::shape` -/
 def source (data : O.Data) (source : SourceId) : Weight F128 :=
   fun cycle bit =>
     if hCycle : cycle < 2 ^ admitted.logT then
@@ -177,7 +177,7 @@ theorem sheetColumn_lt {sheet column : ℕ} (hSheet : sheet < 2 ^ view.logCommit
 /-- **The address of a committed cell**, as `Full.Rect.cell` numbers it: the in-sheet column
 `z % 256` and the row `(z / 256) * 2^t + j` of committed column `z` at cycle `j`. Row `r` is
 cycle `r % 2^t` of sheet `r / 2^t`.
-`crates/binary-jolt-arith/src/family/segments.rs:69` (`Rect::cell`) -/
+`crates/binary-jolt-arith/src/family/segments.rs::Rect::cell` -/
 def cellAddress (z : Fin (256 * 2 ^ view.logCommittedSheets)) (j : Fin (2 ^ logT)) :
     ℕ × ℕ :=
   ((z : ℕ) % 256, (z : ℕ) / 256 * 2 ^ logT + j)
@@ -189,9 +189,8 @@ table is unset.
 
 Why the translation: a family placed past the first sheet has rows of `2^t` or more. Rust maps
 row `r` to sheet `r / 2^t` and its cycle bits.
-`crates/binary-jolt-arith/src/family/segments.rs:69` (`Rect::cell`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/plan.rs:308`
-(`Builder::placement`) -/
+`crates/binary-jolt-arith/src/family/segments.rs::Rect::cell`,
+`terminal/plan.rs::Builder::placement` -/
 def cellTable (data : O.Data) (cell : ℕ × ℕ) : Bool :=
   if h : cell.2 / 2 ^ logT < 2 ^ view.logCommittedSheets ∧ cell.1 < 256 then
     decide (view.cells data ⟨cell.2 % 2 ^ logT, Nat.mod_lt _ (Nat.two_pow_pos _)⟩
@@ -204,7 +203,7 @@ Why it is a premise: `SizedTable` takes the cells as field elements. The committ
 the epoch-1 composition read a Boolean witness, so each cell is `if cell then 1 else 0`. See
 `Composition.traceView` in `Piop/Composition/Defs/Selection.lean` and `Original.table` in
 `Piop/Composition/Proofs/Reduction/Original.lean`.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:22` (`commitment_geometry`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::commitment_geometry` -/
 def CellsBoolean (data : O.Data) : Prop :=
   ∀ j z, Protocol.Tables.IsBit (view.cells data j z)
 

@@ -43,7 +43,7 @@ variable {O : OracleBundle} {S : Type}
 
 /-- **The number of ports of an Xbigint class**: three for `MULMOD` and two for `INVMOD`.
 
-`crates/binary-jolt-isa/src/ports.rs:42` (`PortCall::ports`) -/
+`crates/binary-jolt-isa/src/ports.rs::PortCall::ports` -/
 def bigintPortCount (flavour : Fin 10) : ℕ :=
   (bigintCall flavour).ports.length
 
@@ -52,36 +52,36 @@ def bigintPortCount (flavour : Fin 10) : ℕ :=
 How to read it. The class has one flavour, so the flavour index `f` ranges over `Fin 1`. The
 port plan always activates that flavour.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`),
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:77` (`RamPortPlan::of_configuration`),
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:276` (`class_exponents`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::new`,
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::of_configuration`,
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::class_exponents` -/
 def bigintWords (flavour : Fin 10) (_f : Fin 1) (π : Fin (bigintPortCount flavour)) : ℕ :=
   ((bigintCall flavour).ports[(π : ℕ)]'π.isLt).words
 
 /-- **Whether port `π` has an output view**: the port is written. Only the result port $C$ is.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:77` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 def bigintRoutes (flavour : Fin 10) (_f : Fin 1) (π : Fin (bigintPortCount flavour)) : Bool :=
   ((bigintCall flavour).ports[(π : ℕ)]'π.isLt).direction.writes
 
 /-- **The number $\nu$ of lane bits**: the largest $\lceil \log_2 n_\pi \rceil$ over the ports.
 Every port has four words, so it is two.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:235` (`FamilyLowering::lane_bits`) -/
+`direction.rs::FamilyLowering::lane_bits` -/
 def bigintLaneBits (flavour : Fin 10) : ℕ :=
   Finset.univ.sup fun π : Fin (bigintPortCount flavour) => Nat.clog 2 (bigintWords flavour 0 π)
 
 /-- **The number $m_c$ of record bits** of a class with `capacity` records: the bit width of
 `capacity - 1`.
 
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:163` (`capacity_log`) -/
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::capacity_log` -/
 def bigintRecordBits (capacity : ℕ) : ℕ :=
   Nat.size (capacity - 1)
 
 /-- **The selector $s$ of the class** on a record row: one on the first `live` rows, and zero on
 the rest. It is public. Xbigint records commit no flags.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:116` (`TileTable::with_capacity`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::with_capacity` -/
 def bigintSelector {recordBits : ℕ} (live : ℕ) (_f : Fin 1) (record : Vertex recordBits) :
     F128 :=
   if vertexIndex record < live then 1 else 0
@@ -90,8 +90,7 @@ def bigintSelector {recordBits : ℕ} (live : ℕ) (_f : Fin 1) (record : Vertex
 increment word on that lane when the port is written and the lane is one of the port's words.
 Otherwise it is zero. It does not ask whether the record is live.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123`
-(`PortLowering::increment_forms`) -/
+`direction.rs::PortLowering::increment_forms` -/
 def bigintRawWord (flavour : Fin 10) (record : BigintPortRecord flavour) (π lane : ℕ) :
     Rv64i.Word :=
   match (bigintCall flavour).ports[π]? with
@@ -106,8 +105,8 @@ rows are the live records. The rest are padding rows, and this column keeps thei
 opens the lane-masked word over the whole record cube. The public selector multiplies it as a
 separate column, so a padding row adds zero to the cube sum. A row past `table` reads zero.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:575` (`word_reads`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::word_reads`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 def bigintIncrement {laneBits recordBits : ℕ} (flavour : Fin 10) (p : Fin 6 → F128)
     (table : List (BigintPortRecord flavour)) (π : Fin (bigintPortCount flavour))
     (lane : Vertex laneBits) (record : Vertex recordBits) : F128 :=
@@ -131,8 +130,8 @@ each with its coefficient. Both are drawn before the port reduction, so they are
 The pushed input weight $\omega_{\rm In}$ sums every endpoint, and the output weight
 $\omega_{\rm Out}$ only the `RamPost` endpoints. The geometry gives the remaining fields.
 
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:383` (`port_family`),
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:227` (`PortView::includes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::port_family`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortView::includes` -/
 def bigintDescriptor (flavour : Fin 10) (capacity live : ℕ)
     (records : O.Data → List (BigintPortRecord flavour)) (p : Fin 6 → F128)
     (endpoints : S → List Endpoint)

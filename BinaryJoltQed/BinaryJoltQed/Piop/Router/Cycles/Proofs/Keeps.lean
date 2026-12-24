@@ -26,7 +26,7 @@ open private members rounds blocks from BinaryJoltQed.Piop.Router.Cycles.Proofs.
 variable {admitted : Verifier.Admitted}
 
 /-- **The batch core returns the data it starts from**, on every transcript.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 theorem configuredCore_keeps {B : OracleBundle} {Stmt : Type}
     (batch : MemberBatch admitted B Stmt) (lead : Fin batch.count) (input : Stmt) (data : B.Data)
     (tr : OracleTranscript (configuredCoreSpec admitted.logT batch.count batch.Opening)) :
@@ -59,7 +59,7 @@ theorem configuredCore_keeps {B : OracleBundle} {Stmt : Type}
 /-- **The configured batch returns the data it starts from**, on every transcript, at every
 link phase and hosted member list. The link phase returns its data unchanged, and so does the
 core (`configuredCore_keeps`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem configuredProtocol_keeps {oracles : ConfiguredOracles admitted} {Stmt : Type}
     (phase : Option LinkPhase) (native : NativeConfiguration admitted oracles Stmt phase)
     (hosted : Option native.batch.Hosted) (input : Stmt) (data : oracles.bundle.Data)

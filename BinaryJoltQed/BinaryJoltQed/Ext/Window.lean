@@ -27,9 +27,9 @@ Rust's tracer checks more, and this file does not model it. There are three sepa
   that changes the value of a canary word or a protected word. A write of the same value passes.
 
 So a call may read the canary, and it may write a protected word without changing it.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:300` (`InstructionTable::check_port`),
-`crates/binary-jolt-tracer/src/source_trace/ram.rs:346` (`SourceMemory::is_observable`),
-`crates/binary-jolt-tracer/src/source_trace/memory.rs:124` (`SourceProgram::check_store_word`)
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::InstructionTable::check_port`,
+`crates/binary-jolt-tracer/src/source_trace/ram.rs::SourceMemory::is_observable`,
+`crates/binary-jolt-tracer/src/source_trace/memory.rs::SourceProgram::check_store_word`
 
 This file holds what the two memory-call instruction sets share.
 
@@ -83,8 +83,7 @@ def ramWords (w : Window K) (mem : Mem) : Fin K → Word := fun k =>
 Its base is a multiple of 8, and all its bytes lie in the window.
 In Lean the three conditions are on natural numbers, so no address wraps.
 The base must be aligned because the tracer refuses a misaligned port word.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:300`,
-`InstructionTable::check_port` -/
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::InstructionTable::check_port` -/
 def PortInWindow (w : Window K) (base : Word) (words : ℕ) : Prop :=
   base.toNat % 8 = 0 ∧ w.lowestAddress.toNat ≤ base.toNat ∧
     base.toNat + 8 * words ≤ w.lowestAddress.toNat + 8 * K
@@ -107,8 +106,7 @@ instance (w : Window K) (regs : Reg → Word) (ports : List Port) :
 register without changing the state, and the port lies in the window.
 In Lean this reads the base register with `rX_bits`, as `Machine.Run.AccessInWindow` does for a
 load or store.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:300`,
-`InstructionTable::check_port` -/
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::InstructionTable::check_port` -/
 def AccessesInWindow (w : Window K) (s : SailState) (ports : List Port) : Prop :=
   ∀ p ∈ ports, ∃ v, rX_bits (.Regidx p.base) s = .ok v s ∧ PortInWindow w v p.words
 
@@ -122,7 +120,7 @@ def portRegisters (x10 x11 x12 : Word) : Reg → Word := fun r =>
 /-- **The bytecode row of a memory call at `pc`.** It is an `ADVICE` row whose immediate `code` is
 the advice code of the call. Its operands are `x10`, `x11` and `x12`, and it falls through to
 `pc + 4`. Rust's row also stores the call itself, in a field that the Lean row lacks.
-`crates/binary-jolt-arith/src/bytecode/ports.rs:132`, `MemoryCall::lower_port_call` -/
+`crates/binary-jolt-arith/src/bytecode/ports.rs::MemoryCall::lower_port_call` -/
 def adviceRow (pc code : Word) : BytecodeRow :=
   { exit := false, mode := none, tag := none, variant := some .ADVICE, pc := pc, imm := code,
     fallThroughPc := pc + 4, pcPlusImm := pc, rs1 := 10, rs2 := 11, rd := 12 }

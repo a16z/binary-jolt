@@ -25,8 +25,8 @@ sum of the cells is the value. So the translation keeps the weight and the value
 The cycle stage names its family claims by index. Nothing here says that the early claims
 are among them. That is `EarlyClaimsInFamily`. The Keccak link stage supplies it. Rust places each
 partition's early claims before the GKR record claims
-(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:301`, in `finish`;
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:101`, `prepend_record_claims`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::finish`;
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::prepend_record_claims`).
 
 No Lean model of the link stage exposes those claims yet. The cycle stage's record projection
 takes its family claims as a free field (`Cycles.Upstream.family`). The one field it needs is the
@@ -60,7 +60,7 @@ same value.
 
 The early claim's grid is indexed by the cycle rows and the committed columns of `view`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:836` (`TensorClaim`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::TensorClaim` -/
 def EarlyTensorClaim.toCycles {view : Cycles.SizedTable logT O}
     (claim : EarlyTensorClaim (2 ^ logT) (256 * 2 ^ view.logCommittedSheets)) :
     Cycles.TensorClaim view :=
@@ -85,8 +85,8 @@ theorem InputClaimsHold.familyClaimsHold {admitted : Admitted}
 Each claim of `claims` is, after `toCycles`, the family claim at some index. The Keccak link stage
 supplies this fact: it hands each partition's early claims to the cycle reduction.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:290` (`finish`),
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:101` (`prepend_record_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::finish`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::prepend_record_claims` -/
 def EarlyClaimsInFamily (view : Cycles.SizedTable logT O) {n : ℕ}
     (family : Fin n → Cycles.TensorClaim view)
     (claims : List (EarlyTensorClaim (2 ^ logT) (256 * 2 ^ view.logCommittedSheets))) : Prop :=

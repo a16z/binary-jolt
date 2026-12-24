@@ -89,7 +89,7 @@ every run that passes the step's checks has it. `covers` may then assume `guard`
 Why each premise is there. `first`, `keeps` and `agree` are as in `checked_through_opening`.
 `implied` lets `covers` skip outputs that the step's checks reject.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem checked_through_opening_guarded {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
     {X : Type} {s : Choreo .oracle (.base O) O Unit Unit X p} {data : O.Data} {state : Prop}
     {post guard : X → O.Data → Prop} {err : Errors p}
@@ -124,7 +124,7 @@ the bytecode native part's value on the trace, at the tail of the host point.
 Why each premise is there. `rows` says the cycle reduction reads the same trace as the bytecode
 batch: sheet zero of its rows is the trace table.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:128` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 theorem nativeValues_of_cycleClaims {A P : Type} {shapes : List MemberShape}
     (view : TableView admitted O) (sh : BatchShape admitted) (trace : O.Data → BitTable admitted)
     (native : NativeConfiguration admitted) (occupancy : Occupancy) (points : A → Points admitted)
@@ -172,7 +172,7 @@ the port reduction's final check on the host output.
 
 Rust makes no such check. A port endpoint holds a residual only when its family defers
 (`EndpointField::deferred` is an `Option`). The cycle reduction's family terminal evaluates it.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:97` (`EndpointField`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::EndpointField`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/evaluate.rs:64`
 (`evaluate_deferred_ports`) -/
 theorem residual_of_undeferred {shape : NativeShape} {shapes : List MemberShape}
@@ -196,7 +196,7 @@ Why it is a premise. The cycle reduction reads each family's outputs as tensor c
 them family by family (`PortClaims::new_fused`, `FamilyClaims::extend_*`). Each family's
 contract must show that its tensor claims determine its outputs.
 
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:72` (`family_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` -/
 def MembersFromTensors {X : Type} {view : TableView admitted O} {sh : BatchShape admitted}
     {shape : NativeShape} {shapes : List MemberShape} (project : X → ConfiguredInput view sh)
     (host : X → HostOutput shape shapes) (members : X → HostedMembers O shapes)
@@ -232,7 +232,7 @@ Why each premise is there.
 * `memory`: true cycle input claims give the memory read's output test.
 * `members`: true tensor claims give each member's outputs.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 theorem cyclesCoverExit_hosted (view : TableView admitted O) (sh : BatchShape admitted)
     (trace : O.Data → BitTable admitted) (native : NativeConfiguration admitted)
     (occupancy : Occupancy) (points : A → Points admitted)
@@ -325,7 +325,7 @@ How to read it. `r.2.1.2` is the host output of the run `r`, and `r.2.1.2.2.2.2.
 
 Rust makes no such check: `prepare_ports` does not test the residual. A port endpoint holds a
 residual only when its family defers, and the cycle reduction's family terminal evaluates it.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:97` (`EndpointField`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::EndpointField`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/evaluate.rs:64`
 (`evaluate_deferred_ports`) -/
 theorem portProtocol_undeferred {shape : NativeShape} (native : NativePart O shape)

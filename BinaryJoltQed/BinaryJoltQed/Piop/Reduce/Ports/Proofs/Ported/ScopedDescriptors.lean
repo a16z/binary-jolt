@@ -36,9 +36,9 @@ A Keccak partition and an Xbigint class are both of this form.
 * `ofLayouts_scopedDegreeLaws`, `keccakDescriptor_scopedDegreeLaws`,
   `bigintDescriptor_scopedDegreeLaws`: the degree laws, with no premise.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713` (`Builder::finish`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:488` (`Builder::head_scope`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:127` (in `ReadPlan::new`)
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::head_scope`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new`
 -/
 
 noncomputable section
@@ -108,8 +108,8 @@ variable {ports : ℕ} (layouts : PortedLayouts ports)
 both ends clipped to the port's lane bits $\log_2 N_\pi$. An empty range means the factor reads
 no lane bit.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:127` (in `ReadPlan::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:589` (`chunk_lanes`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::chunk_lanes` -/
 def chunkLanes (π : Fin ports) (u : ℕ) : ℕ × ℕ :=
   (min (digitStart (layouts.baseWidths π) u) (layouts.portLaneBits π),
     min (digitStart (layouts.baseWidths π) u + digitWidth (layouts.baseWidths π) u)
@@ -147,7 +147,7 @@ variable {descriptor : PortedDescriptor O S} (scopes : PortedScopes descriptor)
 /-- **The four members' scoped degrees**, in the form a geometry takes its degrees: access and
 write over the lane bits then the record bits, bounds and one-hot over the record bits.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 def degrees : PortedDegrees descriptor.laneBits descriptor.recordBits :=
   ⟨scopes.accessDegrees, scopes.writeDegrees, descriptor.scopedBoundsDegrees,
     descriptor.scopedOneHotDegrees⟩
@@ -174,7 +174,7 @@ local notation "layoutDescriptor" degrees => PortedDescriptor.ofGeometry laneBit
 /-- **The scopes of a family built from its pointer layouts.** A head factor of digit $u$ of port
 $\pi$ reads the lane bits of `chunkLanes π u` and every record bit.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:488` (`Builder::head_scope`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::head_scope` -/
 def PortedScopes.ofLayouts (degrees : PortedDegrees laneBits recordBits) :
     PortedScopes (layoutDescriptor degrees) where
   headLanes π _ factor := layouts.chunkLanes π factor
@@ -185,7 +185,7 @@ def PortedScopes.ofLayouts (degrees : PortedDegrees laneBits recordBits) :
 /-- **The scoped degrees of a family built from its layouts.** They read the geometry's shape
 and never `degrees`, which only completes the descriptor that the scopes are stated on.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 def layoutScopedDegrees (degrees : PortedDegrees laneBits recordBits) :
     PortedDegrees laneBits recordBits :=
   (PortedScopes.ofLayouts words routes selector increment inWeight outWeight layouts points
@@ -211,7 +211,7 @@ theorem PortedScopes.ofLayouts_degreesAgree (degrees : PortedDegrees laneBits re
 /-- **The degree laws of a family built from its layouts, at its scoped degrees**, with no
 premise: each member's summand fits the degrees that Rust computes from the columns' scopes.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713` (`Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 theorem ofLayouts_scopedDegreeLaws (degrees : PortedDegrees laneBits recordBits) :
     (layoutDescriptor (layoutScopedDegrees words routes selector increment inWeight outWeight
       layouts points indicator plan pointBits claims degrees)).DegreeLaws :=
@@ -230,7 +230,7 @@ variable (capacity : ℕ) (p : Fin 6 → F128) (endpoints : S → List Endpoint)
 /-- **The scoped degrees of a Keccak partition** built from its layouts. `degrees` only completes
 the descriptor that the scopes are stated on (`layoutScopedDegrees_eq`).
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:27` (`port_family`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family` -/
 def keccakScopedDegrees (sponge : Bool) (called : Fin 2 → Bool)
     (records : O.Data → List KeccakPortRecord) (layouts : PortedLayouts (keccakPortCount sponge))
     (indicator : O.Data → PointerOf → ℕ → Vertex (keccakRecordBits capacity) → ℕ → F128)
@@ -246,7 +246,7 @@ def keccakScopedDegrees (sponge : Bool) (called : Fin 2 → Bool)
 
 /-- **The degree laws of a Keccak partition at its scoped degrees**, with no premise.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713` (`Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 theorem keccakDescriptor_scopedDegreeLaws (sponge : Bool) (called : Fin 2 → Bool)
     (records : O.Data → List KeccakPortRecord) (layouts : PortedLayouts (keccakPortCount sponge))
     (indicator : O.Data → PointerOf → ℕ → Vertex (keccakRecordBits capacity) → ℕ → F128)
@@ -263,7 +263,7 @@ theorem keccakDescriptor_scopedDegreeLaws (sponge : Bool) (called : Fin 2 → Bo
 /-- **The scoped degrees of an Xbigint class** built from its layouts. `degrees` only completes
 the descriptor that the scopes are stated on (`layoutScopedDegrees_eq`).
 
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:383` (`port_family`) -/
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::port_family` -/
 def bigintScopedDegrees (flavour : Fin 10) (live : ℕ)
     (records : O.Data → List (BigintPortRecord flavour))
     (layouts : PortedLayouts (bigintPortCount flavour))
@@ -279,7 +279,7 @@ def bigintScopedDegrees (flavour : Fin 10) (live : ℕ)
 
 /-- **The degree laws of an Xbigint class at its scoped degrees**, with no premise.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713` (`Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 theorem bigintDescriptor_scopedDegreeLaws (flavour : Fin 10) (live : ℕ)
     (records : O.Data → List (BigintPortRecord flavour))
     (layouts : PortedLayouts (bigintPortCount flavour))

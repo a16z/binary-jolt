@@ -222,7 +222,7 @@ theorem GfRecordHolds.op_eq_of_row {s : GfSources} {r : GfRecord} (h : GfRecordH
 /-- **The `Pair` immediates are the advice codes.** The packed sheet sets the `Pair` lane on a
 valid `ADVICE` row whose immediate lies in `Protocol.Configured.pairCodes`. That list is the advice
 code of each Xgf128 operation, in flavour order.
-`crates/binary-jolt-arith/src/bytecode/mode.rs:46` (`Mode::code`) -/
+`crates/binary-jolt-arith/src/bytecode/mode.rs::Mode::code` -/
 theorem _root_.BinaryJoltQed.Full.Gf128Set.pairCodes_eq :
     Protocol.Configured.pairCodes = [Op.mul, Op.macc, Op.horner].map Full.Gf128Set.adviceCode :=
   rfl

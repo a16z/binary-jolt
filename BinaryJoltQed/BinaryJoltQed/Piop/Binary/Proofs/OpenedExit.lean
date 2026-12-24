@@ -28,12 +28,12 @@ its own output. So `finish` is not a fact about the host output alone.
 ## Which stages reduce these claims
 
 Rust runs `router.cycles`, then `memory.read`, then `openings::verify_stream`
-(`crates/binary-jolt-verifier/src/verifier.rs:78`, `verify_body`). The memory segment ends with
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). The memory segment ends with
 `memory.bytecode` and the port reduction. `openings::verify_stream` runs `reduce.cycles` first
 (`crates/binary-jolt-verifier/src/verifier/openings.rs:39`), then the opening (line 43).
-`reduce.cycles` reads the bytecode output in `from_upstream`
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58`). It reads the port packet
-and the Keccak and Xbigint claims as family claims
+`reduce.cycles` reads the bytecode output in
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`. It reads the port
+packet and the Keccak and Xbigint claims as family claims
 (`crates/binary-jolt-verifier/src/verifier/reduce.rs:19`, `verify_stream`, via `family_claims`).
 
 ## Which certificates cover each stage
@@ -98,7 +98,7 @@ says each of its claims is the true value on the committed table at `data`.
 Why it is needed. A false output of the earlier step must give a false cycle input. Then the
 cycle reduction and the opening reject it, off a bad draw.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 def CyclesCoverExit {X : Type} (project : X → ConfiguredInput view sh)
     (post : X → O.Data → Prop) (data : O.Data) : Prop :=
   ∀ x, InputClaimsHold view sh (project x) data → post x data
@@ -113,7 +113,7 @@ reduction's errors, then the opening's.
 
 Why each premise is there. `agree` says the opening's column reader reads the committed table.
 
-`crates/binary-jolt-verifier/src/verifier/openings.rs:39` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
 theorem checked_cycles_then_opening {access : ColumnAccess view} (agree : access.Agrees)
     (input : ConfiguredInput view sh) (data : O.Data) :
     Checked ((reduceCycles view sh input).bind (configuredOpening view sh access)) data
@@ -146,7 +146,7 @@ Why each premise is there.
 * `agree`: the opening reads the committed table.
 * `covers`: true cycle input claims make the step's output test true.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem checked_through_opening {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
     {X : Type} {s : Choreo .oracle (.base O) O Unit Unit X p} {data : O.Data} {state : Prop}
     {post : X → O.Data → Prop} {err : Errors p}
@@ -194,7 +194,7 @@ variable {O : OracleBundle} {S : Type} (contracts : PortId → PortFamilyContrac
 How to read it. `out.1` is the port packet and `out.2` the host output. The packet keeps the
 draws, `out.1.draws`, which fix the members `membersAt`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports` -/
 def PortedHostTrue (out : PortOutput contracts ids ×
     Hosted.HostOutput shape (claimShapes preceding ++ portShapes contracts ids))
     (data : O.Data) : Prop :=
@@ -210,7 +210,7 @@ output test `PortedHostTrue`. It needs no fact about the committed tables.
 Why each premise is there. `_undeferred` is the port reduction's final check. The proof does
 not use it.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports` -/
 theorem finish_of_portedHostTrue (draws : Draws contracts ids)
     (result : Hosted.HostOutput shape (claimShapes preceding ++ portShapes contracts ids))
     (data : O.Data) (_undeferred : result.2.2.2.2.isNone = true)

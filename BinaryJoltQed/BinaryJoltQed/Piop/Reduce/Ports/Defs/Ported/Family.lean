@@ -14,39 +14,39 @@ Both kinds of family have written ports. A Keccak state port is `ReadWrite`
 (`crates/binary-jolt-arith/src/keccak.rs:127`, `KeccakF` port A). An Xbigint class writes its
 result. A port with an output view leaves an increment residual
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:275`,
-`PortLowering::increment_residual`; `direction.rs:118`, `routes_output`).
+`PortLowering::increment_residual`; `direction.rs::routes_output`).
 
 *Draws.* The batch draws every family's parameters in key order, after one grind
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33`, `draw_parameters`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`).
 Per family the order is: the cycle mirrors of a straddle family (none here), then $\mu$ if the
 family is a protected writer, then $\mu'$, then the record point $\tau_P$, then one $\eta_\pi$
 per port, then the port mirror pairs. The groups for pricing are, in that order, `linear 0`,
 `linear (protected + 1)`, `point τ`, `linear bounds` and `linear mirror`
-(`draws.rs:105`, `family_parameter_groups`). So $\mu$ and $\mu'$ share one linear group. The
+(`draws.rs::family_parameter_groups`). So $\mu$ and $\mu'$ share one linear group. The
 family is protected when it writes and the read section has writers
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:112`, `PortFamily::parameters`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::parameters`).
 
 *Members.* In key order, the members are `PortAccess`, `PortWrite`, `PortBounds` and
-`PortOneHot` (`members.rs:94`, `PortFamily::members`). The targets are
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:157`, `member_target`):
+`PortOneHot` (`members.rs::PortFamily::members`). The targets are
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target`):
 
 * `PortAccess`: $RA_P(a_{\rm ram}, r_4)$, the summand $\sum_\pi \omega_{P,\pi}\,\Phi_{r_4} H_\pi$
-  (`ports/members.rs:122`, `PortFamily::access`).
+  (`ports/members.rs::PortFamily::access`).
 * `PortWrite`: $WA_P(a_{\rm ram}, b, r_5) + \mu\, WA_P(a_{\rm ram}, b, r_4) + \mu'\, c_{\Delta,P}$
   (`batch/members.rs:178`). Its summand is
   $\sum_\pi W_\pi((\Phi_{r_5} + \mu\Phi_{r_4}) H_\pi + \mu'\,\omega_{{\rm Out},\pi})$
-  (`ports/members.rs:161`, `PortFamily::write`). The $\mu'$ term is the selector times the
-  increment word times the pushed `Out` weight (`ports/members.rs:199`, in `plan_write`).
+  (`ports/members.rs::PortFamily::write`). The $\mu'$ term is the selector times the
+  increment word times the pushed `Out` weight (`ports/members.rs::plan_write`).
 * `PortBounds` and `PortOneHot`: target zero, at the record point $\tau_P$.
 
 The batch reads $c_{\Delta,P}$ from the bridge's pushed weights
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:104`, in
-`PortBatchInputs::new`). Only $\mu'$ multiplies it, and only the write member reads $\mu'$.
+(`batch/pipeline.rs::PortBatchInputs::new`). Only $\mu'$ multiplies it, and only the write member
+reads $\mu'$.
 
 *Fields and terminals.* As for every family, the first member sends the family's endpoint
 fields once. Each member's terminal reads that block
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`,
-`with_port_members`). The batch rejects a deferred terminal.
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members`). The
+batch rejects a deferred terminal.
 
 ## How the Lean reads it
 
@@ -85,15 +85,14 @@ port coefficients $\eta_\pi$ and the mirror coefficients.
 Read `protects` as "the family is a protected writer", `tau` as the number of record bits,
 `bounds` as the number of ports and `mirror` as the number of mirror draws.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:105`
-(`family_parameter_groups`) -/
+`batch/draws.rs::family_parameter_groups` -/
 def portedGroups (protects : Bool) (tau bounds mirror : ℕ) : List Ledger.GroupKind :=
   [.linear 0, .linear (protects.toNat + 1), .point tau, .linear bounds, .linear mirror]
 
 /-- **The place of $\mu'$ in the family's draws**: right after $\mu$, which is drawn only for a
 protected writer.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33` (`draw_parameters`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
 def muPrimeIndex (protects : Bool) (tau bounds mirror : ℕ) :
     Fin (groupDrawCount (portedGroups protects tau bounds mirror)) :=
   ⟨protects.toNat, by
@@ -109,8 +108,8 @@ Read `write` as the write member without the residual, `increment` as the summan
 $\sum_\pi W_\pi\,\omega_{{\rm Out},\pi}$ with its terminal, and `residual` as $c_{\Delta,P}$.
 The outputs stay those of `write`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:161` (`PortFamily::write`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:157` (`member_target`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::write`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target` -/
 def residualClaim (write : HostedClaim O) (increment : HostedMember O write.shape)
     (muPrime residual : F128) : HostedClaim O where
   shape := write.shape
@@ -138,9 +137,8 @@ member index.
 Each part takes the statement, the family's draws and its first member index. The shape fields
 say the draws never change the shapes.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:94` (`PortFamily::members`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:104`
-(`PortBatchInputs::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::members`,
+`batch/pipeline.rs::PortBatchInputs::new` -/
 structure PortedFamily (O : OracleBundle) (S : Type) where
   /-- Whether the family is a protected writer, so draws $\mu$. -/
   protects : Bool
@@ -214,7 +212,7 @@ def writeClaim (statement : S) (slice : Fin (groupDrawCount family.groups) → F
 /-- **The hosted claims of the family** in Rust's member order: the members before the write
 member, the write member with its residual term, then the members after it.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:145` (`member_targets`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_targets` -/
 def claims (statement : S) (slice : Fin (groupDrawCount family.groups) → F128) (first : ℕ) :
     List (HostedClaim O) :=
   family.before statement (family.clear slice) first ++
@@ -232,8 +230,8 @@ theorem claims_shapes (statement : S) (slice : Fin (groupDrawCount family.groups
 /-- **The port-family contract of a ported family.** Its groups are `portedGroups`. Its claims
 are `PortedFamily.claims`, whose write member checks the residual $c_{\Delta,P}$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33` (`draw_parameters`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:43` (`family_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::family_members` -/
 def contract : PortFamilyContract O S where
   parameterGroups := family.groups
   shapes := family.beforeShapes ++ family.writeShape :: family.afterShapes

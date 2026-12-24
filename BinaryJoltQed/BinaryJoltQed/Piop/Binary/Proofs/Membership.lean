@@ -12,7 +12,7 @@ This file bounds the loss at $\sigma$: if some live record breaks the membership
 two membership claims are both true at $\sigma$ for at most $m q^{m-1}$ of the $q^m$ points
 (`card_membershipBad_le`). The five gather coefficients then add $1/q$, so the phase costs
 $(m + 1)/q$, the charge of the ledger's `binaryGather` row.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`
 -/
 
 noncomputable section
@@ -87,7 +87,7 @@ most $m q^{m-1}$ of the $q^m$ points. So a false membership passes with probabil
 $m/q$, before the five claims are mixed.
 
 How to read it: the tables are fixed before $\sigma$ is drawn, which is the Rust order.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem card_membershipBad_le (rho : Fin view.logRecords → F128) (pointer : ℕ → ℕ)
     (data : O.Data) (hPointers : view.PointersAgree data pointer)
     (hFalse : ¬ view.MembershipHolds data) :

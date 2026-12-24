@@ -7,8 +7,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.FullCrossings
 `PlacedCapacity` discharges the table law of the crossing terminals for `placedView`, which reads
 an epoch-1 `PlacedHeader`. That placement starts with the crossing rectangles. A full placement
 puts the Xgf128, Keccak and Zbc rectangles first, and Rust reads the crossings after them
-(`crates/binary-jolt-verifier/src/statement/straddle.rs:58`,
-`FamilyDescriptor::straddle_rectangles`).
+(`statement/straddle.rs::FamilyDescriptor::straddle_rectangles`).
 
 This file restates the crossing statements of `PlacedCapacity` and `NativeTerms` with the view
 `Epoch1.fullCrossingView`. Its law `fullCrossingView_unused` holds at every oracle datum and at
@@ -55,8 +54,7 @@ variable {O : OracleBundle} {S : Type}
 Why each premise is there:
 * `listed`, `named`: the batch runs the crossing family under its name.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200`
-(`expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::expected_final_claim` -/
 theorem crossing_familyTermsAgree_full (family : StraddleFamily) {id : PortId}
     (listed : id ∈ ids)
     (named : contracts id =
@@ -72,8 +70,7 @@ Why each premise is there:
 * `named`: each listed family runs its linked contract, with its reader laws.
 * `nativeAgree`, `early`: the native terms and the earlier claims agree.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem termsAgree_of_linked_full
     (named : ∀ id ∈ ids, LinkedFamilyNamed contracts geometry
       (fullCrossingView geometry placement start bits) input id)
@@ -95,8 +92,7 @@ Why each premise is there:
 * `crossing`: every other listed family is a straddle family over the full placement.
 * `nativeAgree`, `early`: the native terms and the earlier claims agree.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem termsAgree_of_linked_keccak_bigint_full {sponge : Bool}
     (keccak : LinkedKeccak O S sponge) (keccakReaders : keccak.ReaderLaws)
     (keccakNamed : contracts (.keccak sponge) = keccak.contract)
@@ -129,8 +125,7 @@ Why each premise is there:
   host order.
 * `laws`: each record member has the own-terminal law.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem termsAgree_of_bytecode_host_full (trace : bundle.Data → BitTable admitted)
     (native : NativeConfiguration admitted) (occupancy : Occupancy) (points : Points admitted)
     (coefficients : Fin (17 + addedDraws native occupancy) → F128)

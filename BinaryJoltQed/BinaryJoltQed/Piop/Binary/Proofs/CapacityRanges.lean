@@ -22,7 +22,7 @@ namespace BinaryJoltQed.Piop.Binary
 
 /-- **Consecutive ranges.** Ranges of sizes `2 ^ e` for the exponents `es` in order, end to end
 from `start`. Each range is the pair of its start and its exponent.
-`crates/binary-jolt-arith/src/family/capacity.rs:98`, `ranges` -/
+`crates/binary-jolt-arith/src/family/capacity.rs::ranges` -/
 def consecutiveRanges (start : ℕ) : List ℕ → List (ℕ × ℕ)
   | [] => []
   | e :: es => (start, e) :: consecutiveRanges (start + 2 ^ e) es

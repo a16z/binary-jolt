@@ -41,7 +41,7 @@ How to read it. The carry read of digit `u` of port `π` with addend `addend` is
 Then `addend` is below $2^w$, for the width $w$ of that digit. The addend is a digit of a bound
 or of the byte address.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:47` (`ScalarPlan::bounds`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::bounds` -/
 theorem addend_lt_of_mem_candidates {places : List CyclePlace} {forms : ℕ} {flags : List ℕ}
     {cycleChunks : ℕ} {π u : ℕ} {generate : Bool} {addend : ℕ}
     (h : (EndpointKey.carry π u generate addend, some (PointerOf.base π, u)) ∈
@@ -86,7 +86,7 @@ tests, a skipped digit read has the zero linear part, and the reads of one group
 
 Why `heads` is there. The head tests are inputs here, so their facts are assumed.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 theorem aliasesShareLinearParts_of_readPlan (reads : FamilyReadPlan ports)
     {places : List CyclePlace} {forms : ℕ} {flags : List ℕ} {cycleChunks : ℕ}
     (heads : layouts.HeadClassesRight points origin headConstant headClass) :

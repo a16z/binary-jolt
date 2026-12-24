@@ -45,7 +45,7 @@ plan's side need not be: an Xbigint plan with no M class carries the Xbigint poi
 
 Read `pointerChunksMatch placement plan`.
 
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:203` (`ArithmeticShape::check_pointer_chunks`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::ArithmeticShape::check_pointer_chunks` -/
 def pointerChunksMatch (placement : _root_.BinaryJoltQed.Full.Placement)
     (plan : _root_.BinaryJoltQed.Full.JointPlan) : Bool :=
   plan.pointerChunks == placement.integerPointer.map List.length
@@ -57,10 +57,10 @@ Read `s.PointerChunksChecked`. The premise on the M pointer is where the check m
 an M pointer, the M route rejects any plan, at the comparison or at the presence test after it.
 The Xbigint route guards each comparison by the M pointer.
 
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:176` (`ArithmeticShape::new`),
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:368` (`PreparedInteger::prepare`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:186` (`FamilyDescriptor::bigint_shape`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:644` (`CheckedInputs::prepare_bigint_shape`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::ArithmeticShape::new`,
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PreparedInteger::prepare`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::bigint_shape`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::CheckedInputs::prepare_bigint_shape` -/
 def Shape.PointerChunksChecked (s : Shape) : Prop :=
   ∀ plan ∈ s.plan, s.placement.integerPointer.isSome →
     pointerChunksMatch s.placement plan = true
@@ -71,7 +71,7 @@ the M pointer of the placement. The rebound plan counts the digits of that point
 Read `pointerChunksMatch_of_jointPlanOf pointer mem`. `pointer` names the M pointer of the
 placement. `mem` says `plan` is the plan that `jointPlanOf` selects.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:183` (`BitzPlan::with_admitted_pointer`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::BitzPlan::with_admitted_pointer` -/
 theorem pointerChunksMatch_of_jointPlanOf {mirrors : Full.Epoch1.Mirrors} {cfg : Configuration}
     {logT : ℕ} {entries : Full.Epoch1.RecordEntries}
     {placement : _root_.BinaryJoltQed.Full.Placement} {widths : List ℕ}

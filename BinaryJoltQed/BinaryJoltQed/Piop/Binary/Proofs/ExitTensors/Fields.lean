@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Ported.Link.RoutedFamily
 # A port family's sent fields as tensor claims
 
 Rust turns each sent field of a port family into one tensor claim of the cycle reduction
-(`tensor_claims_with`, `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:25`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`).
 The claim's value is the sent value, plus a public term for the stored zero records
 (`value += suffix * dead`, `claims.rs:117`). Its weight is fixed by the family's geometry, the
 draws and the point.
@@ -56,7 +56,7 @@ length. The `k`-th port shape is the `r`-th shape of `id`.
 Why `nodup` is there. A repeated family would own two blocks. Rust lists each family once, in
 key order.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470` (`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem portOwner_block {ids : List PortId} (nodup : ids.Nodup) {k : ℕ} {id : PortId}
     (owner : portOwner contracts ids k = some id) :
     ∃ r < (contracts id).shapes.length,
@@ -89,7 +89,7 @@ its shape heads `id`'s shapes.
 Why each premise is there. `nodup`: each family owns one block. `restSilent`: in Rust only a
 family's first member has outputs (`family_checks`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:337` (`family_checks`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::family_checks` -/
 theorem outputs_on_first {ids : List PortId} (nodup : ids.Nodup) {id : PortId}
     (restSilent : ∀ s ∈ (contracts id).shapes.tail, s.outputCount = 0)
     (preceding : List MemberShape) (member : Fin (preceding ++ portShapes contracts ids).length)
@@ -138,7 +138,7 @@ index `k`, `weight out k` is the cell weight and `offset out k` the public value
 How to read it. Rust computes both from the family's geometry, the draws and the point
 (`tensor_claims_with`). The Lean port contracts are abstract, so they are parameters here.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:25` (`tensor_claims_with`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with` -/
 structure FieldTensors (id : PortId) where
   /-- The cell weight of field `k`. -/
   weight : PortOutput contracts ids → ℕ →
@@ -151,8 +151,7 @@ variable {contracts ids view} {id : PortId}
 /-- **The family's field claims**: one claim per sent field, in field order. The value is the
 sent field plus the public term.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:61` (in
-`tensor_claims_with`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with` -/
 def FieldTensors.claims (t : FieldTensors contracts ids view id) (out : PortOutput contracts ids) :
     List (TensorClaim view) :=
   List.ofFn fun k : Fin (contracts id).fieldCount =>
@@ -191,7 +190,7 @@ variable (ids : List PortId) (A : Type) (shape : NativeShape) (preceding : List 
 How to read it. The exit output is an earlier output `x.1`, the port packet `x.2.1` and the host
 output `x.2.2`. The port reduction returns the packet `portOutput` of its host output.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470` (`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 abbrev LinkedExitOutput : Type :=
   {x : A × (PortOutput contracts ids × HostOutput shape (claimShapes preceding ++
       portShapes contracts ids)) //
@@ -240,7 +239,7 @@ Why each premise is there.
 * `reads`: the weights compute the first member's outputs.
 * `listed`: every field claim is one of the cycle reduction's family claims.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:140` (`new_fused`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::new_fused` -/
 theorem familyMembersFromTensors_of_fields (nodup : ids.Nodup) {id : PortId}
     (restSilent : ∀ s ∈ (contracts id).shapes.tail, s.outputCount = 0)
     (t : FieldTensors contracts ids view id) (reads : t.Reads shape preceding)

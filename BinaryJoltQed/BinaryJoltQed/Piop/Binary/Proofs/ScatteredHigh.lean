@@ -148,7 +148,7 @@ $n = 6 + t$.
 How to read it: `high` is the value stage's table and `other` the record stage's
 (`BinaryView.recordSide_eq_highExtension`). Both extensions are multilinear in all $n$
 coordinates, so $n$ bounds the total degree of their difference.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:135` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem card_highExtension_agree_le {logT : ℕ} {high other : Fin 64 → Fin (2 ^ logT) → F128}
     (hne : ∃ i j, high i j ≠ other i j) :
     (Finset.univ.filter fun x : (Fin wordBits → F128) × (Fin logT → F128) =>
@@ -185,8 +185,8 @@ read at the bit point $p$ through each record's pointer factor at the cycle poin
 $\sum_i P_i(r)\,W_i(p)$.
 
 How to read it: `HighCertified` says that the value stage's side `highExtension` equals this.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:146` (`reads`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:218` (`RecordReduction::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads`,
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new` -/
 def recordSide (data : O.Data) (p : Fin wordBits → F128) (r : Fin view.logT → F128) : F128 :=
   ∑ record : Fin (2 ^ view.logRecords),
     digits.digitProduct data r record * RecordReduction.bitWeight (view.committed data) p record
@@ -202,7 +202,7 @@ of the committed high word of each record that names cycle $j$.
 
 How to read it: `cycle i` is the cycle that record `i` names. Two records at one cycle add,
 since Rust's write term has no live mask and no check of distinct cycles.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:218` (`RecordReduction::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new` -/
 def scatteredHigh (data : O.Data) (cycle : ℕ → ℕ) : Fin 64 → Fin (2 ^ view.logT) → F128 :=
   fun bit j => ∑ record : Fin (2 ^ view.logRecords),
     if j.val = cycle record then view.committed data record bit else 0
@@ -220,7 +220,7 @@ multilinear in all coordinates of the point, as the value stage's side is.
 
 Why the premise is there: `hEncodes` makes each pointer factor $\mathrm{eq}(r, c_i)$
 (`digitProduct_of_encodes`). Without it the factor need not be an equality weight.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:146` (`reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads` -/
 theorem recordSide_eq_highExtension {data : O.Data} {cycle : ℕ → ℕ}
     (hEncodes : digits.Encodes data view.logRecords cycle) (p : Fin wordBits → F128)
     (r : Fin view.logT → F128) :

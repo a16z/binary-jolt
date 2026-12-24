@@ -54,9 +54,9 @@ the number of word bits of the image.
 * `ram_le`: `log_K_ram` $\le 32$, Rust's `MAX_LOG_K_RAM`.
 
 Rust's lower bound $m \ge 2$ (`MIN_LOG_IMAGE_WORDS`) holds for every `ImageShape`.
-`crates/binary-jolt-verifier/src/commitment.rs:90` (`check_image_words`),
-`crates/binary-jolt-verifier/src/stages/memory/image/mod.rs:33` (`ImageInitEval::new`),
-`crates/binary-jolt-verifier/src/proof.rs:341` (`ram_exponent_admitted`) -/
+`crates/binary-jolt-verifier/src/commitment.rs::check_image_words`,
+`crates/binary-jolt-verifier/src/stages/memory/image/mod.rs::ImageInitEval::new`,
+`crates/binary-jolt-verifier/src/proof.rs::ram_exponent_admitted` -/
 structure ImageShape.Admitted (shape : ImageShape) : Prop where
   /-- The image has at most $2^{26}$ words. -/
   image_le : 2 + shape.rowBits ≤ 26

@@ -35,8 +35,7 @@ $\sum_j \mathrm{eq}(r_5, j) \sum_b \mathrm{eq}(p, b)\, H(b, j)$, written with `m
 Why the premise is there: only true output claims carry the true opening. The round-by-round
 certificate of the stage (`pairValue_round_by_round_sound`) puts the output there except after
 a bad draw.
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:162`
-(`derive_opening_points`) -/
+`value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points` -/
 theorem incHi_of_pairOutputLanguage {config : ValueConfig} {high : HighIncrementTable config}
     {claim : (ValueOutput config × PairValues) × config.Oracle.Data}
     (h : claim ∈ pairOutputLanguage config high) :

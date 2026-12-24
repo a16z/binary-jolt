@@ -5,11 +5,11 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.Columns
 # The descriptor of a ported family and its increment summand
 
 Rust plans the members of a Keccak partition or an Xbigint class once, over the family's
-lowering (`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:150`,
-`FamilyLowering`). The lowering lists the flavours, each with its flag index, and the ports. A
-port of a flavour has a word count $n_{f,\pi}$ and may have an output view. The planner reads a
-selector per flavour, the committed increment of each port, and the weights $\omega_{{\rm In},\pi}$
-and $\omega_{{\rm Out},\pi}$ that the bridge pushed.
+lowering (`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering`). The
+lowering lists the flavours, each with its flag index, and the ports. A port of a flavour has a word
+count $n_{f,\pi}$ and may have an output view. The planner reads a selector per flavour, the
+committed increment of each port, and the weights $\omega_{{\rm In},\pi}$ and $\omega_{{\rm
+Out},\pi}$ that the bridge pushed.
 
 This file states that descriptor and builds from it the summand that $\mu'$ multiplies in the
 write member:
@@ -47,14 +47,14 @@ def recordPart (vertex : Vertex (lanes + records)) : Vertex records :=
 /-- **The column of a grid table**: the multilinear extension of a table on lanes and records.
 The lane bits come first, as Rust binds the lane cube before the records.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:235` (`lane_bits`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::lane_bits` -/
 def gridColumn (table : Vertex lanes → Vertex records → F128) :
     MvPolynomial (Fin (lanes + records)) F128 :=
   tableExtension fun vertex => table (lanePart vertex) (recordPart vertex)
 
 /-- **A table masked to its first `words` lanes**: lane $\ell$ reads $[\ell < n]\,W(\ell)$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:49` (`WordForm`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::WordForm` -/
 def laneMask (words : ℕ) (table : Vertex lanes → Vertex records → F128) :
     Vertex lanes → Vertex records → F128 :=
   fun lane record => if vertexIndex lane < words then table lane record else 0
@@ -62,7 +62,7 @@ def laneMask (words : ℕ) (table : Vertex lanes → Vertex records → F128) :
 /-- **The two cycle endpoints a port member reads**: $r_4$, the RAM read endpoint, and $r_5$,
 the value-check endpoint.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:635` (`CyclePoint`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::CyclePoint` -/
 inductive CycleEndpoint where
   /-- $r_4$, the RAM read endpoint. -/
   | read
@@ -73,8 +73,7 @@ inductive CycleEndpoint where
 /-- **What a terminal reads of the family's endpoint**: the field block that the first member
 sent, and the host's point. Every member of the family reads the same block.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 structure PortedEnd where
   /-- The endpoint fields that the family's first member sent. -/
   fields : List F128
@@ -96,8 +95,8 @@ port, read at the bridge's bit point. The pushed weights depend on the statement
 remaining fields give the other columns of the four members, the values that their terminals
 read from the family's endpoint, the members' targets and their round degrees.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:150` (`FamilyLowering`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:57` (`PortLowering`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering` -/
 structure PortedDescriptor (O : OracleBundle) (S : Type) where
   /-- The number $\nu$ of lane bits, $\max_\pi \log_2 N_\pi$. -/
   laneBits : ℕ
@@ -222,7 +221,7 @@ mirror draws.
 
 Read `draws` as the family's mirror draws, and `mirrorTarget` as $c_u$.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:307` (`mirror_constant`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirror_constant` -/
 def mirrorConstant (statement : S) (π : Fin descriptor.ports)
     (draws : Fin descriptor.mirrorDraws → F128) : F128 :=
   ∑ u, if descriptor.baseMirrored π u then
@@ -233,9 +232,8 @@ $\sum_u \beta''_u\,(1 + e_u(0))$, each digit's padding read weighed by its paddi
 
 Read `draws` as the family's mirror draws, which hold the padding draws $\beta''_u$.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`AuxRead::add_padding`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:514` (in
-`MirrorCertificate::new_with_tables`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::add_padding`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::new_with_tables` -/
 def paddingTable (draws : Fin descriptor.mirrorDraws → F128) (data : O.Data)
     (π : Fin descriptor.ports) : Vertex descriptor.recordBits → F128 :=
   fun record => ∑ u, draws (descriptor.paddingSlot π u) * descriptor.basePadding data π u record
@@ -248,7 +246,7 @@ def selectorTable (data : O.Data) (f : Fin descriptor.flavours) :
 /-- **One term of the increment summand**: $s_f \cdot [\ell < n_{f,\pi}]\,\Delta_\pi \cdot
 \omega_{{\rm Out},\pi}$ for a routed port, and zero otherwise.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 def incrementTerm (statement : S) (data : O.Data) (f : Fin descriptor.flavours)
     (π : Fin descriptor.ports) : MvPolynomial (Fin (descriptor.laneBits + descriptor.recordBits)) F128 :=
   if descriptor.routes f π then
@@ -260,7 +258,7 @@ def incrementTerm (statement : S) (data : O.Data) (f : Fin descriptor.flavours)
 /-- **The summand that $\mu'$ multiplies**: the sum of `incrementTerm` over flavours and ports,
 $\sum_{(f,\pi)} s_f\,[\ell < n_{f,\pi}]\,\Delta_\pi\,\omega_{{\rm Out},\pi}$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 def incrementSummand (statement : S) (data : O.Data) :
     MvPolynomial (Fin (descriptor.laneBits + descriptor.recordBits)) F128 :=
   ∑ f, ∑ π, descriptor.incrementTerm statement data f π
@@ -305,7 +303,7 @@ Rust computes the write member's round degrees from the scopes of each product's
 lane round has degree two unless some head has two factors in scope there. The bound three of
 `degreeOf_incrementSummand_le` holds always but can exceed Rust's degree, so this law is weaker.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 def IncrementFits (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ) : Prop :=
   ∀ statement data round,
     (descriptor.incrementSummand statement data).degreeOf round ≤ degrees round
@@ -319,7 +317,7 @@ Read `degrees` as the round degrees of the write member, and `first` as the inde
 family's first member, whose endpoint fields every member reads. The host needs positive round
 degrees (`positive`) and a degree bound for every round (`fits`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 def incrementMember (degrees : Fin (descriptor.laneBits + descriptor.recordBits) → ℕ)
     (positive : ∀ round, 0 < degrees round) (fits : descriptor.IncrementFits degrees)
     (first : ℕ) (statement : S) :

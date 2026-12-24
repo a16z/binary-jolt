@@ -66,7 +66,7 @@ variable {O : OracleBundle} (R : RecordReduction O)
 $\sum_i W(i, r_{\mathrm{bit}}) \prod_u D_u(i)$ over the record slots, with the direct digit
 reads at the cycle point. On a one-hot pointer $\prod_u D_u(i)$ is the equality weight of record
 $i$'s cycle, so this is the cycle side's pushed weight.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:511` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def recordSum (data : O.Data) (cycle : Fin R.logT → F128) (bitPoint : Fin wordBits → F128)
     (weight : Weight F128) : F128 :=
   ∑ record : Fin (2 ^ R.logRecords),
@@ -75,20 +75,20 @@ def recordSum (data : O.Data) (cycle : Fin R.logT → F128) (bitPoint : Fin word
 
 /-- **The true `Advice` push**: $\gamma_A$ times the record sum of the registered `Advice`
 weight.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:393` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def trueAdvice (gather : GatherDraws R) (data : O.Data) (cycle : Fin R.logT → F128)
     (bitPoint : Fin wordBits → F128) : F128 :=
   gather.advice * R.recordSum data cycle bitPoint (R.adviceGatherWeight gather.tau)
 
 /-- **The true `Imm` push**: $\gamma_I$ times the record sum of the registered `Imm` weight.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:393` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def trueImm (gather : GatherDraws R) (data : O.Data) (cycle : Fin R.logT → F128)
     (bitPoint : Fin wordBits → F128) : F128 :=
   gather.imm * R.recordSum data cycle bitPoint (R.immGatherWeight gather.tau)
 
 /-- **The true coverage count**: the digit products of the live records at the cycle point. On a
 one-hot pointer it counts the live records whose cycle is the point, in the multilinear sense.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:523` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def trueCount (data : O.Data) (cycle : Fin R.logT → F128) : F128 :=
   ∑ record : Fin (2 ^ R.logRecords),
     if record.val < R.live then R.pointer.digitProduct data cycle record else 0
@@ -134,8 +134,8 @@ Why the premise: `hCert` says the pointer certificate holds at the cycle point. 
 residual vanishes on every record slot and only the weighted digit products remain.
 `RecordReduction.certificateSound` bounds the cycle points where it fails for a pointer that is
 not one-hot.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 theorem inputClaim_eq_cubeSum (gather : GatherDraws R) (draws : ClassDraws R)
     (bitPoint : Fin wordBits → F128) (data : O.Data) (cycle : Fin R.logT → F128)
     (hCert : R.PointerCertified data cycle) :
@@ -191,7 +191,7 @@ probability at most $1/q$ over the record phase vector.
 How to read it: the difference of the inputs is $\mu_A \Delta_A + \mu_I \Delta_I + \beta
 \Delta_c$, and the three coefficients are different coordinates of the vector
 (`adviceIndex_ne_immIndex`, `adviceIndex_ne_coverageIndex`, `immIndex_ne_coverageIndex`).
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:511-523` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem prob_inputClaim_le (classes : Fin n → RecordReduction O) (j : Fin n)
     (pushedAdvice pushedImm count trueAdvice trueImm trueCount : F128)
     (hFalse : ¬ (pushedAdvice = trueAdvice ∧ pushedImm = trueImm ∧ count = trueCount)) :
@@ -216,7 +216,7 @@ is $r_{\mathrm{bit}}$. The event is the record member's input claim: its input e
 of its summand over the record cube.
 
 Why the premise: `hCert` makes the true input the cube sum (`inputClaim_eq_cubeSum`).
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem prob_recordInput_le (classes : Fin n → RecordReduction O) (j : Fin n)
     (gather : GatherDraws (classes j)) (bitPoint : Fin wordBits → F128) (data : O.Data)
     (cycle : Fin (classes j).logT → F128) (hCert : (classes j).PointerCertified data cycle)
@@ -239,7 +239,7 @@ its cycle point, and its reported pushes and count are the true values.
 
 How to read it: `pushed s j` is class $j$'s `Advice` push for $s = 0$ and its `Imm` push for
 $s = 1$, slots $j$ and $n + j$ of Rust's pushed list. `counts j` is its coverage count.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:493` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def RecordInputsTrue (classes : Fin n → RecordReduction O) (gathers : ∀ j, GatherDraws (classes j))
     (bitPoint : Fin wordBits → F128) (cycles : ∀ j, Fin (classes j).logT → F128) (data : O.Data)
     (pushed : Fin 2 → Fin n → F128) (counts : Fin n → F128) : Prop :=
@@ -252,7 +252,7 @@ def RecordInputsTrue (classes : Fin n → RecordReduction O) (gathers : ∀ j, G
 certificate holds at its cycle point, and its record member's input is the cube sum of the
 member's summand at the class's draws. This is what the bytecode batch takes for each record
 member.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def RecordInputsClose (classes : Fin n → RecordReduction O)
     (gathers : ∀ j, GatherDraws (classes j)) (bitPoint : Fin wordBits → F128)
     (cycles : ∀ j, Fin (classes j).logT → F128) (data : O.Data) (pushed : Fin 2 → Fin n → F128)

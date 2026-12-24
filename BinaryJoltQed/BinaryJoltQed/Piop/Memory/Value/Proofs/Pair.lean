@@ -425,7 +425,7 @@ theorem pairValueSummand_fixOracles {n : ℕ} (point : Fin n → F128) :
 /-- **The pair value batch keeps the RAM point and the oracle data.** On every input, data and
 transcript, the output's address point and bit point are the input's, and the returned data is
 the data the batch started from, even on a run that fails its check.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem pairProtocol_eval_keeps
     (transcript : OracleTranscript (pairValueEvaluationProtocolSpec config.logT config.portCount)) :
     ((pairProtocol config high input).eval witness transcript).2.1.1.aRam = input.aRam ∧

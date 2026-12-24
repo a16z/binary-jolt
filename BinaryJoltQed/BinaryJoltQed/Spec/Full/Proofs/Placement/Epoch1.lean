@@ -174,7 +174,7 @@ in all. The local index `(rank - start) · width + column` is below the rectangl
 
 Why the premise: `shape` gives each rectangle the size of its segment. Without it the local
 index has no bound.
-`crates/binary-jolt-arith/src/family/segments.rs:69` (`Rect::cell`) -/
+`crates/binary-jolt-arith/src/family/segments.rs::Rect::cell` -/
 theorem locateCell (family : BinaryFamily) {k group column rank : ℕ} {rects : List Rect}
     (shape : rects.map Rect.logCells = family.segments (2 ^ k)) {cell : ℕ × ℕ}
     (h : family.cell (2 ^ k) rects group column rank = some cell) :

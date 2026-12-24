@@ -110,7 +110,7 @@ order of Rust's upstream record. It is the private `cycleUpstream`, made public 
 How to read it. `reduceCycles_input_claims_iff` takes an upstream record. With this one, the
 input claims of an input `x` are the claims that `x` itself carries.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 abbrev cycleInputUpstream : Upstream (ConfiguredInput view batchShape) view batchShape :=
   cycleUpstream
 

@@ -41,33 +41,33 @@ open Integer.Bridge (PointerLayout)
 variable (capacities : Fin 10 → ℕ)
 
 /-- **A flavour is registered exactly when its capacity is positive**, whatever its live count.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:223` (`present_classes`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::present_classes` -/
 theorem mem_registeredFlavours (flavour : Fin 10) :
     flavour ∈ registeredFlavours capacities ↔ 0 < capacities flavour := by
   simp [registeredFlavours, Nat.pos_iff_ne_zero]
 
 /-- **The registered flavours increase strictly**, so each appears once and in flavour order.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::place_classes` -/
 theorem registeredFlavours_sorted : (registeredFlavours capacities).Pairwise (· < ·) :=
   (List.pairwise_lt_finRange 10).filter _
 
 /-- **Nothing is registered exactly when registration is skipped**: the registration is empty
 exactly when the Xbigint capacities sum to zero.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:418` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::place_classes` -/
 theorem registration_eq_nil_iff : registration capacities = [] ↔ Skipped capacities := by
   simp only [registration, List.map_eq_nil_iff, registeredFlavours, List.filter_eq_nil_iff,
     List.mem_finRange, true_implies, decide_eq_true_eq, not_not, Skipped,
     Finset.sum_eq_zero_iff, Finset.mem_univ]
 
 /-- **A registered class has its declared capacity.**
-`crates/binary-jolt-verifier/src/statement/bigint.rs:786` (`ClassShape::append`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::ClassShape::append` -/
 theorem capacity_eq_of_mem {c : RegisteredClass} (h : c ∈ registration capacities) :
     c.capacity = capacities c.flavour := by
   obtain ⟨flavour, -, rfl⟩ := List.mem_map.mp h
   rfl
 
 /-- **A registered class has a positive capacity**, as Rust's record capacity check requires.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::place_classes` -/
 theorem capacity_pos_of_mem {c : RegisteredClass} (h : c ∈ registration capacities) :
     0 < c.capacity := by
   obtain ⟨flavour, hMem, rfl⟩ := List.mem_map.mp h
@@ -77,7 +77,7 @@ theorem capacity_pos_of_mem {c : RegisteredClass} (h : c ∈ registration capaci
 
 Why the premise: `RecordEntries.valid` checks each entry's count against its capacity. An absent
 type has live count and capacity zero.
-`crates/binary-jolt-arith/src/family/capacity.rs:39` (`check_capacity`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs::check_capacity` -/
 theorem liveWithin_of_valid {entries : Full.Epoch1.RecordEntries} (h : entries.valid = true) :
     LiveWithin (capacitiesOf entries) (livesOf entries) := by
   intro flavour
@@ -96,14 +96,14 @@ theorem liveWithin_of_valid {entries : Full.Epoch1.RecordEntries} (h : entries.v
 
 Why the premise: a live count within its capacity makes a positive live count's capacity
 positive.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:281` (`bind_bigint_counts`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::bind_bigint_counts` -/
 theorem mem_registeredFlavours_of_live_pos {lives : Fin 10 → ℕ}
     (hWithin : LiveWithin capacities lives) {flavour : Fin 10} (hLive : 0 < lives flavour) :
     flavour ∈ registeredFlavours capacities :=
   (mem_registeredFlavours capacities flavour).mpr (lt_of_lt_of_le hLive (hWithin flavour))
 
 /-- **A registered class's live count is at most its capacity.**
-`crates/binary-jolt-verifier/src/statement/bigint.rs:281` (`bind_bigint_counts`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::bind_bigint_counts` -/
 theorem live_le_capacity_of_mem {lives : Fin 10 → ℕ} (hWithin : LiveWithin capacities lives)
     {c : RegisteredClass} (h : c ∈ registration capacities) : c.live lives ≤ c.capacity := by
   rw [capacity_eq_of_mem capacities h]
@@ -119,13 +119,13 @@ variable {O : OracleBundle} (c : RegisteredClass) (lives : Fin 10 → ℕ) (hPos
   rfl
 
 /-- **The class's reduction has the class's declared capacity.**
-`crates/binary-jolt-verifier/src/statement/bigint.rs:827` (`ClassShape::placed`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::ClassShape::placed` -/
 @[simp] theorem recordReduction_capacity :
     (c.recordReduction lives hPos hLive pointer).capacity = c.capacity :=
   rfl
 
 /-- **The class's reduction has the class's live count.**
-`crates/binary-jolt-verifier/src/statement/bigint.rs:281` (`bind_bigint_counts`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::bind_bigint_counts` -/
 @[simp] theorem recordReduction_live :
     (c.recordReduction lives hPos hLive pointer).live = c.live lives :=
   rfl
@@ -137,7 +137,7 @@ variable {O : OracleBundle} (c : RegisteredClass) (lives : Fin 10 → ℕ) (hPos
 
 /-- **The class's reduction has the length of the class's registration point.** So the point
 that the registration draws for the class is a point of the reduction's record space.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:208` (`log_class_records`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::log_class_records` -/
 @[simp] theorem recordReduction_logRecords :
     (c.recordReduction lives hPos hLive pointer).logRecords = c.logRecords :=
   rfl
@@ -148,8 +148,7 @@ count at the point $\tau$.
 How to read it: $\tau$ is any point of the class's length, an input of the caller. The theorem
 holds at every such point. The caller passes the class's own draw. Rust pairs each placed class
 with its draw, in registration order.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324-333` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:347` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem recordReduction_registrationMass (tau : Fin c.logRecords → F128) :
     (c.recordReduction lives hPos hLive pointer).registrationMass tau =
       Integer.Bridge.liveMass tau (c.live lives) :=
@@ -159,7 +158,7 @@ end RecordReduction
 
 /-- **The point lengths that the registration draws are the registered classes' record
 exponents**, class by class.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:196` (`registration_phase`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::registration_phase` -/
 theorem registrationPointLengths_getElem (index : ℕ)
     (h : index < (registrationPointLengths capacities).length) :
     (registrationPointLengths capacities)[index] =
@@ -171,7 +170,7 @@ order.
 
 How to read it: `Integer.occupiedBigint` reads capacities by call. The registration reads them
 by flavour. The two orders agree because the catalogue lists the calls in flavour order.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::place_classes` -/
 theorem registration_calls :
     (registration capacities).map RegisteredClass.call =
       Integer.occupiedBigint (fun call => capacities (Ports.bigintFlavour call)) := by
@@ -184,7 +183,7 @@ replaced by its ledger entry.
 
 Why the shape: `shape` gives the ledger entry of each call, as `LedgerFollowsCatalogue` reads
 it.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem ledgerFollowsCatalogue_iff (records : Ledger.Full.BigintRecords)
     (shape : Call → Ledger.Full.BigintClass) :
     Integer.LedgerFollowsCatalogue records (fun call => capacities (Ports.bigintFlavour call))
@@ -211,7 +210,7 @@ theorem sum_capacity_registration :
 most $2^{\log T}$.
 
 Why the premise: `HeaderAdmits` bounds the sum of all declared capacities.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:344` (`check_bigint_header`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::check_bigint_header` -/
 theorem totalCapacity_le {configuration : Bytecode.Configuration} {logT : ℕ}
     {domain : Fin 10 → Full.RecordDomain} {mDomain : Fin 13 → Full.RecordDomain}
     {mCapacities : Fin 13 → ℕ}

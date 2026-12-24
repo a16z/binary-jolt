@@ -16,10 +16,10 @@ which must equal the router's target. Here $E(g) = \mathrm{eq}(r_{\rm link}, g)$
 column at the link's record point. $\alpha_t$ is the router's coefficient of term $t$.
 $\mathrm{sel}_t$ is a committed flag or the public live tile. $X_\pi(g, b)$ is the byte address
 of port $\pi$ on record $g$, lifted at the word-bit point $b$
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:22`, `PortLink`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::PortLink`).
 
 Rust expands the byte address into monomials
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:244`, `address_monomials`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials`).
 The constant high word of the lowest address comes first. Then each digit adds its plain address
 read. A digit with a carry-dependent read adds one monomial per open generate start below it:
 the delta read times the carry chain from that start. A digit whose delta read is constant puts
@@ -28,9 +28,9 @@ chain to the top, times the high word's carry delta.
 
 Each monomial becomes one product of the member: the coefficient $\alpha_t$, times the lifted
 word if any, times $E$, the selector and the monomial's reads
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:189`, `plan_link_addr`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_addr`).
 The member uses no lane coordinate, so each record round has the largest product's factor count
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713`, `Builder::finish`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish`).
 
 ## How the Lean reads it
 
@@ -72,8 +72,7 @@ variable {O : OracleBundle} {S : Type}
 How to read it. `absent` means the digit has no such read. `constant word` means the read is the
 same on every record, the lift of `word`. `read` means the endpoint reads it.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:296` (in
-`address_monomials`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials` -/
 inductive AddressDelta where
   /-- The digit has no delta read. -/
   | absent
@@ -89,8 +88,8 @@ How to read it. `addend` is the digit's public addend. `word` says the digit has
 read. `delta` is its delta read. `generate` says the digit has a generate carry read. A constant
 delta read carries the word `address_word(chunk, addend, 0, true)`.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:15` (`DigitReads`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:26` (`address_word`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::DigitReads`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::address_word` -/
 structure AddressDigit where
   /-- The digit's public addend. -/
   addend : ℕ
@@ -114,8 +113,7 @@ of `start`, then the propagate reads above it, each with its digit's addend.
 
 How to read it. Rust zips the digit range with `digits[start..stop]`, which is empty out of range.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:274` (in
-`address_monomials`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials` -/
 def carryKeys (port : ℕ) (digits : List AddressDigit) (start stop : ℕ) : List EndpointKey :=
   let window := if stop ≤ digits.length then (digits.drop start).take (stop - start) else []
   ((List.range' start (stop - start)).zip window).map fun read =>
@@ -128,8 +126,7 @@ Each digit adds its plain address read. If it has a delta read, it adds one mono
 start, newest first: the delta read times the carry chain from that start. If it generates, it
 opens a start.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:291` (in
-`address_monomials`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials` -/
 def digitMonomials (port : ℕ) (digits : List AddressDigit) :
     ℕ → List ℕ → List AddressDigit → List AddressMonomial × List ℕ
   | _, generates, [] => ([], generates)
@@ -153,7 +150,7 @@ def digitMonomials (port : ℕ) (digits : List AddressDigit) :
 How to read it. `digits` are the port's address digits, low first. `layoutBits` is the bit count
 of the port's pointer layout. `lowest` is the program's lowest RAM address.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:244` (`address_monomials`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials` -/
 structure AddressPlan where
   /-- The port's address digits, low first. -/
   digits : List AddressDigit
@@ -169,23 +166,20 @@ variable (plan : AddressPlan)
 /-- **The span of the pointer's byte addresses**: $2^{3 + \ell}$ for a layout of $\ell$ bits,
 since a word has eight bytes.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:255` (in
-`address_monomials`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials` -/
 def span : ℕ :=
   2 ^ (3 + plan.layoutBits)
 
 /-- **The high word**: the lowest address with its bits below the span cleared.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:261` (in
-`address_monomials`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials` -/
 def high : ℕ :=
   plan.lowest / plan.span * plan.span
 
 /-- **The high word's carry delta**: zero when the lowest address is aligned to the span, and
 otherwise the bits that a carry into the high word flips.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:262` (in
-`address_monomials`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials` -/
 def highDelta : ℕ :=
   if plan.lowest % plan.span = 0 then 0 else (plan.high + plan.span) ^^^ plan.high
 
@@ -193,8 +187,7 @@ def highDelta : ℕ :=
 come first. Then each open generate start, newest first, adds its carry chain to the top, lifted
 by the high word's carry delta.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:320` (in
-`address_monomials`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials` -/
 def monomials (port : ℕ) : List AddressMonomial :=
   let body := digitMonomials port plan.digits 0 [] plan.digits
   body.1 ++ body.2.reverse.map fun start =>
@@ -206,7 +199,7 @@ end AddressPlan
 
 /-- **The selector of a link term**: a committed flavour flag, or the public live tile.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:42` (`LinkSelector`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::LinkSelector` -/
 inductive LinkSelector where
   /-- The committed flag of flavour `f`, in a Keccak family. -/
   | flag (f : ℕ)
@@ -217,7 +210,7 @@ inductive LinkSelector where
 /-- **One product of `LinkAddr`**: term `term`'s coefficient, an optional lifted word, the
 equality column, the term's selector and the monomial's reads.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:226` (in `plan_link_addr`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_addr` -/
 structure LinkProduct where
   /-- The index of the router's link term. -/
   term : ℕ
@@ -238,7 +231,7 @@ of an endpoint read, and `value endpoint key` its reader. `target` is the router
 
 The router drew the link and $b$ before the batch, so all of them depend on the statement only.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:189` (`plan_link_addr`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_addr` -/
 structure LinkAddressReads (O : OracleBundle) (S : Type) (recordBits : ℕ) where
   /-- The number of ports of the family. -/
   ports : ℕ
@@ -268,7 +261,7 @@ variable {recordBits : ℕ} (reads : LinkAddressReads O S recordBits)
 /-- **The products of `LinkAddr`, in Rust's order.** Each term gives its high-word product, with
 no reads, then one product per monomial of its port's byte address.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:197` (in `plan_link_addr`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_addr` -/
 def products : List LinkProduct :=
   reads.terms.zipIdx.flatMap fun entry =>
     let plan := reads.address entry.1.1
@@ -278,7 +271,7 @@ def products : List LinkProduct :=
 
 /-- **The coefficient of a product**: $\alpha_t$, times the lift of its word at $b$ if it has one.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:327` (`link_coefficient`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::link_coefficient` -/
 def productCoefficient (statement : S) (product : LinkProduct) : F128 :=
   match product.lift with
   | none => reads.coefficient statement product.term
@@ -305,7 +298,7 @@ def productPolynomial (statement : S) (data : O.Data) (product : LinkProduct) :
 
 /-- **The summand of `LinkAddr`**: the sum of its products.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:22` (`PortLink`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::PortLink` -/
 def summand (statement : S) (data : O.Data) : MvPolynomial (Fin recordBits) F128 :=
   (reads.products.map (reads.productPolynomial statement data)).sum
 
@@ -320,8 +313,7 @@ def productValue (statement : S) (endpoint : PortedEnd) (point : Fin recordBits 
 /-- **The terminal of `LinkAddr`**: the sum of its products at the member's point. The family's
 first member has index `first`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:442` (in
-`FamilyPlan::index_openings`) -/
+`batch/geometry.rs::FamilyPlan::index_openings` -/
 def terminal (statement : S) (first : ℕ) (view : HostView recordBits 0) : F128 :=
   (reads.products.map
     (reads.productValue statement (PortedEnd.ofView first view) view.windowPoint)).sum
@@ -331,7 +323,7 @@ end LinkAddressReads
 /-- **The round degree of `LinkAddr`**: the largest factor count of a product, and at least one.
 A product's factors are the equality column, the selector and the monomial's reads.
 
-`crates/binary-jolt-verifier/src/stages/link/record.rs:494` (in `RecordCheck::scoped_degrees`) -/
+`crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::scoped_degrees` -/
 def linkAddressDegree {recordBits : ℕ} (reads : LinkAddressReads O S recordBits) : ℕ :=
   (reads.products.map fun product => product.factors.length + 2).foldr max 1
 
@@ -401,7 +393,7 @@ theorem linkAddressDegree_pos {recordBits : ℕ} (reads : LinkAddressReads O S r
 round of degree `linkAddressDegree`. Its target is the router's target. It sends no fields and
 reads the family's endpoint at the first member index.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:172` (`link_addr`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::link_addr` -/
 def linkAddressMember {recordBits : ℕ} (reads : LinkAddressReads O S recordBits) :
     LinkMember O S where
   windowLength := recordBits
@@ -416,15 +408,14 @@ def linkAddressMember {recordBits : ℕ} (reads : LinkAddressReads O S recordBit
 
 /-- **A Keccak partition's link members**: its `LinkAddr` member alone.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:90` (in
-`LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 def keccakAddressLinks {recordBits : ℕ} (reads : LinkAddressReads O S recordBits) :
     List (LinkMember O S) :=
   keccakLinks (linkAddressMember reads)
 
 /-- **An Xbigint class's link members**: its `LinkAddr` member, then its `LinkWeights` member.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:111` (`link_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::link_members` -/
 def bigintAddressLinks {recordBits : ℕ} (address : LinkAddressReads O S recordBits)
     (weights : ClassLinkReads O S recordBits) : List (LinkMember O S) :=
   bigintClassLinks (linkAddressMember address) weights
@@ -437,8 +428,8 @@ How to read it. A Keccak partition takes a flag link. `active` lists its lowerin
 `(flavour, port)` pairs in Rust's order: active flavours by flag index, then each flavour's
 ports with a positive word count. An Xbigint class takes a class link with `registers` ports.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:170` (`link_shape`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:253` (`active`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::active` -/
 inductive RouterLink where
   /-- A Keccak partition's flag link, over its lowering's active pairs. -/
   | flag (active : List (ℕ × ℕ))
@@ -451,14 +442,14 @@ namespace RouterLink
 takes each active pair's port under its flavour's flag. A class link takes each register's port
 under the live tile.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:178` (in `link_shape`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape` -/
 def terms : RouterLink → List (ℕ × LinkSelector)
   | .flag active => active.map fun pair => (pair.2, .flag pair.1)
   | .classLink registers => (List.range registers).map fun port => (port, .live)
 
 /-- **Whether the link adds `LinkWeights`**: only a class link does.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:198` (in `link_shape`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape` -/
 def weights : RouterLink → Bool
   | .flag _ => false
   | .classLink _ => true
@@ -471,10 +462,8 @@ entry is one family's router link, or `none` for a family without one.
 Rust computes it as `!links.classes.is_empty()` and passes it to every family's plan. It gates
 the reads at the class link cycle $r_3$ for the whole batch, not only for the classes.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:745`
-(`port_schedule_with_links_cached`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:186` (in
-`PortContribution::project`) -/
+`batch/geometry.rs::port_schedule_with_links_cached`,
+`batch/geometry.rs::PortContribution::project` -/
 def batchLinksClasses (links : List (Option RouterLink)) : Bool :=
   links.any fun link => link.any RouterLink.weights
 
@@ -483,8 +472,8 @@ def batchLinksClasses (links : List (Option RouterLink)) : Bool :=
 The batch geometry must carry the link to state this. Today it carries neither the lowering's
 active pairs nor the class's register count.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:118` (`schedule_links`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:182` (in `link_addr`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::schedule_links`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::link_addr` -/
 def LinkAddressReads.FollowsLink {recordBits : ℕ} (reads : LinkAddressReads O S recordBits)
     (link : RouterLink) : Prop :=
   reads.terms.map (fun term => ((term.1 : ℕ), term.2)) = link.terms

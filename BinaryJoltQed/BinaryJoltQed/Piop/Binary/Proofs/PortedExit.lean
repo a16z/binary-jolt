@@ -33,12 +33,11 @@ only $\Omega_{P,\mathrm{post}}$. So the weights depend on $\alpha$ and $r_{\math
 after the records. Here the records are data, and the weights are a function of the router
 prefix (`RouterPrefix`).
 
-Rust: `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`
-(`register_port_gathers_with`), `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:57`
-(`draw_mix`), `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:86`
-(`verify_inputs`), `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:338`
-(`PortPrefix::new`), `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:263`
-(`PortWeights::evaluate_pushed`).
+Rust: `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers_with`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:57` (`draw_mix`),
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:86` (`verify_inputs`),
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortPrefix::new`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortWeights::evaluate_pushed`.
 
 ## The families
 
@@ -84,7 +83,7 @@ How to read it: `pre x g port lane` is $\Omega_{P,\mathrm{pre}}$ at the word-bit
 lane `lane` of port `port` of record `g`. It already adds each `RamPre` endpoint's weight times
 that endpoint's own coefficient. `post` is the same for `RamPost`. They are functions of the
 point because the router draws $r_{\mathrm{bit}}$ after the gathers are fixed.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174` (`register_port_gathers_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers_with` -/
 structure FamilyGathers where
   /-- $\Omega_{P,\mathrm{pre}}$ at a word-bit point, by record, port and lane. -/
   pre : (Fin 6 → F128) → RecordWeights
@@ -111,8 +110,8 @@ namespace RouterPrefix
 
 /-- **The endpoints of family `id`** under the router's draws: one `RamPre` endpoint and one
 `RamPost` endpoint. Each has weight $\alpha\,\Omega(g, r_{\mathrm{bit}})$ from its gather.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:338` (`PortPrefix::new`),
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:263` (`PortWeights::evaluate_pushed`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortPrefix::new`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortWeights::evaluate_pushed` -/
 def endpoints (router : RouterPrefix) (id : PortId) : List Endpoint :=
   [⟨.pre, fun g port lane => router.coefficient * (router.gathers id).pre router.point g port lane⟩,
     ⟨.post, fun g port lane =>
@@ -125,7 +124,7 @@ def familyReads (router : RouterPrefix) (id : PortId) (records : List CommittedR
   ⟨records, router.endpoints id⟩
 
 /-- **The old-word weight of a family** is $\alpha$ times the sum of its two gathers.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:227` (`PortView::includes`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortView::includes` -/
 theorem familyReads_memoryWeight (router : RouterPrefix) (id : PortId)
     (records : List CommittedRecord) (g port lane : ℕ) :
     (router.familyReads id records).memoryWeight g port lane =
@@ -134,7 +133,7 @@ theorem familyReads_memoryWeight (router : RouterPrefix) (id : PortId)
   simp [familyReads, endpoints, FamilyReads.memoryWeight, mul_add]
 
 /-- **The increment weight of a family** is $\alpha$ times its `RamPost` gather only.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:227` (`PortView::includes`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortView::includes` -/
 theorem familyReads_incrementWeight (router : RouterPrefix) (id : PortId)
     (records : List CommittedRecord) (g port lane : ℕ) :
     (router.familyReads id records).incrementWeight g port lane =
@@ -152,16 +151,15 @@ less its increment. So the family reads virtually when some port is used. It wri
 used port is written, since a written port has an increment.
 
 How to read it: the first field is `readsVirtually`, the second is `writes`.
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:218`
-(`RamPortFamily::reads_virtually`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`FamilyLowering::writes`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:107` (`PortLowering::old_word`) -/
+`read/ports.rs::RamPortFamily::reads_virtually`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::writes`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::old_word` -/
 def portsUse (spans : List PortSpan) : ReadFamily :=
   ⟨spans.any fun span => decide (0 < span.words),
     spans.any fun span => decide (0 < span.words) && span.direction.writes⟩
 
 /-- **The RAM use of family `id`**: the use of its ports (`PortId.spans`).
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:149` (`RamPortPlan::occupied`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::occupied` -/
 def familyUse (id : PortId) : ReadFamily :=
   portsUse id.spans
 
@@ -195,11 +193,10 @@ from the partition's active flavours. The port plan decides which flavours are a
 plan activates every flavour that the configuration admits. Only the port fixture's plan reads
 the calls of its own bytecode. The Lean reads the use from flavour 1, which has every port. The
 two agree for every nonempty set of active flags.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:253` (`FamilyLowering::active`),
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:77`
-(`RamPortPlan::of_configuration`),
-`crates/binary-jolt-verifier/src/statement/ports.rs:50` (`key_port_plan`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::active`,
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::of_configuration`,
+`crates/binary-jolt-verifier/src/statement/ports.rs::key_port_plan` -/
 theorem portsUse_keccak (sponge : Bool) (flags : List (Fin 2)) (nonempty : flags ≠ []) :
     portsUse (flags.flatMap fun flag =>
         (keccakFlavour sponge flag).ports.map BinaryJoltQed.Ext.Port.span) =
@@ -212,8 +209,7 @@ theorem portsUse_keccak (sponge : Bool) (flags : List (Fin 2)) (nonempty : flags
 
 /-- **The straddle families' use**: both read virtually, and only the store writes. An Xbigint
 class has one flavour, so `familyUse` is its lowering's use by definition.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction/straddle.rs:38`
-(`FamilyLowering::straddle`) -/
+`direction/straddle.rs::FamilyLowering::straddle` -/
 theorem familyUse_straddle :
     familyUse .straddleLoad = ⟨true, false⟩ ∧ familyUse .straddleStore = ⟨true, true⟩ :=
   ⟨rfl, rfl⟩
@@ -237,8 +233,8 @@ How to read it: `ram data` is the RAM word history by cycle. `present id` says t
 family `id`, which Rust reads from a positive exponent $e_P$. `records id data` is the family's
 committed records. One table of records per family serves its reads, its writes and its
 increments. The family's RAM use is not a field: `ramUse` reads it from the family's ports.
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:123` (`RamPortPlan::occupied`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::occupied`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 structure PortInventory (O : OracleBundle) where
   /-- The RAM word history: the words before each cycle. -/
   ram : O.Data → ℕ → Ram
@@ -250,8 +246,7 @@ structure PortInventory (O : OracleBundle) where
 /-- **Rust's provider order**: the ten Xbigint classes in class order, then the short and the
 sponge Keccak partitions. No crossing family is listed: it has no output port, so no residual.
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:30` (`PortExit::deltas`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:275`
-(`FamilyLowering::increment_residual`) -/
+`direction.rs::FamilyLowering::increment_residual` -/
 def providerOrder : List PortId :=
   (List.finRange 10).map PortId.bigint ++ [.keccak false, .keccak true]
 
@@ -283,7 +278,7 @@ def writerIds : List PortId :=
 
 /-- **The providers**: the occupied families of `providerOrder`, in that order. Each sends one
 increment claim.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:159` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 def providerIds : List PortId :=
   providerOrder.filter fun id => (inventory.ramUse id).isSome
 
@@ -343,8 +338,7 @@ def provider (router : RouterPrefix) (slot : Fin inventory.providerCount) (data 
 
 /-- **The port tables of `memory.read`** under the router prefix: the readers' shares from their
 weights, and the writers' shares from their records.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:100`
-(`PortBatchInputs::new`) -/
+`batch/pipeline.rs::PortBatchInputs::new` -/
 def hooks {config : ReadConfig} (router : RouterPrefix) :
     PortHooks config O inventory.plan.toPortPlan :=
   recordHooks inventory.plan (inventory.reads router) inventory.writes
@@ -416,7 +410,7 @@ How to read it: `memory` and `increments` are the fields that Rust sends after
 $c_{\mathrm{native}}$. The router prefix is not sent. It holds the gathers and the router's
 draws, which the verifier knows when the fields arrive. It is here because the truth of the two
 claims depends on it.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:27` (`PortExit`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit` -/
 structure PortedClaims (providers : ℕ) where
   /-- The gathers and the router's draws $\alpha$ and $r_{\mathrm{bit}}$. -/
   router : RouterPrefix
@@ -436,8 +430,8 @@ How to read it: `virtualTarget` adds each reader's memory part. A memory part we
 before each record's cycle with the reader's old-word weight. That weight is $\alpha$ times the
 two gathers at $r_{\mathrm{bit}}$, all from `claims.router`. `memory.read` checks this value as
 one more RAM read target, after the fold $f$.
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`),
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:311` (`RamReadPorts::targets`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`,
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::targets` -/
 def MemoryHolds (inventory : PortInventory O) (claims : PortedClaims inventory.providerCount)
     (data : O.Data) : Prop :=
   claims.memory = virtualTarget (inventory.ram data) claims.router.point
@@ -450,9 +444,8 @@ How to read it: `FamilyReads.incrementPart` weights each committed increment of 
 records with $\alpha$ times its `RamPost` gather at $r_{\mathrm{bit}}$. `reduce.ports` takes
 the claim as the residual of the provider's family. It adds $\mu'$ times the claim to the
 target of the write member.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
-(`PortBatchInputs::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:157` (`member_target`) -/
+`batch/pipeline.rs::PortBatchInputs::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target` -/
 def IncrementsHold (inventory : PortInventory O) (claims : PortedClaims inventory.providerCount)
     (data : O.Data) : Prop :=
   ∀ slot, claims.increments slot =

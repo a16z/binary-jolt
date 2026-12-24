@@ -44,24 +44,24 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 
 /-- **The raw value of one.** It is `2^64`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/arith.rs:133` (`Q64::ONE`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/arith.rs::Q64::ONE` -/
 def q64One : ℕ := 2 ^ 64
 
 /-- **The product of two fixed-point values, rounded down.** It is `⌊a b / 2^64⌋`.
 
 Rust takes the high 192 bits of the 256-bit product and fails if they do not fit in 128 bits.
 
-`crates/binary-jolt-verifier/src/bitz/plan/arith.rs:153` (`Q64::mul`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/arith.rs::Q64::mul` -/
 def q64Mul (a b : ℕ) : ℕ := a * b / q64One
 
 /-- **A fixed-point value times `num / den`, rounded down.** It is `⌊a num / den⌋`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/arith.rs:162` (`Q64::scale`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/arith.rs::Q64::scale` -/
 def q64Scale (a num den : ℕ) : ℕ := a * num / den
 
 /-- **A fixed-point value rounded up to a whole number.**
 
-`crates/binary-jolt-verifier/src/bitz/plan/arith.rs:170` (`Q64::ceil`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/arith.rs::Q64::ceil` -/
 def q64Ceil (a : ℕ) : ℕ := (a + q64One - 1) / q64One
 
 /-! ### The generated constants -/
@@ -70,7 +70,7 @@ def q64Ceil (a : ℕ) : ℕ := (a + q64One - 1) / q64One
 exponent `r`, and column `i` holds the interval of eighths `2 + i`. It is `((U - L)/2) / P`, for
 the certified prime-count lower bound `P` of `[L, U)`, rounded to nearest.
 
-`crates/binary-jolt-verifier/src/bitz/plan/tables.rs:33` (`INTERVALS`, `candidates_q64`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/tables.rs::INTERVALS` (`candidates_q64`) -/
 def candidatesQ64 : List (List ℕ) :=
   [[812123413223878250680, 812185100888227105462, 812277538623541925019,
       812431538608550028082, 812739583304393233533],
@@ -101,39 +101,39 @@ def candidatesQ64 : List (List ℕ) :=
 holds the interval of eighths `2 + i`. Rust's table repeats the same five values for every row
 exponent, so the model keeps one row.
 
-`crates/binary-jolt-verifier/src/bitz/plan/tables.rs:33` (`INTERVALS`, `base_draws_q64`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/tables.rs::INTERVALS` (`base_draws_q64`) -/
 def baseDrawsQ64 : List ℕ :=
   [25572617290405311320, 24703531884414146400, 25572617290405311320, 23120097766428676319,
     21227190260449486724]
 
 /-- **The interval eighths, ascending.**
 
-`crates/binary-jolt-verifier/src/bitz/plan/tables.rs:26` (`INTERVAL_EIGHTHS`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/tables.rs::INTERVAL_EIGHTHS` -/
 def samplerEighths : List ℕ := [2, 3, 4, 5, 6]
 
 /-- **The odd primes of trial division.** There are 54, the odd primes at most 257.
 
-`crates/binary-jolt-verifier/src/bitz/plan/tables.rs:123` (`TRIAL_DIVISION_PRIMES`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/tables.rs::TRIAL_DIVISION_PRIMES` -/
 def trialDivisionPrimes : ℕ := 54
 
 /-- **The probability that an odd candidate survives trial division, as a raw `Q64`.**
 
-`crates/binary-jolt-verifier/src/bitz/plan/tables.rs:124` (`TRIAL_SURVIVE_Q64`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/tables.rs::TRIAL_SURVIVE_Q64` -/
 def trialSurviveQ64 : ℕ := 3687976986107297216
 
 /-- **The expected divisions of one candidate, as a raw `Q64`.**
 
-`crates/binary-jolt-verifier/src/bitz/plan/tables.rs:125` (`TRIAL_DIVISIONS_Q64`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/tables.rs::TRIAL_DIVISIONS_Q64` -/
 def trialDivisionsQ64 : ℕ := 278066581527320706705
 
 /-- **The Miller-Rabin bases a prime must pass.** There are 70.
 
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:76` (`PRIME_MR_BASES`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::PRIME_MR_BASES` -/
 def mrBases : ℕ := 70
 
 /-- **The inverse of the strong-liar probability bound.** It is 4.
 
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:77` (`PRIME_LIAR_INVERSE`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::PRIME_LIAR_INVERSE` -/
 def liarInverse : ℕ := 4
 
 /-! ### The charge -/
@@ -142,13 +142,13 @@ def liarInverse : ℕ := 4
 window spends one squaring and seven products on its table, `bits - 1` squarings, and
 `⌈(bits - 1)/5⌉` window products in expectation.
 
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:33` (`test_products`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::test_products` -/
 def testProducts (bits : ℕ) : ℕ := 8 + (bits - 1) + ((bits - 1) + 4) / 5
 
 /-- **The weighted work of one squeeze, as a raw `Q64`.** It is the permutation weight `153/5`
 times 16 squeezed bytes over the 128-byte rate.
 
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:87` (`expected_charge_for_interval`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::expected_charge_for_interval` -/
 def squeezeWorkQ64 : ℕ := q64Scale (q64Scale q64One 153 5) 16 128
 
 /-- **The charge of the interval of row exponent `r` and eighths `e`, from its constants.**
@@ -158,8 +158,8 @@ expected squeezes per base, both raw. With `t` the work of one test, the charge 
 `k (squeeze 2^b/m + divisions) + (s k - 1) L/(L-1) t + bases t + (primes - divisions)`, rounded
 up. The `F_q` weight is `41/25`. The trial-division weight is one.
 
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:79` (`expected_charge_for_interval`),
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:53` (`composite_tests`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::expected_charge_for_interval`,
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::composite_tests` -/
 def samplerChargeFrom (r e cand base : ℕ) : ℕ :=
   let oddShare := 8 - e
   let tries := q64Scale q64One (2 ^ Nat.clog 2 oddShare) oddShare
@@ -174,7 +174,7 @@ def samplerChargeFrom (r e cand base : ℕ) : ℕ :=
 /-- **The constants of an interval, or `none` outside the table.** It gives the candidate count
 and the squeezes per base.
 
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:41` (`interval_constants`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::interval_constants` -/
 def intervalConstants (r e : ℕ) : Option (ℕ × ℕ) := do
   let row ← candidatesQ64[r - 1]?
   guard (1 ≤ r)
@@ -186,13 +186,13 @@ def intervalConstants (r e : ℕ) : Option (ℕ × ℕ) := do
 /-- **The charge of the interval of row exponent `r` and eighths `e`.** `none` is Rust's
 `Overflow` for an interval outside the table.
 
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:79` (`expected_charge_for_interval`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::expected_charge_for_interval` -/
 def samplerChargeAt (r e : ℕ) : Option ℕ :=
   (intervalConstants r e).map fun c => samplerChargeFrom r e c.1 c.2
 
 /-- **The expected sampler charge of a prime source.** A fixed prime is charged nothing.
 
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:66` (`expected_charge`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::expected_charge` -/
 def expectedCharge : _root_.BinaryJoltQed.Full.PrimeSource → Option ℕ
   | .fixed .. => some 0
   | .sampled rMax eighths .. => samplerChargeAt rMax eighths

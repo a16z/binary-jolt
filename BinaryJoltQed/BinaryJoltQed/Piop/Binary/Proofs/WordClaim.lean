@@ -29,7 +29,7 @@ namespace BinaryJoltQed.Full.Epoch1
 
 How to read it: the capacity ranges tile $[0, B)$, so no range holds a rank $i \ge B$. The cell
 lookup finds no range and returns `none`.
-`crates/binary-jolt-arith/src/family/segments.rs:69` (`Rect::cell`) -/
+`crates/binary-jolt-arith/src/family/segments.rs::Rect::cell` -/
 theorem BinaryFamily.cell_eq_none_of_capacity_le (family : BinaryFamily) (aux : ℕ)
     (rects : List Rect) (group column : ℕ) {rank : ℕ} (h : family.capacity ≤ rank) :
     family.cell aux rects group column rank = none := by
@@ -108,7 +108,7 @@ Why the premises: `hWrites` says the reduction adds the write term exactly for a
 family, as Rust's `reads` does. `hWord` says the logical word is the committed word. No field
 of `RecordReduction` ties them to the placement, so both stay premises. `hRounds` makes the
 record cube the capacity's.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:160` (`reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads` -/
 theorem readClaimsHold_iff_storedClaimsHold (pointer : CommittedPointer O R.logT)
     (data : O.Data) (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (draws : Fin R.drawCount → F128) (point : Fin R.logRecords → F128)

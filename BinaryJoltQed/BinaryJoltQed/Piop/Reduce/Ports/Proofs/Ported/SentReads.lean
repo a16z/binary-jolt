@@ -73,7 +73,7 @@ variable (descriptor : PortedDescriptor O S)
 
 /-- **An active flavour**: one with words on some port. Rust sends only active flavours' flags.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:297` (in `grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped` -/
 def ActiveFlavour (f : Fin descriptor.flavours) : Prop :=
   ∃ π, 0 < descriptor.words f π
 
@@ -82,10 +82,9 @@ form of a port without an output view, and the value endpoint's cycle digits of 
 does not write. Only a routed port stores an increment, so only it has a word form. Rust reads
 the value endpoint $r_5$ only when some used port has an output view.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410` (in `grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123`
-(`PortLowering::increment_forms`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::word_functionals`,
+`direction.rs::PortLowering::increment_forms` -/
 def GridSent : descriptor.GridRead → Prop
   | .selector f => descriptor.ActiveFlavour f
   | .word f π => descriptor.routes f π = true

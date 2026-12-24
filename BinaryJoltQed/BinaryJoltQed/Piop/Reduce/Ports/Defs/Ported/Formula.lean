@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Descriptor
 
 Rust plans each member of a ported family as a list of products. A product multiplies a
 coefficient, public columns and committed columns
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:536`, `Builder::term`). This
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::term`). This
 file states such a member once. Its summand substitutes each committed column into a formula.
 Its terminal evaluates the same formula on the values read from the family's endpoint.
 
@@ -37,7 +37,7 @@ column's value from the family's endpoint, located by `first`, the index of the 
 member. `outputs` are the fields that the member sends, if it is the first member. The premise
 `fits` says the summand respects the round degrees, as the host requires.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713` (`Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 def formulaMember {n : ℕ} (degrees : Fin n → ℕ) (positive : ∀ round, 0 < degrees round)
     (outputCount : ℕ) {Read : Type} (column : O.Data → Read → MvPolynomial (Fin n) F128)
     (value : PortedEnd → Read → F128) (first : ℕ) (formula : MvPolynomial (Read ⊕ Fin n) F128)
@@ -71,32 +71,32 @@ theorem drawCount_eq : descriptor.drawCount = descriptor.protects.toNat + 1 +
 
 /-- **The place of $\mu$**, the first draw. Only a protected writer reads it.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33` (`draw_parameters`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
 def muIndex : Fin descriptor.drawCount :=
   ⟨0, by rw [drawCount_eq]; omega⟩
 
 /-- **The place of coordinate `i` of the record point $\tau_P$**, after $\mu$ and $\mu'$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33` (`draw_parameters`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
 def tauIndex (i : Fin descriptor.recordBits) : Fin descriptor.drawCount :=
   ⟨descriptor.protects.toNat + 1 + i, by rw [drawCount_eq]; omega⟩
 
 /-- **The place of $\eta_\pi$**, after the record point.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33` (`draw_parameters`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
 def etaIndex (π : Fin descriptor.ports) : Fin descriptor.drawCount :=
   ⟨descriptor.protects.toNat + 1 + descriptor.recordBits + π, by rw [drawCount_eq]; omega⟩
 
 /-- **The place of mirror coefficient `m`**, after the $\eta_\pi$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33` (`draw_parameters`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
 def mirrorIndex (m : Fin descriptor.mirrorDraws) : Fin descriptor.drawCount :=
   ⟨descriptor.protects.toNat + 1 + descriptor.recordBits + descriptor.ports + m, by
     rw [drawCount_eq]; omega⟩
 
 /-- **The family's mirror draws** $(\beta_u, \beta''_u)$ in the family's draws, in order.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:33` (`draw_parameters`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
 def mirrorCoefficients (slice : descriptor.Draws) : Fin descriptor.mirrorDraws → F128 :=
   fun m => slice (descriptor.mirrorIndex m)
 

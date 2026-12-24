@@ -56,8 +56,8 @@ Why each premise is there:
 * `exclusive`: every row sets at most one flag, which the link's `GroupFlags` member checks. A
   row with no flag may hold any words.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:47` (`Selector::Flags`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:575` (`word_reads`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::Selector::Flags`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::word_reads` -/
 theorem cubeSum_keccakProvider_of_exclusive (inventory : PortInventory O) (router : RouterPrefix)
     (k : Fin inventory.providerCount) (sponge : Bool) (capacity : ℕ)
     (records : O.Data → List KeccakPortRecord) (endpoints : S → List Endpoint)
@@ -131,7 +131,7 @@ Why each premise is there:
 * `degreeLaws`: builds each provider's family from its descriptor.
 * `fits`, `exclusive`, `bigintFits`, `bigintTable`: as in `family_cubeSum`.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 theorem cubeSum_providers_of_exclusive (inventory : PortInventory O)
     (committedBy : tables.CommittedBy inventory) (data : O.Data) (statement : S)
     (degreeLaws : ∀ k : Fin inventory.providerCount, (tables.descriptor capacity router

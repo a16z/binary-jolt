@@ -11,15 +11,14 @@ each of them is a family claim. `EarlyClaimsInFamily` follows by membership.
 ## What Rust does
 
 Each partition's early link ends with `finish_link`, which returns the partition's early tensor
-claims (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:276`, in
-`finish_records`). `finish` joins them in partition order. It puts them before the GKR stage's
-routed claims (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:290`, `finish`;
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:101`, `prepend_record_claims`).
-The port batch then appends its Keccak port claims
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:213`, in `join`). The cycle
-reduction registers the whole list as the Keccak group of its family claims
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:114`, in
-`extend_keccak`).
+claims (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::finish_records`). `finish`
+joins them in partition order. It puts them before the GKR stage's routed claims
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::finish`;
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::prepend_record_claims`). The port batch then
+appends its Keccak port claims
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::join`). The cycle reduction
+registers the whole list as the Keccak group of its family claims
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak`).
 
 ## How to read the model
 
@@ -57,7 +56,7 @@ $256 \cdot 2^{s}$ committed columns, for $s$ committed sheets. `link` is the par
 that table. `point` is the five members' common record endpoint. `sent` is the partition's
 record outputs.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::finish_link` -/
 structure KeccakEarlyEndpoint (view : Cycles.SizedTable logT O) where
   /-- The number of early outputs of the partition. -/
   wire : ℕ
@@ -71,7 +70,7 @@ structure KeccakEarlyEndpoint (view : Cycles.SizedTable logT O) where
 /-- **The early claims of one partition**: the tensor claims Rust sends to the opening, from the
 link's reads at the endpoint and the sent outputs.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:413` (in `finish_link`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::finish_link` -/
 def KeccakEarlyEndpoint.claims {view : Cycles.SizedTable logT O}
     (endpoint : KeccakEarlyEndpoint view) :
     List (EarlyTensorClaim (2 ^ logT) (256 * 2 ^ view.logCommittedSheets)) :=
@@ -83,7 +82,7 @@ How to read it. `partitions` lists each partition's early link, in partition ord
 lists the claims Rust places after the early ones: the GKR stage's routed claims, then the
 Keccak port claims.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:89` (`RoutedClaims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::RoutedClaims` -/
 structure KeccakRoutedClaims (view : Cycles.SizedTable logT O) where
   /-- Each partition's early link at its endpoint, in partition order. -/
   partitions : List (KeccakEarlyEndpoint view)
@@ -93,8 +92,8 @@ structure KeccakRoutedClaims (view : Cycles.SizedTable logT O) where
 /-- **The routed claims in Rust's order**: each partition's early claims, partition after
 partition, then the other claims.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:296` (in `finish`),
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:101` (`prepend_record_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::finish`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::prepend_record_claims` -/
 def KeccakRoutedClaims.claims {view : Cycles.SizedTable logT O}
     (routed : KeccakRoutedClaims view) : List (Cycles.TensorClaim view) :=
   routed.partitions.flatMap (fun endpoint => endpoint.claims.map EarlyTensorClaim.toCycles) ++
@@ -106,7 +105,7 @@ Which step of Rust this stands for. The cycle reduction registers the routed cla
 Keccak group of its family claims. The Lean cycle stage takes the family claims as a free field,
 so this registration is a premise here. `family` is the cycle stage's list of family claims.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:106` (`extend_keccak`),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak`,
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:119` (in `verify_stream`) -/
 def RoutedClaimsInFamily (view : Cycles.SizedTable logT O) {n : ℕ}
     (family : Fin n → Cycles.TensorClaim view) (routed : KeccakRoutedClaims view) : Prop :=
@@ -135,8 +134,8 @@ reduction's family claims are true of `data` (`InputClaimsHold.familyClaimsHold`
 input claims). `inFamily`: each routed claim is a family claim.
 `sameTable`: the link reads the committed table of the cycle reduction.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`),
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:290` (`finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::finish_link`,
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::finish` -/
 theorem keccakEarlyPartition_sentOutputsAreColumns {view : Cycles.SizedTable logT O} {n : ℕ}
     {family : Fin n → Cycles.TensorClaim view}
     (shape : KeccakEarlyShape) (draws : KeccakEarlyDraws shape)

@@ -41,8 +41,8 @@ empty and fits the capacity, the capacity is a power of two of at least one word
 aligned to the capacity, and the opened table has at most `2^22` words.
 `Full.AdviceShape.logWords` is the word exponent of the opened table.
 
-`crates/binary-jolt-verifier/src/advice/mod.rs:86` (`AdviceRegion`),
-`crates/binary-jolt-verifier/src/advice/mod.rs:94` (`AdviceRegion::new`) -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion`,
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::new` -/
 abbrev AdviceShape : Type := Full.AdviceShape
 
 /-- The advice region ends inside the `2^logKRam` words of RAM. The region spans
@@ -53,8 +53,8 @@ in naturals. Shape admission bounds `logKRam` by 32, so an overflowing sum fails
 checks both advice regions of the memory layout. The trusted region and an unused untrusted
 region come from the statement, so the instance checks them.
 
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:155` (`RamProtection::draw`),
-`crates/binary-jolt-verifier/src/advice/mod.rs:121` (`AdviceRegion::aligned_capacity_words`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`,
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::aligned_capacity_words` -/
 def AdviceShape.InRam (advice : AdviceShape) (logKRam : ℕ) : Prop :=
   advice.startWord.toNat + advice.capacityBytes.toNat / 8 ≤ 2 ^ logKRam
 
@@ -71,10 +71,9 @@ the statement caps. Without advice, the route must not require it.
 
 Read `AdviceAdmitted r mode advice` with `mode` the program mode of the statement.
 
-`crates/binary-jolt-verifier/src/advice/mod.rs:402` (`scoped_row_for_entry`),
-`crates/binary-jolt-verifier/src/advice/mod.rs:360` (`VerifierPreprocessing::check_advice_profile`),
-`crates/binary-jolt-verifier/src/admission/descriptor/production.rs:95`
-(`RegistrationDescriptor::validate_statement_caps`) -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::scoped_row_for_entry`,
+`crates/binary-jolt-verifier/src/advice/mod.rs::VerifierPreprocessing::check_advice_profile`,
+`descriptor/production.rs::RegistrationDescriptor::validate_statement_caps` -/
 def AdviceAdmitted (r : Full.Epoch1.Registration) (mode : Full.ProgramMode) :
     Option AdviceShape → Prop
   | some advice =>

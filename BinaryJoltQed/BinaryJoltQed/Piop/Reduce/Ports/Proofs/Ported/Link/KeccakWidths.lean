@@ -13,10 +13,10 @@ otherwise.
 ## What Rust does
 
 `KeccakPortShape::for_height` builds the cycle pointer with `Pointer::balanced(log_t,
-⌈log_t / 5⌉)` (`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:205`).
+⌈log_t / 5⌉)` (`keccak_port/shape.rs::KeccakPortShape::for_height`).
 `Pointer::balanced` rejects $\log T$ above `LOG_T_MAX` and a chunk count that
-`balanced_widths` refuses (`crates/binary-jolt-arith/src/family/pointer.rs:39`). With
-$\lceil \log T / 5 \rceil$ chunks, every digit has at most six bits, below the chunk limit of
+`balanced_widths` refuses (`crates/binary-jolt-arith/src/family/pointer.rs::Pointer::balanced`).
+With $\lceil \log T / 5 \rceil$ chunks, every digit has at most six bits, below the chunk limit of
 twelve. So only $\log T = 0$ and $\log T > 31$ fail.
 
 ## Main statements
@@ -47,8 +47,8 @@ theorem keccakCycleWidths_le_six (logT : ℕ) : ∀ w ∈ keccakCycleWidths logT
 How to read it. `Full.keccakCycleWidths` is the specification's `Option`, `none` where Rust's
 `Pointer::balanced` fails. `Full.logTMax` is 31, Rust's `LOG_T_MAX`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:205` (`for_height`),
-`crates/binary-jolt-arith/src/family/pointer.rs:39` (`Pointer::balanced`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::for_height`,
+`crates/binary-jolt-arith/src/family/pointer.rs::Pointer::balanced` -/
 theorem full_keccakCycleWidths_eq (logT : ℕ) :
     _root_.BinaryJoltQed.Full.keccakCycleWidths logT =
       if 0 < logT ∧ logT ≤ _root_.BinaryJoltQed.Full.logTMax then some (keccakCycleWidths logT)

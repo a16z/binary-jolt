@@ -113,14 +113,14 @@ def arithmeticEvents : List Event :=
 
 /-- **The front before the exponent forest**: the prime phase, the integer argument and the
 auxiliary commitment. A shared tick runs the forest with the Keccak GKR after these events.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`, the Xbigint
-branch), `crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the Xbigint
+branch), `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def openingEvents : List Event :=
   arithmetic.primeEvents ++ arithmetic.arithmeticEvents ++ arithmetic.front.auxiliaryCommitEvents
 
 /-- **The BitZ front under Xbigint**, in verifier order.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`, the Xbigint
-branch), `crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the Xbigint
+branch), `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def events : List Event :=
   arithmetic.openingEvents ++ arithmetic.front.exponentEvents
 

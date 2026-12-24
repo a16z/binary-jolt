@@ -56,7 +56,7 @@ theorem pairedRegister_eq_iff {u b : Fin 32} : pairedRegister u = b ↔ u = pair
 
 /-- **The partner of an even register is the next register.** Rust admits a pair row only when
 each of its registers is even, so the high word of base register `2t` is register `2t + 1`.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:317` (`family_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::family_row` -/
 theorem pairedRegister_val_of_even {b : Fin 32} (hEven : b.val % 2 = 0) :
     (pairedRegister b).val = b.val + 1 := by
   revert b
@@ -100,8 +100,8 @@ theorem fetch_of_fetchesRow {j : Fin T} {k : Fin (2 ^ logKBytecode widths)}
 
 /-- **The tag at a cycle is the fetched row's pair bit.** This is the value Rust's bytecode read
 checks the `Tag` opening against.
-`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:98` (`BytecodeConsumer::producer`),
-`crates/binary-jolt-verifier/src/public/bytecode.rs:544` (`BytecodeWeights::row_parts`) -/
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeConsumer::producer`,
+`crates/binary-jolt-verifier/src/public/bytecode.rs::BytecodeWeights::row_parts` -/
 theorem pairTag_of_fetchesRow {j : Fin T} {k : Fin (2 ^ logKBytecode widths)}
     (h : FetchesRow widths bits j k) :
     pairTag cfg widths bits pub j = ofBool (Protocol.Configured.rowPair cfg pub k) :=
@@ -132,8 +132,8 @@ pair bit.** Rust's reflected selector adds the selector weight of register `u ^^
 
 Why the premises: as for `registerRead_of_fetchesRow`. On a pair row, `b` is even
 (`pairedRegister_val_of_even`), so the partner is register `b + 1`.
-`crates/binary-jolt-verifier/src/public/bytecode.rs:415` (`BytecodeWeights::with_lift`),
-`crates/binary-jolt-verifier/src/points.rs:20` (`reflect_register`) -/
+`crates/binary-jolt-verifier/src/public/bytecode.rs::BytecodeWeights::with_lift`,
+`crates/binary-jolt-verifier/src/points.rs::reflect_register` -/
 theorem reflectedRead_of_fetchesRow {j : Fin T} {k : Fin (2 ^ logKBytecode widths)}
     (h : FetchesRow widths bits j k) {r : Fin 3} {b : Fin 32}
     (hSlot : ∀ u, registerSlot pub r k u = decide (u = b)) (i : Fin 64) :
@@ -184,7 +184,7 @@ are the extensions of `reflectedRead` at the same point.
 
 Why the tag premise is `pairTag`: Rust's bytecode read checks the `Tag` opening against the
 fetched row's pair bit (`pairTag_of_fetchesRow`). The read batch takes the tag as a parameter.
-`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs:167` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::output_expression` -/
 theorem trueHighReads_eq_reflectedRead (config : Memory.Read.ReadConfig)
     (readBits : Memory.Read.ReadBits config) (increments : Memory.Read.HighIncrements config.logT)
     (p : Fin 6 → F128) (r₃ : Fin config.logT → F128) (r : Fin 3) :
@@ -199,7 +199,7 @@ theorem trueHighReads_eq_reflectedRead (config : Memory.Read.ReadConfig)
 
 /-- **The true tag opening is the extension of `pairTag`** at the cycle point, when the read
 batch's tag table is `pairTag`.
-`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:135` (`BytecodeConsumer::row_value`) -/
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeConsumer::row_value` -/
 theorem pairTrueValues_tag (config : Memory.Read.ReadConfig)
     (readBits : Memory.Read.ReadBits config) (aRam : Fin config.logKRam → F128)
     (r₄ : Fin config.logT → F128) :

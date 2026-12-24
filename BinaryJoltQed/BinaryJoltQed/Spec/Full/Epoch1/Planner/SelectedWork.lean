@@ -18,7 +18,7 @@ Xbigint class, so with that count they read the header alone.
 
 The same search fixes the prime source and its projection grind. The verifier does not read a
 plan from the proof: admission runs the planner on the capacity header
-(`crates/binary-jolt-verifier/src/statement/bigint/shapes.rs:232`, `ShapePlans::integer`;
+(`crates/binary-jolt-verifier/src/statement/bigint/shapes.rs::ShapePlans::integer`;
 `crates/binary-jolt-verifier/src/admission/descriptor/joint.rs:207`,
 `plan_bigint_with_frontier`). So the recorded grind that the replay reads is the one that the
 defect bound gives (`plannerPlan_grind`), and the grind premise of `primeSourceWith_eq_source`
@@ -60,7 +60,7 @@ variable {K : Type} [LinearOrder K]
 /-- **The best candidate of the schedule search, with its score.** It is the search of
 `selectScheduleBy` before it drops the score. The outer `none` aborts the plan, and `some none`
 means that no candidate passed.
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:602` (`ScheduleRequest::select`, `best`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` (`best`) -/
 def selectBestBy (parts : PlannerParts)
     (price : Bool → ScheduleRequest → ℕ → List ℕ → Option K) (xbigint : Bool)
     (req : ScheduleRequest) : Option (Option (K × ScheduleChoice)) :=
@@ -208,8 +208,7 @@ def requestParts
 and the sampler charge that the search priced for the best choice's row cap. `none` when the
 search aborts or selects nothing.
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:530` (`sampler`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:425` (`finish_schedule`, `sampler_work`,
-`work`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule` (`sampler_work`, `work`) -/
 def FrontendFacts.selectedFigures (facts : FrontendFacts)
     (extras : Configuration → ℕ → Full.Epoch1.RecordEntries → Option ℕ → PlanExtras)
     (xbigint : Bool) (req : ScheduleRequest) : Option PlanWork :=
@@ -219,8 +218,8 @@ def FrontendFacts.selectedFigures (facts : FrontendFacts)
 
 /-- **The schedule request of a plan**: the per-class request without a shared width, and the
 shared request with one.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:441` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def _root_.BinaryJoltQed.Full.JointPlan.plannedRequest (plan : JointPlan)
     (entries : Full.Epoch1.RecordEntries) : ScheduleRequest :=
   match plan.sharedWidth with
@@ -289,8 +288,8 @@ private theorem selectBest_of_finish {facts : FrontendFacts}
 /-- **Every plan of the planner is the search's best for its request.** The plan's chain, prime
 and prime's row cap form the best choice of the scored search at the plan's request and the
 configuration's version.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:271` (`plan_selected`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:406` (`finish_schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule` -/
 theorem plannerPlan_selected {facts : FrontendFacts}
     {extras : Configuration → ℕ → Full.Epoch1.RecordEntries → Option ℕ → PlanExtras}
     {cfg : Configuration} {logT : ℕ} {entries : Full.Epoch1.RecordEntries} {plan : JointPlan}
@@ -313,8 +312,8 @@ theorem plannerPlan_selected {facts : FrontendFacts}
 `work` and `sampler_work` that Rust records with the selected schedule are the plan's total
 work `JointPlan.plannedWork` and its sampler charge `JointPlan.plannedSamplerWork`. So the
 prime phase's meter reads `JointPlan.planWork` at the plan's total work.
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:425` (`finish_schedule`),
-`crates/binary-jolt-verifier/src/bitz/prime/meter.rs:31` (`Meter::new`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule`,
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
 theorem plannerPlan_selectedFigures {facts : FrontendFacts}
     {extras : Configuration → ℕ → Full.Epoch1.RecordEntries → Option ℕ → PlanExtras}
     {cfg : Configuration} {logT : ℕ} {entries : Full.Epoch1.RecordEntries} {plan : JointPlan}
@@ -340,8 +339,8 @@ theorem plannerPlan_selectedFigures {facts : FrontendFacts}
 prime source passes admission's shape check at the header's defect bound and its own row cap,
 and a sampled source records the projection grind of its row and column at that bound. The
 verifier recomputes the plan from the header, so the replay reads this grind.
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:236` (`PrimeSource::choose`,
-`projection_grind`), `crates/binary-jolt-verifier/src/bitz/prime/mod.rs:200` (`replay`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose` (`projection_grind`),
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::replay` -/
 theorem plannerPlan_grind {facts : FrontendFacts}
     {extras : Configuration → ℕ → Full.Epoch1.RecordEntries → Option ℕ → PlanExtras}
     {cfg : Configuration} {logT : ℕ} {entries : Full.Epoch1.RecordEntries} {plan : JointPlan}
@@ -367,7 +366,7 @@ integer argument whose defect bound is the header's, whose row and interval are 
 source's, whose reservation is that of the plan's figures and whose entry cursor is `cursor`.
 Then the source of `JointPlan.primeSourceWith` at the figures `JointPlan.planWork` of the
 selected schedule is `PrimeSchedule.source`.
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:181` (`verify_branch`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 theorem plannerPlan_primeSourceWith {facts : FrontendFacts}
     {extras : Configuration → ℕ → Full.Epoch1.RecordEntries → Option ℕ → PlanExtras}
     {cfg : Configuration} {logT : ℕ} {entries : Full.Epoch1.RecordEntries} {plan : JointPlan}

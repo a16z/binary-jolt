@@ -28,23 +28,24 @@ check sums each record's term with weight one, so two equal records add zero.
   `LinkTable` (`members.rs:172` to `:176`), each record's linked fields equal the trace's fields
   at the record's cycle.
 * Keccak `LinkCount`, `members.rs:164` to `:170`. Unweighted. Its target is `count_P(r_3)`
-  (`stages/link/keccak_port/link.rs:49` to `:64`, `input_terms`). So it fixes, at each cycle,
-  the number of records only modulo two.
+  (`stages/link/keccak_port/link.rs:49` to `stages/link/keccak_port/link.rs::input_terms`). So it
+  fixes, at each cycle, the number of records only modulo two.
 * Keccak `OneHot` and `GroupFlags`, `members.rs:178` to `:207`. Weighted, with target zero
   (`input_terms`). They make each record's cycle pointer and flags well formed, and they forbid
   both flags on one record. They compare no two records.
 * The advice coverage equation, `stages/router/cycles/ports/coverage.rs:14` to `:27`. It adds
   every family's count, `count_P` for Keccak and `count_c` for each Xbigint class, and equates
   the sum with `Advice(r_3)`. A sum is again a count modulo two.
-* The Xbigint class count, `bitz/bridge/bigint/link.rs:1` to `:3` and `:21` (`class_counts`).
-  It is `count_c = Σ_g live(g) Φ_{r_3}(g)`, unweighted.
+* The Xbigint class count, `bitz/bridge/bigint/link.rs:1` to `:3` and
+  `bitz/bridge/bigint/link.rs::class_counts`. It is `count_c = Σ_g live(g) Φ_{r_3}(g)`, unweighted.
 * The Xbigint `LinkWeights`, `stages/reduce/ports/batch/links.rs:123` to `:156`. Weighted, like
   Keccak's.
-* The port batch, `stages/reduce/ports/batch/members.rs:121` to `:137` (`member_point`) and
-  `:157` (`member_target`). `PortBounds` and `PortOneHot` are weighted at `τ` with target zero, so
-  they hold record by record. `PortAccess` and `PortWrite` take no point: they are unweighted
-  sums whose targets are the RAM read and write shares `RA_P` and `WA_P`.
-* The Xbigint registration, `statement/bigint/ports.rs:383` (`port_family`). It fixes the class's
+* The port batch, `stages/reduce/ports/batch/members.rs:121` to
+  `stages/reduce/ports/batch/members.rs::member_point` and
+  `stages/reduce/ports/batch/members.rs::member_target`. `PortBounds` and `PortOneHot` are weighted
+  at `τ` with target zero, so they hold record by record. `PortAccess` and `PortWrite` take no
+  point: they are unweighted sums whose targets are the RAM read and write shares `RA_P` and `WA_P`.
+* The Xbigint registration, `statement/bigint/ports.rs::port_family`. It fixes the class's
   geometry, live count and capacity. It reads no record.
 
 No verifier check under `stages/link/`, `stages/reduce/ports/`, `stages/memory/read/`,
@@ -111,8 +112,8 @@ def NoDuplicateCalls {R ι : Type} (flag : R → ι) (cycle : R → ℕ) (record
 table. At every cycle and RAM word, the XOR of the records' increments is what it was. So the
 RAM history of the Lean model does not see the copies.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:131` (`member_point`:
-`PortWrite` takes no point) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_point`
+(`member_point`: `PortWrite` takes no point) -/
 theorem portWrite_append_pair (records : List CommittedRecord) (extra : CommittedRecord)
     (cycle k : ℕ) :
     portWrite (records ++ [extra, extra]) cycle k = portWrite records cycle k := by

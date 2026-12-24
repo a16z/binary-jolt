@@ -98,8 +98,7 @@ Register the products `terms` from the column list `columns`, as Rust does. Read
 value into the resulting list. Then the positional products sum to `termsValue`, which reads the
 named columns. This holds for any starting list, so for every early member.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:274`
-(`LinkCheck::expected_final_claim`) -/
+`link/members.rs::LinkCheck::expected_final_claim` -/
 theorem positionalValue_registerTerms (P : EarlyPartition O) (columns : List (EarlyColumn P.wire))
     (terms : List (EarlyTerm P.wire)) (read : Fin P.wire → F128)
     (point : Fin P.recordBits → F128) :
@@ -166,7 +165,7 @@ theorem foldr_max_append (first second : List ℕ) (b : ℕ) :
 /-- **Rust's call degree is `earlyDegree`.** Registering a member's products keeps every factor
 count, and Rust folds the counts with `max` from one.
 
-`crates/binary-jolt-verifier/src/stages/link/record.rs:444` (`RecordCheck::degrees`) -/
+`crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::degrees` -/
 theorem recordCallDegree_registerTerms {wire : ℕ} (columns : List (EarlyColumn wire))
     (terms : List (EarlyTerm wire)) :
     recordCallDegree (registerTerms columns terms).2 = earlyDegree terms := by
@@ -185,7 +184,7 @@ list, are the call degree Rust computes for that member, on every record round.
 
 For a Keccak partition, take `keccakEarlyPartition` and its `oneHotColumns`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:192` (`link_degrees`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_degrees` -/
 theorem claims_degrees (P : EarlyPartition O) (oneHotColumns : List (EarlyColumn P.wire))
     (start : ℕ) :
     (P.claims start).map (fun claim => List.ofFn claim.shape.degrees) =

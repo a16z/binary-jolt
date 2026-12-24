@@ -77,7 +77,7 @@ X^{2^j})) = \sum_{b < 64} \mathrm{eq}(r, b) X^b$.
 Why it holds: $X^b$ is the product of $X^{2^j}$ over the set bits $j$ of $b$, as $b < 128$.
 The sum of products then factors coordinate by coordinate. In characteristic two
 $1 - r_j = 1 + r_j$.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:266` (`OmegaTensor::membership_factor`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::membership_factor` -/
 theorem packingProduct_eq (bitPoint : Fin wordBits → F128) :
     packingProduct bitPoint = packingAt bitPoint := by
   rw [packingAt, ← Equiv.sum_comp finFunctionFinEquiv
@@ -144,7 +144,7 @@ the registered weight at the word-bit point on a live record, and zero on a dead
 How to read it: `weightTable` is the record weight that the record member's summand uses, for
 the tensors that `RegisteredBigint::prepare` hands it. No premise is needed: both tensors lie
 over the full record space, which is the shape `bigint_terminal` checks.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:64` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 theorem weightTable_registeredMembership (gather : GatherDraws R) (draws : ClassDraws R)
     (bitPoint : Fin wordBits → F128) :
     R.weightTable draws (R.registeredMembership gather draws bitPoint) =
@@ -164,7 +164,7 @@ How to read it: the left side is what `bigint_terminal` computes from the regist
 The right side is the multilinear extension at $\rho$ of $\beta$ on live records plus the
 registered gather weight at the word-bit point. This is the analogue for Xbigint of
 `Binary.BinaryView.multilinearAt_gatherWeight`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 theorem membershipWeight_registered (gather : GatherDraws R) (draws : ClassDraws R)
     (bitPoint : Fin wordBits → F128) (point : Fin R.logRecords → F128) :
     R.membershipWeight draws (R.registeredMembership gather draws bitPoint) point =

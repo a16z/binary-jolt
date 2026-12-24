@@ -36,7 +36,7 @@ open Bytecode Verifier
 
 Read `fullPlan mirrors core`. Without M and Xbigint capacities it is `none` for every mirror.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 def fullPlan (mirrors : Full.Epoch1.Mirrors) (core : Spec.Epoch1.Shape) :
     Option _root_.BinaryJoltQed.Full.JointPlan :=
   (jointPlanOf mirrors core.configuration core.logT core.records.reserved
@@ -57,7 +57,7 @@ and no mirror is consulted.
 Read `jointPlanOf_eq_of_reserved_eq_zero zero`. `zero` says the capacity header reserves no M and
 no Xbigint record.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 theorem jointPlanOf_eq_of_reserved_eq_zero {mirrors : Full.Epoch1.Mirrors} {cfg : Configuration}
     {logT : ℕ} {entries : Full.Epoch1.RecordEntries}
     {placement : _root_.BinaryJoltQed.Full.Placement}
@@ -86,8 +86,8 @@ private theorem admitLayout_exponents {logT logKBytecode logKRam lowestAddress :
 /-- A successful `admitBase` passed the layout exponent checks. The RAM exponent is at least
 `minLogRam`, and both exponents are in the range of `Layout::check_domain`.
 
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-arith/src/layout.rs:450` (`Layout::check_domain`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-arith/src/layout.rs::Layout::check_domain` -/
 theorem layout_of_admitBase {configuration : Configuration}
     {statement : ConfiguredStatement configuration} {logT logKRam : ℕ} {finalPc : UInt64}
     {base : BaseAdmitted configuration}
@@ -112,8 +112,8 @@ theorem layout_of_admitBase {configuration : Configuration}
 Read `layout_of_instance i`. Base admission checks the exponents of today's statement. Its
 program-table exponent is the shape's.
 
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-arith/src/layout.rs:450` (`Layout::check_domain`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-arith/src/layout.rs::Layout::check_domain` -/
 theorem layout_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     Full.minLogRam ≤ core.logKRam.toNat ∧
       Full.layoutExponentsAdmitted core.logKBytecode core.logKRam.toNat = true := by
@@ -129,8 +129,7 @@ placement of today's placement and any plan.
 Read `shapeOf_admitted_of_instance i`. Today's instance makes every check of `Shape.Admitted`.
 The compiled geometry of `fullPlacement core` follows from `geometry_of_instance`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:390`
-(`RegistrationDescriptor::check_compiled_geometry`) -/
+`descriptor/domain.rs::RegistrationDescriptor::check_compiled_geometry` -/
 theorem shapeOf_admitted_of_instance {core : Spec.Epoch1.Shape}
     {plan : Option _root_.BinaryJoltQed.Full.JointPlan} (i : Spec.Epoch1.Instance core) :
     (shapeOf core (fullPlacement core) plan).Admitted :=
@@ -151,8 +150,8 @@ Read `shapeOf_headerAdmitted_of_instance i integerRects placementChosen present`
 The first needs today's advice segments to match the full reservation's. The last two need
 laws that tie the mirrors to today's search and planner. `Full.Epoch1.Mirrors` has no laws yet.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 theorem shapeOf_headerAdmitted_of_instance {mirrors : Full.Epoch1.Mirrors}
     {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core)
     (integerRects : (fullPlacement core).integerRects.map Full.Rect.logCells =

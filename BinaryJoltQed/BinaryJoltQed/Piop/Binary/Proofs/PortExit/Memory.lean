@@ -91,7 +91,7 @@ Why each premise is there.
   the router output point starts with $r_{\mathrm{bit}}$.
 * `opened`, `cycles`, `inRam`: as in `memoryHolds_of_virtualReadsHold`.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:136` (`verify_inputs`),
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory` -/
 theorem memoryHolds_of_pairInput (reads : PairReads config O)
     (opened : ∀ (k : Fin (2 ^ config.logKRam)) (bit : Fin 64) (cycle : Fin (2 ^ config.logT)),
       portRamVal config (inventory.hooks claims.router) (bitsOf data) data k bit cycle =
@@ -126,7 +126,7 @@ router prefix as the memory equation. The premises are those of `memoryHolds_of_
 The output test reads the initial `data`, not the data the run returns. The two are equal, since
 the batch keeps its data (`pairBatch_keeps`).
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory` -/
 theorem memoryHolds_checked (reads : PairReads config O)
     (opened : ∀ (k : Fin (2 ^ config.logKRam)) (bit : Fin 64) (cycle : Fin (2 ^ config.logT)),
       portRamVal config (inventory.hooks claims.router) (bitsOf data) data k bit cycle =

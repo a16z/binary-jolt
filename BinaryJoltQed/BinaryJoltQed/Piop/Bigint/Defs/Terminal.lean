@@ -46,19 +46,19 @@ variable {O : OracleBundle} (R : RecordReduction O)
 
 /-- **The weighted digit product** $w \prod_u D_u$. Rust folds the opened digits into $w$ from
 the left. The field is commutative, so the order does not matter.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:70` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 def digitProduct (values : Fin R.outputCount → F128) (weight : F128) : F128 :=
   weight * ∏ index, R.openedDigit values index
 
 /-- **The terminal claim** $w \prod_u D_u + e\,(c + J)$, for a weight $w$, an equality factor
 $e$ and a mirror constant $c$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 def terminalClaim (values : Fin R.outputCount → F128) (weight equality constant : F128) : F128 :=
   R.digitProduct values weight + equality * (constant + R.openedCombined values)
 
 /-- **The weighted live mass** $\sum_{i < \mathit{live}} \mathrm{eq}(a, i)\, \mathrm{eq}(b, i)$.
 Rust computes it by a recursion over the high coordinate.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs:90` (`weighted_prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs::weighted_prefix_mass` -/
 def weightedPrefixMass (a b : Fin R.logRecords → F128) : F128 :=
   ∑ record ∈ Finset.range R.live, cubeWeight a record * cubeWeight b record
 
@@ -67,7 +67,7 @@ tensor, its scalar times its weighted live mass.
 
 How to read it: `membership` lists the class's gather tensors, each already scaled by its pushed
 coefficient. Rust rejects tensors that are not over the full record space.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 def membershipWeight (draws : ClassDraws R) (membership : List (MembershipTensor R.logRecords))
     (point : Fin R.logRecords → F128) : F128 :=
   draws.coverage * liveMass point R.live +
@@ -83,8 +83,7 @@ def weightTable (draws : ClassDraws R) (membership : List (MembershipTensor R.lo
 
 /-- **The expected final claim of the record member**, as Rust computes it from the opened
 values at $\rho$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
-(`BigintRecordCheck::expected_final_claim`) -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
 def terminal (cycle : Fin R.logT → F128) (draws : ClassDraws R)
     (membership : List (MembershipTensor R.logRecords)) (point : Fin R.logRecords → F128)
     (values : Fin R.outputCount → F128) : F128 :=
@@ -93,7 +92,7 @@ def terminal (cycle : Fin R.logT → F128) (draws : ClassDraws R)
 
 /-- **The summand of the record member**: $w(X) \prod_u D_u(X) + \mathrm{eq}(\tau, X)\,
 \mathrm{res}(X)$, with the live mask in the residual.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:53` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 def summand (cycle : Fin R.logT → F128) (draws : ClassDraws R)
     (membership : List (MembershipTensor R.logRecords)) (data : O.Data) :
     MvPolynomial (Fin R.logRecords) F128 :=
@@ -107,12 +106,12 @@ def summand (cycle : Fin R.logT → F128) (draws : ClassDraws R)
         (R.residual cycle draws.mirror)
 
 /-- **The degree of the record member** in every round: $\max(d + 1, 3)$ for $d$ digits.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:89` (`degrees_for`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::degrees_for` -/
 def degree : ℕ := max (R.digitCount + 1) 3
 
 /-- **The shape of the record member**: $m$ rounds of degree $\max(d + 1, 3)$, one output per
 digit plus the combined output, and no deferral.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:303` (`BigintRecordCheck`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck` -/
 def shape : MemberShape where
   windowLength := R.logRecords
   degrees := fun _ => R.degree
@@ -122,14 +121,14 @@ def shape : MemberShape where
 
 /-- **The honest opened values** at $\rho$: the digits' extensions, then the folded residual
 plus the mirror constant.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:76` (`bigint_outputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_outputs` -/
 def honestValues (data : O.Data) (cycle : Fin R.logT → F128) (mirror : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) : Fin R.outputCount → F128 :=
   Fin.lastCases (R.honestCombined data cycle mirror point)
     fun index => R.honestDigit data cycle mirror point index
 
 /-- **The record member of `memory.bytecode`** for one class. Its terminal is `terminal`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:303` (`BigintRecordCheck`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck` -/
 def member (cycle : Fin R.logT → F128) (draws : ClassDraws R)
     (membership : List (MembershipTensor R.logRecords)) : HostedMember O R.shape where
   summand data := boundedPolynomial R.degree (R.summand cycle draws membership data)
@@ -141,7 +140,7 @@ def member (cycle : Fin R.logT → F128) (draws : ClassDraws R)
 
 /-- **The input claim of the record member**: $\mu_A P_A + \mu_I P_I + \beta\, \mathrm{count}$,
 from the class's pushed weights and its coverage count.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:523` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def inputClaim (draws : ClassDraws R) (pushedAdvice pushedImm count : F128) : F128 :=
   draws.advice * pushedAdvice + draws.imm * pushedImm + draws.coverage * count
 
@@ -155,7 +154,7 @@ variable {O : OracleBundle} (R : RecordReduction O)
 
 /-- **The certificate holds at the cycle point** $r_3$: for every mirror draw, every record's
 residual vanishes, with the live indicator for the live mask.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual` -/
 def PointerCertified (data : O.Data) (cycle : Fin R.logT → F128) : Prop :=
   ∀ (mirror : Fin R.mirrorCount → F128) (record : Fin (2 ^ R.logRecords)),
     MvPolynomial.eval
@@ -194,7 +193,7 @@ obligation. Record `i`'s values must be read from the ports at the call that its
 A one-hot pointer determines one cycle per live record, and nothing more. It does not say the
 cycle holds a call of the class, or that two records name different calls. Call membership,
 coverage and the recovery of the port values are the bridge's obligations. None is proved here.
-`crates/binary-jolt-arith/src/integer/bigint.rs:287` (`BigintClass::new`) -/
+`crates/binary-jolt-arith/src/integer/bigint.rs::BigintClass::new` -/
 def RecordRelation (call : Ext.Bigint.Call) (records : Fin (2 ^ R.logRecords) → RecordValues) :
     Prop :=
   ∀ record : Fin (2 ^ R.logRecords), record.val < R.live →
@@ -204,7 +203,7 @@ end RecordReduction
 
 /-- **The bridge's term of the advice coverage equation**: the sum of the coverage counts of the
 classes, all of which are in port mode.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint/link.rs:21` (`BigintCycleValues::class_counts`) -/
+`bigint/link.rs::BigintCycleValues::class_counts` -/
 def classCounts (coverage : List F128) : F128 := coverage.sum
 
 end BinaryJoltQed.Piop.Bigint

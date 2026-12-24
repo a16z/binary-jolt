@@ -43,7 +43,7 @@ for a panic and `jolt.success` otherwise. A union selects the halt of its base m
 `isHalt` says that each selected instruction has the halt role. So an ordinary instruction,
 such as a no-op, never counts as the end of a run.
 
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:22`, `HaltSuccessor::variant` -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::variant` -/
 structure HaltSelector (I : InstructionSet) where
   /-- The halt that a panic bit selects. -/
   instr : Bool → I.Instr
@@ -86,8 +86,8 @@ Why the other conditions are there:
 * `keeps` is what the verifier's protection check enforces on code, inputs and advice.
 * `outputs` is the end state that the public statement declares.
 
-`crates/binary-jolt-tracer/src/source_trace.rs:403`, `SourceTracerBackend::trace`;
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221`, `check_public_halt` -/
+`crates/binary-jolt-tracer/src/source_trace.rs::SourceTracerBackend::trace`;
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 structure AdmissibleRun (I : InstructionSet) {a b : ℕ} (prog : I.Program)
     (image : Bytes) (w : Window (2 ^ a)) (pub : PublicRows a b) (halts : HaltSelector I)
     (panic : Bool) (isProtected : Fin (2 ^ a) → Prop) (n : ℕ) (s : Fin (n + 1) → SailState) :

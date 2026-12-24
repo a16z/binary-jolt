@@ -127,7 +127,7 @@ Why each premise is there:
   count, and the true increment reads the first `live` rows. The raw increment column also keeps
   the padding rows, which the selector zeroes in the summand.
 
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:383` (`port_family`) -/
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::port_family` -/
 theorem bigintDescriptor_incrementLaws (statement : S) (data : O.Data) (fits : live ≤ capacity)
     (table : live ≤ (records data).length) :
     (bigintDescriptor flavour capacity live records p endpoints geometry).IncrementLaws

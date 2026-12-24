@@ -241,9 +241,8 @@ Why each premise is there:
 * `flags`: a flag selector of the link names a flag that the endpoint sends. Rust reads the
   flag's field, which exists only for an active flavour with flag selectors.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:309` (in
-`PortFamily::grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:199` (in `plan_link_addr`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_addr` -/
 theorem PortedPlan.ofReadPlan_listsLinkAddress {O : OracleBundle} {S : Type}
     {recordBits flavours ports : ℕ} (reads : FamilyReadPlan ports)
     (layouts : PortedLayouts ports) (words : Fin flavours → Fin ports → ℕ)
@@ -334,8 +333,7 @@ Why `flavours` is positive. With no flavour every flavour's selector is vacuousl
 has one family-wide selector instead. Every family has a flavour: a Keccak partition two, an
 Xbigint class one.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:412` (in
-`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 theorem PortedPlan.ofReadPlan_tiled (selector : FamilySelector recordBits flavours)
     (hpos : 0 < flavours) :
     (PortedPlan.ofReadPlan reads layouts words routes constantRead aliasClass selector).tiled =
@@ -358,10 +356,8 @@ Why each premise is there:
 * `unstraddled`: an Xbigint class is not a straddle family.
 * `hpos`: the family has a flavour, as `ofReadPlan_tiled` needs.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:745`
-(`port_schedule_with_links_cached`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:411` (in
-`PortFamily::grouped`) -/
+`batch/geometry.rs::port_schedule_with_links_cached`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 theorem PortedPlan.ofReadPlan_linkable (table : Fin flavours → Vertex recordBits → F128)
     (hpos : 0 < flavours) (hlinked : reads.linked = true) (unstraddled : reads.straddle = false) :
     let plan := PortedPlan.ofReadPlan reads layouts words routes constantRead aliasClass
@@ -379,8 +375,7 @@ theorem PortedPlan.ofReadPlan_linkable (table : Fin flavours → Vertex recordBi
 `DirectHeadsLaneFree` holds with no premise, since the read plan computes the direct heads as
 Rust does.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:103` (in
-`PointerFactorPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new` -/
 theorem PortedPlan.ofReadPlan_directHeadsLaneFree (selector : FamilySelector recordBits flavours) :
     (PortedPlan.ofReadPlan reads layouts words routes constantRead aliasClass
       selector).DirectHeadsLaneFree layouts := by

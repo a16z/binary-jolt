@@ -34,7 +34,7 @@ interval's eighths and `k` the exponent. Rust's arguments are `u32`, `u8`, `u8` 
 those widths no `u64` product or sum overflows, so natural-number arithmetic matches Rust. The
 test `e = 2^⌊log₂ e⌋` is false at `e = 0`, as Rust's `is_power_of_two` is.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:363` (`below_defect`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::below_defect` -/
 def belowDefectBranches (defectBits lowShift eighths k : ℕ) : Bool :=
   if defectBits < k * lowShift then false
   else

@@ -29,7 +29,7 @@ that today's verifier admits.
 Read `PlannerPresenceLaw mirrors`. For each admitted instance with a positive reserved count, the
 planner mirror returns `some (some plan)`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 def PlannerPresenceLaw (mirrors : Full.Epoch1.Mirrors) : Prop :=
   ∀ core : Spec.Epoch1.Shape, Spec.Epoch1.Instance core →
     Full.Epoch1.integerReserved core.records.reserved +

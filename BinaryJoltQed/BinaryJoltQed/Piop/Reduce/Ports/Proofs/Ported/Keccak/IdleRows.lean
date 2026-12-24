@@ -47,14 +47,14 @@ variable {O : OracleBundle} {S : Type}
 
 /-- **An idle row** sets no flag. The dead record that pads a table is idle.
 
-`crates/binary-jolt-arith/src/records.rs:95` (`KeccakRecord::DEAD`) -/
+`crates/binary-jolt-arith/src/records.rs::KeccakRecord::DEAD` -/
 def KeccakIdle (record : KeccakPortRecord) : Prop :=
   record.flags = #v[false, false]
 
 /-- **A row of a called flavour, or an idle row.** This is what a padded table satisfies: each
 live record sets the one flag of a called flavour, and each padding row sets none.
 
-`crates/binary-jolt-arith/src/records.rs:103` (`KeccakRecord::flavour`) -/
+`crates/binary-jolt-arith/src/records.rs::KeccakRecord::flavour` -/
 def KeccakCalledOrIdle (called : Fin 2 → Bool) (record : KeccakPortRecord) : Prop :=
   KeccakIdle record ∨ KeccakCalled called record
 
@@ -311,8 +311,8 @@ Why each premise is there:
 * `fits`: the table's admitted capacity holds every row.
 * `calledOrIdle`: every row sets the one flag of a called flavour, or no flag.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:25` (`KeccakPortRecord::dead`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs::KeccakPortRecord::dead`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::new` -/
 theorem cubeSum_keccakIncrement_of_idle (statement : S) (data : O.Data)
     (fits : (records data).length ≤ capacity)
     (calledOrIdle : ∀ record ∈ records data, KeccakCalledOrIdle called record) :

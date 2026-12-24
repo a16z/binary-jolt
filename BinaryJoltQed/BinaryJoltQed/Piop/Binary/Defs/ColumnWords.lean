@@ -68,8 +68,8 @@ source tables at the cycle. The binary family's source interface fixes their sha
 (`SourceId::shape`) but does not check their bits. This premise asks that each be a word of a
 Boolean witness, read through the register and RAM tables. It is a premise about the trace,
 not an admission fact of the binary family.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:248` (`SourceId::shape`),
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:280` (`SourceId::embed_scalar`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::shape`,
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::embed_scalar` -/
 structure SourcesBoolean (data : O.Data) : Prop where
   /-- Each gathered word source holds a 64-bit word at every cycle. -/
   word : ∀ source ∈ BinaryKind.gf128.sources, source.shape = .word →
@@ -88,9 +88,8 @@ def wordAt (data : O.Data) (source : SourceId) (record : ℕ) : Rv64i.Word :=
 
 /-- **The typed Zbc record read from the view.** Its cycle is the record's cycle. Its operation
 is the one its class names. Its complementary word is read from its committed column.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:77` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:448`
-(`BinaryRecordShape::word_layouts`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`binary/descriptor.rs::BinaryRecordShape::word_layouts` -/
 def carrylessRecordAt (data : O.Data) (record : ℕ) : CarrylessRecord where
   cycle := view.pointer data record
   op := carrylessOp (view.classAt record)
@@ -108,9 +107,9 @@ live prefix's mass `Σ_{i < live} eq(τ, i)`, which is one on a full record cube
 target is the sum of each tile's `Mode::Cl` code times its tile's equality weight. So the
 membership claim ties the class to the bytecode, not this row. `CarrylessRecord.Holds`, which
 asks for the mode, does not hold of this row.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:45` (`binary_membership`),
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:93` (`membership`),
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:943` (`prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::binary_membership`,
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership`,
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::prefix_mass` -/
 def carrylessRowAt (data : O.Data) (record : ℕ) : CarrylessRow where
   mode := none
   rs1 := view.wordAt data .rs1Value record
@@ -119,9 +118,8 @@ def carrylessRowAt (data : O.Data) (record : ℕ) : CarrylessRow where
 
 /-- **The typed Xgf128 record read from the view.** Its cycle is the record's cycle. Its
 operation is the one its class names. Its high increment is read from its committed column.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:77` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:448`
-(`BinaryRecordShape::word_layouts`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`binary/descriptor.rs::BinaryRecordShape::word_layouts` -/
 def gfRecordAt (data : O.Data) (record : ℕ) : GfRecord where
   cycle := view.pointer data record
   op := gfOp (view.classAt record)

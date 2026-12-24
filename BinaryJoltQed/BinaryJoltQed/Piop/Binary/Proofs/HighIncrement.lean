@@ -51,8 +51,7 @@ $\mathrm{IncHi}(p, r) = \sum_j \mathrm{eq}(r, j) \sum_i \mathrm{eq}(p, i)\,H(i, 
 
 How to read it: it is the value that `memory.value` opens for `IncHi`. The inner sum is
 `Memory.Value.highIncrementTable` at one cycle.
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:162`
-(`derive_opening_points`) -/
+`value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points` -/
 def highExtension {logT : ℕ} (high : Fin 64 → Fin (2 ^ logT) → F128) (p : Fin wordBits → F128)
     (r : Fin logT → F128) : F128 :=
   mleAt r fun j => mleAt p fun i => high i j
@@ -66,8 +65,8 @@ variable (config : Memory.Value.ValueConfig)
 /-- **With a zero high increment the pair identity is the native identity.** Rust runs the
 register value evaluation without the pair term when no GF family is present. That is the pair
 identity with the high increment set to zero. So zero is the high increment Rust uses then.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:161` (`output_expression`),
-`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:155` (`from_points`) -/
+`claims/val_evaluation.rs::RegistersValEvaluationSymbolic::output_expression`,
+`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::from_points` -/
 theorem pairRegisterIdentity_zero_iff (input : Memory.Value.ValueInput config)
     (witness : config.Oracle.Data) :
     Memory.Value.PairRegisterIdentity config (fun _ _ _ => 0) input witness ↔
@@ -125,8 +124,8 @@ How to read it: `digitProduct data r i` is the pointer factor of record `i`, whi
 $\mathrm{eq}(r, c_i)$ for a record at cycle $c_i$. `bitWeight` reads the committed word of
 record `i` at the bit point. At every point this says that the high increment is the committed
 high words scattered to their cycles.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:154` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_claim` -/
 def HighCertified (data : O.Data) (high : Fin 64 → Fin (2 ^ view.logT) → F128)
     (p : Fin wordBits → F128) (r : Fin view.logT → F128) : Prop :=
   highExtension high p r = ∑ record : Fin (2 ^ view.logRecords),
@@ -139,8 +138,8 @@ input language holds, the high increment is certified at that point.
 Why each premise is there: `hKind` turns the write term on. `hReport` is the claim the value
 stage hands over: its `IncHi` opening is the extension of the high increment. `hInput` is the
 input language that the record draw checks.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:133` (`verify`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:154` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem highCertified_of_inputLanguage (rho sigma : Fin view.logRecords → F128)
     (lambdas : Fin 5 → F128) (hKind : view.kind = .gf128)
     {p : Fin wordBits → F128} {cyclePoint writePoint : Fin view.logT → F128}
@@ -168,8 +167,8 @@ pointer, whose trace exponent is the admitted one (`hLogT`).
 Why it is a named statement: base extraction does not produce the GF family's view, so no stage
 proves the second case for `sources` yet. `highCertified_of_inputLanguage` proves it at the
 value stage's point.
-`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:155` (`from_points`),
-`crates/binary-jolt-verifier/src/proof/router_cycle.rs:100` (`LinkPresence::of_families`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::from_points`,
+`crates/binary-jolt-verifier/src/proof/router_cycle.rs::LinkPresence::of_families` -/
 def HighAsRust (gf : Bool) (view : BinaryView O) (digits : DigitPointer O view.logT)
     (hLogT : view.logT = admitted.logT) : Prop :=
   if gf then ∀ data p r, view.HighCertified digits data

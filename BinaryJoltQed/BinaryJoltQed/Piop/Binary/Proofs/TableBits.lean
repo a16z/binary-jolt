@@ -33,7 +33,7 @@ open Reduce.Cycles (SizedTable)
 `Composition.traceView` is 0 or 1, on any witness sheets.
 
 Why no premise: the view writes each cell as `if cell then 1 else 0` from the Boolean sheets.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:22` (`commitment_geometry`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::commitment_geometry` -/
 theorem Composition.traceView_cellsBoolean (shape : Spec.Shape) (admitted : Verifier.Admitted)
     (data : (Composition.original shape).Data) :
     (Composition.traceView shape admitted).CellsBoolean data :=
@@ -44,7 +44,7 @@ theorem Composition.traceView_cellsBoolean (shape : Spec.Shape) (admitted : Veri
 `Epoch1.Original.table` is 0 or 1, on any witness sheets.
 
 Why no premise: the table writes each cell as `if cell then 1 else 0` from the Boolean sheets.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:22` (`commitment_geometry`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::commitment_geometry` -/
 theorem Composition.Epoch1.Original.table_cellsBoolean (frame : Spec.Epoch1.PlacedHeader)
     (admitted : Admitted) (data : (Original.bundle frame).Data) :
     (Original.table frame admitted).CellsBoolean data :=
@@ -61,7 +61,7 @@ cells. The commitment phase supplies the table. In Rust the committed polynomial
 Boolean witness, so each cell is a bit by construction. A host built from the epoch-1 tables
 meets the law by `hostTableBoolean_of_bool`. No extraction fact is needed: the law is about how
 the table reads the data, not about the prover.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:22` (`commitment_geometry`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::commitment_geometry` -/
 def HostTableBoolean (H : Composition.Full.HostObjects) : Prop :=
   ∀ s (data : (H.Bundle s).Data) j z, Protocol.Tables.IsBit ((H.table s).cells data j z)
 

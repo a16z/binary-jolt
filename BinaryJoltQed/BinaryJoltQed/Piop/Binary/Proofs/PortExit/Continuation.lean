@@ -51,8 +51,8 @@ errors `cost` do not. The output test reads the pair `(a, b)` of the two outputs
 Why each premise is there. `keeps` lets the second step run on `data`. `next_checked` is needed
 only for an output `a` that passes `checkedOut` on `data`.
 
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:74` (`from_upstream`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports` -/
 theorem holds_checked_of_continuation (link : host.CycleJoin stage) (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)
     (reported : host.Joined → PortedClaims inventory.providerCount)
@@ -95,7 +95,7 @@ Why each premise is there. `memory` and `keeps` are the memory segment, as in
 `incrementsChecked_of_ports` at the statement `statement a`. `port` is the port reduction's
 soundness for a true host input, at the host built from `a`.
 
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:74` (`from_upstream`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`,
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace` -/
 theorem holds_checked_of_port_continuation (link : host.CycleJoin stage)
     (inventory : PortInventory O)

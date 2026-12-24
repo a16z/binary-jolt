@@ -40,7 +40,7 @@ $d$, the shift $s$ (the incoming carry) and the carry base $c$ (the outgoing car
 radix $r$). The result is the first matching offset and the low value it reads. Subtraction on
 `ℕ` saturates at zero, as Rust's `saturating_sub` does.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:37` (`shifted_starts`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::shifted_starts` -/
 def shiftedStarts (radix digit shift carryBase : ℕ) : Option (ℕ × ℕ) :=
   if radix ≤ digit then none
   else if carryBase ≤ shift then some (0, shift - carryBase + digit)
@@ -48,7 +48,7 @@ def shiftedStarts (radix digit shift carryBase : ℕ) : Option (ℕ × ℕ) :=
 
 /-- **An arithmetic run of atom indices**: `len` indices from `first` on, `stride` apart.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:28` (`Run`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Run` -/
 structure AtomRun where
   /-- The first atom index. -/
   first : ℕ
@@ -63,14 +63,14 @@ How to read it. Atom $\ell r + x$ stands for lane offset $\ell$ reading value $x
 address digit, for radix $r$. Each next lane offset reads the next value, so the stride is
 $r + 1$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:53` (`Linear::atoms`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::atoms` -/
 def headRun (radix lanes digit : ℕ) (carryIn carryOut : Bool) : AtomRun :=
   let starts := (shiftedStarts radix digit carryIn.toNat (carryOut.toNat * radix)).getD (0, 0)
   ⟨starts.1 * radix + starts.2, min (lanes - starts.1) (radix - starts.2), radix + 1⟩
 
 /-- **The atoms of a run as a bit mask.**
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:156` (in `Linear::alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::alias_index` -/
 def AtomRun.mask (run : AtomRun) : ℕ :=
   (List.range run.len).foldl (fun mask i => mask ||| 1 <<< (run.first + i * run.stride)) 0
 
@@ -86,9 +86,9 @@ Why only the affine branch. A head reads its base's layout (`ports/endpoint.rs:3
 family Rust builds has affine bases. Keccak bases are `PointerLayout::affine_digits`
 (`statement/ports.rs:24`, `keccak_port/shape.rs:103`), and Xbigint bases are too
 (`statement/bigint/ports.rs:403`). A straddle family rejects a base that is not affine
-(`straddle/geometry.rs:25`).
+(`straddle/geometry.rs::straddle_family`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:82` (`Linear::support`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::support` -/
 def headSupportEmpty (radix lanes : ℕ) (carryIn carryOut : Bool) : Bool :=
   let first :=
     if carryOut && (headRun radix lanes 0 carryIn carryOut).len == 0 then
@@ -99,7 +99,7 @@ def headSupportEmpty (radix lanes : ℕ) (carryIn carryOut : Bool) : Bool :=
 /-- **Rust's alias class of a head entry of an affine digit.** On a one-bit digit it is the mask
 of atoms of both values, or zero when that mask is every atom. On a wider digit there is none.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:149` (`Linear::alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::alias_index` -/
 def headAliasIndex (radix lanes : ℕ) (carryIn carryOut : Bool) : Option ℕ :=
   if radix = 2 then
     let mask := (headRun radix lanes 0 carryIn carryOut).mask |||
@@ -131,8 +131,8 @@ variable {ports : ℕ} (layouts : PortedLayouts ports)
 /-- **The number of lane values that reach digit `u` of port `π`**: two to the number of lane
 bits inside the digit's bits. It is one for a port outside the layouts.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:127` (in `ReadPlan::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:320` (in `grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped` -/
 def headLanes (π u : ℕ) : ℕ :=
   if h : π < ports then
     2 ^ (min (digitStart (layouts.baseWidths ⟨π, h⟩) u + digitWidth (layouts.baseWidths ⟨π, h⟩) u)
@@ -143,7 +143,7 @@ def headLanes (π u : ℕ) : ℕ :=
 /-- **Rust's support test on the head entry** of digit `u` of port `π` with carries `cin` and
 `cout`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:82` (`Linear::support`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::support` -/
 def headConstant (π u : ℕ) (cin cout : Bool) : Bool :=
   headSupportEmpty (2 ^ digitWidth (layouts.pointerWidths (.base π)) u) (layouts.headLanes π u)
     cin cout
@@ -151,7 +151,7 @@ def headConstant (π u : ℕ) (cin cout : Bool) : Bool :=
 /-- **Rust's alias class of the head entry** of digit `u` of port `π` with carries `cin` and
 `cout`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:149` (`Linear::alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::alias_index` -/
 def headClass (π u : ℕ) (cin cout : Bool) : Option ℕ :=
   headAliasIndex (2 ^ digitWidth (layouts.pointerWidths (.base π)) u) (layouts.headLanes π u)
     cin cout
@@ -261,8 +261,8 @@ theorem head_of_headClass {π u : ℕ} {cin cout : Bool} {i : ℕ}
 coefficients. A kept head read of class zero has the class's coefficients. Two kept head reads
 of one digit and one class are the same entry.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:82` (`Linear::support`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:149` (`Linear::alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::support`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::alias_index` -/
 theorem headClassesRight :
     layouts.HeadClassesRight points origin layouts.headConstant layouts.headClass where
   skipped π u cin cout skipped lane v hv hlt :=

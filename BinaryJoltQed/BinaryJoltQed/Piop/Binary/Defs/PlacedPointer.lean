@@ -46,8 +46,7 @@ How to read it: digit `digit` has width `logT / count`, plus one when its index 
 (`DigitLayout.ofFn_balanced_width`).
 
 Why the premises: `hCount` and `hLe` make every digit at least one bit wide.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:59`
-(`PointerLayout::balanced`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::PointerLayout::balanced` -/
 def balanced (logT count : ℕ) (hCount : 0 < count) (hLe : count ≤ logT) : DigitLayout logT where
   digitCount := count
   width digit := logT / count + if digit.val < logT % count then 1 else 0
@@ -66,8 +65,7 @@ def balanced (logT count : ℕ) (hCount : 0 < count) (hLe : count ≤ logT) : Di
 
 /-- **A searched digit count is positive and at most the number of cycle bits.** The retained
 search tries only counts in `pointerDomain`, which asks both.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:54`
-(`PointerLayout::balanced_for_trace`) -/
+`binary/descriptor.rs::PointerLayout::balanced_for_trace` -/
 theorem pos_le_of_mem_pointerDigitCounts {logT count : ℕ}
     (h : count ∈ Full.pointerDigitCounts logT) : 0 < count ∧ count ≤ logT := by
   have hDomain := (List.mem_filter.mp h).2
@@ -79,8 +77,7 @@ theorem pos_le_of_mem_pointerDigitCounts {logT count : ℕ}
 
 Why the premise: `h` says the retained search tries `count`, as admission asks of the
 placement's digit count (`Full.Epoch1.PlacementAdmitted.pointer`).
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:54`
-(`PointerLayout::balanced_for_trace`) -/
+`binary/descriptor.rs::PointerLayout::balanced_for_trace` -/
 def ofCount (logT count : ℕ) (h : count ∈ Full.pointerDigitCounts logT) : DigitLayout logT :=
   balanced logT count (pos_le_of_mem_pointerDigitCounts h).1
     (pos_le_of_mem_pointerDigitCounts h).2
@@ -103,11 +100,10 @@ Why the premise: `hPresent` says the placement holds the family. `binaryRectsOf`
 for an absent family, for an incomplete run of rectangles, and when a Keccak partition has no
 segments. Rust has no pointer for the family in the same three cases. In the Keccak case,
 `build_keccak` fails, so `RetainedShape::new` fails before any binary family is placed.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:617` (`RetainedShape::place`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:539` (`RetainedShape::new`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:16` (`build_keccak`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:424`
-(`BinaryRecordShape::group_widths`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::place`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::new`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs::build_keccak`,
+`binary/descriptor.rs::BinaryRecordShape::group_widths` -/
 def ofPlacement {logT : ℕ} (layout : DigitLayout logT) (placement : Full.Placement)
     (logKRam logKBytecode : ℕ) (entries : Full.Epoch1.RecordEntries) (gf : Bool)
     (hPresent : (Full.Epoch1.binaryRectsOf placement logT logKRam logKBytecode entries gf).isSome)

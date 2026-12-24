@@ -39,7 +39,7 @@ Read `s.PlanShaped`. Each clause holds for every plan in `s.plan`, so a shape wi
 satisfies it. The predicate does not tie `logRecords`, `logN` or the shared width to the layout.
 Rust's comparison with the layout is `Shape.PlanLayoutChecked`.
 
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 structure Shape.PlanShaped (s : Shape) : Prop where
   /-- The levels form an admitted chain from the bit cube. -/
   levels : ∀ plan ∈ s.plan, plan.levelsAdmitted s.configuration.xbigint = true
@@ -52,7 +52,7 @@ plan's levels form an admitted chain, and a shared-record plan has no Xbigint re
 Read `s.PlanHeaderAdmitted mirrors`. The comparison with the layout is not part of it:
 `Shape.PlanLayoutAdmitted` adds it.
 
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 structure Shape.PlanHeaderAdmitted (mirrors : Full.Epoch1.Mirrors) (s : Shape) : Prop
     extends s.HeaderAdmitted mirrors, s.PlanShaped
 
@@ -61,7 +61,7 @@ the first level exists and has `logN` bits.
 
 Read `firstLevel_of_levelsAdmitted admitted`.
 
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:68` (`PinnedArithmetic::from_layout`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 theorem firstLevel_of_levelsAdmitted {plan : _root_.BinaryJoltQed.Full.JointPlan} {xbigint : Bool}
     (admitted : plan.levelsAdmitted xbigint = true) :
     plan.levels.head?.map (·.n) = some plan.logN := by

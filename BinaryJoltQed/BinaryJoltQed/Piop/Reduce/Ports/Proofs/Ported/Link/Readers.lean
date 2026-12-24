@@ -43,7 +43,7 @@ group share their linear part, and a skipped key has none. `heads`: a head entry
 direct read carries nothing. `tiles`: a tile selector is its tile. `routed`: a routed port has
 words.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 structure PortedPlan.LayoutLaws {O : OracleBundle} {laneBits recordBits flavours ports : ℕ}
     (plan : PortedPlan recordBits flavours ports) (layouts : PortedLayouts ports)
     (points : PortedPoints) (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128)
@@ -89,8 +89,7 @@ local notation "keccakLayoutGeometry" => PortedGeometry.ofLayouts (S := S) layou
 indicator columns. Its `LinkAddr` member keeps the router's part of `address` and reads its
 columns and readers from the layouts.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:90` (in
-`LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 def LinkedKeccak.onLayouts
     (laws : (keccakDescriptor sponge called capacity records bitPoint endpoints
       keccakLayoutGeometry).DegreeLaws)
@@ -181,8 +180,7 @@ indicator columns. Its `LinkAddr` member keeps the router's part of `address`, a
 `LinkWeights` member the router's part of `weights`. Both read their columns and readers from
 the layouts.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:97` (in
-`LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 def LinkedBigint.onLayouts
     (laws : (bigintDescriptor flavour capacity live records bitPoint endpoints
       bigintLayoutGeometry).DegreeLaws)

@@ -61,13 +61,10 @@ other members' claims and the terminal condition on the rest of the host. That c
 terminal check: the batch's final value is the sum over members of coefficient, idle scale and
 expected final claim. When one member is deferred, its term is left out, and its endpoint
 carries the difference as its residual.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:249`
-(`verify_hosting_with_rounds`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:572` (`check_terminal`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:581` (`check_terminal`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:591` (`append_outputs`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:211` (`verify`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:236` (`verify`)
+`bytecode/verify.rs::verify_hosting_with_rounds`,
+`crates/binary-jolt-verifier/src/stages/hosted.rs::check_terminal`,
+`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
 -/
 
 noncomputable section
@@ -136,7 +133,7 @@ pointer's family and rectangles. It is a lookup only. `hLive` is the
 premise of `BinaryView.onPlacement`. `hSplit` stays because the bytecode batch leaves its output
 language abstract. The others are those of `checked_canonicalZbcSegment`. The module docstring
 says why each remains.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_placedZbcSegment
     (hPlaced : Full.Epoch1.binaryRectsOf placement base.logT logKRam logKBytecode entries false =
       some (pointer.family, pointer.rects))
@@ -217,7 +214,7 @@ pointer's family and rectangles. It is a lookup only. `hLive` is the
 premise of `BinaryView.onPlacement`. `hSplit` stays because the bytecode batch leaves its output
 language abstract. The others are those of `checked_canonicalGfSegment`. The module docstring
 says why each remains.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_placedGfSegment
     (hPlaced : Full.Epoch1.binaryRectsOf placement base.logT logKRam logKBytecode entries true =
       some (pointer.family, pointer.rects))

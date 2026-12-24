@@ -42,7 +42,7 @@ open Integer.Records (dyadicExponents)
 
 How to read it: `left` is the number of record coordinates not yet consumed. A span of size
 $2^l$ needs $l$ low coordinates and one more for its own bit, then leaves $l$.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:51` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 def SweepFits : ℕ → List ℕ → Prop
   | _, [] => True
   | left, log :: logs => log < left ∧ SweepFits log logs
@@ -58,8 +58,8 @@ segments, and with more than one rank span the sweep finds room for each.
 
 How to read the arguments: `rects` are the allocator's rectangles of the pointer, in order.
 Rust passes the point of `logRecords` coordinates and the capacity.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35` (`RecordPieces::new`),
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:289` (`fused_claims`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new`,
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims` -/
 def PiecesAccept (rects : List Full.Rect) : Prop :=
   R.logRecords ≤ 64 ∧ R.spanCount ∣ rects.length ∧
     (R.spanCount ≠ 1 → SweepFits R.logRecords (dyadicExponents R.capacity))
@@ -71,8 +71,7 @@ holds at least its exponent's variables, and has exactly `width` more. The width
 $2^{16} - 1$, Rust's mark of a mismatch.
 
 How to read it: the segment's rectangles are the `spanCount` ones from `segment * spanCount`.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:64` (`RecordPieces::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:94` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 def SegmentWidthIs (rects : List Full.Rect) (segment width : ℕ) : Prop :=
   let column := ((rects.drop (segment * R.spanCount)).take R.spanCount).zip
     (dyadicExponents R.capacity)
@@ -87,12 +86,10 @@ whole segment with 32-bit indices.
 
 How to read it: the offsets run as in `fusedRead`. The table window has $2^w$ entries, so it
 has $w$ variables.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:295` (`fused_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:89` (`SharedTable::padded`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:206`
-(`RecordPieces::append_fused`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:283`
-(`RecordWindows::fused_window`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::SharedTable::padded`,
+`pieces.rs::RecordPieces::append_fused`,
+`binary-jolt-verifier/src/stages/reduce/cycles/family.rs::RecordWindows::fused_window` -/
 def SegmentReadAccepts (rects : List Full.Rect) (first len segment : ℕ) : Prop :=
   ∀ head : segment * R.spanCount < R.pointer.spans.length,
     let base := R.pointer.spans[segment * R.spanCount].offset
@@ -115,9 +112,8 @@ from its first stored indicator. The combined claim has a weight per stored indi
 
 Why it is a separate predicate: Rust returns an error on the fused path in these cases, and the
 values of `FusedReadClaimsHold` assume it does not.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:281` (`fused_claims`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:106`
-(`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 def FusedAccepts (rects : List Full.Rect) : Prop :=
   R.PiecesAccept rects ∧
     (∀ index segment, R.SegmentReadAccepts rects (R.pointer.offset index)

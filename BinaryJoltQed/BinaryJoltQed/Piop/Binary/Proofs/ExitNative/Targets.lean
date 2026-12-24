@@ -8,10 +8,10 @@ import BinaryJoltQed.Piop.Reduce.Ports.Proofs.LawfulDraws
 
 The port exit's host runs the bytecode batch as its native part. Its native target is the
 bytecode batch's input claim. Rust builds that claim from three earlier outputs: `router.cycles`,
-`memory.read` and `memory.value` (`from_upstream`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:107`). This file defines the
-target that way. It then states the port exit with that target, where the port reduction's
-input test also checks the native target.
+`memory.read` and `memory.value`
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`). This file
+defines the target that way. It then states the port exit with that target, where the port
+reduction's input test also checks the native target.
 
 ## How the earlier output test is split
 
@@ -58,7 +58,7 @@ earlier output `a`, the ten `router.cycles` claims, the three `memory.read` clai
 How to read it. `projectConfiguredInput` fills the fifteen claims in the field order of
 `BytecodeReadAddressInputClaims`. The `Advice` claim and the straddle value come last.
 
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:107` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream` -/
 def exitBytecodeInput (view : ConfiguredView admitted native occupancy A) (a : A) :
     ConfiguredInput admitted native occupancy :=
   projectConfiguredInput view a
@@ -70,8 +70,7 @@ batch's input claim. It batches the input claims of `exitBytecodeInput` with the
 How to read it. The bytecode native part has one claim (`bytecodeShape`), so the target does not
 depend on its index.
 
-`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:471`
-(`BytecodeReadAddressSymbolic::input_expression`) -/
+`claims/bytecode_read.rs::BytecodeReadAddressSymbolic::input_expression` -/
 def exitNativeTargets (view : ConfiguredView admitted native occupancy A)
     (coefficients : A → Fin (17 + addedDraws native occupancy) → F128) :
     A → Fin (bytecodeShape admitted).claimCount → F128 :=
@@ -162,9 +161,8 @@ Why each premise is there. `completes` says `covered` and a true native target g
 With `exitNativeTargets`, a true native target says the batched bytecode input claim is true.
 The other premises are those of `holds_checked_of_ports`, with `nativeTargets a` in `port`.
 
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:107` (`from_upstream`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`,
+`batch/pipeline.rs::prepare_ports_stream` -/
 theorem holds_checked_of_ports_native (link : host.CycleJoin stage) (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)
     (reported : host.Joined → PortedClaims inventory.providerCount)

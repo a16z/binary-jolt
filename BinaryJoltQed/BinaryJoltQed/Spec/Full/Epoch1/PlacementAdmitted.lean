@@ -40,8 +40,7 @@ today's advice layout at a frontier pointer.
 
 Read `selected_of_instance i`.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem selected_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     ChunksFrom (chunkCandidates core.logKBytecode core.logKRam.toNat) core.placement ∧
       match core.placement.integer with
@@ -69,8 +68,7 @@ admits the trace exponent. Its trace mask lies within the exponents from 1 to `l
 
 Read `trace_of_instance i`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs:411`
-(`RegistrationDescriptor::check_parameters`) -/
+`descriptor/mod.rs::RegistrationDescriptor::check_parameters` -/
 theorem trace_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     1 ≤ core.logT ∧ core.logT ≤ Full.logTMax := by
   have capacities := i.domain.capacities
@@ -115,7 +113,7 @@ first searched digit count, which exists because the trace exponent is between 1
 
 Read `pointer_of_instance i`.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:707` (`RetainedChoices::choose`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose` -/
 theorem pointer_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     (Full.Epoch1.retained core.records = true → ∃ d ∈ Full.pointerDigitCounts core.logT,
         (fullPlacement core).pointerDigits = some d) ∧
@@ -134,7 +132,7 @@ reservation is zero.
 
 Read `integer_of_instance i`.
 
-`crates/binary-jolt-arith/src/integer/placement.rs:313` (`RecordPlacement::with_native_entries`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::with_native_entries` -/
 theorem integer_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     ∃ inWord padded, (fullPlacement core).integer =
       Full.Epoch1.integerReservation core.records inWord padded := by
@@ -157,8 +155,8 @@ count is on the frontier, so Rust's `Pointer::balanced` accepts it.
 
 Read `integerPointerWidths_of_instance i`.
 
-`crates/binary-jolt-arith/src/integer/placement.rs:178` (`RecordPlacement::place`),
-`crates/binary-jolt-arith/src/family/pointer.rs:39` (`Pointer::balanced`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place`,
+`crates/binary-jolt-arith/src/family/pointer.rs::Pointer::balanced` -/
 theorem integerPointerWidths_of_instance {core : Spec.Epoch1.Shape}
     (i : Spec.Epoch1.Instance core) :
     ∀ widths ∈ (fullPlacement core).integerPointer,
@@ -196,7 +194,7 @@ are the crossing segments, which are today's prefix.
 
 Read `rects_of_instance i`.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:539` (`RetainedShape::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::new` -/
 theorem rects_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     Full.Epoch1.retainedSegmentsOf (fullPlacement core) core.logT core.logKRam.toNat
         core.logKBytecode core.records =
@@ -237,7 +235,7 @@ capacity, so there are no class segments and no class rectangles.
 
 Read `classRects_of_instance mirrors i`.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`FamilyDescriptor::place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes` -/
 theorem classRects_of_instance (mirrors : Full.Epoch1.Mirrors) {core : Spec.Epoch1.Shape}
     (i : Spec.Epoch1.Instance core) :
     (fullPlacement core).classRects.map Full.Rect.logCells =
@@ -255,9 +253,8 @@ theorem classRects_of_instance (mirrors : Full.Epoch1.Mirrors) {core : Spec.Epoc
 Read `placementValid_of_instance mirrors i integerRects`. `integerRects` says each M rectangle of
 today's placement has the size of its full M segment.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem placementValid_of_instance (mirrors : Full.Epoch1.Mirrors) {core : Spec.Epoch1.Shape}
     (i : Spec.Epoch1.Instance core)
     (integerRects : (fullPlacement core).integerRects.map Full.Rect.logCells =

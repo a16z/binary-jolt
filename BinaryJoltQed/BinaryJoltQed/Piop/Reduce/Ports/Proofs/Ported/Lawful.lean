@@ -129,8 +129,7 @@ theorem claims_gaps_low (parts : family.PartsLawful) (statement : S) (first : â„
 /-- **Lawful parts make a lawful contract.** The residual term adds $\mu'\,(I - c_{\Delta,P})$
 to the write member's gap. That is affine in the draws, and the family's charge is at least one.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:105`
-(`family_parameter_groups`) -/
+`batch/draws.rs::family_parameter_groups` -/
 theorem contract_lawful (parts : family.PartsLawful) : family.contract.Lawful :=
   fun statement first data _ slice affine index =>
     family.claims_gaps_low parts statement first data slice affine index

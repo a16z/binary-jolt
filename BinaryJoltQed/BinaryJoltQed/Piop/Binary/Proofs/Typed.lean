@@ -82,7 +82,7 @@ the shifted output word XOR the placed complementary word.
 How to read it: the premise `hColumns` says the view's columns at the record are those of the
 typed record `r` and its row. The `CLMULR` mask comes from the packing weights.
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:33` (`pack_h`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::pack_h` -/
 theorem residual_eq_zero_iff_productHolds (data : O.Data) (record : ℕ) (r : CarrylessRecord)
     (row : CarrylessRow) (hKind : view.kind = .carryless)
     (hColumns : view.CarrylessColumns data record r row) :
@@ -110,7 +110,7 @@ end BinaryView
 /-! ## Xgf128 -/
 
 /-- **The Xgf128 gather sources are the record sources in wire order.**
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:15` (`SOURCES`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::SOURCES` -/
 theorem gf128_sources : BinaryKind.sources .gf128 = gfSourceOrder.map gfSourceId := rfl
 
 /-- **The Xgf128 role table is the record role table**, term by term. -/
@@ -121,7 +121,7 @@ theorem gf128_roles (c : Fin 3) :
 
 /-- **The product roles read only word sources**: no role term of any class reads the
 `ADVICE` selector or the immediate.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46` (`roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles` -/
 theorem gfRoles_roleSource (op : Ext.Gf128.Op) :
     ∀ term ∈ (gfRoles op).left ++ (gfRoles op).right ++ (gfRoles op).virtualPart,
       gfRoleSource term.1 = true := by
@@ -176,7 +176,7 @@ theorem residual_eq_zero_iff_gfProductHolds (data : O.Data) (record : ℕ) (r : 
 
 /-- **The `ADVICE` membership read returns the selector.** The membership weight reads the
 `ADVICE` column at bit 0 only. On a scalar column that read is the selector itself.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:136` (`membership_weights`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership_weights` -/
 theorem GfColumns.advice_bitZero {data : O.Data} {record : ℕ} {r : GfRecord} {s : GfSources}
     (hColumns : view.GfColumns data record r s) :
     view.source data .advice (view.pointer data record) 0 = if s.advice then 1 else 0 := by
@@ -184,7 +184,7 @@ theorem GfColumns.advice_bitZero {data : O.Data} {record : ℕ} {r : GfRecord} {
 
 /-- **An `ADVICE` row passes the membership read**: when the selector is set, the bit-0 read of
 the `ADVICE` column is one, as `MembershipHolds` asks.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:93` (`membership`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership` -/
 theorem GfColumns.advice_eq_one {data : O.Data} {record : ℕ} {r : GfRecord} {s : GfSources}
     (hColumns : view.GfColumns data record r s) (hAdvice : s.advice = true) :
     view.source data .advice (view.pointer data record) 0 = 1 := by
@@ -197,7 +197,7 @@ columns are those of the step's record and sources.
 
 Why it is here: it shows that the premise of `residual_eq_zero_iff_gfProductHolds` holds on
 honest rows, where `ADVICE` is a scalar one at every word bit.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:304` (`SourceId::native_claim_with_high`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
 theorem GfColumns.of_honest (data : O.Data) (record : ℕ) (st : GfStep) (c : Fin 3)
     (hClass : view.classOf record = some c) (hOp : gfOp c = st.instr.op)
     (hSources : ∀ src, view.source data (gfSourceId src) (view.pointer data record) =

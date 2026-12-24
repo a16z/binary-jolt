@@ -64,7 +64,7 @@ variable (s : StreamConfig) (config : ReadConfig) (plan : PortPlan) (hasImage ha
 /-- **The wire of the step after the join**: the pair read batch, then the memory stream, then
 an empty step that packs the outputs.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def streamAfterSpec : OracleProtocolSpec :=
   FreeM.append (pairReadProtocolSpec plan config.logKRam config.logT) fun _ =>
     FreeM.append (streamSpec s hasImage hasAdvice pair) fun _ => OracleProtocolSpec.done
@@ -140,7 +140,7 @@ Why each field is there.
 * `after_eq` says what the step after the join is.
 
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`memory_read::verify`),
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`),
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`memory_value::verify`) -/
 structure BinaryHost.CycleJoin.StreamAfter (bitsOf : s.value.Oracle.Data → ReadBits config)
     (reads : PairReads config s.value.Oracle) (link : host.CycleJoin stage)

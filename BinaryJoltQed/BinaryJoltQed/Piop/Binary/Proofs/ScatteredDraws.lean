@@ -160,9 +160,8 @@ Why each premise is there:
 
 In Rust each coordinate is the challenge of one round of the `router.slots` or `memory.value`
 sumcheck.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:28` (`verify`),
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:164`
-(`derive_opening_points`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points` -/
 theorem coordinate_checked {n : ℕ} {E : (Fin n → F128) → F128} {i : Fin n} (hE : AffineIn i E)
     {S : Finset (Fin n)} (hi : i ∉ S) (a : Fin n → F128)
     {k : F128 → Choreo .oracle (.base O) M Unit Unit A tail} {d : O.Data}
@@ -179,7 +178,7 @@ is priced at least $d/|F|$, which is at least $1/|F|$.
 
 How to read it: with this, `coordinate_checked` runs at the round's error, and
 `Router.Slots.Checked.and` joins it to the round's own certificate with no added error.
-`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs:46` (`Output::new`) -/
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::Output::new` -/
 theorem coordinatePrice_of_degree {degree : ℕ} {e : ℝ≥0∞} (hdegree : 1 ≤ degree)
     (price : (degree : ℝ≥0∞) / (Fintype.card F128 : ℝ≥0∞) ≤ e) :
     1 / (Fintype.card F128 : ℝ≥0∞) ≤ e :=
@@ -247,7 +246,7 @@ the run from the claim at $(p, r)$ is one from the slice that fixes every coordi
 $(p, r)$.
 
 Why the premise is there: `hEncodes` is as in `highCertifiedOnCube_of_vanishes`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:135` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem highCertified_finish_checked {s : Choreo .oracle (.base O) M Unit Unit A tail}
     {d : O.Data} {post : A → M.Data → Prop} {err : Errors tail} {data : V.Data}
     {cycle : ℕ → ℕ} (hEncodes : digits.Encodes data view.logRecords cycle)

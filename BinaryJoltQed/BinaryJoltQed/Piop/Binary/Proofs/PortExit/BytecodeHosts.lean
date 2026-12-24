@@ -61,10 +61,9 @@ It does not hold for every port exit and every family list. With no listed famil
 `False` fails it. `portFamiliesCheckIncrements_of_ported` proves it for the ported exit when
 each provider's family is a ported family whose residual is the provider's reported increment
 claim and whose increment summand sums to the provider's true increment.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
-(`PortBatchInputs::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:175` (`member_target`,
-the write member) -/
+`batch/pipeline.rs::PortBatchInputs::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target` (the write
+member) -/
 def PortFamiliesCheckIncrements
     {link : (portHost A contracts ids native nativeTargets).CycleJoin stage}
     (ports : link.PortExit) : Prop :=
@@ -89,8 +88,7 @@ How to read the proof: the claims of the batch at the draws that are `slice` on 
 zero elsewhere hold the family's claims at `slice`. So the family's claims are true at every
 value of its draws, and `PortedFamily.residual_eq_of_claims` compares $\mu' = 0$ with
 $\mu' = 1$.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
-(`PortBatchInputs::new`),
+`batch/pipeline.rs::PortBatchInputs::new`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:158` (`PortWrite_P`) -/
 theorem portFamiliesCheckIncrements_of_ported [Choreo.HasUniformChallenges preSpec]
     [Choreo.HasUniformChallenges afterSpec]

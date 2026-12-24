@@ -29,7 +29,7 @@ open BinaryJoltQed.Piop.Keccak.Link (gkrShape)
 at shape `gkrShape keccak`, with Rust's parameters `ghashParams`. They run on the joint oracles
 `Integer.jointOracles s a` and read the Keccak tables through `Integer.keccakRoute`, as
 `fullKeccakStream` does. Each opening is split at its product point, which the merged tick draws.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::work_shape` -/
 def fullKeccakSplitStream (s : Integer.LeafSources)
     (a : Integer.ExponentSchedule s.system.logBits) (keccak : KeccakShape) :
     SplitStream (Integer.jointOracles s a (gkrShape keccak))

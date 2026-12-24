@@ -779,7 +779,7 @@ structure JointPlan where
 /-! ### The class catalogue -/
 
 /-- The pinned catalogue values of one arithmetic class, field for field as in Rust.
-`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs:62` (`ClassDescriptor`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::ClassDescriptor` -/
 structure ClassDescriptor where
   /-- The word width `w` of the class's equations. -/
   wordBits : ℕ
@@ -800,7 +800,7 @@ structure ClassDescriptor where
 /-- The catalogue row of an M class in `MOpcode` order: MUL, MULH, MULHSU, MULHU, DIV, DIVU, REM,
 REMU, MULW, DIVW, DIVUW, REMW and REMUW. The word classes have width 32. The quotient classes
 and the unsigned remainders compare. REM and REMW decode.
-`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs:192` (`IntegerClass::descriptor`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::IntegerClass::descriptor` -/
 def mDescriptor (opcode : Fin 13) : ClassDescriptor :=
   match opcode.val with
   | 0 | 1 | 2 | 3 => ⟨64, 256, 64, 128, false, false, 1⟩
@@ -815,8 +815,8 @@ def mDescriptor (opcode : Fin 13) : ClassDescriptor :=
 /-- The catalogue row of an Xbigint class in flavour order. The even flavours multiply modulo a
 256-bit modulus and the odd flavours invert. Every flavour has width 256 and no sparse check.
 The descriptor's advice bits equal the class's hint bits.
-`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs:192` (`IntegerClass::descriptor`),
-`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs:120` (`IntegerClass::BIGINT_WIRE`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::IntegerClass::descriptor`,
+`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::IntegerClass::BIGINT_WIRE` -/
 def bigintDescriptor (flavour : Fin 10) : ClassDescriptor :=
   if flavour.val % 2 = 0 then ⟨256, 3 * 256 + 513, 513, 513, false, false, 2⟩
   else ⟨256, 4 * 256, 512, 512, false, false, 2⟩

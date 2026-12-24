@@ -79,9 +79,8 @@ summand $\sum_\pi W_\pi\,\omega_{{\rm Out},\pi}$ with `FamilyReads.incrementPart
 `trueIncrement_of_descriptors` gives it from the descriptor laws. `port` is the reduction's
 soundness for a true host input at every draw, such as `portProtocol_checked_lawful` gives.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:104`
-(`PortBatchInputs::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:178` (`member_target`) -/
+`batch/pipeline.rs::PortBatchInputs::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target` -/
 theorem incrementsChecked_of_ports (inventory : PortInventory O)
     (claims : PortedClaims inventory.providerCount) (data : O.Data) (s : S)
     (family : Fin inventory.providerCount → PortedFamily O S)
@@ -114,7 +113,7 @@ descriptor's tables on `data` follow the provider's committed records, and its p
 weight is the provider's `RamPost` weight under the router prefix. `flavourOf` names the flavour
 of each record.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 theorem trueIncrement_of_descriptors (inventory : PortInventory O)
     (claims : PortedClaims inventory.providerCount) (data : O.Data) (s : S)
     (descriptor : Fin inventory.providerCount → PortedDescriptor O S)
@@ -159,8 +158,8 @@ reduction runs on `data`, and every later premise speaks of `data` and of the ou
 are those of `incrementsChecked_of_ports` at the statement `statement a`.
 
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:161` -/
+`batch/pipeline.rs::prepare_ports_stream`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:161` -/
 theorem holds_checked_of_ports (link : host.CycleJoin stage) (inventory : PortInventory O)
     (sent : link.Pre → PortedClaims inventory.providerCount)
     (reported : host.Joined → PortedClaims inventory.providerCount)

@@ -77,7 +77,7 @@ theorem foldl_copyChunk (chunks : List PointerChunkPlace) (disjoint : ChunksDisj
 every chunk's overlap with the block; `blockColumnWeights` reads the first chunk that holds each
 indicator.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:330` (in `block_weights_with`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::block_weights_with` -/
 theorem copiedColumnWeights_eq (chunks : List PointerChunkPlace) (disjoint : ChunksDisjoint chunks)
     (start width : ℕ) (aux : ℕ → F128) :
     copiedColumnWeights chunks start width aux = blockColumnWeights chunks start width aux := by
@@ -138,7 +138,7 @@ theorem cellWeights_eq_zero_iff {cycles columns : ℕ} (block : PointerBlockPlac
 /-- **Each output's check, with Rust's reads**: it holds exactly when the sent value is the
 read's value on the cells. For a pointer output that value is `earlyPointerRead_value`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:36` (in `link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims` -/
 theorem outputCheck_earlyReadOf_holds_iff {cycles columns : ℕ}
     (flagLift : (Fin 2 → F128) →ₗ[F128] (Fin cycles → Fin columns → F128))
     (chunks : List PointerChunkPlace) (blocks : List (PointerBlockPlace cycles columns))

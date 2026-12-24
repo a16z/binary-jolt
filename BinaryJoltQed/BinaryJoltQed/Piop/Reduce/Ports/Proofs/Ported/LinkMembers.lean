@@ -129,8 +129,7 @@ some mirror draws `mirror`. The law holds for every `mirror`, since a link membe
 Rust indexes a link member's openings into the family's one endpoint, so its terminal reads
 those fields. The Keccak and Xbigint link developments prove this law for their members.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:442` (in
-`FamilyPlan::index_openings`) -/
+`batch/geometry.rs::FamilyPlan::index_openings` -/
 def LinksReadFields (links : List (LinkMember O S)) : Prop :=
   ∀ (statement : S) (first : ℕ) (data : O.Data) (mirror : Fin descriptor.mirrorDraws → F128)
     {n : ℕ} (point : Fin n → F128), descriptor.laneBits + descriptor.recordBits ≤ n →

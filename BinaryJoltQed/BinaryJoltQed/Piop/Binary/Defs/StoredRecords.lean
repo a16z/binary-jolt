@@ -34,9 +34,8 @@ How to read it: `word`, `sources`, `weight` and `writes` are the other fields of
 Why the premise: Rust's `RecordReduction::new` rejects more live records than the capacity.
 `RecordPieces::new` rejects a record point whose length is not $\lceil \log_2 B \rceil$. So the
 round count is the one Rust accepts.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:204` (`RecordReduction::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:38`
-(`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 def recordReduction {live : ℕ} (hLive : live ≤ pointer.family.capacity)
     (word : O.Data → Weight F128) (sources : List SourceId) (weight : SourceId → Weight F128)
     (writes : Bool) : RecordReduction O where

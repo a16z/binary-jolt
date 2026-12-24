@@ -174,7 +174,7 @@ table** at the record point.
 
 Why the premises: Rust's `RecordPieces::new` rejects a capacity of zero, and it requires the
 record point to have $\lceil \log_2 B \rceil$ coordinates.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:38` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem readClaimHolds_iff_multilinearAt (hcapacity : 0 < pointer.family.capacity) {n : ℕ}
     (hn : n = Full.clog2 pointer.family.capacity) (data : O.Data) (read : PointerRead)
     (output : F128) (table : ℕ → F128)
@@ -371,8 +371,8 @@ cells holds, with Rust's public suffix correction. The word read is the same on 
 Why the premises: `hStored` says the record reduction reads the stored pointer. `hCapacity` and
 `hRounds` are the checks of Rust's `RecordPieces::new`: a positive capacity, and a record point
 of $\lceil \log_2 B \rceil$ coordinates.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:90` (`BinaryRecordShape::read_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:38` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem readsHold_iff_readClaimsHold (pointer : CommittedPointer O R.logT)
     (hStored : R.pointer = pointer.toDigitPointer) (hCapacity : 0 < pointer.family.capacity)
     (hRounds : R.logRecords = Full.clog2 pointer.family.capacity)

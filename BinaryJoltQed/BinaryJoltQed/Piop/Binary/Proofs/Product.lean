@@ -44,7 +44,7 @@ theorem eval_equalityExtension {m : ℕ} (tau point : Fin m → F128) :
 /-- **The degree bound of the zero-check**: the summand has degree at most three in every
 record variable. The equality factor and the two factors are linear in each variable, and the
 trace and committed parts are linear too.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:27` (`degrees`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::degrees` -/
 theorem degreeOf_productPolynomial_le (view : BinaryView O) (tau : Fin view.logRecords → F128)
     (data : O.Data) (round : Fin view.logRecords) :
     (productPolynomial view tau data).degreeOf round ≤ 3 := by

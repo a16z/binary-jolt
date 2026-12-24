@@ -292,7 +292,7 @@ indicator of the cycle or base pointer.
 Read `ranks f` as the physical ranks of family `f`. The epoch-1 placement and the full placement
 both lay out these pieces, loads before stores.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:109` (`placed_straddles`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles` -/
 theorem _root_.BinaryJoltQed.Spec.Epoch1.mem_crossingCells (logT logKRam : ℕ)
     (ranks : Piop.Straddle.Family → ℕ) (x : CrossingCell) :
     x ∈ (Piop.Straddle.Family.all.flatMap fun f => crossingCells logT logKRam (ranks f) f).flatten ↔

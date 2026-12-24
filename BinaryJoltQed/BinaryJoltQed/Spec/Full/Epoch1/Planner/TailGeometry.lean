@@ -37,8 +37,8 @@ more, so the model has no such case.
 
 Read `suffixLevels n rows`. `rows` lists the row exponents, first level first.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:84` (`Suffix::of_rows`),
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:52` (`Level::continuation`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::Suffix::of_rows`,
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::Level::continuation` -/
 def suffixLevels : ℕ → List ℕ → Option (List _root_.BinaryJoltQed.Full.JointLevel)
   | _, [] => none
   | n, [r] => some [⟨n, r, true⟩]
@@ -79,8 +79,8 @@ theorem suffixLevels_of_terminalColumnLog :
 /-- **The counts of a row chain with Rust's geometry failure.** They are `tailCosts` where the
 build succeeds, and `none` on the geometry error.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:84` (`Suffix::of_rows`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:127` (`Suffix::price`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::Suffix::of_rows`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::Suffix::price` -/
 def checkedTailCosts (n : ℕ) (rows : List ℕ) : Option TailCosts :=
   (suffixLevels n rows).map fun _ => tailCosts n rows
 

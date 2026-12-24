@@ -22,7 +22,7 @@ give, and `ledgerCharges_members` shows the ledger then charges the descriptor's
 
 A family's members in the ledger are its four record members, then its link members: `LinkAddr`
 for a Keccak partition, `LinkAddr` and `LinkWeights` for an Xbigint class
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:768`, in `port_schedule`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::port_schedule`).
 `LedgerCharges` takes the link members as a parameter and charges their degrees after the
 record members' degrees.
 
@@ -65,7 +65,7 @@ it is real: Rust computes each member's round degrees from the factors' scopes.
 Positivity holds since every scoped degree is at least one. Each fit law, the residual summand's
 included, is a bound of a summand's degree by its scoped degree.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 theorem degreeLaws (agree : scopes.DegreesAgree) : descriptor.DegreeLaws where
   accessPositive round := by
     rw [agree.access]
@@ -101,10 +101,9 @@ member degrees are the scoped ones of the four record members, then those of `li
 
 Read `links` as the family's link members in Rust's order (`keccakLinks` or `bigintLinks`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:105`
-(`family_parameter_groups`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:768` (in `port_schedule`) -/
+`batch/draws.rs::family_parameter_groups`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::port_schedule` -/
 structure LedgerCharges (links : List (LinkMember O S)) (family : Ledger.Full.PortFamily) :
     Prop where
   /-- The family writes RAM. -/

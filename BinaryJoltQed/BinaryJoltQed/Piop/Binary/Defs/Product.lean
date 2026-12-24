@@ -72,8 +72,8 @@ and no deferral.
 
 The number of rounds is the record dimension $m$. Rust computes it as the bit width of
 `capacity - 1`, so the table has $2^m \geq$ `capacity` slots.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:27` (`degrees`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::degrees` -/
 def productShape (rounds : ℕ) : MemberShape where
   windowLength := rounds
   degrees := fun _ => 3
@@ -83,7 +83,7 @@ def productShape (rounds : ℕ) : MemberShape where
 
 /-- **The honest output values** at the final point $\rho$: $\tilde A(\rho)$, $\tilde B(\rho)$,
 $\tilde V(\rho)$ and $\tilde H(\rho)$, in this order.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:10` (`ProductEndpoint`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductEndpoint` -/
 def productOutputs (view : BinaryView O) (data : O.Data) (point : Fin view.logRecords → F128) :
     Fin 4 → F128 :=
   ![multilinearAt point (view.recordTable (view.left data)),

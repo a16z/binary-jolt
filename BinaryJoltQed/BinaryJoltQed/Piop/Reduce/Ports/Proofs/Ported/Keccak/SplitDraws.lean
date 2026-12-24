@@ -84,8 +84,8 @@ Why each premise is there:
 
 The stages need nothing. They keep the state of the point (`Checked.keeps`).
 
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:202` (in `draw_flag`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:339` (`draw_link`) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::draw_flag`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::draw_link` -/
 theorem groupFlagsDraws_checked (records : List KeccakPortRecord) (m : ℕ) {n : ℕ} (i : Fin n)
     {stages : (Fin m → F128) → Choreo .oracle (.base O) M Unit Unit A p}
     {k : (Fin m → F128) → A → (Fin n → F128) → Choreo .oracle (.base M) N Unit Unit B q}

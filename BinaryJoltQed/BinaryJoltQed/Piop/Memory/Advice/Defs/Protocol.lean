@@ -51,7 +51,7 @@ modeled.
 ## References
 
 * `crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream`.
-* `crates/binary-jolt-verifier/src/advice/mod.rs:86`, `AdviceRegion`.
+* `crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion`, `AdviceRegion`.
 -/
 
 noncomputable section
@@ -78,7 +78,7 @@ $w = \max(5, \lceil \log_2 \lceil L/8 \rceil \rceil)$ at most 22. This structure
 tie $w$ to $L$. The public security theorems take a `CheckedConfig`, whose region comes from an
 admitted shape, so $w$ is Rust's round count.
 The capacity enters only these checks, so the structure does not store it.
-`crates/binary-jolt-verifier/src/advice/mod.rs:94`, `AdviceRegion::new` -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::new` -/
 structure Region where
   /-- The RAM word index of the first advice byte. Rust field `start_word`. -/
   startWord : ℕ
@@ -89,17 +89,17 @@ structure Region where
 
 /-- The number $w$ of word variables of the advice table: two slot variables, then the row
 variables. Rust field `log_words`.
-`crates/binary-jolt-verifier/src/advice/mod.rs:164`, `AdviceRegion::log_words` -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::log_words` -/
 abbrev Region.logWords (region : Region) : ℕ := 2 + region.logRows
 
 /-- The number $q = \lfloor L/8 \rfloor$ of advice words that the advice fills completely. Rust
 `prefix` in `full_weight`.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:168`, `full_weight` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight` -/
 def Region.fullWords (region : Region) : ℕ := region.byteLength / 8
 
 /-- The number of advice bits in the last, partial word: $8 (L \bmod 8)$, zero when $L$ is a
 multiple of eight. Rust `partial_bits` in `finish`.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def Region.tailBits (region : Region) : ℕ := region.byteLength % 8 * 8
 
 /-- **The configuration of the advice reduction**: the advice region, the number of RAM address
@@ -110,7 +110,7 @@ variables, and the committed advice table.
   The honest table holds bits. Word $j$ sits in slot $j \bmod 4$ of row $\lfloor j/4 \rfloor$,
   and bit $b$ of the word in slot $s$ is column $64 s + b$.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 structure AdviceConfig where
   /-- The advice region. -/
   region : Region
@@ -132,7 +132,7 @@ def wordRow {rows : ℕ} (j : Fin (2 ^ (2 + rows))) : Fin (2 ^ rows) :=
   BooleanTable.index (BooleanTable.high (finFunctionFinEquiv.symm j))
 
 /-- The column of bit `b` of the word in slot `slot`: $64 \cdot \mathrm{slot} + b$.
-`crates/binary-jolt-verifier/src/public/image_init.rs:44`, `word_weights` -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::word_weights` -/
 def column (slot : Fin (2 ^ 2)) (b : Fin (2 ^ 6)) : Fin 256 :=
   ⟨slot.val * 64 + b.val, by
     have := slot.isLt; have := b.isLt; simp only [Nat.reducePow] at *; omega⟩
@@ -152,14 +152,14 @@ variable (config : AdviceConfig)
 /-- **The weight of the full words** at the RAM address point $a$: for word $j < q$ it is
 $\mathrm{eq}(a, s + j)$, with $s$ the start word, and zero otherwise. Its extension at a point $u$
 is Rust's `full_weight`, $\sum_{j<q} \mathrm{eq}(u, j)\,\mathrm{eq}(a, s + j)$.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:168`, `full_weight` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight` -/
 def fullMask (aRam : Fin config.logKRam → F128) : Fin (2 ^ config.region.logWords) → F128 :=
   fun j => if j.val < config.region.fullWords then eqAt aRam (config.region.startWord + j.val)
     else 0
 
 /-- **The weight of the partial word** at the RAM address point $a$: for word $j = q$, when the
 last word is partial, it is $\mathrm{eq}(a, s + q)$, and zero otherwise.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def tailMask (aRam : Fin config.logKRam → F128) : Fin (2 ^ config.region.logWords) → F128 :=
   fun j => if config.region.tailBits ≠ 0 ∧ j.val = config.region.fullWords then
     eqAt aRam (config.region.startWord + j.val) else 0
@@ -249,7 +249,7 @@ $$g(u) = \tilde M(u)\,\widetilde{\mathrm{lift}}_{64}(u)
   + \tilde P(u)\,\widetilde{\mathrm{lift}}_{8r}(u).$$
 Its sum over the cube is `adviceEvalAt`. Its statement with $k$ variables left is the list of
 challenges fixed so far, and its oracle is the committed data, unchanged.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:132`, `instance` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::instance` -/
 def adviceSummand (aRam : Fin config.logKRam → F128) (p : Fin 6 → F128) : Summand F128 2 where
   Stmt := FixedWords config
   Oracle _ := config.Oracle
@@ -278,7 +278,7 @@ $$\sum_{s < 4} \sum_{b < \mathrm{bitCount}} \mathrm{eq}(u_{0:2}, s)\,\mathrm{eq}
 v_{64 s + b}.$$
 Rust computes the 256 weights with `word_weights` and sums over the lanes whose bit index is below
 the count.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def laneSum (slot : Fin 2 → F128) (p : Fin 6 → F128) (bitCount : ℕ) (values : Fin 256 → F128) :
     F128 :=
   ∑ s : Fin (2 ^ 2), ∑ b : Fin (2 ^ 6), if b.val < bitCount then
@@ -289,7 +289,7 @@ row part of the point $u$:
 $$\tilde M(u) \cdot \mathrm{laneSum}_{64}(v) + \tilde P(u) \cdot \mathrm{laneSum}_{8r}(v).$$
 On an admitted region, $\tilde M(u)$ is Rust's `full_weight` and $\tilde P(u)$ is
 $\mathrm{eq}(u, q)\,\mathrm{eq}(a, s + q)$ when the last word is partial, zero otherwise.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def terminalValue (aRam : Fin config.logKRam → F128) (p : Fin 6 → F128)
     (u : Fin config.region.logWords → F128) (values : Fin 256 → F128) : F128 :=
   mleAt u (fullMask config aRam) * laneSum (slotPart u) p 64 values +
@@ -320,7 +320,7 @@ abbrev columnsProtocolSpec : OracleProtocolSpec :=
 3. the prover sends the 256 column values, and the verifier draws the column point
    (`columnsProtocolSpec`).
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 abbrev adviceProtocolSpec (logWords : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.message F128 fun _ =>
     FreeM.append (quadraticCodec.sumcheckProtocolSpec logWords) fun _ => columnsProtocolSpec
@@ -370,7 +370,7 @@ def adviceRoundError (logWords : ℕ) :
 
 /-- **The input of the advice reduction**: the record carried from the earlier batches, of any
 type `R`, and the RAM point at which the batch evaluates the advice.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51`, `verify` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 structure InputStatement (R : Type) where
   /-- The record of the earlier batches, passed on unchanged. -/
   record : R
@@ -381,7 +381,7 @@ structure InputStatement (R : Type) where
 
 /-- **The output of the advice reduction**: the input, the prover's evaluation, and the column
 claim for the advice opening. The claim is the column point, the row point and the 128 partials.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:54`, `ColumnsClaim` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::ColumnsClaim` -/
 structure OutputStatement (R : Type) where
   /-- The input, carried unchanged. -/
   input : InputStatement config R
@@ -407,8 +407,8 @@ structure OutputStatement (R : Type) where
 
 The output is the input, $e$, the column point, the row point and the partials, with the
 committed data unchanged.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream`;
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream`;
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def «protocol» (R : Type) :
     Choreo.OracleScript (InputStatement config R) config.Oracle (OutputStatement config R)
       config.Oracle (adviceProtocolSpec config.region.logWords) Unit Unit :=

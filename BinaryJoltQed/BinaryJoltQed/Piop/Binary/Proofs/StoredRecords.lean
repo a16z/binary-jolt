@@ -50,7 +50,7 @@ reads the stored pointer. Its premises on the pointer and the round count hold b
 Why the premise: `hPlaced` says the pointer's family and rectangles are those that the
 placement gives for the family `gf`. So the capacity is positive
 (`capacity_pos_of_binaryRectsOf`), as Rust's `RecordPieces::new` requires.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:90` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 theorem recordReduction_readsHold_iff
     (hPlaced : Full.Epoch1.binaryRectsOf placement logT logKRam logKBytecode entries gf =
       some (pointer.family, pointer.rects))
@@ -76,7 +76,7 @@ point is `point`.
 
 Why the premise: `hPlaced` gives the positive capacity, as in
 `recordReduction_readsHold_iff`.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:90` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 theorem recordReduction_terminal_eq
     (hPlaced : Full.Epoch1.binaryRectsOf placement logT logKRam logKBytecode entries gf =
       some (pointer.family, pointer.rects))

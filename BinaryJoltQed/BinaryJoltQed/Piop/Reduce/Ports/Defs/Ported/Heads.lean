@@ -72,19 +72,19 @@ abbrev GridFormula : Type :=
 
 /-- **The cycle prefix $\Phi_r$**: the product of the cycle digits at endpoint `point`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:559` (`Builder::cycle_prefix`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::cycle_prefix` -/
 def cyclePrefix (point : CycleEndpoint) : descriptor.GridFormula :=
   ∏ chunk, readVariable (.cycle point chunk)
 
 /-- **The head $H_\pi$**: the sum of the products of its factors.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:579` (`Builder::head_terms`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::head_terms` -/
 def headSum (π : Fin descriptor.ports) : descriptor.GridFormula :=
   ∑ term, ∏ factor, readVariable (.head π term factor)
 
 /-- **The public mask $[\ell < n]$**, left out when it is one on every lane, as Rust does.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:139` (in `plan_access`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_access` -/
 def maskFactor (words : ℕ) : descriptor.GridFormula :=
   if words < 2 ^ descriptor.laneBits then
     publicFactor (gridColumn (laneMask (lanes := descriptor.laneBits)
@@ -97,7 +97,7 @@ def maskFactor (words : ℕ) : descriptor.GridFormula :=
 How to read it. A port is used when $n_{f,\pi} > 0$. The weight $\omega_{{\rm In},\pi}$ is
 public: the verifier evaluates it itself.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:131` (`plan_access`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_access` -/
 def accessFormula (statement : S) : descriptor.GridFormula :=
   ∑ f, ∑ π, if 0 < descriptor.words f π then
     C (descriptor.virtualFold statement) *
@@ -112,8 +112,8 @@ def accessFormula (statement : S) : descriptor.GridFormula :=
 How to read it. The $\mu$ term is present only for a protected writer. A ported port has one
 increment form when it has an output view, and none otherwise.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123` (`increment_forms`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::increment_forms` -/
 def writeFormula (slice : descriptor.Draws) : descriptor.GridFormula :=
   ∑ f, ∑ π, if descriptor.routes f π then
     readVariable (.selector f) * readVariable (.word f π) *
@@ -144,7 +144,7 @@ Read `first` as the index of this member among the host's members, and `slice` a
 draws. The honest padding fields read the padding draws in `slice`. The premises say the round
 degrees are positive and fit the summand.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:122` (`PortFamily::access`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::access` -/
 def accessMember (positive : ∀ round, 0 < descriptor.accessDegrees round)
     (fits : descriptor.AccessFits) (first : ℕ) (statement : S) (slice : descriptor.Draws) :
     HostedMember O ⟨_, descriptor.accessDegrees, positive, descriptor.fieldCount, false⟩ :=
@@ -155,7 +155,7 @@ def accessMember (positive : ∀ round, 0 < descriptor.accessDegrees round)
 
 /-- **The target of `PortAccess_P`**: $RA_P(a_{\rm ram}, r_4)$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:173` (`member_target`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target` -/
 def accessTarget (statement : S) : F128 :=
   descriptor.accessClaim statement
 
@@ -164,7 +164,7 @@ def accessTarget (statement : S) : F128 :=
 Read `first` as the index of the family's first member. The premises say the round degrees are
 positive and fit the summand.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:161` (`PortFamily::write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::write` -/
 def writeMember (positive : ∀ round, 0 < descriptor.writeDegrees round)
     (fits : descriptor.WriteFits) (first : ℕ) (slice : descriptor.Draws) :
     HostedMember O ⟨_, descriptor.writeDegrees, positive, 0, false⟩ :=
@@ -174,7 +174,7 @@ def writeMember (positive : ∀ round, 0 < descriptor.writeDegrees round)
 /-- **The target of `PortWrite_P` without the residual**: $WA_P(a_{\rm ram}, b, r_5) +
 \mu\,WA_P(a_{\rm ram}, b, r_4)$, the $\mu$ term for a protected writer only.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:176` (`member_target`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target` -/
 def writeTarget (statement : S) (slice : descriptor.Draws) : F128 :=
   descriptor.writtenShare statement +
     if descriptor.protects then slice descriptor.muIndex * descriptor.protectedShare statement

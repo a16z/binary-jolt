@@ -20,8 +20,8 @@ below complete it with zero degrees.
 * `LinkedKeccak.onScopedLayouts`: a linked Keccak partition at its scoped degrees.
 * `LinkedBigint.onScopedLayouts`: a linked Xbigint class at its scoped degrees.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713` (`Builder::finish`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:90` (in `LateInputs::links`)
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links`
 -/
 
 noncomputable section
@@ -38,8 +38,8 @@ variable {O : OracleBundle} {S : Type}
 degrees are the ones Rust computes from its columns' scopes, so the descriptor's degree laws
 hold by `keccakDescriptor_scopedDegreeLaws`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713` (`Builder::finish`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:26` (`port_family`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family` -/
 abbrev LinkedKeccak.onScopedLayouts {sponge : Bool} (called : Fin 2 → Bool) (capacity : ℕ)
     (records : O.Data → List KeccakPortRecord) (bitPoint : Fin 6 → F128)
     (endpoints : S → List Endpoint) (layouts : PortedLayouts (keccakPortCount sponge))
@@ -60,8 +60,8 @@ abbrev LinkedKeccak.onScopedLayouts {sponge : Bool} (called : Fin 2 → Bool) (c
 degrees are the ones Rust computes from its columns' scopes, so the descriptor's degree laws
 hold by `bigintDescriptor_scopedDegreeLaws`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713` (`Builder::finish`),
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:383` (`port_family`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish`,
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::port_family` -/
 abbrev LinkedBigint.onScopedLayouts {flavour : Fin 10} (capacity live : ℕ)
     (records : O.Data → List (BigintPortRecord flavour)) (bitPoint : Fin 6 → F128)
     (endpoints : S → List Endpoint) (layouts : PortedLayouts (bigintPortCount flavour))

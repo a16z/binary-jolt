@@ -12,14 +12,14 @@ claims then lie among them, so `RoutedClaimsInFamily` holds by membership.
 
 * Each producer registers one group of tensor claims under its family's catalogue code. The
   Keccak link registers its routed claims as the Keccak group, and its deferred port families
-  apart (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:106`,
-  `extend_keccak`; `crates/binary-jolt-verifier/src/verifier/reduce.rs:119`, in `verify_stream`).
+  apart (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak`;
+  `crates/binary-jolt-verifier/src/verifier/reduce.rs:119`, in `verify_stream`).
 * Before that, the port batch appends the Keccak port claims to the routed claims, and the
   deferred Keccak port families to its deferred list
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:213`, in `join`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::join`).
 * `FamilyClaims::ordered` sorts the groups by code. It lists each group's claims, then the
   claims of its deferred families
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:169`).
+  (`family/claims.rs::FamilyClaims::ordered`).
 
 ## How to read the model
 
@@ -69,7 +69,7 @@ variable {logT : ℕ} {O : OracleBundle}
 /-- **One registered group of family claims**: its catalogue code, its claims, and the claims of
 its deferred families.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:31` (`FamilyClaims`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::FamilyClaims` -/
 structure FamilyGroup (view : Cycles.SizedTable logT O) where
   /-- The family's catalogue code. -/
   code : ℕ
@@ -81,7 +81,7 @@ structure FamilyGroup (view : Cycles.SizedTable logT O) where
 /-- **The family claims in Rust's order**: the groups sorted by code, a stable sort, each group's
 claims followed by its deferred claims.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:169` (`ordered`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::ordered` -/
 def orderedFamilyClaims {view : Cycles.SizedTable logT O} (groups : List (FamilyGroup view)) :
     List (Cycles.TensorClaim view) :=
   (groups.mergeSort fun first second => decide (first.code ≤ second.code)).flatMap
@@ -102,8 +102,8 @@ How to read it. `partitions` lists each partition's early link, in partition ord
 the GKR stage's routed claims. `ports` lists the Keccak port claims that the port batch appends.
 `deferred` lists the claims of the deferred Keccak port families.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:89` (`RoutedClaims`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:213` (in `join`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::RoutedClaims`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::join` -/
 structure KeccakRoutedGroups (view : Cycles.SizedTable logT O) where
   /-- Each partition's early link at its endpoint, in partition order. -/
   partitions : List (KeccakEarlyEndpoint view)
@@ -125,8 +125,8 @@ def toRouted : KeccakRoutedClaims view :=
 
 /-- **The routed claims are the early claims, then the GKR claims, then the port claims.**
 
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:101` (`prepend_record_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:213` (in `join`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::prepend_record_claims`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::join` -/
 theorem toRouted_claims : routed.toRouted.claims =
     routed.partitions.flatMap (fun endpoint => endpoint.claims.map EarlyTensorClaim.toCycles) ++
       routed.gkr ++ routed.ports := by
@@ -135,8 +135,7 @@ theorem toRouted_claims : routed.toRouted.claims =
 /-- **The Keccak group** that `extend_keccak` registers: the routed claims under the Keccak
 code, with the deferred port claims.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:114` (in
-`extend_keccak`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak` -/
 def group : FamilyGroup view :=
   ⟨Full.FamilyKind.code .keccak, routed.toRouted.claims, routed.deferred⟩
 

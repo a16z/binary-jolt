@@ -53,7 +53,7 @@ reserved records.
 Read `reservation_ranks total shape`. `reserved` is the reserved record count, and `total` says
 it is the sum of the capacities.
 
-`crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`) -/
+`crates/binary-jolt-arith/src/integer/advice.rs::AdviceLayout::padded` -/
 theorem reservation_ranks {capacities : Fin mClassCount → ℕ} {inWord : Bool} {ranks reserved : ℕ}
     (total : reserved = ∑ i, capacities i)
     (shape : ranks = reserved ∨ ranks = 2 ^ Nat.clog 2 reserved) :
@@ -88,7 +88,7 @@ the reservation's ranks.
 
 Read `projectedLayout_eq total searched`. `searched` says the layout came from today's search.
 
-`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place` -/
 theorem projectedLayout_eq {logT reserved : ℕ} {capacities : Fin mClassCount → ℕ}
     {layout : Spec.IntegerPlacement} (total : reserved = ∑ i, capacities i)
     (searched : SearchedIntegerLayout logT capacities layout) :
@@ -119,7 +119,7 @@ the search over chunk choices and M layouts gives `core.placement`.
 
 This is the first clause of the placement admission of an instance. A shape alone does not carry
 it: a shape names a placement, and only admission checks that the search chose it.
-`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place` -/
 def PlacementSelected (core : Spec.Epoch1.Shape) : Prop :=
   ∃ pc : UInt64,
     Spec.Epoch1.selectedPlacement (core.header pc) core.logKBytecode = some core.placement
@@ -165,8 +165,8 @@ padded ranks.
 
 Why `PlacementSelected`: the M layout of today's placement is the searched one. Without the
 search, a shape may name an M layout that the projection does not rebuild.
-`crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`),
-`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/advice.rs::AdviceLayout::padded`,
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place` -/
 theorem basePlacement_fullPlacement_of_selected {core : Spec.Epoch1.Shape}
     (selected : PlacementSelected core) : basePlacement (fullPlacement core) = core.placement := by
   obtain ⟨pc, selected⟩ := selected
@@ -190,7 +190,7 @@ The instance gives the search fact (`placementSelected_of_instance`).
 
 Read `basePlacement_fullPlacement i`. A statement about `(shapeOf core (fullPlacement core)
 plan).core` may therefore use today's placement.
-`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place` -/
 theorem basePlacement_fullPlacement {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     basePlacement (fullPlacement core) = core.placement :=
   basePlacement_fullPlacement_of_selected (placementSelected_of_instance i)

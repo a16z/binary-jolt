@@ -90,7 +90,7 @@ theorem addCandidate_adds (constantRead : EndpointKey → Bool)
 
 /-- **Every listed key is in a group**, unless it is a digit read with a constant linear part.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:220` (`add_linear`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::add_linear` -/
 theorem groupCandidates_holds (constantRead : EndpointKey → Bool)
     (aliasClass : EndpointKey → Option ℕ) (candidates : List (EndpointKey × Option (PointerOf × ℕ)))
     (c : EndpointKey × Option (PointerOf × ℕ)) (mem : c ∈ candidates)

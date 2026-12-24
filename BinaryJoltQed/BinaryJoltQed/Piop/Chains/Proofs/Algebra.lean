@@ -161,7 +161,7 @@ theorem tickPolynomial_degreeOf_le (u : Layer O X) (v : Layer O Y)
 `dFirst`, every round of the second has degree `dSecond`, and `1 ≤ dSecond ≤ dFirst`. Then round
 `j` of the tick has degree `dFirst` while the first layer has rounds, and `dSecond` after. Rust uses
 `dFirst = 5` for BitZ (`ARITY + 1`) and `dSecond = 3` for Keccak.
-`crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Tick::shared_degrees` -/
 theorem tickSchedule_eq_of_constant (u : Layer O X) (v : Layer O Y) (dFirst dSecond : ℕ)
     (hu : ∀ j, u.degrees j = dFirst) (hv : ∀ j, v.degrees j = dSecond)
     (one_le : 1 ≤ dSecond) (le : dSecond ≤ dFirst) (j : Fin (tickRounds u v)) :

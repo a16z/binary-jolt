@@ -41,7 +41,7 @@ to `top`: $x_j$ at an earlier span's exponent, $1 + x_j$ elsewhere.
 
 Why the premises: the exponents fall strictly and lie below `top`, as the set bits of a capacity
 that is not a power of two lie below its rounded-up logarithm.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:51` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem scaleSweep_getD (x : ℕ → F128) : ∀ (logs : List ℕ) (top : ℕ) (pre : F128),
     logs.Pairwise (· > ·) → (∀ l ∈ logs, l < top) → ∀ (k : ℕ) (hk : k < logs.length),
       (scaleSweep x top pre logs).getD k 1 =
@@ -144,8 +144,8 @@ variable {O : OracleBundle} (R : RecordReduction O)
 /-- **The sweep gives each rank span the equality weight of its position**: the scale of rank
 span $k$, of size $2^l$ from rank $f$, is $\mathrm{eq}(\rho_{\ge l}, f / 2^l)$. This is the
 scale that `linear_claims` computes with `eq_index`.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:44` (`RecordPieces::new`),
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:220` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new`,
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 theorem fusedScale_eq (point : Fin R.logRecords → F128) {k : ℕ} (hk : k < R.spanCount) :
     R.fusedScale point k =
       cubeWeight (subPoint point (R.rankSpan k).2 (R.logRecords - (R.rankSpan k).2))
@@ -215,7 +215,7 @@ private theorem blocks_eq (data : O.Data) (point : Fin R.logRecords → F128) (f
 
 /-- **One rectangle's part of a fused read** is its aligned-block read: the scale and the low
 equality weight are those of `linear_claims`, and the padding vanishes off the covered offsets.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:359` (`PlacedEq::span_at`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::PlacedEq::span_at` -/
 theorem fusedSpan_eq (facts : R.PackedSpans) (data : O.Data) (point : Fin R.logRecords → F128)
     (first len : ℕ) (table : ℕ → F128) (j : Fin R.pointer.spans.length) {k : ℕ}
     (hk : k < R.spanCount) (mod : j.1 % R.spanCount = k) :
@@ -250,7 +250,7 @@ as a sum over the rectangle's covered offsets.
 
 Why the premises: `PackedSpans` pairs each rectangle with its rank span, and `FusedSpans` gives
 the segment's rectangles the offset span of its first one.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:295` (`fused_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims` -/
 theorem fusedRead_eq (facts : R.PackedSpans) (fused : R.FusedSpans) (data : O.Data)
     (point : Fin R.logRecords → F128) (first len : ℕ) (table : ℕ → F128) (segment : ℕ) :
     R.fusedRead data point first len table segment =
@@ -306,7 +306,7 @@ theorem fusedRead_eq (facts : R.PackedSpans) (fused : R.FusedSpans) (data : O.Da
 
 Why the premises: `PackedSpans` pairs each rectangle with its rank span. `FusedSpans` gives the
 rectangles of a segment one offset span, so the segment's padded weights fit each of them.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:281` (`fused_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims` -/
 theorem sum_fusedRead (facts : R.PackedSpans) (fused : R.FusedSpans) (data : O.Data)
     (point : Fin R.logRecords → F128) (first len : ℕ) (table : ℕ → F128) :
     ∑ segment ∈ Finset.range (R.pointer.spans.length / R.spanCount),
@@ -327,8 +327,7 @@ theorem sum_fusedRead (facts : R.PackedSpans) (fused : R.FusedSpans) (data : O.D
   exact (R.blocks_eq data point first len table j).symm
 
 /-- **The fused claims hold exactly when the logical claims hold**.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:106`
-(`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 theorem fusedReadClaimsHold_iff (facts : R.PackedSpans) (fused : R.FusedSpans) (data : O.Data)
     (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128) :
@@ -342,7 +341,7 @@ theorem fusedReadClaimsHold_iff (facts : R.PackedSpans) (fused : R.FusedSpans) (
 
 How to read it: `VerifierReadClaimsHold` is the fused claims when every offset span fits one
 table window, and the aligned-block claims otherwise.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:204` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 theorem verifierReadClaimsHold_iff (facts : R.PackedSpans) (fused : R.FusedSpans)
     (data : O.Data) (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128) :

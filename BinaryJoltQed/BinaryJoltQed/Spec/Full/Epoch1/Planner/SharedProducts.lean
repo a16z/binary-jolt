@@ -40,7 +40,7 @@ theorem mOpcodeAt_index (i : Fin 13) : (mOpcodeAt i).index = i := by
 /-- **The forms with a nonzero constant of an M class.** Each equation has a left, a right and
 an output form. This is `Planner.constantForms` at a block of the class.
 
-`crates/binary-jolt-verifier/src/bitz/piop/claims.rs:241` (`constant_forms`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/claims.rs::constant_forms` -/
 def mConstantForms (opcode : MOpcode) : ℕ :=
   (opcode.integerClass.equations.map fun equation =>
     ([equation.left, equation.right, equation.output].filter fun form =>
@@ -56,7 +56,7 @@ whole weight plan, the padding to the common width, its constant forms and two.
 Read `sharedClassProducts width i`. `width` is the common row width exponent `b`. It is `none`
 where Rust returns `PlanError::Catalog`: the class has no whole plan, or its plan is wider.
 
-`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs:136` (`shared_multiplications`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::shared_multiplications` -/
 def sharedClassProducts (width : ℕ) (i : Fin 13) : Option ℕ := do
   let opcode := mOpcodeAt i
   let planWidth := Nat.clog 2 opcode.integerClass.logicalBits
@@ -73,7 +73,7 @@ capacities and `edges = 2(tiles - 1) + (m - 1)`.
 Read `sharedFqMultiplications entries width logRecords`. It is `none` where Rust returns an
 error: no class is present, a class is not M, a class cost fails, or a capacity reaches `2^32`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs:122` (`shared_multiplications`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::shared_multiplications` -/
 def sharedFqMultiplications (entries : Full.Epoch1.RecordEntries) (width logRecords : ℕ) :
     Option ℕ := do
   let classes := requestClasses entries
@@ -98,8 +98,8 @@ shared count reads as zero: Rust then aborts the plan before it prices a schedul
 Read `requestFqMultiplications perClass xbigint req`. `perClass xbigint req` is Rust's
 `frontend::multiplications` at the request.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:393` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:490` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def requestFqMultiplications (perClass : Bool → ScheduleRequest → ℕ) (xbigint : Bool)
     (req : ScheduleRequest) : ℕ :=
   match req.sharedWidth with
@@ -109,7 +109,7 @@ def requestFqMultiplications (perClass : Bool → ScheduleRequest → ℕ) (xbig
 /-- **The frontend facts with the concrete late batch and shared count.** Only Rust's per-class
 count `frontend::multiplications` stays a parameter.
 
-`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs:40` (`multiplications`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications` -/
 def frontendFactsOf (perClass : Bool → ScheduleRequest → ℕ) : FrontendFacts where
   fqMultiplications := requestFqMultiplications perClass
   late := requestLate
