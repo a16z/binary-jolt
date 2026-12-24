@@ -698,6 +698,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Addon/FrontRows.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/FrontRows.lean) | The rows of the BitZ front under Xbigint, phase by phase | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/KeccakExchanges.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/KeccakExchanges.lean) | Exact pricing of the Xkeccak RAM gathers and record phases | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/KeccakNative.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/KeccakNative.lean) | Exact pricing of the native Keccak GKR exchange | hand-written |
+| [`Piop/Composition/Full/Interface/Addon/MFrontPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/MFrontPricing.lean) | Exact pricing of the M front | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/MergedTickDraws.lean) | The priced draws of the shared tick with a merged draw | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/NodeCounts.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/NodeCounts.lean) | Exact pricing by the number of ledger nodes | hand-written |
 | [`Piop/Composition/Full/Interface/Addon/OptionalForest.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Addon/OptionalForest.lean) | The BitZ front with an optional exponent forest | hand-written |
