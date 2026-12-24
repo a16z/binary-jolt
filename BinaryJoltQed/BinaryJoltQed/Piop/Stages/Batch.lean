@@ -46,8 +46,9 @@ checks against the deferred member's weighted value.
 ## Main statements
 
 * `Batch.script_eq_bind`: the block is the draw, the rounds and the terminal, by `rfl`.
-* `Batch.eval_stage`: the verifier's checks are the round checks and then the terminal check,
-  and its output is `BatchSpec.output`.
+* `Batch.eval_stage`: on a full transcript, the verifier's checks are the round checks and then
+  the terminal check `v' = ∑_m β_m s_m(r) t_m`, and its output claims carry the residual of a
+  deferred member; the statement writes the sum out.
 * `Batch.stage_cert`: a batch whose members satisfy `Batch.Proof` is certified.
 
 ## Implementation notes
@@ -220,16 +221,13 @@ def transcript (β : B.Member → F128) (rounds : OracleTranscript B.roundsSpec)
     (sent : B.SentOut) : OracleTranscript B.spec :=
   ⟨β, Generic.Transcript.append _ (fun _ => _) rounds ⟨sent, ⟨⟩⟩⟩
 
-/-- The decoded rounds of a transcript from the combined claim. -/
-abbrev decoded (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.roundsSpec) :=
-  decodeRounds B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds (B.combinedClaim x β) rounds
-
 /-- **The verifier's checks** on a transcript: with `gᵢ`, `rᵢ` the decoded rounds from the
 combined claim, the round checks `gᵢ(0) + gᵢ(1) = targetᵢ`, then the terminal check at
 `r = (r₁, …, rₙ)` with the final value `v' = gₙ(rₙ)`. -/
 def checks (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.roundsSpec)
     (sent : B.SentOut) : List Choreo.VerifierCheck :=
-  let tr := B.decoded x β rounds
+  let tr := decodeRounds B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds (B.combinedClaim x β)
+    rounds
   let r := sumcheckChallenges F128 B.degreeBound B.rounds tr
   let value := sumcheckTarget F128 B.degreeBound B.rounds (B.combinedClaim x β) tr
   roundChecks B.degreeBound B.rounds (B.combinedClaim x β) tr ++
@@ -239,7 +237,8 @@ def checks (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.rounds
 `v'` of the decoded rounds. -/
 def output (x : In) (β : B.Member → F128) (rounds : OracleTranscript B.roundsSpec)
     (sent : B.SentOut) : Out :=
-  let tr := B.decoded x β rounds
+  let tr := decodeRounds B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds (B.combinedClaim x β)
+    rounds
   let r := sumcheckChallenges F128 B.degreeBound B.rounds tr
   let value := sumcheckTarget F128 B.degreeBound B.rounds (B.combinedClaim x β) tr
   B.makeOutput x (B.points x r) β sent (B.residual x r β value sent)
@@ -306,13 +305,25 @@ def stage : Stage O In Out where
   err := B.rbrError
   errBound := B.errBound
 
-/-- **The verifier's checks.** On the coefficients `β`, the rounds and the sent values, the
-verifier makes the round checks and then the terminal check (`BatchSpec.checks`), outputs
-`BatchSpec.output` and keeps the committed data. -/
+/-- **The verifier's checks**, in transcript order. On the coefficients `β`, the rounds and the
+sent values, let `gᵢ`, `rᵢ` be the decoded rounds from the combined claim `∑_m β_m v_m`, `r` the
+batch point and `v' = gₙ(rₙ)` the final value. The verifier makes the round checks
+`gᵢ(0) + gᵢ(1) = targetᵢ`, then the terminal check `v' = ∑_m β_m s_m(r) t_m` over the members
+that do not defer, which passes at once when a member defers. It outputs the output claims at
+the points of `r`, with the residual `v' − ∑_m β_m s_m(r) t_m` when a member defers, and keeps
+the committed data. -/
 theorem eval_stage (x : In) (d : O.Data) (β : B.Member → F128)
     (rounds : OracleTranscript B.roundsSpec) (sent : B.SentOut) :
     (B.stage.script x).eval d (B.transcript β rounds sent) =
-      (B.checks x β rounds sent, B.output x β rounds sent, d) := by
+      let tr := decodeRounds B.degreeBound (Hosted.degreeLeftOf B.degree) B.rounds
+        (B.combinedClaim x β) rounds
+      let r := sumcheckChallenges F128 B.degreeBound B.rounds tr
+      let v' := sumcheckTarget F128 B.degreeBound B.rounds (B.combinedClaim x β) tr
+      let expected := ∑ m, if B.deferred = some m then 0 else
+        β m * (B.window m).idleScale r * B.term x (B.points x r) sent m
+      (roundChecks B.degreeBound B.rounds (B.combinedClaim x β) tr ++
+          [⟨"terminal", decide (B.deferred ≠ none ∨ v' = expected)⟩],
+        B.makeOutput x (B.points x r) β sent (B.deferred.map fun _ => v' - expected), d) := by
   erw [Choreo.eval.eq_6, Choreo.eval_bind, eval_sumcheckWithSchedule]
   rfl
 
