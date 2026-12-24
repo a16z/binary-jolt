@@ -4,9 +4,9 @@ use crate::{
     bitz::bridge::{
         bigint::{increment_claim, BigintCycleValues, RegisteredBigint},
         bigint_record::BigintRecordReduction,
-        claims::PendingCycleClaim,
-        coverage::{RecordReduction, RegisteredProduct},
-        gather::{CycleGather, CYCLE_DEGREE},
+        claims::{PendingCycleClaim, SourceGather},
+        coverage::{binary_coverage_event, RecordReduction, RegisteredCoverage, RegisteredProduct},
+        gather::{cycle_pairs, CYCLE_DEGREE},
         ports::prefix::PortExit,
         ports::{OffsetGather, PortPrefix},
         reads::ReadPlan,
@@ -14,27 +14,31 @@ use crate::{
         straddle::{Bound, Straddles},
     },
     commitment::BitsCommitmentScheme,
+    domain::{Pairs, StageDomain, Sum},
     error::{BinaryJoltVerifierError, ProofDecodeError},
-    proof::{CycleInputs, LinkPresence, RouterCycleValues},
+    ids::OpeningId,
+    proof::RouterCycleValues,
     stages::{
-        engine::PrefixResult,
-        hosted::{self, HostInput, HostedMember},
+        engine::{self, Batch, Checked, Evidence, Hosted, Instance, Members, PrefixResult, Wire},
         reduce::cycles::bits_reduction::BitsColumnClaim,
         router::cycles::{
-            ports::check_port_advice_coverage,
+            claims, native_terms, openings, output_claims,
+            ports::{check_port_advice_coverage, PortLinkDraws},
+            read_links, read_straddle,
+            straddle::StraddleDraws,
             verify::{self, Inputs, Output},
+            Cells, CycleMember, CyclesShape, GatherReads, RouterCyclesBatchChallenges,
+            RouterCyclesBatchOutputClaims, RouterCyclesBatchOutputPoints,
         },
+        wire::Part,
     },
     statement::{CheckedInputs, FamilyDescriptor},
     transcript::SessionTranscript,
-    verifier::{
-        bigint::{merge_columns, JoinedCycle},
-        reduce::in_batch,
-        RouterSession,
-    },
+    verifier::{bigint::merge_columns, reduce::in_batch, RouterSession},
 };
 use binary_jolt_arith::FamilyKind;
 use jolt_field::F128;
+use jolt_sumcheck::BatchPrelude;
 use jolt_verifier::VerifierError;
 
 const STAGE: &str = "router.cycles";
@@ -187,237 +191,465 @@ impl CycleSession {
     }
 }
 
-struct CycleBatch {
-    output: Output,
-    values: RouterCycleValues,
-    bigint_values: Option<BigintCycleValues>,
-    weights: Vec<F128>,
-    reads: Vec<F128>,
-    products: Vec<(Vec<F128>, Vec<F128>, ReadPlan)>,
-    scalar_fields: Vec<F128>,
+/// The prepared `router.cycles` batch: its upstream inputs, its draws, its
+/// shape and the registrations its joined gather reads. A structured caller
+/// keeps the original output claims, whose aliases are checked after the rounds.
+struct Cycles<'s> {
+    inputs: Inputs,
+    challenges: RouterCyclesBatchChallenges<F128>,
+    ports: PortLinkDraws,
+    straddle: Option<StraddleDraws>,
+    shape: CyclesShape<'s>,
+    originals: Option<&'s RouterCyclesBatchOutputClaims<F128>>,
+    degrees: Vec<usize>,
+    r_bit: &'s [F128],
+    families: &'s FamilyDescriptor,
+    gather: Gather<'s>,
+}
+
+/// The sources of the joined gather: M, products, Xbigint, straddle scalar.
+struct Gather<'s> {
+    claim: Option<F128>,
+    integer: Option<(&'s RegisteredCoverage, &'s PendingCycleClaim, &'s ReadPlan)>,
+    products: Vec<(&'s RegisteredProduct, &'s PendingCycleClaim, ReadPlan)>,
+    bigint: Option<(&'s RegisteredBigint, &'s PendingCycleClaim, usize)>,
+    scalar: (Option<&'s PendingCycleClaim>, Vec<SourceGather>, ReadPlan),
+}
+
+impl Gather<'_> {
+    fn reads(&self, scalar: GatherReads) -> Option<Vec<usize>> {
+        let integer = self
+            .integer
+            .map(|(m, _, plan)| GatherReads::coverage(m, Some(plan)));
+        let products = self
+            .products
+            .iter()
+            .map(|(p, _, plan)| GatherReads::product(p, plan));
+        let bigint = self.bigint.map(|(.., fields)| GatherReads::bigint(fields));
+        let sources = integer.into_iter().chain(products).chain(bigint);
+        sources
+            .fold(GatherReads::default(), GatherReads::join)
+            .join(scalar)
+            .widths()
+    }
+
+    /// The gather terminal's pairs over the decoded cells.
+    fn pairs<D: StageDomain>(
+        &self,
+        domain: &D,
+        families: &FamilyDescriptor,
+        outputs: &CycleOutputs<D::Value>,
+    ) -> Read<Pairs<D::Value>> {
+        let values = &outputs.values;
+        let mut pairs = Vec::new();
+        if let Some((m, pending, plan)) = self.integer {
+            let fields = (outputs.weights.as_slice(), outputs.reads.as_slice(), plan);
+            pairs.extend(cycle_pairs(
+                domain,
+                (pending, m.gathers()),
+                values,
+                fields,
+                None,
+            )?);
+        }
+        for ((product, pending, _), (w, r, plan)) in self.products.iter().zip(&outputs.products) {
+            let gf = product.family() == FamilyKind::GfMultiply;
+            let high = outputs.reflected.as_ref().filter(|_| gf);
+            let gathers = (*pending, product.gathers());
+            pairs.extend(cycle_pairs(domain, gathers, values, (w, r, plan), high)?);
+        }
+        if let Some(((b, pending, _), fields)) = self.bigint.zip(outputs.bigint.as_ref()) {
+            let (pushed, inc, _) = BigintCycleValues::split(fields, families)?;
+            pairs.extend(b.cycle_pairs(domain, pending, (pushed, Some(inc)), values)?);
+        }
+        let (scalar, traces, plan) = &self.scalar;
+        if let Some(pending) = scalar {
+            let (w, r) = outputs.scalar_fields.split_at(traces.len());
+            pairs.extend(cycle_pairs(
+                domain,
+                (pending, traces),
+                values,
+                (w, r, plan),
+                None,
+            )?);
+        }
+        Ok(pairs)
+    }
+}
+
+/// The link and straddle inputs, and every hosted input claim in member order.
+struct Links<V> {
+    ports: Vec<V>,
+    straddle: [Option<V>; 2],
+    hosted: Vec<V>,
+}
+
+struct CycleOutputs<V> {
+    claims: RouterCyclesBatchOutputClaims<F128>,
+    openings: Vec<(OpeningId, V)>,
+    values: RouterCycleValues<V>,
+    /// Each hosted member's terminal pairs, in member order.
+    hosted: Vec<Pairs<V>>,
+    bigint: Option<Vec<V>>,
+    weights: Vec<V>,
+    reads: Vec<V>,
+    products: Vec<(Vec<V>, Vec<V>, ReadPlan)>,
+    scalar_fields: Vec<V>,
+    reflected: Option<[V; 3]>,
+}
+
+struct Member<'s> {
+    degrees: &'s [usize],
+    index: usize,
+}
+
+impl<D: StageDomain> Hosted<D, Links<D::Value>, CycleOutputs<D::Value>> for Member<'_> {
+    fn degrees(&self) -> &[usize] {
+        self.degrees
+    }
+
+    fn input(&self, links: &Links<D::Value>, _: &mut D) -> Read<D::Value> {
+        Ok((links.hosted.get(self.index).cloned()).ok_or(ProofDecodeError::ProofShape)?)
+    }
+
+    fn terminal(
+        &self,
+        outputs: &CycleOutputs<D::Value>,
+        _: &[F128],
+        domain: &mut D,
+    ) -> Read<Sum<D::Value>> {
+        let pairs = outputs
+            .hosted
+            .get(self.index)
+            .ok_or(ProofDecodeError::ProofShape)?;
+        let mut sum = Sum::new(domain.constant(F128::default()));
+        for (x, y) in pairs {
+            sum.add_product(domain, x.clone(), y.clone())?;
+        }
+        Ok(sum)
+    }
+}
+
+/// Reads and decodes the next `width` fields; an empty run is no read.
+impl<D: StageDomain, E: Evidence<D>> Cells<D::Value> for Wire<'_, D, E> {
+    fn take(&mut self, width: usize) -> Read<Vec<D::Value>> {
+        if width == 0 {
+            return Ok(Vec::new());
+        }
+        let _ = self.read(width)?;
+        self.decode(width)
+    }
+
+    fn take_array<const N: usize>(&mut self) -> Read<[D::Value; N]> {
+        let _ = self.read(N)?;
+        self.decode_array()
+    }
+}
+
+impl<D: StageDomain> Batch<D> for Cycles<'_> {
+    const STAGE: &'static str = STAGE;
+    type Inputs = Links<D::Value>;
+    type Points = RouterCyclesBatchOutputPoints<F128>;
+    type Outputs = CycleOutputs<D::Value>;
+
+    fn prelude(&self) -> Read<BatchPrelude<F128>> {
+        Ok(self.inputs.batch.geometry()?)
+    }
+
+    fn parts(&self) -> Read<(Part, Part)> {
+        Ok(self.shape.parts())
+    }
+
+    fn hosted(&self) -> Read<Members<'_, Self, D>> {
+        let degrees = &self.degrees;
+        Ok((self.shape.members().enumerate())
+            .map(|(index, _)| Box::new(Member { degrees, index }) as _)
+            .collect())
+    }
+
+    /// The link vector and each straddle scalar, bound only after all are read.
+    fn inputs<E: Evidence<D>>(
+        &self,
+        wire: &mut Wire<'_, D, E>,
+    ) -> Read<(Links<D::Value>, Vec<D::Value>)> {
+        let links = self.shape.links;
+        let ports = wire.take(links.flags.len() + links.classes.len())?;
+        let [load, store] = self.shape.presence.straddle;
+        let straddle = [wire.optional(load)?, wire.optional(store)?];
+        let domain = wire.domain();
+        let hosted = (ports.iter().cloned())
+            .chain(self.gather.claim.map(|claim| domain.constant(claim)))
+            .chain(straddle.iter().flatten().cloned())
+            .collect();
+        let native = (self.inputs.batch).native_claims(&self.inputs.claims, &self.challenges)?;
+        let native = native
+            .into_iter()
+            .map(|claim| domain.constant(claim))
+            .collect();
+        let links = Links {
+            ports,
+            straddle,
+            hosted,
+        };
+        Ok((links, native))
+    }
+
+    fn points(&self, native_point: &[F128]) -> Read<RouterCyclesBatchOutputPoints<F128>> {
+        let points = &self.inputs.points;
+        Ok(self
+            .inputs
+            .batch
+            .derive_opening_points(native_point, points)?)
+    }
+
+    /// The native cells, then the link, gather and straddle cells; native shape
+    /// and the originals' aliases are checked after the hosted pairs are built.
+    fn outputs<E: Evidence<D>>(
+        &self,
+        wire: &mut Wire<'_, D, E>,
+        links: &Links<D::Value>,
+        _: &RouterCyclesBatchOutputPoints<F128>,
+    ) -> Read<CycleOutputs<D::Value>> {
+        let batch = &self.inputs.batch;
+        let port_links = self.shape.links;
+        let link_shape = (port_links, self.shape.presence, self.shape.exit);
+        let (mut sent, mut native) = (Vec::new(), Vec::new());
+        for width in self.shape.native_reads().into_iter().filter(|&w| w != 0) {
+            sent.extend_from_slice(wire.read(width)?);
+            native.append(&mut wire.decode(width)?);
+        }
+        let cells = &mut (native.iter(), &mut *wire);
+        let ports = (links.ports.as_slice(), links.straddle.clone());
+        let (mut values, counts) = read_links(cells, link_shape, ports)?;
+        let gather = &self.gather;
+        let [weights, reads] = gather
+            .integer
+            .map_or([0; 2], |(m, _, plan)| [m.gathers().len(), plan.len()]);
+        let (weights, reads) = (wire.take(weights)?, wire.take(reads)?);
+        let mut reflected = None;
+        let mut products = Vec::with_capacity(gather.products.len());
+        for (product, _, plan) in &gather.products {
+            let weights = wire.take(product.gathers().len())?;
+            let reads = wire.take(plan.len())?;
+            if product.family() == FamilyKind::GfMultiply {
+                reflected = Some(wire.take_array::<3>()?);
+            }
+            products.push((weights, reads, plan.clone()));
+        }
+        let bigint = (gather.bigint)
+            .map(|(.., fields)| wire.take(fields))
+            .transpose()?;
+        let (_, traces, scalar_plan) = &gather.scalar;
+        let scalar_fields = wire.take(traces.len() + scalar_plan.len())?;
+        values.straddle = read_straddle(wire, links.straddle.clone(), counts)?;
+        let domain = wire.domain();
+        let r_bit = self.r_bit;
+        let hosted = port_links.pairs(domain, &self.ports, &values.ports, &values, r_bit)?;
+        let mut outputs = CycleOutputs {
+            claims: output_claims(batch, &sent)?,
+            openings: openings(batch, &native)?,
+            values,
+            hosted,
+            bigint,
+            weights,
+            reads,
+            products,
+            scalar_fields,
+            reflected,
+        };
+        let joined = gather.pairs(domain, self.families, &outputs)?;
+        if self.shape.has_gather() {
+            outputs.hosted.push(joined);
+        }
+        match (&outputs.values.straddle, &self.straddle) {
+            (Some(cells), Some(draws)) => outputs.hosted.extend(cells.pairs(domain, draws)?),
+            (Some(_), None) => return Err(ProofDecodeError::ProofShape.into()),
+            (None, _) => {}
+        }
+        batch.validate_output_claims(&outputs.claims)?;
+        if let Some(originals) = self.originals {
+            batch.validate_aliases(originals)?;
+        }
+        Ok(outputs)
+    }
+
+    fn native_terminal(
+        &self,
+        outputs: &CycleOutputs<D::Value>,
+        points: &RouterCyclesBatchOutputPoints<F128>,
+        domain: &mut D,
+    ) -> Read<Vec<Sum<D::Value>>> {
+        record!(openings(&outputs.claims, points));
+        let inputs = (&self.inputs.points, &self.challenges);
+        let openings = (outputs.openings.as_slice(), points);
+        let terms = native_terms(&self.inputs.batch, inputs, openings, domain)?;
+        for term in &terms {
+            domain.record_scalar("claim.output", &term.affine);
+        }
+        Ok(terms)
+    }
+}
+
+/// Verifies `router.cycles` over the engine without the joined gather, for a
+/// structured caller hosting the port and straddle links of `shape`. The
+/// structured `values` must match the presence and port links of `shape`
+/// before `draw`; `originals` must have the batch's shape after it, and their
+/// aliases are checked after the rounds.
+#[cfg(any(test, feature = "test-utils"))]
+pub fn verify_cycles<D: StageDomain, E: Evidence<D>>(
+    (inputs, shape, (originals, values)): (
+        Inputs,
+        CyclesShape<'_>,
+        (&RouterCyclesBatchOutputClaims<F128>, &RouterCycleValues),
+    ),
+    draw: impl FnOnce(
+        &mut E::Transcript,
+    ) -> Read<(
+        RouterCyclesBatchChallenges<F128>,
+        PortLinkDraws,
+        Option<StraddleDraws>,
+    )>,
+    (families, r_bit): (&FamilyDescriptor, &[F128]),
+    evidence: &mut E,
+    domain: &mut D,
+) -> Read<(
+    RouterCyclesBatchOutputPoints<F128>,
+    RouterCycleValues<D::Value>,
+)> {
+    if !values.matches_presence(shape.presence) {
+        return Err(ProofDecodeError::ProofShape.into());
+    }
+    if !(values.ports).matches(shape.links, shape.links.inc_owner(shape.presence)) {
+        let reason = "port link values do not match the key's links";
+        return Err(crate::claims::router_cycle::ports::shape(reason).into());
+    }
+    let (challenges, ports, straddle) = draw(evidence.transcript())?;
+    inputs.batch.validate_output_claims(originals)?;
+    let gather = Gather {
+        claim: None,
+        integer: None,
+        products: Vec::new(),
+        bigint: None,
+        scalar: (None, Vec::new(), ReadPlan::straddle(0)),
+    };
+    let cycles = Cycles {
+        inputs,
+        challenges,
+        ports,
+        straddle,
+        shape,
+        originals: Some(originals),
+        degrees: vec![CYCLE_DEGREE; families.log_T()],
+        r_bit,
+        families,
+        gather,
+    };
+    let checked = engine::verify(Instance::new(&cycles)?, evidence, domain)?;
+    Ok((checked.points, checked.outputs.values))
 }
 
 impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
-    fn cycle_batch<S: BitsCommitmentScheme>(
+    #[expect(clippy::type_complexity, reason = "the batch's checked parts")]
+    fn cycle_batch<S: BitsCommitmentScheme, D: StageDomain>(
         &mut self,
         checked: &CheckedInputs<'_, S>,
         pending: &PrefixContinuation,
         plan: Option<&ReadPlan>,
-    ) -> Read<CycleBatch> {
+        domain: &mut D,
+    ) -> Read<(
+        CycleOutputs<D::Value>,
+        RouterCyclesBatchOutputPoints<F128>,
+        PortLinkDraws,
+        Option<StraddleDraws>,
+    )> {
         pending.check_gathers(
             self.coverage.is_some() || plan.is_some(),
             self.bigint.is_some(),
         )?;
-        let Inputs {
-            batch,
-            claims,
-            points: input_points,
-        } = verify::from_upstream(checked, &self.outer, &self.slots).map_err(|error| {
+        let inputs = verify::from_upstream(checked, &self.outer, &self.slots).map_err(|error| {
             VerifierError::StageClaimSumcheckFailed {
                 stage: STAGE.to_owned(),
                 reason: error.to_string(),
             }
         })?;
         let families = checked.families();
-        let port_links = checked.port_links();
         let r_bit = self.slots.x.get(..6).ok_or(ProofDecodeError::ProofShape)?;
         let channel = &mut self.channel;
-        let (challenges, ports, straddle_draws) =
+        let (challenges, ports, straddle) =
             self.phases
                 .with(&mut channel.stream, &mut channel.transcript, |t, v| {
-                    verify::draw_links(checked, &batch, t, v)
+                    verify::draw_links(checked, &inputs.batch, t, v)
                 })?;
-        let inputs = CycleInputs::read(
-            &mut channel.stream,
-            LinkPresence::of_families(families),
-            port_links,
-        )?;
-        let degrees = vec![CYCLE_DEGREE; checked.log_T()];
-        let hosts: Vec<_> = inputs
-            .ports()
-            .iter()
-            .copied()
-            .map(|claim| HostInput::new(&degrees, claim))
-            .chain(
-                pending
-                    .claim()
-                    .map(|claim| HostInput::derived(&degrees, claim)),
-            )
-            .chain(
-                inputs
-                    .straddle()
-                    .into_iter()
-                    .flatten()
-                    .map(|claim| HostInput::new(&degrees, claim)),
-            )
-            .collect();
-        let rounds = hosted::reduce_stream(
-            STAGE,
-            &batch.geometry()?,
-            &batch.native_claims(&claims, &challenges)?,
-            &hosts,
-            channel,
-        )?;
-        let points = batch.derive_opening_points(rounds.native_point(), &input_points)?;
-        let mut outputs =
-            inputs.read_native(&mut channel.stream, checked.layout().configuration())?;
-        outputs.read_ports(&mut channel.stream, port_links)?;
-        let weights = channel
-            .stream
-            .vector(self.coverage.as_ref().map_or(0, |m| m.gathers().len()))?;
-        let reads = channel.stream.vector(plan.map_or(0, |p| p.len()))?;
         if self.products.len() != pending.products.len() {
             return Err(ProofDecodeError::ProofShape.into());
         }
-        let mut reflected = None;
-        let mut products = Vec::with_capacity(self.products.len());
-        for product in &self.products {
-            let plan = ReadPlan::new(product.gathers().iter().map(|g| g.source), checked.layout())?;
-            let weights = channel.stream.vector(product.gathers().len())?;
-            let reads = channel.stream.vector(plan.len())?;
-            if product.family() == FamilyKind::GfMultiply {
-                reflected = Some(channel.stream.values::<3>()?);
-            }
-            products.push((weights, reads, plan));
-        }
-        let bigint_values = self
-            .bigint
-            .as_ref()
-            .map(|_| -> Read<_> {
-                let fields = channel
-                    .stream
-                    .vector(BigintCycleValues::field_count(families)?)?;
-                Ok(BigintCycleValues::from_fields(&fields, families)?)
+        let products = (self.products.iter().zip(&pending.products))
+            .map(|(product, pending)| {
+                let sources = product.gathers().iter().map(|g| g.source);
+                Ok((product, pending, ReadPlan::new(sources, checked.layout())?))
+            })
+            .collect::<Read<_>>()?;
+        let bigint = (self.bigint.as_ref().zip(pending.bigint.as_ref()))
+            .map(|(b, p)| {
+                Ok::<_, ProofDecodeError>((b, p, BigintCycleValues::field_count(families)?))
             })
             .transpose()?;
-        let scalar_plan = self.straddles.plan();
-        let traces = self.straddles.traces();
-        let scalar_fields = channel.stream.vector(traces.len() + scalar_plan.len())?;
-        let values = outputs.read_straddle(&mut channel.stream)?;
-        let port_members =
-            port_links.members(&ports, &values.ports, &values, checked.log_T(), r_bit)?;
-        let integer = self
-            .coverage
-            .as_ref()
-            .zip(pending.integer.as_ref())
-            .zip(plan)
-            .map(|((m, p), plan)| {
-                CycleGather::new(
-                    checked.log_T(),
-                    p,
-                    m.gathers(),
-                    &values,
-                    (&weights, &reads, plan),
-                )
-            })
-            .transpose()?;
-        let bigint = self
-            .bigint
-            .as_ref()
-            .zip(pending.bigint.as_ref())
-            .zip(bigint_values.as_ref())
-            .map(|((b, p), cycle)| b.cycle_member(families, p, cycle, &values))
-            .transpose()?;
-        let binary = self
-            .products
-            .iter()
-            .zip(&pending.products)
-            .zip(&products)
-            .map(|((reg, p), (w, r, plan))| {
-                CycleGather::with_reflected(
-                    checked.log_T(),
-                    p,
-                    reg.gathers(),
-                    &values,
-                    (w, r, plan),
-                    reflected.filter(|_| reg.family() == FamilyKind::GfMultiply),
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let scalar = pending
-            .scalar
-            .as_ref()
-            .map(|p| {
-                let (weights, reads) = scalar_fields.split_at(traces.len());
-                CycleGather::new(
-                    checked.log_T(),
-                    p,
-                    &traces,
-                    &values,
-                    (weights, reads, &scalar_plan),
-                )
-            })
-            .transpose()?;
-        let gather = JoinedCycle::new(
-            integer
-                .iter()
-                .chain(&binary)
-                .map(|m| m as &dyn HostedMember)
-                .chain(bigint.iter().map(|m| m as &dyn HostedMember))
-                .chain(scalar.iter().map(|m| m as &dyn HostedMember)),
-        );
-        let mut straddle_members = Vec::new();
-        let straddle = if let Some(cells) = &values.straddle {
-            let draws = straddle_draws.ok_or(ProofDecodeError::ProofShape)?;
-            straddle_members = cells.members(&draws, checked.log_T())?;
-            Some((draws, cells.clone()))
-        } else {
-            None
-        };
-        let members: Vec<&dyn HostedMember> = port_members
-            .iter()
-            .map(|m| m as &dyn HostedMember)
-            .chain(gather.as_ref().map(|m| m as &dyn HostedMember))
-            .chain(straddle_members.iter().map(|m| m as &dyn HostedMember))
-            .collect();
-        let claims = verify::expand_for_batch(&values, &batch);
-        batch.validate_output_claims(&claims)?;
-        let endpoints = batch.check_outputs(
-            &input_points,
-            &claims,
-            &points,
-            &challenges,
-            &rounds,
-            &members,
-        )?;
-        if endpoints.len() != members.len() {
-            return Err(ProofDecodeError::ProofShape.into());
-        }
-        hosted::append_outputs(
-            &mut channel.transcript,
-            &batch.opening_values(&claims),
-            &members,
-        );
-        let output = Output {
-            claims,
-            points,
-            straddle,
-            ports,
-            port_inc_link: values.ports.inc_link,
-            reflected,
-        };
-        let r_3 = output.r_3();
-        if gather.is_some()
-            && endpoints
-                .get(port_members.len())
-                .is_none_or(|e| e.point != r_3)
-        {
-            return Err(ProofDecodeError::ProofShape.into());
-        }
-        Ok(CycleBatch {
-            output,
-            values,
-            bigint_values,
-            weights,
-            reads,
+        let gather = Gather {
+            claim: pending.claim(),
+            integer: (self
+                .coverage
+                .as_ref()
+                .zip(pending.integer.as_ref())
+                .zip(plan))
+            .map(|((m, p), plan)| (m, p, plan)),
             products,
-            scalar_fields,
-        })
+            bigint,
+            scalar: (
+                pending.scalar.as_ref(),
+                self.straddles.traces(),
+                self.straddles.plan(),
+            ),
+        };
+        let reads = gather.reads(GatherReads::scalar(&self.straddles));
+        if reads.is_some() != gather.claim.is_some() {
+            return Err(ProofDecodeError::ProofShape.into());
+        }
+        let configuration = checked.layout().configuration();
+        let port_links = checked.port_links();
+        let cycles = Cycles {
+            shape: CyclesShape::new(&inputs.batch, families, port_links, configuration, reads)?,
+            inputs,
+            challenges,
+            ports,
+            straddle,
+            originals: None,
+            degrees: vec![CYCLE_DEGREE; checked.log_T()],
+            r_bit,
+            families,
+            gather,
+        };
+        let Checked {
+            outputs,
+            points,
+            endpoints,
+            ..
+        } = engine::verify(Instance::new(&cycles)?, channel, domain)?;
+        let gather = cycles
+            .shape
+            .members()
+            .position(|m| m == CycleMember::Gather);
+        if gather.is_some_and(|index| {
+            (endpoints.get(index)).is_none_or(|e| e.point != points.branch.branch)
+        }) {
+            return Err(ProofDecodeError::ProofShape.into());
+        }
+        Ok((outputs, points, cycles.ports, cycles.straddle))
     }
 
-    pub fn read_cycles<S: BitsCommitmentScheme>(
+    pub fn read_cycles<S: BitsCommitmentScheme, D: StageDomain<Value = F128>>(
         &mut self,
         checked: &CheckedInputs<'_, S>,
+        domain: &mut D,
     ) -> Read<CycleSession> {
         let pending = (self.prefix.as_ref()).map_or_else(
             || Ok(PrefixContinuation::default()),
@@ -428,18 +660,32 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
             .as_ref()
             .map(|_| checked.prepared_integer().map(|i| i.read_plan()))
             .transpose()?;
-        let CycleBatch {
-            output,
+        let (outputs, points, ports, straddle) = self
+            .cycle_batch(checked, &pending, plan, domain)
+            .map_err(|error| in_batch(error, STAGE))?;
+        let CycleOutputs {
+            openings,
             values,
-            bigint_values,
+            bigint: bigint_fields,
             weights,
             reads,
             products: product_reads,
             scalar_fields,
-        } = self
-            .cycle_batch(checked, &pending, plan)
-            .map_err(|error| in_batch(error, STAGE))?;
+            reflected,
+            ..
+        } = outputs;
+        let output = Output {
+            claims: claims(&openings)?,
+            points,
+            straddle: straddle.zip(values.straddle.clone()),
+            ports,
+            port_inc_link: values.ports.inc_link,
+            reflected,
+        };
         let families = checked.families();
+        let bigint_values = (bigint_fields.as_deref())
+            .map(|fields| BigintCycleValues::from_fields(fields, families))
+            .transpose()?;
         let r_bit = self.slots.x.get(..6).ok_or(ProofDecodeError::ProofShape)?;
         let r_3 = output.r_3();
         let channel = &mut self.channel;
@@ -462,11 +708,13 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
         }
         let mut residual = None;
         let mut products = Vec::with_capacity(product_reads.len());
-        for (weights, reads, plan) in product_reads {
-            let [count] = channel.stream.values()?;
+        for (index, (weights, reads, plan)) in product_reads.into_iter().enumerate() {
+            let [wire] = channel.stream.values()?;
+            domain.receive(&binary_coverage_event(index));
+            let count = domain.private(wire)?;
             residual = Some(RegisteredProduct::residual(
                 residual.as_ref().unwrap_or(&values),
-                count,
+                (count, &[wire]),
                 &mut channel.transcript,
             )?);
             columns = merge_columns(
@@ -477,7 +725,7 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
         }
         let remaining = residual.as_ref().unwrap_or(&values);
         let integer = if let Some((m, plan)) = self.coverage.as_ref().zip(plan) {
-            let coverage = m.read_coverage(channel, (remaining, classes))?;
+            let coverage = m.read_coverage(channel, (remaining, classes), domain)?;
             let reductions =
                 self.phases
                     .with(&mut channel.stream, &mut channel.transcript, |t, v| {
@@ -509,7 +757,17 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::outer::tests::Counts;
     use super::*;
+    use crate::key::FamilyEntry;
+    use crate::proof::RouterFoldValues;
+    use crate::stages::router::cycles::{ports::PortLinks, RouterCyclesBatchSumchecks};
+    use crate::transcript::recorded_fixture;
+    use binary_jolt_arith::{Addon, Configuration, Layout};
+    use binary_jolt_transcript::ScriptedLaneInspection;
+    use jolt_transcript::ClearDomain;
+
+    mod preflight;
 
     // keep: (e) A hash-only prefix must not silently remove a required cycle gather.
     #[test]
@@ -533,5 +791,92 @@ mod tests {
             ));
         }
         assert!(pending.check_gathers(false, false).is_ok());
+    }
+
+    /// A cycle batch over `configuration` at `log_T = 6`, its families with
+    /// each straddle family at exponent 3, and its upstream inputs.
+    #[expect(clippy::unwrap_used, reason = "fixed eight-word layout")]
+    fn cycle_inputs(configuration: Configuration) -> (FamilyDescriptor, Inputs) {
+        let layout = Layout::new_with_configuration(8, 8, 0, configuration).unwrap();
+        let entries = FamilyEntry::of(configuration);
+        let exponents: Vec<u8> = FamilyEntry::exponent_entries(&entries)
+            .map(|entry| match FamilyKind::from_code(entry.kind) {
+                Some(FamilyKind::StraddleLoad | FamilyKind::StraddleStore) => 3,
+                _ => 0,
+            })
+            .collect();
+        let families = FamilyDescriptor::new(&layout, 6, &entries, &exponents).unwrap();
+        let (r_1, x) = (vec![F128::from_raw(5); 6], vec![F128::from_raw(7); 17]);
+        let batch = RouterCyclesBatchSumchecks::with_families(&layout, r_1, x, &families);
+        let batch = batch.unwrap();
+        let fold = F128::from_raw(9);
+        let claims = verify::input_values(&RouterFoldValues {
+            variant: fold,
+            shift: fold,
+            memory: fold,
+            compare: fold,
+            branch: fold,
+        });
+        let points = batch.input_points().unwrap();
+        let inputs = Inputs {
+            batch,
+            claims,
+            points,
+        };
+        (families, inputs)
+    }
+
+    // keep: (e) a cut inside the store input binds neither straddle input
+    #[test]
+    #[expect(clippy::unwrap_used, reason = "fixed Zicclsm fixture")]
+    fn cut_store_input_binds_no_straddle_input() {
+        use crate::proof::stream::{Channel, Stream};
+
+        let zicclsm = Configuration::RV64I.with(Addon::Zicclsm);
+        let (families, inputs) = cycle_inputs(zicclsm);
+        let links = PortLinks::default();
+        let shape = CyclesShape::new(&inputs.batch, &families, &links, zicclsm, None).unwrap();
+        assert_eq!(shape.parts().0.reads, [1, 1]);
+        let mut transcript = recorded_fixture(b"straddle-cut");
+        let challenges = inputs.batch.draw_challenges(&mut transcript).unwrap();
+        let straddle = StraddleDraws::draw([Some(3); 2], &mut transcript).unwrap();
+        let (before, events) = (transcript.state(), transcript.events().len());
+        let cycles = Cycles {
+            inputs,
+            challenges,
+            ports: PortLinkDraws::default(),
+            straddle: Some(straddle),
+            shape,
+            originals: None,
+            degrees: vec![CYCLE_DEGREE; 6],
+            r_bit: &[],
+            families: &families,
+            gather: Gather {
+                claim: None,
+                integer: None,
+                products: Vec::new(),
+                bigint: None,
+                scalar: (None, Vec::new(), ReadPlan::straddle(0)),
+            },
+        };
+        let bytes = [&[1_u8; 16][..], &[2; 8]].concat();
+        let stream = Stream::new(&bytes, 0);
+        let mut channel = Channel { stream, transcript };
+        let instance = Instance::new(&cycles).unwrap();
+        let refused = engine::verify(instance, &mut channel, &mut ClearDomain).err();
+        let truncated = ProofDecodeError::Truncated;
+        assert!(
+            matches!(&refused, Some(BinaryJoltVerifierError::Wire { at: 16, error }) if *error == truncated),
+            "{refused:?}"
+        );
+        assert_eq!(channel.transcript.events().len(), events);
+        assert_eq!(channel.transcript.state(), before);
+    }
+
+    // keep: (c) the cycle batch declares over a domain with an opaque value
+    #[test]
+    fn cycles_take_an_opaque_value() {
+        fn takes<B: Batch<Counts>>() {}
+        takes::<Cycles<'static>>();
     }
 }

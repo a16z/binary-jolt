@@ -315,7 +315,10 @@ fn terminal_batch<S: BitsCommitmentProver>(
     let header = inspect(proof, preprocessing.verifier(), statement).unwrap();
     let checked = inspect_checked(proof, preprocessing.verifier(), statement).unwrap();
     let mut session = read_router::<_, BinaryJoltTranscript>(&checked, &header, None, &[]).unwrap();
-    let cycles = session.read_cycles(&checked).unwrap().output;
+    let cycles = session
+        .read_cycles(&checked, &mut ClearDomain)
+        .unwrap()
+        .output;
     let slots = session.slots;
     let channel = &mut session.channel;
     let read = memory_read::verify::verify_stream(

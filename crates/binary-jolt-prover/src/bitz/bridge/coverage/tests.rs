@@ -67,7 +67,7 @@ fn committed(
         .collect::<Vec<_>>();
     let bound = check_coverage(
         placement,
-        &[cov],
+        (&[cov], &[cov]),
         (&super::advice_values(cov), None),
         &mut base,
     )

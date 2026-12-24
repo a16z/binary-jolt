@@ -1,6 +1,7 @@
 //! Known round messages and openings for the CPU proving stages.
 
 use crate::{support, wire};
+use jolt_transcript::ClearDomain;
 
 #[path = "known_answers/claim_flow.rs"]
 mod claim_flow;
@@ -73,9 +74,11 @@ fn assert_stages(
     let router = read_router::<_, RecordedTranscript>(&checked, &header, None, &[]).unwrap();
     assert!(router.products.is_empty());
     let mut router = router;
-    let cycles = router.read_cycles(&checked).unwrap().values;
+    let cycles = router
+        .read_cycles(&checked, &mut ClearDomain)
+        .unwrap()
+        .values;
     assert_eq!(cycles.advice, None);
-    assert_eq!(cycles.common_inc_link, None);
     let actual = expected.map(|(label, _)| {
         let mut answer = Answer::default();
         for range in wire::ranges(&items, label, "fields") {

@@ -17,6 +17,7 @@ use crate::stages::router::cycles::ports::tests::{f, router, INC};
 use crate::stages::router::cycles::ports::{
     check_port_advice_coverage, ClassLink, ClassLinkValues, PortLinkValues, PortLinks, PortRegister,
 };
+use crate::stages::router::cycles::sent_outputs;
 use crate::transcript::recorded_fixture;
 use binary_jolt_arith::family::segments::{Placement, Rect};
 use binary_jolt_arith::integer::placement::RecordPlacement;
@@ -178,15 +179,21 @@ fn m_coverage_adds_the_port_mode_class_counts() {
     let honest: RouterCycleValues = router(None, count_m + eq_index(&r_3, BASE).unwrap());
     let check = |bridge| {
         let mut transcript = recorded_fixture(b"rf-m-coverage");
-        check_coverage(&m_table, &[count_m], (&honest, bridge), &mut transcript)
+        check_coverage(
+            &m_table,
+            (&[count_m], &[count_m]),
+            (&honest, bridge),
+            &mut transcript,
+        )
     };
     let _ = check(Some((&classes, &cycle))).unwrap();
     assert!(check(None).is_err());
 }
 
-// keep: (d) a class's outputs are w_c, then inc_link as owner or alias, then its registers
+// keep: (d) a class's outputs are w_c, then inc_link as owner or alias, then its
+// registers, and it sends w_c and inc_link as owner but only w_c as alias
 #[test]
-fn class_link_absorbs_inc_link_after_w_c() {
+fn class_link_outputs_put_inc_link_after_w_c() {
     let link = ClassLink::new(BigintFlavour::from_index(0).unwrap(), 2).unwrap();
     let links = PortLinks {
         flags: Vec::new(),
@@ -205,7 +212,11 @@ fn class_link_absorbs_inc_link_after_w_c() {
         inc_link: None,
         ..owned.clone()
     };
-    for (values, native, inc) in [(owned, None, f(0x77)), (aliased, Some(INC), INC)] {
+    let cases = [
+        (owned, None, f(0x77), true),
+        (aliased, Some(INC), INC, false),
+    ];
+    for (values, native, inc, owns_inc) in cases {
         let members = links.members(
             &draws,
             &values,
@@ -219,7 +230,10 @@ fn class_link_absorbs_inc_link_after_w_c() {
             PortRegister::RdPre => f(3),
         });
         let expected: Vec<_> = [f(41), inc].into_iter().chain(registers).collect();
-        assert_eq!(members.unwrap()[0].output_claims(), expected);
+        let outputs = members.unwrap()[0].output_claims().to_vec();
+        assert_eq!(outputs, expected);
+        let sent = sent_outputs(&outputs, &links.actions(owns_inc)[0]).unwrap();
+        assert_eq!(sent, [&[f(41), inc][..], &[f(41)]][usize::from(!owns_inc)]);
     }
 }
 

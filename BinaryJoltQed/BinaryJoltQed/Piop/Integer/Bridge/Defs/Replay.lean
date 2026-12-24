@@ -318,7 +318,7 @@ def PrefixReplay.nativeOutput (replay : PrefixReplay shapes) (message : PrefixMe
 
 /-- The compressed cycle rounds and the joint opening. The opening type distinguishes
 a native batch from a batch with pushed weights and authenticated reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::new` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::reads` -/
 structure CycleMessages (logT : ℕ) (Opening : Type) where
   /-- The degree-five rounds. -/
   polynomials : Vector (CompressedRound 5) logT

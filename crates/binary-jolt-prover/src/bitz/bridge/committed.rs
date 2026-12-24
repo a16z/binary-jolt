@@ -16,16 +16,19 @@ use crate::optimized::routers::attached::{
 };
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::{HostedOutcome, HostedProver};
-use crate::state::{BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes};
+use crate::state::{
+    BinaryProofState, GatherSource, HostMembers, MemberGroup, TakeGatherPiece, TakeHostedOutcomes,
+};
 use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::{BitsRow, FamilyKind};
 use binary_jolt_kernels::router::cycle::SparseCycleColumn;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::bitz::bridge::claims::{PendingCycleClaim, SourceGather, SourceId};
 use binary_jolt_verifier::bitz::bridge::coverage::{
-    RecordReduction, RegisteredCoverage, RegisteredProduct,
+    integer_coverage_event, RecordReduction, RegisteredCoverage, RegisteredProduct,
 };
 use binary_jolt_verifier::bitz::bridge::gather::SourceIndex;
 use binary_jolt_verifier::bitz::bridge::reads::ReadPlan;
@@ -35,6 +38,7 @@ use binary_jolt_verifier::proof::RouterCycleValues;
 use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
 use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::stages::router::cycles::ports::PortClasses;
+use binary_jolt_verifier::stages::router::cycles::GatherReads;
 use jolt_field::F128;
 use jolt_kernels::KernelContext;
 use jolt_transcript::{FieldTranscript, ProverTranscript};
@@ -387,6 +391,7 @@ impl G2Run {
                 log_records as usize,
                 Some(m.placement.tiles()),
                 &[],
+                GatherReads::coverage(&m.registered, m.read_plan.as_ref()),
             )?;
             m.cycle_endpoints = Some(endpoints);
             Some(registration)
@@ -407,6 +412,7 @@ impl G2Run {
                 product.log_records,
                 None,
                 high,
+                GatherReads::product(&product.registered, &product.read_plan),
             )?;
             product.cycle_endpoints = Some(endpoints);
             joined = Some(match joined {
@@ -424,6 +430,7 @@ impl G2Run {
         log_records: usize,
         integer_tiles: Option<&[DyadicTile<MOpcode>]>,
         reflected: &[SourceId],
+        reads: GatherReads,
     ) -> Result<(CycleRegistration, Arc<EndpointBatch>), BinaryJoltProverError> {
         let pending =
             pending.ok_or_else(|| error(failure("cycle gather precedes the slot prefix")))?;
@@ -524,7 +531,7 @@ impl G2Run {
             scalars,
         )
         .with_device_scales(scales);
-        Ok((CycleRegistration::new(terms, member), endpoints))
+        Ok((CycleRegistration::new(terms, member, reads), endpoints))
     }
 
     #[tracing::instrument(skip_all, name = "bitz.bridge.finish_cycles")]
@@ -536,25 +543,10 @@ impl G2Run {
         if !self.has_gathers() {
             return Ok(());
         }
-        let outcome = Self::take(kernels, MemberGroup::Gather, 1)?
-            .pop()
-            .ok_or_else(|| error(failure("integer cycle member has no outcome")))?;
-        self.finish_cycle_outcome(&outcome.point, outcome.output_claims, r_3)
-    }
-
-    pub(crate) fn finish_mixed_cycle_outcome(
-        &mut self,
-        point: &[F128],
-        mut outputs: Vec<F128>,
-        r_3: &[F128],
-    ) -> Result<Vec<F128>, BinaryJoltProverError> {
-        let count = self.cycle_output_count();
-        if outputs.len() < count {
-            return Err(error(failure("missing integer cycle outputs")));
-        }
-        let bigint = outputs.split_off(count);
-        self.finish_cycle_outcome(point, outputs, r_3)?;
-        Ok(bigint)
+        let piece = kernels.apply_state(TakeGatherPiece(GatherSource::Integer));
+        let (point, outputs) =
+            piece.ok_or_else(|| error(failure("integer cycle member has no outcome")))?;
+        self.finish_cycle_outcome(&point, outputs, r_3)
     }
 
     fn cycle_output_count(&self) -> usize {
@@ -623,6 +615,7 @@ impl G2Run {
         values: (&RouterCycleValues, PortClasses<'_>),
         r_3: &[F128],
         (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Output),
+        sends: &mut impl Sends<F128>,
     ) -> Result<(), BinaryJoltProverError> {
         let Some(m) = &mut self.integer else {
             return Ok(());
@@ -630,7 +623,14 @@ impl G2Run {
         let coverage = m
             .registered
             .write_coverage(
-                |fields| wire.fields("integer.coverage", fields),
+                |fields| {
+                    if fields.is_empty() {
+                        return Vec::new();
+                    }
+                    let sent = sends.send(&integer_coverage_event(), fields).into_owned();
+                    wire.fields("integer.coverage", &sent);
+                    sent
+                },
                 &m.coverage,
                 values,
                 transcript,

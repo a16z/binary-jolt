@@ -87,7 +87,7 @@ end Checks
 /-- The actual draw and sent targets at the head of the transcript. With
 no link phase there is no such challenge or message.
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`,
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::inputs` -/
 def AtDraw {D : Type} (stmt : S) (d : D) (time count : ℕ) (opening : Type) :
     (ph : Option LinkPhase) → HonestLinkClaims S D ph →
       OracleTranscript (configuredProtocolSpec time ph count opening) → LinkData ph → Prop

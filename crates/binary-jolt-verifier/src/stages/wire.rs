@@ -139,7 +139,7 @@ fn total<'w>(widths: impl IntoIterator<Item = &'w usize>) -> Option<usize> {
 }
 
 /// The claims events of one message, in transcript order.
-fn claims<'p>(
+pub(crate) fn claims<'p>(
     stage: &'static str,
     message: Message,
     part: &'p Part,

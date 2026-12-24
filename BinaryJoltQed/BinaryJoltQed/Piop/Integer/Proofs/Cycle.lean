@@ -168,7 +168,7 @@ private theorem position_read (chunk : Fin 2) (digit : Fin 7) :
   rw [List.getElem?_eq_getElem (by simp), List.getElem_ofFn]
 
 /-- Interpolating the Boolean source formula recovers its value from native words and reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 private theorem reconstruct_source (source : CycleSource) (extraCells : ℕ)
     (data : bundle.Data) (bitPoint : Fin wordBits → F128) (cyclePoint : Fin view.logT → F128)
     (words : ℕ → Fin (2 ^ wordBits) → Fin (2 ^ view.logT) → F128)
@@ -218,7 +218,7 @@ private theorem reconstruct_source (source : CycleSource) (extraCells : ℕ)
       interpolate_mul_const, interpolate_const]
 
 /-- Honest native values and reads reconstruct every term in the gather.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 theorem cycleMember_termsAgree : CycleMemberTermsAgree := by
   intro bundle shape native view plan weights pending hTables member _ data point
   have hm : member = (0 : Fin 1) := Fin.eq_zero member

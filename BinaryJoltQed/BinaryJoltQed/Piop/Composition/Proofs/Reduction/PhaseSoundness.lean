@@ -61,7 +61,7 @@ matching on a fresh uniform vector given a counterexample at the same statement
 and datum. With no link phase there is no challenge or target message.
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`,
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleDraws::draw_groups`,
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::inputs`,
 `crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem key_link_sound {view : TableView admitted oracles.bundle} {placement : Placement view}
     (plan : Native oracles placement) {shape : ReplayShape}

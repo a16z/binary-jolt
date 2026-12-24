@@ -666,7 +666,7 @@ prefix, including reserved families with no live rows. Equality covers the order
 checks and reported continuation fields. It stops before memory and the suffix.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim`,
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`,
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::Straddles::bind` -/
 theorem transported_cycle (p : Placement v) (prog : Memory.Bytecode.NativeConfiguration a)
     (e : Earlier p.frame o.bundle a.logT) (xs : Selections p.frame)

@@ -97,7 +97,6 @@ pub use execution_header::{
     write_staged_header, Header,
 };
 use keccak_wire::KeccakWire;
-pub(crate) use router_cycle::CycleInputs;
 pub use router_cycle::{LinkPresence, RouterCycleValues};
 pub(crate) use schedule::geometry_for_role;
 pub use schedule::{geometry, geometry_for_layout, Schedule};
@@ -468,7 +467,7 @@ macro_rules! batch_geometry {
             }
         }
     };
-    (batch = $batch:ident, label = $label:literal,
+    (@native batch = $batch:ident, label = $label:literal,
      aggregates = {
         input_claims = $input_claims:ident,
         input_points = $input_points:ident,
@@ -488,6 +487,43 @@ macro_rules! batch_geometry {
             },
             shape = $shape, members = [ $({name: $member, relation: $relation, presence: $presence},)+ ]
         }
+
+        impl $batch<::jolt_field::F128> {
+            pub(crate) fn native_claims(
+                &self, inputs: &$input_claims<::jolt_field::F128>,
+                challenges: &$challenges<::jolt_field::F128>,
+            ) -> Result<Vec<::jolt_field::F128>, $crate::error::BinaryJoltVerifierError> {
+                use ::jolt_verifier::stages::relations::ConcreteSumcheck as _;
+                let mut native_claims = Vec::new();
+                $(
+                    if let Some(claim) = $crate::proof::batch_geometry!(
+                        @input_claim $presence self.$member, inputs, challenges, $label
+                    ) {
+                        native_claims.push(claim);
+                    }
+                )+
+                Ok(native_claims)
+            }
+        }
+    };
+    (batch = $batch:ident, label = $label:literal,
+     aggregates = {
+        input_claims = $input_claims:ident,
+        input_points = $input_points:ident,
+        output_claims = $output_claims:ident,
+        output_points = $output_points:ident,
+        challenges = $challenges:ident,
+     },
+     shape = $shape:ident, members = [ $({name: $member:ident, relation: $relation:ident, presence: $presence:ident},)+ ]) => {
+        $crate::proof::batch_geometry!(@native batch = $batch, label = $label,
+            aggregates = {
+                input_claims = $input_claims,
+                input_points = $input_points,
+                output_claims = $output_claims,
+                output_points = $output_points,
+                challenges = $challenges,
+            },
+            shape = $shape, members = [ $({name: $member, relation: $relation, presence: $presence},)+ ]);
 
         impl $batch<::jolt_field::F128> {
             /// Verifies the batch with `members` hosted in tail windows;
@@ -593,22 +629,6 @@ macro_rules! batch_geometry {
                 Ok((output_points, endpoints))
             }
 
-            pub(crate) fn native_claims(
-                &self, inputs: &$input_claims<::jolt_field::F128>,
-                challenges: &$challenges<::jolt_field::F128>,
-            ) -> Result<Vec<::jolt_field::F128>, $crate::error::BinaryJoltVerifierError> {
-                use ::jolt_verifier::stages::relations::ConcreteSumcheck as _;
-                let mut native_claims = Vec::new();
-                $(
-                    if let Some(claim) = $crate::proof::batch_geometry!(
-                        @input_claim $presence self.$member, inputs, challenges, $label
-                    ) {
-                        native_claims.push(claim);
-                    }
-                )+
-                Ok(native_claims)
-            }
-
             pub(crate) fn check_outputs(
                 &self,
                 input_points: &$input_points<::jolt_field::F128>,
@@ -640,6 +660,15 @@ macro_rules! batch_geometry {
     };
 }
 pub(crate) use batch_geometry;
+
+/// [`batch_geometry`] without the structured hosted verification: the
+/// geometry and the native input claims of a batch on the engine.
+macro_rules! native_geometry {
+    ($($tokens:tt)*) => {
+        $crate::proof::batch_geometry!(@native $($tokens)*);
+    };
+}
+pub(crate) use native_geometry;
 
 #[cfg(test)]
 #[expect(

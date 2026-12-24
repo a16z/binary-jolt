@@ -13,7 +13,7 @@ without ports, and its cycle router hosts no straddle member. This file transcri
 verifier's port code with the executable kernels of `Exec/` (`Exec.eqPts`, `Exec.ltFast`,
 `Exec.protectionMask`) and the executable Sum-check verifier `Verifier.Sumcheck.rounds`:
 
-* the hosted link members that `StraddleValues::members` builds from the router's wire values;
+* the hosted link members that `StraddleValues::pairs` builds from the router's wire values;
 * the final formulas of the link, read and value checks;
 * standalone replays of each member: its Sum-check rounds and final check, and the link,
   comparison, protection and value coefficient phases.
@@ -112,14 +112,14 @@ structure StraddleWire where
   families : Family → Option StraddleFamilyWire
 
 /-- Variant reports each occupied family's count after the optional Advice cell, loads first.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read_native` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 def straddleWireCounts (wire : StraddleWire) : List F128 :=
   [Family.load, Family.store].filterMap fun family =>
     (wire.families family).map StraddleFamilyWire.count
 
 /-- After the gather, the verifier reads the shared code and address once if either family
 is occupied, then one weight per occupied family, loads first.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleOutputs::read_straddle` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_straddle` -/
 def straddleWireValues (wire : StraddleWire) : List F128 :=
   (match wire.cells with
     | some cells => [cells.code, cells.address]
@@ -129,7 +129,7 @@ def straddleWireValues (wire : StraddleWire) : List F128 :=
 
 /-- One hosted member of the cycle router: its family, input claim, output claims and the final
 claim its Sum-check must reach.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleCycleMember` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CycleMember` -/
 structure HostedLinkMember where
   /-- The member's family. -/
   family : Family
@@ -154,7 +154,7 @@ def straddleMember (family : Family) (first : Bool) (cells : RouterCells)
 
 /-- The hosted link members of the occupied families, loads first, or `none` when the draws or
 the cells disagree with the occupied families or a load lacks the native increment.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def straddleMembers (wire : StraddleWire) (links : Family → Option LinkCoefficients)
     (inc : Option F128) (rdPre : F128) : Option (List HostedLinkMember) :=
   let occupied := fun family => (wire.families family).isSome
@@ -227,7 +227,7 @@ def linkVectorReplay : (count : ℕ) → (width : Fin count → ℕ) →
 /-- Replay the straddle part of the link phase. After the draws, the host absorbs the
 reported targets in member order before sampling the batching coefficients. The replay
 returns the actual targets, including any that differ from the honest record sums.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::inputs`,
 `crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
 def linkDrawReplay (config : PortConfig) (bitPoint : Fin 6 → F128)
     (targets : config.Port → F128) : FS StageError (LinkInput config) := do

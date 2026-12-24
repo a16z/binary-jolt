@@ -498,7 +498,7 @@ private theorem router_product (mask : shape.configuration.mask = 3) (rows : Nat
     simp only [mul_assoc]
     rfl
 
--- CHECK: crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::verify
+-- CHECK: crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch
 /-- The configured terminal recovers the five summands. Mask 3 fixes the width of
 the Memory source. Only the families of this header can have nonzero counts. -/
 theorem router_terminal (mask : shape.configuration.mask = 3) (rows : NativeRows inst native)

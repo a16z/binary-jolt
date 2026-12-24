@@ -30,6 +30,7 @@ use crate::stages::reduce::cycles::columns::{round_count as column_rounds, COLUM
 use crate::stages::reduce::cycles::family::FAMILY_DEGREE;
 use crate::stages::reduce::ports::PortSchedule;
 use crate::stages::router::cycles::straddle::StraddleDraws;
+use crate::stages::router::cycles::CyclesShape;
 use crate::statement::FamilyDescriptor;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::keccak::{KeccakNative, KeccakPartition};
@@ -349,7 +350,7 @@ impl Hosting {
             descriptor.integer_placement(),
             &binary,
         )?);
-        for _ in descriptor.straddle_records().into_iter().flatten() {
+        for _ in 0..CyclesShape::straddle_members(LinkPresence::of_families(descriptor)) {
             hosting.add_straddle_member(log_T);
         }
         hosting.place_binary_products(&binary);

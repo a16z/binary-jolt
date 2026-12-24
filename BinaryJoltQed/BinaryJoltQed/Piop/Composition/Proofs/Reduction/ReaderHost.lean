@@ -273,7 +273,7 @@ private theorem independent (view : BridgeView B) (source : SourceId)
 Neither is requested by M, even after the native endpoints are rebound.
 The same exclusion holds at the terminal on arbitrary opened values.
 `crates/binary-jolt-verifier/src/bitz/prepared.rs::PreparedInteger::with_arithmetic`,
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 theorem preparedSource (view : BridgeView B) {counts : Integer.Records.MOpcode → ℕ}
     (prepared : view.composition = Integer.Records.preparedComposition counts)
     (index : Fin view.sourceCount) :
@@ -297,7 +297,7 @@ theorem preparedSource (view : BridgeView B) {counts : Integer.Records.MOpcode �
 coefficients of each crossing. The native RAM opening includes the live
 store history even though M's own sources are independent of that word.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read_native` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 theorem sampledHost (front : IntegerLayout p) (fit : BridgeShape p) (pointer : ℕ → ℕ)
     (route : Straddle.Family → ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame) :
     let m := IntegerHost.CoveredCycles.joined front fit pointer route cov xs

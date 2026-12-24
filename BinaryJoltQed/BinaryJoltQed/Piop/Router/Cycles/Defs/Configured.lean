@@ -75,7 +75,7 @@ open BinaryJoltQed.Protocol BinaryJoltQed.Verifier
 
 /-- The link phase: the verifier draws the vector of link challenges, then the prover sends the
 targets of all present links in wire order.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::inputs` -/
 abbrev linkPhaseSpec (phase : LinkPhase) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin phase.draws → F128)
     (OracleProtocolSpec.message phase.Targets fun _ => OracleProtocolSpec.done)
@@ -176,7 +176,7 @@ any target. The prover sends one target per present link in `LinkPhase.Targets` 
 the batching draw. The gather's input is already in the earlier statement. The oracles pass
 through unchanged.
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`,
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::inputs` -/
 def linkPhase {oracles : ConfiguredOracles admitted} {Stmt : Type} (phase : LinkPhase)
     (native : NativeConfiguration admitted oracles Stmt (some phase)) :
     Choreo.OracleScript Stmt oracles.bundle (LinkedStatement Stmt (some phase)) oracles.bundle
@@ -190,7 +190,7 @@ def linkPhase {oracles : ConfiguredOracles admitted} {Stmt : Type} (phase : Link
 
 -- CHECK: hosting. The concrete hosted members are attached later (`Piop/Hosted`): the port links
 -- (`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::PortLinks`), the cycle gather
--- of the committed bridge (`bitz/bridge/gather.rs::CycleGather`, supplied by
+-- of the committed bridge (`bitz/bridge/gather.rs::cycle_pairs`, supplied by
 -- `verifier/lanes.rs::RouterSession::read_cycles`), which reads the pending gather claim of
 -- the record before this batch, and the straddle links
 -- (`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleDraws`).

@@ -5,33 +5,39 @@ use crate::commitment::transparent::TransparentBits;
 use crate::commitment::BitsCommitmentProver;
 use crate::error::BinaryJoltProverError;
 use crate::plane::BinaryJoltWitness;
-use crate::prover::backend::SinkBackend;
+use crate::prover::backend::{prepare_router_cycles, SinkBackend};
 use crate::prover::ProverPreprocessing;
 use crate::recorder::{claims, Step, Steps, StreamRecorder};
 use crate::stages::hosted::gf::{self, Forms};
 use crate::stages::hosted::{HostedProver, HostedRecorder};
-use crate::stages::router::cycles::{cycle_layout, native_actions, RouterCyclesBatchSumchecks};
-use crate::stages::router::{cycles as router_cycles, slots as router_slots};
+use crate::stages::router::cycles::{PreparedRouterCycles, RouterCyclesBatchSumchecks};
+use crate::stages::router::slots as router_slots;
 use crate::stages::spartan::lane;
-use crate::state::{HostMembers, MemberGroup};
-use binary_jolt_arith::Layout;
-use binary_jolt_arith::{Addon, Configuration};
-use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
+use crate::state::{CycleMembers, HostCycles, HostMembers, MemberGroup};
+use binary_jolt_arith::integer::MOpcode;
+use binary_jolt_arith::{Addon, Configuration, FamilyKind, TraceExponent};
 use binary_jolt_transcript::event::{
     Action, Checked, ClearSends, Encoding, EventId, Message, Sends,
 };
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_transcript::sumcheck::{append_scheduled_round, BinaryDegreeSchedule};
 use binary_jolt_transcript::ScriptedLaneInspection;
+use binary_jolt_verifier::bitz::bigint::BigintHeader;
+use binary_jolt_verifier::bitz::bridge::gather::CYCLE_DEGREE;
 use binary_jolt_verifier::bitz::bridge::ports::prefix::ExitShape;
-use binary_jolt_verifier::claims::router_cycle::ports::{LinkOutput, LinkSource};
+use binary_jolt_verifier::claims::router_cycle::ports::{LinkSource, LinkTerm, PortRegister};
 use binary_jolt_verifier::domain::StageDomain;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::program::ProgramMode;
+use binary_jolt_verifier::proof::RouterCycleValues;
 use binary_jolt_verifier::stages::engine::Mode;
-use binary_jolt_verifier::stages::router::cycles::ports::{ClassLink, FlagLink, PortLinks};
-use binary_jolt_verifier::statement::Statement;
+use binary_jolt_verifier::stages::router::cycles::ports::{FlagLink, IncOwner};
+use binary_jolt_verifier::stages::router::cycles::straddle::StraddleDraws;
+use binary_jolt_verifier::stages::router::cycles::{
+    read_links, read_straddle, CycleMember, GatherReads,
+};
+use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::verifier::{
     outer_groups, ByteAdmission, Bytes, OuterGroups, OuterMember, Single, VerifyRequest,
@@ -598,26 +604,99 @@ fn segment_mismatches_leave_no_effect() {
 }
 
 // keep: (b) a structured Zbc proof whose caller queues no gather proves its
-// cycle router with the members it hosts
+// cycle router with the members it hosts; (e) it rejects a five-field gather
+// whose reads are not the product registration's, one with the
+// registration's reads before its outputs are written, and a queued class the
+// shape does not list after preparation and before its rounds
 #[test]
 fn structured_zbc_cycles_prove_without_a_gather() {
     let prepared = zbc_singleton(2);
     let (preprocessing, witness) = (&prepared.preprocessing, &prepared.witness);
-    let (checked, _, trace, family) = admit(preprocessing, &prepared.statement, witness).unwrap();
-    let verifier = preprocessing.verifier();
-    let routes = verifier.route_tensors(witness.layout(), false).unwrap();
-    let state = preprocessing.statics().proof_state(trace, &routes).unwrap();
-    let backend = BinaryJoltBackend::optimized();
-    let mut kernels = KernelContext::with_plane(&backend, Box::new(trace.plane_view()), state);
-    for (forms, _, _) in gf::prepare(&checked, Some(witness), family.as_ref()).unwrap() {
-        kernels.apply_state(forms);
+    let gather = CycleMember::Gather;
+    let queues = [None, Some((gather, None)), Some((gather, Some(5)))];
+    for queued in queues
+        .into_iter()
+        .chain([Some((CycleMember::Class(0), None))])
+    {
+        let (checked, _, trace, family) =
+            admit(preprocessing, &prepared.statement, witness).unwrap();
+        let verifier = preprocessing.verifier();
+        let routes = verifier.route_tensors(witness.layout(), false).unwrap();
+        let state = preprocessing.statics().proof_state(trace, &routes).unwrap();
+        let backend = BinaryJoltBackend::optimized();
+        let mut kernels = KernelContext::with_plane(&backend, Box::new(trace.plane_view()), state);
+        for (forms, _, _) in gf::prepare(&checked, Some(witness), family.as_ref()).unwrap() {
+            kernels.apply_state(forms);
+        }
+        if let Some((identity, fields)) = queued {
+            let member = Box::new(Gather(vec![CYCLE_DEGREE; checked.log_T()])) as _;
+            let registered = GatherReads::registered(&checked).unwrap();
+            let reads =
+                (identity == gather).then(|| fields.map_or(registered, GatherReads::bigint));
+            let members = CycleMembers::new([(identity, member)], reads);
+            kernels.apply_state(HostCycles(members)).unwrap();
+        }
+        let mut transcript = recorded_fixture(b"structured-zbc");
+        let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
+        let (_, outer) =
+            lane::prove(&checked, &mut kernels, &mut transcript, &mut vectors).unwrap();
+        let (_, slots) =
+            router_slots::prove(&checked, &mut kernels, &mut transcript, &outer).unwrap();
+        let channels = (&mut transcript, &mut vectors);
+        let cycles = prepare_router_cycles(&checked, &mut kernels, channels, &outer, &slots, None);
+        let drawn = transcript.state();
+        let result = cycles
+            .unwrap()
+            .prove_host(&checked, &mut kernels, &mut transcript);
+        let error = result.map(drop).map_err(|error| format!("{error:?}"));
+        match queued {
+            None => error.unwrap(),
+            Some((CycleMember::Gather, None)) => {
+                assert!(error.unwrap_err().contains("hosted output widths"));
+            }
+            Some((CycleMember::Gather, Some(_))) => {
+                assert!(error.unwrap_err().contains("ProofShape"));
+            }
+            Some(_) => {
+                let shape = BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape);
+                let shape = BinaryJoltProverError::from(shape);
+                assert_eq!(error.unwrap_err(), format!("{shape:?}"));
+                assert_eq!(transcript.state(), drawn);
+            }
+        }
     }
-    let mut transcript = recorded_fixture(b"structured-zbc");
-    let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
-    let (_, outer) = lane::prove(&checked, &mut kernels, &mut transcript, &mut vectors).unwrap();
-    let (_, slots) = router_slots::prove(&checked, &mut kernels, &mut transcript, &outer).unwrap();
-    let channels = (&mut transcript, &mut vectors);
-    let _ = router_cycles::prove(&checked, &mut kernels, channels, &outer, &slots).unwrap();
+}
+
+/// A zero `router.cycles` member over `.0`'s rounds with five output claims.
+struct Gather(Vec<usize>);
+
+impl ProveRounds<F128> for Gather {
+    fn num_rounds(&self) -> usize {
+        self.0.len()
+    }
+    fn prove_round(
+        &mut self,
+        _: Option<F128>,
+        _: usize,
+        _: F128,
+    ) -> Result<UnivariatePoly<F128>, SumcheckError<F128>> {
+        Ok(UnivariatePoly::new(vec![F128::zero(); CYCLE_DEGREE + 1]))
+    }
+    fn finish_rounds(&mut self, _: F128) -> Result<(), SumcheckError<F128>> {
+        Ok(())
+    }
+}
+
+impl HostedProver for Gather {
+    fn degrees(&self) -> &[usize] {
+        &self.0
+    }
+    fn input_claim(&self) -> F128 {
+        F128::zero()
+    }
+    fn output_claims(&self) -> Result<Vec<F128>, SumcheckError<F128>> {
+        Ok(vec![F128::zero(); 5])
+    }
 }
 
 /// Stands in for a `spartan.outer` member; only its identity is read.
@@ -738,42 +817,67 @@ fn outer_rejects_swapped_or_substituted_members_before_drawing() {
     }
 }
 
-// keep: (c) offset cycle sends on both sides of a gather, with link and
-// native alias skips in their places, are written and bound once
-#[test]
-fn offset_cycle_links_straddle_a_gather() {
-    let calls = KeccakCall::ALL.map(PortCall::Keccak);
-    let class = BigintFlavour::from_index(0).and_then(|flavour| ClassLink::new(flavour, 1));
-    let links = PortLinks {
-        flags: vec![FlagLink::new(512, &calls, 1).unwrap()],
-        classes: vec![class.unwrap()],
-    };
-    let batch =
-        RouterCyclesBatchSumchecks::for_geometry(3, &Layout::new(8, 10, 0).unwrap()).unwrap();
-    let mut steps = Steps::new(CYCLES, cycle_layout(&batch, &links, true, 2).unwrap());
-    let slots = (links.flags.iter().flat_map(FlagLink::output_slots))
-        .chain(links.classes.iter().flat_map(ClassLink::output_slots));
-    let mut owns_inc = batch.memory.sends_inc();
-    let link_actions: Vec<_> = slots
-        .map(|slot| match slot {
-            LinkOutput::Weight(_) => Action::Send,
-            LinkOutput::Source(LinkSource::Inc) if !owns_inc => {
-                owns_inc = true;
-                Action::Send
-            }
-            LinkOutput::Source(_) => Action::Skip,
+/// One `router.cycles` row of a Zicclsm, Xkeccak and Xbigint key at
+/// `log T = 10` with the `straddle` families, a Keccak family when `flag` and
+/// one live MULMOD class when `class`: the prover's offset sends over test
+/// members in the shape's groups, against a tape from the plan's link
+/// actions. Checks the terminal pairs of the ports and straddle families
+/// against the named sources, with Advice and Inc at the given values, and
+/// returns the verifier's decoded fields, straddle counts and straddle links.
+fn cycle_row(
+    prepared: &Prepared,
+    straddle: [bool; 2],
+    (flag, class): (bool, bool),
+    [advice, inc]: [u128; 2],
+) -> (RouterCycleValues, [Option<F128>; 2]) {
+    let layout = prepared.witness.layout();
+    let exponents: Vec<u8> = (layout.configuration().family_slots().enumerate())
+        .map(|(slot, code)| match FamilyKind::from_code(code) {
+            Some(FamilyKind::StraddleLoad) if straddle[0] => 3,
+            Some(FamilyKind::StraddleStore) if straddle[1] => 3,
+            Some(FamilyKind::Keccak) if flag && slot == 0 => 10,
+            _ => 0,
         })
         .collect();
-    let mut outputs = native_actions(&batch).unwrap();
-    let sends = outputs.iter().filter(|&&action| action == Action::Send);
-    assert_eq!(sends.count(), batch.output_claim_count());
+    let (log_T, log_K_ram) = (TraceExponent::literal::<10>(), layout.log_K_ram() as u8);
+    let (preprocessing, statement) = (&prepared.preprocessing, &prepared.statement);
+    let final_pc = prepared.witness.final_pc();
+    let checked = CheckedInputs::of_header(
+        preprocessing,
+        statement,
+        log_T,
+        log_K_ram,
+        &exponents,
+        final_pc,
+    );
+    let header = BigintHeader {
+        counts: std::array::from_fn(|ordinal| u64::from(class && ordinal == 0)),
+        integer_counts: [0; MOpcode::ALL.len()],
+    };
+    let checked = checked.unwrap().with_key_bigint_counts(header).unwrap();
+    let (links, families) = (checked.port_links(), checked.families());
+    let zeros = |n| vec![F128::zero(); n];
+    let batch =
+        RouterCyclesBatchSumchecks::with_families(checked.layout(), zeros(10), zeros(17), families);
+    let batch = batch.unwrap();
+    let reads = GatherReads::registered(&checked).unwrap();
+    let shape = PreparedRouterCycles::shape(&batch, &checked, Some(&reads)).unwrap();
+    let plan = shape.plan(&batch, 10).unwrap();
+    let steps = plan.events().filter(|(_, id)| id.message != Message::Round);
+    let mut steps = Steps::new(CYCLES, steps);
+    let owns_inc = matches!(shape.inc_owner(), Some(IncOwner::Flag | IncOwner::Class));
+    let link_actions = links.actions(owns_inc).concat();
+    let straddles = straddle.iter().filter(|&&on| on).count();
+    let ports = links.flags.len() + links.classes.len();
+    let mut outputs = shape.native().to_vec();
     let native = outputs.len();
-    outputs.extend(link_actions.iter().chain(&[Action::Send; 3]));
+    let tail = shape.widths().skip(ports).sum();
+    outputs.extend(link_actions.iter().chain(&vec![Action::Send; tail]));
     let inputs = [
         [Action::Skip; 5].as_slice(),
-        &[Action::Send; 2],
+        &vec![Action::Send; ports],
         &[Action::Skip],
-        &[Action::Send; 2],
+        &vec![Action::Send; straddles],
     ]
     .concat();
     let mut tape = grouped(CYCLES, Message::Input, &inputs);
@@ -786,28 +890,25 @@ fn offset_cycle_links_straddle_a_gather() {
     let mut checked = Checked::new(offsets, &tape);
     let mut wire = Output::default();
     let recorder = StreamRecorder::new(&mut wire, &mut steps, &mut checked);
-    let counts = [
-        links.flags[0].output_slots().len(),
-        links.classes[0].output_slots().len(),
-    ];
-    let member = |input, outputs: usize| -> Box<dyn HostedProver> {
-        let base = 100 * outputs as u128;
-        Box::new(Member {
-            input: Some(input).filter(|&input| input != F128::zero()),
-            share: Ok(Vec::new()),
-            outputs: (0..outputs as u128)
-                .map(|i| F128::from_raw(base + i))
-                .collect(),
+    let widths = shape.widths();
+    let flag_class = [50, 60].into_iter().zip([flag, class]);
+    let hosted_inputs = (flag_class.filter(|&(_, on)| on).map(|(z, _)| z))
+        .chain([0])
+        .chain([70, 80].into_iter().take(straddles));
+    let values = f(&[0, 1, 2, 3, 4]
+        .into_iter()
+        .chain(hosted_inputs)
+        .collect::<Vec<_>>());
+    let members = (values[5..].iter().zip(widths).enumerate())
+        .map(|(k, (&input, width))| -> Box<dyn HostedProver> {
+            let base = 100 * (k as u128 + 1);
+            Box::new(Member {
+                input: Some(input).filter(|&input| input != F128::zero()),
+                share: Ok(Vec::new()),
+                outputs: f(&(base..base + width as u128).collect::<Vec<_>>()),
+            })
         })
-    };
-    let values = f(&[0, 1, 2, 3, 4, 50, 60, 0, 80, 90]);
-    let members = vec![
-        member(values[5], counts[0]),
-        member(values[6], counts[1]),
-        member(values[7], 1),
-        member(values[8], 1),
-        member(values[9], 1),
-    ];
+        .collect();
     let mut recorder = HostedRecorder::new(recorder, members);
     let mut transcript = recorded_fixture(b"offset-cycles");
     recorder.absorb_input_claims(&values[..5], &mut transcript);
@@ -833,6 +934,125 @@ fn offset_cycle_links_straddle_a_gather() {
         let sent = sent.filter(|(_, &action)| action == Action::Send);
         sent.map(|(&value, _)| value).collect::<Vec<_>>()
     };
-    let clear = [sent(&values, &inputs), sent(&output_values, &outputs)].concat();
-    assert_eq!(unpad(&offsets.sent), clear);
+    let (sent_inputs, sent_outputs) = (sent(&values, &inputs), sent(&output_values, &outputs));
+    assert_eq!(
+        unpad(&offsets.sent),
+        [&sent_inputs[..], &sent_outputs].concat()
+    );
+    let (z_links, straddle_links) = sent_inputs.split_at(ports);
+    let mut links_of = straddle_links.iter().copied();
+    let [load, store] = straddle.map(|on| on.then(|| links_of.next()).flatten());
+    let link_shape = (links, shape.presence, shape.exit);
+    let cells = &mut sent_outputs.iter();
+    let (mut decoded, counts) = read_links(cells, link_shape, (z_links, [load, store])).unwrap();
+    let gather = reads.widths().map_or(0, |widths| widths.iter().sum());
+    assert_eq!(
+        cells.by_ref().take(gather).count(),
+        gather,
+        "the gather fields"
+    );
+    decoded.straddle = read_straddle(cells, [load, store], counts).unwrap();
+    assert_eq!(
+        [links.flags.len(), links.classes.len()],
+        [flag, class].map(usize::from)
+    );
+    assert!(shape.presence.advice());
+    let flag_values = (decoded.ports.flags.iter()).map(|value| (value.z_link, value.count));
+    let last = |link: &FlagLink| one(100 + link.output_slots().len() as u128 - 1);
+    assert!(flag_values.eq(links.flags.iter().map(|link| (one(50), last(link)))));
+    let class_values = decoded.ports.classes.iter().map(|value| value.z_link);
+    assert!(class_values.eq(links.classes.iter().map(|_| one(60))));
+
+    let mut transcript = recorded_fixture(b"cycle-terminals");
+    let draws = links.draw(&mut transcript).unwrap();
+    let straddle_draws = StraddleDraws::draw(families.straddle_records(), &mut transcript);
+    let straddle_draws = straddle_draws.unwrap();
+    let r_bit = f(&[11, 12, 13, 14, 15, 16]);
+    let port_pairs = links.pairs(&ClearDomain, &draws, &decoded.ports, &decoded, &r_bit);
+    let straddle_pairs = (decoded.straddle.as_ref())
+        .map(|values| values.pairs(&ClearDomain, &straddle_draws).unwrap());
+    // Member k sends 100(k + 1) + slot; the first straddle member follows
+    // the ports and the gather and sends the shared code and address first.
+    let first = 100 * (ports as u128 + 2);
+    let named = |source| match source {
+        LinkSource::Register(PortRegister::Rs1) => 1000,
+        LinkSource::Register(PortRegister::Rs2) => 1001,
+        LinkSource::Register(PortRegister::RdPre) => 1002,
+        LinkSource::Imm => 1003,
+        LinkSource::Advice => advice,
+        LinkSource::Inc => inc,
+        LinkSource::Code => first,
+        LinkSource::Address => first + 1,
+    };
+    let expected = |terms: Vec<LinkTerm>, weights: Vec<u128>| -> Vec<(F128, F128)> {
+        let groups = terms.chunk_by(|left, right| left.weight == right.weight);
+        (groups.map(|group| {
+            let term = |term: &LinkTerm| {
+                (term.source).map_or(term.coefficient, |s| term.coefficient * one(named(s)))
+            };
+            (one(weights[group[0].weight]), group.iter().map(term).sum())
+        }))
+        .collect()
+    };
+    let flag_terms = (links.flags.iter().zip(&draws.flags))
+        .map(|(link, draw)| link.terms(draw, &link.codes(&r_bit).unwrap()).unwrap());
+    let flag_weights = (links.flags.iter()).map(|link| (100..).take(link.flavours.len()).collect());
+    let class_terms =
+        (links.classes.iter().zip(&draws.classes)).map(|(link, draw)| link.terms(draw));
+    let class_weights = (links.flags.len()..ports).map(|k| vec![100 * (k as u128 + 1)]);
+    let port_terms = flag_terms.zip(flag_weights);
+    let port_terms = port_terms.chain(class_terms.map(Result::unwrap).zip(class_weights));
+    let expected_ports: Vec<_> = port_terms
+        .map(|(terms, weights)| expected(terms, weights))
+        .collect();
+    assert_eq!(port_pairs.unwrap(), expected_ports);
+    let weights = [first + 2, first + 100].map(|weight| vec![weight]);
+    let straddle_terms = (straddle_draws.links.iter().flatten()).map(|link| link.terms());
+    let expected_straddle = straddle_terms
+        .zip(weights)
+        .map(|(terms, w)| expected(terms, w));
+    let expected_straddle = Some(expected_straddle.collect::<Vec<_>>()).filter(|p| !p.is_empty());
+    assert_eq!(straddle_pairs, expected_straddle);
+    (decoded, counts)
+}
+
+fn one(value: u128) -> F128 {
+    F128::from_raw(value)
+}
+
+// keep: (c) offset cycle sends on both sides of a gather, with link and native
+// alias skips in their places, are written and bound once; the verifier's
+// decoding returns each named source field, and the port and straddle
+// terminal pairs read the register pair, every Inc owner and the shared
+// straddle pair from their named sources, under both straddle families and
+// the store family alone
+#[test]
+fn offset_cycle_rows_decode_their_named_fields() {
+    let configuration = (Configuration::RV64I.with(Addon::Zicclsm))
+        .with(Addon::Xkeccak)
+        .with(Addon::Xbigint);
+    let prepared = fixture::prepare(configuration, ProgramMode::Public);
+    // Native cell i is 1000 + i, z_links are 50 and 60, straddle links 70 and
+    // 80. Without the load family the first link sends Inc after its weights.
+    let rows = [
+        ([false, true], true, true, [1010, 102], [None, Some(1011)]),
+        ([false; 2], false, true, [1010, 101], [None; 2]),
+        (
+            [true; 2],
+            true,
+            false,
+            [1010, 1021],
+            [Some(1011), Some(1012)],
+        ),
+    ];
+    for (straddle, flag, class, [advice, inc], counts) in rows {
+        let (decoded, decoded_counts) =
+            cycle_row(&prepared, straddle, (flag, class), [advice, inc]);
+        let registers = [decoded.rs1_value, decoded.rs2_value];
+        assert_eq!(registers, [one(1000), one(1001)]);
+        let owned = (!straddle[0]).then_some(one(inc));
+        assert_eq!(decoded.ports.inc_link, owned);
+        assert_eq!(decoded.inc, straddle[0].then_some(one(inc)));
+        assert_eq!(decoded_counts, counts.map(|count| count.map(one)));
+    }
 }

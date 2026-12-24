@@ -233,8 +233,8 @@ impl Emitted {
         )
         .unwrap();
         let r_3 = router_cycles_output.r_3().to_vec();
-        let outcome = Run::cycle_values(&mut kernels, &r_3).unwrap();
-        let cycle = BigintCycleValues::from_fields(&outcome.output_claims, families).unwrap();
+        let fields = Run::cycle_values(&mut kernels, &r_3).unwrap();
+        let cycle = BigintCycleValues::from_fields(&fields, families).unwrap();
         Self {
             prepared,
             configuration,

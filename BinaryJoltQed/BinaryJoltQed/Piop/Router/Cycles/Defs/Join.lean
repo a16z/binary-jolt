@@ -120,7 +120,7 @@ def productPolynomial (logT : ℕ) (bitPoint : Fin wordBits → F128) (p : Produ
 /-- **The source of a registered gather** as the cycle batch's terminal computes it: a bridge
 source from the native openings and the column reads, or one of Xgf128's three reflected values
 $\mathrm{Rs1Hi}, \mathrm{Rs2Hi}, \mathrm{RdPreHi}$.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 inductive CycleSource where
   /-- A bridge source. -/
   | native (source : Integer.Bridge.SourceId)
@@ -130,8 +130,8 @@ inductive CycleSource where
 /-- **A gather source's value at the word-bit point**, from the native openings and the
 provider's trailing values: a bridge source reads the column reads from position zero, and
 reflected value `i` is trailing value `1 + i`, after Xgf128's one increment read.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high`,
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::with_reflected` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::pairs` -/
 def CycleSource.value (native : Integer.Bridge.GatherSources) (read : ℕ → F128)
     (bitPoint : Fin wordBits → F128) : CycleSource → F128
   | .native source => source.nativeClaim native read bitPoint
@@ -195,7 +195,7 @@ def sources : ProviderKind → List CycleSource
 gather. Xbigint's RAM gathers reach the port fields only, and its `Advice` and `Imm` gathers push
 one weight per class, in class order.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def traceCounts : ProviderKind → List ℕ
   | .gf => List.replicate 9 1
   | .clmul => List.replicate 5 1
@@ -208,8 +208,8 @@ end ProviderKind
 the gathers it registered in the slot prefix, and how its terminal computes each trace product's
 source value from the native openings and the reported trailing values. The kind fixes the
 trailing values.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 structure Provider (bundle : OracleBundle) (logT : ℕ) where
   /-- The provider's kind. -/
   kind : ProviderKind
@@ -253,7 +253,7 @@ def termAlphas (alphas : List F128) : List F128 :=
 
 /-- The provider's true outputs at the common points: each trace product's pushed weight
 $W(r_{\mathrm{bit}}, r_3)$, then its trailing values.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::with_reflected`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::pairs`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::BigintCycleValues` -/
 def honestOutputs (data : bundle.Data) (bitPoint : Fin wordBits → F128)
     (cyclePoint : Fin logT → F128) : List F128 :=
@@ -265,7 +265,7 @@ def honestOutputs (data : bundle.Data) (bitPoint : Fin wordBits → F128)
 /-- The provider's terminal $\sum_j \alpha_j W_j S_j$ from its pending part and its reported
 outputs: each reported pushed weight times its gather's coefficient and the source value
 computed from the native openings and the reported trailing values. Missing outputs read as zero.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 def terminal (part : VirtualOperands.Part F128) (native : List F128) (outputs : List F128) :
     F128 :=
   ∑ term : Fin provider.products.length,
@@ -293,8 +293,8 @@ def readAt (reads : Fin provider.readCount → F128) (index : ℕ) : F128 :=
 /-- **A provider with fixed sources**: its gathers push the fixed number of trace products of
 its kind, and each trace product's source value is its gather's fixed source, computed from the
 native openings in their expanded order and the trailing values.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::with_reflected`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::pairs`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def Fixed (load store : Bool) : Prop :=
   provider.gathers.map (fun g => (traceProducts g).length) = provider.kind.traceCounts ∧
     ∀ bitPoint native reads term, provider.sourceValue bitPoint native reads term =
@@ -308,7 +308,7 @@ end Provider
 
 /-- **The joined parts**: each joining provider with its part of the pending split, in the order
 M, binary products, Xbigint, scalar crossings.
-`crates/binary-jolt-verifier/src/verifier/bigint.rs::JoinedCycle` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather` -/
 abbrev Joined (bundle : OracleBundle) (logT : ℕ) : Type :=
   List (Provider bundle logT × VirtualOperands.Part F128)
 
@@ -329,7 +329,7 @@ def joinTerms {logT : ℕ} (joined : Joined bundle logT) : List (JoinTerm bundle
 
 /-- **The joined input claim**: the sum of the parts' residual shares. Rust gives the whole trace
 residual to one part and zero to the others.
-`crates/binary-jolt-verifier/src/verifier/bigint.rs::JoinedCycle`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::claim` -/
 def claimValue {logT : ℕ} (joined : Joined bundle logT) : F128 :=
   (joined.map fun pair => pair.2.residual).sum
@@ -375,7 +375,7 @@ def terminalFrom {logT : ℕ} (native : List F128) : Joined bundle logT → List
 
 /-- **The joined member**: the join polynomial, the providers' outputs, and the terminal that
 reads the native openings of the host and the member's own outputs.
-`crates/binary-jolt-verifier/src/verifier/bigint.rs::JoinedCycle` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Member::terminal` -/
 def joinMember {logT : ℕ} (joined : Joined bundle logT) :
     Hosted.HostedMember bundle (joinShape joined) where
   summand := joinPolynomial logT joined
@@ -665,8 +665,8 @@ store reads $\mathrm{Rd}$ before the cycle. A load reads $\mathrm{Rd}$ before th
 native increment, which an occupied load opens just before the last three cells KeyKind, Branch
 and ShouldBranch. Its position from the end does not depend on whether Advice is opened, so the
 host's own cells fix it.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim`,
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read_native` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value`,
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 def crossingSource (native : List F128) (isLoad : Bool) : F128 :=
   if isLoad then native.getD 2 0 + native.getD (native.length - 4) 0
   else native.getD 2 0
@@ -720,7 +720,7 @@ def joinProviders : List (Provider bundle logT) :=
   r.integer.toList ++ r.products ++ r.bigint.toList ++ r.scalar.toList
 
 /-- Whether some provider joins: without one Rust hosts no joined member.
-`crates/binary-jolt-verifier/src/verifier/bigint.rs::JoinedCycle::new` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::GatherReads::widths` -/
 def joins : Bool :=
   !r.joinProviders.isEmpty
 

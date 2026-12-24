@@ -73,7 +73,7 @@ RV64I_Zicclsm and RV64IM_Zicclsm. Their configuration masks are 0 to 3.
   `crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`). At the end of
   the cycle batch the prover sends the values of these weights, mapped to cycles, at
   the batch's final point
-  (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather`).
+  (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`).
 - The **family member** of the cycle reduction is the hosted claim for the record
   families. In scope the ledger runs it when the M table is reserved or a crossing
   family is occupied (`familyReduction` in
@@ -781,7 +781,7 @@ records a deferred residual, and absorbs the outputs next in both cases
   cells, then one weight per occupied family. Product and big-integer fields would
   come before the crossing gather fields. Neither occurs in scope
   (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
-  `crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleOutputs::read_straddle`).
+  `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_straddle`).
 - It checks the outputs against the terminal claim and then absorbs them. With a
   gather, it then checks that the gather's endpoint equals the cycle point r₃, the
   branch point that the later batches read. On a mismatch it rejects

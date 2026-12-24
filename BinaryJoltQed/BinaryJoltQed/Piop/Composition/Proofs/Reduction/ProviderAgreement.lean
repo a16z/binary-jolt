@@ -102,7 +102,7 @@ private theorem load_cell {advice load store : Bool} (v : CycleValues advice loa
 The scalar read plan has no trailing columns, so the provider uses the native
 increment for the load.
 `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::straddle`,
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 private theorem scalar_term (lo st : Option (Join.CrossingGather B))
     (data : B.Data) (b : Fin 6 → F128) (x : Fin logT → F128) (native : List F128) :
     let provider := Join.crossingProvider (logT := logT) lo st

@@ -335,7 +335,7 @@ mod tests {
         );
         let bound = check_coverage(
             placement,
-            &[F128::zero()],
+            (&[F128::zero()], &[F128::zero()]),
             (&advice_values(F128::zero()), None),
             &mut transcript,
         )
