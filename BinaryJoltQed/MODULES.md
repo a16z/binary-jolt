@@ -97,7 +97,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Full/Defs/Index.lean`](BinaryJoltQed/Spec/Full/Defs/Index.lean) | The index of a full statement | hand-written |
 | [`Spec/Full/Defs/Placement.lean`](BinaryJoltQed/Spec/Full/Defs/Placement.lean) | Epoch-5 placement, the joint plan and the budget | hand-written |
 | [`Spec/Full/Defs/Placement/Epoch1.lean`](BinaryJoltQed/Spec/Full/Defs/Placement/Epoch1.lean) | Epoch-1 placement geometry | hand-written |
+| [`Spec/Full/Defs/Placement/PlannedWork.lean`](BinaryJoltQed/Spec/Full/Defs/Placement/PlannedWork.lean) | The work figures that the planner records for a joint plan | hand-written |
 | [`Spec/Full/Defs/Placement/RecordCells.lean`](BinaryJoltQed/Spec/Full/Defs/Placement/RecordCells.lean) | The cells of the Keccak and Xbigint records | hand-written |
+| [`Spec/Full/Defs/Placement/SamplerWork.lean`](BinaryJoltQed/Spec/Full/Defs/Placement/SamplerWork.lean) | The prime sampler's work meter, read from the joint plan | hand-written |
 | [`Spec/Full/Defs/Registration.lean`](BinaryJoltQed/Spec/Full/Defs/Registration.lean) | Epoch-5 registrations | hand-written |
 | [`Spec/Full/Defs/Registration/Epoch1.lean`](BinaryJoltQed/Spec/Full/Defs/Registration/Epoch1.lean) | Epoch-1 record classes, descriptor keys and registrations | hand-written |
 | [`Spec/Full/Epoch1/Admission.lean`](BinaryJoltQed/Spec/Full/Epoch1/Admission.lean) | Header admission of a full epoch-1 shape | hand-written |

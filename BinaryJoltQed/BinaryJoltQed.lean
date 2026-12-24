@@ -2236,7 +2236,9 @@ import BinaryJoltQed.Spec.Defs.Relation
 import BinaryJoltQed.Spec.Full.Defs.Header
 import BinaryJoltQed.Spec.Full.Defs.Index
 import BinaryJoltQed.Spec.Full.Defs.Placement.Epoch1
+import BinaryJoltQed.Spec.Full.Defs.Placement.PlannedWork
 import BinaryJoltQed.Spec.Full.Defs.Placement.RecordCells
+import BinaryJoltQed.Spec.Full.Defs.Placement.SamplerWork
 import BinaryJoltQed.Spec.Full.Defs.Placement
 import BinaryJoltQed.Spec.Full.Defs.Registration.Epoch1
 import BinaryJoltQed.Spec.Full.Defs.Registration
