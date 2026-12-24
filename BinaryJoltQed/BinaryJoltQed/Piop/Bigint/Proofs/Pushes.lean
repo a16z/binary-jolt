@@ -15,7 +15,8 @@ record's cycle: the digit product of a live record is then the equality weight o
 the registered weights vanish on the dead records.
 
 Rust compares the two through one value: the cycle stage sends the pushed weights
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member`),
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::outputs`), its gather reads them
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`),
 and the record phase takes the same values as the pushes of each record member's input
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`).
 
@@ -135,7 +136,7 @@ true value $\gamma_A \sum_i \omega_A(i, r_{\mathrm{bit}}) \prod_u D_u(i)$ is
 Why each premise: `hValid` says every live record points inside the trace, as Rust's record
 shape asks (`crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordShape::new`).
 `hNames` says the committed pointer is one-hot and names each live record's cycle.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem trueAdvice_eq_pushedAt (data : O.Data) (cycle : Fin k.reduction.logT → F128)
     (bitPoint : Fin wordBits → F128)
@@ -155,7 +156,7 @@ theorem trueAdvice_eq_pushedAt (data : O.Data) (cycle : Fin k.reduction.logT →
 
 /-- **The true `Imm` push is the cycle side's `Imm` pushed weight**, under the premises of
 `trueAdvice_eq_pushedAt`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem trueImm_eq_pushedAt (data : O.Data) (cycle : Fin k.reduction.logT → F128)
     (bitPoint : Fin wordBits → F128)

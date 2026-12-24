@@ -75,7 +75,7 @@ def gfRoleSource : GfSource → Bool
 column of its word. The `ADVICE` selector is a scalar source, so its column is the selector at
 every word bit.
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::shape`,
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 def gfCycleColumn (s : GfSources) : GfSource → ℕ → F128
   | .advice => scalarColumn s.advice
   | src => bitColumn (s.read src)

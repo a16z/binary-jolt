@@ -24,8 +24,8 @@ early link modules and a checked early link.
 * `KeccakLinkValues.linkPoint`, `lane`, `weightInputs`, `count` and `linkValue`: the fields of
   the partition's `Spine.KeccakFlagLink`, the router cycle stage's flag link draws `r_link` and
   `lane` and its values `weights`, `count` and `z_link`
-  (`crates/binary-jolt-verifier/src/claims/router_cycle/ports.rs:395`, `FlagLinkDraw`;
-  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/values.rs:14`, `FlagLinkValues`).
+  (`crates/binary-jolt-verifier/src/claims/router_cycle/ports.rs::FlagLinkDraw`;
+  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/values.rs::FlagLinkValues`).
 * `KeccakLinkValues.address`: `Spine.KeccakPartitionLink.address`, which the prover sends with the
   early record proof
   (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortRecordProof`).

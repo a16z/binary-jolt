@@ -48,7 +48,7 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
 7. **Cycle stage.** The link phase draws, per Keccak flag family, its port coefficients and
    then its record point `r_link` (`stages/router/cycles/ports.rs:161`,
    `PortLinks::push_groups`; `r_link` at `:202`). The port inputs are absorbed, and the cycle
-   batch runs. `verifier/lanes.rs:430` (`RouterSession::read_cycles`).
+   batch runs. `verifier/lanes.rs:664` (`RouterSession::read_cycles`).
 
 **Memory.**
 

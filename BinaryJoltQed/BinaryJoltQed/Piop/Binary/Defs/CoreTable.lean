@@ -13,7 +13,7 @@ columns, holds the RV64I trace. This file reads the two things a binary family n
 
 * **The trace sources.** A binary product gathers the words `Rs1Value`, `Rs2Value`,
   `RdPreValue`, `RdOut` and `Imm`, the scalar `ADVICE`, and for Xgf128 the reflected high words.
-  They are the router's cycle values that Rust's `SourceId::native_claim` reads, evaluated on
+  They are the router's cycle values that Rust's `SourceId::native_value` reads, evaluated on
   sheet zero. `Imm` and `ADVICE` are epoch-1 native tables of `Protocol/Tables`. The register
   words read the register state with the high halves of pair writes (`registerRead`,
   `reflectedRead`), which is the native state when no pair write happens. The high increment
@@ -81,7 +81,7 @@ How to read it: `Rs1Value`, `Rs2Value` and `RdPreValue` are the register reads o
 with pair writes (`registerRead`). `RdOut` is `RdPreValue + Inc`, as Rust decomposes it. `Imm`
 is the native table `Imm`. The three high words are the reflected reads (`reflectedRead`). All
 are read on sheet zero.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high`,
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value`,
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::affine` -/
 def wordTable (data : O.Data) (source : SourceId) (i : Fin 64) (j : Fin (2 ^ admitted.logT)) :
     F128 :=
@@ -102,7 +102,7 @@ def wordTable (data : O.Data) (source : SourceId) (i : Fin 64) (j : Fin (2 ^ adm
   | _ => 0
 
 /-- **The `ADVICE` selector at each cycle**: the fetch of the program's advice-row indicator.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high`
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value`
 -/
 def adviceTable (data : O.Data) (j : Fin (2 ^ admitted.logT)) : F128 :=
   Protocol.Tables.fetch admitted.widths (sources.bits data)

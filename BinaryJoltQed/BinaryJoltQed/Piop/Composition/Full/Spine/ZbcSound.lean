@@ -46,14 +46,14 @@ variable {H : Host} (C : CarrylessParts H.toHostObjects)
 /-- **The carry-less product's segments at one shape**, with the facts that lift them to the whole
 verifier. There is one segment per instance, on the carry-less view and digits, with no write
 term: a carry-less record draws only the count coefficient $\beta$, not the high-increment one
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:156`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:157`).
 
 How to read the fields: `start` is any further claim the segment certifies with the relation.
 `outerSound`, `decoded` and `preSound` are the host's facts around the segment. `readsMemory` and
 `hostsPorts` are the unproved checks of the port exit inside the segment
 (`Products.ProductSegment.ReadsMemory`, `Products.ProductSegment.HostsPorts`), and `lifts` is the
 unproved step from the segment to the whole verifier (`Products.ProductSegment.Lifts`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 structure SegmentRoute (s : Shape) where
   /-- The product segment of each instance. -/
   seg : (i : H.Instance s) → ProductSegment (C.view s) (C.digits s) false

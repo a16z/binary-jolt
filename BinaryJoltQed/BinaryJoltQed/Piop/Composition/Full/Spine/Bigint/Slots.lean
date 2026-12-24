@@ -18,7 +18,7 @@ The verifier hands all four to `router.slots` after the binary products' gathers
 Keccak's (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:225-227`,
 `prefix_claims`). One provider of `router.cycles`, the Xbigint cycle member, reads all four: it
 requires one coefficient per gather
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member`). The RAM
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`). The RAM
 gathers push no weight to the cycles; the `Advice` and `Imm` gathers push one weight per class.
 
 The RAM pair is built as Keccak's RAM pair (`Keccak.Link.registerGathers`): Rust's loop over
@@ -41,7 +41,8 @@ the native endpoints at `bigint.rs:365-379` is the same as Keccak's
   statement that the four gathers' residuals close the router's sum.
 * `BigintGathers.provider_fixed`: the provider has the fixed sources of its kind.
 * `BigintGathers.provider_sourcesAgree`: the provider contract on source values.
-* `BigintGathers.provider_terminal`: the provider's terminal is Rust's `cycle_member` terminal.
+* `BigintGathers.provider_terminal`: the provider's terminal is the sum of Rust's `cycle_pairs`
+  products.
 
 The degree bound needs no Xbigint statement: every trace product has degree two in each cycle
 variable (`Router.Cycles.Join.joinSummand_bounded`), which is Rust's `CYCLE_DEGREE`
@@ -117,7 +118,7 @@ theorem traceProducts_gathers :
 
 /-- **The source of each trace product**: `Advice` for the first `n` products, `Imm` for the
 next `n`, for `n` classes.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def termSources (n : ℕ) : List CycleSource :=
   List.replicate n (.native .advice) ++ List.replicate n (.native .imm)
 
@@ -128,7 +129,7 @@ How to read it: its kind is `bigint n` for `n` classes, which fixes the trailing
 increment read, then one coverage count per class. `reads` gives their true values; the record
 phase and the coverage stage check them. Each trace product's source value is its gather's
 source, read from the native openings.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def provider {logT : ℕ} (load store : Bool)
     (reads : O.Data → (Fin wordBits → F128) → (Fin logT → F128) →
       Fin (ProviderKind.bigint g.classes.length).readCount → F128) : Provider O logT where
@@ -150,7 +151,7 @@ def provider {logT : ℕ} (load store : Bool)
 next to each other in slot order.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:225-227`
 (`prefix_claims`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def registrations {logT : ℕ} (load store : Bool)
     (reads : O.Data → (Fin wordBits → F128) → (Fin logT → F128) →
       Fin (ProviderKind.bigint g.classes.length).readCount → F128) :
@@ -261,7 +262,7 @@ theorem provider_products_length {logT : ℕ} (load store : Bool)
 /-- **The provider has the fixed sources of its kind**: the RAM gathers push no weight, the
 `Advice` and `Imm` gathers push one per class, and each trace product's source value is its
 gather's source.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 theorem provider_fixed {logT : ℕ} (load store : Bool)
     (reads : O.Data → (Fin wordBits → F128) → (Fin logT → F128) →
       Fin (ProviderKind.bigint g.classes.length).readCount → F128) :
@@ -298,7 +299,7 @@ there.
 
 How to read it: the two premises are the source connection, which the caller proves from the
 openings, as for the binary products (`Binary.BinaryView.binaryProvider_sourcesAgree`).
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high`
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value`
 -/
 theorem provider_sourcesAgree {logT : ℕ} (load store : Bool)
     (reads : O.Data → (Fin wordBits → F128) → (Fin logT → F128) →
@@ -348,13 +349,13 @@ theorem sum_two_groups (n N : ℕ) (hN : N = n + n) (a b A B : F128) (o src : �
       hsrc (n + i) (by omega)]
     simp only [hNot, ↓reduceIte]
 
-/-- **The provider's terminal is Rust's `cycle_member` terminal.** For the four gather
+/-- **The provider's terminal is the sum of Rust's `cycle_pairs` products.** For the four gather
 coefficients $\alpha_0, \dots, \alpha_3$, the terminal is
 $\alpha_2 (\sum_k P_{A,k})\, A + \alpha_3 (\sum_k P_{I,k})\, I$: the `Advice` group of pushed
 weights times the native `Advice` opening, plus the `Imm` group times the native `Imm` opening.
 The two RAM gathers have empty groups, so their terms `gatherTerm α [] s` vanish. Rust's loop
 takes the `Advice` group as the first `n` pushed weights and the `Imm` group as the next `n`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 theorem provider_terminal {logT : ℕ} (load store : Bool)
     (reads : O.Data → (Fin wordBits → F128) → (Fin logT → F128) →
       Fin (ProviderKind.bigint g.classes.length).readCount → F128)

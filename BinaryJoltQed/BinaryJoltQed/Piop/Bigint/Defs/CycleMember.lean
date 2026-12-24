@@ -20,7 +20,7 @@ class, so `Proofs/CycleMember.lean` can show that both members read the same reg
 Rust items and their Lean names:
 
 * `RegisteredBigint::register`, membership part: `MemberClass`, `adviceGather`, `immGather`.
-* `RegisteredBigint::cycle_member`: `gatherTerm`, `MemberClass.pushedAt`.
+* `RegisteredBigint::cycle_pairs`: `gatherTerm`, `MemberClass.pushedAt`.
 * `RegisteredBigint::prepare`, the record input: `MemberClass.membershipAt`.
 
 ## Main definitions
@@ -117,7 +117,7 @@ the extension of the pushed weight, read first at the word-bit point.
 
 How to read it: this is the term `Join.Provider.honestOutputs` gives a trace product of the
 class. The prover sends it as one entry of `BigintCycleValues::pushed`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def pushedAt (logT : ℕ) (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128)
     (weight : Weight F128) : F128 :=
   multilinearAt cyclePoint (atBit logT bitPoint (k.table.push weight))
@@ -158,8 +158,10 @@ def immGather (classes : List (MemberClass O)) (imm : O.Data → Weight F128) : 
 weights times the source's value at the common point.
 
 How to read it: `pushed` is the gather's group of `BigintCycleValues::pushed`. `source` is the
-native value of the gather's source at the word-bit point and the cycle point.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+native value of the gather's source at the word-bit point and the cycle point. Rust returns the
+term as the pair $(\sum \mathrm{pushed}, \alpha \cdot \mathrm{source})$, and the gather
+member's terminal adds the product of each pair.
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def gatherTerm (alpha : F128) (pushed : List F128) (source : F128) : F128 :=
   alpha * pushed.sum * source
 

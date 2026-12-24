@@ -159,9 +159,9 @@ theorem traceProducts_immGather (classes : List (MemberClass O)) (imm : O.Data �
 /-- **The honest pushed list in Rust's layout**: the `Advice` group, one weight per class, then
 the `Imm` group.
 
-How to read it: `cycle_member` splits this list by gather, one entry per gather weight. The
+How to read it: `cycle_pairs` splits this list by gather, one entry per gather weight. The
 `Advice` and `Imm` gathers hold one weight per class.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def honestPushed (classes : List (MemberClass O)) (logT : ℕ) (bitPoint : Fin wordBits → F128)
     (cyclePoint : Fin logT → F128) : List F128 :=
   classes.map (fun k => k.pushedAt logT bitPoint cyclePoint k.adviceWeight) ++
@@ -185,7 +185,7 @@ theorem honestPushed_imm (classes : List (MemberClass O)) (logT : ℕ)
 
 /-- **The cycle member's `Advice` group is the record members' `Advice` pushes**: the first
 $n$ entries of the honest pushed list.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 theorem honestPushed_take (classes : List (MemberClass O)) (logT : ℕ)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128) :
     (honestPushed classes logT bitPoint cyclePoint).take classes.length =
@@ -194,7 +194,7 @@ theorem honestPushed_take (classes : List (MemberClass O)) (logT : ℕ)
 
 /-- **The cycle member's `Imm` group is the record members' `Imm` pushes**: the entries after
 the first $n$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_member` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 theorem honestPushed_drop (classes : List (MemberClass O)) (logT : ℕ)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128) :
     (honestPushed classes logT bitPoint cyclePoint).drop classes.length =

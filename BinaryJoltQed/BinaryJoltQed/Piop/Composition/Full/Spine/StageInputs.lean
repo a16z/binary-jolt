@@ -14,9 +14,9 @@ the host record that carries it.
 Binary products (Xgf128 and the carry-less product):
 * the table data: the prover's commitment; read at `verifier/memory/stream.rs::verify`, `:223`
   (`finish`); no host record.
-* $r_{\mathrm{bit}}$: `verifier/lanes.rs::RouterSession::read_cycles`, `:443`; read at
+* $r_{\mathrm{bit}}$: `verifier/lanes.rs::RouterSession::read_cycles`, `:689`; read at
   `verifier/memory/stream.rs::verify`, `:150`; `BytecodeDraws.bitPoint`.
-* $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:444`; read at
+* $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:690`; read at
   `verifier/memory/stream.rs::verify`, `:150`; `BytecodeDraws.cyclePoint`.
 * $r_5$: `stages/memory/value/verify.rs::Output::r_5`, `:42`; read at
   `verifier/memory/stream.rs::verify`, `:150`; `BytecodeDraws.writePoint`.
@@ -24,27 +24,28 @@ Binary products (Xgf128 and the carry-less product):
   `verifier/memory/stream.rs::verify`, `:223`; `AddonBytecodeDraws.recordDraw`.
 
 Keccak partitions:
-* $r_{\mathrm{link}}$ and $\alpha_{\mathrm{lane}}$: `stages/router/cycles/verify.rs:374`; read
+* $r_{\mathrm{link}}$ and $\alpha_{\mathrm{lane}}$: `stages/router/cycles/verify.rs:141`; read
   at `statement/keccak.rs:131`; `AddonCycleDraws.keccakFlags`.
-* $z_{\mathrm{link}}$, the weights and the count: `stages/router/cycles/ports/values.rs:14`; read
-  at `statement/keccak.rs:131`; `AddonCycleDraws.keccakFlags`.
+* $z_{\mathrm{link}}$, the weights and the count:
+  `stages/router/cycles/ports/values.rs::FlagLinkValues`; read at `statement/keccak.rs:131`;
+  `AddonCycleDraws.keccakFlags`.
 * the address: sent at `stages/link/keccak/framework.rs:248`; read at `:65`
   (`early_members`); `BytecodeDraws.keccakLinks`.
 * the padding coefficients: `stages/link/keccak/framework.rs:247` (`draw_records`); read at
   `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; `BytecodeDraws.keccakLinks`.
-* $r_3$ and the aux reads: `verifier/lanes.rs::RouterSession::read_cycles`, `:444`; read at
+* $r_3$ and the aux reads: `verifier/lanes.rs::RouterSession::read_cycles`, `:690`; read at
   `stages/link/keccak_port/link.rs:278`; `BytecodeDraws.cyclePoint`.
 * the output count: `stages/link/keccak_port/link.rs:228`; read at
   `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; a function of $\log T$.
 
 Xbigint records:
-* $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:444`; read at
-  `verifier/lanes.rs::RouterSession::read_cycles`, `:456`; `ReduceDraws.cyclePoint`.
-* the class draws: `bitz/bridge/bigint.rs:483`; read at `bitz/bridge/bigint_record.rs:332`;
+* $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:690`; read at
+  `verifier/lanes.rs::RouterSession::read_cycles`, `:702`; `ReduceDraws.cyclePoint`.
+* the class draws: `bitz/bridge/bigint.rs:487`; read at `bitz/bridge/bigint_record.rs:332`;
   `AddonCycleDraws.bigintRecords`.
 * the registration draws: `bitz/bridge/bigint.rs:324` and `:388`; read at
-  `bitz/bridge/bigint.rs:516`; `AddonFrontDraws.bigintRegistration`.
-* the membership tensors: `bitz/bridge/bigint.rs:516`; read at `bitz/bridge/bigint_record.rs:332`;
+  `bitz/bridge/bigint.rs:520`; `AddonFrontDraws.bigintRegistration`.
+* the membership tensors: `bitz/bridge/bigint.rs:520`; read at `bitz/bridge/bigint_record.rs:332`;
   a function of the records.
 
 How to read the list:
@@ -58,7 +59,7 @@ How to read the list:
 * The Keccak aux reads and output count follow from the cycle layout at $\log T$, $r_3$ and the
   padding coefficients. The flag cells and blocks follow from the partition's placement.
 * The Xbigint class draws are the `BigintRecord` phase at the end of `router.cycles`
-  (`verifier/lanes.rs::RouterSession::read_cycles`, `:456`). The registration draws come before
+  (`verifier/lanes.rs::RouterSession::read_cycles`, `:702`). The registration draws come before
   `spartan.outer` (`verifier/commitments/stream.rs::read_body`, `:176`).
 * Each Xbigint membership tensor is a function of the registration draws, the class draws and
   $r_{\mathrm{bit}}$ (`Bigint.RecordReduction.registeredMembership`).

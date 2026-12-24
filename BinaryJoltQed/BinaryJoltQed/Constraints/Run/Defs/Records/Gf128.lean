@@ -104,7 +104,7 @@ def gfSourceOrder : List GfSource :=
 
 /-- The values of the nine sources at one cycle. The honest values come from one step
 (`GfStep.sources`); the relation constrains any values.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 structure GfSources where
   /-- The low word of `rs1` before the cycle. -/
   rs1 : Word
@@ -263,7 +263,7 @@ structure GfSources.ReadsRegisters (s : GfSources) (i : Instr) (regs : Reg → W
 
 /-- The membership sources hold the fields of the bytecode row `row` of the cycle. `advice` is
 the row's `ADVICE` selector, and `imm` its immediate. The gather reads both at the cycle.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 structure GfSources.ReadsRow (s : GfSources) (row : Bytecode.BytecodeRow) : Prop where
   /-- The selector is set exactly on an `ADVICE` row. -/
   advice : s.advice = decide (row.variant = some .ADVICE)

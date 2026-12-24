@@ -66,7 +66,7 @@ def BinaryKind.providerKind : BinaryKind → ProviderKind
 /-- **A gather source as the join's terminal computes it.** A bridge source reads the native
 openings. `RdOut` adds the increment read. The three reflected high words are trailing values.
 A source outside the binary lists maps to `Advice`; no binary product registers one.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 def BinaryKind.cycleSource : SourceId → CycleSource
   | .rs1Value => .native .rs1
   | .rs2Value => .native .rs2
@@ -228,7 +228,7 @@ read, then for Xgf128 the three reflected high words.
 The increment read opens the committed increment columns of the destination. On the trace,
 `RdOut` is `RdPreValue` plus that increment, so its true value is the difference of the two
 sources. Characteristic two makes the difference a sum.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::with_reflected` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 def binaryReads (data : O.Data) (bitPoint : Fin wordBits → F128)
     (cyclePoint : Fin view.logT → F128) : List F128 :=
   let at_ := view.traceAt data bitPoint cyclePoint
@@ -247,7 +247,7 @@ def termSources : List CycleSource :=
 Its source values are the fixed sources of its kind (`Provider.Fixed`): a bridge source from
 the native openings, `RdOut` with the increment read, and the reflected values from the trailing
 values.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::with_reflected` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 def binaryProvider (load store : Bool) (rho tau : Fin view.logRecords → F128)
     (values : Fin 3 → F128) (lambdas : Fin 5 → F128) (pointer : ℕ → ℕ) : Provider O view.logT where
   kind := view.kind.providerKind

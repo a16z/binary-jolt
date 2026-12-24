@@ -197,7 +197,7 @@ columns are those of the step's record and sources.
 
 Why it is here: it shows that the premise of `residual_eq_zero_iff_gfProductHolds` holds on
 honest rows, where `ADVICE` is a scalar one at every word bit.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 theorem GfColumns.of_honest (data : O.Data) (record : ℕ) (st : GfStep) (c : Fin 3)
     (hClass : view.classOf record = some c) (hOp : gfOp c = st.instr.op)
     (hSources : ∀ src, view.source data (gfSourceId src) (view.pointer data record) =

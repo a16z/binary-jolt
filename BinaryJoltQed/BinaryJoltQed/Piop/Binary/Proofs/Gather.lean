@@ -179,7 +179,7 @@ theorem cycleSource_value (load store : Bool) (data : O.Data) (bitPoint : Fin wo
 
 /-- **The provider has the fixed sources of its kind**: each gather pushes one trace product,
 and each product's source value is its gather's fixed source.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::with_reflected` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 theorem binaryProvider_fixed (load store : Bool) (rho tau : Fin view.logRecords → F128)
     (values : Fin 3 → F128) (lambdas : Fin 5 → F128) (pointer : ℕ → ℕ) :
     (view.binaryProvider load store rho tau values lambdas pointer).Fixed load store := by
@@ -201,7 +201,7 @@ openings that a binary product uses from that list, in the straddle layout `load
 `RdOut` and the reflected words come from the true trailing values (`binaryReads`). The premise
 is the source connection: the caller proves it from the openings. For `Advice` it needs the
 native scalar to agree at every word-bit point, since the table is constant in the bit.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim_with_high` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 theorem binaryProvider_sourcesAgree (load store : Bool) (rho tau : Fin view.logRecords → F128)
     (values : Fin 3 → F128) (lambdas : Fin 5 → F128) (pointer : ℕ → ℕ) (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin view.logT → F128) (native : List F128)
