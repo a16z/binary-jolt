@@ -640,6 +640,8 @@ import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
 import BinaryJoltQed.Piop.Composition.Full.Defs.WitnessOracle
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Frame
 import BinaryJoltQed.Piop.Composition.Full.Embedding.HonestInput
+import BinaryJoltQed.Piop.Composition.Full.Embedding.Projection
+import BinaryJoltQed.Piop.Composition.Full.Embedding.ProjectionRelation
 import BinaryJoltQed.Piop.Composition.Full.Embedding.Relation
 import BinaryJoltQed.Piop.Composition.Full.Headline
 import BinaryJoltQed.Piop.Composition.Full.HeadlineCorollaries
