@@ -14,7 +14,7 @@ rows would move ahead of that stage's rows. It makes no draw in Rust, so it has 
 
 This file proves that the two groupings give the same ledger (`flatten_anchoredRows`). A layout
 whose rows are the anchored rows then prices the full wire (`LedgerLayout.fullWire_pricedBy`).
-That is the premise `priced` of `Host.scheduled`, from which the host reads every error.
+That is the pricing that the path bound asks of the full wire at the unit span.
 
 ## Main definitions
 
@@ -94,8 +94,9 @@ theorem flatMap_stageRows (segs : Stage → List (List Ledger.Full.Event × Orac
   rw [stages, Stage.all_eq_body, List.flatMap_append, List.flatMap_congr body, List.flatMap_assoc]
   simp [stageRows]
 
-/-- **A layout with anchored rows prices the full wire.** This is the premise `priced` of
-`Host.scheduled` at the shape `s`, so the host reads every error from the layout's ledger.
+/-- **A layout with anchored rows prices the full wire.** This is the pricing of the full wire at
+the shape `s` that the path bound asks at the unit span, so each error is read from the layout's
+ledger.
 
 * `wire`, `exact` and `close` are those of `fullWire_pricedBy`: each body stage's wire is its
   segments, each segment is exactly priced by its rows, and `tail` prices the closing script.
