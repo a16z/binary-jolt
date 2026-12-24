@@ -749,6 +749,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterFront
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterPricing
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Affine
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Closing
+import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.ClosingBlock
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Draw
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Later
 import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Product
@@ -1279,6 +1280,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StopPrices
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StoreEndpoints
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StoreTensorPadding
+import BinaryJoltQed.Piop.Composition.Proofs.Reduction.StraddleShare
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.TailBudget
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.TailShape
 import BinaryJoltQed.Piop.Composition.Proofs.Reduction.Tensors

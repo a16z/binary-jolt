@@ -782,6 +782,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/OuterPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/OuterPricing.lean) | Exact pricing of Spartan's outer Sum-check | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Affine.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Affine.lean) | The affine peel bound | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Closing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Closing.lean) | The closing gather's coefficients at the state after registration | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Peel/ClosingBlock.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/ClosingBlock.lean) | The closing block from the registered split | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Draw.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Draw.lean) | The coefficient draw of a gather that does not close the slot inputs | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Later.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Later.lean) | The later providers' registration stages at their own ledger rows | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Product.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Product.lean) | The peel step of a binary product that does not close the slot inputs | hand-written |
@@ -1311,6 +1312,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Reduction/StopPrices.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/StopPrices.lean) | Prices at rejected crossing replies | hand-written |
 | [`Piop/Composition/Proofs/Reduction/StoreEndpoints.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/StoreEndpoints.lean) | Memory endpoints from the crossing member equations | hand-written |
 | [`Piop/Composition/Proofs/Reduction/StoreTensorPadding.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/StoreTensorPadding.lean) | The store increment on the live prefix | hand-written |
+| [`Piop/Composition/Proofs/Reduction/StraddleShare.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/StraddleShare.lean) | A crossing family's share of the registered sum | hand-written |
 | [`Piop/Composition/Proofs/Reduction/TailBudget.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/TailBudget.lean) | The compressed public budget from memory to the original opening | hand-written |
 | [`Piop/Composition/Proofs/Reduction/TailShape.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/TailShape.lean) | The schedule after slots without an integer reservation | hand-written |
 | [`Piop/Composition/Proofs/Reduction/Tensors.lean`](BinaryJoltQed/Piop/Composition/Proofs/Reduction/Tensors.lean) | Crossing claims as cycle-reduction tensors | hand-written |
