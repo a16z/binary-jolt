@@ -122,8 +122,10 @@ theorem checked_cycle_failure (dims : CycleDimensions host shape) (x : host.Stat
   exact van y claims allLate
 
 /-- **The cycle batch and the crossing weights reject a failed indicator.** The initial
-assertion is false. The run accepts with late equations that hold (`LateFor`) with probability
-at most the per-round error. This is `Native.bad_cycle_run` for any cycle source.
+assertion is false, so the run accepts with late equations that hold (`LateFor`) only after a
+bad challenge. Each challenge of the run is bad with probability at most its round error; this
+is a bound at each node, not on the overall acceptance. This is `Native.bad_cycle_run` for any
+cycle source.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem bad_cycle_run (dims : CycleDimensions host shape) (stmt : host.Statement)
     (d : o.bundle.Data) (bad : ¬ BadCycle.Valid p d) :
