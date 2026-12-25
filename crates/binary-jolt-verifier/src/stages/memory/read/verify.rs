@@ -18,7 +18,7 @@ use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{
     register_read_coefficients, GroupKind, PhaseGroups, PhaseSite, StreamPhases, VectorChallenges,
 };
-use crate::domain::{affine, affine_with, cell, clear, terminal, Factor, StageDomain, Sum};
+use crate::domain::{affine, affine_with, cell, terminal, Factor, StageDomain, Sum};
 use crate::ids::{
     ChallengeId, DerivedId, FamilyExpr, OpeningId, ReadCheckingDerived, RelationId,
     VirtualPolynomial,
@@ -123,7 +123,7 @@ pub struct Inputs {
 pub fn finish_read<const INSTALL_MEMORY: bool, T: FieldTranscript<F128>>(
     checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
     batch: &mut MemoryReadBatchSumchecks<F128>,
-    memory: Option<RamMemoryRead<F128>>,
+    memory: Option<RamMemoryRead<F128, impl Into<Option<F128>>>>,
     transcript: &mut T,
     vectors: &mut impl VectorChallenges<T>,
 ) -> Result<(MemoryReadBatchChallenges<F128>, RamProtection), BinaryJoltVerifierError> {
@@ -158,7 +158,7 @@ impl RamProtection {
     fn draw<const INSTALL_MEMORY: bool, T: FieldTranscript<F128>>(
         checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
         read: &mut RamReadChecking<F128>,
-        memory_read: Option<RamMemoryRead<F128>>,
+        memory_read: Option<RamMemoryRead<F128, impl Into<Option<F128>>>>,
         transcript: &mut T,
         vectors: &mut impl VectorChallenges<T>,
     ) -> Result<Self, BinaryJoltVerifierError> {
@@ -393,9 +393,11 @@ pub fn verify_stream<
         &mut channel.stream,
         &mut channel.transcript,
         |transcript, vectors| {
-            let memory = (router_slots.memory.clone())
-                .map(|memory| clear(memory, "memory port target"))
-                .transpose()?;
+            let memory = (router_slots.memory.as_ref()).map(|_| RamMemoryRead {
+                fold: F128::zero(),
+                target: None,
+                words: Vec::new(),
+            });
             finish_read::<true, _>(checked, &mut batch, memory, transcript, vectors)
         },
     )?;
@@ -500,7 +502,7 @@ impl ReadInputs {
         Self {
             registers: claims.registers_read_checking.clone(),
             ram_read_value: claims.ram_read_checking.ram_read_value,
-            c_mem: memory.map(|memory| memory.target),
+            c_mem: memory.and_then(|memory| memory.target),
         }
     }
 }

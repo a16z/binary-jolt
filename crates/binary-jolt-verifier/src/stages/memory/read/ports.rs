@@ -257,14 +257,16 @@ pub struct RamReadPorts<F> {
     /// The address separation point, drawn only for a protected writer.
     pub q: Option<Vec<F>>,
     /// The bridge's `c_mem`, present exactly when a family reads virtually.
-    pub memory: Option<RamMemoryRead<F>>,
+    /// Only the prover's relation holds its target; a verifier takes the
+    /// target as a private input cell.
+    pub memory: Option<RamMemoryRead<F, Option<F>>>,
 }
 
 /// `c_mem` as one read target with its fold `γ_mem`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RamMemoryRead<F> {
+pub struct RamMemoryRead<F, T = F> {
     pub fold: F,
-    pub target: F,
+    pub target: T,
     /// The prover's weight `α_src ω_{c,π·n+ℓ}(i, r_bit)` of each virtual
     /// word; the verifier leaves it empty.
     pub words: Vec<RamMemoryWord<F>>,
@@ -307,11 +309,12 @@ impl<F: JoltField> RamReadPorts<F> {
         }
     }
 
-    /// The bridge batches the virtual reads in `c_mem` before the RAM fold.
-    pub fn targets(&self) -> F {
-        self.memory
-            .as_ref()
-            .map_or(F::zero(), |memory| memory.fold * memory.target)
+    /// The bridge batches the virtual reads in `c_mem` before the RAM fold;
+    /// `None` when the relation holds no target.
+    pub fn targets(&self) -> Option<F> {
+        (self.memory.as_ref()).map_or(Some(F::zero()), |memory| {
+            memory.target.map(|target| memory.fold * target)
+        })
     }
 
     /// `γ eq(q, a_ram) C̃(a_ram)` for the protected writes.
@@ -349,9 +352,9 @@ impl RamReadPorts<F128> {
 
     /// Takes the bridge's sent `c_mem`, which a plan with a virtual reader
     /// requires and any other plan rejects.
-    pub fn read_memory(
+    pub fn read_memory<T: Into<Option<F128>>>(
         &mut self,
-        memory: Option<RamMemoryRead<F128>>,
+        memory: Option<RamMemoryRead<F128, T>>,
     ) -> Result<(), VerifierError> {
         if memory.is_some()
             != self
@@ -365,7 +368,11 @@ impl RamReadPorts<F128> {
                 reason: "c_mem is sent exactly when a port family reads virtually".to_owned(),
             });
         }
-        self.memory = memory;
+        self.memory = memory.map(|memory| RamMemoryRead {
+            fold: memory.fold,
+            target: memory.target.into(),
+            words: memory.words,
+        });
         Ok(())
     }
 }
@@ -437,8 +444,8 @@ mod tests {
             words: Vec::new(),
         };
         assert!(native.read_memory(Some(memory.clone())).is_err());
-        native.read_memory(None).unwrap();
-        assert_eq!(native.targets(), F128::zero());
+        native.read_memory(None::<RamMemoryRead<F128>>).unwrap();
+        assert_eq!(native.targets(), Some(F128::zero()));
 
         let configuration = Configuration::RV64I
             .with(Addon::Xbigint)
@@ -454,10 +461,10 @@ mod tests {
             .unwrap();
         assert_eq!(plan.fields(true).ra(), 4);
         let mut mixed = RamReadPorts::new(plan);
-        assert!(mixed.read_memory(None).is_err());
+        assert!(mixed.read_memory(None::<RamMemoryRead<F128>>).is_err());
         let expected = memory.fold * memory.target;
         mixed.read_memory(Some(memory)).unwrap();
-        assert_eq!(mixed.targets(), expected);
+        assert_eq!(mixed.targets(), Some(expected));
     }
 
     // keep: (b) cloning the RAM port plan shares its padded port table instead of copying the rows
