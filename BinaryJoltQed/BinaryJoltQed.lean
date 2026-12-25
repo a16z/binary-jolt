@@ -2278,8 +2278,8 @@ import BinaryJoltQed.Piop.SpartanOuter.Summand
 import BinaryJoltQed.Piop.Stages.Batch
 import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.BatchSide
-import BinaryJoltQed.Piop.Stages.CycleBatch
-import BinaryJoltQed.Piop.Stages.Cycles
+import BinaryJoltQed.Piop.Stages.Cycles.Reduce
+import BinaryJoltQed.Piop.Stages.Cycles.ReduceCert
 import BinaryJoltQed.Piop.Stages.Examples.BatchWithSide
 import BinaryJoltQed.Piop.Stages.Examples.DrawThenSumcheck
 import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval

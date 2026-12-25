@@ -2310,8 +2310,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Batch.lean`](BinaryJoltQed/Piop/Stages/Batch.lean) | One batch of Sum-checks as a stage | hand-written |
 | [`Piop/Stages/BatchCert.lean`](BinaryJoltQed/Piop/Stages/BatchCert.lean) | A batch of Sum-checks is certified | hand-written |
 | [`Piop/Stages/BatchSide.lean`](BinaryJoltQed/Piop/Stages/BatchSide.lean) | A side family on a batch: an identity reduced to the batch point | hand-written |
-| [`Piop/Stages/CycleBatch.lean`](BinaryJoltQed/Piop/Stages/CycleBatch.lean) | The members of the final cycle reduction's batch | hand-written |
-| [`Piop/Stages/Cycles.lean`](BinaryJoltQed/Piop/Stages/Cycles.lean) | The final cycle reduction as a stage | hand-written |
+| [`Piop/Stages/Cycles/Reduce.lean`](BinaryJoltQed/Piop/Stages/Cycles/Reduce.lean) | The final cycle reduction `reduce.cycles` as a draw and a batch | hand-written |
+| [`Piop/Stages/Cycles/ReduceCert.lean`](BinaryJoltQed/Piop/Stages/Cycles/ReduceCert.lean) | `reduce.cycles` is certified | hand-written |
 | [`Piop/Stages/Examples/BatchWithSide.lean`](BinaryJoltQed/Piop/Stages/Examples/BatchWithSide.lean) | Example: a batch that also reduces a polynomial identity to its point | hand-written |
 | [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |

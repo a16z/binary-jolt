@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Sumcheck
-import BinaryJoltQed.Piop.Stages.Cycles
+import BinaryJoltQed.Piop.Stages.Cycles.ReduceCert
 
 /-!
 # Example: a Sum-check, then the final cycle reduction
@@ -10,7 +10,7 @@ before the final cycle reduction. It shows a block whose second stage reads clai
 stage does not touch, so that the block keeps them in scope while the first stage runs. The two
 stages run over one committed trace table. The input holds two groups of claims: a sum claim
 `∑_{x ∈ {0,1}ⁿ} f(x) = v` about a polynomial `f` of the committed data, and the input claims of
-the final cycle reduction (`Stages/Cycles.lean`, whose notation this file uses).
+the final cycle reduction (`Stages/Cycles/Reduce.lean`, whose notation this file uses).
 
 1. `sumcheck`: the Sum-check reduces the sum claim to the evaluation claim `f(r) = v'`.
 2. `cycleReduction`: the final cycle reduction reduces its input claims to the column values
@@ -43,9 +43,9 @@ output of the protocol.
 * `sumcheckThenCycles_eq_bind`: the block is the Sum-check bound to the cycle reduction, by
   `rfl`.
 * `eval_sumcheckThenCycles`: the verifier makes the Sum-check's checks, then the cycle
-  reduction's (`sumcheckChecks ++ cycleReductionChecks`), and outputs both stages' outputs.
+  reduction's (`eval_cycleReduction`), and outputs both stages' outputs.
 * `sumcheckThenCycles_cert`: the protocol is perfectly complete and round-by-round sound, with
-  total error at most `n · b / |F| + (2 + logT · D) / 2¹²⁸`.
+  total error at most `n · b / |F| + (2 + logT · D) / |F|`.
 
 ## Implementation notes
 
@@ -58,8 +58,8 @@ its own.
 
 * `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (lines 29-43), the
   Sum-check rounds.
-* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` (the final
-  cycle reduction).
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_in` (lines 371-391),
+  the final cycle reduction.
 -/
 
 noncomputable section
@@ -109,15 +109,15 @@ abbrev sumcheckThenCyclesSpec : OracleProtocolSpec :=
   (sumcheck f b).spec.append fun _ => (cycleReduction view shape).specThenOutput
 
 /-- **The transcript of the protocol**: the Sum-check's transcript `tr₁`, then the cycle
-reduction's member coefficients `θ`, batching coefficients `β`, rounds `tr₂`, column values `C`
-and members' output claims `M`. -/
+reduction's member coefficients `θ`, batching coefficients `β`, rounds `tr₂` and column values
+`C`. -/
 def sumcheckThenCyclesTranscript (tr₁ : OracleTranscript (sumcheck f b).spec)
-    (θ : CycleCoefficients shape) (β : CycleBatchingCoeffs view shape)
-    (tr₂ : CycleRoundsTranscript view shape) (C : Fin view.traceColumns → F128)
-    (M : CycleMemberOutputs view shape) :
+    (θ : CycleCoefficients shape) (β : CycleBatchMember shape.familyCount.isSome → F128)
+    (tr₂ : OracleTranscript (cycleBatch view shape).roundsSpec)
+    (C : Fin view.traceColumns → F128) :
     OracleTranscript (sumcheckThenCyclesSpec f b view shape) :=
   Generic.Transcript.append _ (fun _ => _) tr₁
-    (Generic.Transcript.append _ (fun _ => _) (cycleTranscript view shape θ β tr₂ C M) ⟨⟩)
+    (Generic.Transcript.append _ (fun _ => _) (cycleTranscript view shape θ β tr₂ C) ⟨⟩)
 
 /-- **The protocol**: the Sum-check reduces the sum claim to an evaluation claim, then the final
 cycle reduction reduces its input claims to the column values at `r₆`. -/
@@ -137,23 +137,23 @@ theorem sumcheckThenCycles_eq_bind :
   rfl
 
 /-- **The verifier's checks**, in transcript order. On the Sum-check's transcript `tr₁`, then the
-cycle reduction's member coefficients `θ`, batching coefficients `β`, rounds `tr₂`, column values
-`C` and members' output claims `M`, the verifier makes the Sum-check's checks
-(`sumcheckChecks`), then the cycle reduction's (`cycleReductionChecks`). It outputs the
-Sum-check's evaluation claim (`sumcheckOutput`) with the cycle reduction's output claims
-(`cycleReductionOutput`), and keeps the committed data. The round checks of the cycle reduction
-hold on every transcript, and for `b ≥ 1` so do those of the first Sum-check
-(`cycleReductionChecks_holds_iff`, `sumcheckChecks_holds`), since the verifier recovers the
-coefficient of `X` from the target; the tests are the evaluation claim and the cycle reduction's
-terminal check. -/
+cycle reduction's member coefficients `θ`, batching coefficients `β`, rounds `tr₂` and column
+values `C`, the verifier makes the Sum-check's checks (`sumcheckChecks`), then the cycle
+reduction's, which `eval_cycleReduction` writes out. It outputs the Sum-check's evaluation claim
+(`sumcheckOutput`) with the cycle reduction's output claims, and keeps the committed data. The
+round checks of both Sum-checks hold on every transcript for `b ≥ 1` (`sumcheckChecks_holds`,
+`roundChecks_decodeRounds`), since the verifier recovers the coefficient of `X` from the target;
+the tests are the evaluation claim and the cycle reduction's terminal check. -/
 theorem eval_sumcheckThenCycles (c : SumAndCycleClaims view shape) (d : O.Data)
     (tr₁ : OracleTranscript (sumcheck f b).spec) (θ : CycleCoefficients shape)
-    (β : CycleBatchingCoeffs view shape) (tr₂ : CycleRoundsTranscript view shape)
-    (C : Fin view.traceColumns → F128) (M : CycleMemberOutputs view shape) :
+    (β : CycleBatchMember shape.familyCount.isSome → F128)
+    (tr₂ : OracleTranscript (cycleBatch view shape).roundsSpec)
+    (C : Fin view.traceColumns → F128) :
     (sumcheckThenCycles f b view shape c).eval d
-        (sumcheckThenCyclesTranscript f b view shape tr₁ θ β tr₂ C M) =
-      (sumcheckChecks n b c.sum tr₁ ++ cycleReductionChecks c.cycles θ β tr₂ C,
-        ⟨sumcheckOutput n b c.sum tr₁, cycleReductionOutput c.cycles θ β tr₂ C⟩, d) := by
+        (sumcheckThenCyclesTranscript f b view shape tr₁ θ β tr₂ C) =
+      let cycles := ((cycleReduction view shape).script c.cycles).eval d
+        (cycleTranscript view shape θ β tr₂ C)
+      (sumcheckChecks n b c.sum tr₁ ++ cycles.1, ⟨sumcheckOutput n b c.sum tr₁, cycles.2.1⟩, d) := by
   rw [sumcheckThenCycles_eq_bind, sumcheckThenCyclesTranscript]
   erw [Choreo.eval_bind, eval_sumcheck]
   dsimp only
@@ -177,15 +177,16 @@ def sumcheckThenCyclesStage :
 variable. From true input claims every honest run accepts with a true evaluation claim and true
 column claims. From false input claims, false either in the sum claim or in a claim of the cycle
 reduction, a run ends with true output claims only through a bad challenge. The errors along a
-run sum to at most `n · b / |F| + (2 + logT · D) / 2¹²⁸`. -/
+run sum to at most `n · b / |F| + (2 + logT · D) / |F|`. -/
 theorem sumcheckThenCycles_cert (pos : 1 ≤ b) (deg : ∀ d i, (f d).degreeOf i ≤ b) :
     (sumcheckThenCyclesStage f b view shape).Cert ∧
       (sumcheckThenCyclesStage f b view shape).errBound =
         n * (((b : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞) +
-          (2 + (admitted.logT : ℝ≥0∞) * (cycleDegree admitted : ℝ≥0∞)) / (2 : ℝ≥0∞) ^ 128 := by
+          (2 + admitted.logT * cycleDegree admitted : ℝ≥0∞) / Fintype.card F128 := by
   have sum := sumcheck_cert f b pos deg
   have cycles := cycleReduction_cert view shape
-  refine ⟨Stage.Cert.of_inputs ?_ ?_ ?_ ?_, rfl⟩
+  refine ⟨Stage.Cert.of_inputs ?_ ?_ ?_ ?_,
+    congrArg ((sumcheck f b).errBound + ·) (cycleReduction_errBound view shape)⟩
   · exact fun c d => eval_bind_keeps (sum.keeps c.sum d) fun _ =>
       eval_bind_keeps (cycles.keeps c.cycles d) fun _ _ => rfl
   · intro c d ⟨sumPre, cyclesPre⟩
