@@ -68,6 +68,7 @@ impl Random {
                     }
                 };
                 WhirLevelProof {
+                    mask: schedule.masked().then(|| self.element()),
                     round_nonces: level
                         .fold_grind_bits
                         .iter()
@@ -370,6 +371,51 @@ fn borrowed_opening_prefix_excludes_trailing_bytes() {
     assert_eq!(span.as_bytes(), &bytes[..end]);
     assert!(WhirOpeningProof::first_pass(&bytes, &schedule).is_none());
     assert!(WhirOpeningSpan::read_prefix(&bytes[..end - 1], &schedule).is_none());
+}
+
+// keep: (e) a private level's mask claim precedes its batch nonce on the
+// wire, which rejects its absence, and validation types a missing or
+// spurious claim
+#[test]
+fn private_levels_send_one_mask_claim_each() {
+    let mut random = Random(0x3c6e_f372_fe94_f82b);
+    let geometry = BitsGeometry { log_rows: 11 };
+    let levels = [(5, 7, 8), (3, 4, 7)].map(|(k, c, d)| (k, c, d, Queries::Count(4), None));
+    let clear = Schedule::from_levels(geometry, &levels)
+        .unwrap()
+        .with_johnson_level(0)
+        .unwrap()
+        .with_johnson_level(1)
+        .unwrap();
+    let private = clear.clone().with_private_lanes(0).unwrap();
+    let proof = random.proof(&private);
+    let mut bytes = Vec::new();
+    proof.write_for_schedule(&mut bytes, &private).unwrap();
+    assert_eq!(
+        WhirOpeningProof::read_with_schedule(&bytes, &private),
+        Some(proof.clone())
+    );
+    let mut cleared = proof.clone();
+    for level in &mut cleared.levels {
+        level.mask = None;
+    }
+    let mut short = Vec::new();
+    cleared.write_for_schedule(&mut short, &clear).unwrap();
+    assert_eq!(short.len() + 2 * 16, bytes.len());
+    assert!(WhirOpeningProof::first_pass(&short, &private).is_none());
+    assert!(WhirOpeningProof::first_pass(&bytes, &clear).is_none());
+    let count = |level, expected, actual| {
+        Err(WhirError::CountMismatch {
+            level,
+            part: WhirPart::LaneValues,
+            expected,
+            actual,
+        })
+    };
+    let mut missing = proof.clone();
+    missing.levels[1].mask = None;
+    assert_eq!(missing.validate(&private), count(1, 1, 0));
+    assert_eq!(proof.validate(&clear), count(0, 0, 1));
 }
 
 // keep: (e) Oversized wire lengths fail before allocation

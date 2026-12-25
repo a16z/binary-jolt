@@ -20,6 +20,7 @@ use super::fold::FoldForm;
 use super::join::JoinContext;
 use super::join_schedule::Selection;
 use super::lanes::{LaneDimensions, Lanes, SamplePrefix};
+use super::mask::MaskWeight;
 use crate::commitment::{BitsGeometry, StaticGeometry};
 use crate::grinding::{policy::DEFAULT_MAX_BITS, GrindBits};
 use jolt_field::{CanonicalBytes, F128};
@@ -799,6 +800,18 @@ impl Schedule {
             Lanes::Shifted => Ok(None),
             Lanes::Private { carry } => LaneDimensions::private(&self.levels, carry).map(Some),
         }
+    }
+
+    /// Each level's mask weight, empty unless the lanes are private.
+    pub fn mask_weights(&self) -> Result<Vec<MaskWeight>, WhirError> {
+        Ok(self.private_lanes()?.map_or_else(Vec::new, |lanes| {
+            lanes.iter().map(|lanes| *lanes.mask()).collect()
+        }))
+    }
+
+    /// Whether every level sends a mask claim: the lanes are private.
+    pub fn masked(&self) -> bool {
+        matches!(self.lanes, Lanes::Private { .. })
     }
 
     /// The layout checks of a private schedule ([`Self::private_lanes`]).

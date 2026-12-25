@@ -24,6 +24,10 @@ impl<'a> OpeningReader<'a> {
         let _ = messages
             .optional_nonce(schedule.parameters().bridge_grind_bits)
             .ok_or(MALFORMED)?;
+        // The entry has read level 0's mask claim.
+        if schedule.masked() {
+            let _ = messages.element().ok_or(MALFORMED)?;
+        }
         Ok(Self { messages, hints })
     }
 
@@ -36,10 +40,15 @@ impl<'a> OpeningReader<'a> {
         transcript: &mut T,
     ) -> Result<(), WhirError> {
         let reader = &mut self.messages;
+        let mask = if walk.pending.is_some() && schedule.masked() {
+            Some(reader.element().ok_or(MALFORMED)?)
+        } else {
+            None
+        };
         let batch_nonce = reader
             .optional_nonce(batch_bits(schedule, i))
             .ok_or(MALFORMED)?;
-        walk.enter(transcript, schedule, i, batch_nonce.value())?;
+        walk.enter(transcript, schedule, i, mask, batch_nonce.value())?;
         walk.fold_read(transcript, level, i, |bits| {
             Ok((
                 reader.record(level.kind.fold_form()).ok_or(MALFORMED)?,

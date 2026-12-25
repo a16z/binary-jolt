@@ -45,12 +45,14 @@ impl Messages<'_, '_> {
         transcript: &mut T,
     ) -> Result<(), WhirError> {
         if walk.pending.is_some() {
-            walk.enter(
-                transcript,
-                schedule,
-                i,
-                self.nonce(batch_bits(schedule, i))?,
-            )?;
+            let mask = if schedule.masked() {
+                let [claim] = self.input.values::<1>().map_err(WhirError::wire)?;
+                Some(claim)
+            } else {
+                None
+            };
+            let nonce = self.nonce(batch_bits(schedule, i))?;
+            walk.enter(transcript, schedule, i, mask, nonce)?;
         }
         walk.fold_read(transcript, level, i, |bits| {
             self.record(level.kind.fold_form(), bits)

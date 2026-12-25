@@ -292,7 +292,7 @@ impl WhirBits {
         // `α_T` and the trace's `γ_0`, then `α_B` and, with
         // an image face, `α_I` and `λ_S`.
         let alpha_T = draw_element(transcript)?;
-        let trace_entry = Entry::draw(&state, transcript)?;
+        let trace_entry = Entry::draw(&state, transcript, None)?;
         let alpha_B = draw_element(transcript)?;
         let image_bridge = if let Some(slices) = &image_slices {
             let alpha = draw_element(transcript)?;
@@ -301,7 +301,7 @@ impl WhirBits {
         } else {
             None
         };
-        let static_entry = Entry::draw(&static_state.state, transcript)?;
+        let static_entry = Entry::draw(&static_state.state, transcript, None)?;
         let sigma_T = tau(claim.partials, alpha_T);
         let sigma_S = tau(&bytecode_slices, alpha_B)
             + image_bridge.map_or(F128::zero(), |(_, _, value)| value);
@@ -490,7 +490,7 @@ impl WhirBits {
             pads: None,
             context: OracleContext::Geometry(schedule.tail.clone()),
         };
-        let tail = match proof {
+        let mut tail = match proof {
             JoinEvidence::Stream(reader) => {
                 scratch.hints = reader.hints;
                 OpeningBody::streamed(&schedule.tail, &tail_state, reader.input)?
@@ -644,7 +644,7 @@ impl<'a> Source<'a> {
             if let Some(evidence) = proof.prefix.get(i) {
                 walk.owned_level(transcript, self.schedule, level, i, evidence, true, scratch)?;
             } else {
-                walk.enter(transcript, self.schedule, i, proof.batch_nonce)?;
+                walk.enter(transcript, self.schedule, i, None, proof.batch_nonce)?;
                 walk.fold(transcript, level, i, &proof.rounds, &proof.round_nonces)?;
             }
         }

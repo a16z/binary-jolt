@@ -1,5 +1,6 @@
 //! Full-proof adapters for explicitly selected WHIR test schedules.
 
+use super::body::{Entry, Walk};
 use super::{join::CommittedEvidence, WhirBits, WhirStaticState, WhirVerifierState};
 use crate::admission::{wire_bound::BackendWireBound, AdmissionError};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -13,8 +14,10 @@ use crate::{
     },
     whir::{
         error::WhirError,
+        fold::RoundRecord,
         join::{CommittedOpeningProof, JoinContext},
         join_schedule::Selection,
+        mask::level_claim,
         merkle::MerkleScratch,
         params::{ParameterSet, Schedule, TraceContext, TraceOpening},
         wire::{StaticOpeningProof, WhirCommitment, WhirOpeningProof},
@@ -356,4 +359,27 @@ impl<const JOIN: bool, const LOW_GRIND: bool> BitsCommitmentScheme
     ) -> Result<(), WhirError> {
         WhirBits::verify_opening(setup, state, opening, proof, transcript)
     }
+}
+
+/// The claim after level 0's private entry from `sigma` with mask claim
+/// `mask`, then its fold rounds over `records`, which have no grind. Every
+/// opening entrance refuses private lanes, so prover conformance tests
+/// reach the entry here.
+pub fn private_entry_claim<T: FieldTranscript<F128>>(
+    state: &WhirVerifierState,
+    transcript: &mut T,
+    sigma: F128,
+    mask: F128,
+    records: &[RoundRecord],
+) -> Result<F128, WhirError> {
+    let schedule = state.context.schedule();
+    let mask = level_claim(&schedule.mask_weights()?, 0, Some(mask))?;
+    let entry = Entry::draw(state, transcript, mask)?;
+    let mut walk = Walk::new(state, schedule, entry, sigma)?;
+    let level = schedule
+        .levels()
+        .first()
+        .ok_or(WhirError::InvalidSchedule { level: 0 })?;
+    walk.fold(transcript, level, 0, records, &vec![None; records.len()])?;
+    Ok(walk.sigma)
 }

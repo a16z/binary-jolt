@@ -388,6 +388,7 @@ fn read_prefix(
         let nonce = reader.optional_nonce(level.grind_bits)?.value();
         let (leaves, digests) = reader.leaves(level)?;
         prefix.push(WhirLevelProof {
+            mask: None,
             rounds,
             round_nonces,
             batch_nonce,

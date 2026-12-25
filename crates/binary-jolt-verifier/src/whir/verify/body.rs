@@ -7,8 +7,9 @@ use crate::whir::{
     code::Domain,
     fold::LeafFold,
     join_wire::batch_bits,
+    mask::{absorb_claim, draw_nonzero, level_claim, MaskWeight},
     merkle::{DigestLanes, HintScratch, LeafView, MerkleScratch, SiblingView},
-    wire::WhirLevelProof,
+    wire::{Reader, WhirLevelProof},
 };
 use ordered::Messages;
 use stream::OpeningReader;
@@ -18,23 +19,35 @@ pub(super) struct RoundSite {
     pub(super) level: usize,
 }
 
-/// Level 0's entry challenge: `γ_0` over the commit samples.
+/// Level 0's entry: `γ_0` over the commit samples and, at a private level,
+/// `ε·μ` of its mask claim.
 pub(super) struct Entry {
     gamma: OpeningElement,
+    mask: Option<OpeningElement>,
 }
 
 impl Entry {
+    /// Binds a private level's mask claim `μ`, then draws `γ_0` and a nonzero
+    /// `ε` at the entry site, which has no grind.
     pub(super) fn draw<T: FieldTranscript<F128>>(
         state: &WhirVerifierState,
         transcript: &mut T,
+        mask: Option<OpeningElement>,
     ) -> Result<Self, WhirError> {
+        if let Some(claim) = mask {
+            absorb_claim(transcript, claim)?;
+        }
         let gamma = if state.samples.is_empty() {
             OpeningElement::zero()
         } else {
             draw_element(transcript)?
         };
         record!(scalar("whir.gamma", gamma));
-        Ok(Self { gamma })
+        let mask = match mask {
+            Some(claim) => Some(draw_nonzero(transcript)? * claim),
+            None => None,
+        };
+        Ok(Self { gamma, mask })
     }
 }
 
@@ -150,21 +163,34 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
                 .nonce(self.schedule.parameters().bridge_grind_bits)
                 .map_err(WhirError::wire),
             Evidence::Owned(proof) => Ok(proof.bridge_nonce),
-            Evidence::Borrowed(bytes) => {
-                use crate::whir::wire::Reader;
-                Reader::new(bytes)
-                    .optional_nonce(self.schedule.parameters().bridge_grind_bits)
-                    .map(|nonce| nonce.value())
-                    .ok_or(WhirError::JoinFormatMismatch)
-            }
+            Evidence::Borrowed(bytes) => Reader::new(bytes)
+                .optional_nonce(self.schedule.parameters().bridge_grind_bits)
+                .map(|nonce| nonce.value())
+                .ok_or(WhirError::JoinFormatMismatch),
         }
     }
 
+    /// Reads level 0's mask claim when the lanes are private, then draws
+    /// the entry.
     pub(super) fn entry<T: FieldTranscript<F128>>(
-        &self,
+        &mut self,
         transcript: &mut T,
     ) -> Result<Entry, WhirError> {
-        Entry::draw(self.state, transcript)
+        let weights = self.schedule.mask_weights()?;
+        let claim = match &mut self.proof {
+            Evidence::Owned(proof) => proof.levels.first().and_then(|level| level.mask),
+            Evidence::Stream(input) if !weights.is_empty() => {
+                let [claim] = input.values::<1>().map_err(WhirError::wire)?;
+                Some(claim)
+            }
+            Evidence::Borrowed(bytes) if !weights.is_empty() => {
+                let mut reader = Reader::new(bytes);
+                let _ = reader.optional_nonce(self.schedule.parameters().bridge_grind_bits);
+                Some(reader.element().ok_or(WhirError::JoinFormatMismatch)?)
+            }
+            Evidence::Stream(_) | Evidence::Borrowed(_) => None,
+        };
+        Entry::draw(self.state, transcript, level_claim(&weights, 0, claim)?)
     }
 
     /// Walks every level from the first fold of level 0, then checks
@@ -251,12 +277,14 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
 }
 
 /// The running claim of a level walk: `σ`, the fold challenges `q`, every
-/// batch `(λ_i, γ_i, claims)` entered so far, the current root and the
-/// latest level's fold challenges.
+/// batch `(λ_i, γ_i, claims)` entered so far, the levels whose mask claims
+/// entered, the current root and the latest level's fold challenges.
 pub(super) struct Walk {
     pub(super) sigma: OpeningElement,
     pub(super) q: Vec<OpeningElement>,
     batches: Vec<(OpeningElement, OpeningElement, ClaimBatch)>,
+    weights: Vec<MaskWeight>,
+    masked: Vec<usize>,
     pub(super) suite: HashSuite,
     pub(super) root: Digest,
     pub(super) lane_rounds: Vec<FoldChallenges>,
@@ -280,6 +308,8 @@ impl Walk {
             sigma,
             q: try_vec(WhirPart::Rounds, schedule.mu())?,
             batches: try_vec(WhirPart::Levels, schedule.levels().len())?,
+            weights: schedule.mask_weights()?,
+            masked: Vec::new(),
             suite: state.suite,
             root: state.root,
             lane_rounds: Vec::new(),
@@ -302,21 +332,32 @@ impl Walk {
             walk.batches
                 .push((OpeningElement::zero(), entry.gamma, claims));
         }
+        if let Some(term) = entry.mask {
+            walk.sigma += term;
+            walk.masked.push(0);
+        }
         record!(scalar("whir.level0", walk.sigma));
         Ok(walk)
     }
 
-    /// Enters level `i`: the batch site, `λ_i` and `γ_i` of the previous level's deferred claims.
+    /// Enters level `i`: its mask claim `μ_i` at a private level, the batch
+    /// site, `λ_i` and `γ_i` of the previous level's deferred claims, then
+    /// the mask's nonzero `ε_i`.
     pub(super) fn enter<T: FieldTranscript<F128>>(
         &mut self,
         transcript: &mut T,
         schedule: &Schedule,
         i: usize,
+        mask: Option<OpeningElement>,
         nonce: Option<u32>,
     ) -> Result<(), WhirError> {
         let Some(claims) = self.pending.take() else {
             return Ok(());
         };
+        let mask = level_claim(&self.weights, i, mask)?;
+        if let Some(claim) = mask {
+            absorb_claim(transcript, claim)?;
+        }
         check_site(
             transcript,
             batch_bits(schedule, i),
@@ -338,6 +379,10 @@ impl Walk {
         record!(scalar("whir.gamma", gamma));
         self.sigma += claims.combination(lambda, gamma);
         self.batches.push((lambda, gamma, claims));
+        if let Some(claim) = mask {
+            self.sigma += draw_nonzero(transcript)? * claim;
+            self.masked.push(i);
+        }
         Ok(())
     }
 
@@ -432,7 +477,7 @@ impl Walk {
         join_prefix: bool,
         scratch: &mut MerkleScratch,
     ) -> Result<(), WhirError> {
-        self.enter(transcript, schedule, i, evidence.batch_nonce)?;
+        self.enter(transcript, schedule, i, evidence.mask, evidence.batch_nonce)?;
         record!(scalar("whir.batched", self.sigma));
         self.fold(
             transcript,
@@ -564,8 +609,12 @@ impl Walk {
     }
 
     /// `Σ_i` of each entered batch's weight at the suffix of `point` past its
-    /// offset.
+    /// offset. A masked walk's weight is not multilinear, so its close waits
+    /// for the general weights.
     pub(super) fn weight(&self, point: &[OpeningElement]) -> Result<OpeningElement, WhirError> {
+        if let Some(&level) = self.masked.first() {
+            return Err(WhirError::UnsupportedExtras { level });
+        }
         let mut weight = OpeningElement::zero();
         for (lambda, gamma, claims) in &self.batches {
             let suffix = point

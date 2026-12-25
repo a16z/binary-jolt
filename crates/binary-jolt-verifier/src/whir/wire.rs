@@ -4,6 +4,7 @@ use super::field::{pack, OpeningElement};
 use super::{
     error::{checked_product, try_vec, WhirError, WhirPart, WhirPhase},
     fold::{FoldForm, RoundRecord},
+    mask::level_claim,
     merkle::{Digest, DigestLanes, Leaves},
     params::{Level, ParameterSet, Queries, Schedule, TraceContext, TraceOpening},
 };
@@ -61,6 +62,9 @@ impl WhirLevelMessage {
 /// are drawn by the verifier.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WhirLevelProof {
+    /// The mask claim `μ`, present exactly when the lanes are private. It
+    /// precedes the batch nonce.
+    pub mask: Option<OpeningElement>,
     /// One record per fold round, of the level kind's fold form.
     pub rounds: Vec<RoundRecord>,
     pub round_nonces: Vec<Option<u32>>,
@@ -407,7 +411,9 @@ impl WhirOpeningProof {
             0,
             0,
         )?;
+        let weights = schedule.mask_weights()?;
         for (i, (proof, level)) in self.levels.iter().zip(schedule.levels()).enumerate() {
+            let _claim = level_claim(&weights, i, proof.mask)?;
             validate_rounds(level, &proof.rounds)?;
             WhirCommitment::check_length(WhirPart::Nonce, level.k, proof.round_nonces.len())?;
             for (j, (&bits, &nonce)) in level
@@ -516,7 +522,9 @@ impl WhirOpeningProof {
     }
 
     fn scan_body(mut reader: Reader<'_>, schedule: &Schedule) -> Option<usize> {
+        let mask = if schedule.masked() { 16 } else { 0 };
         for (i, level) in schedule.levels().iter().enumerate() {
+            reader.skip(mask)?;
             let batch_bits = i
                 .checked_sub(1)
                 .and_then(|previous| schedule.levels().get(previous))
@@ -576,6 +584,11 @@ impl WhirOpeningProof {
                 .checked_sub(1)
                 .and_then(|previous| schedule.levels().get(previous))
                 .and_then(|level| level.next_batch_grind_bits);
+            let mask = if schedule.masked() {
+                Some(reader.element()?)
+            } else {
+                None
+            };
             let batch_nonce = reader.optional_nonce(batch_bits)?.value();
             let form = level.kind.fold_form();
             let ParsedRounds {
@@ -618,6 +631,7 @@ impl WhirOpeningProof {
                 |lanes| lanes,
             );
             levels.push(WhirLevelProof {
+                mask,
                 rounds,
                 round_nonces,
                 batch_nonce,
@@ -681,6 +695,7 @@ impl WhirOpeningProof {
                 .checked_sub(1)
                 .and_then(|previous| schedule.levels().get(previous))
                 .and_then(|level| level.next_batch_grind_bits);
+            write_elements(out, proof.mask.as_slice());
             write_nonce(out, batch_bits, proof.batch_nonce);
             for ((round, &bits), &nonce) in proof
                 .rounds
@@ -885,7 +900,7 @@ impl<'a> Reader<'a> {
         self.take(32)?.try_into().ok()
     }
 
-    fn element(&mut self) -> Option<OpeningElement> {
+    pub(super) fn element(&mut self) -> Option<OpeningElement> {
         OpeningElement::from_bytes_le_checked(self.take(16)?)
     }
 

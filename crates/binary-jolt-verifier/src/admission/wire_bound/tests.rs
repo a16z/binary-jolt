@@ -251,6 +251,7 @@ pub(crate) fn maximal_opening(schedule: &Schedule, parameters: ParameterSet) -> 
                 }
             };
             WhirLevelProof {
+                mask: None,
                 rounds: vec![zero_record(level.kind.fold_form()); level.k],
                 round_nonces: level.fold_grind_bits.iter().copied().map(nonce).collect(),
                 batch_nonce: nonce(
