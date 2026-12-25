@@ -14,8 +14,9 @@ variable in `F`, is the element by which lane rows combine their blocks (`Encodi
 stage reduces this zero-check to three evaluation claims at one point `(ρ₁, r₁)` with `ρ₁ ∈ F⁶` and
 `r₁ ∈ Fᵗ`, `A(ρ₁, r₁) = az`, `B′(ρ₁, r₁) = bz` and `C″(ρ₁, r₁) = cz`, which `router.slots`,
 `router.cycles` and `reduce.cycles` consume. A table written at a field point stands for its
-multilinear extension there (`twoPartValue`), row part first. The relation that the Sum-check proves
-is, for the drawn point `τ ∈ F^{6+t}`,
+multilinear extension there (`twoPartValue`), row part first. For a point `v`, `v_{a..b}` is its
+coordinates `a` to `b`, and `v_{a..}` its coordinates from `a` on. The relation that the Sum-check
+proves, the Sum-check claim, is, for the drawn point `τ ∈ F^{6+t}`,
 
 `0 = ∑_{y ∈ {0,1}^{6+t}} eq(τ, y) · (A(y) · B′(y) + C″(y))`,
 
@@ -32,10 +33,10 @@ protocol
 ```
 
 * `x` is the empty input claims (`SpartanOuterInput`): the stage reads no earlier claim, and its
-  input claim is the zero-check on the committed data `o`, which it passes on unchanged.
+  input claim is the zero-check on the committed data `o`. The stage passes `o` on unchanged.
 * The first `run` is the draw `outerDraw`: the verifier draws `τ ∈ F^{6+t}`, row coordinates
-  first, and `drawn` holds it beside `x`. It turns the zero-check into the claim that the sum
-  above is `0` (`OuterZeroCheck`).
+  first, and `drawn` holds it beside `x`. It turns the zero-check into the Sum-check claim that
+  the sum above is `0` (`OuterSumcheckClaim`).
 * The second `run` is the batch `outerBatch` with one member on all `6 + t` rounds, of degree
   three: it draws the coefficient `β`, runs the rounds from the claim `β · 0 = 0` to the point
   `r` and the final value `v'`, reads `az`, `bz`, `cz`, and checks
@@ -49,10 +50,10 @@ protocol
   values and the output claims.
 * `outerLaneWitness`, `outerFactorA`, `outerFactorB`, `outerFactorC`, `outerResidual`: the routed
   witness, the three lane factors and the lane residual `A B′ + C″`.
-* `OuterResidualVanishes`, `OuterZeroCheck`, `outerTrueValues`: the input claim, the claim after the
-  draw of `τ`, and the true values of the output claims.
+* `OuterResidualVanishes`, `OuterSumcheckClaim`, `outerTrueValues`: the input zero-check, the
+  Sum-check claim after the draw of `τ`, and the true values of the output claims.
 * `outerEqTable`, `outerSummand`: the table `eq(τ, ·)` and the member's polynomial
-  `eq(τ, ·) (Ã B̃′ + C̃″)` of degree three in each variable.
+  `eq(τ, ·) (A B′ + C″)` of degree three in each variable.
 * `outerDraw`, `outerBatch`: the draw of `τ` and the batch.
 * `spartanOuterStage`, `spartanOuter`, `outerTranscript`: the stage, its block and its transcript.
 
@@ -68,23 +69,30 @@ protocol
 
 ## Implementation notes
 
-Rust draws `τ` in the grinding phase of the outer point (`PhaseSite::F2`), and it reads a grinding
-nonce with each round message and checks it before the round challenge
+Rust draws `τ` in the grinding phase of the outer point (`PhaseSite::F2`): it reads a grinding nonce
+and checks it before it draws `τ`
+(`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer`, line 69;
+`crates/binary-jolt-verifier/src/grinding/vector/stream.rs::phase`, lines 64-75). It also reads a
+grinding nonce with each round message and checks it before the round challenge
 (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 143-157). Apart
-from the grinding nonces, of the `τ` phase and of each round, which this model omits, no prover
-message falls between `τ` and `β`. Rust's batch reads an empty input message, so the batch's claim
-is `0`. Rust hosts three groups of members in the tail rounds of this batch, after the lane member:
-the sparse members, the auxiliary member and one product member per product family with records
+from these grinding nonces, which this model omits, no prover message falls between `τ` and `β`. The
+batch's claim is `0` because the member's input expression is zero
+(`crates/binary-jolt-verifier/src/claims/spartan_outer.rs::SpartanOuterSymbolic::input_expression`,
+lines 66-68), and the batch reads an empty input wire
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 696-698). Rust hosts three groups
+of members in the tail rounds of this batch, after the lane member: the sparse members, the
+auxiliary member and one product member per product family with records
 (`crates/binary-jolt-verifier/src/verifier/outer.rs::OuterShape`, lines 39-46). The sparse and
 auxiliary members come from the integer front, which exists only for a configuration with M or
-Xbigint (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`, lines
-331-372, called at lines 135-161). RV64I has no integer front and no family records, so the batch
-has the lane member alone, here the single element of `Unit`. Rust appends `az`, `bz`, `cz` to the
-transcript after the terminal check (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
-line 789); no challenge falls between the two, so the order changes no challenge. The weight
-`eq(τ, r)` is one table on two parts, `eq(τ_{0..5}, i) · eq(τ_{6..}, j)`, so that the member is a
-sum of products of two-part tables (`twoPartProd`); `eq` over `6 + t` coordinates splits the same
-way.
+Xbigint: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs` builds the integer front
+at lines 135-161, and `outer_stream` (lines 331-372), called at line 192, takes it. RV64I has no
+integer front and no family records, so the batch has the lane member alone, here the single element
+of `Unit`. Rust appends `az`, `bz`, `cz` to the transcript after the terminal check
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 789); no challenge falls between
+the two, so the order changes no challenge. The weight table `eq(τ, (i, j))` (`outerEqTable`) is one
+table on two parts, `eq(τ_{0..5}, i) · eq(τ_{6..}, j)`, so that the member is a sum of products of
+two-part tables (`twoPartProd`). The verifier's term `eq(τ, r)` over `6 + t` coordinates splits the
+same way (`eq_castAdd_mul_natAdd`, `Spartan/OuterCert.lean`).
 
 The derivation of the machine constraints from the vanishing residual is outside this stage: it
 needs the routing facts of the protocol model and lives with the RV64I statement.
@@ -122,7 +130,7 @@ def outerLaneWitness (bits : BitTable admitted) : Fin 448 → Fin (2 ^ admitted.
   Tables.routedWitness admitted.widths (fieldTable bits) admitted.pub
     (Routes.laneRoute admitted.widths admitted.lowestAddress.toBitVec.toNat)
 
-/-- **The lane factor** `A[i, j]` (Rust `Az`), row `i < 64` first. -/
+/-- **The lane factor** `A[i, j]` (Rust `Az`), the lane rows' `A` block (`Tables.laneA`). -/
 def outerFactorA (bits : BitTable admitted) : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128 :=
   Tables.laneA (outerLaneWitness bits)
 
@@ -169,7 +177,7 @@ variable (admitted) in
 /-- **The output claims of `spartan.outer`**: the point `(ρ₁, r₁)` and the sent values, which
 claim the lane factors there. `router.slots` reads the values and `ρ₁`, and `router.cycles` and
 `reduce.cycles` read `r₁`.
-`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::Output` (lines 18-49) -/
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::Output` (lines 18-50) -/
 structure SpartanOuterOutput where
   /-- `ρ₁`, the six row coordinates of the batch point, low first. -/
   ρ₁ : Fin 6 → F128
@@ -183,9 +191,10 @@ structure SpartanOuterOutput where
 def OuterResidualVanishes (bits : BitTable admitted) : Prop :=
   ∀ i j, outerResidual bits i j = 0
 
-/-- **The claim after the draw of `τ`**: the residual read at `τ` is zero,
+/-- **The Sum-check claim after the draw of `τ`**: the residual read at `τ` is zero,
 `∑_{i,j} eq(τ_{0..5}, i) eq(τ_{6..}, j) (A B′ + C″)[i, j] = 0`, the sum of the module docstring. -/
-def OuterZeroCheck (τ : Fin (6 + admitted.logT) → F128) (bits : BitTable admitted) : Prop :=
+def OuterSumcheckClaim (τ : Fin (6 + admitted.logT) → F128) (bits : BitTable admitted) :
+    Prop :=
   twoPartValue (fun i => τ (Fin.castAdd admitted.logT i)) (fun i => τ (Fin.natAdd 6 i))
     (outerResidual bits) = 0
 
@@ -206,7 +215,7 @@ def outerEqTable (τ : Fin (6 + admitted.logT) → F128) :
     eq (fun k => τ (Fin.natAdd 6 k)) (Protocol.bits j)
 
 /-- **The polynomial of the member** in the `6 + t` row and cycle variables:
-`eq(τ, ·) Ã B̃′ + eq(τ, ·) C̃″`, a sum of products of multilinear extensions, of degree at most
+`eq(τ, ·) A B′ + eq(τ, ·) C″`, a sum of products of multilinear extensions, of degree at most
 three in each variable. It is what the prover runs the rounds on: away from the cube it differs
 from the extension of the residual. -/
 def outerSummand (τ : Fin (6 + admitted.logT) → F128) (bits : BitTable admitted) :
@@ -219,19 +228,21 @@ def outerSummand (τ : Fin (6 + admitted.logT) → F128) (bits : BitTable admitt
 variable (admitted)
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
-/-- **The draw of `τ`**, from the input claim `OuterResidualVanishes` to the claim after the draw
-`OuterZeroCheck`. The prover sends nothing and the verifier checks nothing. From a residual that
-does not vanish, the draw makes its reading at `τ` zero with probability at most `(6 + t) / |F|`
-(`prob_mleAt_eq_zero_le`).
+/-- **The draw of `τ`**, from the input zero-check `OuterResidualVanishes` to the Sum-check claim
+`OuterSumcheckClaim`. In this model the prover sends nothing and the verifier checks nothing:
+Rust's grinding nonce of the `τ` phase, which the verifier reads and checks before it draws `τ`
+(`crates/binary-jolt-verifier/src/grinding/vector/stream.rs::phase`, lines 64-75), is omitted.
+From a residual that does not vanish, the draw makes its reading at `τ` zero with probability at
+most `(6 + t) / |F|` (`prob_mleAt_eq_zero_le`).
 `crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 63-80) -/
 def outerDraw : Stage O SpartanOuterInput
     (WithValue SpartanOuterInput (Fin (6 + admitted.logT) → F128)) :=
   drawStage (Fin (6 + admitted.logT) → F128) (fun _ d => OuterResidualVanishes (bitsOf d))
-    (fun x d => OuterZeroCheck x.value (bitsOf d))
+    (fun x d => OuterSumcheckClaim x.value (bitsOf d))
     (((6 + admitted.logT : ℕ) : ℝ≥0∞) / Fintype.card F128)
 
 /-- **The outer batch**, over the `6 + t` rounds of degree three, with one member on all rounds,
-from the claim after the draw `OuterZeroCheck` (field `Pre`). The member's claim is `0`, its
+from the Sum-check claim `OuterSumcheckClaim` (field `Pre`). The member's claim is `0`, its
 polynomial is `outerSummand`, and its term is `eq(τ, r) (az bz + cz)`, the verifier computing
 `eq(τ, r)` itself. The honest prover sends `outerTrueValues` at `(ρ₁, r₁)`, and the output
 claims say that the sent values are those values.
@@ -258,7 +269,7 @@ def outerBatch : Batch O (WithValue SpartanOuterInput (Fin (6 + admitted.logT) �
   honestSent _ r d :=
     outerTrueValues (bitsOf d) (fun i => r (Fin.castAdd admitted.logT i))
       fun i => r (Fin.natAdd 6 i)
-  Pre x d := OuterZeroCheck x.value (bitsOf d)
+  Pre x d := OuterSumcheckClaim x.value (bitsOf d)
   Post y d := y.values = outerTrueValues (bitsOf d) y.ρ₁ y.r₁
 
 /-! ## The stage and its block -/
@@ -267,7 +278,8 @@ def outerBatch : Batch O (WithValue SpartanOuterInput (Fin (6 + admitted.logT) �
 (`OuterResidualVanishes`) to the claims that the sent values are `A`, `B′`, `C″` at `(ρ₁, r₁)`.
 With `n = 6 + t`:
 
-1. The verifier draws `τ ∈ Fⁿ`, row coordinates first (`outerDraw`).
+1. The verifier draws `τ ∈ Fⁿ`, row coordinates first (`outerDraw`). (Rust first reads and
+   checks a grinding nonce, which this model omits.)
 2. It draws the batching coefficient `β`.
 3. The `n` rounds of degree three run from the claim `β · 0 = 0`. In round `i` the prover sends
    `gᵢ`, of degree at most three, without its coefficient of `X` (Rust also reads and checks a

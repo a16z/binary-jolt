@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Stages.Spartan.Outer
 `spartanOuterStage_errBound`. The draw of `τ` is certified because a residual table that does not
 vanish has a nonzero multilinear extension, which vanishes at a uniform point with probability at
 most `(6 + t) / |F|`. The batch is certified from its member facts: the member's polynomial
-`eq(τ, ·) (Ã B̃′ + C̃″)` has degree at most three in each variable, sums over the cube to the
+`eq(τ, ·) (A B′ + C″)` has degree at most three in each variable, sums over the cube to the
 residual read at `τ`, and at the batch point `r` is the term `eq(τ, r) (az bz + cz)` at the true
 values.
 
@@ -86,7 +86,7 @@ private theorem twoPartValue_eq_mleAt (τ : Fin (6 + admitted.logT) → F128)
       EvalContext.mleAt τ fun k => twoPart R (finFunctionFinEquiv.symm k) :=
   (eval_MLE_twoPart R τ).symm.trans (eval_MLE τ _)
 
-/-- A two-part table that does not vanish does not vanish on the cube. -/
+/-- A two-part table that does not vanish has a flattening `twoPart R` that does not vanish. -/
 private theorem twoPart_ne_zero {m n : ℕ} {R : Fin (2 ^ m) → Fin (2 ^ n) → F128}
     (h : ¬ ∀ i j, R i j = 0) : ¬ ∀ k, twoPart R (finFunctionFinEquiv.symm k) = 0 :=
   fun zero => h fun i j => by
