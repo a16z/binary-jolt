@@ -59,9 +59,10 @@ private theorem slot_eval {l : MLayout} {s i e : ℕ} {op : MOpcode}
   rw [Finset.sum_comm]
   exact congrArg (_ + ·) (Finset.sum_congr rfl fun t _ => sample_bit _ _ _ _ _)
 
-/-- An admitted layout meets its residual bound. -/
-theorem mLayout_residualBounded : MLayoutResidualBounded := by
-  intro l ha bits e s
+/-- **A placed layout meets its residual bound.** The bound reads only the class of each
+occupied slot, so the bit-exponent check of admission plays no part. -/
+theorem MLayout.Placed.residualBounded {l : MLayout} (ha : l.Placed) : l.ResidualBounded := by
+  intro bits e s
   cases hs : l.slotRecord s with
   | none => simp [MLayout.slotForm, hs, AffineForm.eval]
   | some pair =>
@@ -73,12 +74,19 @@ theorem mLayout_residualBounded : MLayoutResidualBounded := by
     | some eqn =>
       simp only [slot_eval hs he, RankOneEquation.side]
       exact (class_residual_lt op _ eqn (List.mem_of_getElem? he)).trans_le
-        (pow_le_pow_right₀ (by decide) (class_limits ha.placed hs).2)
+        (pow_le_pow_right₀ (by decide) (class_limits ha hs).2)
 
-/-- The projection inverts the placement. -/
-theorem mLayout_projectBit_logicalVector : MLayoutProjectLogicalVector := by
+/-- An admitted layout meets its residual bound. -/
+theorem mLayout_residualBounded : MLayoutResidualBounded := fun _ ha => ha.placed.residualBounded
+
+/-- **On a placed layout the projection inverts the placement**: logical bit $t$ of an occupied
+slot, read at its position, is bit $t$ of the slot's record. Only the placement is used, not the
+bit-exponent check of admission. -/
+theorem MLayout.Placed.projectBit_logicalVector {l : MLayout} (ha : l.Placed)
+    (live : MOpcode → ℕ → MRecord) {s : ℕ} {op : MOpcode} {i : ℕ} (hs : s < 2 ^ l.logSlots)
+    (hrec : l.slotRecord s = some (op, i)) {t : ℕ} (ht : t < op.integerClass.logicalBits) :
+    l.projectBit (l.logicalVector live) s t = (recordAt l.counts live op i).logicalBit op t := by
   classical
-  intro l ha live s op i hs hrec t ht
   obtain ⟨p, hp, pos⟩ := position_exists ha hs hrec ht
   simp only [MLayout.projectBit, pos, dite_eq_left hp, MLayout.logicalVector]
   apply Bool.eq_iff_iff.mpr
@@ -88,6 +96,10 @@ theorem mLayout_projectBit_logicalVector : MLayoutProjectLogicalVector := by
     obtain ⟨rfl, rfl⟩ := position_injective ha pos pos'
     simpa [MLayout.slotBit, hrec] using bit
   · exact fun h => ⟨s, hs, t, pos, by simpa [MLayout.slotBit, hrec] using h⟩
+
+/-- The projection inverts the placement. -/
+theorem mLayout_projectBit_logicalVector : MLayoutProjectLogicalVector :=
+  fun _ ha live _ _ _ hs hrec _ ht => ha.placed.projectBit_logicalVector live hs hrec ht
 
 /-- A genuine equation reads the views of the slot's live or padding record. -/
 private theorem record_residual {l : MLayout} (ha : l.Admitted) (hb : l.ResidualBounded)
@@ -204,7 +216,8 @@ private theorem cell_weight (hp : l.placement = .perClass rs) (ha : l.Admitted)
   have low : c + 2 ^ r.logWidth * j < 2 ^ (r.logWidth + b.logCapacity) := by
     rw [pow_add]
     exact cell_lt hc hj
-  simp only [columnWeight, rectangle_position hp ha get hj hr hc, Option.map_some, Option.getD_some]
+  simp only [columnWeight, rectangle_position hp ha.placed get hj hr hc, Option.map_some,
+    Option.getD_some]
   rw [Nat.add_assoc, aligned_weight q hd hf low, split_exact _ rfl hc,
     prefix_slice q fit (by omega), prefix_slice q fit (by omega)]
 

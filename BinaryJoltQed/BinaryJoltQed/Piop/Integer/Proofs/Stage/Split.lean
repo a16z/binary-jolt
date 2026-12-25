@@ -168,13 +168,15 @@ private theorem mass_at (i : Fin (2 ^ stage.plan.system.logBits)) :
         rw [Finset.sum_eq_single c]
         · simp [mass, pos, set, bit]
         · intro d _ ne
-          exact ite_eq_right (fun h => ne (LayoutProof.position_injective stage.plan.admitted h pos).2)
+          exact ite_eq_right (fun h =>
+            ne (LayoutProof.position_injective stage.plan.admitted.placed h pos).2)
         · simp [low]
     · intro t _ ne
       split
       · rfl
       · exact Finset.sum_eq_zero fun d _ => ite_eq_right
-          (fun h => ne (Fin.ext (LayoutProof.position_injective stage.plan.admitted h pos).1))
+          (fun h =>
+            ne (Fin.ext (LayoutProof.position_injective stage.plan.admitted.placed h pos).1))
     · simp
   · rw [bitValue, ite_eq_right set, mul_zero]
     symm

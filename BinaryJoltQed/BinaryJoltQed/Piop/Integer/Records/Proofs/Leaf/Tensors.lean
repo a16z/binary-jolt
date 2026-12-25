@@ -509,7 +509,7 @@ theorem per_class (h : p.Admitted) {rs : List Rectangle}
       obtain ⟨lo, hi⟩ := covers _ _ hit
       exact out ⟨col - r.firstBit, Finset.mem_range.mpr (by omega), Nat.add_sub_of_le lo⟩
     · intro x hx
-      rw [LeafTranscript.slotWeight, rectangle_position hp h.1 get hi.2.1 hr
+      rw [LeafTranscript.slotWeight, rectangle_position hp h.1.placed get hi.2.1 hr
         (Finset.mem_range.mp hx)]
   · rfl
 

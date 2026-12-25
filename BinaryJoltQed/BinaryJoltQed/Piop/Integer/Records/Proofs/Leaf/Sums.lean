@@ -99,13 +99,13 @@ private theorem cell_sum (f : Fin (2 ^ p.layout.logBits) → SparseField) :
           rw [Finset.sum_eq_single_of_mem c (Finset.mem_range.mpr hc)]
           · simp [pos, val, bitValue, boolField]
           · intro j _ ne
-            exact ite_eq_right fun eq => ne (position_injective h.1 eq pos).2
+            exact ite_eq_right fun eq => ne (position_injective h.1.placed eq pos).2
         · intro j _ ne
           unfold g
           split
           · rfl
           · exact Finset.sum_eq_zero fun _ _ => ite_eq_right fun eq =>
-              ne (position_injective h.1 eq pos).1
+              ne (position_injective h.1.placed eq pos).1
   · rw [Finset.sum_comm]
     apply Finset.sum_congr rfl
     intro s _
@@ -158,7 +158,8 @@ theorem claim_total {e : Entry} {k : Fin p.leafSources.pieceCount}
           (claimAt t k).weight x * boolField ((recordAt p.layout.counts o.records op i).logicalBit op c)
           else 0) =
         if op = e.1 then logicalTerm t e s (recordAt p.layout.counts o.records op i) c else 0 := by
-      obtain ⟨pos, lt, hp⟩ := position_exists h.1 (Finset.mem_range.mp hs) get (Finset.mem_range.mp hc)
+      obtain ⟨pos, lt, hp⟩ :=
+        position_exists h.1.placed (Finset.mem_range.mp hs) get (Finset.mem_range.mp hc)
       rw [Finset.sum_eq_single (⟨pos, lt⟩ : Fin (2 ^ p.layout.logBits))]
       · have iff := primary_iff h entry (Finset.mem_range.mp hs) get (Finset.mem_range.mp hc) hp lt
         by_cases same : op = e.1

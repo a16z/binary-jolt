@@ -26,8 +26,14 @@ leaves in steps this file does not model: the decoder pieces go through the spar
 (`crates/binary-jolt-verifier/src/bitz/leaves.rs::BoundLeaves::normalize`, which calls
 `split_decoder`), and the native gathers and the advice opening take the endpoints of
 `crates/binary-jolt-verifier/src/bitz/leaves.rs:250-334` (`normalize_endpoints`). The M classes
-here take their order and weights from the M-only layout, a device of the proof; that they agree
-with Rust's compile on the joint layout, whose widen mask may widen an M class, is not proved.
+here are the classes of the M-only layout built with the plan's widen mask, which are those of
+`jointMClasses` (`planReadMSources_classes_eq_jointMClasses`), the Lean transcription of Rust's
+loop over the joint layout
+(`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:27-64`, `original_sizes`). The
+transcription is a definition: its agreement with the Rust code is by reading, not by proof.
+Their weights are those the leaf compiler gives on the M-only layout under the joint weight read
+through the place of each position; that these are the weights Rust gives on the joint layout
+is not proved.
 Nor is it shown that `mRead` and the source words are what Rust opens. The Xbigint RAM endpoints
 are those of the gathers of
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:359-380` (`RegisteredBigint::register`).
@@ -57,13 +63,13 @@ variable (capacities counts : CatalogueClass → ℕ) (widenMask : ℕ) {logRows
   (fits : ∀ op, capacities (.m op) < 2 ^ 32)
 
 include fits in
-/-- **The M sources of a plan's base**: the plan's M-only layout, admitted when some M capacity
-is positive and every M capacity fits in 32 bits, with the M record of opcode `op` at rank `i`
-the record `read table (.m op) i` of the projection. -/
+/-- **The M sources of a plan's base**: the plan's M-only layout with the plan's widen mask,
+placed when some M capacity is positive and every M capacity fits in 32 bits, with the M record
+of opcode `op` at rank `i` the record `read table (.m op) i` of the projection. -/
 def planReadMSources (present : ∃ op, capacities (.m op) ≠ 0) : LeafSources where
-  layout := planMLayout capacities counts
-  placed := (planMLayout_admitted counts fits present).placed
-  bounded := Records.mLayout_residualBounded _ (planMLayout_admitted counts fits present)
+  layout := planMLayout capacities counts widenMask
+  placed := planMLayout_placed counts widenMask fits present
+  bounded := (planMLayout_placed counts widenMask fits present).residualBounded
   logRows := logRows
   records table op rank := read table (.m op) rank
 
@@ -76,34 +82,31 @@ rank. -/
 theorem planBase_bitsOf_mPlace (present : ∃ op, capacities (.m op) ≠ 0)
     (table : ConfiguredBits logRows) {index : ℕ}
     (hmatch : RankPositionsMatch capacities widenMask index (planMPlace capacities widenMask index))
-    (hlt : index < 2 ^ (planMLayout capacities counts).logBits) :
+    (hlt : index < 2 ^ (planMLayout capacities counts widenMask).logBits) :
     (planBase capacities counts widenMask logRows read).bitsOf table
         (planMPlaceIndex (planBase_atPlan capacities counts widenMask logRows read) index) =
-      (planMLayout capacities counts).logicalVector (fun op rank => read table (.m op) rank)
-        ⟨index, hlt⟩ := by
-  obtain ⟨cls, rank, bit, hbit, hmpos, hjpos⟩ := hmatch
+      (planMLayout capacities counts widenMask).logicalVector
+        (fun op rank => read table (.m op) rank) ⟨index, hlt⟩ := by
+  obtain ⟨cls, rank, bit, hmpos, hjpos⟩ := hmatch
   obtain ⟨mslot, hmslot, hmb⟩ := Option.bind_eq_some_iff.1 hmpos
   obtain ⟨jslot, hjslot, hjb⟩ := Option.bind_eq_some_iff.1 hjpos
-  obtain ⟨mspan, hmspan, rfl, hmholds, hmrank, hmlt, -⟩ := planRankSlot_spec 0 hmslot
+  obtain ⟨mspan, hmspan, rfl, hmholds, hmrank, hmlt, -⟩ := planRankSlot_spec widenMask hmslot
   obtain ⟨jspan, hjspan, hjcls, hjholds, hjrank, hjlt, hjc⟩ :=
     planRankSlot_spec widenMask hjslot
   obtain ⟨op, hop⟩ := exists_m_of_mem_classSpans hmspan
-  have adm := planMLayout_admitted counts fits present
-  have hrec := planMLayout_slotRecord adm hmspan hop hmholds
+  have placed := planMLayout_placed counts widenMask fits present
+  have hrec := planMLayout_slotRecord placed hmspan hop hmholds
   rw [← hmrank] at hrec
-  rw [← planMLayout_toClassLayout capacities counts] at hmlt hmb
-  have hm := Records.mLayout_projectBit_logicalVector _ adm
-    (fun op rank => read table (.m op) rank) mslot op rank hmlt hrec bit
-    (by rw [hop] at hbit; exact hbit)
-  simp only [Records.MLayout.projectBit,
-    show (planMLayout capacities counts).bitPosition mslot bit = some index from hmb,
-    hlt, dite_true] at hm
+  rw [← planMLayout_toClassLayout capacities counts widenMask] at hmlt hmb
+  have hm := placed.logicalVector_eq_slotBit (fun op rank => read table (.m op) rank) hmlt
+    (position := ⟨index, hlt⟩) hmb
+  simp only [Records.MLayout.slotBit, hrec] at hm
   rw [hm]
   refine (show _ = (planLayout capacities widenMask).logicalVector
     (planRecords capacities counts fun cls rank => cls.cutToWidths (read table cls rank))
     ⟨planMPlace capacities widenMask index, planMPlace_lt _ _ _⟩ from rfl).trans ?_
   rw [ClassLayout.logicalVector_eq_recordBit (planLayout_placesBitsApart _ _) _
-    hjlt hjc hbit hjb, hop]
+    hjlt hjc hjb, hop]
   obtain ⟨lo, hi⟩ := of_decide_eq_true hjholds
   have cap := rank_lt_of_mem_classSpans hjspan (rank := rank) (by omega)
   rw [hjcls, hop] at cap
@@ -121,7 +124,7 @@ position goes to the joint position of the same logical bit of the same class ra
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-64` (`original_sizes`) -/
 noncomputable def planReadMLeaves (present : ∃ op, capacities (.m op) ≠ 0) :
     JointMLeaves (planBase capacities counts widenMask logRows read) where
-  sources := planReadMSources capacities counts read fits present
+  sources := planReadMSources capacities counts widenMask read fits present
   place index :=
     planMPlaceIndex (planBase_atPlan capacities counts widenMask logRows read) index.val
   injOn := (planMLeaves (planBase_atPlan capacities counts widenMask logRows read) fits present
@@ -277,21 +280,23 @@ variable {schedule : ExponentSchedule
 class's opcode and source, the weight the leaf compiler gives that source under the joint
 logical weight read on the M-only layout, and the value the prover sends for the class. It holds
 when the value is the weighted sum of that source's bits over the live M records of the
-projection. The class order and the weights are those of the M-only layout, which widens no
-class. Rust compiles the M classes in place on the joint layout; that the two agree is not
-proved here.
+projection. The classes are those of `jointMClasses`, the Lean transcription of Rust's loop
+`original_sizes` on the joint layout (`planReadMSources_classes_eq_jointMClasses`); the
+transcription agrees with the Rust code by reading, not by proof. The weights are those of the
+M-only layout with the plan's widen mask; that they are Rust's weights on the joint layout is
+not proved here.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:581-643` (`original`),
 `crates/binary-jolt-verifier/src/bitz/leaves.rs::CompiledLeaves::bind` -/
 noncomputable def planReadMPiece
     (claims : ExponentClaims (planReadSources capacities counts widenMask read fits) schedule)
     (present : ∃ op, capacities (.m op) ≠ 0)
     (k : Fin (planReadMPart capacities counts widenMask read fits).classCount) :
-    OriginalClaim (planReadMSources capacities counts read fits present) :=
+    OriginalClaim (planReadMSources capacities counts widenMask read fits present) :=
   ⟨Fin.cast (congrArg SplitPart.classCount
       (planReadMPart_of_present capacities counts widenMask read fits present)) k,
-    (planReadMSources capacities counts read fits present).sourceWeight
+    (planReadMSources capacities counts widenMask read fits present).sourceWeight
       ((planReadMLeaves capacities counts widenMask read fits present).weight claims.weight)
-      ((planReadMSources capacities counts read fits present).classes.get
+      ((planReadMSources capacities counts widenMask read fits present).classes.get
         (Fin.cast (congrArg SplitPart.classCount
           (planReadMPart_of_present capacities counts widenMask read fits present)) k)),
     claims.original (Fin.castAdd _ k)⟩

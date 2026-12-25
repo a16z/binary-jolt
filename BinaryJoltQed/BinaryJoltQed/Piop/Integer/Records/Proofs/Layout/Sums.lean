@@ -155,7 +155,7 @@ private theorem project_coeff (ha : l.Admitted) {op : MOpcode} {i s : ℕ}
   rw [Finset.sum_comm]
   apply Finset.sum_congr rfl
   intro t ht
-  obtain ⟨p, hp, pos⟩ := position_exists ha hs hrec (Finset.mem_range.mp ht)
+  obtain ⟨p, hp, pos⟩ := position_exists ha.placed hs hrec (Finset.mem_range.mp ht)
   rw [Finset.sum_eq_single (⟨p, hp⟩ : Fin (2 ^ l.logBits))]
   · simp [columnWeight, pos]
   · intro b _ ne

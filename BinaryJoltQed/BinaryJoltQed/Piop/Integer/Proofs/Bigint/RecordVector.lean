@@ -235,7 +235,7 @@ theorem Records.MLayout.toClassLayout_placesBitsApart {layout : MLayout} (ha : l
       obtain ⟨op, index⟩ := pair
       simp only [MLayout.toClassLayout, hrec, Option.map_some, Option.some.injEq] at hc
       subst hc
-      exact Records.LayoutProof.position_exists ha hs hrec hbit
-  apart _ _ h h' := Records.LayoutProof.position_injective ha h h'
+      exact Records.LayoutProof.position_exists ha.placed hs hrec hbit
+  apart _ _ h h' := Records.LayoutProof.position_injective ha.placed h h'
 
 end BinaryJoltQed.Piop.Integer

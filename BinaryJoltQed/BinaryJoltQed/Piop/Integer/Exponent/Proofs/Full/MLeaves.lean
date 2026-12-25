@@ -6,9 +6,10 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Full.MSpans
 The joint front reads the M classes through M leaves (`JointMLeaves`): an M layout, the place
 of its positions in the joint logical vector, and the projection of the joint configured table
 onto the M records. This file builds them for a plan. The M layout is the plan's M-only layout
-(`planMLayout`). A position goes to the joint position of the same logical bit of the same
-class rank (`planMPlace`). The M records are those that give the base's bits as the plan's
-vector (`SplitBase.AtPlan`). The M leaves then sit at the plan's M slots and cover them.
+(`planMLayout`), built with the plan's widen mask. A position goes to the joint position of the
+same logical bit of the same class rank (`planMPlace`). The M records are those that give the
+base's bits as the plan's vector (`SplitBase.AtPlan`). The M leaves then sit at the plan's M
+slots and cover them.
 
 Rust compiles the M rectangles of the joint layout in place
 (`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-64`, `original_sizes`). The
@@ -33,21 +34,44 @@ namespace BinaryJoltQed.Piop.Integer
 open Records (MOpcode MLayout)
 
 /-- The M-only layout as a class layout is the M-only plan's layout. -/
-theorem planMLayout_toClassLayout (capacities counts : CatalogueClass → ℕ) :
-    (planMLayout capacities counts).toClassLayout =
-      planLayout (mCapacities (planMCapacities capacities)) 0 := by
+theorem planMLayout_toClassLayout (capacities counts : CatalogueClass → ℕ) (widenMask : ℕ) :
+    (planMLayout capacities counts widenMask).toClassLayout =
+      planLayout (mCapacities (planMCapacities capacities)) widenMask := by
   unfold planMLayout
-  exact (planLayout_mCapacities _ _ 0).symm
+  exact (planLayout_mCapacities _ _ widenMask).symm
 
 /-- **A class layout's honest vector at a placed position** is the bit of the slot's record. -/
 theorem ClassLayout.logicalVector_eq_recordBit {layout : ClassLayout}
     (apart : layout.PlacesBitsApart) (records : (slot : ℕ) → (cls : CatalogueClass) → cls.Record)
     {slot : ℕ} (hs : slot < 2 ^ layout.logSlots) {cls : CatalogueClass}
-    (hc : layout.slotClass slot = some cls) {bit : ℕ} (hbit : bit < cls.logicalBits)
-    {position : Fin (2 ^ layout.logBits)} (hp : layout.bitPosition slot bit = some position.val) :
+    (hc : layout.slotClass slot = some cls) {bit : ℕ} {position : Fin (2 ^ layout.logBits)}
+    (hp : layout.bitPosition slot bit = some position.val) :
     layout.logicalVector records position = cls.recordBit (records slot cls) bit := by
-  have h := ClassLayout.projectBit_logicalVector apart records hs hc hbit
-  simpa only [ClassLayout.projectBit, hp, position.isLt, dite_true, Fin.eta] using h
+  classical
+  simp only [ClassLayout.logicalVector]
+  apply Bool.eq_iff_iff.mpr
+  rw [decide_eq_true_eq]
+  constructor
+  · rintro ⟨slot', hs', bit', pos', set⟩
+    obtain ⟨rfl, rfl⟩ := apart.apart hs hs' hp pos'
+    simpa [ClassLayout.slotBit, hc] using set
+  · exact fun set => ⟨slot, hs, bit, hp, by simpa [ClassLayout.slotBit, hc] using set⟩
+
+/-- **A placed M layout's vector at a placed position** is the bit of the slot's record there,
+padding columns of a widened class included. -/
+theorem Records.MLayout.Placed.logicalVector_eq_slotBit {l : MLayout} (ha : l.Placed)
+    (live : MOpcode → ℕ → Records.MRecord) {slot bit : ℕ} (hs : slot < 2 ^ l.logSlots)
+    {position : Fin (2 ^ l.logBits)} (hp : l.bitPosition slot bit = some position.val) :
+    l.logicalVector live position = l.slotBit live slot bit := by
+  classical
+  simp only [MLayout.logicalVector]
+  apply Bool.eq_iff_iff.mpr
+  rw [decide_eq_true_eq]
+  constructor
+  · rintro ⟨slot', -, bit', pos', set⟩
+    obtain ⟨rfl, rfl⟩ := Records.LayoutProof.position_injective ha hp pos'
+    exact set
+  · exact fun set => ⟨slot, hs, bit, hp, set⟩
 
 namespace SplitBase.AtPlan
 
@@ -71,13 +95,13 @@ variable {base : SplitBase} {capacities counts : CatalogueClass → ℕ} {widenM
   (present : ∃ op, capacities (.m op) ≠ 0) {logRows : ℕ}
   (view : base.bundle.Data ≃ ConfiguredBits logRows)
 
-/-- **The M sources of a joint plan**: the plan's M-only layout, admitted when some M capacity
-is positive and every M capacity fits in 32 bits, with the M records among the live records
-that give the base's bits, read through `view`. -/
+/-- **The M sources of a joint plan**: the plan's M-only layout with the plan's widen mask,
+placed when some M capacity is positive and every M capacity fits in 32 bits, with the M records
+among the live records that give the base's bits, read through `view`. -/
 noncomputable def planMSources : LeafSources where
-  layout := planMLayout capacities counts
-  placed := (planMLayout_admitted counts fits present).placed
-  bounded := Records.mLayout_residualBounded _ (planMLayout_admitted counts fits present)
+  layout := planMLayout capacities counts widenMask
+  placed := planMLayout_placed counts widenMask fits present
+  bounded := (planMLayout_placed counts widenMask fits present).residualBounded
   logRows := logRows
   records := fun table op rank => h.live (view.symm table) (.m op) rank
 
@@ -86,9 +110,9 @@ theorem planMSources_placed_match {index : ℕ}
     (hp : (planMSources h fits present view).Placed index) :
     RankPositionsMatch capacities widenMask index (planMPlace capacities widenMask index) := by
   obtain ⟨slot, -, bit, hpos⟩ := hp
-  have hK : (planLayout (mCapacities (planMCapacities capacities)) 0).bitPosition slot bit =
-      some index := by
-    rw [← planMLayout_toClassLayout capacities counts]
+  have hK : (planLayout (mCapacities (planMCapacities capacities)) widenMask).bitPosition slot
+      bit = some index := by
+    rw [← planMLayout_toClassLayout capacities counts widenMask]
     exact hpos
   obtain ⟨x, hx⟩ := exists_rankPositionsMatch widenMask hK
   rwa [planMPlace_eq hx]
@@ -102,29 +126,27 @@ include fits present in
 /-- **The joint bit at the place of a matched M position is the M records' bit there.** -/
 theorem planMLayout_logicalVector_place (joint : base.bundle.Data) {index : ℕ}
     (hmatch : RankPositionsMatch capacities widenMask index (planMPlace capacities widenMask index))
-    (hlt : index < 2 ^ (planMLayout capacities counts).logBits) :
-    base.bitsOf joint (planMPlaceIndex h index) = (planMLayout capacities counts).logicalVector
-      (fun op rank => h.live joint (.m op) rank : MOpcode → ℕ → Records.MRecord)
-      ⟨index, hlt⟩ := by
-  obtain ⟨cls, rank, bit, hbit, hmpos, hjpos⟩ := hmatch
+    (hlt : index < 2 ^ (planMLayout capacities counts widenMask).logBits) :
+    base.bitsOf joint (planMPlaceIndex h index) =
+      (planMLayout capacities counts widenMask).logicalVector
+        (fun op rank => h.live joint (.m op) rank : MOpcode → ℕ → Records.MRecord)
+        ⟨index, hlt⟩ := by
+  obtain ⟨cls, rank, bit, hmpos, hjpos⟩ := hmatch
   obtain ⟨mslot, hmslot, hmb⟩ := Option.bind_eq_some_iff.1 hmpos
   obtain ⟨jslot, hjslot, hjb⟩ := Option.bind_eq_some_iff.1 hjpos
-  obtain ⟨mspan, hmspan, rfl, hmholds, hmrank, hmlt, -⟩ := planRankSlot_spec 0 hmslot
+  obtain ⟨mspan, hmspan, rfl, hmholds, hmrank, hmlt, -⟩ := planRankSlot_spec widenMask hmslot
   obtain ⟨jspan, hjspan, hjcls, hjholds, hjrank, hjlt, hjc⟩ :=
     planRankSlot_spec widenMask hjslot
   obtain ⟨op, hop⟩ := exists_m_of_mem_classSpans hmspan
-  have adm := planMLayout_admitted counts fits present
-  have hrec := planMLayout_slotRecord adm hmspan hop hmholds
+  have placed := planMLayout_placed counts widenMask fits present
+  have hrec := planMLayout_slotRecord placed hmspan hop hmholds
   rw [← hmrank] at hrec
-  rw [← planMLayout_toClassLayout capacities counts] at hmlt hmb
-  have hm := Records.mLayout_projectBit_logicalVector _ adm
-    (fun op rank => h.live joint (.m op) rank) mslot op rank hmlt hrec bit
-    (by rw [hop] at hbit; exact hbit)
-  simp only [Records.MLayout.projectBit,
-    show (planMLayout capacities counts).bitPosition mslot bit = some index from hmb,
-    hlt, dite_true] at hm
+  rw [← planMLayout_toClassLayout capacities counts widenMask] at hmlt hmb
+  have hm := placed.logicalVector_eq_slotBit (fun op rank => h.live joint (.m op) rank) hmlt
+    (position := ⟨index, hlt⟩) hmb
+  simp only [Records.MLayout.slotBit, hrec] at hm
   rw [hm, h.bitsOf_eq, ClassLayout.logicalVector_eq_recordBit (planLayout_placesBitsApart _ _) _
-    hjlt hjc hbit hjb, hop]
+    hjlt hjc hjb, hop]
   obtain ⟨lo, hi⟩ := of_decide_eq_true hjholds
   have cap := rank_lt_of_mem_classSpans hjspan (rank := rank) (by omega)
   rw [hjcls, hop] at cap
@@ -141,16 +163,16 @@ theorem planMSources_bits (joint : base.bundle.Data)
       (planMSources h fits present view).bitsOf (view joint) index := by
   have e := planMLayout_logicalVector_place h fits present joint
     (planMSources_placed_match h fits present view hp) index.isLt
-  change _ = (planMLayout capacities counts).logicalVector
+  change _ = (planMLayout capacities counts widenMask).logicalVector
     (fun op rank => h.live (view.symm (view joint)) (.m op) rank) index
   rw [Equiv.symm_apply_apply]
   exact e
 
-/-- **The M leaves of a joint plan.** The M layout is the plan's M-only layout, admitted when
-some M capacity is positive and every M capacity fits in 32 bits. Its records are the M records
-among the live records that give the base's bits, read through `view`, which identifies the
-base's committed data with the configured table. A position goes to the joint position of the
-same logical bit of the same class rank.
+/-- **The M leaves of a joint plan.** The M layout is the plan's M-only layout with the plan's
+widen mask, placed when some M capacity is positive and every M capacity fits in 32 bits. Its
+records are the M records among the live records that give the base's bits, read through `view`,
+which identifies the base's committed data with the configured table. A position goes to the
+joint position of the same logical bit of the same class rank.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-64` (`original_sizes`) -/
 noncomputable def planMLeaves : JointMLeaves base where
   sources := planMSources h fits present view
@@ -174,7 +196,7 @@ theorem planMLeaves_atPlanMSlots :
   classical
   intro index hindex
   obtain ⟨i, hi, rfl⟩ := Finset.mem_image.1 hindex
-  obtain ⟨cls, rank, bit, -, hmpos, hjpos⟩ :=
+  obtain ⟨cls, rank, bit, hmpos, hjpos⟩ :=
     planMSources_placed_match (widenMask := widenMask) h fits present view
       (Finset.mem_filter.1 hi).2
   obtain ⟨mslot, hmslot, -⟩ := Option.bind_eq_some_iff.1 hmpos
@@ -189,9 +211,9 @@ width of every M slot of the plan is in their region. -/
 theorem planMLeaves_coversPlanMSlots :
     base.CoversPlanMSlots (planMLeaves h fits present view).region capacities widenMask := by
   classical
-  intro slot _ op hc bit hbit index hp
-  obtain ⟨mslot, hmlt, i, hilt, hmb, hmatch⟩ := exists_rankPositionsMatch_of_joint hc hbit hp
-  rw [← planMLayout_toClassLayout capacities counts] at hmlt hilt hmb
+  intro slot _ op hc bit _ index hp
+  obtain ⟨mslot, hmlt, i, hilt, hmb, hmatch⟩ := exists_rankPositionsMatch_of_joint hc hp
+  rw [← planMLayout_toClassLayout capacities counts widenMask] at hmlt hilt hmb
   refine Finset.mem_image.2 ⟨⟨i, hilt⟩, Finset.mem_filter.2 ⟨Finset.mem_univ _,
     mslot, hmlt, bit, hmb⟩, Fin.ext (planMPlace_eq hmatch)⟩
 

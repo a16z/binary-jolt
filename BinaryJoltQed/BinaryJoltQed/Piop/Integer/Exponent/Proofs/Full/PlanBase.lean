@@ -99,13 +99,13 @@ theorem planBase_atPlan :
 
 variable {capacities counts widenMask logRows} in
 /-- **A placed bit of the base is its slot's record bit.** Take a slot of the plan with class
-`cls` and a logical bit below the class width at `position`. The base's bit there is that bit of
+`cls` and a logical bit at `position`. The base's bit there is that bit of
 the record at the slot's rank: the cut record that `read` gives below the live count, and the
 padding record above it. -/
 theorem planBase_bitsOf_slot (table : ConfiguredBits logRows) {slot : ℕ}
     (hs : slot < 2 ^ (planLayout capacities widenMask).logSlots) {cls : CatalogueClass}
     (hc : (planLayout capacities widenMask).slotClass slot = some cls) {bit : ℕ}
-    (hbit : bit < cls.logicalBits) {position : Fin (2 ^ (planLayout capacities widenMask).logBits)}
+    {position : Fin (2 ^ (planLayout capacities widenMask).logBits)}
     (hp : (planLayout capacities widenMask).bitPosition slot bit = some position.val) :
     ∃ rank, (planBase capacities counts widenMask logRows read).bitsOf table position =
       cls.recordBit (cls.recordAtRank counts
@@ -113,7 +113,7 @@ theorem planBase_bitsOf_slot (table : ConfiguredBits logRows) {slot : ℕ}
   have key := planRecords_of_slotClass (capacities := capacities) (counts := counts)
     (widenMask := widenMask) (fun cls rank => cls.cutToWidths (read table cls rank)) hc
   exact key.imp fun _ hr => (ClassLayout.logicalVector_eq_recordBit
-    (planLayout_placesBitsApart _ _) _ hs hc hbit hp).trans (congrArg (cls.recordBit · bit) hr)
+    (planLayout_placesBitsApart _ _) _ hs hc hp).trans (congrArg (cls.recordBit · bit) hr)
 
 /-! ### A small plan -/
 
