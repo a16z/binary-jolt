@@ -2288,6 +2288,7 @@ import BinaryJoltQed.Piop.Stages.Examples.CyclesThenOpenings
 import BinaryJoltQed.Piop.Stages.Examples.DrawThenSumcheck
 import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
 import BinaryJoltQed.Piop.Stages.Examples.SumcheckThenCycles
+import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode
 import BinaryJoltQed.Piop.Stages.Memory.BytecodeCert
@@ -2309,6 +2310,7 @@ import BinaryJoltQed.Piop.Stages.Sumcheck
 import BinaryJoltQed.Piop.Stages.SumcheckSide
 import BinaryJoltQed.Piop.Stages.TableEval
 import BinaryJoltQed.Piop.Stages.Tail
+import BinaryJoltQed.Piop.Stages.TailCert
 import BinaryJoltQed.Piop.Stages.Window
 import BinaryJoltQed.Piop.Straddle.BitMap
 import BinaryJoltQed.Piop.Straddle.Defs.Columns
