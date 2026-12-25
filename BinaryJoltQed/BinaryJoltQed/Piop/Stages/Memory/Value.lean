@@ -55,10 +55,10 @@ claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 
 ## Main statements
 
-* `memoryValue_eq_seq`: the block is the script of the stage, by `rfl`.
+* `memoryValue_eq_script`: the block is the script of the stage, by `rfl`.
 * `eval_memoryValue`: the verifier's checks on a full transcript, in transcript order.
 
-`Memory/ValueCert.lean` certifies the stage (`memoryValue_cert`).
+`Memory/ValueCert.lean` certifies the stage (`memoryValueStage_cert`).
 
 ## Implementation notes
 
@@ -252,7 +252,7 @@ def memoryValue : Choreo.OracleScript (ValueInput config) config.Oracle (ValueOu
     output e, oracles o
 
 /-- **The block is the script of the stage**, by definition. -/
-theorem memoryValue_eq_seq : memoryValue config = (memoryValueStage config).script :=
+theorem memoryValue_eq_script : memoryValue config = (memoryValueStage config).script :=
   rfl
 
 /-- **The transcript of `memory.value`**, in transcript order: the RAM coefficients `γ`, the
@@ -291,7 +291,7 @@ theorem eval_memoryValue (x : ValueInput config) (d : config.Oracle.Data) (γ : 
         ⟨x.aRam, x.p, r₅, ⟨rdWa, store, inc, ramRa⟩, wa⟩, d) := by
   have split (f : (valueBatch config).Member → F128) : ∑ m, f m = f .registers + f .ram :=
     sum_valueMember f
-  rw [memoryValue_eq_seq]
+  rw [memoryValue_eq_script]
   dsimp -zeta only [memoryValueStage, ramCoefficients, memoryValueTranscript]
   refine (eval_drawStage_seq (valueBatch config) _ x d γ β rounds _).trans ?_
   simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, split,

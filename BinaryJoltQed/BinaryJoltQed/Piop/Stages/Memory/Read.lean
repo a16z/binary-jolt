@@ -65,10 +65,10 @@ inputs.
 ## Main statements
 
 * `memoryReadStage_errBound`: the stage's error is `(4a + 3t + 1) / |F|`.
-* `memoryRead_eq_seq`: the block is the script of the stage, by `rfl`.
+* `memoryRead_eq_script`: the block is the script of the stage, by `rfl`.
 * `eval_memoryRead`: the verifier's checks on a full transcript, in transcript order.
 
-`Memory/ReadCert.lean` certifies the stage (`memoryRead_cert`).
+`Memory/ReadCert.lean` certifies the stage (`memoryReadStage_cert`).
 
 ## Implementation notes
 
@@ -380,7 +380,7 @@ def memoryRead : Choreo.OracleScript (InputStatement admitted) O
     output y, oracles o
 
 /-- **The block is the script of the stage**, by definition. -/
-theorem memoryRead_eq_seq : memoryRead admitted bitsOf = (memoryReadStage admitted bitsOf).script :=
+theorem memoryRead_eq_script : memoryRead admitted bitsOf = (memoryReadStage admitted bitsOf).script :=
   rfl
 
 /-- **The transcript of `memory.read`**, in transcript order: the draws `τ`, `γ`, `γ_p`, the
@@ -428,7 +428,7 @@ theorem eval_memoryRead (x : InputStatement admitted) (d : O.Data)
   have split (f : (readBatch (ReadConfig.native admitted) bitsOf).Member → F128) :
       ∑ m, f m = f .registers + f .ram + f .output :=
     ReadMember.sum_univ f
-  rw [memoryRead_eq_seq]
+  rw [memoryRead_eq_script]
   dsimp -zeta only [memoryReadStage, readDraw, readTranscript]
   refine (eval_drawStage_seq (readBatch (ReadConfig.native admitted) bitsOf) _ x d
     (ReadDraws.mk τ γ γp) β rounds sent).trans ?_

@@ -278,7 +278,7 @@ theorem eval_memoryReadValue (x : InputStatement admitted) (d : BitTable admitte
       let value := (memoryValue (ValueConfig.native admitted)
         (valueInputOfRead read.2.1.openings)).eval d trValue
       (read.1 ++ value.1, ⟨read.2.1, value.2.1⟩, d) :=
-  eval_runThenRun (memoryRead_cert admitted _) (memoryValue_cert _)
+  eval_runThenRun (memoryReadStage_cert admitted _) (memoryValueStage_cert _)
     (fun y => valueInputOfRead y.openings) MemoryReadValueOutput.mk x d trRead trValue
 
 /-- **The block as a stage**, from the claims before the block to the claims after it. Each
@@ -304,8 +304,8 @@ it; the untouched claims ride past `memory.value`, which keeps the data. -/
 theorem soundAt_memoryReadValue (x : InputStatement admitted) (d : BitTable admitted) :
     SoundAt (memoryReadValue admitted x) d (ReadValueInputHolds x d) MemoryReadValueOutput.Holds
       (memoryReadValueStage admitted).err := by
-  refine (memoryRead_cert admitted _).bindScope (frame := True) (fun h => h.1) fun y => ?_
-  refine (memoryValue_cert _).bindScope
+  refine (memoryReadStage_cert admitted _).bindScope (frame := True) (fun h => h.1) fun y => ?_
+  refine (memoryValueStage_cert _).bindScope
     (fun h => ⟨(memoryReadStage_post_iff y d).mpr h, trivial⟩) fun z => ?_
   exact soundAt_output id
 
@@ -314,17 +314,17 @@ the data and ends with true claims after it. -/
 theorem completeAt_memoryReadValue {x : InputStatement admitted} {d : BitTable admitted}
     (pre : ReadValueInputHolds x d) :
     CompleteAt (memoryReadValue admitted x) d fun z e => e = d ∧ z.Holds d := by
-  refine (memoryRead_cert admitted _).bindComplete pre fun y post => ?_
+  refine (memoryReadStage_cert admitted _).bindComplete pre fun y post => ?_
   have bridge := (memoryReadStage_post_iff y d).mp post
-  refine (memoryValue_cert _).bindComplete bridge.1 fun z post => ?_
+  refine (memoryValueStage_cert _).bindComplete bridge.1 fun z post => ?_
   exact completeAt_output ⟨rfl, post, bridge.2⟩
 
 /-- **The block is certified**, with the sum of the errors of the two stages. -/
 theorem memoryReadValue_cert : (memoryReadValueStage admitted).Cert :=
-  Stage.Cert.of_inputs (fun x d => eval_bind_keeps ((memoryRead_cert admitted _).keeps x d)
-      fun _ => eval_bind_keeps ((memoryValue_cert _).keeps _ d) fun _ _ => rfl)
+  Stage.Cert.of_inputs (fun x d => eval_bind_keeps ((memoryReadStage_cert admitted _).keeps x d)
+      fun _ => eval_bind_keeps ((memoryValueStage_cert _).keeps _ d) fun _ _ => rfl)
     (fun _ _ pre => completeAt_memoryReadValue admitted pre) (soundAt_memoryReadValue admitted)
-    ((memoryRead_cert admitted _).sum_errThen_le (memoryValue_cert _).sum_errThenOutput_le)
+    ((memoryReadStage_cert admitted _).sum_errThen_le (memoryValueStage_cert _).sum_errThenOutput_le)
 
 /-- **The error of the block** is `(4a + 7t + 3) / |F|`: `(4a + 3t + 1) / |F|` for `memory.read`
 (`memoryReadStage_errBound`) and `(4t + 2) / |F|` for `memory.value`

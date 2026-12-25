@@ -20,7 +20,7 @@ to `lt(r₅, r₄)` and `eq(r₄, r₅)`.
 
 * `valueBatch_memberFacts`: the members of `valueBatch` satisfy `Batch.MemberFacts`.
 * `ramCoefficients_cert`: the draw of `(γ_v, γ_f)` is certified with error `1 / |F|`.
-* `memoryValue_cert`: `memory.value` is certified.
+* `memoryValueStage_cert`: `memory.value` is certified.
 -/
 
 noncomputable section
@@ -202,7 +202,7 @@ variable (config) in
 /-- **`memory.value` is certified**, with total error `2 / |F| + 4t / |F|`: from true identities
 every honest run accepts with the true openings at `r₅`, and from false identities a run ends
 with true openings only through a bad draw of `(γ_v, γ_f)` or a bad challenge of the batch. -/
-theorem memoryValue_cert : (memoryValueStage config).Cert :=
+theorem memoryValueStage_cert : (memoryValueStage config).Cert :=
   (ramCoefficients_cert config).seq ((valueBatch config).stage_cert valueBatch_memberFacts)
     fun _ _ => Iff.rfl
 

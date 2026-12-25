@@ -27,7 +27,7 @@ None: `memoryReadStage` is defined in `Memory/Read.lean`.
 
 * `readBatch_memberFacts`: the members of `readBatch` satisfy `Batch.MemberFacts`.
 * `readDraw_cert`: the draw of `(τ, γ, γ_p)` is certified with error `a / |F|`.
-* `memoryRead_cert`: `memory.read` is certified.
+* `memoryReadStage_cert`: `memory.read` is certified.
 -/
 
 noncomputable section
@@ -336,7 +336,7 @@ theorem readDraw_cert : (readDraw admitted bitsOf).Cert := by
 claims every honest run accepts with the true openings and mirror residuals that vanish at the
 batch point, and from false input claims a run ends with true output claims only through a bad
 draw of `(τ, γ, γ_p)` or a bad challenge of the batch. -/
-theorem memoryRead_cert : (memoryReadStage admitted bitsOf).Cert :=
+theorem memoryReadStage_cert : (memoryReadStage admitted bitsOf).Cert :=
   Stage.Cert.seq (input := id) (readDraw_cert admitted bitsOf)
     ((readBatch (ReadConfig.native admitted) bitsOf).stageWithSide_cert
       (readBatch_memberFacts (ReadConfig.native admitted) bitsOf) _) fun y d =>
