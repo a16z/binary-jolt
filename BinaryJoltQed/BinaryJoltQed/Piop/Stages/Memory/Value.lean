@@ -68,13 +68,13 @@ claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 
 The stage reads the committed data `d` through a map `bitsOf` to the bit table, as `memory.read`
 does. Rust draws `γ_v` and `γ_f` as two scalar challenges; here they are one challenge of type
-`Fin 2 → F`, `γ 0 = γ_v` and `γ 1 = γ_f`, which is the same distribution. Rust's register claim is `c_V RegistersVal + c_V RegistersInitial + c_F
-(RegistersFinal + RegistersInitial)`: without a continuation `(c_V, c_F) = (1, 0)` and
-`RegistersInitial = 0`, so it is `RegistersVal`. After the rounds Rust's events are
-`(Send, 4 + pair)`, `(Skip, 2)` and `(Send, writers)`: it sends `rdWa, store, inc`, then the
-`pair` pair-write values (`pair = 0` here), then `ramRa`, skips the RAM member's copies of
-`Store` and `Inc`, which put nothing on the transcript, and sends the port write values (none
-here). Here the four values are one message.
+`Fin 2 → F`, `γ 0 = γ_v` and `γ 1 = γ_f`, which is the same distribution. Rust's register claim
+is `c_V RegistersVal + c_V RegistersInitial + c_F (RegistersFinal + RegistersInitial)`: without a
+continuation `(c_V, c_F) = (1, 0)` and `RegistersInitial = 0`, so it is `RegistersVal`. After
+the rounds Rust's events are `(Send, 4 + pair)`, `(Skip, 2)` and `(Send, writers)`: it sends
+`rdWa, store, inc`, then the `pair` pair-write values (`pair = 0` here), then `ramRa`, skips the
+RAM member's copies of `Store` and `Inc`, which put nothing on the transcript, and sends the port
+write values (none here). Here the four values are one message.
 
 ## Interface with memory.read
 
@@ -169,7 +169,7 @@ structure ValueValues where
 
 /-- **The output claims of `memory.value`**: the points `a_ram`, `p` and `r₅` and the four sent
 values.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Output` (lines 33-47) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Output` (lines 33-39) -/
 structure ValueOutput where
   /-- The RAM address point `a_ram`. -/
   aRam : Fin admitted.logKRam → F128
@@ -320,8 +320,8 @@ degree at most four in each variable. With `ℓ(j) = lt(j, r₄)`, the registers
 `ℓ(j) RdWa(a_reg, j) (1 + Store(j)) Inc(p, j)` (`registerFactors`). The RAM's is
 `(γ_v ℓ(j) + γ_f) RamRa(a_ram, j) Store(j) Inc(p, j) + γ_v w eq(r₄, j) Store(j) Inc(p, j)` with
 the protection weight `w = γ_p C̃(a_ram)` (`ramWriteFactors`, `protectionFactors`). -/
-def valuePolynomial (x : WithValue (ValueInput admitted) (Fin 2 → F128)) (bits : BitTable admitted) :
-    ValueMember → MvPolynomial (Fin admitted.logT) F128
+def valuePolynomial (x : WithValue (ValueInput admitted) (Fin 2 → F128))
+    (bits : BitTable admitted) : ValueMember → MvPolynomial (Fin admitted.logT) F128
   | .registers => ∏ i, MLE (onePart (registerFactors bits x.claims i))
   | .ram => ∏ i, MLE (onePart (ramWriteFactors bits x.claims x.value i)) +
       ∏ i, MLE (onePart (protectionFactors bits x.claims x.value i))
@@ -338,7 +338,8 @@ honest prover sends the openings at `r₅` (`valueOpenings`), the terms are thos
 the degrees,
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic::degree`
 (lines 136-138) and `claims/val_evaluation.rs::RamValEvaluationSymbolic::degree` (lines 248-250) -/
-def valueBatch : Batch O (WithValue (ValueInput admitted) (Fin 2 → F128)) (ValueOutput admitted) where
+def valueBatch :
+    Batch O (WithValue (ValueInput admitted) (Fin 2 → F128)) (ValueOutput admitted) where
   Member := ValueMember
   rounds := admitted.logT
   window _ := MemberWindow.full
@@ -377,9 +378,9 @@ def ramCoefficients :
 
 /-- **`memory.value`**, from the three identities of the claims of `memory.read`
 (`valueInputLanguage`) to the claims that the sent values are the openings at `r₅`
-(`valueOutputLanguage`). With `ι = M̃₀(a_ram, p)`, `ℓ = lt(r₅, r₄)` and `w = γ_p C̃(a_ram)`, and after
-the point checks that the record `ValueInput` makes hold by construction (see "Interface with
-memory.read" in the module docstring):
+(`valueOutputLanguage`). With `ι = M̃₀(a_ram, p)`, `ℓ = lt(r₅, r₄)` and `w = γ_p C̃(a_ram)`,
+and after the point checks that the record `ValueInput` makes hold by construction (see
+"Interface with memory.read" in the module docstring):
 
 1. The verifier draws the RAM coefficients `(γ_v, γ_f)` (`ramCoefficients`).
 2. It draws the batching coefficients `(β_reg, β_ram)`, written `β .registers` and `β .ram` in

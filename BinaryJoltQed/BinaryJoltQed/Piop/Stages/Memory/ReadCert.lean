@@ -180,7 +180,8 @@ private theorem eval_ram (u : Fin (admitted.logKRam + admitted.logT) → F128) :
   rw [eval_prod_MLE]
   simp only [Fin.prod_univ_three, eval_MLE_twoPart]
   exact congrArg₂ (· * ·) (congrArg₂ (· * ·)
-    ((twoPartValue_const_left _ _ fun j => eq x.claims.r₃ (Protocol.bits j)).trans (mleAt_eq _ _)) rfl)
+    ((twoPartValue_const_left _ _ fun j => eq x.claims.r₃ (Protocol.bits j)).trans
+      (mleAt_eq _ _)) rfl)
     (twoPartValue_mleAt _ x.claims.p _ _)
 
 /-- **The output check at a point** `u` of the address rounds:
@@ -215,7 +216,8 @@ private theorem term_honest (x : WithValue (ReadInput admitted) (ReadDraws admit
     have five : 5 ≤ admitted.logKRam := admitted.dims.ram.1
     exact (eval_registers x (bitsOf d) ((ReadMember.window admitted .registers).point r)
       (registerPoint fun i => r (Fin.castAdd admitted.logT i))
-      (fun i => r (Fin.natAdd admitted.logKRam i)) (fun i => congrArg r (Fin.ext rfl)) (fun i => congrArg r (Fin.ext
+      (fun i => r (Fin.natAdd admitted.logKRam i)) (fun i => congrArg r (Fin.ext rfl))
+      (fun i => congrArg r (Fin.ext
         (show admitted.logKRam - 5 + (5 + i.val) = admitted.logKRam + i.val by omega)))).symm
   | ram => exact (eval_ram x (bitsOf d) ((ReadMember.window admitted .ram).point r)).symm
   | output =>

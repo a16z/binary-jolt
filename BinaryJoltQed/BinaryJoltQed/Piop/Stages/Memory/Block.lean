@@ -286,8 +286,8 @@ theorem memoryReadValue_cert : (memoryReadValueStage admitted bitsOf).Cert :=
 theorem memoryReadValueStage_errBound : (memoryReadValueStage admitted bitsOf).errBound =
     (4 * admitted.logKRam + 7 * admitted.logT + 3 : ℝ≥0∞) /
       Fintype.card F128 := by
-  rw [show (memoryReadValueStage admitted bitsOf).errBound = _ + _ from rfl, memoryReadStage_errBound,
-    memoryValueStage_errBound, ENNReal.div_add_div_same]
+  rw [show (memoryReadValueStage admitted bitsOf).errBound = _ + _ from rfl,
+    memoryReadStage_errBound, memoryValueStage_errBound, ENNReal.div_add_div_same]
   congr 1
   ring
 
