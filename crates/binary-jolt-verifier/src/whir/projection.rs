@@ -37,7 +37,7 @@ impl<F: OpeningField> Projection<F> {
         let d = c.checked_add(1).ok_or(WhirError::LengthOverflow {
             part: WhirPart::Overflow,
         })?;
-        let table = DomainTable::<F>::new(c, d)?;
+        let table = DomainTable::<F>::for_domain(Domain::Clear, c, d)?;
         let mut kappa_bar = try_vec(WhirPart::Overflow, d)?;
         let mut product = F::one();
         kappa_bar.push(product);
@@ -188,7 +188,9 @@ impl OverflowScratch {
     reason = "tests index fixed-length vectors"
 )]
 mod tests {
-    use super::{overflow_correction, OverflowScratch, Projection};
+    #[cfg(target_pointer_width = "64")]
+    use super::OverflowScratch;
+    use super::{overflow_correction, Projection};
     use crate::whir::code::{coordinates, Domain};
     use crate::whir::field::OpeningElement;
     use jolt_field::{One, Zero};
@@ -224,7 +226,11 @@ mod tests {
                     })
                 })
                 .collect();
-            for x in [3usize, 0x1234_5678, 0xdead_beef_cafe] {
+            let positions = [3u64, 0x1234_5678, 0xdead_beef_cafe];
+            for x in positions
+                .into_iter()
+                .filter_map(|x| usize::try_from(x).ok())
+            {
                 let z = OpeningElement::from_raw(x as u128);
                 let g: OpeningElement = (0..len).map(|t| m[t] * basis(t, x)).sum();
                 let image: OpeningElement = (0..len).map(|s| n[s] * basis(s, x)).sum();
@@ -296,6 +302,7 @@ mod tests {
     }
 
     // keep: (e) Overflow correction rejects coefficients outside its geometry
+    #[cfg(target_pointer_width = "64")]
     #[test]
     fn overflow_correction_evaluates_the_high_coefficients() {
         // H(β(x)) = Σ_{t<k} h_{K+t}·X_{K+t}(β(x)), for k ≤ K.

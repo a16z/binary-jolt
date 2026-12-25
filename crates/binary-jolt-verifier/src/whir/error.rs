@@ -120,6 +120,10 @@ pub enum WhirError {
     Allocation { part: WhirPart },
     #[error("the {domain:?} domain is not supported here")]
     UnsupportedDomain { domain: Domain },
+    #[error(
+        "level {level} lanes hold coefficients past their messages, which no opening folds yet"
+    )]
+    UnsupportedExtras { level: usize },
     #[error("{phase} nonce shape at level {level}, round {round}")]
     NonceShape {
         phase: WhirPhase,

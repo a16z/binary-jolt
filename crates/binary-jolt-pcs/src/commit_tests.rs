@@ -7,6 +7,7 @@ use binary_jolt_transcript::ScriptedLaneInspection;
 use binary_jolt_verifier::commitment::{BitsGeometry, BitsWire};
 use binary_jolt_verifier::transcript::recorded_fixture;
 use binary_jolt_verifier::whir::code::Domain;
+use binary_jolt_verifier::whir::lanes::Lanes;
 use binary_jolt_verifier::whir::params::{Schedule, OOD_SAMPLES};
 use binary_jolt_verifier::whir::sample::sample_coordinates;
 use binary_jolt_verifier::whir::{wire::WhirCommitment, WhirBits};
@@ -96,6 +97,7 @@ fn exact_and_sampled_commit_bytes() -> Result<(), WhirError> {
 fn shifted_commitment_round_trip() -> Result<(), WhirError> {
     let mut rng = Words(113);
     let (lanes, domain) = (4, Domain::Shifted);
+    let synthetic = Lanes::Shifted;
     let suite = HashSuite::Keccak256;
     for (log, extra, n) in [(2, 2, 16), (9, 3, 2048)] {
         let geometry = EncoderGeometry::new(1 << log, extra, lanes, n)?;
@@ -105,7 +107,7 @@ fn shifted_commitment_round_trip() -> Result<(), WhirError> {
         let (mut code, tree) = on_threads(4, || {
             commit_with_extras(
                 geometry,
-                domain,
+                synthetic,
                 suite,
                 CommitMessage::Packed(&rows),
                 &extras,
@@ -113,7 +115,7 @@ fn shifted_commitment_round_trip() -> Result<(), WhirError> {
         })?;
         let (native, _) = commit_with_extras(
             geometry,
-            domain,
+            synthetic,
             suite,
             CommitMessage::Native(&coefficients),
             &extras,
@@ -157,7 +159,7 @@ fn clear_commitment_matches_zero_extras() -> Result<(), WhirError> {
             CommitPlan::with_schedule(geometry, Schedule::new(geometry)?)?.with_hash_suite(suite);
         let (code, tree) = commit_with_extras(
             plan.encoding()?,
-            Domain::Clear,
+            Lanes::Clear,
             suite,
             CommitMessage::Packed(&rows),
             &[],
@@ -171,13 +173,38 @@ fn clear_commitment_matches_zero_extras() -> Result<(), WhirError> {
     Ok(())
 }
 
-// keep: (a) Reject invalid spans and mis-sized inputs before building the tree.
+// keep: (a) Reject invalid spans, mis-sized inputs and private lanes without
+// their schedule before building the tree.
 #[test]
 fn checked_extra_dimensions() -> Result<(), WhirError> {
     let shape = |logical, extra, size| EncoderGeometry::new(logical, extra, 2, size);
     for (logical, extra, size) in [(0, 1, 2), (4, 5, 8), (4, 1, 7), (1, usize::MAX, 8)] {
         assert!(shape(logical, extra, size).is_err());
     }
+    let wide = EncoderGeometry::new(128, 120, 32, 256)?;
+    let clear = commit_with_extras(
+        wide,
+        Lanes::Clear,
+        HashSuite::default(),
+        CommitMessage::Native(&[]),
+        &[],
+    );
+    assert!(matches!(
+        clear,
+        Err(WhirError::Shape {
+            part: WhirPart::LaneValues,
+            expected: 0,
+            actual: 120
+        })
+    ));
+    let private = commit_with_extras(
+        EncoderGeometry::new(4, 0, 8, 64)?,
+        Lanes::Private { carry: 0 },
+        HashSuite::default(),
+        CommitMessage::Native(&[F128::zero(); 32]),
+        &[],
+    );
+    assert_eq!(private.err(), Some(WhirError::InvalidSchedule { level: 0 }));
     let geometry = shape(4, 1, 8)?;
     let values = [F128::zero(); 10];
     let odd = EncoderGeometry::new(3, 1, 1, 8)?;
@@ -185,7 +212,7 @@ fn checked_extra_dimensions() -> Result<(), WhirError> {
     assert!(matches!(
         commit_with_extras(
             odd,
-            Domain::Clear,
+            Lanes::Shifted,
             HashSuite::default(),
             packed,
             &values[..1]
@@ -200,7 +227,7 @@ fn checked_extra_dimensions() -> Result<(), WhirError> {
         assert!(matches!(
             commit_with_extras(
                 geometry,
-                Domain::Clear,
+                Lanes::Shifted,
                 HashSuite::default(),
                 CommitMessage::Native(&values[..len]),
                 &values[..extra]

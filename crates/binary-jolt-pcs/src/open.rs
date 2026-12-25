@@ -324,7 +324,8 @@ fn opening_table(schedule: &Schedule) -> Result<DomainTable, WhirError> {
         expected: 1,
         actual: 0,
     })?;
-    let table = DomainTable::new(first.c, first.d)?;
+    schedule.check_lanes_without_extras()?;
+    let table = DomainTable::for_domain(schedule.domain(), first.c, first.d)?;
     for level in schedule.levels() {
         table.validate_dimensions(level.c, level.d)?;
     }

@@ -561,6 +561,19 @@ fits `n`. Check every flat sample index against the supported basis width,
 including carries. The current sample evaluator supports 33 variables
 (computed from `crates/binary-jolt-verifier/src/whir/sample.rs::sample_weight`).
 Reject larger indices until both sides implement and certify them.
+The sampled indices are `t < N = l K + carry`, so require `N ≤ 2^33`; a
+private source with `l K = 2^33` exceeds this once it carries a field and is
+outside this version.
+A private layout has exactly the extra count `E` these formulas give, which is
+never zero; only an explicitly synthetic test fixture puts `D = K` on the
+shifted domain.
+The commit-time verifier rejects a commitment with extras until padded samples
+land.
+Commitment compatibility compares the domain and `D` of level 0, so a clear
+level is never compatible with a private level of the same
+`(μ, kind, k, c, d)`.
+Level 0 keeps the clear initial leaf's cap `k ≤ 5` until the private leaf
+format, which supports `3 ≤ k ≤ 8`, lands with the masked opening rounds.
 
 At flat position `t = l s + u` use lane `u` and coefficient row `s`.
 Fill the main block `[0,K)`, then `carry` fields starting at flat position

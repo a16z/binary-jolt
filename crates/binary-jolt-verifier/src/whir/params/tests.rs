@@ -5,6 +5,7 @@ use super::{
 use crate::commitment::{BitsGeometry, StaticGeometry};
 use crate::error::KeyError;
 use crate::grinding::GrindBits;
+use crate::whir::code::Domain;
 use crate::whir::code::DomainTable;
 use crate::whir::error::{WhirError, WhirPart};
 use binary_jolt_arith::Configuration;
@@ -260,6 +261,8 @@ fn source_compatibility_checks_each_commitment_field() {
             c: 16,
             d: 17,
             commit_samples: 2,
+            domain: Domain::Clear,
+            coefficients: 1 << 16,
         }
     );
     let source = Schedule::public_trace(geometry, ParameterSet::new(5).unwrap()).unwrap();
@@ -286,6 +289,14 @@ fn source_compatibility_checks_each_commitment_field() {
         },
         CommitmentDescriptor {
             commit_samples: 1,
+            ..configured
+        },
+        CommitmentDescriptor {
+            domain: Domain::Shifted,
+            ..configured
+        },
+        CommitmentDescriptor {
+            coefficients: 1 << 17,
             ..configured
         },
     ] {
