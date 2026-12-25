@@ -47,6 +47,7 @@ noncomputable section
 
 namespace BinaryJoltQed.Piop.Stages
 
+open Interactive
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
 open BinaryJoltQed.Verifier (Admitted)
@@ -60,9 +61,15 @@ theorem sum_mle_mul_weighted {m n : ℕ} {ι : Type} [Fintype ι] (a : Fin m →
     (r : Fin n → F128) (g : ι → Fin (2 ^ m) → F128) (B : ι → Fin (2 ^ n) → F128) :
     ∑ k, mleAt a (g k) * ∑ j, eq r (bits j) * B k j =
       twoPartValue a r fun u j => ∑ k, B k j * g k u := by
-  simp only [mleAt, twoPartValue, Finset.sum_mul, Finset.mul_sum]
-  exact Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
-    (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring))
+  unfold mleAt twoPartValue
+  calc ∑ k, (∑ u, eq a (bits u) * g k u) * ∑ j, eq r (bits j) * B k j
+      = ∑ k, ∑ u, ∑ j, eq a (bits u) * g k u * (eq r (bits j) * B k j) :=
+        Finset.sum_congr rfl fun _ _ => Finset.sum_mul_sum _ _ _ _
+    _ = ∑ u, ∑ j, ∑ k, eq a (bits u) * g k u * (eq r (bits j) * B k j) :=
+        Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm)
+    _ = _ := Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun _ _ => by ring
 
 /-- `∑_k ρ_k ∑_j eq(r, j) B(k, j)` is the extension at `r` of `j ↦ ∑_k B(k, j) ρ_k`. -/
 theorem sum_mul_weighted {n : ℕ} {ι : Type} [Fintype ι] (r : Fin n → F128) (g : ι → F128)
@@ -131,6 +138,21 @@ theorem termTrueValue_store (x : BytecodeInput admitted) (bits : BitTable admitt
 
 variable {O : OracleBundle} {view : TableView admitted O} {shape : CycleBatchShape admitted}
 
+/-- The router weight `eq(r₃, j)` reads only `r₃`. -/
+theorem bytecodeCycleWeight_router {n : ℕ} (r₃ r₄ r₅ : Fin n → F128) :
+    Tables.bytecodeCycleWeight r₃ r₄ r₅ .router = fun j => eq r₃ (bits j) :=
+  rfl
+
+/-- The entry weight `eq(0, j)` reads no point. -/
+theorem bytecodeCycleWeight_entry {n : ℕ} (r₃ r₄ r₅ : Fin n → F128) :
+    Tables.bytecodeCycleWeight r₃ r₄ r₅ .entry = fun j => eq (fun _ => 0) (bits j) :=
+  rfl
+
+/-- The next weight `next(r₃, j)` reads only `r₃`. -/
+theorem bytecodeCycleWeight_next {n : ℕ} (r₃ r₄ r₅ : Fin n → F128) :
+    Tables.bytecodeCycleWeight r₃ r₄ r₅ .next = fun j => Protocol.next r₃ (bits j) :=
+  rfl
+
 /-- **The terms of `memory.bytecode` outside the read and value groups do not depend on the
 memory stages**: their claimed and true values read only the slot point, `r₃` and the fetched
 claims of the tail input, so a term that holds at the input built from one pair of outputs
@@ -140,7 +162,10 @@ theorem bytecodeTerm_transport {x : TailInput view shape} {bits : BitTable admit
     (h₁ : t.group ≠ some .read) (h₂ : t.group ≠ some .value)
     (h : claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) bits t) :
     claimedValue (bytecodeInputOf x y' z') t = termTrueValue (bytecodeInputOf x y' z') bits t := by
-  cases t <;> first | exact h | exact absurd rfl h₁ | exact absurd rfl h₂
+  cases t <;> first | exact absurd rfl h₁ | exact absurd rfl h₂ |
+    simpa only [claimedValue, termTrueValue, termTable, termRow, BytecodeTerm.group,
+      bytecodeReadTable, bytecodeCycleWeight_router, bytecodeCycleWeight_entry,
+      bytecodeCycleWeight_next, bytecodeInputOf] using h
 
 /-! ## The claims of `reduce.cycles` -/
 
@@ -184,9 +209,24 @@ from any outputs once they hold at the one built from some outputs. -/
 theorem routerCycleClaims_transport (wiring : TailWiring view shape) {x : TailInput view shape}
     {d : O.Data} {y y' : ReadStageOutput admitted} {z z' : ValueOutput admitted}
     {b b' : BytecodeOutput admitted} (h : RouterCycleClaims view shape (cycleInputOf x y z b) d) :
-    RouterCycleClaims view shape (cycleInputOf x y' z' b') d :=
-  ⟨h.variantBits, h.pos₀, h.pos₁, h.shouldBranch, h.added, h.family, fun k h₁ h₂ =>
-    wiring.untestedMirror _ _ d k rfl rfl h₁ h₂ (h.mirror k h₁ h₂)⟩
+    RouterCycleClaims view shape (cycleInputOf x y' z' b') d := by
+  have px (y z b) : (cycleInputOf x y z b).base.x = Vector.ofFn x.x := rfl
+  have pr (y z b) : (cycleInputOf x y z b).base.r₃ = Vector.ofFn x.r₃ := rfl
+  have cv (y z b) : (cycleInputOf x y z b).base.claims.variantBits = x.variantBits := rfl
+  have c₀ (y z b) : (cycleInputOf x y z b).base.claims.posRa0 = x.posRa0 := rfl
+  have c₁ (y z b) : (cycleInputOf x y z b).base.claims.posRa1 = x.posRa1 := rfl
+  have cs (y z b) : (cycleInputOf x y z b).base.claims.shouldBranch = x.shouldBranch := rfl
+  have ca (y z b) : (cycleInputOf x y z b).added = x.added := rfl
+  have cf (y z b) : (cycleInputOf x y z b).family = x.family := rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun k h₁ h₂ => wiring.untestedMirror _ _ d k
+    ((px y z b).trans (px y' z' b').symm) ((pr y z b).trans (pr y' z' b').symm) h₁ h₂
+    (h.mirror k h₁ h₂)⟩
+  · simpa only [px, pr, cv] using h.variantBits
+  · simpa only [px, pr, c₀] using h.pos₀
+  · simpa only [px, pr, c₁] using h.pos₁
+  · simpa only [pr, cs] using h.shouldBranch
+  · simpa only [pr, ca] using h.added
+  · simpa only [cf] using h.family
 
 variable (view shape) in
 /-- **The input claims of `reduce.cycles`, sorted by the stage that leaves each**, at the cycle
@@ -213,6 +253,14 @@ structure CycleClaimsOfMemory (x : TailInput view shape) (y : ReadStageOutput ad
   /-- `Inc(p, r₅)`, from `memory.value`. -/
   inc : z.values.inc = (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.r₅).inc
 
+/-- **The address sum of `reduce.cycles` does not read the address claim `z_bc`**. -/
+theorem bytecodeAddressSum_zBc (x : TailInput view shape) (y : ReadStageOutput admitted)
+    (z : ValueOutput admitted) (b : BytecodeOutput admitted) (d : O.Data) (t : F128) :
+    bytecodeAddressSum view shape (cycleInputOf x y z { b with zBc := t }) d =
+      bytecodeAddressSum view shape (cycleInputOf x y z b) d := by
+  cases b
+  rfl
+
 /-- **The address claim of `reduce.cycles` is the true address claim of `memory.bytecode`**, in
 both directions, when the record carries the output `b` and the two readings of the data agree:
 `addressClaim_of_bytecodePost` at the output whose `z_bc` is the true address claim gives
@@ -227,10 +275,10 @@ theorem addressClaim_iff_bytecodePost {x : TailInput view shape} {y : ReadStageO
     (cycleInputOf x y z { b with zBc := trueAddressClaim b.input b.γ b.aBc bits }) d bits agrees
     { b with zBc := trueAddressClaim b.input b.γ b.aBc bits }
     (recordMatchesBytecode_cycleRecordOf x y z _ keep) rfl
-  have same : bytecodeAddressSum view shape (cycleInputOf x y z b) d =
-      trueAddressClaim b.input b.γ b.aBc bits := honest.symm
+  rw [bytecodeAddressSum_zBc] at honest
   change b.zBc = _ ↔ b.zBc = _
-  rw [same]
+  rw [← honest]
+  exact Iff.rfl
 
 /-- **The input claims of `reduce.cycles` are the claims that the earlier stages leave**, in both
 directions, at the cycle input built from the outputs `y`, `z`, `b`, when `b` keeps its input
