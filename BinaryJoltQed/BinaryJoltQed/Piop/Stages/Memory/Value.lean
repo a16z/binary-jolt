@@ -84,7 +84,7 @@ three claims of `memory.read`, the parts `a_ram` and `r₄` of its point, the bi
 final point and its protection draw `γ_p` (Rust passes `w = γ_p C̃(a_ram)` instead). Before the
 draw, Rust checks that the three claims of `memory.read` share their address, bit and cycle
 points and have the expected lengths
-(`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`,
+(`stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`,
 lines 72-86 and 108-116), that the bit point is the bit point of `router.slots`
 (`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`,
 lines 141-148), and that the snapshots, the image source and the final RAM source match the

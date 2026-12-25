@@ -202,7 +202,8 @@ theorem ramCoefficients_cert : (ramCoefficients config).Cert :=
 variable (config) in
 /-- **`memory.value` is certified**, with the error `(4t + 2) / |F|` of
 `memoryValueStage_errBound`: from true identities every honest run accepts with the true
-openings at `r₅`, and from false identities a run ends with true openings only through a bad draw of `(γ_v, γ_f)` or a bad challenge of the batch. -/
+openings at `r₅`, and from false identities a run ends with true openings only through a bad
+draw of `(γ_v, γ_f)` or a bad challenge of the batch. -/
 theorem memoryValueStage_cert : (memoryValueStage config).Cert :=
   (ramCoefficients_cert config).seq ((valueBatch config).stage_cert valueBatch_memberFacts)
     fun _ _ => Iff.rfl
