@@ -23,7 +23,8 @@ that `router.cycles` leaves:
   (`ramMirrorRestricted_of_post`, `bytecodeMirrorRestricted_of_post`).
 
 `reduce.cycles` reads the committed data through the trace view `view` and `router.cycles`
-through the bit table `bitsOf d`; the lemmas pass between them with `TableAgrees`.
+through the bit table `bitsOf d`; `routerCycleClaims_of_post` passes between them with
+`TableAgrees`.
 
 ## Main definitions
 
@@ -149,10 +150,13 @@ of `memory.read`, `memory.value` and `memory.bytecode`, when `x` carries the out
   `r₃` and the chunk's digit point (`mirrorSum_eq_iff`), which `ChunkMirrorsRestricted` gives at
   every digit point. So it holds for every chunk, tested or not;
 * the added column claims (`added`) and the tensor claims (`family`) are not among the 18 sent
-  values: the added column claims are the straddle and IncLink claims
+  values. The added column claims are the straddle claims, formed only with a straddle link draw
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`,
-  lines 239-258), which this stage, with no link draw, does not form, and the tensor claims come
-  from the family records. The lemma takes both as hypotheses, in the form of
+  lines 239-248), the IncLink claim, formed from the Memory member's value `inc`, which is sent
+  only with Zicclsm (`CyclesShape::native_reads` at
+  `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs:168`), or from a port link (`from_upstream_in`, lines 250-254), and the bridge claim, which
+  is `None` on this path (line 282). The RV64I stage modelled here sends none of them. The tensor claims
+  come from the family records. The lemma takes both as hypotheses, in the form of
   `RouterCycleClaims`. -/
 theorem routerCycleClaims_of_post (agree : TableAgrees view bitsOf)
     (post : (routerCyclesStage admitted bitsOf).Post y d) (feeds : RouterCyclesFeedsTail y x)

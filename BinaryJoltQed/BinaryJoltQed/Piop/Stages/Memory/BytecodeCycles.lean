@@ -10,10 +10,10 @@ input claim `CycleInputClaims.address` states `z_bc = ∑_q eq(a_bc, q) ∑_j w(
 the cycle weight `w(j) = ∑_e h_e E_e(j)` (`bytecodeWeight`). This file proves that the first
 gives the second when the cycle record carries the output of `memory.bytecode`
 (`RecordMatchesBytecode`) and `Bits₀`, sheet 0 of the trace (`tableBits`), is the committed bit
-table `bits` read as field elements, and that the mirror identities of the tested bytecode chunks are
-the mirror claim `BytecodeMirrorPending` at `r₃` and `a_bc`. It covers the RV64I public program
-only. No block composes `memory.bytecode` with `reduce.cycles` yet, so
-no theorem discharges `RecordMatchesBytecode`: that is a known gap.
+table `bits` read as field elements, and that the mirror identities of the tested bytecode chunks
+are the mirror claim `BytecodeMirrorPending` at `r₃` and `a_bc`. It covers the RV64I public
+program only. No block composes `memory.bytecode` with `reduce.cycles` yet, so no theorem
+discharges `RecordMatchesBytecode`: that is a known gap.
 
 The mirror claim `BytecodeMirrorRestricted` at `r₃` is sound: a tested bytecode chunk that is not
 one-hot passes it with probability at most `log T / |F|` (`prob_bytecodeMirrorRestricted_le`), a
@@ -197,8 +197,9 @@ residual of the bad chunk is nonzero (`OneHotMirror.batchedResidual_eq_zero_iff`
 `BytecodeMirrorRestricted` needs it to vanish at `r₃` (`prob_fixedMirror_eq_zero_le`).
 `memory.bytecode` reduces `BytecodeMirrorRestricted` to `BytecodeMirrorPending`, which
 `bytecodeMirror_iff_pending` identifies with the mirror identities of `reduce.cycles`. In the
-protocol `r₃` is the point of the rounds of `router.cycles`, which charges this term
-(`Router.Cycles.routerCycles_carries_protected_and_mirror_residuals`). -/
+protocol `r₃` is the point of the rounds of `router.cycles`, which carries the mirror residuals
+as its side family `routerMirrorSide` and charges this term within its round error
+(`routerCyclesStage_cert`). -/
 theorem prob_bytecodeMirrorRestricted_le (bits : BitTable admitted)
     (bad : ¬ ∀ c ∈ bytecodeMirrorChunks admitted,
       OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c) = 0) :

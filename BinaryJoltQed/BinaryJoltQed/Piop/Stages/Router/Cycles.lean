@@ -28,7 +28,9 @@ The rounds bind the cycle variables low bit first and all have degree five. Thei
 cycle point `r₃`. The prover then sends the 18 values of the factors at `r₃` (`routerOpenings`),
 from which the verifier computes each member's value `eq(r₁, r₃) · Source_ρ · Select_ρ`
 (`routerTerm`): the source of a router is a sum of word tables weighted by `eq` at slices of `x`,
-which the verifier computes itself. The block `routerCycles` is the batch:
+which the verifier computes itself. This is the paper's cycle-routing Sum-check (§4, "Routers",
+Table `tab:piop-2b`). The block `routerCycles` is the batch, with
+`B = routerCyclesBatch admitted bitsOf`:
 
 ```
 protocol
@@ -42,9 +44,11 @@ protocol
 ```
 
 * `c` is the input `RouterCyclesInput`: `r₁`, `x` and the five fold claims.
-* `β` are the batching coefficients, one per router, and the `run` line is the Sum-check over
-  `∑_ρ β_ρ f_ρ` from `∑_ρ β_ρ Fold_ρ` to the claim `e.value` at `r₃ = e.point`.
-* `v` are the 18 sent values, and the terminal check is `eval_routerCycles`.
+* `β` are the batching coefficients, one per router (the paper's `γ_r`), and the `run` line is
+  the Sum-check over `∑_ρ β_ρ f_ρ` from `∑_ρ β_ρ Fold_ρ` to the claim `e.value` at
+  `r₃ = e.point`.
+* `v` are the 18 sent values. The code's check is `B.Terminal`, which reduces to the equation
+  shown because no member defers (`eval_routerCycles`).
 * The output `RouterCyclesOutput` holds `x`, `r₃` and `v`, which `memory.read`, `memory.bytecode`
   and `reduce.cycles` read (`TailInput` in `Piop/Stages/Tail.lean`).
 
@@ -81,9 +85,13 @@ The input claims are stated with the selector written factor by factor, the form
 read; `Tables.select` multiplies the same factors on Boolean selector indices. The output claims
 read the 18 values at the slices of `x` that their members read, in the two-part form
 `twoPartValue` of `memory.read`. RV64I has no port link, no straddle link and no advice, so the
-batch has no draw before its coefficients and no coverage check
-(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`, lines 134-140, and
-`check_advice_coverage`, lines 106-118, which reads only advice).
+batch has no draw before its coefficients
+(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`, lines 134-140) and
+its coverage check is trivial: `check_advice_coverage` (lines 106-118) compares `count_m` plus the
+port flag counts with the advice value, and the verifier calls it through
+`check_port_advice_coverage` with `count_m = 0`
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, line 740), so
+with no port and no advice its equation is `0 = 0`.
 
 ## References
 
@@ -140,7 +148,7 @@ structure RouterCyclesOutput where
   x : Fin 17 → F128
   /-- The cycle point `r₃`, the challenges of the `t` rounds in draw order. -/
   r₃ : Fin admitted.logT → F128
-  /-- The sent values. -/
+  /-- The 18 sent values, claimed to be `routerOpenings` at `(x, r₃)`. -/
   values : Values
 
 variable {admitted}
@@ -162,8 +170,9 @@ theorem LaneRouter.sum_univ {M : Type} [AddCommMonoid M] (f : LaneRouter → M) 
 
 /-! ## The members -/
 
-/-- **A table on addresses and cycles read at the address point `u`**: the cycle table
-`y ↦ T(u, y) = ∑_a eq(u, a) T[a, y]`. -/
+/-- **A table on indices and cycles read at the index point `u`**: the cycle table
+`y ↦ T(u, y) = ∑_a eq(u, a) T[a, y]`. The index is an address bit slice for the word tables and a
+selector index for the selector tables such as `Variant(x_{10:16}, ·)`. -/
 def atAddress {w n : ℕ} (T : Fin (2 ^ w) → Fin (2 ^ n) → F128) (u : Fin w → F128) :
     Fin (2 ^ n) → F128 :=
   fun y => mleAt u fun a => T a y
@@ -254,12 +263,15 @@ structure RouterFoldsHold : Prop where
 
 /-! ## The sent values and the terms -/
 
-/-- **The 18 true values at `r₃`**, in wire order: the words `Rs1`, `Rs2`, `RdPre`, `Imm`, `FT`,
-`PCImm`, `PC`, `NextPC` and `RamRead` at `(x_{0:6}, r₃)`, `VariantBits(x_{0:10}, r₃)`, the
-selectors `Variant(x_{10:16}, r₃)`, `ShiftKind(x_{12:15}, r₃)`, `AccessKind(x_{11:15}, r₃)`,
-`KeyKind(x_{14:17}, r₃)`, the positions `Pos₀(x_{6:9}, r₃)`, `Pos₁(x_{9:12}, r₃)`, and
-`Branch(r₃)`, `SB(r₃)`. These are the honest prover's message.
-`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::sent` -/
+/-- **The 18 true values at `r₃`**, in wire order (the field order of `Values`, as
+`Values.toList` absorbs them): the words `Rs1`, `Rs2`, `RdPre`, `Imm`, `FT`, `PCImm`, `PC` and
+`NextPC` at `(x_{0:6}, r₃)`, `VariantBits(x_{0:10}, r₃)`, `Variant(x_{10:16}, r₃)`,
+`ShiftKind(x_{12:15}, r₃)`, the positions `Pos₀(x_{6:9}, r₃)` and `Pos₁(x_{9:12}, r₃)`, the word
+`RamRead(x_{0:6}, r₃)`, `AccessKind(x_{11:15}, r₃)`, `KeyKind(x_{14:17}, r₃)`, `Branch(r₃)` and
+`SB(r₃)`. These are the honest prover's message.
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::sent` (line 125) and
+`CyclesShape::native_reads` (lines 164-170: ten Variant values, five Shift and Memory values and
+three Compare and Branch values on RV64I, with no advice, straddle, `inc` or exit value) -/
 def routerOpenings (x : Fin 17 → F128) (r₃ : Fin admitted.logT → F128) : Values :=
   let table := fieldTable w
   let word := fun (T : Fin 64 → Fin (2 ^ admitted.logT) → F128) => twoPartValue (slice x 0 6) r₃ T
@@ -323,9 +335,9 @@ def routerTerm (r₃ : Fin admitted.logT → F128) (v : Values) : LaneRouter →
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
 variable (admitted) in
-/-- **The batch of `router.cycles`**: five members, one per router, on all `t` cycle rounds, each
-of degree five, none deferred; the honest prover sends `routerOpenings`, and the output claims
-say that the sent values are those openings.
+/-- **The batch of `router.cycles`**: five members, one per router, on all `t` cycle rounds, with
+every round of degree five, none deferred; the honest prover sends `routerOpenings`, and the
+output claims say that the sent values are those openings.
 `crates/binary-jolt-verifier/src/stages/router/cycles/mod.rs::RouterCyclesBatchSumchecks`
 (lines 40-46) -/
 def routerCyclesBatch : Batch O (RouterCyclesInput admitted) (RouterCyclesOutput admitted) where

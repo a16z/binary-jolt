@@ -164,9 +164,8 @@ number of chunks. `memory.read` reduces `RamMirrorRestricted` to `RamMirrorPendi
 `ramMirror_iff_pending` identifies with the mirror identities of `reduce.cycles`.
 
 In the protocol `r₃` is not one uniform draw: it is the point of the `t` rounds of
-`router.cycles`, which carries the mirror residuals as deferred residuals and charges `1 / |F|`
-per round within its round error
-(`Router.Cycles.routerCycles_carries_protected_and_mirror_residuals`). -/
+`router.cycles`, which carries the mirror residuals as its side family `routerMirrorSide` and
+charges `1 / |F|` per round within its round error (`routerCyclesStage_cert`). -/
 theorem prob_ramMirrorRestricted_le (bits : BitTable admitted)
     (bad : ¬ ∀ c ∈ ramMirrorChunks admitted,
       OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c) = 0) :
