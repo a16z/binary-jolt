@@ -35,7 +35,7 @@ produces it; this module reads no bytes. The `Output` nonce belongs to the vecto
    (`stages/memory/read/verify.rs::RamProtection::draw`; with no port writer, `RV64I` draws no
    address point `q`);
 4. read no round before the batching draws. Rust reads and checks each round and its nonce only when the round runs
-   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds`,
+   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds_in`,
    `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), because
    the stream evidence of `crates/binary-jolt-verifier/src/stages/engine.rs::verify` admits no round before the draws. The three input
    claims, $\gamma_1 \mathrm{rs1} + \gamma_2 \mathrm{rs2} + \gamma_3 \mathrm{rdPre}$,
@@ -212,8 +212,7 @@ def outputScale {logT : Nat} (r₄ : Vector F128 logT) : F128 :=
   (List.ofFn fun j : Fin logT => 1 + r₄[j]).prod
 
 /-- The expected final claim $\beta_R s_R \mathrm{out}_R + \beta_M \mathrm{out}_M + \beta_O s_O
-\mathrm{out}_O$ (`check_terminal`,
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+\mathrm{out}_O$ (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
 with the scales of `crates/jolt-sumcheck/src/batch.rs::BatchMember::output_scale`). With
 $e = \mathrm{eq}(r_3, r_4)$ the terms are $e (\gamma_1 \mathrm{Rs1Ra} + \gamma_2 \mathrm{Rs2Ra} +
 \gamma_3 \mathrm{RdWa}) \mathrm{RegistersVal}$, $e \cdot \mathrm{RamRa} \cdot \mathrm{RamVal}$ and

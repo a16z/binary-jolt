@@ -5,12 +5,12 @@ use jolt_field::F128;
 #[cfg(test)]
 use jolt_poly::eval_round_wire;
 use jolt_poly::WireFormat;
-#[cfg(any(test, feature = "test-utils", feature = "prover"))]
-use jolt_sumcheck::BooleanHypercube;
 use jolt_sumcheck::{
-    round_pow_bits, CompressedSumcheckProof, DegreeSchedule, EvaluationClaim, MemberDegrees,
-    SumcheckError, SumcheckVerifier,
+    round_pow_bits, CompressedSumcheckProof, DegreeSchedule, MemberDegrees, SumcheckError,
+    SumcheckVerifier,
 };
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
+use jolt_sumcheck::{BooleanHypercube, EvaluationClaim};
 use jolt_transcript::FieldTranscript;
 
 use crate::error::ProofDecodeError;
@@ -97,6 +97,7 @@ mod tests {
     };
     use jolt_poly::CompressedPoly;
     use jolt_sumcheck::grind_round;
+    use jolt_transcript::ClearDomain;
 
     // keep: (e) equal total lengths cannot move a nonce across a round boundary
     #[test]
@@ -142,7 +143,12 @@ mod tests {
                 transcript: recorded_fixture(label),
             };
             let schedule = degree_schedule(widths).unwrap();
-            let _claim = channel.reduce_rounds("memory.value", &schedule, F128::default())?;
+            let _claim = channel.reduce_rounds_in(
+                "memory.value",
+                &schedule,
+                F128::default(),
+                &mut ClearDomain,
+            )?;
             channel.stream.finish()
         };
         verify(&[1, 2]).unwrap();

@@ -13,7 +13,7 @@ $\sum_i \gamma_i v_i$, and its summand is
 $$\sum_z \Omega(x, z)\, \mathrm{Bits}(x, z), \qquad \Omega = \sum_i \gamma_i\, \hat\omega_i,$$
 over the committed columns $z$, of degree 2 in each of the $t$ cycle variables.
 
-Its terminal has two forms (`Closure`):
+Its terminal has two forms; `FamilyMember::defers_columns` says which one applies:
 * without growth, $\Omega$ vanishes off the trace sheets and the terminal is
   $\sum_y \Omega(r_6, y)\, C_y$ over the trace columns (`familyTerm`); the host checks it with the
   native terms;

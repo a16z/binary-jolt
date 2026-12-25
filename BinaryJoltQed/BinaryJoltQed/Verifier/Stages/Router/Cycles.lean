@@ -30,7 +30,7 @@ which finds no binary link, and the five routers draw no challenge. Then
 `crates/binary-jolt-verifier/src/stages/engine.rs::Instance::new` and
 `crates/binary-jolt-verifier/src/stages/engine.rs::verify`):
 1. read no round before the batching draws. Rust reads and checks each round and its nonce only when the round runs
-   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds`,
+   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds_in`,
    `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), because
    the stream evidence of `crates/binary-jolt-verifier/src/stages/engine.rs::verify` admits no round before the draws. The five input
    claims are the slot folds, which `router.slots` already absorbed, so the stage absorbs none

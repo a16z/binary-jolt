@@ -239,7 +239,7 @@ def HostKnowledgeSound : Prop :=
 
 /-- **Two deferring members are rejected.** If two or more members defer their final claim, some
 check of the verifier of `hostProtocol` fails on every input, oracle data and transcript, as
-`check_terminal` rejects them.
+the engine's terminal step rejects them.
 `crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def HostAtMostOneDeferral : Prop :=
   ∀ {O : OracleBundle} {shape : NativeShape} {shapes : List MemberShape}

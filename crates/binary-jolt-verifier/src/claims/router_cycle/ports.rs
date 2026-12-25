@@ -11,6 +11,7 @@ use crate::domain::{Pairs, StageDomain};
 use crate::points::{lift, PointsError};
 use binary_jolt_isa::PortCall;
 use jolt_field::F128;
+#[cfg(any(test, feature = "test-utils"))]
 use jolt_transcript::ClearDomain;
 use jolt_verifier::VerifierError;
 
@@ -84,6 +85,7 @@ pub(crate) fn link_pairs<D: StageDomain>(
         .collect()
 }
 
+#[cfg(any(test, feature = "test-utils"))]
 pub(crate) fn evaluate_link(
     terms: &[LinkTerm],
     weights: &[F128],
@@ -96,6 +98,7 @@ pub(crate) fn evaluate_link(
         .sum())
 }
 
+#[cfg(any(test, feature = "test-utils"))]
 pub(crate) fn evaluate_slots(
     slots: Vec<LinkOutput>,
     weights: &[F128],
@@ -164,6 +167,7 @@ pub struct FlagLinkClaims {
 }
 
 impl FlagLinkClaims {
+    #[cfg(any(test, feature = "test-utils"))]
     /// The weights, `inc_link` at slot `F`, the shared registers in register
     /// order, `Advice`, `Imm` and `count_P`.
     pub fn outputs(&self, link: &FlagLink) -> Result<Vec<F128>, VerifierError> {
@@ -181,6 +185,7 @@ impl FlagLinkClaims {
         })
     }
 
+    #[cfg(any(test, feature = "test-utils"))]
     /// `Σ_f W_f(r_3) T_f(r_3)`, with `codes[f] = ĉ_f(r_bit)`.
     pub fn final_claim(
         &self,
@@ -206,6 +211,7 @@ pub struct ClassLinkClaims {
 }
 
 impl ClassLinkClaims {
+    #[cfg(any(test, feature = "test-utils"))]
     /// The weight, `inc_link` at slot 1, then the used registers.
     pub fn outputs(&self, link: &ClassLink) -> Result<Vec<F128>, VerifierError> {
         evaluate_slots(link.output_slots(), &[self.weight], |source| {
@@ -213,6 +219,7 @@ impl ClassLinkClaims {
         })
     }
 
+    #[cfg(any(test, feature = "test-utils"))]
     /// `w_c (Σ_π α_{c,π} Reg_π(r_3) + α_{c,inc} Inc(r_3))`.
     pub fn final_claim(
         &self,

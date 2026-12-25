@@ -1,8 +1,10 @@
 //! The five early checks at the partition's flag-link point.
 
 use super::{error, KeccakPortLinkDraw, LinkOutput, LINK_MEMBER_COUNT};
+use crate::domain::Sum;
+use crate::error::BinaryJoltVerifierError;
 use crate::points;
-use crate::stages::hosted::HostedMember;
+use crate::stages::engine::Hosted;
 use crate::stages::link::keccak_port::KeccakPortShape;
 use crate::stages::link::pointer::mirror_terms;
 use crate::stages::link::record::{
@@ -10,6 +12,7 @@ use crate::stages::link::record::{
 };
 use crate::stages::router::cycles::ports::FlagLinkDraw;
 use jolt_field::{One, Zero, F128};
+use jolt_transcript::ClearDomain;
 use jolt_verifier::VerifierError;
 
 /// One member column.
@@ -250,16 +253,32 @@ impl LinkCheck {
     }
 }
 
-impl HostedMember for LinkCheck {
+impl Hosted<ClearDomain, F128, Vec<F128>> for LinkCheck {
     fn degrees(&self) -> &[usize] {
         &self.degrees
     }
 
-    fn input_claim(&self) -> F128 {
+    fn input(&self, &claim: &F128, _: &mut ClearDomain) -> Result<F128, BinaryJoltVerifierError> {
+        Ok(claim)
+    }
+
+    fn terminal(
+        &self,
+        _: &Vec<F128>,
+        point: &[F128],
+        _: &mut ClearDomain,
+    ) -> Result<Option<Sum<F128>>, BinaryJoltVerifierError> {
+        Ok(Some(Sum::new(self.terminal(point)?)))
+    }
+}
+
+impl LinkCheck {
+    pub fn input_claim(&self) -> F128 {
         self.input
     }
 
-    fn output_claims(&self) -> &[F128] {
+    /// The early outputs this member sends: GroupFlags sends them all.
+    pub fn output_claims(&self) -> &[F128] {
         if self.member.check.relation() == RecordRelation::GroupFlags {
             &self.outputs
         } else {
@@ -267,12 +286,6 @@ impl HostedMember for LinkCheck {
         }
     }
 
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        self.terminal(point)
-    }
-}
-
-impl LinkCheck {
     /// The unweighted final claim the output claims imply at `point`.
     pub fn terminal(&self, point: &[F128]) -> Result<F128, VerifierError> {
         let values = (self.member.columns.iter().zip(&self.values))

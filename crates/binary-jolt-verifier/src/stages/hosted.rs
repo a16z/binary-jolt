@@ -34,19 +34,6 @@ impl<V> Fields<V> for Vec<V> {
     }
 }
 
-/// The verifier's view of one hosted member. Its window is the last
-/// `degrees().len()` rounds of the host batch.
-pub trait HostedMember {
-    /// The member's degree in each round of its own window, first round first.
-    fn degrees(&self) -> &[usize];
-    /// The claimed sum before batching.
-    fn input_claim(&self) -> F128;
-    /// The complete terminal claims, including any shared cells.
-    fn output_claims(&self) -> &[F128];
-    /// The unweighted final claim the output claims imply at the member's own endpoint.
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError>;
-}
-
 /// Native degrees paired with the size of the Boolean round domain.
 pub fn boolean_rounds(schedule: &DegreeSchedule) -> Vec<(usize, usize)> {
     schedule.degrees().map(|degree| (degree, 2)).collect()

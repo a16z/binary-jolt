@@ -3,12 +3,13 @@ use crate::continuation::port_events;
 use crate::stages::link::ports::engine::PortFamilyEngine;
 use binary_jolt_isa::PortWords;
 use binary_jolt_kernels::memory::ports::RamPortAccess;
-use binary_jolt_verifier::stages::engine::verify_clear;
-use binary_jolt_verifier::stages::hosted::HostedMember;
+use binary_jolt_verifier::domain::Sum;
+use binary_jolt_verifier::stages::engine::{Hosted, HostedOnly, Member};
 use binary_jolt_verifier::stages::reduce::cycles::{
     BitsReduction, BitsReductionChallenges, BitsReductionOutputClaims,
 };
 use common::jolt_device::{MemoryConfig, MemoryLayout};
+use jolt_transcript::ClearDomain;
 
 // keep: (e) each crossing count and each live field is bound independently of the other family's claims
 #[test]
@@ -281,26 +282,33 @@ struct AddressReduction {
     columns: BitsReductionOutputClaims<F128>,
 }
 
-impl HostedMember for AddressReduction {
-    fn degrees(&self) -> &[usize] {
-        &[2, 2]
-    }
-
-    fn input_claim(&self) -> F128 {
-        self.challenges.straddle.as_ref().unwrap().value
-    }
-
-    fn output_claims(&self) -> &[F128] {
-        &self.columns.columns
-    }
-
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
+impl AddressReduction {
+    fn terminal(&self, point: &[F128]) -> Result<F128, VerifierError> {
         use jolt_verifier::stages::relations::ConcreteSumcheck;
 
         let inputs = self.bits.input_points();
         let outputs = self.bits.derive_opening_points(point, &inputs)?;
         self.bits
             .expected_output(&inputs, &self.columns, &outputs, &self.challenges)
+    }
+}
+
+impl Hosted<ClearDomain, F128, Vec<F128>> for AddressReduction {
+    fn degrees(&self) -> &[usize] {
+        &[2, 2]
+    }
+
+    fn input(&self, &claim: &F128, _: &mut ClearDomain) -> Result<F128, BinaryJoltVerifierError> {
+        Ok(claim)
+    }
+
+    fn terminal(
+        &self,
+        _: &Vec<F128>,
+        point: &[F128],
+        _: &mut ClearDomain,
+    ) -> Result<Option<Sum<F128>>, BinaryJoltVerifierError> {
+        Ok(Some(Sum::new(AddressReduction::terminal(self, point)?)))
     }
 }
 
@@ -401,12 +409,13 @@ fn wrong_shared_address_coefficient_fails() {
         columns: BitsReductionOutputClaims { columns },
     };
     let verify = |check: &AddressReduction| {
-        verify_clear(
-            "reduce.cycles",
-            &[check],
-            &schedule,
-            &proof.proof,
+        let claim = check.challenges.straddle.as_ref().unwrap().value;
+        let outputs = check.columns.columns.clone();
+        let member = (check as Member<_>, claim, outputs.len());
+        HostedOnly::new("reduce.cycles", &schedule, vec![member]).verify(
             &mut transcript(),
+            &proof.proof,
+            outputs,
         )
     };
     assert_eq!(verify(&check).unwrap().len(), 1);
@@ -414,7 +423,7 @@ fn wrong_shared_address_coefficient_fails() {
         *weight *= F128::from_raw(2);
     }
     assert_ne!(
-        check.expected_final_claim(&outcomes[0].point).unwrap(),
+        AddressReduction::terminal(&check, &outcomes[0].point).unwrap(),
         outcomes[0].final_claim
     );
     assert!(

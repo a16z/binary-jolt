@@ -6,7 +6,7 @@ use super::{
 };
 use crate::domain::{StageDomain, Sum};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
-use crate::stages::hosted::{HostSchedule, HostedMember};
+use crate::stages::hosted::HostSchedule;
 use crate::stages::wire::{Part, Plan};
 use binary_jolt_transcript::event::Action;
 use jolt_field::F128;
@@ -56,49 +56,6 @@ impl HostedOnly<'_, ClearDomain> {
         let mut evidence = Decoded::hosted(self.label, transcript, rounds, fields);
         Ok(verify(Instance::new(self)?, &mut evidence, &mut ClearDomain)?.endpoints)
     }
-}
-
-/// A clear member checks the outputs it holds, which the engine binds as
-/// its decoded fields.
-pub(crate) struct Clear<'m>(pub(crate) &'m dyn HostedMember);
-
-impl Hosted<ClearDomain, F128, Vec<F128>> for Clear<'_> {
-    fn degrees(&self) -> &[usize] {
-        self.0.degrees()
-    }
-
-    fn input(&self, claim: &F128, _: &mut ClearDomain) -> Read<F128> {
-        Ok(*claim)
-    }
-
-    fn terminal(
-        &self,
-        _: &Vec<F128>,
-        point: &[F128],
-        _: &mut ClearDomain,
-    ) -> Read<Option<Sum<F128>>> {
-        Ok(Some(Sum::new(self.0.expected_final_claim(point)?)))
-    }
-}
-
-/// Verifies clear hosted members alone over the stated `rounds`; each
-/// member's input is absorbed and its bound outputs are its fields.
-pub fn verify_clear<T: FieldTranscript<F128>>(
-    label: &'static str,
-    members: &[&dyn HostedMember],
-    rounds: &DegreeSchedule,
-    proof: &CompressedSumcheckProof<F128>,
-    transcript: &mut T,
-) -> Read<Vec<Endpoint<F128>>> {
-    let clear = members
-        .iter()
-        .map(|&member| Clear(member))
-        .collect::<Vec<_>>();
-    let fields = members.iter().flat_map(|m| m.output_claims()).copied();
-    let supplied = clear
-        .iter()
-        .map(|m| (m as _, m.0.input_claim(), m.0.output_claims().len()));
-    HostedOnly::new(label, rounds, supplied.collect()).verify(transcript, proof, fields.collect())
 }
 
 /// The plan of a standalone check under the stated round schedule, over

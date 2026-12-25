@@ -1,6 +1,5 @@
 use super::*;
 use crate::grinding::{PhaseNonces, PhaseTable, VectorVerifier};
-use crate::stages::hosted::HostedMember;
 use crate::stages::link::keccak_port::tests::key::ZeroBodyKey;
 use crate::stages::memory::read::RamPortPlan;
 use crate::statement::tests::fixture_header;

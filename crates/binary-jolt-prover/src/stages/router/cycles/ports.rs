@@ -1,6 +1,6 @@
 //! The port links of `router.cycles`: one hosted member per flag family and
-//! class, ahead of the bridges' members, as the verifier's
-//! `verify_hosting_with_rounds` orders them.
+//! class, ahead of the bridges' members, as the verifier's `CyclesShape`
+//! orders them.
 
 use super::links::LinkGroup;
 use super::PortLinkRecords;

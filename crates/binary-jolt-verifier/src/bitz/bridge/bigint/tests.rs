@@ -18,8 +18,8 @@ use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{PhaseTable, VectorProver};
 use crate::points::eq_index;
 use crate::proof::RouterCycleValues;
-use crate::stages::hosted::{HostSchedule, HostedMember};
-use crate::stages::router::cycles::verify_alone;
+use crate::stages::hosted::HostSchedule;
+use crate::stages::router::cycles::{ports::PortLinkMember, verify_alone};
 use crate::statement::FamilyDescriptor;
 use crate::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_arith::family::capacity::ranges;
@@ -281,35 +281,13 @@ impl ProveRounds<F128> for DenseCycleProducts {
     }
 }
 
-struct Cycles {
-    degrees: Vec<usize>,
-    input: F128,
-    outputs: Vec<F128>,
-    terminal: F128,
-}
-
-impl HostedMember for Cycles {
-    fn degrees(&self) -> &[usize] {
-        &self.degrees
-    }
-    fn input_claim(&self) -> F128 {
-        self.input
-    }
-    fn output_claims(&self) -> &[F128] {
-        &self.outputs
-    }
-    fn expected_final_claim(&self, _: &[F128]) -> Result<F128, VerifierError> {
-        Ok(self.terminal)
-    }
-}
-
 fn cycle_member(
     bridge: &RegisteredBigint,
     families: &FamilyDescriptor,
     pending: &PendingCycleClaim,
     cycle: &BigintCycleValues,
     native: &RouterCycleValues,
-) -> Cycles {
+) -> PortLinkMember {
     let pairs = bridge
         .cycle_pairs(
             &ClearDomain,
@@ -318,13 +296,13 @@ fn cycle_member(
             native,
         )
         .unwrap();
-    Cycles {
+    PortLinkMember {
         degrees: vec![CYCLE_DEGREE; families.log_T()],
-        input: pending.residual,
+        z_link: pending.residual,
         outputs: (cycle.pushed.iter().chain(&cycle.inc).chain(&cycle.coverage))
             .copied()
             .collect(),
-        terminal: pairs.iter().map(|(weight, source)| *weight * *source).sum(),
+        final_claim: pairs.iter().map(|(weight, source)| *weight * *source).sum(),
     }
 }
 
@@ -519,6 +497,6 @@ fn ram_registration_checks_the_declared_offsets_before_merging() {
 }
 
 /// Every output of a member that sends all of them.
-fn all_sent(member: &dyn HostedMember) -> Vec<Action> {
-    vec![Action::Send; member.output_claims().len()]
+fn all_sent(member: &PortLinkMember) -> Vec<Action> {
+    vec![Action::Send; member.outputs.len()]
 }

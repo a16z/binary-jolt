@@ -805,9 +805,7 @@ pub use prefix::{Mode, PrefixResult};
 #[cfg(any(test, feature = "test-utils"))]
 mod standalone;
 #[cfg(any(test, feature = "test-utils"))]
-pub(crate) use standalone::Clear;
-#[cfg(any(test, feature = "test-utils"))]
-pub use standalone::{standalone_plan, verify_clear, HostedOnly, Member};
+pub use standalone::{standalone_plan, HostedOnly, Member};
 
 #[cfg(test)]
 mod tests;

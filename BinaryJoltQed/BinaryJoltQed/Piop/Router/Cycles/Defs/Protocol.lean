@@ -50,7 +50,8 @@ open BinaryJoltQed.Verifier.Stages.Router.Cycles (Values)
 -- Rust sends compressed rounds (`RoundEvidence::reduce`). The protocol implements the
 -- two steps of `batchedSumcheck`
 -- with the loop `sumcheckWith quinticCodec` in place of the plain loop.
--- NOTE: Rust's `verify_hosting_with_rounds` also runs family link members, port links and the
+-- NOTE: Rust's batch shape (`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape`)
+-- also hosts family link members, port links and the
 -- Zicclsm straddle members in this batch. Like `Verifier.Stages.Router.Cycles.run`, this protocol
 -- covers RV64I with no family, where none of them is present. `configuredProtocol` covers the
 -- native configurations and takes the hosted members as a parameter.

@@ -303,7 +303,6 @@ mod tests {
         check_coverage, membership_phase, pointer_phase, RecordReduction, RegisteredCoverage,
     };
     use binary_jolt_verifier::grinding::{PhaseTable, VectorProver};
-    use binary_jolt_verifier::stages::hosted::HostedMember;
     use binary_jolt_verifier::transcript::recorded_fixture;
     use jolt_field::{One, Zero, F128};
     use rayon::ThreadPoolBuilder;
@@ -420,7 +419,7 @@ mod tests {
             reduction
                 .member(reads)
                 .unwrap()
-                .expected_final_claim(&[F128::one(); 12])
+                .terminal(&[F128::one(); 12])
                 .unwrap()
         };
         assert!(terminal(&rows).is_zero());

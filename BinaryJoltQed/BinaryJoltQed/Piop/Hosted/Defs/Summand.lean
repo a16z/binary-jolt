@@ -113,14 +113,14 @@ structure NativePart (O : OracleBundle) (shape : NativeShape) where
 /-- **The shape of a hosted member**: what fixes its messages and the terminal check's use of it.
 * It runs in the last `windowLength` rounds of the host, its tail window, which may be empty.
 * `degrees round` is its degree in each round of the window, the Rust
-  `HostedMember::degrees`; every degree is positive (`degrees_pos`), as Rust requires
+  `Hosted::degrees`; every degree is positive (`degrees_pos`), as Rust requires
   (`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::merge_widths`).
 * After the rounds, the prover sends `outputCount` output claims for it.
 * `defers` says that the member defers its final claim to a continuation, as a Rust member
   does when `Hosted::terminal` returns `None`
   (`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted`): the terminal check then does
   not read its expected final claim, and the residual becomes an output claim of the host.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted` -/
 structure MemberShape where
   /-- The number of rounds of the member's tail window. -/
   windowLength : ℕ
@@ -162,18 +162,20 @@ structure HostView (windowLength outputCount : ℕ) where
 window of its rounds.
 * `summand data` is its summand, a polynomial in the variables of its window, of degree at most
   `shape.degrees round` in each variable (`degreeOf_summand_le`). The member's input claim, the
-  Rust `HostedMember::input_claim`, is the claimed sum of this summand over the Boolean cube; it
+  Rust `Hosted::input`, is the claimed sum of this summand over the Boolean cube; it
   is part of the host's input statement (`hostInputLanguage`), as ArkLib's
   `Batching.combineClaims` takes the targets of its claims.
-* `outputs data point` are its honest output claims at its point, the Rust
-  `HostedMember::output_claims`.
+* `outputs data point` are its honest output claims at its point, which the Rust batch decodes
+  for it (`crates/binary-jolt-verifier/src/stages/engine.rs::Wire::decode`).
 * `expectedFinalClaim view` is the value of the summand that the terminal check computes from
   the member's view of the host (`HostView`): its point, its reported output claims and the
-  values that the host reports, the Rust `HostedMember::expected_final_claim`.
+  values that the host reports, the Rust `Hosted::terminal`.
 
-Every member sends its own terms: `crates/binary-jolt-verifier/src/stages/engine.rs::verify`
-takes no joint value in their place, so joint values are left out.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
+Each term of a member's terminal comes from its view: its own outputs, or the values shared
+through the host as `HostView` describes.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` takes no joint value in their place,
+so joint values are left out.
+`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted` -/
 structure HostedMember (O : OracleBundle) (shape : MemberShape) where
   /-- The member's summand, a polynomial in the variables of its window. -/
   summand : O.Data → MvPolynomial (Fin shape.windowLength) F128

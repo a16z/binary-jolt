@@ -13,7 +13,6 @@ use binary_jolt_verifier::bitz::bridge::coverage::{
 use binary_jolt_verifier::grinding::{PhaseTable, VectorProver};
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::proof::RouterCycleValues;
-use binary_jolt_verifier::stages::hosted::HostedMember;
 use binary_jolt_verifier::transcript::recorded_fixture;
 use jolt_field::F128;
 use std::ptr;
@@ -242,7 +241,7 @@ fn packed_record_check_matches_cpu_wire_bytes() {
             reduction
                 .member(reply)
                 .unwrap()
-                .expected_final_claim(&challenges)
+                .terminal(&challenges)
                 .unwrap(),
             claim,
             "live {live}",

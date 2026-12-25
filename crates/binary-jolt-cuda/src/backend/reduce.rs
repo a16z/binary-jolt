@@ -2,8 +2,8 @@ mod layout;
 
 pub(crate) use layout::ReduceLayouts;
 
+use crate::backend::memory::composite::device_error;
 use crate::device::telemetry::Phase;
-use std::error::Error;
 use std::ptr;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
@@ -64,10 +64,6 @@ type EarlyRound0 = Option<PrelaunchedRound0>;
 type EarlyRound0 = ();
 
 const BATCH: &str = "reduce.cycles";
-
-fn device_error(error: impl Error + Send + Sync + 'static) -> BinaryJoltProverError {
-    BinaryJoltProverError::Device(Box::new(error))
-}
 
 fn relation_error() -> BinaryJoltProverError {
     device_error(ScheduleError::Op {

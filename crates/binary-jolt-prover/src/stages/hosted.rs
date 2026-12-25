@@ -51,7 +51,7 @@ pub trait SharedFold: Sync {
 }
 
 /// A hosted member's prover over its own tail window. Its descriptor and
-/// output claims are what the verifier's `HostedMember` reads.
+/// output claims are what the verifier's engine member (`Hosted`) reads.
 pub trait HostedProver: ProveRounds<F128> + Send + Sync {
     #[cfg(any(test, feature = "test-utils"))]
     fn cpu_kind(&self) -> Option<&'static str> {

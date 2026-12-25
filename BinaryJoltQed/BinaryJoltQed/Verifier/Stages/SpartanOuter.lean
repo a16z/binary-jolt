@@ -29,7 +29,7 @@ offset after it.
 batch driver with no hosted member
 (`crates/binary-jolt-verifier/src/proof.rs::batch_prelude`,
 `crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds`):
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds_in`):
 1. draw $\tau$, $6 + t$ coordinates, at the `F2` site of the vector schedule (`from_log_T`,
    `verify.rs::from_log_T`);
 2. draw the batching coefficient β without absorbing the member's derived input claim, zero

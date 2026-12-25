@@ -86,7 +86,7 @@ def memberData (data : bundle.Data) (index : Fin shapes.length) : HostedMemberDa
 /-- **The host implements the sparse checks.** For every oracle, the ordered evaluations,
 degrees, input claims, honest endpoints, registration maps and terminals agree. No member
 defers its check or uses other reports when computing the terminal.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted` -/
 def Realizes (shape : SparseShape) (sources : bundle.Data → SparseSources shape)
     (input : PrologueInput shape) (draws : Fin shape.drawCount → SparseField) : Prop :=
   (∀ data, List.ofFn (host.memberData data) = shape.sparseMembers input (sources data) draws) ∧

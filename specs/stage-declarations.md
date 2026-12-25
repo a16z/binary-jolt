@@ -694,7 +694,7 @@ The top-level entry points (`verify(VerifyRequest)`, `prove`, `ProverPreprocessi
 | verifier `Mode` and the prefix result | new in slice 5 |
 | verifier the adjacent-binding identity functions | new, each in its binding's slice |
 | verifier per-host shapes | new |
-| verifier `stages::hosted::{HostedMember, HostedEndpoint, in_member_order, reduce, reduce_stream, begin, append_outputs, verify_merged, idle_selector}` and `proof.rs`'s `verify_hosted*` | removed with their last caller (slices 3 to 7) |
+| verifier `stages::hosted::{HostedMember, HostedEndpoint, in_member_order, reduce, reduce_stream, begin, append_outputs, verify_merged, idle_selector}` and `proof.rs`'s `verify_hosted*` | removed with their last caller (slices 3 to 8; `HostedMember` and the standalone `verify_clear` in slice 8) |
 | verifier `stages::hosted::{HostSchedule, PrefixExit, boolean_rounds}`, `hosting::Hosting` | kept |
 | verifier `StageDomain::defer_wire` and `append_deferred` | removed in slice 3, with their clear overrides |
 | verifier `verifier::verify_outer_in` re-export | removed in slice 3; `verify_outer_stream` stays as the single generic entry |

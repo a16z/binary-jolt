@@ -229,7 +229,7 @@ variable, its input claim, its summand, its endpoints (the source values Rust re
 final point) and its terminal (the summand's value at the final point from the endpoints).
 `SparseHost.Realizes` in `Defs/Registration.lean` relates these evaluations to the polynomial
 and outputs of a `Hosted.HostedMember` on the same oracle data.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted` -/
 structure HostedMemberData where
   /-- The number of variables. -/
   variableCount : ℕ

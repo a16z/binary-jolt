@@ -6,7 +6,6 @@
 
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::proof::{stream::Stream, LinkPresence, RouterCycleValues};
-use crate::stages::hosted::HostedMember;
 use crate::stages::router::cycles::ports::tests::{f, read_cells, router, INC};
 use crate::stages::router::cycles::ports::{
     check_port_advice_coverage, ClassLink, ClassLinkValues, FlagLink, FlagLinkValues, IncOwner,
@@ -251,9 +250,7 @@ fn single_flag_terminal_rejects_a_changed_inc_cell() {
             .members(&draws, values, &router, 0, &[F128::default(); 6])
             .unwrap();
         let actions = links.actions(true);
-        let members: Vec<_> = (members.iter().map(|m| m as &dyn HostedMember))
-            .zip(actions)
-            .collect();
+        let members: Vec<_> = members.iter().zip(actions).collect();
         let rounds = CompressedSumcheckProof {
             round_polynomials: Vec::new(),
             pow_nonces: Vec::new(),
@@ -264,7 +261,7 @@ fn single_flag_terminal_rejects_a_changed_inc_cell() {
     let members = links
         .members(&draws, &honest, &router, 0, &[F128::default(); 6])
         .unwrap();
-    honest.flags[0].z_link = members[0].expected_final_claim(&[]).unwrap();
+    honest.flags[0].z_link = members[0].final_claim;
     verify(&honest).unwrap();
     let mut tampered = honest;
     tampered.inc_link = Some(INC + f(1));

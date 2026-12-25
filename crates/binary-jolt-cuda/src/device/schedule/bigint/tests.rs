@@ -62,8 +62,8 @@ use jolt_transcript::{FieldTranscript, Transcript};
 
 use super::bridge::{
     assemble_port_exit, build_prefix_packet, eval_class_prefix, eval_class_ram_claims,
-    verify_advice_coverage, verify_class_link_outputs, ClassLinkScratchLayout, ResidentArithmetic,
-    ResidentBridge, ResidentBridgeRun,
+    verify_advice_coverage, ClassLinkScratchLayout, ResidentArithmetic, ResidentBridge,
+    ResidentBridgeRun,
 };
 use super::bytecode::{
     close_bigint_claims, eval_committed_indicators, expected_bigint_port_relations,
