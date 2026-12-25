@@ -471,7 +471,7 @@ that the one-hot chunks are well formed. Those of the RAM chunks are equivalent 
 `RamMirrorPending` that `memory.read` leaves (`ramMirror_iff_pending`); those of the other chunks
 follow from the claim `ChunkMirrorsRestricted` that `router.cycles` leaves at `r₃` from its input
 claim that every chunk is one-hot (`Router.ToTail`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in` (lines 194-296)
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in` (lines 194-297)
 -/
 structure CycleInputClaims (x : CycleInput view shape) (d : O.Data) : Prop where
   /-- The bytecode address claim, `z_bc = bytecodeAddressSum`. -/

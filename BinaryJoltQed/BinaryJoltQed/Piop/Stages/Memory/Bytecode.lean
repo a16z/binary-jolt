@@ -40,10 +40,11 @@ output claims yet: that is a known gap. The entry conjunct is the claim of no ea
 is a condition on the witness, that the first cycle fetches the entry row, which only this stage
 tests. The membership conjunct is the claim of no earlier stage either: it depends only on
 public data, the public program and the final PC. The mirror claim `BytecodeMirrorRestricted`
-is the claim of no earlier stage either: Rust's `memory.bytecode` reads no mirror claim, and
-Rust tests the bytecode chunks only in `reduce.cycles` (`ChunkMirror`), which consumes the
-pending claim `BytecodeMirrorPending` that this stage leaves. It is a condition on the witness,
-true when the tested bytecode chunks are one-hot at every cycle, since the residual is then the
+is left by `router.cycles` from its input claim that every chunk is one-hot
+(`bytecodeMirrorRestricted_of_post`, `Router/ToTail.lean`). Rust's `memory.bytecode` reads no
+mirror claim, and Rust tests the bytecode chunks only in `reduce.cycles` (`ChunkMirror`), which
+consumes the pending claim `BytecodeMirrorPending` that this stage leaves. The claim is true
+when the tested bytecode chunks are one-hot at every cycle, since the residual is then the
 zero polynomial (`OneHotMirror.batchedResidual_eq_zero_iff`; `bytecode_selectors` in
 `Piop/Composition/Proofs/Honest/Selectors.lean` derives the same statement,
 `Bytecode.BytecodeMirrorsVanish`, from `ChunksOneHot`). A tested chunk that is not one-hot
@@ -82,7 +83,7 @@ stage's script by `rfl` (`memoryBytecode_eq_script`).
 
 The address rounds bind the digits of the bytecode chunks, so they reduce the mirror claim of
 those chunks, a side family of the batch (`bytecodeMirror`), from `BytecodeMirrorRestricted` at
-`r₃`, a condition on the witness (above), to `BytecodeMirrorPending` at `r₃` and `a_bc`
+`r₃`, which `router.cycles` leaves (above), to `BytecodeMirrorPending` at `r₃` and `a_bc`
 (`Memory/Mirror.lean`).
 
 This file covers RV64I with a public program only: no committed program, continuation, exit
@@ -490,8 +491,8 @@ def bytecodeDraw : Stage O (BytecodeInput admitted)
 5. The verifier checks `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))`.
 6. It outputs `z_bc` at `a_bc` with `γ`, from which it computes the folds (`bytecodeFold`).
 
-The mirror claim, a condition on the witness that no earlier stage leaves and that
-`reduce.cycles` tests in the end, adds no message and no check. Rust's checks on public data
+The mirror claim, which `router.cycles` leaves and `reduce.cycles` tests in the end, adds no
+message and no check. Rust's checks on public data
 before step 1 (`check_aperture`, `check_final_pc`, `check_public_halt`) are omitted and keep
 soundness. `check_public_halt` and `check_aperture` add a condition for completeness;
 `check_final_pc` rejects only runs whose membership claim is false (module docstring). The error
