@@ -39,7 +39,8 @@ In particular:
 
 * Without a deferred family, Rust does not open each column: it folds the sheets of `C` with
   challenges `π` (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new`,
-  lines 17-47), draws a column point `ρ` (`openings.rs`, line 88) and opens the trace commitment
+  lines 17-47), draws a column point `ρ`
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs:86-88`) and opens the trace commitment
   at the folded point. Those draws belong to the commitment opening, so here the verifier
   queries every trace column at `r₆` and draws nothing.
 * With a deferred family, Rust's prover sends the column partials after the rounds and the
@@ -52,7 +53,8 @@ In particular:
   `ColumnEquality::psi`); that the two agree is not proved here.
 * `CycleOutput` carries the endpoint as an option, and the verifier checks that it is present
   exactly when the family defers. In Rust the endpoint is the deferred member's, so the check
-  is the branch at `openings.rs`, line 76.
+  is the branch at
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:76-77`.
 
 ## Main definitions
 
