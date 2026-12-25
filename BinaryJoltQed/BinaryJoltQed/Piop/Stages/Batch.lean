@@ -85,6 +85,12 @@ batch.
 `ρ = v' − β_a y_a − β_c (1 − r₂)(1 − r₃) eq(τ, (r₀, r₁)) y_c` and output the claim
 `ρ = β_b (1 − r₀)(1 − r₁) f_b(r₂, r₃)`, whose points and coefficient the later stage reads.
 
+**A side polynomial.** A batch may also carry a claim that is not a sum: a family of polynomials
+in its rounds, of degree at most the round's degree in each variable, that the input claims say
+are zero and the output claims say vanish at the batch point. The verifier does nothing more, and
+the error is the batch's error. `BatchSide.lean` defines the family (`Batch.Side`), the stage
+(`Batch.stageWithSide`) and its certificate (`Batch.stage_cert_withSide`).
+
 ## Main definitions
 
 * `sumcheckWithSchedule`: the Sum-check with a degree for each round, from a sum claim to an
