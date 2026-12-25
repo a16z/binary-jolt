@@ -35,8 +35,14 @@ each tested chunk, against `∑_c μ_c ∏_h a_{c,h} (1 + a_{c,h})`. Its claim f
 pending claim. Here the stage `reduce.cycles` consumes it as the field `mirror` of
 `CycleInputClaims` (`Stages/Cycles/Reduce.lean`).
 
+The same argument holds for any chunk whose digits a batch binds in distinct rounds: the
+generic `chunkMirrorPoly` takes the chunk and an injective map from its digits to the rounds,
+and the RAM chunks of `memory.read` are one instance (`readMirrorPoly`); the bytecode chunks of
+`memory.bytecode` are another (`Memory/Bytecode.lean`).
+
 ## Main definitions
 
+* `chunkMirrorPoly`: the mirror polynomial of any chunk along a map from its digits to rounds.
 * `readRamChunks`: the RAM chunks that Rust tests, as positions among the constraint chunks.
 * `IsRamChunk`, `ramAddressSlice`: a constraint chunk is a RAM chunk, and the coordinates of
   `a_ram` that its digits occupy.
@@ -49,6 +55,10 @@ pending claim. Here the stage `reduce.cycles` consumes it as the field `mirror` 
 
 * `degreeOf_fixedMirror`, `eval_fixedMirror`: a batched residual with its cycle variables set has
   degree at most two in each digit, and its value is the residual's value at both points.
+* `chunkMirrorPoly_eq_zero_iff`, `degreeOf_chunkMirrorPoly_le`, `eval_chunkMirrorPoly`: for an
+  injective map, the polynomial is zero exactly when the residual at `r₃` is, has degree at most
+  two in the rounds of the digits and zero elsewhere, and at a batch point `r` it is the residual
+  at `r₃` and `r` read along the map.
 * `ram_digit_lt`: the digits of a RAM chunk lie below `a`.
 * `readMirrorPoly_eq_zero_iff`: the mirror polynomials are zero exactly when
   `RamMirrorRestricted` holds.
@@ -179,6 +189,56 @@ theorem ram_digit_lt (c : Fin (Layout.constraintChunks admitted.widths).length)
     exact congrArg Prod.snd chunk
   exact (Nat.add_lt_add_left (width ▸ digit.isLt) _).trans_le (chunk_end_le _ j)
 
+/-- **The mirror polynomial of chunk `c` in the rounds of a batch**, for any chunk `c` and any
+map `round` from its digits to the batch's `N` rounds: the batched mirror residual of the chunk
+(`OneHotMirror.batchedResidual`) with its cycle variables set to `r₃`, a polynomial in the
+chunk's digit variables, renamed along `round`. When `round` is injective, the polynomial is
+zero exactly when the residual at `r₃` is (`chunkMirrorPoly_eq_zero_iff`), has degree at most
+two in the rounds of the digits and zero in the others (`degreeOf_chunkMirrorPoly_le`), and its
+value at a batch point `r` is the residual at `(r₃, r ∘ round)` (`eval_chunkMirrorPoly`). -/
+def chunkMirrorPoly {N : ℕ} (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted)
+    (c : Fin (Layout.constraintChunks admitted.widths).length)
+    (round : Fin ((Layout.constraintChunks admitted.widths)[c]).2 → Fin N) :
+    MvPolynomial (Fin N) F128 :=
+  rename round (bind₁ (Sum.elim (C ∘ r₃) X)
+    (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c)))
+
+section Chunk
+
+variable {N : ℕ} (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted)
+  (c : Fin (Layout.constraintChunks admitted.widths).length)
+  {round : Fin ((Layout.constraintChunks admitted.widths)[c]).2 → Fin N}
+
+/-- Renaming along an injective map keeps the mirror polynomial nonzero. -/
+theorem chunkMirrorPoly_eq_zero_iff (inj : Function.Injective round) :
+    chunkMirrorPoly admitted r₃ bits c round = 0 ↔
+      bind₁ (Sum.elim (C ∘ r₃) X)
+        (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c)) = 0 :=
+  map_eq_zero_iff _ (rename_injective _ inj)
+
+/-- The mirror polynomial has degree at most two in each round of a digit
+(`degreeOf_fixedMirror`), and a round outside the digits does not occur. -/
+theorem degreeOf_chunkMirrorPoly_le (inj : Function.Injective round) (i : Fin N) :
+    (chunkMirrorPoly admitted r₃ bits c round).degreeOf i ≤
+      if i ∈ Set.range round then 2 else 0 := by
+  split_ifs with hi
+  · obtain ⟨h, rfl⟩ := hi
+    rw [chunkMirrorPoly, degreeOf_rename_of_injective inj]
+    exact degreeOf_fixedMirror _ _ _
+  · refine (Nat.eq_zero_of_not_pos fun pos => ?_).le
+    obtain ⟨h, _, hh⟩ := mem_vars_rename _ _ (mem_vars_iff_degreeOf_ne_zero.mpr pos.ne')
+    exact hi ⟨h, hh⟩
+
+/-- The mirror polynomial at the batch point `r` is the residual at `(r₃, r ∘ round)`. -/
+theorem eval_chunkMirrorPoly (round : Fin ((Layout.constraintChunks admitted.widths)[c]).2 → Fin N)
+    (r : Fin N → F128) :
+    eval r (chunkMirrorPoly admitted r₃ bits c round) =
+      eval (Sum.elim r₃ (r ∘ round))
+        (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c)) := by
+  rw [chunkMirrorPoly, eval_rename, eval_fixedMirror]
+
+end Chunk
+
 /-- **The batch round of digit `h` of RAM chunk `c`**: address round `o_c + h`, where the offset
 `o_c` is the total width of the RAM chunks before `c` (bytecode chunks do not count). It is the
 coordinate of `a_ram` that `ramAddressSlice` reads, below `a` by `ram_digit_lt`, and the start
@@ -195,15 +255,13 @@ theorem readMirrorRound_injective (c : {c // c ∈ readRamChunks admitted}) :
     Function.Injective (readMirrorRound admitted c) :=
   fun _ _ h => Fin.ext (Nat.add_left_cancel (congrArg Fin.val h))
 
-/-- **The mirror polynomial of RAM chunk `c`** in the variables of the batch rounds: the batched
-mirror residual of the chunk (`OneHotMirror.batchedResidual`) with its cycle variables set to
-`r₃`, a polynomial in the chunk's digit variables, renamed along the rounds of those digits
+/-- **The mirror polynomial of RAM chunk `c`** in the variables of the batch rounds: the
+chunk's mirror polynomial (`chunkMirrorPoly`) along the rounds of its digits
 (`readMirrorRound`). -/
 def readMirrorPoly (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted)
     (c : {c // c ∈ readRamChunks admitted}) :
     MvPolynomial (Fin (admitted.logKRam + admitted.logT)) F128 :=
-  rename (readMirrorRound admitted c) (bind₁ (Sum.elim (C ∘ r₃) X)
-    (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c.val)))
+  chunkMirrorPoly admitted r₃ bits c.val (readMirrorRound admitted c)
 
 /-- **The mirror polynomials are zero exactly when the restricted mirror claim holds**: renaming
 along the injective `readMirrorRound` keeps a polynomial nonzero. -/
@@ -211,25 +269,23 @@ theorem readMirrorPoly_eq_zero_iff (r₃ : Fin admitted.logT → F128) (bits : B
     (∀ c, readMirrorPoly admitted r₃ bits c = 0) ↔ RamMirrorRestricted admitted r₃ bits := by
   rw [RamMirrorRestricted, Subtype.forall]
   exact forall₂_congr fun c h =>
-    map_eq_zero_iff _ (rename_injective _ (readMirrorRound_injective admitted ⟨c, h⟩))
+    chunkMirrorPoly_eq_zero_iff admitted r₃ bits c (readMirrorRound_injective admitted ⟨c, h⟩)
 
 /-- **The mirror polynomial of a RAM chunk has degree at most two in each address round and zero
-in each cycle round**: the residual at `r₃` has degree at most two in each digit
-(`degreeOf_fixedMirror`), and a round outside the chunk's digits does not occur. -/
+in each cycle round**: its rounds are address rounds (`ram_digit_lt`). -/
 theorem degreeOf_readMirrorPoly_le (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted)
     (c : {c // c ∈ readRamChunks admitted}) (i : Fin (admitted.logKRam + admitted.logT)) :
     (readMirrorPoly admitted r₃ bits c).degreeOf i ≤
       if i.val < admitted.logKRam then 2 else 0 := by
-  by_cases round : ∃ h, readMirrorRound admitted c h = i
+  refine (degreeOf_chunkMirrorPoly_le admitted r₃ bits c.val
+    (readMirrorRound_injective admitted c) i).trans ?_
+  split_ifs with round address
+  · exact le_rfl
   · obtain ⟨h, rfl⟩ := round
-    have address : (readMirrorRound admitted c h).val < admitted.logKRam :=
-      ram_digit_lt admitted c.val (isRamChunk_of_mem_readRamChunks admitted c.2) h
-    rw [readMirrorPoly, degreeOf_rename_of_injective (readMirrorRound_injective admitted c)]
-    simp only [address, ↓reduceIte]
-    exact degreeOf_fixedMirror _ _ _
-  · refine (Nat.eq_zero_of_not_pos fun pos => ?_).trans_le (Nat.zero_le _)
-    obtain ⟨h, _, hh⟩ := mem_vars_rename _ _ (mem_vars_iff_degreeOf_ne_zero.mpr pos.ne')
-    exact round ⟨h, hh⟩
+    exact absurd (ram_digit_lt admitted c.val (isRamChunk_of_mem_readRamChunks admitted c.2) h)
+      address
+  · exact Nat.zero_le _
+  · exact le_rfl
 
 /-- **The value of the mirror polynomial at the batch point `r`** is the batched residual of the
 chunk at `r₃` and the chunk's slice of the address point `a_ram = r_{0..a−1}`
@@ -239,12 +295,12 @@ theorem eval_readMirrorPoly (r₃ : Fin admitted.logT → F128) (bits : BitTable
     eval r (readMirrorPoly admitted r₃ bits c) =
       eval (Sum.elim r₃ (ramAddressSlice admitted c.val fun i => r (Fin.castAdd admitted.logT i)))
         (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c.val)) := by
-  rw [readMirrorPoly, eval_rename, eval_fixedMirror]
+  rw [readMirrorPoly, eval_chunkMirrorPoly]
   congr 2
   funext s
   cases s with
   | inl cycle => rfl
-  | inr h => simp [ramAddressSlice, readMirrorRound,
+  | inr h => simp [Function.comp_apply, ramAddressSlice, readMirrorRound,
       ram_digit_lt admitted c.val (isRamChunk_of_mem_readRamChunks admitted c.2) h]
 
 /-- **The mirror polynomials vanish at the batch point exactly when the pending mirror claim
