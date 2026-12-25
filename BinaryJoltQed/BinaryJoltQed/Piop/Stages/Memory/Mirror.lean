@@ -50,6 +50,10 @@ and the RAM chunks of `memory.read` are one instance (`readMirrorPoly`); the byt
   at `r₃`, respectively at `r₃` and the chunks' slices of `a_ram`.
 * `readMirrorRound`: the batch round of a digit of such a chunk.
 * `readMirrorPoly`: the mirror polynomial of such a chunk in the variables of the batch rounds.
+* `bytecodeMirrorChunks`, `bytecodeMirrorRound`, `bytecodeMirrorPoly`: the same for the tested
+  bytecode chunks, whose digits are rounds of the address point `a_bc`.
+* `BytecodeMirrorRestricted`, `BytecodeMirrorPending`: their residuals vanish at `r₃`,
+  respectively at `r₃` and `a_bc`.
 
 ## Main statements
 
@@ -67,6 +71,8 @@ and the RAM chunks of `memory.read` are one instance (`readMirrorPoly`); the byt
 * `eval_readMirrorPoly`, `readMirrorPoly_eval_eq_zero_iff`: the value at the batch point is the
   residual at `r₃` and the chunk's slice of `a_ram`, so the polynomials vanish there exactly when
   `RamMirrorPending` holds.
+* `bytecodeMirrorPoly_eq_zero_iff`, `degreeOf_bytecodeMirrorPoly_le`,
+  `bytecodeMirrorPoly_eval_eq_zero_iff`: the bytecode analogues.
 
 ## References
 
@@ -311,5 +317,92 @@ theorem readMirrorPoly_eval_eq_zero_iff (r₃ : Fin admitted.logT → F128) (bit
       RamMirrorPending admitted r₃ (fun i => r (Fin.castAdd admitted.logT i)) bits := by
   rw [RamMirrorPending, Subtype.forall]
   simp only [eval_readMirrorPoly]
+
+/-! ## The bytecode chunks -/
+
+/-- **The bytecode chunks that Rust tests**, as positions in `Layout.constraintChunks`, in layout
+order: the bytecode chunks, which `Layout.constraintChunks` lists first, among the chunks whose
+digit has more than one bit (`Protocol.certifiedIndices`).
+`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706) -/
+def bytecodeMirrorChunks : List (Fin (Layout.constraintChunks admitted.widths).length) :=
+  (certifiedIndices (Layout.constraintChunks admitted.widths)).filter fun c =>
+    decide (c.val < admitted.widths.bytecode.length)
+
+/-- **The digits of a bytecode chunk lie below `b = log K_bc`**: bytecode chunk `c` covers the
+address coordinates `∑_{c' < c} k_{c'}` to `∑_{c' ≤ c} k_{c'} − 1`, and the bytecode widths sum
+to `b`. -/
+theorem bytecode_digit_lt (c : Fin (Layout.constraintChunks admitted.widths).length)
+    (hc : c.val < admitted.widths.bytecode.length)
+    (digit : Fin ((Layout.constraintChunks admitted.widths)[c]).2) :
+    (admitted.widths.bytecode.take c.val).sum + digit.val < admitted.logKBytecode := by
+  let j : Fin admitted.widths.bytecode.length := ⟨c.val, hc⟩
+  have width : ((Layout.constraintChunks admitted.widths)[c]).2 =
+      admitted.widths.bytecode.get j := by
+    have chunk := Verifier.Stages.Reduce.getElem_constraintChunks_bytecode admitted.widths hc
+    rw [Exec.chunkWidth_bytecodeChunk] at chunk
+    exact congrArg Prod.snd chunk
+  exact (Nat.add_lt_add_left (width ▸ digit.isLt) _).trans_le (chunk_end_le _ j)
+
+/-- **The address round of digit `h` of bytecode chunk `c`**: round `o_c + h` of the `b` address
+rounds of `memory.bytecode`, where the offset `o_c` is the total width of the bytecode chunks
+before `c`. -/
+def bytecodeMirrorRound (c : {c // c ∈ bytecodeMirrorChunks admitted})
+    (h : Fin ((Layout.constraintChunks admitted.widths)[c.val]).2) :
+    Fin admitted.logKBytecode :=
+  ⟨_, bytecode_digit_lt admitted c.val (of_decide_eq_true (List.mem_filter.mp c.2).2) h⟩
+
+/-- **The mirror residuals of the tested bytecode chunks vanish at `r₃`**: for each chunk of
+`bytecodeMirrorChunks`, the batched mirror residual with its cycle variables set to `r₃` is the
+zero polynomial in the chunk's digit variables. -/
+def BytecodeMirrorRestricted (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted) : Prop :=
+  ∀ c ∈ bytecodeMirrorChunks admitted,
+    bind₁ (Sum.elim (C ∘ r₃) X)
+      (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c)) = 0
+
+/-- **The mirror residuals of the tested bytecode chunks vanish at the address point**: for each
+chunk `c` of `bytecodeMirrorChunks`, the batched mirror residual vanishes at `r₃` and the chunk's
+slice of `a_bc`, the coordinates `o_c + h` (`bytecodeMirrorRound`). `reduce.cycles` consumes
+this claim. -/
+def BytecodeMirrorPending (r₃ : Fin admitted.logT → F128) (aBc : Fin admitted.logKBytecode → F128)
+    (bits : BitTable admitted) : Prop :=
+  ∀ c : {c // c ∈ bytecodeMirrorChunks admitted},
+    eval (Sum.elim r₃ (aBc ∘ bytecodeMirrorRound admitted c))
+      (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c.val)) = 0
+
+/-- **The mirror polynomial of bytecode chunk `c`** in the address rounds of `memory.bytecode`
+(`chunkMirrorPoly` along `bytecodeMirrorRound`). -/
+def bytecodeMirrorPoly (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted)
+    (c : {c // c ∈ bytecodeMirrorChunks admitted}) :
+    MvPolynomial (Fin admitted.logKBytecode) F128 :=
+  chunkMirrorPoly admitted r₃ bits c.val (bytecodeMirrorRound admitted c)
+
+/-- Distinct digits of a bytecode chunk lie in distinct rounds. -/
+theorem bytecodeMirrorRound_injective (c : {c // c ∈ bytecodeMirrorChunks admitted}) :
+    Function.Injective (bytecodeMirrorRound admitted c) :=
+  fun _ _ h => Fin.ext (Nat.add_left_cancel (congrArg Fin.val h))
+
+/-- The bytecode mirror polynomials are zero exactly when `BytecodeMirrorRestricted` holds. -/
+theorem bytecodeMirrorPoly_eq_zero_iff (r₃ : Fin admitted.logT → F128)
+    (bits : BitTable admitted) :
+    (∀ c, bytecodeMirrorPoly admitted r₃ bits c = 0) ↔
+      BytecodeMirrorRestricted admitted r₃ bits := by
+  rw [BytecodeMirrorRestricted, Subtype.forall]
+  exact forall₂_congr fun c h => chunkMirrorPoly_eq_zero_iff admitted r₃ bits c
+    (bytecodeMirrorRound_injective admitted ⟨c, h⟩)
+
+/-- A bytecode mirror polynomial has degree at most two in each address round. -/
+theorem degreeOf_bytecodeMirrorPoly_le (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted)
+    (c : {c // c ∈ bytecodeMirrorChunks admitted}) (i : Fin admitted.logKBytecode) :
+    (bytecodeMirrorPoly admitted r₃ bits c).degreeOf i ≤ 2 :=
+  (degreeOf_chunkMirrorPoly_le admitted r₃ bits c.val
+    (bytecodeMirrorRound_injective admitted c) i).trans (by split <;> omega)
+
+/-- The bytecode mirror polynomials vanish at the address point `a_bc` exactly when
+`BytecodeMirrorPending` holds there. -/
+theorem bytecodeMirrorPoly_eval_eq_zero_iff (r₃ : Fin admitted.logT → F128)
+    (bits : BitTable admitted) (aBc : Fin admitted.logKBytecode → F128) :
+    (∀ c, eval aBc (bytecodeMirrorPoly admitted r₃ bits c) = 0) ↔
+      BytecodeMirrorPending admitted r₃ aBc bits := by
+  simp only [bytecodeMirrorPoly, eval_chunkMirrorPoly, BytecodeMirrorPending]
 
 end BinaryJoltQed.Piop.Stages
