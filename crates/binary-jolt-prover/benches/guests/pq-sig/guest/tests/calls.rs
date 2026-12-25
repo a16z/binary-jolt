@@ -175,13 +175,17 @@ fn blake2_by_calls<const S: usize, const BLOCK: usize>(
         .collect()
 }
 
+fn blake2s_iv() -> [u64; 4] {
+    core::array::from_fn(|k| {
+        u64::from(calls::BLAKE2S_IV[2 * k]) | u64::from(calls::BLAKE2S_IV[2 * k + 1]) << 32
+    })
+}
+
 // keep: (c) BLAKE2s and BLAKE2b update, chained over messages of every block boundary, give RFC 7693's digests
 #[test]
 fn blake2_calls_match_rustcrypto() {
     use blake2::Digest;
-    let iv_s: [u64; 4] = core::array::from_fn(|k| {
-        u64::from(calls::BLAKE2S_IV[2 * k]) | u64::from(calls::BLAKE2S_IV[2 * k + 1]) << 32
-    });
+    let iv_s = blake2s_iv();
     let mut rng = StdRng::seed_from_u64(3);
     for len in [0, 1, 63, 64, 65, 106, 128, 129, 200, 256, 510, 1210] {
         let message: Vec<u8> = (0..len).map(|_| rng.random()).collect();
@@ -197,6 +201,50 @@ fn blake2_calls_match_rustcrypto() {
             blake2::Blake2b512::digest(&message).to_vec(),
             "BLAKE2b {len}"
         );
+    }
+}
+
+// keep: (c) a BLAKE2 update with nonzero upper counter words, final or not, matches the compression function of the
+// RFC 7693 reference code (appendices C and D) on the unkeyed initial state and the block 0, 1, 2, ...
+#[test]
+fn blake2_updates_take_the_whole_counter() {
+    fn once<const S: usize>(update: Call, iv: [u64; S], counter: &[u64], last: bool) -> Vec<u64> {
+        let mut state = iv;
+        state[0] ^= 0x0101_0000 ^ (8 * S) as u64;
+        let mut words = words_of(&(0..16 * S as u8).collect::<Vec<_>>());
+        words.extend(counter);
+        words.push(u64::from(last));
+        // SAFETY: A[S] and the block, counter and flag words.
+        unsafe { update(state.as_mut_ptr(), words.as_ptr(), core::ptr::null_mut()) };
+        state.to_vec()
+    }
+    let words = |hex: &str| {
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        words_of(&bytes)
+    };
+    for (last, s, b) in [
+        (
+            false,
+            "b4b098ae605887889c9dc2809fbe733162a3fb51ab6ef251fb8a954df59f3ab8",
+            "a77715fed64a315eec2785e8f721b54d8f61e27a9e6c60c3947c3d6ab26f8950\
+             22e825006aa1dc7dd7f140d0ac32b5d9cfd3523c624169860454d3cc778f257a",
+        ),
+        (
+            true,
+            "9fa4edf28806540819547c435c683b4e8664bfe833edb6c5ed4f346a6308449b",
+            "0f2ff51737a1c643f58de38d1ce4dd5b5b3a637bda0b65558319375905e3316c\
+             f413ddb6870ecc9414ede5a03cc49489f9df4dc887871f45c92a87840a005ce5",
+        ),
+    ] {
+        let counter = [0x0123_4567_89AB_CDEF];
+        let got = once(calls::blake2s_update, blake2s_iv(), &counter, last);
+        assert_eq!(got, words(s));
+        let counter = [0xFEDC_BA98_7654_3210, 0x0123_4567_89AB_CDEF];
+        let got = once(calls::blake2b_update, calls::BLAKE2B_IV, &counter, last);
+        assert_eq!(got, words(b));
     }
 }
 
@@ -225,20 +273,22 @@ fn blake2_updates_read_before_writing() {
     }
 }
 
-// keep: (e) a BLAKE2 update fails on a flag word with any bit above bit 0
+// keep: (e) both BLAKE2 updates fail on a flag word with any bit above bit 0
 #[test]
 fn blake2_update_rejects_high_flag_bits() {
-    for flag in [2u64, 1 << 63, 3] {
-        let result = std::panic::catch_unwind(|| {
-            let mut state = [0u64; 4];
-            let mut input = [0u64; 10];
-            input[9] = flag;
-            // SAFETY: A[4] and B[10].
-            unsafe {
-                calls::blake2s_update(state.as_mut_ptr(), input.as_ptr(), core::ptr::null_mut())
-            };
-        });
-        assert!(result.is_err(), "flag {flag:#x}");
+    for (update, state, input) in [
+        (calls::blake2s_update as Call, 4, 10),
+        (calls::blake2b_update, 8, 19),
+    ] {
+        for flag in [2u64, 1 << 63, 3] {
+            let result = std::panic::catch_unwind(|| {
+                let (mut a, mut b) = (vec![0u64; state], vec![0u64; input]);
+                b[input - 1] = flag;
+                // SAFETY: A and B of the call's widths.
+                unsafe { update(a.as_mut_ptr(), b.as_ptr(), core::ptr::null_mut()) };
+            });
+            assert!(result.is_err(), "flag {flag:#x} on B[{input}]");
+        }
     }
 }
 
