@@ -153,7 +153,8 @@ theorem eval_sumcheckThenCycles (c : SumAndCycleClaims view shape) (d : O.Data)
         (sumcheckThenCyclesTranscript f b view shape tr₁ θ β tr₂ C) =
       let cycles := ((cycleReduction view shape).script c.cycles).eval d
         (cycleTranscript view shape θ β tr₂ C)
-      (sumcheckChecks n b c.sum tr₁ ++ cycles.1, ⟨sumcheckOutput n b c.sum tr₁, cycles.2.1⟩, d) := by
+      (sumcheckChecks n b c.sum tr₁ ++ cycles.1,
+        ⟨sumcheckOutput n b c.sum tr₁, cycles.2.1⟩, d) := by
   rw [sumcheckThenCycles_eq_bind, sumcheckThenCyclesTranscript]
   erw [Choreo.eval_bind, eval_sumcheck]
   dsimp only

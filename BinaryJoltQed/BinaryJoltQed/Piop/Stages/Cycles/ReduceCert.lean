@@ -150,7 +150,8 @@ private theorem bits_claim {live : Bool} (x : ConfiguredInput view shape)
   rfl
 
 /-- Without a live family record there are no tensor claims. -/
-private theorem familySize_eq_zero (h : shape.familyCount.isSome ≠ true) : familySize shape = 0 := by
+private theorem familySize_eq_zero (h : shape.familyCount.isSome ≠ true) :
+    familySize shape = 0 := by
   unfold familySize
   cases hc : shape.familyCount <;> simp_all
 

@@ -92,8 +92,9 @@ prover message falls between them, so one uniform draw of `θ` has their distrib
 claims that Rust receives before these draws (`stages/reduce/cycles/verify.rs::draw_family`,
 lines 301-329) are part of the input `x`. Rust hosts the family member in the engine
 (`stages/engine.rs::verify`, lines 674-800): its terminal returns `None` when
-`FamilyMember::defers_columns` holds (`stages/reduce/cycles/verify.rs`, lines 464-476), and the
-engine then writes the residual in place of the terminal check (`engine.rs`, lines 757-786).
+`FamilyMember::defers_columns` holds (`stages/reduce/cycles/verify.rs::FamilyHost::terminal`,
+lines 464-476), and the engine then writes the residual in place of the terminal check
+(`engine.rs::verify`, lines 757-786).
 
 ## References
 
@@ -214,8 +215,8 @@ variable {view shape} {live : Bool}
 The tables `Pos₀`, `Pos₁` restore digit zero as one plus the sum of the stored digits, so the
 correction `eq(u, 0)` makes each position claim a linear form in the stored digits, since adding
 and subtracting agree in characteristic two. The verifier computes the corrections at
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs` (lines 105-140) and adds
-them to the claim at `crates/binary-jolt-verifier/src/claims/bits_reduction.rs` (lines 252-256). -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:105-140` and adds them
+to the claim at `crates/binary-jolt-verifier/src/claims/bits_reduction.rs:252-256`. -/
 def claim (x : ConfiguredInput view shape) (θ : CycleCoefficients shape) :
     CycleBatchMember live → F128
   | bytecodeRead => x.base.claims.addressClaim
@@ -318,8 +319,8 @@ def mirrorSum (x : ConfiguredInput view shape) (d : O.Data) (k : Fin shape.mirro
       (digitPoint x.base (mirrorIndex shape.mirror k))
 
 /-- **The input claims of `reduce.cycles`** about the committed data `d`, each at the points where
-an earlier stage left it. `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::
-from_upstream` -/
+an earlier stage left it.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` (lines 173-190) -/
 structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop where
   /-- The bytecode address claim, `z_bc = bytecodeAddressSum`. -/
   address : x.base.claims.addressClaim = bytecodeAddressSum view shape x d
@@ -359,7 +360,7 @@ structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop 
   /-- The mirror identity of the `k`-th chunk `c` of the mirror set:
   `mirrorSum = ∏_p u_{c,p} (1 + u_{c,p})`, the value that a one-hot digit vector gives. The
   earlier stages read the one-hot chunks as if they were well formed; this claim tests it.
-  `crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs` (lines 147-151) -/
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs:147-151` -/
   mirror : ∀ k, mirrorSum view shape x d k =
     ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
       (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)
