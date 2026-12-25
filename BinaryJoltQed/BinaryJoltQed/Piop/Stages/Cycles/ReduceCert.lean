@@ -284,25 +284,6 @@ private theorem mleAt_ramWeight :
   unfold ramWeight
   simp only [mleAt_add, mleAt_const_mul, mleAt_eq]
 
-/-- The chunk reads of a member read at `r` are the chunk reads of the column values at `r`. -/
-private theorem mleAt_chunkTable (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (u : Fin (digitWidth admitted.widths c) → F128) :
-    mleAt r (chunkTable view d c u) =
-      chunkValueAt admitted.widths (sheetZero (columnValuesAt view r d)) c u :=
-  mleAt_chunkValueAt view d r c u
-
-/-- The flipped chunk reads read at `r`. -/
-private theorem mleAt_flipTable (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (u : Fin (digitWidth admitted.widths c) → F128) :
-    mleAt r (flipTable view d c u) =
-      flippedChunkValueAt admitted.widths (sheetZero (columnValuesAt view r d)) c u :=
-  mleAt_flippedChunkValueAt view d r c u
-
-/-- A column combination read at `r` is the combination of the column values at `r`. -/
-private theorem mleAt_columnTable (a : Fin view.traceColumns → F128) :
-    mleAt r (columnTable view d a) = ∑ y, a y * columnValuesAt view r d y :=
-  mleAt_columns view d r a
-
 /-- **The family's polynomial at `r`** is its value over all committed columns. -/
 private theorem eval_family {n : ℕ} (claims : Fin n → TensorClaim view) (γ : Fin n → F128) :
     MvPolynomial.eval r (∑ i, MvPolynomial.C (γ i) *
@@ -317,23 +298,26 @@ private theorem native_term {live : Bool} (m : CycleBatchMember live)
     m.term x θ r (columnValuesAt view r d) = MvPolynomial.eval r (m.summand view x θ d) := by
   cases m with
   | bytecodeRead =>
-    simp only [CycleBatchMember.summand, eval_onePartProd, List.map_cons, List.prod_cons,
-      List.map_ofFn, Function.comp_def, List.prod_ofFn, mleAt_bytecodeWeight, mleAt_chunkTable,
-      term]
+    unfold CycleBatchMember.summand chunkTable tableBits
+    simp only [eval_onePartProd, List.map_cons, List.prod_cons, List.map_ofFn, Function.comp_def,
+      List.prod_ofFn, mleAt_bytecodeWeight, mleAt_chunkValueAt, term]
   | ramAddress =>
-    simp only [CycleBatchMember.summand, eval_onePartProd, List.map_cons, List.prod_cons,
-      List.map_ofFn, Function.comp_def, List.prod_ofFn, mleAt_chunkTable, term, mleAt_ramWeight]
+    unfold CycleBatchMember.summand chunkTable tableBits
+    simp only [eval_onePartProd, List.map_cons, List.prod_cons,
+      List.map_ofFn, Function.comp_def, List.prod_ofFn, mleAt_chunkValueAt, term, mleAt_ramWeight]
   | bitsReduction =>
-    simp only [CycleBatchMember.summand, map_add, map_sum, map_mul, MvPolynomial.eval_C,
+    unfold CycleBatchMember.summand columnTable
+    simp only [map_add, map_sum, map_mul, MvPolynomial.eval_C,
       eval_onePartProd, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
-      mleAt_eq, mleAt_columnTable, term, add_mul, Finset.sum_add_distrib, Finset.mul_sum]
+      mleAt_eq, mleAt_columns, term, add_mul, Finset.sum_add_distrib, Finset.mul_sum]
     exact congrArg₂ (· + ·) (congrArg₂ (· + ·) (Finset.sum_congr rfl fun _ _ => by ring)
       (Finset.sum_congr rfl fun _ _ => by ring))
       (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring)
   | chunkMirror =>
-    simp only [CycleBatchMember.summand, map_sum, map_mul, MvPolynomial.eval_C, eval_onePartProd,
+    unfold CycleBatchMember.summand chunkTable flipTable tableBits
+    simp only [map_sum, map_mul, MvPolynomial.eval_C, eval_onePartProd,
       List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one, mleAt_eq,
-      mleAt_chunkTable, mleAt_flipTable, term, Finset.mul_sum]
+      mleAt_chunkValueAt, mleAt_flippedChunkValueAt, term, Finset.mul_sum]
     exact Finset.sum_congr rfl fun _ _ => by ring
   | family h => exact absurd rfl (native h)
 
@@ -378,14 +362,11 @@ private theorem term_eq_eval (x : ConfiguredInput view shape) (θ : CycleCoeffic
     (d : O.Data) (r : Fin admitted.logT → F128) (m : CycleBatchMember shape.familyCount.isSome)
     (nd : cycleDeferred view shape ≠ some m) :
     m.term x θ r (columnValuesAt view r d) = MvPolynomial.eval r (m.summand view x θ d) := by
-  cases m with
-  | family h =>
+  cases m
+  case family h =>
     exact (family_terminal view _ _ d r (Bool.not_eq_true _ ▸
       mt (deferred_family view shape h).2 nd)).trans (eval_family d r _ _).symm
-  | bytecodeRead => exact native_term x θ d r _ fun _ h => nomatch h
-  | ramAddress => exact native_term x θ d r _ fun _ h => nomatch h
-  | bitsReduction => exact native_term x θ d r _ fun _ h => nomatch h
-  | chunkMirror => exact native_term x θ d r _ fun _ h => nomatch h
+  all_goals exact native_term x θ d r _ fun _ h => nomatch h
 
 /-- A combination `∑_i C(a_i) p_i` has degree at most `D` in a variable when each `p_i` does. -/
 private theorem degreeOf_sum_C_mul_le {n D : ℕ} {ι : Type} [Fintype ι] (a : ι → F128)
@@ -404,11 +385,7 @@ private theorem summand_degree_le (x : ConfiguredInput view shape) (θ : CycleCo
       (onePartProd fs).degreeOf k ≤ cycleDegree admitted :=
     ((degreeOf_onePartProd_le fs k).trans h).trans three
   cases m with
-  | bytecodeRead =>
-    refine (degreeOf_onePartProd_le _ k).trans ?_
-    simp only [List.length_cons, List.length_ofFn, cycleDegree]
-    omega
-  | ramAddress =>
+  | bytecodeRead | ramAddress =>
     refine (degreeOf_onePartProd_le _ k).trans ?_
     simp only [List.length_cons, List.length_ofFn, cycleDegree]
     omega
@@ -420,6 +397,16 @@ private theorem summand_degree_le (x : ConfiguredInput view shape) (θ : CycleCo
   | family _ =>
     exact degreeOf_sum_C_mul_le _ _ k fun _ => (MvPolynomial.degreeOf_sum_le k _ _).trans
       (Finset.sup_le fun _ _ => two (by simp))
+
+/-- The deferred family's weighted value is `β_F` times its value at `r₆`. -/
+private theorem family_value (x : WithValue (ConfiguredInput view shape) (CycleCoefficients shape))
+    (d : O.Data) (r : Fin admitted.logT → F128)
+    (β : CycleBatchMember shape.familyCount.isSome → F128) (h : shape.familyCount.isSome = true) :
+    β (family h) * MemberWindow.full.idleScale r *
+        MvPolynomial.eval r ((family h).summand view x.claims x.value d) =
+      familyWeight β * familyGrowthValue view x.claims.family x.value.γF r d := by
+  rw [MemberWindow.idleScale_full, mul_one, familyWeight, dite_eq_left_of_eq_true (eq_true h)]
+  exact congrArg (β (family h) * ·) (eval_family d r _ _)
 
 /-- **The members of `cycleBatch` satisfy the member facts.** Each member's polynomial has degree
 at most `D` in each cycle variable; the claims are the cycle sums by the definition of
@@ -438,13 +425,7 @@ theorem cycleBatch_memberFacts : (cycleBatch view shape).MemberFacts where
     obtain ⟨m, hm, rfl⟩ := Option.mem_map.mp hep
     obtain ⟨m, hd, rfl⟩ := Option.mem_map.mp hm
     obtain ⟨h, rfl, -⟩ := eq_family_of_deferred view shape hd
-    show β (family h) * MemberWindow.full.idleScale r *
-        MvPolynomial.eval r ((family h).summand view x.claims x.value d) =
-      familyWeight β * familyGrowthValue view x.claims.family x.value.γF r d
-    rw [MemberWindow.idleScale_full, mul_one]
-    unfold familyWeight
-    rw [dite_eq_left_of_eq_true (eq_true h)]
-    exact congrArg (β (family h) * ·) (eval_family d r _ _)
+    exact family_value view shape x d r β h
   term_of_post x d r β sent residual post m nd := by
     rw [show sent = columnValuesAt view r d from funext post.columns]
     exact term_eq_eval view shape x.claims x.value d r m nd
@@ -454,12 +435,7 @@ theorem cycleBatch_memberFacts : (cycleBatch view shape).MemberFacts where
       (Option.isSome_map.symm.trans (post.deferred.trans deferred))
     have endpoint := post.endpoint _ rfl
     change ρ = familyWeight β * familyGrowthValue view x.claims.family x.value.γF r d at endpoint
-    show some ρ = some (β (family h) * MemberWindow.full.idleScale r *
-      MvPolynomial.eval r ((family h).summand view x.claims x.value d))
-    rw [endpoint, MemberWindow.idleScale_full, mul_one]
-    unfold familyWeight
-    rw [dite_eq_left_of_eq_true (eq_true h)]
-    exact congrArg (fun v => some (β (family h) * v)) (eval_family d r _ _).symm
+    exact congrArg some (endpoint.trans (family_value view shape x d r β h).symm)
 
 /-- **`reduce.cycles` is certified** from the input claims `CycleInputClaims` to the output
 claims `CycleOutputClaims` (`cycleReductionStage_pre`, `cycleReductionStage_post`), with the error
