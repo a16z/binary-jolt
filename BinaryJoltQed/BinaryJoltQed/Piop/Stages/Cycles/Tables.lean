@@ -1,6 +1,5 @@
 import BinaryJoltQed.Exec.Derived
 import BinaryJoltQed.Piop.Stages.Cycles.Defs
-import BinaryJoltQed.Protocol.Constraints.Lemmas
 import BinaryJoltQed.Verifier.Stages.Reduce.Chunks
 
 /-!
