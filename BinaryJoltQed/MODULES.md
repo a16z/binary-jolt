@@ -2329,7 +2329,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/SumcheckSide.lean`](BinaryJoltQed/Piop/Stages/SumcheckSide.lean) | A side family on the Sum-check: an identity reduced to the point of the challenges | hand-written |
 | [`Piop/Stages/TableEval.lean`](BinaryJoltQed/Piop/Stages/TableEval.lean) | Tables at field points, and the draws that test them | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
-| [`Piop/Stages/WindowTable.lean`](BinaryJoltQed/Piop/Stages/WindowTable.lean) | Products of tables on a member's window | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
 | [`Piop/Straddle/Defs/Columns.lean`](BinaryJoltQed/Piop/Straddle/Defs/Columns.lean) | Tables, oracles and opening values of the Zicclsm port protocols | hand-written |
 | [`Piop/Straddle/Defs/Executable.lean`](BinaryJoltQed/Piop/Straddle/Defs/Executable.lean) | The Rust verifier's final formulas for the Zicclsm port protocols | hand-written |

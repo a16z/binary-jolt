@@ -108,8 +108,6 @@ open Interactive Interaction OracleComp
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
-open BinaryJoltQed.Piop.Memory.Read (InputStatement InputHolds ReadConfig ReadOutput ReadValues
-  trueValues threePartValue twoPartValue RamMirrorRestricted RamMirrorPending)
 open BinaryJoltQed.Piop.Memory.Value (ValueConfig ValueInput inputLanguage outputLanguage)
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
@@ -128,34 +126,34 @@ variable {admitted}
 /-- **The input of `memory.value`** from the output `y` of `memory.read`: the three value claims
 `registersVal`, `ramVal`, `ramFinal`, the points `a_ram`, `p`, `r₄` and the draw `γ_p`.
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators` -/
-def valueInputOfRead (y : ReadOutput (ReadConfig.native admitted)) :
+def valueInputOfRead (y : ReadOutput admitted) :
     ValueInput (ValueConfig.native admitted) :=
   ⟨y.values.registersVal, y.values.ramVal, y.values.ramFinal, y.aRam, y.p, y.r₄, y.γp⟩
 
 /-- **The claims before the block**, those of `memory.read`: the six input claims `InputHolds` (the
 four read claims and the protected-write residual at `(p, r₃)`, the output residual at `p`) and
 the mirror claim at `r₃` for the RAM chunks that Rust tests. -/
-def ReadValueInputHolds (x : InputStatement admitted) (d : BitTable admitted) : Prop :=
-  InputHolds admitted x d ∧
-    RamMirrorRestricted (ReadConfig.native admitted) (readRamChunks _) x.r₃ d
+def ReadValueInputHolds (x : ReadInput admitted) (d : BitTable admitted) : Prop :=
+  InputHolds x d ∧
+    RamMirrorRestricted admitted x.r₃ d
 
 /-- **The claims of `memory.read` that `memory.value` does not read**: `rs1Ra`, `rs2Ra`, `rdWa`
 are the openings at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)` (`trueValues`), and the mirror
 residuals vanish at `r₃` and the slices of `a_ram` (`RamMirrorPending`). -/
-def UntouchedReadClaims (y : ReadStageOutput (ReadConfig.native admitted))
+def UntouchedReadClaims (y : ReadStageOutput admitted)
     (d : BitTable admitted) : Prop :=
-  let v := trueValues (ReadConfig.native admitted) d y.openings.p y.openings.γp y.openings.aRam
+  let v := trueValues d y.openings.p y.openings.γp y.openings.aRam
     y.openings.r₄
   (y.openings.values.rs1Ra = v.rs1Ra ∧ y.openings.values.rs2Ra = v.rs2Ra ∧
     y.openings.values.rdWa = v.rdWa ∧ y.openings.values.ramRa = v.ramRa) ∧
-    RamMirrorPending (ReadConfig.native admitted) (readRamChunks _) y.r₃ y.openings.aRam d
+    RamMirrorPending admitted y.r₃ y.openings.aRam d
 
 variable (admitted) in
 /-- **The output of the block**: the output of `memory.read`, whose three value claims
 `memory.value` has reduced, and the output of `memory.value`. -/
 structure MemoryReadValueOutput where
   /-- The point `(a_ram, r₄)`, `p`, `γ_p`, the seven values and `r₃` of `memory.read`. -/
-  read : ReadStageOutput (ReadConfig.native admitted)
+  read : ReadStageOutput admitted
   /-- The points `(a_ram, p, r₅)` and the openings of `memory.value`. -/
   value : Memory.Value.ValueOutput (ValueConfig.native admitted)
 
@@ -167,25 +165,37 @@ def MemoryReadValueOutput.Holds (z : MemoryReadValueOutput admitted) (d : BitTab
 
 /-! ## The bridge between the two stages -/
 
+/-- **The register address is the same in both stages**: the top five coordinates
+`a_reg = (a_ram)_{a−5..a−1}` that `memory.read` reads are those that `memory.value` reads. -/
+theorem registerPoint_eq (aRam : Fin admitted.logKRam → F128) :
+    registerPoint aRam = Memory.Value.registerPoint (ValueConfig.native admitted) aRam := by
+  funext i
+  have bound : admitted.logKRam - 5 + i.val < admitted.logKRam := by
+    have : 5 ≤ admitted.logKRam := admitted.dims.ram.1
+    omega
+  unfold Memory.Value.registerPoint Protocol.EvalContext.slice Protocol.EvalContext.coord
+  split
+  · rfl
+  · exact absurd bound ‹_›
+
 /-- **The input claims of `memory.value` are the three value claims of `memory.read`**: at the
 input built from `y`, the three identities of `inputLanguage` hold exactly when `registersVal`,
 `ramVal` and `ramFinal` are the openings at their points (`inputLanguage_iff_valueClaims`). -/
-theorem mem_inputLanguage_valueInputOfRead (y : ReadOutput (ReadConfig.native admitted))
+theorem mem_inputLanguage_valueInputOfRead (y : ReadOutput admitted)
     (d : BitTable admitted) :
     (valueInputOfRead y, d) ∈ inputLanguage (ValueConfig.native admitted) ↔
-      let v := trueValues (ReadConfig.native admitted) d y.p y.γp y.aRam y.r₄
+      let v := trueValues d y.p y.γp y.aRam y.r₄
       y.values.registersVal = v.registersVal ∧ y.values.ramVal = v.ramVal ∧
         y.values.ramFinal = v.ramFinal := by
   refine (Memory.Value.inputLanguage_iff_valueClaims admitted _ d).trans ?_
-  simp only [ValueInput.aReg, valueInputOfRead, trueValues, ← readRegisterPoint_eq,
+  simp only [ValueInput.aReg, valueInputOfRead, trueValues, ← registerPoint_eq,
     threePartValue, twoPartValue, mleAt, Finset.mul_sum, mul_assoc]
-  exact Iff.rfl
 
 /-- **The output claims of `memory.read` are the input claims of `memory.value` and the claims
 it does not read.** Forward, for completeness: true openings give the three identities at
 `valueInputOfRead`. Backward, for soundness: the three identities and the untouched claims give
 all seven openings and the mirror claim. -/
-theorem memoryReadStage_post_iff (y : ReadStageOutput (ReadConfig.native admitted))
+theorem memoryReadStage_post_iff (y : ReadStageOutput admitted)
     (d : BitTable admitted) :
     (memoryReadStage admitted (valueOracleBits admitted)).Post y d ↔
       (memoryValueStage (ValueConfig.native admitted)).Pre (valueInputOfRead y.openings) d ∧
@@ -205,7 +215,7 @@ abbrev memoryReadValueSpec : OracleProtocolSpec :=
 
 /-- **The block**: `memory.read`, then `memory.value` on the input built from its output; the
 output is both outputs. -/
-def memoryReadValue : Choreo.OracleScript (InputStatement admitted)
+def memoryReadValue : Choreo.OracleScript (ReadInput admitted)
     (ValueConfig.native admitted).Oracle (MemoryReadValueOutput admitted)
     (ValueConfig.native admitted).Oracle (memoryReadValueSpec admitted) Unit Unit :=
   protocol
@@ -218,7 +228,7 @@ def memoryReadValue : Choreo.OracleScript (InputStatement admitted)
 /-- **The block is `memory.read`, then `memory.value`, then the output line**, by definition:
 `memory.value` runs on the input built from the output `y` of `memory.read`, and the output keeps
 both outputs. -/
-theorem memoryReadValue_eq_bind (x : InputStatement admitted) :
+theorem memoryReadValue_eq_bind (x : ReadInput admitted) :
     memoryReadValue admitted x =
       ((memoryReadStage admitted (valueOracleBits admitted)).script x).bind fun y =>
         ((memoryValueStage (ValueConfig.native admitted)).script
@@ -237,7 +247,7 @@ def memoryReadValueTranscript
 /-- **The verifier's checks**, in transcript order: those of `memory.read` on `trRead`
 (`eval_memoryRead`), then those of `memory.value` on `trValue` (`eval_memoryValue`), at the input
 built from the output of `memory.read`. The output is the two outputs, and the data is kept. -/
-theorem eval_memoryReadValue (x : InputStatement admitted) (d : BitTable admitted)
+theorem eval_memoryReadValue (x : ReadInput admitted) (d : BitTable admitted)
     (trRead : OracleTranscript (memoryReadStage admitted (valueOracleBits admitted)).spec)
     (trValue : OracleTranscript (memoryValueStage (ValueConfig.native admitted)).spec) :
     (memoryReadValue admitted x).eval d (memoryReadValueTranscript admitted trRead trValue) =
@@ -251,7 +261,7 @@ theorem eval_memoryReadValue (x : InputStatement admitted) (d : BitTable admitte
 /-- **The block as a stage**, from the claims before the block to the claims after it. Each
 challenge is charged by the stage that draws it. -/
 def memoryReadValueStage :
-    Stage (ValueConfig.native admitted).Oracle (InputStatement admitted)
+    Stage (ValueConfig.native admitted).Oracle (ReadInput admitted)
       (MemoryReadValueOutput admitted) where
   spec := memoryReadValueSpec admitted
   script := memoryReadValue admitted
@@ -268,7 +278,7 @@ def memoryReadValueStage :
 it only through a bad challenge of `memory.read` or of `memory.value`. If a value claim of
 `memory.read` is false, the input claims of `memory.value` are false and `memory.value` catches
 it; the untouched claims ride past `memory.value`, which keeps the data. -/
-theorem soundAt_memoryReadValue (x : InputStatement admitted) (d : BitTable admitted) :
+theorem soundAt_memoryReadValue (x : ReadInput admitted) (d : BitTable admitted) :
     SoundAt (memoryReadValue admitted x) d (ReadValueInputHolds x d) MemoryReadValueOutput.Holds
       (memoryReadValueStage admitted).err := by
   refine (memoryReadStage_cert admitted _).bindScope (frame := True) (fun h => h.1) fun y => ?_
@@ -278,7 +288,7 @@ theorem soundAt_memoryReadValue (x : InputStatement admitted) (d : BitTable admi
 
 /-- **The block is complete**: from true claims before the block, every honest run accepts, keeps
 the data and ends with true claims after it. -/
-theorem completeAt_memoryReadValue {x : InputStatement admitted} {d : BitTable admitted}
+theorem completeAt_memoryReadValue {x : ReadInput admitted} {d : BitTable admitted}
     (pre : ReadValueInputHolds x d) :
     CompleteAt (memoryReadValue admitted x) d fun z e => e = d ∧ z.Holds d := by
   refine (memoryReadStage_cert admitted _).bindComplete pre fun y post => ?_
@@ -298,7 +308,7 @@ theorem memoryReadValue_cert : (memoryReadValueStage admitted).Cert :=
 (`memoryReadStage_errBound`) and `(4t + 2) / |F|` for `memory.value`
 (`memoryValueStage_errBound`). -/
 theorem memoryReadValueStage_errBound : (memoryReadValueStage admitted).errBound =
-    (4 * (ReadConfig.native admitted).logKRam + 7 * admitted.logT + 3 : ℝ≥0∞) /
+    (4 * admitted.logKRam + 7 * admitted.logT + 3 : ℝ≥0∞) /
       Fintype.card F128 := by
   rw [show (memoryReadValueStage admitted).errBound = _ + _ from rfl, memoryReadStage_errBound,
     memoryValueStage_errBound, ENNReal.div_add_div_same]
