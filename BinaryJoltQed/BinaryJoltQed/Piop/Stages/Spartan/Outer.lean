@@ -84,8 +84,9 @@ of members in the tail rounds of this batch, after the lane member: the sparse m
 auxiliary member and one product member per product family with records
 (`crates/binary-jolt-verifier/src/verifier/outer.rs::OuterShape`, lines 39-46). The sparse and
 auxiliary members come from the integer front, which exists only for a configuration with M or
-Xbigint: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs` builds the integer front
-at lines 135-161, and `outer_stream` (lines 331-372), called at line 192, takes it. RV64I has no
+Xbigint. The commitment stream builds the integer front
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:135-161`) and passes it to
+`outer_stream` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:192`). RV64I has no
 integer front and no family records, so the batch has the lane member alone, here the single element
 of `Unit`. Rust appends `az`, `bz`, `cz` to the transcript after the terminal check
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 789); no challenge falls between
