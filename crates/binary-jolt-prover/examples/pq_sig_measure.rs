@@ -2,12 +2,24 @@
 //!
 //! `cargo run --release -p binary-jolt-prover --features test-utils --example pq_sig_measure -- trace ELF DIR`
 //! `... -- prove ELF DIR` proves and verifies one advised Single run and prints one JSON record.
-//! `... -- profile ELF DIR` prints `pc count` for every executed instruction, for joining with a disassembly.
+//! `... -- profile ELF DIR` prints `pc count call_rows` for every executed instruction, for joining with a
+//! disassembly.
 //! `DIR` holds `input.bin` (public claims), `advice.bin` (untrusted signatures), and `expected.bin` (digest),
 //! as `pq-sig-inputs` writes them. The run uses the smaller I/O region that holds them: 8 MiB for `lean-agg.elf` and
-//! the SLH-DSA guests, 64 MiB for `lean-agg-large.elf`. `--large-io` uses the 64 MiB region for any input, so that
-//! `lean-agg-large.elf` runs on inputs that fit the smaller one.
+//! the SLH-DSA guests, 64 MiB for `lean-agg-large.elf`. `--large-io` uses the 64 MiB region, the layout that only
+//! `lean-agg-large.elf` is built for, so that it runs on inputs that also fit the smaller one.
 //! With `--stream`, trace and profile count source rows without allocating a padded execution.
+//!
+//! A trace record also projects the rows with the proposed epoch 2 calls as instructions. In a guest built with the
+//! `projected-calls` feature, each call `name` is a trampoline symbol beside its body `__call_name`. A call's rows run
+//! from the entry of its trampoline through the trampoline's return, the body and the helpers it calls included:
+//! `call_rows` sums them, `by_call` maps each call to its count and rows, and `projected_rows` is `cycles` minus
+//! `call_rows`, so the caller's `jal` stays as the instruction's one row. The projection assumes that calls do not
+//! nest, which the tool checks, and that the code around a call is the code the instruction would leave. That holds
+//! except for the link register: `jal` writes `ra` before the trampoline saves it, so a call site declares `ra`
+//! clobbered, and a caller may spill registers around a call where the instruction would not. `projected_rows` can
+//! therefore exceed the rows with the instructions. A build without the feature has no calls, and `projected_rows`
+//! equals `cycles`.
 //! This checks the output but makes no claim that a single proof admits the trace length.
 //! `PQ_SIG_SPANS=1` prints each prover span's time on stderr.
 //! Programs run with untrusted advice under RV64IM+Zicclsm+Xkeccak (configuration mask 19), or under the configuration
@@ -47,8 +59,9 @@ use common::{
     protected_words::ProtectedWords,
 };
 use jolt_program::execution::{JoltProgram, TraceInputs, TraceOutput};
+use object::{File, Object, ObjectSymbol};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::{error::Error, path::Path, result::Result as StdResult, time::Instant};
 use tracing_subscriber::fmt::format::FmtSpan;
 
@@ -63,16 +76,16 @@ const LARGE_IO: u64 = 64 << 20;
 struct Io(u64);
 
 impl Io {
-    /// The smallest region whose capacities hold the input and advice with the guest's 16 bytes of slack.
-    fn fitting(input: &[u8], advice: &[u8]) -> Result<Self> {
-        IO_REGIONS
-            .into_iter()
-            .map(Self)
+    /// The smallest of `regions` whose capacities hold the input and advice with the guest's 16 bytes of slack.
+    fn fitting(regions: &[u64], input: &[u8], advice: &[u8]) -> Result<Self> {
+        regions
+            .iter()
+            .map(|&io| Self(io))
             .find(|io| {
                 input.len() as u64 + 16 <= io.input_capacity()
                     && advice.len() as u64 + 16 <= io.advice_capacity()
             })
-            .ok_or_else(|| "input or advice exceeds the largest guest I/O region".into())
+            .ok_or_else(|| "input or advice exceeds the guest I/O region".into())
     }
 
     fn advice_capacity(self) -> u64 {
@@ -149,11 +162,8 @@ fn main() -> Result<()> {
     let input = std::fs::read(dir.join("input.bin"))?;
     let advice = std::fs::read(dir.join("advice.bin"))?;
     let expected = std::fs::read(dir.join("expected.bin"))?;
-    let io = if large_io {
-        Io(LARGE_IO)
-    } else {
-        Io::fitting(&input, &advice)?
-    };
+    let regions: &[u64] = if large_io { &[LARGE_IO] } else { &IO_REGIONS };
+    let io = Io::fitting(regions, &input, &advice)?;
     let prepared = prepare(&elf, io, configuration, experimental)?;
     match command.as_str() {
         "trace" | "profile" if stream => {
@@ -345,43 +355,57 @@ impl Prepared {
     ) -> Result<()> {
         let start = Instant::now();
         let (backend, program, inputs) = self.source(elf, input, advice)?;
-        let mut counts = BTreeMap::<u64, u64>::new();
+        let mut calls = Calls::new(elf)?;
+        let mut counts = BTreeMap::<u64, [u64; 2]>::new();
         let mut ports = 0u64;
         let mut straddles = 0u64;
+        let mut failure = None;
         let output = backend.try_execute_keccak_observed_with_ports(
             &program,
             inputs,
             |_, row, second| {
-                if histogram {
-                    *counts.entry(row.pc()).or_default() += 1;
+                let ra = row
+                    .registers()
+                    .rd
+                    .filter(|write| write.register == 1)
+                    .map(|write| write.post_value);
+                match calls.row(row.pc(), row.next_pc(), ra) {
+                    Ok(inside) if histogram => {
+                        let count = counts.entry(row.pc()).or_default();
+                        count[0] += 1;
+                        count[1] += u64::from(inside);
+                    }
+                    Ok(_) => {}
+                    Err(error) => failure = failure.take().or(Some(error)),
                 }
                 straddles += u64::from(second.is_some());
                 Ok(())
             },
             |_| ports += 1,
         )?;
+        if let Some(error) = failure {
+            return Err(error);
+        }
         check_output(&output.device.outputs, output.device.panic, expected)?;
         let cycles = output.dimensions.trace_length;
+        let projection = calls.finish(cycles)?;
         if histogram {
-            if counts.values().sum::<u64>() != cycles as u64 {
-                return Err("source histogram length mismatch".into());
-            }
-            for (pc, count) in counts {
-                println!("{pc:x} {count}");
-            }
+            print_profile(counts, cycles)
         } else {
             println!(
                 "{}",
                 json!({
                     "stream": true, "configuration_mask": self.configuration.mask(),
                     "cycles": cycles, "log_T": cycles.max(2).ilog2() + u32::from(!cycles.max(2).is_power_of_two()),
+                    "call_rows": projection.call_rows, "projected_rows": projection.projected_rows,
+                    "calls": projection.calls, "by_call": projection.by_call,
                     "keccak_calls": ports, "straddle_calls": straddles,
                     "public_input_bytes": input.len(), "advice_bytes": advice.len(),
                     "trace_s": start.elapsed().as_secs_f64(), "peak_rss_bytes": process::peak_rss()?,
                 })
             );
+            Ok(())
         }
-        Ok(())
     }
 
     fn timed_trace(
@@ -442,6 +466,16 @@ fn trace(
     let (output, trace_s) = prepared.timed_trace(elf, input, advice)?;
     check_output(&output.device.outputs, output.device.panic, expected)?;
     prepared.check_admitted(output.trace.log_T())?;
+    let mut calls = Calls::new(elf)?;
+    let rows = prepared.preprocessing.bytecode().rows();
+    for fact in &output.trace.facts[..output.trace.source_rows] {
+        let row = rows
+            .get(fact.bytecode_index as usize)
+            .ok_or("bytecode index out of range")?;
+        let ra = (row.rd == 1).then_some(fact.rd_post_value);
+        let _ = calls.row(row.pc, fact.next_pc, ra)?;
+    }
+    let projection = calls.finish(output.dimensions.trace_length)?;
     println!(
         "{}",
         json!({
@@ -449,6 +483,10 @@ fn trace(
             "configuration_mask": prepared.configuration.mask(),
             "descriptor_row": prepared.row,
             "cycles": output.dimensions.trace_length,
+            "call_rows": projection.call_rows,
+            "projected_rows": projection.projected_rows,
+            "calls": projection.calls,
+            "by_call": projection.by_call,
             "log_T": output.trace.log_T(),
             "log_K_ram": output.trace.log_K_ram,
             "keccak_calls": output.trace.ports.len(),
@@ -462,7 +500,6 @@ fn trace(
     Ok(())
 }
 
-#[expect(clippy::print_stdout, reason = "one line per executed PC")]
 fn profile(
     prepared: &Prepared,
     elf: &[u8],
@@ -473,17 +510,139 @@ fn profile(
     let (output, _) = prepared.timed_trace(elf, input, advice)?;
     check_output(&output.device.outputs, output.device.panic, expected)?;
     let rows = prepared.preprocessing.bytecode().rows();
-    let mut counts = BTreeMap::<u64, u64>::new();
+    let mut calls = Calls::new(elf)?;
+    let mut counts = BTreeMap::<u64, [u64; 2]>::new();
     for fact in &output.trace.facts[..output.trace.source_rows] {
         let row = rows
             .get(fact.bytecode_index as usize)
             .ok_or("bytecode index out of range")?;
-        *counts.entry(row.pc).or_default() += 1;
+        let ra = (row.rd == 1).then_some(fact.rd_post_value);
+        let inside = calls.row(row.pc, fact.next_pc, ra)?;
+        let count = counts.entry(row.pc).or_default();
+        count[0] += 1;
+        count[1] += u64::from(inside);
     }
-    for (pc, count) in counts {
-        println!("{pc:x} {count}");
+    let _ = calls.finish(output.dimensions.trace_length)?;
+    print_profile(counts, output.dimensions.trace_length)
+}
+
+#[expect(clippy::print_stdout, reason = "one line per executed PC")]
+fn print_profile(counts: BTreeMap<u64, [u64; 2]>, cycles: usize) -> Result<()> {
+    if counts.values().map(|count| count[0]).sum::<u64>() != cycles as u64 {
+        return Err("profile length mismatch".into());
+    }
+    for (pc, [count, inside]) in counts {
+        println!("{pc:x} {count} {inside}");
     }
     Ok(())
+}
+
+/// The rows of a run inside the proposed epoch 2 calls (see the module documentation).
+struct Calls {
+    /// Each trampoline's address range and name, by address.
+    trampolines: Vec<(u64, u64, String)>,
+    /// Per trampoline, the calls and their rows.
+    counts: Vec<[u64; 2]>,
+    /// The open call's trampoline and return address.
+    open: Option<(usize, u64)>,
+    ra: u64,
+    rows: u64,
+}
+
+struct Projection {
+    call_rows: u64,
+    projected_rows: u64,
+    calls: u64,
+    by_call: BTreeMap<String, [u64; 2]>,
+}
+
+impl Calls {
+    fn new(elf: &[u8]) -> Result<Self> {
+        let file = File::parse(elf)?;
+        let bodies: BTreeSet<&str> = file
+            .symbols()
+            .filter_map(|symbol| symbol.name().ok()?.strip_prefix("__call_"))
+            .collect();
+        let mut trampolines: Vec<_> = file
+            .symbols()
+            .filter_map(|symbol| {
+                let name = symbol.name().ok()?;
+                (bodies.contains(name) && symbol.size() > 0).then(|| {
+                    let start = symbol.address();
+                    (start, start + symbol.size(), name.to_owned())
+                })
+            })
+            .collect();
+        trampolines.sort_unstable();
+        if trampolines.len() != bodies.len() {
+            return Err("a call body has no trampoline symbol".into());
+        }
+        Ok(Self {
+            counts: vec![[0; 2]; trampolines.len()],
+            trampolines,
+            open: None,
+            ra: 0,
+            rows: 0,
+        })
+    }
+
+    /// Counts the row at `pc` with successor `next_pc` that writes `ra` to the link register, if any, and returns
+    /// whether it belongs to a call.
+    fn row(&mut self, pc: u64, next_pc: u64, ra: Option<u64>) -> Result<bool> {
+        self.rows += 1;
+        let entry = self
+            .trampolines
+            .binary_search_by_key(&pc, |&(start, _, _)| start);
+        match (self.open, entry) {
+            (Some(_), Ok(_)) => return Err(format!("a call enters another call at {pc:#x}").into()),
+            (None, Ok(index)) => {
+                self.open = Some((index, self.ra));
+                self.counts[index][0] += 1;
+            }
+            _ => {}
+        }
+        let inside = if let Some((index, target)) = self.open {
+            self.counts[index][1] += 1;
+            let (start, end, _) = &self.trampolines[index];
+            if (*start..*end).contains(&pc) && next_pc == target {
+                self.open = None;
+            }
+            true
+        } else {
+            false
+        };
+        if let Some(value) = ra {
+            self.ra = value;
+        }
+        Ok(inside)
+    }
+
+    /// The projection, after checking that every call returned and that the counted rows reconcile with `cycles`.
+    fn finish(&self, cycles: usize) -> Result<Projection> {
+        let calls = self.counts.iter().map(|count| count[0]).sum();
+        let call_rows = self.counts.iter().map(|count| count[1]).sum::<u64>();
+        if self.open.is_some() || self.rows != cycles as u64 {
+            return Err(format!(
+                "call rows do not reconcile: {} of {cycles} rows counted, a call open: {}",
+                self.rows,
+                self.open.is_some()
+            )
+            .into());
+        }
+        let by_call = self
+            .trampolines
+            .iter()
+            .zip(&self.counts)
+            .filter(|(_, count)| count[0] > 0)
+            .map(|((_, _, name), &count)| (name.clone(), count))
+            .collect();
+        Ok(Projection {
+            call_rows,
+            projected_rows: self.rows - call_rows,
+            calls,
+            by_call,
+        })
+    }
 }
 
 #[expect(clippy::print_stdout, reason = "one JSON record per proof sample")]
