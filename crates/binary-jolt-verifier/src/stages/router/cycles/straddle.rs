@@ -161,9 +161,7 @@ impl<V: Clone> StraddleValues<V> {
         }
         Ok(pairs)
     }
-}
 
-impl<V: Clone> StraddleValues<V> {
     pub(crate) fn column_claims(
         &self,
         layout: &Layout,
@@ -189,7 +187,6 @@ impl<V: Clone> StraddleValues<V> {
 }
 
 impl StraddleValues {
-
     pub fn bound(&self, family: Family) -> Option<StraddleBound> {
         let index = Family::ALL.iter().position(|&other| other == family)?;
         let value = self.families.get(index)?.as_ref()?;
