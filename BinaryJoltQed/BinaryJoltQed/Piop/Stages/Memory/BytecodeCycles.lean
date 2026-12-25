@@ -26,8 +26,10 @@ the RV64I public program only.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs`: `Output` (lines 48-57)
-  holds the address point and claim, and `finish` (lines 296-323) computes the folds.
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 48-57)
+  holds the address point and claim.
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 296-323)
+  computes the folds.
 -/
 
 noncomputable section

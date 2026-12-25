@@ -83,9 +83,13 @@ that the identity needs.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs`: `from_upstream`
-  (lines 101-169) assembles the claims, `check_public_halt` (lines 258-282) and
-  `draw_host_challenges` (lines 285-292) check the halt and draw `γ`, `finish` (lines 296-323)
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
+  (lines 101-169) assembles the claims.
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
+  (lines 258-282) checks the halt row.
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`
+  (lines 285-292) draws `γ`.
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 296-323)
   computes the folds.
 * `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic`: the
   degree two, `input_expression` (lines 543-651) and `output_value` (lines 472-493).
@@ -217,8 +221,8 @@ def trueValue (x : BytecodeInput admitted) (bits : BitTable admitted) (t : Bytec
 /-- **The claimed value of term `t`**: the claim itself for a fetched claim; `NextPC` plus the
 final-PC term `(∏_i r₃ᵢ) lift(final, p)` for the next term; `lift(entry, p)` for the entry term;
 one for the membership term.
-`BytecodeReadAddressSymbolic::input_expression` (lines 543-651) of
-`crates/binary-jolt-verifier/src/claims/bytecode_read.rs`, with the entry and final PCs of
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic`
+(`input_expression`, lines 543-651), with the entry and final PCs of
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
 (lines 65-71) -/
 def claimedValue (x : BytecodeInput admitted) : BytecodeTerm → F128
