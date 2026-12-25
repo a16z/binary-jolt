@@ -651,8 +651,8 @@ def admitLayout (logT logKBytecode logKRam lowestAddress : Nat) :
       pure ⟨w, h.1, h.2, Decidable.of_not_not ha, Nat.le_of_not_lt hf⟩
     else throw .layoutFacts
 
-/-- `check_public_memory_bounds`
-(`crates/binary-jolt-verifier/src/statement.rs::check_public_memory_bounds`) without advice. -/
+/-- `check_device`
+(`crates/binary-jolt-verifier/src/statement.rs::check_device`) without advice. -/
 def checkMemoryBounds (s : Statement) (logKRam : Nat) : Except AdmissionError Unit := do
   let m := s.memoryLayout
   let canonical ← m.canonical.mapError .memoryLayout

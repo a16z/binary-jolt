@@ -114,12 +114,14 @@ impl<E: Declared> PendingRecords<E> {
     }
 }
 
-/// Reads `byte(n)` and `n` entries in strictly increasing ID order, each
-/// through `read` with the order and `enabled` filter applied.
+/// Reads `byte(n)` with `n` at most `max`, then `n` entries in strictly
+/// increasing ID order, each through `read` with the order and `enabled`
+/// filter applied.
 fn read_list<E: Declared>(
     bytes: &mut &[u8],
     mut read: impl FnMut(&mut &[u8], &dyn Fn(RecordType) -> bool) -> Result<E, ProofDecodeError>,
     enabled: impl Fn(RecordType) -> bool,
+    max: usize,
     mut check: impl FnMut(E) -> Result<(), ProofDecodeError>,
 ) -> Result<PendingRecords<E>, ProofDecodeError> {
     let (&len, rest) = bytes.split_first().ok_or(ProofDecodeError::Truncated)?;
@@ -127,6 +129,7 @@ fn read_list<E: Declared>(
     let slots = records
         .0
         .get_mut(..usize::from(len))
+        .filter(|_| usize::from(len) <= max)
         .ok_or(ProofDecodeError::ProofShape)?;
     *bytes = rest;
     let mut previous = None;
@@ -160,17 +163,22 @@ fn read_reservation(
     Ok(reservation)
 }
 
-/// Reads a zero-knowledge reservation list: `byte(n)`, then `byte(id) ||
-/// LE32(capacity)` per entry, with no live counts. On an error `bytes` starts
-/// at the field that failed.
+/// Reads a zero-knowledge reservation list: `byte(n)` with `n` at most the
+/// number of enabled types, then `byte(id) || LE32(capacity)` per entry, with
+/// no live counts. On an error `bytes` starts at the field that failed.
 pub fn read_reservations(
     bytes: &mut &[u8],
     enabled: impl Fn(RecordType) -> bool,
 ) -> Result<Reservations, ProofDecodeError> {
+    let max = (0..=u8::MAX)
+        .filter_map(RecordType::from_id)
+        .filter(|&ty| enabled(ty))
+        .count();
     read_list(
         bytes,
         |bytes, ok| read_reservation(bytes, ok),
         enabled,
+        max,
         |_| Ok(()),
     )?
     .finish()
@@ -258,6 +266,7 @@ impl RecordBlock {
             bytes,
             |bytes, ok| self.read_entry(bytes, ok),
             enabled,
+            RecordType::COUNT,
             check,
         )
     }

@@ -80,7 +80,7 @@ impl FamilyEntry {
             && (entry.capacity() - 1).bit_width() <= u32::from(self.n_max)
     }
 
-    pub fn admit_records<E: Declared>(keys: &[Self], records: &RecordEntries<E>) -> bool {
+    pub(crate) fn admit_records<E: Declared>(keys: &[Self], records: &RecordEntries<E>) -> bool {
         records
             .iter()
             .all(|&entry| keys.iter().any(|key| key.admits_record(entry)))

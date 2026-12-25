@@ -194,16 +194,6 @@ fn sessions_match_the_spec_probes() {
     ] {
         assert_eq!(hex::encode(session_id(&committed, role).unwrap()), id);
     }
-    let mut fields = rows::fixture(Configuration::RV64I, 1)
-        .unwrap()
-        .fields()
-        .clone();
-    fields.parameter_set = 128;
-    let public = RegistrationDescriptor::from_fields_unchecked(fields);
-    assert_eq!(
-        hex::encode(session_id(&public, Role::Single).unwrap()),
-        "b3a41f1e34851aa078740d4766282de6dbbdf157943174fc213c4f030f1be159"
-    );
     let row = row(SingleAdvised, |_| {});
     let sessions = run(&header(&row), &row, &Knobs::default())
         .unwrap()
@@ -312,11 +302,10 @@ fn each_field_and_bound_has_its_own_rejection() {
             &advised,
             invalid(DomainError::Resource("live cycles")),
         ),
-        (set(&[(54, 0)]), &advised, of(AdviceError::Encoding)),
         (
-            set(&[(54, 5)]),
+            set(&[(54, 5)])[..90].to_vec(),
             &advised,
-            invalid(DomainError::Resource("execution horizon")),
+            wire(90, ProofDecodeError::Truncated),
         ),
         (set(&[(91, 2)]), &advised, of(AdviceError::Region)),
         (set(&[(114, 0)]), &advised, of(ProofDecodeError::Scheme)),
@@ -356,7 +345,7 @@ fn each_field_and_bound_has_its_own_rejection() {
     let unscheduled = format!("{:?}", EntryError::Unscheduled);
     let wide = set(&[(45, 2), (50, 2)]);
     let horizon = invalid(DomainError::Resource("execution horizon"));
-    let knobs: [Case<'_>; 9] = [
+    let knobs: [Case<'_>; 10] = [
         (
             &wide,
             &advised,
@@ -364,7 +353,8 @@ fn each_field_and_bound_has_its_own_rejection() {
             invalid(DomainError::Declarations),
         ),
         (&base, &advised, |k| k.advice = None, unscheduled.clone()),
-        (&base, &advised, |k| k.horizon_max = 0, horizon),
+        (&base, &advised, |k| k.horizon_max = 0, horizon.clone()),
+        (&set(&[(54, 5)]), &advised, |k| k.horizon_max = 6, horizon),
         (
             &set(&[(54, 0)]),
             &advised,
@@ -413,7 +403,7 @@ fn each_field_and_bound_has_its_own_rejection() {
     assert_eq!(failure(refusal), unscheduled);
 }
 
-// keep: (a) a bare public RV64I header with no reservations reaches the refusal, and a count above its enabled types fails before any identifier
+// keep: (a) a bare public RV64I header with no reservations has the spec's session ID and reaches the refusal, and a count above its enabled types fails before any identifier
 #[test]
 fn bare_rv64i_reaches_the_refusal() {
     let mut fields = rows::fixture(Configuration::RV64I, 1)
@@ -423,6 +413,10 @@ fn bare_rv64i_reaches_the_refusal() {
     fields.commitment_backend = 3;
     fields.parameter_set = 128;
     let row = RegistrationDescriptor::from_fields_unchecked(fields);
+    assert_eq!(
+        hex::encode(session_id(&row, Role::Single).unwrap()),
+        "b3a41f1e34851aa078740d4766282de6dbbdf157943174fc213c4f030f1be159"
+    );
     let mut bytes = header(&row);
     drop(bytes.drain(44..54));
     bytes[43] = 0;

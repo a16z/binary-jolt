@@ -183,13 +183,6 @@ pub fn inspect<'a>(bytes: &'a [u8], context: &Context<'_>) -> Result<Header<'a>,
         .map_err(invalid)?;
     let configuration = row.fields().configuration;
     let enabled = |ty: RecordType| ty.enabled_in(configuration);
-    let types = (0..=u8::MAX).filter_map(RecordType::from_id);
-    if rest
-        .first()
-        .is_some_and(|&n| usize::from(n) > types.filter(|&ty| enabled(ty)).count())
-    {
-        return Err(invalid(DomainError::Declarations));
-    }
     let reservations = read_reservations(&mut rest, enabled).map_err(|error| {
         if let ProofDecodeError::Truncated = error {
             truncated(at(rest))
@@ -233,9 +226,12 @@ fn read_advised<'a>(
     context: &Context<'_>,
 ) -> Result<(AdvisedHeader<'a>, &'a [u8]), EntryError> {
     let layout = &context.statement.device.memory_layout;
-    if let Some(short) = [4, 36, 44].iter().position(|&end| bytes.len() < end) {
-        let start = [0, 4, 36].get(short).copied().unwrap_or_default();
-        return Err(truncated(total - bytes.len() + start));
+    let mut start = 0;
+    for width in [4, 32, 8] {
+        if bytes.len() < start + width {
+            return Err(truncated(total - bytes.len() + start));
+        }
+        start += width;
     }
     let (horizon, execution_digest, rest) = read_advice_binding(bytes, total, 0)?;
     context.row.validate_horizon(horizon).map_err(invalid)?;

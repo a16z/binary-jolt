@@ -591,14 +591,6 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         Self::of_header(preprocessing, statement, log_T, log_K_ram, &empty, final_pc)
     }
 
-    pub(crate) fn check_public_memory_bounds(
-        preprocessing: &VerifierPreprocessing<S>,
-        statement: &Statement,
-        log_K_ram: u8,
-    ) -> Result<(), BinaryJoltVerifierError> {
-        statement.check_device(preprocessing.program().metadata().lowest_address, log_K_ram)
-    }
-
     pub(crate) fn check_header(
         preprocessing: &VerifierPreprocessing<S>,
         statement: &Statement,
@@ -687,7 +679,7 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         final_pc: u64,
     ) -> Result<(), BinaryJoltVerifierError> {
         let metadata = preprocessing.program().metadata();
-        Self::check_public_memory_bounds(preprocessing, statement, log_K_ram)?;
+        statement.check_device(metadata.lowest_address, log_K_ram)?;
         let device = &statement.device;
         let ram_K = 1_u64 << log_K_ram;
         let image_floor = device
