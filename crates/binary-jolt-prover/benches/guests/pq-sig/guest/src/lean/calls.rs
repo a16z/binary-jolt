@@ -398,7 +398,15 @@ fn fold<const IB: usize>(nodes: Buf, x: u64, height: u64, auth: *const u64, out:
                 buf.put_byte(at + 4 - k, (x >> (8 * k)) as u8);
             }
             let d = if level == height { out } else { slot(nodes, x) };
-            // SAFETY: both node buffers are initialized, and `d` is `out` or a slot of `nodes`, three words each.
+            // SAFETY: the call reads the 18 words of the selected buffer and writes three words at `d`, which is `out`
+            // or a slot of `nodes`. Each byte it reads has been written. First buffer: `Key::nodes` wrote bytes 0 to
+            // 47 (`P | A`) and this level wrote the height and index bytes; the caller (a leaf) or the previous call
+            // (a digest, through byte 71) wrote the current node at 48 to 67; this level wrote the sibling at 68 to
+            // 87; `prepare` wrote the padding at 88 to 143. Second buffer: `Key::nodes` wrote bytes 0 to 43 and this
+            // level the height and index bytes; this level wrote the sibling at 44 to 63; the caller or the previous
+            // call wrote the current node at 64 to 83 and, with its third word, over the padding word at 84 to 87,
+            // which `put_u32` restores; `prepare` wrote the padding at 88 to 143. The unselected buffer may hold
+            // unwritten words, and the call does not read it.
             unsafe {
                 if right {
                     r.put_u32(RIGHT + 20, 0x01);
