@@ -5,9 +5,11 @@
 //! restores every register it uses except `ra` around the C-ABI body `__call_name`, so a call site is one
 //! `jal ra, name` with the ports' addresses in `x10` (A), `x11` (B) and `x12` (D) (`call_a_b_d!`, `call_a_b!`,
 //! `call_a_d!`). A call then costs one row at its site, as the instruction will, and every row of the trampoline and
-//! the body belongs to the call. Without the feature, and on the host, a call site calls the body directly. Each body
-//! reads all of its inputs before it writes, so a destination that overlaps a port still sees RAM from before the
-//! call.
+//! the body belongs to the call. Each trampoline also writes its name to the section `.pq_sig.calls`, which is not
+//! loaded and which the linker keeps only with the trampoline's code, so that a measurement knows which calls to
+//! expect without the symbol table. Without the feature, and on the host, a call site calls the body directly. Each
+//! body reads all of its inputs before it writes, so a destination that overlaps a port still sees RAM from before
+//! the call.
 //!
 //! A call's ports must be aligned and valid for the words that it uses, every word that it reads must be
 //! initialized, and the port that it writes (A for an update or an absorb, D otherwise) must be writable. The call
@@ -51,6 +53,9 @@ macro_rules! call {
             "addi sp, sp, 128\n",
             "ret\n",
             ".size ", stringify!($name), ", .-", stringify!($name), "\n",
+            ".pushsection .pq_sig.calls,\"o\",@progbits,", stringify!($name), "\n",
+            ".asciz \"", stringify!($name), "\"\n",
+            ".popsection\n",
         ));
         #[cfg(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none"))]
         unsafe extern "C" {

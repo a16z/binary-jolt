@@ -11,15 +11,17 @@
 //! With `--stream`, trace and profile count source rows without allocating a padded execution.
 //!
 //! A trace record also projects the rows with the proposed epoch 2 calls as instructions. In a guest built with the
-//! `projected-calls` feature, each call `name` is a trampoline symbol beside its body `__call_name`. A call's rows run
+//! `projected-calls` feature, each call `name` is a trampoline symbol beside its body `__call_name`, and the trampoline
+//! writes `name` to the section `.pq_sig.calls`. The tool takes the calls from that section and fails if the ELF has
+//! no symbol table, if a call lacks its trampoline or body symbol, or if a body names no call. A call's rows run
 //! from the entry of its trampoline through the trampoline's return, the body and the helpers it calls included:
 //! `call_rows` sums them, `by_call` maps each call to its count and rows, and `projected_rows` is `cycles` minus
 //! `call_rows`, so the caller's `jal` stays as the instruction's one row. The projection assumes that calls do not
 //! nest, which the tool checks, and that the code around a call is the code the instruction would leave. That holds
 //! except for the link register: `jal` writes `ra` before the trampoline saves it, so a call site declares `ra`
 //! clobbered, and a caller may spill registers around a call where the instruction would not. `projected_rows` can
-//! therefore exceed the rows with the instructions. A build without the feature has no calls, and `projected_rows`
-//! equals `cycles`.
+//! therefore exceed the rows with the instructions. A build without the feature has no calls section and no bodies,
+//! and `projected_rows` equals `cycles`.
 //! This checks the output but makes no claim that a single proof admits the trace length.
 //! `PQ_SIG_SPANS=1` prints each prover span's time on stderr.
 //! Programs run with untrusted advice under RV64IM+Zicclsm+Xkeccak (configuration mask 19), or under the configuration
@@ -59,7 +61,7 @@ use common::{
     protected_words::ProtectedWords,
 };
 use jolt_program::execution::{JoltProgram, TraceInputs, TraceOutput};
-use object::{File, Object, ObjectSymbol};
+use object::{File, Object, ObjectSection, ObjectSymbol};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::{error::Error, path::Path, result::Result as StdResult, time::Instant};
@@ -537,6 +539,9 @@ fn print_profile(counts: BTreeMap<u64, [u64; 2]>, cycles: usize) -> Result<()> {
     Ok(())
 }
 
+/// The section in which each call's trampoline writes its name (`guest/src/calls.rs`).
+const CALL_NAMES: &str = ".pq_sig.calls";
+
 /// The rows of a run inside the proposed epoch 2 calls (see the module documentation).
 struct Calls {
     /// Each trampoline's address range and name, by address.
@@ -559,24 +564,51 @@ struct Projection {
 impl Calls {
     fn new(elf: &[u8]) -> Result<Self> {
         let file = File::parse(elf)?;
-        let bodies: BTreeSet<&str> = file
-            .symbols()
-            .filter_map(|symbol| symbol.name().ok()?.strip_prefix("__call_"))
-            .collect();
-        let mut trampolines: Vec<_> = file
-            .symbols()
-            .filter_map(|symbol| {
-                let name = symbol.name().ok()?;
-                (bodies.contains(name) && symbol.size() > 0).then(|| {
-                    let start = symbol.address();
-                    (start, start + symbol.size(), name.to_owned())
-                })
-            })
-            .collect();
-        trampolines.sort_unstable();
-        if trampolines.len() != bodies.len() {
-            return Err("a call body has no trampoline symbol".into());
+        if file.symbol_table().is_none() {
+            return Err("the ELF has no symbol table".into());
         }
+        let names = match file.section_by_name(CALL_NAMES) {
+            Some(section) => section
+                .data()?
+                .split(|&byte| byte == 0)
+                .filter(|name| !name.is_empty())
+                .map(std::str::from_utf8)
+                .collect::<StdResult<_, _>>()?,
+            None => BTreeSet::new(),
+        };
+        let symbols: Vec<_> = file
+            .symbols()
+            .filter_map(|symbol| Some((symbol.name().ok()?, symbol.address(), symbol.size())))
+            .collect();
+        Self::of(&names, &symbols)
+    }
+
+    /// The counter for the calls `names`, given the symbols `(name, address, size)`: each call needs its trampoline
+    /// and body, and each body a call.
+    fn of(names: &BTreeSet<&str>, symbols: &[(&str, u64, u64)]) -> Result<Self> {
+        let by_name: BTreeMap<_, _> = symbols
+            .iter()
+            .map(|&(name, start, size)| (name, (start, size)))
+            .collect();
+        let mut trampolines = Vec::new();
+        for &name in names {
+            let (start, size) = by_name
+                .get(name)
+                .filter(|(_, size)| *size > 0)
+                .ok_or_else(|| format!("call {name} has no trampoline symbol"))?;
+            if !by_name.contains_key(format!("__call_{name}").as_str()) {
+                return Err(format!("call {name} has no body symbol").into());
+            }
+            trampolines.push((*start, start + size, name.to_owned()));
+        }
+        if let Some(body) = by_name.keys().find(|symbol| {
+            symbol
+                .strip_prefix("__call_")
+                .is_some_and(|name| !names.contains(name))
+        }) {
+            return Err(format!("{body} is not a call in {CALL_NAMES}").into());
+        }
+        trampolines.sort_unstable();
         Ok(Self {
             counts: vec![[0; 2]; trampolines.len()],
             trampolines,
@@ -750,4 +782,115 @@ fn check_output(outputs: &[u8], panic: bool, expected: &[u8]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Calls, Result};
+    use std::collections::BTreeSet;
+
+    /// Trampolines `a` and `b` of 16 bytes each, and their bodies.
+    const SYMBOLS: [(&str, u64, u64); 4] = [
+        ("a", 0x100, 0x10),
+        ("__call_a", 0x200, 0x20),
+        ("b", 0x110, 0x10),
+        ("__call_b", 0x220, 0x20),
+    ];
+
+    fn calls() -> Result<Calls> {
+        Calls::of(&BTreeSet::from(["a", "b"]), &SYMBOLS)
+    }
+
+    /// The caller's `jal ra, a` at 0x1000, then the trampoline's entry, and its call of the body at 0x104.
+    const ENTER: [(u64, u64, Option<u64>); 3] = [
+        (0x1000, 0x100, Some(0x1004)),
+        (0x100, 0x104, None),
+        (0x104, 0x200, Some(0x108)),
+    ];
+
+    fn count(calls: &mut Calls, rows: &[(u64, u64, Option<u64>)]) -> Result<Vec<bool>> {
+        rows.iter()
+            .map(|&(pc, next_pc, ra)| calls.row(pc, next_pc, ra))
+            .collect()
+    }
+
+    // keep: (b) a projected guest's ELF without its symbol table, or without a named call's trampoline or body, or
+    // with a body that names no call, fails instead of reporting no calls
+    #[test]
+    fn calls_need_every_symbol() {
+        let mut stripped = vec![0u8; 64];
+        stripped[..7].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1]);
+        stripped[16..21].copy_from_slice(&[2, 0, 243, 0, 1]);
+        (stripped[52], stripped[54], stripped[58]) = (64, 56, 64);
+        assert!(
+            matches!(Calls::new(&stripped), Err(error) if error.to_string().contains("symbol table"))
+        );
+        let names = BTreeSet::from(["a", "b"]);
+        for missing in 0..SYMBOLS.len() {
+            let mut symbols = SYMBOLS.to_vec();
+            let _ = symbols.remove(missing);
+            assert!(Calls::of(&names, &symbols).is_err(), "{missing}");
+        }
+        assert!(Calls::of(&BTreeSet::from(["a"]), &SYMBOLS).is_err());
+    }
+
+    // keep: (c) rows of a helper that the body reaches by a tail jump belong to the call, which ends at the
+    // trampoline's return to the caller's link: 7 of 9 rows, counted by hand
+    #[test]
+    fn helper_rows_belong_to_the_call() -> Result<()> {
+        let mut calls = calls()?;
+        let rest = [
+            (0x200, 0x204, None),
+            (0x204, 0x300, None),
+            (0x300, 0x108, None),
+            (0x108, 0x10c, Some(0x1004)),
+            (0x10c, 0x1004, None),
+            (0x1004, 0x1008, None),
+        ];
+        let inside = count(&mut calls, &[&ENTER[..], &rest].concat())?;
+        assert_eq!(
+            inside,
+            [false, true, true, true, true, true, true, true, false]
+        );
+        let projection = calls.finish(9)?;
+        assert_eq!(
+            (
+                projection.calls,
+                projection.call_rows,
+                projection.projected_rows
+            ),
+            (1, 7, 2)
+        );
+        assert_eq!(
+            projection.by_call.into_iter().collect::<Vec<_>>(),
+            [("a".to_owned(), [1, 7])]
+        );
+        Ok(())
+    }
+
+    // keep: (a) the counter rejects a call that enters another call, a call whose helper returns past the trampoline,
+    // and a row total other than the trace's
+    #[test]
+    fn calls_reject_nesting_lost_returns_and_other_totals() -> Result<()> {
+        let mut nested = calls()?;
+        assert!(count(
+            &mut nested,
+            &[&ENTER[..], &[(0x200, 0x110, None), (0x110, 0x114, None)]].concat()
+        )
+        .is_err());
+        let mut lost = calls()?;
+        let _ = count(
+            &mut lost,
+            &[&ENTER[..], &[(0x200, 0x1004, None), (0x1004, 0x1008, None)]].concat(),
+        )?;
+        assert!(lost.finish(5).is_err());
+        let mut short = calls()?;
+        let _ = count(
+            &mut short,
+            &[(0x1004, 0x1008, None), (0x1008, 0x100c, None)],
+        )?;
+        assert!(short.finish(2).is_ok());
+        assert!(short.finish(3).is_err());
+        Ok(())
+    }
 }
