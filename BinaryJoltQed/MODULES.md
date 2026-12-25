@@ -2328,6 +2328,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Memory/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ReadCert.lean) | `memory.read` is certified | hand-written |
 | [`Piop/Stages/Memory/Value.lean`](BinaryJoltQed/Piop/Stages/Memory/Value.lean) | The value evaluation `memory.value` as a draw and a batch | hand-written |
 | [`Piop/Stages/Memory/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ValueCert.lean) | `memory.value` is certified | hand-written |
+| [`Piop/Stages/Openings.lean`](BinaryJoltQed/Piop/Stages/Openings.lean) | The column opening `open.columns` | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
 | [`Piop/Stages/SoundAt.lean`](BinaryJoltQed/Piop/Stages/SoundAt.lean) | Soundness at one input | hand-written |
