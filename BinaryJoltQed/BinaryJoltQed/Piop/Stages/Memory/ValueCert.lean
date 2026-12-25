@@ -93,12 +93,8 @@ private theorem eval_registers (x : WithValue (ValueInput admitted) (Fin 2 → F
     (r₅ : Fin admitted.logT → F128) :
     (valueBatch admitted bitsOf).term x r₅ ((valueBatch admitted bitsOf).honestSent x r₅ d)
         .registers = eval r₅ ((valueBatch admitted bitsOf).summand x d .registers) := by
-  let W := mleAt r₅ (writeAddressTable (bitsOf d) x.claims.aRam)
-  let S := mleAt r₅ (storeTable (bitsOf d))
-  let I := mleAt r₅ (incrementTable (bitsOf d) x.claims.p)
-  change lt r₅ x.claims.r₄ * W * I + lt r₅ x.claims.r₄ * W * S * I =
-    eval r₅ (onePartProd (registerFactors (bitsOf d) x.claims))
-  simp only [eval_onePartProd, registerFactors, List.map_cons, List.map_nil, List.prod_cons,
+  change _ = eval r₅ (onePartProd (registerFactors (bitsOf d) x.claims))
+  simp only [valueBatch, valueOpenings, eval_onePartProd, registerFactors, List.map_cons, List.map_nil, List.prod_cons,
     List.prod_nil, mleAt_lt, mleAt_add, mleAt_const]
   ring
 
@@ -107,15 +103,9 @@ private theorem eval_ram (x : WithValue (ValueInput admitted) (Fin 2 → F128)) 
     (r₅ : Fin admitted.logT → F128) :
     (valueBatch admitted bitsOf).term x r₅ ((valueBatch admitted bitsOf).honestSent x r₅ d)
         .ram = eval r₅ ((valueBatch admitted bitsOf).summand x d .ram) := by
-  let A := mleAt r₅ (ramAddressTable (bitsOf d) x.claims.aRam)
-  let S := mleAt r₅ (storeTable (bitsOf d))
-  let I := mleAt r₅ (incrementTable (bitsOf d) x.claims.p)
-  let w := protectionWeightAt x.claims.γp x.claims.aRam
-  change x.value 0 * lt r₅ x.claims.r₄ * A * S * I + x.value 1 * A * S * I +
-      x.value 0 * w * eq x.claims.r₄ r₅ * S * I =
-    eval r₅ (onePartProd (ramWriteFactors (bitsOf d) x.claims x.value) +
-      onePartProd (protectionFactors (bitsOf d) x.claims x.value))
-  simp only [map_add, eval_onePartProd, ramWriteFactors, protectionFactors, List.map_cons,
+  change _ = eval r₅ (onePartProd (ramWriteFactors (bitsOf d) x.claims x.value) +
+    onePartProd (protectionFactors (bitsOf d) x.claims x.value))
+  simp only [valueBatch, valueOpenings, map_add, eval_onePartProd, ramWriteFactors, protectionFactors, List.map_cons,
     List.map_nil, List.prod_cons, List.prod_nil, mleAt_lt, mleAt_add, mleAt_const,
     mleAt_const_mul, mleAt_eq]
   ring
