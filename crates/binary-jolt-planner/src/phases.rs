@@ -32,9 +32,18 @@ const PACKING_UNITS: u64 = 2;
 /// The degree a private entry charges for its nonzero mask coefficient `epsilon`: one
 /// root among `q - 1` values, at most `2/q`.
 const MASK_UNITS: u64 = 2;
-/// Bits of a native private trace's shape and integer stream: it has neither
-/// (`W = J_bits = 0`), as [`crate::search::ordinary_carry`] assumes.
-const NATIVE_STREAM_BITS: u64 = 0;
+/// The bytecode exponent `n_bc = log_K_bytecode` at which the private trace rows price the
+/// shape stream: every admitted `1 <= n_bc <= MAX_LOG_K_BYTECODE` fills the same shape cells
+/// with the same padding sites, and `n_bc = 1` leaves the longest padding-bit run. This
+/// covers the stream only, at the fixed census counts of `crate::search::ordinary_carry`.
+pub(crate) const PRICED_BYTECODE_EXPONENT: u32 = 1;
+
+/// `W`, the shape bits of a public Single without advice or reserved classes (S4, Shape
+/// columns and check order): the endpoint `f, h` of `64 + n_bc` bits and the halt-stall
+/// column `p` of `T` bits. Its integer stream is empty (`J_bits = 0`).
+pub(crate) fn single_shape_bits(t: u32, n_bc: u32) -> u64 {
+    64 + u64::from(n_bc) + (1_u64 << t)
+}
 
 /// The challenge a phase draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,18 +249,20 @@ pub fn entry_phases(
     (out, samples)
 }
 
-/// A private level 0 after its commit samples (S3, Opening event order): a padding run
-/// in whole cells and one within a cell, the equation weights, the two packing draws
-/// and the entry. The trace is not counted here, so each run takes its largest draw
-/// count: `ceil(log2 m) <= log2(l K)` for cells and 7 for bits. The packing claim
-/// replaces the bridge, so the entry charges only the mask coefficient besides the
-/// samples, through the same formula as a sampled bridge.
+/// A private level 0 after its commit samples (S3, Opening event order): the padding runs
+/// with positive draw counts, the equation weights, the two packing draws and the entry.
+/// The packing claim replaces the bridge, so the entry charges only the mask coefficient
+/// besides the samples, through the same formula as a sampled bridge.
 fn private_entry(level: &Level, t: u32, ell: u64, samples: u32) -> Vec<Phase> {
     let units = |x: u64| Dyadic::units(x);
-    let padding = padding_draws(t, level.k + level.c, NATIVE_STREAM_BITS)
-        .into_iter()
-        .filter(|&(_, h)| h > 0)
-        .map(|(bits, h)| Phase::ground(Site::Padding(bits), units(u64::from(h))));
+    let padding = padding_draws(
+        t,
+        level.k + level.c,
+        single_shape_bits(t, PRICED_BYTECODE_EXPONENT),
+    )
+    .into_iter()
+    .filter(|&(_, h)| h > 0)
+    .map(|(bits, h)| Phase::ground(Site::Padding(bits), units(u64::from(h))));
     padding
         .chain([
             Phase::ground(Site::EquationBatching, units(1)),
