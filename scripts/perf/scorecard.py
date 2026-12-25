@@ -655,7 +655,7 @@ def ensure_pq_artifacts(cache_dir: Path, skip_build: bool) -> Path:
 
 
 def check_pq_manifest(out_dir: Path, artifacts: list[str], hint: str) -> None:
-    """Refuses artifacts unless `build.sh` recorded them, byte for byte, as a build for LEANVM_REV."""
+    """Refuses artifacts unless `build.sh` recorded them, byte for byte, as a default build for LEANVM_REV."""
     manifest = out_dir / "manifest"
     recorded = dict(line.split(" ", 1) for line in manifest.read_text().splitlines()) if manifest.is_file() else {}
     rev = recorded.get("leanvm-rev")
@@ -663,6 +663,8 @@ def check_pq_manifest(out_dir: Path, artifacts: list[str], hint: str) -> None:
         raise SystemExit(f"{manifest} is missing or names no leanVM revision; {hint}")
     if rev != LEANVM_REV:
         raise SystemExit(f"{out_dir} holds a build for leanVM {rev}, not {LEANVM_REV}; {hint}")
+    if recorded.get("features") != "default":
+        raise SystemExit(f"{out_dir} holds a build with features {recorded.get('features')}, not the default; {hint}")
     for name in artifacts:
         if hashlib.sha256((out_dir / name).read_bytes()).hexdigest() != recorded.get(name):
             raise SystemExit(f"{out_dir / name} is not the artifact that {manifest} records; {hint}")
