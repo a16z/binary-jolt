@@ -2,10 +2,11 @@ use super::{cells, prove};
 use crate::seed::{Seed, Streams};
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
 use binary_jolt_verifier::domain::StageDomain;
+use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_zk_common::rows::{Counter, Event, RowError};
 use binary_jolt_zk_common::{Encoding, EventId, Message, Role, Sends, F128};
-use binary_jolt_zk_verifier::residual::{draw, outside_boolean, verify};
+use binary_jolt_zk_verifier::residual::{draw, outside_boolean, verify, Grinds, Site};
 use binary_jolt_zk_verifier::rows::Recorded;
 use binary_jolt_zk_verifier::{
     Counting, Equation, Opening, Recording, ResidualError, ResidualProof,
@@ -96,15 +97,22 @@ fn honest_residual_opens() {
     };
     let residual =
         |message, occurrence, width| event("binary-residual", message, occurrence, width);
+    let bits = GrindBits::new(8);
+    let grinds = Grinds {
+        rho: bits,
+        tau: bits,
+        epsilon: bits,
+        round: bits,
+    };
     for shift in [0, 1] {
         let mut prover = transcript();
         let mut tape = Tape {
             shift: f(shift),
             ..Tape::default()
         };
-        let proof = prove(&recorded, &pads, &cells, &mut prover, &mut tape).unwrap();
+        let proof = prove(&recorded, &pads, &cells, &grinds, &mut prover, &mut tape).unwrap();
         let mut verifier = transcript();
-        let opening = verify(&recorded, &proof, &mut verifier).unwrap();
+        let opening = verify(&recorded, &proof, &grinds, &mut verifier).unwrap();
         assert_eq!(draw(&mut prover).unwrap(), draw(&mut verifier).unwrap());
         if shift == 0 {
             assert_eq!(
@@ -120,6 +128,10 @@ fn honest_residual_opens() {
             vec![residual(Message::Output, 0, 3)],
         ];
         assert_eq!(tape.events, expected.concat());
+        let mut wrong = proof.clone();
+        wrong.nonces[0] += 1;
+        let rejected = verify(&recorded, &wrong, &grinds, &mut transcript());
+        assert!(matches!(rejected, Err(ResidualError::Grind(Site::Rho))));
     }
 }
 
@@ -133,6 +145,7 @@ fn tampered_residual_fails() {
         &recorded,
         &pads,
         &cells,
+        &Grinds::default(),
         &mut transcript(),
         &mut Tape::default(),
     )
@@ -141,7 +154,7 @@ fn tampered_residual_fails() {
     let tampered = |change: &dyn Fn(&mut ResidualProof)| {
         let mut copy = proof.clone();
         change(&mut copy);
-        let opening = verify(&recorded, &copy, &mut transcript()).unwrap();
+        let opening = verify(&recorded, &copy, &Grinds::default(), &mut transcript()).unwrap();
         false_at(&opening, &private)
     };
     let rerandomized = [
@@ -176,7 +189,7 @@ fn tampered_residual_fails() {
     let mut short = proof.clone();
     let _ = short.rounds.pop();
     let mut untouched = transcript();
-    let rounds = verify(&recorded, &short, &mut untouched);
+    let rounds = verify(&recorded, &short, &Grinds::default(), &mut untouched);
     assert!(matches!(
         rounds,
         Err(ResidualError::Rounds {
@@ -189,7 +202,7 @@ fn tampered_residual_fails() {
         draw(&mut transcript()).unwrap()
     );
     short.intermediates.push(f(0));
-    let slots = verify(&recorded, &short, &mut transcript());
+    let slots = verify(&recorded, &short, &Grinds::default(), &mut transcript());
     let count = RowError::Count {
         counter: Counter::Slots,
         planned: 1,
