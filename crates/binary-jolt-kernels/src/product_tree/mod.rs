@@ -191,6 +191,17 @@ impl RoundSums {
             ));
             return;
         }
+        #[cfg(all(target_arch = "x86_64", not(feature = "binary-mul-count")))]
+        if A == 4 {
+            let low4 = [low[0], low[1], low[2], low[3]];
+            let high4 = [high[0], high[1], high[2], high[3]];
+            if let Some(factors) =
+                simd::weighted_pair_evals(weight, low4, high4, matches!(endpoint, Endpoint::One))
+            {
+                self.add_factors_4(factors);
+                return;
+            }
+        }
         let slopes = simd::xor(low, high);
         self.add_of::<A>(weight, product_evals(&low, &slopes, endpoint));
     }
@@ -225,8 +236,10 @@ impl RoundSums {
     }
 
     #[cfg(all(
-        target_arch = "aarch64",
-        target_feature = "aes",
+        any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_feature = "aes")
+        ),
         not(feature = "binary-mul-count")
     ))]
     #[inline(always)]
