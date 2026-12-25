@@ -4,22 +4,23 @@ import BinaryJoltQed.Piop.Stages.SumcheckSide
 /-!
 # A side family on a batch: an identity reduced to the batch point
 
-Some batches carry, beside their sum claims, a claim that is not a sum: a polynomial identity,
-which the rounds reduce to its value at the batch point. A *side family* of a batch is a family of
-polynomials `h_i` in the batch's rounds, read from the input claims and the committed data, of
-degree at most `deg_j` in the variable `X_j` of round `j`; a *side polynomial* is a member `h_i`.
-The *side claim* is that every `h_i` is the zero polynomial, and the *side output claim* is that
-every `h_i` vanishes at the batch point `r`.
+Some batches carry, beside their sum claims, a claim that is not a sum: that some polynomials are
+zero, which the rounds reduce to the claim that they vanish at the batch point. A *side family* of
+a batch is a family of polynomials `h_i` in the batch's rounds, read from the input claims and the
+committed data, of degree at most `deg_j` in the variable `X_j` of round `j`; a *side polynomial*
+is a member `h_i`. The *side claim* is that every `h_i` is the zero polynomial, and the *side
+output claim* is that every `h_i` vanishes at the batch point `r`.
 
 In `memory.read`, the address rounds bind the digit variables of the one-hot mirror residuals of
 the RAM chunks: the side claim is that each residual, with its cycle variables set to `r₃`, is
 the zero polynomial, and the side output claim is that it vanishes at the address point that the
-rounds draw, which `reduce.cycles` consumes.
+rounds draw. `reduce.cycles` consumes that output claim.
 
 The verifier is the batch's verifier: the side family adds no message, no challenge and no check.
 Its error is the batch's error. In each round the state is "the sum claim is true and every
 `h_i` after the challenges so far is zero". If some `h_i` after the challenges so far is nonzero,
-the next challenge makes it zero with probability at most its degree over `|F|`; otherwise the
+the next challenge `r_j` makes it zero with probability at most its degree in `X_j` over `|F|`;
+otherwise the
 Sum-check argument applies. The error of round `j` is the larger of the degree of `h_i` in `X_j`
 and the round's degree `deg_j`, over `|F|`, which is the batch's round error since `h_i` has
 degree at most `deg_j`.
@@ -44,12 +45,12 @@ degree at most `deg_j`.
   so `makeOutput` must put into `Out` the batch point, or the part of it that the `h_i` read, and
   every part of the input claims that the `h_i` read.
 * A family that lives on the first `k` rounds only, from polynomials `p_i` in `k` variables
-  (`hk : k ≤ B.rounds`), is `h_i = MvPolynomial.rename (Fin.castLE hk) p_i`, of degree zero in the
-  later rounds. `degree_le` follows from `MvPolynomial.degreeOf_rename_of_injective` on the first
-  `k` rounds and from `MvPolynomial.mem_vars_rename` on the others, as in
-  `MemberWindow.degreeOf_embed_le`. `post_iff` follows from `MvPolynomial.eval_rename`: the output
-  record must carry `r ∘ Fin.castLE hk`. Other sets of rounds work the same way along their
-  embedding.
+  (`hk : k ≤ B.rounds`) of degree at most `deg_j` in `X_j` for each `j < k`, is
+  `h_i = MvPolynomial.rename (Fin.castLE hk) p_i`, of degree zero in the later rounds. `degree_le`
+  follows from `MvPolynomial.degreeOf_rename_of_injective` on the first `k` rounds and from
+  `MvPolynomial.mem_vars_rename` on the others, as in `MemberWindow.degreeOf_embed_le`. `post_iff`
+  follows from `MvPolynomial.eval_rename`: the output record must carry `r ∘ Fin.castLE hk`. Other
+  sets of rounds work the same way along their embedding.
 
 ## References
 

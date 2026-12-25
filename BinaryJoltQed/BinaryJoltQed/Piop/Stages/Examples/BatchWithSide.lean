@@ -36,19 +36,19 @@ open Verifier.Transcript (F128)
 variable {ι κ : Type} {n : ℕ} {O : OracleBundle} [Fintype ι] [DecidableEq ι]
   (f : ι → O.Data → MvPolynomial (Fin n) F128) (h : κ → O.Data → MvPolynomial (Fin n) F128)
 
-/-- **A multilinear side family on the first batch**: the polynomials `h_i` of the committed
+/-- **A multilinear side family on the batch `sumsToEvals`**: the polynomials `h_i` of the committed
 data, of degree at most one in each variable, the degree of the batch's rounds. The side output
 claim is that every `h_i` vanishes at the point of the output claims, which is the batch point. -/
-def sumsToEvalsSide (deg : ∀ i d k, (h i d).degreeOf k ≤ 1) : (sumsToEvals f).Side κ where
+def sumsToEvalsSide (sideDeg : ∀ i d k, (h i d).degreeOf k ≤ 1) : (sumsToEvals f).Side κ where
   poly _ d i := h i d
-  degree_le _ d i k := deg i d k
+  degree_le _ d i k := sideDeg i d k
   post y d := ∀ i, MvPolynomial.eval y.point (h i d) = 0
   post_iff _ _ _ _ _ _ := Iff.rfl
 
-/-- **The first batch with a multilinear side family is certified**, at the batch's errors, when
-every `f_m` and every `h_i` is multilinear: from true sum claims and zero `h_i`, the honest run
-gives true evaluation claims and every `h_i` zero at the batch point; from false sum claims or a
-nonzero `h_i`, a run reaches true output claims only through a bad challenge. -/
+/-- **The batch `sumsToEvals` with a multilinear side family is certified**, at the batch's
+errors, when every `f_m` and every `h_i` is multilinear: from true sum claims and zero `h_i`, the
+honest run gives true evaluation claims and every `h_i` zero at the batch point; from false sum
+claims or a nonzero `h_i`, a run reaches true output claims only through a bad challenge. -/
 theorem sumsToEvals_stageWithSide_cert (deg : ∀ m d k, (f m d).degreeOf k ≤ 1)
     (sideDeg : ∀ i d k, (h i d).degreeOf k ≤ 1) :
     ((sumsToEvals f).stageWithSide (sumsToEvalsSide f h sideDeg)).Cert :=
