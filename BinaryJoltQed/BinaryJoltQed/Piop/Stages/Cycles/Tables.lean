@@ -1,5 +1,6 @@
 import BinaryJoltQed.Exec.Derived
 import BinaryJoltQed.Piop.Stages.Cycles.Defs
+import BinaryJoltQed.Protocol.Constraints.Lemmas
 import BinaryJoltQed.Verifier.Stages.Reduce.Chunks
 
 /-!
@@ -24,9 +25,12 @@ the two readings, one cycle row at a time:
 
 * `mleAt_next`, `mleAt_chunkValueAt`, `mleAt_flippedChunkValueAt`, `mleAt_columns`: reads at a
   cycle point.
-* `point_array`: a point vector is the array of its coordinates.
+* `toArray_eq_ofFn_pointOf`: a point vector is the array of its coordinates.
 * `bytecode_chunks_prod`, `ram_chunks_prod`: the address tables as chunk products.
-* `eqAt_zero`, `columnWeight_row`, `sum_eq_mleAt`: the bits combination as the column tables.
+* `eqAt_zero`, `columnWeight_row`, `sum_eq_mul_mleAt_eq_tableAt`: the bits combination as the
+  column tables.
+* `mirrorIdentity_iff_eval_residual`: the mirror identity of a chunk holds exactly when its
+  batched one-hot mirror residual vanishes at the point of the identity.
 -/
 
 noncomputable section
@@ -130,7 +134,7 @@ section Addresses
 variable {n T : ℕ}
 
 /-- The point of a vector is the array of its entries. -/
-theorem point_array {m : ℕ} (v : Vector F128 m) : v.toArray = Array.ofFn (pointOf v) :=
+theorem toArray_eq_ofFn_pointOf {m : ℕ} (v : Vector F128 m) : v.toArray = Array.ofFn (pointOf v) :=
   Array.ext (by simp) fun i _ _ => by simp [pointOf]
 
 /-- One restored digit read at a list of address coordinates. -/
@@ -181,20 +185,20 @@ private theorem address_product (B : Fin T → Fin 256 → F128) (j : Fin T) (u 
 /-- The digit points in `Layout.constraintChunks` order: the bytecode chunks at consecutive
 slices of `a_bc`, the RAM chunks at consecutive slices of `a_ram`, then the two position slots
 `x_{s,6:9}` and `x_{s,9:12}`. -/
-private def layoutDigitPoints (record : StageInput admitted) : List (List F128) :=
+private def layoutDigitPoints (record : CycleRecord admitted) : List (List F128) :=
   EvalContext.chunkPoints (pointOf record.aBc) admitted.widths.bytecode 0 ++
     EvalContext.chunkPoints (pointOf record.aRam) admitted.widths.ram 0 ++
     [List.ofFn (EvalContext.slice (pointOf record.x) 6 3),
       List.ofFn (EvalContext.slice (pointOf record.x) 9 3)]
 
 /-- The verifier's digit points are the consecutive slices of the points. -/
-private theorem points_layout (i : StageInput admitted) :
+private theorem points_layout (i : CycleRecord admitted) :
     Verifier.Stages.Reduce.Cycles.digitPointsOf i = layoutDigitPoints i := by
   simp only [Verifier.Stages.Reduce.Cycles.digitPointsOf, Verifier.Stages.Reduce.digitPoints,
-    point_array, chunkPointsAt_ofFn, slicePt_ofFn, Array.toList_ofFn, layoutDigitPoints]
+    toArray_eq_ofFn_pointOf, chunkPointsAt_ofFn, slicePt_ofFn, Array.toList_ofFn, layoutDigitPoints]
 
 /-- A chunk read at its digit point is the digit read of its column pair. -/
-private theorem digit_factor (i : StageInput admitted) (B : Fin T → Fin 256 → F128) (j : Fin T)
+private theorem digit_factor (i : CycleRecord admitted) (B : Fin T → Fin 256 → F128) (j : Fin T)
     (c : Fin (Layout.constraintChunks admitted.widths).length) :
     chunkValueAt admitted.widths (B j) c (digitPoint i c) =
       digitEval B j (Layout.constraintChunks admitted.widths)[c.val]
@@ -202,7 +206,7 @@ private theorem digit_factor (i : StageInput admitted) (B : Fin T → Fin 256 �
   rw [← points_layout]
   rfl
 
-variable (i : StageInput admitted) (B : Fin T → Fin 256 → F128) (j : Fin T)
+variable (i : CycleRecord admitted) (B : Fin T → Fin 256 → F128) (j : Fin T)
 
 /-- **The bytecode chunks read at their digit points multiply to `BcRa` read at `a_bc`**:
 `∏_c Chunk_c(u_c, j) = ∑_q eq(a_bc, q) BcRa(q, j)`. -/
@@ -405,7 +409,7 @@ position tables with their digit-zero corrections `eq(p, 0)`:
 `∑_y w_y(a, b) Trace(j, y) = δ₀ a VariantBits(x_{s,0:10}, j) + δ₁ a (Pos₀(p, j) + eq(p, 0)) +
 δ₂ a (Pos₁(q, j) + eq(q, 0)) + δ₃ a ShouldBranch(j) + δ₄ b Inc(x_{s,0:6}, j)`, with
 `p = x_{s,6:9}` and `q = x_{s,9:12}`. -/
-theorem columnWeight_row (i : StageInput admitted) (δ : Fin 5 → F128) (a b : F128) :
+theorem columnWeight_row (i : CycleRecord admitted) (δ : Fin 5 → F128) (a b : F128) :
     (∑ y : Fin w, bitsColumnWeight i δ a b y.val * rows j y) =
       δ 0 * a * mleAt (EvalContext.slice (pointOf i.x) 0 10)
         (fun v => Tables.variantBits admitted.widths (fun l => sheetZero (rows l)) v j) +
@@ -420,7 +424,7 @@ theorem columnWeight_row (i : StageInput admitted) (δ : Fin 5 → F128) (a b : 
         (fun v => Tables.incTable (fun l => sheetZero (rows l)) v j) := by
   simp only [← eqAt_zero]
   simp only [bitsColumnWeight, Widths.variantEnd_eq, Widths.toChunkWidths_ofChunkWidths,
-    Verifier.Stages.Reduce.columnWeight, point_array, slicePt_ofFn, eqIndex_ofFn,
+    Verifier.Stages.Reduce.columnWeight, toArray_eq_ofFn_pointOf, slicePt_ofFn, eqIndex_ofFn,
     Vector.getElem_ofFn, add_mul, Finset.sum_add_distrib]
   refine congrArg₂ (· + ·) ?_ (inc_row rows hw j _ _)
   refine congrArg₂ (· + ·) ?_ (branch_row rows hw j _)
@@ -431,11 +435,105 @@ end Columns
 
 /-- **A cycle-weighted read of a table on its rows is the table read at both points**:
 `∑_j eq(r, j) T(p, j) = T(p, r)`. -/
-theorem sum_eq_mleAt {n t : ℕ} (p : Fin n → F128) (r : Fin t → F128)
+theorem sum_eq_mul_mleAt_eq_tableAt {n t : ℕ} (p : Fin n → F128) (r : Fin t → F128)
     (B : Fin (2 ^ n) → Fin (2 ^ t) → F128) :
     (∑ j, Protocol.eq r (bits j) * mleAt p (fun v => B v j)) = tableAt p r B := by
   simp only [mleAt, tableAt, Finset.mul_sum, mul_assoc]
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => mul_left_comm _ _ _
+
+/-! ## The mirror identity -/
+
+section Mirror
+
+open MvPolynomial
+
+variable {F : Type} [Field F] [CharP F 2] {n t : ℕ}
+
+/-- The equality polynomial at a Boolean vector `v`, evaluated at `u`, is `eq(u, v)` with `v`
+read through its low-first integer index. -/
+private theorem eval_eqPolynomial_boolean (u : Fin n → F) (v : Fin n → Fin 2) :
+    eval u (eqPolynomial (v : Fin n → F)) = Protocol.eq u (bits (finFunctionFinEquiv v)) := by
+  change eqTilde (v : Fin n → F) u = _
+  rw [← eq_eq_eqTilde]
+  refine Finset.prod_congr rfl fun i _ => ?_
+  rw [bits_finFunctionFinEquiv]
+  exact add_right_comm _ _ _
+
+/-- ArkLib's integer-indexed multilinear extension evaluates to the read `mleAt`. -/
+private theorem eval_mle_eq_mleAt (u : Fin n → F) (f : Fin (2 ^ n) → F) :
+    eval u (MLE' f) = mleAt u f := by
+  rw [MLE', MLE_eval, mleAt, ← finFunctionFinEquiv.sum_comp]
+  exact Finset.sum_congr rfl fun v _ => congrArg (· * f (finFunctionFinEquiv v))
+    (eval_eqPolynomial_boolean u v)
+
+/-- Complementing every coordinate of the point reverses the integer-indexed table. -/
+private theorem eval_flip_mle_eq_rev (u : Fin n → F) (f : Fin (2 ^ n) → F) :
+    eval u (OneHotMirror.flip (MLE' f)) = mleAt u (fun v => f v.rev) := by
+  have hcomp : (aeval (R := F) u).comp OneHotMirror.flip = aeval (fun i => 1 + u i) := by
+    ext1 i
+    simp [OneHotMirror.flip]
+  have heval : eval u (OneHotMirror.flip (MLE' f)) = eval (fun i => 1 + u i) (MLE' f) :=
+    DFunLike.congr_fun hcomp _
+  rw [heval, eval_mle_eq_mleAt, mleAt, mleAt]
+  refine Fintype.sum_equiv Fin.revPerm _ _ fun v => ?_
+  rw [Fin.revPerm_apply, Fin.rev_rev]
+  congr 1
+  refine Finset.prod_congr rfl fun i _ => ?_
+  have hbit : v.rev.val.testBit i.val = !v.val.testBit i.val := by
+    change (BitVec.ofFin v).toFin.rev.val.testBit i.val = _
+    rw [← BitVec.toFin_not]
+    change (~~~BitVec.ofFin v).getLsbD i.val = !(BitVec.ofFin v).getLsbD i.val
+    simp [i.isLt]
+  simp only [bits, hbit, CharTwo.add_cancel_left]
+  cases v.val.testBit i.val <;>
+    simp [add_comm (1 : F) (u i), add_assoc, CharTwo.add_self_eq_zero]
+
+/-- The batched mirror residual at `(r, u)` is the `eq(r, ·)`-weighted sum of the products of the
+digit vector read at `u` and at `1 + u`, minus the target `∏_h u_h (1 + u_h)`. -/
+private theorem eval_batchedResidual_eq (r : Fin t → F) (u : Fin n → F)
+    (f : Fin (2 ^ t) → Fin (2 ^ n) → F) :
+    eval (Sum.elim r u) (OneHotMirror.batchedResidual
+      (fun j v => f (finFunctionFinEquiv j) (finFunctionFinEquiv v))) =
+    mleAt r (fun j => mleAt u (f j) * mleAt u (fun v => f j v.rev)) - mirrorTarget u := by
+  have hrow (j : Fin (2 ^ t)) :
+      eval u (OneHotMirror.mirrorResidual (fun v => f j (finFunctionFinEquiv v))) =
+        mleAt u (f j) * mleAt u (fun v => f j v.rev) - mirrorTarget u := by
+    change eval u (MLE' (f j) * OneHotMirror.flip (MLE' (f j)) - OneHotMirror.target) = _
+    rw [map_sub, map_mul, eval_mle_eq_mleAt, eval_flip_mle_eq_rev, mirrorTarget_eq_eval_target]
+  simp only [OneHotMirror.batchedResidual, map_sum, map_mul, eval_rename, Sum.elim_comp_inl,
+    Sum.elim_comp_inr, eval_eqPolynomial_boolean, hrow, mul_sub, Finset.sum_sub_distrib]
+  have hweight := mleAt_one r
+  simp only [mleAt, mul_one] at hweight
+  rw [← Finset.sum_mul, finFunctionFinEquiv.sum_comp (fun j => Protocol.eq r (bits j)),
+    hweight, one_mul]
+  congr 1
+  exact finFunctionFinEquiv.sum_comp (fun j => Protocol.eq r (bits j) *
+    (mleAt u (f j) * mleAt u (fun v => f j v.rev)))
+
+/-- **The mirror identity of chunk `c` is the vanishing of its batched mirror residual.** On the
+rows `B` of `2^logT` cycles, the identity
+`∑_j eq(r, j) Chunk_c(u, j) Flip_c(u, j) = ∏_h u_h (1 + u_h)` that `reduce.cycles` tests holds
+exactly when the batched one-hot mirror residual of chunk `c`
+(`OneHotMirror.batchedResidual` of `mirrorFamily`) vanishes at `(r, u)`. With `r = r₃` and, for
+a RAM chunk, `u` its slice of `a_ram`, the right side is the claim of `RamMirrorPending` that
+`memory.read` leaves. In characteristic two the residual is the left side minus the right side.
+`crates/binary-jolt-verifier/src/claims/chunk_mirror.rs::ChunkMirrorSymbolic` (lines 69-71) -/
+theorem mirrorIdentity_iff_eval_residual {logT : ℕ} (widths : Layout.ChunkWidths)
+    (B : Fin (2 ^ logT) → Fin 256 → F128) (r : Fin logT → F128)
+    (c : Fin (Layout.constraintChunks widths).length) (u : Fin (digitWidth widths c) → F128) :
+    (∑ j, Protocol.eq r (bits j) * chunkValueAt widths (B j) c u *
+        flippedChunkValueAt widths (B j) c u = mirrorTarget u) ↔
+      eval (Sum.elim r u) (OneHotMirror.batchedResidual (mirrorFamily widths B c)) = 0 := by
+  have heval := eval_batchedResidual_eq r u fun j v => Tables.mirrorChunk widths B c v j
+  have hsum : (∑ j, Protocol.eq r (bits j) * chunkValueAt widths (B j) c u *
+      flippedChunkValueAt widths (B j) c u) = mleAt r (fun j =>
+        mleAt u (fun v => Tables.mirrorChunk widths B c v j) *
+        mleAt u (fun v => Tables.mirrorChunk widths B c v.rev j)) :=
+    Finset.sum_congr rfl fun _ _ => mul_assoc _ _ _
+  rw [hsum, ← sub_eq_zero]
+  exact Iff.of_eq (congrArg (· = 0) heval.symm)
+
+end Mirror
 
 end BinaryJoltQed.Piop.Stages

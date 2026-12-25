@@ -24,12 +24,16 @@ after the draw with probability at most `1 / |F|` (`prob_forall_affine_zero`).
 
 **The batch.** Each member's polynomial has degree at most `D` in each cycle variable; at the true
 column values `C = Trace(r₆, ·)` each member's term is its polynomial at `r₆`, the family's only
-when the table does not grow, since the trace columns are then all the committed columns
-(`term_eq_eval`); and the deferred family's weighted value is `β_F` times its value at `r₆`, which
+when the table does not grow, since the trace columns are then all the committed columns; and the deferred family's weighted value is `β_F` times its value at `r₆`, which
 the endpoint claim states.
+
+**The mirror identities.** `mirrorSum_eq_iff` reads the mirror identity of each chunk of the
+mirror set, a field of `CycleInputClaims`, as the vanishing of the chunk's batched one-hot mirror
+residual at `(r₃, u_c)`, the form in which `memory.read` states its claim `RamMirrorPending`.
 
 ## Main statements
 
+* `mirrorSum_eq_iff`: a mirror identity is the vanishing of the chunk's mirror residual.
 * `cubeSum_bytecode`, `cubeSum_ram`, `cubeSum_bits`, `cubeSum_mirror`, `cubeSum_family`: the sums
   of the members' polynomials over the cycles.
 * `cycleDraw_cert`, `cycleBatch_memberFacts`: the draw is certified, and the members satisfy the
@@ -48,7 +52,24 @@ open CycleBatchMember
 open scoped ENNReal
 
 variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
-  (shape : BatchShape admitted)
+  (shape : CycleBatchShape admitted)
+
+/-! ## The mirror identities -/
+
+/-- **The `k`-th mirror identity of `CycleInputClaims` is the vanishing of the mirror residual**:
+`mirrorSum = ∏_p u_{c,p} (1 + u_{c,p})` holds for the `k`-th chunk `c` of the mirror set exactly
+when the batched one-hot mirror residual of `c` on `Bits₀` vanishes at `(r₃, u_c)`
+(`mirrorIdentity_iff_eval_residual`).
+`crates/binary-jolt-verifier/src/claims/chunk_mirror.rs::ChunkMirrorSymbolic` (lines 69-71) -/
+theorem mirrorSum_eq_iff (x : CycleInput view shape) (d : O.Data)
+    (k : Fin shape.mirror.chunks.card) :
+    (mirrorSum view shape x d k = ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
+        (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) ↔
+      MvPolynomial.eval
+        (Sum.elim (pointOf x.base.r₃) (digitPoint x.base (mirrorIndex shape.mirror k)))
+        (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (tableBits view d)
+          (mirrorIndex shape.mirror k))) = 0 :=
+  mirrorIdentity_iff_eval_residual admitted.widths (tableBits view d) _ _ _
 
 /-! ## Sums over the cycles -/
 
@@ -74,7 +95,7 @@ private theorem sum_eq_one {n : ℕ} (r : Fin n → F128) : ∑ j, Protocol.eq r
 
 section Sums
 
-variable {view shape} {live : Bool} (x : ConfiguredInput view shape) (θ : CycleCoefficients shape)
+variable {view shape} {live : Bool} (x : CycleInput view shape) (θ : CycleCoefficients shape)
   (d : O.Data)
 
 /-- **The bytecode read sums to the bytecode address sum**: on each cycle the bytecode chunk
@@ -98,7 +119,7 @@ theorem cubeSum_ram :
           (Tables.ramRa admitted.widths (tableBits view d)) := by
   simp only [CycleBatchMember.summand, cubeSum_onePartProd, List.map_cons, List.prod_cons,
     List.map_ofFn, Function.comp_def, List.prod_ofFn, chunkTable,
-    ram_chunks_prod x.base (tableBits view d), ← sum_eq_mleAt, ramWeight]
+    ram_chunks_prod x.base (tableBits view d), ← sum_eq_mul_mleAt_eq_tableAt, ramWeight]
   simp only [mleAt, add_mul, Finset.sum_add_distrib, Finset.mul_sum, mul_assoc]
 
 /-- The bits combination of one cycle row, at the cycle weights `eq(r₃, j)` and `eq(r₅, j)`. -/
@@ -153,8 +174,8 @@ theorem cubeSum_bits :
     List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
   rw [← Finset.sum_add_distrib]
   simp only [bits_row]
-  simp only [Finset.sum_add_distrib, ← Finset.mul_sum, ← Finset.sum_mul, sum_eq_mleAt,
-    sum_eq_one, one_mul, columnTable]
+  simp only [Finset.sum_add_distrib, ← Finset.mul_sum, ← Finset.sum_mul,
+    sum_eq_mul_mleAt_eq_tableAt, sum_eq_one, one_mul, columnTable]
 
 /-- **The mirror member sums to the `μ`-combination of the mirror sums.** -/
 theorem cubeSum_mirror :
@@ -185,13 +206,13 @@ private theorem familySize_eq_zero (h : shape.familyCount.isSome ≠ true) :
 
 variable {view shape} in
 /-- The claim of each member minus the sum of its polynomial, at the coefficients `c`. -/
-private def residual (x : ConfiguredInput view shape) (d : O.Data)
+private def residual (x : CycleInput view shape) (d : O.Data)
     (m : CycleBatchMember shape.familyCount.isSome) (c : CycleCoefficients.Tuple shape) : F128 :=
   m.claim x (CycleCoefficients.equiv shape c) -
     Hosted.cubeSum (m.summand view x (CycleCoefficients.equiv shape c) d)
 
 /-- **True input claims give the claims after the draw at every `θ`.** -/
-private theorem sums_of_input (x : ConfiguredInput view shape) (d : O.Data)
+private theorem sums_of_input (x : CycleInput view shape) (d : O.Data)
     (θ : CycleCoefficients shape) (h : CycleInputClaims view shape x d) :
     CycleSumsHold view shape ⟨x, θ⟩ d := by
   intro m
@@ -210,7 +231,7 @@ private theorem sums_of_input (x : ConfiguredInput view shape) (d : O.Data)
     exact Finset.sum_congr rfl fun i _ => congrArg _ (h.family i)
 
 /-- Each residual is affine in the coefficients. -/
-private theorem residual_affine (x : ConfiguredInput view shape) (d : O.Data)
+private theorem residual_affine (x : CycleInput view shape) (d : O.Data)
     (m : CycleBatchMember shape.familyCount.isSome) (a b : CycleCoefficients.Tuple shape)
     (t : F128) : residual x d m (a + t • b) =
       residual x d m a + t * (residual x d m b - residual x d m 0) := by
@@ -222,7 +243,7 @@ private theorem residual_affine (x : ConfiguredInput view shape) (d : O.Data)
 
 /-- **The input claims hold when every residual vanishes at every `θ`**: a unit `θ` isolates
 each input claim. -/
-private theorem input_of_residual (x : ConfiguredInput view shape) (d : O.Data)
+private theorem input_of_residual (x : CycleInput view shape) (d : O.Data)
     (zero : ∀ m c, residual x d m c = 0) : CycleInputClaims view shape x d := by
   have at_unit (m : CycleBatchMember shape.familyCount.isSome) (c) := sub_eq_zero.mp (zero m c)
   have ram (e : Fin 2) := at_unit ramAddress (0, 0, Pi.single e 1, 0, 0)
@@ -263,7 +284,7 @@ theorem cycleDraw_cert : (cycleDraw view shape).Cert := by
 
 section Terms
 
-variable {view shape} (x : ConfiguredInput view shape) (θ : CycleCoefficients shape)
+variable {view shape} (x : CycleInput view shape) (θ : CycleCoefficients shape)
   (d : O.Data) (r : Fin admitted.logT → F128)
 
 /-- The bytecode weight read at `r`. -/
@@ -358,7 +379,7 @@ private theorem eq_family_of_deferred {m : CycleBatchMember shape.familyCount.is
 
 /-- **At the true column values each member that does not defer has its polynomial's value at
 `r₆` as its term.** -/
-private theorem term_eq_eval (x : ConfiguredInput view shape) (θ : CycleCoefficients shape)
+private theorem term_eq_eval (x : CycleInput view shape) (θ : CycleCoefficients shape)
     (d : O.Data) (r : Fin admitted.logT → F128) (m : CycleBatchMember shape.familyCount.isSome)
     (nd : cycleDeferred view shape ≠ some m) :
     m.term x θ r (columnValuesAt view r d) = MvPolynomial.eval r (m.summand view x θ d) := by
@@ -377,7 +398,7 @@ private theorem degreeOf_sum_C_mul_le {n D : ℕ} {ι : Type} [Fintype ι] (a : 
 
 /-- **Each member's polynomial has degree at most `D` in each cycle variable**: the products have
 `1 + m_bc`, `1 + m_ram`, two, three and two factors. -/
-private theorem summand_degree_le (x : ConfiguredInput view shape) (θ : CycleCoefficients shape)
+private theorem summand_degree_le (x : CycleInput view shape) (θ : CycleCoefficients shape)
     (d : O.Data) (m : CycleBatchMember shape.familyCount.isSome) (k : Fin admitted.logT) :
     (m.summand view x θ d).degreeOf k ≤ cycleDegree admitted := by
   have three : 3 ≤ cycleDegree admitted := le_max_left _ _
@@ -399,7 +420,7 @@ private theorem summand_degree_le (x : ConfiguredInput view shape) (θ : CycleCo
       (Finset.sup_le fun _ _ => two (by simp))
 
 /-- The deferred family's weighted value is `β_F` times its value at `r₆`. -/
-private theorem family_value (x : WithValue (ConfiguredInput view shape) (CycleCoefficients shape))
+private theorem family_value (x : WithValue (CycleInput view shape) (CycleCoefficients shape))
     (d : O.Data) (r : Fin admitted.logT → F128)
     (β : CycleBatchMember shape.familyCount.isSome → F128) (h : shape.familyCount.isSome = true) :
     β (family h) * MemberWindow.full.idleScale r *

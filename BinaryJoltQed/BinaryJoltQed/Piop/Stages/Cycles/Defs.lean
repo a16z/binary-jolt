@@ -23,11 +23,23 @@ the growth sheets, which the verifier cannot evaluate from the trace columns.
   cycle point.
 * `digitWidth`, `MirrorSet`, `mirrorIndex`: the one-hot chunks and the set that the mirror member
   tests.
+* `CycleRecord`: the verifier's record of the stage's points and claimed values.
 * `pointOf`, `chunkValueAt`, `flippedChunkValueAt`, `bytecodeChunk`, `ramChunk`, `digitPoint`,
   `bitsColumnWeight`: points, chunk reads and column weights.
-* `AddedColumnClaim`, `TensorClaim`, `BatchShape`, `ConfiguredInput`, `FamilyEndpoint`,
-  `CyclesOutput`: the input and output records.
+* `AddedColumnClaim`, `TensorClaim`, `CycleBatchShape`, `CycleInput`, `CycleFamilyEndpoint`,
+  `CycleOutput`: the input and output records.
+* `familySize`, `familyDeferred`: the number of tensor claims, and the test whether the family
+  member defers its terminal check.
 * `tableAt`, `familyTerm`, `familyGrowthValue`: tables read at points and the family's values.
+
+## Implementation notes
+
+The base input record `CycleRecord` is the verifier model's record
+`Verifier.Stages.Reduce.Cycles.In`, with its points as vectors and its bytecode folds as
+`folds[i]`, and `digitPoint` and `bitsColumnWeight` call the verifier model's
+`Verifier.Stages.Reduce.Cycles.digitPointsOf` and `Verifier.Stages.Reduce.columnWeight`. So the
+stage reads the same digit points and column weights as the verifier, and no theorem has to
+relate a second copy of them to the verifier's.
 -/
 
 noncomputable section
@@ -108,8 +120,10 @@ abbrev digitWidth (widths : Layout.ChunkWidths) (c : Fin (Layout.constraintChunk
     ℕ :=
   ((Layout.constraintChunks widths)[c]).2
 
-/-- **A set of chunks on which `reduce.cycles` runs the mirror test.** Every chunk outside the set
-has a one-bit digit, which Boolean committed bits already make one-hot.
+/-- **A set of chunks on which `reduce.cycles` runs the mirror test**: a set that contains every
+chunk wider than one bit (in Rust, exactly those chunks). Every chunk outside the set has a
+one-bit digit, which Boolean committed bits already make one-hot; testing more chunks is
+harmless.
 `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` -/
 structure MirrorSet (widths : Layout.ChunkWidths) where
   /-- The chunks that the mirror member tests, as positions in `Layout.constraintChunks`. -/
@@ -124,9 +138,10 @@ def mirrorIndex {widths : Layout.ChunkWidths} (M : MirrorSet widths) :
   M.chunks.orderEmbOfFin rfl
 
 /-- The RV64I record of `reduce.cycles`: the input claims, the points `x_s`, `r₃`, `r₄`,
-`r₅`, `a_ram`, `a_bc` and the bytecode folds (the verifier's `Reduce.Cycles.In`).
+`r₅`, `a_ram`, `a_bc` and the bytecode folds (the verifier's
+`Verifier.Stages.Reduce.Cycles.In`).
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in` -/
-abbrev StageInput (admitted : Admitted) := Verifier.Stages.Reduce.Cycles.In admitted
+abbrev CycleRecord (admitted : Admitted) := Verifier.Stages.Reduce.Cycles.In admitted
 
 /-- A vector of field elements as a point, coordinate `0` first. -/
 def pointOf {n : ℕ} (vector : Vector F128 n) : Fin n → F128 :=
@@ -168,16 +183,21 @@ def ramChunk (widths : Layout.ChunkWidths) (c : Fin widths.ram.length) :
 the chunk's digits, as the verifier slices them (`Verifier.Stages.Reduce.Cycles.digitPointsOf`).
 Missing coordinates read as zero; on an admitted layout there are none.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror` -/
-def digitPoint {admitted : Admitted} (record : StageInput admitted)
+def digitPoint {admitted : Admitted} (record : CycleRecord admitted)
     (c : Fin (Layout.constraintChunks admitted.widths).length) :
     Fin (digitWidth admitted.widths c) → F128 :=
   fun h => ((Verifier.Stages.Reduce.Cycles.digitPointsOf record).getD c.val []).getD h.val 0
 
 /-- **The weight of column `y` in the bits-reduction member**, with the coefficients `δ` and the
-cycle factors `e₃`, `e₅` (the verifier's `Reduce.columnWeight` at the slot point `x_s`); it is
-linear in `(e₃, e₅)` and zero on the columns that no column claim reads.
+cycle factors `e₃`, `e₅` (the verifier's `Verifier.Stages.Reduce.columnWeight` at the slot point
+`x_s`); it is linear in `(e₃, e₅)` and zero on the columns that no column claim reads. On the row
+of cycle `j` the weights give (`columnWeight_row`)
+`∑_y w_y(e₃, e₅) Trace(j, y) = δ₀ e₃ VariantBits(x_{s,0:10}, j) + δ₁ e₃ (Pos₀(p, j) + eq(p, 0)) +
+δ₂ e₃ (Pos₁(q, j) + eq(q, 0)) + δ₃ e₃ ShouldBranch(j) + δ₄ e₅ Inc(x_{s,0:6}, j)`, with
+`p = x_{s,6:9}` and `q = x_{s,9:12}`; the terms `eq(p, 0)` and `eq(q, 0)` restore digit zero of
+the position chunks.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs::BitsReduction` -/
-def bitsColumnWeight {admitted : Admitted} (record : StageInput admitted) (δ : Fin 5 → F128)
+def bitsColumnWeight {admitted : Admitted} (record : CycleRecord admitted) (δ : Fin 5 → F128)
     (e₃ e₅ : F128) (y : ℕ) : F128 :=
   Verifier.Stages.Reduce.columnWeight record.x.toArray
     (Exec.Widths.ofChunkWidths admitted.widths).variantEnd (Vector.ofFn δ) e₃ e₅ y
@@ -206,7 +226,7 @@ structure TensorClaim {logT : ℕ} (view : SizedTable logT O) where
 
 /-- **The shape of the batch**: the mirror set, the number of added column claims and, when a
 family record is live, the number of tensor claims (`none` when none is live). -/
-structure BatchShape (admitted : Admitted) where
+structure CycleBatchShape (admitted : Admitted) where
   /-- The mirror set. -/
   mirror : MirrorSet admitted.widths
   /-- The number of added column claims. -/
@@ -215,20 +235,20 @@ structure BatchShape (admitted : Admitted) where
   familyCount : Option ℕ
 
 /-- The number of tensor claims, zero without a family. -/
-def familySize (shape : BatchShape admitted) : ℕ := shape.familyCount.getD 0
+def familySize (shape : CycleBatchShape admitted) : ℕ := shape.familyCount.getD 0
 
 /-- The family member is present and defers: a family record is live and the table grows.
 `FamilyMember::defers_columns` at
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:176-178` -/
-def familyDeferred (view : TableView admitted O) (shape : BatchShape admitted) : Bool :=
+def familyDeferred (view : TableView admitted O) (shape : CycleBatchShape admitted) : Bool :=
   shape.familyCount.isSome && view.grows
 
 /-- **The input record of `reduce.cycles`**: the RV64I record, the added column claims (IncLink,
 bridge, straddle, in that order) and the tensor claims of the family member.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream` -/
-structure ConfiguredInput (view : TableView admitted O) (shape : BatchShape admitted) where
+structure CycleInput (view : TableView admitted O) (shape : CycleBatchShape admitted) where
   /-- The RV64I record: the claims, the points and the folds. -/
-  base : StageInput admitted
+  base : CycleRecord admitted
   /-- The added column claims. -/
   added : Fin shape.addedCount → AddedColumnClaim view.traceColumns
   /-- The tensor claims of the family member. -/
@@ -237,7 +257,7 @@ structure ConfiguredInput (view : TableView admitted O) (shape : BatchShape admi
 /-- **The family endpoint** that `open.columns` closes when the family defers: the tensor claims,
 their coefficients `γ_F`, the family's weight `β_F` and the residual.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::Deferred` -/
-structure FamilyEndpoint (view : TableView admitted O) (count : ℕ) where
+structure CycleFamilyEndpoint (view : TableView admitted O) (count : ℕ) where
   /-- The tensor claims. -/
   claims : Fin count → TensorClaim view
   /-- Their coefficients `γ_F`. -/
@@ -250,13 +270,13 @@ structure FamilyEndpoint (view : TableView admitted O) (count : ℕ) where
 /-- **The output record of `reduce.cycles`**: the cycle point `r₆`, the trace column values `C`
 and the family endpoint when the family defers.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Reduced` -/
-structure CyclesOutput (view : TableView admitted O) (shape : BatchShape admitted) where
+structure CycleOutput (view : TableView admitted O) (shape : CycleBatchShape admitted) where
   /-- The cycle point `r₆`. -/
   point : Fin admitted.logT → F128
   /-- The trace column values that the prover claims at `r₆`. -/
   columns : Fin view.traceColumns → F128
   /-- The family endpoint, present exactly when the family defers. -/
-  endpoint : Option (FamilyEndpoint view (familySize shape))
+  endpoint : Option (CycleFamilyEndpoint view (familySize shape))
 
 /-! ## Values -/
 

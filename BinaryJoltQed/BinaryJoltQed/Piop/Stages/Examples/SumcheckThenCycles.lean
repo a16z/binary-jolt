@@ -73,24 +73,24 @@ open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transc
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
 
 variable {n : ℕ} {admitted : Admitted} {O : OracleBundle} (f : O.Data → MvPolynomial (Fin n) F128)
-  (b : ℕ) (view : TableView admitted O) (shape : BatchShape admitted)
+  (b : ℕ) (view : TableView admitted O) (shape : CycleBatchShape admitted)
 
 /-- **The claims before the protocol**: a sum claim and the cycle reduction's input. -/
-structure SumAndCycleClaims (view : TableView admitted O) (shape : BatchShape admitted) where
+structure SumAndCycleClaims (view : TableView admitted O) (shape : CycleBatchShape admitted) where
   /-- The sum claim `∑_{x ∈ {0,1}ⁿ} f(x) = v`. -/
   sum : SumClaim
   /-- The claimed values and points of the cycle reduction's input claims
   (`CycleInputClaims`). -/
-  cycles : ConfiguredInput view shape
+  cycles : CycleInput view shape
 
 /-- **The claims after the protocol**: the evaluation claim and the cycle reduction's output. -/
-structure EvalAndColumnClaims (n : ℕ) (view : TableView admitted O) (shape : BatchShape admitted)
-    where
+structure EvalAndColumnClaims (n : ℕ) (view : TableView admitted O)
+    (shape : CycleBatchShape admitted) where
   /-- The evaluation claim `f(r) = v'` that the Sum-check leaves. -/
   eval : EvalClaim n
   /-- The point `r₆`, the column values at `r₆` and the family endpoint
   (`CycleOutputClaims`). -/
-  cycles : CyclesOutput view shape
+  cycles : CycleOutput view shape
 
 /-- The claims before the protocol hold: the sum claim and every input claim of the cycle
 reduction. -/
