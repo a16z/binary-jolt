@@ -6,40 +6,28 @@ import BinaryJoltQed.Piop.Stages.Memory.Read
 /-!
 # `memory.read` is certified
 
-This file proves that the stage `memoryReadStage` is perfectly complete and round-by-round
-sound, from the six input claims `Memory.Read.InputHolds` to the claims that the seven sent values
-are the openings at their points (`Memory.Read.outputLanguage`). The error is `a / |F|` at the
-draw of `(τ, γ, γ_p)`, `1 / |F|` at the batching coefficients and `3 / |F|` at each of the
-`a + t` rounds: in total `(4a + 3t + 1) / |F|`.
+This file proves that `memoryReadStage` is perfectly complete and round-by-round sound, from the
+six input claims `Memory.Read.InputHolds` to the claims that the seven sent values are the
+openings at their points (`Memory.Read.outputLanguage`), with error `a / |F|` at `(τ, γ, γ_p)`,
+`1 / |F|` at `β` and `3 / |F|` at each of the `a + t` rounds: `(4a + 3t + 1) / |F|` in total.
+As stated in `Memory/Read.lean`, the output claims leave out `RamMirrorPending`.
 
-The draw charges `a / |F|`: a false register claim survives `γ` with probability at most
-`1 / |F|`, a false RAM claim or a nonzero `P(p, r₃)` survives `γ_p` with probability at most
-`1 / |F|`, and a nonzero output residual survives `τ` with probability at most `a / |F|`. The batch
-needs only the member facts: each member is a product of three multilinear extensions on its
-window, its sum over the window's cube is its sum over all rounds, because its factor tables
-vanish where an idle coordinate is `1` (`lowAddressZero`, `cycleZero`), and at the batch point it
-is its term at the openings.
-
-As in `Memory/Read.lean`, the output claims leave out `RamMirrorPending`, the claim that the
-one-hot mirror residuals of the RAM chunks, with their cycle variables set to `r₃`, vanish at the
-chunk slices of `a_ram`; the mirror check of `reduce.cycles` consumes it.
+The batch needs only the member facts. Each member is a product of three multilinear extensions
+on its window; its sum over the window's cube is its sum over all rounds, because its factor
+tables vanish where an idle coordinate is `1` (`lowAddressZero`, `cycleZero`); at the batch point
+it is its term at the openings. These facts come from `Piop.Memory.Read.Proofs`, read at the
+empty port plan (`emptyHooks`), where the factors of `Memory.Read.readFactors` are those of
+`ReadMember.factors`.
 
 ## Main definitions
 
-None: the stage `memoryReadStage` is defined in `Memory/Read.lean`.
+None: `memoryReadStage` is defined in `Memory/Read.lean`.
 
 ## Main statements
 
 * `readBatch_memberFacts`: the members of `readBatch` satisfy `Batch.MemberFacts`.
 * `readDraw_cert`: the draw of `(τ, γ, γ_p)` is certified with error `a / |F|`.
 * `memoryRead_cert`: `memory.read` is certified.
-
-## Implementation notes
-
-The members' sums over the cube and their values at the batch point come from the lemmas of
-`Piop.Memory.Read.Proofs`, which are stated for a port plan; this file reads them at the empty
-plan (`emptyHooks`), where the factor tables of `Memory.Read.readFactors` are those of
-`ReadMember.factors`.
 -/
 
 noncomputable section
@@ -110,12 +98,8 @@ private theorem padPoint_ram (r : Fin (config.logKRam + config.logT) → F128) :
       Fin.append (fun i => r (Fin.castAdd config.logT i))
         fun i => r (Fin.natAdd config.logKRam i) := by
   funext j
-  rw [MemberWindow.padPoint_point]
-  split_ifs with hj
-  · exact ((ReadMember.window config .ram).mem_idle.mp hj j rfl).elim
-  refine Fin.addCases (fun i => ?_) (fun i => ?_) j
-  · rw [Fin.append_left]
-  · rw [Fin.append_right]
+  rw [MemberWindow.padPoint_point, Fin.append_castAdd_natAdd]
+  exact ite_eq_right fun hj => ((ReadMember.window config .ram).mem_idle.mp hj j rfl).elim
 
 /-- The output check's padded point: `a_ram`, then `0`. -/
 private theorem padPoint_output (r : Fin (config.logKRam + config.logT) → F128) :
