@@ -129,7 +129,8 @@ variable {admitted : Admitted}
 /-! ## The lane tables -/
 
 /-- **The routed witness**: the 448 columns of Rust's one-lane relation at cycle `j`, routed from
-the witness table by the lane route tensor of the layout. The columns form seven blocks of 64.
+the witness table by the lane route tensor of the layout; column `c` at cycle `j` is written
+`Z[c, j]`. The columns form seven blocks of 64.
 Blocks 1 to 6 hold the six words `A`, `B`, `C`, `RdResidual`, `RamResidual` and `NextPCResidual`.
 In block 0, column 0 holds `LessThan`, columns 1 to 11 the eleven control bits and column 12
 `KeyBit`. These `6 · 64 + 13 = 397` columns hold the paper's routed bits `V`. Columns 13 to 63
@@ -151,7 +152,7 @@ def outerFactorA (bits : BitTable admitted) : Fin (2 ^ 6) → Fin (2 ^ admitted.
 def outerFactorB (bits : BitTable admitted) : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128 :=
   Tables.laneB Encoding.theta (outerLaneWitness bits)
 
-/-- **The lane factor** `C″[i, j]` (Rust `Cz`): blocks 3 to 6 and the small part of block 0,
+/-- **The lane factor** `C″[i, j]` (Rust `Cz`): blocks 3 to 6 and columns 0 to 11 of block 0,
 combined by powers of `θ = X`,
 `C″[i, j] = Z[192 + i, j] + θ · Z[256 + i, j] + θ² · Z[320 + i, j] + θ³ · Z[384 + i, j]
   + θ⁴ · σ[i, j]`,
