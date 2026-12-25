@@ -106,7 +106,7 @@ abbrev Reports (shapes : List Hosted.MemberShape) :=
 
 /-- The member conjunct of `Hosted.hostOutputLanguage`. Each report is the vector of
 source evaluations on the member's suffix of the host point.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def OutputHolds (data : bundle.Data) {rounds : ℕ} (point : Fin rounds → SparseField)
     (reported : Reports shapes) : Prop :=
   ∀ index, reported index = (host.members index).outputs data

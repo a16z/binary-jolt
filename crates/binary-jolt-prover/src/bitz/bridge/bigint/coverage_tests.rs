@@ -29,7 +29,6 @@ use binary_jolt_verifier::grinding::PhaseTable;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::points::eq_index;
 use binary_jolt_verifier::program::ProgramMode;
-use binary_jolt_verifier::stages::hosted::HostedMember;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::recorded_fixture;

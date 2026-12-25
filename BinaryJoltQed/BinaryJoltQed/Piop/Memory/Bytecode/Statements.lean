@@ -485,7 +485,7 @@ def BytecodeNativeInputIff : Prop :=
 /-- At every native point, the true address claim plus the membership term is the unscaled
 bytecode summand. This is the host's terminal obligation on the native part, before it applies
 the batching weight and the idle scale.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def BytecodeNativeTermsAgree : Prop :=
   ∀ (admitted : Admitted) (bundle : OracleBundle) (trace : bundle.Data → BitTable admitted)
       (native : NativeConfiguration admitted) (occupancy : Occupancy) (points : Points admitted)
@@ -517,7 +517,7 @@ def HostedProtocolSpecWithoutPorts : Prop :=
 M and port claims give true endpoints and vanishing mirrors at the native address. Each member
 checked at the terminal must give its summand on honest outputs. The verifier rejects a second
 deferral, so completeness requires at most one.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def HostedComplete : Prop :=
   ∀ (admitted : Admitted) (native : NativeConfiguration admitted) (occupancy : Occupancy)
       (members : BytecodeMembers admitted),

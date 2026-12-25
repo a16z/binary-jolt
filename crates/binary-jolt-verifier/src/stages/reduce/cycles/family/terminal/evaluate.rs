@@ -824,7 +824,6 @@ struct Scratch {
 
 pub(in crate::stages::reduce) enum TerminalOutput<'a> {
     Weights(&'a mut [F128]),
-    Trace(&'a [F128]),
     Growth {
         columns: &'a [F128],
         sheets: &'a [F128],
@@ -840,13 +839,6 @@ impl TerminalOutput<'_> {
     ) -> Option<(&[F128], F128)> {
         match self {
             Self::Weights(_) => None,
-            Self::Trace(values) => {
-                let base = sheet * SHEET_COLUMNS;
-                Some((
-                    values.get(base + column.start..base + column.end)?,
-                    F128::one(),
-                ))
-            }
             Self::Growth { columns, sheets } => {
                 Some((columns.get(column.clone())?, *sheets.get(sheet)?))
             }

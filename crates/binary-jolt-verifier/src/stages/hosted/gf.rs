@@ -71,7 +71,7 @@ impl<D: StageDomain, I, O: Fields<D::Value>> Hosted<D, I, O> for ProductHost<'_>
         outputs: &O,
         point: &[F128],
         domain: &mut D,
-    ) -> Result<Sum<D::Value>, BinaryJoltVerifierError> {
+    ) -> Result<Option<Sum<D::Value>>, BinaryJoltVerifierError> {
         let fields = outputs
             .fields(self.index)
             .and_then(|fields| fields.try_into().ok());
@@ -81,5 +81,6 @@ impl<D: StageDomain, I, O: Fields<D::Value>> Hosted<D, I, O> for ProductHost<'_>
             point,
             fields.ok_or(ProofDecodeError::ProofShape)?,
         )
+        .map(Some)
     }
 }

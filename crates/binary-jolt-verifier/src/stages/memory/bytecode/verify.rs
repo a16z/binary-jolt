@@ -22,7 +22,6 @@ use crate::points::PointsError;
 use crate::program::Program;
 use crate::public::bytecode::{packed_bytecode_columns, BytecodeView, HaltSuccessor};
 use crate::stages::engine::{self, Batch, Endpoint, Evidence, Hosted, Instance, Members, Wire};
-use crate::stages::hosted::HostedMember;
 use crate::stages::link::binary::gf::RecordReduction as ProductReduction;
 use crate::stages::link::binary::{self, BinaryRecordShape};
 use crate::stages::link::keccak_port::link::{LinkCheck, LinkMember, LinkOutput, LINK_MEMBER_COUNT};
@@ -551,7 +550,7 @@ impl<D: StageDomain<Value = F128>> Sender<D> for Partition<'_> {
     fn terminal(&self, member: usize, span: &[F128], point: &[F128], _: &mut D) -> Read<Sum<F128>> {
         let &(member, _, input) = self.1.get(member).ok_or(ProofDecodeError::ProofShape)?;
         let check = LinkCheck::new(member.clone(), input, span, self.0)?;
-        Ok(Sum::new(check.expected_final_claim(point)?))
+        Ok(Sum::new(check.terminal(point)?))
     }
 }
 
@@ -566,7 +565,7 @@ impl<D: StageDomain<Value = F128>> Sender<D> for IntegerReduction {
         Ok(self.input_claim())
     }
     fn terminal(&self, _: usize, span: &[F128], point: &[F128], _: &mut D) -> Read<Sum<F128>> {
-        Ok(Sum::new(self.member(span.to_vec())?.expected_final_claim(point)?))
+        Ok(Sum::new(self.member(span.to_vec())?.terminal(point)?))
     }
 }
 
@@ -676,7 +675,7 @@ impl<D: StageDomain> Hosted<D, (), Outputs<D::Value>> for Slot<'_, D> {
         outputs: &Outputs<D::Value>,
         point: &[F128],
         domain: &mut D,
-    ) -> Read<Sum<D::Value>> {
+    ) -> Read<Option<Sum<D::Value>>> {
         let Self::Sent {
             sender,
             index,
@@ -687,7 +686,7 @@ impl<D: StageDomain> Hosted<D, (), Outputs<D::Value>> for Slot<'_, D> {
             return Err(ProofDecodeError::ProofShape.into());
         };
         let span = outputs.spans.get(*index).ok_or(ProofDecodeError::ProofShape)?;
-        sender.terminal(*member, span, point, domain)
+        sender.terminal(*member, span, point, domain).map(Some)
     }
 }
 
@@ -892,7 +891,7 @@ pub type Reduced<V> = (
     BytecodeReadAddressOutputClaims<V>,
     MemoryBytecodeBatchOutputPoints<F128>,
     Vec<Vec<V>>,
-    Vec<Endpoint>,
+    Vec<Endpoint<V>>,
 );
 
 /// Verifies batch `memory.bytecode` after [`draw_host_challenges`].
@@ -924,7 +923,7 @@ pub fn events<S: BitsCommitmentScheme>(
 }
 
 /// The output, each hosted family's span and every hosted endpoint.
-pub type Verified<V> = (Output<V>, Vec<Vec<V>>, Vec<Endpoint>);
+pub type Verified<V> = (Output<V>, Vec<Vec<V>>, Vec<Endpoint<V>>);
 
 /// Verifies batch `memory.bytecode` by [`verify_batch`], then draws a
 /// committed program's static column point and computes the folds.

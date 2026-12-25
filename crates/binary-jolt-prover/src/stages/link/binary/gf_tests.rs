@@ -53,8 +53,8 @@ impl Hosted<ClearDomain, F128, Vec<F128>> for Check<'_> {
         outputs: &Vec<F128>,
         point: &[F128],
         domain: &mut ClearDomain,
-    ) -> Result<Sum<F128>, BinaryJoltVerifierError> {
-        self.0.terminal(outputs, domain, point)
+    ) -> Result<Option<Sum<F128>>, BinaryJoltVerifierError> {
+        self.0.terminal(outputs, domain, point).map(Some)
     }
 }
 

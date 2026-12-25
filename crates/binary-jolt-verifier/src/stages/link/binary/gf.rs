@@ -8,7 +8,6 @@ use crate::bitz::bridge::weights::{prefix_mass, Omega};
 use crate::domain::{StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
 use crate::points;
-use crate::stages::hosted::HostedMember;
 use crate::stages::link::record::{ProductTerm, RecordCheckError};
 use crate::stages::reduce::cycles::family::{TensorClaim, TensorRead, Window};
 use binary_jolt_arith::family::capacity::{ranges, RecordEntries, RecordType};
@@ -354,20 +353,8 @@ impl<V: Clone> RecordReduction<V> {
     }
 }
 
-impl HostedMember for RecordCheck<'_> {
-    fn absorbs_input(&self) -> bool {
-        false
-    }
-    fn degrees(&self) -> &[usize] {
-        self.reduction.degrees()
-    }
-    fn input_claim(&self) -> F128 {
-        self.reduction.input_claim()
-    }
-    fn output_claims(&self) -> &[F128] {
-        self.values()
-    }
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
+impl RecordCheck<'_> {
+    pub fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
         (self.reduction)
             .terminal(&self.values, &mut ClearDomain, point)
             .map(|sum| sum.affine)

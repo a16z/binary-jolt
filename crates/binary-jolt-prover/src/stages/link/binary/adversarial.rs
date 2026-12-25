@@ -515,8 +515,8 @@ mod empty_family {
     use jolt_poly::UnivariatePoly;
     use jolt_protocol_traits::claims::SumcheckChallenges;
     use jolt_sumcheck::{ClearSumcheckRecorder, SumcheckProof, SumcheckRecorder};
-    use jolt_transcript::NoCommitment;
     use jolt_transcript::{protocol_tag, prover_transcript, Keccak};
+    use jolt_transcript::{ClearDomain, NoCommitment};
     use jolt_verifier::VerifierError;
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
@@ -665,9 +665,15 @@ mod empty_family {
                     })
                     .collect::<Vec<_>>();
                 let outputs = ReduceCyclesBatchOutputClaims {
-                    bytecode_read_cycle: batch.bytecode_read_cycle.project(&columns).unwrap(),
-                    ram_ra_product: batch.ram_ra_product.project(&columns).unwrap(),
-                    chunk_mirror: batch.chunk_mirror.project(&columns).unwrap(),
+                    bytecode_read_cycle: batch
+                        .bytecode_read_cycle
+                        .project(&ClearDomain, &columns)
+                        .unwrap(),
+                    ram_ra_product: batch
+                        .ram_ra_product
+                        .project(&ClearDomain, &columns)
+                        .unwrap(),
+                    chunk_mirror: batch.chunk_mirror.project(&ClearDomain, &columns).unwrap(),
                     bits_reduction: BitsReductionOutputClaims { columns },
                 };
                 let recorded = recorder.finish(&[], &mut prover).unwrap();

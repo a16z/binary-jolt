@@ -1,30 +1,37 @@
-//! Terminal verification: project columns, check the batch and absorb columns.
+//! Batch `reduce.cycles`: the four native members over the trace columns, with the
+//! family member hosted in its tail rounds.
 use super::bits_reduction::BitsColumnClaim;
 use super::{
     BitsReduction, BitsReductionInputClaims, BytecodeReadCycle, BytecodeReadCycleInputClaims,
-    ChunkMirror, ChunkMirrorInputClaims, RamRaProduct, RamRaProductInputClaims,
+    ChunkMirror, ChunkMirrorInputClaims, Projected, RamRaProduct, RamRaProductInputClaims,
     ReduceCyclesBatchChallenges, ReduceCyclesBatchInputClaims, ReduceCyclesBatchInputPoints,
     ReduceCyclesBatchOutputPoints, ReduceCyclesBatchSumchecks,
 };
 use crate::commitment::BitsCommitmentScheme;
+use crate::domain::{affine_with, cell, terminal, Factor, StageDomain, Sum};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
-use crate::grinding::StreamPhases;
+use crate::grinding::RoundBatch;
+use crate::ids::{BitsReductionDerived, DerivedId, OpeningId};
 use crate::proof::stream::ProofChannel;
-#[cfg(any(test, feature = "test-utils"))]
-use crate::proof::{BatchProof, BitsColumns};
-use crate::stages::hosted::{self, HostInput, HostedEndpoint, HostedMember};
+use crate::stages::engine::{self, Batch, Checked, Evidence, Hosted, Instance, Members, Wire};
 use crate::stages::memory::bytecode::Output as MemoryBytecodeBatchOutput;
 use crate::stages::memory::read::Output as MemoryReadBatchOutput;
 use crate::stages::memory::value::Output as MemoryValueBatchOutput;
-use crate::stages::reduce::cycles::family::{Closure, FamilyClaims, FamilyMember};
+use crate::stages::reduce::cycles::family::{Deferred, FamilyClaims, FamilyMember, FAMILY_DEGREE};
 use crate::stages::router::cycles::Output as RouterCyclesBatchOutput;
 use crate::stages::router::slots::Output as RouterSlotsBatchOutput;
+use crate::stages::wire::Part;
 use crate::statement::CheckedInputs;
 #[cfg(feature = "test-utils")]
 use crate::test_utils::transcript_inventory::record_family_claim_count;
-use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
-use std::borrow::Cow;
+use binary_jolt_transcript::event::Action;
+use jolt_field::{Zero, F128};
+use jolt_protocol_traits::claims::InputClaims;
+use jolt_protocol_traits::expr::SymbolicSumcheck;
+use jolt_sumcheck::BatchPrelude;
+use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
+use jolt_verifier::stages::relations::ConcreteSumcheck;
+use jolt_verifier::VerifierError;
 use std::sync::Arc;
 
 /// The terminal cycle point consumed by the shared commitment opening.
@@ -34,22 +41,137 @@ pub struct Output {
 }
 
 /// Terminal members and the nine consumed cells at their earlier points.
-pub struct Inputs {
+pub struct Inputs<V = F128> {
     pub batch: ReduceCyclesBatchSumchecks<F128>,
-    pub claims: ReduceCyclesBatchInputClaims<F128>,
+    pub claims: CyclesClaims<V>,
     pub points: ReduceCyclesBatchInputPoints<F128>,
+}
+
+/// The batch's input claims over any value domain.
+#[derive(Clone)]
+pub struct CyclesClaims<V = F128> {
+    pub bytecode_read_cycle: BytecodeReadCycleInputClaims<V>,
+    pub ram_ra_product: RamRaProductInputClaims<V>,
+    pub bits_reduction: BitsReductionInputClaims<V>,
+    pub chunk_mirror: ChunkMirrorInputClaims<V>,
+    /// The straddle columns' values, in `BitsReduction`'s straddle order.
+    pub straddle: Vec<V>,
+}
+
+impl<V> CyclesClaims<V> {
+    /// Each present consumed cell with its opening id, in the claims types' field order.
+    fn cells(&self) -> Vec<(OpeningId, &V)> {
+        let (ram, bits) = (&self.ram_ra_product, &self.bits_reduction);
+        let present = |cell: &Option<V>| cell.as_ref().map(|_| F128::zero());
+        let bits_ids = BitsReductionInputClaims {
+            inc_link: present(&bits.inc_link),
+            bridge: present(&bits.bridge),
+            ..Default::default()
+        };
+        let ids = [
+            BytecodeReadCycleInputClaims::<F128>::default().canonical_order(),
+            RamRaProductInputClaims::<F128>::default().canonical_order(),
+            bits_ids.canonical_order(),
+        ];
+        let values = [
+            &self.bytecode_read_cycle.address_claim,
+            &ram.ram_ra_read,
+            &ram.ram_ra_val,
+            &bits.variant_bits,
+            &bits.pos_ra_0,
+            &bits.pos_ra_1,
+            &bits.should_branch,
+            &bits.inc,
+        ];
+        let values = values.into_iter().chain(&bits.inc_link).chain(&bits.bridge);
+        ids.into_iter().flatten().zip(values).collect()
+    }
+}
+
+impl From<ReduceCyclesBatchInputClaims<F128>> for CyclesClaims {
+    fn from(claims: ReduceCyclesBatchInputClaims<F128>) -> Self {
+        Self {
+            bytecode_read_cycle: claims.bytecode_read_cycle,
+            ram_ra_product: claims.ram_ra_product,
+            bits_reduction: claims.bits_reduction,
+            chunk_mirror: claims.chunk_mirror,
+            straddle: Vec::new(),
+        }
+    }
+}
+
+impl CyclesClaims {
+    pub fn concrete(&self) -> ReduceCyclesBatchInputClaims<F128> {
+        let Self {
+            bytecode_read_cycle,
+            ram_ra_product,
+            bits_reduction,
+            chunk_mirror,
+            ..
+        } = self.clone();
+        ReduceCyclesBatchInputClaims {
+            bytecode_read_cycle,
+            ram_ra_product,
+            bits_reduction,
+            chunk_mirror,
+        }
+    }
+}
+
+impl<V> Inputs<V> {
+    /// Adds a BitZ bridge's column reads to `BitsReduction`.
+    #[must_use]
+    pub fn with_bridge_in(
+        mut self,
+        claim: Option<BitsColumnClaim<F128>>,
+        domain: &impl ClaimDomain<F128, Value = V>,
+    ) -> Self {
+        if let Some(BitsColumnClaim { support, value }) = claim {
+            self.batch.bits_reduction = self.batch.bits_reduction.with_bridge(support);
+            self.points.bits_reduction.bridge = Some(self.batch.bits_reduction.r_3().to_vec());
+            self.claims.bits_reduction.bridge = Some(domain.constant(value));
+        }
+        self
+    }
 }
 
 impl Inputs {
     /// Adds a BitZ bridge's column reads to `BitsReduction`.
     #[must_use]
-    pub fn with_bridge(mut self, claim: Option<BitsColumnClaim<F128>>) -> Self {
-        if let Some(BitsColumnClaim { support, value }) = claim {
-            self.batch.bits_reduction = self.batch.bits_reduction.with_bridge(support);
-            self.points.bits_reduction.bridge = Some(self.batch.bits_reduction.r_3().to_vec());
-            self.claims.bits_reduction.bridge = Some(value);
+    pub fn with_bridge(self, claim: Option<BitsColumnClaim<F128>>) -> Self {
+        self.with_bridge_in(claim, &ClearDomain)
+    }
+}
+
+/// The hosted group of `reduce.cycles`, from public data: the family member's
+/// rounds, present when the statement has live records.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReductionShape {
+    pub family: Option<Vec<usize>>,
+}
+
+impl ReductionShape {
+    /// The shape with a family member hosted over `log_T` cycles.
+    pub fn hosted(log_T: usize) -> Self {
+        Self {
+            family: Some(vec![FAMILY_DEGREE; log_T]),
         }
-        self
+    }
+
+    /// Checks the gate against the statement's hosting.
+    pub fn new<S: BitsCommitmentScheme>(
+        checked: &CheckedInputs<'_, S>,
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let shape = if checked.families().has_live_records() {
+            Self::hosted(checked.log_T())
+        } else {
+            Self::default()
+        };
+        let hosting = checked.hosting()?;
+        if !hosting.members(RoundBatch::Reduction).eq(shape.family.as_deref()) {
+            return Err(ProofDecodeError::ProofShape.into());
+        }
+        Ok(shape)
     }
 }
 
@@ -63,6 +185,29 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
     memory_value: &MemoryValueBatchOutput,
     memory_bytecode: &MemoryBytecodeBatchOutput,
 ) -> Result<Inputs, BinaryJoltVerifierError> {
+    from_upstream_in(
+        checked,
+        router_slots,
+        router_cycles,
+        memory_read,
+        memory_value,
+        memory_bytecode,
+        &ClearDomain,
+    )
+}
+
+/// As [`from_upstream`], over the value domain of the memory outputs. The
+/// router-cycle and bytecode claims enter as constants.
+fn from_upstream_in<S: BitsCommitmentScheme, D: ClaimDomain<F128>>(
+    checked: &CheckedInputs<'_, S>,
+    router_slots: &RouterSlotsBatchOutput,
+    router_cycles: &RouterCyclesBatchOutput,
+    memory_read: &MemoryReadBatchOutput<D::Value>,
+    memory_value: &MemoryValueBatchOutput<D::Value>,
+    memory_bytecode: &MemoryBytecodeBatchOutput,
+    domain: &D,
+) -> Result<Inputs<D::Value>, BinaryJoltVerifierError> {
+    let constant = |value| domain.constant(value);
     let fail = BytecodeReadCycle::<F128>::term_error;
     let r_3 = Arc::new(router_cycles.r_3().to_vec());
     let r_4 = Arc::new(memory_read.r_4().map_err(fail)?.to_vec());
@@ -98,14 +243,16 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
     let bits_reduction =
         BitsReduction::new_shared(checked.layout(), r_3, r_5, router_slots.x.clone())
             .map_err(fail)?;
-    let bits_reduction = if let Some((_, values)) = &router_cycles.straddle {
+    let (bits_reduction, straddle) = if let Some((_, values)) = &router_cycles.straddle {
         let r_bit = router_slots
             .x
             .get(..6)
             .ok_or(ProofDecodeError::ProofShape)?;
-        bits_reduction.with_straddle(values.column_claims(checked.layout(), r_bit)?)
+        let columns = values.column_claims(checked.layout(), r_bit)?;
+        let straddle = columns.iter().map(|column| constant(column.value)).collect();
+        (bits_reduction.with_straddle(columns), straddle)
     } else {
-        bits_reduction
+        (bits_reduction, Vec::new())
     };
     let inc_link = router_cycles
         .claims
@@ -123,24 +270,26 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
         bits_reduction: bits_reduction.input_points(),
         chunk_mirror: chunk_mirror.input_points(),
     };
-    let claims = ReduceCyclesBatchInputClaims {
+    let cycles = &router_cycles.claims;
+    let claims = CyclesClaims {
         bytecode_read_cycle: BytecodeReadCycleInputClaims {
-            address_claim: memory_bytecode.claims.address_claim,
+            address_claim: constant(memory_bytecode.claims.address_claim),
         },
         ram_ra_product: RamRaProductInputClaims {
-            ram_ra_read: memory_read.claims.ram_read_checking.ram_ra,
-            ram_ra_val: memory_value.claims.ram_val_evaluation.ram_ra,
+            ram_ra_read: memory_read.claims.ram_read_checking.ram_ra.clone(),
+            ram_ra_val: memory_value.claims.ram_val_evaluation.ram_ra.clone(),
         },
         bits_reduction: BitsReductionInputClaims {
-            variant_bits: router_cycles.claims.variant.variant_bits,
-            pos_ra_0: router_cycles.claims.shift.pos_ra_0,
-            pos_ra_1: router_cycles.claims.shift.pos_ra_1,
-            should_branch: router_cycles.claims.branch.should_branch,
-            inc: memory_value.claims.registers_val_evaluation.inc,
-            inc_link,
+            variant_bits: constant(cycles.variant.variant_bits),
+            pos_ra_0: constant(cycles.shift.pos_ra_0),
+            pos_ra_1: constant(cycles.shift.pos_ra_1),
+            should_branch: constant(cycles.branch.should_branch),
+            inc: memory_value.claims.registers_val_evaluation.inc.clone(),
+            inc_link: inc_link.map(constant),
             bridge: None,
         },
-        chunk_mirror: ChunkMirrorInputClaims::default(),
+        chunk_mirror: ChunkMirrorInputClaims::new(),
+        straddle,
     };
     Ok(Inputs {
         batch: ReduceCyclesBatchSumchecks {
@@ -152,41 +301,6 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
         claims,
         points,
     })
-}
-
-/// Verifies the terminal batch from the five upstream outputs it reads and absorbs its columns.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the terminal batch consumes five earlier outputs"
-)]
-#[cfg(any(test, feature = "test-utils"))]
-pub fn verify<S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
-    checked: &CheckedInputs<'_, S>,
-    proof: &BatchProof<BitsColumns>,
-    transcript: &mut T,
-    router_slots: &RouterSlotsBatchOutput,
-    router_cycles: &RouterCyclesBatchOutput,
-    memory_read: &MemoryReadBatchOutput,
-    memory_value: &MemoryValueBatchOutput,
-    memory_bytecode: &MemoryBytecodeBatchOutput,
-) -> Result<Output, BinaryJoltVerifierError> {
-    let inputs = from_upstream(
-        checked,
-        router_slots,
-        router_cycles,
-        memory_read,
-        memory_value,
-        memory_bytecode,
-    )?;
-    verify_inputs(proof, transcript, inputs)
-}
-
-/// The family member `reduce.cycles` hosted and what it leaves for the opening:
-/// under T its terminal was checked from `C`; under growth the residual goes
-/// to `open.columns`.
-pub struct FamilyClosure {
-    pub member: FamilyMember,
-    pub closure: Closure,
 }
 
 type Drawn = Option<(ReduceCyclesBatchChallenges<F128>, FamilyMember)>;
@@ -225,126 +339,358 @@ fn draw_family<S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
     clippy::too_many_arguments,
     reason = "the terminal batch consumes five earlier outputs and the family claims"
 )]
-pub(crate) fn verify_stream<S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
+pub(crate) fn verify_stream<S: BitsCommitmentScheme, T: FieldTranscript<F128>, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     channel: &mut ProofChannel<'_, T>,
-    _phases: &mut StreamPhases,
     router_slots: &RouterSlotsBatchOutput,
     router_cycles: &RouterCyclesBatchOutput,
-    memory_read: &MemoryReadBatchOutput,
-    memory_value: &MemoryValueBatchOutput,
+    memory_read: &MemoryReadBatchOutput<D::Value>,
+    memory_value: &MemoryValueBatchOutput<D::Value>,
     memory_bytecode: &MemoryBytecodeBatchOutput,
     bridge: Option<BitsColumnClaim<F128>>,
     families: impl FnOnce(&mut T) -> Result<Option<FamilyClaims>, BinaryJoltVerifierError>,
-) -> Result<(Output, Option<FamilyClosure>, Vec<F128>), BinaryJoltVerifierError> {
-    let Inputs {
-        batch,
-        claims,
-        points,
-    } = from_upstream(
+    domain: &mut D,
+) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
+    let inputs = from_upstream_in(
         checked,
         router_slots,
         router_cycles,
         memory_read,
         memory_value,
         memory_bytecode,
+        domain,
     )?
-    .with_bridge(bridge);
-    let (challenges, member) =
-        match draw_family(checked, &batch, &mut channel.transcript, families)? {
-            Some((challenges, member)) => (challenges, Some(member)),
-            None => (batch.draw_challenges(&mut channel.transcript)?, None),
-        };
-    record!(reduce(&challenges));
-    let degrees = member.as_ref().map(FamilyMember::degrees);
-    let input = member
-        .as_ref()
-        .zip(degrees.as_deref())
-        .map(|(member, degrees)| HostInput::derived(degrees, member.input_claim()));
-    let rounds = hosted::reduce_stream(
-        "reduce.cycles",
-        &batch.geometry()?,
-        &batch.native_claims(&claims, &challenges)?,
-        input.as_slice(),
-        channel,
-    )?;
-    let output_points = batch.derive_opening_points(rounds.native_point(), &points)?;
-    let columns = channel.stream.vector(batch.bits_reduction.columns())?;
-    let outputs = batch.expand_columns(Cow::Owned(columns))?;
-    let columns = &outputs.bits_reduction.columns;
-    let hosted = member.as_ref().map(|member| member.hosted(columns));
-    let members = hosted.as_ref().map(|hosted| hosted as &dyn HostedMember);
-    let endpoints = batch.check_outputs(
-        &points,
-        &outputs,
-        &output_points,
-        &challenges,
-        &rounds,
-        members.as_slice(),
-    )?;
-    hosted::append_outputs(&mut channel.transcript, columns, members.as_slice());
-    let (output, closure) = finish(output_points, member, endpoints)?;
-    Ok((output, closure, outputs.bits_reduction.columns))
+    .with_bridge_in(bridge, domain);
+    verify_in(checked, channel, inputs, families, domain)
 }
 
-fn finish(
-    points: ReduceCyclesBatchOutputPoints<F128>,
-    member: Option<FamilyMember>,
-    endpoints: Vec<HostedEndpoint>,
-) -> Result<(Output, Option<FamilyClosure>), BinaryJoltVerifierError> {
-    let shape = || BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape);
-    let point = points
-        .bits_reduction
-        .columns
-        .into_iter()
-        .next()
-        .ok_or_else(shape)?;
-    let family = match (member, <[_; 1]>::try_from(endpoints)) {
-        (Some(member), Ok([endpoint])) => Some(FamilyClosure {
-            closure: member.closure(&endpoint)?,
-            member,
-        }),
-        (None, Err(endpoints)) if endpoints.is_empty() => None,
-        _ => return Err(shape()),
+/// What the batch leaves: the opening point, every output point, the family's deferred terminal
+/// under growth, and the trace column vector.
+pub struct Reduced<V> {
+    pub output: Output,
+    pub points: ReduceCyclesBatchOutputPoints<F128>,
+    pub deferred: Option<Deferred<V>>,
+    pub columns: Vec<V>,
+}
+
+/// Verifies the batch from its prepared inputs over any evidence: the family
+/// and native draws, then the engine, then the family's closure checks.
+pub fn verify_in<S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
+    checked: &CheckedInputs<'_, S>,
+    evidence: &mut E,
+    inputs: Inputs<D::Value>,
+    families: impl FnOnce(&mut E::Transcript) -> Result<Option<FamilyClaims>, BinaryJoltVerifierError>,
+    domain: &mut D,
+) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
+    let shape = ReductionShape::new(checked)?;
+    let (challenges, member) = match draw_family(checked, &inputs.batch, evidence.transcript(), families)? {
+        Some((challenges, member)) => (challenges, Some(member)),
+        None => (inputs.batch.draw_challenges(evidence.transcript())?, None),
     };
-    Ok((Output { point }, family))
+    record!(reduce(&challenges));
+    let family = member.map(|member| {
+        let values = member.input_terms().map(|(_, value)| domain.constant(value)).collect();
+        (member, values)
+    });
+    verify_drawn(&shape, evidence, inputs, &challenges, family, domain)
 }
 
-#[cfg(any(test, feature = "test-utils"))]
-pub use converted::verify_inputs;
-
-#[cfg(any(test, feature = "test-utils"))]
-mod converted {
-    use super::*;
-
-    /// Verifies the same constructed terminal members for batch-local independently evaluated inputs.
-    pub fn verify_inputs<T: FieldTranscript<F128>>(
-        proof: &BatchProof<BitsColumns>,
-        transcript: &mut T,
-        inputs: Inputs,
-    ) -> Result<Output, BinaryJoltVerifierError> {
-        if proof.values.0.len() != inputs.batch.bits_reduction.columns() {
-            return Err(BinaryJoltVerifierError::ProofShape(
-                ProofDecodeError::ProofShape,
-            ));
+/// [`verify_in`] after the draws, from the batch challenges and the drawn
+/// family member with the values of its input terms.
+pub fn verify_drawn<D: StageDomain, E: Evidence<D>>(
+    shape: &ReductionShape,
+    evidence: &mut E,
+    inputs: Inputs<D::Value>,
+    challenges: &ReduceCyclesBatchChallenges<F128>,
+    family: Option<(FamilyMember, Vec<D::Value>)>,
+    domain: &mut D,
+) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
+    let shape_error = || BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape);
+    let terms = family.iter().flat_map(|(member, _)| member.input_terms());
+    let gammas: Vec<_> = terms.map(|(gamma, _)| gamma).collect();
+    let host = match (&family, shape.family.as_deref()) {
+        (Some((member, values)), Some(degrees))
+            if member.degrees() == degrees && values.len() == gammas.len() =>
+        {
+            Some(FamilyHost {
+                member,
+                degrees,
+                gammas: &gammas,
+                values,
+            })
         }
-        let Inputs {
-            batch,
-            claims: inputs,
-            points: input_points,
-        } = inputs;
-        let outputs = batch.expand(&proof.values.0)?;
-        let challenges = batch.draw_challenges(transcript)?;
-        let (points, endpoints) = batch.verify_hosted(
-            &inputs,
-            &input_points,
-            &challenges,
-            &outputs,
-            &proof.rounds,
-            &[],
-            transcript,
-            &outputs.bits_reduction.columns,
-        )?;
-        finish(points, None, endpoints).map(|(output, _)| output)
+        (None, None) => None,
+        _ => return Err(shape_error()),
+    };
+    let declared = Prepared {
+        inputs: &inputs,
+        challenges,
+        family: host,
+    };
+    let Checked {
+        outputs,
+        points,
+        endpoints,
+        ..
+    } = engine::verify(Instance::new(&declared)?, evidence, domain)?;
+    let point = (points.bits_reduction.columns.first().cloned()).ok_or_else(shape_error)?;
+    let deferred = match (family, <[_; 1]>::try_from(endpoints)) {
+        (Some((member, _)), Ok([endpoint])) => member.defer(endpoint)?,
+        (None, Err(endpoints)) if endpoints.is_empty() => None,
+        _ => return Err(shape_error()),
+    };
+    Ok(Reduced {
+        output: Output { point },
+        points,
+        deferred,
+        columns: outputs.bits_reduction.columns,
+    })
+}
+
+/// The declaration of batch `reduce.cycles`: the prepared members, their
+/// challenges and the drawn family member with its rounds.
+struct Prepared<'a, V> {
+    inputs: &'a Inputs<V>,
+    challenges: &'a ReduceCyclesBatchChallenges<F128>,
+    family: Option<FamilyHost<'a, V>>,
+}
+
+/// The family member over the batch's column vector, with the values of its
+/// input terms. Under growth its terminal reads columns outside the trace,
+/// and it defers to `open.columns`.
+struct FamilyHost<'a, V> {
+    member: &'a FamilyMember,
+    degrees: &'a [usize],
+    gammas: &'a [F128],
+    values: &'a [V],
+}
+
+impl<D: StageDomain> Hosted<D, (), Projected<D::Value>> for FamilyHost<'_, D::Value> {
+    fn degrees(&self) -> &[usize] {
+        self.degrees
     }
+
+    /// `v = Σ_i γ_i v_i`.
+    fn input(&self, (): &(), domain: &mut D) -> Result<D::Value, BinaryJoltVerifierError> {
+        Ok(weighted(domain, self.gammas.iter().copied().zip(self.values)))
+    }
+
+    fn terminal(
+        &self,
+        outputs: &Projected<D::Value>,
+        point: &[F128],
+        domain: &mut D,
+    ) -> Result<Option<Sum<D::Value>>, BinaryJoltVerifierError> {
+        if self.member.defers_columns() {
+            return Ok(None);
+        }
+        let columns = &outputs.bits_reduction.columns;
+        let terminal = self.member.trace_terminal_in(domain, point, columns);
+        terminal.map(|value| Some(Sum::new(value)))
+    }
+}
+
+impl<D: StageDomain> Batch<D> for Prepared<'_, D::Value> {
+    const STAGE: &'static str = "reduce.cycles";
+    type Inputs = ();
+    type Points = ReduceCyclesBatchOutputPoints<F128>;
+    type Outputs = Projected<D::Value>;
+
+    fn prelude(&self) -> Result<BatchPrelude<F128>, BinaryJoltVerifierError> {
+        Ok(self.inputs.batch.geometry()?)
+    }
+
+    fn parts(&self) -> Result<(Part, Part), BinaryJoltVerifierError> {
+        Ok(parts(self.inputs.batch.bits_reduction.columns(), self.family.is_some()))
+    }
+
+    fn hosted(&self) -> Result<Members<'_, Self, D>, BinaryJoltVerifierError> {
+        let host = self.family.as_ref().map(|host| -> Box<dyn Hosted<D, (), _>> {
+            let (member, degrees, gammas, values) = (host.member, host.degrees, host.gammas, host.values);
+            Box::new(FamilyHost { member, degrees, gammas, values })
+        });
+        Ok(host.into_iter().collect())
+    }
+
+    /// The input claims are derived; the straddle value enters `BitsReduction` privately.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "the other derived leaves are public"
+    )]
+    fn inputs<E: Evidence<D>>(
+        &self,
+        wire: &mut Wire<'_, D, E>,
+    ) -> Result<((), Vec<D::Value>), BinaryJoltVerifierError> {
+        let domain: &D = wire.domain();
+        let (batch, claims, challenges) = (&self.inputs.batch, &self.inputs.claims, self.challenges);
+        let bytecode = &batch.bytecode_read_cycle;
+        let ram = &batch.ram_ra_product;
+        let bits = &batch.bits_reduction;
+        let mirror = &batch.chunk_mirror;
+        let public = |value: Result<F128, VerifierError>| value.map(Factor::Public);
+        let cells = claims.cells();
+        let opening = |id: &OpeningId| {
+            let found = cells.iter().find(|(cell, _)| cell == id);
+            found.map(|&(_, value)| value.clone())
+        };
+        let values = vec![
+            affine_with(
+                domain,
+                &bytecode.symbolic().input_expression(),
+                opening,
+                &challenges.bytecode_read_cycle,
+                |id| public(bytecode.derive_input_term(id, &challenges.bytecode_read_cycle)),
+            )?,
+            affine_with(
+                domain,
+                &ram.symbolic().input_expression(),
+                opening,
+                &challenges.ram_ra_product,
+                |id| public(ram.derive_input_term(id, &challenges.ram_ra_product)),
+            )?,
+            affine_with(
+                domain,
+                &bits.symbolic().input_expression(),
+                opening,
+                &challenges.bits_reduction,
+                |id| match id {
+                    DerivedId::BitsReduction(BitsReductionDerived::StraddleColumns) => {
+                        let drawn = &challenges.bits_reduction;
+                        let coefficients = &drawn.straddle_coefficients;
+                        if drawn.straddle.is_none() || coefficients.len() != claims.straddle.len() {
+                            return Err(VerifierError::MissingStageClaimDerived { id: (*id).into() });
+                        }
+                        let terms = coefficients.iter().copied().zip(&claims.straddle);
+                        Ok(Factor::Private(weighted(domain, terms)))
+                    }
+                    _ => public(bits.derive_input_term(id, &challenges.bits_reduction)),
+                },
+            )?,
+            affine_with(
+                domain,
+                &mirror.symbolic().input_expression(),
+                opening,
+                &challenges.chunk_mirror,
+                |id| public(mirror.derive_input_term(id, &challenges.chunk_mirror)),
+            )?,
+        ];
+        Ok(((), values))
+    }
+
+    fn points(
+        &self,
+        native_point: &[F128],
+    ) -> Result<ReduceCyclesBatchOutputPoints<F128>, BinaryJoltVerifierError> {
+        let inputs = self.inputs;
+        Ok(inputs.batch.derive_opening_points(native_point, &inputs.points)?)
+    }
+
+    fn outputs<E: Evidence<D>>(
+        &self,
+        wire: &mut Wire<'_, D, E>,
+        (): &(),
+        _points: &ReduceCyclesBatchOutputPoints<F128>,
+    ) -> Result<Projected<D::Value>, BinaryJoltVerifierError> {
+        let sent = wire.read_all()?;
+        let width = sent.len();
+        record!(openings(&self.inputs.batch.project(&ClearDomain, sent.to_vec()).ok(), _points));
+        let columns = wire.decode(width)?;
+        Ok(self.inputs.batch.project(wire.domain(), columns)?)
+    }
+
+    fn native_terminal(
+        &self,
+        outputs: &Projected<D::Value>,
+        points: &ReduceCyclesBatchOutputPoints<F128>,
+        domain: &mut D,
+    ) -> Result<Vec<Sum<D::Value>>, BinaryJoltVerifierError> {
+        let (batch, challenges, inputs) = (&self.inputs.batch, self.challenges, &self.inputs.points);
+        let bytecode = &batch.bytecode_read_cycle;
+        let ram = &batch.ram_ra_product;
+        let mirror = &batch.chunk_mirror;
+        let terms = vec![
+            terminal(
+                domain,
+                &bytecode.symbolic().output_expression(),
+                |id| cell(&outputs.bytecode_read_cycle, id),
+                &challenges.bytecode_read_cycle,
+                |id| {
+                    bytecode.derive_output_term(
+                        id,
+                        &inputs.bytecode_read_cycle,
+                        &points.bytecode_read_cycle,
+                        &challenges.bytecode_read_cycle,
+                    )
+                },
+            )?,
+            terminal(
+                domain,
+                &ram.symbolic().output_expression(),
+                |id| cell(&outputs.ram_ra_product, id),
+                &challenges.ram_ra_product,
+                |id| {
+                    ram.derive_output_term(
+                        id,
+                        &inputs.ram_ra_product,
+                        &points.ram_ra_product,
+                        &challenges.ram_ra_product,
+                    )
+                },
+            )?,
+            Sum::new(batch.bits_reduction.terminal_in(
+                domain,
+                &outputs.bits_reduction,
+                &points.bits_reduction,
+                &challenges.bits_reduction,
+            )?),
+            terminal(
+                domain,
+                &mirror.symbolic().output_expression(),
+                |id| cell(&outputs.chunk_mirror, id),
+                &challenges.chunk_mirror,
+                |id| {
+                    mirror.derive_output_term(
+                        id,
+                        &inputs.chunk_mirror,
+                        &points.chunk_mirror,
+                        &challenges.chunk_mirror,
+                    )
+                },
+            )?,
+        ];
+        for term in &terms {
+            domain.record_scalar("claim.output", &term.affine);
+        }
+        Ok(terms)
+    }
+}
+
+/// `Σ_k c_k·v_k`, scaled and added in the domain.
+fn weighted<'v, D: ClaimDomain<F128>>(
+    domain: &D,
+    terms: impl IntoIterator<Item = (F128, &'v D::Value)>,
+) -> D::Value
+where
+    D::Value: 'v,
+{
+    let zero = domain.constant(F128::zero());
+    terms.into_iter().fold(zero, |sum, (c, v)| domain.add(&sum, &domain.scale(v, c)))
+}
+
+/// The batch's parts: four derived native inputs and the family's, then the
+/// column vector, sent once.
+pub fn parts(columns: usize, family: bool) -> (Part, Part) {
+    let mut events = vec![(Action::Skip, 4)];
+    if family {
+        events.push((Action::Skip, 1));
+    }
+    let inputs = Part {
+        reads: Vec::new(),
+        events,
+    };
+    let outputs = Part {
+        reads: vec![columns],
+        events: vec![(Action::Send, columns)],
+    };
+    (inputs, outputs)
 }

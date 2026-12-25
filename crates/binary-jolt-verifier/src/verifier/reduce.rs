@@ -1,12 +1,13 @@
 use super::{memory::Memory, CycleSession, RouterSession};
 use crate::commitment::BitsCommitmentScheme;
+use crate::domain::StageDomain;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::stages::{
     link::keccak::framework::KeccakChain,
     reduce::{
         cycles::{
             family::{FamilyClaims, TensorClaim},
-            verify::{self as reduce_cycles, FamilyClosure},
+            verify::{self as reduce_cycles, Reduced},
         },
         ports::{PortClaims, PortEndpoint},
     },
@@ -16,20 +17,24 @@ use crate::transcript::SessionTranscript;
 use jolt_field::F128;
 use jolt_verifier::VerifierError;
 
-pub(super) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript>(
+pub(super) fn verify_stream<
+    S: BitsCommitmentScheme,
+    T: SessionTranscript,
+    D: StageDomain<Value = F128>,
+>(
     checked: &CheckedInputs<'_, S>,
     router: &mut RouterSession<'_, '_, T, S::VerifierState>,
     cycles: CycleSession,
     memory: &mut Memory,
     integer_claims: Option<Vec<TensorClaim>>,
-) -> Result<(reduce_cycles::Output, Option<FamilyClosure>, Vec<F128>), BinaryJoltVerifierError> {
+    domain: &mut D,
+) -> Result<Reduced<F128>, BinaryJoltVerifierError> {
     let binary = memory.binary.take();
     let mut ports = memory.ports.take();
     let mut ports_ran = false;
     let reduction = reduce_cycles::verify_stream(
         checked,
         &mut router.channel,
-        &mut router.phases,
         &router.slots,
         &cycles.output,
         &memory.read,
@@ -48,6 +53,7 @@ pub(super) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript>(
                 ports.take().map(|p| (p, router.straddles.claims())),
             )
         },
+        domain,
     )
     .map_err(|error| in_batch(error, "reduce.cycles"))?;
     if checked.ports_present() != ports_ran {

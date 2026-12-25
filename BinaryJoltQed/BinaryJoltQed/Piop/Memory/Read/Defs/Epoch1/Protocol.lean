@@ -136,7 +136,7 @@ input is the four read claims and the bridge target $c_{\rm mem}$, if sent.
    Rust's `TerminalMismatch` for `memory.read`.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`,
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::TerminalError::into_batch_error` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Batch::mismatch` -/
 def readProtocol (config : ReadConfig) (oracle : OracleBundle)
     (bitsOf : oracle.Data → ReadBits config) :
     (plan : ReadPlan) → PortHooks config oracle plan.toPortPlan →

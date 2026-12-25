@@ -211,22 +211,18 @@ batch!(
     }
 );
 
-batch!(
-    ReduceCyclesBatchOutputClaims,
-    ReduceCyclesBatchOutputPoints,
-    |self, p, d| {
-        d.member(&self.bytecode_read_cycle, &p.bytecode_read_cycle.chunks);
-        d.member(&self.ram_ra_product, &p.ram_ra_product.chunks);
-        if let Some(point) = p.bits_reduction.columns.first() {
-            d.member(&self.bits_reduction, std::iter::repeat(point));
-            d.fields("r_6", point);
-        }
-        d.member(
-            &self.chunk_mirror,
-            p.chunk_mirror.chunks.iter().chain(&p.chunk_mirror.flips),
-        );
+batch!(Projected, ReduceCyclesBatchOutputPoints, |self, p, d| {
+    d.member(&self.bytecode_read_cycle, &p.bytecode_read_cycle.chunks);
+    d.member(&self.ram_ra_product, &p.ram_ra_product.chunks);
+    if let Some(point) = p.bits_reduction.columns.first() {
+        d.member(&self.bits_reduction, std::iter::repeat(point));
+        d.fields("r_6", point);
     }
-);
+    d.member(
+        &self.chunk_mirror,
+        p.chunk_mirror.chunks.iter().chain(&p.chunk_mirror.flips),
+    );
+});
 
 impl Recorder {
     pub(crate) fn ram_val(&mut self, c: &RamValEvaluationChallenges<F128>) {

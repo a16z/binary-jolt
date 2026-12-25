@@ -162,7 +162,7 @@ def LinkMemberProjects : Prop :=
 coefficients precede its point. The protocol retains the bit point, targets and witness.
 The executable helper absorbs the targets before batching. `runReplay` erases those events.
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleDraws::draw_groups`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def LinkDrawReplayRefines : Prop :=
   ∀ (config : PortConfig) (bitPoint : Fin 6 → F128) (data : config.Oracle.Data)
     (targets : config.Port → F128) (drawn : List F128) (claims : LinkInput config)

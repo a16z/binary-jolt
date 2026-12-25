@@ -1270,8 +1270,16 @@ impl ProvingBackend for CudaSession<'_> {
         coefficient: F128,
         residual: F128,
         transcript: (&mut T, &mut WireOutput),
+        sends: &mut Self::Sink,
     ) -> Result<Option<ColumnsClaim>, BinaryJoltProverError> {
-        self.prove_reduce_columns(member, point, columns, coefficient, residual, transcript)
+        self.prove_reduce_columns(
+            member,
+            point,
+            columns,
+            (coefficient, residual),
+            transcript,
+            sends,
+        )
     }
 }
 

@@ -210,7 +210,7 @@ private theorem opened_terminal (f : PlacedHeader) (bits : O.Data → PlacedBits
 
 /-- Only unit weights are needed. A fresh message may depend on the weight and
 the preceding challenges. The leaf uses the host's full checked terminal.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def AddressBatchChecks (f : PlacedHeader) (bits : O.Data → PlacedBits f)
     (native : NativePart O shape) (input : Reduce.Ports.Epoch1.Input (.ofPlaced f))
     (draws : Draws (.ofPlaced f)) (targets : Fin shape.claimCount → F128) (data : O.Data) : Prop :=

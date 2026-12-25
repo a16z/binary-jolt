@@ -210,6 +210,7 @@ pub fn finish_link(
         .map(|outcome| Endpoint {
             point: outcome.point.clone(),
             weight: outcome.coefficient * outcome.scale,
+            residual: None::<F128>,
         })
         .collect();
     let endpoint = shape

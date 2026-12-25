@@ -10,6 +10,7 @@ use crate::commitment::{
     BitsCommitmentScheme, BitsGeometry, BitsOpening, OpeningRequest, StaticOpening,
 };
 use crate::continuation::{self, Requests};
+use crate::domain::StageDomain;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
@@ -18,28 +19,46 @@ use crate::proof::stream::{ProofReads, ReadSection};
 use crate::stages::{
     memory::image as memory_image,
     reduce::cycles::{
-        columns,
-        family::{Closure, TensorClaim},
-        verify::FamilyClosure,
+        columns::{self, ColumnsClaim},
+        family::TensorClaim,
+        verify::Reduced,
     },
 };
 use crate::statement::CheckedInputs;
 use crate::transcript::SessionTranscript;
 use crate::whir::{error::WhirError, merkle::MerkleScratch, WhirBits};
 use binary_jolt_arith::LOG_SHEET_COLUMNS;
+use jolt_field::F128;
 
-pub(super) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript>(
+pub(super) fn verify_stream<
+    S: BitsCommitmentScheme,
+    T: SessionTranscript,
+    D: StageDomain<Value = F128>,
+>(
     checked: &CheckedInputs<'_, S>,
     mut router: RouterSession<'_, '_, T, S::VerifierState>,
     cycles: CycleSession,
     mut memory: Memory,
     integer_claims: Option<Vec<TensorClaim>>,
     scratch: &mut MerkleScratch,
+    domain: &mut D,
 ) -> Result<(T, VerifiedChunk), BinaryJoltVerifierError> {
     record!(stage("reduce.cycles"));
-    let result = reduce::verify_stream(checked, &mut router, cycles, &mut memory, integer_claims);
+    let result = reduce::verify_stream(
+        checked,
+        &mut router,
+        cycles,
+        &mut memory,
+        integer_claims,
+        domain,
+    );
     record!(sync(&router.channel.transcript));
-    let (output, closure, columns) = result?;
+    let Reduced {
+        output,
+        deferred,
+        columns,
+        ..
+    } = result?;
     record!(stage("open"));
     let RouterSession {
         mut channel,
@@ -54,39 +73,24 @@ pub(super) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript>(
     let columns_claim;
     let folded;
     let rho;
-    let trace = match closure {
-        Some(FamilyClosure {
-            member,
-            closure:
-                Closure::Columns {
-                    point,
-                    weight,
-                    residual,
-                },
-        }) => {
-            columns_claim =
-                columns::verify_stream(&member, &point, &columns, weight, residual, &mut channel)
-                    .map_err(|error| reduce::in_batch(error, "open.columns"))?;
-            columns_claim.opening()
-        }
-        None
-        | Some(FamilyClosure {
-            closure: Closure::Checked,
-            ..
-        }) => {
-            folded = SheetFold::new(
-                checked.layout(),
-                &columns,
-                &output.point,
-                &mut channel.transcript,
-            )?;
-            rho = channel.transcript.challenge_vector(LOG_SHEET_COLUMNS)?;
-            BitsOpening {
-                geometry: BitsGeometry { log_rows },
-                column_point: &rho,
-                row_point: &folded.row_point,
-                columns: &folded.columns,
-            }
+    let trace = if let Some(deferred) = deferred {
+        let (q, partials) = columns::verify_stream(&deferred, &columns, &mut channel, domain)
+            .map_err(|error| reduce::in_batch(error, "open.columns"))?;
+        columns_claim = ColumnsClaim::at(&deferred.point, &q, partials);
+        columns_claim.opening()
+    } else {
+        folded = SheetFold::new(
+            checked.layout(),
+            &columns,
+            &output.point,
+            &mut channel.transcript,
+        )?;
+        rho = channel.transcript.challenge_vector(LOG_SHEET_COLUMNS)?;
+        BitsOpening {
+            geometry: BitsGeometry { log_rows },
+            column_point: &rho,
+            row_point: &folded.row_point,
+            columns: &folded.columns,
         }
     };
     let request = request(checked, trace, &memory)?;

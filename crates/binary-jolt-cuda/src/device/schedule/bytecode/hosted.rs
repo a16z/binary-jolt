@@ -10,7 +10,7 @@ use binary_jolt_transcript::schedule::{
 use binary_jolt_verifier::grinding::RoundBatch;
 use binary_jolt_verifier::hosting::Hosting;
 use binary_jolt_verifier::stages::engine::Endpoint;
-use binary_jolt_verifier::stages::hosted::{in_member_order, HostSchedule};
+use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::memory::bytecode::verify::Shape as Members;
 use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::{BatchMember, BatchPrelude, SumcheckError, SumcheckRecorder};
@@ -86,20 +86,18 @@ impl RecordSchedule {
                 ))
             })
             .collect::<Result<Vec<_>, ScheduleError>>()?;
-        let ordered = in_member_order(
-            iter::once((
-                Source::Native,
-                Member {
-                    offset: host.native_offset(),
-                    degrees: native
-                        .iter()
-                        .map(|&(degree, _)| u8::try_from(degree).map_err(|_| malformed()))
-                        .collect::<Result<_, _>>()?,
-                    outputs: native_outputs,
-                },
-            )),
-            records,
-        )
+        let ordered = iter::once((
+            Source::Native,
+            Member {
+                offset: host.native_offset(),
+                degrees: native
+                    .iter()
+                    .map(|&(degree, _)| u8::try_from(degree).map_err(|_| malformed()))
+                    .collect::<Result<_, _>>()?,
+                outputs: native_outputs,
+            },
+        ))
+        .chain(records)
         .collect::<Vec<_>>();
         let outputs = ordered.iter().try_fold(0_usize, |total, (_, member)| {
             total.checked_add(member.outputs).ok_or_else(malformed)
@@ -213,7 +211,7 @@ impl RecordSchedule {
         &self,
         queued: &[Box<dyn HostedProver>],
         (shape, spans): (&Members<'_, ClearDomain>, &[Vec<F128>]),
-        endpoints: Vec<Endpoint>,
+        endpoints: Vec<Endpoint<F128>>,
         point: &[F128],
         slots: &Values,
     ) -> Result<Vec<DeviceMemberTerminal>, BinaryJoltProverError> {

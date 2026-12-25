@@ -391,12 +391,12 @@ impl KeccakPortShape {
     }
 
     /// Binds the early outputs at the five members' common record endpoint.
-    pub fn finish_link(
+    pub fn finish_link<V>(
         &self,
         geometry: &LinkGeometry,
         r_3: &[F128],
         draw: &KeccakPortLinkDraw,
-        endpoints: &[Endpoint],
+        endpoints: &[Endpoint<V>],
         outputs: &[F128],
     ) -> Result<Vec<TensorClaim>, VerifierError> {
         let point = &endpoints

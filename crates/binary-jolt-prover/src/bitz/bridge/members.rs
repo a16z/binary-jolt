@@ -301,10 +301,8 @@ impl HostedProver for RecordCheck {
 #[cfg(all(test, not(target_os = "zkvm")))]
 mod device_tests {
     use super::*;
-    use crate::prover::backend::{
-        DeviceCompletion, DeviceMemberTerminal, DevicePrefixExit, PublishHosted,
-    };
-    use crate::state::Host;
+    use crate::prover::backend::{DeviceCompletion, DeviceMemberTerminal, DevicePrefixExit};
+    use crate::state::{Host, PublishHosted};
     use jolt_field::Zero;
     use std::error::Error;
 

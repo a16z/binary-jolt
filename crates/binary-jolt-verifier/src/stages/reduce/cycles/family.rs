@@ -10,8 +10,8 @@
 //! `open.columns`. Otherwise the in-trace route checks a linear form of the
 //! trace column vector `C`.
 //!
-//! The member is hosted by `reduce.cycles`: [`HostedFamily`] is
-//! its view for the host batch, and [`FamilyMember::closure`] reads its endpoint.
+//! The member is hosted by `reduce.cycles`, and [`FamilyMember::defer`] reads
+//! its endpoint after the batch.
 
 use crate::error::BinaryJoltVerifierError;
 use crate::stages::reduce::ports::DeferredPortFamily;
@@ -29,7 +29,7 @@ pub(crate) use pieces::RecordPieces;
 pub(in crate::stages::reduce) mod terminal;
 pub use claims::FamilyClaims;
 pub(crate) use claims::FamilyTerminalPlan;
-pub use hosted::{Closure, FamilyMember, HostedFamily};
+pub use hosted::{Deferred, FamilyMember};
 
 /// The member's degree in each cycle round: a multilinear weight times the bit extension.
 pub const FAMILY_DEGREE: usize = 2;

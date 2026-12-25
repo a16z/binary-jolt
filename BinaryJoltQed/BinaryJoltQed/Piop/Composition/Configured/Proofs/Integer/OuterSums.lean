@@ -36,7 +36,7 @@ include same terms off time deg tail
 each interpreted member's Boolean cube sum and the suffix predicate. The native zero
 claim precedes the hosted targets in the batching vector.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream`
-`crates/binary-jolt-verifier/src/stages/hosted.rs::in_member_order` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 theorem proves_outer_sums :
     (outer tables load members targets rest).Proves s d
       (Lanes tables load d ∧ (∀ i, targets i = cubeSum ((ms i).summand d)) ∧ P) := by

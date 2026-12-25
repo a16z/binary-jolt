@@ -7,7 +7,6 @@ use super::weights::{Omega, WORD_BITS};
 use crate::bitz::bigint::{pointer::BigintPointer, BigintClassPlacement};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{GroupKind, PhaseDraws, PhaseGroups};
-use crate::stages::hosted::HostedMember;
 use crate::stages::link::pointer::MirrorCoefficients;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_arith::family::capacity::check_capacity;
@@ -312,24 +311,16 @@ pub struct BigintRecordCheck<'a> {
     values: Vec<F128>,
 }
 
-impl HostedMember for BigintRecordCheck<'_> {
-    fn absorbs_input(&self) -> bool {
-        false
-    }
-
-    fn degrees(&self) -> &[usize] {
+impl BigintRecordCheck<'_> {
+    pub fn degrees(&self) -> &[usize] {
         self.reduction.degrees()
     }
 
-    fn input_claim(&self) -> F128 {
+    pub fn input_claim(&self) -> F128 {
         self.reduction.input_claim()
     }
 
-    fn output_claims(&self) -> &[F128] {
-        &self.values
-    }
-
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
+    pub fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
         let reduction = self.reduction;
         reduction.certificate.bigint_terminal(
             point,

@@ -407,7 +407,7 @@ have different event IDs.
 **Production tape.** Follow the checked verifier's stage and member
 traversal, including prologue and exit events. Within a host use native
 members then hosted members in registration order, as in
-`crates/binary-jolt-verifier/src/stages/hosted.rs::in_member_order`.
+`crates/binary-jolt-verifier/src/stages/engine.rs::Instance::new`.
 Bind new inputs before the host mix, then run rounds and bind outputs.
 Use the following action map on the inventory above. Every actual round
 coefficient and new endpoint is a `Send`, including a zero coefficient in a

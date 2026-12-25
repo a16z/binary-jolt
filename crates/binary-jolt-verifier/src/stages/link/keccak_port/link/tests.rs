@@ -126,6 +126,7 @@ fn keccak_port_outputs_are_authenticated_at_the_link_endpoint() {
         .map(|_| Endpoint {
             point: point.clone(),
             weight: F128::one(),
+            residual: None::<F128>,
         })
         .collect::<Vec<_>>();
     let outputs = draws(43, shape.link_outputs().len());
@@ -337,9 +338,10 @@ fn keccak_port_early_link_rejects_counts_past_the_wire() {
     let endpoint = |len: usize| Endpoint {
         point: draws(41, len),
         weight: F128::one(),
+        residual: None::<F128>,
     };
     let outputs = draws(43, wire);
-    let finish = |endpoints: Vec<Endpoint>| {
+    let finish = |endpoints: Vec<Endpoint<F128>>| {
         rejection(shape.finish_link(&geometry, &r_3, &draw, &endpoints, &outputs))
     };
     let five = |len| (0..5).map(|_| endpoint(len)).collect::<Vec<_>>();
@@ -385,6 +387,7 @@ fn keccak_port_link_geometry_admits_only_rectangles_of_their_exponents() {
     let endpoint = |point: &[F128]| Endpoint {
         point: point.to_vec(),
         weight: F128::one(),
+        residual: None::<F128>,
     };
     let endpoints = [point.as_slice(); LINK_MEMBER_COUNT].map(endpoint);
     let outputs = draws(43, shape.link_outputs().len());

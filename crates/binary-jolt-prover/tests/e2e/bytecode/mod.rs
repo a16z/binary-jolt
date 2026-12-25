@@ -30,11 +30,10 @@ use binary_jolt_verifier::claims::bytecode_read::{
 };
 use binary_jolt_verifier::claims::ram::ra_product::RamRaProductInputClaims;
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry, BitsOpening, Face};
-use binary_jolt_verifier::error::BinaryJoltVerifierError;
+use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::points::{eq_index, next, to_high_to_low, PointsError};
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
-use binary_jolt_verifier::proof::{BatchProof, BitsColumns};
 use binary_jolt_verifier::public::bytecode::{
     packed_columns, BytecodeReadPoints, BytecodeWeights, HaltSuccessor,
 };
@@ -52,10 +51,10 @@ use binary_jolt_verifier::stages::reduce::cycles::chunk_mirror::{
     ChunkMirror, ChunkMirrorInputClaims,
 };
 use binary_jolt_verifier::stages::reduce::cycles::ram_ra_product::RamRaProduct;
-use binary_jolt_verifier::stages::reduce::cycles::verify as verify6b;
+use binary_jolt_verifier::stages::reduce::cycles::verify::{verify_drawn, Inputs, ReductionShape};
 use binary_jolt_verifier::stages::reduce::cycles::{
     ReduceCyclesBatchChallenges, ReduceCyclesBatchInputClaims, ReduceCyclesBatchInputPoints,
-    ReduceCyclesBatchOutputClaims, ReduceCyclesBatchOutputPoints,
+    ReduceCyclesBatchOutputPoints,
 };
 use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use bytecode_support::{columns, functions, lift};
@@ -156,12 +155,13 @@ struct ProvedFixture {
     rho: Vec<F128>,
 }
 impl ProvedFixture {
-    /// Draws the terminal batch's challenges and verifies its rounds on
-    /// `inputs` and `outputs`.
+    /// Draws the terminal batch's challenges and verifies it against `shape`, with no family
+    /// member, on `inputs` and the sent `columns`, which it absorbs. Returns its opening point.
     fn verify_terminal(
         &self,
+        shape: &ReductionShape,
         inputs: &ReduceCyclesBatchInputClaims<F128>,
-        outputs: &ReduceCyclesBatchOutputClaims<F128>,
+        columns: &[F128],
         transcript: &mut BinaryTranscript,
     ) -> Result<
         (
@@ -170,18 +170,34 @@ impl ProvedFixture {
         ),
         BinaryJoltVerifierError,
     > {
+        if columns.len() != self.batch.bits_reduction.columns() {
+            return Err(BinaryJoltVerifierError::ProofShape(
+                ProofDecodeError::ProofShape,
+            ));
+        }
         let challenges = self.batch.draw_challenges(transcript).unwrap();
-        let (points, _) = self.batch.verify_hosted(
+        let batch = &self.batch;
+        let inputs = Inputs {
+            batch: ReduceCyclesBatchSumchecks {
+                bytecode_read_cycle: batch.bytecode_read_cycle.clone(),
+                ram_ra_product: batch.ram_ra_product.clone(),
+                bits_reduction: batch.bits_reduction.clone(),
+                chunk_mirror: batch.chunk_mirror.clone(),
+            },
+            claims: inputs.clone().into(),
+            points: self.input_points.clone(),
+        };
+        let rounds = &self.proof.recorded.proof;
+        let mut evidence = Decoded::hosted("reduce.cycles", transcript, rounds, columns.to_vec());
+        let reduced = verify_drawn(
+            shape,
+            &mut evidence,
             inputs,
-            &self.input_points,
             &challenges,
-            outputs,
-            &self.proof.recorded.proof,
-            &[],
-            transcript,
-            &[],
+            None,
+            &mut ClearDomain,
         )?;
-        Ok((challenges, points))
+        Ok((challenges, reduced.points))
     }
 }
 

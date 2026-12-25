@@ -5,9 +5,11 @@ use jolt_field::F128;
 #[cfg(test)]
 use jolt_poly::eval_round_wire;
 use jolt_poly::WireFormat;
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
+use jolt_sumcheck::BooleanHypercube;
 use jolt_sumcheck::{
-    round_pow_bits, BooleanHypercube, CompressedSumcheckProof, DegreeSchedule, EvaluationClaim,
-    MemberDegrees, SumcheckError, SumcheckVerifier,
+    round_pow_bits, CompressedSumcheckProof, DegreeSchedule, EvaluationClaim, MemberDegrees,
+    SumcheckError, SumcheckVerifier,
 };
 use jolt_transcript::FieldTranscript;
 
@@ -25,6 +27,7 @@ pub enum RoundEvidence<'a> {
     Owned(&'a CompressedSumcheckProof<F128>),
 }
 
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
 impl RoundEvidence<'_> {
     pub(crate) fn reduce<T: FieldTranscript<F128>>(
         self,
