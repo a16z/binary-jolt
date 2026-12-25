@@ -107,16 +107,14 @@ fn extend_binary(
                 .map_err(BinaryJoltVerifierError::from)?,
         );
         // The packed word opens at the outer product point, independently of Bytecode.
-        binary.push(
-            packed_claim(
-                &mut ClearDomain,
-                reduction.shape(),
-                &entry.rects,
-                &endpoint(cursor, rounds),
-                F128::zero(),
-                &records,
-            )?,
-        );
+        binary.push(packed_claim(
+            &mut ClearDomain,
+            reduction.shape(),
+            &entry.rects,
+            &endpoint(cursor, rounds),
+            F128::zero(),
+            &records,
+        )?);
     }
     claims.extend_binary(families, binary)?;
     Ok(())
