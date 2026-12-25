@@ -9,7 +9,12 @@ import BinaryJoltQed.Piop.Stages.OpeningsCert
 
 The tail is the part of the RV64I verifier after the router stages: `memory.read`,
 `memory.value`, `memory.bytecode`, `reduce.cycles` and `open.columns`, in transcript order, for a
-public program and no continuation. The block `rv64iTail` is
+public program and no continuation. On the wire other steps can sit between these stages
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`): `memory.image` for a
+committed program, the advice reduction with a genesis and the continuation snapshots
+(lines 54-78), and the Keccak records, product records and port preparation before
+`memory.bytecode` verifies (lines 110-200). This block covers the configuration without them.
+The block `rv64iTail` is
 
 ```
 protocol
@@ -51,6 +56,7 @@ when the family defers and zero otherwise.
 
 * `TailInput`, `readInputOf`, `bytecodeInputOf`, `cycleRecordOf`, `cycleInputOf`: the input of the
   tail and the input of each stage from the outputs before it.
+* `RouterCycleClaims`: the claims of `reduce.cycles` that no stage of the tail leaves.
 * `TailInputHolds`: the claims before the tail.
 * `rv64iTailSpec`, `rv64iTail`, `rv64iTailStage`, `rv64iTailTranscript`: the block, its stage and
   its transcript.
@@ -58,6 +64,9 @@ when the family defers and zero otherwise.
 ## Main statements
 
 * `rv64iTail_eq_script`: the block is the script of the stage.
+* `rv64iTail_eq_bind`: the block is the five stage scripts bound in order.
+* `eval_stage_bind`: the checks of a `run` line followed by the rest of a block are the checks of
+  the stage, then those of the rest at the stage's output.
 * `recordMatchesBytecode_cycleRecordOf`: the cycle record carries the output of
   `memory.bytecode` when that output keeps the input it was given.
 * `eval_rv64iTail`: the verifier's checks on a full transcript, in transcript order.
@@ -80,13 +89,13 @@ certificate assumes only `TableAgrees`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 80-102) runs `router.cycles`,
+* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 81-102) runs `router.cycles`,
   then `memory::stream::verify` (line 98), then `openings::verify_stream` (line 101).
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` runs `memory.read`
   (lines 41-53), `memory.value` (79-97) and `memory.bytecode` (`from_upstream` at line 101,
   `verify` at line 201).
 * `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` runs `reduce.cycles`
-  (lines 46-47) and then `open.columns` (lines 62-80).
+  (lines 46-47) and then `open.columns` (lines 62-95, the deferred and the direct branch).
 -/
 
 noncomputable section
@@ -112,14 +121,13 @@ stages of the tail. They are read by
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
 (lines 101-169) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
-(lines 194-296). -/
+(lines 194-297). -/
 structure TailInput where
   /-- The slot point `x_s` of `router.slots`; its first six coordinates are the bit point `p`. -/
   x : Fin 17 → F128
   /-- The cycle point `r₃` of `router.cycles`. -/
   r₃ : Fin admitted.logT → F128
-  /-- The claimed values of `Rs1`, `Rs2`, `RdPre` and `RamRead` at `(p, r₃)`, read by
-  `memory.read`. -/
+  /-- The claimed value of `Rs1(p, r₃)`, read by `memory.read`. -/
   rs1Value : F128
   /-- The claimed value of `Rs2(p, r₃)`. -/
   rs2Value : F128
@@ -181,11 +189,18 @@ point `a_bc` and the folds `h_e = bytecodeFold` in the group order router, read,
 next from `b`; `ramRa` at `(a_ram, r₄)` and the points `a_ram`, `r₄` from `y`; `ramRa` and `inc`
 at `r₅` and `r₅` from `z`; the router claims, `x_s` and `r₃` from `x`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
-(lines 194-296) -/
+(lines 194-297) -/
 def cycleRecordOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (b : BytecodeOutput admitted) : CycleRecord admitted where
-  claims := ⟨b.zBc, y.openings.values.ramRa, z.values.ramRa, x.variantBits, x.posRa0, x.posRa1,
-    x.shouldBranch, z.values.inc⟩
+  claims :=
+    { addressClaim := b.zBc
+      ramRaRead := y.openings.values.ramRa
+      ramRaVal := z.values.ramRa
+      variantBits := x.variantBits
+      posRa0 := x.posRa0
+      posRa1 := x.posRa1
+      shouldBranch := x.shouldBranch
+      inc := z.values.inc }
   x := Vector.ofFn x.x
   r₃ := Vector.ofFn x.r₃
   r₄ := Vector.ofFn y.openings.r₄
@@ -225,10 +240,12 @@ theorem recordMatchesBytecode_cycleRecordOf (x : TailInput view shape)
 variable (view shape) in
 /-- **The claims of `reduce.cycles` that no stage of the tail leaves**, at the cycle input `c`:
 the router claims `VariantBits`, `Pos₀`, `Pos₁`, `ShouldBranch`, the added column claims, the
-tensor claims, and the mirror identities of the chunks that are neither tested RAM chunks
-(`ramMirrorChunks`, left by `memory.read`) nor tested bytecode chunks (`bytecodeMirrorChunks`,
-left by `memory.bytecode`), which are the `Pos` chunks of `router.slots`. Each field is the field
-of the same name of `CycleInputClaims`. -/
+tensor claims, and the mirror identities of the chunks that neither memory stage tests (outside
+`ramMirrorChunks`, left by `memory.read`, and `bytecodeMirrorChunks`, left by `memory.bytecode`).
+These untested chunks are the `Pos` chunks, whose digit points are slices of `x_s`, and the
+bytecode and RAM chunks with a one-bit digit (`digitWidth_eq_one_of_untested`). No modelled
+stage leaves their mirror identities: `reduce.cycles` tests them. Each field is the field of the
+same name of `CycleInputClaims`. -/
 structure RouterCycleClaims (c : CycleInput view shape) (d : O.Data) : Prop where
   /-- `VariantBits(x_{s,0:10}, r₃)`. -/
   variantBits : c.base.claims.variantBits =
@@ -279,7 +296,8 @@ structure TailInputHolds (x : TailInput view shape) (d : O.Data) : Prop where
     claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) (bitsOf d) t
   /-- The bytecode mirror claim at `r₃`. -/
   bytecodeMirror : BytecodeMirrorRestricted admitted x.r₃ (bitsOf d)
-  /-- The claims of `reduce.cycles` that the router stages leave. -/
+  /-- The claims of `reduce.cycles` that no stage of the tail leaves: the router claims, the
+  added column and tensor claims, and the untested mirror identities. -/
   cycles : ∀ y z b, RouterCycleClaims view shape (cycleInputOf x y z b) d
 
 /-! ## The block -/

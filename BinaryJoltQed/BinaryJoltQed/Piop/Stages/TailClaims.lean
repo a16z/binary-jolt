@@ -17,7 +17,7 @@ the converse.
   of `memory.bytecode` and the mirror identities. It reads them from the table `Bits₀` of the
   trace view, and the memory stages from the committed bit table. When the two readings agree
   (`TableAgrees`) these input claims are the output claims of the memory stages, together with
-  the router claims (`cycleInputClaims_iff`).
+  the claims that no stage of the tail leaves (`cycleInputClaims_iff`).
 * The claims before the tail that range over the outputs of the memory stages hold at every
   output once they hold at one (`bytecodeTerm_transport`, `routerCycleClaims_transport`); the
   untested mirror identities read only `x_s` and `r₃` (`untestedMirror_transport`).
@@ -31,9 +31,12 @@ the converse.
 ## Main statements
 
 * `termTrueValue_rs1Ra`, `termTrueValue_rs2Ra`, `termTrueValue_rdWaRead`,
-  `termTrueValue_rdWaWrite`, `termTrueValue_store`.
-* `cycleInputClaims_iff`.
-* `bytecodeTerm_transport`, `routerCycleClaims_transport`.
+  `termTrueValue_rdWaWrite`, `termTrueValue_store`: the true value of a read or value term of
+  `memory.bytecode` is the opening of the fetched table that the earlier stage leaves.
+* `cycleInputClaims_iff`: the input claims of `reduce.cycles` are the claims that the memory
+  stages leave and the claims that no stage of the tail leaves.
+* `bytecodeTerm_transport`, `routerCycleClaims_transport`: these claims before the tail hold at
+  every output of the memory stages once they hold at one.
 * `untestedMirror_transport`: a mirror identity of a chunk that neither memory stage tests reads
   only `x_s` and `r₃`.
 
@@ -51,9 +54,9 @@ point is a slice of `x_s` (`digitPoint_eq_of_pos`), or a bytecode or RAM chunk w
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
   (lines 101-169) reads the claims of `memory.read` and `memory.value`.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
-  (lines 194-296) reads the claims of the memory stages.
+  (lines 194-297) reads the claims of the memory stages.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
-  (lines 50-89) takes the digit points from `a_bc`, `a_ram` and `x_s`.
+  (lines 50-95) takes the digit points from `a_bc`, `a_ram` and `x_s`.
 -/
 
 noncomputable section
@@ -329,11 +332,11 @@ theorem untestedMirror_transport (x x' : CycleInput view shape) (d : O.Data)
   · exact mirrorSum_transport_oneBit x x' d k
       (digitWidth_eq_one_of_untested _ (Nat.lt_of_not_le hpos) h₁ h₂) hr h
 
-/-- **The router claims do not depend on the memory stages**: they read the slot point, `r₃`,
-the router claims, the added column claims and the tensor claims of the tail input, and the
-untested mirror identities, which read only `x_s` and `r₃` (`untestedMirror_transport`). So they
-hold at the cycle input built from any outputs once they hold at the one built from some
-outputs. -/
+/-- **The claims of `reduce.cycles` that no stage of the tail leaves do not depend on the memory
+stages**: they read the slot point, `r₃`, the router claims, the added column claims and the
+tensor claims of the tail input, and the untested mirror identities, which read only `x_s` and
+`r₃` (`untestedMirror_transport`). So they hold at the cycle input built from any outputs once
+they hold at the one built from some outputs. -/
 theorem routerCycleClaims_transport {x : TailInput view shape}
     {d : O.Data} {y y' : ReadStageOutput admitted} {z z' : ValueOutput admitted}
     {b b' : BytecodeOutput admitted} (h : RouterCycleClaims view shape (cycleInputOf x y z b) d) :
@@ -359,13 +362,15 @@ theorem routerCycleClaims_transport {x : TailInput view shape}
 variable (view shape) in
 /-- **The input claims of `reduce.cycles`, sorted by the stage that leaves each**, at the cycle
 input built from the tail input `x` and the outputs `y`, `z`, `b` of the memory stages, about the
-bit table `bits`: the router claims, the address claim and bytecode mirror claim of
-`memory.bytecode` (`BytecodePost`, `BytecodeMirrorPending`), `RamRa` at `(a_ram, r₄)` and the RAM
-mirror claim of `memory.read`, and `RamRa`, `Inc` at `r₅` of `memory.value`. -/
+bit table `bits`: the claims that no stage of the tail leaves (`RouterCycleClaims`), the address
+claim and bytecode mirror claim of `memory.bytecode` (`BytecodePost`, `BytecodeMirrorPending`),
+`RamRa` at `(a_ram, r₄)` and the RAM mirror claim of `memory.read`, and `RamRa`, `Inc` at `r₅` of
+`memory.value`. -/
 structure CycleClaimsOfMemory (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (b : BytecodeOutput admitted) (d : O.Data)
     (bits : BitTable admitted) : Prop where
-  /-- The claims that the router stages leave. -/
+  /-- The claims of `reduce.cycles` that no stage of the tail leaves: the router claims, the
+  added column and tensor claims, and the untested mirror identities. -/
   router : RouterCycleClaims view shape (cycleInputOf x y z b) d
   /-- The address claim of `memory.bytecode`. -/
   address : BytecodePost b bits
@@ -412,7 +417,8 @@ theorem addressClaim_iff_bytecodePost {x : TailInput view shape} {y : ReadStageO
 directions, at the cycle input built from the outputs `y`, `z`, `b`, when `b` keeps its input
 and the two readings of the committed data agree. Forward, for soundness; backward, for
 completeness. The mirror identities split into the tested RAM chunks (`ramMirror_iff_pending`),
-the tested bytecode chunks (`bytecodeMirror_iff_pending`) and the router's. -/
+the tested bytecode chunks (`bytecodeMirror_iff_pending`) and the untested chunks
+(`RouterCycleClaims.mirror`). -/
 theorem cycleInputClaims_iff {x : TailInput view shape} {y : ReadStageOutput admitted}
     {z : ValueOutput admitted} {b : BytecodeOutput admitted} {d : O.Data}
     {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)

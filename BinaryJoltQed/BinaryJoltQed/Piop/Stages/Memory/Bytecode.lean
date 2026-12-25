@@ -400,7 +400,12 @@ def trueAddressClaim (x : BytecodeInput admitted) (γ : BytecodeTerm → F128)
 variable (admitted)
 
 /-- **The output of `memory.bytecode`**: the input record, the coefficients `γ`, the address
-point `a_bc` and the address claim `z_bc`. The folds are `bytecodeFold` of these.
+point `a_bc` and the address claim `z_bc`. The Rust `Output` holds the address claim, `a_bc`, the
+folds `bytecode_folds` (line 54) and the column point, and no input record: the caller passes the
+router outputs to each later stage
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, lines 101-108). Keeping the
+input here is a modelling choice that lets later claims be stated at the output; `Stage.Keeps`
+says the two readings agree. The folds are `bytecodeFold` of the kept input, `γ` and `a_bc`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 48-57) -/
 structure BytecodeOutput where
   /-- The input record. -/

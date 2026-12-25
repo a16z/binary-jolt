@@ -4,28 +4,45 @@ import BinaryJoltQed.Piop.Stages.TailClaims
 /-!
 # The certificate of the RV64I tail
 
-The inputs that the tail builds for `memory.bytecode` and `reduce.cycles` read points from the
-outputs of the earlier memory stages, and the claims of the later stages are about the points of
-the tail input. The two agree because each memory stage outputs the points it was given, on every
-transcript (`Stage.Keeps`):
+In Rust the caller passes the outputs of `router.slots` and `router.cycles` to every later
+stage of the tail, so each stage reads `x_s` and `r₃` from the router directly. The Lean outputs
+of the memory stages instead keep the input points, and for `memory.bytecode` the whole input
+record, so that the claims a later stage reads can be stated at the output (`BytecodePost b`,
+`BytecodeMirrorPending … b.aBc`). This is a modelling choice. `Stage.Keeps` says that the two
+readings agree: on every transcript each memory stage outputs the points it was given.
 
 * `memory.read` outputs the bit point `p` and the cycle point `r₃` of its input;
 * `memory.value` outputs the address point `a_ram` and the bit point `p` of its input;
 * `memory.bytecode` outputs its whole input record.
 
+## Main definitions
+
+* `TailLaterClaims`: the claims before the tail that `memory.read` does not read, carried past
+  each `run` line in `soundAt_rv64iTail`.
+
 ## Main statements
 
-* `memoryReadStage_keeps`, `memoryValueStage_keeps`, `memoryBytecodeStage_keeps`.
+* `memoryReadStage_keeps`, `memoryValueStage_keeps`, `memoryBytecodeStage_keeps`: each memory
+  stage outputs the points of its input.
+* `columnOpeningStage_post_true`: `open.columns` leaves no claim.
 * `completeAt_rv64iTail`, `soundAt_rv64iTail`: the tail is complete and sound at each input.
 * `rv64iTail_cert`: the tail is certified, with the error `rv64iTailStage_errBound`. Its one
   hypothesis is `TableAgrees`: the trace view and the bit table read the same committed data.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 353-405)
-  outputs the openings at `(p, a_ram, r₄)` with `r₃`.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 48-57)
-  carries the input record.
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` takes `x_s` and `r₃` from
+  the router (lines 35-40) and passes `router.slots` and `cycles.output` to `memory.read`
+  (lines 41-53) and to the `from_upstream` of `memory.bytecode` (lines 101-108).
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
+  (lines 194-297) takes `router_slots` and `router_cycles` the same way.
+* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::Output` (lines 47-60) holds
+  `log_K_ram`, the claims, their points at `a_ram` and `r₄`, the ports and the protection weight,
+  with no `r₃`.
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 48-57) holds
+  the address claim, the address point `a_bc`, the folds `bytecode_folds` (line 54) and the
+  column point, with no input record. The Lean output recomputes the folds from the kept input
+  (`bytecodeFold`).
 -/
 
 noncomputable section
@@ -75,7 +92,7 @@ variable {admitted} (view : TableView admitted O) (shape : CycleBatchShape admit
 variable {view shape} in
 /-- **The claims before the tail that `memory.read` does not read**: the terms of
 `memory.bytecode` that no stage of the tail leaves, the bytecode mirror claim at `r₃`, and the
-router claims of `reduce.cycles`, as in `TailInputHolds`. -/
+claims of `reduce.cycles` that no stage of the tail leaves, as in `TailInputHolds`. -/
 def TailLaterClaims (x : TailInput view shape) (d : O.Data) : Prop :=
   (∀ y z t, t.group ≠ some .read → t.group ≠ some .value →
       claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) (bitsOf d) t) ∧
@@ -92,7 +109,7 @@ theorem columnOpeningStage_post_true (u : Unit) (d : O.Data) :
 keeps the committed data. Each stage runs on true input claims: those of `memory.bytecode` are
 the terms of the tail input and the openings of the memory stages (`termTrueValue_rs1Ra` and
 after), and those of `reduce.cycles` are the claims that the memory stages leave
-(`cycleInputClaims_iff`). -/
+(`cycleInputClaims_iff`). The `True` in the postcondition is the `Post` of `open.columns`. -/
 theorem completeAt_rv64iTail (agrees : TableAgrees view bitsOf) {x : TailInput view shape}
     {d : O.Data} (pre : TailInputHolds view shape bitsOf x d) :
     CompleteAt (rv64iTail admitted view shape bitsOf oracle x) d fun _ e => e = d ∧ True := by
