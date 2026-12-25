@@ -1,43 +1,45 @@
-import BinaryJoltQed.Piop.Stages.MemoryRead
+import BinaryJoltQed.Piop.Memory.Read.Proofs.DrawBounds
+import BinaryJoltQed.Piop.Memory.Read.Proofs.MemberClaims
+import BinaryJoltQed.Piop.Stages.BatchCert
+import BinaryJoltQed.Piop.Stages.Memory.Read
 
 /-!
-# The certificate of the memory read stage
+# `memory.read` is certified
 
-This file certifies the memory read block `memoryRead` of RV64I with a public program:
-from true read claims every honest run accepts with the true openings, and from false read
-claims a run ends with true openings only through a bad challenge.
+This file proves that the stage `memoryReadStage` is perfectly complete and round-by-round
+sound, from the six input claims `Memory.Read.InputHolds` to the claims that the seven sent values
+are the openings at their points (`Memory.Read.outputLanguage`). The error is `a / |F|` at the
+draw of `(τ, γ, γ_p)`, `1 / |F|` at the batching coefficients and `3 / |F|` at each of the
+`a + t` rounds: in total `(4a + 3t + 1) / |F|`.
 
-```
-protocol
-  input x
-  run drawn ← fun _ => (readDraw admitted bitsOf).script x
-  run y, oracles o ← fun _ => (readBatch (ReadConfig.native admitted) bitsOf).stage.script drawn
-  output y, oracles o
-```
+The draw charges `a / |F|`: a false register claim survives `γ` with probability at most
+`1 / |F|`, a false RAM claim or a nonzero `P(p, r₃)` survives `γ_p` with probability at most
+`1 / |F|`, and a nonzero output residual survives `τ` with probability at most `a / |F|`. The batch
+needs only the member facts: each member is a product of three multilinear extensions on its
+window, its sum over the window's cube is its sum over all rounds, because its factor tables
+vanish where an idle coordinate is `1` (`lowAddressZero`, `cycleZero`), and at the batch point it
+is its term at the openings.
 
-The draw stage carries the read claims `InputHolds` to the claims after the draws
-`ReadSumsHold`, with error `a / |F|` for the draw `(τ, γ, γ_p)`.
-The batch carries `ReadSumsHold` to the true openings, by `Batch.stage_cert`.
+As in `Memory/Read.lean`, the output claims leave out `RamMirrorPending`, the claim that the
+one-hot mirror residuals of the RAM chunks, with their cycle variables set to `r₃`, vanish at the
+chunk slices of `a_ram`; the mirror check of `reduce.cycles` consumes it.
+
+## Main definitions
+
+None: the stage `memoryReadStage` is defined in `Memory/Read.lean`.
 
 ## Main statements
 
-* `readBatch_memberFacts`: the batch's members satisfy `Batch.MemberFacts`.
-* `readDraw_cert`: the draw stage is certified with error `a / |F|`.
-* `memoryRead_cert`: the block is certified, with the errors of the draw and of the batch.
+* `readBatch_memberFacts`: the members of `readBatch` satisfy `Batch.MemberFacts`.
+* `readDraw_cert`: the draw of `(τ, γ, γ_p)` is certified with error `a / |F|`.
+* `memoryRead_cert`: `memory.read` is certified.
 
 ## Implementation notes
 
 The members' sums over the cube and their values at the batch point come from the lemmas of
 `Piop.Memory.Read.Proofs`, which are stated for a port plan; this file reads them at the empty
-plan (`emptyHooks`).
-The window of the registers member and of the output check drops the address or cycle rounds
-in which their factor tables vanish (`lowAddressZero`, `cycleZero`), so the sum over the window's
-cube is the sum over all rounds (`MemberWindow.cubeSum_tableProduct`).
-
-The output claims do not say `RamMirrorPending`, the side claim that the RAM read check leaves
-for the memory value stage when the program is restricted (`RamMirrorRestricted`).
-`Batch.Post` reads only the batch's output claims and the committed data, and the side claim
-needs a premise on the admitted row that the batch contract does not carry.
+plan (`emptyHooks`), where the factor tables of `Memory.Read.readFactors` are those of
+`ReadMember.factors`.
 -/
 
 noncomputable section
@@ -45,7 +47,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open Router.Slots (Checked)
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier.Transcript
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
@@ -67,19 +68,18 @@ private theorem memberValue_empty (bits : ReadBits config) (d : O.Data) (p : Fin
   simp only [readFactors, empty_member_factors]
   rfl
 
-/-- A member's three factors at a point `(a_ram, r₄)` of the cube's extension give the member's
-share of `terminalClaim`. -/
+/-- The three factors of member `j` at a point `(a_ram, r₄)` give the member's share of
+`terminalClaim`. -/
 private theorem product_terminal (bits : ReadBits config) (d : O.Data) (p : Fin 6 → F128)
     (r₃ : Fin config.logT → F128) (τ : Fin config.logKRam → F128) (γ : Fin 3 → F128) (γp : F128)
     (j : Fin 3) (aRam : Fin config.logKRam → F128) (r₄ : Fin config.logT → F128) :
-    ∏ i, cubeValue (Fin.append aRam r₄) (memberFactors config bits p r₃ τ γ γp j i) =
-      terminalClaim config p r₃ τ γ (Pi.single j 1) aRam r₄
-        (trueValues config bits p γp aRam r₄) := by
+    terminalClaim config p r₃ τ γ (Pi.single j 1) aRam r₄ (trueValues config bits p γp aRam r₄) =
+      ∏ i, cubeValue (Fin.append aRam r₄) (memberFactors config bits p r₃ τ γ γp j i) := by
   have h := terminal_memberValue config (emptyHooks config O) bits d p r₃ τ γ ((), γp)
     (Pi.single j 1) aRam r₄
   simp only [single_dotProduct, one_mul, memberValue_empty, protectionCoefficient,
     portTrueValues_empty, portRamClaim_empty, mul_zero, add_zero] at h
-  exact h
+  exact h.symm
 
 /-- A member's value at the batch point is the product of its factors' extensions at its padded
 point. -/
@@ -87,8 +87,7 @@ private theorem memberValue_factors (x : WithValue (ReadInput config) (ReadDraws
     (d : O.Data) (r : Fin (config.logKRam + config.logT) → F128) (m : ReadMember) :
     (readBatch config bitsOf).memberValue x d r m =
       ∏ i, cubeValue ((ReadMember.window config m).padPoint ((ReadMember.window config m).point r))
-        (memberFactors config (bitsOf d) x.claims.p x.claims.r₃ x.value.τ x.value.γ x.value.γp
-          m.index i) :=
+        (ReadMember.factors config x (bitsOf d) m i) :=
   ((ReadMember.window config m).eval_tableProduct _ _).trans
     (Finset.prod_congr rfl fun _ _ => (cubeValue_eq_eval_MLE _ _).symm)
 
@@ -130,17 +129,18 @@ private theorem padPoint_output (r : Fin (config.logKRam + config.logT) → F128
   · simp only [Fin.append_right, Fin.val_natAdd, Pi.zero_apply]
     exact ite_eq_left (by omega)
 
-/-- The true openings give each member its value at the batch point as its term. -/
-private theorem term_trueValues (x : WithValue (ReadInput config) (ReadDraws config))
-    (d : O.Data) (r : Fin (config.logKRam + config.logT) → F128) (m : ReadMember) :
-    (readBatch config bitsOf).term x ((readBatch config bitsOf).points x r)
-        (trueValues config (bitsOf d) x.claims.p x.value.γp (fun i => r (Fin.castAdd config.logT i))
-          fun i => r (Fin.natAdd config.logKRam i)) m =
-      (readBatch config bitsOf).memberValue x d r m := by
+/-- The honest values give each member its value at the batch point as its term. -/
+private theorem term_honest (x : WithValue (ReadInput config) (ReadDraws config)) (d : O.Data)
+    (r : Fin (config.logKRam + config.logT) → F128) (m : ReadMember) :
+    let B := readBatch config bitsOf
+    B.term x (B.points x r) (B.honestSent x (B.points x r) d) m = B.memberValue x d r m := by
+  intro B
   rw [memberValue_factors]
   cases m with
   | registers =>
-    rw [padPoint_registers, product_terminal (d := d)]
+    rw [padPoint_registers]
+    refine Eq.trans ?_ (product_terminal config (bitsOf d) d x.claims.p x.claims.r₃ x.value.τ
+      x.value.γ x.value.γp 0 _ _)
     have high (i : Fin 5) : ¬ (Fin.cast (Nat.sub_add_cancel config.ramBound)
         (Fin.natAdd (config.logKRam - 5) i)).val < config.logKRam - 5 := by
       simp only [Fin.val_cast, Fin.val_natAdd]
@@ -153,26 +153,29 @@ private theorem term_trueValues (x : WithValue (ReadInput config) (ReadDraws con
         (fun i => if i.val < config.logKRam - 5 then 0 else r (Fin.castAdd config.logT i)) = 1 :=
       Finset.prod_eq_one fun i _ => by
         by_cases h : i.val < config.logKRam - 5 <;> simp [h]
-    simp only [readBatch, terminalClaim, trueValues, point, weight, ReadMember.index,
-      Pi.single_eq_same, ne_eq, Fin.reduceEq, not_false_eq_true, Pi.single_eq_of_ne, zero_mul,
-      add_zero, one_mul]
+    simp only [B, readBatch, terminalClaim, trueValues, point, weight, Pi.single_eq_same, ne_eq,
+      Fin.reduceEq, not_false_eq_true, Pi.single_eq_of_ne, zero_mul, add_zero, one_mul]
   | ram =>
-    rw [padPoint_ram, product_terminal (d := d)]
-    simp only [readBatch, terminalClaim, ReadMember.index, Pi.single_eq_same, ne_eq, Fin.reduceEq,
+    rw [padPoint_ram]
+    refine Eq.trans ?_ (product_terminal config (bitsOf d) d x.claims.p x.claims.r₃ x.value.τ
+      x.value.γ x.value.γp 1 _ _)
+    simp only [B, readBatch, terminalClaim, Pi.single_eq_same, ne_eq, Fin.reduceEq,
       not_false_eq_true, Pi.single_eq_of_ne, zero_mul, add_zero, zero_add, one_mul]
   | output =>
-    rw [padPoint_output, product_terminal (d := d)]
+    rw [padPoint_output]
+    refine Eq.trans ?_ (product_terminal config (bitsOf d) d x.claims.p x.claims.r₃ x.value.τ
+      x.value.γ x.value.γp 2 _ _)
     have weight : outputPlacementWeight (config := config) 0 = 1 := by
       simp [outputPlacementWeight]
-    simp only [readBatch, terminalClaim, trueValues, weight, ReadMember.index, Pi.single_eq_same,
-      ne_eq, Fin.reduceEq, not_false_eq_true, Pi.single_eq_of_ne, zero_mul, zero_add, one_mul]
+    simp only [B, readBatch, terminalClaim, trueValues, weight, Pi.single_eq_same, ne_eq,
+      Fin.reduceEq, not_false_eq_true, Pi.single_eq_of_ne, zero_mul, zero_add, one_mul]
 
 /-- At the empty port plan no port writes. -/
 private theorem no_writes (d : O.Data) (k : Fin (2 ^ config.logKRam)) (i : Fin 64)
     (j : Fin (2 ^ config.logT)) : portWrites config (emptyHooks config O) d k i j = 0 :=
   Fin.sum_univ_zero _
 
-/-- **The registers member's sum** is `γ₀ Rs1~(p, r₃) + γ₁ Rs2~(p, r₃) + γ₂ RdPre~(p, r₃)`. -/
+/-- **The registers member's sum** is `γ₀ Rs1(p, r₃) + γ₁ Rs2(p, r₃) + γ₂ RdPre(p, r₃)`. -/
 private theorem cubeSum_registers (x : WithValue (ReadInput config) (ReadDraws config))
     (d : O.Data) :
     Hosted.cubeSum ((readBatch config bitsOf).summand x d .registers) =
@@ -183,9 +186,9 @@ private theorem cubeSum_registers (x : WithValue (ReadInput config) (ReadDraws c
         x.value.γ 2 * twoPartValue x.claims.p x.claims.r₃
           (Tables.rdPre config.widths (readFieldTable (bitsOf d)) config.pub) := by
   refine ((ReadMember.window config .registers).cubeSum_tableProduct _ fun z j hj one => ?_).trans
-    ((Finset.sum_congr rfl fun z _ => (memberValue_empty config (bitsOf d) d _ _ _ _ _
-      (fun f => f z) 0).symm).trans (registers_cube_sum config (emptyHooks config O) (bitsOf d) d
-        _ _ _ _ ((), x.value.γp)))
+    ((Finset.sum_congr rfl fun z _ => (memberValue_empty config (bitsOf d) d x.claims.p
+      x.claims.r₃ x.value.τ x.value.γ x.value.γp (fun f => f z) 0).symm).trans
+        (registers_cube_sum config (emptyHooks config O) (bitsOf d) d _ _ _ _ ((), x.value.γp)))
   rw [ReadMember.mem_idle_registers] at hj
   have zero : lowAddressZero z = 0 := ite_eq_right fun low => by
     have := low ⟨j.val, by omega⟩ hj
@@ -195,7 +198,7 @@ private theorem cubeSum_registers (x : WithValue (ReadInput config) (ReadDraws c
   change lowAddressZero z * _ * _ * _ = 0
   rw [zero, zero_mul, zero_mul, zero_mul]
 
-/-- **The RAM member's sum** is `RamRead~(p, r₃) + γ_p P~(p, r₃)`. -/
+/-- **The RAM member's sum** is `RamRead(p, r₃) + γ_p P(p, r₃)`. -/
 private theorem cubeSum_ram (x : WithValue (ReadInput config) (ReadDraws config)) (d : O.Data) :
     Hosted.cubeSum ((readBatch config bitsOf).summand x d .ram) =
       twoPartValue x.claims.p x.claims.r₃
@@ -219,13 +222,13 @@ private theorem cubeSum_ram (x : WithValue (ReadInput config) (ReadDraws config)
     cubeValue_const q c
   refine ((ReadMember.window config .ram).cubeSum_tableProduct _ fun z j hj _ =>
     ((ReadMember.window config .ram).mem_idle.mp hj j rfl).elim).trans
-      ((Finset.sum_congr rfl fun z _ => (memberValue_empty config (bitsOf d) d _ _ _ _ _
-        (fun f => f z) 1).symm).trans ?_)
+      ((Finset.sum_congr rfl fun z _ => (memberValue_empty config (bitsOf d) d x.claims.p
+        x.claims.r₃ x.value.τ x.value.γ x.value.γp (fun f => f z) 1).symm).trans ?_)
   rw [ram_cube_sum config hooks (bitsOf d) d _ _ _ _ ((), x.value.γp)
     fun _ accessor => accessor.elim0, read, protection]
   simp only [reads, zero_mul, Finset.sum_const_zero, add_zero, protectionCoefficient, constant]
 
-/-- **The output check's sum** is `Σ_k eq(τ, k) IoMask(k) (RamFinal~(k, p) + ValIo~(k, p))`. -/
+/-- **The output check's sum** is `Σ_k eq(τ, k) IoMask(k) (RamFinal(k, p) + ValIo(k, p))`. -/
 private theorem cubeSum_output (x : WithValue (ReadInput config) (ReadDraws config))
     (d : O.Data) :
     Hosted.cubeSum ((readBatch config bitsOf).summand x d .output) =
@@ -236,9 +239,10 @@ private theorem cubeSum_output (x : WithValue (ReadInput config) (ReadDraws conf
     simp only [portOutputResidual, portRamFinal, no_writes, Finset.sum_const_zero, add_zero]
     rfl
   refine ((ReadMember.window config .output).cubeSum_tableProduct _ fun z j hj one => ?_).trans
-    ((Finset.sum_congr rfl fun z _ => (memberValue_empty config (bitsOf d) d _ _ _ _ _
-      (fun f => f z) 2).symm).trans ((outputs_cube_sum config (emptyHooks config O) (bitsOf d) d
-        _ _ _ _ ((), x.value.γp)).trans (congrArg _ residual)))
+    ((Finset.sum_congr rfl fun z _ => (memberValue_empty config (bitsOf d) d x.claims.p
+      x.claims.r₃ x.value.τ x.value.γ x.value.γp (fun f => f z) 2).symm).trans
+        ((outputs_cube_sum config (emptyHooks config O) (bitsOf d) d _ _ _ _ ((), x.value.γp)).trans
+          (congrArg _ residual)))
   rw [ReadMember.mem_idle_output] at hj
   have zero : cycleZero z = 0 := ite_eq_right fun low => by
     have := low ⟨j.val - config.logKRam, by omega⟩
@@ -249,32 +253,30 @@ private theorem cubeSum_output (x : WithValue (ReadInput config) (ReadDraws conf
   change _ * cycleZero z * _ * _ = 0
   rw [zero, mul_zero, zero_mul, zero_mul]
 
-/-- **The batch's members satisfy `MemberFacts`.** Each member is the product of three
-multilinear extensions, so it has degree three in each variable. Its sum over its window's cube
-is its sum over all rounds, which `registers_cube_sum`, `ram_cube_sum` and `outputs_cube_sum` give
-at the empty port plan, and `ReadSumsHold` says exactly that the claims are these sums. Its value
-at the batch point is its term at the true openings, by `terminal_memberValue`. -/
-theorem readBatch_memberFacts : (readBatch config bitsOf).MemberFacts where
-  degree_le _ _ _ k := (MemberWindow.degreeOf_tableProduct_le _ _ k).trans (by simp [readBatch])
-  claim_of_pre x d pre m := by
-    cases m
-    · exact pre.registers.trans (cubeSum_registers config bitsOf x d).symm
-    · exact pre.ram.trans (cubeSum_ram config bitsOf x d).symm
-    · exact pre.output.symm.trans (cubeSum_output config bitsOf x d).symm
-  pre_of_claim x d h :=
-    ⟨(h .registers).trans (cubeSum_registers config bitsOf x d),
-      (h .ram).trans (cubeSum_ram config bitsOf x d),
-      ((h .output).trans (cubeSum_output config bitsOf x d)).symm⟩
-  honest_term x d r m _ _ := term_trueValues config bitsOf x d r m
-  honest_post _ _ _ _ _ := rfl
-  term_of_post x d r _ sent _ post m _ := by
-    rw [show sent = _ from post]
-    exact term_trueValues config bitsOf x d r m
-  residual_of_post _ _ _ _ _ _ _ _ h := nomatch h
+/-- **The members of `readBatch` satisfy `MemberFacts`.** No member defers, and true output
+claims say that the sent values are the true openings. Each member is the product of three
+multilinear extensions, so it has degree at most three in each variable. Its sum over its
+window's cube is its sum over all rounds, which `registers_cube_sum`, `ram_cube_sum` and
+`outputs_cube_sum` give at the empty port plan, and `ReadSumsHold` says exactly that the claims
+are these sums. At the batch point it is its term at the true openings, by
+`terminal_memberValue`. -/
+theorem readBatch_memberFacts : (readBatch config bitsOf).MemberFacts :=
+  .ofHonest _ rfl
+    (fun x d => ⟨fun pre m => by
+        cases m
+        exacts [pre.registers.trans (cubeSum_registers config bitsOf x d).symm,
+          pre.ram.trans (cubeSum_ram config bitsOf x d).symm,
+          pre.output.symm.trans (cubeSum_output config bitsOf x d).symm],
+      fun h => ⟨(h .registers).trans (cubeSum_registers config bitsOf x d),
+        (h .ram).trans (cubeSum_ram config bitsOf x d),
+        ((h .output).trans (cubeSum_output config bitsOf x d)).symm⟩⟩)
+    (fun _ _ _ _ _ _ => Iff.rfl)
+    (fun _ _ _ k => (MemberWindow.degreeOf_tableProduct_le _ _ k).trans (Fintype.card_fin 3).le)
+    (term_honest config bitsOf)
 
 end Members
 
-/-! ## The draw stage and the block -/
+/-! ## The draw and the stage -/
 
 section Block
 
@@ -335,9 +337,9 @@ private theorem readDraw_bound (x : InputStatement admitted) (bits : BitTable ad
     rw [SampleableType.prEvent_uniformSample_fst (fun γ => γ ⬝ᵥ reads = γ ⬝ᵥ values)]
     exact (prob_dot_eq reads values registers).trans small
 
-/-- **The draw stage is certified** with error `a / |F|`: true read claims give the claims after
-the draws at every draw, and from a false read claim the draw makes them true with probability at
-most `a / |F|` (`prob_dot_eq`, `prob_affine_zero`, `prob_mle_zero`). -/
+/-- **The draw of `(τ, γ, γ_p)` is certified** with error `a / |F|`: true input claims give the
+claims after the draws at every draw, and from false input claims the draw makes them true with
+probability at most `a / |F|` (`prob_dot_eq`, `prob_affine_zero`, `prob_mle_zero`). -/
 theorem readDraw_cert : (readDraw admitted bitsOf).Cert := by
   refine drawStage_cert (fun x d drawn h => ⟨?_, ?_, ?_⟩) fun x d bad =>
     readDraw_bound admitted x (bitsOf d) bad
@@ -347,37 +349,13 @@ theorem readDraw_cert : (readDraw admitted bitsOf).Cert := by
       (congrArg (_ + ·) (mul_eq_zero_of_right _ h.protectedWrites).symm)
   · exact (congrArg (mleAt drawn.τ) (funext h.outputs)).trans (cubeValue_const drawn.τ 0)
 
-/-- **The memory read block as a stage**, from the read claims `InputHolds` to the true openings.
-Each challenge is charged by the stage that draws it. -/
-def memoryReadStage : Stage O (InputStatement admitted) (OutputStatement admitted) where
-  spec := memoryReadSpec admitted bitsOf
-  script := memoryRead admitted bitsOf
-  Pre x d := InputHolds admitted x (bitsOf d)
-  Post y d := y.values =
-    trueValues (ReadConfig.native admitted) (bitsOf d) y.p y.γp y.aRam y.r₄
-  err := (readDraw admitted bitsOf).errThen
-    (readBatch (ReadConfig.native admitted) bitsOf).stage.errThenOutput
-  errBound := (readDraw admitted bitsOf).errBound +
-    (readBatch (ReadConfig.native admitted) bitsOf).errBound
-
-/-- **The memory read block is certified**: from true read claims every honest run accepts with
-the true openings, and from false read claims a run ends with true openings only through a bad
-draw `(τ, γ, γ_p)` or a bad challenge of the batch. -/
-theorem memoryRead_cert : (memoryReadStage admitted bitsOf).Cert := by
-  have draw := readDraw_cert admitted bitsOf
-  have batch := (readBatch (ReadConfig.native admitted) bitsOf).stage_cert
-    (readBatch_memberFacts (ReadConfig.native admitted) bitsOf)
-  refine Stage.Cert.of_inputs ?_ ?_ ?_ ?_
-  · exact fun x d => eval_bind_keeps (draw.keeps x d) fun _ =>
-      eval_bind_keeps (batch.keeps _ d) fun _ _ => rfl
-  · intro x d pre
-    refine draw.bindComplete pre fun drawn post => ?_
-    exact CompleteAt.bind (batch.completeAt post) fun _ _ reduced => completeAt_output reduced
-  · intro x d
-    refine draw.bindScope (frame := True) (fun h => h.1) fun drawn => ?_
-    exact (Checked.bind_of_accepts (batch.soundAt drawn d) fun _ _ =>
-      soundAt_output id).weaken (fun h => ⟨h, trivial⟩) fun _ _ h => h
-  · exact draw.sum_errThen_le batch.sum_errThenOutput_le
+/-- **`memory.read` is certified**, with total error `(4a + 3t + 1) / |F|`: from true input
+claims every honest run accepts with the true openings, and from false input claims a run ends
+with true openings only through a bad draw of `(τ, γ, γ_p)` or a bad challenge of the batch. -/
+theorem memoryRead_cert : (memoryReadStage admitted bitsOf).Cert :=
+  Stage.Cert.seq (input := id) (readDraw_cert admitted bitsOf)
+    ((readBatch (ReadConfig.native admitted) bitsOf).stage_cert
+      (readBatch_memberFacts (ReadConfig.native admitted) bitsOf)) fun _ _ => Iff.rfl
 
 end Block
 

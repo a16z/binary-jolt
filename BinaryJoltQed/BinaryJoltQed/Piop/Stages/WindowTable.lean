@@ -20,6 +20,8 @@ the member's point.
 
 ## Main statements
 
+* `MemberWindow.mem_idle_range`: a round is idle for a window of consecutive rounds exactly when
+  it comes before or after the window.
 * `MemberWindow.degreeOf_tableProduct_le`: each variable has degree at most the number of tables.
 * `MemberWindow.cubeSum_tableProduct`: if the product of the tables vanishes at every Boolean
   point with an idle coordinate `1`, the sum over the window's cube is the sum over the batch's.
@@ -52,6 +54,18 @@ in the window's variables, of the table `T_i` of the batch's cube read at the po
 def tableProduct {ι : Type} [Fintype ι] (T : ι → (Fin n → Fin 2) → F128) :
     MvPolynomial (Fin w.len) F128 :=
   ∏ i, MLE fun y => T i (w.pad y)
+
+/-- A round is idle for the window of `len` rounds from round `offset` exactly when it comes
+before the window or after it. -/
+theorem mem_idle_range {offset len : ℕ} {fits : offset + len ≤ n} {j : Fin n} :
+    j ∈ (range offset len fits).idle ↔ j.val < offset ∨ offset + len ≤ j.val := by
+  rw [mem_idle]
+  refine ⟨fun h => by_contra fun hj => h ⟨j.val - offset, by change _ < len; omega⟩
+    (Fin.ext (by change offset + (j.val - offset) = j.val; omega)), ?_⟩
+  rintro h k rfl
+  have : k.val < len := k.isLt
+  change offset + k.val < offset ∨ offset + len ≤ offset + k.val at h
+  omega
 
 /-- The padded point reads `y` on the window. -/
 theorem pad_coords (y : Fin w.len → Fin 2) (k : Fin w.len) : w.pad y (w.coords k) = y k :=
