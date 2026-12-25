@@ -61,7 +61,7 @@ open Verifier.Transcript (F128)
 
 /-- **A hosted claim is true on the data `d`.** Its target is the sum of its summand over the
 Boolean cube. The batch's Sum-check tests exactly this sum.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted` -/
 def HostedClaimHolds {O : OracleBundle} (c : HostedClaim O) (d : O.Data) : Prop :=
   c.target = Hosted.cubeSum (c.member.summand d)
 

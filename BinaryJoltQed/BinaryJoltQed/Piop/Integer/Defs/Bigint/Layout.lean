@@ -39,7 +39,7 @@ open Records (dyadicRanges isPowerOfTwo setBits maxLogBits)
 
 /-- **The widen bit of a class**: bit $6 + k$ for the class of number $k$. Rust numbers record
 types with the M classes from six and the Xbigint classes from nineteen.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:107` (`RecordType::id`) -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs:126-127` (`RecordType::id`) -/
 def CatalogueClass.widenBit (cls : CatalogueClass) : ℕ := 2 ^ (6 + cls.number)
 
 /-- **One rank span of a class**: the $2^h$ class ranks from `firstRank`, in the slots from
@@ -91,7 +91,7 @@ def placePieces : ℕ → List ClassPiece → List ClassPiece
 /-- **The rank spans of the capacities, unplaced**: for each class in catalogue order, the
 dyadic ranges of its capacity, widest first. Each entry is `(class, first rank, h)`.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`),
-`crates/binary-jolt-arith/src/family/capacity.rs:98` (`ranges`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs:103` (`ranges`) -/
 def classRanks (capacities : CatalogueClass → ℕ) : List (CatalogueClass × ℕ × ℕ) :=
   BitzVersion.xbigint.catalogue.flatMap fun cls =>
     (dyadicRanges (capacities cls)).map fun (first, log) => (cls, first, log)

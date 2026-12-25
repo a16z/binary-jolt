@@ -79,8 +79,8 @@ placement is `with_retained_layout`'s clone of the native layout, so its widths 
 `check_layout`. With M or Xbigint, or with a retained family, the M placement, the Xbigint
 placement or the retained search may select other chunk counts, and this statement says
 nothing.
-`crates/binary-jolt-verifier/src/statement.rs:281` (the retained families),
-`crates/binary-jolt-verifier/src/statement.rs:295` (`FamilyDescriptor::with_retained_layout`),
+`crates/binary-jolt-verifier/src/statement.rs:333` (the retained families),
+`crates/binary-jolt-verifier/src/statement.rs:342` (`FamilyDescriptor::with_retained_layout`),
 `crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem Shape.HeaderAdmitted.keepsNativeLayout {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     {s : Shape} (admitted : s.HeaderAdmitted mirrors)

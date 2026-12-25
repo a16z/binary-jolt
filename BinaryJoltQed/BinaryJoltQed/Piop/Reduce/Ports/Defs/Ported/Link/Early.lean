@@ -25,8 +25,10 @@ The prover sends them once per partition, as the partition's span in the bytecod
 (`members.rs::output_claims`).
 
 *Terminals.* Every member's terminal reads its output columns from that one vector
-(`members.rs::expected_final_claim`). So the first four members read the block of
-`GroupFlags`, the partition's fifth member. `GroupFlags` reads its own block.
+(`LinkCheck::terminal`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:290`). So the first four
+members read the block of `GroupFlags`, the partition's fifth member. `GroupFlags` reads its
+own block.
 
 *Order in the host.* The early members of all partitions come first in the host, partition by
 partition (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). So the members of
@@ -239,7 +241,8 @@ def termsShape (terms : List (EarlyTerm P.wire)) (outputCount : ℕ) : Hosted.Me
 reads output `o` at position `o` of the block of member `flagsIndex`, the partition's
 `GroupFlags` member.
 
-`link/members.rs::LinkCheck::expected_final_claim` -/
+`LinkCheck::terminal`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:290` -/
 def readingClaim (terms : List (EarlyTerm P.wire)) (target : F128) (flagsIndex : ℕ) :
     HostedClaim O where
   shape := P.termsShape terms 0

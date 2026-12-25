@@ -101,7 +101,7 @@ def Shape.frontAuxiliary (s : Shape) : Bool :=
 /-- **Whether some family has records for the cycle reduction.** The M family counts when its
 front plan exists. Every other family counts when the header lists one of its record types.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer` -/
 def Shape.familyRecords (s : Shape) : Bool :=
   s.mPlan.isSome ||
     [.gfMultiply, .carrylessMultiply, .keccak, .bigint, .straddleLoad, .straddleStore].any
@@ -132,7 +132,7 @@ requires. Then a listed record type is an occupied family, as in Rust.
 `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new`,
 `crates/binary-jolt-verifier/src/statement/ports.rs::FamilyDescriptor::key_port_plan`,
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::ports_present`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer` -/
 def Shape.derivedFacts (s : Shape) : DerivedFacts where
   xbigintArithmetic := s.configuration.xbigint && s.plan.isSome
   sharedTicks := familyOccupied s .keccak && decide (0 < s.frontLayers)

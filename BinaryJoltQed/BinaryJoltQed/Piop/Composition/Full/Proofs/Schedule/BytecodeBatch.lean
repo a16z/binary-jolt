@@ -192,7 +192,7 @@ theorem toHostedOutput_claims (w : host.Output) :
 /-- **The scheduled batch's output claims split off the record member's reads.** The rest is the
 native claims, the other members' claims and the residual claim. This is the premise `hSplit`
 of the binary segment theorems.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values` -/
 theorem recordReadsSplit :
     batch.RecordReadsSplit S.toHostedOutput.Rest sigma lambdas draws S.toHostedOutput.point
       S.toHostedOutput.values :=

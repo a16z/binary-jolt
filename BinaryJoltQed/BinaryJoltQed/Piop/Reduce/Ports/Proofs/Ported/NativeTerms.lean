@@ -40,7 +40,7 @@ open General
 /-- **The native terms of the bytecode host agree.** At every native point and oracle datum,
 each native claim's term is its summand.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 theorem bytecode_nativeTermsAgree {admitted : Verifier.Admitted} {bundle : OracleBundle}
     (trace : bundle.Data → BitTable admitted) (native : NativeConfiguration admitted)
     (occupancy : Occupancy) (points : Points admitted)

@@ -14,7 +14,7 @@ commitment and the member's check.
 ## Rust's order
 
 1. The router's cycle stage draws the record point $r_{\rm link}$ in its link phase
-   (`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:186-206`, `draw_flag`).
+   (`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:187-207`, `draw_flag`).
 2. The cycle batch of the same stage then binds the cycle point $r_3$
    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:40`,
    `cycles.output.r_3()`).
@@ -221,7 +221,7 @@ Why each premise is there:
   vanishing extension (`Memory.Read.prob_mle_zero`).
 * `branches`: the rest of the run, which must test the cancellation.
 
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:186` (`draw_flag`, `r_link`) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:203-205` (`draw_flag`, `r_link`) -/
 theorem cornerMirrorLink_checked {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] (m : ℕ)
     {k : (Fin m → F128) → Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}

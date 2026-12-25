@@ -87,7 +87,7 @@ def Shape.mTable (s : Shape) : MTable :=
 
 /-- **The number of M claims of the cycle reduction**: the pointer mirrors, the count and the
 advice claims of a reserved table, and zero otherwise.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer` -/
 def Shape.mFamilyClaims (s : Shape) : ℕ :=
   match s.core.placement.integer, s.core.bitzPlan with
   | some reservation, some plan =>

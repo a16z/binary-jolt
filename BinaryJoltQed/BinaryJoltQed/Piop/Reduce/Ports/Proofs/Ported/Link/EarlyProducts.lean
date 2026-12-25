@@ -98,7 +98,8 @@ Register the products `terms` from the column list `columns`, as Rust does. Read
 value into the resulting list. Then the positional products sum to `termsValue`, which reads the
 named columns. This holds for any starting list, so for every early member.
 
-`link/members.rs::LinkCheck::expected_final_claim` -/
+`LinkCheck::terminal`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:290` -/
 theorem positionalValue_registerTerms (P : EarlyPartition O) (columns : List (EarlyColumn P.wire))
     (terms : List (EarlyTerm P.wire)) (read : Fin P.wire → F128)
     (point : Fin P.recordBits → F128) :

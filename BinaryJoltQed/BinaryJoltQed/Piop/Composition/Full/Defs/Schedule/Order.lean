@@ -230,7 +230,7 @@ def anyCrossing : Condition :=
   (`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::claim`).
 * `ports`: the RAM port families of Keccak, Xbigint and the crossings, in key order.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted` -/
 inductive Contributor
   /-- The sparse prologue of the integer front. -/
   | sparsePrologue

@@ -212,7 +212,7 @@ committed table, and `pre` implies `post` at the same value (the stage merges no
 the stage completes with error zero: the honest run accepts
 (`Openings.configured_opening_complete`) and keeps the table
 (`Openings.configured_opening_preserves_oracles`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream` -/
 theorem columnOpening_completesUpTo
     (deferred : Reduce.Cycles.familyDeferred (red.view s) (red.shape s) = true)
     (agrees : h.openingAccess.Agrees) {pre post : I → (committedBundle s).Data → σ → Prop}

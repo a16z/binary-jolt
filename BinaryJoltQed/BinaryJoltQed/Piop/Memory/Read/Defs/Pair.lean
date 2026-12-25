@@ -192,7 +192,7 @@ three. The five register address rounds and the $t$ cycle rounds have degree fou
 largest degree among the members active in a round. The registers member, of degree four, is
 active only in its last $5 + t$ rounds.
 `crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::RegistersReadCheckingSymbolic`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream` -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::merge_widths` -/
 def pairDegreeSchedule (addressBits cycleBits : ℕ) : Fin (addressBits + cycleBits) → ℕ :=
   fun round => if round.val < addressBits - 5 then 3 else 4
 

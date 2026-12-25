@@ -76,7 +76,8 @@ Why the premise is there: `block` says the block at `flagsIndex` is the honest b
 partition's `GroupFlags` member. Both members have the record bits as window, so they share
 their point.
 
-`link/members.rs::LinkCheck::expected_final_claim` -/
+`LinkCheck::terminal`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:290` -/
 theorem readingClaim_termAgrees (terms : List (EarlyTerm P.wire)) (target : F128)
     (flagsIndex : ℕ) (data : O.Data) {n : ℕ} (point : Fin n → F128) (nativeValues : List F128)
     (blocks : List (List F128))
