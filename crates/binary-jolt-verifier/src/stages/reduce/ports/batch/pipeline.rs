@@ -9,6 +9,7 @@ use super::late::{late_links, LateInputs, LateLink};
 use super::members::{FamilyBound, VirtualView};
 use crate::bitz::bridge::ports::{PortPrefix, PortView, PortWeights};
 use crate::commitment::BitsCommitmentScheme;
+use crate::domain::clear_ref;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{StreamPhases, VectorChallenges};
 use crate::proof::stream::ProofChannel;
@@ -178,11 +179,17 @@ pub fn prepare_ports<S: BitsCommitmentScheme, T: FieldTranscript<F128>, R>(
 /// Draws the port parameters in the Bytecode prologue, then runs batch
 /// `memory.bytecode` with the family checks, whose endpoint fields follow all
 /// other members' outputs, once per occupied family.
-pub(crate) fn prepare_ports_stream<'wire, S: BitsCommitmentScheme, T: FieldTranscript<F128>, R>(
+pub(crate) fn prepare_ports_stream<
+    'wire,
+    S: BitsCommitmentScheme,
+    T: FieldTranscript<F128>,
+    V: 'static,
+    R,
+>(
     checked: &CheckedInputs<'_, S>,
-    memory: (&ReadOutput, &ValueOutput),
+    (read, value): (&ReadOutput<V>, &ValueOutput<V>),
     prefix: Option<&PortPrefix<'_>>,
-    (r_bit, late, router): (&[F128], LateInputs<'_>, Option<&RouterOutput>),
+    (r_bit, late, router): (&[F128], LateInputs<'_, V>, Option<&RouterOutput<V>>),
     channel: &mut ProofChannel<'wire, T>,
     phases: &mut StreamPhases,
     run: impl FnOnce(&mut ProofChannel<'wire, T>, &[Held<'_>]) -> Result<R, BinaryJoltVerifierError>,
@@ -191,6 +198,15 @@ pub(crate) fn prepare_ports_stream<'wire, S: BitsCommitmentScheme, T: FieldTrans
     if ports.is_empty() {
         return Ok((run(channel, &[])?, None));
     }
+    const PORTS: &str = "port reductions";
+    let memory = (clear_ref(read, PORTS)?, clear_ref(value, PORTS)?);
+    let router = router.map(|router| clear_ref(router, PORTS)).transpose()?;
+    let late = LateInputs {
+        values: clear_ref(late.values, PORTS)?,
+        draws: late.draws,
+        r_3: late.r_3,
+        keccak_addresses: late.keccak_addresses,
+    };
     let PortBatchInputs {
         fields,
         mut points,

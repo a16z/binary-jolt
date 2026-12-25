@@ -98,15 +98,31 @@ pub fn transform_span(coefficients: usize) -> Option<usize> {
 /// Whether the sampled flat indices `t < N = l·K + carry` fit the sample
 /// evaluator's 33 variables.
 pub fn prefix_fits(k: usize, c: usize, carry: usize) -> bool {
+    sampled_prefix(k, c, carry).is_some()
+}
+
+/// `N = l·K + carry` of a level whose samples weigh the flat coefficients
+/// `t < N`, at most `2^33`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SamplePrefix(u64);
+
+impl SamplePrefix {
+    /// `N`.
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// `N = l·K + carry` when it fits the sample evaluator's 33 variables.
+fn sampled_prefix(k: usize, c: usize, carry: usize) -> Option<SamplePrefix> {
     let sampled = k
         .checked_add(c)
         .and_then(|bits| u32::try_from(bits).ok())
-        .and_then(|bits| 1u64.checked_shl(bits));
-    let carry = u64::try_from(carry).ok();
+        .and_then(|bits| 1u64.checked_shl(bits))?;
     sampled
-        .zip(carry)
-        .and_then(|(sampled, carry)| sampled.checked_add(carry))
-        .is_some_and(|prefix| prefix <= 1 << 33)
+        .checked_add(u64::try_from(carry).ok()?)
+        .filter(|&prefix| prefix <= 1 << 33)
+        .map(SamplePrefix)
 }
 
 /// One private level's code: `l = 2^k` lanes of `D` coefficients each, of
@@ -116,6 +132,7 @@ pub fn prefix_fits(k: usize, c: usize, carry: usize) -> bool {
 pub struct LaneDimensions {
     message: usize,
     carry: usize,
+    prefix: SamplePrefix,
     coefficients: usize,
     span_log: usize,
 }
@@ -167,11 +184,11 @@ impl LaneDimensions {
             && u64::from(q) < n
             && d <= 32
             && u64::try_from(coefficients).is_ok_and(|len| len.saturating_add(k as u64) < n)
-            && coefficients.is_multiple_of(k.next_power_of_two())
-            && prefix_fits(k, c, carry);
+            && coefficients.is_multiple_of(k.next_power_of_two());
         fits.then_some(Self {
             message: 1usize.checked_shl(u32::try_from(c).ok()?)?,
             carry,
+            prefix: sampled_prefix(k, c, carry)?,
             coefficients,
             span_log: transform_span(coefficients)?.ilog2() as usize,
         })
@@ -181,6 +198,11 @@ impl LaneDimensions {
     /// previous level's `E`.
     pub fn carry(&self) -> usize {
         self.carry
+    }
+
+    /// `N = l·K + carry`: the flat coefficients the level's samples weigh.
+    pub fn prefix(&self) -> SamplePrefix {
+        self.prefix
     }
 
     /// `D`.

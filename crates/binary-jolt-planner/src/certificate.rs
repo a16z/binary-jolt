@@ -14,10 +14,11 @@ use thiserror::Error;
 use binary_jolt_verifier::whir::params::LevelKind;
 
 use crate::bounds::{affine_mca_at, johnson};
+use crate::candidates::Candidates;
 use crate::compose::{execution_rows, leaf_hiding, public_floor, public_front_ends};
 use crate::emit::{Manifest, ManifestError, RecordedRow};
 use crate::exact::Dyadic;
-use crate::geometry::level0_layout;
+use crate::geometry::{level0_layout, LEAF_WIDTH_MAX};
 use crate::levels::{final_degree, level_body, Body, Level};
 use crate::phases::{
     closing_bits, entry_phases, fold_phase_errors, positions_error, COMMIT_SAMPLE_ERROR_BITS,
@@ -200,10 +201,14 @@ pub fn verify_row(recorded: &RecordedRow) -> Result<Row, CertificateError> {
     check.ensure(levels.iter().map(|v| v.k).sum::<u32>() + res == mu, || {
         "lane total".into()
     })?;
-    // A private root may take any legal width; its rate is checked by `certify_private`.
+    // A private root may take any width up to the leaf cap; `certify_recorded` checks its rate.
     let layout = level0_layout(mu, r0);
     check.ensure(
-        private || (levels[0].k, levels[0].c, levels[0].d) == layout,
+        if private {
+            levels[0].k <= LEAF_WIDTH_MAX
+        } else {
+            (levels[0].k, levels[0].c, levels[0].d) == layout
+        },
         || "level-0 layout".into(),
     )?;
     check.ensure(recorded.closing_g == closing_bits(res), || {
@@ -229,7 +234,7 @@ pub fn verify_row(recorded: &RecordedRow) -> Result<Row, CertificateError> {
             || format!("grinding cap exceeded at level {i}"),
         )?;
         let previous_q = i.checked_sub(1).map(|p| bodies[p].level.q);
-        let (entry, _) = entry_phases(&v.level, i, previous_q, role);
+        let (entry, _) = entry_phases(&v.level, i, previous_q, recorded.id);
         for p in entry {
             check.ensure(p.bits <= caps.site && p.within_target(), || {
                 format!("entry phase {} of level {i}", p.site)
@@ -269,18 +274,22 @@ pub struct PrivateBounds {
     pub hiding_bits: u64,
 }
 
-/// Certifies a searched private row as the candidate at logical size `t` with `carry`
-/// fields at level 0: its identity, carry, rate and shrink `(1, 2)`, its decisions
-/// replayed through [`verify_row`], its composition with every clear public front end to
-/// the book's floor, and its unopened-leaf term at `t_S = 2^128` Merkle queries within
-/// `2^-128`. That term belongs to the per-query hiding account `Adv(Q) <= Q / 2^128`,
-/// and this ceiling is stricter than the per-query target needs. The root and duplex
-/// terms join it when the full account is certified (milestone M8).
-pub fn certify_private(row: &Row, t: u32, carry: u64) -> Result<PrivateBounds, CertificateError> {
-    let id = RowId::Private { t, carry };
-    let check = Checker { row: id };
-    check.ensure(row.id == id, || format!("row {} is not {id}", row.id))?;
-    let levels: Vec<Level> = row.levels.iter().map(|body| body.level.clone()).collect();
+/// Certifies a recorded private row: its identity, its level-0 carry, rate and shrink
+/// `(1, 2)`, its decisions replayed through [`verify_row`], its composition with every
+/// clear public front end to the book's floor, and its unopened-leaf term at
+/// `t_S = 2^128` Merkle queries within `2^-128`. That term belongs to the per-query
+/// hiding account `Adv(Q) <= Q / 2^128`, and this ceiling is stricter than the per-query
+/// target needs. The root and duplex terms join it when the full account is certified
+/// (milestone M8).
+fn certify_recorded(recorded: &RecordedRow) -> Result<(Row, PrivateBounds), CertificateError> {
+    let RowId::Private { t, carry } = recorded.id else {
+        return Err(CertificateError {
+            row: recorded.id,
+            what: "not a private row".into(),
+        });
+    };
+    let check = Checker { row: recorded.id };
+    let levels = &recorded.levels;
     check.ensure(
         levels
             .first()
@@ -288,20 +297,8 @@ pub fn certify_private(row: &Row, t: u32, carry: u64) -> Result<PrivateBounds, C
             .is_some_and(|lanes| lanes.carry == carry),
         || "level-0 carry".into(),
     )?;
-    check_rates(&check, id, &levels)?;
-    let (bytes, (seconds_num, seconds_den)) = (row.bytes.fraction(), row.seconds.fraction());
-    let recorded = RecordedRow {
-        id: row.id,
-        mu: row.mu(),
-        role: row.role(),
-        levels,
-        closing_g: row.closing_g.clone(),
-        bytes,
-        seconds: (seconds_num.into(), seconds_den.into()),
-        model_picoseconds: row.ps,
-        commit_sample_bytes: row.commit_sample_bytes,
-    };
-    let row = verify_row(&recorded)?;
+    check_rates(&check, recorded.id, levels)?;
+    let row = verify_row(recorded)?;
     let (holds, kappa_milli) = public_floor(&row, &public_front_ends(t));
     check.ensure(holds, || {
         format!("public kappa_avg {kappa_milli} / 1000 below the floor")
@@ -310,15 +307,20 @@ pub fn certify_private(row: &Row, t: u32, carry: u64) -> Result<PrivateBounds, C
     let leaves = check.require(leaf_hiding(&row).filter(|x| *x <= ceiling), || {
         "a clear level or an unopened-leaf term above 2^-256".into()
     })?;
-    Ok(PrivateBounds {
-        kappa_milli,
-        hiding_bits: leaves.exp() - (leaves.num() - 1_u8).bits(),
-    })
+    let hiding_bits = leaves.exp() - (leaves.num() - 1_u8).bits();
+    Ok((
+        row,
+        PrivateBounds {
+            kappa_milli,
+            hiding_bits,
+        },
+    ))
 }
 
 /// Certified rows of a manifest, in manifest order. Only [`check`] builds one, so it
 /// holds exactly one row per id of [`jobs`].
 pub struct Certified {
+    candidates: Candidates,
     traces: Vec<Row>,
     statics: Vec<Row>,
     snapshots: Vec<Row>,
@@ -328,6 +330,11 @@ pub struct Certified {
 }
 
 impl Certified {
+    /// The candidates of the certified manifest.
+    pub fn candidates(&self) -> &Candidates {
+        &self.candidates
+    }
+
     /// The least `floor(1000 kappa_avg)` of the public program over every row.
     pub fn public_kappa_milli(&self) -> u64 {
         self.public_kappa_milli
@@ -354,6 +361,28 @@ impl Certified {
     /// Speculative BitZ prices, without runtime schedule identities.
     pub fn auxiliary_pricing(&self) -> &[Row] {
         &self.auxiliary_pricing
+    }
+}
+
+/// Certified rows of a zero-knowledge manifest with their soundness and hiding account, in
+/// manifest order. Only [`check_zk`] builds one, so it holds exactly one row per id of
+/// [`jobs`] and no clear grid.
+pub struct CertifiedZk {
+    rows: Vec<(Row, PrivateBounds)>,
+}
+
+impl CertifiedZk {
+    pub fn rows(&self) -> &[(Row, PrivateBounds)] {
+        &self.rows
+    }
+
+    /// The least `floor(1000 kappa_avg)` of the public program over every row.
+    pub fn public_kappa_milli(&self) -> u64 {
+        self.rows
+            .iter()
+            .map(|(_, bounds)| bounds.kappa_milli)
+            .min()
+            .unwrap_or(u64::MAX)
     }
 }
 
@@ -434,10 +463,16 @@ pub(crate) fn check_snapshot(manifest: &Manifest, s: u32) -> Result<Row, Certifi
     Ok(row)
 }
 
-/// Certifies every row of a manifest (`check` of the ledger). The manifest must hold
-/// exactly one row per id of [`jobs`].
+/// Certifies every row of a clear manifest (`check` of the ledger). The manifest must hold
+/// exactly one row per id of [`jobs`] for its candidates; a zero-knowledge manifest is
+/// refused (see [`check_zk`]).
 pub fn check(manifest: &Manifest) -> Result<Certified, ManifestError> {
-    let ids = jobs();
+    if manifest.candidates.zk_set().is_some() {
+        return Err(ManifestError::new(
+            "a zero-knowledge manifest; certify it with `check_zk`",
+        ));
+    }
+    let ids = jobs(&manifest.candidates);
     let recorded = manifest.traces.len()
         + manifest.statics.len()
         + manifest.snapshots.len()
@@ -484,6 +519,7 @@ pub fn check(manifest: &Manifest) -> Result<Certified, ManifestError> {
         .collect::<Result<Vec<u64>, CertificateError>>()
         .map_err(error)?;
     let mut certified = Certified {
+        candidates: manifest.candidates.clone(),
         traces: Vec::new(),
         statics: Vec::new(),
         snapshots: Vec::new(),
@@ -503,6 +539,32 @@ pub fn check(manifest: &Manifest) -> Result<Certified, ManifestError> {
     Ok(certified)
 }
 
+/// Certifies every row of a zero-knowledge manifest through [`certify_recorded`]. The
+/// manifest must hold exactly one private row per id of [`jobs`]; a clear manifest is
+/// refused (see [`check`]).
+pub fn check_zk(manifest: &Manifest) -> Result<CertifiedZk, ManifestError> {
+    if manifest.candidates.zk_set().is_none() {
+        return Err(ManifestError::new(
+            "a clear manifest; certify it with `check`",
+        ));
+    }
+    let ids = jobs(&manifest.candidates);
+    if manifest.private.len() != ids.len() {
+        return Err(ManifestError::new(format!(
+            "{} rows, expected {}",
+            manifest.private.len(),
+            ids.len()
+        )));
+    }
+    let rows = ids
+        .par_iter()
+        .with_max_len(1)
+        .map(|&id| find(&manifest.private, id).and_then(certify_recorded))
+        .collect::<Result<Vec<_>, CertificateError>>()
+        .map_err(|e| ManifestError::new(e.to_string()))?;
+    Ok(CertifiedZk { rows })
+}
+
 #[cfg(test)]
 #[expect(clippy::unwrap_used)]
 mod tests {
@@ -510,7 +572,7 @@ mod tests {
 
     use super::*;
     use crate::emit::{parse_manifest, parse_row};
-    use crate::search::{has_row, parameter_sets};
+    use crate::search::has_row;
     use binary_jolt_verifier::whir::params::SetRole;
 
     /// The `s = 12` snapshot as one exact level that opens every position: a priced,
@@ -520,11 +582,15 @@ mod tests {
 
     #[test]
     fn exact_snapshot_at_s12_is_rejected() {
-        let row = parse_row(&serde_json::from_str::<Value>(EXACT_S12).unwrap(), &[]).unwrap();
+        let row = parse_row(
+            &serde_json::from_str::<Value>(EXACT_S12).unwrap(),
+            &Candidates::legacy(),
+        )
+        .unwrap();
         assert!(verify_row(&row).is_ok());
         let mut manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         assert!(check_snapshot(&manifest, 12).is_ok());
@@ -545,11 +611,11 @@ mod tests {
     fn auxiliary_rows_meet_the_soundness_target() {
         let manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         let mut rows = Vec::new();
-        for set in parameter_sets() {
+        for &set in Candidates::legacy().sets() {
             if set.role() != SetRole::Auxiliary {
                 continue;
             }
@@ -587,7 +653,7 @@ mod tests {
     fn check_rejects_a_level_without_a_final_message() {
         let mut manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         let row = manifest
@@ -607,7 +673,7 @@ mod tests {
     fn native_floor_rows_are_admitted_executions() {
         let manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         let set = manifest

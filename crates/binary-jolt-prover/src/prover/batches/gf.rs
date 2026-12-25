@@ -18,6 +18,7 @@ use binary_jolt_verifier::stages::{
 };
 use binary_jolt_verifier::verifier::bigint::merge_columns;
 use jolt_field::F128;
+use jolt_transcript::ClearDomain;
 
 pub(crate) fn register<T: PreparedTranscript>(
     checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
@@ -25,6 +26,7 @@ pub(crate) fn register<T: PreparedTranscript>(
     (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Wire),
 ) -> Result<ProductRun, BinaryJoltProverError> {
     let registered = RegisteredProduct::register(
+        &ClearDomain,
         checked.records().map_err(BinaryJoltVerifierError::from)?,
         &endpoint,
         (
@@ -64,16 +66,18 @@ pub(crate) fn coverage(
         wire.fields("binary.coverage", &sent);
         residual = Some(
             RegisteredProduct::residual(
+                &ClearDomain,
                 residual.as_ref().unwrap_or(values),
-                (run.coverage, &sent),
+                (&run.coverage, &sent),
                 transcript,
             )
             .map_err(BinaryJoltVerifierError::from)?,
         );
         columns = merge_columns(
+            &ClearDomain,
             columns,
             run.read_plan
-                .column_claim(&run.reads, &run.r_bit, transcript)
+                .column_claim(&ClearDomain, &run.reads, &run.r_bit, transcript)
                 .map_err(BinaryJoltVerifierError::from)?,
         );
     }
@@ -89,12 +93,13 @@ pub(crate) fn prepare<T: PreparedTranscript>(
     (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Wire),
 ) -> Result<(ProductClaims, Box<dyn HostedProver>), BinaryJoltProverError> {
     let claims = run.registered.prepare(
+        &mut ClearDomain,
         checked.families(),
         checked.records().map_err(BinaryJoltVerifierError::from)?,
         (
             &run.weights,
-            run.coverage,
-            value.claims.registers_val_evaluation.inc_hi,
+            &run.coverage,
+            value.claims.registers_val_evaluation.inc_hi.as_ref(),
         ),
         (&run.r_bit, r_3, value.r_5()),
         (

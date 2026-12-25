@@ -495,7 +495,7 @@ from source. Recompute the ZK geometry separately under S5. `N × w` means
 | Slot prefix rounds | Send 6 × 2 | Same |
 | Native exit, memory, increment | Send 3 × 1 | Same |
 | Tail rounds | Send 11 × 2 | Same |
-| Final folds, then their cycle aliases | Send 5 × 1, then Skip 5 × 1 | Same |
+| Final folds, then their cycle aliases | Send 1 × 5, then Skip 1 × 5 | Same |
 
 In the offset replay only, evaluate the slot expression on test-decoded
 outer values as in
@@ -570,7 +570,9 @@ Keep existing binary phase and round grind sites, including shared rounds
 once. For the new S2 events put a difficulty entry before `ρ`, before a
 nonempty `τ` vector, before `ε` and before each residual round draw, after
 binding the corresponding inputs. No other S2 event adds a site. Each
-admitted schedule supplies the difficulty at every site. Apply
+admitted schedule supplies the difficulty at every site, with one difficulty
+for all residual round draws because every round message has degree `d`, and
+the residual proof carries one nonce per positive site in event order. Apply
 [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
 at each site. At positive difficulty require the prover, simulator and every
 accelerator to return the same least passing nonce or abort on exhaustion.

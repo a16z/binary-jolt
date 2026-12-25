@@ -22,7 +22,7 @@ pub use backend::{
 pub use backend::{IntegerRun, SharedBitzAdapter, SharedBitzSource};
 pub mod bigint;
 pub(crate) mod execution;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-utils"))]
 use admission::admit;
 use admission::AdmittedFamily;
 pub use admission::{admit_resident_statement, ResidentAdmissionSpec, WitnessAdmission};
@@ -610,6 +610,32 @@ pub fn prove_observed<S: BitsCommitmentDriver>(
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         observe,
+    )
+    .map(|(proof, _)| proof)
+}
+
+/// Proves on the CPU with every sent element passed through `sends`, which
+/// returns what the proof writes and the transcript binds.
+#[cfg(any(test, feature = "test-utils"))]
+pub fn prove_with_sends<S: BitsCommitmentProver, E: Sends<F128>>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
+    backend: &BinaryJoltBackend,
+    sends: &mut E,
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    let (checked, log_K_ram, trace, family) = admit(preprocessing, statement, witness)?;
+    prove_typed::<S, BinaryJoltTranscript, u64, E>(
+        preprocessing,
+        checked,
+        log_K_ram,
+        trace,
+        family,
+        backend,
+        (&SinkBackend::default(), sends),
+        &preprocessing.registered_parameters()?,
+        SourcePreparation::Cpu,
+        |_| {},
     )
     .map(|(proof, _)| proof)
 }

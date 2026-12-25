@@ -318,7 +318,7 @@ impl Key {
         )
         .unwrap();
         let draws =
-            bytecode::verify::draw_host_challenges(checked, &inputs, &mut channel.transcript);
+            bytecode::verify::draw_host_challenges(checked, &inputs.batch, &mut channel.transcript);
         let _ = bytecode::verify::verify(
             checked,
             inputs.view(),

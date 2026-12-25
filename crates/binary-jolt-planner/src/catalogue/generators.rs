@@ -6,7 +6,7 @@ use std::io::{self, Result as IoResult};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::{check, johnson_tables, parameter_sets, parse_manifest, JOHNSON_COMMAND};
+use crate::{check, johnson_tables, parse_manifest, Candidates, JOHNSON_COMMAND};
 use binary_jolt_verifier::public::routes::lane_routes_fresh;
 
 use super::stage::{Mode, Outcome};
@@ -40,7 +40,7 @@ pub fn whir(root: &Path, mode: Mode) -> Result<Generated, CatalogueError> {
     let text = fs::read_to_string(root.join(WHIR_MANIFEST))
         .map_err(|error| generator(owner, format!("{WHIR_MANIFEST}: {error}")))?;
     let manifest =
-        parse_manifest(&text, &parameter_sets()).map_err(|error| generator(owner, error))?;
+        parse_manifest(&text, &Candidates::legacy()).map_err(|error| generator(owner, error))?;
     let certified = check(&manifest).map_err(|error| generator(owner, error))?;
     let tables = johnson_tables(&certified).map_err(|error| generator(owner, error))?;
     let mut assets = vec![WHIR_MANIFEST.to_owned()];

@@ -4,18 +4,20 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use binary_jolt_arith::LOG_T_MAX;
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
 use binary_jolt_verifier::whir::params::LevelKind;
-use binary_jolt_verifier::whir::params::{ParameterSet, SetRole, MAX_DOMAIN_VARIABLES};
+use binary_jolt_verifier::whir::params::{ParameterSet, MAX_DOMAIN_VARIABLES};
 use num::bigint::BigUint;
 use num::One;
 use rayon::prelude::*;
 use std::ops::RangeInclusive;
 use thiserror::Error;
 
+use crate::candidates::Candidates;
 use crate::cost::{Wire, MAX_BITS, STATIC_ROW_EXPONENTS, TRACE_EXPONENTS};
 use crate::exact::{Bytes, Dyadic};
-use crate::geometry::{level0_layout, successors, Shape};
+use crate::geometry::{level0_layout, successors, Shape, LEAF_WIDTH_MAX};
 use crate::levels::{level_options, Body, Kinds};
 use crate::phases::{
     entry_cost, entry_phases, fixed_part, Phase, Site, COMMIT_SAMPLE_ERROR_BITS,
@@ -126,7 +128,7 @@ impl Search {
         let previous = prefix.iter().map(|((q, _), p)| (Some(*q), p.clone()));
         let first_entry = first.then(|| (None, Prefix::default()));
         for (q, p) in first_entry.into_iter().chain(previous) {
-            let (phases, samples) = entry_phases(&body.level, index, q, self.id.role());
+            let (phases, samples) = entry_phases(&body.level, index, q, self.id);
             if first && self.id.role() == Role::Snapshot {
                 let ceiling = Dyadic::new(BigUint::one(), COMMIT_SAMPLE_ERROR_BITS);
                 if phases
@@ -327,17 +329,16 @@ pub fn search_row(id: RowId, max_bits: u32) -> Option<Row> {
 }
 
 /// The smallest private (zero-knowledge) trace row at logical size `t` with `carry` fields
-/// after the trace at level 0, over the legal root widths `3 <= k_0 <= 8` in `widths`, the
+/// after the trace at level 0, over every root width `3 <= k_0 <= LEAF_WIDTH_MAX`, the
 /// geometry and the agreement grid of the first trace set's rate and shrink: every level
 /// folds at least three variables, samples fewer positions than it has leaves and sizes
 /// its lanes from its queries. Ties in bytes and bits go to the lexicographically least
 /// fields.
-pub fn search_private_row(t: u32, carry: u64, widths: RangeInclusive<u32>) -> Option<Row> {
+pub fn search_private_row(t: u32, carry: u64) -> Option<Row> {
     let id = RowId::Private { t, carry };
     let (r0, step) = rates(id);
     let mu = id.mu();
-    let roots: Vec<Shape> = (3..=8.min(mu - 1))
-        .filter(|k| widths.contains(k))
+    let roots: Vec<Shape> = (3..=LEAF_WIDTH_MAX.min(mu - 1))
         .map(|k| (k, mu - k, mu - k + r0))
         .filter(|&(_, _, d)| d as usize <= MAX_DOMAIN_VARIABLES)
         .collect();
@@ -375,22 +376,6 @@ fn finish(id: RowId, max_bits: u32, (score, path): (Score, Path)) -> Option<Row>
     Some(row)
 }
 
-/// Every parameter set, trace and auxiliary, in id order.
-pub fn parameter_sets() -> Vec<ParameterSet> {
-    (1..=u8::MAX)
-        .filter_map(|id| ParameterSet::new(id).ok())
-        .collect()
-}
-
-/// The [`SetRole::Trace`] sets in id order: the configured sets, sources and join tails of
-/// the committed selection. The auxiliary sets take no part in it.
-pub fn trace_parameter_sets() -> Vec<ParameterSet> {
-    parameter_sets()
-        .into_iter()
-        .filter(|set| set.role() == SetRole::Trace)
-        .collect()
-}
-
 /// Whether `set` has a trace-role row at `t`: its level-0 domain fits
 /// [`MAX_DOMAIN_VARIABLES`]. Every trace set has a row at every `t`.
 pub fn has_row(t: u32, set: ParameterSet) -> bool {
@@ -398,12 +383,27 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
     d as usize <= MAX_DOMAIN_VARIABLES
 }
 
-/// Every row of the manifest, in manifest order: trace-role rows by (t, set), statics by
-/// `b_s`, snapshots by `s`.
-pub fn jobs() -> Vec<RowId> {
+/// The fields a native private trace carries at level 0: its `363 + 18 log T` public pads,
+/// the 70 residual cells and the 129-field bridge.
+pub(crate) fn ordinary_carry(t: u32) -> u64 {
+    562 + 18 * u64::from(t)
+}
+
+/// Every row of the manifest of `candidates`, in manifest order: trace-role rows by
+/// (t, set), statics by `b_s`, snapshots by `s`; or, for the zero-knowledge list, one
+/// private trace row per `log T` at its ordinary carry.
+pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
+    if candidates.zk_set().is_some() {
+        return (1..=u32::from(LOG_T_MAX))
+            .map(|t| RowId::Private {
+                t,
+                carry: ordinary_carry(t),
+            })
+            .collect();
+    }
     let mut out = Vec::new();
     for t in TRACE_EXPONENTS {
-        for set in parameter_sets() {
+        for &set in candidates.sets() {
             if has_row(t, set) {
                 out.push(RowId::Trace { t, set });
             }
@@ -423,8 +423,11 @@ pub struct NoSchedule(pub RowId);
 
 /// Searches the current rayon pool, largest jobs first, and returns the rows
 /// in manifest order. `progress` sees each finished job.
-pub fn generate(progress: impl Fn(RowId) + Sync) -> Result<Vec<Row>, NoSchedule> {
-    let ids = jobs();
+pub fn generate(
+    candidates: &Candidates,
+    progress: impl Fn(RowId) + Sync,
+) -> Result<Vec<Row>, NoSchedule> {
+    let ids = jobs(candidates);
     let weight = |id: RowId| match id {
         RowId::Trace { t, .. } | RowId::AuxiliaryPricing { t, .. } | RowId::Private { t, .. } => t,
         RowId::Static { b_s } => b_s + 2,
@@ -437,7 +440,11 @@ pub fn generate(progress: impl Fn(RowId) + Sync) -> Result<Vec<Row>, NoSchedule>
         .with_max_len(1)
         .map(|&i| {
             let id = ids[i];
-            let row = search_row(id, DEFAULT_MAX_BITS).ok_or(NoSchedule(id))?;
+            let row = match id {
+                RowId::Private { t, carry } => search_private_row(t, carry),
+                _ => search_row(id, DEFAULT_MAX_BITS),
+            }
+            .ok_or(NoSchedule(id))?;
             progress(id);
             Ok((i, row))
         })
@@ -461,7 +468,7 @@ pub(crate) fn rates(id: RowId) -> (u32, u32) {
 /// A row from its chosen levels, with exact wire and reporting totals.
 pub fn make_row(id: RowId, levels: Vec<Arc<Body>>) -> Option<Row> {
     let bodies: Vec<&Body> = levels.iter().map(Arc::as_ref).collect();
-    let ev = crate::phases::evaluate(id.mu(), &bodies, id.role())?;
+    let ev = crate::phases::evaluate(id.mu(), &bodies, id)?;
     Some(Row {
         id,
         levels,
@@ -477,8 +484,10 @@ pub fn make_row(id: RowId, levels: Vec<Arc<Body>>) -> Option<Row> {
 #[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
-    use crate::certificate::{certify_private, check_trace};
+    use crate::candidates::CandidatesError;
+    use crate::certificate::check_trace;
     use crate::emit::parse_manifest;
+    use crate::phases::{padding_draws, Site};
 
     // keep: (d) The default trace set has a certified row at every supported exponent.
     #[test]
@@ -487,7 +496,7 @@ mod tests {
         assert_eq!((set.id(), set.name()), (5, "r1-s2"));
         let manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         for t in TRACE_EXPONENTS {
@@ -507,7 +516,7 @@ mod tests {
         let id = RowId::Trace { t: 22, set };
         let manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         let expected = check_trace(&manifest, id).unwrap();
@@ -527,11 +536,43 @@ mod tests {
     #[test]
     fn small_private_traces_take_the_cutoff_capacity() {
         for t in [11, 12, 15, 16] {
-            let carry = 562 + 18 * u64::from(t);
-            let row = search_private_row(t, carry, 3..=8).unwrap();
+            let row = search_private_row(t, ordinary_carry(t)).unwrap();
             let level0 = &row.levels[0].level;
             assert_eq!(level0.k + level0.c, 17, "t={t}");
-            let _ = certify_private(&row, t, carry).unwrap();
         }
+    }
+
+    // keep: (c) padding sites follow S3's fixture at log T 15 and the one-sheet cutoff at 16
+    #[test]
+    fn padding_sites_follow_the_public_layout() {
+        assert_eq!(padding_draws(15, 17, 127), [(false, 16), (true, 0)]);
+        assert_eq!(padding_draws(16, 17, 0), []);
+        let padding = |t: u32| {
+            let row = search_private_row(t, ordinary_carry(t)).unwrap();
+            let (phases, _) = entry_phases(&row.levels[0].level, 0, None, row.id);
+            let draws = phases.iter().filter_map(|p| match p.site {
+                Site::Padding(bits) => Some((bits, p.error.clone())),
+                _ => None,
+            });
+            draws.collect::<Vec<_>>()
+        };
+        assert_eq!(padding(15), [(false, Dyadic::units(16_u32))]);
+        assert_eq!(padding(16), []);
+    }
+
+    // keep: (e) a gap in the candidate ids drops only that set's rows, and a malformed list is refused
+    #[test]
+    fn a_gap_in_the_candidates_drops_only_its_rows() {
+        let gap = Candidates::new(&[1, 2, 3, 4, 5, 7, 8, 9, 10]).unwrap();
+        let six = ParameterSet::new(6).unwrap();
+        let mut expected = jobs(&Candidates::legacy());
+        expected.retain(|id| !matches!(id, RowId::Trace { set, .. } if *set == six));
+        assert_eq!(jobs(&gap), expected);
+        assert_eq!(Candidates::new(&[2, 1]), Err(CandidatesError::Order(1)));
+        assert_eq!(Candidates::new(&[1, 1]), Err(CandidatesError::Order(1)));
+        assert_eq!(
+            Candidates::new(&[11]),
+            Err(CandidatesError::Unregistered(11))
+        );
     }
 }

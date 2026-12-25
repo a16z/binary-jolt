@@ -139,7 +139,7 @@ impl TerminalPlan {
     reason = "read IDs are compiled from these immutable claims"
 )]
 impl ReadId {
-    fn get(self, claims: &[TensorClaim]) -> &TensorRead {
+    fn get<V>(self, claims: &[TensorClaim<V>]) -> &TensorRead {
         &claims[self.claim].reads[self.read]
     }
 }
@@ -149,7 +149,7 @@ impl ReadId {
     reason = "window IDs are compiled from these immutable reads"
 )]
 impl WindowId {
-    fn get(self, claims: &[TensorClaim]) -> &Window {
+    fn get<V>(self, claims: &[TensorClaim<V>]) -> &Window {
         &self.read.get(claims).windows[self.window]
     }
 }

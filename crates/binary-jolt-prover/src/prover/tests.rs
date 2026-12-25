@@ -26,6 +26,7 @@ use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyReques
 use jolt_field::F128;
 use std::sync::Arc;
 
+mod opaque;
 mod plan_agreement;
 mod sends;
 
@@ -36,7 +37,7 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
     use binary_jolt_verifier::bitz::bridge::gf::register;
     use binary_jolt_verifier::points::{eq, eq_index};
     use binary_jolt_verifier::stages::link::binary::{gf::packed_claim, shapes};
-    use jolt_transcript::{protocol_tag, prover_transcript, Keccak};
+    use jolt_transcript::{protocol_tag, prover_transcript, ClearDomain, Keccak};
     use rand::{rngs::StdRng, Rng, SeedableRng};
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
@@ -149,7 +150,15 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
             assert_eq!(sum, gathers.iter().map(|g| g.value).sum::<F128>());
 
             let rects = &checked.families().binary()[index].rects;
-            let claim = packed_claim(&shapes[index], rects, &rho, expected[3], records).unwrap();
+            let claim = packed_claim(
+                &mut ClearDomain,
+                &shapes[index],
+                rects,
+                &rho,
+                expected[3],
+                records,
+            )
+            .unwrap();
             let mut actual = F128::default();
             for (row, words) in rows.iter().enumerate() {
                 for (limb, &word) in words.iter().enumerate() {

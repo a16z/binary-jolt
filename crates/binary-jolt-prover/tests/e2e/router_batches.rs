@@ -178,7 +178,7 @@ pub(crate) fn replay_slots(
     ),
     transcript: &mut RecordedTranscript,
 ) -> Result<router_slots::Output, BinaryJoltVerifierError> {
-    let v = router_slots::verify::values(claims);
+    let v = router_slots::verify::values(&claims.clone().into());
     let fields = vec![v.variant, v.shift, v.memory, v.compare, v.branch];
     let geometry = batch.geometry()?;
     let mut evidence = Decoded::admitted("router.slots", transcript, rounds, fields, &geometry)?;

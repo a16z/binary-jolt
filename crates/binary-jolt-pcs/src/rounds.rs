@@ -94,15 +94,14 @@ pub(crate) struct RoundState<F: OpeningField = OpeningElement> {
 }
 
 impl<F: OpeningField> RoundState<F> {
+    /// A nonempty message and its weight. A scalar round takes a power of
+    /// two values and an affine level `l·D`, which each entrance checks.
     pub(crate) fn new(message: Vec<F>, weight: Vec<F>) -> Result<Self, WhirError> {
-        if !message.len().is_power_of_two() {
+        if message.is_empty() {
             return Err(WhirError::Shape {
                 part: WhirPart::FinalValues,
-                expected: message
-                    .len()
-                    .checked_next_power_of_two()
-                    .unwrap_or(usize::MAX),
-                actual: message.len(),
+                expected: 1,
+                actual: 0,
             });
         }
         if weight.len() != message.len() {

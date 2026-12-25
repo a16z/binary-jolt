@@ -567,11 +567,13 @@ outside this version.
 A private layout has exactly the extra count `E` these formulas give, which is
 never zero; only an explicitly synthetic test fixture puts `D = K` on the
 shifted domain.
-The commit-time verifier rejects a commitment with extras until padded samples
-land.
-Commitment compatibility compares the domain and `D` of level 0, so a clear
-level is never compatible with a private level of the same
-`(μ, kind, k, c, d)`.
+The commit-time verifier accepts a private commitment through its padded
+samples. An opening of a private schedule fails closed at its entry until the
+mask claim and the fold of the added coefficients land.
+Commitment compatibility compares the domain, `D` and the carry of level 0, so a
+clear level is never compatible with a private level of the same
+`(μ, kind, k, c, d)`, and two private levels whose carries share `D` but give
+different `N` are not compatible either.
 Level 0 keeps the clear initial leaf's cap `k ≤ 5` until the private leaf
 format, which supports `3 ≤ k ≤ 8`, lands with the masked opening rounds.
 
@@ -609,8 +611,9 @@ P_v(X) = Σ_(s<D) v[s] X_s(X)
 Evaluate private lanes on `L_i = β_32 + S_d`, at `x' = β_32 + β(x)`.
 This coset avoids `S_32`, including the zeros of the seed block factor
 `X_B`. It exists only in a field of more than 32 binary bits, so private
-lanes require one. The production field is GF(2^128). The domains need not be pairwise disjoint. Zero-extend from `D`
-to the transform span and evaluate on all `n` points. Shift the additive
+lanes require one. The production field is GF(2^128). The domains need
+not be pairwise disjoint. Zero-extend from `D` to the transform span and
+evaluate on all `n` points. Shift the additive
 number-theoretic transform (NTT) twiddles by `W_j(β_32)` at layer `j`.
 Use the same shift for query weights, leaf folding and overflow. Leave the
 coefficient basis itself unchanged.
@@ -653,7 +656,8 @@ in point order before the next dependent draw.
 y_j = Σ_(t<N) X_t(z_j) v[t] + Σ_(h=1,2) J[j,h] R_h
 ```
 
-Here `R_1,R_2` are the current sample pads. Give their coordinates
+Here `R_1,R_2` are the current sample pads, at flat positions `N` and
+`N+1` in that order. Give their coordinates
 weights `J[j,1],J[j,2]`. Exclude current masks, seeds, slack and
 `m_star`. Retain the points, matrix and answers for the entry equations.
 Never sample a clear polynomial first and reveal that value.
@@ -1273,7 +1277,12 @@ sampled before exhaustive.
 For ordinary transitions enforce `c_next+k_next=c`, `d_next<d` and
 `d_next+k_next<d+k`. Validate a join reset independently against all
 source spans. Search the agreement grid and bounded integer query counts
-together. Each `Q` changes `r,D` and the carry at the next level.
+together. Version 1 searches every root width `3 ≤ k_0 ≤ 5` and ranks
+by opening bytes, then grinding bits; prover time enters only through a
+work ceiling, which version 1 does not set. The query bound is `2Q*`
+for the least fixed point `Q*` of each candidate; the certificate
+replays any chosen count, so the bound affects which row wins, never
+soundness. Each `Q` changes `r,D` and the carry at the next level.
 Recompute the whole suffix when one changes. Retain only simultaneous
 solutions of the layout, query and security inequalities. Enumerate
 rounding intervals or all counts when iteration is inconclusive. Never

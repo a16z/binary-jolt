@@ -19,7 +19,9 @@ use binary_jolt_zk_common::{
     Action, AffineRow, EventId, PadIndex, PadLayout, ProductPair, ProductRow, ResidualRelation,
     ResidualVar, F128,
 };
+use std::iter::Enumerate;
 use std::ops::Range;
+use std::slice::Iter;
 
 #[cfg(test)]
 #[expect(
@@ -53,16 +55,58 @@ impl Plan {
         variables(self.pairs)
     }
 
+    /// The tape's steps, which alone number the send pads `[0, G)`.
+    pub fn steps(&self) -> Steps<'_> {
+        Steps {
+            tape: self.tape.iter().enumerate(),
+            next: 0,
+        }
+    }
+
     /// `G` sends followed by `I` intermediate slots.
     pub fn layout(&self) -> Result<PadLayout, RowError> {
-        let mut sends = self
-            .tape
-            .iter()
-            .filter(|(_, action)| *action == Action::Send);
-        let total = sends.try_fold(0usize, |sum, (event, _)| sum.checked_add(event.width));
-        total
-            .and_then(|total| PadLayout::new(total, self.definitions.len()).ok())
-            .ok_or(RowError::Overflow)
+        let sends = (self.steps()).try_fold(0, |_, step| step.map(|step| step.pads.end))?;
+        PadLayout::new(sends, self.definitions.len()).map_err(|_| RowError::Overflow)
+    }
+}
+
+/// One tape event with its ordinal and its pads: a send takes one per lane
+/// after the previous send's, and an absorb or a skip takes none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step<'p> {
+    pub ordinal: usize,
+    pub event: &'p Event,
+    pub action: Action,
+    pub pads: Range<usize>,
+}
+
+/// The steps of a [`Plan`] in tape order.
+#[derive(Clone, Debug)]
+pub struct Steps<'p> {
+    tape: Enumerate<Iter<'p, (Event, Action)>>,
+    next: usize,
+}
+
+impl<'p> Iterator for Steps<'p> {
+    type Item = Result<Step<'p>, RowError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (ordinal, (event, action)) = self.tape.next()?;
+        let width = if *action == Action::Send {
+            event.width
+        } else {
+            0
+        };
+        let Some(end) = self.next.checked_add(width) else {
+            return Some(Err(RowError::Overflow));
+        };
+        let pads = std::mem::replace(&mut self.next, end)..end;
+        Some(Ok(Step {
+            ordinal,
+            event,
+            action: *action,
+            pads,
+        }))
     }
 }
 
@@ -200,6 +244,10 @@ impl StageDomain for Counting {
     fn receive(&mut self, event: &EventId<'_>) {
         self.event(event, Action::Send);
     }
+
+    fn step(&mut self, event: &EventId<'_>, action: Action) {
+        self.event(event, action);
+    }
 }
 
 /// The recording domain over a counted [`Plan`].
@@ -207,6 +255,7 @@ impl StageDomain for Counting {
 pub struct Recording<'p> {
     plan: &'p Plan,
     sends: usize,
+    steps: Steps<'p>,
     tape: usize,
     open: Option<Range<usize>>,
     next: usize,
@@ -222,6 +271,7 @@ impl<'p> Recording<'p> {
         Ok(Self {
             plan,
             sends: plan.layout()?.auxiliary.start,
+            steps: plan.steps(),
             tape: 0,
             open: None,
             next: 0,
@@ -236,19 +286,22 @@ impl<'p> Recording<'p> {
     /// Takes the next event of the tape, after the open send is fully read.
     pub fn open(&mut self, event: &EventId<'_>, action: Action) -> Result<(), RowError> {
         self.close()?;
-        let ordinal = self.tape;
-        let step = (Event::from(event), action);
-        let earlier = self.plan.tape.get(..ordinal).unwrap_or_default();
-        match self.plan.tape.get(ordinal) {
-            Some(planned) if *planned == step => {}
-            _ if earlier.iter().any(|(seen, _)| *seen == step.0) => {
-                return Err(RowError::Duplicate { ordinal })
+        let event = Event::from(event);
+        let mut steps = self.steps.clone();
+        if let Some(step) = steps.next().transpose()? {
+            if *step.event == event && step.action == action {
+                self.open = Some(step.pads);
+                self.steps = steps;
+                self.tape += 1;
+                return Ok(());
             }
-            _ => return Err(RowError::Order { ordinal }),
         }
-        self.tape += 1;
-        self.open = (action == Action::Send).then(|| self.next..self.next + event.width);
-        Ok(())
+        let ordinal = self.tape;
+        let earlier = self.plan.tape.get(..ordinal).unwrap_or_default();
+        if earlier.iter().any(|(seen, _)| *seen == event) {
+            return Err(RowError::Duplicate { ordinal });
+        }
+        Err(RowError::Order { ordinal })
     }
 
     /// The send `sent` of pad `pad`, which must be the open event's next pad.
@@ -472,7 +525,11 @@ impl StageDomain for Recording<'_> {
     }
 
     fn receive(&mut self, event: &EventId<'_>) {
-        if let Err(error) = self.open(event, Action::Send) {
+        self.step(event, Action::Send);
+    }
+
+    fn step(&mut self, event: &EventId<'_>, action: Action) {
+        if let Err(error) = self.open(event, action) {
             self.error = self.error.take().or(Some(error));
         }
     }

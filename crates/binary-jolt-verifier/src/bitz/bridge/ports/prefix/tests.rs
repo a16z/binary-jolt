@@ -89,11 +89,13 @@ fn c_trace_is_c_gather_plus_memory_plus_deltas() {
     let gather = 0x5a5a_0000_ffff_1234_8765_0000_1111_2222;
     let ported = proof(Some(MEMORY), &DELTAS);
     assert_eq!(
-        ported.port_exit.trace(F128::from_raw(gather)),
+        ported.port_exit.trace(&ClearDomain, F128::from_raw(gather)),
         F128::from_raw(gather ^ MEMORY ^ DELTAS[0] ^ DELTAS[1])
     );
     assert_eq!(
-        proof(None, &[]).port_exit.trace(F128::from_raw(gather)),
+        proof(None, &[])
+            .port_exit
+            .trace(&ClearDomain, F128::from_raw(gather)),
         F128::from_raw(gather)
     );
 }
@@ -198,8 +200,8 @@ fn prefix_parts_match_literal_record_and_lane_sums() {
         },
         ..proof(None, &[])
     };
-    assert_eq!(sent.port_exit.trace(post + native), native);
-    assert_ne!(sent.port_exit.trace(post), post);
+    assert_eq!(sent.port_exit.trace(&ClearDomain, post + native), native);
+    assert_ne!(sent.port_exit.trace(&ClearDomain, post), post);
 
     let mut read = RamReadPorts::new(RamPortPlan::default());
     read.memory = Some(RamMemoryRead {

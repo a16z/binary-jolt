@@ -228,3 +228,38 @@ fn obligations_come_from_producers() {
     assert_eq!(recording.oblige(&event(1), claim()).map(|_| ()), extra);
     assert!(recording.finish().is_ok());
 }
+
+// keep: (c) on a known tape the steps give each send the pads after the
+// previous send's, an absorb none, and the recording pass reads those pads,
+// so reversed or reordered numbering fails.
+#[test]
+fn steps_number_the_sends_in_tape_order() {
+    let tape = [
+        (Action::Send, 2, 0..2),
+        (Action::Absorb, 1, 2..2),
+        (Action::Send, 3, 2..5),
+    ];
+    let id = |i, width| EventId { width, ..event(i) };
+    let mut counting = Counting::default();
+    for (occurrence, (action, width, _)) in tape.iter().enumerate() {
+        counting.event(&id(occurrence, *width), *action);
+        for _ in 0..width * usize::from(*action == Action::Send) {
+            counting.private(f(0)).unwrap();
+        }
+    }
+    let plan = counting.finish().unwrap();
+    let mut steps = plan.steps();
+    let mut recording = Recording::new(&plan).unwrap();
+    for (ordinal, (action, width, pads)) in tape.into_iter().enumerate() {
+        let event_id = id(ordinal, width);
+        let step = steps.next().unwrap().unwrap();
+        let expected = (ordinal, &Event::from(&event_id), action, pads.clone());
+        assert_eq!((step.ordinal, step.event, step.action, step.pads), expected);
+        recording.open(&event_id, action).unwrap();
+        for pad in pads {
+            let row = recording.private(f(1)).unwrap();
+            assert_eq!(variables(&row), [ResidualVar::Pad(PadIndex(pad))]);
+        }
+    }
+    assert!(steps.next().is_none());
+}

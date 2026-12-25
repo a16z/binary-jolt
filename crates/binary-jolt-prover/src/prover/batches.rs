@@ -26,6 +26,7 @@ use binary_jolt_verifier::stages::reduce::cycles::family::FamilyClaims;
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::stages::reduce::ports::LateInputs;
 use jolt_prover::ProverError;
+use jolt_transcript::ClearDomain;
 pub(crate) mod gf;
 pub(super) mod openings;
 
@@ -700,21 +701,25 @@ fn prove_from_outer<
         for (product, outcome) in prepared_binary.iter().zip(outcomes) {
             targets.extend(
                 product
-                    .finish(&outcome.point, &outcome.output_claims)
+                    .finish(&ClearDomain, &outcome.point, &outcome.output_claims)
                     .map_err(BinaryJoltVerifierError::from)?,
             );
         }
         Some(targets)
     };
     let mut bridge_columns = binary_jolt_verifier::verifier::bigint::merge_columns(
+        &ClearDomain,
         bigint.take_columns(),
         binary_columns,
     );
     let integer_claims = match (coverage, coverage_slot) {
         (Some(integer), Some(_)) => {
             let CoverageOutput { claims, columns } = integer.finish(kernels)?;
-            bridge_columns =
-                binary_jolt_verifier::verifier::bigint::merge_columns(bridge_columns, columns);
+            bridge_columns = binary_jolt_verifier::verifier::bigint::merge_columns(
+                &ClearDomain,
+                bridge_columns,
+                columns,
+            );
             Some(claims)
         }
         _ => None,

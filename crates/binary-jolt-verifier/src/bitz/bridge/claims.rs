@@ -417,10 +417,10 @@ pub struct VirtualBitClaim {
 /// One endpoint split before slot routing. The trace terms use global record
 /// ranks. Committed terms retain their own targets for the reduction sum-check.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MixedClaim {
+pub struct MixedClaim<V = F128> {
     pub trace: Vec<(SourceId, Omega)>,
-    pub trace_value: F128,
-    pub committed: Vec<TensorClaim>,
+    pub trace_value: V,
+    pub committed: Vec<TensorClaim<V>>,
 }
 
 impl MixedClaim {

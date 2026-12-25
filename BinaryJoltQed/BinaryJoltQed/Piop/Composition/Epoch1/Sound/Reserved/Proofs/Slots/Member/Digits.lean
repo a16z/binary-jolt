@@ -286,7 +286,9 @@ private theorem memory_mirrors (y : CycleResult host src.links p) (d : o.bundle.
     (follows rd.2.1) rd.2.2 _ ns (fun w => PathBudget.atNode_prepend_binary uq.uniform w vdraws ns)
     (BadCycle.carry (value rd.2.1) rd.2.2 test (BinaryDraws.price vs)) ?_
   intro t vals _
-  have same : vals.2.2 = d := (RecordValueChecked.kept _ view r rd.2.2 t).2.trans kept
+  have same : vals.2.2 = d := by
+    dsimp only [vals, value, r]
+    exact (RecordValueChecked.kept _ view _ rd.2.2 t).2.trans kept
   rw [same]
   exact later _
 

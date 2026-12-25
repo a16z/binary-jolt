@@ -19,7 +19,7 @@ use super::error::{checked_product, try_vec, WhirError, WhirPart, WhirPhase};
 use super::fold::FoldForm;
 use super::join::JoinContext;
 use super::join_schedule::Selection;
-use super::lanes::{LaneDimensions, Lanes};
+use super::lanes::{LaneDimensions, Lanes, SamplePrefix};
 use crate::commitment::{BitsGeometry, StaticGeometry};
 use crate::grinding::{policy::DEFAULT_MAX_BITS, GrindBits};
 use jolt_field::{CanonicalBytes, F128};
@@ -287,6 +287,9 @@ pub struct CommitmentDescriptor {
     pub domain: Domain,
     /// `D`: the coefficients of each level-0 lane.
     pub coefficients: usize,
+    /// The public fields after level 0's main rows: zero for clear lanes.
+    /// Two carries can share `D` and differ in `N`.
+    pub carry: usize,
 }
 
 impl CommitmentDescriptor {
@@ -305,15 +308,25 @@ impl TryFrom<&Schedule> for CommitmentDescriptor {
     fn try_from(schedule: &Schedule) -> Result<Self, Self::Error> {
         let invalid = WhirError::InvalidSchedule { level: 0 };
         let level = schedule.levels().first().ok_or(invalid.clone())?;
-        let coefficients = match schedule.private_lanes()? {
-            Some(lanes) => lanes.first().map(LaneDimensions::coefficients),
-            None => u32::try_from(level.c)
-                .ok()
-                .and_then(|c| 1usize.checked_shl(c)),
+        let (coefficients, carry) = match schedule.private_lanes()? {
+            Some(lanes) => {
+                let first = lanes.first();
+                (
+                    first.map(LaneDimensions::coefficients),
+                    first.map(LaneDimensions::carry),
+                )
+            }
+            None => (
+                u32::try_from(level.c)
+                    .ok()
+                    .and_then(|c| 1usize.checked_shl(c)),
+                Some(0),
+            ),
         };
         Ok(Self {
             domain: schedule.domain(),
-            coefficients: coefficients.ok_or(invalid)?,
+            coefficients: coefficients.ok_or(invalid.clone())?,
+            carry: carry.ok_or(invalid)?,
             mu: schedule.mu(),
             kind: level.kind,
             k: level.k,
@@ -801,14 +814,26 @@ impl Schedule {
         })
     }
 
-    /// [`Self::check_lanes`] for a verifier commitment or an opening, which
-    /// cannot yet handle a lane's coefficients past its message: the commit
-    /// samples carry no pads, and no opening folds extras.
-    pub fn check_lanes_without_extras(&self) -> Result<(), WhirError> {
-        let lanes = self.private_lanes()?.unwrap_or_default();
-        match lanes.iter().position(|level| level.extra() != 0) {
-            Some(level) => Err(WhirError::UnsupportedExtras { level }),
-            None => Ok(()),
+    /// `N = l·K + carry` of level 0 when its lanes are private, after the
+    /// layout checks: its commit samples then weigh the carried fields and
+    /// the two pads ([`PaddedSamples`](super::sample::PaddedSamples)).
+    pub fn sample_prefix(&self) -> Result<Option<SamplePrefix>, WhirError> {
+        let lanes = self.private_lanes()?;
+        Ok(lanes
+            .as_deref()
+            .and_then(<[_]>::first)
+            .map(LaneDimensions::prefix))
+    }
+
+    /// Refuses to open private lanes until the opening sends the mask claim
+    /// of their entry. Every opening calls this before it reads a proof byte
+    /// or touches the transcript.
+    pub fn check_clear_opening(&self) -> Result<(), WhirError> {
+        match self.lanes {
+            Lanes::Clear => Ok(()),
+            #[cfg(any(test, feature = "test-utils"))]
+            Lanes::Shifted => Ok(()),
+            Lanes::Private { .. } => Err(WhirError::UnsupportedExtras { level: 0 }),
         }
     }
 

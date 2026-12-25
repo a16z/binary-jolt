@@ -136,7 +136,6 @@ pub(super) struct FirstAffine {
     weight: Vec<F128>,
     projection: Projection<F128>,
     scales: Vec<F128>,
-    c: usize,
     k: usize,
     k_rows: usize,
     half: usize,
@@ -257,7 +256,7 @@ impl FirstAffine {
             });
         }
         let half = lanes / 2;
-        let projection = Projection::new(c)?;
+        let projection = Projection::new(k_rows)?;
         let scales = (0..=c)
             .map(|z| projection.gather(1 << z).map(|g| g.scale))
             .collect::<Option<Vec<F128>>>()
@@ -361,7 +360,6 @@ impl FirstAffine {
             weight: weight.into_flattened(),
             projection,
             scales,
-            c,
             k,
             k_rows,
             half,
@@ -407,7 +405,7 @@ impl FirstAffine {
             return Ok(None);
         }
         let half = lanes / 2;
-        let projection = Projection::new(c)?;
+        let projection = Projection::new(k_rows)?;
         let scales = (0..=c)
             .map(|z| projection.gather(1 << z).map(|g| g.scale))
             .collect::<Option<Vec<F128>>>()
@@ -523,7 +521,6 @@ impl FirstAffine {
             weight: weight.into_flattened(),
             projection,
             scales,
-            c,
             k,
             k_rows,
             half,
@@ -654,8 +651,7 @@ impl FirstAffine {
             overflow.push(bs_carry * pack(row[2], row[3]));
         }
 
-        let mut level =
-            AffineLevel::new_strided_first(self.c, self.k_rows, half, self.k - 1, release, 2)?;
+        let mut level = AffineLevel::new_strided_first(self.k_rows, half, self.k - 1, release, 2)?;
         let block_rows = level.block_rows();
         let block_count = level.block_count();
         let block_len = block_rows * half;

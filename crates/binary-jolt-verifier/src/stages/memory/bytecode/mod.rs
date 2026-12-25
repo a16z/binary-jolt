@@ -1,7 +1,7 @@
 //! Address-phase batch of public bytecode read checking.
 pub mod bytecode_read;
 pub mod verify;
-pub use verify::Output;
+pub use verify::{BytecodeFolds, Output};
 
 use crate::points::PointsError;
 use crate::public::routes::SHORT_VARIABLES;

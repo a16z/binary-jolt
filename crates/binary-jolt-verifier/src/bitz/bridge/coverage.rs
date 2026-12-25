@@ -8,7 +8,7 @@ use super::records::{RecordRelation, RecordShape};
 use super::verify::combine_gathers;
 use super::weights::{prefix_mass, Omega, SourceBudgets};
 use crate::bitz::leaves::PrimitiveEndpoint;
-use crate::domain::{StageDomain, Sum};
+use crate::domain::{clear_all, StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{GrindingError, GroupKind, PhaseGroups, PhaseSite, VectorChallenges};
 use crate::proof::stream::{Channel, Source};
@@ -119,14 +119,14 @@ impl RegisteredCoverage {
         &self,
         channel: &mut Channel<'a, S, T>,
         values: (&RouterCycleValues, PortClasses<'_>),
-        domain: &mut impl StageDomain<Value = F128>,
+        domain: &mut impl StageDomain,
     ) -> Result<BoundCoverage, BinaryJoltVerifierError> {
         let count = usize::from(self.placement.pointer().is_some());
         let wire = channel.stream.vector(count)?;
         if count > 0 {
             domain.receive(&integer_coverage_event());
         }
-        let contributions = domain.coefficients(&wire)?;
+        let contributions = clear_all(domain.coefficients(&wire)?.into_owned(), "M coverage")?;
         Ok(check_coverage(
             &self.placement,
             (&contributions, &wire),

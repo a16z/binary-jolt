@@ -263,6 +263,7 @@ fn source_compatibility_checks_each_commitment_field() {
             commit_samples: 2,
             domain: Domain::Clear,
             coefficients: 1 << 16,
+            carry: 0,
         }
     );
     let source = Schedule::public_trace(geometry, ParameterSet::new(5).unwrap()).unwrap();
@@ -297,6 +298,10 @@ fn source_compatibility_checks_each_commitment_field() {
         },
         CommitmentDescriptor {
             coefficients: 1 << 17,
+            ..configured
+        },
+        CommitmentDescriptor {
+            carry: 5,
             ..configured
         },
     ] {

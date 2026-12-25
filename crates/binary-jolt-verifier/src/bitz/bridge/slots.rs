@@ -21,7 +21,7 @@ use crate::statement::{CheckedInputs, FamilyDescriptor};
 use jolt_verifier::VerifierError;
 
 mod stream;
-pub use stream::{clear, plan, verify_stream, Slots, Verified};
+pub use stream::{output, plan, verify_stream, Slots, Verified};
 
 const STAGE: &str = "router.slots";
 
