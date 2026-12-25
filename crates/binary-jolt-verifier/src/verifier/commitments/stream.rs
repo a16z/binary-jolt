@@ -147,7 +147,7 @@ pub(in crate::verifier) fn read_body<
                 front::verify_arithmetic_stream(
                     shape,
                     &BitzVersion::XBIGINT,
-                    &mut channel.stream,
+                    (&mut channel.stream, &mut *domain),
                     &mut channel.transcript,
                     chains,
                 )
@@ -162,7 +162,7 @@ pub(in crate::verifier) fn read_body<
         let front = front::verify_prepared_stream(
             families,
             prepared,
-            &mut channel.stream,
+            (&mut channel.stream, &mut *domain),
             &mut channel.transcript,
             chains,
         )?;

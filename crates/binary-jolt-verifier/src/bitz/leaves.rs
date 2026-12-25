@@ -168,12 +168,24 @@ impl CompiledLeaves {
         splits: &[F128],
         transcript: &mut T,
     ) -> Result<BoundLeaves, LeavesError> {
+        self.bind_sent((splits, splits), transcript)
+    }
+
+    /// Binds the `sent` copy of the clear `splits` and checks the clear ones.
+    pub fn bind_sent<T: Transcript>(
+        self,
+        (splits, sent): (&[F128], &[F128]),
+        transcript: &mut T,
+    ) -> Result<BoundLeaves, LeavesError> {
         let expected = self.split_count();
-        let payload = Fields128::new(splits, expected).map_err(|_| LeavesError::SplitCount {
-            expected,
-            got: splits.len(),
-        })?;
-        absorb(transcript, &payload);
+        let count = |got: usize| LeavesError::SplitCount { expected, got };
+        if splits.len() != expected {
+            return Err(count(splits.len()));
+        }
+        absorb(
+            transcript,
+            &Fields128::new(sent, expected).map_err(|_| count(sent.len()))?,
+        );
         let mut sent = splits.iter();
         let mut pieces = Vec::new();
         for (index, claim) in self.claims.into_iter().enumerate() {

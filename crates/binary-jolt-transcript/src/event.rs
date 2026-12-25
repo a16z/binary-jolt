@@ -23,8 +23,10 @@ pub enum Message {
 pub enum Encoding {
     /// Each field is bound with its own field frame.
     Claims,
-    /// The scheduled round vector: the constant term, the terms above the
-    /// linear one and zeros up to the round's degree, bound as one message.
+    /// The scheduled round vector, bound as one message: the constant term,
+    /// the terms above the linear one and zeros up to the round's degree. A
+    /// lone BitZ layer round sends its eq-factored cofactor without the
+    /// constant term instead.
     ScheduledRound,
     /// The fields bound as one vector message.
     Vector,
@@ -43,7 +45,8 @@ pub enum Action {
 
 /// Identifies one event. `member` is the batch index of the event's first
 /// claim, counting aliased native openings in their canonical places, and zero
-/// for rounds and exits. `occurrence` numbers the events with equal stage,
+/// for rounds and exits; each BitZ layer is a batch, so its rounds and children
+/// take the layer index. `occurrence` numbers the events with equal stage,
 /// message and member from zero in transcript order, so for a round it is the
 /// round number; a binding between batches instead takes a fixed public
 /// ordinal, which skips the ordinals of absent peers. `width` counts the

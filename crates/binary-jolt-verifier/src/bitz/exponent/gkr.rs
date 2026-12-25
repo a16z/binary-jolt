@@ -9,11 +9,14 @@
 use super::{
     batch::{grind_bits, Batch, BatchLayer, ARITY_LOG},
     claims::LeafPoint,
-    difficulty, BitzError,
+    difficulty,
+    proof::ExponentSend,
+    BitzError,
 };
 use crate::{
     bitz::plan::{Layer, Level, TreeShape},
     chains::{Chains, Tick},
+    domain::StageDomain,
     points::eq,
     proof::stream::Stream,
     transcript::{absorb, Fields128},
@@ -25,6 +28,8 @@ use jolt_sumcheck::{
     round_pow_bits, single::visit_single_rounds, BindScalarClaim, RoundSpec, SingleFormat,
     SingleInstance, SumcheckError, VerifierRoundChannel,
 };
+#[cfg(feature = "test-utils")]
+use jolt_transcript::ClearDomain;
 use jolt_transcript::{grind_bits_for_loss, FieldTranscript, PrivateChannel, SECURITY_BITS};
 use std::borrow::Cow;
 use std::cell::{RefCell, RefMut};
@@ -203,7 +208,8 @@ pub fn verify_forest_proof<T: FieldTranscript<F128>>(
     transcript: &mut T,
 ) -> Result<(LeafPoint, F128), BitzError> {
     let mut reader = Stream::new(proof, 0);
-    let leaf = verify_isolated_forest(Forest::isolated(shape), root, &mut reader, transcript)?;
+    let reads = (&mut reader, &mut ClearDomain);
+    let leaf = verify_isolated_forest(Forest::isolated(shape), root, reads, transcript)?;
     reader.finish().map_err(BitzError::wire)?;
     Ok(leaf)
 }
@@ -212,7 +218,7 @@ pub fn verify_forest_proof<T: FieldTranscript<F128>>(
 fn verify_isolated_forest<T: FieldTranscript<F128>>(
     forest: Forest,
     root: ForestClaim,
-    reader: &mut Stream<'_>,
+    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
     transcript: &mut T,
 ) -> Result<(LeafPoint, F128), BitzError> {
     let column_log = usize::from(forest.shape().column_log());
@@ -226,13 +232,13 @@ fn verify_isolated_forest<T: FieldTranscript<F128>>(
             Cow::Owned(root.point),
             root.value,
         )?;
-        let channel = LayerVerifier::new(reader, transcript, &mut scratch, |round| {
+        let reads = (&mut *reader, &mut *domain, (layer_index, false));
+        let channel = LayerVerifier::new(reads, transcript, &mut scratch, |round| {
             boundary.round_grind_bits::<T>(round)
         });
         root = channel.verify(
             instance,
             root.value,
-            layer_index,
             layer.arity_log() as usize,
             child_grind_bits::<T>(layer)?,
             column_log,
@@ -245,12 +251,13 @@ fn verify_isolated_forest<T: FieldTranscript<F128>>(
 pub(in crate::bitz) fn verify_forest<T: FieldTranscript<F128>>(
     batch: Batch<'_>,
     mut root: ForestClaim,
-    reader: &mut Stream<'_>,
+    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
     transcript: &mut T,
 ) -> Result<ForestClaim, BitzError> {
     let mut scratch = Vec::new();
     for layer in batch.layers() {
-        root = verify_layer(batch, layer, root, reader, transcript, &mut scratch)?;
+        let reads = (&mut *reader, &mut *domain);
+        root = verify_layer(batch, layer, root, reads, transcript, &mut scratch)?;
     }
     Ok(root)
 }
@@ -259,18 +266,18 @@ fn verify_layer<T: FieldTranscript<F128>>(
     batch: Batch<'_>,
     layer: BatchLayer,
     root: ForestClaim,
-    reader: &mut Stream<'_>,
+    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
     transcript: &mut T,
     scratch: &mut Vec<F128>,
 ) -> Result<ForestClaim, BitzError> {
     let instance = layer.instance(&root.point, root.value)?;
-    LayerVerifier::new(reader, transcript, scratch, |round| {
+    let reads = (reader, domain, (layer.index(), false));
+    LayerVerifier::new(reads, transcript, scratch, |round| {
         layer.round_grind_bits::<T>(round)
     })
     .verify(
         instance,
         root.value,
-        layer.index(),
         ARITY_LOG,
         layer.child_grind_bits::<T>()?,
         batch.column_log(),
@@ -288,7 +295,7 @@ pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>>(
     batch: Batch<'_>,
     plan: Chains<'_>,
     mut root: ForestClaim,
-    bitz: &RefCell<&mut Stream<'_>>,
+    (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut impl StageDomain),
     adapter: &mut Adapter<'_, T>,
     mut keccak: VerificationClaim<'p>,
     ticks: Option<&[u8]>,
@@ -302,7 +309,7 @@ pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>>(
                     batch,
                     layer,
                     root,
-                    bitz,
+                    (bitz, &mut *domain),
                     adapter,
                     &mut keccak,
                     shared.as_mut(),
@@ -314,7 +321,7 @@ pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>>(
                     batch,
                     layer,
                     root,
-                    &mut *borrow_cursor(bitz)?,
+                    (&mut *borrow_cursor(bitz)?, &mut *domain),
                     adapter.transcript(),
                     &mut scratch,
                 )?;
@@ -343,7 +350,7 @@ impl Tick {
         batch: Batch<'_>,
         layer: BatchLayer,
         root: ForestClaim,
-        bitz: &RefCell<&mut Stream<'_>>,
+        (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut impl StageDomain),
         adapter: &mut Adapter<'_, T>,
         keccak: &mut VerificationClaim<'_>,
         shared: Option<&mut Stream<'_>>,
@@ -353,8 +360,9 @@ impl Tick {
             return Err(BitzError::PointShape);
         }
         let lone_grind = |round| layer.round_grind_bits::<T>(round);
+        let lone = (layer.index(), false);
         LayerVerifier::new(
-            &mut *borrow_cursor(bitz)?,
+            (&mut *borrow_cursor(bitz)?, &mut *domain, lone),
             adapter.transcript(),
             scratch,
             lone_grind,
@@ -377,7 +385,8 @@ impl Tick {
         let mut point = Vec::with_capacity(prelude.max_num_vars);
         let mut value = prelude.claimed_sum;
         let mut verify_rounds = |stream: &mut Stream<'_>| {
-            let mut rounds = LayerVerifier::new(stream, adapter.transcript(), scratch, grind);
+            let reads = (stream, &mut *domain, (layer.index(), true));
+            let mut rounds = LayerVerifier::new(reads, adapter.transcript(), scratch, grind);
             for (round, degree) in self.shared_degrees().enumerate() {
                 rounds.verify_round(
                     round,
@@ -400,7 +409,7 @@ impl Tick {
         }
 
         let children = LayerVerifier::new(
-            &mut *borrow_cursor(bitz)?,
+            (&mut *borrow_cursor(bitz)?, &mut *domain, lone),
             adapter.transcript(),
             scratch,
             lone_grind,
@@ -435,7 +444,7 @@ impl Tick {
         }
 
         let next = LayerVerifier::new(
-            &mut *borrow_cursor(bitz)?,
+            (&mut *borrow_cursor(bitz)?, &mut *domain, lone),
             adapter.transcript(),
             scratch,
             lone_grind,
@@ -455,20 +464,25 @@ impl Tick {
     }
 }
 
-struct LayerVerifier<'a, 'proof, T, R> {
+/// Reads one layer's rounds and children, naming each to the domain with the
+/// layer index and whether the rounds are a shared tick's.
+struct LayerVerifier<'a, 'proof, T, R, D> {
     round_grind_bits: R,
     reader: &'a mut Stream<'proof>,
+    domain: &'a mut D,
+    layer: (usize, bool),
     transcript: &'a mut T,
     scratch: &'a mut Vec<F128>,
 }
 
-impl<'a, 'proof, T, R> LayerVerifier<'a, 'proof, T, R>
+impl<'a, 'proof, T, R, D> LayerVerifier<'a, 'proof, T, R, D>
 where
     T: FieldTranscript<F128>,
     R: Fn(usize) -> Result<u32, BitzError>,
+    D: StageDomain,
 {
     fn new(
-        reader: &'a mut Stream<'proof>,
+        (reader, domain, layer): (&'a mut Stream<'proof>, &'a mut D, (usize, bool)),
         transcript: &'a mut T,
         scratch: &'a mut Vec<F128>,
         round_grind_bits: R,
@@ -476,6 +490,8 @@ where
         Self {
             round_grind_bits,
             reader,
+            domain,
+            layer,
             transcript,
             scratch,
         }
@@ -485,7 +501,6 @@ where
         mut self,
         instance: Option<SingleInstance<F128>>,
         claim: F128,
-        layer: usize,
         arity_log: usize,
         bits: u32,
         column_log: usize,
@@ -498,7 +513,9 @@ where
             None => (Vec::new(), claim),
         };
         if value != self.absorb_children(arity_log)? {
-            return Err(BitzError::LayerProduct { layer });
+            return Err(BitzError::LayerProduct {
+                layer: self.layer.0,
+            });
         }
         self.draw_child(&bound, arity_log, bits, column_log)
     }
@@ -526,6 +543,8 @@ where
     fn absorb_children(&mut self, arity_log: usize) -> Result<F128, BitzError> {
         let arity = 1 << arity_log;
         let (bytes, _) = self.reader.round(arity, None).map_err(BitzError::wire)?;
+        let layer = self.layer.0;
+        ExponentSend::Children { layer }.receive(self.domain, arity);
         self.scratch.clear();
         self.scratch.extend(bytes.lanes().map(F128::from_raw));
         absorb(self.transcript, &Fields128::new(self.scratch, arity)?);
@@ -553,10 +572,11 @@ where
     }
 }
 
-impl<T, R> VerifierRoundChannel<F128> for LayerVerifier<'_, '_, T, R>
+impl<T, R, D> VerifierRoundChannel<F128> for LayerVerifier<'_, '_, T, R, D>
 where
     T: FieldTranscript<F128>,
     R: Fn(usize) -> Result<u32, BitzError>,
+    D: StageDomain,
 {
     type Error = BitzError;
     type Slots = ();
@@ -572,6 +592,13 @@ where
             .reader
             .round(spec.width, difficulty(bits)?)
             .map_err(BitzError::wire)?;
+        let (layer, joint) = self.layer;
+        ExponentSend::Round {
+            layer,
+            round,
+            joint,
+        }
+        .receive(self.domain, spec.width);
         self.scratch.clear();
         self.scratch.extend(bytes.lanes().map(F128::from_raw));
         let wire = self.scratch.as_slice();
@@ -585,10 +612,11 @@ where
     }
 }
 
-impl<T, R> BindScalarClaim<F128> for LayerVerifier<'_, '_, T, R>
+impl<T, R, D> BindScalarClaim<F128> for LayerVerifier<'_, '_, T, R, D>
 where
     T: FieldTranscript<F128>,
     R: Fn(usize) -> Result<u32, BitzError>,
+    D: StageDomain,
 {
     fn bind_input_claim(&mut self, claim: &F128) -> Result<(), BitzError> {
         crate::transcript::bind_derived_clear_hook(self.transcript, claim);
@@ -607,7 +635,7 @@ mod tests {
         transcript::{absorb, BinaryJoltTranscript, Fields128},
     };
     use jolt_transcript::{
-        protocol_tag, session_id, FieldTranscript, KeepChallenges, PrivateChannel,
+        protocol_tag, session_id, ClearDomain, FieldTranscript, KeepChallenges, PrivateChannel,
         ProverTranscript, ScriptedTranscript,
     };
 
@@ -649,14 +677,15 @@ mod tests {
         let run = |standalone| -> Result<_, Box<dyn Error>> {
             let mut verifier = initial.fork();
             let mut reader = Stream::new(&wire, 0);
+            let reads = (&mut reader, &mut ClearDomain);
             let claim = if standalone {
-                verify_forest(batch, root.clone(), &mut reader, &mut verifier)?
+                verify_forest(batch, root.clone(), reads, &mut verifier)?
             } else {
                 verify_layer(
                     batch,
                     layer,
                     root.clone(),
-                    &mut reader,
+                    reads,
                     &mut verifier,
                     &mut Vec::new(),
                 )?

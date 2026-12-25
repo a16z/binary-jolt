@@ -12,10 +12,13 @@ use crate::prover::ProvingBackend;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes};
 use binary_jolt_keccak::{ProveError, ProverBackend, ProvingClaim, Shape};
 use binary_jolt_kernels::memory::RamPortEvents;
-use binary_jolt_transcript::event::Sends;
+use binary_jolt_transcript::event::{ClearSends, Sends};
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::bitz::bridge::ports::{OffsetGather, PortGeometry};
-use binary_jolt_verifier::bitz::{exponent::proof::ProofWriter, front::FrontError};
+use binary_jolt_verifier::bitz::{
+    exponent::proof::{ExponentSend, ProofWriter},
+    front::FrontError,
+};
 use binary_jolt_verifier::chains::Chains;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
@@ -143,7 +146,7 @@ pub trait SharedKeccakDriver {
         &mut self,
         transcript: &mut BinaryJoltTranscript,
     ) -> Result<(), BinaryJoltProverError>;
-    fn write_tick_values(&mut self, values: &[F128]);
+    fn write_tick_values(&mut self, message: ExponentSend, values: &[F128]);
     fn write_tick_nonce(
         &mut self,
         bits: u32,
@@ -250,8 +253,8 @@ impl<B: ProverBackend<Error = ProveError>> SharedKeccakDriver for SharedKeccakSt
             .map_err(binary_jolt_keccak::cpu_error)?)
     }
 
-    fn write_tick_values(&mut self, values: &[F128]) {
-        Messages::new(self.ticks, self.claim.wire()).fields("bitz.keccak.round", values);
+    fn write_tick_values(&mut self, message: ExponentSend, values: &[F128]) {
+        let _ = Messages::new(self.ticks, self.claim.wire(), &mut ClearSends).send(message, values);
     }
 
     fn write_tick_nonce(
@@ -259,7 +262,7 @@ impl<B: ProverBackend<Error = ProveError>> SharedKeccakDriver for SharedKeccakSt
         bits: u32,
         nonce: Option<u64>,
     ) -> Result<(), BinaryJoltProverError> {
-        Messages::new(self.ticks, self.claim.wire())
+        Messages::new(self.ticks, self.claim.wire(), &mut ClearSends)
             .nonce(bits, nonce)
             .map_err(|error| BinaryJoltVerifierError::from(FrontError::from(error)))?;
         Ok(())
@@ -341,7 +344,7 @@ impl SharedKeccakDriver for DeferredKeccakDriver<'_, '_> {
         Err(failure("shared Keccak ticked envelope not entered"))
     }
 
-    fn write_tick_values(&mut self, _values: &[F128]) {}
+    fn write_tick_values(&mut self, _message: ExponentSend, _values: &[F128]) {}
 
     fn write_tick_nonce(
         &mut self,

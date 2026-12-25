@@ -29,6 +29,7 @@ use std::sync::Arc;
 mod opaque;
 mod plan_agreement;
 mod sends;
+mod writers;
 
 // keep: (c) tied singleton tiles in a capacity-three family reduce all four product claims
 #[test]
