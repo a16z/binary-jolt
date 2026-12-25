@@ -56,10 +56,10 @@ pub struct Lanes {
 
 impl Lanes {
     /// The verifier's layout law ([`LaneRows::new`]) of `2^k` lanes of `2^c` rows with `q`
-    /// position draws, or `None` outside `3 <= k <= min(8, K)` and `c >= 1` or when an
+    /// position draws, or `None` outside `3 <= k <= min(8, K)` and `2 <= c <= 32` or when an
     /// extent overflows.
     pub fn new(k: u32, c: u32, carry: u64, q: u64, last: bool) -> Option<Self> {
-        if !(3..=8).contains(&k) || !(1..=32).contains(&c) || u64::from(k) > 1_u64 << c {
+        if !(3..=8).contains(&k) || !(2..=32).contains(&c) || u64::from(k) > 1_u64 << c {
             return None;
         }
         let size = |x: u64| usize::try_from(x).ok();

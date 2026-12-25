@@ -15,14 +15,12 @@ use num::{BigUint, One};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-use crate::certificate::{check_static, check_trace};
 use crate::compose::{
     committed_extremes, image_bounds, public_extremes, security_level, trunc3_log2, Bound,
 };
-use crate::cost::STATIC_ROW_EXPONENTS;
 use crate::exact::{Dyadic, FIELD_BITS};
 use crate::join::committed_openings;
-use crate::{parameter_sets, parse_manifest, trace_parameter_sets, RowId};
+use crate::{check, parse_manifest, Candidates, RowId};
 
 type Result<T> = StdResult<T, Box<dyn Error>>;
 
@@ -169,22 +167,13 @@ fn transcript(root: &Path, input: &[u8], committed: bool) -> Result<Value> {
                 .collect::<Vec<_>>()
         })
         .collect();
-    let manifest = parse_manifest(
-        &fs::read_to_string(root.join("scripts/binary_jolt_johnson_schedules.json"))?,
-        &parameter_sets(),
-    )?;
-    let traces = manifest
-        .traces
-        .par_iter()
-        .map(|r| check_trace(&manifest, r.id))
-        .collect::<StdResult<Vec<_>, _>>()?;
-    let sets = trace_parameter_sets();
+    let text = fs::read_to_string(root.join("scripts/binary_jolt_johnson_schedules.json"))?;
+    let certified = check(&parse_manifest(&text, &Candidates::legacy())?)?;
+    let traces = certified.traces();
+    let sets = certified.candidates().trace();
     let mut bounds: BTreeMap<_, Vec<_>> = BTreeMap::new();
     if committed {
-        let statics = STATIC_ROW_EXPONENTS
-            .map(|b| check_static(&manifest, b))
-            .collect::<StdResult<Vec<_>, _>>()?;
-        for opening in committed_openings(&traces, &statics, &sets) {
+        for opening in committed_openings(traces, certified.statics(), &sets, &sets) {
             let entries = bounds.entry((opening.set.id(), opening.t)).or_default();
             assert_eq!(entries.len() + 2, opening.b_s as usize);
             entries.push((opening.commit, opening.bound));
@@ -232,4 +221,25 @@ fn transcript(root: &Path, input: &[u8], committed: bool) -> Result<Value> {
     Ok(
         json!({"public": public, "committed": phases.chunks(usize::from(LOG_T_MAX)).collect::<Vec<_>>() }),
     )
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use super::*;
+    use binary_jolt_verifier::whir::params::ParameterSet;
+
+    // keep: (b) the sweep certifies the whole candidate grid, so a missing row is an error
+    #[test]
+    fn a_missing_trace_row_is_an_error() {
+        let text = include_str!("../../../scripts/binary_jolt_johnson_schedules.json");
+        let gap = RowId::Trace {
+            t: 32,
+            set: ParameterSet::new(1).unwrap(),
+        };
+        let mut manifest = parse_manifest(text, &Candidates::legacy()).unwrap();
+        manifest.traces.retain(|r| r.id != gap);
+        let err = check(&manifest).err().unwrap();
+        assert!(err.to_string().contains("rows, expected"), "{err}");
+    }
 }

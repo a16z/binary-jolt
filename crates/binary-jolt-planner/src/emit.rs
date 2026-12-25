@@ -9,6 +9,7 @@ use num::bigint::BigUint;
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::candidates::Candidates;
 use crate::exact::{FIELD_BITS, SYMBOL_BYTES};
 use crate::levels::Level;
 use crate::phases::{COMMIT_SAMPLES, OOD_SAMPLES};
@@ -241,6 +242,8 @@ pub struct RecordedRow {
 /// The manifest's rows by section. Only [`parse_manifest`] builds one outside this crate,
 /// so every level it holds passed `Level::well_formed`.
 pub struct Manifest {
+    /// The candidates the manifest was read with, and certification uses.
+    pub(crate) candidates: Candidates,
     pub(crate) traces: Vec<RecordedRow>,
     pub(crate) statics: Vec<RecordedRow>,
     pub(crate) snapshots: Vec<RecordedRow>,
@@ -404,8 +407,9 @@ pub(crate) fn parse_row(
     })
 }
 
-/// Reads a manifest's recorded rows.
-pub fn parse_manifest(text_: &str, sets: &[ParameterSet]) -> Result<Manifest, ManifestError> {
+/// Reads a manifest's recorded rows, each trace-role row of a set in `candidates`.
+pub fn parse_manifest(text_: &str, candidates: &Candidates) -> Result<Manifest, ManifestError> {
+    let sets = candidates.sets();
     let value: Value = serde_json::from_str(text_).map_err(|e| bad(e.to_string()))?;
     if text(&value, "schema")? != SCHEMA {
         return Err(bad("unknown schema"));
@@ -440,6 +444,7 @@ pub fn parse_manifest(text_: &str, sets: &[ParameterSet]) -> Result<Manifest, Ma
             .collect()
     };
     Ok(Manifest {
+        candidates: candidates.clone(),
         traces: section("traces")?,
         statics: section("statics")?,
         snapshots: section("snapshots")?,
@@ -460,12 +465,13 @@ mod tests {
                 r#"{{"schema": "{SCHEMA}", "field_bits": {field_bits}, "symbol_bytes": 16, "ood_samples": 2, "commit_samples": 2, "grinding_policy": "{GRINDING_POLICY}", "max_grinding_bits": {DEFAULT_MAX_BITS}, "committed_selection": "{COMMITTED_SELECTION}", "traces": [], "statics": [], "snapshots": [], "auxiliary": [], "auxiliary_pricing": []}}"#
             )
         };
-        assert!(parse_manifest(&manifest(128), &[]).is_ok());
-        let err = parse_manifest(&manifest(64), &[]).err().unwrap();
+        let none = Candidates::new(&[]).unwrap();
+        assert!(parse_manifest(&manifest(128), &none).is_ok());
+        let err = parse_manifest(&manifest(64), &none).err().unwrap();
         assert_eq!(err.to_string(), "manifest: field_bits is not 128");
         let stale = manifest(128).replace(COMMITTED_SELECTION, "legacy-selection");
         assert_eq!(
-            parse_manifest(&stale, &[]).err().unwrap().to_string(),
+            parse_manifest(&stale, &none).err().unwrap().to_string(),
             "manifest: unknown committed selection policy"
         );
     }
