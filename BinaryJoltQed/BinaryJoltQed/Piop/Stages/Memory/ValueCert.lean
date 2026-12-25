@@ -33,7 +33,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open MvPolynomial (MLE eval)
+open MvPolynomial (eval)
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Verifier (Admitted)
@@ -53,10 +53,8 @@ private theorem cubeSum_registers :
     Hosted.cubeSum (valuePolynomial x bits .registers) =
       ∑ j, lt (Protocol.bits j) x.claims.r₄ * writeAddressTable bits x.claims.aRam j *
         (1 + storeTable bits j) * incrementTable bits x.claims.p j := by
-  refine (cubeSum_prod_MLE _).trans ((sum_onePart fun j =>
-    ∏ i, registerFactors bits x.claims i j).trans ?_)
-  simp only [Fin.prod_univ_four]
-  rfl
+  simp only [valuePolynomial, cubeSum_onePartProd, registerFactors, List.map_cons, List.map_nil,
+    List.prod_cons, List.prod_nil, mul_one, mul_assoc]
 
 /-- The RAM polynomial sums to `γ_v S_v + γ_f S_f`, where `S_v` and `S_f` are the right sides of
 the RAM value identity and the final RAM identity. -/
@@ -68,16 +66,10 @@ private theorem cubeSum_ram :
           storeTable bits j * incrementTable bits x.claims.p j) +
       x.value 1 * ∑ j, ramAddressTable bits x.claims.aRam j * storeTable bits j *
         incrementTable bits x.claims.p j := by
-  change Hosted.cubeSum (∏ i, MLE (onePart (ramWriteFactors bits x.claims x.value i)) +
-    ∏ i, MLE (onePart (protectionFactors bits x.claims x.value i))) = _
-  rw [cubeSum_add, cubeSum_prod_MLE, cubeSum_prod_MLE]
-  refine (congrArg₂ (· + ·) (sum_onePart fun j => ∏ i, ramWriteFactors bits x.claims x.value i j)
-    (sum_onePart fun j => ∏ i, protectionFactors bits x.claims x.value i j)).trans ?_
-  rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  simp only [Fin.prod_univ_four, Fin.prod_univ_three, ramWriteFactors, protectionFactors,
-    Matrix.cons_val]
-  ring
+  simp only [valuePolynomial, cubeSum_add, cubeSum_onePartProd, ramWriteFactors,
+    protectionFactors, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
+    Finset.mul_sum, ← Finset.sum_add_distrib]
+  exact Finset.sum_congr rfl fun _ _ => by ring
 
 end Members
 
@@ -87,9 +79,9 @@ private theorem degreeOf_valuePolynomial_le (x : WithValue (ValueInput admitted)
     (bits : BitTable admitted) (m : ValueMember) (k : Fin admitted.logT) :
     (valuePolynomial x bits m).degreeOf k ≤ 4 := by
   cases m
-  · exact (degreeOf_prod_MLE_le _ k).trans (by simp)
-  · exact (MvPolynomial.degreeOf_add_le k _ _).trans (max_le
-      ((degreeOf_prod_MLE_le _ k).trans (by simp)) ((degreeOf_prod_MLE_le _ k).trans (by simp)))
+  · exact degreeOf_onePartProd_le _ k
+  · exact (MvPolynomial.degreeOf_add_le k _ _).trans
+      (max_le (degreeOf_onePartProd_le _ k) ((degreeOf_onePartProd_le _ k).trans (by simp [protectionFactors])))
 
 section Stage
 
@@ -104,10 +96,9 @@ private theorem eval_registers (x : WithValue (ValueInput admitted) (Fin 2 → F
   let S := mleAt r₅ (storeTable (bitsOf d))
   let I := mleAt r₅ (incrementTable (bitsOf d) x.claims.p)
   change lt r₅ x.claims.r₄ * W * I + lt r₅ x.claims.r₄ * W * S * I =
-    eval r₅ (∏ i, MLE (onePart (registerFactors (bitsOf d) x.claims i)))
-  rw [eval_prod_MLE]
-  simp only [Fin.prod_univ_four, eval_MLE_onePart, registerFactors, Matrix.cons_val]
-  simp only [mleAt_lt, mleAt_add, mleAt_const]
+    eval r₅ (onePartProd (registerFactors (bitsOf d) x.claims))
+  simp only [eval_onePartProd, registerFactors, List.map_cons, List.map_nil, List.prod_cons,
+    List.prod_nil, mleAt_lt, mleAt_add, mleAt_const]
   ring
 
 /-- At `r₅`, the RAM polynomial is its term at the true openings. -/
@@ -121,12 +112,11 @@ private theorem eval_ram (x : WithValue (ValueInput admitted) (Fin 2 → F128)) 
   let w := protectionWeightAt x.claims.γp x.claims.aRam
   change x.value 0 * lt r₅ x.claims.r₄ * A * S * I + x.value 1 * A * S * I +
       x.value 0 * w * eq x.claims.r₄ r₅ * S * I =
-    eval r₅ (∏ i, MLE (onePart (ramWriteFactors (bitsOf d) x.claims x.value i)) +
-      ∏ i, MLE (onePart (protectionFactors (bitsOf d) x.claims x.value i)))
-  rw [map_add, eval_prod_MLE, eval_prod_MLE]
-  simp only [Fin.prod_univ_four, Fin.prod_univ_three, eval_MLE_onePart, ramWriteFactors,
-    protectionFactors, Matrix.cons_val]
-  simp only [mleAt_lt, mleAt_add, mleAt_const, mleAt_const_mul, mleAt_eq]
+    eval r₅ (onePartProd (ramWriteFactors (bitsOf d) x.claims x.value) +
+      onePartProd (protectionFactors (bitsOf d) x.claims x.value))
+  simp only [map_add, eval_onePartProd, ramWriteFactors, protectionFactors, List.map_cons,
+    List.map_nil, List.prod_cons, List.prod_nil, mleAt_lt, mleAt_add, mleAt_const,
+    mleAt_const_mul, mleAt_eq]
   ring
 
 variable (admitted) in
@@ -154,37 +144,26 @@ private theorem pre_of_inputLanguage {x : ValueInput admitted} {d : O.Data}
     rw [ramValue, ramFinal]
 
 /-- From false identities, the member claims hold with probability at most `1 / |F|` over
-`(γ_v, γ_f)`. If the register identity fails, they never hold. Otherwise the errors
-`(e_v, e_f)` of the RAM identities are not both zero, and the claims force
-`γ_v e_v + γ_f e_f = 0`. -/
+`(γ_v, γ_f)`. Each member's claim minus its sum is affine in `(γ_v, γ_f)`: a constant for the
+registers, and `γ_v e_v + γ_f e_f` for the RAM, with the errors `(e_v, e_f)` of the RAM
+identities. A false identity makes one of them nonzero (`prob_forall_affine_zero`). -/
 private theorem prob_pre_le {x : ValueInput admitted} {d : O.Data}
     (h : (x, bitsOf d) ∉ valueInputLanguage admitted) :
     Pr{let γ ← $ᵗ (Fin 2 → F128)}[(valueBatch admitted bitsOf).Pre ⟨x, γ⟩ d] ≤
       (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
-  let ι := initialMemoryAt x.aRam x.p
-  by_cases registers : RegisterIdentity x (bitsOf d)
-  · obtain ⟨S_v, S_f, value, final, sum⟩ : ∃ S_v S_f : F128,
-        (RamValueIdentity x (bitsOf d) ↔ x.ramVal + ι = S_v) ∧
-        (RamFinalIdentity x (bitsOf d) ↔ x.ramFinal + ι = S_f) ∧
-        ∀ γ, Hosted.cubeSum (valuePolynomial ⟨x, γ⟩ (bitsOf d) .ram) = γ 0 * S_v + γ 1 * S_f :=
-      ⟨_, _, Iff.rfl, Iff.rfl, fun γ => cubeSum_ram ⟨x, γ⟩ (bitsOf d)⟩
-    let e : Fin 2 → F128 := ![S_v - (x.ramVal + ι), S_f - (x.ramFinal + ι)]
-    have nonzero : e ≠ 0 := fun zero => h ⟨registers,
-      value.mpr (sub_eq_zero.mp (congrFun zero 0)).symm,
-      final.mpr (sub_eq_zero.mp (congrFun zero 1)).symm⟩
-    refine le_trans (prEvent_mono_of_support _ _ _ fun γ _ pre => ?_)
-      (Probability.prob_dotProduct_eq_zero_eq_inv_card e nonzero).le
-    have ram : γ 0 * (x.ramVal + ι) + γ 1 * (x.ramFinal + ι) = γ 0 * S_v + γ 1 * S_f :=
-      (pre .ram).trans (sum γ)
-    simp only [Fin.sum_univ_two, e, Matrix.cons_val_zero, Matrix.cons_val_one,
-      Matrix.cons_val_fin_one]
-    linear_combination -ram
-  · refine le_trans (prEvent_mono_of_support _ _
-      (fun γ : Fin 2 → F128 => ∑ j, ![1, 0] j * γ j = 0)
-      fun γ _ pre => absurd ((pre .registers).trans (cubeSum_registers ⟨x, γ⟩ (bitsOf d)))
-        registers)
-      (Probability.prob_dotProduct_eq_zero_eq_inv_card _
-        fun zero => one_ne_zero (congrFun zero 0)).le
+  let r (m : ValueMember) (γ : Fin 2 → F128) : F128 :=
+    valueClaim ⟨x, γ⟩ m - Hosted.cubeSum (valuePolynomial ⟨x, γ⟩ (bitsOf d) m)
+  refine (prEvent_mono _ _ (fun γ => ∀ m, r m γ = 0) fun γ pre m => sub_eq_zero.mpr (pre m)).trans
+    (prob_forall_affine_zero r (fun m γ δ t => ?_) fun zero => h ?_)
+  · cases m <;> simp only [r, valueClaim, cubeSum_registers, cubeSum_ram, Pi.add_apply,
+      Pi.smul_apply, smul_eq_mul, Pi.zero_apply] <;> ring
+  · have registers := sub_eq_zero.mp (zero .registers 0)
+    have value := sub_eq_zero.mp (zero .ram ![1, 0])
+    have final := sub_eq_zero.mp (zero .ram ![0, 1])
+    simp only [valueClaim, cubeSum_registers, cubeSum_ram, Matrix.cons_val_zero,
+      Matrix.cons_val_one, Matrix.cons_val_fin_one, one_mul, zero_mul, add_zero,
+      zero_add] at registers value final
+    exact ⟨registers, value, final⟩
 
 variable (admitted) in
 /-- **The draw of `(γ_v, γ_f)` is certified** with error `1 / |F|`: from true identities the

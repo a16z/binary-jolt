@@ -117,7 +117,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open MvPolynomial (MLE)
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Verifier (Admitted)
@@ -305,22 +304,22 @@ def valueClaim (x : WithValue (ValueInput admitted) (Fin 2 → F128)) : ValueMem
 /-- The four factor tables of the register member: `lt(j, r₄)`, `RdWa(a_reg, j)`,
 `1 + Store(j)` and `Inc(p, j)`. -/
 def registerFactors (bits : BitTable admitted) (x : ValueInput admitted) :
-    Fin 4 → Fin (2 ^ admitted.logT) → F128 :=
-  ![fun j => lt (Protocol.bits j) x.r₄, writeAddressTable bits x.aRam,
+    List (Fin (2 ^ admitted.logT) → F128) :=
+  [fun j => lt (Protocol.bits j) x.r₄, writeAddressTable bits x.aRam,
     fun j => 1 + storeTable bits j, incrementTable bits x.p]
 
 /-- The four factor tables of the RAM writes: the weight `γ_v lt(j, r₄) + γ_f`,
 `RamRa(a_ram, j)`, `Store(j)` and `Inc(p, j)`. -/
 def ramWriteFactors (bits : BitTable admitted) (x : ValueInput admitted) (γ : Fin 2 → F128) :
-    Fin 4 → Fin (2 ^ admitted.logT) → F128 :=
-  ![fun j => γ 0 * lt (Protocol.bits j) x.r₄ + γ 1, ramAddressTable bits x.aRam, storeTable bits,
+    List (Fin (2 ^ admitted.logT) → F128) :=
+  [fun j => γ 0 * lt (Protocol.bits j) x.r₄ + γ 1, ramAddressTable bits x.aRam, storeTable bits,
     incrementTable bits x.p]
 
 /-- The three factor tables of the protection term: the weight `γ_v w eq(r₄, j)`, `Store(j)` and
 `Inc(p, j)`, with `w = γ_p C̃(a_ram)` (`protectionWeightAt`). -/
 def protectionFactors (bits : BitTable admitted) (x : ValueInput admitted) (γ : Fin 2 → F128) :
-    Fin 3 → Fin (2 ^ admitted.logT) → F128 :=
-  ![fun j => γ 0 * protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j), storeTable bits,
+    List (Fin (2 ^ admitted.logT) → F128) :=
+  [fun j => γ 0 * protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j), storeTable bits,
     incrementTable bits x.p]
 
 /-- **The polynomial of each member** in the `t` cycle variables, whose sum over `{0,1}ᵗ` its
@@ -331,9 +330,9 @@ degree at most four in each variable. With `ℓ(j) = lt(j, r₄)`, the registers
 the protection weight `w = γ_p C̃(a_ram)` (`ramWriteFactors`, `protectionFactors`). -/
 def valuePolynomial (x : WithValue (ValueInput admitted) (Fin 2 → F128))
     (bits : BitTable admitted) : ValueMember → MvPolynomial (Fin admitted.logT) F128
-  | .registers => ∏ i, MLE (onePart (registerFactors bits x.claims i))
-  | .ram => ∏ i, MLE (onePart (ramWriteFactors bits x.claims x.value i)) +
-      ∏ i, MLE (onePart (protectionFactors bits x.claims x.value i))
+  | .registers => onePartProd (registerFactors bits x.claims)
+  | .ram => onePartProd (ramWriteFactors bits x.claims x.value) +
+      onePartProd (protectionFactors bits x.claims x.value)
 
 variable (admitted)
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
