@@ -12,7 +12,8 @@ sent value of the same name, and the source factor as the weighted sum of the se
 verifier computes (`mleAt_sourceFactor`): a source table selects its word by the high bits of its
 source index, and reading such a table at `x_src` weights each word by `eq` at those bits of `x`.
 These facts are the member facts of the batch (`routerCyclesBatch_memberFacts`), from which the
-generic certificate of a batch certifies the stage.
+generic certificate of a batch with a side family (`Batch.stageWithSide_cert`, with the mirror
+side family `routerMirrorSide`) certifies the stage.
 
 ## Main statements
 

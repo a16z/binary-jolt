@@ -6,10 +6,11 @@ import BinaryJoltQed.Piop.Stages.Memory.Mirror
 A chunk `c` of an address, of `k_c` bits, is one-hot at every cycle exactly when its batched
 mirror residual `Q_c(Y, U) = ∑_j eq(Y, j) M_{c,j}(U)` is the zero polynomial, where
 `M_{c,j}(U) = ẽ_{c,j}(U) ẽ_{c,j}(1 + U) - ∏_h U_h (1 + U_h)` is the mirror residual of the digit
-vector of `c` at cycle `j` (`OneHotMirror.batchedResidual_eq_zero_iff`). The memory stages and
-`reduce.cycles` test the claim `Q_c(r₃, ·) = 0` at the cycle point `r₃` that the rounds of
-`router.cycles` draw. This file writes that claim as a side family of the router batch
-(`Batch.Side`): polynomials in the cycle variables alone, so that the rounds bind them.
+vector of `c` at cycle `j`, which the paper writes `P_{e^{(j)}}` (§4)
+(`OneHotMirror.batchedResidual_eq_zero_iff`). The memory stages and `reduce.cycles` test the
+claim `Q_c(r₃, ·) = 0` at the cycle point `r₃` that the rounds of `router.cycles` draw. This
+file writes that claim as a side family of the router batch (`Batch.Side`): polynomials in the
+cycle variables alone, so that the rounds bind them.
 
 For each chunk `c` and each digit monomial `s`, the side polynomial `h_{c,s}(Y)` is the
 multilinear extension in the `t = log T` cycle variables of `j ↦ [U^s] M_{c,j}`, the coefficient
