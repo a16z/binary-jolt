@@ -3,13 +3,13 @@ import BinaryJoltQed.Piop.Stages.Memory.Read
 /-!
 # The value evaluation `memory.value` as a draw and a batch
 
-`memory.value` proves the three value claims that `memory.read` leaves at the cycle point `r₄`,
+`memory.value` proves the value claims that `memory.read` leaves at the cycle point `r₄`,
 the bit point `p` and the RAM address `a_ram`, whose last five coordinates are the register
 address `a_reg`: `RegistersVal(a_reg, p, r₄)`, the protected `RamVal(a_ram, p, r₄)` and
 `RamFinal(a_ram, p)`. With `ℓ(j) = lt(j, r₄)`, the initial memory `ι = M̃₀(a_ram, p)` and the
 protection weight `w = γ_p C̃(a_ram)`, where `C` is the indicator of the protected words
 (`Tables.protectedMask`) and `γ_p` is the protection draw of `memory.read`, the claims are true
-when three identities hold, sums over the cycles `j ∈ {0,1}ᵗ` (`valueInputLanguage`):
+when its identities hold, sums over the cycles `j ∈ {0,1}ᵗ` (`valueInputLanguage`):
 
 * `RegistersVal = ∑_j ℓ(j) RdWa(a_reg, j) (1 + Store(j)) Inc(p, j)`;
 * `RamVal + ι = ∑_j (ℓ(j) RamRa(a_ram, j) Store(j) Inc(p, j) + w eq(r₄, j) Store(j) Inc(p, j))`;
@@ -33,7 +33,7 @@ protocol
 
 * The first `run` is the draw `valueDraw`: the verifier draws the RAM coefficients
   `(γ_v, γ_f)`, and `drawn` holds them beside the claims `x` of `memory.read`.
-* The second `run` is the batch `valueBatch` of two members, the registers and the RAM, over the
+* The second `run` is the batch `valueBatch` of the register and RAM members, over the
   `t` cycle rounds, on the claims and the coefficients (`γ 0 = γ_v`, `γ 1 = γ_f`).
 * The output `e` is the claims that the sent values are the openings at `r₅` (the points above),
   and `oracles o` passes the committed data on unchanged.
@@ -43,13 +43,13 @@ claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 
 ## Main definitions
 
-* `ValueInput`, `ValueValues`, `ValueOutput`: the claims before the stage, the four sent values
+* `ValueInput`, `ValueValues`, `ValueOutput`: the claims before the stage, the sent values
   and the claims after it.
 * `writeAddressTable`, `storeTable`, `incrementTable`, `ramAddressTable`: the cycle tables at the
   points of the input; `valueOpenings`: their readings at `r₅`.
 * `RegisterIdentity`, `RamValueIdentity`, `RamFinalIdentity`, `valueInputLanguage`,
   `valueOutputLanguage`: the claims before and after the stage.
-* `ValueMember`: the two members, `registers` and `ram`.
+* `ValueMember`: the members, `registers` and `ram`.
 * `valueClaim`, `valuePolynomial`: each member's input claim and its polynomial in the cycle
   variables, a sum of products of multilinear extensions of cycle tables.
 * `valueBatch`: the batch; `valueDraw`: the draw of `(γ_v, γ_f)` before it.
@@ -74,14 +74,14 @@ continuation `(c_V, c_F) = (1, 0)` and `RegistersInitial = 0`, so it is `Registe
 the rounds Rust's events are `(Send, 4 + pair)`, `(Skip, 2)` and `(Send, writers)`: it sends
 `rdWa, store, inc`, then the `pair` pair-write values (`pair = 0` here), then `ramRa`, skips the
 RAM member's copies of `Store` and `Inc`, which put nothing on the transcript, and sends the port
-write values (none here). Here the four values are one message.
+write values (none here). Here the sent values are one message.
 
 ## Interface with memory.read
 
 The stage reads `ValueInput admitted`, `⟨registersVal, ramVal, ramFinal, aRam, p, r₄, γp⟩`: the
-three claims of `memory.read`, the parts `a_ram` and `r₄` of its point, the bit part `p` of its
+value claims of `memory.read`, the parts `a_ram` and `r₄` of its point, the bit part `p` of its
 final point and its protection draw `γ_p` (Rust passes `w = γ_p C̃(a_ram)` instead). Before the
-draw, Rust checks that the three claims of `memory.read` share their address, bit and cycle
+draw, Rust checks that the value claims of `memory.read` share their address, bit and cycle
 points and have the expected lengths (`MemoryValueBatchSumchecks::from_points`,
 `crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:72-86` and lines 108-116), that the
 bit point is the bit point of `router.slots`
@@ -261,12 +261,12 @@ def RamFinalIdentity (x : ValueInput admitted) (bits : BitTable admitted) : Prop
     ∑ j, ramAddressTable bits x.aRam j * storeTable bits j * incrementTable bits x.p j
 
 variable (admitted) in
-/-- **The claims before `memory.value`**: the three identities hold on the bit table. -/
+/-- **The claims before `memory.value`**: the identities hold on the bit table. -/
 def valueInputLanguage : Set (ValueInput admitted × BitTable admitted) :=
   {z | RegisterIdentity z.1 z.2 ∧ RamValueIdentity z.1 z.2 ∧ RamFinalIdentity z.1 z.2}
 
 variable (admitted) in
-/-- **The claims after `memory.value`**: the four sent values are the true openings of the bit
+/-- **The claims after `memory.value`**: the sent values are the true openings of the bit
 table at `(a_ram, p, r₅)` (`valueOpenings`). -/
 def valueOutputLanguage : Set (ValueOutput admitted × BitTable admitted) :=
   {z | z.1.values = valueOpenings z.2 z.1.aRam z.1.p z.1.r₅}
@@ -282,7 +282,7 @@ inductive ValueMember
   | ram
   deriving DecidableEq
 
-/-- The two members form a finite type, as `BatchSpec.Member` asks. -/
+/-- The members form a finite type, as `BatchSpec.Member` asks. -/
 instance : Fintype ValueMember :=
   ⟨{.registers, .ram}, fun m => by cases m <;> simp⟩
 
@@ -337,7 +337,7 @@ def valuePolynomial (x : WithValue (ValueInput admitted) (Fin 2 → F128))
 variable (admitted)
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
-/-- **The batch of `memory.value`**: two members on all `t` cycle rounds, of degree four, from
+/-- **The batch of `memory.value`**: the members on all `t` cycle rounds, of degree four, from
 the claims `valueClaim` about the polynomials `valuePolynomial`, at the batch point `r₅`. The
 honest prover sends the openings at `r₅` (`valueOpenings`), the terms are those of step 5 of
 `memoryValueStage` in Rust's order, and the output claims are `valueOutputLanguage`.
@@ -384,7 +384,7 @@ def valueDraw :
     (fun drawn d => (valueBatch admitted bitsOf).Pre drawn d)
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
-/-- **`memory.value`**, from the three identities of the claims of `memory.read`
+/-- **`memory.value`**, from the identities of the claims of `memory.read`
 (`valueInputLanguage`) to the claims that the sent values are the openings at `r₅`
 (`valueOutputLanguage`). With `ι = M̃₀(a_ram, p)`, `ℓ = lt(r₅, r₄)` and `w = γ_p C̃(a_ram)`,
 and after the point checks that the record `ValueInput` makes hold by construction (see
@@ -443,7 +443,7 @@ theorem memoryValue_eq_script :
   rfl
 
 /-- **The transcript of `memory.value`**, in transcript order: the RAM coefficients `γ`, the
-batching coefficients `β`, the rounds and the four values. -/
+batching coefficients `β`, the rounds and the sent values. -/
 def memoryValueTranscript (γ : Fin 2 → F128) (β : ValueMember → F128)
     (rounds : OracleTranscript (valueBatch admitted bitsOf).roundsSpec) (values : ValueValues) :
     OracleTranscript (memoryValueStage admitted bitsOf).spec :=

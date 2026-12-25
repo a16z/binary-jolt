@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Stages.Memory.Read
 # `memory.read` is certified
 
 This file proves that `memoryReadStage` is perfectly complete and round-by-round sound, from the
-six input claims `InputHolds` and `RamMirrorRestricted` to the claims that the seven sent values
+input claims `InputHolds` and `RamMirrorRestricted` to the claims that the sent values
 are the openings at their points (`readOutputLanguage`) and `RamMirrorPending`, with the error of
 `memoryReadStage_errBound`. The mirror claim rides on the batch as a side family
 (`Batch.stageWithSide_cert`), at no extra error.
@@ -317,10 +317,8 @@ theorem readDraw_cert : (readDraw admitted bitsOf).Cert := by
   · exact (h.ramRead.trans (add_zero _).symm).trans
       (congrArg (_ + ·) (mul_eq_zero_of_right _ h.protectedWrites).symm)
   · exact (congrArg (mleAt drawn.τ) (funext h.outputs)).trans (mleAt_const drawn.τ 0)
-  by_cases mirror : RamMirrorRestricted admitted x.r₃ (bitsOf d)
-  · exact (prEvent_mono _ _ _ fun _ h => h.1).trans
-      (readDraw_bound admitted x (bitsOf d) fun h => bad ⟨h, mirror⟩)
-  · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h => mirror h.2).trans_le bot_le
+  exact prob_le_of_not_imp bad (fun _ h => h.2) fun h =>
+    (prEvent_mono _ _ _ fun _ h => h.1).trans (readDraw_bound admitted x (bitsOf d) h)
 
 /-- **`memory.read` is certified**, with the error of `memoryReadStage_errBound`: from true input
 claims every honest run accepts with the true openings and mirror residuals that vanish at the

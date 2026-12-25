@@ -16,7 +16,7 @@ degree at most four, and at `r₅` it is its term at the openings, because the c
 `lt(·, r₄)` and `eq(r₄, ·)` read as `lt(r₅, r₄)` and `eq(r₄, r₅)` at `r₅` (`mleAt_lt`,
 `mleAt_eq`).
 
-The file also proves that the three identities say that the three value claims of `memory.read`
+The file also proves that the identities say that the value claims of `memory.read`
 are the openings of the register value, protected RAM value and final RAM tables
 (`valueInputLanguage_iff`), which the block `Memory/Block.lean` uses to join the two stages.
 
@@ -81,7 +81,8 @@ private theorem degreeOf_valuePolynomial_le (x : WithValue (ValueInput admitted)
   cases m
   · exact degreeOf_onePartProd_le _ k
   · exact (MvPolynomial.degreeOf_add_le k _ _).trans
-      (max_le (degreeOf_onePartProd_le _ k) ((degreeOf_onePartProd_le _ k).trans (by simp [protectionFactors])))
+      (max_le (degreeOf_onePartProd_le _ k)
+        ((degreeOf_onePartProd_le _ k).trans (by simp [protectionFactors])))
 
 section Stage
 
@@ -242,7 +243,7 @@ private theorem ramFinal_iff_opening :
   simp only [initialMemoryAt, ← mleAt_mleAt]
   exact add_comm _ _
 
-/-- **The identities are the openings of the value tables.** The three identities hold exactly
+/-- **The identities are the openings of the value tables.** The identities hold exactly
 when `RegistersVal`, `RamVal` and `RamFinal` are the openings at `(a_reg, p, r₄)`,
 `(a_ram, p, r₄)` and `(a_ram, p)` of the register value table `Tables.regVal`, the protected RAM
 value table `Tables.protectedRamVal` and the final RAM table `Tables.ramFinal`. -/

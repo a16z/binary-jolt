@@ -7,9 +7,9 @@ import BinaryJoltQed.Piop.Stages.TableEval
 # The memory read stage `memory.read` as a draw and a batch
 
 `memory.read` reduces the read claims of `router.cycles` at the bit point `p` and the cycle point
-`r₃` to claims about seven values. A table written at a field point stands for its multilinear
-extension there (`twoPartValue`, `EvalContext.mleAt`). With `a = log K_ram` and `t = log T`, the
-input claims are six (`InputHolds`) and the mirror claim:
+`r₃` to claims about the values it sends. A table written at a field point stands for its
+multilinear extension there (`twoPartValue`, `EvalContext.mleAt`). With `a = log K_ram` and
+`t = log T`, the input claims are `InputHolds` and the mirror claim:
 
 * `rs1 = Rs1(p, r₃)`, `rs2 = Rs2(p, r₃)`, `rdPre = RdPre(p, r₃)` and `ramRead = RamRead(p, r₃)`;
 * `P(p, r₃) = 0` for the protected-write residual `P` (`protectedResidual`);
@@ -31,11 +31,11 @@ protocol
   `memory.read` passes on unchanged.
 * The first `run` is the draw `readDraw`: the verifier draws `τ ∈ Fᵃ`, `γ = (γ₀, γ₁, γ₂)` and
   `γ_p`, and `drawn` holds them beside the claims `x`.
-* The second `run` is the batch `readBatch` of three members over `a + t` rounds of degree three.
+* The second `run` is the batch `readBatch` of its members over `a + t` rounds of degree three.
   Round `j < a` binds address bit `j` and round `a + i` binds cycle bit `i`, each least
   significant first, so the batch point is `(a_ram, r₄)`, and the top five address coordinates
   `a_reg = (a_ram)_{a−5..a−1}` are bound in rounds `a − 5` to `a − 1`.
-* The output `y` is the claims that the seven sent values are the openings below, with `r₃`.
+* The output `y` is the claims that the sent values are the openings below, with `r₃`.
 
 The members and their idle factors (`Batch.lean`) are:
 
@@ -43,8 +43,8 @@ The members and their idle factors (`Batch.lean`) are:
 * RAM read checking, on all rounds, `s_M = 1`;
 * the RAM output check, on rounds `0` to `a − 1`, `s_O = ∏_{i < t} (1 − (r₄)_i)`.
 
-The output claims (`readOutputLanguage`) say that the seven sent values are openings at
-five points: `rs1Ra = Rs1Ra(a_reg, r₄)`, `rs2Ra = Rs2Ra(a_reg, r₄)`, `rdWa = RdWa(a_reg, r₄)`,
+The output claims (`readOutputLanguage`) say that the sent values are openings at
+their points: `rs1Ra = Rs1Ra(a_reg, r₄)`, `rs2Ra = Rs2Ra(a_reg, r₄)`, `rdWa = RdWa(a_reg, r₄)`,
 `registersVal = RegVal(a_reg, p, r₄)`, `ramRa = RamRa(a_ram, r₄)`,
 `ramVal = RamVal_{γ_p}(a_ram, p, r₄)` and `ramFinal = RamFinal(a_ram, p)`, where `RamVal_{γ_p}`
 is the RAM state with the protection term of `γ_p` (`Tables.protectedRamVal`). The address rounds
@@ -57,7 +57,7 @@ inputs.
 
 ## Main definitions
 
-* `ReadInput`, `ReadValues`, `ReadOutput`: the input claims, the seven sent values and the output
+* `ReadInput`, `ReadValues`, `ReadOutput`: the input claims, the sent values and the output
   claims; `InputHolds`, `readOutputLanguage`, `trueValues`: the true input and output claims.
 * `protectedResidual`, `outputResidual`, `registerPoint`: the residuals of the input claims and
   the register point `a_reg`.
@@ -122,7 +122,7 @@ variable (admitted : Admitted)
 /-! ## The claims -/
 
 /-- **The input claims of `memory.read`**: the bit point `p` of `router.slots`, the cycle point
-`r₃` of `router.cycles`, and the four read claims of `router.cycles` at `(p, r₃)`.
+`r₃` of `router.cycles`, and the read claims of `router.cycles` at `(p, r₃)`.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 263-346) -/
 structure ReadInput where
   /-- The bit point `p`, the first six coordinates of the point of `router.slots`. -/
@@ -159,7 +159,7 @@ structure ReadValues where
   ramFinal : F128
 
 /-- **The output claims of the batch**: the bit point `p`, the batch point `(a_ram, r₄)`, the
-protection coefficient `γ_p` and the seven sent values. The protection weight that Rust's result
+protection coefficient `γ_p` and the sent values. The protection weight that Rust's result
 also carries is a function of these and the public program.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::Output` (lines 48-61) -/
 structure ReadOutput where
@@ -171,7 +171,7 @@ structure ReadOutput where
   r₄ : Fin admitted.logT → F128
   /-- The protection coefficient `γ_p`, which `ramVal` carries. -/
   γp : F128
-  /-- The seven sent values. -/
+  /-- The sent values. -/
   values : ReadValues
 
 variable {admitted}
@@ -202,7 +202,7 @@ def outputResidual (bits : BitTable admitted) (p : Fin 6 → F128)
     Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub k bit +
       Tables.valIo admitted.widths admitted.pub k bit
 
-/-- **The six input claims hold** for the witness `bits`: the four read claims are the tables
+/-- **The input claims hold** for the witness `bits`: the read claims are the tables
 `Tables.rs1`, `Tables.rs2`, `Tables.rdPre` and `Tables.ramRead` at `(p, r₃)`, the
 protected-write residual vanishes at `(p, r₃)`, and the output residual at `p` vanishes at every
 RAM word. -/
@@ -229,7 +229,7 @@ def registerPoint (aRam : Fin admitted.logKRam → F128) : Fin 5 → F128 :=
   fun i => aRam (Fin.cast (Nat.sub_add_cancel admitted.dims.ram.1)
     (Fin.natAdd (admitted.logKRam - 5) i))
 
-/-- **The true values of the seven openings** for the witness `bits`, the bit point `p`, the
+/-- **The true values of the openings** for the witness `bits`, the bit point `p`, the
 coefficient `γ_p` and the batch point `(a_ram, r₄)`: `rs1Ra`, `rs2Ra` and `rdWa` at
 `(a_reg, r₄)`, `registersVal` at `(a_reg, p, r₄)`, `ramRa` at `(a_ram, r₄)`, `ramVal` (the
 protected state `Tables.protectedRamVal`) at `(a_ram, p, r₄)` and `ramFinal` at `(a_ram, p)`.
@@ -249,7 +249,7 @@ def trueValues (bits : BitTable admitted) (p : Fin 6 → F128) (γp : F128)
     twoPartValue aRam p (Tables.ramFinal admitted.widths table admitted.pub)⟩
 
 variable (admitted) in
-/-- **The true output claims**: the seven sent values are the true openings at their points
+/-- **The true output claims**: the sent values are the true openings at their points
 (`trueValues`). -/
 def readOutputLanguage : Set (ReadOutput admitted × BitTable admitted) :=
   {y | y.1.values = trueValues y.2 y.1.p y.1.γp y.1.aRam y.1.r₄}
@@ -290,7 +290,7 @@ structure ReadPoint where
 /-- **The output claims of the stage**: the openings and the cycle point `r₃` of the input claims,
 at which the mirror claim sets the cycle variables. -/
 structure ReadStageOutput where
-  /-- The bit point, the batch point, `γ_p` and the seven sent values. -/
+  /-- The bit point, the batch point, `γ_p` and the sent values. -/
   openings : ReadOutput admitted
   /-- The cycle point `r₃`. -/
   r₃ : Fin admitted.logT → F128
@@ -305,11 +305,11 @@ inductive ReadMember
   | output
   deriving DecidableEq
 
-/-- The three members form a finite type, as `BatchSpec.Member` asks. -/
+/-- The members form a finite type, as `BatchSpec.Member` asks. -/
 instance : Fintype ReadMember :=
   ⟨{.registers, .ram, .output}, fun m => by cases m <;> simp⟩
 
-/-- A sum over the members is the sum of its three terms. -/
+/-- A sum over the members is the sum of its terms. -/
 theorem ReadMember.sum_univ {M : Type} [AddCommMonoid M] (f : ReadMember → M) :
     ∑ m, f m = f .registers + f .ram + f .output := by
   rw [show (Finset.univ : Finset ReadMember) = {.registers, .ram, .output} from rfl]
@@ -378,7 +378,7 @@ def outputFactors (bits : BitTable admitted) (p : Fin 6 → F128) (τ : Fin admi
       Tables.valIo admitted.widths admitted.pub k i]
 
 /-- **The polynomial of each member on its window**: the product of the multilinear extensions
-of its three factor tables. The registers member's window has the five register coordinates,
+of its factor tables. The registers member's window has the five register coordinates,
 then the `t` cycle coordinates; the RAM member's, the `a` address coordinates, then the cycle
 coordinates; the output check's, the address coordinates. -/
 def ReadMember.summand (x : WithValue (ReadInput admitted) (ReadDraws admitted))
@@ -511,7 +511,7 @@ section Block
 
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
-/-- **The draw of `(τ, γ, γ_p)`**, from the six input claims `InputHolds` to the claims after the
+/-- **The draw of `(τ, γ, γ_p)`**, from the input claims `InputHolds` to the claims after the
 draws `ReadSumsHold`, with the mirror claim `RamMirrorRestricted` beside them, which the draw
 does not touch. The prover sends nothing and the verifier checks nothing. From false input
 claims the draw makes the claims after the draws true with probability at most `a / |F|`: one
@@ -525,9 +525,9 @@ def readDraw : Stage O (ReadInput admitted)
       RamMirrorRestricted admitted x.claims.r₃ (bitsOf d))
     (admitted.logKRam / Fintype.card F128)
 
-/-- **`memory.read`**, from the six input claims `InputHolds` and the claim that the mirror
+/-- **`memory.read`**, from the input claims `InputHolds` and the claim that the mirror
 residuals at `r₃` of the RAM chunks that Rust tests are zero (`RamMirrorRestricted`) to the claims
-that the seven sent values are the openings of the module docstring (`readOutputLanguage`) and that
+that the sent values are the openings of the module docstring (`readOutputLanguage`) and that
 the residuals vanish at `r₃` and the slices of `a_ram` (`RamMirrorPending`). With `e = eq(r₃, r₄)`
 and the idle factors `s_R`, `s_O` of the module docstring:
 
@@ -543,7 +543,7 @@ and the idle factors `s_R`, `s_O` of the module docstring:
 4. The prover sends `rs1Ra, rs2Ra, rdWa, registersVal, ramRa, ramVal, ramFinal`.
 5. The verifier checks `v' = β_R s_R e (γ₀ rs1Ra + γ₁ rs2Ra + γ₂ rdWa) registersVal +
    β_M e ramRa ramVal + β_O s_O eq(τ, a_ram) IoMask(a_ram) (ramFinal + ValIo(a_ram, p))`.
-6. It outputs the claims that the seven values are the openings at their points, and `r₃`.
+6. It outputs the claims that the sent values are the openings at their points, and `r₃`.
 
 The mirror claim adds no message and no check. `memoryReadStage_pre` and `memoryReadStage_post`
 state the input and output claims; the error is `memoryReadStage_errBound`. -/
@@ -552,7 +552,7 @@ def memoryReadStage : Stage O (ReadInput admitted)
   (readDraw admitted bitsOf).seq ((readBatch admitted bitsOf).stageWithSide
     (readMirror admitted bitsOf)) id
 
-/-- **The input claims of `memory.read`**: the six input claims hold (`InputHolds`) and the mirror
+/-- **The input claims of `memory.read`**: the input claims hold (`InputHolds`) and the mirror
 residuals at `r₃` of the RAM chunks that Rust tests are zero (`RamMirrorRestricted`). -/
 theorem memoryReadStage_pre (x : ReadInput admitted) (d : O.Data) :
     (memoryReadStage admitted bitsOf).Pre x d ↔
@@ -560,7 +560,7 @@ theorem memoryReadStage_pre (x : ReadInput admitted) (d : O.Data) :
         RamMirrorRestricted admitted x.r₃ (bitsOf d) :=
   Iff.rfl
 
-/-- **The output claims of `memory.read`**: the seven sent values are the true openings at their
+/-- **The output claims of `memory.read`**: the sent values are the true openings at their
 points (`readOutputLanguage`) and the mirror residuals vanish at `r₃` and the slices of `a_ram`
 (`RamMirrorPending`). -/
 theorem memoryReadStage_post (y : ReadStageOutput admitted) (d : O.Data) :
@@ -601,7 +601,7 @@ theorem memoryRead_eq_script :
   rfl
 
 /-- **The transcript of `memory.read`**, in transcript order: the draws `τ`, `γ`, `γ_p`, the
-batching coefficients `β`, the rounds and the seven sent values. -/
+batching coefficients `β`, the rounds and the sent values. -/
 def readTranscript (τ : Fin admitted.logKRam → F128) (γ : Fin 3 → F128)
     (γp : F128) (β : ReadMember → F128)
     (rounds : OracleTranscript (readBatch admitted bitsOf).roundsSpec)

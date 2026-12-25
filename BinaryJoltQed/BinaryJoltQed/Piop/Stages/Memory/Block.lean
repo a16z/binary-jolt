@@ -5,14 +5,14 @@ import BinaryJoltQed.Piop.Stages.Scope
 /-!
 # The block `memory.read` then `memory.value`
 
-The block runs `memory.read` and then `memory.value` on three of its output claims, for RV64I with
-a public program and no continuation. Its input claims are those of `memory.read`
-(`ReadValueInputHolds`): the four read claims and the protected-write residual at the bit point
+The block runs `memory.read` and then `memory.value` on its value claims, for RV64I with a
+public program and no continuation. Its input claims are those of `memory.read`
+(`ReadValueInputHolds`): the read claims and the protected-write residual at the bit point
 `p` and the cycle point `r₃`, the output residual at `p`, and the mirror claim at `r₃`. Its output
 claims (`MemoryReadValueOutput.Holds`) are the openings of `memory.value` at `(a_ram, p, r₅)` and
 the claims of `memory.read` that pass through `memory.value` untouched (`UntouchedReadClaims`):
-the four access claims `rs1Ra`, `rs2Ra`, `rdWa` at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)`, and
-the pending mirror claim at `r₃` and `a_ram`. `memory.value` consumes the three value claims
+the access claims `rs1Ra`, `rs2Ra`, `rdWa` at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)`, and
+the pending mirror claim at `r₃` and `a_ram`. `memory.value` consumes the value claims
 `registersVal`, `ramVal`, `ramFinal`, the points `a_ram`, `p`, `r₄` and the draw `γ_p`
 (`valueInputOfRead`). In transcript order, with the formulas in the docstrings of
 `memoryReadStage` and `memoryValueStage`:
@@ -44,7 +44,7 @@ protocol
 ```
 
 * The first `run` is `memory.read` on the input claims `x`; `y` is its output.
-* The second `run` is `memory.value` on the three value claims, the points and `γ_p` of `y`
+* The second `run` is `memory.value` on the value claims, the points and `γ_p` of `y`
   (`valueInputOfRead y.openings`); `z` is its output, and `oracles o` is the committed data,
   which the block passes on unchanged.
 * The output line keeps both outputs (`MemoryReadValueOutput`), so that the claims of
@@ -111,14 +111,14 @@ variable {admitted : Admitted}
 
 /-! ## The records and the claims -/
 
-/-- **The input of `memory.value`** from the output `y` of `memory.read`: the three value claims
+/-- **The input of `memory.value`** from the output `y` of `memory.read`: the value claims
 `registersVal`, `ramVal`, `ramFinal`, the points `a_ram`, `p`, `r₄` and the draw `γ_p`.
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators` -/
 def valueInputOfRead (y : ReadOutput admitted) : ValueInput admitted :=
   ⟨y.values.registersVal, y.values.ramVal, y.values.ramFinal, y.aRam, y.p, y.r₄, y.γp⟩
 
-/-- **The claims before the block**, those of `memory.read`: the six input claims `InputHolds` (the
-four read claims and the protected-write residual at `(p, r₃)`, the output residual at `p`) and
+/-- **The claims before the block**, those of `memory.read`: the input claims `InputHolds` (the
+read claims and the protected-write residual at `(p, r₃)`, the output residual at `p`) and
 the mirror claim at `r₃` for the RAM chunks that Rust tests. -/
 def ReadValueInputHolds (x : ReadInput admitted) (bits : BitTable admitted) : Prop :=
   InputHolds x bits ∧ RamMirrorRestricted admitted x.r₃ bits
@@ -134,10 +134,10 @@ def UntouchedReadClaims (y : ReadStageOutput admitted)
     RamMirrorPending admitted y.r₃ y.openings.aRam bits
 
 variable (admitted) in
-/-- **The output of the block**: the output of `memory.read`, whose three value claims
+/-- **The output of the block**: the output of `memory.read`, whose value claims
 `memory.value` has reduced, and the output of `memory.value`. -/
 structure MemoryReadValueOutput where
-  /-- The point `(a_ram, r₄)`, `p`, `γ_p`, the seven values and `r₃` of `memory.read`. -/
+  /-- The point `(a_ram, r₄)`, `p`, `γ_p`, the sent values and `r₃` of `memory.read`. -/
   read : ReadStageOutput admitted
   /-- The points `(a_ram, p, r₅)` and the openings of `memory.value`. -/
   value : ValueOutput admitted
@@ -150,8 +150,8 @@ def MemoryReadValueOutput.Holds (z : MemoryReadValueOutput admitted)
 
 /-! ## The bridge between the two stages -/
 
-/-- **The input claims of `memory.value` are the three value claims of `memory.read`**: at the
-input built from `y`, the three identities of `valueInputLanguage` hold exactly when
+/-- **The input claims of `memory.value` are the value claims of `memory.read`**: at the
+input built from `y`, the identities of `valueInputLanguage` hold exactly when
 `registersVal`, `ramVal` and `ramFinal` are the openings at their points
 (`valueInputLanguage_iff`). -/
 theorem mem_inputLanguage_valueInputOfRead (y : ReadOutput admitted)
@@ -167,9 +167,9 @@ theorem mem_inputLanguage_valueInputOfRead (y : ReadOutput admitted)
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
 /-- **The output claims of `memory.read` are the input claims of `memory.value` and the claims
-it does not read.** Forward, for completeness: true openings give the three identities at
-`valueInputOfRead`. Backward, for soundness: the three identities and the untouched claims give
-all seven openings and the mirror claim. -/
+it does not read.** Forward, for completeness: true openings give the identities at
+`valueInputOfRead`. Backward, for soundness: the identities and the untouched claims give
+all the openings and the mirror claim. -/
 theorem memoryReadStage_post_iff (y : ReadStageOutput admitted) (d : O.Data) :
     (memoryReadStage admitted bitsOf).Post y d ↔
       (memoryValueStage admitted bitsOf).Pre (valueInputOfRead y.openings) d ∧
