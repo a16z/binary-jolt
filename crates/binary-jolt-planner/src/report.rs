@@ -533,7 +533,7 @@ mod tests {
         assert_eq!(refusal(&kindless), "manifest: missing kind");
         let unclosed = |row: &mut Value| {
             row["levels"][0]["base"] = Value::Null;
-            row.as_object_mut().unwrap().remove("closing_g");
+            let _ = row.as_object_mut().unwrap().remove("closing_g");
         };
         assert_eq!(refusal(&unclosed), "manifest: missing closing_g");
         let clear = parse_manifest(clear, &Candidates::legacy()).unwrap();
