@@ -43,11 +43,9 @@ pub fn cells(plan: &Plan, session: &Session<'_>) -> Result<Vec<F128>, StreamErro
 /// The intermediate block `u_j = L_j R_j + p_{G+j}` in slot order, where
 /// `pads` holds the private coordinates of the stage sends and the slots.
 pub fn intermediates(recorded: &Recorded, pads: &[F128]) -> Result<Vec<F128>, ResidualError> {
+    check_pads(recorded, pads)?;
     let relation = recorded.relation();
     let layout = &relation.layout;
-    if pads.len() != layout.num_pads {
-        return Err(cell_count(layout.num_pads, pads.len()));
-    }
     let mut block = Vec::with_capacity(relation.num_witness);
     for (slot, &row) in recorded.definitions().iter().enumerate() {
         let row = relation.products.get(row).ok_or(RowError::Overflow)?;
@@ -79,6 +77,7 @@ pub fn prove<T: PreparedTranscript, S: Sends<F128>>(
     if cells.len() != planned {
         return Err(cell_count(planned, cells.len()));
     }
+    check_pads(recorded, pads)?;
     let mut prover = Prover {
         recorded,
         pads,
@@ -225,6 +224,14 @@ impl<T: PreparedTranscript, S: Sends<F128>> Side<T> for Prover<'_, S> {
             .and_then(|pow| pow.search(bits.get().into()));
         Ok(search.map_err(BinaryJoltVerifierError::from)?)
     }
+}
+
+fn check_pads(recorded: &Recorded, pads: &[F128]) -> Result<(), ResidualError> {
+    let planned = recorded.relation().layout.num_pads;
+    if pads.len() != planned {
+        return Err(cell_count(planned, pads.len()));
+    }
+    Ok(())
 }
 
 fn cell_count(planned: usize, recorded: usize) -> ResidualError {

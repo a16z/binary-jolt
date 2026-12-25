@@ -132,6 +132,33 @@ pub struct Grinds {
     pub round: Option<GrindBits>,
 }
 
+impl Grinds {
+    /// The difficulty at `site`: `None` where the site is free or the recorded
+    /// shape has no such draw (`τ` over at most one row, a round past `k`).
+    pub fn at(&self, site: Site, recorded: &Recorded) -> Option<GrindBits> {
+        match site {
+            Site::Rho => self.rho,
+            Site::Tau => self.tau.filter(|_| tau_len(recorded) > 0),
+            Site::Epsilon => self.epsilon,
+            Site::Round(round) => self.round.filter(|_| round < recorded.cells().k),
+        }
+    }
+
+    /// The number of nonces a residual proof of this shape carries.
+    pub fn nonces(&self, recorded: &Recorded) -> usize {
+        let rounds = (0..recorded.cells().k).map(Site::Round);
+        [Site::Rho, Site::Tau, Site::Epsilon]
+            .into_iter()
+            .chain(rounds)
+            .filter(|&site| self.at(site, recorded).is_some())
+            .count()
+    }
+}
+
+fn tau_len(recorded: &Recorded) -> usize {
+    row_variables(recorded.relation().products.len())
+}
+
 /// One side of the residual: the prover computes and sends each vector, and
 /// the verifier reads it from the proof. [`bind`] frames and absorbs what the
 /// side returns.
@@ -170,8 +197,8 @@ pub fn bind<T: SessionTranscript, S: Side<T>>(
     transcript: &mut T,
 ) -> Result<Bound, ResidualError> {
     let mut nonces = Vec::new();
-    let mut grind = |site, bits: Option<GrindBits>, side: &mut S, transcript: &mut T| {
-        let Some(bits) = bits else {
+    let mut grind = |site, side: &mut S, transcript: &mut T| {
+        let Some(bits) = grinds.at(site, recorded) else {
             return Ok(());
         };
         let nonce = side.nonce(transcript, bits)?;
@@ -185,26 +212,23 @@ pub fn bind<T: SessionTranscript, S: Side<T>>(
     let intermediates = side.intermediates()?;
     absorb_send(transcript, &intermediates);
     let resolved = recorded.resolve(&intermediates)?;
-    grind(Site::Rho, grinds.rho, side, transcript)?;
+    grind(Site::Rho, side, transcript)?;
     let rho = draw(transcript)?;
-    let rows = row_variables(resolved.relation.products.len());
-    if rows > 0 {
-        grind(Site::Tau, grinds.tau, side, transcript)?;
-    }
-    let tau = (0..rows)
+    grind(Site::Tau, side, transcript)?;
+    let tau = (0..tau_len(recorded))
         .map(|_| draw(transcript))
         .collect::<Result<Vec<_>, _>>()?;
     absorb_tag(transcript, "binary-residual");
     let mask_sum = side.mask_sum(&resolved, &tau)?;
     absorb_send(transcript, &[mask_sum]);
-    grind(Site::Epsilon, grinds.epsilon, side, transcript)?;
+    grind(Site::Epsilon, side, transcript)?;
     let epsilon = draw(transcript)?;
     let k = recorded.cells().k;
     let (mut alpha, mut rounds) = (Vec::with_capacity(k), Vec::with_capacity(k));
     for round in 0..k {
         let message = side.round(round, epsilon, &alpha)?;
         absorb_send(transcript, &message);
-        grind(Site::Round(round), grinds.round, side, transcript)?;
+        grind(Site::Round(round), side, transcript)?;
         let challenge = round_challenge(transcript, round)?;
         side.challenge(round, challenge);
         alpha.push(challenge);
@@ -265,8 +289,8 @@ impl<T> Side<T> for Reader<'_> {
 }
 
 /// Binds the residual's sends and returns the equations that the opening
-/// must prove. It accepts nothing by itself, and it checks the slot and round
-/// counts before it binds anything.
+/// must prove. It accepts nothing by itself, and it checks the slot, round
+/// and nonce counts before it binds anything.
 pub fn verify<T: SessionTranscript>(
     recorded: &Recorded,
     proof: &ResidualProof,
@@ -281,14 +305,13 @@ pub fn verify<T: SessionTranscript>(
             got: proof.rounds.len(),
         });
     }
+    let expected = grinds.nonces(recorded);
+    if proof.nonces.len() != expected {
+        let got = proof.nonces.len();
+        return Err(ResidualError::Nonces { expected, got });
+    }
     let mut reader = Reader { proof, nonces: 0 };
     let bound = bind(recorded, grinds, &mut reader, transcript)?;
-    if bound.proof.nonces.len() != proof.nonces.len() {
-        return Err(ResidualError::Nonces {
-            expected: bound.proof.nonces.len(),
-            got: proof.nonces.len(),
-        });
-    }
     let Bound {
         resolved,
         rho,
