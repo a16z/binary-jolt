@@ -9,7 +9,10 @@ that block as a stage. The second stage reads `input y` of the output claims `y`
 which is `y` itself or a record that reads the same claims under other names. The premise `link`
 of `Stage.Cert.seq` says that the claims under the new names are true exactly when the old ones
 are. It holds by definition in `memory.value` and is a lemma about multilinear polynomials in
-`Examples/EvalThenEval.lean`.
+`Examples/EvalThenEval.lean`. In Rust,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 23-262) runs
+`memory.read` and the stages after it on one transcript channel, and passes the output `read` of
+`memory.read` to `memory.value` (lines 44-53 and 80-97).
 
 ```
 protocol

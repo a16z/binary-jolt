@@ -401,7 +401,7 @@ private theorem eqIndex_slice {n : ℕ} (v : Vector F128 n) (l w : ℕ) :
 /-- **The combined claim of the batch** is `∑_m β_m · claim_m`: `Reduce.Cycles` combines the
 four native claims, then the family's claim when the family is checked with them, then the
 family's claim when it defers, and the family appears in at most one of these places.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream` -/
 theorem combinedClaim_eq (x : ConfiguredInput view shape) (θ : CycleCoefficients shape)
     (β : CycleBatchingCoeffs view shape) :
     β ⬝ᵥ hostClaims view shape x θ.toChallenge =
