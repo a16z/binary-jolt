@@ -36,12 +36,17 @@ last line that checks a condition and outputs the claims.
 * `drawStage`: the verifier draws one challenge and outputs it beside the input claims.
 * `sendStage`: the prover sends one value and the verifier outputs it beside the input claims.
 * `checkThenOutput`: the last line of a block that checks a condition and outputs its claims.
+* `Stage.Keeps`: on every transcript, a stage outputs a part of its input claims unchanged.
 
 ## Main statements
 
 * `Stage.Cert.bindScope`: soundness of a `run` line followed by the rest of the block.
 * `Stage.Cert.bindComplete`: completeness of a `run` line followed by the rest of the block.
 * `Stage.Cert.passScope`: a fact that no stage reads passes a certified stage.
+* `Stage.Keeps.completeAt`, `evalOutput_bind`: a stage that passes on a part of its input on
+  every transcript does so in every honest run.
+* `Stage.Cert.bindScopeKeeps`, `Stage.Cert.bindCompleteKeeps`: the steps of a `run` line whose
+  rest may also assume that the stage passed on that part of its input.
 * `CompleteAt.challenge`: completeness of a challenge, from completeness at every value.
 * `drawStage_cert`: the one-draw stage is certified with the error of its draw.
 * `sendStage_cert`: the one-send stage is certified with no error.
@@ -133,6 +138,69 @@ theorem Stage.Cert.passScope [Choreo.HasUniformChallenges q] {s : Stage O In Out
   refine SoundAt.bind_of_accepts first fun tr _ => ?_
   rw [cs.keeps x d tr]
   exact (hk _).weaken id fun _ _ h => h
+
+/-! ## Points that a stage passes on -/
+
+/-- **A stage passes on a part of its input**: on every transcript `tr` and committed table `d`,
+the part `g` of the output claims that the verifier evaluates is the part `f` of the input claims
+`x`. A stage that draws new points and outputs them beside the points it was given passes on the
+given points, accepting or not: `memory.read` outputs the bit point `p` and the cycle point `r₃`
+of its input. A later stage of a block may read these points either from the earlier stage's
+output or from the block's input, and `Stage.Keeps` says the two agree. -/
+def Stage.Keeps {K : Type} (s : Stage O In Out) (f : In → K) (g : Out → K) : Prop :=
+  ∀ x d tr, g ((s.script x).eval d tr).2.1 = f x
+
+/-- **The output of a `run` line followed by the rest**: a fact `P` about the output claims of
+`s` followed by `k` holds on every transcript when, for every transcript `tr₁` of `s` and `tr₂`
+of the rest, it holds of the output of `k` run at the output and data that `s` evaluates on
+`tr₁`. -/
+theorem evalOutput_bind {M N : OracleBundle} {A : Type} {p : OracleProtocolSpec}
+    {s : Choreo .oracle (.base O) M Unit Unit A p} {k : A → Choreo .oracle (.base M) N Unit Unit B q}
+    {d : O.Data} {P : B → Prop}
+    (h : ∀ tr₁ tr₂, P ((k (s.eval d tr₁).2.1).eval (s.eval d tr₁).2.2 tr₂).2.1)
+    (tr : OracleTranscript (p.append fun _ => q)) : P ((s.bind k).eval d tr).2.1 := by
+  rw [← Generic.Transcript.append_split p (fun _ => q) tr, Choreo.eval_bind]
+  exact h _ _
+
+/-- **Every honest output passes on the part of the input**: if `s` keeps `f` and `g`, then in
+every outcome of the honest run of `s` on `x` the honest output `y` has `g y = f x`, beside any
+other fact `post` that the honest outputs satisfy. -/
+theorem Stage.Keeps.completeAt {K : Type} {s : Stage O In Out} {f : In → K} {g : Out → K}
+    (keeps : s.Keeps f g) {x : In} {d : O.Data} {post : Out → O.Data → Prop}
+    (h : CompleteAt (s.script x) d post) :
+    CompleteAt (s.script x) d fun y e => post y e ∧ g y = f x := by
+  intro obs hobs
+  obtain ⟨accept, holds⟩ := h obs hobs
+  refine ⟨accept, holds, ?_⟩
+  rw [honestOutput_eq_eval hobs]
+  exact keeps x d obs.1
+
+/-- **Soundness of a `run` line that passes on a part of its input**, followed by the rest of the
+block. As `Stage.Cert.bindScope`, and the rest `k y` need only be sound at the outputs `y` with
+`g y = f x`: every transcript of `s` evaluates to such an output (`Stage.Keeps`). -/
+theorem Stage.Cert.bindScopeKeeps [Choreo.HasUniformChallenges q] {K : Type}
+    {s : Stage O In Out} (cs : s.Cert) {f : In → K} {g : Out → K} (keeps : s.Keeps f g) {x : In}
+    {d : O.Data} {pre frame : Prop} {k : Out → Choreo .oracle (.base O) O Unit Unit B q}
+    {post : B → O.Data → Prop} {cost : ChallengeNode oracleRoles q → ℝ≥0∞}
+    (hPre : s.Pre x d ∧ frame → pre)
+    (hk : ∀ y, g y = f x → SoundAt (k y) d (s.Post y d ∧ frame) post cost) :
+    SoundAt ((s.script x).bind k) d pre post (s.errThen cost) := by
+  refine (SoundAt.bind_of_accepts (cs.soundAt_beside (fun _ => frame) x d) fun tr _ => ?_).weaken
+    hPre fun _ _ h => h
+  rw [cs.keeps x d tr]
+  exact hk _ (keeps x d tr)
+
+/-- **Completeness of a `run` line that passes on a part of its input**, followed by the rest of
+the block. As `Stage.Cert.bindComplete`, and the rest `k y` need only be complete at the outputs
+`y` with `g y = f x`: every honest output is one (`Stage.Keeps.completeAt`). -/
+theorem Stage.Cert.bindCompleteKeeps {K : Type} {s : Stage O In Out} (cs : s.Cert) {f : In → K}
+    {g : Out → K} (keeps : s.Keeps f g) {x : In} {d : O.Data}
+    {k : Out → Choreo .oracle (.base O) O Unit Unit B q} {post : B → O.Data → Prop}
+    (pre : s.Pre x d) (hk : ∀ y, s.Post y d → g y = f x → CompleteAt (k y) d post) :
+    CompleteAt ((s.script x).bind k) d post :=
+  CompleteAt.bind (keeps.completeAt (cs.completeAt pre)) fun y _ h => by
+    obtain ⟨⟨rfl, h⟩, same⟩ := h
+    exact hk y h same
 
 /-! ## The one-draw stage -/
 

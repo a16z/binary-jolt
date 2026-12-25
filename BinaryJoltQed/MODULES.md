@@ -2320,6 +2320,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
 | [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
+| [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode` as a draw and a batch | hand-written |
 | [`Piop/Stages/Memory/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCert.lean) | `memory.bytecode` is certified | hand-written |
@@ -2339,6 +2340,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/SumcheckSide.lean`](BinaryJoltQed/Piop/Stages/SumcheckSide.lean) | A side family on the Sum-check: an identity reduced to the point of the challenges | hand-written |
 | [`Piop/Stages/TableEval.lean`](BinaryJoltQed/Piop/Stages/TableEval.lean) | Tables at field points, and the draws that test them | hand-written |
 | [`Piop/Stages/Tail.lean`](BinaryJoltQed/Piop/Stages/Tail.lean) | The RV64I tail: five stages in one block | hand-written |
+| [`Piop/Stages/TailCert.lean`](BinaryJoltQed/Piop/Stages/TailCert.lean) | The points that the memory stages of the RV64I tail pass on | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
 | [`Piop/Straddle/Defs/Columns.lean`](BinaryJoltQed/Piop/Straddle/Defs/Columns.lean) | Tables, oracles and opening values of the Zicclsm port protocols | hand-written |

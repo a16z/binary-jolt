@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.SoundAt
 import ArkLib.Interactive.Choreo.Lift
+import ArkLib.Interactive.Choreo.CompletenessError
 
 /-!
 # Stages of claims and their certificates
@@ -59,6 +60,7 @@ them along the block, and `Stage.Cert.of_inputs` collects them into a certificat
 * `Stage.Cert.soundAt_beside`: a certified stage is sound at one input beside any fact about the
   committed data, which it cannot change.
 * `Stage.Cert.completeAt`, `CompleteAt.bind`: completeness at one input, and along a block.
+* `honestOutput_eq_eval`: the honest output of a run is the evaluated output of its transcript.
 * `Stage.Cert.sum_errThen_le`, `Stage.Cert.sum_errThenOutput_le`: the errors along a run of a
   block add up stage by stage.
 * `eval_bind_keeps`, `soundAt_output`, `completeAt_output`: a block keeps the data when each of
@@ -169,6 +171,17 @@ output data that it computes, without its final private state. -/
 abbrev honestOutput {p : OracleProtocolSpec} {X Q Z : Type}
     (obs : Outcome oracleRoles p (fun _ => X × Q) Z) : X :=
   obs.2.1.1
+
+/-- **The honest prover's output is the verifier's evaluation of its transcript.** In every
+outcome `obs` of a joint run of `s` on the committed table `d`, the output claims and output data
+that the honest prover computes are those that the verifier's evaluation `s.eval d obs.1` reads
+from the transcript `obs.1` of the run, whether or not the checks pass. So a fact about the
+evaluated output on every transcript is a fact about every honest output. -/
+theorem honestOutput_eq_eval {s : Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
+    {ok : Bool} {obs : Outcome oracleRoles p (fun _ => (A × M.Data) × Unit) (A × M.Data)}
+    (h : obs ∈ support (s.jointRunAux () d ok)) :
+    honestOutput obs = ((s.eval d obs.1).2.1, (s.eval d obs.1).2.2) :=
+  Choreo.jointRunAux_claim_eq_evalClaim s () d ok obs h
 
 /-- **Completeness at one input**: in every outcome of the honest run of `s` on the committed
 table `d`, the verifier accepts with the honest prover's output, that is, its verdict is `some`
