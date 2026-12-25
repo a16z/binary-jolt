@@ -69,7 +69,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open Router.Slots (Checked)
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable {O : OracleBundle} {In Out B : Type} {q : OracleProtocolSpec}
@@ -101,7 +100,7 @@ theorem Stage.Cert.bindScope [Choreo.HasUniformChallenges q] {s : Stage O In Out
     (hPre : s.Pre x d ∧ frame → pre)
     (hk : ∀ y, SoundAt (k y) d (s.Post y d ∧ frame) post cost) :
     SoundAt ((s.script x).bind k) d pre post (s.errThen cost) := by
-  refine (Checked.bind_of_accepts (cs.soundAt_beside (fun _ => frame) x d) fun tr _ => ?_).weaken
+  refine (SoundAt.bind_of_accepts (cs.soundAt_beside (fun _ => frame) x d) fun tr _ => ?_).weaken
     hPre fun _ _ h => h
   rw [cs.keeps x d tr]
   exact hk _
@@ -129,9 +128,9 @@ theorem Stage.Cert.passScope [Choreo.HasUniformChallenges q] {s : Stage O In Out
     SoundAt ((s.script x).bind k) d frame post (s.errThen cost) := by
   have first : SoundAt (s.script x) d frame (fun _ _ => frame) s.err := by
     by_cases held : frame
-    · exact Checked.of_holds held
-    · exact Checked.impossible fun _ h => held h
-  refine Checked.bind_of_accepts first fun tr _ => ?_
+    · exact SoundAt.of_holds held
+    · exact SoundAt.impossible fun _ h => held h
+  refine SoundAt.bind_of_accepts first fun tr _ => ?_
   rw [cs.keeps x d tr]
   exact (hk _).weaken id fun _ _ h => h
 
@@ -189,7 +188,7 @@ theorem drawStage_cert {C : Type} [SampleableType C] {Pre : In → O.Data → Pr
     (drawStage C Pre Post ε).Cert := by
   refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun x d pre => ?_) (fun x d => ?_) fun path => ?_
   · exact CompleteAt.challenge fun c => completeAt_output ⟨rfl, complete x d c pre⟩
-  · exact Checked.draw (fun c => Post ⟨x, c⟩ d) (sound x d) fun c => soundAt_output id
+  · exact SoundAt.draw (fun c => Post ⟨x, c⟩ d) (sound x d) fun c => soundAt_output id
   · refine le_of_eq (?_ : ∑ _c ∈ challengeNodesOn oracleRoles
       (OracleProtocolSpec.challenge C OracleProtocolSpec.done) path, ε = ε)
     obtain ⟨_, ⟨⟩⟩ := path
@@ -277,7 +276,7 @@ theorem sendStage_cert {V : Type} {honest : In → O.Data → V} {Pre : In → O
     (sound : ∀ x d v, Post ⟨x, v⟩ d → Pre x d) : (sendStage V honest Pre Post).Cert := by
   refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun x d pre => ?_) (fun x d => ?_) fun _ => ?_
   · exact CompleteAt.send (v := honest x) (completeAt_output ⟨rfl, complete x d pre⟩)
-  · exact Checked.message fun v => soundAt_output (sound x d v)
+  · exact SoundAt.message fun v => soundAt_output (sound x d v)
   · exact Finset.sum_const_zero.le
 
 end BinaryJoltQed.Piop.Stages

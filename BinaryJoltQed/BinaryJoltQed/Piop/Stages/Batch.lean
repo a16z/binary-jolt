@@ -177,7 +177,6 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp PFunctor FreeM
 open Sumcheck (sumcheckChallenges sumcheckTarget)
-open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
 

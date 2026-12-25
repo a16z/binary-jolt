@@ -58,7 +58,6 @@ namespace BinaryJoltQed.Piop.Stages.Examples
 
 open Interactive Interaction OracleComp PFunctor FreeM
 open Sumcheck (sumcheckChallenges sumcheckTarget)
-open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
 
@@ -98,7 +97,7 @@ theorem drawChallenge_cert : (drawChallenge O).Cert where
     erw [mem_support_pure_iff] at ho
     subst hr ho
     exact ⟨rfl, same, trivial⟩
-  sound := Checked.sound fun _ _ => Checked.of_holds trivial
+  sound := SoundAt.sound fun _ _ => SoundAt.of_holds trivial
   bound _ := by simp only [drawChallenge, Finset.sum_const_zero, le_refl]
 
 /-- **The claims after the protocol**: the drawn challenge and the evaluation claim. -/
@@ -185,10 +184,10 @@ theorem drawThenSumcheck_cert (pos : 1 ≤ b) (deg : ∀ d i, (f d).degreeOf i �
     refine CompleteAt.bind (sum.completeAt pre) fun y e' reduced => ?_
     exact completeAt_output reduced
   · intro c d
-    refine (Checked.bind_of_accepts (draw.soundAt_beside (SumClaim.Holds f c) () d)
+    refine (SoundAt.bind_of_accepts (draw.soundAt_beside (SumClaim.Holds f c) () d)
       fun tr _ => ?_).weaken (fun h => h.2) fun _ _ h => h
-    refine Checked.bind_of_accepts
-      (Checked.weaken (sum.soundAt_beside (fun _ => True) c _) (fun h => ⟨trivial, h.1⟩)
+    refine SoundAt.bind_of_accepts
+      (SoundAt.weaken (sum.soundAt_beside (fun _ => True) c _) (fun h => ⟨trivial, h.1⟩)
         fun _ _ h => h)
       fun tr' _ => soundAt_output fun h => ⟨h, trivial⟩
   · exact draw.sum_errThen_le sum.sum_errThenOutput_le

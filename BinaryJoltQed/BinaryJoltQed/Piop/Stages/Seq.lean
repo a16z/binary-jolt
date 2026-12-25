@@ -60,7 +60,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
@@ -128,7 +127,7 @@ theorem Stage.Cert.seq {s₁ : Stage O In Mid} {s₂ : Stage O Mid' Out} {input 
       completeAt_output reduced
   · intro x d
     refine c₁.bindScope (frame := True) (fun h => h.1) fun y => ?_
-    exact (Checked.bind_of_accepts (c₂.soundAt (input y) d) fun _ _ => soundAt_output id).weaken
+    exact (SoundAt.bind_of_accepts (c₂.soundAt (input y) d) fun _ _ => soundAt_output id).weaken
       (fun h => ⟨(link y d).mpr h, trivial⟩) fun _ _ h => h
   · exact c₁.sum_errThen_le c₂.sum_errThenOutput_le
 

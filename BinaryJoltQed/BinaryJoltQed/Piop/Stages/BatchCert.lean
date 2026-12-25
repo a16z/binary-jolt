@@ -41,7 +41,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp PFunctor FreeM
-open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal NNReal
 
@@ -80,7 +79,7 @@ theorem soundAt_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
     SoundAt (sumcheckWithSchedule g degree c) d state
       (fun e o => A o ∧ e.value = MvPolynomial.eval e.point (g o))
       (Hosted.scheduledRbrError (Finset.univ.sup degree) (degreeLeft degree) n) :=
-  soundAt_liftContext (Checked.of_sound (Hosted.scheduledSound (O := O)
+  soundAt_liftContext (SoundAt.of_sound (Hosted.scheduledSound (O := O)
       (bound := Finset.univ.sup degree) degree g A pos
       (fun j => Finset.le_sup (Finset.mem_univ j)) deg Hosted.decodedDegree)
     (a := c.value) start fun _ hp => hp) fun _ _ h => h
@@ -290,11 +289,11 @@ theorem stage_cert (h : B.MemberFacts) : B.stage.Cert := by
     exact congrArg (fun e => e.2.2) (B.eval_stage x d β rounds sent)
   · exact fun obs hobs => (B.completeAt_script h pre (Q := fun _ => True)
       (fun _ _ _ _ => trivial) obs hobs).imp_right fun p => ⟨p.1, p.2.1⟩
-  · refine Checked.draw (fun β => B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d))
+  · refine SoundAt.draw (fun β => B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d))
       (fun npre => B.prob_combinedClaim_le h npre) fun β => ?_
-    refine Checked.bind_of_accepts (soundAt_sumcheckWithSchedule B.degree_pos
+    refine SoundAt.bind_of_accepts (soundAt_sumcheckWithSchedule B.degree_pos
       (B.degreeOf_combinedPoly_le h x β) (fun _ => True) fun hin => hin.2)
-      fun tr _ => Checked.message fun sent => soundAt_done fun checks post =>
+      fun tr _ => SoundAt.message fun sent => soundAt_done fun checks post =>
         ⟨trivial, B.value_of_post h (of_decide_eq_true (checks _ List.mem_cons_self)) post⟩
   · change ∑ c ∈ challengeNodesOn oracleRoles
       (OracleProtocolSpec.challenge (B.Member → F128) B.roundsThenSentSpec) path, B.rbrError c ≤ _
