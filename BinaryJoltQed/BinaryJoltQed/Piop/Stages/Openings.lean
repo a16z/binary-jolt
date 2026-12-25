@@ -70,9 +70,12 @@ protocol
 * `checkStage`: a stage that makes one check and passes its input on.
 * `tracePoint`, `traceClaims`, `endpointAbsent`, `directOpeningStage`, `directOpening`: the
   opening without a deferred family.
-* `DeferredColumns`, `endpointPresent`, `mixedClaim`, `mixedTrueValue`, `MixedClaimHolds`,
-  `mixDraw`, `psiWeight`, `psiTable`, `openingSummand`, `columnBatch`, `deferredOpening`,
-  `deferredOpeningStage`: the opening with a deferred family.
+* `DeferredColumns`, `zeroEndpoint`, `deferredColumns`, `endpointPresent`, `mixedClaim`,
+  `mixedTrueValue`, `MixedClaimHolds`, `mixDraw`, `psiWeight`, `psiTable`, `openingSummand`,
+  `columnBatch`, `deferredOpeningSpec`, `deferredOpening`, `deferredOpeningStage`: the opening
+  with a deferred family. `deferredColumns` reads the claims of the deferred family off the
+  output of `reduce.cycles`, with the endpoint `zeroEndpoint` when it is absent, and
+  `deferredOpeningSpec` lists the messages and challenges of the block.
 * `columnOpeningStage`: the opening selected by the shape.
 * `directOpeningTranscript`, `deferredOpeningTranscript`, `columnOpeningTranscript`: the
   transcripts of the three.
@@ -80,7 +83,11 @@ protocol
 ## Main statements
 
 * `openingRounds_card`: the column cube has one vertex per committed column.
-* `directOpening_eq_script`, `deferredOpening_eq_script`: each block is the script of its stage.
+* `directOpening_eq_script`: the block of the direct opening is the script of its stage, a
+  `Stage.seq`.
+* `deferredOpening_eq_bind`: the block of the opening with a deferred family runs each of its
+  four stages on the output of the one before and ends with the output line.
+  `deferredOpening_eq_script` holds by the definition of `deferredOpeningStage`.
 * `eval_openingCheck`, `eval_checkStage`: the checks of the oracle check and of a one-check
   stage.
 * `mleAt_tracePoint`: the oracle's answer for a trace column.
@@ -90,6 +97,12 @@ protocol
 `OpeningsCert.lean` proves the certificate and the error bound.
 
 ## Implementation notes
+
+The direct opening is built as `Stage.seq` of its two stages and its block is proved equal to it,
+so its certificate is `Stage.Cert.seq`. The deferred opening is built from its block, as
+`sumcheckThenCyclesStage` is: three nested `Stage.seq` would not be `rfl`-equal to the four-line
+block, because each `Stage.seq` adds its own output line, so `deferredOpening_eq_bind` expands
+the block instead and `eval_fourRuns` gives its checks.
 
 The oracle stands for the opening of the trace commitment. The compiler that replaces it by the
 WHIR commitment and its opening proof is outside this model. In particular:
@@ -110,7 +123,10 @@ WHIR commitment and its opening proof is outside this model. In particular:
   `ColumnEquality::new` forms the equality tables of `q`, `FamilyMember::evaluate_column_weights`
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:234-243`) evaluates
   the family terminal with `TerminalOutput::Growth` on them, and
-  `ColumnEquality::psi` (`columns.rs:243-245`) adds `β_F` times that value to the `δ` part. The
+  `ColumnEquality::psi` (`columns.rs:243-245`) adds `β_F` times that value to the `δ` part. It
+  also multiplies by `zero_bits` (`columns.rs:223`), which is 1 here: `ColumnEquality::new` gets
+  `W_C = 256 · P_C` valid columns (`family/hosted.rs:160-163`), so `q` has no coordinates above
+  the highest column index. The
   step that is not proved here is that `evaluate_column_weights(r₆, eq-tables of q)` equals
   `∑_i γ_{F,i} ∑_z eq(q, z) ω̂_i(r₆, z)`. (`columns.rs::psi_at`, lines 172-205, computes the
   formula used here from the Boolean weights, but only tests call it.)
@@ -416,7 +432,8 @@ def deferredOpening (oracle : ColumnOracle view) : Choreo.OracleScript (CycleOut
     run u, oracles o ← fun _ => (openingCheck view oracle 1).script claim
     output u, oracles o
 
-/-- **The opening with a deferred family**, run by the block `deferredOpening`.
+/-- **The opening with a deferred family**, run by the block `deferredOpening`, from the output
+claims of `reduce.cycles` (`CycleOutputClaims`) to nothing pending (`True`).
 
 1. The verifier checks that the family endpoint is present (`endpointPresent`).
 2. It draws `δ`, one coefficient per trace column, and forms `h = ρ + ∑_y δ_y C_y` (`mixDraw`).
@@ -431,16 +448,28 @@ Each challenge is charged by the stage that draws it.
 def deferredOpeningStage (oracle : ColumnOracle view) : Stage O (CycleOutput view shape) Unit where
   spec := deferredOpeningSpec view shape oracle
   script := deferredOpening view shape oracle
-  Pre := (endpointPresent view shape).Pre
-  Post := (openingCheck view oracle 1).Post
+  Pre := CycleOutputClaims view shape
+  Post _ _ := True
   err := (endpointPresent view shape).errThen ((mixDraw view shape).errThen
     ((columnBatch view shape).stage.errThen (openingCheck view oracle 1).errThenOutput))
   errBound := (endpointPresent view shape).errBound + ((mixDraw view shape).errBound +
     ((columnBatch view shape).stage.errBound + (openingCheck view oracle 1).errBound))
 
-/-- **The block is the script of the stage**, by definition. -/
+/-- **The block is the script of the stage**, by the definition of `deferredOpeningStage`. -/
 theorem deferredOpening_eq_script (oracle : ColumnOracle view) :
     deferredOpening view shape oracle = (deferredOpeningStage view shape oracle).script :=
+  rfl
+
+/-- **The block is the four stages in order, then the output line**, by definition: the presence
+check runs on the output `x` of `reduce.cycles`, the draw of `δ` on the claims `cols` of the
+deferred family, the column Sum-check on the mixed claim `mixed`, the check against the oracle
+on the column claim `claim`, and the output line passes the last output `u` on. -/
+theorem deferredOpening_eq_bind (oracle : ColumnOracle view) (x : CycleOutput view shape) :
+    deferredOpening view shape oracle x =
+      ((endpointPresent view shape).script x).bind fun cols =>
+        ((mixDraw view shape).script cols).bind fun mixed =>
+          ((columnBatch view shape).stage.script mixed).bind fun claim =>
+            ((openingCheck view oracle 1).script claim).bind fun u => outputLine u :=
   rfl
 
 /-- **`open.columns`**, from the output claims of `reduce.cycles` (`CycleOutputClaims`) to
@@ -503,37 +532,6 @@ theorem eval_directOpening (oracle : ColumnOracle view) (x : CycleOutput view sh
   erw [eval_checkStage, eval_openingCheck]
   simp only [id_eq, traceClaims, mleAt_tracePoint, List.singleton_append]
 
-/-- **The checks of four `run` lines and an `output` line**: when each of the four stages,
-run on the output of the one before, makes the checks `cᵢ` and keeps the data, the block makes
-the four lists of checks in order and outputs the last stage's output. -/
-private theorem eval_fourRuns {A B C D E : Type} {s₁ : Stage O A B} {s₂ : Stage O B C}
-    {s₃ : Stage O C D} {s₄ : Stage O D E} {x : A} {d : O.Data} {tr₁ : OracleTranscript s₁.spec}
-    {tr₂ : OracleTranscript s₂.spec} {tr₃ : OracleTranscript s₃.spec}
-    {tr₄ : OracleTranscript s₄.spec} {c₁ c₂ c₃ c₄ : List Choreo.VerifierCheck} {y₁ : B} {y₂ : C}
-    {y₃ : D} {z : E} (e₁ : (s₁.script x).eval d tr₁ = (c₁, y₁, d))
-    (e₂ : (s₂.script y₁).eval d tr₂ = (c₂, y₂, d)) (e₃ : (s₃.script y₂).eval d tr₃ = (c₃, y₃, d))
-    (e₄ : (s₄.script y₃).eval d tr₄ = (c₄, z, d)) :
-    (((s₁.script x).bind fun y => (s₂.script y).bind fun m => (s₃.script m).bind fun c =>
-        (s₄.script c).bind fun u => outputLine u).eval d
-        (Generic.Transcript.append _ (fun _ => _) tr₁ (Generic.Transcript.append _ (fun _ => _)
-          tr₂ (Generic.Transcript.append _ (fun _ => _) tr₃
-            (Generic.Transcript.append _ (fun _ => _) tr₄ ⟨⟩))))) =
-      (c₁ ++ (c₂ ++ (c₃ ++ c₄)), z, d) := by
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [e₁]
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [e₂]
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [e₃]
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [e₄]
-  exact Prod.ext (congrArg (c₁ ++ ·) (congrArg (c₂ ++ ·) (congrArg (c₃ ++ ·)
-    (List.append_nil c₄)))) rfl
-
 /-- **The transcript of the opening with a deferred family**, in transcript order: `δ`, the
 scale `α`, the rounds of the column Sum-check and the value `a` that the prover sends. -/
 def deferredOpeningTranscript (oracle : ColumnOracle view) (δ : Fin view.traceColumns → F128)
@@ -593,6 +591,7 @@ theorem eval_deferredOpening (oracle : ColumnOracle view) (x : CycleOutput view 
   have mix : ((mixDraw view shape).script (deferredColumns view shape x)).eval d ⟨δ, ⟨⟩⟩ =
       ([], ⟨deferredColumns view shape x, δ⟩, d) :=
     rfl
+  rw [deferredOpening_eq_bind]
   refine (eval_fourRuns present mix (Batch.eval_stage _ _ d (fun _ => α) rounds a)
     (eval_openingCheck view oracle _ d)).trans ?_
   simp only [BatchSpec.combinedClaim, sumMember, deferred, window, MemberWindow.idleScale_full,
