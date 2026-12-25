@@ -240,12 +240,10 @@ pub fn entry_phases(
     (out, samples)
 }
 
-/// A private level 0 after its commit samples (S3, Opening event order): a padding run
-/// in whole cells and one within a cell, the equation weights, the two packing draws
-/// and the entry. The trace is not counted here, so each run takes its largest draw
-/// count: `ceil(log2 m) <= log2(l K)` for cells and 7 for bits. The packing claim
-/// replaces the bridge, so the entry charges only the mask coefficient besides the
-/// samples, through the same formula as a sampled bridge.
+/// A private level 0 after its commit samples (S3, Opening event order): the padding runs
+/// with positive draw counts, the equation weights, the two packing draws and the entry.
+/// The packing claim replaces the bridge, so the entry charges only the mask coefficient
+/// besides the samples, through the same formula as a sampled bridge.
 fn private_entry(level: &Level, t: u32, ell: u64, samples: u32) -> Vec<Phase> {
     let units = |x: u64| Dyadic::units(x);
     let padding = padding_draws(t, level.k + level.c, NATIVE_STREAM_BITS)

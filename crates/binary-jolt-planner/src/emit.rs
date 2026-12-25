@@ -414,19 +414,34 @@ pub(crate) fn parse_row(
             s: small(value, "s")?,
         },
     };
-    let levels = || {
-        field(value, "levels")?
-            .as_array()
-            .ok_or_else(|| bad("levels is not a list"))
+    let mu = small(value, "mu")?;
+    let recorded = field(value, "levels")?
+        .as_array()
+        .ok_or_else(|| bad("levels is not a list"))?;
+    let carry = match id {
+        RowId::Private { carry, .. } => Some(carry),
+        _ => None,
     };
-    let mut row = RecordedRow {
+    let mut levels = recorded
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            // Only a private row's last level records a base pair.
+            if v.get("base").is_some() && (carry.is_none() || i + 1 < recorded.len()) {
+                return Err(bad("a base record outside a private row's last level"));
+            }
+            parse_level(v)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(carry) = carry {
+        let base = recorded.last().and_then(|v| v.get("base"));
+        lay_out(&mut levels, carry, base)?;
+    }
+    Ok(RecordedRow {
         id,
-        mu: small(value, "mu")?,
+        mu,
         role,
-        levels: levels()?
-            .iter()
-            .map(parse_level)
-            .collect::<Result<_, _>>()?,
+        levels,
         closing_g: smalls(value, "closing_g")?,
         bytes: pair(value, "bytes")?,
         seconds: pair(value, "seconds")?,
@@ -439,26 +454,7 @@ pub(crate) fn parse_row(
             ),
         },
         commit_sample_bytes: uint(value, "commit_sample_bytes")?,
-    };
-    let recorded = levels()?;
-    let carry = match id {
-        RowId::Private { carry, .. } => Some(carry),
-        _ => None,
-    };
-    // Only a private row's last level records a base pair.
-    let allowed = |i: usize| carry.is_some() && i + 1 == recorded.len();
-    if recorded
-        .iter()
-        .enumerate()
-        .any(|(i, v)| v.get("base").is_some() && !allowed(i))
-    {
-        return Err(bad("a base record outside a private row's last level"));
-    }
-    if let Some(carry) = carry {
-        let base = recorded.last().and_then(|v| v.get("base"));
-        lay_out(&mut row.levels, carry, base)?;
-    }
-    Ok(row)
+    })
 }
 
 /// The lanes of a private row's levels: level 0 carries `carry` fields, each later level

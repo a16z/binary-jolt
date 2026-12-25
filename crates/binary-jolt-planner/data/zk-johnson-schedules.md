@@ -68,4 +68,4 @@ Opening bytes: clear rows on the clear wire (expected LEB128 nonces, count words
 | 30 | 1102 | 11,9,9,9,10 | 11^4 / 8^5 / 10^5 / 10^5 / 10^4 | 20,16,14,11,8 | 190064535,17113158,1520231,141858,19960 | 10 | (12, 3444, 19957) | 1049092 |
 | 31 | 1120 | 11,9,9,10,10 | 13^4 / 8^5 / 10^5 / 10^5 / 11^4 | 20,16,14,10,12 | 380128724,34225918,3039842,276867,37381 | 11 | (12, 5166, 37378) | 2098180 |
 
-Entry bits sum each level's entry sites. At a private level 0 these are the two padding runs, the equation weights, the packing draws delta and eta, and the entry gamma_0, epsilon; the packing message adds 129 fields to the bytes. The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).
+Entry bits sum each level's entry sites. At a private level 0 these are the padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry gamma_0, epsilon; the packing message adds 129 fields to the bytes. The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).

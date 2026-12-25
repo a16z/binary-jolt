@@ -532,32 +532,28 @@ mod tests {
         assert_eq!(levels(&row), levels(&expected));
     }
 
-    // keep: (b) a private trace below 2^16 cycles keeps the 2^17-cell encoder capacity
+    // keep: (b) a private trace below 2^16 cycles keeps the 2^17-cell encoder capacity, and
+    // its padding sites follow the public layout: S3's fixture at 15, none at the cutoff
     #[test]
     fn small_private_traces_take_the_cutoff_capacity() {
+        assert_eq!(padding_draws(15, 17, 127), [(false, 16), (true, 0)]);
+        assert_eq!(padding_draws(16, 17, 0), []);
         for t in [11, 12, 15, 16] {
             let row = search_private_row(t, ordinary_carry(t)).unwrap();
             let level0 = &row.levels[0].level;
             assert_eq!(level0.k + level0.c, 17, "t={t}");
+            let (phases, _) = entry_phases(level0, 0, None, row.id);
+            let padding: Vec<_> = phases
+                .iter()
+                .filter(|p| matches!(p.site, Site::Padding(_)))
+                .map(|p| (p.site, p.error.clone()))
+                .collect();
+            match t {
+                15 => assert_eq!(padding, [(Site::Padding(false), Dyadic::units(16_u32))]),
+                16 => assert_eq!(padding, []),
+                _ => {}
+            }
         }
-    }
-
-    // keep: (c) padding sites follow S3's fixture at log T 15 and the one-sheet cutoff at 16
-    #[test]
-    fn padding_sites_follow_the_public_layout() {
-        assert_eq!(padding_draws(15, 17, 127), [(false, 16), (true, 0)]);
-        assert_eq!(padding_draws(16, 17, 0), []);
-        let padding = |t: u32| {
-            let row = search_private_row(t, ordinary_carry(t)).unwrap();
-            let (phases, _) = entry_phases(&row.levels[0].level, 0, None, row.id);
-            let draws = phases.iter().filter_map(|p| match p.site {
-                Site::Padding(bits) => Some((bits, p.error.clone())),
-                _ => None,
-            });
-            draws.collect::<Vec<_>>()
-        };
-        assert_eq!(padding(15), [(false, Dyadic::units(16_u32))]);
-        assert_eq!(padding(16), []);
     }
 
     // keep: (e) a gap in the candidate ids drops only that set's rows, and a malformed list is refused
