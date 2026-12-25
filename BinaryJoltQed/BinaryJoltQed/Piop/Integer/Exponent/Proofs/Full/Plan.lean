@@ -155,8 +155,8 @@ admits every prime of the source, the honest run succeeds with true pending clai
 the sampler's abort probability. The premises are `h` (`SplitBase.AtPlan`, a premise here
 since the base is abstract; `planBase_atPlan` proves it for the base of a supplied projection),
 `absent` (every M capacity is zero), and the source admission `hadm`
-(`schedule.AdmitsSource source`). Completeness holds up to `primeAbortProbability source`, not
-perfectly.
+(`schedule.AdmitsSource source`). Completeness holds up to `primeAbortProbability source`,
+which is zero for a fixed prime; a sampled source can abort.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
 theorem planXbigintFront_complete (schedule : ExponentSchedule base.system.logBits)
     (context : FullFrontContext (planXbigintSources base capacities counts widenMask))
@@ -263,7 +263,8 @@ The premises are facts about the plan and the base:
 * `view`: the base's committed data are the configured tables of the M-only layout's rows;
 * `hadm`: the schedule admits every prime of the source (`schedule.AdmitsSource source`).
 
-Completeness holds up to `primeAbortProbability source`, not perfectly.
+Completeness holds up to `primeAbortProbability source`, which is zero for a fixed prime; a
+sampled source can abort.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic`,
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-84` (`original_sizes`) -/
 theorem planFullBitzFront_complete (schedule : ExponentSchedule base.system.logBits)

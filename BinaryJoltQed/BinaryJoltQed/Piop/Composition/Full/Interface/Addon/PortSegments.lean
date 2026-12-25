@@ -24,7 +24,7 @@ two stages.
 The segment is exactly priced for both kinds of program (`portBatchSegment_exactlyPricedBy`). For
 a committed program the batch rows end with the static column point, and the scheduled port batch
 ends with that draw (`Schedule.scheduledPortBatchSpec`), as Rust draws it after the host batch
-(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941`).
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1027-1028`).
 
 ## Main definitions
 
@@ -184,7 +184,7 @@ theorem map_snd_portBatchSegment :
 both kinds of program.** For a public program the wire is the port batch. For a committed one it
 is the port batch, then the column draw, which takes the ledger's static column node.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1027-1028` (`static_columns`) -/
 theorem scheduledPortBatch_exactlyPricedBy (h : PortBatchHasShape full d) :
     ExactlyPricedBy (FullShape.stageRows full .portParameters ++
         FullShape.stageRows full .memoryBytecode)

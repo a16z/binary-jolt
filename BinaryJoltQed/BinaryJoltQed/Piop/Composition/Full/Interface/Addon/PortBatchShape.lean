@@ -24,13 +24,13 @@ The full shape fixes four things, as the Rust verifier computes them.
   (`static_columns` when the program has a key).
 * The members before the ports: the Keccak early members, the M record member, the product
   members and the Xbigint record members, in host order (`addonMembers`).
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:187-195` (the senders
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:188-196` (the senders
   before the ports).
 * Per port family, in key order: its parameter draws and its members (`portFamilyRows`): the
   Keccak partitions and the Xbigint classes, then the crossing families.
   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205`
   (`draw_parameters`, one slice per family),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:196` (the port families
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:197` (the port families
   last).
 
 A port batch of the full shape (`FullPortBatch`) carries the claims of `Schedule.PortBatchStage`
@@ -308,7 +308,7 @@ theorem portBatchHasShape : PortBatchHasShape full d.toStage where
 /-- **The scheduled port batch of a full shape is exactly priced** by the rows of the port
 parameters and the batch, for both kinds of program, with no shape premise.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1027-1028` (`static_columns`) -/
 theorem scheduledPortBatch_exactlyPricedBy :
     ExactlyPricedBy (FullShape.stageRows full .portParameters ++
         FullShape.stageRows full .memoryBytecode)

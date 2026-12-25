@@ -223,8 +223,9 @@ The one layout premise, `fits`, says every M capacity is below $2^{32}$. Rust's 
 rejects any larger capacity (`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:125-137`,
 `Layout::record_entries`, `u32::try_from`). It does not restrict the prime source. The source
 premise `hadm` (`schedule.AdmitsSource source`) asks that a fixed prime be admitted by the
-schedule, or that a sampled interval end at most at $2^{128 - \max_k r_k}$. Completeness is not
-perfect: the error is the sampler's abort probability, `primeAbortProbability source`.
+schedule, or that a sampled interval end at most at $2^{128 - \max_k r_k}$. The error is the
+sampler's abort probability, `primeAbortProbability source`: zero for a fixed prime, and possibly
+positive for a sampled source, which can abort.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
 theorem planReadFront_complete
     (schedule : ExponentSchedule

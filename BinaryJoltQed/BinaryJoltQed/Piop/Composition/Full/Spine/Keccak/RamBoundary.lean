@@ -314,9 +314,11 @@ read from the RAM and segment 1 from the committed checkpoints, and each partiti
 written lanes are those of the words the post-state endpoint reads. Nothing is asked of the
 viewed tables, which are definitions. No premise mentions the records with equal flags, but the
 conclusion does: below the capacity the chain's written lanes at such a record are its written
-word XOR the dead output (`CornerRecords.outputWord`). The premise left is `named`: the RAM
-sources name the records' port words. Prove it for records whose increments the port sums
-read, such as `maskedRecords`, which clears the increments of a record without a flavour.
+word XOR the dead output (`CornerRecords.outputWord`). The theorem needs at least one occupied
+partition (`nonempty`) and takes the corner records `g` as inputs. Relative to those records,
+the RAM premise left is `named`: the RAM sources name the records' port words. Prove it for
+records whose increments the port sums read, such as `maskedRecords`, which clears the
+increments of a record without a flavour.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451` (`Routing::finish`) -/
 theorem afterStatement_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ []) (ramAt : ℕ → Ports.Ram)
