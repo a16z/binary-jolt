@@ -17,8 +17,8 @@ transcript (`Stage.Keeps`):
 
 * `memoryReadStage_keeps`, `memoryValueStage_keeps`, `memoryBytecodeStage_keeps`.
 * `completeAt_rv64iTail`, `soundAt_rv64iTail`: the tail is complete and sound at each input.
-* `rv64iTail_cert`: the tail is certified, when the two readings of the committed data agree
-  (`TableAgrees`) and under the premise `TailWiring`, with the error `rv64iTailStage_errBound`.
+* `rv64iTail_cert`: the tail is certified, with the error `rv64iTailStage_errBound`. Its one
+  hypothesis is `TableAgrees`: the trace view and the bit table read the same committed data.
 
 ## References
 
@@ -147,8 +147,8 @@ reads the claims back from the later input claims (`memoryReadStage_post_iff`,
 `termTrueValue_rs1Ra` and after, `cycleInputClaims_iff`), and the claims before the tail that
 range over the outputs of the memory stages are rebuilt from their instance at the actual
 outputs (`bytecodeTerm_transport`, `routerCycleClaims_transport`). -/
-theorem soundAt_rv64iTail (agrees : TableAgrees view bitsOf) (wiring : TailWiring view shape)
-    (x : TailInput view shape) (d : O.Data) :
+theorem soundAt_rv64iTail (agrees : TableAgrees view bitsOf) (x : TailInput view shape)
+    (d : O.Data) :
     SoundAt (rv64iTail admitted view shape bitsOf oracle x) d
       (TailInputHolds view shape bitsOf x d) (fun _ _ => True)
       (rv64iTailStage admitted view shape bitsOf oracle).err := by
@@ -194,15 +194,15 @@ theorem soundAt_rv64iTail (agrees : TableAgrees view bitsOf) (wiring : TailWirin
       rw [show y.r₃ = x.r₃ from congrArg Prod.snd keep₁]
       exact parts.ramMirror
     exact ⟨⟨parts.address, pending⟩, ⟨parts.ramRaRead, ramMirror⟩, ⟨parts.ramRaVal, parts.inc⟩,
-      fun _ _ _ => routerCycleClaims_transport wiring parts.router⟩
+      fun _ _ _ => routerCycleClaims_transport parts.router⟩
   refine (columnOpeningStage_cert view shape oracle).bindScope (frame := True)
     (fun h => ⟨(columnOpeningStage_pre view shape oracle c d).mp h.1, trivial⟩) fun u => ?_
   exact soundAt_output fun _ => ⟨columnOpeningStage_post_true view shape oracle u d, trivial⟩
 
 /-- **The certificate of the RV64I tail**, with the error bound `rv64iTailStage_errBound`, the
 sum of the five stage errors. It holds when the trace view and the bit table read the same
-committed data (`TableAgrees`), and under the premise `TailWiring`, whose field is unproved. -/
-theorem rv64iTail_cert (agrees : TableAgrees view bitsOf) (wiring : TailWiring view shape) :
+committed data (`TableAgrees`), and under no other hypothesis. -/
+theorem rv64iTail_cert (agrees : TableAgrees view bitsOf) :
     (rv64iTailStage admitted view shape bitsOf oracle).Cert :=
   Stage.Cert.of_inputs
     (fun x d tr => by
@@ -215,7 +215,7 @@ theorem rv64iTail_cert (agrees : TableAgrees view bitsOf) (wiring : TailWiring v
               fun _ => eval_bind_keeps ((columnOpeningStage_cert view shape oracle).keeps _ d)
                 fun _ _ => rfl) tr)
     (fun _ _ pre => completeAt_rv64iTail bitsOf view shape oracle agrees pre)
-    (soundAt_rv64iTail bitsOf view shape oracle agrees wiring)
+    (soundAt_rv64iTail bitsOf view shape oracle agrees)
     fun path => ((memoryReadStage_cert admitted bitsOf).sum_errThen_le
       ((memoryValueStage_cert admitted bitsOf).sum_errThen_le
         ((memoryBytecodeStage_cert admitted bitsOf).sum_errThen_le

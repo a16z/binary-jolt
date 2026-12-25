@@ -74,8 +74,9 @@ given, `memory.value` the `a_ram` and `p`, and `memory.bytecode` its whole input
 openings of `memory.read` at `r₄` and of `memory.value` at `r₅`, and the input claims of
 `reduce.cycles` are the claims that the memory stages leave, when the two readings of the
 committed data agree (`TableAgrees`). The fields of `TailInputHolds` that range over the outputs
-of the memory stages hold at every output once they hold at one; for the untested mirror
-identities this is the premise `TailWiring`, which is not proved yet.
+of the memory stages hold at every output once they hold at one. For the untested mirror
+identities this holds because each reads only `x_s` and `r₃` (`untestedMirror_transport`). So the
+certificate assumes only `TableAgrees`.
 
 ## References
 
