@@ -8,8 +8,8 @@ path takes the `k`-th node. Rust sometimes draws several ledger rows in a row wi
 message between them, and the protocol models them as one challenge whose value is all of them.
 The cycle reduction is the example: its member coefficients are the native coefficients and one
 coefficient per family claim
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168`).
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310-327`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`).
 
 A span map says how many consecutive ledger nodes each node of the protocol takes. A priced
 challenge takes the nodes after the spans above it on its path, and its error is the sum of

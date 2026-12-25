@@ -6,8 +6,9 @@ import BinaryJoltQed.Spec.Full.Epoch1.Shape
 Rust admits a statement in two steps. Release admission accepts the registration row once, when
 the row is registered: `Spec/Full/Epoch1/Release.lean` states it. Header admission runs for each
 proof: it checks the header's dimensions, records and placement against the registration, the
-program and the advice. This module states header admission. It is the domain that the top
-theorems quantify over, and it is broader than release admission.
+program and the advice. This module states header admission. The top statements of the full
+configuration quantify over the shapes that pass header admission, the plan checks
+(`Shape.PlanLayoutAdmitted`) and release admission (`Shape.ReleaseAdmitted`) together.
 
 Header admission has two layers. `Shape.IndexCompatible` collects every check that reads only the
 shape's own data: the registration, the dimension masks, the records and their budgets, the

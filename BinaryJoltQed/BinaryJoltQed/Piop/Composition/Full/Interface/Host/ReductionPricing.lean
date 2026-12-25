@@ -127,9 +127,11 @@ theorem not_subsingleton_memberCoefficients (shape : BatchShape admitted) :
   exact zero_ne_one first
 
 /-- **Every path of the host batch of the cycle reduction takes $\log T + 1$ priced draws.** The
-batching coefficients are one draw, and each of the $\log T$ rounds draws one field element. The
-trace column values and the members' output claims are prover messages.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:264` (`reduce_stream`) -/
+batching coefficients are one Lean challenge, which groups Rust's consecutive draws of one
+coefficient per member, and each of the $\log T$ rounds draws one field element. The trace column
+values and the members' output claims are prover messages.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/stages/engine.rs:714-716` (the batching draws) -/
 theorem reduceCyclesHost_pricedByNodeCount (view : TableView admitted O)
     (shape : BatchShape admitted) :
     PricedByNodeCount (admitted.logT + 1)
@@ -237,8 +239,9 @@ theorem length_ledgerNodes_reductionRounds (full : FullShape) :
 /-- **The rows of the joint challenge of the cycle reduction**: the native row, then the family
 rows. Rust draws the native coefficients, then the coefficients of each family group in the
 order of the draw schedule, with no message between them.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310` (the native draw),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`
+(the family draws) -/
 def reductionLeadEvents (full : FullShape) : List Ledger.Full.Event :=
   lift (Ledger.Epoch1.plainLinear (.challenges .reduction) full.reduceChallenges) ++
     full.familyEvents
@@ -294,8 +297,9 @@ followed by the host batch. The member coefficients take the native row and ever
 whatever the family groups; the host batch is priced exactly by its rows. So the next stage's
 draws start right after `full.reductionEvents` (`reductionEvents_eq`). `logT` says that the
 ledger shape has the admitted trace length.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310` (the native draw),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`
+(the family draws) -/
 theorem reductionEvents_jointlyPricedBy (logT : admitted.logT = full.base.logT) :
     JointlyPricedBy (reductionLeadEvents full) (reductionHostEvents full)
       (MemberCoefficients shape)

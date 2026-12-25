@@ -70,7 +70,7 @@ theorem plainParts_nodeError (plain : PlainShape s) (hs : toEpoch1 s = some f) :
 the epoch-1 wire after the sheet message, the epoch-1 error `PathBudget.atNode` of the compressed
 ledger is at most `plainPrice`. The two agree except at the joint draw of the cycle reduction,
 where `plainPrice` adds one family row per family group with a claim.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131` (the family draws),
 `crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem plainParts_atNode_le (plain : PlainShape s)
     (c : ChallengeNode oracleRoles (PublicVerifier.rest s.core)) :

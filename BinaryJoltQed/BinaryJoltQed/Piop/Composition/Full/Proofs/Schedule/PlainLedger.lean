@@ -15,7 +15,7 @@ of `s` with the two ledgers of epoch 1 at `s.core`.
 * **The compressed ledger.** Epoch 1 reads its node errors from `compressedNodes`. The verifier
   draws the native coefficients of the cycle reduction and every family coefficient as one
   challenge. The public ledger lists the native row, then one row per family group with a claim
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168`), and Rust prices
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`), and Rust prices
   each such row as its own phase (`grinding/phase.rs::loss`). The compressed ledger drops exactly
   those family rows and keeps every other row in order (`jointRows`). The full ledger keeps them:
   the joint span map gives the joint draw the native row and the family rows
@@ -72,15 +72,16 @@ def beforeReduction (r : ReplayShape) : List Ledger.Epoch1.Event :=
 
 /-- **The draws of the family coefficients of the cycle reduction**: one plain linear draw per
 family group, left out when the group has no claim.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131` -/
 def familyDraws (r : ReplayShape) : List Ledger.Epoch1.Event :=
   r.familyGroups.flatMap fun (family, tensor, deferred) =>
     draw (.familyGammas family) .plain [group (.linear (tensor + deferred)) 0]
 
 /-- **The draws of the cycle reduction's joint challenge**: the native coefficients, then the
 family coefficients.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310` (the native draw),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`
+(the family draws) -/
 def jointDraws (r : ReplayShape) : List Ledger.Epoch1.Event :=
   plainLinear (.challenges .reduction) r.reduceChallenges ++ familyDraws r
 
@@ -161,7 +162,7 @@ the family rows and the rest. Its compressed ledger is the same without the fami
 draws of the joint challenge have the native row and the family rows. This holds with or without
 an integer reservation, the two branches of `compressedNodes`.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::loss`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131` -/
 theorem publicNodes_split {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     ∃ post : List Ledger.Epoch1.Node,
       publicNodes core = (beforeReduction (ReplayShape.ofShape core)).flatMap Event.nodes ++
@@ -337,9 +338,9 @@ map gives that draw. The epoch-1 compressed ledger of `s.core` is `pre`, the nat
 Every row of `family` is a family coefficient row.
 
 Rust prices each row as its own phase (`grinding/phase.rs::loss`) and draws one coefficient per
-family claim (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168`) right
+family claim (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`) right
 after the native coefficients
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204`). -/
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310-327`). -/
 theorem jointRows (plain : Schedule.PlainShape s) (i : Spec.Epoch1.Instance s.core)
     (inputs : Spec.Full.Epoch1.LedgerInputs) :
     ∃ pre family post : List Ledger.Epoch1.Node,

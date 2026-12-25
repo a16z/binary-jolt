@@ -151,8 +151,10 @@ front runs none.
 Unproved here. It composes the integer front's completeness up to
 `primeAbortProbability source` (`planFront_complete_of_traced`, at any source) with the perfect
 completeness of every other stage of the full protocol, which no module of this configuration
-proves yet. The sampler model of the epoch-1 route, not yet in this development, proves the
-corresponding statement for today's shapes with an M reservation.
+proves yet. For today's shapes the corresponding statement is proved at the epoch-1 sampler's
+abort error `Epoch1.binaryJoltAbortError` (`Epoch1.Completeness.policyComplete`), and the plain
+parts carry it to the full statement (`projectedPartsCompleteUpTo`,
+`Instances/Plain/CompleteUpTo.lean`).
 `crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch`,
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def FullCompleteAtFrontSource (P : LaneCursor → FullProtocolParts)

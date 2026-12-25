@@ -4,13 +4,15 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.PricedJoin
 /-!
 # The cycle reduction's later draws are priced by the full ledger's rows
 
-After the member coefficients, the cycle reduction runs the host batch: one draw of the batching
+After the member coefficients, the cycle reduction runs the host batch: the batching
 coefficients, then one challenge per Sum-check round
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`). The
-full ledger's rows of that batch (`reductionHostEvents`) are the batching row at loss one and
-one row per round at the round's degree. The family member hosted in the batch has degree two
-in every cycle variable
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:227`), below the native
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`). Rust draws
+the batching coefficients one per member, with no prover message between them
+(`crates/binary-jolt-verifier/src/stages/engine.rs:714-716`); the Lean batch groups these
+consecutive draws into one challenge. The full ledger's rows of that batch
+(`reductionHostEvents`) are the batching row at loss one and one row per round at the round's
+degree. The family member hosted in the batch has degree two in every cycle variable
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:181-182`), below the native
 degree $D \ge 3$, so every round row is priced at $D$, as in the configured
 ledger. Each draw of the host batch is then priced by its row
 (`reductionHostRowsPriced`), once the admitted degree is at most the ledger shape's; the two

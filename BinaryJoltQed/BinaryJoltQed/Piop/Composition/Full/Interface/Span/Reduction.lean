@@ -73,8 +73,8 @@ nothing else (`wire`). Its trace length is the ledger shape's (`logT`).
 This is not proved: the host's batches are a field of the parts, and no module builds the stage
 from the shape yet. Rust's stage: `crates/binary-jolt-verifier/src/verifier/openings.rs:40`
 (`reduce::verify_stream`); the native draw
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204`, then the family draws
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168`, with no prover
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310-327`, then the family draws
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`, with no prover
 message between them. -/
 structure ReductionBatchHasShape (view : TableView admitted O) (shape : BatchShape admitted)
     (full : FullShape) (host : HostBatches I B σ) : Prop where
@@ -176,8 +176,9 @@ theorem validSpan_reductionWireSpan (facts : DerivedFacts) (s : Shape)
 Then every challenge's run of rows lies inside the ledger, so on every path the challenge errors
 sum to at most the ledger total (`sum_spanLedgerError_le`). The reduction's rows price its segment
 exactly at the joint span with no premise beyond `batch` (`reductionEvents_spanExactlyPricedBy`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310` (the native draw),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`
+(the family draws) -/
 theorem spanPricedBy_of_reduction (facts : DerivedFacts) (s : Shape) (host : HostBatches I B σ)
     (ext : Extensions I B σ) (segs : Stage → List (List Ledger.Full.Event × OracleProtocolSpec))
     (tail : List Ledger.Full.Event) (batch : ReductionBatchHasShape view shape full host)
@@ -248,7 +249,7 @@ theorem fullSpanPathErrorLe_of_reduction {admitted : Shape → Verifier.Admitted
 /-- **The full path bound for parts whose span map is the one with the joint draw.** This is
 `fullSpanPathErrorLe_of_reduction` at the parts' span map `P.wireSpan`, so each challenge takes
 the error of its run of rows, and the member coefficients the errors of all $1 + f$ of theirs.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310-327`,
 `crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem fullPathErrorLe_of_reduction {admitted : Shape → Verifier.Admitted}
     {O : Shape → OracleBundle} (view : ∀ s, TableView (admitted s) (O s))
