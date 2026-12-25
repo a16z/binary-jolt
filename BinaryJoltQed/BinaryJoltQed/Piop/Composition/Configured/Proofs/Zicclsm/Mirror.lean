@@ -22,8 +22,8 @@ open private points_layout from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Addresse
 open private digitPointsOf_get from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Mirror
 open private chunk_coords from BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Digits
 open private sliceVanishes sliceVanishes_nil sliceVanishes_card_le sliceVanishes_append
-  sliceVanishes_full degreeOf_fixedMirror eval_fixedMirror chunk_end_le
-  from BinaryJoltQed.Piop.Memory.Read.Proofs.Mirrors
+  sliceVanishes_full chunk_end_le from BinaryJoltQed.Piop.Memory.Read.Proofs.Mirrors
+open Memory.Read (degreeOf_fixedMirror eval_fixedMirror)
 open private posEmbedding_injective from BinaryJoltQed.Piop.Router.Slots.Proofs.Residuals
 
 variable {a : Verifier.Admitted} {B : OracleBundle} {v : TableView a B}

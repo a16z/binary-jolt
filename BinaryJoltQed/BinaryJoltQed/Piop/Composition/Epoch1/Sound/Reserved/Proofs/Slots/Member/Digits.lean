@@ -22,8 +22,9 @@ open Ledger Ledger.Epoch1
 open Memory.Bytecode.HostComposition (errors)
 open private Configured.witness_digit Configured.ram_digit Configured.pos_digit from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Mirror
-open private sliceVanishes_nil sliceVanishes_full degreeOf_fixedMirror eval_fixedMirror from
+open private sliceVanishes_nil sliceVanishes_full from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Mirrors
+open Memory.Read (degreeOf_fixedMirror eval_fixedMirror)
 open private RecordValueChecked.unpack from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RecordValueChecked
 open private CycleSlice.run_checked from

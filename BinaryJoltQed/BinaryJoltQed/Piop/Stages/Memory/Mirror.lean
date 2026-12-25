@@ -1,5 +1,4 @@
-import BinaryJoltQed.Piop.Memory.Read.Defs.Languages
-import BinaryJoltQed.Verifier.Stages.Reduce.Chunks
+import BinaryJoltQed.Piop.Memory.Read.Proofs.Mirrors
 
 /-!
 # The RAM mirror residuals in the rounds of `memory.read`
@@ -11,7 +10,9 @@ multilinear extension `A` satisfies `A(u) A(1 + u) = target(u)` in the digit var
 batched residual `OneHotMirror.batchedResidual` combines these identities over the cycles with
 the equality kernel, so all cycles of chunk `c` are one-hot exactly when it is the zero
 polynomial. It is multilinear in the cycle variables and has degree at most two in each digit
-variable.
+variable. A one-bit chunk needs no test: its indicator vector `(1 + b, b)` is one-hot for every
+committed bit `b`. The claim covers exactly the other RAM chunks (`readRamChunks`), which Rust
+tests.
 
 After `router.cycles` draws the cycle point `r₃`, the claim is that the residual with its cycle
 variables set to `r₃` is the zero polynomial in the digit variables (`RamMirrorRestricted`).
@@ -21,18 +22,19 @@ The claim is an identity, not a sum, so it needs no Sum-check of its own: the ad
 residual is a polynomial in the batch's variables of degree at most two in each, so a nonzero
 one becomes zero at a round challenge with probability at most `2 / |F|`, within the `3 / |F|`
 that each round already charges. The output claim is that the residual vanishes at `r₃` and the
-chunk's slice of the address point `a_ram` (`RamMirrorPending`). `reduce.cycles` consumes it:
-its mirror member reads the digit point of each RAM chunk from `a_ram`.
+chunk's slice `a_c` of the address point `a_ram` (`RamMirrorPending`).
 
-The stage carries every RAM chunk, also those of one bit, for which Rust runs no mirror test
-(their indicator vector `(1 + b, b)` is one-hot for every committed bit `b`).
+Rust tests the identity in `reduce.cycles`: its member `ChunkMirror` sums
+`eq(r₃, j) Chunk_c(a_c, j) Chunk_c(1 + a_c, j)` over the cycles `j`, with a coefficient `μ_c` for
+each tested chunk, against `∑_c μ_c ∏_h a_{c,h} (1 + a_{c,h})`. Its claim for chunk `c` is the
+pending claim. Here the stage `reduce.cycles` consumes it as the field `mirror` of
+`CycleInputClaims` (`Stages/Cycles.lean`, read through `mirrorSum_eq_iff`).
 
 ## Main definitions
 
-* `readRamChunk`, `readRamChunks`: RAM chunk `j` as a position among the constraint chunks, and
-  the list of all of them.
-* `readMirrorRound`: the batch round of a digit of a RAM chunk.
-* `readMirrorPoly`: the mirror polynomial of a RAM chunk in the variables of the batch rounds.
+* `readRamChunks`: the RAM chunks that Rust tests, as positions among the constraint chunks.
+* `readMirrorRound`: the batch round of a digit of such a chunk.
+* `readMirrorPoly`: the mirror polynomial of such a chunk in the variables of the batch rounds.
 
 ## Main statements
 
@@ -46,12 +48,13 @@ The stage carries every RAM chunk, also those of one bit, for which Rust runs no
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::new_shared`
-  (lines 50-96): the mirror point of RAM chunk `c` is the slice of `a_ram` from the chunk's
-  offset; `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs` (lines 83-93) reads
-  `a_ram` from `memory.read`.
-* `crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` (lines 32-36): one-bit
-  chunks need no mirror test.
+* `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks`: the chunks that need a mirror
+  test (`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror`), with their offsets.
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`: the test;
+  `ChunkMirror::new_shared` (lines 50-95) slices the point of RAM chunk `c` from `a_ram` at the
+  chunk's offset, and `ChunkMirror::mirror_input` (lines 110-127) is the right-hand side.
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` (lines 83-90):
+  `reduce.cycles` reads `a_ram` from `memory.read`.
 -/
 
 noncomputable section
@@ -65,82 +68,65 @@ open BinaryJoltQed.Piop.Memory.Read
 
 variable (config : ReadConfig)
 
-/-- **RAM chunk `j`** as a position in `Layout.constraintChunks`, which lists the bytecode chunks
-first. `crates/binary-jolt-arith/src/layout.rs::chunks` -/
-def readRamChunk (j : Fin config.widths.ram.length) :
-    Fin (Layout.constraintChunks config.widths).length :=
-  ⟨config.widths.bytecode.length + j.val, by rw [Batches.length_constraintChunks]; omega⟩
-
-/-- The RAM chunks in layout order, each satisfying `IsRamChunk`. -/
+/-- **The RAM chunks that Rust tests**, as positions in `Layout.constraintChunks`, in layout
+order: the RAM chunks (`IsRamChunk`) among the chunks whose digit has more than one bit
+(`Protocol.certifiedIndices`), the selection of `Reduce.Cycles.certifiedMirrorSet`.
+`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` -/
 def readRamChunks : List (Fin (Layout.constraintChunks config.widths).length) :=
-  List.ofFn (readRamChunk config)
+  (certifiedIndices (Layout.constraintChunks config.widths)).filter fun c =>
+    decide (config.widths.bytecode.length ≤ c.val ∧
+      c.val < config.widths.bytecode.length + config.widths.ram.length)
 
-/-- The digits of RAM chunk `j` are address coordinates: `∑_{i < j} k_i + h < a`, since the RAM
-widths sum to `a`. -/
-theorem readRamDigit_lt (j : Fin config.widths.ram.length)
-    (h : Fin ((Layout.constraintChunks config.widths)[readRamChunk config j]).2) :
-    (config.widths.ram.take ((readRamChunk config j).val - config.widths.bytecode.length)).sum +
-      h.val < config.logKRam := by
-  have width : ((Layout.constraintChunks config.widths)[readRamChunk config j]).2 =
-      config.widths.ram[j.val] :=
-    (congrArg Prod.snd (Verifier.Stages.Reduce.getElem_constraintChunks_ram config.widths
-      j.isLt)).trans (Exec.chunkWidth_ramChunk config.widths j)
-  have take := List.sum_take_succ config.widths.ram j.val j.isLt
-  have total := List.sum_take_add_sum_drop config.widths.ram (j.val + 1)
-  have index : (readRamChunk config j).val - config.widths.bytecode.length = j.val :=
-    Nat.add_sub_cancel_left _ _
-  have digit := h.isLt
-  rw [index]
-  change _ < config.widths.ram.sum
-  omega
+/-- Each chunk of `readRamChunks` is a RAM chunk. -/
+theorem isRamChunk_of_mem_readRamChunks {c : Fin (Layout.constraintChunks config.widths).length}
+    (h : c ∈ readRamChunks config) : IsRamChunk config c := by
+  have ram := of_decide_eq_true (List.mem_filter.mp h).2
+  exact ram
 
-/-- **The batch round of digit `h` of RAM chunk `j`**: address round `∑_{i < j} k_i + h`, the
-coordinate of `a_ram` that `ramAddressSlice` reads. -/
-def readMirrorRound (j : Fin config.widths.ram.length)
-    (h : Fin ((Layout.constraintChunks config.widths)[readRamChunk config j]).2) :
+/-- **The batch round of digit `h` of RAM chunk `c`**: address round `∑_{i < c} k_i + h`, the
+coordinate of `a_ram` that `ramAddressSlice` reads, below `a` by `ram_digit_lt`. -/
+def readMirrorRound (c : {c // c ∈ readRamChunks config})
+    (h : Fin ((Layout.constraintChunks config.widths)[c.val]).2) :
     Fin (config.logKRam + config.logT) :=
-  Fin.castAdd config.logT ⟨_, readRamDigit_lt config j h⟩
+  Fin.castAdd config.logT ⟨_, ram_digit_lt rfl c.val (isRamChunk_of_mem_readRamChunks config c.2) h⟩
 
 /-- Distinct digits of a chunk lie in distinct rounds. -/
-theorem readMirrorRound_injective (j : Fin config.widths.ram.length) :
-    Function.Injective (readMirrorRound config j) :=
+theorem readMirrorRound_injective (c : {c // c ∈ readRamChunks config}) :
+    Function.Injective (readMirrorRound config c) :=
   fun _ _ h => Fin.ext (Nat.add_left_cancel (congrArg Fin.val h))
 
-/-- **The mirror polynomial of RAM chunk `j`** in the variables of the batch rounds: the batched
+/-- **The mirror polynomial of RAM chunk `c`** in the variables of the batch rounds: the batched
 mirror residual of the chunk (`OneHotMirror.batchedResidual`) with its cycle variables set to
 `r₃`, a polynomial in the chunk's digit variables, renamed along the rounds of those digits
 (`readMirrorRound`). -/
 def readMirrorPoly (r₃ : Fin config.logT → F128) (bits : ReadBits config)
-    (j : Fin config.widths.ram.length) : MvPolynomial (Fin (config.logKRam + config.logT)) F128 :=
-  rename (readMirrorRound config j) (bind₁ (Sum.elim (C ∘ r₃) X)
-    (OneHotMirror.batchedResidual (mirrorFamily config.widths (readFieldTable bits)
-      (readRamChunk config j))))
+    (c : {c // c ∈ readRamChunks config}) :
+    MvPolynomial (Fin (config.logKRam + config.logT)) F128 :=
+  rename (readMirrorRound config c) (bind₁ (Sum.elim (C ∘ r₃) X)
+    (OneHotMirror.batchedResidual (mirrorFamily config.widths (readFieldTable bits) c.val)))
 
 /-- **The mirror polynomials are zero exactly when the restricted mirror claim holds**: renaming
 along the injective `readMirrorRound` keeps a polynomial nonzero. -/
 theorem readMirrorPoly_eq_zero_iff (r₃ : Fin config.logT → F128) (bits : ReadBits config) :
-    (∀ j, readMirrorPoly config r₃ bits j = 0) ↔
+    (∀ c, readMirrorPoly config r₃ bits c = 0) ↔
       RamMirrorRestricted config (readRamChunks config) r₃ bits := by
-  rw [RamMirrorRestricted, readRamChunks, List.forall_mem_ofFn_iff]
-  exact forall_congr' fun j =>
-    map_eq_zero_iff _ (rename_injective _ (readMirrorRound_injective config j))
+  rw [RamMirrorRestricted, Subtype.forall]
+  exact forall₂_congr fun c h =>
+    map_eq_zero_iff _ (rename_injective _ (readMirrorRound_injective config ⟨c, h⟩))
 
 /-- **The mirror polynomial of a RAM chunk has degree at most two in each address round and zero
-in each cycle round**: the residual at `r₃` is a sum of mirror residuals with constant
-coefficients, each of degree at most two in each digit (`OneHotMirror.degreeOf_mirrorResidual_le`),
-and a round outside the chunk's digits does not occur. -/
+in each cycle round**: the residual at `r₃` has degree at most two in each digit
+(`degreeOf_fixedMirror`), and a round outside the chunk's digits does not occur. -/
 theorem degreeOf_readMirrorPoly_le (r₃ : Fin config.logT → F128) (bits : ReadBits config)
-    (j : Fin config.widths.ram.length) (i : Fin (config.logKRam + config.logT)) :
-    (readMirrorPoly config r₃ bits j).degreeOf i ≤ if i.val < config.logKRam then 2 else 0 := by
-  by_cases round : ∃ h, readMirrorRound config j h = i
+    (c : {c // c ∈ readRamChunks config}) (i : Fin (config.logKRam + config.logT)) :
+    (readMirrorPoly config r₃ bits c).degreeOf i ≤ if i.val < config.logKRam then 2 else 0 := by
+  by_cases round : ∃ h, readMirrorRound config c h = i
   · obtain ⟨h, rfl⟩ := round
-    have address : (readMirrorRound config j h).val < config.logKRam := readRamDigit_lt config j h
-    rw [readMirrorPoly, degreeOf_rename_of_injective (readMirrorRound_injective config j)]
+    have address : (readMirrorRound config c h).val < config.logKRam :=
+      ram_digit_lt rfl c.val (isRamChunk_of_mem_readRamChunks config c.2) h
+    rw [readMirrorPoly, degreeOf_rename_of_injective (readMirrorRound_injective config c)]
     simp only [address, ↓reduceIte]
-    simp only [← aeval_eq_bind₁, OneHotMirror.batchedResidual, map_sum, map_mul, aeval_rename,
-      Sum.elim_comp_inl, Sum.elim_comp_inr, aeval_X_left_apply, aeval_C_comp_left]
-    exact (degreeOf_sum_le h _ _).trans (Finset.sup_le fun _ _ =>
-      (degreeOf_C_mul_le _ _ _).trans (OneHotMirror.degreeOf_mirrorResidual_le _ _))
+    exact degreeOf_fixedMirror _ _ _
   · refine (Nat.eq_zero_of_not_pos fun pos => ?_).trans_le (Nat.zero_le _)
     obtain ⟨h, _, hh⟩ := mem_vars_rename _ _ (mem_vars_iff_degreeOf_ne_zero.mpr pos.ne')
     exact round ⟨h, hh⟩
@@ -149,29 +135,27 @@ theorem degreeOf_readMirrorPoly_le (r₃ : Fin config.logT → F128) (bits : Rea
 chunk at `r₃` and the chunk's slice of the address point `a_ram = r_{0..a−1}`
 (`ramAddressSlice`), the value that `RamMirrorPending` names. -/
 theorem eval_readMirrorPoly (r₃ : Fin config.logT → F128) (bits : ReadBits config)
-    (j : Fin config.widths.ram.length) (r : Fin (config.logKRam + config.logT) → F128) :
-    eval r (readMirrorPoly config r₃ bits j) =
-      eval (Sum.elim r₃ (ramAddressSlice config (readRamChunk config j)
-          fun i => r (Fin.castAdd config.logT i)))
-        (OneHotMirror.batchedResidual (mirrorFamily config.widths (readFieldTable bits)
-          (readRamChunk config j))) := by
-  rw [readMirrorPoly, eval_rename]
-  change aeval _ (bind₁ _ _) = aeval _ _
-  rw [aeval_bind₁]
+    (c : {c // c ∈ readRamChunks config}) (r : Fin (config.logKRam + config.logT) → F128) :
+    eval r (readMirrorPoly config r₃ bits c) =
+      eval (Sum.elim r₃ (ramAddressSlice config c.val fun i => r (Fin.castAdd config.logT i)))
+        (OneHotMirror.batchedResidual
+          (mirrorFamily config.widths (readFieldTable bits) c.val)) := by
+  rw [readMirrorPoly, eval_rename, eval_fixedMirror]
   congr 2
   funext s
   cases s with
-  | inl cycle => simp
-  | inr h => simp [ramAddressSlice, readRamDigit_lt config j h, readMirrorRound]
+  | inl cycle => rfl
+  | inr h => simp [ramAddressSlice, readMirrorRound,
+      ram_digit_lt rfl c.val (isRamChunk_of_mem_readRamChunks config c.2) h]
 
 /-- **The mirror polynomials vanish at the batch point exactly when the pending mirror claim
 holds** at `r₃` and the address point `a_ram = r_{0..a−1}`. -/
 theorem readMirrorPoly_eval_eq_zero_iff (r₃ : Fin config.logT → F128) (bits : ReadBits config)
     (r : Fin (config.logKRam + config.logT) → F128) :
-    (∀ j, eval r (readMirrorPoly config r₃ bits j) = 0) ↔
+    (∀ c, eval r (readMirrorPoly config r₃ bits c) = 0) ↔
       RamMirrorPending config (readRamChunks config) r₃ (fun i => r (Fin.castAdd config.logT i))
         bits := by
-  rw [RamMirrorPending, readRamChunks, List.forall_mem_ofFn_iff]
+  rw [RamMirrorPending, Subtype.forall]
   simp only [eval_readMirrorPoly]
 
 end BinaryJoltQed.Piop.Stages

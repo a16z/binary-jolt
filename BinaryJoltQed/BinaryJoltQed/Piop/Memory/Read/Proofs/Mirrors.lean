@@ -107,7 +107,7 @@ private theorem sliceVanishes_card_le (hDegree : ∀ i, p.degreeOf i ≤ 2)
 end Slice
 
 /-- Fixing all cycle variables leaves a weighted sum of quadratic digit residuals. -/
-private theorem degreeOf_fixedMirror {m n : ℕ}
+theorem degreeOf_fixedMirror {m n : ℕ}
     (e : (Fin m → Fin 2) → (Fin n → Fin 2) → F128) (r : Fin m → F128) (i : Fin n) :
     (bind₁ (Sum.elim (C ∘ r) X) (OneHotMirror.batchedResidual e)).degreeOf i ≤ 2 := by
   simp only [← aeval_eq_bind₁, OneHotMirror.batchedResidual, map_sum, map_mul, aeval_rename,
@@ -118,7 +118,7 @@ private theorem degreeOf_fixedMirror {m n : ℕ}
   exact (degreeOf_C_mul_le _ _ _).trans (OneHotMirror.degreeOf_mirrorResidual_le _ _)
 
 /-- Evaluating the digit variables after the cycles agrees with evaluating both at once. -/
-private theorem eval_fixedMirror {m n : ℕ} (p : MvPolynomial (Fin m ⊕ Fin n) F128)
+theorem eval_fixedMirror {m n : ℕ} (p : MvPolynomial (Fin m ⊕ Fin n) F128)
     (r : Fin m → F128) (x : Fin n → F128) :
     eval x (bind₁ (Sum.elim (C ∘ r) X) p) = eval (Sum.elim r x) p := by
   change aeval x (bind₁ _ p) = aeval (Sum.elim r x) p
@@ -142,7 +142,7 @@ private theorem chunk_end_le (widths : List ℕ) (i : Fin widths.length) :
 variable {config : ReadConfig} {oracle : OracleBundle} {families : ℕ}
 
 /-- The selected RAM chunks occupy slices of the first address coordinates. -/
-private theorem ram_digit_lt (hSum : config.widths.ram.sum = config.logKRam)
+theorem ram_digit_lt (hSum : config.widths.ram.sum = config.logKRam)
     (chunk : Fin (Layout.constraintChunks config.widths).length) (hRam : IsRamChunk config chunk)
     (digit : Fin ((Layout.constraintChunks config.widths)[chunk]).2) :
     (config.widths.ram.take (chunk.val - config.widths.bytecode.length)).sum + digit.val <
