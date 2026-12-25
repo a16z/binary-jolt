@@ -2333,6 +2333,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Openings.lean`](BinaryJoltQed/Piop/Stages/Openings.lean) | The column opening `open.columns` | hand-written |
 | [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
 | [`Piop/Stages/Router/Cycles.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles.lean) | The RV64I stage `router.cycles` | hand-written |
+| [`Piop/Stages/Router/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/Router/CyclesCert.lean) | The certificate of `router.cycles` | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
 | [`Piop/Stages/SoundAt.lean`](BinaryJoltQed/Piop/Stages/SoundAt.lean) | Soundness at one input | hand-written |

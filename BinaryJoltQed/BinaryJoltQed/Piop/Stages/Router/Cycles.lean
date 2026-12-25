@@ -72,17 +72,17 @@ read; `Tables.select` multiplies the same factors on Boolean selector indices. T
 read the 18 values at the slices of `x` that their members read, in the two-part form
 `twoPartValue` of `memory.read`. RV64I has no port link, no straddle link and no advice, so the
 batch has no draw before its coefficients and no coverage check
-(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`, lines 127-133, and
-`check_advice_coverage`, lines 103-115, which reads only advice).
+(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`, lines 134-140, and
+`check_advice_coverage`, lines 106-118, which reads only advice).
 
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/router/cycles/mod.rs::RouterCyclesBatchSumchecks`
-  (lines 32-44): the five members in the order Variant, Shift, Memory, Compare, Branch.
+  (lines 40-46): the five members in the order Variant, Shift, Memory, Compare, Branch.
 * `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`
-  (lines 56-82): `r₁` from `spartan.outer`, `x` and the folds from `router.slots`.
+  (lines 58-84): `r₁` from `spartan.outer`, `x` and the folds from `router.slots`.
 * `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry`
-  (lines 41-104): the word weights and the constant weights at `x`.
+  (lines 34-109): the word weights and the constant weights at `x`.
 -/
 
 noncomputable section
@@ -104,7 +104,7 @@ variable (admitted : Admitted)
 
 /-- **The input claims of `router.cycles`**: the cycle point `r₁` of `spartan.outer`, the slot
 point `x` of `router.slots`, and the claimed folds of the five routers at `x`.
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream` (lines 56-82) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream` (lines 58-84) -/
 structure RouterCyclesInput where
   /-- The cycle point `r₁` of `spartan.outer`. -/
   r₁ : Fin admitted.logT → F128
@@ -124,7 +124,7 @@ structure RouterCyclesInput where
 /-- **The output claims of `router.cycles`**: the slot point `x`, the cycle point `r₃` of the
 rounds and the 18 sent values, which claim the factors of the members at `r₃`
 (`routerOpenings`).
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::Output` (lines 26-39) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::Output` (lines 27-40) -/
 structure RouterCyclesOutput where
   /-- The slot point `x`. -/
   x : Fin 17 → F128
@@ -165,7 +165,7 @@ def sourcePoint (x : Fin 17 → F128) (ρ : LaneRouter) : Fin ρ.sourceBits → 
 
 /-- **The source factor** `y ↦ Source_ρ(x_src, y)` of router `ρ`, with `Tables.source`.
 `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry::factor_point`
-(lines 117-126) -/
+(lines 121-130) -/
 def sourceFactor (w : BitTable admitted) (x : Fin 17 → F128) (ρ : LaneRouter) :
     Fin (2 ^ admitted.logT) → F128 :=
   atAddress (Tables.source admitted.widths (fieldTable w) admitted.pub ρ) (sourcePoint x ρ)
@@ -285,7 +285,7 @@ verifier computes from `x`:
 * Branch: `eq(x_6, 0) FT + eq(x_6, 1) PCImm`.
 
 `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry::new`
-(lines 46-104) -/
+(lines 45-109) -/
 def routerSource (x : Fin 17 → F128) (v : Values) : LaneRouter → F128
   | .variant =>
       (∑ n : Fin 8, eqAt (slice x 6 4) n.val *
@@ -300,7 +300,7 @@ def routerSource (x : Fin 17 → F128) (v : Values) : LaneRouter → F128
 /-- **The term of the member of router `ρ`** at `r₃` from the sent values `v`:
 `eq(r₁, r₃)` times the source (`routerSource`) times the selector factors.
 `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry::term`
-(lines 132-151) -/
+(lines 136-152) -/
 def routerTerm (r₃ : Fin admitted.logT → F128) (v : Values) : LaneRouter → F128
   | .variant => eq c.r₁ r₃ * routerSource c.x v .variant * v.variant
   | .shift => eq c.r₁ r₃ * routerSource c.x v .shift * v.pos0 * v.pos1 * v.shiftKind
@@ -317,7 +317,7 @@ variable (admitted) in
 of degree five, none deferred; the honest prover sends `routerOpenings`, and the output claims
 say that the sent values are those openings.
 `crates/binary-jolt-verifier/src/stages/router/cycles/mod.rs::RouterCyclesBatchSumchecks`
-(lines 32-44) -/
+(lines 40-46) -/
 def routerCyclesBatch : Batch O (RouterCyclesInput admitted) (RouterCyclesOutput admitted) where
   Member := LaneRouter
   rounds := admitted.logT
