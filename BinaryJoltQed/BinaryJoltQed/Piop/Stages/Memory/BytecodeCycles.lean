@@ -15,6 +15,10 @@ the mirror claim `BytecodeMirrorPending` at `r₃` and `a_bc`. It covers the RV6
 only. No block composes `memory.bytecode` with `reduce.cycles` yet, so
 no theorem discharges `RecordMatchesBytecode`: that is a known gap.
 
+The mirror claim `BytecodeMirrorRestricted` at `r₃` is sound: a tested bytecode chunk that is not
+one-hot passes it with probability at most `log T / |F|` (`prob_bytecodeMirrorRestricted_le`), a
+term that `router.cycles` charges within its round error, since `r₃` is its point.
+
 ## Main definitions
 
 * `RecordMatchesBytecode`: the cycle record carries the output of `memory.bytecode`.
@@ -25,6 +29,8 @@ no theorem discharges `RecordMatchesBytecode`: that is a known gap.
   claim of `CycleInputClaims`.
 * `bytecodeMirror_iff_pending`: the mirror identities of the tested bytecode chunks are the claim
   `BytecodeMirrorPending` that `memory.bytecode` leaves.
+* `prob_bytecodeMirrorRestricted_le`: if a tested bytecode chunk is not one-hot,
+  `BytecodeMirrorRestricted` holds at a uniform `r₃` with probability at most `log T / |F|`.
 
 ## References
 
@@ -182,5 +188,24 @@ theorem bytecodeMirror_iff_pending (x : CycleInput view shape) (d : O.Data)
     refine (mirrorSum_eq_iff view shape x d k).2 ?_
     rw [hbits, digitPoint_bytecode x.base ⟨_, hk⟩]
     exact h ⟨_, hk⟩
+
+open OracleComp in
+open scoped ENNReal in
+/-- **A bytecode chunk that is not one-hot passes the restricted mirror claim at `r₃` with
+probability at most `t / |F|`**, for a uniform `r₃` of `t = log T` coordinates: the batched
+residual of the bad chunk is nonzero (`OneHotMirror.batchedResidual_eq_zero_iff`), and
+`BytecodeMirrorRestricted` needs it to vanish at `r₃` (`prob_fixedMirror_eq_zero_le`).
+`memory.bytecode` reduces `BytecodeMirrorRestricted` to `BytecodeMirrorPending`, which
+`bytecodeMirror_iff_pending` identifies with the mirror identities of `reduce.cycles`. In the
+protocol `r₃` is the point of the rounds of `router.cycles`, which charges this term
+(`Router.Cycles.routerCycles_carries_protected_and_mirror_residuals`). -/
+theorem prob_bytecodeMirrorRestricted_le (bits : BitTable admitted)
+    (bad : ¬ ∀ c ∈ bytecodeMirrorChunks admitted,
+      OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c) = 0) :
+    Pr{let r₃ ← $ᵗ (Fin admitted.logT → F128)}[BytecodeMirrorRestricted admitted r₃ bits] ≤
+      (admitted.logT : ℝ≥0∞) / Fintype.card F128 := by
+  obtain ⟨c, hc⟩ := not_forall.mp bad
+  obtain ⟨mem, h⟩ := Classical.not_imp.mp hc
+  exact (prEvent_mono _ _ _ fun _ holds => holds c mem).trans (prob_fixedMirror_eq_zero_le _ h)
 
 end BinaryJoltQed.Piop.Stages
