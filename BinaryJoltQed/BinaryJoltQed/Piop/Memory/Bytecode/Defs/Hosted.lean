@@ -76,7 +76,7 @@ def bytecodeNative (trace : bundle.Data → BitTable admitted)
 
 /-- The unscaled native input claim followed by every member's claim in order. The host draws
 one coefficient per entry.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def bytecodeHostClaims {native : NativeConfiguration admitted} {occupancy : Occupancy}
     {count : ℕ} (record : ConfiguredInput admitted native occupancy)
     (coefficients : Fin (17 + addedDraws native occupancy) → F128)

@@ -147,7 +147,7 @@ member, Sum-check runs for $t$ compressed rounds of degree five over the combine
 prover sends the opening values at the cycle point $r_3$, and the verifier checks the combined
 terminal values. Every member fixes the same challenges, and the core reads $r_3$ and the oracle
 data from member `lead`. Every oracle of `B` passes through unchanged.
-`crates/binary-jolt-verifier/src/proof.rs::batch_geometry` -/
+`crates/binary-jolt-verifier/src/proof.rs::batch_prelude` -/
 def configuredCore {B : OracleBundle} {Stmt : Type} (batch : MemberBatch admitted B Stmt)
     (lead : Fin batch.count) :
     Choreo.OracleScript Stmt B batch.Out B

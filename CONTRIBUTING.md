@@ -87,9 +87,9 @@ From the repository root, use Python 3.11 or newer with `lzma`, `rsync`, Cargo a
 python3 -B scripts/binary_jolt_regen.py --check cpu
 ```
 
-The check regenerates all 20 CPU artifacts in scratch space and compares their SHA-256
+The check regenerates all 21 CPU artifacts in scratch space and compares their SHA-256
 digests with the [epoch manifest](scripts/binary-jolt-epoch-artifacts.json). A successful
-run prints `cpu: reproduced 20 artifacts`. To update fixtures intentionally, run
+run prints `cpu: reproduced 21 artifacts`. To update fixtures intentionally, run
 `python3 -B scripts/binary_jolt_regen.py --write cpu`, inspect `git diff` for output and
 manifest changes, then rerun the check. The CPU artifacts exclude the certified continuation
 profiles, so after a catalogue change regenerate them with the planner's `--continuation-write`

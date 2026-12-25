@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::whir::{
+    code::Domain,
     fold::LeafFold,
     join_wire::batch_bits,
     merkle::{DigestLanes, HintScratch, LeafView, MerkleScratch, SiblingView},
@@ -472,7 +473,7 @@ impl Walk {
             ..
         } = message
         {
-            let code = final_code(level.c, level.d, &positions, coefficients)?;
+            let code = final_code(level.c, level.d, Domain::Clear, &positions, coefficients)?;
             for ((&position, value), expected) in positions.iter().zip(values).zip(code) {
                 if value != expected {
                     return Err(WhirError::FinalCodeMismatch { position });
@@ -500,8 +501,14 @@ impl Walk {
             hints,
             i,
         )?;
-        self.leaf_fold
-            .folded_leaf_view(&self.lane_rounds, positions, hints.0, level.c, overflow)
+        self.leaf_fold.folded_leaf_view(
+            &self.lane_rounds,
+            positions,
+            hints.0,
+            level.c,
+            Domain::Clear,
+            overflow,
+        )
     }
 
     fn positions<T: FieldTranscript<F128>>(

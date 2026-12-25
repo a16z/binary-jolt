@@ -8,8 +8,8 @@ pub(crate) use stream::{
     StreamAdmission,
 };
 pub use stream::{
-    advised_single_header, check_registered_execution_prefix_for, inspect, write_header,
-    write_staged_header, Header,
+    advised_single_header, at_field, check_registered_execution_prefix_for, format_error, inspect,
+    padded, read_advice_binding, write_header, write_staged_header, Header,
 };
 
 use super::{bigint, Cursor, PortWire};
@@ -30,7 +30,7 @@ use crate::{
     statement::{BigintSchedule, CheckedInputs, IntegerHeader, Statement},
 };
 use binary_jolt_arith::{
-    family::capacity::{RecordEntries, RecordEntry, RecordType},
+    family::capacity::{Declared, RecordEntries, RecordEntry, RecordType},
     Configuration, TraceExponent, FAMILIES,
 };
 use common::jolt_device::MemoryLayout;
@@ -111,11 +111,7 @@ impl RegisteredHeaderLayout {
         let mut remaining = 1_u64 << self.log_T.get();
         let records = RecordBlock::All.read_checked(
             &mut cursor.bytes,
-            |ty| {
-                self.configuration
-                    .families()
-                    .any(|kind| kind == ty.family().code())
-            },
+            |ty| ty.enabled_in(self.configuration),
             |entry| {
                 remaining = remaining
                     .checked_sub(u64::from(entry.capacity()))
@@ -305,6 +301,24 @@ fn read_native_fields<'a, S: BitsCommitmentScheme>(
     )
 }
 
+/// Admits declared records against the row's capacities, then against the
+/// program's family keys.
+pub fn admit_declarations<E: Declared>(
+    row: &RegistrationDescriptor,
+    log_T: TraceExponent,
+    keys: &[FamilyEntry],
+    records: &RecordEntries<E>,
+) -> Result<(), BinaryJoltVerifierError> {
+    row.check_capacities(log_T.get(), records)
+        .map_err(BinaryJoltVerifierError::InvalidHeader)?;
+    if !FamilyEntry::admit_records(keys, records) {
+        return Err(BinaryJoltVerifierError::InvalidHeader(
+            DomainError::Declarations,
+        ));
+    }
+    Ok(())
+}
+
 fn admit_fields<S: BitsCommitmentScheme, R>(
     header: RegisteredHeader<R>,
     preprocessing: &VerifierPreprocessing<S>,
@@ -334,14 +348,12 @@ fn admit_fields<S: BitsCommitmentScheme, R>(
         )?;
     }
     let records = finish(header.records)?;
-    row.check_capacities(header.log_T.get(), &records)
-        .map_err(BinaryJoltVerifierError::InvalidHeader)?;
-    let keys = &preprocessing.program().metadata().families;
-    if !FamilyEntry::admit_records(keys, &records) {
-        return Err(BinaryJoltVerifierError::InvalidHeader(
-            DomainError::Declarations,
-        ));
-    }
+    admit_declarations(
+        row,
+        header.log_T,
+        &preprocessing.program().metadata().families,
+        &records,
+    )?;
     if arithmetic {
         preprocessing.check_bigint_single(row, statement, header.log_T, &header.counts, advised)?;
     }

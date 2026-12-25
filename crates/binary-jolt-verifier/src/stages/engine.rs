@@ -269,7 +269,7 @@ impl<T: FieldTranscript<F128>> Evidence<ClearDomain> for Decoded<'_, T> {
         Ok((reduced.point.as_slice().to_vec(), reduced.value))
     }
 
-    /// A pre-admitted structured proof keeps `verify_hosted`'s terminal error.
+    /// A pre-admitted structured proof reports a terminal mismatch of its batch.
     fn mismatch(&self, batch: BinaryJoltVerifierError) -> BinaryJoltVerifierError {
         if self.admitted {
             return BinaryJoltVerifierError::TerminalMismatch { batch: self.label };
@@ -447,11 +447,13 @@ impl<'w, D: StageDomain, E: Evidence<D>> Wire<'w, D, E> {
     }
 }
 
-/// A hosted member's endpoint: its point and its weight in the batch
-/// equation (coefficient times output scale).
-pub struct Endpoint {
+/// A hosted member's endpoint: its point, its weight in the batch equation
+/// (coefficient times output scale), and for the deferring member the
+/// residual its weighted final claim must equal.
+pub struct Endpoint<V> {
     pub point: Vec<F128>,
     pub weight: F128,
+    pub residual: Option<V>,
 }
 
 /// One hosted member: a family relation the batch verifies inside its tail
@@ -462,8 +464,9 @@ pub trait Hosted<D: StageDomain, I, O> {
     /// The member's input claim, from the batch's checked inputs.
     fn input(&self, inputs: &I, domain: &mut D) -> Read<D::Value>;
 
-    /// The member's final claim at `point`.
-    fn terminal(&self, outputs: &O, point: &[F128], domain: &mut D) -> Read<Sum<D::Value>>;
+    /// The member's final claim at `point`, or `None` when the member defers
+    /// it to a later phase. At most one member of a batch defers.
+    fn terminal(&self, outputs: &O, point: &[F128], domain: &mut D) -> Read<Option<Sum<D::Value>>>;
 }
 
 /// Everything the batch's checks established, after its outputs are bound.
@@ -473,7 +476,7 @@ pub struct Checked<I, O, P, V> {
     pub points: P,
     pub batch_point: Vec<F128>,
     pub native_offset: usize,
-    pub endpoints: Vec<Endpoint>,
+    pub endpoints: Vec<Endpoint<V>>,
     pub prefix: Option<PrefixResult<V>>,
 }
 
@@ -738,36 +741,49 @@ where
             .zip(&prelude.members)
             .map(|(scale, member)| member.coefficient * scale)
             .collect::<Vec<_>>();
-        let mut terms = batch.native_terminal(&outputs, &points, domain)?;
-        let native = terms.len();
-        if native.checked_add(hosted.len()) != Some(weights.len()) {
+        let native_terms = batch.native_terminal(&outputs, &points, domain)?;
+        if native_terms.len().checked_add(hosted.len()) != Some(weights.len()) {
             return Err(sumcheck_error(
                 stage,
                 "final-claim terms do not match the batch members".to_owned(),
             )
             .into());
         }
+        let mut weights = weights.into_iter();
+        let mut terms: Vec<_> = native_terms.into_iter().zip(weights.by_ref()).collect();
         let mut endpoints = Vec::with_capacity(hosted.len());
-        for ((member, start), &weight) in hosted
-            .iter()
-            .zip(member_offsets)
-            .zip(weights.get(native..).unwrap_or_default())
-        {
+        let mut deferred = None;
+        for ((member, start), weight) in hosted.iter().zip(member_offsets).zip(weights) {
             let at = point.get(start..).unwrap_or_default();
-            terms.push(member.terminal(&outputs, at, domain)?);
+            match member.terminal(&outputs, at, domain)? {
+                Some(term) => terms.push((term, weight)),
+                None if deferred.is_none() => deferred = Some(endpoints.len()),
+                None => {
+                    return Err(sumcheck_error(
+                        stage,
+                        "more than one hosted member defers its final claim".to_owned(),
+                    )
+                    .into())
+                }
+            }
             endpoints.push(Endpoint {
                 point: at.to_vec(),
                 weight,
+                residual: None,
             });
         }
         let mut expected = Sum::new(domain.constant(F128::default()));
-        for (term, &weight) in terms.iter().zip(&weights) {
-            expected.include(domain, term, weight);
+        for (term, weight) in &terms {
+            expected.include(domain, term, *weight);
         }
         domain.record_scalar("claim.expected", &expected.affine);
-        expected
-            .check(domain, &value)
-            .map_err(|e| D::error(e, || evidence.mismatch(batch.mismatch())))?;
+        let mismatch = |e| D::error(e, || evidence.mismatch(batch.mismatch()));
+        match deferred.and_then(|index| endpoints.get_mut(index)) {
+            Some(endpoint) => {
+                endpoint.residual = Some(expected.close(domain, &value).map_err(mismatch)?);
+            }
+            None => expected.check(domain, &value).map_err(mismatch)?,
+        }
         endpoints
     };
     append_output_values(evidence.transcript(), &bound);
@@ -789,7 +805,7 @@ pub use prefix::{Mode, PrefixResult};
 #[cfg(any(test, feature = "test-utils"))]
 mod standalone;
 #[cfg(any(test, feature = "test-utils"))]
-pub use standalone::{standalone_plan, verify_clear, HostedOnly, Member};
+pub use standalone::{standalone_plan, HostedOnly, Member};
 
 #[cfg(test)]
 mod tests;

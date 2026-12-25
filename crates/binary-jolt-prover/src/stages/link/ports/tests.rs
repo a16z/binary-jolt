@@ -359,8 +359,8 @@ impl<W: PushedWeight> Hosted<ClearDomain, F128, Vec<F128>> for Check<'_, W> {
         outputs: &Vec<F128>,
         point: &[F128],
         _: &mut ClearDomain,
-    ) -> Result<Sum<F128>, BinaryJoltVerifierError> {
+    ) -> Result<Option<Sum<F128>>, BinaryJoltVerifierError> {
         let claim = port_terminal(self.0, outputs, &self.2, point).map_err(VerifierError::from)?;
-        Ok(Sum::new(claim))
+        Ok(Some(Sum::new(claim)))
     }
 }

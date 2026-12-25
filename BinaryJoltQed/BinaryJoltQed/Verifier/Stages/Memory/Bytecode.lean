@@ -30,7 +30,7 @@ accepting replay of Lean's `run`.
    `claims/bytecode_read.rs::BytecodeReadAddressChallenges`), drawn one at a time
    (`stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::draw_challenges`);
 3. draw the batching coefficient β before reading any round. Rust reads and checks each round and its nonce only when the round runs
-   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds`,
+   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds_in`,
    `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), because
    `crates/binary-jolt-verifier/src/stages/engine.rs::verify` passes no round evidence; the input claim $c_{\mathrm{in}}$ (`inputClaim`) is derived, so the
    stage does not absorb it (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::parts`);

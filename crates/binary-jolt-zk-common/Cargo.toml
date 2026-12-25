@@ -7,3 +7,9 @@ description = "Shared zero-knowledge layout and row types for Binary Jolt"
 
 [lints]
 workspace = true
+
+[dependencies]
+binary-jolt-transcript.workspace = true
+jolt-field = { workspace = true, features = ["binary"] }
+jolt-zk.workspace = true
+thiserror.workspace = true

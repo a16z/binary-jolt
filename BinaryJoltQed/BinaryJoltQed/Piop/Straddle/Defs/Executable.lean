@@ -228,7 +228,7 @@ def linkVectorReplay : (count : ℕ) → (width : Fin count → ℕ) →
 reported targets in member order before sampling the batching coefficients. The replay
 returns the actual targets, including any that differ from the honest record sums.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::inputs`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def linkDrawReplay (config : PortConfig) (bitPoint : Fin 6 → F128)
     (targets : config.Port → F128) : FS StageError (LinkInput config) := do
   let links ← linkVectorReplay config.plan.readers config.width

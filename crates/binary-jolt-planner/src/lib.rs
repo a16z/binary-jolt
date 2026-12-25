@@ -37,7 +37,9 @@ pub use families::families_report;
 pub use grinding_report::family_levels;
 pub use grinding_report::{grinding_census, CensusError};
 pub use phases::{Phase, Site};
-pub use report::{compose_report, join_report, openings, table, Openings, ReportError};
+pub use report::{
+    compose_report, join_report, openings, private_report, table, Openings, ReportError,
+};
 pub use row::{Row, RowId};
 pub use rust_table::{
     johnson_committed_table, johnson_tables, johnson_tables_from, Table, JOHNSON_COMMAND,

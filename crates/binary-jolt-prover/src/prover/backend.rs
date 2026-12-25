@@ -44,7 +44,6 @@ use crate::stages::{
     spartan::lane as spartan_outer,
 };
 use crate::state::{BinaryProofState, ProofScope};
-pub use crate::state::{Host, HostMembers, MemberGroup, PublishHosted, RestoreHosted, TakeHosted};
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::linear::{LinearEquations, Unsupported};
@@ -950,6 +949,10 @@ pub trait ProvingBackend {
 
     /// Proves `open.columns` from device-resident committed rows when `FamilyTables::Resident`
     /// is active (no host committed table).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "every stream method takes the sink last"
+    )]
     fn reduce_columns<T: PreparedTranscript>(
         &self,
         _member: &FamilyMember,
@@ -958,6 +961,7 @@ pub trait ProvingBackend {
         _coefficient: F128,
         _residual: F128,
         _channels: (&mut T, &mut Output),
+        _sends: &mut Self::Sink,
     ) -> Result<Option<ColumnsClaim>, BinaryJoltProverError> {
         Ok(None)
     }

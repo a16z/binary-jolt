@@ -10,7 +10,6 @@ use crate::{
     stages::{append_output_values, hosted::PrefixExit},
 };
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
-use jolt_transcript::ClearDomain;
 use jolt_verifier::VerifierError;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
@@ -45,17 +44,6 @@ impl<V> Reduction<V> {
 }
 
 impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
-    pub fn reduce_rounds(
-        &mut self,
-        stage: &str,
-        degrees: &DegreeSchedule,
-        claimed_sum: F128,
-    ) -> Read<EvaluationClaim<F128>> {
-        let (point, value) =
-            self.reduce_rounds_in(stage, degrees, claimed_sum, &mut ClearDomain)?;
-        Ok(EvaluationClaim::new(point, value))
-    }
-
     pub fn reduce_rounds_in<D: StageDomain>(
         &mut self,
         stage: &str,

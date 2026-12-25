@@ -84,3 +84,4 @@ pub mod continuation;
 pub mod snapshot;
 
 pub use hash_suite::{HashSuite, SuiteHasher};
+pub use jolt_transcript::ClaimDomain;

@@ -13,7 +13,7 @@ $\sum_i \gamma_i v_i$, and its summand is
 $$\sum_z \Omega(x, z)\, \mathrm{Bits}(x, z), \qquad \Omega = \sum_i \gamma_i\, \hat\omega_i,$$
 over the committed columns $z$, of degree 2 in each of the $t$ cycle variables.
 
-Its terminal has two forms (`Closure`):
+Its terminal has two forms; `FamilyMember::defers_columns` says which one applies:
 * without growth, $\Omega$ vanishes off the trace sheets and the terminal is
   $\sum_y \Omega(r_6, y)\, C_y$ over the trace columns (`familyTerm`); the host checks it with the
   native terms;
@@ -92,7 +92,7 @@ def familyTerm (view : SizedTable logT O) {count : ℕ} (claims : Fin count → 
 /-- **The member's value under growth** at the final point $r_6$:
 $\sum_z \Omega(r_6, z)\, \mathrm{Bits}(r_6, z)$ over all committed columns, growth sheets included.
 The residual of the host is the member's weight times this value; `open.columns` proves it.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::Closure` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::Deferred` -/
 def familyGrowthValue (view : SizedTable logT O) {count : ℕ}
     (claims : Fin count → TensorClaim view) (γ : Fin count → F128) (r : Fin logT → F128)
     (data : O.Data) : F128 :=
@@ -109,7 +109,7 @@ abbrev HostOracle (view : SizedTable logT O) (count : ℕ) : OracleBundle :=
   O.sum (contextBundle (FamilyContext view count))
 
 /-- The deferring family member runs on all cycle rounds at degree two and sends no outputs.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::HostedFamily` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::FamilyHost` -/
 def familyShape (admitted : Admitted) : MemberShape where
   windowLength := admitted.logT
   degrees _ := 2
@@ -122,7 +122,7 @@ all $t$ cycle rounds, each of degree 2 (`FAMILY_DEGREE`). Its summand is `family
 from the committed table and the family context. It sends no output claims, and it defers: the
 host's residual carries its claim to `open.columns`, so the host never reads its expected final
 claim, which is therefore zero here.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::HostedFamily`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::FamilyHost`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defers_columns` -/
 def familyMember (view : TableView admitted O) (count : ℕ) :
     HostedMember (HostOracle view count) (familyShape admitted) where

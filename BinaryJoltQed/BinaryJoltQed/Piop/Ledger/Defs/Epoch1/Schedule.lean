@@ -273,7 +273,7 @@ def traceColumns : ℕ := 256 * 2 ^ shape.logSheets
 
 /-- How a batch closes: under growth the cycle reduction defers its family residual to the
 column opening, and every other batch checks its terminal equation.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer` -/
 def closure (stage : Stage) : Closure :=
   if stage = .reduction ∧ shape.grows then .deferred else .checked
 

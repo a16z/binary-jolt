@@ -254,10 +254,10 @@ impl<'a> KeccakChain<'a> {
         Ok(early)
     }
 
-    pub fn finish_host(
+    pub fn finish_host<V>(
         &mut self,
         r_3: &[F128],
-        endpoints: &[Endpoint],
+        endpoints: &[Endpoint<V>],
     ) -> Result<(), VerifierError> {
         let proof = self
             .component
@@ -269,10 +269,10 @@ impl<'a> KeccakChain<'a> {
         )
     }
 
-    pub(crate) fn finish_records<'v>(
+    pub(crate) fn finish_records<'v, V>(
         &mut self,
         r_3: &[F128],
-        mut endpoints: &[Endpoint],
+        mut endpoints: &[Endpoint<V>],
         outputs: impl ExactSizeIterator<Item = &'v [F128]>,
     ) -> Result<(), VerifierError> {
         if outputs.len() != self.partitions.len() {

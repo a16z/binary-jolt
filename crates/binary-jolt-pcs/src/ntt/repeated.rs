@@ -55,7 +55,7 @@ impl Encoder<'_, F128> {
         // Every high-index block except block zero has the same coefficient pair.
         // Their basis weights sum to ∏(1 + Ŵ_i(base)) + 1 in characteristic two.
         let sum = (repeated.layers..self.geometry.transform_log()).fold(F128::one(), |acc, i| {
-            acc * (F128::one() + self.twiddle(i, base as u32))
+            acc * (F128::one() + self.table.coordinate(i, base as u32))
         }) + F128::one();
         let [a, b] = repeated.tail.map(|x| x * sum);
         move |row| [pack(row[0], row[1]) + a, pack(row[2], row[3]) + b]

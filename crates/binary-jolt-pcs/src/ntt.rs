@@ -15,11 +15,10 @@ use crate::arch::ntt::{FullTwiddle, PreparedTwiddle};
 use crate::merkle::{MerkleTree, HASH_WINDOW_LOG};
 use crate::parallel::{par_init_chunks_exact_reuse, SliceWriter};
 use binary_jolt_verifier::hash_suite::HashSuite;
-use binary_jolt_verifier::whir::code::DomainTable;
+use binary_jolt_verifier::whir::code::{Domain, DomainTable};
 use binary_jolt_verifier::whir::error::{checked_product, try_vec, WhirError, WhirPart};
 use binary_jolt_verifier::whir::field::{pack, OpeningElement, OpeningField};
 use binary_jolt_verifier::whir::merkle::Digest;
-use binary_jolt_verifier::whir::sample::sample_coordinates;
 use jolt_field::{Zero, F128};
 use rayon::prelude::*;
 use std::any::TypeId;
@@ -53,8 +52,9 @@ trait CodeSymbol: OpeningField {
 }
 impl<F: OpeningField> CodeSymbol for F {}
 
-/// A checked encoding shape borrowing the call's domain constants. Construct
-/// the table once per commit/open call; subsequent levels borrow that same table.
+/// A checked encoding shape borrowing the call's domain constants, which also
+/// fix the evaluation domain. Construct the table once per commit/open call;
+/// subsequent levels borrow that same table.
 /// Input and output indices are `position * lanes + lane`. Leaf digests use
 /// SHA3-256 unless [`Self::with_hash_suite`] selects another suite.
 #[derive(Debug)]
@@ -62,7 +62,6 @@ pub struct Encoder<'a, F: OpeningField = OpeningElement> {
     table: &'a DomainTable<F>,
     suite: HashSuite,
     geometry: EncoderGeometry<F>,
-    shifts: Vec<F>,
 }
 impl<'a, F: OpeningField> Encoder<'a, F> {
     /// Accepts power-of-two lane counts and a subdomain covered by `table`.
@@ -77,19 +76,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
             table,
             suite: HashSuite::default(),
             geometry: EncoderGeometry::clear(c, d, lanes)?,
-            shifts: Vec::new(),
         })
-    }
-
-    // Only absolute twiddles include the offset. Differences between runs
-    // and siblings remain linear combinations of the original basis.
-    fn twiddle(&self, layer: usize, position: u32) -> F {
-        let value = self.table.w_hat(layer, position);
-        if self.shifts.is_empty() {
-            value
-        } else {
-            value + self.shifts[layer]
-        }
     }
 
     fn transform_len(&self) -> usize {
@@ -523,22 +510,22 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
             let bits = if runs > 1 { runs.ilog2() as usize } else { 0 };
             if runs > 1 && runs.is_power_of_two() && bits <= 24 && (base & (4 * runs - 1)) == 0 {
                 #[cfg(feature = "arch")]
-                if let Some(data) = Self::as_f128_mut(data).filter(|_| self.shifts.is_empty()) {
-                    // Ŵ₀(x) = x in the polynomial basis. Only Ŵ₁ needs
-                    // precomputed XOR deltas for consecutive radix-4 groups.
-                    let prepared = |x| {
-                        FullTwiddle::from_f128(F128::from_raw(self.table.w_hat(1, x).raw_bits()))
-                    };
+                if let Some(data) = Self::as_f128_mut(data) {
+                    // Ŵ₀ is the identity, and the point α + β(x) is a word
+                    // below 2^64. Only Ŵ₁ needs precomputed XOR deltas for
+                    // consecutive radix-4 groups.
+                    let prepared = |x: F| FullTwiddle::from_f128(F128::from_raw(x.raw_bits()));
                     let mut steps = [FullTwiddle::from_f128(F128::zero()); 24];
                     for (k, step) in steps.iter_mut().take(bits).enumerate() {
-                        *step = prepared(((1u32 << (k + 1)) - 1) << 2);
+                        *step = prepared(self.table.w_hat(1, ((1u32 << (k + 1)) - 1) << 2));
                     }
-                    let mut t1 = prepared(base as u32);
+                    let mut t1 = prepared(self.table.coordinate(1, base as u32));
+                    let offset = self.table.domain().offset_bits();
                     for (run, block) in data.chunks_exact_mut(4 * lanes).enumerate() {
                         if run > 0 {
                             t1 = t1.xor(steps[run.trailing_zeros() as usize]);
                         }
-                        let t0 = (base + 4 * run) as u64;
+                        let t0 = (base + 4 * run) as u64 ^ offset;
                         PreparedTwiddle::butterfly_full_word_radix4(block, lanes, t1, t0, t0 + 2);
                     }
                     return;
@@ -550,8 +537,8 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     step0[k] = self.table.w_hat(0, mask);
                     step1[k] = self.table.w_hat(1, mask);
                 }
-                let mut t1 = self.twiddle(1, base as u32);
-                let mut t0 = self.twiddle(0, base as u32);
+                let mut t1 = self.table.coordinate(1, base as u32);
+                let mut t0 = self.table.coordinate(0, base as u32);
                 for (run, block) in data.chunks_mut(4 * lanes).enumerate() {
                     if run > 0 {
                         let k = run.trailing_zeros() as usize;
@@ -569,8 +556,8 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
             } else {
                 for (run, block) in data.chunks_mut(4 * lanes).enumerate() {
                     let group_base = (base + run * 4) as u32;
-                    let t1 = self.twiddle(1, group_base);
-                    let t0 = self.twiddle(0, group_base);
+                    let t1 = self.table.coordinate(1, group_base);
+                    let t0 = self.table.coordinate(0, group_base);
                     let (top, bot) = block.split_at_mut(2 * lanes);
                     Self::butterfly(top, bot, t1);
                     let (a, b) = top.split_at_mut(lanes);
@@ -603,7 +590,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     let mask = ((1u32 << (k + 1)) - 1) << (l + 1);
                     *slot = self.table.w_hat(l, mask);
                 }
-                let mut twiddle = self.twiddle(l, base as u32);
+                let mut twiddle = self.table.coordinate(l, base as u32);
                 for (run, block) in data.chunks_mut(run_positions * lanes).enumerate() {
                     if run > 0 {
                         twiddle += steps[run.trailing_zeros() as usize];
@@ -613,7 +600,9 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                 }
             } else {
                 for (run, block) in data.chunks_mut(run_positions * lanes).enumerate() {
-                    let twiddle = self.twiddle(l, (base + run * run_positions) as u32);
+                    let twiddle = self
+                        .table
+                        .coordinate(l, (base + run * run_positions) as u32);
                     let (top, bot) = block.split_at_mut(block.len() / 2);
                     Self::butterfly(top, bot, twiddle);
                 }
@@ -714,7 +703,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     if block.iter().all(Zero::is_zero) {
                         return;
                     }
-                    let twiddle = self.twiddle(l, (run * run_positions) as u32);
+                    let twiddle = self.table.coordinate(l, (run * run_positions) as u32);
                     let (top, bot) = block.split_at_mut(block.len() / 2);
                     top.par_chunks_mut(4096)
                         .zip(bot.par_chunks_mut(4096))
@@ -781,7 +770,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     let half = 1usize << l;
                     for &run in &active {
                         let off = run * run_positions;
-                        let twiddle = self.twiddle(l, (win_start + off) as u32);
+                        let twiddle = self.table.coordinate(l, (win_start + off) as u32);
                         let (top, bot) = slice[off..off + run_positions].split_at_mut(half);
                         Self::transpose_butterfly(top, bot, twiddle);
                     }
@@ -803,7 +792,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                         if active.binary_search(&run).is_err() {
                             return;
                         }
-                        let twiddle = self.twiddle(l, (run * run_positions) as u32);
+                        let twiddle = self.table.coordinate(l, (run * run_positions) as u32);
                         let (top, bot) = block.split_at_mut(block.len() / 2);
                         top.par_chunks_mut(4096)
                             .zip(bot.par_chunks_mut(4096))
@@ -840,7 +829,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         if block.iter().all(Zero::is_zero) {
             return;
         }
-        let twiddle = self.twiddle(l, base as u32);
+        let twiddle = self.table.coordinate(l, base as u32);
         let (top, bot) = block.split_at_mut(block.len() / 2);
         Self::transpose_butterfly(top, bot, twiddle);
     }
@@ -852,25 +841,24 @@ impl<'a> Encoder<'a, F128> {
         geometry: EncoderGeometry,
         suite: HashSuite,
     ) -> Result<Self, WhirError> {
-        let layers = geometry.transform_log();
-        table.validate_dimensions(layers, geometry.code_log())?;
-        let mut shifts = Vec::new();
-        if !geometry.domain_offset().is_zero() {
-            shifts.resize(layers, F128::zero());
-            sample_coordinates(geometry.domain_offset(), &mut shifts);
-        }
+        table.validate_dimensions(geometry.transform_log(), geometry.code_log())?;
         Ok(Self {
             table,
             suite,
             geometry,
-            shifts,
         })
     }
 
     /// For each transform layer `l < c`, the constants `b_{l,i} = Ŵ_l(2^(l+1+i))`
     /// for `i < d-l-1`. A run whose first position is `r·2^(l+1)` uses the sum
     /// of `b_{l,i}` over the set bits `i` of `r`, which is `Ŵ_l(r·2^(l+1))`.
+    /// Such sums omit a domain shift, so only the clear domain is supported.
     pub fn layer_bases(&self) -> Result<Vec<Vec<F128>>, WhirError> {
+        if self.table.domain() != Domain::Clear {
+            return Err(WhirError::UnsupportedDomain {
+                domain: self.table.domain(),
+            });
+        }
         let mut bases = try_vec(WhirPart::Levels, self.geometry.transform_log())?;
         for layer in 0..self.geometry.transform_log() {
             let width = self.code_log() - layer - 1;

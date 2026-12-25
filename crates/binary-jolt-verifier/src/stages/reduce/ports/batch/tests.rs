@@ -1,4 +1,4 @@
-use super::carrier::{cells, family_checks, family_ends};
+use super::carrier::{cells, family_checks, family_ends, held, Held};
 use super::geometry::{
     port_schedule_with_links, port_schedule_with_links_cached, PortAdmission, PortPlanCache,
 };
@@ -6,7 +6,7 @@ use super::parameter_groups;
 use super::*;
 use crate::bitz::bridge::ports::PortView;
 use crate::grinding::{PhaseTable, VectorProver};
-use crate::stages::hosted::{HostSchedule, HostedMember};
+use crate::stages::hosted::HostSchedule;
 use crate::stages::link::pointer::PointerLayout;
 use crate::stages::memory::read::ports::{RamPortFields, RamPortPlan};
 use crate::stages::reduce::ports::tests::{
@@ -289,7 +289,8 @@ fn each_family_field_list_is_sent_once() {
     let cells = cells(&values);
     let ends = family_ends(&families, &points, &cells, &endpoints, true);
     let checks = family_checks(&inputs, fields, &ends, &plans).unwrap();
-    let outputs: Vec<_> = checks.iter().map(|check| check.output_claims()).collect();
+    let held = held(&checks, &plans, &cells, &schedule.fields).unwrap();
+    let outputs: Vec<_> = held.iter().flat_map(Held::bound).map(|(_, out)| out).collect();
     let empty: &[F128] = &[];
     let expected = [
         values[0].as_slice(),

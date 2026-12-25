@@ -847,6 +847,60 @@ fn release_refuses_transparent_descriptors() {
     }
 }
 
+fn zk_row(configuration: Configuration, backend: u16, set: u16) -> DescriptorFields {
+    let mut fields = rows::fixture(configuration, 1).unwrap().fields().clone();
+    (fields.commitment_backend, fields.parameter_set) = (backend, set);
+    fields
+}
+
+fn assert_refused(fields: &DescriptorFields, error: DomainError) {
+    let admission = if error == DomainError::Format(FormatError::UnsupportedPolicy) {
+        AdmissionError::RouteUndefined
+    } else {
+        AdmissionError::Descriptor(error.clone())
+    };
+    assert_eq!(
+        RegistrationDescriptor::new(fields.clone()),
+        Err(error.clone())
+    );
+    assert_eq!(RegistrationDescriptor::decode(&fields.encode()), Err(error));
+    for policy in [
+        DescriptorPolicy::experimental(),
+        DescriptorPolicy::release(),
+    ] {
+        assert_eq!(policy.admit(&fields.encode()), Err(admission.clone()));
+    }
+}
+
+// keep: (e) ZkWhir pairs are recognized, but no row of an unscheduled set has a route, so the last-node set is never a single
+#[test]
+fn zk_pairs_are_recognized_but_unrouted() {
+    let unrouted = DomainError::Format(FormatError::UnsupportedPolicy);
+    let unknown = DomainError::Unknown;
+    for (backend, set, error) in [
+        (3, 128, unrouted.clone()),
+        (3, 129, unrouted.clone()),
+        (3, 130, unrouted.clone()),
+        (3, 131, unrouted),
+        (3, 1, unknown("parameter set")),
+        (3, 5, unknown("parameter set")),
+        (3, 132, unknown("parameter set")),
+        (3, 384, unknown("parameter set")),
+        (1, 128, unknown("parameter set")),
+        (4, 128, unknown("commitment backend")),
+    ] {
+        assert_refused(&zk_row(Configuration::RV64I, backend, set), error);
+    }
+}
+
+// keep: (e) a ZK single never takes the clear M chunk exception, so a present-only record domain stays valid
+#[test]
+fn zk_single_ignores_the_clear_chunk_exception() {
+    let mut fields = zk_row(Configuration::RV64I.with(Addon::M), 3, 128);
+    fields.record_domains[0].allow_absent = false;
+    assert_refused(&fields, FormatError::UnsupportedPolicy.into());
+}
+
 // keep: (e) a scheme with no backend identity cannot use an admitted WHIR row
 #[test]
 fn unnamed_scheme_refuses_registration() {

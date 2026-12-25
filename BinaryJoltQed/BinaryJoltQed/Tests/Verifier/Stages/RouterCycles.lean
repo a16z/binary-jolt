@@ -34,9 +34,8 @@ For each run the test:
 * flips the first byte of the first value, `rs1_value`, 288 bytes before the end of the section.
   Rust absorbs the values only after the terminal check
   (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` runs the rounds
-  through `crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`, then
-  `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` and
-  `crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`),
+  through `crates/binary-jolt-verifier/src/stages/engine.rs::verify`, which checks the terminal equation before
+  `crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values`),
   so the rounds still accept and Rust fails the terminal equation with
   `TerminalMismatch { batch: "router.cycles" }`
   (`crates/binary-jolt-verifier/src/error.rs::BinaryJoltVerifierError::TerminalMismatch`). The

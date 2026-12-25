@@ -41,7 +41,6 @@ use binary_jolt_verifier::grinding::{PhaseTable, VectorProver};
 use binary_jolt_verifier::points::{eq_index, WordLift};
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::RouterCycleValues;
-use binary_jolt_verifier::stages::hosted::HostedMember;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
 use binary_jolt_verifier::stages::link::record::RecordRelation;
 use binary_jolt_verifier::stages::memory::read::ports::RamPortFields;
@@ -63,8 +62,8 @@ use jolt_transcript::{FieldTranscript, Transcript};
 
 use super::bridge::{
     assemble_port_exit, build_prefix_packet, eval_class_prefix, eval_class_ram_claims,
-    verify_advice_coverage, verify_class_link_outputs, ClassLinkScratchLayout, ResidentArithmetic,
-    ResidentBridge, ResidentBridgeRun,
+    verify_advice_coverage, ClassLinkScratchLayout, ResidentArithmetic, ResidentBridge,
+    ResidentBridgeRun,
 };
 use super::bytecode::{
     close_bigint_claims, eval_committed_indicators, expected_bigint_port_relations,

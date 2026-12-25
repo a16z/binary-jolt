@@ -37,7 +37,7 @@ use binary_jolt_verifier::bitz::bridge::weights::prefix_mass;
 use binary_jolt_verifier::bitz::front::verify_bigint_arithmetic;
 use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
 use binary_jolt_verifier::bitz::piop::BigintCounts;
-use binary_jolt_verifier::claims::router_cycle::ports::{ClassLinkClaims, PortCells, PortRegister};
+use binary_jolt_verifier::claims::router_cycle::ports::PortRegister;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
@@ -343,24 +343,6 @@ pub fn assemble_port_exit(
     fields.extend_from_slice(keccak_deltas);
     let exit = PortExit::from_fields(total, fields).map_err(BinaryJoltVerifierError::from)?;
     Ok(exit)
-}
-
-/// Validates class-link wire outputs and the verifier's early product equation through
-/// the verifier's `ClassLinkClaims::outputs` and `ClassLinkClaims::final_claim`.
-pub fn verify_class_link_outputs(
-    link: &ClassLink,
-    draw: &ClassLinkDraw,
-    w_c: F128,
-    cells: PortCells,
-) -> Result<(Vec<F128>, F128), BigintScheduleError> {
-    let claims = ClassLinkClaims { weight: w_c, cells };
-    let outputs = claims
-        .outputs(link)
-        .map_err(BinaryJoltVerifierError::from)?;
-    let final_claim = claims
-        .final_claim(link, draw)
-        .map_err(BinaryJoltVerifierError::from)?;
-    Ok((outputs, final_claim))
 }
 
 /// Checks the verifier's port advice coverage equation with resident Xbigint counts.

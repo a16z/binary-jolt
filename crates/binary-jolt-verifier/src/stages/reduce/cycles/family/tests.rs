@@ -1,7 +1,7 @@
 use super::terminal::TerminalPlan;
 use super::*;
 use crate::points::{eq_index, equality_table};
-use crate::stages::hosted::{HostedEndpoint, HostedMember};
+use crate::stages::engine::Endpoint;
 use binary_jolt_arith::LOG_SHEET_COLUMNS;
 use binary_jolt_transcript::LaneKeccak;
 use std::ops::Range;
@@ -386,29 +386,24 @@ fn the_closure_follows_the_branch_and_its_residual() {
     let trace = FamilyMember::draw(claims.clone(), 3, 2, 2, &mut transcript).unwrap();
     let growth = FamilyMember::draw(claims, 3, 2, 0, &mut transcript).unwrap();
     let point: Vec<F128> = (0..3).map(|_| random(&mut rng)).collect();
-    let (coefficient, scale, residual) = (random(&mut rng), random(&mut rng), random(&mut rng));
-    let endpoint = |residual| HostedEndpoint {
+    let (weight, residual) = (random(&mut rng), random(&mut rng));
+    let endpoint = |residual| Endpoint {
         point: point.clone(),
-        coefficient,
-        scale,
+        weight,
         residual,
     };
-    assert!(!trace.hosted(&[]).defers() && growth.hosted(&[]).defers());
-    assert_eq!(trace.closure(&endpoint(None)).unwrap(), Closure::Checked);
+    assert!(trace.clone().defer(endpoint(None)).unwrap().is_none());
+    let deferred = growth.clone().defer(endpoint(Some(residual))).unwrap().unwrap();
     assert_eq!(
-        growth.closure(&endpoint(Some(residual))).unwrap(),
-        Closure::Columns {
-            point: point.clone(),
-            weight: coefficient * scale,
-            residual,
-        }
+        (deferred.point, deferred.weight, deferred.residual),
+        (point.clone(), weight, residual)
     );
     // A residual on the wrong branch, or none where one is due, is refused.
-    assert!(trace.closure(&endpoint(Some(residual))).is_err());
-    assert!(growth.closure(&endpoint(None)).is_err());
+    assert!(trace.defer(endpoint(Some(residual))).is_err());
+    assert!(growth.clone().defer(endpoint(None)).is_err());
     let mut short = endpoint(Some(residual));
     short.point.truncate(2);
-    assert!(growth.closure(&short).is_err());
+    assert!(growth.defer(short).is_err());
 }
 
 // keep: (e) tensor claims reject invalid placement and dimensions

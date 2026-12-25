@@ -16,7 +16,7 @@ use crate::keccak_gkr::{bytes_field, field_bytes, Driver, HostDriver};
 use binary_jolt_arith::{family::segments::Site, keccak::KeccakPartition, Layout};
 use binary_jolt_isa::PortCall;
 use binary_jolt_verifier::points::{eq_index, equality_table, WordLift};
-use binary_jolt_verifier::stages::engine::Endpoint as HostedEndpoint;
+use binary_jolt_verifier::stages::engine::Endpoint as EngineEndpoint;
 use binary_jolt_verifier::stages::link::keccak_port::link::{
     LinkCheck, LinkColumn, LinkGeometry, LinkOutput,
 };
@@ -281,9 +281,10 @@ fn check_dense(
     }
     assert_eq!(&fields[45..45 + wire.len()], &rows[0][..wire.len()]);
     let endpoints: Vec<_> = (0..5)
-        .map(|_| HostedEndpoint {
+        .map(|_| EngineEndpoint {
             point: fields[21..21 + n].to_vec(),
             weight: one,
+            residual: None::<F128>,
         })
         .collect();
     let claims = shape

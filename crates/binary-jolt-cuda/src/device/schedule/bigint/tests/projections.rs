@@ -1,5 +1,6 @@
 use super::*;
 use crate::device::schedule::bytecode::projection::Piece;
+use binary_jolt_verifier::claims::router_cycle::ports::ClassLinkClaims;
 
 // keep: (c) C++17 device kernels, ResidentBridge, BigintRecordProjectionPlan (multi+singleton), and unified PortProjectionPlan match CPU oracles
 #[test]
@@ -407,8 +408,7 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
             rd_pre_value: f(12),
             ..PortCells::default()
         };
-        let (outs, early_prod) =
-            verify_class_link_outputs(&link, &draw, f(13), cells).expect("link out");
+        let (outs, early_prod) = verify_class_link_outputs(&link, &draw, f(13), cells);
         total_link_fields += outs.len();
         let expected_inner = draw.inc * f(17)
             + link
@@ -796,4 +796,17 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
 
     let closed = close_bigint_claims(Vec::new(), &[], &[], Vec::new(), None, None).expect("close");
     assert!(closed.bigint.is_none());
+}
+
+/// Class-link wire outputs and the early product equation, through the
+/// verifier's `ClassLinkClaims::outputs` and `ClassLinkClaims::final_claim`.
+fn verify_class_link_outputs(
+    link: &ClassLink,
+    draw: &ClassLinkDraw,
+    w_c: F128,
+    cells: PortCells,
+) -> (Vec<F128>, F128) {
+    let claims = ClassLinkClaims { weight: w_c, cells };
+    let outputs = claims.outputs(link).expect("link outputs");
+    (outputs, claims.final_claim(link, draw).expect("link claim"))
 }

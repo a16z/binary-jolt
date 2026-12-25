@@ -99,7 +99,7 @@ STREAM_BOUNDARIES = {
     ),
     "verifier/openings.rs": (
         ("pub(super) fn verify_stream<", "reduce.cycles"),
-        ("let trace = match closure", "open.columns"),
+        ("let trace = if let Some(deferred)", "open.columns"),
         ("let request = request(", "WHIR opening"),
         ("if let Some(pending) = auxiliary", "auxiliary opening and finish"),
         ("fn request<", "WHIR opening"),

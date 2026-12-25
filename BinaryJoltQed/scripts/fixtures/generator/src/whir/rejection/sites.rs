@@ -271,7 +271,7 @@ pub(super) fn observe(
             (
                 reason.clone(),
                 site(
-                    "stages/hosted.rs::HostedRounds::check_terminal",
+                    "stages/engine.rs::verify",
                     "expected != value",
                     &reason,
                 ),

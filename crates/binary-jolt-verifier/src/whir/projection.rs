@@ -3,7 +3,7 @@
 //! affine fold, the coefficient it drops into the overflow, and the
 //! verifier's overflow correction `H_i(β(x))`.
 
-use super::code::{coordinates, domain_coordinate, DomainTable};
+use super::code::{coordinates, domain_coordinate, Domain, DomainTable};
 use super::error::{try_vec, WhirError, WhirPart};
 use super::field::{OpeningElement, OpeningField};
 use jolt_field::Zero;
@@ -68,17 +68,19 @@ impl<F: OpeningField> Projection<F> {
     }
 }
 
-/// `H_i(β(x)) = Ŵ_c(β(x))·Σ_{t<k} h_{K+t}·X_t(β(x))` for a level with
+/// `H_i(z) = Ŵ_c(z)·Σ_{t<k} h_{K+t}·X_t(z)` at the point `z` of position `x`
+/// on `domain`, for a level with
 /// `K = 2^c` and `k = overflow.len() ≤ K`, which `check_levels` enforces:
 /// then `X_{K+t} = Ŵ_c·X_t` for every overflow index. The sum folds the
 /// overflow low bit first, since `X_t = Π_{l ∈ bits(t)} Ŵ_l`, in fewer than
-/// `2k` products after the `Ŵ_l(β(x))`.
+/// `2k` products after the `Ŵ_l(z)`.
 pub fn overflow_correction(
     c: usize,
     overflow: &[OpeningElement],
+    domain: Domain,
     x: usize,
 ) -> Result<OpeningElement, WhirError> {
-    OverflowScratch::default().evaluate(c, overflow, x)
+    OverflowScratch::default().evaluate(c, overflow, domain, x)
 }
 
 const MAX_OVERFLOW: usize = 64;
@@ -113,31 +115,32 @@ impl OverflowScratch {
         c: usize,
         overflow: &[OpeningElement],
         prefix: usize,
+        domain: Domain,
         x: usize,
-    ) -> OpeningElement {
+    ) -> Result<OpeningElement, WhirError> {
         if overflow.is_empty() {
-            return OpeningElement::zero();
+            return Ok(OpeningElement::zero());
         }
         let top = if let Some(top) = u32::try_from(x)
             .ok()
             .filter(|_| prefix + 3 < c)
-            .and_then(|position| domain_coordinate(c, position))
+            .and_then(|position| domain_coordinate(domain, c, position))
         {
-            coordinates(x, &mut self.coordinates[..prefix]);
+            coordinates(domain, x, &mut self.coordinates[..prefix])?;
             top
         } else {
-            coordinates(x, &mut self.coordinates[..=c]);
+            coordinates(domain, x, &mut self.coordinates[..=c])?;
             self.coordinates[c]
         };
         let w = &self.coordinates[..prefix];
         match *overflow {
-            [a] => return top * a,
-            [a, b] => return top * a.add_product(w[0], b),
-            [a, b, c] => return top * a.add_product(w[0], b).add_product(w[1], c),
+            [a] => return Ok(top * a),
+            [a, b] => return Ok(top * a.add_product(w[0], b)),
+            [a, b, c] => return Ok(top * a.add_product(w[0], b).add_product(w[1], c)),
             [a, b, c, d] => {
-                return top
+                return Ok(top
                     * a.add_product(w[0], b)
-                        .add_product(w[1], c.add_product(w[0], d))
+                        .add_product(w[1], c.add_product(w[0], d)))
             }
             _ => {}
         }
@@ -163,17 +166,18 @@ impl OverflowScratch {
             }
             len = len.div_ceil(2);
         }
-        top * values[0]
+        Ok(top * values[0])
     }
 
     pub(super) fn evaluate(
         &mut self,
         c: usize,
         overflow: &[OpeningElement],
+        domain: Domain,
         x: usize,
     ) -> Result<OpeningElement, WhirError> {
         let prefix = Self::prepare_prefix(c, overflow.len())?;
-        Ok(self.evaluate_prepared(c, overflow, prefix, x))
+        self.evaluate_prepared(c, overflow, prefix, domain, x)
     }
 }
 
@@ -185,7 +189,7 @@ impl OverflowScratch {
 )]
 mod tests {
     use super::{overflow_correction, OverflowScratch, Projection};
-    use crate::whir::code::coordinates;
+    use crate::whir::code::{coordinates, Domain};
     use crate::whir::field::OpeningElement;
     use jolt_field::{One, Zero};
 
@@ -196,7 +200,7 @@ mod tests {
     /// `X_t(z) = Π_{l ∈ bits(t)} Ŵ_l(z)` at `z = x`, by the definition.
     fn basis(t: usize, x: usize) -> OpeningElement {
         let mut w = [OpeningElement::zero(); 32];
-        coordinates(x, &mut w);
+        coordinates(Domain::Clear, x, &mut w).unwrap();
         (0..32)
             .filter(|l| t >> l & 1 == 1)
             .map(|l| w[l])
@@ -286,7 +290,7 @@ mod tests {
     }
 
     fn scratch_top(c: usize, coefficient: OpeningElement, x: usize) -> OpeningElement {
-        let result = overflow_correction(c, &[coefficient], x).unwrap();
+        let result = overflow_correction(c, &[coefficient], Domain::Clear, x).unwrap();
         assert_eq!(result, coefficient * basis(1 << c, x));
         result
     }
@@ -310,9 +314,12 @@ mod tests {
             let h: Vec<_> = (0..k as u128).map(|t| element(t + 31)).collect();
             for x in [1usize, 77, 0xffff_ffff, 0xdead_beef_cafe] {
                 let expected: OpeningElement = (0..k).map(|t| h[t] * basis((1 << c) + t, x)).sum();
-                assert_eq!(scratch.evaluate(c, &h, x).unwrap(), expected);
+                assert_eq!(scratch.evaluate(c, &h, Domain::Clear, x).unwrap(), expected);
             }
         }
-        assert!(overflow_correction(1, &[OpeningElement::one(); 3], 5).is_err());
+        assert!(overflow_correction(1, &[OpeningElement::one(); 3], Domain::Clear, 5).is_err());
+        assert!(
+            overflow_correction(1, &[OpeningElement::one()], Domain::Shifted, 1 << 32).is_err()
+        );
     }
 }

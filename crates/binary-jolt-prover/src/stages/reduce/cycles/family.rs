@@ -12,11 +12,11 @@ use crate::stages::hosted::HostedProver;
 use binary_jolt_arith::{BitsRow, SHEET_COLUMNS};
 use binary_jolt_kernels::column_pass::ColumnPassPlan;
 use binary_jolt_kernels::BinaryJoltKernelError;
-use binary_jolt_transcript::event::ClearSends;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::points::{eq_index, equality_table, PointsError};
 use binary_jolt_verifier::stages::reduce::cycles::columns::{
-    ColumnsClaim, ColumnsProof, COLUMNS_DEGREE,
+    column_partials_event, ColumnsClaim, ColumnsProof, COLUMNS_DEGREE,
 };
 use binary_jolt_verifier::stages::reduce::cycles::family::FamilyMember;
 #[cfg(any(test, feature = "test-utils"))]
@@ -616,6 +616,10 @@ impl HostedProver for FamilyProver {
         &self.degrees
     }
 
+    fn reduces_family(&self) -> bool {
+        true
+    }
+
     fn input_claim(&self) -> F128 {
         self.claim
     }
@@ -659,7 +663,8 @@ pub fn prove_columns<T: FieldTranscript<F128> + ProverTranscript>(
 }
 
 /// The mixing input is derived. Send only the scheduled rounds and partials.
-pub fn prove_columns_stream<T: FieldTranscript<F128> + ProverTranscript>(
+#[expect(clippy::too_many_arguments, reason = "the column phase takes the sink last")]
+pub fn prove_columns_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>(
     member: &FamilyMember,
     rows: &[BitsRow],
     point: &[F128],
@@ -667,6 +672,7 @@ pub fn prove_columns_stream<T: FieldTranscript<F128> + ProverTranscript>(
     coefficient: F128,
     residual: F128,
     (transcript, wire): (&mut T, &mut Wire),
+    sends: &mut E,
 ) -> Result<ColumnsClaim, BinaryJoltProverError> {
     let values = opening_column_values(member, rows, point, columns)?;
     prove_column_values_stream(
@@ -677,10 +683,12 @@ pub fn prove_columns_stream<T: FieldTranscript<F128> + ProverTranscript>(
         coefficient,
         residual,
         (transcript, wire),
+        sends,
     )
 }
 
-pub fn prove_column_values_stream<T: FieldTranscript<F128> + ProverTranscript>(
+#[expect(clippy::too_many_arguments, reason = "the column phase takes the sink last")]
+pub fn prove_column_values_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>(
     member: &FamilyMember,
     point: &[F128],
     columns: &[F128],
@@ -688,11 +696,11 @@ pub fn prove_column_values_stream<T: FieldTranscript<F128> + ProverTranscript>(
     coefficient: F128,
     residual: F128,
     (transcript, wire): (&mut T, &mut Wire),
+    sends: &mut E,
 ) -> Result<ColumnsClaim, BinaryJoltProverError> {
     check_column_inputs(member, point, columns)?;
-    let mut steps = Steps::new("open.columns", []);
-    let mut sends = ClearSends;
-    let recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
+    let mut steps = Steps::new("open.columns", [column_partials_event()]);
+    let recorder = StreamRecorder::new(wire, &mut steps, sends);
     let (_, claim) = columns::prove_column_values(
         member,
         point,

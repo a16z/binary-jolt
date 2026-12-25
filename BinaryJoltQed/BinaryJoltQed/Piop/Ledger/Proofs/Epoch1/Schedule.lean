@@ -534,7 +534,7 @@ private theorem exits_none {stage : Stage} {events : List Event} (h : stage ∉ 
 
 /-- **Every batch ends with its terminal check under its closure and the absorb of its
 outputs**, before the next draw.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 theorem batch_exit {stage : Stage} (hstage : stage ∈ [Stage.outer, .slots, .cycles, .read, .image,
       .value, .bytecode, .reduction])
     (hwindow : (shape.windowAt stage).isSome) :
@@ -611,7 +611,7 @@ theorem batch_exit {stage : Stage} (hstage : stage ∈ [Stage.outer, .slots, .cy
 terminal check does not check the equation; the column opening absorbs its 128 partials and then
 checks the endpoint, and no other batch defers. Even a zero-round reduction still checks
 its terminal and absorbs its outputs.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream` -/
 theorem deferred_closure (hgrows : shape.grows) :
     ((if shape.logT = 0 then [] else [.rounds .reduction]) ++

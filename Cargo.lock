@@ -744,6 +744,12 @@ version = "0.1.0"
 [[package]]
 name = "binary-jolt-zk-common"
 version = "0.1.0"
+dependencies = [
+ "binary-jolt-transcript",
+ "jolt-field",
+ "jolt-zk",
+ "thiserror",
+]
 
 [[package]]
 name = "binary-jolt-zk-prover"
@@ -764,8 +770,12 @@ dependencies = [
 name = "binary-jolt-zk-verifier"
 version = "0.1.0"
 dependencies = [
+ "binary-jolt-arith",
  "binary-jolt-verifier",
  "binary-jolt-zk-common",
+ "common",
+ "hex",
+ "thiserror",
 ]
 
 [[package]]

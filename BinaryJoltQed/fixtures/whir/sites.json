@@ -12,7 +12,7 @@
           "check": {
             "batch": "spartan.outer",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -42,7 +42,7 @@
           "check": {
             "batch": "router.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -57,7 +57,7 @@
           "check": {
             "batch": "memory.read",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -72,7 +72,7 @@
           "check": {
             "batch": "memory.value",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -87,7 +87,7 @@
           "check": {
             "batch": "memory.bytecode",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -102,7 +102,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -117,7 +117,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -2323,7 +2323,7 @@
           "check": {
             "batch": "spartan.outer",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -2353,7 +2353,7 @@
           "check": {
             "batch": "router.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -2368,7 +2368,7 @@
           "check": {
             "batch": "memory.read",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -2383,7 +2383,7 @@
           "check": {
             "batch": "memory.value",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -2398,7 +2398,7 @@
           "check": {
             "batch": "memory.bytecode",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -2413,7 +2413,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -2428,7 +2428,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -4969,7 +4969,7 @@
           "check": {
             "batch": "spartan.outer",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -4999,7 +4999,7 @@
           "check": {
             "batch": "router.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -5014,7 +5014,7 @@
           "check": {
             "batch": "memory.read",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -5029,7 +5029,7 @@
           "check": {
             "batch": "memory.value",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -5044,7 +5044,7 @@
           "check": {
             "batch": "memory.bytecode",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -5059,7 +5059,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -5074,7 +5074,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -8353,7 +8353,7 @@
           "check": {
             "batch": "spartan.outer",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -8383,7 +8383,7 @@
           "check": {
             "batch": "router.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -8398,7 +8398,7 @@
           "check": {
             "batch": "memory.read",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -8413,7 +8413,7 @@
           "check": {
             "batch": "memory.value",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -8428,7 +8428,7 @@
           "check": {
             "batch": "memory.bytecode",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -8443,7 +8443,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -8458,7 +8458,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -10664,7 +10664,7 @@
           "check": {
             "batch": "spartan.outer",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -10694,7 +10694,7 @@
           "check": {
             "batch": "router.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -10709,7 +10709,7 @@
           "check": {
             "batch": "memory.read",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -10724,7 +10724,7 @@
           "check": {
             "batch": "memory.value",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -10739,7 +10739,7 @@
           "check": {
             "batch": "memory.bytecode",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -10754,7 +10754,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -10769,7 +10769,7 @@
           "check": {
             "batch": "reduce.cycles",
             "branch": "expected != value",
-            "symbol": "stages/hosted.rs::HostedRounds::check_terminal"
+            "symbol": "stages/engine.rs::verify"
           },
           "covered": true
         }
@@ -13307,6 +13307,6 @@
   },
   "generator": "bjq-fixtures 0.1.0 (BinaryJoltQed/scripts/fixtures); regenerate, do not edit",
   "provenance": {
-    "values_sha256": "7ccd293bbddb803d6f44694f99030a0bbf1122250cd38ab3144be0bd251a8b6d"
+    "values_sha256": "f35d49d97eb5a322a4d201f0550ca02ca09ce6dbd1bd013283951bc554a9310e"
   }
 }

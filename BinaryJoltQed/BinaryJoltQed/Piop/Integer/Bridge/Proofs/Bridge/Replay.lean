@@ -699,7 +699,7 @@ private theorem read_point {n : ℕ} (pt : Fin n → F128) :
   simp [pointOfChallenges, List.getD, i.isLt]
 
 /-- Hosting checks the same final value or passes on the same deferred residual as replay.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::begin` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 private theorem replay_host {shape : NativeShape} {shapes : List MemberShape}
     (native : NativePart O shape) (members : HostedMembers O shapes)
     (claims : Fin (shape.claimCount + shapes.length) → F128) (msg : HostMessages shape shapes)

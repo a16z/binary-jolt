@@ -226,6 +226,7 @@ pub(crate) fn placed_reduce_program(
                 .map(|_| Endpoint {
                     point: g_star.clone(),
                     weight: F128::one(),
+                    residual: None::<F128>,
                 })
                 .collect();
             let segments = shape.cycle_segments();
