@@ -62,23 +62,20 @@ when the family defers and zero otherwise.
   `memory.bytecode` when that output keeps the input it was given.
 * `eval_rv64iTail`: the verifier's checks on a full transcript, in transcript order.
 * `rv64iTailStage_errBound`: the error is the sum of the five stage errors.
+* `rv64iTail_cert` (`Piop/Stages/TailCert.lean`): the tail is certified.
 
 ## Implementation notes
 
-The certificate of the tail is not proved here. The inputs built here need that an output
-keeps the points of its input: `memory.read` outputs the `p` and `r₃` it was given,
-`memory.value` the `a_ram` and `p`, and `memory.bytecode` its whole input. `Stage.Keeps` states
-this on every transcript, `Stage.Keeps.completeAt` gives it for every honest run, and
-`memoryReadStage_keeps`, `memoryValueStage_keeps` and `memoryBytecodeStage_keeps`
-(`Piop/Stages/TailCert.lean`) prove it for the three stages. The steps
-`Stage.Cert.bindScopeKeeps` and `Stage.Cert.bindCompleteKeeps` let the rest of the block assume
-it. What the certificate still needs is the wiring between the claims of the stages, in both
-directions: the read and value terms of `memory.bytecode` (`claimedValue` against
-`termTrueValue` at `bytecodeInputOf`) against the openings of `memory.read` at `r₄` and of
-`memory.value` at `r₅`; the claims `ramRa`, `inc` and the mirror identities of `reduce.cycles`
-(`CycleInputClaims`) against the openings of the memory stages, through the agreement
-`tableBits view d = fieldTable (bitsOf d)` of the two readings of the data; and the facts of
-`TailInputHolds` that quantify over the outputs of the earlier stages.
+The certificate of the tail, `rv64iTail_cert`, is in `Piop/Stages/TailCert.lean`, and the
+wiring between the claims of the stages in `Piop/Stages/TailClaims.lean`. The inputs built here
+need that an output keeps the points of its input: `memory.read` outputs the `p` and `r₃` it was
+given, `memory.value` the `a_ram` and `p`, and `memory.bytecode` its whole input (`Stage.Keeps`,
+`memoryReadStage_keeps` and after). The read and value terms of `memory.bytecode` are the
+openings of `memory.read` at `r₄` and of `memory.value` at `r₅`, and the input claims of
+`reduce.cycles` are the claims that the memory stages leave, when the two readings of the
+committed data agree (`TableAgrees`). The fields of `TailInputHolds` that range over the outputs
+of the memory stages hold at every output once they hold at one; for the untested mirror
+identities this is the premise `TailWiring`, which is not proved yet.
 
 ## References
 
