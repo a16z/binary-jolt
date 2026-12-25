@@ -41,9 +41,10 @@ column point at loss one (`AdviceShape.reductionEvents`). Those are the losses t
 The advice commitment is bound before the trace commitment's draws
 (`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace`). The advice table is
 opened last, after the auxiliary opening
-(`crates/binary-jolt-verifier/src/verifier/openings.rs:140`, `verify_stream`). That opening
-checks the batch's column claim with its own WHIR schedule (`openings.rs:149`). The WHIR analysis
-prices its draws, not the phase ledger.
+(`crates/binary-jolt-verifier/src/verifier/openings.rs::open`). That opening
+checks the batch's column claim with its own WHIR schedule
+(`crates/binary-jolt-verifier/src/verifier/openings.rs:234`). The WHIR analysis prices its draws,
+not the phase ledger.
 
 ## Main definitions
 

@@ -78,8 +78,8 @@ open Schedule (AddonClaims BytecodeStatement ScheduledPortBatchOutput)
 /-- **The native claim of the bytecode batch.** One claim over the $\log K_{\mathrm{bc}}$ address
 variables, of degree two in each, and one reported value, the address claim. The address window
 is nonempty: the program table has at least two rows.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:715` (`Bytecode::new`: one input),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:826` (the address claim) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::new` (one input),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:913` (the address claim) -/
 def bytecodeNativeShape (full : FullShape) (bytecode : 0 < full.base.logKBytecode) :
     Hosted.NativeShape where
   claimCount := 1

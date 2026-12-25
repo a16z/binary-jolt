@@ -49,7 +49,7 @@ The binary stage checks none of these claims. Each is checked by a later stage.
   `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_claim`.
 * The memory claim $c_{\mathrm{mem}}$: `memory.read` takes it as one more read target of the
   RAM read check.
-  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::clear`,
+  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::output`,
   `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`.
 * The increment claims $c_{\Delta,P}$: `reduce.ports`, in the `memory.bytecode` stream, takes
   each as the residual of its provider's family.

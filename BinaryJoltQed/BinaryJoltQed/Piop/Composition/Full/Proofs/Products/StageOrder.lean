@@ -21,10 +21,10 @@ product's record exponent, the bit width of its capacity minus one.
 2. **Product registration**, after M's registration.
    Draw, one phase `PhaseSite::BinaryGather` per product: the membership point $\sigma$ of $m$
    coordinates, then five gather coefficients $\lambda$
-   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58`, `RegisteredProduct::register`;
-   called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:218`, `read_body`).
+   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`;
+   called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:231`, `read_body`).
    Check: the gathers come in the family's source order, five for Zbc and nine for Xgf128
-   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:70`).
+   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:97`).
 3. **`router.slots`** (host stage). The product gathers join the slot batch after M's
    (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:211-224`, `read_body`).
 4. **`router.cycles`** (host stage). The prover sends, per product, one weight per gather and the

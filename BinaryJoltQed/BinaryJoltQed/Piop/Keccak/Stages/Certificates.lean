@@ -48,7 +48,7 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
 7. **Cycle stage.** The link phase draws, per Keccak flag family, its port coefficients and
    then its record point `r_link` (`stages/router/cycles/ports.rs:161`,
    `PortLinks::push_groups`; `r_link` at `:202`). The port inputs are absorbed, and the cycle
-   batch runs. `verifier/lanes.rs:664` (`RouterSession::read_cycles`).
+   batch runs. `verifier/lanes.rs:714` (`RouterSession::read_cycles`).
 
 **Memory.**
 
@@ -70,9 +70,9 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
 **Cycle reduction and openings.**
 
 11. **Family claims.** `KeccakChain::finish` hands the Keccak claims to the port join, and they
-    join the cycle reduction (`verifier/reduce.rs:101`, `:118`, `extend_keccak`). Their family
+    join the cycle reduction (`verifier/reduce.rs:111`, `:129`, `extend_keccak`). Their family
     coefficients are drawn in kind order, Keccak second.
-    `stages/reduce/cycles/family/claims.rs:186` (`FamilyClaims::split_ordered`).
+    `stages/reduce/cycles/family/claims.rs::FamilyClaims::split_ordered`.
 12. **Openings.** The Keccak claims become tensor claims of the cycle reduction. No opening
     is specific to Xkeccak.
 

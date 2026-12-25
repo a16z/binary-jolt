@@ -7,19 +7,19 @@ import BinaryJoltQed.Piop.Integer.Bridge.Defs.Configured.Join
 # Exact pricing of the cycle stages after the join
 
 After the cycle batch, `read_cycles` runs five more cycle stages before the memory stream, in
-Rust's order (`crates/binary-jolt-verifier/src/verifier/lanes.rs:692-743`,
+Rust's order (`crates/binary-jolt-verifier/src/verifier/lanes.rs:747-804`,
 `RouterSession::read_cycles`):
 
-1. the crossing weights: one coefficient per occupied crossing family (`:692-694`,
+1. the crossing weights: one coefficient per occupied crossing family (`:747-749`,
    `Straddles::bind`);
 2. the Xbigint records: the record phase, then the increment's column coefficient when the cycle
-   stage sends the increment (`:702`, `:706`);
+   stage sends the increment (`:757`, `:759`);
 3. the product reads: for each occupied binary product, the prover's count, then the product's
-   column-read coefficients (`:711-725`);
-4. the coverage check, which draws nothing (with M, `:728`, `read_coverage`; without M, `:740`,
-   `check_port_advice_coverage`);
+   column-read coefficients (`:764-779`);
+4. the coverage check, which draws nothing (with M, `:784`, `read_coverage`; without M, `:799-802`,
+   `advice_residual`);
 5. M's pointer certificate: the prover's coverage contribution, then one vector of certificate
-   and column-read coefficients (`:728`, `read_coverage`; `:732`, `prepare`; `:736`,
+   and column-read coefficients (`:784`, `read_coverage`; `:789`, `prepare`; `:791`,
    `column_claim`).
 
 Each stage runs the protocol of the configured join after its batch
