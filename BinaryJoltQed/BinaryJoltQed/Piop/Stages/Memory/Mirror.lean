@@ -33,7 +33,7 @@ Rust tests the identity in `reduce.cycles`: its member `ChunkMirror` sums
 `eq(r₃, j) Chunk_c(a_c, j) Chunk_c(1 + a_c, j)` over the cycles `j`, with a coefficient `μ_c` for
 each tested chunk, against `∑_c μ_c ∏_h a_{c,h} (1 + a_{c,h})`. Its claim for chunk `c` is the
 pending claim. Here the stage `reduce.cycles` consumes it as the field `mirror` of
-`CycleInputClaims` (`Stages/Cycles/Reduce.lean`, read through `mirrorSum_eq_iff`).
+`CycleInputClaims` (`Stages/Cycles/Reduce.lean`).
 
 ## Main definitions
 
