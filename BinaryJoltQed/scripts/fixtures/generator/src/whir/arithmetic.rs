@@ -143,7 +143,7 @@ fn codes(cases: &mut Vec<Value>, rng: &mut StdRng) {
             "overflow",
             format!("{c}_{n}"),
             json!({"c":c,"x":x,"h":fields(&h)}),
-            outcome(overflow_correction(c, &h, Domain::Clear, x).map(element)),
+            outcome(overflow_correction(1 << c, &h, Domain::Clear, x).map(element)),
         ));
     }
     let literal = [1, 2, 4, 8].map(F128::from_raw);
