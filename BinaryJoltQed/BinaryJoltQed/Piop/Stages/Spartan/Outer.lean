@@ -6,17 +6,18 @@ import BinaryJoltQed.Protocol.Constraints.Encoding
 /-!
 # Spartan's outer Sum-check `spartan.outer` as a draw and a batch
 
-`spartan.outer` is the first stage of the RV64I verifier. Each cycle `j < T = 2^t` has 64 lane rows
-`i`, and the lane relation asks that the residual of each row vanish:
-`A[i, j] · B′[i, j] + C″[i, j] = 0`, where `A`, `B′`, `C″` are the lane factors of the routed
-witness (`Tables.laneA`, `Tables.laneB`, `Tables.laneC`), and `θ = X`, the class of the polynomial
-variable in `F`, is the element by which lane rows combine their blocks (`Encoding.theta`). The
-stage reduces this zero-check to three evaluation claims at one point `(ρ₁, r₁)` with `ρ₁ ∈ F⁶` and
-`r₁ ∈ Fᵗ`, `A(ρ₁, r₁) = az`, `B′(ρ₁, r₁) = bz` and `C″(ρ₁, r₁) = cz`, which `router.slots`,
-`router.cycles` and `reduce.cycles` consume. A table written at a field point stands for its
-multilinear extension there (`twoPartValue`), row part first. For a point `v`, `v_{a..b}` is its
-coordinates `a` to `b`, and `v_{a..}` its coordinates from `a` on. The relation that the Sum-check
-proves, the Sum-check claim, is, for the drawn point `τ ∈ F^{6+t}`,
+`spartan.outer` is the paper's constraint sum-check and the first stage of the RV64I verifier. Each
+cycle `j < T = 2^t` has 64 lane rows `i`, and the lane relation asks that the residual of each row
+vanish: `A[i, j] · B′[i, j] + C″[i, j] = 0`, where `A`, `B′`, `C″` are the lane factors of the
+routed witness (`Tables.laneA`, `Tables.laneB`, `Tables.laneC`), and `θ = X`, the class of the
+polynomial variable in `F`, is the element by which lane rows combine their blocks
+(`Encoding.theta`). The stage reduces this zero-check to three evaluation claims at one point
+`(ρ₁, r₁)` with `ρ₁ ∈ F⁶` and `r₁ ∈ Fᵗ`, `A(ρ₁, r₁) = az`, `B′(ρ₁, r₁) = bz` and
+`C″(ρ₁, r₁) = cz`, which `router.slots`, `router.cycles` and `reduce.cycles` consume. The values
+`az`, `bz`, `cz` are the paper's `v_A`, `v_B`, `v_C`. A table written at a field point stands for
+its multilinear extension there (`twoPartValue`), row part first. For a point `v`, `v_{a..b}` is
+its coordinates `a` to `b`, and `v_{a..}` its coordinates from `a` on. The relation that the
+Sum-check proves, the Sum-check claim, is, for the drawn point `τ ∈ F^{6+t}`,
 
 `0 = ∑_{y ∈ {0,1}^{6+t}} eq(τ, y) · (A(y) · B′(y) + C″(y))`,
 
@@ -74,9 +75,11 @@ and checks it before it draws `τ`
 (`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer`, line 69;
 `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::phase`, lines 64-75). It also reads a
 grinding nonce with each round message and checks it before the round challenge
-(`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 143-157). Apart
-from these grinding nonces, which this model omits, no prover message falls between `τ` and `β`. The
-batch's claim is `0` because the member's input expression is zero
+(`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 143-157). This
+model omits these grinding nonces. No prover message falls between `τ` and `β`: the nonce of `τ`
+comes before `τ`, and the round nonces come after `β`
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 716 and 725). The batch's claim
+is `0` because the member's input expression is zero
 (`crates/binary-jolt-verifier/src/claims/spartan_outer.rs::SpartanOuterSymbolic::input_expression`,
 lines 66-68), and the batch reads an empty input wire
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 696-698). Rust hosts three groups
@@ -100,7 +103,8 @@ needs the routing facts of the protocol model and lives with the RV64I statement
 
 ## References
 
-* `sections/04_piop.tex`, "constraint rows" (`figures/piop_stages`).
+* `sections/04_piop.tex`, section "Per-cycle constraints" (`sec:piop-constraints`), paragraph
+  "The constraint sum-check", and `fig:piop` (`sections/figures/piop_flow.tex`).
 * `crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 63-80), the
   draw of `τ`; `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 674-800), the
   batch.
@@ -124,9 +128,14 @@ variable {admitted : Admitted}
 
 /-! ## The lane tables -/
 
-/-- **The routed witness** `Z[c, j]`, the 448 inputs of the lane rows at cycle `j`, routed from
-the witness table by the lane route tensor of the layout.
-`crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane` -/
+/-- **The routed witness**: the 448 columns of Rust's one-lane relation at cycle `j`, routed from
+the witness table by the lane route tensor of the layout. The columns form seven blocks of 64.
+Blocks 1 to 6 hold the six words `A`, `B`, `C`, `RdResidual`, `RamResidual` and `NextPCResidual`.
+In block 0, column 0 holds `LessThan`, columns 1 to 11 the eleven control bits and column 12
+`KeyBit`. These `6 · 64 + 13 = 397` columns hold the paper's routed bits `V`. Columns 13 to 63
+enter no lane row.
+`crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane` (lines 459-474);
+`crates/binary-jolt-arith/src/words.rs::column` (lines 269-273) -/
 def outerLaneWitness (bits : BitTable admitted) : Fin 448 → Fin (2 ^ admitted.logT) → F128 :=
   Tables.routedWitness admitted.widths (fieldTable bits) admitted.pub
     (Routes.laneRoute admitted.widths admitted.lowestAddress.toBitVec.toNat)
@@ -167,18 +176,19 @@ structure SpartanOuterInput
 (lines 31-38) -/
 @[ext]
 structure SpartanOuterValues where
-  /-- `az`, the claimed value of `A(ρ₁, r₁)`. -/
+  /-- `az`, the paper's `v_A`: the claimed value of `A(ρ₁, r₁)`. -/
   az : F128
-  /-- `bz`, the claimed value of `B′(ρ₁, r₁)`. -/
+  /-- `bz`, the paper's `v_B`: the claimed value of `B′(ρ₁, r₁)`. -/
   bz : F128
-  /-- `cz`, the claimed value of `C″(ρ₁, r₁)`. -/
+  /-- `cz`, the paper's `v_C`: the claimed value of `C″(ρ₁, r₁)`. -/
   cz : F128
 
 variable (admitted) in
 /-- **The output claims of `spartan.outer`**: the point `(ρ₁, r₁)` and the sent values, which
-claim the lane factors there. `router.slots` reads the values and `ρ₁`, and `router.cycles` and
-`reduce.cycles` read `r₁`.
-`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::Output` (lines 18-50) -/
+claim the lane factors there. `router.slots` reads the values at `(ρ₁, r₁)`, and `router.cycles`
+and `reduce.cycles` read `r₁`.
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::Output` (lines 18-50);
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::slot_batch` (lines 109-128) -/
 structure SpartanOuterOutput where
   /-- `ρ₁`, the six row coordinates of the batch point, low first. -/
   ρ₁ : Fin 6 → F128
