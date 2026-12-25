@@ -99,7 +99,8 @@ theorem completeAt_rv64iTail (agrees : TableAgrees view bitsOf) {x : TailInput v
   rw [rv64iTail_eq_bind]
   refine (memoryReadStage_cert admitted bitsOf).bindCompleteKeeps
     (memoryReadStage_keeps admitted bitsOf) pre.read fun y post₁ keep₁ => ?_
-  obtain ⟨value, ⟨rs1, rs2, rd, ramRa⟩, ramPending⟩ := (memoryReadStage_post_iff bitsOf y d).mp post₁
+  obtain ⟨value, ⟨rs1, rs2, rd, ramRa⟩, ramPending⟩ :=
+    (memoryReadStage_post_iff bitsOf y d).mp post₁
   refine (memoryValueStage_cert admitted bitsOf).bindCompleteKeeps
     (memoryValueStage_keeps admitted bitsOf) value fun z post₂ keep₂ => ?_
   have hz : z.values = valueOpenings (bitsOf d) z.aRam z.p z.r₅ := post₂
