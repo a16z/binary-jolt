@@ -69,7 +69,8 @@ degree at most `degree j ≥ 1` in each variable `X_j`, a run ends with a true e
 through a round `j` whose challenge is bad, which has probability at most `degree j / |F|`.
 The fact `A` about the committed data is carried to the output claim unchanged, since the
 Sum-check keeps the data; a block passes the claims in scope there, or `True`. The claim `state`
-before the Sum-check is false whenever `A` fails or the sum claim is false (`start`). -/
+before the Sum-check holds whenever `A` holds and the sum claim is true (`start`). So when `state`
+is false, `A` fails or the sum claim is false, and the rounds start from there. -/
 theorem soundAt_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
     {g : O.Data → MvPolynomial (Fin n) F128} {degree : Fin n → ℕ}
     (pos : ∀ j, 1 ≤ degree j) (deg : ∀ d j, (g d).degreeOf j ≤ degree j)
@@ -132,7 +133,7 @@ over the cube, and that the output claims hold exactly when the sent values are 
 prover's. Then the members satisfy `MemberFacts` once each member's polynomial has degree at most
 the round degree in each variable and the honest values give each member its value at the batch
 point as its term. -/
-theorem MemberFacts.ofHonest (none : B.deferred = none)
+theorem MemberFacts.ofHonest (no_defer : B.deferred = none)
     (pre : ∀ x d, B.Pre x d ↔ ∀ m, B.claim x m = Hosted.cubeSum (B.summand x d m))
     (post : ∀ x d r β sent residual, sent = B.honestSent x (B.points x r) d ↔
       B.Post (B.makeOutput x (B.points x r) β sent residual) d)
@@ -149,7 +150,7 @@ theorem MemberFacts.ofHonest (none : B.deferred = none)
   term_of_post x d r β sent residual h m _ := by
     rw [(post x d r β sent residual).mpr h]
     exact honest_term x d r m
-  residual_of_post _ _ _ _ _ _ _ _ h := nomatch none.symm.trans h
+  residual_of_post _ _ _ _ _ _ _ _ h := nomatch no_defer.symm.trans h
 
 /-- The combined polynomial at `r` is `∑_m β_m s_m(r) f_m(r|_window)`. -/
 theorem eval_combinedPoly (x : In) (β : B.Member → F128) (d : O.Data) (r : Fin B.rounds → F128) :
