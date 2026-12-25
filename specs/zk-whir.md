@@ -567,11 +567,13 @@ outside this version.
 A private layout has exactly the extra count `E` these formulas give, which is
 never zero; only an explicitly synthetic test fixture puts `D = K` on the
 shifted domain.
-The commit-time verifier rejects a commitment with extras until padded samples
-land.
-Commitment compatibility compares the domain and `D` of level 0, so a clear
-level is never compatible with a private level of the same
-`(μ, kind, k, c, d)`.
+The commit-time verifier accepts a private commitment through its padded
+samples. An opening of a private schedule fails closed at its entry until the
+mask claim and the fold of the added coefficients land.
+Commitment compatibility compares the domain, `D` and the carry of level 0, so a
+clear level is never compatible with a private level of the same
+`(μ, kind, k, c, d)`, and two private levels whose carries share `D` but give
+different `N` are not compatible either.
 Level 0 keeps the clear initial leaf's cap `k ≤ 5` until the private leaf
 format, which supports `3 ≤ k ≤ 8`, lands with the masked opening rounds.
 
@@ -654,7 +656,8 @@ in point order before the next dependent draw.
 y_j = Σ_(t<N) X_t(z_j) v[t] + Σ_(h=1,2) J[j,h] R_h
 ```
 
-Here `R_1,R_2` are the current sample pads. Give their coordinates
+Here `R_1,R_2` are the current sample pads, at flat positions `N` and
+`N+1` in that order. Give their coordinates
 weights `J[j,1],J[j,2]`. Exclude current masks, seeds, slack and
 `m_star`. Retain the points, matrix and answers for the entry equations.
 Never sample a clear polynomial first and reveal that value.

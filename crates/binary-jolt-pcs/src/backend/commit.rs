@@ -1,7 +1,7 @@
 use super::*;
 use crate::ntt::EncoderGeometry;
 use binary_jolt_verifier::whir::error::checked_product;
-use binary_jolt_verifier::whir::lanes::LaneDimensions;
+use binary_jolt_verifier::whir::lanes::{LaneDimensions, SamplePrefix};
 
 /// Level-zero commit geometry after the schedule and initial-lane checks.
 #[derive(Clone, Debug)]
@@ -15,6 +15,8 @@ pub struct CommitPlan {
     lanes: usize,
     /// `E`: the coefficients past each level-zero lane's message.
     extra: usize,
+    /// `N = l·K + carry` of private level-zero lanes.
+    sample_prefix: Option<SamplePrefix>,
     leaf_bytes: usize,
     commit_samples: usize,
 }
@@ -40,6 +42,7 @@ impl CommitPlan {
             code_log: first.d,
             lanes,
             extra: level_zero.map_or(0, LaneDimensions::extra),
+            sample_prefix: level_zero.map(LaneDimensions::prefix),
             leaf_bytes: first.leaf_bytes,
             commit_samples: schedule.commit_samples(),
             context: Arc::new(context),
@@ -198,6 +201,25 @@ impl CommitPlan {
 
     pub fn commit_samples(&self) -> usize {
         self.commit_samples
+    }
+
+    /// `N` of private level-zero lanes, whose commit samples are padded.
+    pub(crate) fn sample_prefix(&self) -> Option<SamplePrefix> {
+        self.sample_prefix
+    }
+
+    /// `l·K`: the flat coefficients of the main block.
+    pub(crate) fn message_len(&self) -> Result<u64, WhirError> {
+        let len = checked_product(
+            WhirPart::CommitSamples,
+            &[
+                self.lanes,
+                power(WhirPart::CommitSamples, self.message_log)?,
+            ],
+        )?;
+        u64::try_from(len).map_err(|_| WhirError::LengthOverflow {
+            part: WhirPart::CommitSamples,
+        })
     }
 
     /// Bounds on the opening's level-zero query of this plan's oracle. Its

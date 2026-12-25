@@ -55,6 +55,7 @@ impl WhirBits {
         transcript: &mut T,
         scratch: &mut MerkleScratch,
     ) -> Result<(), WhirError> {
+        state.check_clear_opening(state.context.schedule())?;
         let context = state
             .context
             .committed(state.geometry, static_state.geometry)?;
@@ -156,6 +157,11 @@ impl WhirBits {
         (static_schedule, selection, wire_trace): (Schedule, Selection, Option<&Schedule>),
         (transcript, scratch): (&mut T, &mut MerkleScratch),
     ) -> Result<(), WhirError> {
+        state.check_clear_opening(state.context.schedule())?;
+        static_state.state.check_clear_opening(&static_schedule)?;
+        if let Selection::Join(join) = &selection {
+            join.tail.check_clear_opening()?;
+        }
         if opening.geometry != state.geometry {
             return Err(WhirError::GeometryMismatch {
                 expected: state.geometry,
@@ -481,6 +487,7 @@ impl WhirBits {
             suite,
             root,
             samples,
+            pads: None,
             context: OracleContext::Geometry(schedule.tail.clone()),
         };
         let tail = match proof {

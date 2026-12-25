@@ -62,6 +62,7 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         input: &'a mut Stream<'wire>,
     ) -> Result<Self, WhirError> {
+        state.check_clear_opening(schedule)?;
         let first = schedule.validate_geometry(state.geometry)?;
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
@@ -81,6 +82,7 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         proof: &'a WhirOpeningProof,
     ) -> Result<Self, WhirError> {
+        state.check_clear_opening(schedule)?;
         let first = schedule
             .validate_geometry(state.geometry)
             .map_err(|error| {
@@ -113,6 +115,7 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         bytes: &'a [u8],
     ) -> Result<Self, WhirError> {
+        state.check_clear_opening(schedule)?;
         WhirOpeningProof::first_pass(bytes, schedule).ok_or(WhirError::JoinFormatMismatch)?;
         Self::borrowed_checked(schedule, state, bytes)
     }
@@ -122,6 +125,7 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         bytes: &'a [u8],
     ) -> Result<Self, WhirError> {
+        state.check_clear_opening(schedule)?;
         let first = schedule.validate_geometry(state.geometry)?;
         WhirCommitment::check_length(
             WhirPart::CommitSamples,

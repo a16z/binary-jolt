@@ -133,6 +133,11 @@ impl TryFrom<&Row> for CommitmentDescriptor {
                 Domain::Clear
             },
             coefficients: usize::try_from(level.length()).map_err(|_| INVALID)?,
+            carry: level
+                .lanes
+                .as_ref()
+                .map_or(Ok(0), |lanes| usize::try_from(lanes.carry))
+                .map_err(|_| INVALID)?,
         })
     }
 }
