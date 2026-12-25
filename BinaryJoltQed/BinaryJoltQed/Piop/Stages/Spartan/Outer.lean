@@ -140,17 +140,23 @@ def outerLaneWitness (bits : BitTable admitted) : Fin 448 → Fin (2 ^ admitted.
   Tables.routedWitness admitted.widths (fieldTable bits) admitted.pub
     (Routes.laneRoute admitted.widths admitted.lowestAddress.toBitVec.toNat)
 
-/-- **The lane factor** `A[i, j]` (Rust `Az`), the lane rows' `A` block (`Tables.laneA`). -/
+/-- **The lane factor** `A[i, j]` (Rust `Az`): column `i` of block 1, `Z[64 + i, j]`, the word `A`
+(`Tables.laneA`). -/
 def outerFactorA (bits : BitTable admitted) : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128 :=
   Tables.laneA (outerLaneWitness bits)
 
-/-- **The lane factor** `B′[i, j]` (Rust `Bz`), the lane rows' `B` block with `θ = X`
+/-- **The lane factor** `B′[i, j]` (Rust `Bz`): column `i` of block 2 plus the key bit on row 0,
+`B′[i, j] = Z[128 + i, j] + θ⁴ · [i = 0] · KeyBit[j]` with `KeyBit[j] = Z[12, j]` and `θ = X`
 (`Tables.laneB`). -/
 def outerFactorB (bits : BitTable admitted) : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128 :=
   Tables.laneB Encoding.theta (outerLaneWitness bits)
 
-/-- **The lane factor** `C″[i, j]` (Rust `Cz`), the lane rows' `C` block with `θ = X`
-(`Tables.laneC`). -/
+/-- **The lane factor** `C″[i, j]` (Rust `Cz`): blocks 3 to 6 and the small part of block 0,
+combined by powers of `θ = X`,
+`C″[i, j] = Z[192 + i, j] + θ · Z[256 + i, j] + θ² · Z[320 + i, j] + θ³ · Z[384 + i, j]
+  + θ⁴ · σ[i, j]`,
+where `σ[i, j] = Z[i, j]` for `i < 12` (`LessThan` and the eleven control bits) and `0` otherwise
+(`Tables.laneC`, `Tables.laneSmallC`). -/
 def outerFactorC (bits : BitTable admitted) : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128 :=
   Tables.laneC Encoding.theta (outerLaneWitness bits)
 
