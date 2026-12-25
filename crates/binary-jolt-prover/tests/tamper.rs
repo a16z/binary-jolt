@@ -45,6 +45,8 @@ use binary_jolt_verifier::{
         image_init::word_weights,
     },
     stages::{
+        append_output_values,
+        engine::Decoded,
         memory::{
             bytecode as memory_bytecode, bytecode::Output as MemoryBytecodeBatchOutput,
             image as memory_image, image::Output as MemoryImageBatchOutput, read as memory_read,
@@ -52,7 +54,7 @@ use binary_jolt_verifier::{
         },
         reduce::cycles::verify::{self as reduce_cycles, Inputs as TerminalInputs},
     },
-    statement::Statement,
+    statement::{CheckedInputs, Statement},
     transcript::{preamble, BinaryJoltTranscript},
     verifier::{
         read_router, replay_bytes, verify, ByteAdmission, SheetFold, Single, VerifyRequest,
@@ -388,6 +390,26 @@ fn terminal_rounds(proof: &[u8], items: &[Item]) -> CompressedSumcheckProof<F128
     }
 }
 
+/// Replays `reduce.cycles` from its sent `columns` and returns its opening point.
+fn terminal_point<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+    transcript: &mut BinaryJoltTranscript,
+    inputs: TerminalInputs,
+    (proof, items): (&[u8], &[Item]),
+    columns: &[F128],
+) -> Vec<F128> {
+    let rounds = terminal_rounds(proof, items);
+    let mut evidence = Decoded::hosted("reduce.cycles", transcript, &rounds, columns.to_vec());
+    let reduced = reduce_cycles::verify_in(
+        checked,
+        &mut evidence,
+        inputs,
+        |_| Ok(None),
+        &mut ClearDomain,
+    );
+    reduced.unwrap().output.point
+}
+
 // keep: (e) a forged pair of padding columns can preserve an early fold
 #[test]
 fn columns_must_be_absorbed_before_drawing_the_opening_point() {
@@ -415,36 +437,27 @@ fn columns_must_be_absorbed_before_drawing_the_opening_point() {
     let mut terminal = wire::outputs(&proof, &items, "reduce.cycles");
     let geometry = BitsGeometry { log_rows: 8 };
     let (state, mut transcript, inputs, _, _) = terminal_batch(&preprocessing, &statement, &proof);
-    let challenges = inputs.batch.draw_challenges(&mut transcript).unwrap();
-    let honest = inputs.batch.expand(&terminal).unwrap();
-    let (points, _) = inputs
-        .batch
-        .verify_hosted(
-            &inputs.claims,
-            &inputs.points,
-            &challenges,
-            &honest,
-            &terminal_rounds(&proof, &items),
-            &[],
-            &mut transcript,
-            &[],
-        )
-        .unwrap();
-    let cycle = &points.bits_reduction.columns[0];
-    let first_column_event = recorded.batch_event_ends()[7] - 256;
-    assert_eq!(
-        transcript.state(),
-        recorded.inner_at(first_column_event).state()
+    let checked = inspect_checked(&proof, preprocessing.verifier(), &statement).unwrap();
+    let (_, mut fresh, reference, _, _) = terminal_batch(&preprocessing, &statement, &proof);
+    let batch = reference.batch;
+    let challenges = batch.draw_challenges(&mut fresh).unwrap();
+    let honest = batch.project(&ClearDomain, terminal.clone()).unwrap();
+    let cycle = &terminal_point(
+        &checked,
+        &mut transcript,
+        inputs,
+        (&proof, &items),
+        &terminal,
     );
-    inputs.batch.append_output_claims(&mut transcript, &honest);
-    let mut early_transcript = recorded.inner_at(first_column_event);
+    let columns_end = recorded.batch_event_ends()[7];
+    assert_eq!(transcript.state(), recorded.inner_at(columns_end).state());
+    let mut early_transcript = recorded.inner_at(columns_end - 256);
     let _ = SheetFold::new(witness.layout(), &terminal, cycle, &mut early_transcript).unwrap();
     let early_rho = early_transcript.challenge_vector(8).unwrap();
     let columns = [254, 255];
     for column in columns {
         assert_eq!(
-            inputs
-                .batch
+            batch
                 .bits_reduction
                 .column_weight(column, cycle, &challenges.bits_reduction)
                 .unwrap(),
@@ -466,7 +479,7 @@ fn columns_must_be_absorbed_before_drawing_the_opening_point() {
     for (range, value) in wire::ranges(&items, "reduce.cycles", "output").zip(&terminal) {
         proof[range].copy_from_slice(&value.to_raw().to_le_bytes());
     }
-    let malicious = inputs.batch.expand(&terminal).unwrap();
+    let malicious = batch.project(&ClearDomain, terminal.clone()).unwrap();
     assert_eq!(honest.bytecode_read_cycle, malicious.bytecode_read_cycle);
     assert_eq!(honest.ram_ra_product, malicious.ram_ra_product);
     let early = BitsOpening {
@@ -480,9 +493,7 @@ fn columns_must_be_absorbed_before_drawing_the_opening_point() {
         ..early
     };
     assert_eq!(early.value(), early_honest.value());
-    inputs
-        .batch
-        .append_output_claims(&mut early_transcript, &malicious);
+    append_output_values(&mut early_transcript, &malicious.bits_reduction.columns);
     let rows = items
         .iter()
         .find(|item| item.label == "trace.rows")
@@ -500,8 +511,8 @@ fn columns_must_be_absorbed_before_drawing_the_opening_point() {
         ),
         Err(TransparentError::Evaluation)
     ));
-    let mut proper = recorded.inner_at(first_column_event);
-    inputs.batch.append_output_claims(&mut proper, &malicious);
+    let mut proper = recorded.inner_at(columns_end - 256);
+    append_output_values(&mut proper, &malicious.bits_reduction.columns);
     let _ = SheetFold::new(witness.layout(), &terminal, cycle, &mut proper).unwrap();
     let rho = proper.challenge_vector(8).unwrap();
     assert_ne!(rho, early_rho);

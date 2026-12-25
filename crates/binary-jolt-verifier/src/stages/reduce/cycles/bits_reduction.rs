@@ -6,7 +6,7 @@ use crate::stages::memory::read::verify::evaluate_with;
 use std::sync::Arc;
 
 use binary_jolt_arith::Layout;
-use jolt_field::JoltField;
+use jolt_field::{JoltField, F128};
 use jolt_protocol_traits::claims::SumcheckChallenges;
 use jolt_protocol_traits::expr::SymbolicSumcheck;
 use jolt_transcript::FieldTranscript;
@@ -17,7 +17,11 @@ use crate::claims::bits_reduction::BitsReductionSymbolic;
 pub use crate::claims::bits_reduction::{
     BitsColumnClaim, BitsReductionChallenges, BitsReductionInputClaims, BitsReductionOutputClaims,
 };
-use crate::ids::{BitsReductionDerived, DerivedId, FamilyExpr, Router, FAMILY};
+use crate::domain::{affine, StageDomain};
+use crate::ids::{
+    BitsReductionDerived, CommittedPolynomial, DerivedId, FamilyExpr, PolynomialId, RelationId,
+    Router, FAMILY,
+};
 use crate::points::{self, PointsError};
 use crate::public::routes::{
     factor_slots, word_slots, Factor, SHORT_VARIABLES, VARIANT_BITS_SOURCE,
@@ -329,6 +333,58 @@ impl<F: JoltField> BitsReduction<F> {
             reason: error.to_string(),
         }
     }
+
+    /// The output expression's derived terms: each column's weight at the output point.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "foreign derived ids fail closed as missing claims"
+    )]
+    fn weight_terms(
+        &self,
+        outputs: &BitsReductionOutputClaims<Vec<F>>,
+        challenges: &BitsReductionChallenges<F>,
+    ) -> Result<impl Fn(&DerivedId) -> Result<F, VerifierError>, VerifierError> {
+        let point = outputs
+            .columns
+            .first()
+            .ok_or_else(|| Self::term_error(PointsError::MissingColumn { column: 0 }))?;
+        let weights = self
+            .column_weights(point, challenges)
+            .map_err(Self::term_error)?;
+        Ok(move |id: &DerivedId| match id {
+            DerivedId::BitsReduction(BitsReductionDerived::ColumnWeight(column)) => weights
+                .get(*column)
+                .copied()
+                .ok_or(VerifierError::MissingStageClaimDerived { id: (*id).into() }),
+            _ => Err(VerifierError::MissingStageClaimDerived { id: (*id).into() }),
+        })
+    }
+}
+
+impl BitsReduction<F128> {
+    /// The member's final claim over any value domain: each transmitted
+    /// column's weight at the cycle point times its value.
+    pub(crate) fn terminal_in<D: StageDomain>(
+        &self,
+        domain: &D,
+        values: &BitsReductionOutputClaims<D::Value>,
+        outputs: &BitsReductionOutputClaims<Vec<F128>>,
+        challenges: &BitsReductionChallenges<F128>,
+    ) -> Result<D::Value, VerifierError> {
+        affine(
+            domain,
+            &self.output,
+            |id| match (id.relation, id.polynomial) {
+                (
+                    RelationId::BitsReduction,
+                    PolynomialId::Committed(CommittedPolynomial::Column(column)),
+                ) => values.columns.get(column).cloned(),
+                _ => None,
+            },
+            challenges,
+            self.weight_terms(outputs, challenges)?,
+        )
+    }
 }
 
 impl<F: JoltField> ConcreteSumcheck<F> for BitsReduction<F> {
@@ -362,7 +418,7 @@ impl<F: JoltField> ConcreteSumcheck<F> for BitsReduction<F> {
                 support: Vec::new(),
                 value: F::zero(),
             };
-            for (column, coefficient) in self.straddle.iter().zip(coefficients) {
+            for (column, &coefficient) in self.straddle.iter().zip(&coefficients) {
                 claim.support.extend(
                     column
                         .support
@@ -372,6 +428,7 @@ impl<F: JoltField> ConcreteSumcheck<F> for BitsReduction<F> {
                 claim.value += coefficient * column.value;
             }
             challenges.straddle = Some(claim);
+            challenges.straddle_coefficients = coefficients;
         }
         Ok(challenges)
     }
@@ -381,10 +438,6 @@ impl<F: JoltField> ConcreteSumcheck<F> for BitsReduction<F> {
     fn cached_output_expression(&self) -> Option<&FamilyExpr<F>> {
         Some(&self.output)
     }
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "foreign derived ids fail closed as missing claims"
-    )]
     fn expected_output(
         &self,
         _inputs: &BitsReductionInputClaims<Vec<F>>,
@@ -392,20 +445,8 @@ impl<F: JoltField> ConcreteSumcheck<F> for BitsReduction<F> {
         outputs: &BitsReductionOutputClaims<Vec<F>>,
         challenges: &BitsReductionChallenges<F>,
     ) -> Result<F, VerifierError> {
-        let point = outputs
-            .columns
-            .first()
-            .ok_or_else(|| Self::term_error(PointsError::MissingColumn { column: 0 }))?;
-        let weights = self
-            .column_weights(point, challenges)
-            .map_err(Self::term_error)?;
-        evaluate_with(&self.output, values, challenges, |id| match id {
-            DerivedId::BitsReduction(BitsReductionDerived::ColumnWeight(column)) => weights
-                .get(*column)
-                .copied()
-                .ok_or(VerifierError::MissingStageClaimDerived { id: (*id).into() }),
-            _ => Err(VerifierError::MissingStageClaimDerived { id: (*id).into() }),
-        })
+        let weights = self.weight_terms(outputs, challenges)?;
+        evaluate_with(&self.output, values, challenges, weights)
     }
     fn derive_opening_points(
         &self,

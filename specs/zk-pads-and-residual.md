@@ -372,7 +372,12 @@ gives the endpoint fields and intermediate sends of selected checks.
 Both parties expand the same public schedule into a list of events (the
 **tape**). Identify an event by stage, member, occurrence, field, encoding,
 width and action. Number occurrences from zero within each stage and member
-in traversal order. Number vector lanes from zero in wire order. Reject a
+in traversal order. This is the event identity that
+`crates/binary-jolt-transcript/src/event.rs::EventId` defines: stage,
+member, message (the field above) and occurrence, where the occurrence
+counts events with equal stage, message and member and reserves the
+ordinals of absent peers between batches. A producer is identified by this
+identity. Number vector lanes from zero in wire order. Reject a
 missing action or a duplicate ID. A producer and a consumer of one claim
 have different event IDs.
 
@@ -407,7 +412,7 @@ have different event IDs.
 **Production tape.** Follow the checked verifier's stage and member
 traversal, including prologue and exit events. Within a host use native
 members then hosted members in registration order, as in
-`crates/binary-jolt-verifier/src/stages/hosted.rs::in_member_order`.
+`crates/binary-jolt-verifier/src/stages/engine.rs::Instance::new`.
 Bind new inputs before the host mix, then run rounds and bind outputs.
 Use the following action map on the inventory above. Every actual round
 coefficient and new endpoint is a `Send`, including a zero coefficient in a
@@ -576,8 +581,13 @@ least-nonce rule (unverified).
 
 #### One verifier and three domains
 
-Use the upstream [ClaimDomain interface][domain] from `jolt-transcript` and
-the [recording implementation][rows] from `jolt-zk`. Separate the read of a
+Use the upstream [ClaimDomain interface][domain] from `jolt-transcript`.
+Model the recording pass on the [recording implementation][rows] from
+`jolt-zk`, but do not use its `RowsDomain` type: its constructor takes the
+intermediate values up front, and here the block arrives after the stage
+sends. Recording rows that name each slot's received value and substituting
+the block once it arrives is the replay that
+[Intermediate products](#intermediate-products) requires. Separate the read of a
 wire element from construction of a domain value. Keep points, challenges,
 public coefficients, shape checks and malformed-input errors concrete.
 

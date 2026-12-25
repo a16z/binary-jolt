@@ -426,7 +426,7 @@ only on the public geometry, before the draws and reports. For every oracle bund
 and projection, the members use the stated polynomials and claims, and their terminal
 terms agree with their summands in any native batch. Well-formedness ensures the
 auxiliary point contains the coordinates of the partials.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def SparseHostExists : Prop :=
   ∀ shape : SparseShape, shape.WellFormed →
     ∃ shapes : List Hosted.MemberShape, ∀ (bundle : OracleBundle)

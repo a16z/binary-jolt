@@ -144,20 +144,22 @@ impl<V: Clone, D: StageDomain<Value = V>, I, O: Fields<V>> Hosted<D, I, O> for A
         outputs: &O,
         point: &[F128],
         domain: &mut D,
-    ) -> Result<Sum<V>, BinaryJoltVerifierError> {
+    ) -> Result<Option<Sum<V>>, BinaryJoltVerifierError> {
         let fields = outputs
             .fields(self.index)
             .and_then(|fields| fields.try_into().ok());
         let terminal =
             self.draw
                 .terminal_in(domain, point, fields.ok_or(ProofDecodeError::ProofShape)?);
-        terminal.map(Sum::new).map_err(|error| {
-            VerifierError::StageClaimSumcheckFailed {
-                stage: "spartan.outer".to_owned(),
-                reason: error.to_string(),
-            }
-            .into()
-        })
+        terminal
+            .map(|value| Some(Sum::new(value)))
+            .map_err(|error| {
+                VerifierError::StageClaimSumcheckFailed {
+                    stage: "spartan.outer".to_owned(),
+                    reason: error.to_string(),
+                }
+                .into()
+            })
     }
 }
 

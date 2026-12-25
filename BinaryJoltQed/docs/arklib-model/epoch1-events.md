@@ -754,8 +754,8 @@ Under growth the cycle reduction defers it: the verifier records the residual fo
 column opening instead of checking the terminal equality. Every other batch with an
 exit checks its terminal equality. Rust's terminal step likewise either checks the equality or
 records a deferred residual, and absorbs the outputs next in both cases
-(`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`).
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values`).
 
 **Rust.** `RouterSession::read_cycles` first runs `cycle_batch`
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`).
@@ -767,7 +767,7 @@ records a deferred residual, and absorbs the outputs next in both cases
   (`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleDraws::draw_groups`).
   It then reads the cycle inputs, which carry the crossing inputs.
 - The hosted batch draws one coefficient per native claim and one per hosted member
-  (`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`). The five native
+  (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`). The five native
   relations are variant, shift, memory, compare and branch, of degrees 3, 5, 4, 5
   and 4. So each of the t rounds has degree 5
   (`crates/binary-jolt-verifier/src/claims/router_cycle.rs::RouterCycleShiftSymbolic`,
@@ -907,7 +907,7 @@ Without a continuation, `requests_with` returns before any draw
   `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`).
 - The hosted batch draws one coefficient per native member: registers, RAM reads and
   the output check
-  (`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`). Each member has
+  (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`). Each member has
   degree 3 without pair reads
   (`crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::RegistersReadCheckingSymbolic`,
   `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`).
@@ -966,7 +966,7 @@ The ledger `readEvents` lists no target check.
 A passing target check does not mean that both batches complete. After the read
 rounds Rust checks the terminal claim. On a mismatch it rejects before the value
 batch
-(`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`,
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). Lean's read batch
 checks the same terminal equality (`TerminalMismatch` in `checkedPortProtocol` and
 `readProtocol`,
@@ -1164,7 +1164,7 @@ argument collects the family claims and ignores the transcript it receives.
 - The hosted batch draws one coefficient per native member, four in all. When the
   family member runs, it draws a fifth for that member, with the family input not
   absorbed
-  (`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`). The native
+  (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`). The native
   degrees are as follows. The bits reduction has degree 2. The chunk mirror has
   degree 3. The RAM product has one more than the RAM chunk count. The bytecode member
   has one more than the program chunk count
@@ -1174,18 +1174,18 @@ argument collects the family claims and ignores the transcript it receives.
   `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadCycleSymbolic`).
   The family member has t rounds of degree 2
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::FAMILY_DEGREE`).
-- After the rounds Rust reads the column values, checks the outputs and absorbs only
-  the column vector. The family member sends no output values: its terminal reads the
-  columns
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`,
-  `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::HostedFamily`).
+- After the rounds Rust reads the column values, projects them onto the native
+  outputs, checks the outputs and absorbs only the column vector. The family member
+  sends no output values: its terminal reads the columns
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Prepared`,
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::FamilyHost`).
 - Without a family member, the terminal equality has only the four native terms and
   is checked here. With one, the batch ends in one of two ways. Without growth the
   terminal equality includes the family term and is checked here. Under growth the
   family term is left out. The verifier records the residual, and the trace opening
   checks the terminal equality at the column endpoint
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`,
-  `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`,
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_drawn`,
+  `crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`).
 
 **Comparison.** The order, the native draw counts and the round degrees agree if
@@ -1296,11 +1296,11 @@ list. The admitted replay passes an empty list, so it adds none (`ReplayShape.of
 in [`Error.lean`](../../BinaryJoltQed/Piop/Composition/Defs/Epoch1/Error.lean)).
 
 **Rust.** `verify_stream` first runs the cycle reduction. At its end, after the
-outputs are absorbed, `FamilyMember::closure` reads the family member's endpoint. It
+outputs are absorbed, `FamilyMember::defer` reads the family member's endpoint. It
 rejects a deferring member without a residual and a checked member with one. With no
 family member there is no closure
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::finish`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure`).
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_drawn`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer`).
 The closure then selects the case
 (`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`).
 

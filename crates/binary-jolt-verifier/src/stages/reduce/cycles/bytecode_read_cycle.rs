@@ -4,12 +4,13 @@ pub use crate::claims::bytecode_read::{
     BytecodeReadCycleInputClaims, BytecodeReadCycleOutputClaims,
 };
 use crate::ids::{BytecodeCycleDerived, CycleWeight, DerivedId, OpeningId, FAMILY};
-use crate::points::{self, PointsError, WordLift};
+use crate::points::{self, ChunkWeights, PointsError, WordLift};
 use crate::proof::DimensionedRelation;
 use binary_jolt_arith::{Chunk, Layout};
 use jolt_field::JoltField;
 use jolt_protocol_traits::claims::NoChallenges;
 use jolt_protocol_traits::expr::SymbolicSumcheck;
+use jolt_transcript::ClaimDomain;
 use jolt_verifier::stages::relations::ConcreteSumcheck;
 use jolt_verifier::VerifierError;
 use std::collections::BTreeSet;
@@ -127,12 +128,16 @@ impl<F: JoltField> BytecodeReadCycle<F> {
     }
     /// Projects transmitted columns in `0..Layout::columns()` onto this instance's fixed bytecode-chunk points.
     /// Returns `PointsError` for malformed column or chunk dimensions.
-    pub fn project(&self, columns: &[F]) -> Result<BytecodeReadCycleOutputClaims<F>, PointsError> {
+    pub fn project<D: ClaimDomain<F>>(
+        &self,
+        domain: &D,
+        columns: &[D::Value],
+    ) -> Result<BytecodeReadCycleOutputClaims<D::Value>, PointsError> {
         Ok(BytecodeReadCycleOutputClaims {
             chunks: self
                 .chunks
                 .iter()
-                .map(|(c, p)| points::chunk(*c, p, columns))
+                .map(|(c, p)| ChunkWeights::new(*c, p)?.evaluate_in(domain, columns, false))
                 .collect::<Result<_, _>>()?,
             ram_address: None,
         })

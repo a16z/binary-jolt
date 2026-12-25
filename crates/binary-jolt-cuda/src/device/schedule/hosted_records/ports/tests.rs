@@ -596,6 +596,7 @@ fn reduce_natives_column_weights_includes_straddle_support() {
             support: vec![(0, F128::from_raw(0x111)), (5, F128::from_raw(0x222))],
             value: F128::from_raw(0x333),
         }),
+        straddle_coefficients: Vec::new(),
     };
     let bits_claims = BitsReductionInputClaims::default();
     let ram_challenges = RamRaProductChallenges {

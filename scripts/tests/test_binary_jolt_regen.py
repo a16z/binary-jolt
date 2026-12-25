@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from scripts.binary_jolt_regen import (
     MANIFEST, SHAPE_ARCHIVE, SHAPE_GUEST, SHAPE_PLAN, Input, Manifest, _relative_on_fs,
-    _run_locked, _signal_group, bootstrap_cpu, copy_checkout, cpu_commands, stage_inputs,
+    _run_locked, _signal_group, bootstrap_cpu, copy_checkout, cpu_commands, stage_inputs, ZK_PROJECTION,
 )
 
 
@@ -176,7 +176,9 @@ class CheckoutTests(unittest.TestCase):
             commands = dict.fromkeys(a.generator for a in manifest.select("cpu", glob))
             script, = cpu_commands(commands, env, Path("scratch"))
             self.assertEqual(env["REGEN_CPU_TASKS"].splitlines(), expected)
-            self.assertEqual(script.count("cargo "), 1)
+            # The ZK projection writer is the one cargo command outside the driver.
+            self.assertEqual(script.count("cargo "), 1 + script.count(ZK_PROJECTION))
+            self.assertEqual(script.count(ZK_PROJECTION), glob == "*")
         changed = next(iter(commands)).replace("cargo nextest", "cargo nextest --verbose")
         self.assertEqual(cpu_commands([changed], {}, Path("scratch")), [changed])
 

@@ -33,7 +33,7 @@ use crate::device::{
     DeviceTable, ExpandedTrace, GpuError, ProofContext, Shape, StaticInput, TableId,
 };
 
-pub(super) fn shape_error() -> ScheduleError {
+pub(crate) fn shape_error() -> ScheduleError {
     ScheduleError::Op {
         op_index: 0,
         kind: Failure::TableShape,
@@ -45,7 +45,7 @@ pub(super) fn shape_error() -> ScheduleError {
 /// output `Send` as a tail. Every sent field passes through the clear sink
 /// under its plan identity. A skipped cell is a copy that the device does not
 /// compute.
-pub(super) struct Translated {
+pub(crate) struct Translated {
     derived: ValueRange,
     rounds: Vec<EventId<'static>>,
     native: EventId<'static>,
@@ -57,7 +57,7 @@ impl Translated {
     /// every input, as many as the batch claim's inputs, names one round per
     /// round absorb, and its first output event sends exactly the computed
     /// absorbs.
-    pub(super) fn new(
+    pub(crate) fn new(
         events: impl Iterator<Item = (Action, EventId<'static>)>,
         schedule: &Schedule,
     ) -> Option<Self> {
@@ -93,7 +93,7 @@ impl Translated {
     }
 
     /// Refuses `values` unless they omit exactly the inputs the plan skips.
-    pub(super) fn bound(&self, values: &Values) -> Result<(), BinaryJoltProverError> {
+    pub(crate) fn bound(&self, values: &Values) -> Result<(), BinaryJoltProverError> {
         (values.derived_ranges() == [self.derived])
             .then_some(())
             .ok_or_else(|| device_error(shape_error()))
@@ -140,7 +140,7 @@ impl Translated {
     }
 }
 
-pub(super) fn device_error(error: impl Error + Send + Sync + 'static) -> BinaryJoltProverError {
+pub(crate) fn device_error(error: impl Error + Send + Sync + 'static) -> BinaryJoltProverError {
     BinaryJoltProverError::Device(Box::new(error))
 }
 
@@ -186,7 +186,7 @@ pub(super) fn capture<E>(
     Ok((schedule, values))
 }
 
-type Receipt = (CompressedSumcheckProof<F128>, ReducedClaim, Vec<F128>);
+pub(crate) type Receipt = (CompressedSumcheckProof<F128>, ReducedClaim, Vec<F128>);
 
 fn device_run(
     batch: &Batch,
@@ -255,7 +255,7 @@ pub(super) fn run_sent(
 }
 
 impl Translated {
-    pub(super) fn replay(
+    pub(crate) fn replay(
         &self,
         schedule: &Schedule,
         io: (&mut BinaryJoltTranscript, &mut Output),
@@ -272,9 +272,14 @@ impl Translated {
             .send(&self.native, &run.records.computed)
             .into_owned();
         let reduced = replay_wire(schedule, io, values, &run, &wire, |index| {
-            index < self.native.width
+            self.writes(index)
         })?;
         Ok(receipt(run, reduced))
+    }
+
+    /// Whether the replay writes the computed field at absorb-order `index`.
+    pub(crate) fn writes(&self, index: usize) -> bool {
+        index < self.native.width
     }
 }
 

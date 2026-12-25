@@ -85,14 +85,14 @@ impl StatementCaps {
 }
 
 impl RegistrationDescriptor {
-    pub(crate) fn validate_horizon(&self, n_max: u32) -> Result<(), DomainError> {
+    pub fn validate_horizon(&self, n_max: u32) -> Result<(), DomainError> {
         if !(1..=self.fields().statement_caps.chunk_count_max).contains(&n_max) {
             return Err(DomainError::Resource("execution horizon"));
         }
         Ok(())
     }
 
-    pub(crate) fn validate_statement_caps(
+    pub fn validate_statement_caps(
         &self,
         statement: &Statement,
         advice_bytes: Option<u64>,

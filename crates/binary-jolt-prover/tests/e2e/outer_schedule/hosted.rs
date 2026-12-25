@@ -38,7 +38,7 @@ use binary_jolt_verifier::proof::BatchProof;
 use binary_jolt_verifier::stages::engine::{
     self, verify, Batch, Decoded, Endpoint, Evidence, Hosted, Instance, Members, Wire,
 };
-use binary_jolt_verifier::stages::hosted::{HostSchedule, HostedMember};
+use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::spartan::lane::verify::LaneValues;
 use binary_jolt_verifier::stages::spartan::lane::{
     Output as SpartanOuterOutput, SpartanLaneBatchOutputPoints,
@@ -54,7 +54,6 @@ use jolt_poly::{CompressedPoly, UnivariatePoly};
 use jolt_sumcheck::round_pow_bits;
 use jolt_sumcheck::{BatchPrelude, CompressedSumcheckProof, ProveRounds, SumcheckError};
 use jolt_transcript::{ClearDomain, Script, ScriptedTranscript};
-use jolt_verifier::VerifierError;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
@@ -65,7 +64,7 @@ type Verify<'a> = dyn Fn(
         &mut VectorProver,
         &Rounds,
         &[ProductClaim<'_>],
-    ) -> Result<Vec<Endpoint>, BinaryJoltVerifierError>
+    ) -> Result<Vec<Endpoint<F128>>, BinaryJoltVerifierError>
     + 'a;
 type Native<'a> =
     dyn Fn(&mut RecordedTranscript, &mut VectorProver) -> Result<(), BinaryJoltVerifierError> + 'a;
@@ -264,30 +263,6 @@ struct ProductClaim<'a> {
     outputs: Vec<F128>,
 }
 
-impl HostedMember for ProductClaim<'_> {
-    fn degrees(&self) -> &[usize] {
-        &self.product.degrees
-    }
-
-    fn input_claim(&self) -> F128 {
-        self.claim
-    }
-
-    fn output_claims(&self) -> &[F128] {
-        &self.outputs
-    }
-
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        if point.len() != self.product.degrees.len() || self.outputs.len() != 1 {
-            return Err(VerifierError::StageClaimSumcheckFailed {
-                stage: "hosted-test".to_owned(),
-                reason: "endpoint or output claims have the wrong length".to_owned(),
-            });
-        }
-        Ok(self.product.at(self.outputs[0], point))
-    }
-}
-
 type HostedFields = (OuterOutputs<F128>, Vec<F128>);
 
 /// A hosted product at its index in the batch, which reads its decoded cells.
@@ -307,8 +282,8 @@ impl Hosted<ClearDomain, Vec<F128>, HostedFields> for Indexed<'_, '_> {
         outputs: &HostedFields,
         point: &[F128],
         _: &mut ClearDomain,
-    ) -> Read<Sum<F128>> {
-        Ok(Sum::new(self.1.product.at(outputs.1[self.0], point)))
+    ) -> Read<Option<Sum<F128>>> {
+        Ok(Some(Sum::new(self.1.product.at(outputs.1[self.0], point))))
     }
 }
 
@@ -464,7 +439,7 @@ fn verify_outer(
     rounds: &Rounds,
     members: &[ProductClaim<'_>],
     zero: bool,
-) -> Read<Vec<Endpoint>> {
+) -> Read<Vec<Endpoint<F128>>> {
     let records = RecordEntries::default();
     let outer = outer(log_t, &records, transcript, vectors)?;
     let mut fields = members
@@ -543,7 +518,7 @@ impl StageRun {
         rounds: &Rounds,
         members: &[ProductClaim<'_>],
     ) -> (
-        Result<Vec<Endpoint>, BinaryJoltVerifierError>,
+        Result<Vec<Endpoint<F128>>, BinaryJoltVerifierError>,
         LaneInspection,
     ) {
         let mut transcript = self.before.fork();

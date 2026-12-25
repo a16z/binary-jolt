@@ -329,7 +329,7 @@ structure CycleMessages (logT : ℕ) (Opening : Type) where
 
 /-- Run the cycle batch after binding fresh link targets. The slot folds and the
 pending gather residual are derived inputs.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::begin`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def replayCycles {Statement : Type} (batch : Cycles.MemberBatch admitted O Statement)
     (openingValues : batch.Opening → List F128) (statement : Statement)
@@ -348,7 +348,7 @@ def replayCycles {Statement : Type} (batch : Cycles.MemberBatch admitted O State
 /-- Absorb the native openings, port outputs, pushed weights, reads and fresh straddle
 fields. The native Memory member already reports the load increment.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values` -/
 def CycleHost.openingValues (host : CycleHost O) (portValues : host.ports.Opening → List F128)
     (opening : host.batch.Opening) : List F128 :=
   let native := host.values opening.1.1
@@ -469,7 +469,7 @@ example :
 
 /-- Draw the links, then absorb only their targets before the batching coefficients.
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::begin` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def replayLinkedCycles {Statement : Type} (phase : Cycles.LinkPhase)
     (dimensions : LinkDimensions phase) (total : dimensions.lengths.foldr Nat.add 0 = phase.draws)
     (batch : Cycles.MemberBatch admitted O (Cycles.LinkedStatement Statement (some phase)))
@@ -517,7 +517,7 @@ def linkedCycleTranscript {logT count : ℕ} {Opening : Type} (phase : Cycles.Li
 
 /-- A decoded host proof contains the scheduled rounds, the native opening values and
 the member outputs, including those of a member with an empty window.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values` -/
 structure HostMessages (shape : NativeShape) (shapes : List MemberShape) where
   /-- Compressed messages in the merged schedule. -/
   polynomials : RoundMessages (degreeLeftOf (degreeSchedule shape shapes)) (hostRounds shape shapes)
@@ -530,8 +530,8 @@ variable {shape : NativeShape}
 
 /-- Replay a bytecode batch with derived input claims. After the terminal check,
 absorb the native wire values and each member’s fresh outputs in order.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::begin`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values`,
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs` -/
 def replayHost (native : NativePart O shape) (members : HostedMembers O shapes)
     (claims : Fin (shape.claimCount + shapes.length) → F128)
@@ -549,7 +549,7 @@ def replayHost (native : NativePart O shape) (members : HostedMembers O shapes)
     (deferredMember shapes).map fun _ => finalClaim - expected)
 
 /-- The batching weights, scheduled rounds and wire outputs of the bytecode batch.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def hostTranscript (message : HostMessages shape shapes) (output : HostOutput shape shapes) :
     OracleTranscript (hostProtocolSpec shape shapes) :=
   Generic.Transcript.append

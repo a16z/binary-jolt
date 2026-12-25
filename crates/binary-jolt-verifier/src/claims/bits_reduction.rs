@@ -102,6 +102,8 @@ pub struct BitsReductionChallenges<F> {
     /// `c.Bridge`, drawn only when a BitZ bridge reads columns.
     pub bridge: Option<F>,
     pub straddle: Option<BitsColumnClaim<F>>,
+    /// The coefficients that `straddle` mixes the straddle columns with.
+    pub straddle_coefficients: Vec<F>,
 }
 
 impl<F: JoltField> SumcheckChallenges<F, ChallengeId> for BitsReductionChallenges<F> {
@@ -130,6 +132,7 @@ impl<F: JoltField> SumcheckChallenges<F, ChallengeId> for BitsReductionChallenge
             inc_link: values.next(),
             bridge: None,
             straddle: None,
+            straddle_coefficients: Vec::new(),
         })
     }
     #[expect(

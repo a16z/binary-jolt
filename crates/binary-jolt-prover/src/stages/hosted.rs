@@ -51,7 +51,7 @@ pub trait SharedFold: Sync {
 }
 
 /// A hosted member's prover over its own tail window. Its descriptor and
-/// output claims are what the verifier's `HostedMember` reads.
+/// output claims are what the verifier's engine member (`Hosted`) reads.
 pub trait HostedProver: ProveRounds<F128> + Send + Sync {
     #[cfg(any(test, feature = "test-utils"))]
     fn cpu_kind(&self) -> Option<&'static str> {
@@ -124,6 +124,10 @@ pub trait HostedProver: ProveRounds<F128> + Send + Sync {
     /// A `router.slots` gather's source, which identifies it in the shape.
     fn gather_source(&self) -> Option<SourceId> {
         None
+    }
+    /// Whether this is the `reduce.cycles` family member, which the shape declares.
+    fn reduces_family(&self) -> bool {
+        false
     }
     /// The member's unweighted share of the fields a prefix-exit batch sends
     /// after `c_native`, at the member's exit point.

@@ -5,7 +5,7 @@
 
 use super::*;
 use binary_jolt_arith::{Addon, Configuration, Layout};
-use binary_jolt_verifier::{key::FamilyEntry, stages::hosted::HostedMember};
+use binary_jolt_verifier::key::FamilyEntry;
 use oracle::groups;
 
 // keep: (d) compare every weighted coefficient, shared sender and tensor against the CPU batch

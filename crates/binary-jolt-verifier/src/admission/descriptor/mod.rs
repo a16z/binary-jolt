@@ -283,7 +283,8 @@ pub const fn exponent_mask(minimum: u8, maximum: u8) -> u64 {
     (u64::MAX >> (63 - maximum)) & (u64::MAX << minimum)
 }
 
-pub(crate) fn contains(mask: u64, bits: usize) -> bool {
+/// Whether exponent `bits` is in `mask`.
+pub fn contains(mask: u64, bits: usize) -> bool {
     u32::try_from(bits)
         .ok()
         .and_then(|shift| 1_u64.checked_shl(shift))
@@ -361,9 +362,29 @@ pub fn record_keys(configuration: Configuration) -> Result<Vec<RecordKey>, Domai
 
 const REGISTERED_SET: u16 = DEFAULT_SET_ID as u16;
 
+/// What the rows of a ZkWhir set prove.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ZkProfile {
+    Single,
+    FlatStateHash,
+    FlatStateTables,
+    LastNode,
+}
+
+include!("zk_generated.rs");
+
+/// Recognizes exactly the listed (backend, set) pairs: WHIR's baseline and registered
+/// sets, the TransparentBits baseline and the ZkWhir sets.
 fn supported_set(fields: &DescriptorFields) -> bool {
-    fields.parameter_set == 1
-        || (fields.commitment_backend == 1 && fields.parameter_set == REGISTERED_SET)
+    let Ok(set) = u8::try_from(fields.parameter_set) else {
+        return false;
+    };
+    match fields.commitment_backend {
+        1 => set == 1 || set == DEFAULT_SET_ID,
+        2 => set == 1,
+        ZK_BACKEND => ZK_SETS.iter().any(|&(id, _)| id == set),
+        _ => false,
+    }
 }
 
 impl RegistrationDescriptor {
@@ -390,8 +411,9 @@ impl RegistrationDescriptor {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn from_fields_unchecked(fields: DescriptorFields) -> Self {
+    /// A row whose fields skip the parameter checks, for tests of rows that no policy admits.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn from_fields_unchecked(fields: DescriptorFields) -> Self {
         let route = fields.classify_route();
         let digest = fields.digest();
         Self::with_route(fields, route, digest)
@@ -420,7 +442,7 @@ impl RegistrationDescriptor {
             return Err(DomainError::Unknown("hash suite"));
         }
         match fields.commitment_backend {
-            1 => {}
+            1 | ZK_BACKEND => {}
             #[cfg(any(test, feature = "test-utils"))]
             2 => {}
             _ => return Err(DomainError::Unknown("commitment backend")),

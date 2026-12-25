@@ -3,7 +3,7 @@ use crate::family::dyadic_tiles::DyadicTiledTable;
 use crate::integer::MOpcode;
 use crate::keccak::KeccakPartition;
 use crate::straddle::{Family, Pair};
-use crate::{AccessKind, FamilyKind, Mode};
+use crate::{AccessKind, Configuration, FamilyKind, Mode};
 use binary_jolt_isa::BigintFlavour;
 use std::slice::Iter;
 
@@ -99,6 +99,13 @@ impl RecordType {
         }
     }
 
+    /// Whether `configuration` enables this type's family.
+    pub fn enabled_in(self, configuration: Configuration) -> bool {
+        configuration
+            .families()
+            .any(|kind| kind == self.family().code())
+    }
+
     /// Only Keccak uses committed operation bits.
     pub const fn has_count(self) -> bool {
         !matches!(self, Self::Keccak(_))
@@ -160,11 +167,34 @@ impl RecordType {
     }
 }
 
+/// A reserved type and its positive capacity, with no live count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reservation {
+    ty: RecordType,
+    capacity: u32,
+}
+
+impl Reservation {
+    pub fn new(ty: RecordType, capacity: u32) -> Result<Self, CapacityError> {
+        if ty.id() == u8::MAX {
+            return Err(CapacityError::InvalidGeometry);
+        }
+        check_capacity(capacity, 0)?;
+        Ok(Self { ty, capacity })
+    }
+
+    pub fn ty(self) -> RecordType {
+        self.ty
+    }
+    pub fn capacity(self) -> u32 {
+        self.capacity
+    }
+}
+
 /// A present type. A zero live count still binds the class capacity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordEntry {
-    ty: RecordType,
-    capacity: u32,
+    reservation: Reservation,
     count: Option<u32>,
 }
 
@@ -178,44 +208,68 @@ impl RecordEntry {
         }
         check_capacity(capacity, count.unwrap_or(0))?;
         Ok(Self {
-            ty,
-            capacity,
+            reservation: Reservation { ty, capacity },
             count,
         })
     }
 
     pub fn ty(self) -> RecordType {
-        self.ty
+        self.reservation.ty
     }
     pub fn capacity(self) -> u32 {
-        self.capacity
+        self.reservation.capacity
     }
     pub fn count(self) -> Option<u32> {
         self.count
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RecordEntries(Vec<RecordEntry>);
+/// A declared record type: its reservation and, in a clear header, its live count.
+pub trait Declared: Copy {
+    fn reservation(self) -> Reservation;
+}
 
-impl<'a> IntoIterator for &'a RecordEntries {
-    type Item = &'a RecordEntry;
-    type IntoIter = Iter<'a, RecordEntry>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
+impl Declared for Reservation {
+    fn reservation(self) -> Reservation {
+        self
     }
 }
 
-impl RecordEntries {
-    pub fn new(entries: impl IntoIterator<Item = RecordEntry>) -> Result<Self, CapacityError> {
+impl Declared for RecordEntry {
+    fn reservation(self) -> Reservation {
+        self.reservation
+    }
+}
+
+/// Declarations in strictly increasing record ID order: by default those of a
+/// clear header, each with its live count.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordEntries<E = RecordEntry>(Vec<E>);
+
+/// The reservations of a zero-knowledge header, which carry no live count.
+pub type Reservations = RecordEntries<Reservation>;
+
+impl<E> Default for RecordEntries<E> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<'a, E> IntoIterator for &'a RecordEntries<E> {
+    type Item = &'a E;
+    type IntoIter = Iter<'a, E>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<E: Declared> RecordEntries<E> {
+    pub fn new(entries: impl IntoIterator<Item = E>) -> Result<Self, CapacityError> {
         let mut checked = Self::default();
         for entry in entries {
-            if checked
-                .0
-                .last()
-                .is_some_and(|prev| prev.ty.id() >= entry.ty.id())
-            {
+            let id = |entry: E| entry.reservation().ty.id();
+            if checked.0.last().is_some_and(|&prev| id(prev) >= id(entry)) {
                 return Err(CapacityError::Order);
             }
             checked.0.push(entry);
@@ -223,13 +277,13 @@ impl RecordEntries {
         Ok(checked)
     }
 
-    pub fn iter(&self) -> Iter<'_, RecordEntry> {
+    pub fn iter(&self) -> Iter<'_, E> {
         self.0.iter()
     }
 
-    pub fn get(&self, ty: RecordType) -> Option<&RecordEntry> {
+    pub fn get(&self, ty: RecordType) -> Option<&E> {
         self.0
-            .binary_search_by_key(&ty.id(), |e| e.ty.id())
+            .binary_search_by_key(&ty.id(), |e| e.reservation().ty.id())
             .ok()
             .and_then(|i| self.0.get(i))
     }
@@ -237,11 +291,14 @@ impl RecordEntries {
     /// Capacities of public classes add to the family's reservation.
     pub fn family_capacity(&self, family: FamilyKind) -> u64 {
         self.iter()
+            .map(|entry| entry.reservation())
             .filter(|entry| entry.ty.family() == family)
             .map(|entry| u64::from(entry.capacity))
             .sum()
     }
+}
 
+impl RecordEntries {
     /// Omitted classes contribute no tiles. Wire order within each family
     /// is the catalogue order, including the first class at its original ID.
     pub fn class_tiles(
@@ -260,8 +317,8 @@ impl RecordEntries {
         }
         let (order, counts): (Vec<_>, Vec<_>) = self
             .iter()
-            .filter(|entry| entry.ty.family() == family)
-            .filter_map(|entry| Some((entry.ty, entry.count?)))
+            .filter(|entry| entry.ty().family() == family)
+            .filter_map(|entry| Some((entry.ty(), entry.count?)))
             .unzip();
         DyadicTiledTable::from_counts(&order, &counts).map_err(|_| CapacityError::InvalidGeometry)
     }
@@ -289,7 +346,7 @@ impl Iterator for StatementWords<'_> {
         }
         let entry = self.entries.next()?;
         self.pending = entry.count.map(u64::from);
-        Some(u64::from(entry.ty.id()) | (u64::from(entry.capacity) << 8))
+        Some(u64::from(entry.ty().id()) | (u64::from(entry.capacity()) << 8))
     }
 }
 

@@ -10,7 +10,7 @@ use std::time::Instant;
 use binary_jolt_planner::{
     check, compose_report, families_report, generate, jobs, johnson_committed_table,
     johnson_tables_from, join_report, manifest_text, openings, parameter_sets, parse_manifest,
-    table, trace_parameter_sets, Table, JOHNSON_COMMAND,
+    private_report, table, trace_parameter_sets, Table, JOHNSON_COMMAND,
 };
 use clap::Parser;
 use rayon::ThreadPoolBuilder;
@@ -56,6 +56,11 @@ struct Args {
     /// Certify and print the family opening envelope and backend resources.
     #[arg(long)]
     families: bool,
+    /// Search, certify and price the private (zero-knowledge) trace rows next to the clear
+    /// rows: at each printed size with the ordinary carry (`363 + 18 log T + 70` pads and
+    /// the 129-field bridge) and with 8,192 carried fields. Runs alone.
+    #[arg(long, conflicts_with_all = ["generate", "check", "write_johnson", "table", "join", "compose", "families"])]
+    private: bool,
     /// Worker threads (default: all cores).
     #[arg(long)]
     workers: Option<usize>,
@@ -96,6 +101,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             args.manifest.display(),
             start.elapsed().as_secs_f64()
         )?;
+    }
+    if args.private {
+        let points: Vec<(u32, u64)> = [11, 12, 15, 16, 20, 22, 24, 26, 28]
+            .into_iter()
+            .flat_map(|t| [(t, 562 + 18 * u64::from(t)), (t, 8192)])
+            .collect();
+        write!(out, "{}", private_report(&points)?)?;
+        return Ok(());
     }
     let text = fs::read_to_string(&args.manifest)?;
     if args.check && !args.generate && manifest_text(&generate(|_| {})?) != text {

@@ -85,7 +85,7 @@ $\beta_R s_R e (\gamma_1 \mathrm{Rs1Ra} + \gamma_2 \mathrm{Rs2Ra} + \gamma_3 \ma
 \beta_O s_O \mathrm{eq}(\tau, a_{\rm ram}) \widetilde{\mathrm{IoMask}}(a_{\rm ram})
 (\mathrm{RamFinal} + \widetilde{\mathrm{ValIo}}(a_{\rm ram}, p))$, with the placement weights
 $s_R$ and $s_O$. The I/O mask and words are public, so the verifier computes their extensions.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def terminalClaim (config : ReadConfig) (p : Fin 6 → F128) (r₃ : Fin config.logT → F128)
     (τ : Fin config.logKRam → F128) (γ β : Fin 3 → F128) (aRam : Fin config.logKRam → F128)
     (r₄ : Fin config.logT → F128) (values : ReadValues) : F128 :=

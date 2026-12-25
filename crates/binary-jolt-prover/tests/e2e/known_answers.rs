@@ -110,7 +110,7 @@ fn assert_stages(
             "reduce.cycles" => {
                 let tail = ReduceCyclesBatchSumchecks::for_geometry(checked.log_T(), layout)
                     .unwrap()
-                    .expand(&openings)
+                    .project(&ClearDomain, openings.clone())
                     .unwrap();
                 answer.absorb(&tail.bytecode_read_cycle.chunks);
                 answer.absorb(&tail.ram_ra_product.chunks);

@@ -652,7 +652,7 @@ fn hosted_bytecode_ports_prepares_and_validates_straddle_proof() {
         assert_eq!(session.expansions(), 0);
 
         // With compact `memory.read` + `memory.value`, ingress admits hosted ports and
-        // `CheckPorts` prepares `PortProjectionPlan` and validates `verify_hosted`.
+        // `CheckPorts` prepares `PortProjectionPlan` and checks the batch on the engine.
         let mut complete = Shape::new(log_t, sheets, vec![]);
         complete
             .expand(ExpandCapacity::for_trace(

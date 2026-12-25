@@ -171,7 +171,8 @@ Start on CPU. Before enabling a device path, test mock dispatch failures
 (e) and compare actual device and CPU bytes, leaves, recomputed paths,
 folds, draws and least winning nonces (d) across thread counts, including
 resident and recomputed codewords. Run small-field rank and simulator
-checks (c) alongside production-field tests. These tests cannot establish
+checks (c) on a coset offset outside the small domain's span, alongside
+production-field tests of the `β_32` coset. These tests cannot establish
 the security claims.
 
 ### Performance
@@ -223,6 +224,8 @@ below from the layout formulas and the planner's own bound functions.
 The ordinary examples use the clear one-sheet main dimensions and
 793, 829 and 865 public pads at `log_T` 20, 22 and 24. Each count is
 `363 + 18 log_T + 70`, where 70 is an assumed allowance for residual cells.
+The carry adds the 129 bridge fields of the level-zero layout, which gives
+`carry_0` = 922, 958 and 994.
 The 4,830 full-profile pads are the scaled `log_T = 26` census count plus
 that allowance (4,760 + 70), reused as a proxy at every size. The census
 inputs are in [S2, Send inventory](zk-pads-and-residual.md#send-inventory).
@@ -552,7 +555,7 @@ D = B + r
 E = D − K
 ```
 
-Require `3 ≤ k ≤ min(8,K)`, `c ≥ 1`, `d ≤ 32`, `0 < Q < n`,
+Require `3 ≤ k ≤ min(8,K)`, `c ≥ 2`, `d ≤ 32`, `0 < Q < n`,
 `D+k < n` and `pow2ceil(k)` dividing `D`. Check the transform span
 fits `n`. Check every flat sample index against the supported basis width,
 including carries. The current sample evaluator supports 33 variables
@@ -592,7 +595,8 @@ P_v(X) = Σ_(s<D) v[s] X_s(X)
 
 Evaluate private lanes on `L_i = β_32 + S_d`, at `x' = β_32 + β(x)`.
 This coset avoids `S_32`, including the zeros of the seed block factor
-`X_B`. The domains need not be pairwise disjoint. Zero-extend from `D`
+`X_B`. It exists only in a field of more than 32 binary bits, so private
+lanes require one. The production field is GF(2^128). The domains need not be pairwise disjoint. Zero-extend from `D`
 to the transform span and evaluate on all `n` points. Shift the additive
 number-theoretic transform (NTT) twiddles by `W_j(β_32)` at layer `j`.
 Use the same shift for query weights, leaf folding and overflow. Leave the
@@ -1301,9 +1305,10 @@ The private opening charges below come from the **unreviewed outside analysis**.
   test. Include the exceptional normalization line `1+a=0` and the
   claim residuals.
 - At the base case use an additional affine check at degree `D` and
-  agreement `A0+k+1`. Account for the claim and overflow residuals,
-  and multiply the unrestricted error bound by
-  `q_F² / |U_star|`, where `U_star` is the allowed pair set above.
+  agreement `A0+k+1`. Account for the exceptional line and the claim
+  and overflow residuals, `1 + 2L` units, as at an ordinary level.
+  Multiply the unrestricted error bound by `q_F² / |U_star|`, where
+  `U_star` is the allowed pair set above.
   Compute its size or a conservative lower bound including the whole
   forbidden union. Do not round the factor to one.
 - The far-agreement threshold is `F_far=A0+k−1+[last]`. Charge

@@ -2,13 +2,12 @@ use super::terminal::{TerminalOutput, TerminalPlan};
 use super::{failure, TensorClaim, FAMILY_DEGREE};
 use super::{FamilyClaims, FamilyTerminalPlan};
 use crate::error::BinaryJoltVerifierError;
-use crate::stages::hosted::{HostedEndpoint, HostedMember};
+use crate::stages::engine::Endpoint;
 use crate::stages::reduce::ports::DeferredPortFamily;
 use binary_jolt_arith::family::segments::has_growth;
 use binary_jolt_arith::SHEET_COLUMNS;
 use jolt_field::{Zero, F128};
-use jolt_transcript::FieldTranscript;
-use jolt_verifier::VerifierError;
+use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 
 /// The family member of `reduce.cycles`: the claims and their coefficients `γ_i`
 /// over a table of `2^log T` cycles and `2^log P_C` committed sheets, of which the
@@ -25,60 +24,15 @@ pub struct FamilyMember {
     pub(super) terminal: TerminalPlan,
 }
 
-/// What the family member leaves after its host batch.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Closure {
-    /// T: the member's terminal was checked from `C` with the native terminals.
-    Checked,
-    /// Growth: `open.columns` at the member's endpoint `r_6` with weight `c_F·λ`, the
-    /// member's coefficient times its idle factor, and the residual
-    /// `u = c_end + F_native(C) = c_F·λ·Σ_z Ω(r_6, z) Bits(r_6, z)`.
-    Columns {
-        point: Vec<F128>,
-        weight: F128,
-        residual: F128,
-    },
-}
-
-/// The family member hosted by `reduce.cycles`, with the trace column vector `C`
-/// the batch's native outputs carry.
-pub struct HostedFamily<'a> {
-    member: &'a FamilyMember,
-    columns: &'a [F128],
-    degrees: Vec<usize>,
-}
-
-impl HostedMember for HostedFamily<'_> {
-    fn absorbs_input(&self) -> bool {
-        false
-    }
-
-    fn degrees(&self) -> &[usize] {
-        &self.degrees
-    }
-
-    fn input_claim(&self) -> F128 {
-        self.member.input_claim()
-    }
-
-    /// The member sends nothing: its terminal reads `C`.
-    fn output_claims(&self) -> &[F128] {
-        &[]
-    }
-
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        self.member
-            .trace_terminal(point, self.columns)
-            .map_err(|error| VerifierError::StageClaimSumcheckFailed {
-                stage: "reduce.cycles".to_owned(),
-                reason: error.to_string(),
-            })
-    }
-
-    /// Growth closes the residual in `open.columns`.
-    fn defers(&self) -> bool {
-        self.member.defers_columns()
-    }
+/// The family's terminal under growth, deferred to `open.columns`: the
+/// member, its endpoint `r_6`, its weight `c_F·λ` in the host batch (the
+/// coefficient times its idle factor), and the residual
+/// `u = c_end + F_native(C) = c_F·λ·Σ_z Ω(r_6, z) Bits(r_6, z)`.
+pub struct Deferred<V> {
+    pub member: FamilyMember,
+    pub point: Vec<F128>,
+    pub weight: F128,
+    pub residual: V,
 }
 
 impl FamilyMember {
@@ -228,23 +182,21 @@ impl FamilyMember {
         vec![FAMILY_DEGREE; self.log_t]
     }
 
+    /// The input terms `(γ_i, v_i)`: the tensor claims, then the deferred Keccak values.
+    pub fn input_terms(&self) -> impl Iterator<Item = (F128, F128)> + '_ {
+        let claims = self.claims.iter().map(|claim| claim.value);
+        let deferred = (self.deferred_keccak.iter()).scan(0usize, |offset, fam| {
+            let (start, values) = (*offset, fam.values());
+            *offset += values.len();
+            let gammas = self.deferred_gammas.get(start..start + values.len());
+            Some(gammas.unwrap_or_default().iter().copied().zip(values.iter().copied()))
+        });
+        (self.gammas.iter().copied().zip(claims)).chain(deferred.flatten())
+    }
+
     /// `v = Σ_i γ_i v_i`.
     pub fn input_claim(&self) -> F128 {
-        let mut sum: F128 = self
-            .claims
-            .iter()
-            .zip(&self.gammas)
-            .map(|(claim, &gamma)| gamma * claim.value)
-            .sum();
-        let mut offset = 0usize;
-        for fam in &self.deferred_keccak {
-            let values = fam.values();
-            if let Some(slice) = self.deferred_gammas.get(offset..offset + values.len()) {
-                sum += crate::field::dot(values, slice);
-            }
-            offset += values.len();
-        }
-        sum
+        self.input_terms().map(|(gamma, value)| gamma * value).sum()
     }
 
     /// `Ω` at a table cell, `Σ_i γ_i ω̂_i`.
@@ -308,6 +260,15 @@ impl FamilyMember {
         point: &[F128],
         columns: &[F128],
     ) -> Result<F128, BinaryJoltVerifierError> {
+        self.trace_terminal_in(&ClearDomain, point, columns)
+    }
+
+    pub(crate) fn trace_terminal_in<D: ClaimDomain<F128>>(
+        &self,
+        domain: &D,
+        point: &[F128],
+        columns: &[D::Value],
+    ) -> Result<D::Value, BinaryJoltVerifierError> {
         if self.grows() {
             return Err(failure(
                 "a growth sheet holds a segment; close through open.columns",
@@ -320,33 +281,31 @@ impl FamilyMember {
                 self.trace_columns()
             )));
         }
-        self.check_cycle_point(point)?;
-        self.terminal
-            .evaluate(self, point, TerminalOutput::Trace(columns))
-    }
-
-    /// The member as `reduce.cycles` hosts it, over the trace column vector `columns`.
-    pub fn hosted<'a>(&'a self, columns: &'a [F128]) -> HostedFamily<'a> {
-        HostedFamily {
-            member: self,
-            columns,
-            degrees: self.degrees(),
-        }
+        let weights = self.column_weights(point)?;
+        Ok(columns.iter().zip(&weights).fold(
+            domain.constant(F128::zero()),
+            |sum, (column, &weight)| domain.add(&sum, &domain.scale(column, weight)),
+        ))
     }
 
     /// Reads the member's endpoint after the host batch. Under T the terminal was checked
-    /// with the native terminals; under growth the endpoint carries the residual.
-    pub fn closure(&self, endpoint: &HostedEndpoint) -> Result<Closure, BinaryJoltVerifierError> {
+    /// with the native terminals; under growth the endpoint carries the residual, and the
+    /// member moves into the deferred closure.
+    pub fn defer<V>(
+        self,
+        endpoint: Endpoint<V>,
+    ) -> Result<Option<Deferred<V>>, BinaryJoltVerifierError> {
         if endpoint.point.len() != self.log_t {
             return Err(failure("the family endpoint is not a cycle point"));
         }
         match (self.defers_columns(), endpoint.residual) {
-            (false, None) => Ok(Closure::Checked),
-            (true, Some(residual)) => Ok(Closure::Columns {
-                point: endpoint.point.clone(),
-                weight: endpoint.coefficient * endpoint.scale,
+            (false, None) => Ok(None),
+            (true, Some(residual)) => Ok(Some(Deferred {
+                member: self,
+                point: endpoint.point,
+                weight: endpoint.weight,
                 residual,
-            }),
+            })),
             _ => Err(failure(
                 "the family endpoint does not match the member's closure",
             )),

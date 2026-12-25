@@ -83,7 +83,7 @@ underlying value. The table includes values that the verifier derives locally.
 
 | Requirement | Enforcement |
 |---|---|
-| Keep the book's 128-bit soundness target for every released execution. Independently require hiding error at most `2^-128` in the book's ideal model. | S7's certificate generator checks both results over the entire profile. Missing approval or an undefined bound disables the row. The [headline metric](#open-points) awaits the owner’s decision. |
+| Keep the book's 128-bit soundness target for every released execution. Independently require hiding error at most `2^-128` in the book's ideal model. | S7's certificate generator checks both results over the entire profile. Missing approval or an undefined bound disables the row. The headline metric is the per-query reading of the [combined hiding statement](#combined-hiding-statement). |
 | Fix the plan before inspecting private activity. Removing valid, inactive records and padding must recover the claimed execution. | S4's checked shape and activity, halt and advice relations. Compare equal-shape witnesses and reject invalid padding with the S4 fixtures. |
 | The prover binds exactly the masked values that it writes. Both parties use the same challenges and account for every equation once. | S2's event cursor, S5's field-specific checks and S3's checked finalizer reject missing, duplicated or pending work. Replay the slot exit and the challenge shared by BitZ and Keccak, where an unreviewed CPU experiment measured prover and verifier agreement on all 959 binary-field and 11 prime-field challenges. |
 | Keep private coordinates in the trace encoding. Permit a doubled one-sheet trace only for an explicitly approved rare exception. | S3 checks fit and the private fraction for each candidate. The exception list starts empty. The encoder floor is separate from sheet count. |
@@ -427,8 +427,9 @@ No multi-proof or chunk horizon follows from a clear certificate or a worked
 example. Review the single-invocation case first. No horizon has approval.
 
 **Readings of the target.** The unreviewed hiding-error account proposes these
-three definitions. The owner fixed the error and the adaptive non-interactive model.
-The choice of headline metric remains in [Open points](#open-points).
+three definitions. The owner fixed the error and the adaptive non-interactive model,
+and chose the per-query reading as the headline metric. The certificate uses it.
+The other two readings remain diagnostics.
 
 | Reading | Test for the complete horizon |
 |---|---|
@@ -567,9 +568,8 @@ trusted reviewer's approval of the exact proof revision and profile under
 
 ### Open points
 
-- **Headline and horizons.** The owner selects the per-query or fixed-budget
-  headline and exact query range after reviewing both calculations, then approves
-  the invocation and chunk limits for each profile. Keep the statistical diagnostic.
+- **Horizons.** The owner approves the invocation and chunk limits for each
+  profile. Keep the statistical diagnostic.
   No source establishes an aggregate budget for repeated proofs or flat packages.
 - **Compiled simulation.** The P6 author must supply the missing seed-expansion
   argument in the book's model, the joint nonce collision and prediction terms,

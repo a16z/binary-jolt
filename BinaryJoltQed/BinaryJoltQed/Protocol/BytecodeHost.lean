@@ -23,8 +23,8 @@ structure BytecodeHost (α : Type) where
 
 namespace BytecodeHost
 
-/-- The member order of `crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` and
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`. -/
+/-- The member order of `crates/binary-jolt-verifier/src/stages/engine.rs::verify` and
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values`. -/
 def ordered {α : Type} (h : BytecodeHost α) (address : α) : List α :=
   address :: (h.keccak ++ h.integer ++ h.binary ++ h.bigint ++ h.ports)
 
@@ -48,7 +48,7 @@ theorem native_widths (w : Layout.ChunkWidths) :
   simp [widths, ordered, merge]
 
 /-- The endpoint is the suffix of the batch point. Each idle coordinate contributes a
-factor to the terminal claim (`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`). -/
+factor to the terminal claim (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`). -/
 def terminal {F : Type} [CommRing F] (point : List F) (rounds : Nat)
     (coefficient : F) (evaluate : List F → F) : F :=
   let offset := point.length - rounds

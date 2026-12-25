@@ -371,7 +371,8 @@ impl Identity {
     fn snapshot_commit_identity() -> Self {
         Self::new(Configuration::RV64I, ProgramMode::Committed, 1)
     }
-    fn id_for_domain(self, domain: &[u8]) -> [u8; 32] {
+    /// The session ID of this identity under the literal `domain`.
+    pub fn id_for_domain(self, domain: &[u8]) -> [u8; 32] {
         let mut shake = Shake128::default();
         self.write_preimage(domain, |bytes| shake.update(bytes));
         let mut result = [0; 32];

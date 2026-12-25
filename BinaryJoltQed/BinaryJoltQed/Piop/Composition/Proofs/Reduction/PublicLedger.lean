@@ -299,7 +299,7 @@ theorem family_present (i : Spec.Epoch1.Instance s) (a : Auxiliary) :
 
 /-- Agreement with the final window test at the selected commitment height.
 The native columns fit in one sheet by placement admission.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer` -/
 theorem deferred_eq (i : Spec.Epoch1.Instance s) (a : Auxiliary) (w : NativeWindows)
     (trace : w.traceSheets = 0) (committed : w.sheets = s.placement.logSheets) :
     w.deferred ((AdmittedShape.replay i a).families.integer + crossingClaimCount (.ofPlaced i.frame)) =

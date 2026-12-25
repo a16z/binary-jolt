@@ -900,7 +900,7 @@ fn outer_product_prefixes_match_cpu() {
                 &outcome.point,
                 &mut ClearDomain,
             );
-            assert_eq!(terminal.unwrap().affine, outcome.final_claim);
+            assert_eq!(terminal.unwrap().unwrap().affine, outcome.final_claim);
         }
     }
     assert!(RecordImage::outer_product(&[], &[[ZERO; 4]; 2]).is_err());

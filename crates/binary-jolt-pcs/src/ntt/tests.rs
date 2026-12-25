@@ -2,7 +2,7 @@ use super::{Encoder, EncoderGeometry, FusedPart, FusedShape, FusedSpan, FUSED_PI
 use crate::merkle::{MerkleBuilder, MerkleTree};
 use crate::open::test_support::{eq_e, on_threads, packed, packed_rows, Words};
 use binary_jolt_verifier::hash_suite::HashSuite;
-use binary_jolt_verifier::whir::code::{encode_by_definition, DomainTable};
+use binary_jolt_verifier::whir::code::{encode_by_definition, Domain, DomainTable};
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use jolt_field::{Field, One, Zero, F128, F8};
 use rayon::prelude::{
@@ -18,9 +18,8 @@ fn word(raw: u64) -> F128 {
 
 /// The first `c` normalized subspace polynomials at each position, from their
 /// roots, independently of `DomainTable` and `Encoder`.
-fn subspace_values(c: usize, positions: &[usize]) -> Vec<Vec<F128>> {
-    let subspace =
-        |l, x: usize| (0..1usize << l).fold(F128::one(), |p, root| p * word((x ^ root) as u64));
+fn subspace_values(c: usize, positions: &[usize], offset: u64) -> Vec<Vec<F128>> {
+    let subspace = |l, x: u64| (0..1u64 << l).fold(F128::one(), |p, root| p * word(x ^ root));
     let inverses: Vec<_> = (0..c)
         .map(|l| subspace(l, 1 << l).inverse().unwrap())
         .collect();
@@ -29,7 +28,7 @@ fn subspace_values(c: usize, positions: &[usize]) -> Vec<Vec<F128>> {
         .map(|&x| {
             let layers = inverses.iter().enumerate();
             layers
-                .map(|(l, &inverse)| subspace(l, x) * inverse)
+                .map(|(l, &inverse)| subspace(l, x as u64 ^ offset) * inverse)
                 .collect()
         })
         .collect()
@@ -233,7 +232,7 @@ fn every_fused_layer_split_matches_definition() {
     ] {
         let table = DomainTable::<F128>::new(c, d).unwrap();
         let positions: Vec<_> = (0..1 << d).collect();
-        let subspaces = subspace_values(c, &positions);
+        let subspaces = subspace_values(c, &positions, 0);
         for &lanes in lane_counts {
             let message = rng.elements((1 << c) * lanes);
             let mut expected = vec![F128::zero(); (1 << d) * lanes];
@@ -514,22 +513,36 @@ fn encoding_linearity_and_lane_fold_commutation() {
     );
 }
 
-// keep: (c) Both transposes return exactly the shifted basis weights, excluding padding.
+// keep: (c) On the shifted domain the encoder evaluates seven coefficients at β_32 + β(x) by
+// definition, both transposes return exactly those basis weights, excluding padding, and the
+// linear layer bases, which omit the shift, are refused.
 #[test]
-fn shifted_transpose_omits_transform_padding() {
-    let offset = F128::from_raw(1 << 20);
-    let geometry = EncoderGeometry::new(4, 3, 1, offset, 16).unwrap();
-    let table = DomainTable::new(3, 4).unwrap();
+fn shifted_encoding_and_transpose_match_the_definition() {
+    let geometry = EncoderGeometry::new(4, 3, 1, 16).unwrap();
+    let table = DomainTable::for_domain(Domain::Shifted, 3, 4).unwrap();
     let encoder = Encoder::for_geometry(&table, geometry, HashSuite::default()).unwrap();
+    let coordinates = subspace_values(3, &(0..16).collect::<Vec<_>>(), 1 << 32);
+    let mut message = Words(29).elements(7);
+    message.push(F128::zero());
+    let code = encoder.encode_extension(&message).unwrap();
+    for (value, subspaces) in code.iter().zip(&coordinates) {
+        let direct = (0..7).map(|w| message[w] * basis_value(subspaces, w));
+        assert_eq!(*value, direct.sum::<F128>());
+    }
     let mut data = vec![F128::zero(); 16];
     data[11] = F128::one();
-    let coordinates = subspace_values(3, &[(1usize << 20) + 11]);
-    let expected: Vec<_> = (0..7).map(|i| basis_value(&coordinates[0], i)).collect();
+    let expected: Vec<_> = (0..7).map(|i| basis_value(&coordinates[11], i)).collect();
     assert_eq!(
         encoder.transpose_sparse(data.clone(), &[11]).unwrap(),
         expected
     );
     assert_eq!(encoder.transpose(&mut data).unwrap(), expected);
+    assert_eq!(
+        encoder.layer_bases(),
+        Err(WhirError::UnsupportedDomain {
+            domain: Domain::Shifted
+        })
+    );
 }
 
 // keep: (c) transpose satisfies the inner-product identity
@@ -571,7 +584,7 @@ fn transpose_across_cache_windows_matches_direct_sparse_weights() {
     let table = DomainTable::<F128>::new(13, 14).unwrap();
     let positions = [0usize, 73, 8191, 8192, 16383];
     let values: Vec<_> = positions.iter().map(|_| rng.element()).collect();
-    let subspaces = subspace_values(13, &positions);
+    let subspaces = subspace_values(13, &positions, 0);
     let expected: Vec<F128> = (0..1 << 13)
         .map(|w| {
             let queried = values.iter().zip(&subspaces);
@@ -646,7 +659,7 @@ fn bad_transform_dimensions_are_typed_errors() {
             1 << 60
         );
     }
-    let extended = EncoderGeometry::new(2, 1, 2, F128::zero(), 8).unwrap();
+    let extended = EncoderGeometry::new(2, 1, 2, 8).unwrap();
     let encoder = Encoder::for_geometry(&table, extended, HashSuite::default()).unwrap();
     assert!(encoder.encode_rows(&[[0; 4]; 2]).is_err());
     let shape = |part, expected, actual| WhirError::Shape {
@@ -716,7 +729,7 @@ fn fused_global_passes_match_sampled_polynomial_values() {
         if c == 18 {
             positions.extend([262_144, 393_216, 524_287]);
         }
-        let subspaces = subspace_values(c, &positions);
+        let subspaces = subspace_values(c, &positions, 0);
         let coefficient = packed([3, 5]);
 
         for threads in [1, 12] {

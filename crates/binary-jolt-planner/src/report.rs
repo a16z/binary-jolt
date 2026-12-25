@@ -11,14 +11,22 @@ use num::bigint::BigInt;
 use num::{BigRational, Integer, Signed};
 use thiserror::Error;
 
-use crate::certificate::Certified;
+use binary_jolt_arith::LOG_T_MAX;
+use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
+
+use crate::certificate::{certify_private, Certified};
 use crate::compose::{
-    compose, execution_rows, milli_log2, scaled_six, Bound, COMMITTED_KAPPA_MILLI, COMPOSE_HEADER,
-    PUBLIC_KAPPA_MILLI,
+    compose, execution_rows, milli_log2, public_floor, public_front_ends, scaled_six, Bound,
+    COMMITTED_KAPPA_MILLI, COMPOSE_HEADER, PUBLIC_KAPPA_MILLI,
 };
+use crate::cost::Wire;
 use crate::exact::{Bytes, Dyadic};
+use crate::geometry::level0_layout;
 use crate::join::{committed_openings, Choice, Opening, SliceJoin};
+use crate::levels::{base_forbidden, Level};
+use crate::phases::entry_phases;
 use crate::row::{Row, RowId};
+use crate::search::{search_private_row, search_row};
 
 /// `x` rounded half to even at `places` decimals.
 fn fixed(x: &BigRational, places: u32) -> String {
@@ -149,6 +157,116 @@ pub fn table(certified: &Certified, sets: &[ParameterSet]) -> String {
         );
     }
     out
+}
+
+/// The private (zero-knowledge) trace rows at each logical `(log T, carried fields)`,
+/// certified and priced next to the clear default-set row of the same size, and their
+/// grinding sites level by level.
+pub fn private_report(points: &[(u32, u64)]) -> Result<String, ReportError> {
+    let (mut rows, mut sites) = (String::new(), String::new());
+    let _ = writeln!(
+        rows,
+        "| log T | carried | root | k | K | E | p | r | A0 | Q clear → ZK | clear bytes | clear bytes, fixed wire | ZK bytes | increase | κ_avg clear → ZK | hiding bits |\n|--:|--:|:--|:--|:--|:--|:--|:--|:--|:--|--:|--:|--:|--:|--:|--:|"
+    );
+    let _ = writeln!(
+        sites,
+        "| log T | carried | root | entry bits | fold bits | position bits | far threshold | base bits | base witness (m, D, B) | base X |\n|--:|--:|:--|:--|:--|:--|:--|--:|:--|--:|"
+    );
+    let milli = |m: u64| format!("{}.{:03}", m / 1000, m % 1000);
+    for &(t, carry) in points {
+        if !(1..=u32::from(LOG_T_MAX)).contains(&t) || carry >= 1 << 33 {
+            return Err(ReportError::new(format!(
+                "log T = {t} outside 1..={LOG_T_MAX} or {carry} carried fields from 2^33"
+            )));
+        }
+        let missing = || ReportError::new(format!("no row at log T = {t} with {carry} carried"));
+        let id = RowId::Trace {
+            t,
+            set: ParameterSet::default(),
+        };
+        let clear = search_row(id, DEFAULT_MAX_BITS).ok_or_else(missing)?;
+        let (_, clear_milli) = public_floor(&clear, &public_front_ends(t));
+        let clear_fixed = bytes(clear.bytes_on(Wire::Fixed));
+        let (k0, _, _) = level0_layout(RowId::Private { t, carry }.mu(), 1);
+        for (root, widths) in [("any", 3..=8), ("clear", k0..=k0)] {
+            let private = search_private_row(t, carry, widths).ok_or_else(missing)?;
+            let bounds =
+                certify_private(&private, t, carry).map_err(|e| ReportError::new(e.to_string()))?;
+            let each = |row: &Row, f: &dyn Fn(usize, &Level) -> String| {
+                let values: Vec<String> = row
+                    .levels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| f(i, &b.level))
+                    .collect();
+                values.join(",")
+            };
+            let lanes = |v: &Level| {
+                v.lanes
+                    .clone()
+                    .unwrap_or_else(|| unreachable!("a private level"))
+            };
+            let _ = writeln!(
+            rows,
+            "| {t} | {carry} | {root} | {} | {} | {} | {} | {} | {} | {} → {} | {} | {} | {} | {} | {} → {} | {} |",
+            each(&private, &|_, v| v.k.to_string()),
+            each(&private, &|_, v| v.big_k().to_string()),
+            each(&private, &|_, v| v.extra().to_string()),
+            each(&private, &|_, v| lanes(v).p.to_string()),
+            each(&private, &|_, v| lanes(v).r.to_string()),
+            each(&private, &|_, v| v.a0.unwrap_or(0).to_string()),
+            each(&clear, &|_, v| v.q.to_string()),
+            each(&private, &|_, v| v.q.to_string()),
+            show(&bytes(clear.bytes)),
+            show(&clear_fixed),
+            show(&bytes(private.bytes)),
+            show(&(bytes(private.bytes) - &clear_fixed)),
+            milli(clear_milli),
+            milli(bounds.kappa_milli),
+            bounds.hiding_bits,
+        );
+            let entry = |i: usize, v: &Level| {
+                let previous = i.checked_sub(1).map(|p| private.levels[p].level.q);
+                let (phases, _) = entry_phases(v, i, previous, private.role());
+                phases.iter().map(|p| p.bits).sum::<u32>().to_string()
+            };
+            let folds = |_, v: &Level| {
+                let mut runs: Vec<(u32, usize)> = Vec::new();
+                for &g in &v.gf {
+                    match runs.last_mut() {
+                        Some((bits, count)) if *bits == g => *count += 1,
+                        _ => runs.push((g, 1)),
+                    }
+                }
+                let runs: Vec<String> = runs.iter().map(|(g, n)| format!("{g}^{n}")).collect();
+                runs.join(" ")
+            };
+            let last = &private.levels[private.levels.len() - 1].level;
+            let (base_bits, (m, big_d, b)) = lanes(last).base.unwrap_or_else(|| unreachable!());
+            let _ = writeln!(
+            sites,
+            "| {t} | {carry} | {root} | {} | {} | {} | {} | {base_bits} | ({m}, {big_d}, {b}) | {} |",
+            each(&private, &entry),
+            each(&private, &folds).replace(',', " / "),
+            each(&private, &|_, v| v.gq.to_string()),
+            each(&private, &|_, v| v.far_agreement().unwrap_or(0).to_string()),
+            base_forbidden(last.k, last.length(), last.d),
+        );
+        }
+    }
+    Ok(format!(
+        "{rows}\nOpening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, \
+         paths rounded per level) and on the fixed wire of private rows (8-byte nonces, inferred \
+         counts, exact path fractions). Root \"any\" searches every width 3 <= k_0 <= 8, \"clear\" \
+         the clear root width. κ_avg composes with the clear public front ends. The \
+         hiding bits cover only the unopened-leaf term of the per-query account \
+         Adv(Q) <= Q / 2^128; the root and duplex terms are added when the full account is \
+         certified (milestone M8). Prover time is unavailable.\n\n{sites}\n\
+         Entry bits use the clear entry calculation: level 0's bridge of degree 127 and a later \
+         level's previous Q, without the private padding, equation-batching and packing phases, \
+         until the opening track prices them. \
+         The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).\n"
+    ))
 }
 
 /// A report request that fails validation or violates a soundness floor.

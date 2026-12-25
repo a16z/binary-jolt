@@ -1,0 +1,436 @@
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a panic fails the test, and the fixture offsets lie inside the header"
+)]
+
+use super::{inspect, session_id, verify, AdviceFrame, Context, EntryError, Header};
+use binary_jolt_arith::{Addon, Configuration};
+use binary_jolt_verifier::{
+    admission::descriptor::{
+        rows, ContinuationScope, DescriptorFields, DomainError, RegistrationDescriptor,
+    },
+    advice::{AdviceError, AdvicePolicy},
+    continuation::Continuation,
+    error::{BinaryJoltVerifierError, ProofDecodeError},
+    format::{FormatError, ProofKind},
+    key::FamilyEntry,
+    snapshot::SnapshotIdentity,
+    statement::Statement,
+};
+use binary_jolt_zk_common::Role;
+use common::jolt_device::{JoltDevice, MemoryConfig};
+use ContinuationScope::{SingleAdvised, SingleOnly};
+
+const LOG_T: u8 = 12;
+const FRAME: AdviceFrame = AdviceFrame {
+    component_set: 200,
+    answers: 2,
+};
+
+fn row(
+    scope: ContinuationScope,
+    edit: impl FnOnce(&mut DescriptorFields),
+) -> RegistrationDescriptor {
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let mut fields = rows::fixture(configuration, 2).unwrap().fields().clone();
+    fields.commitment_backend = 3;
+    fields.parameter_set = 128;
+    fields.continuation_scope = scope;
+    fields.statement_caps.advice_bytes_max = 256;
+    fields.statement_caps.chunk_count_max = 4;
+    edit(&mut fields);
+    RegistrationDescriptor::from_fields_unchecked(fields)
+}
+
+/// The spec's offset fixture: reservations for IDs 6 and 19, then on an
+/// advised row the advice fields with two answers.
+fn header(row: &RegistrationDescriptor) -> Vec<u8> {
+    let mut out = Vec::new();
+    ProofKind::ZkExecution.write(&mut out);
+    out.extend(row.digest().0);
+    out.extend([LOG_T, row.fields().sizes.ram_bits.trailing_zeros() as u8]);
+    out.extend([2, 6, 1, 0, 0, 0, 19, 1, 0, 0, 0]);
+    if row.fields().continuation_scope == SingleAdvised {
+        out.extend(1u32.to_le_bytes());
+        out.extend([0x22; 32]);
+        out.extend(256u64.to_le_bytes());
+        out.extend([0x44; 16]);
+        out.extend([0xff, FRAME.component_set]);
+        out.extend([0x55; 64]);
+    }
+    out.extend([0x77; 16]);
+    out.resize(out.len().next_multiple_of(8), 0);
+    out
+}
+
+/// Bytes, row, a change to the trusted inputs, and the expected error.
+type Case<'a> = (&'a [u8], &'a RegistrationDescriptor, fn(&mut Knobs), String);
+
+/// The trusted inputs that each case may change.
+struct Knobs {
+    n_max: u8,
+    advice: Option<AdviceFrame>,
+    policy: AdvicePolicy,
+    horizon_max: u32,
+    statement: Statement,
+}
+
+impl Default for Knobs {
+    fn default() -> Self {
+        let device = JoltDevice::new(&MemoryConfig {
+            max_input_size: 0,
+            max_trusted_advice_size: 0,
+            max_untrusted_advice_size: 256,
+            max_output_size: 16,
+            stack_size: 8,
+            heap_size: 512,
+            program_size: Some(8),
+        });
+        Self {
+            n_max: 32,
+            advice: Some(FRAME),
+            policy: AdvicePolicy::Permit,
+            horizon_max: 4,
+            statement: Statement {
+                continuation: None,
+                device,
+            },
+        }
+    }
+}
+
+fn with_context<T>(
+    row: &RegistrationDescriptor,
+    knobs: &Knobs,
+    check: impl FnOnce(&Context<'_>) -> T,
+) -> T {
+    let mut families = FamilyEntry::of(row.fields().configuration);
+    for family in &mut families {
+        family.n_max = knobs.n_max;
+    }
+    check(&Context {
+        row,
+        families: &families,
+        lowest_address: knobs.statement.device.memory_layout.get_lowest_address(),
+        statement: &knobs.statement,
+        policy: knobs.policy,
+        horizon_max: knobs.horizon_max,
+        advice: knobs.advice,
+    })
+}
+
+fn run<'a>(
+    bytes: &'a [u8],
+    row: &RegistrationDescriptor,
+    knobs: &Knobs,
+) -> Result<Header<'a>, EntryError> {
+    with_context(row, knobs, |context| inspect(bytes, context))
+}
+
+fn failure<T>(result: Result<T, EntryError>) -> String {
+    format!("{:?}", result.err().unwrap())
+}
+
+fn of(error: impl Into<BinaryJoltVerifierError>) -> String {
+    format!("{:?}", EntryError::Verifier(error.into()))
+}
+
+fn wire(at: usize, error: ProofDecodeError) -> String {
+    of(BinaryJoltVerifierError::Wire { at, error })
+}
+
+fn invalid(error: DomainError) -> String {
+    of(BinaryJoltVerifierError::InvalidHeader(error))
+}
+
+// keep: (d) the offset fixture of the formats spec: the body starts at 72 or 200, and a cut anywhere reports truncation at the start of its field
+#[test]
+fn truncation_reports_the_start_of_each_field() {
+    for (scope, body) in [(SingleOnly, 72), (SingleAdvised, 200)] {
+        let row = row(scope, |_| {});
+        let bytes = header(&row);
+        let mut starts = vec![0, 4, 8, 9, 41, 42, 43, 44, 45, 49, 50];
+        if scope == SingleAdvised {
+            starts.extend([54, 58, 90, 98, 114, 116, 148, 164]);
+        }
+        starts.extend(if scope == SingleAdvised {
+            [180, 196]
+        } else {
+            [54, 70]
+        });
+        let header = run(&bytes, &row, &Knobs::default()).unwrap();
+        assert_eq!((bytes.len(), header.body_offset), (body, body));
+        for end in 0..body {
+            let at = starts
+                .iter()
+                .copied()
+                .filter(|&at| at <= end)
+                .max()
+                .unwrap();
+            let cut = run(&bytes[..end], &row, &Knobs::default());
+            assert_eq!(failure(cut), wire(at, ProofDecodeError::Truncated), "{end}");
+        }
+    }
+}
+
+// keep: (d) the session probes of the formats spec
+#[test]
+fn sessions_match_the_spec_probes() {
+    let committed = row(SingleOnly, |_| {});
+    for (role, id) in [
+        (
+            Role::StaticKey,
+            "e4acc1fe299926ccf9d5c157c359b571e5932a30a09abca632718bd92fa22d2d",
+        ),
+        (
+            Role::AdviceCommit,
+            "eeeef29d845b12eebce76578150ceded8ca3e3470d31f69b95f54ed14ea36435",
+        ),
+        (
+            Role::Single,
+            "8fa86f78ba1afa7649f0de5c61680f6745ff0d3ddc3c8bc393b4bd52bc696792",
+        ),
+    ] {
+        assert_eq!(hex::encode(session_id(&committed, role).unwrap()), id);
+    }
+    let mut fields = rows::fixture(Configuration::RV64I, 1)
+        .unwrap()
+        .fields()
+        .clone();
+    fields.parameter_set = 128;
+    let public = RegistrationDescriptor::from_fields_unchecked(fields);
+    assert_eq!(
+        hex::encode(session_id(&public, Role::Single).unwrap()),
+        "b3a41f1e34851aa078740d4766282de6dbbdf157943174fc213c4f030f1be159"
+    );
+    let row = row(SingleAdvised, |_| {});
+    let sessions = run(&header(&row), &row, &Knobs::default())
+        .unwrap()
+        .sessions;
+    assert_eq!(
+        (sessions.execution, sessions.advice),
+        (
+            session_id(&row, Role::Single).unwrap(),
+            Some(session_id(&row, Role::AdviceCommit).unwrap())
+        )
+    );
+}
+
+// keep: (e) each malformed field and each bound fails at its own check with its own error, and a valid header ends in the refusal
+#[test]
+fn each_field_and_bound_has_its_own_rejection() {
+    let advised = row(SingleAdvised, |_| {});
+    let base = header(&advised);
+    let set = |edits: &[(usize, u8)]| {
+        let mut bytes = base.clone();
+        for &(at, byte) in edits {
+            bytes[at] = byte;
+        }
+        bytes
+    };
+    let low_ram = row(SingleAdvised, |f| {
+        f.sizes.ram_bits &= f.sizes.ram_bits.wrapping_neg();
+    });
+    let ram = low_ram.fields().sizes.ram_bits.trailing_zeros() as u8;
+    let rows = [
+        row(SingleAdvised, |f| f.commitment_backend = 1),
+        row(SingleAdvised, |f| f.parameter_set = 129),
+        row(ContinuationScope::Advised, |_| {}),
+        row(SingleAdvised, |f| f.sizes.trace_bits = 1 << 11),
+        row(SingleAdvised, |f| f.statement_caps.advice_bytes_max = 128),
+    ];
+    let parameter_set = || of(DomainError::Context("parameter set"));
+    let mut cases = vec![
+        (
+            set(&[(0, b'X')])[..9].to_vec(),
+            &advised,
+            of(FormatError::WrongMagic),
+        ),
+        (
+            set(&[(4, 2)])[..9].to_vec(),
+            &advised,
+            of(FormatError::WrongEpoch {
+                expected: 1,
+                received: 2,
+            }),
+        ),
+        (
+            set(&[(8, 2)])[..9].to_vec(),
+            &advised,
+            of(FormatError::DisallowedKind(2)),
+        ),
+        (
+            set(&[(9, !base[9])])[..41].to_vec(),
+            &advised,
+            of(ProofDecodeError::from(DomainError::Context(
+                "header registration",
+            ))),
+        ),
+        (
+            set(&[(41, 0)])[..44].to_vec(),
+            &advised,
+            of(ProofDecodeError::Dimensions),
+        ),
+        (
+            set(&[(42, 0)])[..44].to_vec(),
+            &advised,
+            of(ProofDecodeError::Dimensions),
+        ),
+        (
+            set(&[(43, 69)])[..44].to_vec(),
+            &advised,
+            invalid(DomainError::Declarations),
+        ),
+        (
+            set(&[(44, 19), (49, 6)]),
+            &advised,
+            invalid(DomainError::Declarations),
+        ),
+        (
+            set(&[(49, 6)]),
+            &advised,
+            invalid(DomainError::Declarations),
+        ),
+        (
+            set(&[(44, 0)]),
+            &advised,
+            invalid(DomainError::Declarations),
+        ),
+        (
+            set(&[(44, 255)]),
+            &advised,
+            invalid(DomainError::Declarations),
+        ),
+        (
+            set(&[(45, 0)]),
+            &advised,
+            invalid(DomainError::Declarations),
+        ),
+        (
+            set(&[(46, 0x10), (51, 0x10)]),
+            &advised,
+            invalid(DomainError::Resource("live cycles")),
+        ),
+        (set(&[(54, 0)]), &advised, of(AdviceError::Encoding)),
+        (
+            set(&[(54, 5)]),
+            &advised,
+            invalid(DomainError::Resource("execution horizon")),
+        ),
+        (set(&[(91, 2)]), &advised, of(AdviceError::Region)),
+        (set(&[(114, 0)]), &advised, of(ProofDecodeError::Scheme)),
+        (set(&[(115, 7)]), &advised, parameter_set()),
+        (
+            set(&[(197, 1)]),
+            &advised,
+            wire(196, ProofDecodeError::ProofShape),
+        ),
+    ];
+    let mut low = header(&low_ram);
+    low[42] = ram + 1;
+    cases.push((low, &low_ram, invalid(DomainError::Dimension("RAM"))));
+    let expected = [
+        of(FormatError::DisallowedKind(8)),
+        parameter_set(),
+        of(DomainError::Context("continuation scope")),
+        of(ProofDecodeError::from(DomainError::Dimension("trace"))),
+        invalid(DomainError::Resource("untrusted advice")),
+    ];
+    for (row, error) in rows.iter().zip(expected) {
+        cases.push((header(row), row, error));
+    }
+    for (bytes, row, error) in &cases {
+        assert_eq!(&failure(run(bytes, row, &Knobs::default())), error);
+    }
+    let bare = row(SingleOnly, |f| f.statement_caps.public_io_words_max = 2);
+    let first = |k: &mut Knobs| {
+        k.statement.continuation = Some(Continuation::First {
+            pc_in: 0,
+            t_c: 2,
+            pc_out: 0,
+            r_out: Vec::new(),
+            snapshot_out: SnapshotIdentity::new(5, [0; 32], None).unwrap(),
+        });
+    };
+    let unscheduled = format!("{:?}", EntryError::Unscheduled);
+    let wide = set(&[(45, 2), (50, 2)]);
+    let horizon = invalid(DomainError::Resource("execution horizon"));
+    let knobs: [Case<'_>; 9] = [
+        (
+            &wide,
+            &advised,
+            |k| k.n_max = 0,
+            invalid(DomainError::Declarations),
+        ),
+        (&base, &advised, |k| k.advice = None, unscheduled.clone()),
+        (&base, &advised, |k| k.horizon_max = 0, horizon),
+        (
+            &set(&[(54, 0)]),
+            &advised,
+            |k| k.advice = None,
+            of(AdviceError::Encoding),
+        ),
+        (
+            &base[..9],
+            &bare,
+            first,
+            of(DomainError::Context("continuation scope")),
+        ),
+        (
+            &base[..9],
+            &bare,
+            |k| k.policy = AdvicePolicy::Require,
+            of(AdviceError::Required),
+        ),
+        (
+            &base[..9],
+            &advised,
+            |k| k.policy = AdvicePolicy::Forbid,
+            of(AdviceError::Forbidden),
+        ),
+        (
+            &header(&bare),
+            &bare,
+            |k| k.statement.device.outputs = vec![1],
+            invalid(DomainError::Resource("public I/O words")),
+        ),
+        (
+            &header(&bare),
+            &bare,
+            |k| k.statement.device.inputs = vec![1],
+            of(BinaryJoltVerifierError::InputsTooLong),
+        ),
+    ];
+    for (bytes, row, edit, error) in knobs {
+        let mut knobs = Knobs::default();
+        edit(&mut knobs);
+        assert_eq!(failure(run(bytes, row, &knobs)), error);
+    }
+    let refusal = with_context(&advised, &Knobs::default(), |context| {
+        verify(&base, context)
+    });
+    assert_eq!(failure(refusal), unscheduled);
+}
+
+// keep: (a) a bare public RV64I header with no reservations reaches the refusal, and a count above its enabled types fails before any identifier
+#[test]
+fn bare_rv64i_reaches_the_refusal() {
+    let mut fields = rows::fixture(Configuration::RV64I, 1)
+        .unwrap()
+        .fields()
+        .clone();
+    fields.commitment_backend = 3;
+    fields.parameter_set = 128;
+    let row = RegistrationDescriptor::from_fields_unchecked(fields);
+    let mut bytes = header(&row);
+    drop(bytes.drain(44..54));
+    bytes[43] = 0;
+    bytes.truncate(60);
+    bytes.resize(64, 0);
+    let refusal = with_context(&row, &Knobs::default(), |context| verify(&bytes, context));
+    assert_eq!(failure(refusal), format!("{:?}", EntryError::Unscheduled));
+    bytes[43] = 1;
+    let count = run(&bytes[..44], &row, &Knobs::default());
+    assert_eq!(failure(count), invalid(DomainError::Declarations));
+}
