@@ -67,7 +67,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages.Examples
 
 open Interactive Interaction OracleComp
-open Reduce.Cycles Hosted
+open Hosted
 open Sumcheck (sumcheckChallenges sumcheckTarget)
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
