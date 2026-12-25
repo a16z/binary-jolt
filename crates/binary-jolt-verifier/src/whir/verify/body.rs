@@ -509,11 +509,17 @@ impl Walk {
             hints,
             i,
         )?;
+        let coefficients = u32::try_from(level.c)
+            .ok()
+            .and_then(|c| 1usize.checked_shl(c))
+            .ok_or(WhirError::LengthOverflow {
+                part: WhirPart::Overflow,
+            })?;
         self.leaf_fold.folded_leaf_view(
             &self.lane_rounds,
             positions,
             hints.0,
-            level.c,
+            coefficients,
             self.domain,
             overflow,
         )
