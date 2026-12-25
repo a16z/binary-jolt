@@ -241,7 +241,7 @@ private theorem restoredEntry_oneBit {T : ℕ} (b : Fin T → Fin 256 → F128) 
     (hk : k = 1) (j : Fin T) :
     Tables.restoredEntry b col k 0 j = 1 + Tables.restoredEntry b col k 1 j := by
   subst hk
-  rw [Tables.restoredEntry, if_pos rfl, Tables.restoredEntry, if_neg one_ne_zero,
+  simp only [Tables.restoredEntry, ↓reduceIte, one_ne_zero,
     show Finset.Ico 1 (2 ^ 1) = {1} by decide, Finset.sum_singleton]
 
 /-- **The mirror product of a one-bit chunk**: with digit `0` restored as `E₀ = 1 + E₁`, the
@@ -253,17 +253,18 @@ theorem oneBit_mul_flip {k : ℕ} (hk : k = 1) (u : Fin k → F128) (E : ℕ →
       E 1 * (1 + E 1) + ∏ p, u p * (1 + u p) := by
   subst hk
   have two : (2 : F128) = 0 := CharTwo.two_eq_zero
-  have sum (f : Fin (2 ^ 1) → F128) : ∑ v, f v = f ⟨0, by decide⟩ + f ⟨1, by decide⟩ :=
+  have sum (f : Fin (2 ^ 1) → F128) :
+      ∑ v, f v = f ⟨0, Nat.two_pow_pos 1⟩ + f ⟨1, Nat.lt_succ_self 1⟩ :=
     Fin.sum_univ_two f
   have r₀ : ((⟨0, by decide⟩ : Fin (2 ^ 1)).rev : ℕ) = 1 := rfl
   have r₁ : ((⟨1, by decide⟩ : Fin (2 ^ 1)).rev : ℕ) = 0 := rfl
   have e₀ : eq u (bits (⟨0, by decide⟩ : Fin (2 ^ 1))) = 1 + u 0 := by
-    simp [eq, bits, Fin.prod_univ_one]
+    simp [eq, bits]
   have e₁ : eq u (bits (⟨1, by decide⟩ : Fin (2 ^ 1))) = u 0 := by
     have h : eq u (bits (⟨1, by decide⟩ : Fin (2 ^ 1))) = 1 + u 0 + 1 := by
-      simp [eq, bits, Fin.prod_univ_one]
+      simp [eq, bits]
     linear_combination h + two
-  simp only [sum, r₀, r₁, e₀, e₁, Fin.val_mk, Fin.prod_univ_one]
+  simp only [sum, r₀, r₁, e₀, e₁, Fin.prod_univ_one]
   rw [hE]
   linear_combination (2 * u 0 * E 1 + 2 * u 0 * E 1 * (E 1 + u 0) + 2 * u 0 ^ 2 * E 1 ^ 2) * two
 
