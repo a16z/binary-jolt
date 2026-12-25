@@ -12,8 +12,8 @@ protection weight `w = γ_p C̃(a_ram)`, the claims are true when three identiti
 the cycles `j ∈ {0,1}ᵗ` (`Memory.Value.inputLanguage`):
 
 * `RegistersVal = ∑_j ℓ(j) RdWa(a_reg, j) (1 + Store(j)) Inc(p, j)`;
-* `RamVal + ι = ∑_j ℓ(j) (RamRa(a_ram, j) Store(j) Inc(p, j) + ∑_P WA_P(a_ram, p, j))
-  + w eq(r₄, j) Store(j) Inc(p, j)`;
+* `RamVal + ι = ∑_j (ℓ(j) (RamRa(a_ram, j) Store(j) Inc(p, j) + ∑_P WA_P(a_ram, p, j))
+  + w eq(r₄, j) Store(j) Inc(p, j))`;
 * `RamFinal + ι = ∑_j (RamRa(a_ram, j) Store(j) Inc(p, j) + ∑_P WA_P(a_ram, p, j))`.
 
 The stage reduces them to claims at a fresh cycle point `r₅`: the sent values are
@@ -23,10 +23,24 @@ program: no continuation (so no register snapshots, and Rust's register coeffici
 `(1, 0)`), no private advice genesis in the RAM claims, and no pair writes (`rd_reflected`,
 `inc_hi`). Port write tables are kept; RV64I has none.
 
-The block `memoryValue` is the draw `ramCoefficients` of the RAM coefficients `(γ_v, γ_f)`
-followed by the batch `valueBatch` of two members, the registers and the RAM, over the `t` cycle
-rounds; `memoryValueStage` lists the verifier's steps and the error. If an identity fails, the
-member claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
+The block `memoryValue` is two stages in sequence:
+
+```
+protocol
+  input x
+  run drawn ← fun _ => (ramCoefficients config).script x
+  run e, oracles o ← fun _ => (valueBatch config).stage.script ⟨drawn.claims, drawn.value⟩
+  output e, oracles o
+```
+
+* The first `run` is the draw `ramCoefficients`: the verifier draws the RAM coefficients
+  `(γ_v, γ_f)`, and `drawn` holds them beside the claims `x` of `memory.read`.
+* The second `run` is the batch `valueBatch` of two members, the registers and the RAM, over the
+  `t` cycle rounds, on the claims and the coefficients (`γ 0 = γ_v`, `γ 1 = γ_f`).
+* The output `e` is the claims that the sent values are the openings at `(a_ram, p, r₅)`.
+
+`memoryValueStage` lists the verifier's steps and the error. If an identity fails, the member
+claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 
 ## Main definitions
 
@@ -55,9 +69,9 @@ distribution. Rust's register claim is `c_V RegistersVal + c_V RegistersInitial 
 `RegistersInitial = 0`, so it is `RegistersVal`. Each member's polynomial is the one of
 `Memory.Value` with no cycle fixed (`registerResidual`, `ramResidual`), moved to Mathlib
 polynomials. After the rounds Rust's events are `(Send, 4 + pair)`, `(Skip, 2)` and
-`(Send, writers)`: it sends `rdWa, store, inc, ramRa` and the `pair` pair-write values (`pair = 0`
-here), skips the RAM member's copies of `Store` and `Inc`, which put nothing on the transcript,
-and sends the port write values. Here the four values and the port write values are one
+`(Send, writers)`: it sends `rdWa, store, inc`, then the `pair` pair-write values (`pair = 0`
+here), then `ramRa`, skips the RAM member's copies of `Store` and `Inc`, which put nothing on the
+transcript, and sends the port write values. Here the four values and the port write values are one
 message.
 
 ## Interface with memory.read
@@ -75,9 +89,12 @@ its output claims will give `(input, d) ∈ Memory.Value.inputLanguage config`.
   494-498 and the pair writes at lines 391-395 and 427.
 * `crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs::draw_challenges`
   (lines 112-127): the register coefficients `(1, 0)` without a final register state.
-* `crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::from_upstream_with_evaluators`
-  (lines 119-237): the record from `memory.read`; `RegistersInitial` is zero without a
-  continuation (lines 133-139), and pair writes come with the GF families (line 155).
+* `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`:
+  the record from `memory.read`.
+* The boundary values and the pair writes:
+`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`
+  (lines 133-139: `RegistersInitial` is zero without a continuation; line 155: pair writes come
+  with the GF families).
 * `crates/binary-jolt-verifier/src/claims/val_evaluation.rs`: the register claim (lines
   152-159) and the RAM term (`output_expression`, lines 298-324).
 -/
@@ -130,10 +147,12 @@ def valueClaim (x : MemberData config) : ValueMember → F128
       x.γ 1 * (x.input.ramFinal + initialMemoryAt config x.input.aRam x.input.p)
 
 /-- **The polynomial of each member** in the `t` cycle variables, whose sum over `{0,1}ᵗ` its
-claim states. With `ℓ(j) = lt(j, r₄)`, the registers' is `ℓ(j) RdWa(a_reg, j) (1 + Store(j))
-Inc(p, j)` (`registerResidual`). The RAM's is `(γ_v ℓ(j) + γ_f) (RamRa(a_ram, j) Store(j) Inc(p, j)
-+ ∑_P WA_P(a_ram, p, j)) + γ_v w eq(r₄, j) Store(j) Inc(p, j)` with the protection weight
-`w = γ_p C̃(a_ram)` (`ramResidual`). -/
+claim states. Each factor below is the multilinear extension of its cycle table, so each
+polynomial has degree at most four in each variable. With `ℓ(j) = lt(j, r₄)`, the registers' is
+`ℓ(j) RdWa(a_reg, j) (1 + Store(j)) Inc(p, j)` (`registerResidual`, which writes the two products
+out). The RAM's is `(γ_v ℓ(j) + γ_f) (RamRa(a_ram, j) Store(j) Inc(p, j) + ∑_P WA_P(a_ram, p, j))
++ γ_v w eq(r₄, j) Store(j) Inc(p, j)` with the protection weight `w = γ_p C̃(a_ram)`
+(`ramResidual`, which groups it as the RAM product, the protection term and the port sum). -/
 def valuePolynomial (x : MemberData config) (d : config.Oracle.Data) :
     ValueMember → MvPolynomial (Fin config.logT) F128
   | .registers => CPoly.polyRingEquiv (registerResidual config d x (noCyclesFixed config))
@@ -203,7 +222,8 @@ def ramCoefficients :
 (`outputLanguage`). With `ι = M̃₀(a_ram, p)`, `ℓ = lt(r₅, r₄)` and `w = γ_p C̃(a_ram)`:
 
 1. The verifier draws the RAM coefficients `(γ_v, γ_f)` (`ramCoefficients`).
-2. It draws the batching coefficients `(β_reg, β_ram)`.
+2. It draws the batching coefficients `(β_reg, β_ram)`, written `β .registers` and `β .ram` in
+   `eval_memoryValue`.
 3. The `t` rounds of degree four run from the combined claim
    `β_reg RegistersVal + β_ram (γ_v (RamVal + ι) + γ_f (RamFinal + ι))`. In each the prover sends
    a round polynomial `gᵢ` and the verifier checks `gᵢ(0) + gᵢ(1) = targetᵢ` and draws `rᵢ`; the
