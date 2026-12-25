@@ -4,6 +4,7 @@
 //! cells follow the stage sends and intermediate slots (`Cells`).
 
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
+use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::sumcheck::round;
 use binary_jolt_verifier::transcript::SessionTranscript;
 use binary_jolt_verifier::{ClearDomain, WireFormat};
@@ -12,7 +13,8 @@ use binary_jolt_zk_common::rows::{affine_batch, combine, ObligationId, RowError}
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use thiserror::Error;
 
-use crate::rows::Recorded;
+use crate::rows::{Recorded, Resolved};
+use crate::tag::{absorb_send, absorb_tag};
 
 /// Draws of each covered coordinate before the sampler gives up.
 pub const COVER_ATTEMPTS: usize = 4;
@@ -28,6 +30,8 @@ pub struct ResidualProof {
     pub rounds: Vec<[F128; DEGREE]>,
     /// `(a, b, c)`.
     pub endpoint: [F128; 3],
+    /// One nonce for each positive grinding site, in event order.
+    pub nonces: Vec<u64>,
 }
 
 /// An equation of the residual suffix of the opening list, in list order.
@@ -62,18 +66,12 @@ pub enum ResidualError {
     Width { expected: usize, got: usize },
     #[error("no draw of covered coordinate {0} fell outside {{0, 1}}")]
     Exhausted(usize),
+    #[error("the grind before the {0:?} draw fails")]
+    Grind(Site),
+    #[error("the residual carries {got} nonces where its sites need {expected}")]
+    Nonces { expected: usize, got: usize },
     #[error(transparent)]
     Transcript(#[from] BinaryJoltVerifierError),
-}
-
-/// The draws after the intermediate block: `ρ`, then `τ` over `rows` rows.
-pub fn batch_draws<T: SessionTranscript>(
-    transcript: &mut T,
-    rows: usize,
-) -> Result<(F128, Vec<F128>), ResidualError> {
-    let rho = draw(transcript)?;
-    let tau = (0..row_variables(rows)).map(|_| draw(transcript));
-    Ok((rho, tau.collect::<Result<_, _>>()?))
 }
 
 /// The challenge of residual round `round`, outside `{0, 1}` for the two
@@ -114,12 +112,165 @@ pub fn cover(x: F128) -> F128 {
     x * x + x
 }
 
+/// A grinding site of the residual, in event order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Site {
+    Rho,
+    Tau,
+    Epsilon,
+    Round(usize),
+}
+
+/// The residual's difficulties, which the admitted zero-knowledge schedule
+/// supplies. Every round message has degree `d`, so one difficulty serves
+/// every round.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Grinds {
+    pub rho: Option<GrindBits>,
+    pub tau: Option<GrindBits>,
+    pub epsilon: Option<GrindBits>,
+    pub round: Option<GrindBits>,
+}
+
+/// One side of the residual: the prover computes and sends each vector, and
+/// the verifier reads it from the proof. [`bind`] frames and absorbs what the
+/// side returns.
+pub trait Side<T> {
+    fn intermediates(&mut self) -> Result<Vec<F128>, ResidualError>;
+    fn mask_sum(&mut self, resolved: &Resolved, tau: &[F128]) -> Result<F128, ResidualError>;
+    fn round(
+        &mut self,
+        round: usize,
+        epsilon: F128,
+        alpha: &[F128],
+    ) -> Result<[F128; DEGREE], ResidualError>;
+    fn challenge(&mut self, round: usize, challenge: F128);
+    fn endpoint(&mut self) -> Result<[F128; 3], ResidualError>;
+    /// The nonce of a positive site, at the transcript state before it.
+    fn nonce(&mut self, transcript: &T, bits: GrindBits) -> Result<Option<u64>, ResidualError>;
+}
+
+/// The bound residual: its proof, the resolved relation and every draw.
+pub struct Bound {
+    pub proof: ResidualProof,
+    pub resolved: Resolved,
+    pub rho: F128,
+    pub tau: Vec<F128>,
+    pub epsilon: F128,
+    pub alpha: Vec<F128>,
+}
+
+/// The one event order of the residual, for the prover and the verifier.
+/// A block tag comes before the sends at its site, and a grind before the
+/// draw that follows it.
+pub fn bind<T: SessionTranscript, S: Side<T>>(
+    recorded: &Recorded,
+    grinds: &Grinds,
+    side: &mut S,
+    transcript: &mut T,
+) -> Result<Bound, ResidualError> {
+    let mut nonces = Vec::new();
+    let mut grind = |site, bits: Option<GrindBits>, side: &mut S, transcript: &mut T| {
+        let Some(bits) = bits else {
+            return Ok(());
+        };
+        let nonce = side.nonce(transcript, bits)?;
+        transcript
+            .check_public_grind(bits.get().into(), nonce)
+            .map_err(|_| ResidualError::Grind(site))?;
+        nonces.extend(nonce);
+        Ok::<_, ResidualError>(())
+    };
+    absorb_tag(transcript, "intermediates");
+    let intermediates = side.intermediates()?;
+    absorb_send(transcript, &intermediates);
+    let resolved = recorded.resolve(&intermediates)?;
+    grind(Site::Rho, grinds.rho, side, transcript)?;
+    let rho = draw(transcript)?;
+    let rows = row_variables(resolved.relation.products.len());
+    if rows > 0 {
+        grind(Site::Tau, grinds.tau, side, transcript)?;
+    }
+    let tau = (0..rows)
+        .map(|_| draw(transcript))
+        .collect::<Result<Vec<_>, _>>()?;
+    absorb_tag(transcript, "binary-residual");
+    let mask_sum = side.mask_sum(&resolved, &tau)?;
+    absorb_send(transcript, &[mask_sum]);
+    grind(Site::Epsilon, grinds.epsilon, side, transcript)?;
+    let epsilon = draw(transcript)?;
+    let k = recorded.cells().k;
+    let (mut alpha, mut rounds) = (Vec::with_capacity(k), Vec::with_capacity(k));
+    for round in 0..k {
+        let message = side.round(round, epsilon, &alpha)?;
+        absorb_send(transcript, &message);
+        grind(Site::Round(round), grinds.round, side, transcript)?;
+        let challenge = round_challenge(transcript, round)?;
+        side.challenge(round, challenge);
+        alpha.push(challenge);
+        rounds.push(message);
+    }
+    let endpoint = side.endpoint()?;
+    absorb_send(transcript, &endpoint);
+    Ok(Bound {
+        proof: ResidualProof {
+            intermediates,
+            mask_sum,
+            rounds,
+            endpoint,
+            nonces,
+        },
+        resolved,
+        rho,
+        tau,
+        epsilon,
+        alpha,
+    })
+}
+
+struct Reader<'a> {
+    proof: &'a ResidualProof,
+    nonces: usize,
+}
+
+impl<T> Side<T> for Reader<'_> {
+    fn intermediates(&mut self) -> Result<Vec<F128>, ResidualError> {
+        Ok(self.proof.intermediates.clone())
+    }
+    fn mask_sum(&mut self, _: &Resolved, _: &[F128]) -> Result<F128, ResidualError> {
+        Ok(self.proof.mask_sum)
+    }
+    fn round(
+        &mut self,
+        round: usize,
+        _: F128,
+        _: &[F128],
+    ) -> Result<[F128; DEGREE], ResidualError> {
+        let got = self.proof.rounds.len();
+        let expected = round + 1;
+        self.proof
+            .rounds
+            .get(round)
+            .copied()
+            .ok_or(ResidualError::Rounds { expected, got })
+    }
+    fn challenge(&mut self, _: usize, _: F128) {}
+    fn endpoint(&mut self) -> Result<[F128; 3], ResidualError> {
+        Ok(self.proof.endpoint)
+    }
+    fn nonce(&mut self, _: &T, _: GrindBits) -> Result<Option<u64>, ResidualError> {
+        self.nonces += 1;
+        Ok(self.proof.nonces.get(self.nonces - 1).copied())
+    }
+}
+
 /// Binds the residual's sends and returns the equations that the opening
 /// must prove. It accepts nothing by itself, and it checks the slot and round
 /// counts before it binds anything.
 pub fn verify<T: SessionTranscript>(
     recorded: &Recorded,
     proof: &ResidualProof,
+    grinds: &Grinds,
     transcript: &mut T,
 ) -> Result<Opening, ResidualError> {
     recorded.check_slots(&proof.intermediates)?;
@@ -130,26 +281,33 @@ pub fn verify<T: SessionTranscript>(
             got: proof.rounds.len(),
         });
     }
-    let resolved = recorded.resolve(&proof.intermediates)?;
+    let mut reader = Reader { proof, nonces: 0 };
+    let bound = bind(recorded, grinds, &mut reader, transcript)?;
+    if bound.proof.nonces.len() != proof.nonces.len() {
+        return Err(ResidualError::Nonces {
+            expected: bound.proof.nonces.len(),
+            got: proof.nonces.len(),
+        });
+    }
+    let Bound {
+        resolved,
+        rho,
+        tau,
+        epsilon,
+        alpha,
+        ..
+    } = bound;
     let relation = &resolved.relation;
-    transcript.append_values(&proof.intermediates);
-    let (rho, tau) = batch_draws(transcript, relation.products.len())?;
     let zero = AffineRow::constant(F128::default());
     let tables = Tables::new(&relation.products, &tau, zero, |row| {
         Ok::<_, RowError>(row.clone())
     })?;
-    transcript.append_values(&[proof.mask_sum]);
-    let epsilon = draw(transcript)?;
-    let (mut claim, mut alpha) = (proof.mask_sum, Vec::with_capacity(cells.k));
-    for (index, message) in proof.rounds.iter().enumerate() {
-        transcript.append_values(message);
-        let challenge = round_challenge(transcript, index)?;
+    let mut claim = proof.mask_sum;
+    for (message, &challenge) in proof.rounds.iter().zip(&alpha) {
         let format = WireFormat::Compressed;
         claim = round::evaluate(&ClearDomain, format, message, &claim, challenge)
             .ok_or(RowError::Overflow)?;
-        alpha.push(challenge);
     }
-    transcript.append_values(&proof.endpoint);
 
     let [a, b, c] = proof.endpoint;
     let at = eq_table(&alpha);

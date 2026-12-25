@@ -1,13 +1,15 @@
 //! The prover of the residual zero-check: the intermediate block, the mask
 //! sum, the rounds of the sum-check on `U + εG` and the endpoint, in the
-//! order that `binary_jolt_zk_verifier::residual::verify` binds them.
+//! order of `binary_jolt_zk_verifier::residual::bind`.
 
-use binary_jolt_verifier::transcript::SessionTranscript;
+use binary_jolt_verifier::error::BinaryJoltVerifierError;
+use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_zk_common::residual::{mask_term, Cells, Tables, DEGREE};
 use binary_jolt_zk_common::rows::{Counter, RowError};
 use binary_jolt_zk_common::{AffineRow, Encoding, EventId, Message, PadIndex, Sends, F128};
-use binary_jolt_zk_verifier::residual::{batch_draws, cover, draw, round_challenge};
-use binary_jolt_zk_verifier::rows::{Plan, Recorded};
+use binary_jolt_zk_verifier::residual::{bind, cover, Grinds, Side};
+use binary_jolt_zk_verifier::rows::{Plan, Recorded, Resolved};
 use binary_jolt_zk_verifier::{ResidualError, ResidualProof};
 
 use crate::seed::{Session, StreamError};
@@ -59,17 +61,17 @@ pub fn intermediates(recorded: &Recorded, pads: &[F128]) -> Result<Vec<F128>, Re
     Ok(block)
 }
 
-/// Sends, binds and returns the residual's fields. `cells` comes from
-/// [`cells`]. The fields are already hidden, so `sends` adds no pad, and the
-/// proof carries what it returns. An empty intermediate block sends nothing.
-pub fn prove<T: SessionTranscript, S: Sends<F128>>(
+/// Sends, binds and returns the residual's fields, grinding at each positive
+/// site of `grinds`. `cells` comes from [`cells`]. The fields are already
+/// hidden, so `sends` adds no pad, and the proof carries what it returns.
+pub fn prove<T: PreparedTranscript, S: Sends<F128>>(
     recorded: &Recorded,
     pads: &[F128],
     cells: &[F128],
+    grinds: &Grinds,
     transcript: &mut T,
     sends: &mut S,
 ) -> Result<ResidualProof, ResidualError> {
-    let k = recorded.cells().k;
     let planned = recorded.cells().count();
     let Some((masks, &[xi_a, xi_b, pi_c])) = cells.split_last_chunk::<3>() else {
         return Err(cell_count(planned, cells.len()));
@@ -77,70 +79,43 @@ pub fn prove<T: SessionTranscript, S: Sends<F128>>(
     if cells.len() != planned {
         return Err(cell_count(planned, cells.len()));
     }
-    let mut send = Sender { sends, transcript };
-    let intermediates = match intermediates(recorded, pads)? {
-        block if block.is_empty() => block,
-        block => send.fields("intermediates", Message::Input, 0, &block),
+    let mut prover = Prover {
+        recorded,
+        pads,
+        masks,
+        covers: [xi_a, xi_b],
+        pi_c,
+        tables: None,
+        sends,
     };
-    let resolved = recorded.resolve(&intermediates)?;
-    let products = &resolved.relation.products;
-    let (_, tau) = batch_draws(send.transcript, products.len())?;
-    let mut tables = Tables::new(products, &tau, ZERO, |row| value(row, pads, &[]))?;
-    let mask = |prefix: &[F128]| {
-        let mut sum = [ZERO; DEGREE + 1];
-        for (index, &sigma) in masks.iter().enumerate() {
-            let term = mask_term(index / DEGREE, index % DEGREE, k, prefix);
-            for (slot, coefficient) in sum.iter_mut().zip(term) {
-                *slot += sigma * coefficient;
-            }
-        }
-        sum
-    };
-    let [mask_sum] = send.array(Message::Input, 0, [mask(&[]).iter().skip(1).copied().sum()])?;
-    let epsilon = draw(send.transcript)?;
-    let (mut alpha, mut rounds) = (Vec::with_capacity(k), Vec::with_capacity(k));
-    for round in 0..k {
-        let mut poly = mask(&alpha);
-        let residual = round_poly(&tables, round, [xi_a, xi_b]);
-        for (slot, coefficient) in poly.iter_mut().zip(residual) {
-            *slot += epsilon * coefficient;
-        }
-        let [c0, _, c2, c3, c4] = poly;
-        rounds.push(send.array(Message::Round, round, [c0, c2, c3, c4])?);
-        let challenge = round_challenge(send.transcript, round)?;
-        for table in [&mut tables.w, &mut tables.a, &mut tables.b, &mut tables.c] {
-            fold(table, challenge);
-        }
-        let covered = match round {
-            0 => Some((&mut tables.a, xi_a)),
-            1 => Some((&mut tables.b, xi_b)),
-            _ => None,
-        };
-        if let Some((table, xi)) = covered {
-            for entry in table.iter_mut() {
-                *entry += xi * cover(challenge);
-            }
-        }
-        alpha.push(challenge);
-    }
-    let first = |table: &[F128]| table.first().copied().unwrap_or_default();
-    let endpoint = [first(&tables.a), first(&tables.b), first(&tables.c) + pi_c];
-    Ok(ResidualProof {
-        intermediates,
-        mask_sum,
-        rounds,
-        endpoint: send.array(Message::Output, 0, endpoint)?,
-    })
+    Ok(bind(recorded, grinds, &mut prover, transcript)?.proof)
 }
 
-struct Sender<'a, T, S> {
+struct Prover<'a, S> {
+    recorded: &'a Recorded,
+    pads: &'a [F128],
+    masks: &'a [F128],
+    covers: [F128; 2],
+    pi_c: F128,
+    tables: Option<Tables<F128>>,
     sends: &'a mut S,
-    transcript: &'a mut T,
 }
 
-impl<T: SessionTranscript, S: Sends<F128>> Sender<'_, T, S> {
-    /// Writes and binds the sink's copy of `fields` and returns that copy.
-    fn fields(
+impl<S: Sends<F128>> Prover<'_, S> {
+    /// The sink's copy of `fields`.
+    fn send<const N: usize>(
+        &mut self,
+        message: Message,
+        occurrence: usize,
+        fields: [F128; N],
+    ) -> Result<[F128; N], ResidualError> {
+        let sent = self.sent("binary-residual", message, occurrence, &fields);
+        let got = sent.len();
+        sent.try_into()
+            .map_err(|_| ResidualError::Width { expected: N, got })
+    }
+
+    fn sent(
         &mut self,
         stage: &str,
         message: Message,
@@ -155,21 +130,100 @@ impl<T: SessionTranscript, S: Sends<F128>> Sender<'_, T, S> {
             encoding: Encoding::Vector,
             width: fields.len(),
         };
-        let sent = self.sends.send(&event, fields).into_owned();
-        self.transcript.append_values(&sent);
-        sent
+        self.sends.send(&event, fields).into_owned()
     }
 
-    fn array<const N: usize>(
+    /// The mask polynomial of the next round after the challenges `prefix`.
+    fn mask(&self, prefix: &[F128]) -> [F128; DEGREE + 1] {
+        let k = self.recorded.cells().k;
+        let mut sum = [ZERO; DEGREE + 1];
+        for (index, &sigma) in self.masks.iter().enumerate() {
+            let term = mask_term(index / DEGREE, index % DEGREE, k, prefix);
+            for (slot, coefficient) in sum.iter_mut().zip(term) {
+                *slot += sigma * coefficient;
+            }
+        }
+        sum
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "bind asks for the mask sum, which builds the tables, before any round"
+    )]
+    fn tables(&mut self) -> &mut Tables<F128> {
+        self.tables
+            .as_mut()
+            .expect("the mask sum builds the tables")
+    }
+}
+
+impl<T: PreparedTranscript, S: Sends<F128>> Side<T> for Prover<'_, S> {
+    fn intermediates(&mut self) -> Result<Vec<F128>, ResidualError> {
+        let block = intermediates(self.recorded, self.pads)?;
+        if block.is_empty() {
+            return Ok(block);
+        }
+        Ok(self.sent("intermediates", Message::Input, 0, &block))
+    }
+
+    fn mask_sum(&mut self, resolved: &Resolved, tau: &[F128]) -> Result<F128, ResidualError> {
+        let products = &resolved.relation.products;
+        let pads = self.pads;
+        self.tables = Some(Tables::new(products, tau, ZERO, |row| {
+            value(row, pads, &[])
+        })?);
+        let sum = self.mask(&[]).iter().skip(1).copied().sum();
+        let [sum] = self.send(Message::Input, 0, [sum])?;
+        Ok(sum)
+    }
+
+    fn round(
         &mut self,
-        message: Message,
-        occurrence: usize,
-        fields: [F128; N],
-    ) -> Result<[F128; N], ResidualError> {
-        let sent = self.fields("binary-residual", message, occurrence, &fields);
-        let got = sent.len();
-        sent.try_into()
-            .map_err(|_| ResidualError::Width { expected: N, got })
+        round: usize,
+        epsilon: F128,
+        alpha: &[F128],
+    ) -> Result<[F128; DEGREE], ResidualError> {
+        let mut poly = self.mask(alpha);
+        let covers = self.covers;
+        let residual = round_poly(self.tables(), round, covers);
+        for (slot, coefficient) in poly.iter_mut().zip(residual) {
+            *slot += epsilon * coefficient;
+        }
+        let [c0, _, c2, c3, c4] = poly;
+        self.send(Message::Round, round, [c0, c2, c3, c4])
+    }
+
+    fn challenge(&mut self, round: usize, challenge: F128) {
+        let [xi_a, xi_b] = self.covers;
+        let tables = self.tables();
+        for table in [&mut tables.w, &mut tables.a, &mut tables.b, &mut tables.c] {
+            fold(table, challenge);
+        }
+        let covered = match round {
+            0 => Some((&mut tables.a, xi_a)),
+            1 => Some((&mut tables.b, xi_b)),
+            _ => None,
+        };
+        if let Some((table, xi)) = covered {
+            for entry in table.iter_mut() {
+                *entry += xi * cover(challenge);
+            }
+        }
+    }
+
+    fn endpoint(&mut self) -> Result<[F128; 3], ResidualError> {
+        let pi_c = self.pi_c;
+        let tables = self.tables();
+        let first = |table: &[F128]| table.first().copied().unwrap_or_default();
+        let endpoint = [first(&tables.a), first(&tables.b), first(&tables.c) + pi_c];
+        self.send(Message::Output, 0, endpoint)
+    }
+
+    fn nonce(&mut self, transcript: &T, bits: GrindBits) -> Result<Option<u64>, ResidualError> {
+        let search = transcript
+            .prepare_pow()
+            .and_then(|pow| pow.search(bits.get().into()));
+        Ok(search.map_err(BinaryJoltVerifierError::from)?)
     }
 }
 
