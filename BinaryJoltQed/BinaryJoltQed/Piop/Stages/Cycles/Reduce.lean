@@ -38,9 +38,11 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   20-24). For a RAM chunk of `readRamChunks`, `u_c` is a slice of `a_ram` and the identity is
   the claim `RamMirrorPending` that `memory.read` leaves when `Bits₀` is the committed bit table
   (`ramMirror_iff_pending`). For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the
-  address rounds of `memory.bytecode`, and for a `Pos` chunk a position slot of `x_s`, drawn by
-  `router.slots`. No stage of `Piop/Stages/` models those two stages yet, so no modelled stage
-  leaves the identities of the bytecode and `Pos` chunks: that is a known gap.
+  address rounds of `memory.bytecode`, and the identity is the claim `BytecodeMirrorPending`
+  that `memory.bytecode` leaves (`bytecodeMirror_iff_pending`, `Memory/BytecodeCycles.lean`).
+  For a `Pos` chunk `u_c` is a position slot of `x_s`, drawn by `router.slots`. No stage of
+  `Piop/Stages/` models `router.slots` yet, so no modelled stage leaves the identities of the
+  `Pos` chunks: that is a known gap.
 
 The block `cycleReduction` is two stages in sequence:
 

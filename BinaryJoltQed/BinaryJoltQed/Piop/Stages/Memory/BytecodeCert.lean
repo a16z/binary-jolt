@@ -17,8 +17,8 @@ point `a` each extension is its table read there, and grouping the terms by cycl
 the value into `∑_e h_e(a) R̃_e(a)` plus the membership term `γ_κ eq(f, a) ∑_y col_y(a)`, the
 batch term at the true address claim.
 
-The draw is affine in `γ`: the claim after the draw is `∑_t γ_t (c_t − trueValue t) = 0`, which
-from a false input claim holds with probability at most `1 / |F|` (`prob_affine_zero`).
+The draw is affine in `γ`: the claim after the draw is `∑_t γ_t (c_t − termTrueValue t) = 0`,
+which from a false input claim holds with probability at most `1 / |F|` (`prob_affine_zero`).
 
 ## Main statements
 
@@ -55,12 +55,12 @@ private theorem cube_C_mul {n : ℕ} (a : F128) (p : MvPolynomial (Fin n) F128) 
   simp only [Hosted.cubeSum, map_mul, MvPolynomial.eval_C, Finset.mul_sum]
 
 /-- **The polynomial of the batch sums over the rows to the combined true values**
-`∑_t γ_t trueValue t`. -/
+`∑_t γ_t termTrueValue t`. -/
 theorem cubeSum_bytecodeSummand (x : BytecodeInput admitted) (γ : BytecodeTerm → F128)
     (bits : BitTable admitted) :
-    Hosted.cubeSum (bytecodeSummand x γ bits) = ∑ t, γ t * trueValue x bits t := by
+    Hosted.cubeSum (bytecodeSummand x γ bits) = ∑ t, γ t * termTrueValue x bits t := by
   simp only [bytecodeSummand, cube_sum, cube_C_mul, cubeSum_onePartProd, List.map_cons,
-    List.map_nil, List.prod_cons, List.prod_nil, mul_one, trueValue]
+    List.map_nil, List.prod_cons, List.prod_nil, mul_one, termTrueValue]
 
 /-- Only the membership term has no cycle-weight group. -/
 private theorem group_eq_none {t : BytecodeTerm} : t.group = none ↔ t = .kappa := by
@@ -78,35 +78,31 @@ private theorem mleAt_eqFinal (a : Fin admitted.logKBytecode → F128) :
 `∑_e h_e R̃_e(a)`, plus the membership term when `t = κ`. -/
 private theorem term_split (x : BytecodeInput admitted) (γ : BytecodeTerm → F128)
     (a : Fin admitted.logKBytecode → F128) (bits : BitTable admitted) (t : BytecodeTerm) :
-    γ t * (mleAt a (termRow x t) * mleAt a (termWeight x bits t)) =
-      (∑ e, if t.group = some e then γ t * mleAt a (termRow x t) * mleAt a (readTable x bits e)
-        else 0) +
-      if t = .kappa then γ .kappa * eqFinalAt a * ∑ y : Fin Batches.variantLanes,
-        mleAt a fun k => Tables.ofBool (packedSheet admitted.lowestAddress.toBitVec admitted.pub k
-          (Fin.castLE (by decide) y)) else 0 := by
+    γ t * (mleAt a (termRow x t) * mleAt a (termTable x bits t)) =
+      (∑ e, if t.group = some e then
+          γ t * mleAt a (termRow x t) * mleAt a (bytecodeReadTable x bits e) else 0) +
+      if t = .kappa then γ .kappa * eqFinalAt a * variantColumnSum a else 0 := by
   cases h : t.group with
   | some e =>
     have ne : t ≠ .kappa := fun eq => by rw [eq] at h; exact nomatch h
-    simp only [termWeight, h, Option.some.injEq, Finset.sum_ite_eq, Finset.mem_univ, ite_true,
+    simp only [termTable, h, Option.some.injEq, Finset.sum_ite_eq, Finset.mem_univ, ite_true,
       ne, ite_false, add_zero, mul_assoc]
   | none =>
     obtain rfl := group_eq_none.mp h
-    simp only [h, reduceCtorEq, ite_false, Finset.sum_const_zero, ite_true, zero_add, termWeight,
+    simp only [h, reduceCtorEq, ite_false, Finset.sum_const_zero, ite_true, zero_add, termTable,
       termRow, mleAt_eqFinal, mul_assoc]
     exact congrArg (fun s => γ .kappa * (eqFinalAt a * s)) (mleAt_sum a _)
 
-/-- The honest address claim gives the member its value at the batch point as its term. -/
+/-- The true address claim gives the member its value at the batch point as its term. -/
 private theorem term_honest (x : WithValue (BytecodeInput admitted) (BytecodeTerm → F128))
     (a : Fin admitted.logKBytecode → F128) (bits : BitTable admitted) :
     eval a (bytecodeSummand x.claims x.value bits) =
-      honestAddressClaim x.claims x.value a bits + x.value .kappa * eqFinalAt a *
-        ∑ y : Fin Batches.variantLanes, mleAt a fun k => Tables.ofBool
-          (packedSheet admitted.lowestAddress.toBitVec admitted.pub k (Fin.castLE (by decide) y))
-    := by
+      trueAddressClaim x.claims x.value a bits + x.value .kappa * eqFinalAt a *
+        variantColumnSum a := by
   simp only [bytecodeSummand, map_sum, map_mul, MvPolynomial.eval_C, eval_onePartProd,
     List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
     term_split x.claims x.value a bits, Finset.sum_add_distrib, Finset.sum_ite_eq',
-    Finset.mem_univ, ite_true, honestAddressClaim, bytecodeFold, Finset.sum_mul, ite_mul, zero_mul]
+    Finset.mem_univ, ite_true, trueAddressClaim, bytecodeFold, Finset.sum_mul, ite_mul, zero_mul]
   exact congrArg (· + _) Finset.sum_comm
 
 variable (admitted) {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
@@ -122,14 +118,14 @@ theorem bytecodeBatch_memberFacts : (bytecodeBatch admitted bitsOf).MemberFacts 
     (fun x d r _ => (term_honest x r (bitsOf d)).symm)
 
 /-- One false input claim makes the claim after the draw true with probability at most
-`1 / |F|`: the gap `∑_t γ_t (c_t − trueValue t)` is affine in `γ`, and `γ = 1_t` shows it is not
-identically zero. -/
+`1 / |F|`: the gap `∑_t γ_t (c_t − termTrueValue t)` is affine in `γ`, and `γ = 1_t` shows it
+is not identically zero. -/
 private theorem bytecodeDraw_bound (x : BytecodeInput admitted) (bits : BitTable admitted)
     (bad : ¬ BytecodeInputHolds x bits) :
     Pr{let γ ← $ᵗ (BytecodeTerm → F128)}[BytecodeSumHolds ⟨x, γ⟩ bits] ≤
       (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
-  let gap := fun γ : BytecodeTerm → F128 => ∑ t, γ t * (claimedValue x t - trueValue x bits t)
-  have single (t) : gap (Pi.single t 1) = claimedValue x t - trueValue x bits t := by
+  let gap := fun γ : BytecodeTerm → F128 => ∑ t, γ t * (claimedValue x t - termTrueValue x bits t)
+  have single (t) : gap (Pi.single t 1) = claimedValue x t - termTrueValue x bits t := by
     simp only [gap, Pi.single_apply, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq',
       Finset.mem_univ, ite_true]
   refine (prEvent_mono _ _ _ fun γ (h : BytecodeSumHolds ⟨x, γ⟩ bits) => (?_ : gap γ = 0)).trans

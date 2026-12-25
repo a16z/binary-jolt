@@ -7,27 +7,28 @@ import BinaryJoltQed.Verifier.Stages.Reduce.Chunks
 /-!
 # The mirror residuals of a chunk in the rounds of a batch
 
-A RAM address is committed in chunks: at each cycle `j`, RAM chunk `c` of `k_c` bits holds the
-vector `e_c[j]` of its `2^{k_c}` digit indicators, and the verifier must know that it is one-hot.
-The one-hot mirror identity says so with one polynomial: `e` is one-hot exactly when its multilinear
-extension `A` satisfies `A(u) A(1 + u) = target(u)` in the digit variables `u`, where
-`target(u) = ∏_h u_h (1 + u_h)` (`OneHotMirror.target`). The batched residual
+An address, of RAM or of the bytecode, is committed in chunks: at each cycle `j`, chunk `c` of
+`k_c` bits holds the vector `e_c[j]` of its `2^{k_c}` digit indicators, and the verifier must
+know that it is one-hot. The one-hot mirror identity says so with one polynomial: `e` is one-hot
+exactly when its multilinear extension `A` satisfies `A(u) A(1 + u) = target(u)` in the digit
+variables `u`, where `target(u) = ∏_h u_h (1 + u_h)` (`OneHotMirror.target`). The batched residual
 `OneHotMirror.batchedResidual` combines these identities over the cycles with the equality kernel,
 so all cycles of chunk `c` are one-hot exactly when it is the zero polynomial. It is multilinear in
 the cycle variables and has degree at most two in each digit variable. A one-bit chunk needs no
-test: its indicator vector `(1 + b, b)` is one-hot for every committed bit `b`. The claim covers
-exactly the other RAM chunks (`readRamChunks`), which Rust tests.
+test: its indicator vector `(1 + b, b)` is one-hot for every committed bit `b`. Of the
+bytecode, RAM and `Pos` chunks, Rust tests exactly those wider than one bit.
 
-After `router.cycles` draws the cycle point `r₃`, the claim is that the residual with its cycle
-variables set to `r₃` is the zero polynomial in the digit variables (`RamMirrorRestricted`). The
-claim is an identity, not a sum, so it needs no Sum-check of its own: the address rounds of
+For the RAM chunks wider than one bit (`readRamChunks`), after `router.cycles` draws the cycle
+point `r₃`, the claim is that the residual with its cycle variables set to `r₃` is the zero
+polynomial in the digit variables (`RamMirrorRestricted`). The claim is an identity, not a sum,
+so it needs no Sum-check of its own: the address rounds of
 `memory.read` draw a fresh challenge for every address coordinate, and the digits of RAM chunk `c`
 are the address coordinates from `o_c` on, where `o_c` is the offset of `c` in `a_ram`: the total
 width of the RAM chunks before `c` (bytecode chunks do not count). Renamed along those rounds, the
 residual is a polynomial in the batch's variables of degree at most two in each, so a nonzero one
-becomes zero at a round challenge with probability at most `2 / |F|`, within the `3 / |F|` that each
-round already charges. The output claim is that the residual vanishes at `r₃` and the chunk's slice
-`a_c` of the address point `a_ram` (`RamMirrorPending`).
+becomes zero at a round challenge with probability at most `2 / |F|`, within the `3 / |F|` that
+each round of `memory.read` already charges. The output claim is that the residual vanishes at
+`r₃` and the chunk's slice `a_c` of the address point `a_ram` (`RamMirrorPending`).
 
 Rust tests the identity in `reduce.cycles`: its member `ChunkMirror` sums
 `eq(r₃, j) Chunk_c(a_c, j) Chunk_c(1 + a_c, j)` over the cycles `j`, with a coefficient `μ_c` for
@@ -35,10 +36,22 @@ each tested chunk, against `∑_c μ_c ∏_h a_{c,h} (1 + a_{c,h})`. Its claim f
 pending claim. Here the stage `reduce.cycles` consumes it as the field `mirror` of
 `CycleInputClaims` (`Stages/Cycles/Reduce.lean`).
 
+This file covers the RAM and bytecode chunks only. Rust also tests the `Pos` chunks wider than
+one bit, at slots of the slot point `x` that `router.slots` draws (`ChunkMirror::new_shared`,
+lines 74-76). No modelled stage leaves their identities, because `router.slots` is not modelled:
+that is a known gap (`Stages/Cycles/Reduce.lean`).
+
 The same argument holds for any chunk whose digits a batch binds in distinct rounds: the
 generic `chunkMirrorPoly` takes the chunk and an injective map from its digits to the rounds,
-and the RAM chunks of `memory.read` are one instance (`readMirrorPoly`); the bytecode chunks of
-`memory.bytecode` are another (`Memory/Bytecode.lean`).
+and the RAM chunks of `memory.read` are one instance (`readMirrorPoly`). The bytecode chunks
+wider than one bit (`bytecodeMirrorChunks`) are another: the `b` address rounds of
+`memory.bytecode` bind their digits, digit `h` of bytecode chunk `c` at round `o_c + h` where
+`o_c` is the total width of the bytecode chunks before `c` (`bytecodeMirrorRound`). The renamed
+residual has degree at most two in each round, so a nonzero one becomes zero at a round
+challenge with probability at most `2 / |F|`, within the `2 / |F|` that each bytecode address
+round already charges. The claim goes from `BytecodeMirrorRestricted` at `r₃` to
+`BytecodeMirrorPending` at `r₃` and `a_bc` (`Memory/Bytecode.lean`), which `reduce.cycles`
+consumes through `bytecodeMirror_iff_pending` (`Memory/BytecodeCycles.lean`).
 
 ## Main definitions
 
@@ -71,6 +84,9 @@ and the RAM chunks of `memory.read` are one instance (`readMirrorPoly`); the byt
 * `eval_readMirrorPoly`, `readMirrorPoly_eval_eq_zero_iff`: the value at the batch point is the
   residual at `r₃` and the chunk's slice of `a_ram`, so the polynomials vanish there exactly when
   `RamMirrorPending` holds.
+* `readMirrorRound_injective`: distinct digits of a RAM chunk lie in distinct rounds.
+* `bytecode_digit_lt`, `bytecodeMirrorRound_injective`: the digits of a bytecode chunk lie below
+  `b`, in distinct rounds.
 * `bytecodeMirrorPoly_eq_zero_iff`, `degreeOf_bytecodeMirrorPoly_le`,
   `bytecodeMirrorPoly_eval_eq_zero_iff`: the bytecode analogues.
 
@@ -80,10 +96,12 @@ and the RAM chunks of `memory.read` are one instance (`readMirrorPoly`); the byt
   that need a mirror test (`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror`,
   lines 34-36), with their offsets.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`: the test;
-  `ChunkMirror::new_shared` (lines 50-95) slices the point of RAM chunk `c` from `a_ram` at the
-  chunk's offset, and `ChunkMirror::mirror_input` (lines 110-127) is the right-hand side.
-* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` (lines 83-90):
-  `reduce.cycles` reads `a_ram` from `memory.read`.
+  `ChunkMirror::new_shared` (lines 50-95) slices the point of bytecode chunk `c` from `a_bc`
+  (lines 69-70) and that of RAM chunk `c` from `a_ram` (lines 71-73) at the chunk's offset, and
+  `ChunkMirror::mirror_input` (lines 110-127) is the right-hand side.
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+  (lines 173-190), through `from_upstream_in` (from line 194), which reads `a_ram` from
+  `memory.read` at lines 224 and 231.
 -/
 
 noncomputable section
@@ -215,7 +233,8 @@ variable {N : ℕ} (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted
   (c : Fin (Layout.constraintChunks admitted.widths).length)
   {round : Fin ((Layout.constraintChunks admitted.widths)[c]).2 → Fin N}
 
-/-- Renaming along an injective map keeps the mirror polynomial nonzero. -/
+/-- For an injective map, the mirror polynomial is zero exactly when the residual with its cycle
+variables set to `r₃` is: renaming along an injective map keeps a nonzero polynomial nonzero. -/
 theorem chunkMirrorPoly_eq_zero_iff (inj : Function.Injective round) :
     chunkMirrorPoly admitted r₃ bits c round = 0 ↔
       bind₁ (Sum.elim (C ∘ r₃) X)
@@ -345,7 +364,9 @@ theorem bytecode_digit_lt (c : Fin (Layout.constraintChunks admitted.widths).len
 
 /-- **The address round of digit `h` of bytecode chunk `c`**: round `o_c + h` of the `b` address
 rounds of `memory.bytecode`, where the offset `o_c` is the total width of the bytecode chunks
-before `c`. -/
+before `c`; it is the start that
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+takes (lines 69-70). -/
 def bytecodeMirrorRound (c : {c // c ∈ bytecodeMirrorChunks admitted})
     (h : Fin ((Layout.constraintChunks admitted.widths)[c.val]).2) :
     Fin admitted.logKBytecode :=
