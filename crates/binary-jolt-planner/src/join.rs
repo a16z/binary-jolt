@@ -16,9 +16,7 @@ use rayon::prelude::*;
 
 use crate::bounds::{sample_batching_units, separation_error};
 use crate::compose::Bound;
-use crate::cost::{
-    nonce_bytes, query_bytes, query_count, Seconds, STATIC_ROW_EXPONENTS, TRACE_EXPONENTS,
-};
+use crate::cost::{query_bytes, query_count, Seconds, Wire, STATIC_ROW_EXPONENTS, TRACE_EXPONENTS};
 use crate::exact::{bits_for, Bytes, Dyadic};
 use crate::levels::Level;
 use crate::phases::{positions_error, Phase, Site, OOD_SAMPLES};
@@ -38,7 +36,7 @@ struct Segment {
 
 impl Segment {
     fn new(phases: Vec<Phase>) -> Self {
-        let nonces = phases.iter().map(|p| nonce_bytes(p.bits)).sum();
+        let nonces = phases.iter().map(|p| Wire::Clear.nonce(p.bits)).sum();
         let seconds = phases.iter().map(|p| Seconds::grinding(p.bits)).sum();
         Self {
             phases,
@@ -250,7 +248,7 @@ fn join(
     let samples = if johnson { OOD_SAMPLES } else { 0 };
     let mut middle = Vec::new();
     if johnson {
-        let separation = separation_error(ell, m + 1, samples);
+        let separation = separation_error(ell, 1 << (m + 1), samples);
         if separation > Dyadic::units(1u32) {
             return None;
         }
@@ -293,7 +291,7 @@ fn join(
         + tail.structure;
     let bridge = &trace.body.phases[0];
     let segments = [&trace.prefixes[it - 1], &stat.prefixes[js - 1], tail_body];
-    let middle_nonces: Bytes = middle.iter().map(|p| nonce_bytes(p.bits)).sum();
+    let middle_nonces: Bytes = middle.iter().map(|p| Wire::Clear.nonce(p.bits)).sum();
     let middle_seconds: Seconds = middle.iter().map(|p| Seconds::grinding(p.bits)).sum();
     Some(Candidate {
         join: SliceJoin {
@@ -305,7 +303,7 @@ fn join(
             gb,
         },
         bytes: structure
-            + nonce_bytes(bridge.bits)
+            + Wire::Clear.nonce(bridge.bits)
             + middle_nonces
             + segments.iter().map(|s| s.nonces).sum::<Bytes>(),
         seconds: Seconds::grinding(bridge.bits)

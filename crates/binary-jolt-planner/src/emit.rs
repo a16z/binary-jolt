@@ -148,7 +148,7 @@ fn row_json(row: &Row) -> Json {
             "seconds",
             fraction(&seconds_num.into(), &seconds_den.into()),
         ),
-        ("model_picoseconds", int(row.ps)),
+        ("model_picoseconds", row.ps.map_or(Json::Null, int)),
         ("commit_sample_bytes", int(row.commit_sample_bytes)),
     ];
     match row.id {
@@ -162,6 +162,7 @@ fn row_json(row: &Row) -> Json {
         }
         RowId::Static { b_s } => fields.push(("b_s", int(b_s))),
         RowId::Snapshot { s } => fields.push(("s", int(s))),
+        RowId::Private { t, carry } => fields.extend([("t", int(t)), ("carry", int(carry))]),
     }
     Json::Object(fields)
 }
@@ -233,7 +234,7 @@ pub struct RecordedRow {
     pub closing_g: Vec<u32>,
     pub bytes: (BigUint, BigUint),
     pub seconds: (BigUint, BigUint),
-    pub model_picoseconds: u128,
+    pub model_picoseconds: Option<u128>,
     pub commit_sample_bytes: u64,
 }
 
@@ -336,6 +337,7 @@ fn parse_level(value: &Value) -> Result<Level, ManifestError> {
             .ok_or_else(|| bad("all is not a bool"))?,
         gf: smalls(value, "gf")?,
         mca,
+        lanes: None,
     };
     level.well_formed().map_err(bad)?;
     Ok(level)
@@ -392,10 +394,12 @@ pub(crate) fn parse_row(
         closing_g: smalls(value, "closing_g")?,
         bytes: pair(value, "bytes")?,
         seconds: pair(value, "seconds")?,
-        model_picoseconds: field(value, "model_picoseconds")?
-            .as_u64()
-            .map(u128::from)
-            .ok_or_else(|| bad("model_picoseconds is not an integer"))?,
+        model_picoseconds: Some(
+            field(value, "model_picoseconds")?
+                .as_u64()
+                .map(u128::from)
+                .ok_or_else(|| bad("model_picoseconds is not an integer"))?,
+        ),
         commit_sample_bytes: uint(value, "commit_sample_bytes")?,
     })
 }
