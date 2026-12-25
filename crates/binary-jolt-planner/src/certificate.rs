@@ -467,37 +467,20 @@ pub(crate) fn check_snapshot(manifest: &Manifest, s: u32) -> Result<Row, Certifi
 /// exactly one row per id of [`jobs`] for its candidates; a zero-knowledge manifest is
 /// refused (see [`check_zk`]).
 pub fn check(manifest: &Manifest) -> Result<Certified, ManifestError> {
-    if manifest.candidates.zk_set().is_some() {
-        return Err(ManifestError::new(
-            "a zero-knowledge manifest; certify it with `check_zk`",
-        ));
-    }
-    let ids = jobs(&manifest.candidates);
     let recorded = manifest.traces.len()
         + manifest.statics.len()
         + manifest.snapshots.len()
         + manifest.auxiliary.len()
         + manifest.auxiliary_pricing.len();
-    if recorded != ids.len() {
-        return Err(ManifestError::new(format!(
-            "{recorded} rows, expected {}",
-            ids.len()
-        )));
-    }
-    let rows = ids
-        .par_iter()
-        .with_max_len(1)
-        .map(|&id| match id {
-            RowId::Trace { .. } | RowId::AuxiliaryPricing { .. } => check_trace(manifest, id),
-            RowId::Static { b_s } => check_static(manifest, b_s),
-            RowId::Snapshot { s } => check_snapshot(manifest, s),
-            RowId::Private { .. } => Err(CertificateError {
-                row: id,
-                what: "a private row is not a manifest row".into(),
-            }),
-        })
-        .collect::<Result<Vec<Row>, CertificateError>>()
-        .map_err(|e| ManifestError::new(e.to_string()))?;
+    let rows = replay(manifest, false, recorded, |id| match id {
+        RowId::Trace { .. } | RowId::AuxiliaryPricing { .. } => check_trace(manifest, id),
+        RowId::Static { b_s } => check_static(manifest, b_s),
+        RowId::Snapshot { s } => check_snapshot(manifest, s),
+        RowId::Private { .. } => Err(CertificateError {
+            row: id,
+            what: "a private row is not a manifest row".into(),
+        }),
+    })?;
     let error = |e: CertificateError| ManifestError::new(e.to_string());
     let front_ends: Vec<_> = (1..=u32::from(LOG_T_MAX))
         .into_par_iter()
@@ -543,26 +526,40 @@ pub fn check(manifest: &Manifest) -> Result<Certified, ManifestError> {
 /// manifest must hold exactly one private row per id of [`jobs`]; a clear manifest is
 /// refused (see [`check`]).
 pub fn check_zk(manifest: &Manifest) -> Result<CertifiedZk, ManifestError> {
-    if manifest.candidates.zk_set().is_none() {
-        return Err(ManifestError::new(
-            "a clear manifest; certify it with `check`",
-        ));
+    let recorded = manifest.private.len();
+    let rows = replay(manifest, true, recorded, |id| {
+        find(&manifest.private, id).and_then(certify_recorded)
+    })?;
+    Ok(CertifiedZk { rows })
+}
+
+/// Replays `row` on every id of [`jobs`] in parallel, once the manifest is of the `zk`
+/// mode and records `recorded` rows, one per id.
+fn replay<T: Send>(
+    manifest: &Manifest,
+    zk: bool,
+    recorded: usize,
+    row: impl Fn(RowId) -> Result<T, CertificateError> + Sync,
+) -> Result<Vec<T>, ManifestError> {
+    if manifest.candidates.zk_set().is_some() != zk {
+        return Err(ManifestError::new(if zk {
+            "a clear manifest; certify it with `check`"
+        } else {
+            "a zero-knowledge manifest; certify it with `check_zk`"
+        }));
     }
     let ids = jobs(&manifest.candidates);
-    if manifest.private.len() != ids.len() {
+    if recorded != ids.len() {
         return Err(ManifestError::new(format!(
-            "{} rows, expected {}",
-            manifest.private.len(),
+            "{recorded} rows, expected {}",
             ids.len()
         )));
     }
-    let rows = ids
-        .par_iter()
+    ids.par_iter()
         .with_max_len(1)
-        .map(|&id| find(&manifest.private, id).and_then(certify_recorded))
-        .collect::<Result<Vec<_>, CertificateError>>()
-        .map_err(|e| ManifestError::new(e.to_string()))?;
-    Ok(CertifiedZk { rows })
+        .map(|&id| row(id))
+        .collect::<Result<Vec<T>, CertificateError>>()
+        .map_err(|e| ManifestError::new(e.to_string()))
 }
 
 #[cfg(test)]

@@ -243,9 +243,12 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          κ_avg composes with the clear public front ends. The \
          hiding bits cover only the unopened-leaf term of the per-query account \
          Adv(Q) <= Q / 2^128; the root and duplex terms are added when the full account is \
-         certified (milestone M8). Prover time is unavailable.\n\n{sites}\n\
-         Entry bits sum each level's entry sites. At a private level 0 these are the two \
-         padding runs, the equation weights, the packing draws delta and eta, and the entry \
+         certified (milestone M8). Prover time is unavailable. \
+         Each carry is provisional: it takes the clear census count 363 + 18 log T of public pads \
+         and an allowance of 70 residual cells until the hosts of specs/zk-hidden-shape.md are \
+         recounted.\n\n{sites}\n\
+         Entry bits sum each level's entry sites. At a private level 0 these are the \
+         padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \
          The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).\n"
     ))
@@ -443,7 +446,7 @@ mod tests {
     use super::*;
     use crate::candidates::Candidates;
     use crate::certificate::{check, check_zk};
-    use crate::emit::parse_manifest;
+    use crate::emit::{parse_manifest, ManifestError};
     use crate::search::jobs;
     use serde_json::Value;
 
@@ -512,8 +515,20 @@ mod tests {
         assert!(parse_manifest(&traces.to_string(), &Candidates::legacy()).is_err());
         assert!(parse_manifest(&zk.to_string(), &Candidates::zk()).is_err());
         let zk = parse_manifest(ZK_MANIFEST, &Candidates::zk()).unwrap();
-        assert!(check(&zk).is_err());
-        assert!(check_zk(&parse_manifest(clear, &Candidates::legacy()).unwrap()).is_err());
+        let mode = |err: Option<ManifestError>| err.unwrap().to_string();
+        assert_eq!(
+            mode(check(&zk).err()),
+            "manifest: a zero-knowledge manifest; certify it with `check_zk`"
+        );
+        let mut kindless: Value = serde_json::from_str(clear).unwrap();
+        kindless["traces"][0]["levels"][0] = serde_json::json!({"base": null});
+        let kindless = parse_manifest(&kindless.to_string(), &Candidates::legacy());
+        assert_eq!(mode(kindless.err()), "manifest: missing kind");
+        let clear = parse_manifest(clear, &Candidates::legacy()).unwrap();
+        assert_eq!(
+            mode(check_zk(&clear).err()),
+            "manifest: a clear manifest; certify it with `check`"
+        );
         let mut foreign: Value = serde_json::from_str(ZK_MANIFEST).unwrap();
         foreign["traces"] = Value::Array(Vec::new());
         assert!(parse_manifest(&foreign.to_string(), &Candidates::zk()).is_err());
