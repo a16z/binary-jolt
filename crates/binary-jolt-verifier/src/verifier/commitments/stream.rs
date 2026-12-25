@@ -66,7 +66,7 @@ pub struct RouterSession<'a, 'wire, T, St, V = F128> {
     pub bigint_claims: Option<Vec<TensorClaim>>,
     pub bigint: Option<RegisteredBigint>,
     pub coverage: Option<RegisteredCoverage>,
-    pub products: Vec<RegisteredProduct>,
+    pub products: Vec<RegisteredProduct<V>>,
     pub keccak: Option<KeccakChain<'a>>,
     pub hash: Option<[OffsetGather; 2]>,
     pub straddles: Straddles,
@@ -219,25 +219,28 @@ pub(in crate::verifier) fn read_body<
     })?;
     let (coverage, arithmetic_claims) =
         register_integer(checked, front.as_ref(), &mut channel, &mut phases)?;
-    let mut gathers = coverage
-        .as_ref()
-        .map_or_else(Vec::new, |c| c.gathers().to_vec());
+    const GATHERS: &str = "router.slots gathers";
+    let mut gathers = Vec::new();
+    if let Some(coverage) = &coverage {
+        gathers.extend(clear::<_, Vec<_>>(coverage.gathers().to_vec(), GATHERS)?);
+    }
     let products = product
         .iter()
         .map(|endpoint| {
             phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
-                RegisteredProduct::register(checked.records()?, endpoint, (t, v))
+                RegisteredProduct::register(domain, checked.records()?, endpoint, (t, v))
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
     for registered in &products {
         gathers.extend_from_slice(registered.gathers());
     }
+    let mut gathers_rest = Vec::<SourceGather>::new();
     if let Some(registered) = &bigint {
-        gathers.extend(registered.prefix_claims());
+        gathers_rest.extend(registered.prefix_claims());
     }
     if let Some(hash) = &hash {
-        gathers.extend(hash.iter().map(OffsetGather::prefix_claim));
+        gathers_rest.extend(hash.iter().map(OffsetGather::prefix_claim));
     }
     let mut straddles = Straddles::default();
     for geometry in checked
@@ -257,17 +260,15 @@ pub(in crate::verifier) fn read_body<
         let registration = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
             point.register(geometry, &values, &sent, t, v)
         })?;
-        gathers.push(registration.trace.clone());
-        gathers.push(registration.ram.prefix_claim());
+        gathers_rest.push(registration.trace.clone());
+        gathers_rest.push(registration.ram.prefix_claim());
         straddles.0.push(registration);
+    }
+    if !gathers_rest.is_empty() {
+        gathers.extend(clear::<_, Vec<_>>(gathers_rest, GATHERS)?);
     }
     record!(stage("router.slots"));
     let shape = SlotsShape::new(checked)?;
-    let gathers: Vec<SourceGather<D::Value>> = if gathers.is_empty() {
-        Vec::new()
-    } else {
-        clear(gathers, "router.slots gathers")?
-    };
     let zero = domain.constant(F128::default());
     let (slots, prefix) = slots::verify_stream(
         checked,
@@ -357,7 +358,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
 ) -> Read<(
     SpartanOutput<D::Value>,
     Option<AuxPending>,
-    Vec<ProductEndpoint>,
+    Vec<ProductEndpoint<D::Value>>,
 )> {
     let (mut front, prologue) = if let Some((front, shape)) = arithmetic {
         let bits = shape.sparse.prologue_bits()?;
@@ -435,10 +436,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
             Ok(ProductEndpoint {
                 family,
                 point: endpoint.point.clone(),
-                values: clear_ref::<_, Vec<F128>>(values, "product endpoints")?
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| FrontError::Shape)?,
+                values: (values.clone().try_into()).map_err(|_| FrontError::Shape)?,
             })
         })
         .collect::<Read<Vec<_>>>()?;

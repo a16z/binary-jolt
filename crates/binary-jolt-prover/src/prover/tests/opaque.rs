@@ -98,15 +98,26 @@ fn reaches_the_openings(prepared: &Prepared) {
     assert!(opaque.reads > 0 && opaque.products > 0);
 }
 
-// keep: (c) honest public and committed proofs with no clear-only family
-// reach the openings over an opaque domain, and a Keccak port, whose links are
-// clear-only, stops the replay with `HiddenValue` at those links
+// keep: (c) honest public and committed proofs with no clear-only family,
+// and a proof with Zbc and Xgf128 product records, reach the openings over an
+// opaque domain, and a Keccak port, whose links are clear-only, stops the
+// replay with `HiddenValue` at those links
 #[test]
 fn stages_run_over_an_opaque_domain() {
     let body = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
     for mode in [ProgramMode::Public, ProgramMode::Committed] {
         reaches_the_openings(&program(Configuration::RV64I, mode, &body));
     }
+    let body = [
+        asm::auipc(20, 0),
+        asm::addi(20, 20, -8),
+        asm::addi(2, 0, 3),
+        asm::addi(4, 0, 5),
+        fixture::binary_word(0x33, 5, 1, 12, 2, 4),
+        fixture::binary_word(0xb, 0x60, 0, 8, 2, 4),
+    ];
+    let configuration = Configuration::RV64I.with(Addon::Zbc).with(Addon::Xgf128);
+    reaches_the_openings(&program(configuration, ProgramMode::Public, &body));
 
     let body = [
         asm::addi(10, 0, 1),

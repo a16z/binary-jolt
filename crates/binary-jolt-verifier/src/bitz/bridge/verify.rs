@@ -5,10 +5,11 @@ use super::gather::SourceIndex;
 pub use super::weights::MAX_TERMS;
 use super::weights::{Omega, TableBits, TermBudget, COMPACT_TENSOR_LOG_LIMIT};
 use super::{draw, failure};
+use crate::domain::StageDomain;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::MOpcode;
 use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 /// The compact tensor codec's field count and encoded length, before the
@@ -40,11 +41,12 @@ impl CompactTensorSize {
 /// Each claim contributes its target once and its coefficient to every
 /// source it reads. Only the sum of the hosted members is asserted.
 #[track_caller]
-pub(super) fn register_claim<'a>(
-    gathers: &mut [SourceGather],
+pub(super) fn register_claim<'a, D: StageDomain>(
+    domain: &D,
+    gathers: &mut [SourceGather<D::Value>],
     slots: &SourceIndex,
     terms: impl Iterator<Item = (SourceId, &'a Omega)>,
-    value: F128,
+    value: &D::Value,
     tiles: Option<(MOpcode, &RecordPlacement)>,
     lambda: F128,
 ) -> Result<(), VerifierError> {
@@ -58,7 +60,7 @@ pub(super) fn register_claim<'a>(
             gather.omega.add_scaled(lambda, omega);
         }
         if index == 0 {
-            gather.value += lambda * value;
+            gather.value = domain.add_scaled(&gather.value, value, lambda);
         }
     }
     Ok(())
@@ -70,14 +72,15 @@ pub(super) fn combine_gathers<'a, T: FieldTranscript<F128>>(
     budgets: &[(SourceId, TermBudget)],
     transcript: &mut T,
 ) -> Result<Vec<SourceGather>, VerifierError> {
-    let mut gathers = SourceGather::allocate(budgets)?;
+    let mut gathers = SourceGather::allocate(&ClearDomain, budgets)?;
     let index = SourceIndex::new(gathers.iter().map(|g| g.source))?;
     for (opcode, endpoint) in endpoints {
         register_claim(
+            &ClearDomain,
             &mut gathers,
             &index,
             std::iter::once((endpoint.source, &endpoint.omega)),
-            endpoint.value,
+            &endpoint.value,
             opcode.map(|opcode| (opcode, placement)),
             draw(transcript)?,
         )?;

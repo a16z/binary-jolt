@@ -234,7 +234,7 @@ impl GatherReads {
         Self::integer(vec![m.gathers().len(), plan.map_or(0, ReadPlan::len)])
     }
 
-    pub fn product(product: &RegisteredProduct, plan: &ReadPlan) -> Self {
+    pub fn product<V>(product: &RegisteredProduct<V>, plan: &ReadPlan) -> Self {
         Self::product_reads(product.family(), product.gathers().len(), plan)
     }
 

@@ -14,7 +14,7 @@ use binary_jolt_arith::family::capacity::{ranges, RecordEntries, RecordType};
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::FamilyKind;
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::ClearDomain;
+use jolt_transcript::{ClaimDomain, ClearDomain};
 use jolt_verifier::VerifierError;
 
 impl BinaryRecordShape {
@@ -46,18 +46,19 @@ pub fn pack_h(class: RecordType, h: u64) -> Result<F128, VerifierError> {
 
 /// Xgf128 opens the full high increment. Each live Zbc tile contributes one
 /// restriction of the endpoint equality polynomial and its own packing weights.
-pub fn packed_claim(
+pub fn packed_claim<D: StageDomain>(
+    domain: &mut D,
     shape: &BinaryRecordShape,
     rects: &[Rect],
     point: &[F128],
-    high: F128,
+    high: D::Value,
     records: &RecordEntries,
-) -> Result<TensorClaim, VerifierError> {
+) -> Result<TensorClaim<D::Value>, BinaryJoltVerifierError> {
     if shape.is_gf() {
-        return shape
-            .read_claims(rects, point, vec![packed_read()], &[high], false)?
+        return Ok(shape
+            .read_claims(domain, rects, point, vec![packed_read()], &[high], false)?
             .pop()
-            .ok_or_else(|| error("missing Xgf128 high claim"));
+            .ok_or_else(|| error("missing Xgf128 high claim"))?);
     }
     let capacity = shape.physical_capacity(rects)?;
     let tiles = records
@@ -65,18 +66,18 @@ pub fn packed_claim(
         .map_err(error)?;
     let invalid = || error("invalid Zbc tile geometry");
     if point.len() != shape.records() || tiles.live() > capacity {
-        return Err(invalid());
+        return Err(invalid().into());
     }
     if tiles.live() == 0 {
-        if !high.is_zero() {
-            return Err(error("nonzero Zbc claim on an empty family"));
-        }
+        domain
+            .check_zero(high.clone())
+            .map_err(|e| D::error(e, || error("nonzero Zbc claim on an empty family").into()))?;
         let mut zero = packed_read();
         zero.weights.fill(F128::zero());
-        return shape
-            .read_claims(rects, point, vec![zero], &[high], false)?
+        return Ok(shape
+            .read_claims(domain, rects, point, vec![zero], &[high], false)?
             .pop()
-            .ok_or_else(invalid);
+            .ok_or_else(invalid)?);
     }
     let mut reads = Vec::with_capacity(tiles.tiles().len());
     // The first segment begins with the word in both natural and compact layouts.
@@ -110,7 +111,7 @@ pub fn packed_claim(
         }
         windows.push(Window::Eq(low.to_vec()));
         if tile.log_size > log || log + 6 + width >= u64::BITS {
-            return Err(invalid());
+            return Err(invalid().into());
         }
         let variables = 6 + width + tile.log_size;
         let start = (tile.global_start - first)
@@ -279,15 +280,6 @@ impl RecordReduction {
             values,
         })
     }
-
-    pub fn claims(
-        &self,
-        point: &[F128],
-        values: &[F128],
-    ) -> Result<Vec<TensorClaim>, VerifierError> {
-        self.shape
-            .read_claims(&self.rects, point, self.reads.clone(), values, false)
-    }
 }
 
 pub struct RecordCheck<'a> {
@@ -302,6 +294,22 @@ impl RecordCheck<'_> {
 }
 
 impl<V: Clone> RecordReduction<V> {
+    pub fn claims<D: ClaimDomain<F128, Value = V>>(
+        &self,
+        domain: &D,
+        point: &[F128],
+        values: &[V],
+    ) -> Result<Vec<TensorClaim<V>>, VerifierError> {
+        self.shape.read_claims(
+            domain,
+            &self.rects,
+            point,
+            self.reads.clone(),
+            values,
+            false,
+        )
+    }
+
     /// The record relation at `point` over the sent `values`.
     pub fn terminal<D: StageDomain<Value = V>>(
         &self,

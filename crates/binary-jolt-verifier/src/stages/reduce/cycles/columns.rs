@@ -147,7 +147,7 @@ pub struct ColumnMix<V = F128> {
 
 impl<V> ColumnMix<V> {
     pub fn draw<T: FieldTranscript<F128>, D: ClaimDomain<F128, Value = V>>(
-        member: &FamilyMember,
+        member: &FamilyMember<V>,
         columns: &[V],
         residual: V,
         transcript: &mut T,

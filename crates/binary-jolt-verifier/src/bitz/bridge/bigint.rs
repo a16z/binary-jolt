@@ -29,7 +29,7 @@ use binary_jolt_arith::bytecode::bigint_lane_tags;
 use binary_jolt_arith::family::pointer::Pointer;
 use binary_jolt_isa::{BigintFlavour, PortCall};
 use jolt_field::{One, F128};
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 use std::ops::Range;
 mod link;
@@ -543,6 +543,7 @@ pub fn increment_claim<T: FieldTranscript<F128>>(
 ) -> Result<Option<BitsColumnClaim<F128>>, VerifierError> {
     value.map_or(Ok(None), |inc| {
         ReadPlan::new([SourceId::RamPost], families.layout())?.column_claim(
+            &ClearDomain,
             &[inc],
             r_bit,
             transcript,

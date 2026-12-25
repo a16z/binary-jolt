@@ -12,6 +12,7 @@ use crate::stages::reduce::ports::{DeferredPortFamily, PortFamilies};
 use crate::statement::FamilyDescriptor;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::FamilyKind;
+use jolt_field::F128;
 use jolt_verifier::VerifierError;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -27,10 +28,21 @@ fn failure(reason: impl Into<String>) -> BinaryJoltVerifierError {
 
 /// Completed claims retain their family until all producers finish, then draw
 /// coefficients in global key order regardless of their hosting schedule.
-#[derive(Default)]
-pub struct FamilyClaims {
-    groups: Vec<(u16, Vec<TensorClaim>)>,
+pub struct FamilyClaims<V = F128> {
+    groups: Vec<(u16, Vec<TensorClaim<V>>)>,
     deferred: Vec<(u16, Vec<DeferredPortFamily>)>,
+}
+
+/// The ordered claims, the deferred port families and their draw schedule.
+type Split<V> = (Vec<TensorClaim<V>>, Vec<DeferredPortFamily>, Vec<(usize, usize)>);
+
+impl<V> Default for FamilyClaims<V> {
+    fn default() -> Self {
+        Self {
+            groups: Vec::new(),
+            deferred: Vec::new(),
+        }
+    }
 }
 
 fn split_deferred(claims: Vec<TensorClaim>) -> (Vec<TensorClaim>, Vec<DeferredPortFamily>) {
@@ -45,12 +57,12 @@ fn split_deferred(claims: Vec<TensorClaim>) -> (Vec<TensorClaim>, Vec<DeferredPo
     (regular, deferred)
 }
 
-impl FamilyClaims {
+impl<V> FamilyClaims<V> {
     /// Registers the unified M table's authenticated pointer reads.
     pub fn extend_integer(
         &mut self,
         placement: &RecordPlacement,
-        claims: Vec<TensorClaim>,
+        claims: Vec<TensorClaim<V>>,
     ) -> Result<(), BinaryJoltVerifierError> {
         if claims.len() != PointerCertificate::planned_read_count(placement)
             || self
@@ -70,7 +82,7 @@ impl FamilyClaims {
 
     pub fn extend_integer_advice(
         &mut self,
-        claims: Vec<TensorClaim>,
+        claims: Vec<TensorClaim<V>>,
     ) -> Result<(), BinaryJoltVerifierError> {
         if !claims.is_empty() {
             self.groups
@@ -83,6 +95,63 @@ impl FamilyClaims {
         Ok(())
     }
 
+    pub fn extend_binary(
+        &mut self,
+        descriptor: &FamilyDescriptor,
+        claims: Vec<TensorClaim<V>>,
+    ) -> Result<(), BinaryJoltVerifierError> {
+        let mut claims = claims.into_iter();
+        for shape in binary::shapes(descriptor)? {
+            let group = claims
+                .by_ref()
+                .take(shape.output_count())
+                .collect::<Vec<_>>();
+            if group.len() != shape.output_count() {
+                return Err(failure("missing binary tensor claims"));
+            }
+            self.groups.push((shape.kind(), group));
+        }
+        if claims.next().is_some() {
+            return Err(failure("extra binary tensor claims"));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "test-utils")]
+    pub(crate) fn len(&self) -> usize {
+        self.groups
+            .iter()
+            .map(|(_, group)| group.len())
+            .sum::<usize>()
+            + self
+                .deferred
+                .iter()
+                .flat_map(|(_, fams)| fams)
+                .map(DeferredPortFamily::claim_count)
+                .sum::<usize>()
+    }
+
+    pub(super) fn split_ordered(mut self) -> Split<V> {
+        self.groups.sort_by_key(|(kind, _)| *kind);
+        let mut out = Vec::with_capacity(self.groups.iter().map(|(_, g)| g.len()).sum());
+        let mut deferred_out = Vec::new();
+        let mut draw_schedule = Vec::with_capacity(self.groups.len());
+        for (kind, claims) in self.groups {
+            let t_len = claims.len();
+            out.extend(claims);
+            let mut d_len = 0usize;
+            if let Some(pos) = self.deferred.iter().position(|(k, _)| *k == kind) {
+                let (_, fams) = self.deferred.swap_remove(pos);
+                d_len = fams.iter().map(DeferredPortFamily::claim_count).sum();
+                deferred_out.extend(fams);
+            }
+            draw_schedule.push((t_len, d_len));
+        }
+        (out, deferred_out, draw_schedule)
+    }
+}
+
+impl FamilyClaims {
     pub fn extend_bigint(
         &mut self,
         claims: Vec<TensorClaim>,
@@ -119,27 +188,6 @@ impl FamilyClaims {
         Ok(())
     }
 
-    pub fn extend_binary(
-        &mut self,
-        descriptor: &FamilyDescriptor,
-        claims: Vec<TensorClaim>,
-    ) -> Result<(), BinaryJoltVerifierError> {
-        let mut claims = claims.into_iter();
-        for shape in crate::stages::link::binary::shapes(descriptor)? {
-            let group = claims
-                .by_ref()
-                .take(shape.output_count())
-                .collect::<Vec<_>>();
-            if group.len() != shape.output_count() {
-                return Err(failure("missing binary tensor claims"));
-            }
-            self.groups.push((shape.kind(), group));
-        }
-        if claims.next().is_some() {
-            return Err(failure("extra binary tensor claims"));
-        }
-        Ok(())
-    }
 
     pub fn extend_straddles(&mut self, claims: Vec<TensorClaim>) {
         if !claims.is_empty() {
@@ -150,20 +198,6 @@ impl FamilyClaims {
                     .push((FamilyKind::StraddleLoad.code(), deferred));
             }
         }
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub(crate) fn len(&self) -> usize {
-        self.groups
-            .iter()
-            .map(|(_, group)| group.len())
-            .sum::<usize>()
-            + self
-                .deferred
-                .iter()
-                .flat_map(|(_, fams)| fams)
-                .map(DeferredPortFamily::claim_count)
-                .sum::<usize>()
     }
 
     pub fn ordered(mut self) -> Vec<TensorClaim> {
@@ -183,30 +217,6 @@ impl FamilyClaims {
         out
     }
 
-    pub(super) fn split_ordered(
-        mut self,
-    ) -> (
-        Vec<TensorClaim>,
-        Vec<DeferredPortFamily>,
-        Vec<(usize, usize)>,
-    ) {
-        self.groups.sort_by_key(|(kind, _)| *kind);
-        let mut out = Vec::with_capacity(self.groups.iter().map(|(_, g)| g.len()).sum());
-        let mut deferred_out = Vec::new();
-        let mut draw_schedule = Vec::with_capacity(self.groups.len());
-        for (kind, claims) in self.groups {
-            let t_len = claims.len();
-            out.extend(claims);
-            let mut d_len = 0usize;
-            if let Some(pos) = self.deferred.iter().position(|(k, _)| *k == kind) {
-                let (_, fams) = self.deferred.swap_remove(pos);
-                d_len = fams.iter().map(DeferredPortFamily::claim_count).sum();
-                deferred_out.extend(fams);
-            }
-            draw_schedule.push((t_len, d_len));
-        }
-        (out, deferred_out, draw_schedule)
-    }
 }
 
 #[derive(Default)]
@@ -276,12 +286,12 @@ impl FamilyTerminalPlan {
         clippy::type_complexity,
         reason = "internal tuple unpacks claims, terminal plan, deferred ports, and draw schedule"
     )]
-    pub(super) fn bind(
+    pub(super) fn bind<V>(
         &self,
-        mut claims: FamilyClaims,
+        mut claims: FamilyClaims<V>,
     ) -> Result<
         (
-            Vec<TensorClaim>,
+            Vec<TensorClaim<V>>,
             TerminalPlan,
             Vec<DeferredPortFamily>,
             Vec<(usize, usize)>,
@@ -378,9 +388,9 @@ impl PlannedClaims {
 
     // These claims' rectangles, window kinds, and point sharing come from the
     // admitted shape. Bind their first instance without synthesizing dummy reads.
-    fn bind(
+    fn bind<V>(
         &self,
-        claims: &[TensorClaim],
+        claims: &[TensorClaim<V>],
         range: Range<usize>,
         (log_t, log_sheets): (usize, usize),
     ) -> Result<Arc<TerminalPlan>, BinaryJoltVerifierError> {

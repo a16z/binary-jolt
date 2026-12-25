@@ -13,8 +13,8 @@ use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 /// over a table of `2^log T` cycles and `2^log P_C` committed sheets, of which the
 /// first `2^log_trace_sheets` hold the trace.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FamilyMember {
-    pub(super) claims: Vec<TensorClaim>,
+pub struct FamilyMember<V = F128> {
+    pub(super) claims: Vec<TensorClaim<V>>,
     pub(super) gammas: Vec<F128>,
     pub(super) deferred_keccak: Vec<DeferredPortFamily>,
     pub(super) deferred_gammas: Vec<F128>,
@@ -29,17 +29,17 @@ pub struct FamilyMember {
 /// coefficient times its idle factor), and the residual
 /// `u = c_end + F_native(C) = c_F·λ·Σ_z Ω(r_6, z) Bits(r_6, z)`.
 pub struct Deferred<V> {
-    pub member: FamilyMember,
+    pub member: FamilyMember<V>,
     pub point: Vec<F128>,
     pub weight: F128,
     pub residual: V,
 }
 
-impl FamilyMember {
+impl<V> FamilyMember<V> {
     #[cfg(test)]
     pub(crate) fn same_terminal_plan(
-        left: &[TensorClaim],
-        right: &[TensorClaim],
+        left: &[TensorClaim<V>],
+        right: &[TensorClaim<V>],
         (log_t, log_sheets): (usize, usize),
     ) -> Result<bool, BinaryJoltVerifierError> {
         Ok(TerminalPlan::new(left, log_t, log_sheets)?
@@ -49,7 +49,7 @@ impl FamilyMember {
     /// Checks the claims and draws one `γ_i` per claim, in claim order. Every claim
     /// value was absorbed by its family before `reduce.cycles`.
     pub fn draw<T: FieldTranscript<F128>>(
-        claims: Vec<TensorClaim>,
+        claims: Vec<TensorClaim<V>>,
         log_t: usize,
         log_committed_sheets: usize,
         log_trace_sheets: usize,
@@ -73,7 +73,7 @@ impl FamilyMember {
     }
 
     pub(crate) fn draw_admitted<T: FieldTranscript<F128>>(
-        claims: FamilyClaims,
+        claims: FamilyClaims<V>,
         plan: Option<&FamilyTerminalPlan>,
         dimensions: (usize, usize, usize),
         transcript: &mut T,
@@ -108,7 +108,7 @@ impl FamilyMember {
     }
 
     fn bind<T: FieldTranscript<F128>>(
-        claims: Vec<TensorClaim>,
+        claims: Vec<TensorClaim<V>>,
         terminal: TerminalPlan,
         deferred_keccak: Vec<DeferredPortFamily>,
         draw_schedule: &[(usize, usize)],
@@ -141,7 +141,7 @@ impl FamilyMember {
         })
     }
 
-    pub fn claims(&self) -> &[TensorClaim] {
+    pub fn claims(&self) -> &[TensorClaim<V>] {
         &self.claims
     }
 
@@ -182,21 +182,28 @@ impl FamilyMember {
         vec![FAMILY_DEGREE; self.log_t]
     }
 
-    /// The input terms `(γ_i, v_i)`: the tensor claims, then the deferred Keccak values.
-    pub fn input_terms(&self) -> impl Iterator<Item = (F128, F128)> + '_ {
-        let claims = self.claims.iter().map(|claim| claim.value);
+    /// The input terms `(γ_i, v_i)` of the tensor claims, then those of the
+    /// deferred Keccak values, which are field elements.
+    pub fn input_terms_split(
+        &self,
+    ) -> (
+        impl Iterator<Item = (F128, &V)> + '_,
+        impl Iterator<Item = (F128, F128)> + '_,
+    ) {
         let deferred = (self.deferred_keccak.iter()).scan(0usize, |offset, fam| {
             let (start, values) = (*offset, fam.values());
             *offset += values.len();
             let gammas = self.deferred_gammas.get(start..start + values.len());
             Some(gammas.unwrap_or_default().iter().copied().zip(values.iter().copied()))
         });
-        (self.gammas.iter().copied().zip(claims)).chain(deferred.flatten())
+        let claims = self.claims.iter().map(|claim| &claim.value);
+        (self.gammas.iter().copied().zip(claims), deferred.flatten())
     }
 
-    /// `v = Σ_i γ_i v_i`.
-    pub fn input_claim(&self) -> F128 {
-        self.input_terms().map(|(gamma, value)| gamma * value).sum()
+    /// The number of input terms.
+    pub fn input_count(&self) -> usize {
+        let (claims, deferred) = self.input_terms_split();
+        claims.count() + deferred.count()
     }
 
     /// `Ω` at a table cell, `Σ_i γ_i ω̂_i`.
@@ -253,16 +260,6 @@ impl FamilyMember {
         Ok(())
     }
 
-    /// The member's terminal from the trace column vector: `Σ_y Ω(r_6, y) C[y]`. Only under T,
-    /// where every weight vanishes off the trace sheets.
-    pub fn trace_terminal(
-        &self,
-        point: &[F128],
-        columns: &[F128],
-    ) -> Result<F128, BinaryJoltVerifierError> {
-        self.trace_terminal_in(&ClearDomain, point, columns)
-    }
-
     pub(crate) fn trace_terminal_in<D: ClaimDomain<F128>>(
         &self,
         domain: &D,
@@ -291,7 +288,7 @@ impl FamilyMember {
     /// Reads the member's endpoint after the host batch. Under T the terminal was checked
     /// with the native terminals; under growth the endpoint carries the residual, and the
     /// member moves into the deferred closure.
-    pub fn defer<V>(
+    pub fn defer(
         self,
         endpoint: Endpoint<V>,
     ) -> Result<Option<Deferred<V>>, BinaryJoltVerifierError> {
@@ -310,5 +307,28 @@ impl FamilyMember {
                 "the family endpoint does not match the member's closure",
             )),
         }
+    }
+}
+
+impl FamilyMember {
+    /// The input terms `(γ_i, v_i)`: the tensor claims, then the deferred Keccak values.
+    pub fn input_terms(&self) -> impl Iterator<Item = (F128, F128)> + '_ {
+        let (claims, deferred) = self.input_terms_split();
+        claims.map(|(gamma, &value)| (gamma, value)).chain(deferred)
+    }
+
+    /// `v = Σ_i γ_i v_i`.
+    pub fn input_claim(&self) -> F128 {
+        self.input_terms().map(|(gamma, value)| gamma * value).sum()
+    }
+
+    /// The member's terminal from the trace column vector: `Σ_y Ω(r_6, y) C[y]`. Only under T,
+    /// where every weight vanishes off the trace sheets.
+    pub fn trace_terminal(
+        &self,
+        point: &[F128],
+        columns: &[F128],
+    ) -> Result<F128, BinaryJoltVerifierError> {
+        self.trace_terminal_in(&ClearDomain, point, columns)
     }
 }

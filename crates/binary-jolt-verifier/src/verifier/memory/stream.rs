@@ -9,7 +9,6 @@ use crate::{
     commitment::BitsCommitmentScheme,
     domain::{clear, clear_all, clear_ref, StageDomain},
     error::{BinaryJoltVerifierError, ProofDecodeError},
-    stages::link::binary::gf::RecordReduction as ProductReduction,
     stages::link::keccak::framework::EarlyMembers,
     stages::memory::bytecode::verify::{AddressInputs, Sender, Shape},
     stages::memory::value::verify::SnapshotEvaluations,
@@ -23,7 +22,6 @@ use jolt_field::F128;
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
 const KECCAK: &str = "Keccak port links";
-const PRODUCTS: &str = "binary product records";
 
 #[expect(
     clippy::type_complexity,
@@ -150,16 +148,12 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
             &mut channel.stream,
             &mut channel.transcript,
             |t, v| {
+                let inc_hi = value.claims.registers_val_evaluation.inc_hi.as_ref();
                 reg.prepare(
+                    &mut *domain,
                     families,
                     checked.records()?,
-                    (
-                        weights,
-                        *count,
-                        (value.claims.registers_val_evaluation.inc_hi.clone())
-                            .map(|inc_hi| clear(inc_hi, PRODUCTS))
-                            .transpose()?,
-                    ),
+                    (weights, count, inc_hi),
                     (r_bit, r_3, value.r_5()),
                     (t, v),
                 )
@@ -192,15 +186,13 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
             &mut router.phases,
             |channel, held| {
                 let keccak = early.as_ref().map_or_else(Vec::new, EarlyMembers::senders);
-                let records = (products.iter())
-                    .map(|product| clear_ref(&product.record, PRODUCTS))
-                    .collect::<Read<Vec<&ProductReduction<D::Value>>>>()?;
+                let records = products.iter().map(|product| &product.record);
                 let (partitions, keccak_count) =
                     (keccak.len(), keccak.iter().map(|p| p.1.len()).sum());
                 let senders = (keccak.into_iter())
                     .map(|partition| Box::new(partition) as Box<dyn Sender<D> + '_>)
                     .chain(cycles.integer.iter().map(|r| Box::new(r) as _))
-                    .chain(records.into_iter().map(|record| Box::new(record) as _))
+                    .chain(records.map(|record| Box::new(record) as _))
                     .chain(cycles.bigint.iter().map(|r| Box::new(r) as _))
                     .chain(held.iter().map(|family| Box::new(family) as _));
                 let shape = Shape {
@@ -231,7 +223,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
                 }
                 let mut binary = Vec::new();
                 for (product, (end, span)) in products.iter().zip(sent.by_ref()) {
-                    binary.extend(product.finish(&end.point, &clear_all(span, PRODUCTS)?)?);
+                    binary.extend(product.finish(&*domain, &end.point, &span)?);
                 }
                 let binary = (!families.binary().is_empty()).then_some(binary);
                 let mut bigint = Vec::new();

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{
-    affine_with, cell, clear, clear_ref, require_clear, terminal, terminal_with, Factor, StageDomain,
+    affine_with, cell, clear, clear_ref, terminal, terminal_with, Factor, StageDomain,
     Sum,
 };
 use crate::stages::router::cycles::straddle::StraddleValues;
@@ -287,16 +287,18 @@ pub fn from_upstream<S: BitsCommitmentScheme, V: Clone + 'static>(
     })
 }
 
-const FAMILY_INPUTS: &str = "family inputs";
 
-type Drawn = Option<(ReduceCyclesBatchChallenges<F128>, FamilyMember)>;
+/// The drawn family member with the values of its input terms.
+type DrawnMember<V> = (FamilyMember<V>, Vec<V>);
 
-fn draw_family<S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
+type Drawn<V> = Option<(ReduceCyclesBatchChallenges<F128>, FamilyMember<V>)>;
+
+fn draw_family<S: BitsCommitmentScheme, T: FieldTranscript<F128>, V>(
     checked: &CheckedInputs<'_, S>,
     batch: &ReduceCyclesBatchSumchecks<F128>,
     transcript: &mut T,
-    families: impl FnOnce(&mut T) -> Result<Option<FamilyClaims>, BinaryJoltVerifierError>,
-) -> Result<Drawn, BinaryJoltVerifierError> {
+    families: impl FnOnce(&mut T) -> Result<Option<FamilyClaims<V>>, BinaryJoltVerifierError>,
+) -> Result<Drawn<V>, BinaryJoltVerifierError> {
     if !checked.families().has_live_records() {
         return Ok(None);
     }
@@ -333,8 +335,8 @@ pub(crate) fn verify_stream<S: BitsCommitmentScheme, T: FieldTranscript<F128>, D
     memory_read: &MemoryReadBatchOutput<D::Value>,
     memory_value: &MemoryValueBatchOutput<D::Value>,
     memory_bytecode: &MemoryBytecodeBatchOutput<D::Value>,
-    bridge: Option<BitsColumnClaim<F128>>,
-    families: impl FnOnce(&mut T) -> Result<Option<FamilyClaims>, BinaryJoltVerifierError>,
+    bridge: Option<BitsColumnClaim<F128, D::Value>>,
+    families: impl FnOnce(&mut T) -> Result<Option<FamilyClaims<D::Value>>, BinaryJoltVerifierError>,
     domain: &mut D,
 ) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
     let inputs = from_upstream(
@@ -346,9 +348,7 @@ pub(crate) fn verify_stream<S: BitsCommitmentScheme, T: FieldTranscript<F128>, D
         memory_bytecode,
     )?;
     let inputs = match bridge {
-        Some(BitsColumnClaim { support, value }) => {
-            inputs.bridged(support, clear(value, "BitZ bridge")?)
-        }
+        Some(BitsColumnClaim { support, value }) => inputs.bridged(support, value),
         None => inputs,
     };
     verify_in(checked, channel, inputs, families, domain)
@@ -369,13 +369,12 @@ pub fn verify_in<S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
     checked: &CheckedInputs<'_, S>,
     evidence: &mut E,
     inputs: Inputs<D::Value>,
-    families: impl FnOnce(&mut E::Transcript) -> Result<Option<FamilyClaims>, BinaryJoltVerifierError>,
+    families: impl FnOnce(
+        &mut E::Transcript,
+    ) -> Result<Option<FamilyClaims<D::Value>>, BinaryJoltVerifierError>,
     domain: &mut D,
 ) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
     let shape = ReductionShape::new(checked)?;
-    if shape.family.is_some() {
-        require_clear::<D::Value>(FAMILY_INPUTS)?;
-    }
     let (challenges, member) = match draw_family(checked, &inputs.batch, evidence.transcript(), families)? {
         Some((challenges, member)) => (challenges, Some(member)),
         None => (inputs.batch.draw_challenges(evidence.transcript())?, None),
@@ -383,7 +382,9 @@ pub fn verify_in<S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
     record!(reduce(&challenges));
     let family = match member {
         Some(member) => {
-            let values = member.input_terms().map(|(_, value)| clear(value, FAMILY_INPUTS));
+            let (claims, deferred) = member.input_terms_split();
+            let deferred = deferred.map(|(_, value)| clear(value, "deferred port values"));
+            let values = claims.map(|(_, value)| Ok(value.clone())).chain(deferred);
             let values = values.collect::<Result<_, _>>()?;
             Some((member, values))
         }
@@ -399,13 +400,13 @@ pub fn verify_drawn<D: StageDomain, E: Evidence<D>>(
     evidence: &mut E,
     inputs: Inputs<D::Value>,
     challenges: &ReduceCyclesBatchChallenges<F128>,
-    family: Option<(FamilyMember, Vec<D::Value>)>,
+    family: Option<DrawnMember<D::Value>>,
     domain: &mut D,
 ) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
     let shape_error = || BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape);
     let host = match (&family, shape.family.as_deref()) {
         (Some((member, values)), Some(degrees))
-            if member.degrees() == degrees && values.len() == member.input_terms().count() =>
+            if member.degrees() == degrees && values.len() == member.input_count() =>
         {
             Some(FamilyHost { member, degrees, values })
         }
@@ -449,7 +450,7 @@ struct Prepared<'a, V> {
 /// input terms. Under growth its terminal reads columns outside the trace,
 /// and it defers to `open.columns`.
 struct FamilyHost<'a, V> {
-    member: &'a FamilyMember,
+    member: &'a FamilyMember<V>,
     degrees: &'a [usize],
     values: &'a [V],
 }
@@ -461,7 +462,8 @@ impl<D: StageDomain> Hosted<D, (), Projected<D::Value>> for FamilyHost<'_, D::Va
 
     /// `v = Σ_i γ_i v_i`.
     fn input(&self, (): &(), domain: &mut D) -> Result<D::Value, BinaryJoltVerifierError> {
-        let gammas = self.member.input_terms().map(|(gamma, _)| gamma);
+        let (claims, deferred) = self.member.input_terms_split();
+        let gammas = claims.map(|(gamma, _)| gamma).chain(deferred.map(|(gamma, _)| gamma));
         Ok(weighted(domain, gammas.zip(self.values)))
     }
 

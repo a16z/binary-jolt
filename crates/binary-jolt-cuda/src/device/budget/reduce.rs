@@ -31,6 +31,7 @@ use binary_jolt_verifier::stages::router::cycles::straddle::LinkDraws;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{One, Zero, F128};
+use jolt_transcript::ClearDomain;
 
 use super::{Refusal, Rv64iPlanError, Shape, REDUCE_CYCLES};
 use crate::backend::ReduceLayouts;
@@ -102,19 +103,19 @@ fn extend_binary(
         let values = vec![F128::zero(); reduction.read_count()];
         binary.extend(
             reduction
-                .claims(&endpoint(cursor, rounds), &values)
+                .claims(&ClearDomain, &endpoint(cursor, rounds), &values)
                 .map_err(BinaryJoltVerifierError::from)?,
         );
         // The packed word opens at the outer product point, independently of Bytecode.
         binary.push(
             packed_claim(
+                &mut ClearDomain,
                 reduction.shape(),
                 &entry.rects,
                 &endpoint(cursor, rounds),
                 F128::zero(),
                 &records,
-            )
-            .map_err(BinaryJoltVerifierError::from)?,
+            )?,
         );
     }
     claims.extend_binary(families, binary)?;

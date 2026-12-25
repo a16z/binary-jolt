@@ -1,6 +1,6 @@
 use super::{memory::Memory, CycleSession, RouterSession};
 use crate::commitment::BitsCommitmentScheme;
-use crate::domain::StageDomain;
+use crate::domain::{clear, StageDomain};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::stages::{
     link::keccak::framework::KeccakChain,
@@ -70,35 +70,44 @@ pub(super) fn in_batch(
     }
 }
 
-fn family_claims<S: BitsCommitmentScheme>(
+/// The family claims in kind order. The binary families' claims are domain
+/// values; the M, Keccak, Xbigint and port claims are field elements, which
+/// only a clear domain reaches.
+fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     checked: &CheckedInputs<'_, S>,
     integer_claims: Option<Vec<TensorClaim>>,
     arithmetic_claims: Option<Vec<TensorClaim>>,
-    binary_claims: Option<Vec<TensorClaim>>,
+    binary_claims: Option<Vec<TensorClaim<V>>>,
     keccak_chain: Option<KeccakChain<'_>>,
     bigint: Option<Vec<TensorClaim>>,
     port_endpoints: Option<(Vec<PortEndpoint>, Vec<TensorClaim>)>,
-) -> Result<Option<FamilyClaims>, BinaryJoltVerifierError> {
-    let mut claims = None::<FamilyClaims>;
+) -> Result<Option<FamilyClaims<V>>, BinaryJoltVerifierError> {
+    const M: &str = "M record reduction";
+    let mut claims = None::<FamilyClaims<V>>;
     if let Some(integer_claims) = integer_claims.filter(|claims| !claims.is_empty()) {
         claims.get_or_insert_default().extend_integer(
             checked
                 .families()
                 .integer_placement()
                 .ok_or(ProofDecodeError::ProofShape)?,
-            integer_claims,
+            clear(integer_claims, M)?,
         )?;
     }
     if let Some(extra) = arithmetic_claims.filter(|claims| !claims.is_empty()) {
         claims
             .get_or_insert_default()
-            .extend_integer_advice(extra)?;
+            .extend_integer_advice(clear(extra, M)?)?;
     }
     if let Some(extra) = binary_claims {
         claims
             .get_or_insert_default()
             .extend_binary(checked.families(), extra)?;
     }
+    if keccak_chain.is_none() && bigint.is_none() && port_endpoints.is_none() {
+        return Ok(claims);
+    }
+    const PORTS: &str = "Keccak, Xbigint and port claims";
+    let mut claims: Option<FamilyClaims> = clear(claims, PORTS)?;
     let keccak = keccak_chain.map(KeccakChain::finish).transpose()?;
     let ports = port_endpoints
         .map(|(endpoints, delta)| {
@@ -122,5 +131,5 @@ fn family_claims<S: BitsCommitmentScheme>(
     if let Some(bigint) = bigint {
         claims.get_or_insert_default().extend_bigint(bigint)?;
     }
-    Ok(claims)
+    clear(claims, PORTS)
 }
