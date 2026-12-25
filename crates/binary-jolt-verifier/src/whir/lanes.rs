@@ -3,7 +3,9 @@
 
 use super::code::Domain;
 use super::error::{try_vec, WhirError, WhirPart};
+use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries};
+use crate::grinding::GrindBits;
 
 /// What each level's lanes hold besides their messages, and on which domain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,8 +18,12 @@ pub enum Lanes {
     #[cfg(any(test, feature = "test-utils"))]
     Shifted,
     /// A private code: level 0's lanes carry `carry` public fields after their
-    /// main rows, and every level's `D` follows from the layout law.
-    Private { carry: usize },
+    /// main rows, and every level's `D` follows from the layout law. `entry`
+    /// is the difficulty of level 0's entry site, after its mask claim.
+    Private {
+        carry: usize,
+        entry: Option<GrindBits>,
+    },
 }
 
 impl Lanes {
@@ -134,7 +140,9 @@ pub struct LaneDimensions {
     carry: usize,
     prefix: SamplePrefix,
     coefficients: usize,
+    values: usize,
     span_log: usize,
+    mask: MaskWeight,
 }
 
 impl LaneDimensions {
@@ -174,7 +182,8 @@ impl LaneDimensions {
         let Queries::Count(q) = level.queries else {
             return None;
         };
-        let coefficients = LaneRows::new(k, c, carry, usize::try_from(q).ok()?, last)?.coefficients;
+        let rows = LaneRows::new(k, c, carry, usize::try_from(q).ok()?, last)?;
+        let coefficients = rows.coefficients;
         let n = u32::try_from(d).ok().and_then(|d| 1u64.checked_shl(d))?;
         let fits = (3..=8).contains(&k)
             && c >= 2
@@ -190,7 +199,11 @@ impl LaneDimensions {
             carry,
             prefix: sampled_prefix(k, c, carry)?,
             coefficients,
+            values: 1usize
+                .checked_shl(u32::try_from(k).ok()?)?
+                .checked_mul(coefficients)?,
             span_log: transform_span(coefficients)?.ilog2() as usize,
+            mask: MaskWeight::new(k, rows.m, rows.p, last)?,
         })
     }
 
@@ -210,9 +223,19 @@ impl LaneDimensions {
         self.coefficients
     }
 
+    /// `l·D`, the level's coefficients over all its lanes.
+    pub fn values(&self) -> usize {
+        self.values
+    }
+
     /// `E = D − K`, the coefficients past the message in each lane.
     pub fn extra(&self) -> usize {
         self.coefficients.saturating_sub(self.message)
+    }
+
+    /// The weight `ω` of the level's mask claim.
+    pub fn mask(&self) -> &MaskWeight {
+        &self.mask
     }
 
     /// `log2 pow2ceil(D)`, the transform span of the level's lanes.

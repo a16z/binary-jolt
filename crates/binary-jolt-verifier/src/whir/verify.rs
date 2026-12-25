@@ -547,7 +547,7 @@ impl WhirBits {
             .map(|claim| geometry.face_slices(Face::Image, claim))
             .transpose()?;
         let bridge_bits = schedule.parameters().bridge_grind_bits;
-        let body = OpeningBody::new(&schedule, &state.state, proof)?;
+        let mut body = OpeningBody::new(&schedule, &state.state, proof)?;
         check_site(
             transcript,
             bridge_bits,

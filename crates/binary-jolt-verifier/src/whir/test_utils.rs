@@ -1,5 +1,6 @@
 //! Full-proof adapters for explicitly selected WHIR test schedules.
 
+use super::body::{Entry, MaskSite, Walk};
 use super::{join::CommittedEvidence, WhirBits, WhirStaticState, WhirVerifierState};
 use crate::admission::{wire_bound::BackendWireBound, AdmissionError};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -12,9 +13,12 @@ use crate::{
         StaticGeometry, StaticOpening,
     },
     whir::{
+        claim_batch::ClaimBatch,
         error::WhirError,
+        fold::RoundRecord,
         join::{CommittedOpeningProof, JoinContext},
         join_schedule::Selection,
+        mask::level_claim,
         merkle::MerkleScratch,
         params::{ParameterSet, Schedule, TraceContext, TraceOpening},
         wire::{StaticOpeningProof, WhirCommitment, WhirOpeningProof},
@@ -356,4 +360,55 @@ impl<const JOIN: bool, const LOW_GRIND: bool> BitsCommitmentScheme
     ) -> Result<(), WhirError> {
         WhirBits::verify_opening(setup, state, opening, proof, transcript)
     }
+}
+
+/// The claim after level 0's private entry from `sigma` with mask claim
+/// `mask` and entry nonce `nonce`, then its fold rounds over `records`, which
+/// have no grind. Every opening entrance refuses private lanes, so prover
+/// conformance tests reach the entry here.
+pub fn private_entry_claim<T: FieldTranscript<F128>>(
+    state: &WhirVerifierState,
+    transcript: &mut T,
+    sigma: F128,
+    (mask, nonce): (F128, Option<u32>),
+    records: &[RoundRecord],
+) -> Result<F128, WhirError> {
+    let schedule = state.context.schedule();
+    let mask = level_claim(schedule.masked(), 0, Some(mask))?.map(|claim| MaskSite {
+        claim,
+        bits: schedule.entry_grind_bits(),
+        nonce,
+    });
+    let entry = Entry::draw(state, transcript, mask)?;
+    let mut walk = Walk::new(state, schedule, entry, sigma)?;
+    let level = schedule
+        .levels()
+        .first()
+        .ok_or(WhirError::InvalidSchedule { level: 0 })?;
+    walk.fold(transcript, level, 0, records, &vec![None; records.len()])?;
+    Ok(walk.sigma)
+}
+
+/// The claim after level `i` of a private schedule enters from `sigma` with
+/// mask claim `mask` and batch nonce `nonce`, over a deferred batch with no
+/// claims, so that only `ε_i·μ_i` moves it.
+pub fn private_level_claim<T: FieldTranscript<F128>>(
+    state: &WhirVerifierState,
+    transcript: &mut T,
+    i: usize,
+    sigma: F128,
+    (mask, nonce): (F128, Option<u32>),
+) -> Result<F128, WhirError> {
+    let schedule = state.context.schedule();
+    let mut walk = Walk::new(state, schedule, Entry::default(), sigma)?;
+    walk.pending = Some(ClaimBatch {
+        offset: 0,
+        c: 0,
+        domain: schedule.domain(),
+        positions: Vec::new(),
+        values: Vec::new(),
+        samples: Vec::new(),
+    });
+    walk.enter(transcript, schedule, i, Some(mask), nonce)?;
+    Ok(walk.sigma)
 }

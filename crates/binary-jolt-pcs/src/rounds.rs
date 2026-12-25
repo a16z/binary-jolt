@@ -8,6 +8,8 @@ use rayon::prelude::*;
 
 #[path = "affine.rs"]
 mod affine;
+#[cfg(all(test, feature = "test-utils"))]
+pub(crate) use affine::level_block_len;
 pub(crate) use affine::AffineLevel;
 pub use affine::AffineResponse;
 #[cfg(feature = "test-utils")]
@@ -617,6 +619,28 @@ mod tests {
                 ..
             })
         ));
+        // A level of `D·2^count` values takes any length, so its row check fails first.
+        for (len, c) in [(3, 0), (1, 1)] {
+            let state = RoundState::new(vec![F128::one(); len], vec![F128::one(); len]).unwrap();
+            assert!(matches!(
+                state.start_affine_level(c, 1, false).err(),
+                Some(WhirError::Shape {
+                    part: WhirPart::Rounds,
+                    expected: 0,
+                    actual: 1
+                })
+            ));
+        }
+        // The clear test-utils entrance keeps the power-of-two first error.
+        #[cfg(feature = "test-utils")]
+        assert_eq!(
+            super::affine_level(vec![F128::one(); 3], vec![F128::one(); 3], 0, &[]).err(),
+            Some(WhirError::Shape {
+                part: WhirPart::FinalValues,
+                expected: 4,
+                actual: 3
+            })
+        );
     }
 
     // keep: (e) the incremental fold cursors reject invalid geometry and excess rounds

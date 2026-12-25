@@ -41,6 +41,16 @@ pub fn affine_level(
     c: usize,
     rounds: &[AffineResponse<F128>],
 ) -> Result<AffineFolds, WhirError> {
+    if !message.len().is_power_of_two() {
+        return Err(WhirError::Shape {
+            part: WhirPart::FinalValues,
+            expected: message
+                .len()
+                .checked_next_power_of_two()
+                .unwrap_or(usize::MAX),
+            actual: message.len(),
+        });
+    }
     let mut state = RoundState::new(message, weight)?;
     let mut records = Vec::with_capacity(rounds.len());
     let mut responses = rounds.iter().copied();
@@ -67,8 +77,9 @@ const BLOCK_LEN: usize = 1 << 15;
 /// Smallest values per block when [`BLOCKS_PER_THREAD`] shrinks the blocks.
 const MIN_BLOCK_LEN: usize = 1 << 12;
 /// Blocks per thread that a level aims for, so short levels stay parallel.
-/// A level of at most [`BLOCK_LEN`] values runs as one block, since waking
-/// the pool costs more than the work it would share.
+/// A clear level of at most [`BLOCK_LEN`] values runs as one block, since
+/// waking the pool costs more than the work it would share. A private level's
+/// block height divides `D`, so a short one can still span several blocks.
 const BLOCKS_PER_THREAD: usize = 4;
 
 /// `D` rows of `L` lanes, in blocks of `B` rows for a power of two `B`
@@ -77,11 +88,12 @@ const BLOCKS_PER_THREAD: usize = 4;
 /// row, so no round moves a block and the level gathers the blocks once at
 /// its end.
 ///
-/// A row `w` reads its previous row and its partner. Within a block, both are
-/// at or after the row and below the block's end, except for the block's
-/// first row, whose previous and partner are the last rows of other blocks:
-/// `B` divides `w` and `w − 1 + 2^tz(w)`. Only that partner can reach `D`,
-/// where it reads as zero. Row `w`'s scale is `κ̄_tz(w)`, `scales[tz(w)]`.
+/// A row `w` reads its previous row `w − 1` and its partner
+/// `w − 1 + 2^tz(w)`. For any row but a block's first, both lie in its
+/// block, the partner at or after the row. A block's first row reads the
+/// last rows of other blocks: `B` divides `w` and `w + 2^tz(w)`. Only that
+/// partner can reach `D`, where it reads as zero. Row `w`'s scale is
+/// `κ̄_tz(w)`, `scales[tz(w)]`.
 struct Blocks<F: OpeningField> {
     projection: Projection<F>,
     scales: Vec<F>,
@@ -172,7 +184,7 @@ impl<F: OpeningField> RoundState<F> {
     /// [`RoundState::run_affine_level`] over `D = rows` rows, in blocks of
     /// about `block_len` values.
     #[cfg(any(test, feature = "test-utils"))]
-    fn run_affine_blocks(
+    pub(crate) fn run_affine_blocks(
         &mut self,
         rows: usize,
         count: usize,
@@ -273,6 +285,7 @@ fn check_rows(rows: usize, count: usize, len: usize) -> Result<(), WhirError> {
             part: WhirPart::Rounds,
             expected: len
                 .checked_div(rows)
+                .filter(|&lanes| lanes > 0)
                 .map_or(0, |lanes| lanes.trailing_zeros() as usize),
             actual: count,
         });

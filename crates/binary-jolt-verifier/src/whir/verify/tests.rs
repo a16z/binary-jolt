@@ -166,6 +166,7 @@ fn word_fixture_body<T: FieldTranscript<F128> + ProverTranscript>(
             .map(|(height, _)| digest_lanes(&tree[height]))
             .collect();
         levels.push(WhirLevelProof {
+            mask: None,
             rounds,
             round_nonces,
             batch_nonce,

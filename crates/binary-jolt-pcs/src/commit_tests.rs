@@ -199,7 +199,10 @@ fn checked_extra_dimensions() -> Result<(), WhirError> {
     ));
     let private = commit_with_extras(
         EncoderGeometry::new(4, 0, 8, 64)?,
-        Lanes::Private { carry: 0 },
+        Lanes::Private {
+            carry: 0,
+            entry: None,
+        },
         HashSuite::default(),
         CommitMessage::Native(&[F128::zero(); 32]),
         &[],

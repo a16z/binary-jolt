@@ -548,6 +548,7 @@ fn u4_snapshot_authenticates_the_sample_selected_projection() {
         parameters: Default::default(),
         bridge_nonce: nonce(&schedule.parameters().bridge_grind_bits),
         levels: vec![WhirLevelProof {
+            mask: None,
             rounds: records[..5]
                 .iter()
                 .map(|&[u0, u2]| RoundRecord::Affine([u0, u2, zero, zero]))
