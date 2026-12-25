@@ -109,10 +109,14 @@ impl<'a> SkipBlock<'a> {
     }
 }
 
+/// An x86 register that only [`Lane::load`] and [`Lane::zero`] make: its field is private to this
+/// module, and both require a CPU with every instruction the implementation uses. The other
+/// methods take a register, so they are safe.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+pub(crate) struct Register<T>(T);
+
 /// A register of 64-bit words.
-///
-/// [`Self::load`] and [`Self::zero`] are the only sources of values, and both require a CPU with
-/// every instruction the implementation uses. The other methods take a value, so they are safe.
 pub(crate) trait Lane: Copy {
     /// # Safety
     /// The CPU must support every instruction of this implementation, and the register's words
@@ -322,51 +326,50 @@ impl<'a, V: Lane, const L: usize> StateInner<'a, V, L> {
 /// 2-slice native 128-bit PCLMULQDQ + AVX2 `embed` (avoids YMM extract/insert shuffles on CPUs without VPCLMULQDQ).
 pub(crate) mod avx2_pclmul {
     use core::arch::x86_64::{
-        __m128i as Register, _mm_clmulepi64_si128 as clmul, _mm_loadu_si128 as load,
-        _mm_setzero_si128 as zero, _mm_unpackhi_epi64 as unpackhi, _mm_unpacklo_epi64 as unpacklo,
-        _mm_xor_si128 as xor,
+        __m128i, _mm_clmulepi64_si128 as clmul, _mm_loadu_si128 as load, _mm_setzero_si128 as zero,
+        _mm_unpackhi_epi64 as unpackhi, _mm_unpacklo_epi64 as unpacklo, _mm_xor_si128 as xor,
     };
 
-    use super::{Lane, StateInner};
+    use super::{Lane, Register, StateInner};
     use crate::kernels::x86::narrow::embed;
 
-    pub(crate) type State<'a> = StateInner<'a, Register, 2>;
+    pub(crate) type State<'a> = StateInner<'a, Register<__m128i>, 2>;
 
-    impl Lane for Register {
+    impl Lane for Register<__m128i> {
         #[inline(always)]
         unsafe fn load(p: *const u64) -> Self {
             // SAFETY: caller provides 2 readable u64s; unaligned load is valid.
-            unsafe { load(p.cast()) }
+            Self(unsafe { load(p.cast()) })
         }
         #[inline(always)]
         unsafe fn zero() -> Self {
             // SAFETY: the caller provides this instruction.
-            unsafe { zero() }
+            Self(unsafe { zero() })
         }
         #[inline(always)]
         fn xor(self, other: Self) -> Self {
             // SAFETY: SSE2 is baseline on x86-64.
-            unsafe { xor(self, other) }
+            Self(unsafe { xor(self.0, other.0) })
         }
         #[inline(always)]
         fn clmul<const IMM: i32>(self, other: Self) -> Self {
             // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
-            unsafe { clmul::<IMM>(self, other) }
+            Self(unsafe { clmul::<IMM>(self.0, other.0) })
         }
         #[inline(always)]
         fn unpacklo(self, other: Self) -> Self {
             // SAFETY: SSE2 is baseline on x86-64.
-            unsafe { unpacklo(self, other) }
+            Self(unsafe { unpacklo(self.0, other.0) })
         }
         #[inline(always)]
         fn unpackhi(self, other: Self) -> Self {
             // SAFETY: SSE2 is baseline on x86-64.
-            unsafe { unpackhi(self, other) }
+            Self(unsafe { unpackhi(self.0, other.0) })
         }
         #[inline(always)]
         fn sum(self) -> u128 {
             // SAFETY: `__m128i` and `u128` have identical 16-byte layout on LE x86-64.
-            unsafe { core::mem::transmute(self) }
+            unsafe { core::mem::transmute(self.0) }
         }
     }
 
@@ -382,51 +385,51 @@ pub(crate) mod avx2_pclmul {
 /// 4-slice native 256-bit VPCLMULQDQ + AVX2 `embed`.
 pub(crate) mod avx2_vpclmul {
     use core::arch::x86_64::{
-        __m256i as Register, _mm256_clmulepi64_epi128 as clmul, _mm256_loadu_si256 as load,
+        __m256i, _mm256_clmulepi64_epi128 as clmul, _mm256_loadu_si256 as load,
         _mm256_setzero_si256 as zero, _mm256_unpackhi_epi64 as unpackhi,
         _mm256_unpacklo_epi64 as unpacklo, _mm256_xor_si256 as xor,
     };
 
-    use super::{Lane, StateInner};
+    use super::{Lane, Register, StateInner};
     use crate::kernels::x86::narrow::embed;
 
-    pub(crate) type State<'a> = StateInner<'a, Register, 4>;
+    pub(crate) type State<'a> = StateInner<'a, Register<__m256i>, 4>;
 
-    impl Lane for Register {
+    impl Lane for Register<__m256i> {
         #[inline(always)]
         unsafe fn load(p: *const u64) -> Self {
             // SAFETY: caller provides 4 readable u64s; unaligned load is valid.
-            unsafe { load(p.cast()) }
+            Self(unsafe { load(p.cast()) })
         }
         #[inline(always)]
         unsafe fn zero() -> Self {
             // SAFETY: the caller provides this instruction.
-            unsafe { zero() }
+            Self(unsafe { zero() })
         }
         #[inline(always)]
         fn xor(self, other: Self) -> Self {
             // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
-            unsafe { xor(self, other) }
+            Self(unsafe { xor(self.0, other.0) })
         }
         #[inline(always)]
         fn clmul<const IMM: i32>(self, other: Self) -> Self {
             // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
-            unsafe { clmul::<IMM>(self, other) }
+            Self(unsafe { clmul::<IMM>(self.0, other.0) })
         }
         #[inline(always)]
         fn unpacklo(self, other: Self) -> Self {
             // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
-            unsafe { unpacklo(self, other) }
+            Self(unsafe { unpacklo(self.0, other.0) })
         }
         #[inline(always)]
         fn unpackhi(self, other: Self) -> Self {
             // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
-            unsafe { unpackhi(self, other) }
+            Self(unsafe { unpackhi(self.0, other.0) })
         }
         #[inline(always)]
         fn sum(self) -> u128 {
             // SAFETY: each 128-bit lane is a valid u128.
-            let lanes: [u128; 2] = unsafe { core::mem::transmute(self) };
+            let lanes: [u128; 2] = unsafe { core::mem::transmute(self.0) };
             lanes[0] ^ lanes[1]
         }
     }
@@ -443,51 +446,51 @@ pub(crate) mod avx2_vpclmul {
 /// 8-slice native 512-bit VPCLMULQDQ + AVX-512 `embed`.
 pub(crate) mod avx512 {
     use core::arch::x86_64::{
-        __m512i as Register, _mm512_clmulepi64_epi128 as clmul, _mm512_loadu_si512 as load,
+        __m512i, _mm512_clmulepi64_epi128 as clmul, _mm512_loadu_si512 as load,
         _mm512_setzero_si512 as zero, _mm512_unpackhi_epi64 as unpackhi,
         _mm512_unpacklo_epi64 as unpacklo, _mm512_xor_si512 as xor,
     };
 
-    use super::{Lane, StateInner};
+    use super::{Lane, Register, StateInner};
     use crate::kernels::x86::wide::embed;
 
-    pub(crate) type State<'a> = StateInner<'a, Register, 8>;
+    pub(crate) type State<'a> = StateInner<'a, Register<__m512i>, 8>;
 
-    impl Lane for Register {
+    impl Lane for Register<__m512i> {
         #[inline(always)]
         unsafe fn load(p: *const u64) -> Self {
             // SAFETY: caller provides 8 readable u64s; unaligned load is valid.
-            unsafe { load(p.cast()) }
+            Self(unsafe { load(p.cast()) })
         }
         #[inline(always)]
         unsafe fn zero() -> Self {
             // SAFETY: the caller provides this instruction.
-            unsafe { zero() }
+            Self(unsafe { zero() })
         }
         #[inline(always)]
         fn xor(self, other: Self) -> Self {
             // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
-            unsafe { xor(self, other) }
+            Self(unsafe { xor(self.0, other.0) })
         }
         #[inline(always)]
         fn clmul<const IMM: i32>(self, other: Self) -> Self {
             // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
-            unsafe { clmul::<IMM>(self, other) }
+            Self(unsafe { clmul::<IMM>(self.0, other.0) })
         }
         #[inline(always)]
         fn unpacklo(self, other: Self) -> Self {
             // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
-            unsafe { unpacklo(self, other) }
+            Self(unsafe { unpacklo(self.0, other.0) })
         }
         #[inline(always)]
         fn unpackhi(self, other: Self) -> Self {
             // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
-            unsafe { unpackhi(self, other) }
+            Self(unsafe { unpackhi(self.0, other.0) })
         }
         #[inline(always)]
         fn sum(self) -> u128 {
             // SAFETY: each 128-bit lane is a valid u128.
-            let lanes: [u128; 4] = unsafe { core::mem::transmute(self) };
+            let lanes: [u128; 4] = unsafe { core::mem::transmute(self.0) };
             lanes[0] ^ lanes[1] ^ lanes[2] ^ lanes[3]
         }
     }
@@ -513,10 +516,8 @@ mod tests {
         let raw: Vec<[u64; FIELD_WORDS]> = (0..BITS)
             .map(|_| std::array::from_fn(|_| rng.next_u64()))
             .collect();
-        let block: Vec<u64> = (0..BITS * BLOCK_WORDS).map(|_| rng.next_u64()).collect();
         let weights = SkipWeights::new(&raw);
         let mut scalar = ScalarBlock::new(&weights.raw);
-        scalar.run_portable(&block);
 
         let mut kernels = Vec::new();
         if has!("avx2") && has!("pclmulqdq") {
@@ -534,10 +535,15 @@ mod tests {
             let state = unsafe { Avx512State::new(&weights.by_word) };
             kernels.push(SkipBlock::Avx512(state));
         }
-        for (n, kernel) in kernels.iter_mut().enumerate() {
-            kernel.run(&block);
-            for i in 0..MIXED_PADDED {
-                assert_eq!(kernel.get(i), scalar.get(i), "kernel {n}, slot {i}");
+        // The second block runs on the scratch that the first one left.
+        for _ in 0..2 {
+            let block: Vec<u64> = (0..BITS * BLOCK_WORDS).map(|_| rng.next_u64()).collect();
+            scalar.run_portable(&block);
+            for (n, kernel) in kernels.iter_mut().enumerate() {
+                kernel.run(&block);
+                for i in 0..MIXED_PADDED {
+                    assert_eq!(kernel.get(i), scalar.get(i), "kernel {n}, slot {i}");
+                }
             }
         }
     }

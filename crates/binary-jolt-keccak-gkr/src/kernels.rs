@@ -427,7 +427,7 @@ static NIBBLES: [[u8; 16]; 12] = {
 
 #[cfg(target_arch = "x86_64")]
 pub(crate) mod x86 {
-    use super::{BLOCK_WORDS, FIELD_WORDS, GROUP, MIXED_PADDED, NIBBLES, PACKS, RMFE};
+    use super::{BLOCK_WORDS, FIELD_WORDS, GROUP, NIBBLES, PACKS, RMFE};
     use std::arch::is_x86_feature_detected as has;
 
     pub(super) fn wide() -> bool {

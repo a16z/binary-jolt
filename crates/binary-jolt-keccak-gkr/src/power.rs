@@ -1334,6 +1334,8 @@ mod neon {
             let rc = ReduceConsts::new(field);
             let mut acc = [[vdupq_n_u64(0); 3]; 8];
             let mut sq_acc = [[vdupq_n_u64(0); 3]; 4];
+            // As on x86, the linear sums take a pass of their own, so that neither loop keeps all
+            // twelve accumulators live.
             for r in 0..KECCAK_ROWS {
                 let row_base = 5 * r * LANE_BITS;
                 let d_base = r * LANE_BITS;
@@ -1348,7 +1350,14 @@ mod neon {
                     add_karatsuba(&mut acc[0], &l4, &t4[0]);
                     add_karatsuba(&mut acc[2], &l4, &t4[2]);
                     add_karatsuba(&mut acc[4], &l4, &t4[1]);
-
+                }
+            }
+            for r in 0..KECCAK_ROWS {
+                let row_base = 5 * r * LANE_BITS;
+                let d_base = r * LANE_BITS;
+                for offset in (0..LANE_BITS).step_by(2) {
+                    let d_idx = d_base + offset;
+                    let t4 = rows.map(|row| load2(row, BITS, row_base + 4 * LANE_BITS + offset));
                     let k3 = [0, 1].map(|k| {
                         load2(&dickson.k[3][2 * k * DICKSON_WIDTH..], DICKSON_WIDTH, d_idx)
                     });
