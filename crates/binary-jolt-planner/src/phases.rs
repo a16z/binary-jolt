@@ -32,9 +32,17 @@ const PACKING_UNITS: u64 = 2;
 /// The degree a private entry charges for its nonzero mask coefficient `epsilon`: one
 /// root among `q - 1` values, at most `2/q`.
 const MASK_UNITS: u64 = 2;
-/// Bits of a native private trace's shape and integer stream: it has neither
-/// (`W = J_bits = 0`), as [`crate::search::ordinary_carry`] assumes.
-const NATIVE_STREAM_BITS: u64 = 0;
+/// The bytecode exponent `n` the private trace rows price: every admitted
+/// `1 <= n <= MAX_LOG_K_BYTECODE` fills the same shape cells, and `n = 1` leaves the
+/// longest padding-bit run, so one row per `log T` serves every program.
+pub(crate) const PRICED_BYTECODE_EXPONENT: u32 = 1;
+
+/// `W`, the shape bits of a public Single without advice or reserved classes (S4, Shape
+/// columns and check order): the endpoint `f, h` of `64 + n` bits and the halt-stall
+/// column `p` of `T` bits. Its integer stream is empty (`J_bits = 0`).
+pub(crate) fn single_shape_bits(t: u32, n: u32) -> u64 {
+    64 + u64::from(n) + (1_u64 << t)
+}
 
 /// The challenge a phase draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,10 +254,14 @@ pub fn entry_phases(
 /// besides the samples, through the same formula as a sampled bridge.
 fn private_entry(level: &Level, t: u32, ell: u64, samples: u32) -> Vec<Phase> {
     let units = |x: u64| Dyadic::units(x);
-    let padding = padding_draws(t, level.k + level.c, NATIVE_STREAM_BITS)
-        .into_iter()
-        .filter(|&(_, h)| h > 0)
-        .map(|(bits, h)| Phase::ground(Site::Padding(bits), units(u64::from(h))));
+    let padding = padding_draws(
+        t,
+        level.k + level.c,
+        single_shape_bits(t, PRICED_BYTECODE_EXPONENT),
+    )
+    .into_iter()
+    .filter(|&(_, h)| h > 0)
+    .map(|(bits, h)| Phase::ground(Site::Padding(bits), units(u64::from(h))));
     padding
         .chain([
             Phase::ground(Site::EquationBatching, units(1)),

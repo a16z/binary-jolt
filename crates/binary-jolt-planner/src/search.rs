@@ -20,8 +20,8 @@ use crate::exact::{Bytes, Dyadic};
 use crate::geometry::{level0_layout, successors, Shape, LEAF_WIDTH_MAX};
 use crate::levels::{level_options, Body, Kinds};
 use crate::phases::{
-    entry_cost, entry_phases, fixed_part, Phase, Site, COMMIT_SAMPLE_ERROR_BITS,
-    SAMPLED_SNAPSHOT_FROM,
+    entry_cost, entry_phases, fixed_part, single_shape_bits, Phase, Site, COMMIT_SAMPLE_ERROR_BITS,
+    PRICED_BYTECODE_EXPONENT, SAMPLED_SNAPSHOT_FROM,
 };
 use crate::row::{Role, Row, RowId};
 /// Snapshot exponents `s`.
@@ -383,10 +383,10 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
     d as usize <= MAX_DOMAIN_VARIABLES
 }
 
-/// The fields a native private trace carries at level 0: its `363 + 18 log T` public pads,
-/// the 70 residual cells and the 129-field bridge.
+/// The fields a public private single carries at level 0 (S3, One alignment): its shape
+/// cells, its `363 + 18 log T` public pads, the 70 residual cells and the 129-field bridge.
 pub(crate) fn ordinary_carry(t: u32) -> u64 {
-    562 + 18 * u64::from(t)
+    single_shape_bits(t, PRICED_BYTECODE_EXPONENT).div_ceil(128) + 562 + 18 * u64::from(t)
 }
 
 /// Every row of the manifest of `candidates`, in manifest order: trace-role rows by
@@ -487,7 +487,8 @@ mod tests {
     use crate::candidates::CandidatesError;
     use crate::certificate::check_trace;
     use crate::emit::parse_manifest;
-    use crate::phases::{padding_draws, Site};
+    use crate::phases::padding_draws;
+    use binary_jolt_arith::MAX_LOG_K_BYTECODE;
 
     // keep: (d) The default trace set has a certified row at every supported exponent.
     #[test]
@@ -533,7 +534,8 @@ mod tests {
     }
 
     // keep: (b) a private trace below 2^16 cycles keeps the 2^17-cell encoder capacity, and
-    // its padding sites follow the public layout: S3's fixture at 15, none at the cutoff
+    // its padding sites follow the public layout: S3's fixture at 15, and the shape stream's
+    // unused bits at every size
     #[test]
     fn small_private_traces_take_the_cutoff_capacity() {
         assert_eq!(padding_draws(15, 17, 127), [(false, 16), (true, 0)]);
@@ -549,9 +551,39 @@ mod tests {
                 .map(|p| (p.site, p.error.clone()))
                 .collect();
             match t {
-                15 => assert_eq!(padding, [(Site::Padding(false), Dyadic::units(16_u32))]),
-                16 => assert_eq!(padding, []),
+                15 => assert_eq!(
+                    padding,
+                    [
+                        (Site::Padding(false), Dyadic::units(16_u32)),
+                        (Site::Padding(true), Dyadic::units(6_u32))
+                    ]
+                ),
+                16 => assert_eq!(padding, [(Site::Padding(true), Dyadic::units(6_u32))]),
                 _ => {}
+            }
+        }
+    }
+
+    // keep: (c) one private row per log T serves every admitted bytecode size: each fills
+    // the same shape cells and has the same padding sites, with no more draws than priced
+    #[test]
+    fn the_priced_shape_stream_covers_every_bytecode_size() {
+        for t in 1..=u32::from(LOG_T_MAX) {
+            let stream = |n| single_shape_bits(t, n);
+            let sites = |n| -> Vec<_> {
+                let draws = padding_draws(t, t.max(16) + 1, stream(n));
+                draws.into_iter().filter(|&(_, h)| h > 0).collect()
+            };
+            let priced = sites(PRICED_BYTECODE_EXPONENT);
+            for n in 1..=u32::try_from(MAX_LOG_K_BYTECODE).unwrap() {
+                let cells = |n| stream(n).div_ceil(128);
+                assert_eq!(cells(n), cells(PRICED_BYTECODE_EXPONENT), "t={t} n={n}");
+                let other = sites(n);
+                assert_eq!(other.len(), priced.len(), "t={t} n={n}");
+                assert!(other
+                    .iter()
+                    .zip(&priced)
+                    .all(|(o, p)| o.0 == p.0 && o.1 <= p.1));
             }
         }
     }

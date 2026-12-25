@@ -408,7 +408,10 @@ following coefficient sequence after the main block.
   then the bridge fields in logical order. Thus
   `carry_0 = ceil((W+J_bits)/128) + G + I + R + 129`. This gives
   `G+129` for the certificate. Advice, auxiliary and boundary sources
-  have `carry_0=0`.
+  have `carry_0=0`. A version 1 public Single without advice or reserved
+  classes has `W = 64 + n + T` and `J_bits = 0`. Every admitted `n` gives the
+  same `ceil(W/128)`, and the trace rows price the padding-bit run at
+  `n = 1`, its longest, so one row per `log_T` serves every program.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical
