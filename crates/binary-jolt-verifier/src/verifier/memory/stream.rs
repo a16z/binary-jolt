@@ -183,9 +183,9 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
             (&read, &value),
             prefix.as_ref(),
             (r_bit, late, Some(&cycles.output)),
-            channel,
+            (channel, &mut *domain),
             &mut router.phases,
-            |channel, held| {
+            |channel, held, domain| {
                 let keccak = early.as_ref().map_or_else(Vec::new, EarlyMembers::senders);
                 let records = products.iter().map(|product| &product.record);
                 let (partitions, keccak_count) =

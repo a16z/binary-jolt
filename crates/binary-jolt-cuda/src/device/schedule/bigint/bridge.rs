@@ -58,6 +58,7 @@ use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{ProveRounds, SumcheckError};
+use jolt_transcript::ClearDomain;
 
 use super::bytecode::BigintBytecodePlans;
 use super::cycles::{
@@ -268,7 +269,8 @@ pub fn eval_class_ram_claims(
         residual: draws.mu_prime.map(|_| c_delta),
         ..FamilyBound::default()
     };
-    let targets = member_targets(family, draws, &bound).map_err(BinaryJoltVerifierError::from)?;
+    let targets = member_targets(family, draws, &bound, &ClearDomain)
+        .map_err(BinaryJoltVerifierError::from)?;
     let write_target = family
         .members()
         .into_iter()

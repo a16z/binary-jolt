@@ -41,6 +41,7 @@ use binary_jolt_verifier::statement::FamilyDescriptor;
 use jolt_field::{Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{ProveRounds, RoundGroupKey, SumcheckError};
+use jolt_transcript::ClearDomain;
 
 use super::compact::{COMPACT_HOT_SLOTS, COMPACT_MAX_SLOTS};
 use super::lower;
@@ -289,7 +290,7 @@ fn build_virtual_fixture(
         residual: writes.then_some(residual),
         ..FamilyBound::default()
     };
-    let mut targets = member_targets(&family, &parameters, &bound).unwrap();
+    let mut targets = member_targets(&family, &parameters, &bound, &ClearDomain).unwrap();
 
     let is_class = matches!(family.selector, Selector::Tiles(_));
     let link_record = take_fields(&mut rng, family.records);

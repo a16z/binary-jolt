@@ -3,6 +3,8 @@
 use super::super::family::PortError;
 use super::geometry::{PortFamilies, PortGeometry};
 use super::links::{FamilyLink, LinkSelector, PortLink};
+use crate::domain::clear;
+use crate::error::BinaryJoltVerifierError;
 use crate::stages::link::keccak_port::link::late_link;
 use crate::stages::router::cycles::ports::{
     ClassLink, FlagLink, PortLinkDraws, PortLinkValues, PortLinks,
@@ -11,20 +13,23 @@ use binary_jolt_arith::MemoryFamily;
 use jolt_field::F128;
 use jolt_verifier::VerifierError;
 
+/// The Keccak early proof's address shares are still clear values.
+const KECCAK_LINKS: &str = "Keccak port links";
+
 /// A family's owned late link and the targets [`FamilyLink`] borrows.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LateLink {
+pub struct LateLink<V = F128> {
     pub link: PortLink,
-    pub target: F128,
-    pub weight: Option<F128>,
+    pub target: V,
+    pub weight: Option<V>,
 }
 
-impl LateLink {
-    pub fn family(&self) -> FamilyLink<'_> {
+impl<V: Clone> LateLink<V> {
+    pub fn family(&self) -> FamilyLink<'_, V> {
         FamilyLink {
             link: &self.link,
-            target: self.target,
-            weight: self.weight,
+            target: self.target.clone(),
+            weight: self.weight.clone(),
         }
     }
 }
@@ -40,7 +45,7 @@ pub struct LateInputs<'a, V = F128> {
     pub keccak_addresses: &'a [F128],
 }
 
-impl LateInputs<'_> {
+impl<V: Clone + 'static> LateInputs<'_, V> {
     /// `PortPoints::r_3`: `r_3`, present exactly when `links` has an Xbigint
     /// class, whose late link reads the router's cycle point.
     pub fn class_point(&self, links: &PortLinks) -> Option<Vec<F128>> {
@@ -51,7 +56,7 @@ impl LateInputs<'_> {
         self,
         families: &[PortGeometry],
         links: &PortLinks,
-    ) -> Result<Vec<Option<LateLink>>, VerifierError> {
+    ) -> Result<Vec<Option<LateLink<V>>>, BinaryJoltVerifierError> {
         let Self {
             draws,
             values,
@@ -68,7 +73,7 @@ impl LateInputs<'_> {
                 .count()
                 != links.flags.len() + links.classes.len()
         {
-            return Err(error("router port links without their families"));
+            return Err(error("router port links without their families").into());
         }
         let mut keccak = keccak_addresses.iter().copied();
         let mut flags = links.flags.iter().zip(&draws.flags).peekable();
@@ -89,19 +94,22 @@ impl LateInputs<'_> {
                 match (geometry.kind()?, flag, class) {
                     (MemoryFamily::Keccak, Some((_, draw)), None) => Ok(Some(LateLink {
                         link: late_link(&geometry.family, draw)?,
-                        target: keccak
-                            .next()
-                            .ok_or_else(|| error("a Keccak family without its address share"))?,
+                        target: clear(
+                            keccak
+                                .next()
+                                .ok_or_else(|| error("a Keccak family without its address share"))?,
+                            KECCAK_LINKS,
+                        )?,
                         weight: None,
                     })),
                     (MemoryFamily::Bigint, None, Some(((link, draw), value))) => {
                         Ok(Some(LateLink {
                             link: PortLink::class(link, draw)?,
-                            target: value.z_link,
-                            weight: Some(value.weight),
+                            target: value.z_link.clone(),
+                            weight: Some(value.weight.clone()),
                         }))
                     }
-                    _ => Err(error("a port family without its router link")),
+                    _ => Err(error("a port family without its router link").into()),
                 }
             })
             .collect()
@@ -216,10 +224,10 @@ fn error(reason: &str) -> VerifierError {
 /// draw, targeting the early proof's bound share from `keccak_addresses`, and class
 /// `c`'s targeting its sent `z_{link,c}` with `w_c` as `LinkWeights`'s
 /// target. Rejects a router link without its family.
-pub fn late_links(
+pub fn late_links<V: Clone + 'static>(
     ports: &PortFamilies,
     links: &PortLinks,
-    late: LateInputs<'_>,
-) -> Result<Vec<Option<LateLink>>, VerifierError> {
+    late: LateInputs<'_, V>,
+) -> Result<Vec<Option<LateLink<V>>>, BinaryJoltVerifierError> {
     late.links(ports.families(), links)
 }
