@@ -465,7 +465,7 @@ at the first incomplete field's start, including 0, 4, 8, 9, 41, 42 and 43, then
 entry ID and capacity, advice subfield, answer, nonce and padding span. Preserve
 `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs::format_error` for
 the prefix. A complete wrong epoch wins over a missing kind. A complete wrong digest
-wins over a missing exponent. Test wrong padding and trailing bytes separately.
+wins over a missing exponent. A fixed-width block, such as the advised horizon, digest and capacity, is read whole before its fields are checked, so a cut inside the block fails with truncation before any field error of that block, the horizon's included. Test wrong padding and trailing bytes separately.
 
 #### Policy and certification
 
@@ -702,7 +702,7 @@ reserved formats and root spacing complete the session encoders.
 - `V = W(n) || concat W(id + (capacity << 8))` in header order. Use the length
   and capacity words of `crates/binary-jolt-arith/src/family/capacity/entries.rs::StatementWords`
   with no live-count words. No outer `P`. Limit n to the enabled record types
-  and the byte range. Check the positive u32 capacities before widening.
+  and the byte range. The zero-knowledge entry checks n as soon as it reads it, so a count above the number of enabled types fails with `Declarations` before the reader looks for an identifier; a clear proof keeps its first error. Check the positive u32 capacities before widening.
 - `c` is the guest advice convention. Use 0 for no advice, 1 for raw bytes and
   2 for framed bytes version 1. Reserve 3 exclusively for the set-131 last-node
   wrapper, including its key, static session and advice metadata. The trusted

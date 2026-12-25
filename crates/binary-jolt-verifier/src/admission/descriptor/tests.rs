@@ -872,7 +872,7 @@ fn assert_refused(fields: &DescriptorFields, error: DomainError) {
     }
 }
 
-// keep: (e) ZkWhir pairs are recognized, but no row of an unscheduled set has a route
+// keep: (e) ZkWhir pairs are recognized, but no row of an unscheduled set has a route, so the last-node set is never a single
 #[test]
 fn zk_pairs_are_recognized_but_unrouted() {
     let unrouted = DomainError::Format(FormatError::UnsupportedPolicy);
@@ -880,7 +880,8 @@ fn zk_pairs_are_recognized_but_unrouted() {
     for (backend, set, error) in [
         (3, 128, unrouted.clone()),
         (3, 129, unrouted.clone()),
-        (3, 130, unrouted),
+        (3, 130, unrouted.clone()),
+        (3, 131, unrouted),
         (3, 1, unknown("parameter set")),
         (3, 5, unknown("parameter set")),
         (3, 132, unknown("parameter set")),
@@ -898,15 +899,6 @@ fn zk_single_ignores_the_clear_chunk_exception() {
     let mut fields = zk_row(Configuration::RV64I.with(Addon::M), 3, 128);
     fields.record_domains[0].allow_absent = false;
     assert_refused(&fields, FormatError::UnsupportedPolicy.into());
-}
-
-// keep: (e) the last-node set never classifies as a single execution
-#[test]
-fn zk_last_node_set_is_not_a_single() {
-    assert_refused(
-        &zk_row(Configuration::RV64I, 3, 131),
-        FormatError::UnsupportedPolicy.into(),
-    );
 }
 
 // keep: (e) a scheme with no backend identity cannot use an admitted WHIR row

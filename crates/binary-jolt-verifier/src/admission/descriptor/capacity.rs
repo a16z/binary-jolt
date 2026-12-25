@@ -5,7 +5,7 @@ use super::{
     contains, DescriptorFields, DomainError, RecordKey, RegistrationDescriptor, GF128_SLOT,
     INTEGER_SLOT, KECCAK_SLOT, ZBC_SLOT, ZICCLSM_SLOT,
 };
-use binary_jolt_arith::family::capacity::{capacity_charge, RecordEntries, RecordType};
+use binary_jolt_arith::family::capacity::{capacity_charge, Declared, RecordEntries, RecordType};
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Mode, TraceExponent};
@@ -62,7 +62,11 @@ impl DescriptorFields {
 impl RegistrationDescriptor {
     /// Checks the per-type intervals and aggregate charge before joint placement.
     /// RecordEntry construction already checked each class count against its capacity.
-    pub fn check_capacities(&self, log_T: u8, records: &RecordEntries) -> Result<(), DomainError> {
+    pub fn check_capacities<E: Declared>(
+        &self,
+        log_T: u8,
+        records: &RecordEntries<E>,
+    ) -> Result<(), DomainError> {
         Self::check_trace_exponent(log_T)?;
         if !contains(self.fields.sizes.trace_bits, usize::from(log_T)) {
             return Err(DomainError::Dimension("trace"));
@@ -73,7 +77,7 @@ impl RegistrationDescriptor {
         for domain in &self.fields.record_domains {
             for key in domain.key.partitions() {
                 let ty = key.record_type().ok_or(DomainError::RecordDomains)?;
-                match records.get(ty) {
+                match records.get(ty).map(|entry| entry.reservation()) {
                     Some(entry) if u64::from(entry.capacity()) > domain.max_real_records => {
                         return Err(DomainError::Resource(super::domain::capacity_name(
                             domain.key,
@@ -91,7 +95,7 @@ impl RegistrationDescriptor {
         let _ =
             capacity_charge(records, trace).map_err(|_| DomainError::Resource("live cycles"))?;
         let mut integer_budget = IntegerRecordBudget::default();
-        for entry in records {
+        for entry in records.iter().map(|entry| entry.reservation()) {
             integer_budget.add_record(entry.ty(), u64::from(entry.capacity()))?;
         }
         integer_budget.check_complete(self.fields.configuration)

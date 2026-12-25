@@ -375,7 +375,10 @@ def bootstrap_cpu(manifest, root, staged, commands):
     # the MUL schedule and digest fixtures. Run their independent recipes first.
     order = ("session_vectors.json", "generated_mul_schedule.rs", "digest_vectors.json", "wire-sha3.bin")
     # The verifier embeds these inputs even in their own writers.
-    embedded = {"lane_routes.bin", "soundness_generated.rs", "block-key.bin", "registration_descriptor.json"}
+    embedded = {
+        "lane_routes.bin", "soundness_generated.rs", "zk_generated.rs", "block-key.bin",
+        "registration_descriptor.json",
+    }
     early = {}
     for artifact in manifest.select("cpu"):
         path = staged / artifact.path

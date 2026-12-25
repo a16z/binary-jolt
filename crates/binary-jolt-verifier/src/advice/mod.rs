@@ -47,7 +47,7 @@ pub enum AdvicePolicy {
 }
 
 impl AdvicePolicy {
-    pub(crate) fn check(self, present: bool) -> Result<(), AdviceError> {
+    pub fn check(self, present: bool) -> Result<(), AdviceError> {
         match (self, present) {
             (Self::Forbid, true) => Err(AdviceError::Forbidden),
             (Self::Require, false) => Err(AdviceError::Required),

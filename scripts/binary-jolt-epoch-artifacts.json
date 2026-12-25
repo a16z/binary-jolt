@@ -145,7 +145,7 @@
       "path": "crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-planner/data\"\ncp crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json \"$REGEN_OUT/crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json\"",
-      "sha256": "5e417a9f8a4e9e03ae4020d31db042c32ab46239d3b167ba409a8e203e432ec7"
+      "sha256": "fda2b16317e6bbbf5990e5ce551b8404c74dcdbe5bc627bd4cb8895ef76b1e60"
     },
     {
       "path": "crates/binary-jolt-verifier/src/admission/descriptor/zk_generated.rs",

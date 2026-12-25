@@ -84,6 +84,53 @@ pub struct Statement {
 }
 
 impl Statement {
+    /// Checks the device against the program's lowest address: empty advice,
+    /// a canonical layout, the RAM exponent within the layout, and public
+    /// inputs and outputs within their maxima.
+    pub fn check_device(
+        &self,
+        lowest_address: u64,
+        log_K_ram: u8,
+    ) -> Result<(), BinaryJoltVerifierError> {
+        let device = &self.device;
+        if !device.trusted_advice.is_empty() || !device.untrusted_advice.is_empty() {
+            return Err(BinaryJoltVerifierError::AdviceNotEmpty);
+        }
+        let m = &device.memory_layout;
+        let canonical = MemoryLayout::try_new(&MemoryConfig {
+            max_input_size: m.max_input_size,
+            max_trusted_advice_size: m.max_trusted_advice_size,
+            max_untrusted_advice_size: m.max_untrusted_advice_size,
+            max_output_size: m.max_output_size,
+            stack_size: m.stack_size,
+            heap_size: m.heap_size,
+            program_size: Some(m.program_size),
+        })
+        .map_err(BinaryJoltVerifierError::MemoryLayout)?;
+        if canonical != *m {
+            return Err(BinaryJoltVerifierError::NonCanonicalMemoryLayout);
+        }
+        if lowest_address != m.get_lowest_address() {
+            return Err(BinaryJoltVerifierError::LowestAddressMismatch);
+        }
+        let max_ram_K = compute_max_ram_k(m).map_err(BinaryJoltVerifierError::RamBound)?;
+        if u32::from(log_K_ram) > max_ram_K.ilog2() {
+            return Err(BinaryJoltVerifierError::RamTooLarge);
+        }
+        if u64::try_from(device.inputs.len()).map_err(|_| BinaryJoltVerifierError::InputsTooLong)?
+            > m.max_input_size
+        {
+            return Err(BinaryJoltVerifierError::InputsTooLong);
+        }
+        if u64::try_from(device.outputs.len())
+            .map_err(|_| BinaryJoltVerifierError::OutputsTooLong)?
+            > m.max_output_size
+        {
+            return Err(BinaryJoltVerifierError::OutputsTooLong);
+        }
+        Ok(())
+    }
+
     pub(crate) fn role(&self) -> Role {
         self.continuation
             .as_ref()
@@ -549,44 +596,7 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         statement: &Statement,
         log_K_ram: u8,
     ) -> Result<(), BinaryJoltVerifierError> {
-        let metadata = preprocessing.program().metadata();
-        let device = &statement.device;
-        if !device.trusted_advice.is_empty() || !device.untrusted_advice.is_empty() {
-            return Err(BinaryJoltVerifierError::AdviceNotEmpty);
-        }
-        let m = &device.memory_layout;
-        let canonical = MemoryLayout::try_new(&MemoryConfig {
-            max_input_size: m.max_input_size,
-            max_trusted_advice_size: m.max_trusted_advice_size,
-            max_untrusted_advice_size: m.max_untrusted_advice_size,
-            max_output_size: m.max_output_size,
-            stack_size: m.stack_size,
-            heap_size: m.heap_size,
-            program_size: Some(m.program_size),
-        })
-        .map_err(BinaryJoltVerifierError::MemoryLayout)?;
-        if canonical != *m {
-            return Err(BinaryJoltVerifierError::NonCanonicalMemoryLayout);
-        }
-        if metadata.lowest_address != m.get_lowest_address() {
-            return Err(BinaryJoltVerifierError::LowestAddressMismatch);
-        }
-        let max_ram_K = compute_max_ram_k(m).map_err(BinaryJoltVerifierError::RamBound)?;
-        if u32::from(log_K_ram) > max_ram_K.ilog2() {
-            return Err(BinaryJoltVerifierError::RamTooLarge);
-        }
-        if u64::try_from(device.inputs.len()).map_err(|_| BinaryJoltVerifierError::InputsTooLong)?
-            > m.max_input_size
-        {
-            return Err(BinaryJoltVerifierError::InputsTooLong);
-        }
-        if u64::try_from(device.outputs.len())
-            .map_err(|_| BinaryJoltVerifierError::OutputsTooLong)?
-            > m.max_output_size
-        {
-            return Err(BinaryJoltVerifierError::OutputsTooLong);
-        }
-        Ok(())
+        statement.check_device(preprocessing.program().metadata().lowest_address, log_K_ram)
     }
 
     pub(crate) fn check_header(

@@ -93,8 +93,8 @@ pub(crate) use execution_header::{
     admit, admit_request, check_kind, read_header, staged_stream, ExecutionStream, StreamAdmission,
 };
 pub use execution_header::{
-    advised_single_header, check_registered_execution_prefix_for, inspect, write_header,
-    write_staged_header, Header,
+    admit_declarations, advised_single_header, at_field, check_registered_execution_prefix_for,
+    format_error, inspect, padded, read_advice_binding, write_header, write_staged_header, Header,
 };
 use keccak_wire::KeccakWire;
 pub use router_cycle::{LinkPresence, RouterCycleValues};
@@ -214,10 +214,8 @@ struct Cursor<'a> {
 }
 impl<'a> Cursor<'a> {
     pub(super) fn ram_exponent(&mut self) -> Result<u8, ProofDecodeError> {
-        let log_K_ram = *self.take(1)?.first().ok_or(ProofDecodeError::Truncated)?;
-        if !ram_exponent_admitted(usize::from(log_K_ram)) {
-            return Err(ProofDecodeError::Dimensions);
-        }
+        let (log_K_ram, rest) = read_ram_exponent(self.bytes)?;
+        self.bytes = rest;
         Ok(log_K_ram)
     }
 
@@ -335,6 +333,15 @@ pub fn read_trace_exponent<'a>(
     let log_T = TraceExponent::try_from(u64::from(byte))?;
     check_trace_exponent(log_T, row)?;
     Ok((log_T, body))
+}
+
+/// Reads the RAM byte after the trace exponent.
+pub fn read_ram_exponent(bytes: &[u8]) -> Result<(u8, &[u8]), ProofDecodeError> {
+    let (&log_K_ram, rest) = bytes.split_first().ok_or(ProofDecodeError::Truncated)?;
+    if !ram_exponent_admitted(usize::from(log_K_ram)) {
+        return Err(ProofDecodeError::Dimensions);
+    }
+    Ok((log_K_ram, rest))
 }
 
 fn ram_exponent_admitted(log_K_ram: usize) -> bool {

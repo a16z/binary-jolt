@@ -23,9 +23,13 @@
     clippy::unnecessary_wraps
 )]
 
+mod entry;
 pub mod rows;
 mod tag;
 
+pub use entry::{
+    inspect, session_id, verify, AdviceFrame, AdvisedHeader, Context, EntryError, Header, Sessions,
+};
 pub use rows::{Counting, Recording};
 pub use tag::tag;
 
