@@ -1,4 +1,3 @@
-import BinaryJoltQed.Piop.Memory.Value.Proofs.Soundness
 import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.Memory.Value
 
@@ -6,22 +5,27 @@ import BinaryJoltQed.Piop.Stages.Memory.Value
 # `memory.value` is certified
 
 This file proves that the stage `memoryValueStage` is perfectly complete and round-by-round
-sound, from the identities of the claims of `memory.read` (`Memory.Value.inputLanguage`) to the
-openings at `r₅` (`Memory.Value.outputLanguage`). The error is `1 / |F|` at the draw of
+sound, from the identities of the claims of `memory.read` (`valueInputLanguage`) to the
+openings at `r₅` (`valueOutputLanguage`). The error is `1 / |F|` at the draw of
 `(γ_v, γ_f)`, `1 / |F|` at the batching coefficients and `4 / |F|` at each of the `t` rounds: in
 total `(4t + 2) / |F|` (`memoryValueStage_errBound`).
 
 The draw charges `1 / |F|` because a failed RAM identity leaves a nonzero pair of RAM errors that
 `(γ_v, γ_f)` must cancel. The batch needs only the member facts: each member's polynomial has
-degree at most four, and at `r₅` it is its term at the openings, because the multilinear
-extensions of the cycle tables `lt(·, r₄)` and `eq(r₄, ·)` take the values `lt(r₅, r₄)` and
-`eq(r₄, r₅)` at `r₅`.
+degree at most four, and at `r₅` it is its term at the openings, because the cycle tables
+`lt(·, r₄)` and `eq(r₄, ·)` read as `lt(r₅, r₄)` and `eq(r₄, r₅)` at `r₅` (`mleAt_lt`,
+`mleAt_eq`).
+
+The file also proves that the three identities say that the three value claims of `memory.read`
+are the openings of the register value, protected RAM value and final RAM tables
+(`valueInputLanguage_iff`), which the block `Memory/Block.lean` uses to join the two stages.
 
 ## Main statements
 
 * `valueBatch_memberFacts`: the members of `valueBatch` satisfy `Batch.MemberFacts`.
 * `ramCoefficients_cert`: the draw of `(γ_v, γ_f)` is certified with error `1 / |F|`.
 * `memoryValueStage_cert`: `memory.value` is certified.
+* `valueInputLanguage_iff`: the identities are the openings of the value tables.
 -/
 
 noncomputable section
@@ -29,152 +33,142 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open Memory.Value
+open MvPolynomial (MLE eval)
 open BinaryJoltQed.Protocol
-open EvalContext (mleAt)
+open BinaryJoltQed.Protocol.EvalContext (mleAt)
+open BinaryJoltQed.Verifier (Admitted)
 open Verifier.Transcript (F128)
 open scoped ENNReal
 
-attribute [local instance] Memory.Value.fieldComparison Memory.Value.lawfulFieldComparison
-
-variable {config : ValueConfig}
-
-/-! ## The cycle tables -/
-
-/-- At a vertex `v` of the cycle cube, a cycle table takes its value at the cycle `v`. -/
-private theorem eval_cycle_vertex (t : Fin (2 ^ config.logT) → F128)
-    (v : Fin config.logT → Fin 2) :
-    MvPolynomial.eval ((![0, 1] : Fin 2 → F128) ∘ v)
-      (CPoly.polyRingEquiv (restrictedCycle (noCyclesFixed config) t)) =
-        t (finFunctionFinEquiv v) := by
-  have grid : (![0, 1] : Fin 2 → F128) ∘ v = fun i => ((v i : ℕ) : F128) := funext fun i => by
-    rw [Function.comp_apply]
-    generalize v i = b
-    fin_cases b <;> simp
-  rw [CPoly.coe_polyRingEquiv, ← CPoly.eval_equiv, grid, restrictedCycle,
-    Spartan.eval_restrictTable_boolean, noCyclesFixed, Spartan.columnPoint_nil,
-    CompPoly.CMlPolynomialEval.eval_ofFn_boolean]
-
-/-- At a point `x`, a cycle table takes the value of its extension at `x`. -/
-private theorem eval_cycle (t : Fin (2 ^ config.logT) → F128) (x : Fin config.logT → F128) :
-    MvPolynomial.eval x (CPoly.polyRingEquiv (restrictedCycle (noCyclesFixed config) t)) =
-      mleAt x t := by
-  rw [CPoly.coe_polyRingEquiv, restrictedCycle, noCyclesFixed]
-  simp only [Spartan.restrictTable_eq_MLE, Spartan.columnPoint_nil,
-    CompPoly.CMlPolynomialEval.eval_ofFn_boolean]
-  rw [CPoly.CMvPolynomial.fromCMvPolynomial_MLE, ← mleAt_cube]
-  simp only [Equiv.apply_symm_apply]
+variable {admitted : Admitted}
 
 /-! ## The members -/
 
-/-- The register identity says that the register claim is the sum of the register polynomial. -/
-private theorem registerIdentity_iff (x : MemberData config) (d : config.Oracle.Data) :
-    RegisterIdentity config x.input d ↔
-      valueClaim config x .registers = Hosted.cubeSum (valuePolynomial config x d .registers) := by
-  refine Eq.congr_right (Eq.trans ?_ (finFunctionFinEquiv.sum_comp _)).symm
-  refine Finset.sum_congr rfl fun v _ => ?_
-  simp only [valuePolynomial, registerResidual, map_add, map_mul, eval_cycle_vertex]
-  ring
+section Members
 
-/-- The sum of the RAM polynomial is `γ_v S_v + γ_f S_f`, where `S_v` and `S_f` are the right
-sides of the RAM value identity and the final RAM identity. -/
-private theorem cubeSum_ram (x : ValueInput config) (d : config.Oracle.Data) :
-    ∃ S_v S_f : F128,
-      (RamValueIdentity config x d ↔ x.ramVal + initialMemoryAt config x.aRam x.p = S_v) ∧
-      (RamFinalIdentity config x d ↔ x.ramFinal + initialMemoryAt config x.aRam x.p = S_f) ∧
-      ∀ γ, Hosted.cubeSum (valuePolynomial config ⟨x, γ⟩ d .ram) = γ 0 * S_v + γ 1 * S_f :=
-  ⟨_, _, Iff.rfl, Iff.rfl, fun γ => by
-    rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
-    refine Eq.trans ?_ (finFunctionFinEquiv.sum_comp _)
-    refine Finset.sum_congr rfl fun v _ => ?_
-    simp only [valuePolynomial, ramResidual, map_add, map_mul, eval_cycle_vertex, ramWeightTable,
-      protectionTable]
-    ring⟩
+variable (x : WithValue (ValueInput admitted) (Fin 2 → F128)) (bits : BitTable admitted)
 
-/-- At `r₅`, the register polynomial is its term at the true openings. -/
-private theorem eval_registers (x : MemberData config) (d : config.Oracle.Data)
-    (r₅ : Fin config.logT → F128) :
-    (valueBatch config).term x r₅ ((valueBatch config).honestSent x r₅ d) .registers =
-      MvPolynomial.eval r₅ (valuePolynomial config x d .registers) := by
-  simp only [valuePolynomial, registerResidual, map_add, map_mul, eval_cycle, before_at_point]
+/-- The register polynomial sums to the right side of the register identity. -/
+private theorem cubeSum_registers :
+    Hosted.cubeSum (valuePolynomial x bits .registers) =
+      ∑ j, lt (Protocol.bits j) x.claims.r₄ * writeAddressTable bits x.claims.aRam j *
+        (1 + storeTable bits j) * incrementTable bits x.claims.p j := by
+  refine (cubeSum_prod_MLE _).trans ((sum_onePart fun j =>
+    ∏ i, registerFactors bits x.claims i j).trans ?_)
+  simp only [Fin.prod_univ_four]
   rfl
 
-/-- At `r₅`, the RAM polynomial is its term at the true openings. -/
-private theorem eval_ram (x : MemberData config) (d : config.Oracle.Data)
-    (r₅ : Fin config.logT → F128) :
-    (valueBatch config).term x r₅ ((valueBatch config).honestSent x r₅ d) .ram =
-      MvPolynomial.eval r₅ (valuePolynomial config x d .ram) := by
-  have weight : mleAt r₅ (ramWeightTable x) = x.γ 0 * lt r₅ x.input.r₄ + x.γ 1 :=
-    (affine_extension r₅ (x.γ 0) (x.γ 1) (beforeTable x.input.r₄)).trans
-      (by rw [before_at_point])
-  have protection : mleAt r₅ (protectionTable config x) =
-      x.γ 0 * protectionWeightAt config x.input.γp x.input.aRam * eq x.input.r₄ r₅ := by
-    have h := affine_extension r₅ (x.γ 0 * protectionWeightAt config x.input.γp x.input.aRam) 0
-      (equalityTable x.input.r₄)
-    simp only [add_zero, equality_at_point] at h
-    exact h
-  have ports : mleAt r₅ (portWriteTable config d x.input.aRam x.input.p) =
-      ∑ P, portValuesAt config x.input.aRam x.input.p r₅ d P := by
-    simp only [mleAt, portWriteTable, portValuesAt, Finset.mul_sum]
-    exact Finset.sum_comm
-  simp only [valuePolynomial, ramResidual, map_add, map_mul, eval_cycle, weight, protection,
-    ports]
-  let ℓ := lt r₅ x.input.r₄
-  let A := mleAt r₅ (ramAddressTable config d x.input.aRam)
-  let S := mleAt r₅ (storeTable config d)
-  let I := mleAt r₅ (incrementTable config d x.input.p)
-  show x.γ 0 * ℓ * A * S * I + x.γ 1 * A * S * I +
-    (x.γ 0 * ℓ + x.γ 1) * ∑ P, portValuesAt config x.input.aRam x.input.p r₅ d P +
-    x.γ 0 * protectionWeightAt config x.input.γp x.input.aRam * eq x.input.r₄ r₅ * S * I = _
+/-- The RAM polynomial sums to `γ_v S_v + γ_f S_f`, where `S_v` and `S_f` are the right sides of
+the RAM value identity and the final RAM identity. -/
+private theorem cubeSum_ram :
+    Hosted.cubeSum (valuePolynomial x bits .ram) =
+      x.value 0 * ∑ j, (lt (Protocol.bits j) x.claims.r₄ * ramAddressTable bits x.claims.aRam j *
+          storeTable bits j * incrementTable bits x.claims.p j +
+        protectionWeightAt x.claims.γp x.claims.aRam * eq x.claims.r₄ (Protocol.bits j) *
+          storeTable bits j * incrementTable bits x.claims.p j) +
+      x.value 1 * ∑ j, ramAddressTable bits x.claims.aRam j * storeTable bits j *
+        incrementTable bits x.claims.p j := by
+  change Hosted.cubeSum (∏ i, MLE (onePart (ramWriteFactors bits x.claims x.value i)) +
+    ∏ i, MLE (onePart (protectionFactors bits x.claims x.value i))) = _
+  rw [cubeSum_add, cubeSum_prod_MLE, cubeSum_prod_MLE]
+  refine (congrArg₂ (· + ·) (sum_onePart fun j => ∏ i, ramWriteFactors bits x.claims x.value i j)
+    (sum_onePart fun j => ∏ i, protectionFactors bits x.claims x.value i j)).trans ?_
+  rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  simp only [Fin.prod_univ_four, Fin.prod_univ_three, ramWriteFactors, protectionFactors,
+    Matrix.cons_val]
   ring
 
-/-- Each member's polynomial has degree at most four in each cycle variable: the bound that
-`Memory.Value.memberSummand` carries, moved to Mathlib polynomials by `CPoly.polyRingEquiv`. -/
-private theorem degreeOf_valuePolynomial_le (x : MemberData config) (d : config.Oracle.Data)
-    (m : ValueMember) (k : Fin config.logT) : (valuePolynomial config x d m).degreeOf k ≤ 4 := by
-  cases m
-  · exact (congrFun (CPoly.degreeOf_equiv (S := F128)
-      (p := registerResidual config d x (noCyclesFixed config))) k).symm.le.trans
-        (((memberSummand config 0).poly (x, noCyclesFixed config) d).2 k)
-  · exact (congrFun (CPoly.degreeOf_equiv (S := F128)
-      (p := ramResidual config d x (noCyclesFixed config))) k).symm.le.trans
-        (((memberSummand config 1).poly (x, noCyclesFixed config) d).2 k)
+end Members
 
+/-- Each member's polynomial has degree at most four in each cycle variable: each is a product of
+at most four multilinear extensions, or a sum of two such products. -/
+private theorem degreeOf_valuePolynomial_le (x : WithValue (ValueInput admitted) (Fin 2 → F128))
+    (bits : BitTable admitted) (m : ValueMember) (k : Fin admitted.logT) :
+    (valuePolynomial x bits m).degreeOf k ≤ 4 := by
+  cases m
+  · exact (degreeOf_prod_MLE_le _ k).trans (by simp)
+  · exact (MvPolynomial.degreeOf_add_le k _ _).trans (max_le
+      ((degreeOf_prod_MLE_le _ k).trans (by simp)) ((degreeOf_prod_MLE_le _ k).trans (by simp)))
+
+section Stage
+
+variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
+
+/-- At `r₅`, the register polynomial is its term at the true openings. -/
+private theorem eval_registers (x : WithValue (ValueInput admitted) (Fin 2 → F128)) (d : O.Data)
+    (r₅ : Fin admitted.logT → F128) :
+    (valueBatch admitted bitsOf).term x r₅ ((valueBatch admitted bitsOf).honestSent x r₅ d)
+        .registers = eval r₅ ((valueBatch admitted bitsOf).summand x d .registers) := by
+  let W := mleAt r₅ (writeAddressTable (bitsOf d) x.claims.aRam)
+  let S := mleAt r₅ (storeTable (bitsOf d))
+  let I := mleAt r₅ (incrementTable (bitsOf d) x.claims.p)
+  change lt r₅ x.claims.r₄ * W * I + lt r₅ x.claims.r₄ * W * S * I =
+    eval r₅ (∏ i, MLE (onePart (registerFactors (bitsOf d) x.claims i)))
+  rw [eval_prod_MLE]
+  simp only [Fin.prod_univ_four, eval_MLE_onePart, registerFactors, Matrix.cons_val]
+  simp only [mleAt_lt, mleAt_add, mleAt_const]
+  ring
+
+/-- At `r₅`, the RAM polynomial is its term at the true openings. -/
+private theorem eval_ram (x : WithValue (ValueInput admitted) (Fin 2 → F128)) (d : O.Data)
+    (r₅ : Fin admitted.logT → F128) :
+    (valueBatch admitted bitsOf).term x r₅ ((valueBatch admitted bitsOf).honestSent x r₅ d)
+        .ram = eval r₅ ((valueBatch admitted bitsOf).summand x d .ram) := by
+  let A := mleAt r₅ (ramAddressTable (bitsOf d) x.claims.aRam)
+  let S := mleAt r₅ (storeTable (bitsOf d))
+  let I := mleAt r₅ (incrementTable (bitsOf d) x.claims.p)
+  let w := protectionWeightAt x.claims.γp x.claims.aRam
+  change x.value 0 * lt r₅ x.claims.r₄ * A * S * I + x.value 1 * A * S * I +
+      x.value 0 * w * eq x.claims.r₄ r₅ * S * I =
+    eval r₅ (∏ i, MLE (onePart (ramWriteFactors (bitsOf d) x.claims x.value i)) +
+      ∏ i, MLE (onePart (protectionFactors (bitsOf d) x.claims x.value i)))
+  rw [map_add, eval_prod_MLE, eval_prod_MLE]
+  simp only [Fin.prod_univ_four, Fin.prod_univ_three, eval_MLE_onePart, ramWriteFactors,
+    protectionFactors, Matrix.cons_val]
+  simp only [mleAt_lt, mleAt_add, mleAt_const, mleAt_const_mul, mleAt_eq]
+  ring
+
+variable (admitted) in
 /-- **The members of `valueBatch` satisfy `MemberFacts`.** No member defers, the claims are
 the sums by the definition of `Pre`, and true output claims say that the sent values are the
 true openings. Each member's polynomial has degree at most four in each cycle variable, and at
 the batch point `r₅` it is its term at the true openings. -/
-theorem valueBatch_memberFacts : (valueBatch config).MemberFacts :=
-  .ofHonest _ rfl (fun _ _ => Iff.rfl) (fun _ _ _ _ _ _ => ValueSent.ext_iff)
-    degreeOf_valuePolynomial_le fun x d r₅ m => by
+theorem valueBatch_memberFacts : (valueBatch admitted bitsOf).MemberFacts :=
+  .ofHonest _ rfl (fun _ _ => Iff.rfl) (fun _ _ _ _ _ _ => Iff.rfl)
+    (fun x d => degreeOf_valuePolynomial_le x (bitsOf d)) fun x d r₅ m => by
       cases m
-      exacts [eval_registers x d r₅, eval_ram x d r₅]
+      exacts [eval_registers bitsOf x d r₅, eval_ram bitsOf x d r₅]
 
 /-! ## The draw of the RAM coefficients -/
 
 /-- From true identities, the member claims hold at every `(γ_v, γ_f)`. -/
-private theorem pre_of_inputLanguage {x : ValueInput config} {d : config.Oracle.Data}
-    (h : (x, d) ∈ inputLanguage config) (γ : Fin 2 → F128) :
-    (valueBatch config).Pre ⟨x, γ⟩ d := by
+private theorem pre_of_inputLanguage {x : ValueInput admitted} {d : O.Data}
+    (h : (x, bitsOf d) ∈ valueInputLanguage admitted) (γ : Fin 2 → F128) :
+    (valueBatch admitted bitsOf).Pre ⟨x, γ⟩ d := by
   obtain ⟨registers, ramValue, ramFinal⟩ := h
-  obtain ⟨S_v, S_f, value, final, sum⟩ := cubeSum_ram x d
   rintro (_ | _)
-  · exact (registerIdentity_iff ⟨x, γ⟩ d).mp registers
-  · change γ 0 * (x.ramVal + _) + γ 1 * (x.ramFinal + _) = _
-    rw [sum, value.mp ramValue, final.mp ramFinal]
+  · exact registers.trans (cubeSum_registers ⟨x, γ⟩ (bitsOf d)).symm
+  · refine Eq.trans ?_ (cubeSum_ram ⟨x, γ⟩ (bitsOf d)).symm
+    change γ 0 * (x.ramVal + _) + γ 1 * (x.ramFinal + _) = _
+    rw [ramValue, ramFinal]
 
 /-- From false identities, the member claims hold with probability at most `1 / |F|` over
 `(γ_v, γ_f)`. If the register identity fails, they never hold. Otherwise the errors
 `(e_v, e_f)` of the RAM identities are not both zero, and the claims force
 `γ_v e_v + γ_f e_f = 0`. -/
-private theorem prob_pre_le {x : ValueInput config} {d : config.Oracle.Data}
-    (h : (x, d) ∉ inputLanguage config) :
-    Pr{let γ ← $ᵗ (Fin 2 → F128)}[(valueBatch config).Pre ⟨x, γ⟩ d] ≤
+private theorem prob_pre_le {x : ValueInput admitted} {d : O.Data}
+    (h : (x, bitsOf d) ∉ valueInputLanguage admitted) :
+    Pr{let γ ← $ᵗ (Fin 2 → F128)}[(valueBatch admitted bitsOf).Pre ⟨x, γ⟩ d] ≤
       (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
-  obtain ⟨S_v, S_f, value, final, sum⟩ := cubeSum_ram x d
-  let ι := initialMemoryAt config x.aRam x.p
-  by_cases registers : RegisterIdentity config x d
-  · let e : Fin 2 → F128 := ![S_v - (x.ramVal + ι), S_f - (x.ramFinal + ι)]
+  let ι := initialMemoryAt x.aRam x.p
+  by_cases registers : RegisterIdentity x (bitsOf d)
+  · obtain ⟨S_v, S_f, value, final, sum⟩ : ∃ S_v S_f : F128,
+        (RamValueIdentity x (bitsOf d) ↔ x.ramVal + ι = S_v) ∧
+        (RamFinalIdentity x (bitsOf d) ↔ x.ramFinal + ι = S_f) ∧
+        ∀ γ, Hosted.cubeSum (valuePolynomial ⟨x, γ⟩ (bitsOf d) .ram) = γ 0 * S_v + γ 1 * S_f :=
+      ⟨_, _, Iff.rfl, Iff.rfl, fun γ => cubeSum_ram ⟨x, γ⟩ (bitsOf d)⟩
+    let e : Fin 2 → F128 := ![S_v - (x.ramVal + ι), S_f - (x.ramFinal + ι)]
     have nonzero : e ≠ 0 := fun zero => h ⟨registers,
       value.mpr (sub_eq_zero.mp (congrFun zero 0)).symm,
       final.mpr (sub_eq_zero.mp (congrFun zero 1)).symm⟩
@@ -187,25 +181,104 @@ private theorem prob_pre_le {x : ValueInput config} {d : config.Oracle.Data}
     linear_combination -ram
   · refine le_trans (prEvent_mono_of_support _ _
       (fun γ : Fin 2 → F128 => ∑ j, ![1, 0] j * γ j = 0)
-      fun γ _ pre => absurd ((registerIdentity_iff ⟨x, γ⟩ d).mpr (pre .registers)) registers)
+      fun γ _ pre => absurd ((pre .registers).trans (cubeSum_registers ⟨x, γ⟩ (bitsOf d)))
+        registers)
       (Probability.prob_dotProduct_eq_zero_eq_inv_card _
         fun zero => one_ne_zero (congrFun zero 0)).le
 
-variable (config) in
+variable (admitted) in
 /-- **The draw of `(γ_v, γ_f)` is certified** with error `1 / |F|`: from true identities the
 member claims hold at every draw, and from false identities at a fraction `1 / |F|` of draws. -/
-theorem ramCoefficients_cert : (ramCoefficients config).Cert :=
-  drawStage_cert (fun _ _ γ h => pre_of_inputLanguage h γ) fun _ _ h => prob_pre_le h
+theorem ramCoefficients_cert : (ramCoefficients admitted bitsOf).Cert :=
+  drawStage_cert (fun _ _ γ h => pre_of_inputLanguage bitsOf h γ)
+    fun _ _ h => prob_pre_le bitsOf h
 
 /-! ## The stage -/
 
-variable (config) in
+variable (admitted) in
 /-- **`memory.value` is certified**, with the error `(4t + 2) / |F|` of
 `memoryValueStage_errBound`: from true identities every honest run accepts with the true
 openings at `r₅`, and from false identities a run ends with true openings only through a bad
 draw of `(γ_v, γ_f)` or a bad challenge of the batch. -/
-theorem memoryValueStage_cert : (memoryValueStage config).Cert :=
-  (ramCoefficients_cert config).seq ((valueBatch config).stage_cert valueBatch_memberFacts)
+theorem memoryValueStage_cert : (memoryValueStage admitted bitsOf).Cert :=
+  (ramCoefficients_cert admitted bitsOf).seq
+    ((valueBatch admitted bitsOf).stage_cert (valueBatch_memberFacts admitted bitsOf))
     fun _ _ => Iff.rfl
+
+end Stage
+
+/-! ## The identities as openings -/
+
+section Openings
+
+variable (x : ValueInput admitted) (bits : BitTable admitted)
+
+/-- The register history opens as the sum of writes weighted by the strict prefix. -/
+private theorem register_opening :
+    (mleAt (registerPoint x.aRam) fun k => mleAt x.p fun i => mleAt x.r₄ fun j =>
+      Tables.regVal admitted.widths (fieldTable bits) admitted.pub k i j) =
+    ∑ j, lt (Protocol.bits j) x.r₄ * writeAddressTable bits x.aRam j *
+      (1 + storeTable bits j) * incrementTable bits x.p j := by
+  simp only [Tables.regVal, mleAt_sum, mleAt_mul_const, mleAt_const_mul, mleAt_before]
+  rfl
+
+/-- The protection term uses the store at the current cycle, so it takes the equality weight. -/
+private theorem protection_opening :
+    (mleAt x.aRam fun k => mleAt x.p fun i => mleAt x.r₄ fun j =>
+      x.γp * Tables.protectedMask admitted.protectedWords k *
+        Tables.store admitted.widths (fieldTable bits) admitted.pub j *
+        Tables.incTable (fieldTable bits) i j) =
+    ∑ j, protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j) *
+      storeTable bits j * incrementTable bits x.p j := by
+  change (mleAt x.aRam fun k => mleAt x.p fun i =>
+    ∑ j, eq x.r₄ (Protocol.bits j) *
+      (x.γp * Tables.protectedMask admitted.protectedWords k * storeTable bits j *
+        Tables.incTable (fieldTable bits) i j)) = _
+  simp only [mleAt_sum, mleAt_const_mul, mleAt_mul_const, protectionWeightAt, incrementTable]
+  exact Finset.sum_congr rfl fun _ _ => by ac_rfl
+
+/-- The RAM value identity says that `RamVal` is the opening of the protected RAM value table. -/
+private theorem ramValue_iff_opening :
+    RamValueIdentity x bits ↔
+      x.ramVal = mleAt x.aRam fun k => mleAt x.p fun i => mleAt x.r₄ fun j =>
+        Tables.protectedRamVal admitted.widths (fieldTable bits) admitted.pub
+          admitted.protectedWords x.γp k i j := by
+  rw [RamValueIdentity, CharTwo.add_eq_iff_eq_add]
+  refine iff_of_eq (congrArg (x.ramVal = ·) ?_)
+  simp only [Tables.protectedRamVal, Tables.ramVal, mleAt_add, mleAt_const]
+  rw [protection_opening]
+  simp only [mleAt_sum, mleAt_before, mleAt_mul_const, mleAt_const_mul, Finset.sum_add_distrib]
+  simp only [initialMemoryAt, ← mleAt_mleAt]
+  rw [add_comm, ← add_assoc]
+  rfl
+
+/-- The final RAM identity says that `RamFinal` is the opening of the final RAM table. -/
+private theorem ramFinal_iff_opening :
+    RamFinalIdentity x bits ↔
+      x.ramFinal = mleAt x.aRam fun k => mleAt x.p fun i =>
+        Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub k i := by
+  rw [RamFinalIdentity, CharTwo.add_eq_iff_eq_add]
+  refine iff_of_eq (congrArg (x.ramFinal = ·) ?_)
+  simp only [Tables.ramFinal, mleAt_add, mleAt_sum, mleAt_mul_const, mleAt_const_mul]
+  simp only [initialMemoryAt, ← mleAt_mleAt]
+  exact add_comm _ _
+
+/-- **The identities are the openings of the value tables.** The three identities hold exactly
+when `RegistersVal`, `RamVal` and `RamFinal` are the openings at `(a_reg, p, r₄)`,
+`(a_ram, p, r₄)` and `(a_ram, p)` of the register value table `Tables.regVal`, the protected RAM
+value table `Tables.protectedRamVal` and the final RAM table `Tables.ramFinal`. -/
+theorem valueInputLanguage_iff :
+    (x, bits) ∈ valueInputLanguage admitted ↔
+      (x.registersVal = mleAt (registerPoint x.aRam) fun k => mleAt x.p fun i =>
+          mleAt x.r₄ fun j => Tables.regVal admitted.widths (fieldTable bits) admitted.pub k i j) ∧
+        (x.ramVal = mleAt x.aRam fun k => mleAt x.p fun i => mleAt x.r₄ fun j =>
+          Tables.protectedRamVal admitted.widths (fieldTable bits) admitted.pub
+            admitted.protectedWords x.γp k i j) ∧
+        x.ramFinal = mleAt x.aRam fun k => mleAt x.p fun i =>
+          Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub k i := by
+  rw [register_opening, ← ramValue_iff_opening, ← ramFinal_iff_opening]
+  exact Iff.rfl
+
+end Openings
 
 end BinaryJoltQed.Piop.Stages

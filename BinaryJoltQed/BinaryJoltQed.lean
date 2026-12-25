@@ -2295,8 +2295,8 @@ import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.Stage
 import BinaryJoltQed.Piop.Stages.Sumcheck
 import BinaryJoltQed.Piop.Stages.SumcheckSide
+import BinaryJoltQed.Piop.Stages.TableEval
 import BinaryJoltQed.Piop.Stages.Window
-import BinaryJoltQed.Piop.Stages.WindowTable
 import BinaryJoltQed.Piop.Straddle.BitMap
 import BinaryJoltQed.Piop.Straddle.Defs.Columns
 import BinaryJoltQed.Piop.Straddle.Defs.Executable
