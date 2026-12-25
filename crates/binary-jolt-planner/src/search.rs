@@ -384,7 +384,8 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
 }
 
 /// The fields a public private single carries at level 0 (S3, One alignment): its shape
-/// cells, its `363 + 18 log T` public pads, the 70 residual cells and the 129-field bridge.
+/// cells, the clear census count of `363 + 18 log T` public pads, an allowance of 70
+/// residual cells and the 129-field bridge. Provisional until S4's hosts are recounted.
 pub(crate) fn ordinary_carry(t: u32) -> u64 {
     single_shape_bits(t, PRICED_BYTECODE_EXPONENT).div_ceil(128) + 562 + 18 * u64::from(t)
 }
@@ -568,6 +569,8 @@ mod tests {
     // the same shape cells and has the same padding sites, with no more draws than priced
     #[test]
     fn the_priced_shape_stream_covers_every_bytecode_size() {
+        assert_eq!(single_shape_bits(5, 28), 124);
+        assert_eq!(padding_draws(5, 17, 124), [(false, 17), (true, 2)]);
         for t in 1..=u32::from(LOG_T_MAX) {
             let stream = |n| single_shape_bits(t, n);
             let sites = |n| -> Vec<_> {

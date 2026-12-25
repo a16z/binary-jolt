@@ -426,11 +426,12 @@ pub(crate) fn parse_row(
         .iter()
         .enumerate()
         .map(|(i, v)| {
+            let level = parse_level(v)?;
             // Only a private row's last level records a base pair.
             if v.get("base").is_some() && (carry.is_none() || i + 1 < recorded.len()) {
                 return Err(bad("a base record outside a private row's last level"));
             }
-            parse_level(v)
+            Ok(level)
         })
         .collect::<Result<Vec<_>, _>>()?;
     if let Some(carry) = carry {
