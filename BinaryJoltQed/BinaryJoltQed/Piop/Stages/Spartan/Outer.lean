@@ -95,8 +95,8 @@ needs the routing facts of the protocol model and lives with the RV64I statement
 * `crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 63-80), the
   draw of `τ`; `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 674-800), the
   batch.
-* `crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs`: `SpartanOuter`'s
-  `expected_output` (line 118) with `derive_output_term` (line 133), and
+* `crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs::expected_output`
+  (line 118) with `derive_output_term` (line 133), and
   `crates/binary-jolt-verifier/src/claims/spartan_outer.rs::SpartanOuterSymbolic::output_expression`
   (line 69), the member's term `eq(τ, r) (az bz + cz)`.
 -/
