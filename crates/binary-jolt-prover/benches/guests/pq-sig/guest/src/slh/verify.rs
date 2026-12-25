@@ -120,7 +120,7 @@ macro_rules! loops {
                     unsafe { block.cast::<u8>().add(Self::HASH).write_volatile(j as u8) };
                     let d = if j == 14 { end } else { block.wrapping_add(Self::VALUES) };
                     // SAFETY: `walk` passes the state, the `F` buffer and a chain end, of the call's widths.
-                    unsafe { $crate::calls::call_abd!($f, mid, block, d) };
+                    unsafe { $crate::calls::call_a_b_d!($f, mid, block, d) };
                 }
             });
         }
@@ -220,7 +220,7 @@ macro_rules! loops {
             #[cfg(not(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none")))]
             $crate::slh::verify::fold_with::<Self, IB>(
                 // SAFETY: `fold_with` passes the state, the `H` buffer and a slot of it or `out`.
-                |a, b, d| unsafe { $crate::calls::call_abd!($h, a, b, d) },
+                |a, b, d| unsafe { $crate::calls::call_a_b_d!($h, a, b, d) },
                 mid,
                 block,
                 x,

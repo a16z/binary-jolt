@@ -9,13 +9,18 @@
 #[cfg(not(feature = "projected-calls"))]
 mod native;
 
+#[cfg(not(feature = "projected-calls"))]
+use core::mem::MaybeUninit;
+
+#[cfg(not(feature = "projected-calls"))]
+use super::verify::Digits;
 #[cfg(feature = "projected-calls")]
 use super::verify::loops;
 use super::verify::{Buf, Hashes, Params, Work};
 #[cfg(feature = "projected-calls")]
 use crate::buf::ZERO;
 #[cfg(feature = "projected-calls")]
-use crate::calls::{call_abd, call_ad};
+use crate::calls::{call_a_b_d, call_a_d};
 use crate::keccak::{PAD_LAST, RATE_LANES, SHAKE_PAD, State, absorb_block};
 
 /// SHAKE256 for `n = 16`.
@@ -33,13 +38,13 @@ impl Hashes for Shake16 {
     #[inline(always)]
     fn f(mid: *const u64, block: *const u64, d: *mut u64) {
         // SAFETY: the callers pass buffers of the batch that hold the call's words.
-        unsafe { call_abd!(keccak_block_0_2, mid, block, d) }
+        unsafe { call_a_b_d!(keccak_block_0_2, mid, block, d) }
     }
     #[cfg(feature = "projected-calls")]
     #[inline(always)]
     fn copy(a: *const u64, d: *mut u64) {
         // SAFETY: the callers pass buffers of the batch that hold the call's words.
-        unsafe { call_ad!(copy_2, a, d) }
+        unsafe { call_a_d!(copy_2, a, d) }
     }
     #[cfg(feature = "projected-calls")]
     loops!(16, copy_2, keccak_block_0_2, keccak_block_0_2);
@@ -62,7 +67,7 @@ impl Hashes for Shake16 {
         sig: *const u64,
         ends: *mut u64,
         len: usize,
-        digits: &super::verify::Digits,
+        digits: &Digits,
     ) {
         native::chains(block, sig, ends, len, digits)
     }
@@ -138,11 +143,11 @@ impl Hashes for Shake16 {
         #[cfg(feature = "projected-calls")]
         // SAFETY: the inner buffer holds a written block, and the digest buffer four words.
         unsafe {
-            call_ad!(keccak_block_0_4, w.inner.at(0), w.digest.at(0))
+            call_a_d!(keccak_block_0_4, w.inner.at(0), w.digest.at(0))
         };
         #[cfg(not(feature = "projected-calls"))]
         {
-            let mut state = core::mem::MaybeUninit::uninit();
+            let mut state = MaybeUninit::uninit();
             let rate = core::array::from_fn(|k| w.inner.word(k));
             let state = crate::keccak::permute_block(&mut state, rate);
             for (k, &word) in state.iter().take(4).enumerate() {
@@ -157,7 +162,7 @@ impl Hashes for Shake16 {
         #[cfg(feature = "projected-calls")]
         // SAFETY: the state buffer holds 25 words.
         unsafe {
-            call_ad!(copy_25, ZERO.as_ptr(), w.state.at(0))
+            call_a_d!(copy_25, ZERO.as_ptr(), w.state.at(0))
         };
         #[cfg(not(feature = "projected-calls"))]
         for k in 0..25 {

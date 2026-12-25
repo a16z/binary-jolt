@@ -8,6 +8,8 @@ pub mod sha2;
 pub mod shake;
 mod verify;
 
+use self::sha2::{Sha2_128f, Sha2_128s, Sha2_192f, Sha2_192s, Sha2_256f, Sha2_256s};
+use self::shake::Shake128s;
 use crate::keccak::{Input, keccak256_prefix};
 
 pub const MESSAGE_LEN: usize = 32;
@@ -48,11 +50,11 @@ macro_rules! batch_fns {
 }
 
 batch_fns!(
-    verify_batch_shake_128s shake::Shake128s,
-    verify_batch_sha2_128s sha2::Sha2_128s,
-    verify_batch_sha2_128f sha2::Sha2_128f,
-    verify_batch_sha2_192s sha2::Sha2_192s,
-    verify_batch_sha2_192f sha2::Sha2_192f,
-    verify_batch_sha2_256s sha2::Sha2_256s,
-    verify_batch_sha2_256f sha2::Sha2_256f,
+    verify_batch_shake_128s Shake128s,
+    verify_batch_sha2_128s Sha2_128s,
+    verify_batch_sha2_128f Sha2_128f,
+    verify_batch_sha2_192s Sha2_192s,
+    verify_batch_sha2_192f Sha2_192f,
+    verify_batch_sha2_256s Sha2_256s,
+    verify_batch_sha2_256f Sha2_256f,
 );

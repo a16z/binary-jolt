@@ -2,8 +2,11 @@
 //! (`sha3`) and BLAKE2 digests (`blake2`). Ports sit in one arena of RAM words, apart and overlapping, and each check
 //! compares the whole arena after the call with the snapshot before it, changed only at D.
 
-use pq_sig_guest::calls;
+use blake2::{Blake2b512, Blake2s256};
+use keccak::Keccak;
+use pq_sig_guest::calls::{self, BLAKE2B_IV, BLAKE2S_IV};
 use rand::{Rng, SeedableRng, rngs::StdRng};
+use sha3::Shake256;
 
 type Call = unsafe extern "C-unwind" fn(*const u64, *const u64, *mut u64);
 
@@ -176,9 +179,7 @@ fn blake2_by_calls<const S: usize, const BLOCK: usize>(
 }
 
 fn blake2s_iv() -> [u64; 4] {
-    core::array::from_fn(|k| {
-        u64::from(calls::BLAKE2S_IV[2 * k]) | u64::from(calls::BLAKE2S_IV[2 * k + 1]) << 32
-    })
+    core::array::from_fn(|k| u64::from(BLAKE2S_IV[2 * k]) | u64::from(BLAKE2S_IV[2 * k + 1]) << 32)
 }
 
 // keep: (c) BLAKE2s and BLAKE2b update, chained over messages of every block boundary, give RFC 7693's digests
@@ -190,17 +191,9 @@ fn blake2_calls_match_rustcrypto() {
     for len in [0, 1, 63, 64, 65, 106, 128, 129, 200, 256, 510, 1210] {
         let message: Vec<u8> = (0..len).map(|_| rng.random()).collect();
         let s = blake2_by_calls::<4, 64>(calls::blake2s_update, iv_s, &message, 32);
-        assert_eq!(
-            s,
-            blake2::Blake2s256::digest(&message).to_vec(),
-            "BLAKE2s {len}"
-        );
-        let b = blake2_by_calls::<8, 128>(calls::blake2b_update, calls::BLAKE2B_IV, &message, 64);
-        assert_eq!(
-            b,
-            blake2::Blake2b512::digest(&message).to_vec(),
-            "BLAKE2b {len}"
-        );
+        assert_eq!(s, Blake2s256::digest(&message).to_vec(), "BLAKE2s {len}");
+        let b = blake2_by_calls::<8, 128>(calls::blake2b_update, BLAKE2B_IV, &message, 64);
+        assert_eq!(b, Blake2b512::digest(&message).to_vec(), "BLAKE2b {len}");
     }
 }
 
@@ -243,7 +236,7 @@ fn blake2_updates_take_the_whole_counter() {
         let got = once(calls::blake2s_update, blake2s_iv(), &counter, last);
         assert_eq!(got, words(s));
         let counter = [0xFEDC_BA98_7654_3210, 0x0123_4567_89AB_CDEF];
-        let got = once(calls::blake2b_update, calls::BLAKE2B_IV, &counter, last);
+        let got = once(calls::blake2b_update, BLAKE2B_IV, &counter, last);
         assert_eq!(got, words(b));
     }
 }
@@ -294,7 +287,7 @@ fn blake2_update_rejects_high_flag_bits() {
 
 fn keccak_ref(lanes: [u64; 25]) -> [u64; 25] {
     let mut state = lanes;
-    keccak::Keccak::new().with_f1600(|f| f(&mut state));
+    Keccak::new().with_f1600(|f| f(&mut state));
     state
 }
 
@@ -334,7 +327,7 @@ fn keccak_block_hash_is_shake256() {
     // SAFETY: A[17] and D[2].
     unsafe { calls::keccak_block_0_2(block.as_ptr(), core::ptr::null(), out.as_mut_ptr()) };
     let mut want = [0u8; 16];
-    let mut shake = sha3::Shake256::default();
+    let mut shake = Shake256::default();
     shake.update(&message);
     shake.finalize_xof().read(&mut want);
     assert_eq!(words_of(&want), out);

@@ -14,7 +14,7 @@ use core::mem::MaybeUninit;
 
 #[cfg(not(target_os = "none"))]
 use super::Field;
-use super::layer::{self, Key, Th};
+use super::layer::{Buffers as LayerBuffers, Key, Th};
 use super::{Adrs, Types, const_lane, const_u32, pack_three, read, same, t_words, value};
 use crate::keccak::{Input, KECCAK_PAD, PAD_LAST, State, permute_block};
 #[cfg(not(target_os = "none"))]
@@ -57,7 +57,7 @@ const TYPES: Types = Types {
     tree: ADRS_TREE,
 };
 
-pub type Buffers = layer::Buffers<{ t_words(V) }, 0>;
+pub type Buffers = LayerBuffers<{ t_words(V) }, 0>;
 
 /// The hashing of a batch.
 pub struct Work<'a> {

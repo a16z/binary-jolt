@@ -14,7 +14,7 @@ use core::mem::MaybeUninit;
 
 use super::{N16, SHA256_IV, adrs, pad};
 use crate::buf::Buf;
-use crate::calls::{call_abd, call_ad};
+use crate::calls::{call_a_b_d, call_a_d};
 use crate::keccak::{Input, keccak256_prefix};
 use crate::lean::nibble_sum;
 use crate::slh::verify::{Buffers, Hashes, Params, T_K_WORDS, T_LEN_WORDS, Work, verify};
@@ -159,7 +159,7 @@ impl<'a> Stateful<'a> {
         let mid = {
             // SAFETY: the seed buffer holds its padded block, and the state buffer four words.
             unsafe {
-                call_abd!(
+                call_a_b_d!(
                     sha256_derive_0_4,
                     SHA256_IV.as_ptr(),
                     w.seed.at(0),
@@ -173,7 +173,7 @@ impl<'a> Stateful<'a> {
         self.grind.put_byte(56, (head >> 8) as u8);
         self.grind.put_byte(57, (head >> 16) as u8);
         // SAFETY: the midstate has four words, the grinding buffer's nine words are written, and the digits take two.
-        unsafe { call_abd!(sha256_derive_6_2, mid, self.grind.at(0), self.digits.at(0)) };
+        unsafe { call_a_b_d!(sha256_derive_6_2, mid, self.grind.at(0), self.digits.at(0)) };
         if nibble_sum(self.digits.word(0)) + nibble_sum(self.digits.word(1)) != SUM {
             return false;
         }
@@ -204,8 +204,8 @@ impl<'a> Stateful<'a> {
         // SAFETY: the claim has ten words, and each block that a derive reads is written in full before it, in
         // buffers of the calls' widths.
         unsafe {
-            call_ad!(copy_4, pk.wrapping_add(6), self.tail.at(2));
-            call_abd!(
+            call_a_d!(copy_4, pk.wrapping_add(6), self.tail.at(2));
+            call_a_b_d!(
                 sha256_derive_0_4,
                 SHA256_IV.as_ptr(),
                 self.inner.at(0),
@@ -213,7 +213,7 @@ impl<'a> Stateful<'a> {
             );
             N16::copy(r, self.outer.at(0));
             N16::copy(pk, self.outer.at(2));
-            call_abd!(
+            call_a_b_d!(
                 sha256_derive_5_4,
                 self.state.at(0),
                 self.tail.at(0),
@@ -221,13 +221,13 @@ impl<'a> Stateful<'a> {
             );
             self.outer_tail.put(0, leaf);
             self.outer_tail.put_byte(8, (head >> 56) as u8);
-            call_abd!(
+            call_a_b_d!(
                 sha256_derive_0_4,
                 SHA256_IV.as_ptr(),
                 self.outer.at(0),
                 self.state.at(0)
             );
-            call_abd!(
+            call_a_b_d!(
                 sha256_derive_0_4,
                 self.state.at(0),
                 self.outer_tail.at(0),

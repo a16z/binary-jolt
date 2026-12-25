@@ -28,8 +28,11 @@ use core::mem::MaybeUninit;
 use keccak::{Input, keccak256_prefix};
 use lean::sphincs::{
     self, MESSAGE as SPHINCS_MESSAGE, PK as SPHINCS_PK, SIGNATURE_WORDS as SPHINCS_WORDS,
+    Work as SphincsWork,
 };
-use lean::xmss::{self, MESSAGE as XMSS_MESSAGE, PK as XMSS_PK, SIGNATURE_WORDS as XMSS_WORDS};
+use lean::xmss::{
+    self, MESSAGE as XMSS_MESSAGE, PK as XMSS_PK, SIGNATURE_WORDS as XMSS_WORDS, Work as XmssWork,
+};
 
 /// The final byte must be nonzero because Jolt zero-fills missing input and advice bytes.
 pub const END: u64 = u64::from_le_bytes(*b"PQSIG\0\0\x01");
@@ -57,7 +60,7 @@ pub fn aggregate(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
     let mut sig = 0;
     if xmss_claims > 0 {
         let mut buffers = MaybeUninit::uninit();
-        let work = xmss::Work::new(&mut buffers);
+        let work = XmssWork::new(&mut buffers);
         for k in 0..xmss_claims {
             let pk = 8 + CLAIM * k;
             let words = advice.array::<XMSS_WORDS>(sig)?;
@@ -69,7 +72,7 @@ pub fn aggregate(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
     }
     if sphincs_claims > 0 {
         let mut buffers = MaybeUninit::uninit();
-        let work = sphincs::Work::new(&mut buffers);
+        let work = SphincsWork::new(&mut buffers);
         let first = 16 + CLAIM * xmss_claims;
         for k in 0..sphincs_claims {
             let pk = first + CLAIM * k;

@@ -12,4 +12,4 @@ impl Params for Sha2_192f {
     const K: usize = 33;
 }
 
-const _: () = assert!(Sha2_192f::SIGNATURE == 35664);
+const _: () = assert!(<Sha2_192f as Params>::SIGNATURE == 35664);

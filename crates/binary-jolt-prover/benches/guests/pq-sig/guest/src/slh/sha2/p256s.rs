@@ -12,4 +12,4 @@ impl Params for Sha2_256s {
     const K: usize = 22;
 }
 
-const _: () = assert!(Sha2_256s::SIGNATURE == 29792);
+const _: () = assert!(<Sha2_256s as Params>::SIGNATURE == 29792);

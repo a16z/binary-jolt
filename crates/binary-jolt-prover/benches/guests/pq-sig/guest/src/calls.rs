@@ -3,8 +3,8 @@
 //!
 //! With the `projected-calls` feature, on the bare-metal guest each call `name` is a trampoline that saves and
 //! restores every register it uses except `ra` around the C-ABI body `__call_name`, so a call site is one
-//! `jal ra, name` with the ports' addresses in `x10` (A), `x11` (B) and `x12` (D) (`call_abd!`, `call_ab!`,
-//! `call_ad!`). A call then costs one row at its site, as the instruction will, and every row of the trampoline and
+//! `jal ra, name` with the ports' addresses in `x10` (A), `x11` (B) and `x12` (D) (`call_a_b_d!`, `call_a_b!`,
+//! `call_a_d!`). A call then costs one row at its site, as the instruction will, and every row of the trampoline and
 //! the body belongs to the call. Without the feature, and on the host, a call site calls the body directly. Each body
 //! reads all of its inputs before it writes, so a destination that overlaps a port still sees RAM from before the
 //! call.
@@ -67,9 +67,9 @@ macro_rules! call {
     };
 }
 
-/// One call with ports A, B and D: `call_abd!(name, a, b, d)` with `a`, `b` of type `*const u64` and `d` of type
+/// One call with ports A, B and D: `call_a_b_d!(name, a, b, d)` with `a`, `b` of type `*const u64` and `d` of type
 /// `*mut u64`, in an `unsafe` block.
-macro_rules! call_abd {
+macro_rules! call_a_b_d {
     ($f:ident, $a:expr, $b:expr, $d:expr) => {{
         let (a, b, d): (*const u64, *const u64, *mut u64) = ($a, $b, $d);
         #[cfg(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none"))]
@@ -79,8 +79,8 @@ macro_rules! call_abd {
     }};
 }
 
-/// One call with ports A and B: `call_ab!(name, a, b)`, in an `unsafe` block.
-macro_rules! call_ab {
+/// One call with ports A and B: `call_a_b!(name, a, b)`, in an `unsafe` block.
+macro_rules! call_a_b {
     ($f:ident, $a:expr, $b:expr) => {{
         let (a, b): (*const u64, *const u64) = ($a, $b);
         #[cfg(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none"))]
@@ -90,8 +90,8 @@ macro_rules! call_ab {
     }};
 }
 
-/// One call with ports A and D: `call_ad!(name, a, d)`, in an `unsafe` block.
-macro_rules! call_ad {
+/// One call with ports A and D: `call_a_d!(name, a, d)`, in an `unsafe` block.
+macro_rules! call_a_d {
     ($f:ident, $a:expr, $d:expr) => {{
         let (a, d): (*const u64, *mut u64) = ($a, $d);
         #[cfg(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none"))]
@@ -101,7 +101,7 @@ macro_rules! call_ad {
     }};
 }
 
-pub(crate) use {call_ab, call_abd, call_ad};
+pub(crate) use {call_a_b, call_a_b_d, call_a_d};
 
 /// `N` words from `port`.
 #[inline(always)]

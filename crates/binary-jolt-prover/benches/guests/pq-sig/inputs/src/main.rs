@@ -31,6 +31,7 @@ use slh_dsa::{
 };
 use std::{
     error::Error,
+    num::ParseIntError,
     path::{Path, PathBuf},
 };
 use typenum::Unsigned;
@@ -156,7 +157,7 @@ fn slh_dsa_batch<P: ParameterSet>(
     write(&out, &input, &advice, expected, verdict)
 }
 
-fn unhex(hex: &str) -> Result<Vec<u8>, std::num::ParseIntError> {
+fn unhex(hex: &str) -> Result<Vec<u8>, ParseIntError> {
     (0..hex.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
