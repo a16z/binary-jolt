@@ -23,8 +23,10 @@
     clippy::unnecessary_wraps
 )]
 
+pub mod rows;
 mod tag;
 
+pub use rows::{Counting, Recording};
 pub use tag::tag;
 
 #[cfg(test)]
