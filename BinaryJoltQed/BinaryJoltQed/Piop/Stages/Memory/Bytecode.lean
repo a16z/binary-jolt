@@ -8,7 +8,9 @@ import BinaryJoltQed.Verifier.Stages.Memory.Bytecode
 `router.cycles`, `memory.read` and `memory.value` leave at their cycle points, to one claim
 `z_bc` at a bytecode address point `a_bc`, which `reduce.cycles` checks. Each fetched field at
 cycle `j` is `∑_k BcRa[k, j] ρ(k)` for a public row function `ρ` read at a field point, where
-`BcRa[k, j]` is one exactly when cycle `j` fetches row `k`. With `b = log K_bc` and the cycle
+`BcRa[k, j]` is one exactly when cycle `j` fetches row `k`. The field point is the bit point
+`p = x_{0:6}` of the slot point `x` of `router.slots`, and `lift(w, p)` is the 64-bit word `w`
+read at `p`, `∑_{i < 64} eq(p, i) w_i` (`Protocol.lift`). With `b = log K_bc` and the cycle
 weights `E_e` of the five groups `e` (`router: eq(r₃, ·)`, `read: eq(r₄, ·)`,
 `value: eq(r₅, ·)`, `entry: eq(0, ·)`, `next: next(r₃, ·)`; `Tables.bytecodeCycleWeight`), each
 input claim is a *term* `t` (`BytecodeTerm`) with a claimed value `c_t` (`claimedValue`) and a
@@ -43,7 +45,8 @@ Rust tests the bytecode chunks only in `reduce.cycles` (`ChunkMirror`), which co
 pending claim `BytecodeMirrorPending` that this stage leaves. It is a condition on the witness,
 true when the tested bytecode chunks are one-hot at every cycle, since the residual is then the
 zero polynomial (`OneHotMirror.batchedResidual_eq_zero_iff`; `bytecode_selectors` in
-`Piop/Composition/Proofs/Honest/Selectors.lean` derives it so from `ChunksOneHot`). No
+`Piop/Composition/Proofs/Honest/Selectors.lean` derives the same statement,
+`Bytecode.BytecodeMirrorsVanish`, from `ChunksOneHot`). No
 theorem here bounds the chance that the residual of a chunk that is not one-hot vanishes at the
 drawn `r₃`: that is part of the known gap.
 
@@ -68,7 +71,8 @@ stage's script by `rfl` (`memoryBytecode_eq_script`).
   combine the claims into one, `c_in = ∑_t γ_t c_t` (`inputClaim`).
 * The second `run` is the batch `bytecodeBatch` of one member over the `b` address rounds of
   degree two: its polynomial is `g = ∑_t γ_t ρ̃_t Ã_t` (`bytecodeSummand`), whose sum over the
-  rows is `∑_t γ_t termTrueValue t`. The prover sends `z_bc`, and the verifier checks
+  rows is `∑_t γ_t termTrueValue t`. The rounds run from `β c_in`, with the batching
+  coefficient `β`, to the final value `v'`. The prover sends `z_bc`, and the verifier checks
   `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))` over the variant lanes `y`
   (`variantColumnSum`).
 * The output claim (`BytecodePost`) is `z_bc = ∑_e h_e R̃_e(a_bc)`, with the folds
@@ -201,10 +205,42 @@ structure BytecodeInput where
 
 /-- **The terms of the input claim**, in the order in which Rust draws their coefficients.
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressChallenges`
-(lines 346-370) -/
+(lines 346-371) -/
 inductive BytecodeTerm
-  | imm | fallThroughPC | pcPlusImm | pc | variant | shiftKind | accessKind | keyKind | branch
-  | rs1Ra | rs2Ra | rdWaRead | rdWaWrite | store | entry | next | kappa
+  /-- `Imm` at `r₃`, from `router.cycles`. -/
+  | imm
+  /-- `FallThroughPC` at `r₃`, from `router.cycles`. -/
+  | fallThroughPC
+  /-- `PCPlusImm` at `r₃`, from `router.cycles`. -/
+  | pcPlusImm
+  /-- `PC` at `r₃`, from `router.cycles`. -/
+  | pc
+  /-- `Variant` at `r₃`, from `router.cycles`. -/
+  | variant
+  /-- `ShiftKind` at `r₃`, from `router.cycles`. -/
+  | shiftKind
+  /-- `AccessKind` at `r₃`, from `router.cycles`. -/
+  | accessKind
+  /-- `KeyKind` at `r₃`, from `router.cycles`. -/
+  | keyKind
+  /-- `Branch` at `r₃`, from `router.cycles`. -/
+  | branch
+  /-- `Rs1Ra` at `r₄`, from `memory.read`. -/
+  | rs1Ra
+  /-- `Rs2Ra` at `r₄`, from `memory.read`. -/
+  | rs2Ra
+  /-- `RdWa` at `r₄`, from `memory.read`. -/
+  | rdWaRead
+  /-- `RdWa` at `r₅`, from `memory.value`. -/
+  | rdWaWrite
+  /-- `Store` at `r₅`, from `memory.value`. -/
+  | store
+  /-- The entry term: the PC fetched at cycle zero is the entry PC. -/
+  | entry
+  /-- `NextPC` at `r₃`, from `router.cycles`, with the final-PC correction. -/
+  | next
+  /-- The membership term `κ`: the variant lanes of the final row sum to one. -/
+  | kappa
   deriving DecidableEq
 
 /-- The terms form a finite type. -/
@@ -299,7 +335,7 @@ def termTrueValue (x : BytecodeInput admitted) (bits : BitTable admitted) (t : B
 final-PC term `(∏_i r₃ᵢ) lift(final, p)` for the next term; `lift(entry, p)` for the entry term;
 one for the membership term.
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic`
-(`input_expression`, lines 543-651), with the entry and final PCs of
+(`input_expression`, lines 543-652), with the entry and final PCs of
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
 (lines 64-71) -/
 def claimedValue (x : BytecodeInput admitted) : BytecodeTerm → F128
@@ -373,13 +409,13 @@ structure BytecodeOutput where
   /-- The address point `a_bc`, the round challenges. -/
   aBc : Fin admitted.logKBytecode → F128
   /-- The address claim `z_bc`. -/
-  z : F128
+  zBc : F128
 
 variable {admitted}
 
 /-- **The true output claim**: `z_bc` is the true address claim at `a_bc`. -/
 def BytecodePost (y : BytecodeOutput admitted) (bits : BitTable admitted) : Prop :=
-  y.z = trueAddressClaim y.input y.γ y.aBc bits
+  y.zBc = trueAddressClaim y.input y.γ y.aBc bits
 
 /-! ## The stage -/
 
@@ -441,6 +477,9 @@ def bytecodeDraw : Stage O (BytecodeInput admitted)
 1. The verifier draws `γ` (`bytecodeDraw`).
 2. It draws the batching coefficient `β`.
 3. The `b` rounds of degree two run from `β c_in`, ending at `a_bc` with the final value `v'`.
+   In each round the prover sends the round polynomial without its coefficient of `X`, which
+   the verifier recovers from the round's target, so the round checks hold by construction and
+   the terminal check of step 5 is the test.
 4. The prover sends `z_bc`.
 5. The verifier checks `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))`.
 6. It outputs `z_bc` at `a_bc` with `γ`, from which it computes the folds (`bytecodeFold`).
@@ -449,7 +488,9 @@ The mirror claim, a condition on the witness that no earlier stage leaves and th
 `reduce.cycles` tests in the end, adds no message and no check. Rust's checks on public data
 before step 1 (`check_aperture`, `check_final_pc`, `check_public_halt`) are omitted and keep
 soundness. `check_public_halt` and `check_aperture` add a condition for completeness;
-`check_final_pc` rejects only runs whose membership claim is false (module docstring). -/
+`check_final_pc` rejects only runs whose membership claim is false (module docstring). The error
+is `1 / |F|` at `γ`, `1 / |F|` at `β` and `2 / |F|` at each of the `b` rounds
+(`memoryBytecodeStage_errBound`). -/
 def memoryBytecodeStage : Stage O (BytecodeInput admitted) (BytecodeOutput admitted) :=
   (bytecodeDraw admitted bitsOf).seq ((bytecodeBatch admitted bitsOf).stageWithSide
     (bytecodeMirror admitted bitsOf)) id
@@ -490,9 +531,11 @@ def bytecodeTranscript (γ : BytecodeTerm → F128) (β : Unit → F128)
     ((bytecodeBatch admitted bitsOf).transcript β rounds z)
 
 /-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryBytecodeStage`): the
-round checks of the decoded rounds from `β c_in`, which give `a_bc` and `v'`, then the terminal
-check, and the output `z_bc` at `a_bc` with `γ`. Rust's checks on public data before step 1
-are omitted (module docstring).
+round checks of the rounds from `β c_in`, with each coefficient of `X` recovered from its target
+(`decode`), which give `a_bc` and `v'`, then the terminal check, and the output `z_bc` at `a_bc`
+with `γ`. Because each coefficient of `X` is recovered from the target, the round checks pass on
+every transcript (`roundChecks_decodeRounds`), so the terminal check is the test. Rust's
+checks on public data before step 1 are omitted (module docstring).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::native_terminal`
 (lines 869-885) makes the terminal check, with the term of
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`

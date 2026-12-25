@@ -231,8 +231,9 @@ theorem eval_memoryReadValue (x : ReadInput admitted) (d : O.Data)
       let value := (memoryValue admitted bitsOf (valueInputOfRead read.2.1.openings)).eval d trValue
       (read.1 ++ value.1, ⟨read.2.1, value.2.1⟩, d) := by
   rw [memoryReadValue_eq_bind, memoryRead_eq_script, memoryValue_eq_script]
-  exact eval_runThenRun (memoryReadStage_cert admitted bitsOf) (memoryValueStage_cert admitted bitsOf)
-    (fun y => valueInputOfRead y.openings) MemoryReadValueOutput.mk x d trRead trValue
+  exact eval_runThenRun (memoryReadStage_cert admitted bitsOf)
+    (memoryValueStage_cert admitted bitsOf) (fun y => valueInputOfRead y.openings)
+    MemoryReadValueOutput.mk x d trRead trValue
 
 /-- **The block as a stage**, from the claims before the block to the claims after it, both
 about the bit table `bitsOf d` of the committed data `d`. Each challenge is charged by the stage

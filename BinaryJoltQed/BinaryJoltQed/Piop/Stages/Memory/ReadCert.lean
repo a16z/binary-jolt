@@ -329,7 +329,7 @@ theorem memoryReadStage_cert : (memoryReadStage admitted bitsOf).Cert :=
   Stage.Cert.seq (input := id) (readDraw_cert admitted bitsOf)
     ((readBatch admitted bitsOf).stageWithSide_cert
       (readBatch_memberFacts admitted bitsOf) _) fun y d =>
-    and_congr Iff.rfl (readMirrorPoly_eq_zero_iff admitted y.claims.r₃ (bitsOf d)).symm
+    and_congr Iff.rfl (ramMirrorPoly_eq_zero_iff admitted y.claims.r₃ (bitsOf d)).symm
 
 end Block
 

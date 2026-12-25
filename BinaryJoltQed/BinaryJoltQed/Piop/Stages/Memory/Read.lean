@@ -14,7 +14,7 @@ multilinear extension there (`twoPartValue`, `EvalContext.mleAt`). With `a = log
 * `rs1 = Rs1(p, r₃)`, `rs2 = Rs2(p, r₃)`, `rdPre = RdPre(p, r₃)` and `ramRead = RamRead(p, r₃)`;
 * `P(p, r₃) = 0` for the protected-write residual `P` (`protectedResidual`);
 * `IoMask(k) (RamFinal(k, p) + ValIo(k, p)) = 0` at every RAM word `k` (`outputResidual`);
-* for each RAM chunk `c` that Rust tests (`readRamChunks`), the one-hot mirror residual of the
+* for each RAM chunk `c` that Rust tests (`ramMirrorChunks`), the one-hot mirror residual of the
   chunk with its cycle variables set to `r₃` is zero in its digit variables (`RamMirrorRestricted`).
 
 The block `memoryRead` is two stages in sequence:
@@ -468,15 +468,15 @@ def readBatch : Batch O (WithValue (ReadInput admitted) (ReadDraws admitted))
     trueValues (bitsOf d) y.openings.p y.openings.γp y.openings.aRam y.openings.r₄
 
 /-- **The mirror claim as a side family of the batch**, one polynomial per RAM chunk that Rust
-tests (`readMirrorPoly`): the input claim is `RamMirrorRestricted` at `r₃`, the output claim is
+tests (`ramMirrorPoly`): the input claim is `RamMirrorRestricted` at `r₃`, the output claim is
 `RamMirrorPending` at `r₃` and `a_ram`. The degree is at most two in each address round and zero
-in each cycle round (`degreeOf_readMirrorPoly_le`), within the batch's degree three. -/
-def readMirror : (readBatch admitted bitsOf).Side {c // c ∈ readRamChunks admitted} where
-  poly x d := readMirrorPoly admitted x.claims.r₃ (bitsOf d)
-  degree_le _ _ j i := (degreeOf_readMirrorPoly_le admitted _ _ j i).trans (by
+in each cycle round (`degreeOf_ramMirrorPoly_le`), within the batch's degree three. -/
+def readMirror : (readBatch admitted bitsOf).Side {c // c ∈ ramMirrorChunks admitted} where
+  poly x d := ramMirrorPoly admitted x.claims.r₃ (bitsOf d)
+  degree_le _ _ j i := (degreeOf_ramMirrorPoly_le admitted _ _ j i).trans (by
     show _ ≤ 3; split <;> omega)
   post y d := RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d)
-  post_iff x d r _ _ _ := (readMirrorPoly_eval_eq_zero_iff admitted x.claims.r₃ (bitsOf d) r).symm
+  post_iff x d r _ _ _ := (ramMirrorPoly_eval_eq_zero_iff admitted x.claims.r₃ (bitsOf d) r).symm
 
 /-- The registers member's idle factor is `s_R = ∏_{j < a−5} (1 − (a_ram)_j)`. -/
 theorem ReadMember.idleScale_registers (r : Fin (admitted.logKRam + admitted.logT) → F128) :

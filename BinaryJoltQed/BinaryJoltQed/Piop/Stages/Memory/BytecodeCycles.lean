@@ -9,15 +9,15 @@ verifier passes `z_bc`, `a_bc`, the folds `h_e` and the cycle points to `reduce.
 input claim `CycleInputClaims.address` states `z_bc = ∑_q eq(a_bc, q) ∑_j w(j) BcRa(q, j)` with
 the cycle weight `w(j) = ∑_e h_e E_e(j)` (`bytecodeWeight`). This file proves that the first
 gives the second when the cycle record carries the output of `memory.bytecode`
-(`BytecodeFeeds`) and `Bits₀`, sheet 0 of the trace (`tableBits`), is the committed bit table
-`bits` read as field elements, and that the mirror identities of the tested bytecode chunks are
+(`RecordMatchesBytecode`) and `Bits₀`, sheet 0 of the trace (`tableBits`), is the committed bit
+table `bits` read as field elements, and that the mirror identities of the tested bytecode chunks are
 the mirror claim `BytecodeMirrorPending` at `r₃` and `a_bc`. It covers the RV64I public program
 only. No block composes `memory.bytecode` with `reduce.cycles` yet, so
-no theorem discharges `BytecodeFeeds`: that is a known gap.
+no theorem discharges `RecordMatchesBytecode`: that is a known gap.
 
 ## Main definitions
 
-* `BytecodeFeeds`: the cycle record carries the output of `memory.bytecode`.
+* `RecordMatchesBytecode`: the cycle record carries the output of `memory.bytecode`.
 
 ## Main statements
 
@@ -54,7 +54,8 @@ address point are those of `y`, its folds are `h_e = bytecodeFold` at `a_bc` in 
 router, read, value, entry, next, and its address claim is `z_bc`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 48-57) and
 `finish` (lines 296-323) -/
-structure BytecodeFeeds (y : BytecodeOutput admitted) (record : CycleRecord admitted) : Prop where
+structure RecordMatchesBytecode (y : BytecodeOutput admitted) (record : CycleRecord admitted) :
+    Prop where
   /-- The router cycle point `r₃`. -/
   r₃ : pointOf record.r₃ = y.input.r₃
   /-- The read cycle point `r₄`. -/
@@ -68,7 +69,7 @@ structure BytecodeFeeds (y : BytecodeOutput admitted) (record : CycleRecord admi
     bytecodeFold y.input y.γ y.aBc .read, bytecodeFold y.input y.γ y.aBc .value,
     bytecodeFold y.input y.γ y.aBc .entry, bytecodeFold y.input y.γ y.aBc .next]
   /-- The address claim `z_bc`. -/
-  address : record.claims.addressClaim = y.z
+  address : record.claims.addressClaim = y.zBc
 
 /-- A sum over the five groups. -/
 private theorem group_sum {M : Type} [AddCommMonoid M] (g : BytecodeGroup → M) :
@@ -85,15 +86,16 @@ bit table `bits` read as field elements, `z_bc = ∑_e h_e R̃_e(a_bc)` is
 `w(j) = ∑_e h_e E_e(j)`. -/
 theorem addressClaim_of_bytecodePost (x : CycleInput view shape) (d : O.Data)
     (bits : BitTable admitted) (hbits : tableBits view d = fieldTable bits)
-    (y : BytecodeOutput admitted) (feeds : BytecodeFeeds y x.base) (post : BytecodePost y bits) :
+    (y : BytecodeOutput admitted) (agrees : RecordMatchesBytecode y x.base)
+    (post : BytecodePost y bits) :
     x.base.claims.addressClaim = bytecodeAddressSum view shape x d := by
   have weight (j) : bytecodeWeight x j = ∑ e, bytecodeFold y.input y.γ y.aBc e *
       Tables.bytecodeCycleWeight y.input.r₃ y.input.r₄ y.input.r₅ e j := by
     rw [group_sum]
-    simp only [bytecodeWeight, feeds.folds, ← feeds.r₃, ← feeds.r₄, ← feeds.r₅,
+    simp only [bytecodeWeight, agrees.folds, ← agrees.r₃, ← agrees.r₄, ← agrees.r₅,
       Tables.bytecodeCycleWeight]
     rfl
-  rw [feeds.address, post, trueAddressClaim, bytecodeAddressSum, hbits, feeds.aBc]
+  rw [agrees.address, post, trueAddressClaim, bytecodeAddressSum, hbits, agrees.aBc]
   simp only [weight, bytecodeReadTable, Tables.bytecodeWeighted, mleAt, Finset.sum_mul,
     Finset.mul_sum, mul_assoc]
   exact Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
