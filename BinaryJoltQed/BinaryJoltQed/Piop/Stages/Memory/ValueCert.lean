@@ -23,7 +23,7 @@ are the openings of the register value, protected RAM value and final RAM tables
 ## Main statements
 
 * `valueBatch_memberFacts`: the members of `valueBatch` satisfy `Batch.MemberFacts`.
-* `ramCoefficients_cert`: the draw of `(γ_v, γ_f)` is certified with error `1 / |F|`.
+* `valueDraw_cert`: the draw of `(γ_v, γ_f)` is certified with error `1 / |F|`.
 * `memoryValueStage_cert`: `memory.value` is certified.
 * `valueInputLanguage_iff`: the identities are the openings of the value tables.
 -/
@@ -189,7 +189,7 @@ private theorem prob_pre_le {x : ValueInput admitted} {d : O.Data}
 variable (admitted) in
 /-- **The draw of `(γ_v, γ_f)` is certified** with error `1 / |F|`: from true identities the
 member claims hold at every draw, and from false identities at a fraction `1 / |F|` of draws. -/
-theorem ramCoefficients_cert : (ramCoefficients admitted bitsOf).Cert :=
+theorem valueDraw_cert : (valueDraw admitted bitsOf).Cert :=
   drawStage_cert (fun _ _ γ h => pre_of_inputLanguage bitsOf h γ)
     fun _ _ h => prob_pre_le bitsOf h
 
@@ -201,7 +201,7 @@ variable (admitted) in
 openings at `r₅`, and from false identities a run ends with true openings only through a bad
 draw of `(γ_v, γ_f)` or a bad challenge of the batch. -/
 theorem memoryValueStage_cert : (memoryValueStage admitted bitsOf).Cert :=
-  (ramCoefficients_cert admitted bitsOf).seq
+  (valueDraw_cert admitted bitsOf).seq
     ((valueBatch admitted bitsOf).stage_cert (valueBatch_memberFacts admitted bitsOf))
     fun _ _ => Iff.rfl
 
@@ -219,7 +219,7 @@ private theorem register_opening :
       Tables.regVal admitted.widths (fieldTable bits) admitted.pub k i j) =
     ∑ j, lt (Protocol.bits j) x.r₄ * writeAddressTable bits x.aRam j *
       (1 + storeTable bits j) * incrementTable bits x.p j := by
-  simp only [Tables.regVal, mleAt_sum, mleAt_mul_const, mleAt_const_mul, mleAt_before]
+  simp only [Tables.regVal, mleAt_sum, mleAt_mul_const, mleAt_const_mul, mleAt_ite_lt]
   rfl
 
 /-- The protection term uses the store at the current cycle, so it takes the equality weight. -/
@@ -247,7 +247,7 @@ private theorem ramValue_iff_opening :
   refine iff_of_eq (congrArg (x.ramVal = ·) ?_)
   simp only [Tables.protectedRamVal, Tables.ramVal, mleAt_add, mleAt_const]
   rw [protection_opening]
-  simp only [mleAt_sum, mleAt_before, mleAt_mul_const, mleAt_const_mul, Finset.sum_add_distrib]
+  simp only [mleAt_sum, mleAt_ite_lt, mleAt_mul_const, mleAt_const_mul, Finset.sum_add_distrib]
   simp only [initialMemoryAt, ← mleAt_mleAt]
   rw [add_comm, ← add_assoc]
   rfl

@@ -82,14 +82,16 @@ variable {O : OracleBundle}
 /-- A full-degree schedule permits ArkLib's soundness bound at every round. -/
 private theorem scheduled_sound {b : ℕ} (S : Summand F128 b) (n : ℕ) (ds : Fin n → ℕ)
     (full : ∀ i, ds i = b) :
-    (Choreo.oracleVerifier (Hosted.scheduledSumcheck S (Hosted.degreeLeftOf ds) n Unit)).rbrSoundnessUsing
+    (Choreo.oracleVerifier
+      (Hosted.scheduledSumcheck S (Hosted.degreeLeftOf ds) n Unit)).rbrSoundnessUsing
       (S.language ![0, 1] n) (S.language ![0, 1] 0)
       ⟨Choreo.uniformDraw (Hosted.scheduledSumcheckProtocolSpec b (Hosted.degreeLeftOf ds) n)⟩
       (Hosted.scheduledRbrError b (Hosted.degreeLeftOf ds) n) := by
   let codec k := Hosted.scheduledCodec b (Hosted.degreeLeftOf ds k)
   refine Choreo.rbrSoundness_repeatDown (T := fun k => F128 × S.Stmt k) (B := S.Oracle)
     (W := fun _ => Unit) (p := fun k => (codec k).roundProtocolSpec) n
-    (fun k => S.roundWith ![0, 1] (codec k) k) (S.sumcheckWith ![0, 1] (Hosted.scheduledCodec b 0) 0)
+    (fun k => S.roundWith ![0, 1] (codec k) k)
+    (S.sumcheckWith ![0, 1] (Hosted.scheduledCodec b 0) 0)
     (S.language ![0, 1]) (fun k _ =>
       (((Hosted.degreeLeftOf ds k : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞))
     ?_ (S.sumcheck_zero_rbrSoundness ![0, 1])
@@ -132,7 +134,8 @@ private theorem symbolic_fixes (b n : ℕ) (x : (O.Data → Sumcheck.Input F128 
     let S := (Hosted.symbolicSummand O b).recordChallenges
     obtain ⟨stmt, data⟩ := ih (S.fixStmt (r 0) x) (Fin.tail r)
     refine ⟨stmt.trans ?_, data⟩
-    simp only [S, Summand.recordChallenges, List.ofFn_succ, List.append_assoc, List.singleton_append]
+    simp only [S, Summand.recordChallenges, List.ofFn_succ, List.append_assoc,
+      List.singleton_append]
     rfl
 
 /-- A bounded Mathlib polynomial has the same evaluation as the input to the symbolic loop. -/
