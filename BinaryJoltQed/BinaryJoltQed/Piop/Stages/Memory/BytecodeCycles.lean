@@ -11,7 +11,8 @@ the cycle weight `w(j) = ∑_e h_e E_e(j)` (`bytecodeWeight`). This file proves 
 gives the second when the cycle record carries the output of `memory.bytecode`
 (`BytecodeFeeds`) and the committed bit table is `Bits₀`, and that the mirror identities of the
 tested bytecode chunks are the mirror claim `BytecodeMirrorPending` at `r₃` and `a_bc`. It covers
-the RV64I public program only.
+the RV64I public program only. No block composes `memory.bytecode` with `reduce.cycles` yet, so
+no theorem discharges `BytecodeFeeds`: that is a known gap.
 
 ## Main definitions
 
@@ -30,6 +31,8 @@ the RV64I public program only.
   holds the address point and claim.
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 296-323)
   computes the folds.
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+  (lines 69-70) slices the digit point of a bytecode chunk from `a_bc`.
 -/
 
 noncomputable section
@@ -88,9 +91,9 @@ theorem addressClaim_of_bytecodePost (x : CycleInput view shape) (d : O.Data)
     simp only [bytecodeWeight, feeds.folds, ← feeds.r₃, ← feeds.r₄, ← feeds.r₅,
       Tables.bytecodeCycleWeight]
     rfl
-  rw [feeds.address, post, honestAddressClaim, bytecodeAddressSum, hbits, feeds.aBc]
-  simp only [weight, readTable, Tables.bytecodeWeighted, mleAt, Finset.sum_mul, Finset.mul_sum,
-    mul_assoc]
+  rw [feeds.address, post, trueAddressClaim, bytecodeAddressSum, hbits, feeds.aBc]
+  simp only [weight, bytecodeReadTable, Tables.bytecodeWeighted, mleAt, Finset.sum_mul,
+    Finset.mul_sum, mul_assoc]
   exact Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
     (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => mul_left_comm _ _ _))
 
@@ -111,7 +114,10 @@ private theorem getD_chunkPoints {n : ℕ} (u : Fin n → F128) :
     omega
 
 /-- **The digit point of a tested bytecode chunk is its slice of `a_bc`**: digit `h` of chunk
-`c` is coordinate `∑_{c' < c} k_{c'} + h` of `a_bc`, the round `bytecodeMirrorRound`. -/
+`c` is coordinate `∑_{c' < c} k_{c'} + h` of `a_bc`, the round `bytecodeMirrorRound`, as in the
+slice `(a_bc, offset..offset + width)` of
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(lines 69-70). -/
 private theorem digitPoint_bytecode (record : CycleRecord admitted)
     (c : {c // c ∈ bytecodeMirrorChunks admitted}) :
     digitPoint record c.val = pointOf record.aBc ∘ bytecodeMirrorRound admitted c := by
