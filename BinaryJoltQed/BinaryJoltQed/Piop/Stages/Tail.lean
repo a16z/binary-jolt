@@ -65,13 +65,20 @@ when the family defers and zero otherwise.
 
 ## Implementation notes
 
-The certificate of the tail is not proved here. The steps of `Scope.lean` give each later stage
-only the output claims (`Stage.Post`) of an earlier stage, but the inputs built here also need
-that an output keeps the points of its input: `memory.read` outputs the `p` and `r₃` it was
-given, `memory.value` the `a_ram` and `p`, and `memory.bytecode` its whole input. The checks on
-every transcript show it (the output records of `eval_memoryRead`, `eval_memoryValue` and
-`eval_memoryBytecode`), and completeness needs the same fact for every honest run, which no lemma
-of `Stage.lean` states yet.
+The certificate of the tail is not proved here. The inputs built here need that an output
+keeps the points of its input: `memory.read` outputs the `p` and `r₃` it was given,
+`memory.value` the `a_ram` and `p`, and `memory.bytecode` its whole input. `Stage.Keeps` states
+this on every transcript, `Stage.Keeps.completeAt` gives it for every honest run, and
+`memoryReadStage_keeps`, `memoryValueStage_keeps` and `memoryBytecodeStage_keeps`
+(`Piop/Stages/TailCert.lean`) prove it for the three stages. The steps
+`Stage.Cert.bindScopeKeeps` and `Stage.Cert.bindCompleteKeeps` let the rest of the block assume
+it. What the certificate still needs is the wiring between the claims of the stages, in both
+directions: the read and value terms of `memory.bytecode` (`claimedValue` against
+`termTrueValue` at `bytecodeInputOf`) against the openings of `memory.read` at `r₄` and of
+`memory.value` at `r₅`; the claims `ramRa`, `inc` and the mirror identities of `reduce.cycles`
+(`CycleInputClaims`) against the openings of the memory stages, through the agreement
+`tableBits view d = fieldTable (bitsOf d)` of the two readings of the data; and the facts of
+`TailInputHolds` that quantify over the outputs of the earlier stages.
 
 ## References
 
