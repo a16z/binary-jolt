@@ -4,6 +4,7 @@ use super::field::{pack, OpeningElement};
 use super::{
     error::{checked_product, try_vec, WhirError, WhirPart, WhirPhase},
     fold::{FoldForm, RoundRecord},
+    join_wire::batch_bits,
     mask::level_claim,
     merkle::{Digest, DigestLanes, Leaves},
     params::{Level, ParameterSet, Queries, Schedule, TraceContext, TraceOpening},
@@ -411,9 +412,8 @@ impl WhirOpeningProof {
             0,
             0,
         )?;
-        let weights = schedule.mask_weights()?;
         for (i, (proof, level)) in self.levels.iter().zip(schedule.levels()).enumerate() {
-            let _claim = level_claim(&weights, i, proof.mask)?;
+            let _claim = level_claim(schedule.masked(), i, proof.mask)?;
             validate_rounds(level, &proof.rounds)?;
             WhirCommitment::check_length(WhirPart::Nonce, level.k, proof.round_nonces.len())?;
             for (j, (&bits, &nonce)) in level
@@ -424,10 +424,7 @@ impl WhirOpeningProof {
             {
                 validate_nonce(bits, nonce, WhirPhase::Fold, i, j)?;
             }
-            let batch_bits = i
-                .checked_sub(1)
-                .and_then(|previous| schedule.levels().get(previous))
-                .and_then(|level| level.next_batch_grind_bits);
+            let batch_bits = batch_bits(schedule, i);
             validate_nonce(batch_bits, proof.batch_nonce, WhirPhase::Batch, i, 0)?;
             let is_last = i + 1 == schedule.levels().len();
             match &proof.message {
@@ -525,10 +522,7 @@ impl WhirOpeningProof {
         let mask = if schedule.masked() { 16 } else { 0 };
         for (i, level) in schedule.levels().iter().enumerate() {
             reader.skip(mask)?;
-            let batch_bits = i
-                .checked_sub(1)
-                .and_then(|previous| schedule.levels().get(previous))
-                .and_then(|level| level.next_batch_grind_bits);
+            let batch_bits = batch_bits(schedule, i);
             let _ = reader.optional_nonce(batch_bits)?;
             for &bits in &level.fold_grind_bits {
                 reader.skip(16 * level.kind.fold_form().slots())?;
@@ -580,10 +574,7 @@ impl WhirOpeningProof {
             .value();
         let mut levels = try_vec(WhirPart::Levels, schedule.levels().len()).ok()?;
         for (i, level) in schedule.levels().iter().enumerate() {
-            let batch_bits = i
-                .checked_sub(1)
-                .and_then(|previous| schedule.levels().get(previous))
-                .and_then(|level| level.next_batch_grind_bits);
+            let batch_bits = batch_bits(schedule, i);
             let mask = if schedule.masked() {
                 Some(reader.element()?)
             } else {
@@ -691,10 +682,7 @@ impl WhirOpeningProof {
             let Some(level) = schedule.levels().get(i) else {
                 return;
             };
-            let batch_bits = i
-                .checked_sub(1)
-                .and_then(|previous| schedule.levels().get(previous))
-                .and_then(|level| level.next_batch_grind_bits);
+            let batch_bits = batch_bits(schedule, i);
             write_elements(out, proof.mask.as_slice());
             write_nonce(out, batch_bits, proof.batch_nonce);
             for ((round, &bits), &nonce) in proof

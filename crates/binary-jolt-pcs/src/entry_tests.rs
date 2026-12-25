@@ -9,13 +9,20 @@ use crate::commit::commit_private_lanes;
 use crate::open::test_support::{packed_rows, Recorded, RecordedExt, Words};
 use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::commitment::BitsGeometry;
+use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::whir::challenge::draw_element;
+use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::fold::RoundRecord;
 use binary_jolt_verifier::whir::lanes::LaneRows;
+use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero, MaskWeight};
 use binary_jolt_verifier::whir::params::{Queries, Schedule};
-use binary_jolt_verifier::whir::test_utils::private_entry_claim;
+use binary_jolt_verifier::whir::test_utils::{private_entry_claim, private_level_claim};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{Field, One, Ring, Zero, F128};
+use jolt_transcript::ProverTranscript;
+
+const ENTRY_BITS: u32 = 3;
+const BATCH_BITS: u32 = 5;
 
 fn inner(left: &[F128], right: &[F128]) -> F128 {
     left.iter().zip(right).map(|(&x, &y)| x * y).sum()
@@ -39,12 +46,12 @@ fn basis_values(points: &[F128]) -> Vec<[F128; 33]> {
     out
 }
 
-// keep: (c) the prover's private entry and affine rounds agree with the
-// verifier's claim, and its weight is the spec's `γ·s_1 + γ²·s_2 + ε·ω` on
-// a last and an ordinary layout-law level; a changed mask claim moves the
-// verifier's claim off the prover's
+// keep: (c) the private entry and rounds of the prover match the verifier's
+// claim and the spec's weight `γ·s_1 + γ²·s_2 + ε·ω`, and the entry refuses
+// samples and slices of another layout before it touches the transcript
 #[test]
 fn private_entry_matches_the_verifier_and_the_spec_weights() {
+    let mut previous = None;
     for (t, levels, carry, q) in [
         (4, &[(3, 2, 6)][..], 0, 1),
         (11, &[(5, 7, 8), (3, 4, 7)], 5, 4),
@@ -54,12 +61,19 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             .iter()
             .map(|&(k, c, d)| (k, c, d, Queries::Count(q), None))
             .collect();
-        let schedule = (0..levels.len())
+        let mut schedule = (0..levels.len())
             .fold(Schedule::from_levels(geometry, &shapes).unwrap(), |s, i| {
                 s.with_johnson_level(i).unwrap()
             })
             .with_private_lanes(carry)
-            .unwrap();
+            .unwrap()
+            .with_entry_grind_bits(GrindBits::new(ENTRY_BITS));
+        if levels.len() > 1 {
+            let folds = schedule.levels()[0].fold_grind_bits.clone();
+            schedule = schedule
+                .with_level_grinding(0, folds, GrindBits::new(BATCH_BITS))
+                .unwrap();
+        }
         let lanes = schedule.private_lanes().unwrap().unwrap()[0];
         let (k, c, _) = levels[0];
         let last = levels.len() == 1;
@@ -90,9 +104,33 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
 
         let start = rng.elements(message.len());
         let sigma = inner(&start, &message);
+        let bits = GrindBits::new(ENTRY_BITS);
+        let len = message.len();
+        for (samples, values, part) in [
+            (None, len, WhirPart::CommitSamples),
+            (previous.as_ref(), len, WhirPart::CommitSamples),
+            (Some(pads), len - 1, WhirPart::LaneValues),
+        ] {
+            let (mut transcript, mut weight) = (prover.fork(), start.clone());
+            let entered = enter_private_level(
+                &mut transcript,
+                &lanes,
+                bits,
+                &message[..values],
+                &mut weight[..values],
+                samples,
+            );
+            assert!(matches!(entered, Err(WhirError::Shape { part: p, .. }) if p == part));
+            assert_eq!(
+                (transcript.events(), weight),
+                (prover.events(), start.clone())
+            );
+        }
         let mut weight = start.clone();
         let entry =
-            enter_private_level(&mut prover, &lanes, &message, &mut weight, Some(pads)).unwrap();
+            enter_private_level(&mut prover, &lanes, bits, &message, &mut weight, Some(pads))
+                .unwrap();
+        assert!(entry.nonce.is_some());
         let parity = |u: usize| F128::from_raw((u.count_ones() & 1).into());
         let a = rows.p.trailing_zeros() as usize;
         let lift = if last {
@@ -124,9 +162,15 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         }
         assert_eq!(weight, expected);
         let claim = |mask: F128, records: &[RoundRecord]| {
-            private_entry_claim(&state, &mut verifier.fork(), sigma, mask, records).unwrap()
+            private_entry_claim(
+                &state,
+                &mut verifier.fork(),
+                sigma,
+                (mask, entry.nonce),
+                records,
+            )
         };
-        assert_eq!(claim(entry.mask, &[]), inner(&expected, &message));
+        assert_eq!(claim(entry.mask, &[]), Ok(inner(&expected, &message)));
 
         let mut round_state = RoundState::new(message.clone(), weight).unwrap();
         let mut records = Vec::new();
@@ -144,7 +188,27 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             })
             .unwrap();
         let folded = inner(&round_state.message, &round_state.weight);
-        assert_eq!(claim(entry.mask, &records), folded);
-        assert_ne!(claim(entry.mask + F128::one(), &records), folded);
+        assert_eq!(claim(entry.mask, &records), Ok(folded));
+        assert_ne!(claim(entry.mask + F128::one(), &records), Ok(folded));
+
+        // A later level binds `μ`, answers its batch site, then draws `λ`,
+        // `γ` and `ε` in that order.
+        if !last {
+            let mask = rng.elements(1)[0];
+            let mut reference = verifier.fork();
+            absorb_claim(&mut reference, mask).unwrap();
+            let nonce = reference.public_grind(BATCH_BITS).unwrap();
+            let nonce = nonce.map(|nonce| u32::try_from(nonce).unwrap());
+            let _lambda_gamma = [(); 2].map(|()| draw_element(&mut reference).unwrap());
+            let epsilon = draw_nonzero(&mut reference).unwrap();
+            let entered =
+                private_level_claim(&state, &mut verifier.fork(), 1, sigma, (mask, nonce));
+            assert_eq!(entered.unwrap(), sigma + epsilon * mask);
+        }
+        previous = state.pads().cloned();
     }
+    let wide = 1usize << (usize::BITS - 3);
+    assert!([(3, wide), (usize::BITS as usize, 0)]
+        .into_iter()
+        .all(|(k, m)| MaskWeight::new(k, m, 8, false).is_none()));
 }

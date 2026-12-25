@@ -631,6 +631,16 @@ mod tests {
                 })
             ));
         }
+        // The clear test-utils entrance keeps the power-of-two first error.
+        #[cfg(feature = "test-utils")]
+        assert_eq!(
+            super::affine_level(vec![F128::one(); 3], vec![F128::one(); 3], 0, &[]).err(),
+            Some(WhirError::Shape {
+                part: WhirPart::FinalValues,
+                expected: 4,
+                actual: 3
+            })
+        );
     }
 
     // keep: (e) the incremental fold cursors reject invalid geometry and excess rounds

@@ -1022,11 +1022,11 @@ the binary subfield. In each lane the mask weight `ω` vanishes except at
 Send and bind one `μ = ⟨Z,ω⟩` before the level entry draw. At level
 zero do so after the stage and packing obligations are fixed. At later
 levels first authenticate the predecessor queries. On the wire each `μ`
-precedes its entry site's nonce. At level zero it follows the bridge
-nonce. At the scheduled entry site draw `λ` if there are predecessor
-queries, `γ` for the samples and an independent `ε` uniformly outside
-zero. Update both target and weight by the following pairs, adding the
-same multiple on each side.
+precedes its entry site's nonce. Where the format has a level-zero bridge
+site, `μ` follows the bridge nonce. At the scheduled entry site draw `λ`
+if there are predecessor queries, `γ` for the samples and an independent
+`ε` uniformly outside zero. Update both target and weight by the
+following pairs, adding the same multiple on each side.
 
 | Multiplier | Target | Weight |
 |---|---|---|

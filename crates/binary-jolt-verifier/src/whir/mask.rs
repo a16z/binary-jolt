@@ -36,10 +36,11 @@ pub struct MaskWeight {
 
 impl MaskWeight {
     /// The weight of `2^k` lanes whose `p` mask rows start at `M`, or `None`
-    /// unless `p` is a power of two of at least 2, and at most `2^33` at the
-    /// last level.
+    /// unless `p` is a power of two of at least 2, at most `2^33` at the last
+    /// level, and the flat extent `(M + p)·2^k` fits in `usize`.
     pub fn new(k: usize, m: usize, p: usize, last: bool) -> Option<Self> {
-        if p < 2 || !p.is_power_of_two() {
+        let l = u32::try_from(k).ok().and_then(|k| 1usize.checked_shl(k))?;
+        if p < 2 || !p.is_power_of_two() || m.checked_add(p)?.checked_mul(l).is_none() {
             return None;
         }
         let a = p.trailing_zeros() as usize;
@@ -58,8 +59,10 @@ impl MaskWeight {
         })
     }
 
-    /// The nonzero entries `(t, ω[t])` in flat order `t = l·s + u`: lane
-    /// `u` of row `M + p/2 − 1`, then of row `M + p − 1`.
+    /// The entries `(t, ω[t])` of the two mask rows in flat order
+    /// `t = l·s + u`: lane `u` of row `M + p/2 − 1`, then of row `M + p − 1`.
+    /// Every other entry is zero, and so is the second row of an odd-parity
+    /// lane at an earlier level.
     pub fn entries(&self) -> impl Iterator<Item = (usize, OpeningElement)> + '_ {
         let l = 1usize << self.k;
         let parity = |u: usize| OpeningElement::from_raw(u128::from(u.count_ones() & 1));
@@ -82,14 +85,14 @@ impl MaskWeight {
     }
 }
 
-/// Checks that level `i` carries a mask claim exactly when the schedule's
-/// mask weights, empty unless its lanes are private, cover it.
+/// Checks that level `i` carries a mask claim exactly when the lanes are
+/// private (`masked`).
 pub(super) fn level_claim(
-    weights: &[MaskWeight],
+    masked: bool,
     i: usize,
     claim: Option<OpeningElement>,
 ) -> Result<Option<OpeningElement>, WhirError> {
-    let expected = usize::from(weights.get(i).is_some());
+    let expected = usize::from(masked);
     if expected != usize::from(claim.is_some()) {
         return Err(WhirError::CountMismatch {
             level: i,
@@ -146,16 +149,13 @@ mod tests {
         let mut tape = recorded_fixture(b"mask");
         absorb_claim(&mut tape, F128::from_raw(7)).unwrap();
         let label = b"binary-jolt/zk/level-mask/v1";
-        let expected = [
-            &1u64.to_le_bytes()[..],
-            &(label.len() as u64).to_le_bytes(),
-            label,
-            &[0; 4],
-            &2u64.to_le_bytes(),
-            &7u128.to_le_bytes(),
-        ]
-        .concat();
-        assert_eq!(tape.absorbed().concat(), expected);
+        let frames = [
+            1u64.to_le_bytes().to_vec(),
+            [&(label.len() as u64).to_le_bytes()[..], label, &[0; 4]].concat(),
+            2u64.to_le_bytes().to_vec(),
+            7u128.to_le_bytes().to_vec(),
+        ];
+        assert_eq!(tape.absorbed(), frames);
     }
 
     // keep: (e) `ε` skips zero windows within four attempts and the draw fails

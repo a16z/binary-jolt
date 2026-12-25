@@ -41,6 +41,16 @@ pub fn affine_level(
     c: usize,
     rounds: &[AffineResponse<F128>],
 ) -> Result<AffineFolds, WhirError> {
+    if !message.len().is_power_of_two() {
+        return Err(WhirError::Shape {
+            part: WhirPart::FinalValues,
+            expected: message
+                .len()
+                .checked_next_power_of_two()
+                .unwrap_or(usize::MAX),
+            actual: message.len(),
+        });
+    }
     let mut state = RoundState::new(message, weight)?;
     let mut records = Vec::with_capacity(rounds.len());
     let mut responses = rounds.iter().copied();

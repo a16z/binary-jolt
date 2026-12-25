@@ -20,7 +20,6 @@ use super::fold::FoldForm;
 use super::join::JoinContext;
 use super::join_schedule::Selection;
 use super::lanes::{LaneDimensions, Lanes, SamplePrefix};
-use super::mask::MaskWeight;
 use crate::commitment::{BitsGeometry, StaticGeometry};
 use crate::grinding::{policy::DEFAULT_MAX_BITS, GrindBits};
 use jolt_field::{CanonicalBytes, F128};
@@ -798,20 +797,22 @@ impl Schedule {
             Lanes::Clear => Ok(None),
             #[cfg(any(test, feature = "test-utils"))]
             Lanes::Shifted => Ok(None),
-            Lanes::Private { carry } => LaneDimensions::private(&self.levels, carry).map(Some),
+            Lanes::Private { carry, .. } => LaneDimensions::private(&self.levels, carry).map(Some),
         }
-    }
-
-    /// Each level's mask weight, empty unless the lanes are private.
-    pub fn mask_weights(&self) -> Result<Vec<MaskWeight>, WhirError> {
-        Ok(self.private_lanes()?.map_or_else(Vec::new, |lanes| {
-            lanes.iter().map(|lanes| *lanes.mask()).collect()
-        }))
     }
 
     /// Whether every level sends a mask claim: the lanes are private.
     pub fn masked(&self) -> bool {
         matches!(self.lanes, Lanes::Private { .. })
+    }
+
+    /// The difficulty of a private level 0's entry site, after its mask
+    /// claim. A clear schedule has no such site.
+    pub fn entry_grind_bits(&self) -> Option<GrindBits> {
+        let Lanes::Private { entry, .. } = self.lanes else {
+            return None;
+        };
+        entry
     }
 
     /// The layout checks of a private schedule ([`Self::private_lanes`]).
@@ -855,11 +856,20 @@ impl Schedule {
     #[cfg(any(test, feature = "test-utils"))]
     pub fn with_private_lanes(self, carry: usize) -> Result<Self, WhirError> {
         let schedule = Self {
-            lanes: Lanes::Private { carry },
+            lanes: Lanes::Private { carry, entry: None },
             ..self
         };
         schedule.check_lanes()?;
         Ok(schedule)
+    }
+
+    /// The same private schedule with entry difficulty `bits`.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn with_entry_grind_bits(mut self, bits: Option<GrindBits>) -> Self {
+        if let Lanes::Private { entry, .. } = &mut self.lanes {
+            *entry = bits;
+        }
+        self
     }
 
     /// The same synthetic schedule's clear lanes on the shifted domain, an
@@ -888,7 +898,8 @@ impl Schedule {
     }
 
     /// Visits a full opening or the prefix ending with `entrance`'s folds.
-    /// Batch sites use the index of the level being entered.
+    /// Batch sites use the index of the level being entered, and a private
+    /// level 0's entry is the batch site of level 0.
     pub fn grind_sites(
         &self,
         bridge: bool,
@@ -901,12 +912,15 @@ impl Schedule {
             bits,
         };
         let samples = self.commit_samples();
-        let entry = bridge.then_some(grind(
+        let bridge = bridge.then_some(grind(
             WhirPhase::Bridge,
             0,
             0,
             self.parameters.bridge_grind_bits,
         ));
+        let entry = self
+            .masked()
+            .then(|| grind(WhirPhase::Batch, 0, 0, self.entry_grind_bits()));
         let levels = self
             .levels
             .iter()
@@ -949,9 +963,10 @@ impl Schedule {
             .enumerate()
             .filter(move |_| entrance.is_none())
             .map(move |(round, bits)| grind(WhirPhase::Closing, self.levels.len(), round, bits));
-        (bridge && samples != 0)
+        (bridge.is_some() && samples != 0)
             .then_some(OpeningSite::CommitSamples(samples))
             .into_iter()
+            .chain(bridge)
             .chain(entry)
             .chain(levels)
             .chain(closing)
