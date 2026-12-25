@@ -1,4 +1,5 @@
-import BinaryJoltQed.Piop.Memory.Read.Defs.Languages
+import BinaryJoltQed.Piop.Stages.BatchSide
+import BinaryJoltQed.Piop.Stages.Memory.Mirror
 import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.WindowTable
 
@@ -8,11 +9,13 @@ import BinaryJoltQed.Piop.Stages.WindowTable
 `memory.read` reduces the read claims of `router.cycles` at the bit point `p` and the cycle point
 `r₃` to claims about seven values. A table written at a field point stands for its multilinear
 extension there (`T̃` in `WindowTable.lean`). With `a = log K_ram` and `t = log T`, the input
-claims are six (`Memory.Read.InputHolds`):
+claims are six (`Memory.Read.InputHolds`) and the mirror claim:
 
 * `rs1 = Rs1(p, r₃)`, `rs2 = Rs2(p, r₃)`, `rdPre = RdPre(p, r₃)` and `ramRead = RamRead(p, r₃)`;
 * `P(p, r₃) = 0` for the protected-write residual `P` (`protectedResidual`);
-* `IoMask(k) (RamFinal(k, p) + ValIo(k, p)) = 0` at every RAM word `k` (`outputResidual`).
+* `IoMask(k) (RamFinal(k, p) + ValIo(k, p)) = 0` at every RAM word `k` (`outputResidual`);
+* for each RAM chunk `c`, the one-hot mirror residual of the chunk with its cycle variables set
+  to `r₃` is the zero polynomial in the digit variables of the chunk (`RamMirrorRestricted`).
 
 The block `memoryRead` is the draw `readDraw` of `τ ∈ Fᵃ`, `γ = (γ₀, γ₁, γ₂)` and `γ_p`, followed
 by the batch `readBatch` of three members over `a + t` rounds of degree three. Round `j < a` binds
@@ -29,13 +32,10 @@ five points: `rs1Ra = Rs1Ra(a_reg, r₄)`, `rs2Ra = Rs2Ra(a_reg, r₄)`, `rdWa =
 `registersVal = RegVal(a_reg, p, r₄)`, `ramRa = RamRa(a_ram, r₄)`,
 `ramVal = RamVal_{γ_p}(a_ram, p, r₄)` and `ramFinal = RamFinal(a_ram, p)`. Here `RamVal_{γ_p}` is
 the RAM state with the protection term of `γ_p` (`Tables.protectedRamVal`), which is why the
-output keeps `γ_p`.
-
-Not covered: the address rounds also bind the digit variables of the one-hot mirror residuals of
-the RAM chunks. The older statement `MemoryReadMirrorRoundByRoundSound` carries the claim that
-these residuals, with their cycle variables set to `r₃`, vanish (`RamMirrorRestricted`) to the
-claim that they vanish at `r₃` and the chunk slices of `a_ram` (`RamMirrorPending`), which the
-mirror check of `reduce.cycles` consumes. This stage does not output that claim.
+output keeps `γ_p`. The address rounds also draw the digit variables of the RAM chunks, so they
+finish the mirror claim as a side family of the batch (`readMirror`, `Memory/Mirror.lean`): the
+last output claim is that each residual vanishes at `r₃` and the slice of `a_ram` for the chunk
+(`RamMirrorPending`), which `reduce.cycles` consumes. The output keeps `r₃` for it.
 
 This file covers RV64I with a public program: no continuation, register pairs, ports or private
 inputs.
@@ -46,7 +46,7 @@ inputs.
   and the three members.
 * `ReadMember.window`, `ReadMember.factors`: each member's rounds and its three factor tables.
 * `ReadSumsHold`: the claims after the draws, that each member's claim is its sum over the cube.
-* `readDraw`: the draw; `readBatch`: the batch.
+* `readDraw`: the draw; `readBatch`: the batch; `readMirror`: the mirror claim on the batch.
 * `memoryReadStage`: the stage, with its steps and its error.
 * `memoryRead`: the stage's block; `readTranscript`: its transcript.
 
@@ -122,6 +122,14 @@ structure ReadPoint where
   aRam : Fin config.logKRam → F128
   /-- The cycle point `r₄`, the last `t` round challenges. -/
   r₄ : Fin config.logT → F128
+
+/-- **The output claims of the stage**: the openings and the cycle point `r₃` of the input claims,
+at which the mirror claim sets the cycle variables. -/
+structure ReadStageOutput where
+  /-- The bit point, the batch point, `γ_p` and the seven sent values. -/
+  openings : ReadOutput config
+  /-- The cycle point `r₃`. -/
+  r₃ : Fin config.logT → F128
 
 /-- **The three members of the batch**, in the order of the Rust batch. -/
 inductive ReadMember
@@ -218,8 +226,8 @@ of the module docstring (`trueValues`), and the output claims say that `v` are t
 `crates/binary-jolt-verifier/src/stages/memory/read/mod.rs::MemoryReadBatchSumchecks`
 (lines 25-32); the terms, `derive_output_term` in `registers_read_checking.rs` (line 168),
 `ram_read_checking.rs` (line 194) and `ram_output_check.rs` (line 134) of the same folder -/
-def readBatch :
-    Batch O (WithValue (ReadInput config) (ReadDraws config)) (ReadOutput config) where
+def readBatch : Batch O (WithValue (ReadInput config) (ReadDraws config))
+    (ReadStageOutput config) where
   Member := ReadMember
   rounds := config.logKRam + config.logT
   window := ReadMember.window config
@@ -241,12 +249,25 @@ def readBatch :
     | .output => eq x.value.τ point.aRam *
         mleAt point.aRam (Tables.ioMask config.widths config.pub) *
         (v.ramFinal + twoPartValue point.aRam x.claims.p (Tables.valIo config.widths config.pub))
-  makeOutput x point _ v _ := ⟨x.claims.p, point.aRam, point.r₄, x.value.γp, v⟩
+  makeOutput x point _ v _ := ⟨⟨x.claims.p, point.aRam, point.r₄, x.value.γp, v⟩, x.claims.r₃⟩
   summand x d m :=
     (ReadMember.window config m).tableProduct (ReadMember.factors config x (bitsOf d) m)
   honestSent x point d := trueValues config (bitsOf d) x.claims.p x.value.γp point.aRam point.r₄
   Pre x d := ReadSumsHold config x (bitsOf d)
-  Post y d := y.values = trueValues config (bitsOf d) y.p y.γp y.aRam y.r₄
+  Post y d := y.openings.values =
+    trueValues config (bitsOf d) y.openings.p y.openings.γp y.openings.aRam y.openings.r₄
+
+/-- **The mirror claim as a side family of the batch**, one polynomial per RAM chunk
+(`readMirrorPoly`): the input claim is `RamMirrorRestricted` at `r₃`, the output claim is
+`RamMirrorPending` at `r₃` and `a_ram`. The degree, at most two in each round, is within the
+batch's degree three. -/
+def readMirror : (readBatch config bitsOf).Side (Fin config.widths.ram.length) where
+  poly x d := readMirrorPoly config x.claims.r₃ (bitsOf d)
+  degree_le _ _ j i := (degreeOf_readMirrorPoly_le config _ _ j i).trans (by
+    show _ ≤ 3
+    split <;> omega)
+  post y d := RamMirrorPending config (readRamChunks config) y.r₃ y.openings.aRam (bitsOf d)
+  post_iff x d r _ _ _ := (readMirrorPoly_eval_eq_zero_iff config x.claims.r₃ (bitsOf d) r).symm
 
 /-- The registers member's idle factor is `s_R = ∏_{j < a−5} (1 − (a_ram)_j)`. -/
 theorem ReadMember.idleScale_registers (r : Fin (config.logKRam + config.logT) → F128) :
@@ -300,17 +321,22 @@ section Block
 variable {O : OracleBundle} (admitted : Admitted) (bitsOf : O.Data → BitTable admitted)
 
 /-- **The draw of `(τ, γ, γ_p)`**, from the six input claims `InputHolds` to the claims after the
-draws `ReadSumsHold`. From false input claims it makes them true with probability at most
-`a / |F|`. -/
+draws `ReadSumsHold`, with the mirror claim `RamMirrorRestricted` beside them, which the draw
+does not touch. From false input claims it makes them true with probability at most `a / |F|`. -/
 def readDraw : Stage O (InputStatement admitted)
     (WithValue (InputStatement admitted) (ReadDraws (ReadConfig.native admitted))) :=
-  drawStage (ReadDraws (ReadConfig.native admitted)) (fun x d => InputHolds admitted x (bitsOf d))
-    (fun x d => ReadSumsHold (ReadConfig.native admitted) x (bitsOf d))
+  drawStage (ReadDraws (ReadConfig.native admitted))
+    (fun x d => InputHolds admitted x (bitsOf d) ∧ RamMirrorRestricted (ReadConfig.native admitted)
+      (readRamChunks _) x.r₃ (bitsOf d))
+    (fun x d => ReadSumsHold (ReadConfig.native admitted) x (bitsOf d) ∧ RamMirrorRestricted
+      (ReadConfig.native admitted) (readRamChunks _) x.claims.r₃ (bitsOf d))
     ((ReadConfig.native admitted).logKRam / Fintype.card F128)
 
-/-- **`memory.read`**, from the six input claims `InputHolds` to the claims that the seven sent
-values are the openings of the module docstring (`outputLanguage`). With `e = eq(r₃, r₄)` and the
-idle factors `s_R`, `s_O` of the module docstring:
+/-- **`memory.read`**, from the six input claims `InputHolds` and the claim that the mirror
+residuals of the RAM chunks at `r₃` are zero (`RamMirrorRestricted`) to the claims that the seven
+sent values are the openings of the module docstring (`outputLanguage`) and that the residuals
+vanish at `r₃` and the slices of `a_ram` (`RamMirrorPending`). With `e = eq(r₃, r₄)` and the idle
+factors `s_R`, `s_O` of the module docstring:
 
 1. The verifier draws `τ ∈ Fᵃ`, `γ = (γ₀, γ₁, γ₂)` and `γ_p` (`readDraw`).
 2. It draws the batching coefficients `(β_R, β_M, β_O) = (β .registers, β .ram, β .output)`.
@@ -322,15 +348,18 @@ idle factors `s_R`, `s_O` of the module docstring:
 4. The prover sends `rs1Ra, rs2Ra, rdWa, registersVal, ramRa, ramVal, ramFinal`.
 5. The verifier checks `v' = β_R s_R e (γ₀ rs1Ra + γ₁ rs2Ra + γ₂ rdWa) registersVal +
    β_M e ramRa ramVal + β_O s_O eq(τ, a_ram) IoMask(a_ram) (ramFinal + ValIo(a_ram, p))`.
-6. It outputs the claims that the seven values are the openings at their points.
+6. It outputs the claims that the seven values are the openings at their points, and `r₃`.
 
-The error is `a / |F|` at `(τ, γ, γ_p)`, `1 / |F|` at `β` and `3 / |F|` at each of the `a + t`
-rounds: in total `(4a + 3t + 1) / |F|`. -/
-def memoryReadStage : Stage O (InputStatement admitted) (OutputStatement admitted) :=
-  (readDraw admitted bitsOf).seq (readBatch (ReadConfig.native admitted) bitsOf).stage id
+The mirror claim adds no message and no check. The error is `a / |F|` at `(τ, γ, γ_p)`, `1 / |F|`
+at `β` and `3 / |F|` at each of the `a + t` rounds: in total `(4a + 3t + 1) / |F|`. -/
+def memoryReadStage : Stage O (InputStatement admitted)
+    (ReadStageOutput (ReadConfig.native admitted)) :=
+  (readDraw admitted bitsOf).seq ((readBatch (ReadConfig.native admitted) bitsOf).stageWithSide
+    (readMirror (ReadConfig.native admitted) bitsOf)) id
 
 /-- **The block of `memory.read`**: the draw of `(τ, γ, γ_p)`, then the batch. -/
-def memoryRead : Choreo.OracleScript (InputStatement admitted) O (OutputStatement admitted) O
+def memoryRead : Choreo.OracleScript (InputStatement admitted) O
+    (ReadStageOutput (ReadConfig.native admitted)) O
     (memoryReadStage admitted bitsOf).spec Unit Unit :=
   protocol
     input x
@@ -348,8 +377,8 @@ def readTranscript (τ : Fin (ReadConfig.native admitted).logKRam → F128) (γ 
     (γp : F128) (β : ReadMember → F128)
     (rounds : OracleTranscript (readBatch (ReadConfig.native admitted) bitsOf).roundsSpec)
     (sent : ReadValues) : OracleTranscript (memoryReadStage admitted bitsOf).spec :=
-  (readDraw admitted bitsOf).seqTranscript (readBatch (ReadConfig.native admitted) bitsOf).stage
-    ⟨⟨τ, γ, γp⟩, ⟨⟩⟩ ((readBatch (ReadConfig.native admitted) bitsOf).transcript β rounds sent)
+  (readDraw admitted bitsOf).seqTranscript (input := id)
+    (readBatch (ReadConfig.native admitted) bitsOf).stage ⟨⟨τ, γ, γp⟩, ⟨⟩⟩ ((readBatch (ReadConfig.native admitted) bitsOf).transcript β rounds sent)
 
 /-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryReadStage`). On the draws
 `τ`, `γ`, `γ_p` and `β`, the rounds and the sent values, the verifier makes the round checks of
@@ -382,7 +411,7 @@ theorem eval_memoryRead (x : InputStatement admitted) (d : O.Data)
             β .output * s_O * (eq τ aRam *
               mleAt aRam (Tables.ioMask admitted.widths admitted.pub) * (sent.ramFinal +
                 twoPartValue aRam x.p (Tables.valIo admitted.widths admitted.pub))))⟩],
-        ⟨x.p, aRam, r₄, γp, sent⟩, d) := by
+        ⟨⟨x.p, aRam, r₄, γp, sent⟩, x.r₃⟩, d) := by
   have split (f : (readBatch (ReadConfig.native admitted) bitsOf).Member → F128) :
       ∑ m, f m = f .registers + f .ram + f .output :=
     ReadMember.sum_univ f

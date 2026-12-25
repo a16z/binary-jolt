@@ -7,10 +7,11 @@ import BinaryJoltQed.Piop.Stages.Memory.Read
 # `memory.read` is certified
 
 This file proves that `memoryReadStage` is perfectly complete and round-by-round sound, from the
-six input claims `Memory.Read.InputHolds` to the claims that the seven sent values are the
-openings at their points (`Memory.Read.outputLanguage`), with error `a / |F|` at `(τ, γ, γ_p)`,
-`1 / |F|` at `β` and `3 / |F|` at each of the `a + t` rounds: `(4a + 3t + 1) / |F|` in total.
-As stated in `Memory/Read.lean`, the output claims leave out `RamMirrorPending`.
+six input claims `Memory.Read.InputHolds` and `RamMirrorRestricted` to the claims that the seven
+sent values are the openings at their points (`Memory.Read.outputLanguage`) and
+`RamMirrorPending`, with error `a / |F|` at `(τ, γ, γ_p)`, `1 / |F|` at `β` and `3 / |F|` at each
+of the `a + t` rounds: `(4a + 3t + 1) / |F|` in total. The mirror claim rides on the batch as a
+side family (`Batch.stage_cert_withSide`), at no extra error.
 
 The batch needs only the member facts. Each member is a product of three multilinear extensions
 on its window; its sum over the window's cube is its sum over all rounds, because its factor
@@ -323,23 +324,29 @@ private theorem readDraw_bound (x : InputStatement admitted) (bits : BitTable ad
 
 /-- **The draw of `(τ, γ, γ_p)` is certified** with error `a / |F|`: true input claims give the
 claims after the draws at every draw, and from false input claims the draw makes them true with
-probability at most `a / |F|` (`prob_dot_eq`, `prob_affine_zero`, `prob_mle_zero`). -/
+probability at most `a / |F|` (`prob_dot_eq`, `prob_affine_zero`, `prob_mle_zero`). The mirror
+claim does not depend on the draw. -/
 theorem readDraw_cert : (readDraw admitted bitsOf).Cert := by
-  refine drawStage_cert (fun x d drawn h => ⟨?_, ?_, ?_⟩) fun x d bad =>
-    readDraw_bound admitted x (bitsOf d) bad
+  refine drawStage_cert (fun x d drawn ⟨h, mirror⟩ => ⟨⟨?_, ?_, ?_⟩, mirror⟩) fun x d bad => ?_
   · exact congrArg₂ (· + ·) (congrArg₂ (· + ·) (congrArg (_ * ·) h.rs1)
       (congrArg (_ * ·) h.rs2)) (congrArg (_ * ·) h.rdPre)
   · exact (h.ramRead.trans (add_zero _).symm).trans
       (congrArg (_ + ·) (mul_eq_zero_of_right _ h.protectedWrites).symm)
   · exact (congrArg (mleAt drawn.τ) (funext h.outputs)).trans (cubeValue_const drawn.τ 0)
+  by_cases mirror : RamMirrorRestricted _ (readRamChunks _) x.r₃ (bitsOf d)
+  · exact (prEvent_mono _ _ _ fun _ h => h.1).trans
+      (readDraw_bound admitted x (bitsOf d) fun h => bad ⟨h, mirror⟩)
+  · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h => mirror h.2).trans_le bot_le
 
 /-- **`memory.read` is certified**, with total error `(4a + 3t + 1) / |F|`: from true input
-claims every honest run accepts with the true openings, and from false input claims a run ends
-with true openings only through a bad draw of `(τ, γ, γ_p)` or a bad challenge of the batch. -/
+claims every honest run accepts with the true openings and mirror residuals that vanish at the
+batch point, and from false input claims a run ends with true output claims only through a bad
+draw of `(τ, γ, γ_p)` or a bad challenge of the batch. -/
 theorem memoryRead_cert : (memoryReadStage admitted bitsOf).Cert :=
   Stage.Cert.seq (input := id) (readDraw_cert admitted bitsOf)
-    ((readBatch (ReadConfig.native admitted) bitsOf).stage_cert
-      (readBatch_memberFacts (ReadConfig.native admitted) bitsOf)) fun _ _ => Iff.rfl
+    ((readBatch (ReadConfig.native admitted) bitsOf).stage_cert_withSide
+      (readBatch_memberFacts (ReadConfig.native admitted) bitsOf) _) fun y d =>
+    and_congr Iff.rfl (readMirrorPoly_eq_zero_iff _ y.claims.r₃ (bitsOf d)).symm
 
 end Block
 
