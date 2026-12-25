@@ -94,8 +94,8 @@ private theorem eval_registers (x : WithValue (ValueInput admitted) (Fin 2 → F
     (valueBatch admitted bitsOf).term x r₅ ((valueBatch admitted bitsOf).honestSent x r₅ d)
         .registers = eval r₅ ((valueBatch admitted bitsOf).summand x d .registers) := by
   change _ = eval r₅ (onePartProd (registerFactors (bitsOf d) x.claims))
-  simp only [valueBatch, valueOpenings, eval_onePartProd, registerFactors, List.map_cons, List.map_nil, List.prod_cons,
-    List.prod_nil, mleAt_lt, mleAt_add, mleAt_const]
+  simp only [valueBatch, valueOpenings, eval_onePartProd, registerFactors, List.map_cons,
+    List.map_nil, List.prod_cons, List.prod_nil, mleAt_lt, mleAt_add, mleAt_const]
   ring
 
 /-- At `r₅`, the RAM polynomial is its term at the true openings. -/
@@ -105,9 +105,9 @@ private theorem eval_ram (x : WithValue (ValueInput admitted) (Fin 2 → F128)) 
         .ram = eval r₅ ((valueBatch admitted bitsOf).summand x d .ram) := by
   change _ = eval r₅ (onePartProd (ramWriteFactors (bitsOf d) x.claims x.value) +
     onePartProd (protectionFactors (bitsOf d) x.claims x.value))
-  simp only [valueBatch, valueOpenings, map_add, eval_onePartProd, ramWriteFactors, protectionFactors, List.map_cons,
-    List.map_nil, List.prod_cons, List.prod_nil, mleAt_lt, mleAt_add, mleAt_const,
-    mleAt_const_mul, mleAt_eq]
+  simp only [valueBatch, valueOpenings, map_add, eval_onePartProd, ramWriteFactors,
+    protectionFactors, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mleAt_lt,
+    mleAt_add, mleAt_const, mleAt_const_mul, mleAt_eq]
   ring
 
 variable (admitted) in
