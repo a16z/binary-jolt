@@ -1,8 +1,8 @@
 import BinaryJoltQed.Piop.Stages.Keeps
-import BinaryJoltQed.Piop.Stages.Tail
+import BinaryJoltQed.Piop.Stages.TailClaims
 
 /-!
-# The points that the memory stages of the RV64I tail pass on
+# The certificate of the RV64I tail
 
 The inputs that the tail builds for `memory.bytecode` and `reduce.cycles` read points from the
 outputs of the earlier memory stages, and the claims of the later stages are about the points of
@@ -16,6 +16,9 @@ transcript (`Stage.Keeps`):
 ## Main statements
 
 * `memoryReadStage_keeps`, `memoryValueStage_keeps`, `memoryBytecodeStage_keeps`.
+* `completeAt_rv64iTail`, `soundAt_rv64iTail`: the tail is complete and sound at each input.
+* `rv64iTail_cert`: the tail is certified, when the two readings of the committed data agree
+  (`TableAgrees`) and under the premise `TailWiring`, with the error `rv64iTailStage_errBound`.
 
 ## References
 
@@ -29,7 +32,10 @@ noncomputable section
 
 namespace BinaryJoltQed.Piop.Stages
 
-open Interactive
+open Interactive Interaction OracleComp
+open BinaryJoltQed.Protocol
+open BinaryJoltQed.Protocol.EvalContext (slice)
+open BinaryJoltQed.Protocol.Tables (BytecodeGroup)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
@@ -60,5 +66,161 @@ theorem memoryBytecodeStage_keeps :
   Stage.Keeps.seq (drawStage_keeps _) ((bytecodeBatch admitted bitsOf).stageWithSide_keeps
     (bytecodeMirror admitted bitsOf) (f := fun w => w.claims) (g := fun b => b.input)
     fun _ _ _ _ _ => rfl) fun _ => rfl
+
+/-! ## The certificate -/
+
+variable {admitted} (view : TableView admitted O) (shape : CycleBatchShape admitted)
+  (oracle : ColumnOracle view)
+
+variable {view shape} in
+/-- **The claims before the tail that `memory.read` does not read**: the terms of
+`memory.bytecode` that no stage of the tail leaves, the bytecode mirror claim at `r₃`, and the
+router claims of `reduce.cycles`, as in `TailInputHolds`. -/
+def TailLaterClaims (x : TailInput view shape) (d : O.Data) : Prop :=
+  (∀ y z t, t.group ≠ some .read → t.group ≠ some .value →
+      claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) (bitsOf d) t) ∧
+    BytecodeMirrorRestricted admitted x.r₃ (bitsOf d) ∧
+    ∀ y z b, RouterCycleClaims view shape (cycleInputOf x y z b) d
+
+/-- **`open.columns` leaves no claim**: its output claims hold in both cases. -/
+theorem columnOpeningStage_post_true (u : Unit) (d : O.Data) :
+    (columnOpeningStage view shape oracle).Post u d := by
+  unfold columnOpeningStage
+  split <;> trivial
+
+/-- **The tail is complete**: from the claims before the tail, every honest run accepts and
+keeps the committed data. Each stage runs on true input claims: those of `memory.bytecode` are
+the terms of the tail input and the openings of the memory stages (`termTrueValue_rs1Ra` and
+after), and those of `reduce.cycles` are the claims that the memory stages leave
+(`cycleInputClaims_iff`). -/
+theorem completeAt_rv64iTail (agrees : TableAgrees view bitsOf) {x : TailInput view shape}
+    {d : O.Data} (pre : TailInputHolds view shape bitsOf x d) :
+    CompleteAt (rv64iTail admitted view shape bitsOf oracle x) d fun _ e => e = d ∧ True := by
+  rw [rv64iTail_eq_bind]
+  refine (memoryReadStage_cert admitted bitsOf).bindCompleteKeeps
+    (memoryReadStage_keeps admitted bitsOf) pre.read fun y post₁ keep₁ => ?_
+  obtain ⟨value, ⟨rs1, rs2, rd, ramRa⟩, ramPending⟩ :=
+    (memoryReadStage_post_iff bitsOf y d).mp post₁
+  refine (memoryValueStage_cert admitted bitsOf).bindCompleteKeeps
+    (memoryValueStage_keeps admitted bitsOf) value fun z post₂ keep₂ => ?_
+  have hz : z.values = valueOpenings (bitsOf d) z.aRam z.p z.r₅ := post₂
+  rw [show z.aRam = y.openings.aRam from congrArg Prod.fst keep₂,
+    show z.p = y.openings.p from congrArg Prod.snd keep₂,
+    show y.openings.p = slice x.x 0 6 from congrArg Prod.fst keep₁] at hz
+  have holds : BytecodeInputHolds (bytecodeInputOf x y z) (bitsOf d) := by
+    intro t
+    cases t
+    case rs1Ra => exact rs1.trans (termTrueValue_rs1Ra (bytecodeInputOf x y z) (bitsOf d)
+      y.openings.p y.openings.γp).symm
+    case rs2Ra => exact rs2.trans (termTrueValue_rs2Ra (bytecodeInputOf x y z) (bitsOf d)
+      y.openings.p y.openings.γp).symm
+    case rdWaRead => exact rd.trans (termTrueValue_rdWaRead (bytecodeInputOf x y z) (bitsOf d)
+      y.openings.p y.openings.γp).symm
+    case rdWaWrite =>
+      exact (congrArg ValueValues.rdWa hz).trans
+        (termTrueValue_rdWaWrite (bytecodeInputOf x y z) (bitsOf d) (slice x.x 0 6)).symm
+    case store =>
+      exact (congrArg ValueValues.store hz).trans
+        (termTrueValue_store (bytecodeInputOf x y z) (bitsOf d) (slice x.x 0 6)).symm
+    all_goals exact pre.bytecode y z _ nofun nofun
+  refine (memoryBytecodeStage_cert admitted bitsOf).bindCompleteKeeps
+    (memoryBytecodeStage_keeps admitted bitsOf) ⟨holds, pre.bytecodeMirror⟩
+    fun b post₃ keep₃ => ?_
+  have pending : BytecodeMirrorPending admitted x.r₃ b.aBc (bitsOf d) := by
+    have h : BytecodeMirrorPending admitted b.input.r₃ b.aBc (bitsOf d) := post₃.2
+    rw [show b.input = bytecodeInputOf x y z from keep₃] at h
+    exact h
+  have hr₃ : y.r₃ = x.r₃ := congrArg Prod.snd keep₁
+  rw [hr₃] at ramPending
+  have cycles := (cycleInputClaims_iff (agrees d) keep₃).mpr
+    ⟨pre.cycles y z b, post₃.1, pending, ramRa, ramPending, congrArg ValueValues.ramRa hz,
+      congrArg ValueValues.inc hz⟩
+  refine (cycleReductionStage_cert view shape).bindComplete cycles fun c post₄ => ?_
+  refine (columnOpeningStage_cert view shape oracle).bindComplete
+    ((columnOpeningStage_pre view shape oracle c d).mpr post₄) fun _ _ => ?_
+  exact completeAt_output ⟨rfl, trivial⟩
+
+/-- **The tail is sound**: from false claims before the tail, a run accepts only through a bad
+challenge of one of the five stages. A claim before the tail is read by the first stage that
+tests it, and a claim that a stage leaves is read by the later stages that test it; each step
+reads the claims back from the later input claims (`memoryReadStage_post_iff`,
+`termTrueValue_rs1Ra` and after, `cycleInputClaims_iff`), and the claims before the tail that
+range over the outputs of the memory stages are rebuilt from their instance at the actual
+outputs (`bytecodeTerm_transport`, `routerCycleClaims_transport`). -/
+theorem soundAt_rv64iTail (agrees : TableAgrees view bitsOf) (wiring : TailWiring view shape)
+    (x : TailInput view shape) (d : O.Data) :
+    SoundAt (rv64iTail admitted view shape bitsOf oracle x) d
+      (TailInputHolds view shape bitsOf x d) (fun _ _ => True)
+      (rv64iTailStage admitted view shape bitsOf oracle).err := by
+  rw [rv64iTail_eq_bind]
+  refine (memoryReadStage_cert admitted bitsOf).bindScopeKeeps
+    (memoryReadStage_keeps admitted bitsOf) (frame := TailLaterClaims bitsOf x d)
+    (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩) fun y keep₁ => ?_
+  refine (memoryValueStage_cert admitted bitsOf).bindScopeKeeps
+    (memoryValueStage_keeps admitted bitsOf)
+    (frame := UntouchedReadClaims y (bitsOf d) ∧ TailLaterClaims bitsOf x d)
+    (fun h => ⟨(memoryReadStage_post_iff bitsOf y d).mpr ⟨h.1, h.2.1⟩, h.2.2⟩)
+    fun z keep₂ => ?_
+  have hA : z.aRam = y.openings.aRam := congrArg Prod.fst keep₂
+  have hp : z.p = slice x.x 0 6 :=
+    (congrArg Prod.snd keep₂).trans (congrArg Prod.fst keep₁)
+  refine (memoryBytecodeStage_cert admitted bitsOf).bindScopeKeeps
+    (memoryBytecodeStage_keeps admitted bitsOf)
+    (frame := (y.openings.values.ramRa = twoPartValue y.openings.aRam y.openings.r₄
+        (Tables.ramRa admitted.widths (fieldTable (bitsOf d))) ∧
+        RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d)) ∧
+      (z.values.ramRa = (valueOpenings (bitsOf d) y.openings.aRam (slice x.x 0 6) z.r₅).ramRa ∧
+        z.values.inc = (valueOpenings (bitsOf d) y.openings.aRam (slice x.x 0 6) z.r₅).inc) ∧
+      ∀ y z b, RouterCycleClaims view shape (cycleInputOf x y z b) d)
+    (fun ⟨⟨holds, restricted⟩, ⟨ramRa, ramPending⟩, ⟨ramVal, inc⟩, router⟩ => ?_)
+    fun b keep₃ => ?_
+  · have rd := (holds .rdWaWrite).trans (termTrueValue_rdWaWrite _ _ (slice x.x 0 6))
+    have st := (holds .store).trans (termTrueValue_store _ _ (slice x.x 0 6))
+    refine ⟨?_, ⟨⟨(holds .rs1Ra).trans (termTrueValue_rs1Ra _ _ _ _),
+      (holds .rs2Ra).trans (termTrueValue_rs2Ra _ _ _ _),
+      (holds .rdWaRead).trans (termTrueValue_rdWaRead _ _ _ _), ramRa⟩, ramPending⟩,
+      fun _ _ t h₁ h₂ => bytecodeTerm_transport t h₁ h₂ (holds t), restricted, router⟩
+    show z.values = valueOpenings (bitsOf d) z.aRam z.p z.r₅
+    rw [hA, hp]
+    exact congrArg₂ (fun a c => ValueValues.mk a c z.values.inc z.values.ramRa) rd st |>.trans
+      (congrArg₂ (fun a c => ValueValues.mk _ _ a c) inc ramVal)
+  refine (cycleReductionStage_cert view shape).bindScope (frame := True) (fun h => ?_)
+    fun c => ?_
+  · have parts := (cycleInputClaims_iff (agrees d) keep₃).mp h.1
+    have pending := parts.bytecodeMirror
+    rw [← show (bytecodeInputOf x y z).r₃ = x.r₃ from rfl, ← show b.input = bytecodeInputOf x y z
+      from keep₃] at pending
+    have ramMirror : RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d) := by
+      rw [show y.r₃ = x.r₃ from congrArg Prod.snd keep₁]
+      exact parts.ramMirror
+    exact ⟨⟨parts.address, pending⟩, ⟨parts.ramRaRead, ramMirror⟩, ⟨parts.ramRaVal, parts.inc⟩,
+      fun _ _ _ => routerCycleClaims_transport wiring parts.router⟩
+  refine (columnOpeningStage_cert view shape oracle).bindScope (frame := True)
+    (fun h => ⟨(columnOpeningStage_pre view shape oracle c d).mp h.1, trivial⟩) fun u => ?_
+  exact soundAt_output fun _ => ⟨columnOpeningStage_post_true view shape oracle u d, trivial⟩
+
+/-- **The certificate of the RV64I tail**, with the error bound `rv64iTailStage_errBound`, the
+sum of the five stage errors. It holds when the trace view and the bit table read the same
+committed data (`TableAgrees`), and under the premise `TailWiring`, whose field is unproved. -/
+theorem rv64iTail_cert (agrees : TableAgrees view bitsOf) (wiring : TailWiring view shape) :
+    (rv64iTailStage admitted view shape bitsOf oracle).Cert :=
+  Stage.Cert.of_inputs
+    (fun x d tr => by
+      rw [show (rv64iTailStage admitted view shape bitsOf oracle).script x =
+        rv64iTail admitted view shape bitsOf oracle x from rfl, rv64iTail_eq_bind]
+      exact eval_bind_keeps ((memoryReadStage_cert admitted bitsOf).keeps _ d)
+        (fun _ => eval_bind_keeps ((memoryValueStage_cert admitted bitsOf).keeps _ d)
+          fun _ => eval_bind_keeps ((memoryBytecodeStage_cert admitted bitsOf).keeps _ d)
+            fun _ => eval_bind_keeps ((cycleReductionStage_cert view shape).keeps _ d)
+              fun _ => eval_bind_keeps ((columnOpeningStage_cert view shape oracle).keeps _ d)
+                fun _ _ => rfl) tr)
+    (fun _ _ pre => completeAt_rv64iTail bitsOf view shape oracle agrees pre)
+    (soundAt_rv64iTail bitsOf view shape oracle agrees wiring)
+    fun path => ((memoryReadStage_cert admitted bitsOf).sum_errThen_le
+      ((memoryValueStage_cert admitted bitsOf).sum_errThen_le
+        ((memoryBytecodeStage_cert admitted bitsOf).sum_errThen_le
+          ((cycleReductionStage_cert view shape).sum_errThen_le
+            (columnOpeningStage_cert view shape oracle).sum_errThenOutput_le))) path).trans_eq
+      (by simp only [rv64iTailStage, add_assoc])
 
 end BinaryJoltQed.Piop.Stages
