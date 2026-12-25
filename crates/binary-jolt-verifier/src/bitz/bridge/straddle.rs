@@ -18,7 +18,7 @@ use binary_jolt_arith::straddle::{Family, Pair};
 use binary_jolt_arith::FamilyKind;
 use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
 use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -216,6 +216,7 @@ impl ValuePoint {
                 draws.gather_lambdas::<3>()
             })?;
         let (mut trace, committed) = MixedClaim::register_with(
+            &ClearDomain,
             vec![MixedClaim {
                 trace,
                 trace_value,

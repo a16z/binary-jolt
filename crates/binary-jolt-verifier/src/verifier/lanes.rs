@@ -53,10 +53,10 @@ pub struct CycleSession<V = F128> {
     pub output: Output<V>,
     pub values: RouterCycleValues<V>,
     pub integer: Vec<RecordReduction>,
-    pub(super) products: Vec<(Vec<F128>, F128)>,
+    pub(super) products: Vec<(Vec<V>, V)>,
     pub bigint: Vec<BigintRecordReduction>,
     pub bigint_values: Option<BigintCycleValues>,
-    pub columns: Option<BitsColumnClaim<F128>>,
+    pub columns: Option<BitsColumnClaim<F128, V>>,
     pending: PrefixContinuation<V>,
     bound: Bound,
 }
@@ -246,7 +246,7 @@ struct Gather<'s, V> {
         &'s PendingCycleClaim<V>,
         &'s ReadPlan,
     )>,
-    products: Vec<(&'s RegisteredProduct, &'s PendingCycleClaim<V>, ReadPlan)>,
+    products: Vec<(&'s RegisteredProduct<V>, &'s PendingCycleClaim<V>, ReadPlan)>,
     bigint: Option<(&'s RegisteredBigint, &'s PendingCycleClaim<V>, usize)>,
     scalar: (
         Option<&'s PendingCycleClaim<V>>,
@@ -756,36 +756,28 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
                 .with(&mut channel.stream, &mut channel.transcript, |t, v| {
                     registered.prepare(placement, cycle, r_bit, r_3, (t, v))
                 })?;
-            columns = merge_columns(
-                columns,
-                increment_claim(cycle.inc, families, r_bit, &mut channel.transcript)?,
-            );
+            let claim = increment_claim(cycle.inc, families, r_bit, &mut channel.transcript)?;
+            columns = merge_columns(domain, columns, clear(claim, "Xbigint increment")?);
         }
-        const PRODUCTS: &str = "binary product coverage";
-        let mut residual: Option<RouterCycleValues> = None;
+        let mut residual = None;
         let mut products = Vec::with_capacity(product_reads.len());
         for (index, (weights, reads, plan)) in product_reads.into_iter().enumerate() {
             let [wire] = channel.stream.values()?;
             domain.receive(&binary_coverage_event(index));
-            let count = clear(domain.private(wire)?, PRODUCTS)?;
-            let previous = match &residual {
-                Some(residual) => residual,
-                None => clear_ref(&values, PRODUCTS)?,
-            };
-            let next =
-                RegisteredProduct::residual(previous, (count, &[wire]), &mut channel.transcript)?;
-            residual = Some(next);
-            let reads = clear_all(reads, PRODUCTS)?;
-            columns = merge_columns(
-                columns,
-                plan.column_claim(&reads, r_bit, &mut channel.transcript)?,
-            );
-            products.push((clear_all(weights, PRODUCTS)?, count));
+            let count = domain.private(wire)?;
+            let previous = residual.as_ref().unwrap_or(&values);
+            let transcript = &mut channel.transcript;
+            residual = Some(RegisteredProduct::residual(
+                domain,
+                previous,
+                (&count, &[wire]),
+                transcript,
+            )?);
+            let claim = plan.column_claim(domain, &reads, r_bit, transcript)?;
+            columns = merge_columns(domain, columns, claim);
+            products.push((weights, count));
         }
-        let remaining = match residual {
-            Some(residual) => Cow::Owned(clear(residual, PRODUCTS)?),
-            None => Cow::Borrowed(&values),
-        };
+        let remaining = residual.map_or(Cow::Borrowed(&values), Cow::Owned);
         let integer = if let Some((m, plan)) = self.coverage.as_ref().zip(plan) {
             const COVERAGE: &str = "M coverage";
             let remaining = clear_ref(&*remaining, COVERAGE)?;
@@ -796,10 +788,8 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
                     .with(&mut channel.stream, &mut channel.transcript, |t, v| {
                         m.prepare(&weights, coverage, r_bit, r_3, (t, v))
                     })?;
-            columns = merge_columns(
-                columns,
-                plan.column_claim(&clear_all(reads, COVERAGE)?, r_bit, &mut channel.transcript)?,
-            );
+            let claim = plan.column_claim(domain, &reads, r_bit, &mut channel.transcript)?;
+            columns = merge_columns(domain, columns, claim);
             reductions
         } else {
             let count_m = match classes {

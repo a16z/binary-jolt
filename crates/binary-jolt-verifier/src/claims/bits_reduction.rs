@@ -81,12 +81,13 @@ impl<F: JoltField> OutputClaims<F, OpeningId> for BitsReductionOutputClaims<F> {
     }
 }
 
-/// A claimed functional `Σ_c w_c Bits[c](r_3)` with sparse column support.
+/// A claimed functional `Σ_c w_c Bits[c](r_3)` with sparse column support
+/// and a value `V`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "allocative", derive(allocative::Allocative))]
-pub struct BitsColumnClaim<F> {
+pub struct BitsColumnClaim<F, V = F> {
     pub support: Vec<(usize, F)>,
-    pub value: F,
+    pub value: V,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

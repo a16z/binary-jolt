@@ -201,14 +201,7 @@ impl<F: JoltField> ConcreteSumcheck<F> for BytecodeReadCycle<F> {
             .ok_or(VerifierError::MissingStageClaimDerived { id: (*id).into() })?;
         match id {
             DerivedId::BytecodeReadCycle(BytecodeCycleDerived::BytecodeFold(weight)) => {
-                let [router, read, val, entry, next] = self.h;
-                Ok(match weight {
-                    CycleWeight::Router => router,
-                    CycleWeight::Read => read,
-                    CycleWeight::Val => val,
-                    CycleWeight::Entry => entry,
-                    CycleWeight::Next => next,
-                })
+                Ok(*fold(&self.h, *weight))
             }
             DerivedId::BytecodeReadCycle(BytecodeCycleDerived::Weight(weight)) => {
                 self.weight(*weight, point).map_err(Self::term_error)
@@ -252,5 +245,16 @@ impl<F: JoltField> DimensionedRelation<F> for BytecodeReadCycle<F> {
 
     fn dimensions(log_T: usize, layout: &Layout) -> Self::Dimensions {
         (log_T, layout.bytecode_ra().len())
+    }
+}
+
+/// The fold of `weight` among the five in cycle-weight order.
+pub(crate) fn fold<V>([router, read, val, entry, next]: &[V; 5], weight: CycleWeight) -> &V {
+    match weight {
+        CycleWeight::Router => router,
+        CycleWeight::Read => read,
+        CycleWeight::Val => val,
+        CycleWeight::Entry => entry,
+        CycleWeight::Next => next,
     }
 }

@@ -20,7 +20,7 @@ use binary_jolt_verifier::stages::link::binary::{
 };
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::{protocol_tag, prover_transcript, Keccak};
+use jolt_transcript::{protocol_tag, prover_transcript, ClearDomain, Keccak};
 use rayon::ThreadPoolBuilder;
 
 #[cfg(feature = "test-utils")]
@@ -260,7 +260,15 @@ fn zero_call_dimension_keeps_product_checks_including_cl_bit_127() {
             ])
             .unwrap();
         let rects = &f.descriptor.binary()[0].rects;
-        let claim = packed_claim(&f.shape, rects, &[], F128::zero(), &records).unwrap();
+        let claim = packed_claim(
+            &mut ClearDomain,
+            &f.shape,
+            rects,
+            &[],
+            F128::zero(),
+            &records,
+        )
+        .unwrap();
         for column in [0, 63] {
             let (x, y) = rects[0].cell(column);
             assert_eq!(
@@ -324,10 +332,26 @@ fn unused_zbc_words_are_inert_but_gf_increments_are_ungated() {
             ])
             .unwrap();
         let rects = &f.descriptor.binary()[0].rects;
-        let claim = packed_claim(&f.shape, rects, &[], F128::zero(), &records).unwrap();
+        let claim = packed_claim(
+            &mut ClearDomain,
+            &f.shape,
+            rects,
+            &[],
+            F128::zero(),
+            &records,
+        )
+        .unwrap();
         let (x, y) = rects[0].cell(63);
         assert_eq!(claim.lifted_at_cell(x, y), F128::zero());
-        assert!(packed_claim(&f.shape, rects, &[], F128::one(), &records).is_err());
+        assert!(packed_claim(
+            &mut ClearDomain,
+            &f.shape,
+            rects,
+            &[],
+            F128::one(),
+            &records
+        )
+        .is_err());
     }
 }
 

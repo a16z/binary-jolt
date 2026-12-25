@@ -47,7 +47,7 @@
       "count": 1
     },
     {
-      "function": "<binary_jolt_verifier::grinding::vector::stream::StreamPhases>::with::<&[u64], spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, binary_jolt_verifier::bitz::bridge::straddle::ValuePoint, binary_jolt_verifier::verifier::commitments::stream::read_body<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#10}>",
+      "function": "<binary_jolt_verifier::grinding::vector::stream::StreamPhases>::with::<&[u64], spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, binary_jolt_verifier::bitz::bridge::straddle::ValuePoint, binary_jolt_verifier::verifier::commitments::stream::read_body<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#9}>",
       "word": "0xc0001073",
       "count": 1
     },
@@ -117,12 +117,7 @@
       "count": 1
     },
     {
-      "function": "<binary_jolt_verifier::stages::reduce::cycles::family::Window as core::clone::Clone>::clone",
-      "word": "0xc0001073",
-      "count": 1
-    },
-    {
-      "function": "<binary_jolt_verifier::stages::reduce::cycles::family::claims::PlannedClaims>::bind",
+      "function": "<binary_jolt_verifier::stages::reduce::cycles::family::claims::PlannedClaims>::bind::<jolt_algebra::binary::f128::F128>",
       "word": "0xc0001073",
       "count": 1
     },
@@ -247,6 +242,11 @@
       "count": 1
     },
     {
+      "function": "<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<binary_jolt_verifier::stages::reduce::cycles::family::Window>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<binary_jolt_verifier::stages::reduce::cycles::family::Window, <alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::Window>>::extend_trusted<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<binary_jolt_verifier::stages::reduce::cycles::family::Window>>>::{closure#0}>::{closure#0}>",
+      "word": "0xc0001073",
+      "count": 1
+    },
+    {
       "function": "<core::iter::adapters::map::Map<core::iter::adapters::filter_map::FilterMap<core::slice::iter::Iter<binary_jolt_verifier::bitz::leaves::AdviceEndpoint>, binary_jolt_verifier::bitz::bigint::reads::advice_claims_with_plan::{closure#0}>, binary_jolt_verifier::bitz::bigint::reads::advice_claims_with_plan::{closure#1}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::adapters::filter_map::FilterMap<core::slice::iter::Iter<binary_jolt_verifier::bitz::leaves::AdviceEndpoint>, binary_jolt_verifier::bitz::bigint::reads::advice_claims_with_plan::{closure#0}>, binary_jolt_verifier::bitz::bigint::reads::advice_claims_with_plan::{closure#1}>, core::result::Result<core::convert::Infallible, binary_jolt_verifier::bitz::leaves::LeavesError>> as core::iter::traits::iterator::Iterator>::try_fold<(), core::iter::traits::iterator::Iterator::try_for_each::call<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim, core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>, core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>>",
       "word": "0xc0001073",
       "count": 1
@@ -302,7 +302,7 @@
       "count": 1
     },
     {
-      "function": "binary_jolt_verifier::bitz::bridge::gf::register_with::<<binary_jolt_verifier::bitz::bridge::coverage::gf::RegisteredProduct>::register<spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, binary_jolt_verifier::grinding::vector::stream::Reading<&[u64]>>::{closure#1}>",
+      "function": "binary_jolt_verifier::bitz::bridge::gf::register_with::<jolt_transcript::claim_domain::ClearDomain, <binary_jolt_verifier::bitz::bridge::coverage::gf::RegisteredProduct>::register<spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain, binary_jolt_verifier::grinding::vector::stream::Reading<&[u64]>>::{closure#1}>",
       "word": "0xc0001073",
       "count": 1
     },
@@ -392,7 +392,7 @@
       "count": 1
     },
     {
-      "function": "core::slice::sort::stable::quicksort::quicksort::<(u16, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>), <[(u16, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>)]>::sort_by_key<u16, <binary_jolt_verifier::stages::reduce::cycles::family::claims::FamilyTerminalPlan>::bind::{closure#1}>::{closure#0}>",
+      "function": "core::slice::sort::stable::quicksort::quicksort::<(u16, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>), <[(u16, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>)]>::sort_by_key<u16, <binary_jolt_verifier::stages::reduce::cycles::family::claims::FamilyTerminalPlan>::bind<jolt_algebra::binary::f128::F128>::{closure#1}>::{closure#0}>",
       "word": "0xc0001073",
       "count": 1
     },

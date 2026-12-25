@@ -18,7 +18,7 @@ pub(super) struct Memory<V = F128> {
     pub(super) value: memory_value::Output<V>,
     pub(super) bytecode: memory_bytecode::Output<V>,
     pub(super) requests: Requests,
-    pub(super) binary: Option<Vec<TensorClaim>>,
+    pub(super) binary: Option<Vec<TensorClaim<V>>>,
     pub(super) ports: Option<Vec<PortEndpoint>>,
     pub(super) advice_eval: Option<(V, ColumnsClaim<V>)>,
 }

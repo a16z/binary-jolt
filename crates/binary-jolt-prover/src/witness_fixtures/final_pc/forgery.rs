@@ -301,7 +301,7 @@ pub(super) fn prove_bypassed(
             panic!("missing record check")
         };
         let _ = prepared
-            .finish(&outcome.point, &outcome.output_claims)
+            .finish(&ClearDomain, &outcome.point, &outcome.output_claims)
             .unwrap();
     }
     let (reduce_cycles, reduce_cycles_output) = reduce_cycles::prove_stream(

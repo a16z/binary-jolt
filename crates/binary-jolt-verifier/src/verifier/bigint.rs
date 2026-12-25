@@ -1,15 +1,17 @@
 //! Combine trace gathers at the shared router cycle point.
 
+use crate::domain::StageDomain;
 use crate::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
 use jolt_field::F128;
 
-pub fn merge_columns(
-    first: Option<BitsColumnClaim<F128>>,
-    second: Option<BitsColumnClaim<F128>>,
-) -> Option<BitsColumnClaim<F128>> {
+pub fn merge_columns<D: StageDomain>(
+    domain: &D,
+    first: Option<BitsColumnClaim<F128, D::Value>>,
+    second: Option<BitsColumnClaim<F128, D::Value>>,
+) -> Option<BitsColumnClaim<F128, D::Value>> {
     match (first, second) {
         (Some(mut first), Some(second)) => {
-            first.value += second.value;
+            first.value = domain.add(&first.value, &second.value);
             first.support.extend(second.support);
             Some(first)
         }
