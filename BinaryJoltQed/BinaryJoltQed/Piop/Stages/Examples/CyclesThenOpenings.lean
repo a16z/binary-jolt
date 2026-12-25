@@ -5,18 +5,37 @@ import BinaryJoltQed.Piop.Stages.OpeningsCert
 # Example: the final cycle reduction, then the column opening
 
 This file composes the final cycle reduction `reduce.cycles` (`Stages/Cycles/Reduce.lean`) with
-the column opening `open.columns` (`Stages/Openings.lean`) by `Stage.seq`. The first stage
-reduces its input claims to the column values `C_y = Trace(r₆, y)` and, when the family defers,
-the family endpoint; the second closes those claims against the oracle of the committed trace
-table. The oracle stands for the commitment opening, and the compiler to WHIR is outside the
-model, as in `Stages/Openings.lean`.
+the column opening `open.columns` (`Stages/Openings.lean`), whose notation it uses. The block
+`cyclesThenOpenings` is
+
+```
+protocol
+  input x
+  run y ← fun _ => (cycleReductionStage view shape).script x
+  run u, oracles o ← fun _ => (columnOpeningStage view shape oracle).script y
+  output u, oracles o
+```
+
+* `x` holds the input claims of `reduce.cycles` (`CycleInputClaims`).
+* The first `run` reduces them to the column values `C_y = Trace(r₆, y)` and, when the family
+  defers, the family endpoint (`CycleOutputClaims`).
+* The second `run` closes those claims against the oracle of the committed trace table, by the
+  direct or the deferred opening as the public shape selects.
+
+The oracle stands for the commitment opening, and the compiler to WHIR is outside the model, as
+in `Stages/Openings.lean`. In particular the zero error of the direct opening leaves the draws of
+Rust's sheet fold to that compiler, and Rust's `open` stage also opens the static faces and the
+auxiliary and advice commitments, which this example does not model.
 
 ## Main definitions
 
-* `cyclesThenOpeningsStage`: the two stages in sequence.
+* `cyclesThenOpeningsStage`, `cyclesThenOpenings`: the two stages in sequence, and its block.
+* `cyclesThenOpeningsTranscript`: its transcript, from those of the two stages.
 
 ## Main statements
 
+* `cyclesThenOpenings_eq_script`: the block is the script of the stage.
+* `eval_cyclesThenOpenings`: the verifier's checks on a full transcript, in transcript order.
 * `cyclesThenOpenings_cert`: the composition is certified from `CycleInputClaims` to nothing
   pending, with the sum of the two stages' errors.
 -/
@@ -27,7 +46,7 @@ namespace BinaryJoltQed.Piop.Stages.Examples
 
 open Interactive Hosted
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
-open scoped ENNReal
+open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
   (shape : CycleBatchShape admitted) (oracle : ColumnOracle view)
@@ -36,6 +55,54 @@ variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
 cycle reduction as it is. -/
 def cyclesThenOpeningsStage : Stage O (CycleInput view shape) Unit :=
   (cycleReductionStage view shape).seq (columnOpeningStage view shape oracle) id
+
+/-- **The block of the composition**: `reduce.cycles`, then `open.columns` on its output. -/
+def cyclesThenOpenings : Choreo.OracleScript (CycleInput view shape) O Unit O
+    (cyclesThenOpeningsStage view shape oracle).spec Unit Unit :=
+  protocol
+    input x
+    run y ← fun _ => (cycleReductionStage view shape).script x
+    run u, oracles o ← fun _ => (columnOpeningStage view shape oracle).script y
+    output u, oracles o
+
+/-- **The block is the script of the stage**, by definition. -/
+theorem cyclesThenOpenings_eq_script :
+    cyclesThenOpenings view shape oracle = (cyclesThenOpeningsStage view shape oracle).script :=
+  rfl
+
+/-- **The transcript of the composition**: the transcript of `reduce.cycles` (`θ`, `β`, its
+rounds and `C`, `cycleTranscript`), then that of `open.columns` (`δ`, `α`, the column rounds and
+`a` with a deferred family, `columnOpeningTranscript`). -/
+def cyclesThenOpeningsTranscript (θ : CycleCoefficients shape)
+    (β : CycleBatchMember shape.familyCount.isSome → F128)
+    (cycleRounds : OracleTranscript (cycleBatch view shape).roundsSpec)
+    (C : Fin view.traceColumns → F128) (δ : Fin view.traceColumns → F128) (α : F128)
+    (columnRounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128) :
+    OracleTranscript (cyclesThenOpeningsStage view shape oracle).spec :=
+  (cycleReductionStage view shape).seqTranscript (columnOpeningStage view shape oracle)
+    (cycleTranscript view shape θ β cycleRounds C)
+    (columnOpeningTranscript view shape oracle δ α columnRounds a)
+
+/-- **The verifier's checks**, in transcript order: those of `reduce.cycles`
+(`eval_cycleReduction`), then those of `open.columns` on its output (`eval_columnOpeningStage`).
+It outputs nothing and keeps the committed data. -/
+theorem eval_cyclesThenOpenings (x : CycleInput view shape) (d : O.Data)
+    (θ : CycleCoefficients shape) (β : CycleBatchMember shape.familyCount.isSome → F128)
+    (cycleRounds : OracleTranscript (cycleBatch view shape).roundsSpec)
+    (C : Fin view.traceColumns → F128) (δ : Fin view.traceColumns → F128) (α : F128)
+    (columnRounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128) :
+    (cyclesThenOpenings view shape oracle x).eval d
+        (cyclesThenOpeningsTranscript view shape oracle θ β cycleRounds C δ α columnRounds a) =
+      let cycles :=
+        (cycleReduction view shape x).eval d (cycleTranscript view shape θ β cycleRounds C)
+      let opening := ((columnOpeningStage view shape oracle).script cycles.2.1).eval d
+        (columnOpeningTranscript view shape oracle δ α columnRounds a)
+      (cycles.1 ++ opening.1, (), d) := by
+  rw [cyclesThenOpenings_eq_script, cyclesThenOpeningsTranscript, cycleReduction_eq_script]
+  exact eval_runThenRun (cycleReductionStage_cert view shape)
+    (columnOpeningStage_cert view shape oracle) id (fun _ z => z) x d
+    (cycleTranscript view shape θ β cycleRounds C)
+    (columnOpeningTranscript view shape oracle δ α columnRounds a)
 
 /-- **The composition is certified**: from true input claims of `reduce.cycles` every honest run
 accepts, and from false ones a run accepts only through a bad challenge of one of the two
