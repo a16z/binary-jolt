@@ -768,6 +768,8 @@ prices. Never fall back to a clear row.
    `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::r_log_cap_for`
    at `n`. Do not truncate at `n`. Recompute `b` and the pad rectangle.
    Start with exponents `n` and `ceil(log2 L) + ceil(log2(b+136))`.
+   Here `E` is the largest equation count of one reserved class, not the
+   clear request's sum over classes, and `m` is the request's record exponent.
 2. At exponent `t` either stop or choose an integer
    `8 <= s <= min(r_max,t-1)`, append it to that block's list and continue
    at `t-s+7`. The first pad split must also have `s >= ceil(log2 L)`.
@@ -775,8 +777,13 @@ prices. Never fall back to a clear row.
    If the two stops are `t_X,t_Y`, set
    `r = ceil(log2(2^t_X + 2^t_Y))`. Keep exactly one terminal column
    and require `max(X concatenated with Y and [r]) = r_max`.
+   Since `r = max(t_X,t_Y) + 1`, both stops are below `r_max`, and the pad
+   block always splits at least once.
    Apply these constraints before pruning. A generated frontier must
-   reproduce exhaustive selection including ties.
+   reproduce exhaustive selection including ties. Without a pad block, as in
+   the offline replay, the witness stop is the terminal column and `r = t_X`.
+   Restricting the generator to that stop before pruning reproduces the
+   replay's minima.
 3. Use the fixed-prime test, interval order and projection price of
    `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose`.
    Extend its site list with the residual and power batch. For each site
@@ -789,6 +796,8 @@ prices. Never fall back to a clear row.
    `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::admissible`
    to check all sites at the fixed modulus or lower interval endpoint,
    including the reduced support. Reject a choice that exceeds a grind limit.
+   As in the clear selector, such a rejection skips that `r_max` only.
+   Compare sampled charges as exact rationals.
 4. Run the counting pass in [S4, Pad region sizing](zk-hidden-shape.md#pad-region-sizing)
    with this geometry, including bridge products and shared events.
    Require the checked offsets above. Apply [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection)

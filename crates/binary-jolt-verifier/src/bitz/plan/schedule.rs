@@ -28,6 +28,8 @@ use std::sync::OnceLock;
 mod cut;
 mod frontier;
 mod generate;
+#[cfg(test)]
+mod zk;
 pub(crate) use cut::BigintFrontier;
 #[cfg(test)]
 #[path = "tests_policy.rs"]
@@ -432,6 +434,16 @@ fn finish_schedule(
     }))
 }
 
+/// The integer PIOP's sent Fq elements: a pair per outer and inner round, `triples` triples
+/// and the bit evaluation `u`.
+fn fq_sends(log_records: u8, log_N: u8, triples: u64) -> Result<u64, PlanError> {
+    let rounds = u64::from(log_records) + u64::from(log_N);
+    triples
+        .checked_mul(3)
+        .and_then(|elements| elements.checked_add(2 * rounds + 1))
+        .ok_or(PlanError::Overflow)
+}
+
 impl ScheduleRequest {
     fn fixed_costs(
         &self,
@@ -442,11 +454,7 @@ impl ScheduleRequest {
             return Err(PlanError::ScheduleGeometry);
         }
         let (m, n) = (u64::from(self.log_records), u64::from(self.log_N));
-        let fq_elements = self
-            .fq_rows
-            .checked_mul(3)
-            .and_then(|rows| rows.checked_add(2 * m + 2 * n + 1))
-            .ok_or(PlanError::Overflow)?;
+        let fq_elements = fq_sends(self.log_records, self.log_N, self.fq_rows)?;
         let fq_work = weigh(pricing.fq, self.fq_multiplications)?
             .checked_add(weigh(pricing.perm, m + n + 3)?)
             .ok_or(PlanError::Overflow)?;

@@ -8,6 +8,8 @@ use super::tables::{INTERVALS, INTERVAL_EIGHTHS, PROTH_PRIMES};
 use super::PlanError;
 use crate::grinding::policy::BITZ_PRIME_MAX_BITS;
 use num_bigint::BigUint;
+#[cfg(test)]
+use std::cmp::Ordering;
 
 /// A version-published fixed prime `q0 = k*2^64 + 1` with its Proth witness.
 #[derive(Clone, Copy, Debug)]
@@ -68,6 +70,74 @@ pub struct FqGrind {
     pub inner: u8,
 }
 
+/// One post-q challenge site: its loss `c`, its multiplicity, and whether its challenge
+/// excludes zero and one, which leaves support `q - 2` instead of `q`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Site {
+    pub loss: u64,
+    pub count: u64,
+    pub reduced: bool,
+}
+
+impl Site {
+    const fn new(loss: u64, count: u64) -> Self {
+        Self {
+            loss,
+            count,
+            reduced: false,
+        }
+    }
+
+    /// P4 at modulus `q`: the least `g >= 0` with `2^g S >= 2^128 c` for support `S`.
+    fn grind(self, q: u128) -> Result<u8, PlanError> {
+        let support = if self.reduced {
+            q.checked_sub(2).ok_or(PlanError::Overflow)?
+        } else {
+            q
+        };
+        exact_q_grind(self.loss, support)
+    }
+
+    /// The least modulus whose grind is at most `g`, or `None` above `u128::MAX`.
+    #[cfg(test)]
+    fn threshold(self, g: u8) -> Option<u128> {
+        let c = u128::from(self.loss);
+        let support = match 128u32.checked_sub(u32::from(g)) {
+            Some(_) => minimum_modulus(c, u32::from(g))?,
+            None => ceil_shift(c, u32::from(g) - 128),
+        };
+        support.checked_add(if self.reduced { 2 } else { 0 })
+    }
+
+    /// `count * sum 2^g(q)` over every integer `q` in `[low, high)`. The grind does not
+    /// increase with `q`, so the walk runs down from the top of the interval.
+    #[cfg(test)]
+    fn interval_work(self, low: u128, high: u128) -> Result<BigUint, PlanError> {
+        let last = high
+            .checked_sub(1)
+            .filter(|&q| q >= low)
+            .ok_or(PlanError::Overflow)?;
+        let (mut g, mut top, mut total) = (self.grind(last)?, high, BigUint::ZERO);
+        while top > low {
+            let start = self.threshold(g).map_or(top, |t| t.clamp(low, top));
+            total += BigUint::from(top - start) << usize::from(g);
+            top = start;
+            g = g.checked_add(1).ok_or(PlanError::Overflow)?;
+        }
+        Ok(total * self.count)
+    }
+}
+
+/// `sum count * 2^g(q)` over `sites` at modulus `q`, so a site with `g = 0` counts 1.
+fn fixed_charge(sites: impl IntoIterator<Item = Site>, q: u128) -> Result<u128, PlanError> {
+    sites.into_iter().try_fold(0u128, |acc, site| {
+        let g = site.grind(q)?;
+        shl_exact(u128::from(site.count), u32::from(g))
+            .and_then(|work| acc.checked_add(work))
+            .ok_or(PlanError::Overflow)
+    })
+}
+
 impl FqSites {
     pub(crate) fn new(log_records: u8, log_N: u8, guards: bool) -> Self {
         let m = u64::from(log_records);
@@ -86,6 +156,10 @@ impl FqSites {
             (1, 1),
             (2, self.inner_rounds),
         ]
+    }
+
+    fn list(self) -> [Site; 4] {
+        self.sites().map(|(loss, count)| Site::new(loss, count))
     }
 
     /// Loss, multiplicity and live bits of every P4 site, in transcript order.
@@ -119,12 +193,7 @@ impl FqSites {
     /// with `g = 0` (the joint draw when `m = 0` without guards) counts 1, as in
     /// [`Self::expected_work`].
     fn fixed_work(self, q0: u128) -> Result<u128, PlanError> {
-        self.sites().iter().try_fold(0u128, |acc, &(c, count)| {
-            let g = exact_q_grind(c, q0)?;
-            shl_exact(u128::from(count), u32::from(g))
-                .and_then(|work| acc.checked_add(work))
-                .ok_or(PlanError::Overflow)
-        })
+        fixed_charge(self.list(), q0)
     }
 
     /// `sum count * E[2^g(q)]` for q uniform on `[L,U)`, `U = 2^(128-r)`, `L = (eighths/8) U`.
@@ -215,6 +284,27 @@ impl PrimeSource {
         r_max: u8,
         sites: FqSites,
     ) -> Result<(Self, Ratio), PlanError> {
+        Self::choose_by(
+            defect_bits,
+            r_max,
+            |q0| Ok(Ratio::integer(sites.fixed_work(q0)?)),
+            |eighths, _, _, projection| {
+                sites
+                    .expected_work(r_max, eighths)?
+                    .checked_add_integer(projection)
+            },
+        )
+    }
+
+    /// P3's fixed-prime test, interval order and projection price, with the first least
+    /// charge winning. `sampled` receives the interval and the projection price `2^g`
+    /// (zero without a projection grind).
+    fn choose_by<W: PartialOrd>(
+        defect_bits: u32,
+        r_max: u8,
+        fixed: impl FnOnce(u128) -> Result<W, PlanError>,
+        mut sampled: impl FnMut(u8, u128, u128, u128) -> Result<W, PlanError>,
+    ) -> Result<(Self, W), PlanError> {
         let index = usize::from(r_max)
             .checked_sub(1)
             .ok_or(PlanError::Overflow)?;
@@ -226,23 +316,22 @@ impl PrimeSource {
                 q0,
                 witness: proth.witness,
             };
-            return Ok((source, Ratio::integer(sites.fixed_work(q0)?)));
+            return Ok((source, fixed(q0)?));
         }
         let row = INTERVALS.get(index).ok_or(PlanError::Overflow)?;
         let high = 1u128 << (128 - u32::from(r_max));
-        let mut best: Option<(Ratio, Self)> = None;
+        let mut best: Option<(W, Self)> = None;
         for (&eighths, constants) in INTERVAL_EIGHTHS.iter().zip(row) {
             let low = high / 8 * u128::from(eighths);
             let projection_grind =
                 projection_grind(defect_bits, r_max, eighths, constants.prime_count_floor)?;
-            let expected = sites.expected_work(r_max, eighths)?;
             let projection = if projection_grind == 0 {
                 0
             } else {
                 shl_exact(1, u32::from(projection_grind)).ok_or(PlanError::Overflow)?
             };
-            let work = expected.checked_add_integer(projection)?;
-            if best.is_none_or(|(least, _)| work < least) {
+            let work = sampled(eighths, low, high, projection)?;
+            if best.as_ref().is_none_or(|(least, _)| work < *least) {
                 let source = Self::Sampled {
                     r_max,
                     eighths,
@@ -339,6 +428,10 @@ impl PrimeSource {
     /// The smallest admitted q needs the most Fq bits. The projection and every present
     /// Fq site must meet the BitZ prime policy before P5 considers this source's schedules.
     pub fn admissible(self, sites: FqSites) -> Result<bool, PlanError> {
+        self.admits(sites.list())
+    }
+
+    fn admits(self, sites: impl IntoIterator<Item = Site>) -> Result<bool, PlanError> {
         let (q, projection_bits) = match self {
             Self::Fixed { q0, .. } => (q0, 0),
             Self::Sampled {
@@ -350,12 +443,117 @@ impl PrimeSource {
         if projection_bits > BITZ_PRIME_MAX_BITS {
             return Ok(false);
         }
-        for (coefficient, count) in sites.sites() {
-            if count != 0 && u32::from(exact_q_grind(coefficient, q)?) > BITZ_PRIME_MAX_BITS {
+        for site in sites {
+            if site.count != 0 && u32::from(site.grind(q)?) > BITZ_PRIME_MAX_BITS {
                 return Ok(false);
             }
         }
         Ok(true)
+    }
+}
+
+/// The zero-knowledge challenge sites of `specs/zk-bitz.md` ("Prime-field events"): P4's
+/// sites, then the residual rounds, whose challenges exclude zero and one, and the
+/// degree-four batch draw `theta`.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ZkSites(pub FqSites);
+
+#[cfg(test)]
+impl ZkSites {
+    /// Rounds of the four-coordinate residual sum-check, each sending one quadratic pair.
+    pub const RESIDUAL_ROUNDS: u64 = 4;
+    /// Elements of the batch send `(a, d)`.
+    pub const BATCH_SENDS: u64 = 2;
+
+    fn list(self) -> [Site; 6] {
+        let [joint, outer, lambda, inner] = self.0.list();
+        let residual = Site {
+            reduced: true,
+            ..Site::new(2, Self::RESIDUAL_ROUNDS)
+        };
+        [joint, outer, lambda, inner, residual, Site::new(4, 1)]
+    }
+}
+
+/// An exact nonnegative rational with an unbounded numerator, ordered by value. The
+/// sampled charge `G` needs it: the residual support `q - 2` moves its grind thresholds off
+/// the power-of-two grid that lets [`FqSites::expected_work`] fit a `u128`.
+#[cfg(test)]
+#[derive(Clone, Debug)]
+pub(super) struct Charge {
+    num: BigUint,
+    den: u128,
+}
+
+#[cfg(test)]
+impl Charge {
+    fn integer(value: u128) -> Self {
+        Self {
+            num: value.into(),
+            den: 1,
+        }
+    }
+
+    /// The mean of `sum count * 2^g(q)` over every integer `q` in `[low, high)`, plus `extra`.
+    fn mean(
+        sites: impl IntoIterator<Item = Site>,
+        low: u128,
+        high: u128,
+        extra: u128,
+    ) -> Result<Self, PlanError> {
+        let den = high
+            .checked_sub(low)
+            .filter(|&d| d != 0)
+            .ok_or(PlanError::Overflow)?;
+        let mut num = BigUint::from(extra) * den;
+        for site in sites {
+            num += site.interval_work(low, high)?;
+        }
+        Ok(Self { num, den })
+    }
+}
+
+#[cfg(test)]
+impl Ord for Charge {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (&self.num * other.den).cmp(&(&other.num * self.den))
+    }
+}
+
+#[cfg(test)]
+impl PartialOrd for Charge {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(test)]
+impl PartialEq for Charge {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+#[cfg(test)]
+impl Eq for Charge {}
+
+#[cfg(test)]
+impl PrimeSource {
+    /// Step 3 of `specs/zk-bitz.md`: P3's choice over the zero-knowledge sites with the
+    /// charge `G`, or `None` when a site or the projection exceeds the grind limit.
+    pub(super) fn choose_zk(
+        defect_bits: u32,
+        r_max: u8,
+        sites: ZkSites,
+    ) -> Result<Option<(Self, Charge)>, PlanError> {
+        let (source, charge) = Self::choose_by(
+            defect_bits,
+            r_max,
+            |q0| Ok(Charge::integer(fixed_charge(sites.list(), q0)?)),
+            |_, low, high, projection| Charge::mean(sites.list(), low, high, projection),
+        )?;
+        Ok(source.admits(sites.list())?.then_some((source, charge)))
     }
 }
 
@@ -555,6 +753,54 @@ mod tests {
         assert_eq!(bad_prime_count(u32::MAX, 6, 2), Ok(k));
         assert!(below_defect(u32::MAX, 119, 2, k));
         assert!(!below_defect(u32::MAX, 119, 2, k + 1));
+    }
+
+    // keep: (c) The exact charge equals P3's unit-scaled mean on the clear sites, and a direct
+    // sum over every integer of small intervals, including the reduced residual support.
+    #[test]
+    #[expect(clippy::unwrap_used, reason = "every tested interval has a grind")]
+    fn zk_charge_is_the_mean_over_every_integer() {
+        use super::{Charge, FqSites, ZkSites};
+        for r in 1..=12u8 {
+            for eighths in INTERVAL_EIGHTHS {
+                for (m, n, guards) in [(0, 1, false), (1, 10, true), (26, 36, true)] {
+                    let sites = FqSites::new(m, n, guards);
+                    let high = 1u128 << (128 - u32::from(r));
+                    let low = high / 8 * u128::from(eighths);
+                    let ratio = sites.expected_work(r, eighths).unwrap();
+                    let exact = Charge {
+                        num: ratio.numerator().into(),
+                        den: ratio.denominator(),
+                    };
+                    assert_eq!(Charge::mean(sites.list(), low, high, 0), Ok(exact));
+                }
+            }
+        }
+        let grind = |c: u64, support: u128| {
+            let target = BigUint::from(c) << 128;
+            (0..=256)
+                .find(|&g| BigUint::from(support) << g >= target)
+                .unwrap()
+        };
+        let sites = ZkSites(FqSites::new(3, 9, true));
+        for (low, high) in [
+            (3, 200),
+            ((1 << 100) - 5, (1 << 100) + 40),
+            (u128::MAX - 70, u128::MAX),
+        ] {
+            let mut num = BigUint::from(7u8) * (high - low);
+            for q in low..high {
+                for site in sites.list() {
+                    let support = q - if site.reduced { 2 } else { 0 };
+                    num += BigUint::from(site.count) << grind(site.loss, support);
+                }
+            }
+            let exact = Charge {
+                num,
+                den: high - low,
+            };
+            assert_eq!(Charge::mean(sites.list(), low, high, 7), Ok(exact));
+        }
     }
 
     // keep: (c) Closed-form grind and pruned expected-work loop match exhaustive definitions
