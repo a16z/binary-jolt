@@ -109,8 +109,9 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
     let bytecode_error = |error| in_batch(error, "memory.bytecode");
     let upstream = (&router.slots, &cycles.output, &read, &value);
     let lanes = cycles.bigint_values.as_ref().map(|b| b.lane_claims());
-    let (batch, claims) = memory_bytecode::verify::upstream_cells(checked, upstream, lanes)
-        .map_err(bytecode_error)?;
+    let (batch, claims, straddle) =
+        memory_bytecode::verify::upstream_cells(checked, upstream, lanes)
+            .map_err(bytecode_error)?;
     let points = memory_bytecode::verify::input_points(&batch);
     let challenges =
         memory_bytecode::verify::draw_host_challenges(checked, &batch, &mut channel.transcript)
@@ -199,7 +200,12 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
                     senders: senders.collect(),
                     columns: None,
                 };
-                let inputs = AddressInputs::new(&batch, &claims, &points)?;
+                let inputs = AddressInputs {
+                    batch: &batch,
+                    claims: &claims,
+                    points: &points,
+                    straddle,
+                };
                 let (output, spans, endpoints) = memory_bytecode::verify::verify(
                     checked,
                     inputs,

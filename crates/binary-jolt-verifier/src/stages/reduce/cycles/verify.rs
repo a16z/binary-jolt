@@ -13,7 +13,6 @@ use crate::domain::{
     affine_with, cell, clear, clear_ref, terminal, terminal_with, Factor, StageDomain,
     Sum,
 };
-use crate::stages::router::cycles::straddle::StraddleValues;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::RoundBatch;
 use crate::ids::{BitsReductionDerived, BytecodeCycleDerived, DerivedId, OpeningId};
@@ -224,12 +223,11 @@ pub fn from_upstream<S: BitsCommitmentScheme, V: Clone + 'static>(
             .x
             .get(..6)
             .ok_or(ProofDecodeError::ProofShape)?;
-        let values: &StraddleValues = clear_ref(values, "straddle columns")?;
         let columns = values.column_claims(checked.layout(), r_bit)?;
-        let straddle = (columns.iter())
-            .map(|column| clear(column.value, "straddle columns"))
-            .collect::<Result<_, _>>()?;
-        (bits_reduction.with_straddle(columns), straddle)
+        let (supports, straddle): (_, Vec<_>) =
+            columns.into_iter().map(|c| (c.support, c.value)).unzip();
+        let clear = clear_ref::<_, Vec<F128>>(&straddle, "").ok().cloned();
+        (bits_reduction.with_straddle(supports, clear), straddle)
     } else {
         (bits_reduction, Vec::new())
     };

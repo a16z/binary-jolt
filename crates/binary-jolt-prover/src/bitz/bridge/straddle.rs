@@ -34,6 +34,7 @@ use jolt_field::F128;
 use jolt_kernels::KernelContext;
 use jolt_prover::ProverError;
 use jolt_sumcheck::SumcheckError;
+use jolt_transcript::ClearDomain;
 use rayon::prelude::*;
 use std::ops::Range;
 use std::sync::Arc;
@@ -290,13 +291,14 @@ impl Run {
             )?;
             let sent = sends.send(&straddle_value_event(point.slot).1, &values);
             wire.fields("straddle.value", &sent);
+            let mut vectors = vectors
+                .writing(|nonce| wire.append("straddle.gather", "nonce", &nonce.to_le_bytes()));
             let registration = point.register(
+                &mut ClearDomain,
                 geometry,
                 &values,
                 &sent,
-                transcript,
-                &mut vectors
-                    .writing(|nonce| wire.append("straddle.gather", "nonce", &nonce.to_le_bytes())),
+                (transcript, &mut vectors),
             )?;
             let trace = tables(&registration.trace.omega, trace)?;
             members.push(Box::new(
@@ -468,7 +470,7 @@ impl Run {
         if !self.registrations.0.is_empty() {
             let piece = kernels.apply_state(TakeGatherPiece(GatherSource::Scalar));
             let (_, fields) = piece.ok_or_else(shape)?;
-            self.bound = self.registrations.bind(&fields, transcript)?;
+            self.bound = self.registrations.bind(&ClearDomain, &fields, transcript)?;
         }
         Ok(())
     }

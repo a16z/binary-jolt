@@ -80,7 +80,7 @@ fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     binary_claims: Option<Vec<TensorClaim<V>>>,
     keccak_chain: Option<KeccakChain<'_>>,
     bigint: Option<Vec<TensorClaim>>,
-    port_endpoints: Option<(Vec<PortEndpoint>, Vec<TensorClaim>)>,
+    port_endpoints: Option<(Vec<PortEndpoint>, Vec<TensorClaim<V>>)>,
 ) -> Result<Option<FamilyClaims<V>>, BinaryJoltVerifierError> {
     const M: &str = "M record reduction";
     let mut claims = None::<FamilyClaims<V>>;
@@ -111,9 +111,10 @@ fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     let keccak = keccak_chain.map(KeccakChain::finish).transpose()?;
     let ports = port_endpoints
         .map(|(endpoints, delta)| {
-            PortClaims::new_fused(checked.port_families().families(), endpoints)
-                .map(|p| (p, delta))
-                .map_err(VerifierError::from)
+            let delta: Vec<TensorClaim> = clear(delta, PORTS)?;
+            let ports = PortClaims::new_fused(checked.port_families().families(), endpoints)
+                .map_err(VerifierError::from)?;
+            Ok::<_, BinaryJoltVerifierError>((ports, delta))
         })
         .transpose()?;
     let (keccak, bigint) = match ports {

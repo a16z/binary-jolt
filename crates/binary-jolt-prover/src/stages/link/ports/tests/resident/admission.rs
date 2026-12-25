@@ -401,7 +401,7 @@ fn wrong_shared_address_coefficient_fails() {
         BitsReductionChallenges::from_transcript_values([zero; 5].into_iter()).unwrap();
     challenges.straddle = Some(BitsColumnClaim {
         support,
-        value: gamma * target,
+        value: Some(gamma * target),
     });
     let mut check = AddressReduction {
         bits,
@@ -409,7 +409,7 @@ fn wrong_shared_address_coefficient_fails() {
         columns: BitsReductionOutputClaims { columns },
     };
     let verify = |check: &AddressReduction| {
-        let claim = check.challenges.straddle.as_ref().unwrap().value;
+        let claim = check.challenges.straddle.as_ref().unwrap().value.unwrap();
         let outputs = check.columns.columns.clone();
         let member = (check as Member<_>, claim, outputs.len());
         HostedOnly::new("reduce.cycles", &schedule, vec![member]).verify(

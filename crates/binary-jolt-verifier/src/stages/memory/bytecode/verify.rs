@@ -126,30 +126,36 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
     bigint_lanes: Option<BigintLaneClaims>,
 ) -> Result<Inputs, BinaryJoltVerifierError> {
     let upstream = (router_slots, router_cycles, memory_read, memory_value);
-    let (batch, bytecode_read_address) = upstream_cells(checked, upstream, bigint_lanes)?;
+    let (mut batch, bytecode_read_address, straddle) =
+        upstream_cells(checked, upstream, bigint_lanes)?;
+    if let Some(&kind) = straddle {
+        batch.bytecode_read_address = batch.bytecode_read_address.with_straddle(kind);
+    }
     let claims = MemoryBytecodeBatchInputClaims {
         bytecode_read_address,
     };
     Ok(Inputs::assemble(batch, claims))
 }
 
-/// [`from_upstream`]'s batch and address cells over any value domain.
-pub(crate) fn upstream_cells<S: BitsCommitmentScheme, V: Clone + 'static>(
+/// [`from_upstream`]'s batch, address cells and straddle kind over any value
+/// domain; the batch has the straddle's shape but not its kind.
+type Cells<'u, V> = (
+    MemoryBytecodeBatchSumchecks<F128>,
+    BytecodeReadAddressInputClaims<V>,
+    Option<&'u V>,
+);
+
+/// [`Cells`] from the upstream outputs.
+pub(crate) fn upstream_cells<'u, S: BitsCommitmentScheme, V: Clone>(
     checked: &CheckedInputs<'_, S>,
     (router_slots, router_cycles, memory_read, memory_value): (
         &RouterSlotsBatchOutput<V>,
-        &RouterCyclesBatchOutput<V>,
+        &'u RouterCyclesBatchOutput<V>,
         &MemoryReadBatchOutput<V>,
         &MemoryValueBatchOutput<V>,
     ),
     bigint_lanes: Option<BigintLaneClaims>,
-) -> Result<
-    (
-        MemoryBytecodeBatchSumchecks<F128>,
-        BytecodeReadAddressInputClaims<V>,
-    ),
-    BinaryJoltVerifierError,
-> {
+) -> Result<Cells<'u, V>, BinaryJoltVerifierError> {
     let configuration = checked.bytecode_view()?.configuration();
     let points = BytecodeReadPoints::configured(
         configuration,
@@ -201,11 +207,11 @@ pub(crate) fn upstream_cells<S: BitsCommitmentScheme, V: Clone + 'static>(
     };
     let mut batch = batch_from_points(checked, points, occupancy)?;
     let straddle = (router_cycles.straddle.as_ref()).and_then(|(_, values)| values.cells.as_ref());
-    if let Some([kind, _]) = straddle {
-        let kind = *clear_ref(kind, "straddle kind")?;
-        batch.bytecode_read_address = batch.bytecode_read_address.with_straddle(kind);
+    let kind = straddle.map(|[kind, _]| kind);
+    if kind.is_some() {
+        batch.bytecode_read_address = batch.bytecode_read_address.with_straddle_shape();
     }
-    Ok((batch, claims))
+    Ok((batch, claims, kind))
 }
 
 impl Inputs {
@@ -229,25 +235,6 @@ impl Inputs {
             points: &self.points,
             straddle: self.batch.bytecode_read_address.straddle(),
         }
-    }
-}
-
-impl<'a, V: 'static> AddressInputs<'a, V> {
-    /// The address inputs over `claims`; a straddle kind needs clear values.
-    pub(crate) fn new(
-        batch: &'a MemoryBytecodeBatchSumchecks<F128>,
-        claims: &'a BytecodeReadAddressInputClaims<V>,
-        points: &'a MemoryBytecodeBatchInputPoints<F128>,
-    ) -> Read<Self> {
-        let straddle = (batch.bytecode_read_address.straddle())
-            .map(|kind| clear_ref(kind, "straddle kind"))
-            .transpose()?;
-        Ok(Self {
-            batch,
-            claims,
-            points,
-            straddle,
-        })
     }
 }
 

@@ -102,11 +102,14 @@ fn reaches_the_openings(prepared: &Prepared) {
 /// and checks that they stop with `HiddenValue` at `check`.
 fn stops_at(prepared: &Prepared, check: &str) {
     let (proof, _) = prove(prepared, &mut ClearSends);
-    let error = replay_stages_in::<RecordedTranscript, _, _>(
+    let mut error = replay_stages_in::<RecordedTranscript, _, _>(
         request(prepared, &proof),
         &mut Opaque::default(),
     )
     .err();
+    while let Some(BinaryJoltVerifierError::Batch { source, .. }) = error {
+        error = Some(*source);
+    }
     assert!(
         matches!(&error, Some(BinaryJoltVerifierError::HiddenValue { check: c }) if *c == check),
         "{error:?}"
@@ -161,7 +164,7 @@ fn stages_run_over_an_opaque_domain() {
             rv64i.with(Addon::Zicclsm),
             committed,
             &straddle,
-            Some("straddle values"),
+            Some("memory port target"),
         ),
     ];
     for (configuration, mode, body, hidden) in rows {
