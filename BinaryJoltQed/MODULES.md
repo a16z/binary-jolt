@@ -703,31 +703,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/HonestSheets.lean`](BinaryJoltQed/Piop/Composition/Full/HonestSheets.lean) | The full honest input at today's shapes gives today's honest input | hand-written |
 | [`Piop/Composition/Full/Hosted.lean`](BinaryJoltQed/Piop/Composition/Full/Hosted.lean) | The headlines for parts that run Rust's stage layout | hand-written |
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt.lean) | The full protocol as one value, and its three top statements | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Addons.lean) | The add-on stages of the full protocol, from the add-ons' slots | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/HonestStages.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HonestStages.lean) | The honest facts of the host stages that run a library script | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/HostedComplete.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HostedComplete.lean) | Completeness of the hosted half from the host stages and the add-ons' proofs | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean) | Knowledge soundness of the hosted half, from the core and the add-ons' proofs | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean) | The inputs of the full protocol, and its hosted half | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean) | The hypotheses of the add-ons' proofs at a host | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/RouteLaws.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/RouteLaws.lean) | The host scripts ignore the route | hand-written |
-| [`Piop/Composition/Full/Instances/Host/AuxiliaryCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/AuxiliaryCertificate.lean) | The certificate of `auxiliary.opening` | hand-written |
-| [`Piop/Composition/Full/Instances/Host/AuxiliaryStages.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/AuxiliaryStages.lean) | The two stages after the BitZ front that read the auxiliary payload | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Batches.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Batches.lean) | The host batches of the host layout | hand-written |
-| [`Piop/Composition/Full/Instances/Host/EarlyPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlyPricing.lean) | The front and the outer stage draw exactly their ledger rows | hand-written |
-| [`Piop/Composition/Full/Instances/Host/EarlySegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlySegments.lean) | The wires of the stages before the slot registrations | hand-written |
-| [`Piop/Composition/Full/Instances/Host/LateSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/LateSegments.lean) | The wires of the router stages and of the memory stream's draws | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Layout.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Layout.lean) | The host's stage layout at every shape | hand-written |
-| [`Piop/Composition/Full/Instances/Host/LedgerParts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/LedgerParts.lean) | The ledger parts that Rust computes from the header | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Outer.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Outer.lean) | Spartan's outer stage as the library's outer batch | hand-written |
-| [`Piop/Composition/Full/Instances/Host/OuterMembers.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/OuterMembers.lean) | The outer members from the shape | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Path.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Path.lean) | The path facts of the host batches | hand-written |
-| [`Piop/Composition/Full/Instances/Host/PinnedFront.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/PinnedFront.lean) | The front's inputs from Rust's pinned arithmetic | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Pricing.lean) | The host layout's segments are priced by their rows | hand-written |
-| [`Piop/Composition/Full/Instances/Host/RouterSlots.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/RouterSlots.lean) | The certificate of the host's step at `router.slots` | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Rows.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Rows.lean) | The ledger lists the host layout's rows in stage order | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Scripts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Scripts.lean) | The library scripts of four host stages | hand-written |
-| [`Piop/Composition/Full/Instances/Host/ShapeWires.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/ShapeWires.lean) | The segment inputs of a shape, with the front and outer inputs built from it | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Host.lean) | The cycle join of a join host whose routers are a placement's | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Oracles.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Oracles.lean) | The cycle join's oracles in the full configuration | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Output.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Output.lean) | The slot batch's output language at a registration with binary products | hand-written |
