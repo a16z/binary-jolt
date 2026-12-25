@@ -53,16 +53,27 @@ impl Plan {
         variables(self.pairs)
     }
 
-    /// `G` sends followed by `I` intermediate slots.
-    pub fn layout(&self) -> Result<PadLayout, RowError> {
-        let mut sends = self
+    /// The pads of each sent event in tape order, one per lane: consecutive
+    /// runs that tile `[0, G)`.
+    pub fn runs(&self) -> Result<Vec<(&Event, Range<usize>)>, RowError> {
+        let mut start = 0usize;
+        let sends = self
             .tape
             .iter()
             .filter(|(_, action)| *action == Action::Send);
-        let total = sends.try_fold(0usize, |sum, (event, _)| sum.checked_add(event.width));
-        total
-            .and_then(|total| PadLayout::new(total, self.definitions.len()).ok())
-            .ok_or(RowError::Overflow)
+        sends
+            .map(|(event, _)| {
+                let end = start.checked_add(event.width).ok_or(RowError::Overflow)?;
+                Ok((event, std::mem::replace(&mut start, end)..end))
+            })
+            .collect()
+    }
+
+    /// `G` sends followed by `I` intermediate slots.
+    pub fn layout(&self) -> Result<PadLayout, RowError> {
+        let runs = self.runs()?;
+        let sends = runs.last().map_or(0, |(_, run)| run.end);
+        PadLayout::new(sends, self.definitions.len()).map_err(|_| RowError::Overflow)
     }
 }
 
