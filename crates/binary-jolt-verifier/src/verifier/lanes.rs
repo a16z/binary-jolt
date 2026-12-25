@@ -157,21 +157,19 @@ impl<V: Clone> PrefixContinuation<V> {
     }
 }
 
-impl<V: 'static> CycleSession<V> {
+impl<V: Clone + 'static> CycleSession<V> {
     pub(crate) fn port_prefix<'a>(
         &'a self,
+        domain: &impl StageDomain<Value = V>,
         bigint: Option<&'a RegisteredBigint>,
         hash: Option<&'a [OffsetGather; 2]>,
         straddles: &'a Straddles<V>,
         deltas: Option<&Vec<V>>,
         families: &FamilyDescriptor,
-    ) -> Read<Option<PortPrefix<'a>>> {
+    ) -> Read<Option<PortPrefix<'a, V>>> {
         let placement = families.bigint_placement();
         let providers = placement.map_or(0, |p| p.ported().count());
-        let deltas: &[F128] = match deltas.filter(|deltas| !deltas.is_empty()) {
-            Some(deltas) => clear_ref::<_, Vec<F128>>(deltas, "port prefix")?,
-            None => &[],
-        };
+        let deltas = deltas.map_or(&[][..], Vec::as_slice);
         let (bigint_deltas, hash_deltas) = deltas
             .split_at_checked(providers)
             .ok_or(ProofDecodeError::ProofShape)?;
@@ -209,9 +207,10 @@ impl<V: 'static> CycleSession<V> {
             .as_ref()
             .map(|p| {
                 straddles.prefix(
+                    domain,
                     &p.r_bit,
                     *p.alphas.first().ok_or(ProofDecodeError::ProofShape)?,
-                    clear_ref(&self.bound, "port prefix")?,
+                    &self.bound,
                 )
             })
             .transpose()?

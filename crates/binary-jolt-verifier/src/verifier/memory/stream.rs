@@ -169,6 +169,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
     };
     let deltas = router.prefix.as_ref().map(|p| &p.port_exit.deltas);
     let prefix = cycles.port_prefix(
+        &*domain,
         router.bigint.as_ref(),
         router.hash.as_ref(),
         &router.straddles,

@@ -250,13 +250,13 @@ pub struct PortLaneWeight<'a> {
 }
 
 /// The pushed word weights and delta of one occupied provider.
-pub struct PortWeights<'a> {
+pub struct PortWeights<'a, V = F128> {
     pub r_bit: &'a [F128],
     pub lanes: Vec<PortLaneWeight<'a>>,
     pub(crate) lane_bits: usize,
     pub(crate) records: usize,
-    pub(crate) delta: F128,
-    pub(crate) trace: Option<(Omega, F128)>,
+    pub(crate) delta: V,
+    pub(crate) trace: Option<(Omega, V)>,
     pub(crate) ports: usize,
     contractions: Mutex<PortContractions>,
 }
@@ -267,7 +267,7 @@ struct PortContractions {
     values: Vec<F128>,
 }
 
-impl PortWeights<'_> {
+impl<V> PortWeights<'_, V> {
     pub(crate) fn evaluate_pushed(
         &self,
         port: usize,
@@ -340,14 +340,15 @@ impl PortWeights<'_> {
 }
 
 /// The registered prefix weights and exit residuals read by `reduce.ports`.
-pub struct PortPrefix<'a>(BTreeMap<usize, PortWeights<'a>>);
+pub struct PortPrefix<'a, V = F128>(BTreeMap<usize, PortWeights<'a, V>>);
 
-impl<'a> PortPrefix<'a> {
-    pub fn new<V: 'a>(
+impl<'a, V: Clone> PortPrefix<'a, V> {
+    /// Each geometry takes the next of `deltas`; a straddle family's is zero.
+    pub fn new<G: 'a>(
         geometries: impl ExactSizeIterator<Item = PortGeometry>,
-        gathers: impl IntoIterator<Item = (&'a OffsetGather<V>, F128)>,
+        gathers: impl IntoIterator<Item = (&'a OffsetGather<G>, F128)>,
         r_bit: &'a [F128],
-        deltas: &[F128],
+        deltas: &[V],
     ) -> Result<Option<Self>, PortError> {
         let shape = PortError::Geometry("port weights disagree with the bridge prefix");
         if r_bit.len() != WORD_BITS {
@@ -359,12 +360,7 @@ impl<'a> PortPrefix<'a> {
         let mut families = BTreeMap::new();
         let mut deltas = deltas.iter();
         for geometry in geometries {
-            let delta = match geometry.provider {
-                PortProvider::StraddleLoad | PortProvider::StraddleStore => F128::zero(),
-                PortProvider::Bigint(_) | PortProvider::Keccak(_) => {
-                    *deltas.next().ok_or_else(|| shape.clone())?
-                }
-            };
+            let delta = deltas.next().ok_or_else(|| shape.clone())?.clone();
             if families
                 .insert(
                     geometry.provider,
@@ -423,7 +419,7 @@ impl<'a> PortPrefix<'a> {
         }
     }
 
-    pub(super) fn attach(&mut self, family: usize, trace: (Omega, F128)) -> Result<(), PortError> {
+    pub(super) fn attach(&mut self, family: usize, trace: (Omega, V)) -> Result<(), PortError> {
         let weights = self
             .0
             .get_mut(&family)
@@ -432,10 +428,12 @@ impl<'a> PortPrefix<'a> {
         Ok(())
     }
 
-    pub fn weights(&self, family: usize) -> Option<&PortWeights<'a>> {
+    pub fn weights(&self, family: usize) -> Option<&PortWeights<'a, V>> {
         self.0.get(&family)
     }
+}
 
+impl PortPrefix<'_> {
     /// Snapshots this borrowed prefix into an owned carrier for device verifier replay.
     pub fn to_owned(&self) -> OwnedPortPrefix {
         OwnedPortPrefix(
