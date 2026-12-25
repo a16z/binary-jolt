@@ -155,8 +155,8 @@ def Stage.Keeps {K : Type} (s : Stage O In Out) (f : In → K) (g : Out → K) :
 of the rest, it holds of the output of `k` run at the output and data that `s` evaluates on
 `tr₁`. -/
 theorem evalOutput_bind {M N : OracleBundle} {A : Type} {p : OracleProtocolSpec}
-    {s : Choreo .oracle (.base O) M Unit Unit A p} {k : A → Choreo .oracle (.base M) N Unit Unit B q}
-    {d : O.Data} {P : B → Prop}
+    {s : Choreo .oracle (.base O) M Unit Unit A p}
+    {k : A → Choreo .oracle (.base M) N Unit Unit B q} {d : O.Data} {P : B → Prop}
     (h : ∀ tr₁ tr₂, P ((k (s.eval d tr₁).2.1).eval (s.eval d tr₁).2.2 tr₂).2.1)
     (tr : OracleTranscript (p.append fun _ => q)) : P ((s.bind k).eval d tr).2.1 := by
   rw [← Generic.Transcript.append_split p (fun _ => q) tr, Choreo.eval_bind]
