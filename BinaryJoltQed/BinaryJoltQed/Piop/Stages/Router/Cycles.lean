@@ -1,4 +1,5 @@
-import BinaryJoltQed.Piop.Stages.Batch
+import BinaryJoltQed.Piop.Stages.BatchSide
+import BinaryJoltQed.Piop.Stages.Router.Mirror
 import BinaryJoltQed.Piop.Stages.TableEval
 import BinaryJoltQed.Piop.WitnessOracle
 import BinaryJoltQed.Verifier.Stages.Router.Cycles
@@ -47,13 +48,21 @@ protocol
 * The output `RouterCyclesOutput` holds `x`, `r₃` and `v`, which `memory.read`, `memory.bytecode`
   and `reduce.cycles` read (`TailInput` in `Piop/Stages/Tail.lean`).
 
+The rounds also bind the cycle variables of the one-hot mirror residuals of the address chunks,
+which the verifier does not see: the stage carries them as a side family of the batch
+(`routerMirrorSide`, `Batch.stageWithSide`), from the claim that every chunk is one-hot to the
+claim `ChunkMirrorsRestricted` that every batched mirror residual vanishes at `r₃`, which
+`memory.read`, `memory.bytecode` and `reduce.cycles` read. The side polynomials are multilinear,
+so the error stays `(5t + 1) / |F|`.
+
 ## Main definitions
 
 * `RouterCyclesInput`, `RouterCyclesOutput`: the input and output claims.
 * `atAddress`, `variantFactors` … `branchFactors`, `routerSummand`: the members.
 * `RouterFoldsHold`: the fold claims are true.
 * `routerOpenings`, `routerSource`, `routerTerm`: the honest values and each member's term.
-* `routerCyclesBatch`, `routerCyclesStage`: the batch and its stage.
+* `routerCyclesBatch`, `routerMirrorSide`, `routerCyclesStage`: the batch, its mirror side
+  family and its stage.
 * `routerCycles`, `routerCyclesTranscript`: the block and its transcript.
 
 ## Main statements
@@ -61,6 +70,7 @@ protocol
 * `routerCycles_eq_script`, `routerCycles_eq_bind`: the block is the stage's script, and the draw
   of `β`, the Sum-check and the terminal.
 * `eval_routerCycles`: the verifier's checks on a full transcript, in transcript order.
+* `routerCyclesStage_pre`, `routerCyclesStage_post`: the input and output claims.
 * `routerCyclesStage_errBound`: the error is `(5t + 1) / |F|`.
 
 `Piop/Stages/Router/CyclesCert.lean` certifies the stage (`routerCyclesStage_cert`).
@@ -337,8 +347,23 @@ def routerCyclesBatch : Batch O (RouterCyclesInput admitted) (RouterCyclesOutput
   Post y d := y.values = routerOpenings (bitsOf d) y.x y.r₃
 
 variable (admitted) in
-/-- **The stage `router.cycles`**, from the fold claims (`RouterFoldsHold`) to the claims that
-the sent values are the factors at `r₃` (`routerOpenings`).
+/-- **The mirror side family of `router.cycles`**: for each chunk `c` and digit monomial `s`, the
+multilinear polynomial `h_{c,s}` in the cycle variables whose value at `r` is the coefficient of
+`U^s` in the batched mirror residual `Q_c(r, ·)` (`cycleMirrorCoeff`). The side claim is that
+every chunk is one-hot (`cycleMirrorCoeff_eq_zero_iff`), and the side output claim is
+`ChunkMirrorsRestricted` at `r₃`. The polynomials are multilinear, below the degree five of the
+rounds, so they add no error (`Batch.Side`). -/
+def routerMirrorSide : (routerCyclesBatch admitted bitsOf).Side (MirrorMonomial admitted) where
+  poly _ d i := cycleMirrorCoeff (bitsOf d) i
+  degree_le _ d i k := (degreeOf_cycleMirrorCoeff_le (bitsOf d) i k).trans (by show 1 ≤ 5; omega)
+  post y d := ChunkMirrorsRestricted admitted y.r₃ (bitsOf d)
+  post_iff _ d r _ _ _ := (forall_eval_cycleMirrorCoeff_iff (bitsOf d) r).symm
+
+variable (admitted) in
+/-- **The stage `router.cycles`**, from the fold claims (`RouterFoldsHold`) and the claim that
+every chunk is one-hot to the claims that the sent values are the factors at `r₃`
+(`routerOpenings`) and that the batched mirror residual of every chunk vanishes at `r₃`
+(`ChunkMirrorsRestricted`).
 
 1. The verifier draws `β_ρ` for each router.
 2. The `t` rounds of degree five reduce `∑_ρ β_ρ Fold_ρ` to `v'` at `r₃`.
@@ -346,24 +371,28 @@ the sent values are the factors at `r₃` (`routerOpenings`).
 4. The verifier checks `v' = ∑_ρ β_ρ · routerTerm c r₃ v ρ`.
 5. It outputs `x`, `r₃` and `v`.
 
-Its error is `(5t + 1) / |F|` (`routerCyclesStage_errBound`). The term of the mirror residuals at
-`r₃`, which `prob_ramMirrorRestricted_le` and `prob_bytecodeMirrorRestricted_le` bound by `t / |F|`
-at a uniform `r₃`, is not charged here: this stage does not carry those residuals, and
-`memory.read` and the tail take the restricted mirror claims at `r₃` as input claims. A side family
-of this batch (`Batch.Side`) of degree at most five in each cycle variable would carry them at no
-added error. -/
+Its error is `(5t + 1) / |F|` (`routerCyclesStage_errBound`). The rounds also bind the cycle
+variables of the mirror residuals (`routerMirrorSide`), which the verifier does not see: a chunk
+that is not one-hot leaves a residual that the `t` challenges send to zero with probability at most
+`1 / |F|` each, within the round error `5 / |F|`. This is the term that
+`prob_ramMirrorRestricted_le` and `prob_bytecodeMirrorRestricted_le` bound by `t / |F|` at a
+uniform `r₃`. -/
 def routerCyclesStage : Stage O (RouterCyclesInput admitted) (RouterCyclesOutput admitted) :=
-  (routerCyclesBatch admitted bitsOf).stage
+  (routerCyclesBatch admitted bitsOf).stageWithSide (routerMirrorSide admitted bitsOf)
 
-/-- **The input claims of `router.cycles`** are the fold claims. -/
+/-- **The input claims of `router.cycles`** are the fold claims and the claim that every chunk is
+one-hot. -/
 theorem routerCyclesStage_pre (c : RouterCyclesInput admitted) (d : O.Data) :
-    (routerCyclesStage admitted bitsOf).Pre c d ↔ RouterFoldsHold c (bitsOf d) :=
-  Iff.rfl
+    (routerCyclesStage admitted bitsOf).Pre c d ↔
+      RouterFoldsHold c (bitsOf d) ∧ ChunksOneHot admitted.widths (fieldTable (bitsOf d)) :=
+  and_congr Iff.rfl (cycleMirrorCoeff_eq_zero_iff (bitsOf d))
 
-/-- **The output claims of `router.cycles`**: the sent values are the factors at `r₃`. -/
+/-- **The output claims of `router.cycles`**: the sent values are the factors at `r₃`, and the
+batched mirror residual of every chunk vanishes at `r₃`. -/
 theorem routerCyclesStage_post (y : RouterCyclesOutput admitted) (d : O.Data) :
     (routerCyclesStage admitted bitsOf).Post y d ↔
-      y.values = routerOpenings (bitsOf d) y.x y.r₃ :=
+      y.values = routerOpenings (bitsOf d) y.x y.r₃ ∧
+        ChunkMirrorsRestricted admitted y.r₃ (bitsOf d) :=
   Iff.rfl
 
 /-- **The error of `router.cycles`** is `(5t + 1) / |F|`: `1 / |F|` at `β` and `5 / |F|` at each
@@ -373,7 +402,7 @@ theorem routerCyclesStage_errBound : (routerCyclesStage admitted bitsOf).errBoun
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
   have degree (j) : (routerCyclesBatch admitted bitsOf).degree j = 5 := rfl
   have rounds : (routerCyclesBatch admitted bitsOf).rounds = admitted.logT := rfl
-  simp only [routerCyclesStage, Batch.stage, BatchSpec.errBound, degree, Finset.sum_const,
+  simp only [routerCyclesStage, Batch.stageWithSide, BatchSpec.errBound, degree, Finset.sum_const,
     Finset.card_univ, Fintype.card_fin, rounds, nsmul_eq_mul, Nat.cast_ofNat,
     ENNReal.coe_div q]
   push_cast [div_eq_mul_inv]

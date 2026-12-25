@@ -285,10 +285,12 @@ variable (admitted) in
 /-- **`router.cycles` is certified**, at the error `(5t + 1) / |F|` of
 `routerCyclesStage_errBound`: `1 / |F|` at the coefficients `β`, from false fold claims, and
 `5 / |F|` at each of the `t` rounds of degree five. Completeness: the honest openings pass the
-terminal check. Soundness: true output claims give each member's value at `r₃` as its term, so
-the terminal check fails on a false final claim. -/
+terminal check, and the residuals of one-hot chunks are zero. Soundness: true output claims give
+each member's value at `r₃` as its term, so the terminal check fails on a false final claim; a
+chunk that is not one-hot leaves a nonzero multilinear side polynomial, which a round sends to
+zero with probability at most `1 / |F|`, within its error `5 / |F|` (`Batch.stageWithSide_cert`). -/
 theorem routerCyclesStage_cert : (routerCyclesStage admitted bitsOf).Cert :=
-  (routerCyclesBatch admitted bitsOf).stage_cert (routerCyclesBatch_memberFacts bitsOf)
+  Batch.stageWithSide_cert (routerCyclesBatch_memberFacts bitsOf) _
 
 end Facts
 
