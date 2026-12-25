@@ -26,6 +26,7 @@ use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyReques
 use jolt_field::F128;
 use std::sync::Arc;
 
+mod opaque;
 mod plan_agreement;
 mod sends;
 

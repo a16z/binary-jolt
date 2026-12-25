@@ -70,8 +70,8 @@ pub struct Inputs {
 
 pub fn from_upstream<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
-    router_slots: &RouterSlotsBatchOutput,
-    memory_read: &MemoryReadBatchOutput,
+    router_slots: &RouterSlotsBatchOutput<impl Sized>,
+    memory_read: &MemoryReadBatchOutput<impl Sized>,
 ) -> Result<Inputs, VerifierError> {
     let point = memory_read.final_point().map_err(term_error)?;
     let a = checked.log_K_ram();
@@ -196,8 +196,8 @@ impl<D: StageDomain> Batch<D> for Inputs {
 pub fn verify_stream<S: BitsCommitmentScheme, T: FieldTranscript<F128>, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     channel: &mut ProofChannel<'_, T>,
-    router_slots: &RouterSlotsBatchOutput,
-    memory_read: &MemoryReadBatchOutput,
+    router_slots: &RouterSlotsBatchOutput<D::Value>,
+    memory_read: &MemoryReadBatchOutput<D::Value>,
     domain: &mut D,
 ) -> Result<Output<D::Value>, BinaryJoltVerifierError> {
     let inputs = from_upstream(checked, router_slots, memory_read)?;
@@ -215,8 +215,8 @@ pub fn verify<S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
     checked: &CheckedInputs<'_, S>,
     proof: &ImageBatchProof,
     transcript: &mut T,
-    router_slots: &RouterSlotsBatchOutput,
-    memory_read: &MemoryReadBatchOutput,
+    router_slots: &RouterSlotsBatchOutput<impl Sized>,
+    memory_read: &MemoryReadBatchOutput<impl Sized>,
 ) -> Result<Output, BinaryJoltVerifierError> {
     let inputs = from_upstream(checked, router_slots, memory_read)?;
     let columns = &proof.batch.values.0;

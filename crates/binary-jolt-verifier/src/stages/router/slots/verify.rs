@@ -15,18 +15,32 @@ use crate::stages::spartan::lane::{
     LANE_ROW_VARIABLES,
 };
 use crate::statement::CheckedInputs;
-use jolt_field::F128;
+use jolt_field::{JoltField, F128};
 use std::sync::Arc;
 
 /// Verified router folds and their low-variable-first short slots, consumed by batches `router.cycles` through `reduce.cycles`.
-pub struct Output {
+pub struct Output<V = F128> {
     /// Seventeen short-slot coordinates consumed by batches `router.cycles`, `memory.read`, `memory.value`, `memory.bytecode` and `reduce.cycles`.
     pub x: Vec<F128>,
     /// Five router folds consumed by batch `router.cycles`.
-    pub claims: RouterSlotsBatchOutputClaims<F128>,
+    pub claims: OutputClaims<V>,
     /// The bigint bridge's `c_mem`, sent after the prefix exit, which batch
     /// `memory.read` takes as one target; the prover adds its word weights.
-    pub memory: Option<RamMemoryRead<F128>>,
+    pub memory: Option<RamMemoryRead<V>>,
+}
+
+/// The batch's output cells over any value domain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputClaims<V> {
+    pub router_short: RouterShortOutputClaims<V>,
+}
+
+impl<F: JoltField> From<RouterSlotsBatchOutputClaims<F>> for OutputClaims<F> {
+    fn from(claims: RouterSlotsBatchOutputClaims<F>) -> Self {
+        Self {
+            router_short: claims.router_short,
+        }
+    }
 }
 
 impl Output {
@@ -39,7 +53,7 @@ impl Output {
         let x = output_point(&points)?;
         Ok(Self {
             x,
-            claims,
+            claims: claims.into(),
             memory: None,
         })
     }
@@ -154,7 +168,7 @@ pub fn expand(values: &RouterFoldValues) -> RouterSlotsBatchOutputClaims<F128> {
     }
 }
 /// Extracts the five scalar folds in wire order.
-pub fn values(claims: &RouterSlotsBatchOutputClaims<F128>) -> RouterFoldValues {
+pub fn values(claims: &OutputClaims<F128>) -> RouterFoldValues {
     let c = &claims.router_short;
     RouterFoldValues {
         variant: c.variant,

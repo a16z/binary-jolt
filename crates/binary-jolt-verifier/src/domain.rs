@@ -9,6 +9,7 @@ use jolt_protocol_traits::claims::{MapCells, SumcheckChallenges};
 use jolt_protocol_traits::expr::Source;
 use jolt_transcript::{ClaimDomain, ClearDomain};
 use jolt_verifier::VerifierError;
+use std::any::{Any, TypeId};
 use std::borrow::Cow;
 use std::convert::Infallible;
 
@@ -22,7 +23,7 @@ pub struct Bound<V> {
 
 /// A private read consumes one sent field, including scheduled zeros. Aliases
 /// clone a value instead. Only the original message may enter the transcript.
-pub trait StageDomain: ClaimDomain<F128> {
+pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
     fn private(&mut self, wire: F128) -> Read<Self::Value>;
 
     /// Preserve the stage's mismatch error for clear comparisons.
@@ -86,6 +87,7 @@ pub trait StageDomain: ClaimDomain<F128> {
     fn receive(&mut self, _event: &EventId<'_>) {}
 
     fn record_scalar(&self, _label: &'static str, _value: &Self::Value) {}
+    fn record_fields(&self, _label: &'static str, _values: &[Self::Value]) {}
     fn record_reduction(&self, _value: &Self::Value, _point: &[F128]) {}
     fn record_image(&self, _value: &Self::Value, _point: &[F128]) {}
 }
@@ -139,12 +141,53 @@ impl StageDomain for ClearDomain {
         record!(scalar(label, *value));
     }
     #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
+    fn record_fields(&self, label: &'static str, values: &[F128]) {
+        record!(fields(label, values));
+    }
+    #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
     fn record_reduction(&self, value: &F128, point: &[F128]) {
         record!(reduction(*value, point));
     }
     #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
     fn record_image(&self, value: &F128, point: &[F128]) {
         record!(image(*value, point));
+    }
+}
+
+/// Rejects a `check` that only a domain whose values are field elements runs,
+/// before any of its work.
+pub(crate) fn require_clear<V: Any>(check: &'static str) -> Read<()> {
+    if TypeId::of::<V>() == TypeId::of::<F128>() {
+        Ok(())
+    } else {
+        Err(BinaryJoltVerifierError::HiddenValue { check })
+    }
+}
+
+/// `value` as the carrier `U` of field elements, for a `check` that only a
+/// domain whose values are field elements runs; any other domain rejects it.
+pub(crate) fn clear<T: Any, U: Any>(value: T, check: &'static str) -> Read<U> {
+    let value: Box<dyn Any> = Box::new(value);
+    let value = value
+        .downcast()
+        .map_err(|_| BinaryJoltVerifierError::HiddenValue { check })?;
+    Ok(*value)
+}
+
+/// [`clear`] on a borrowed carrier.
+pub(crate) fn clear_ref<'a, T: Any, U: Any>(value: &'a T, check: &'static str) -> Read<&'a U> {
+    let value: &dyn Any = value;
+    value
+        .downcast_ref()
+        .ok_or(BinaryJoltVerifierError::HiddenValue { check })
+}
+
+/// [`clear`] on each value of a run; an empty run needs no clear values.
+pub(crate) fn clear_all<V: Any>(values: Vec<V>, check: &'static str) -> Read<Vec<F128>> {
+    if values.is_empty() {
+        Ok(Vec::new())
+    } else {
+        clear(values, check)
     }
 }
 
@@ -313,6 +356,19 @@ pub(crate) fn terminal<D: StageDomain>(
     challenges: &impl SumcheckChallenges<F128, ChallengeId>,
     mut derive: impl FnMut(&DerivedId) -> Result<F128, VerifierError>,
 ) -> Read<Sum<D::Value>> {
+    terminal_with(domain, expression, opening, challenges, |id| {
+        derive(id).map(Factor::Public)
+    })
+}
+
+/// [`terminal`] where a derived leaf may be a private value, a factor like an opening.
+pub(crate) fn terminal_with<D: StageDomain>(
+    domain: &mut D,
+    expression: &FamilyExpr<F128>,
+    opening: impl Fn(&OpeningId) -> Option<D::Value>,
+    challenges: &impl SumcheckChallenges<F128, ChallengeId>,
+    mut derive: impl FnMut(&DerivedId) -> Result<Factor<D::Value>, VerifierError>,
+) -> Read<Sum<D::Value>> {
     let mut derived: Vec<(DerivedId, F128)> = Vec::new();
     let mut sum = Sum::new(domain.constant(F128::default()));
     for term in &expression.terms {
@@ -329,14 +385,17 @@ pub(crate) fn terminal<D: StageDomain>(
                         .ok_or(VerifierError::MissingStageClaimChallenge { id: (*id).into() })?;
                 }
                 Source::Derived(id) => {
-                    weight *= if let Some(&(_, value)) = derived.iter().find(|(leaf, _)| leaf == id)
-                    {
-                        value
+                    if let Some(&(_, value)) = derived.iter().find(|(leaf, _)| leaf == id) {
+                        weight *= value;
                     } else {
-                        let value = derive(id)?;
-                        derived.push((*id, value));
-                        value
-                    };
+                        match derive(id)? {
+                            Factor::Public(value) => {
+                                derived.push((*id, value));
+                                weight *= value;
+                            }
+                            Factor::Private(value) => private.push(value),
+                        }
+                    }
                 }
             }
         }

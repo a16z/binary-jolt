@@ -13,6 +13,7 @@ pub use lanes::verify_cycles;
 pub use lanes::{CycleSession, PrefixContinuation};
 mod memory;
 mod openings;
+use memory::Memory;
 pub(crate) mod outer;
 pub use outer::{outer_groups, outer_plan, verify_outer_stream};
 pub use outer::{Outer, OuterGroups, OuterMember, OuterOutputs, OuterShape};
@@ -20,7 +21,7 @@ mod reduce;
 #[cfg(all(feature = "observe-openings", not(target_os = "zkvm")))]
 pub use entry::{observe_openings, ObservedProof};
 #[cfg(any(test, feature = "test-utils"))]
-pub use entry::{replay_bytes, replay_bytes_in, replay_chunk_bytes};
+pub use entry::{replay_bytes, replay_bytes_in, replay_chunk_bytes, replay_stages_in};
 pub use entry::{
     verify, ByteAdmission, Bytes, Chunk, ChunkReceipt, PinnedChunkBytes, ProofSource,
     RequiredSingle, Role, Single, Staged, VerifiedChunk, VerifyRequest,
@@ -34,6 +35,7 @@ use crate::{
     domain::StageDomain,
     error::BinaryJoltVerifierError,
     proof::{ExecutionStream, Header},
+    stages::{link::keccak_port::link::LinkGeometry, reduce::cycles::family::TensorClaim},
     statement::CheckedInputs,
     transcript::SessionTranscript,
     whir::merkle::MerkleScratch,
@@ -88,8 +90,50 @@ fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Val
     #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
     let _phase = Span::enter(RowPhase::SumcheckGkr);
     let geometry = checked.keccak_link_geometry()?;
+    let (router, cycles, memory, integer) =
+        verify_stages::<S, T, D>(checked, body, common, &geometry, domain)?;
+    openings::verify_stream(checked, router, cycles, memory, integer, scratch, domain)
+}
+
+/// Every batch of `header`'s body over `domain`, through the last draw
+/// before the openings.
+#[cfg(any(test, feature = "test-utils"))]
+fn verify_stages_in<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
+    checked: &CheckedInputs<'_, S>,
+    header: &Header<'_>,
+    domain: &mut D,
+) -> Result<T, BinaryJoltVerifierError> {
+    let geometry = checked.keccak_link_geometry()?;
+    let body = header.execution_stream();
+    let (router, cycles, memory, integer) =
+        verify_stages::<S, T, D>(checked, body, None, &geometry, domain)?;
+    let stages = openings::finish_stages(checked, router, cycles, memory, integer, domain)?;
+    Ok(stages.into_transcript())
+}
+
+/// The batches of `body` over `domain` from the trace commitment through the
+/// memory stages; [`openings::finish_stages`] runs the rest.
+#[expect(
+    clippy::type_complexity,
+    reason = "the sessions and claims that reduce.cycles reads"
+)]
+fn verify_stages<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
+    checked: &'a CheckedInputs<'_, S>,
+    body: ExecutionStream<'_, 'wire>,
+    common: Option<&CheckedAdvisedExecution>,
+    geometry: &'a [LinkGeometry],
+    domain: &mut D,
+) -> Result<
+    (
+        RouterSession<'a, 'wire, T, S::VerifierState, D::Value>,
+        CycleSession<D::Value>,
+        Memory<D::Value>,
+        Option<Vec<TensorClaim>>,
+    ),
+    BinaryJoltVerifierError,
+> {
     let advice = body.advice;
-    let mut router = commitments::stream::read_body(checked, body, common, &geometry, domain)?;
+    let mut router = commitments::stream::read_body(checked, body, common, geometry, domain)?;
     record!(stage("router.cycles"));
     let cycles = router.read_cycles(checked, domain);
     record!(sync(&router.channel.transcript));
@@ -98,5 +142,5 @@ fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Val
     let result = memory::stream::verify(checked, advice, &mut router, &cycles, domain);
     record!(sync(&router.channel.transcript));
     let (memory, integer) = result?;
-    openings::verify_stream(checked, router, cycles, memory, integer, scratch, domain)
+    Ok((router, cycles, memory, integer))
 }

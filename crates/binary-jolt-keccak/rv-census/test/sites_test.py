@@ -96,7 +96,7 @@ class VerifierStageTest(unittest.TestCase):
             self.frame("verifier/commitments/stream.rs",
                        "let (outer, auxiliary, product) = outer_stream("),
             self.frame("verifier.rs",
-                       "let mut router = commitments::stream::read_body(checked, body, common, &geometry, domain)?;"),
+                       "let mut router = commitments::stream::read_body(checked, body, common, geometry, domain)?;"),
         ]
         self.assertEqual(ledger_sites.stage_for_frames(frames, self.boundaries), ("direct", "spartan.outer"))
 
@@ -113,7 +113,7 @@ class VerifierStageTest(unittest.TestCase):
     # keep: (b) bytecode round evidence previously counted toward memory.value
     def test_bytecode_rounds_inside_memory_bytecode(self):
         for source in ("let (output, spans, endpoints) = memory_bytecode::verify::verify(",
-                       "let prepared = memory_bytecode::verify::from_upstream("):
+                       "let points = memory_bytecode::verify::input_points(&batch);"):
             frame = self.frame("verifier/memory/stream.rs", source)
             with self.subTest(source=source):
                 self.assertEqual(ledger_sites.stage_for_frames([frame], self.boundaries),

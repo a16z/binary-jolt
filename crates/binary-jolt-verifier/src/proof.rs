@@ -447,15 +447,6 @@ macro_rules! native_geometry {
             shape = $shape, members = [ $({name: $member, relation: $relation, presence: $presence},)+ ]
         }
 
-        impl $batch<::jolt_field::F128> {
-            pub(crate) fn native_claims(
-                &self, inputs: &$input_claims<::jolt_field::F128>,
-                challenges: &$challenges<::jolt_field::F128>,
-            ) -> Result<Vec<::jolt_field::F128>, $crate::error::BinaryJoltVerifierError> {
-                use ::jolt_verifier::stages::relations::ConcreteSumcheck as _;
-                Ok(vec![$(self.$member.input_claim(&inputs.$member, &challenges.$member)?),+])
-            }
-        }
     };
 }
 pub(crate) use native_geometry;

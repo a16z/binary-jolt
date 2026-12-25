@@ -679,7 +679,7 @@ fn finish_and_replay(
         values: values.clone(),
     };
     let output = Output {
-        claims: expand(&values),
+        claims: expand(&values).into(),
         points: SpartanLaneBatchOutputPoints {
             spartan_outer: SpartanOuterOutputClaims {
                 az: point.clone(),

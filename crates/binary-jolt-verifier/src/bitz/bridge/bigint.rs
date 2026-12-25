@@ -432,7 +432,7 @@ impl RegisteredBigint {
     pub(crate) fn cycle_pairs<D: StageDomain>(
         &self,
         domain: &D,
-        pending: &PendingCycleClaim,
+        pending: &PendingCycleClaim<impl Sized>,
         (pushed, inc): (&[D::Value], Option<&D::Value>),
         native: &RouterCycleValues<D::Value>,
     ) -> Result<Pairs<D::Value>, VerifierError> {

@@ -2,6 +2,7 @@
 
 use super::ports::{ClassLinkValues, FlagLinkValues, IncOwner, PortLinkValues, PortLinks};
 use super::straddle::{LinkDraws, StraddleFamilyValues, StraddleValues};
+use super::verify::CycleClaims;
 use super::{
     RouterCyclesBatchChallenges, RouterCyclesBatchInputPoints, RouterCyclesBatchOutputClaims,
     RouterCyclesBatchOutputPoints, RouterCyclesBatchSumchecks,
@@ -15,7 +16,8 @@ use crate::bitz::bridge::gather::CYCLE_DEGREE;
 use crate::bitz::bridge::reads::ReadPlan;
 use crate::bitz::bridge::straddle::Straddles;
 use crate::claims::router_cycle::ports::LinkOutput;
-use crate::domain::{terminal, StageDomain, Sum};
+use crate::claims::router_short::RouterShortOutputClaims;
+use crate::domain::{affine, cell, terminal, StageDomain, Sum};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::ids::OpeningId;
 use crate::proof::{LinkPresence, RouterCycleValues};
@@ -27,7 +29,7 @@ use binary_jolt_arith::straddle::Family;
 use binary_jolt_arith::{Configuration, FamilyKind};
 use binary_jolt_transcript::event::Action;
 use jolt_field::{Zero, F128};
-use jolt_protocol_traits::claims::OutputClaims;
+use jolt_protocol_traits::claims::{MapCells, OutputClaims};
 use jolt_protocol_traits::expr::SymbolicSumcheck;
 use jolt_verifier::stages::relations::{ConcreteSumcheck, SumcheckOutputClaims};
 use jolt_verifier::VerifierError;
@@ -444,7 +446,7 @@ pub fn output_claims(
     batch: &RouterCyclesBatchSumchecks<F128>,
     sent: &[F128],
 ) -> Read<RouterCyclesBatchOutputClaims<F128>> {
-    claims(&openings(batch, sent)?)
+    claims(&openings(batch, sent)?).map(Into::into)
 }
 
 /// Every opening of `batch` from its sent native cells, in canonical member
@@ -525,13 +527,31 @@ macro_rules! cycle_members {
         }
 
         /// The typed output claims of every opening of the batch.
-        pub(crate) fn claims(
-            openings: &[(OpeningId, F128)],
-        ) -> Read<RouterCyclesBatchOutputClaims<F128>> {
-            let value = |id: &OpeningId| opening(openings, id);
-            Ok(RouterCyclesBatchOutputClaims {
-                $($member: OutputClaims::from_opening_values(value).map_err(error)?,)+
+        pub(crate) fn claims<V: Clone>(openings: &[(OpeningId, V)]) -> Read<CycleClaims<V>> {
+            let present = |id: &OpeningId| opening(openings, id).map(|_| F128::zero());
+            let mut value = |id: &OpeningId, _: &F128| opening(openings, id).ok_or_else(|| error(id));
+            let shape = RouterCyclesBatchOutputClaims::<F128> {
+                $($member: OutputClaims::from_opening_values(present).map_err(error)?,)+
+            };
+            Ok(CycleClaims {
+                $($member: shape.$member.try_map_cells(&mut value)?,)+
             })
+        }
+
+        /// The native members' input claims in member order over the domain.
+        pub(crate) fn native_inputs<D: StageDomain>(
+            batch: &RouterCyclesBatchSumchecks<F128>,
+            folds: &RouterShortOutputClaims<D::Value>,
+            challenges: &RouterCyclesBatchChallenges<F128>,
+            domain: &D,
+        ) -> Read<Vec<D::Value>> {
+            Ok(vec![$({
+                let (member, c) = (&batch.$member, &challenges.$member);
+                let expression = member.symbolic().input_expression();
+                affine(domain, &expression, |id| cell(folds, id), c, |id| {
+                    member.derive_input_term(id, c)
+                })?
+            },)+])
         }
 
         /// The native members' final claims in member order over the domain.

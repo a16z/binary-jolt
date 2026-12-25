@@ -119,7 +119,7 @@ impl PortLinks {
         Ok(members)
     }
 
-    /// Each link's terminal pairs over the domain, in [`Self::members`] order.
+    /// Each link's terminal pairs over the domain: flag families, then classes.
     pub fn pairs<D: StageDomain>(
         &self,
         domain: &D,

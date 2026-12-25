@@ -2,7 +2,7 @@
 
 use super::{AdviceError, AdviceRegion};
 use crate::bitz::proof::wire::{write_nonce, write_values, Reader, WireBound};
-use crate::domain::StageDomain;
+use crate::domain::{clear, StageDomain};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::points::{eq_index, PointsError};
 use crate::proof::stream::ProofChannel;
@@ -316,24 +316,26 @@ pub fn finish<T: FieldTranscript<F128>>(
 }
 
 /// Genesis supplies the single-instance input before the first compressed round.
-pub fn verify_stream<T: FieldTranscript<F128>, D: StageDomain<Value = F128>>(
+pub fn verify_stream<T: FieldTranscript<F128>, D: StageDomain>(
     region: &AdviceRegion,
     address: &[F128],
     bit: &[F128],
     channel: &mut ProofChannel<'_, T>,
     domain: &mut D,
-) -> Result<(F128, ColumnsClaim), BinaryJoltVerifierError> {
+) -> Result<(D::Value, ColumnsClaim<D::Value>), BinaryJoltVerifierError> {
     validate_points(region, address, bit).map_err(AdviceError::from)?;
     let [sent] = channel.stream.values()?;
     channel.transcript.append(&sent);
     domain.receive(&advice_evaluation_event().1);
     let evaluation = domain.private(sent)?;
     let schedule = DegreeSchedule::binary_uniform(usize::from(region.log_words()), DEGREE);
-    let (point, terminal) = channel.reduce_rounds_in(STAGE, &schedule, evaluation, domain)?;
+    let (point, terminal) =
+        channel.reduce_rounds_in(STAGE, &schedule, evaluation.clone(), domain)?;
     let mut sent = [F128::default(); SHEET_COLUMNS];
     channel.stream.values_into(&mut sent)?;
     domain.receive(&advice_columns_event().1);
-    let columns = domain.private_array(sent)?;
+    let columns = clear(domain.private_array(sent)?, STAGE)?;
+    let terminal = clear(terminal, STAGE)?;
     let claim = finish(
         region,
         address,
@@ -345,7 +347,7 @@ pub fn verify_stream<T: FieldTranscript<F128>, D: StageDomain<Value = F128>>(
         &mut channel.transcript,
     )
     .map_err(AdviceError::from)?;
-    Ok((evaluation, claim))
+    Ok((evaluation, clear(claim, STAGE)?))
 }
 
 pub fn verify<T: FieldTranscript<F128>>(

@@ -5,15 +5,15 @@ use super::{error, SlotsShape, GATHER_DEGREES, STAGE};
 use crate::{
     bitz::bridge::{claims::SourceGather, weights::WORD_BITS},
     commitment::BitsCommitmentScheme,
-    domain::{affine, StageDomain, Sum},
+    domain::{affine, cell, StageDomain, Sum},
     error::{BinaryJoltVerifierError, ProofDecodeError},
-    ids::{OpeningId, PolynomialId, RelationId, Router, VirtualPolynomial},
+    ids::{OpeningId, RelationId, VirtualPolynomial},
     proof::stream::{Channel, Source},
     stages::{
         engine::{self, Batch, Checked, Evidence, Instance, Mode, Wire},
         memory::read::ports::RamMemoryRead,
         router::slots::{
-            verify::{lane_inputs, output_point, slot_batch, Output},
+            verify::{lane_inputs, output_point, slot_batch, Output, OutputClaims},
             RouterShortChallenges, RouterShortLaneInputClaims, RouterShortOutputClaims,
             RouterSlotsBatchOutputClaims, RouterSlotsBatchOutputPoints, RouterSlotsBatchSumchecks,
         },
@@ -157,28 +157,15 @@ impl<D: StageDomain> Batch<D> for Slots<'_, D::Value> {
         domain: &mut D,
     ) -> Read<Vec<Sum<D::Value>>> {
         let (member, challenges) = (&self.batch.router_short, &self.challenges);
-        let fold = |id: &OpeningId| {
-            let OpeningId {
-                relation: RelationId::RouterShort,
-                polynomial: PolynomialId::Virtual(VirtualPolynomial::RouterFold(router)),
-            } = *id
-            else {
-                return None;
-            };
-            let value = match router {
-                Router::Variant => &values.variant,
-                Router::Shift => &values.shift,
-                Router::Memory => &values.memory,
-                Router::Compare => &values.compare,
-                Router::Branch => &values.branch,
-            };
-            Some(value.clone())
-        };
         let inputs = member.input_points();
         let expression = member.symbolic().output_expression();
-        let term = affine(domain, &expression, fold, challenges, |id| {
-            member.derive_output_term(id, &inputs, &points.router_short, challenges)
-        })?;
+        let term = affine(
+            domain,
+            &expression,
+            |id| cell(values, id),
+            challenges,
+            |id| member.derive_output_term(id, &inputs, &points.router_short, challenges),
+        )?;
         domain.record_scalar("claim.output", &term);
         Ok(vec![Sum::new(term)])
     }
@@ -257,17 +244,21 @@ fn finish<V: Clone>(
     Ok((x, checked.outputs, prefix))
 }
 
-/// The clear output, whose RAM target is the port exit's memory field.
-pub fn clear((x, claims, prefix): Verified<F128>) -> (Output, Option<PrefixContinuation>) {
-    let memory = prefix.as_ref().and_then(|p| p.port_exit.memory);
+/// The output, whose RAM target is the port exit's memory field.
+pub fn output<V: Clone>(
+    (x, claims, prefix): Verified<V>,
+    zero: V,
+) -> (Output<V>, Option<PrefixContinuation<V>>) {
+    let memory = prefix.as_ref().and_then(|p| p.port_exit.memory.clone());
     let output = Output {
         x,
-        claims: RouterSlotsBatchOutputClaims {
+        claims: OutputClaims {
             router_short: claims,
         },
         memory: memory.map(|target| RamMemoryRead {
+            fold: zero,
             target,
-            ..RamMemoryRead::default()
+            words: Vec::new(),
         }),
     };
     (output, prefix)
@@ -378,7 +369,7 @@ mod tests {
             };
             let instance = Instance::new(&slots).unwrap();
             let verified = engine::verify(instance, &mut channel, &mut ClearDomain).unwrap();
-            let (output, prefix) = clear(finish(verified, &shape, zero).unwrap());
+            let (output, prefix) = output(finish(verified, &shape, zero).unwrap(), zero);
             channel.stream.finish().unwrap();
             assert_eq!(channel.transcript.events(), prover.events());
             assert_eq!(output.x, point);

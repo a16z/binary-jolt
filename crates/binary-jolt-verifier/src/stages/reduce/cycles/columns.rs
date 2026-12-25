@@ -53,29 +53,29 @@ pub struct ColumnsProof {
 
 /// The continuation's trace claim at `q = q_column ++ q_sheet`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColumnsClaim {
+pub struct ColumnsClaim<V = F128> {
     /// `q_column`, eight in-sheet column coordinates, low first.
     pub column_point: Vec<F128>,
     /// `r_6 ++ q_sheet`, low first.
     pub row_point: Vec<F128>,
-    pub partials: [F128; PARTIALS],
-    columns: Vec<F128>,
+    pub partials: [V; PARTIALS],
+    pub(crate) columns: Vec<V>,
 }
 
-impl ColumnsClaim {
+impl<V: Clone> ColumnsClaim<V> {
     /// The claim at `column_point = q_column` and `row_point = r_6 ++ q_sheet`.
-    pub fn new(column_point: Vec<F128>, row_point: Vec<F128>, partials: [F128; PARTIALS]) -> Self {
+    pub fn new(column_point: Vec<F128>, row_point: Vec<F128>, partials: [V; PARTIALS]) -> Self {
         Self {
             column_point,
             row_point,
+            columns: partials.iter().chain(&partials).cloned().collect(),
             partials,
-            columns: partials.iter().chain(&partials).copied().collect(),
         }
     }
 
     /// The claim at the column phase's point `q = q_column ++ q_sheet` from the family
     /// endpoint `r_6`.
-    pub fn at(r_6: &[F128], q: &[F128], partials: [F128; PARTIALS]) -> Self {
+    pub fn at(r_6: &[F128], q: &[F128], partials: [V; PARTIALS]) -> Self {
         let (q_column, q_sheet) = q.split_at(q.len().min(LOG_SHEET_COLUMNS));
         Self::new(
             q_column.to_vec(),
@@ -84,6 +84,9 @@ impl ColumnsClaim {
         )
     }
 
+}
+
+impl ColumnsClaim {
     /// `column_point_high = q_column[7]`.
     pub fn column_point_high(&self) -> F128 {
         self.column_point.last().copied().unwrap_or_default()

@@ -3,6 +3,7 @@
 
 use crate::error::ProofDecodeError;
 use jolt_field::F128;
+use jolt_transcript::ClaimDomain;
 
 #[cfg(test)]
 mod tests;
@@ -70,12 +71,13 @@ impl PortExit {
         }
         Ok(())
     }
+}
 
+impl<V> PortExit<V> {
     /// The cycle join's input, `c_trace = c_gather + c_mem + Σ_P c_{Δ,P}`.
-    pub(crate) fn trace(&self, gather: F128) -> F128 {
-        self.memory
-            .into_iter()
-            .chain(self.deltas.iter().copied())
-            .fold(gather, |trace, part| trace + part)
+    pub(crate) fn trace<D: ClaimDomain<F128, Value = V>>(&self, domain: &D, gather: V) -> V {
+        (self.memory.iter())
+            .chain(&self.deltas)
+            .fold(gather, |trace, part| domain.add(&trace, part))
     }
 }

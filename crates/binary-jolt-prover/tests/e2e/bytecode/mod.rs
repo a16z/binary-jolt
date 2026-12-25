@@ -402,7 +402,8 @@ impl Fixture {
         let checked = checked(preprocessing, statement, &self.witness, final_pc);
         let prepared = verify6a::from_points(&checked, self.points.clone(), inputs.clone())?;
         let (mut transcript, _) = self.transcript();
-        let challenges = verify6a::draw_host_challenges(&checked, &prepared, &mut transcript)?;
+        let challenges =
+            verify6a::draw_host_challenges(&checked, &prepared.batch, &mut transcript)?;
         let claims = &address.output_claims.bytecode_read_address;
         let fields = [vec![claims.address_claim], claims.columns.clone()].concat();
         let rounds = &address.recorded.proof;

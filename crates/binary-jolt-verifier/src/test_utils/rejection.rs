@@ -484,7 +484,8 @@ pub fn rejection_name(error: &Error) -> String {
         | Error::PortTermLimit(_)
         | Error::FamilyExponentCount { .. }
         | Error::FamilyExponent { .. }
-        | Error::UnprovedFamily { .. } => Reason::Family,
+        | Error::UnprovedFamily { .. }
+        | Error::HiddenValue { .. } => Reason::Family,
         Error::NativeTranscript(_) | Error::Transcript(_) => Reason::Transcript,
         Error::ContinuationShape
         | Error::ContinuationStatement { .. }

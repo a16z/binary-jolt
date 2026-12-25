@@ -83,7 +83,7 @@ impl ValueInputClaims {
 /// The evaluator returns the canonical fold of the supplied words at the address and bit points.
 pub fn from_upstream<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
-    router_slots: &RouterSlotsBatchOutput,
+    router_slots: &RouterSlotsBatchOutput<impl Sized>,
     memory_read: &MemoryReadBatchOutput,
     memory_image: Option<&MemoryImageBatchOutput>,
     snapshots: &SnapshotEvaluations,
@@ -118,7 +118,7 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
 )]
 fn from_upstream_with_evaluators<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
-    router_slots: &RouterSlotsBatchOutput,
+    router_slots: &RouterSlotsBatchOutput<impl Sized>,
     memory_read: &MemoryReadBatchOutput<D::Value>,
     memory_image: Option<&MemoryImageBatchOutput<D::Value>>,
     snapshots: &SnapshotEvaluations<D::Value>,
@@ -238,7 +238,7 @@ fn from_upstream_with_evaluators<S: BitsCommitmentScheme, D: StageDomain>(
 
 fn prepared_inputs<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
-    router_slots: &RouterSlotsBatchOutput,
+    router_slots: &RouterSlotsBatchOutput<impl Sized>,
     memory_read: &MemoryReadBatchOutput<D::Value>,
     memory_image: Option<&MemoryImageBatchOutput<D::Value>>,
     snapshots: &SnapshotEvaluations<D::Value>,
@@ -285,7 +285,7 @@ pub fn verify_stream<
 >(
     checked: &CheckedInputs<'_, B>,
     channel: &mut Channel<'a, S, T>,
-    router_slots: &RouterSlotsBatchOutput,
+    router_slots: &RouterSlotsBatchOutput<D::Value>,
     memory_read: &MemoryReadBatchOutput<D::Value>,
     memory_image: Option<&MemoryImageBatchOutput<D::Value>>,
     snapshots: &SnapshotEvaluations<D::Value>,
