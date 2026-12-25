@@ -15,12 +15,13 @@ variables `u`, where `target(u) = ∏_h u_h (1 + u_h)` (`OneHotMirror.target`). 
 `OneHotMirror.batchedResidual` combines these identities over the cycles with the equality kernel,
 so all cycles of chunk `c` are one-hot exactly when it is the zero polynomial. It is multilinear in
 the cycle variables and has degree at most two in each digit variable. A one-bit chunk needs no
-test: its indicator vector `(1 + b, b)` is one-hot for every committed bit `b`. Rust tests
-exactly the other chunks.
+test: its indicator vector `(1 + b, b)` is one-hot for every committed bit `b`. Of the
+bytecode, RAM and `Pos` chunks, Rust tests exactly those wider than one bit.
 
 For the RAM chunks wider than one bit (`readRamChunks`), after `router.cycles` draws the cycle
 point `r₃`, the claim is that the residual with its cycle variables set to `r₃` is the zero
-polynomial in the digit variables (`RamMirrorRestricted`). The claim is an identity, not a sum, so it needs no Sum-check of its own: the address rounds of
+polynomial in the digit variables (`RamMirrorRestricted`). The claim is an identity, not a sum,
+so it needs no Sum-check of its own: the address rounds of
 `memory.read` draw a fresh challenge for every address coordinate, and the digits of RAM chunk `c`
 are the address coordinates from `o_c` on, where `o_c` is the offset of `c` in `a_ram`: the total
 width of the RAM chunks before `c` (bytecode chunks do not count). Renamed along those rounds, the
@@ -34,6 +35,11 @@ Rust tests the identity in `reduce.cycles`: its member `ChunkMirror` sums
 each tested chunk, against `∑_c μ_c ∏_h a_{c,h} (1 + a_{c,h})`. Its claim for chunk `c` is the
 pending claim. Here the stage `reduce.cycles` consumes it as the field `mirror` of
 `CycleInputClaims` (`Stages/Cycles/Reduce.lean`).
+
+This file covers the RAM and bytecode chunks only. Rust also tests the `Pos` chunks wider than
+one bit, at slots of the slot point `x` that `router.slots` draws (`ChunkMirror::new_shared`,
+lines 74-76). No modelled stage leaves their identities, because `router.slots` is not modelled:
+that is a known gap (`Stages/Cycles/Reduce.lean`).
 
 The same argument holds for any chunk whose digits a batch binds in distinct rounds: the
 generic `chunkMirrorPoly` takes the chunk and an injective map from its digits to the rounds,
@@ -93,8 +99,9 @@ consumes through `bytecodeMirror_iff_pending` (`Memory/BytecodeCycles.lean`).
   `ChunkMirror::new_shared` (lines 50-95) slices the point of bytecode chunk `c` from `a_bc`
   (lines 69-70) and that of RAM chunk `c` from `a_ram` (lines 71-73) at the chunk's offset, and
   `ChunkMirror::mirror_input` (lines 110-127) is the right-hand side.
-* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` (lines 83-90):
-  `reduce.cycles` reads `a_ram` from `memory.read`.
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+  (lines 173-190), through `from_upstream_in` (from line 194), which reads `a_ram` from
+  `memory.read` at lines 224 and 231.
 -/
 
 noncomputable section
@@ -226,7 +233,8 @@ variable {N : ℕ} (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted
   (c : Fin (Layout.constraintChunks admitted.widths).length)
   {round : Fin ((Layout.constraintChunks admitted.widths)[c]).2 → Fin N}
 
-/-- Renaming along an injective map keeps the mirror polynomial nonzero. -/
+/-- For an injective map, the mirror polynomial is zero exactly when the residual with its cycle
+variables set to `r₃` is: renaming along an injective map keeps a nonzero polynomial nonzero. -/
 theorem chunkMirrorPoly_eq_zero_iff (inj : Function.Injective round) :
     chunkMirrorPoly admitted r₃ bits c round = 0 ↔
       bind₁ (Sum.elim (C ∘ r₃) X)

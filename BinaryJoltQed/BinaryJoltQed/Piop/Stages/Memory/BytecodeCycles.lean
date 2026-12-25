@@ -9,9 +9,10 @@ verifier passes `z_bc`, `a_bc`, the folds `h_e` and the cycle points to `reduce.
 input claim `CycleInputClaims.address` states `z_bc = ∑_q eq(a_bc, q) ∑_j w(j) BcRa(q, j)` with
 the cycle weight `w(j) = ∑_e h_e E_e(j)` (`bytecodeWeight`). This file proves that the first
 gives the second when the cycle record carries the output of `memory.bytecode`
-(`BytecodeFeeds`) and the committed bit table is `Bits₀`, and that the mirror identities of the
-tested bytecode chunks are the mirror claim `BytecodeMirrorPending` at `r₃` and `a_bc`. It covers
-the RV64I public program only. No block composes `memory.bytecode` with `reduce.cycles` yet, so
+(`BytecodeFeeds`) and `Bits₀`, sheet 0 of the trace (`tableBits`), is the committed bit table
+`bits` read as field elements, and that the mirror identities of the tested bytecode chunks are
+the mirror claim `BytecodeMirrorPending` at `r₃` and `a_bc`. It covers the RV64I public program
+only. No block composes `memory.bytecode` with `reduce.cycles` yet, so
 no theorem discharges `BytecodeFeeds`: that is a known gap.
 
 ## Main definitions
@@ -78,9 +79,10 @@ private theorem group_sum {M : Type} [AddCommMonoid M] (g : BytecodeGroup → M)
 variable (view : TableView admitted O) (shape : CycleBatchShape admitted)
 
 /-- **The true address claim of `memory.bytecode` is the address claim of `CycleInputClaims`**
-(RV64I public program): when the cycle record carries the output `y` and the committed bit table
-is `Bits₀`, `z_bc = ∑_e h_e R̃_e(a_bc)` is `∑_q eq(a_bc, q) ∑_j w(j) BcRa(q, j)`, since
-`R_e[q] = ∑_j E_e(j) BcRa(q, j)` and `w(j) = ∑_e h_e E_e(j)`. -/
+(RV64I public program): when the cycle record carries the output `y` and `Bits₀` is the committed
+bit table `bits` read as field elements, `z_bc = ∑_e h_e R̃_e(a_bc)` is
+`∑_q eq(a_bc, q) ∑_j w(j) BcRa(q, j)`, since `R_e[q] = ∑_j E_e(j) BcRa(q, j)` and
+`w(j) = ∑_e h_e E_e(j)`. -/
 theorem addressClaim_of_bytecodePost (x : CycleInput view shape) (d : O.Data)
     (bits : BitTable admitted) (hbits : tableBits view d = fieldTable bits)
     (y : BytecodeOutput admitted) (feeds : BytecodeFeeds y x.base) (post : BytecodePost y bits) :
