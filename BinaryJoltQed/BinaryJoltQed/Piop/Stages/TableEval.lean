@@ -29,7 +29,10 @@ three parts as `threePartValue`. On the cube of `m + n` variables the two-part t
 * `eval_MLE_onePart`, `eval_MLE_twoPart`, `sum_onePart`, `sum_twoPart`: one- and two-part tables
   on the cube, read at a point and summed.
 * `mleAt_const`, `mleAt_eq`, `mleAt_add`, `mleAt_const_mul`, `mleAt_mleAt`,
-  `twoPartValue_const_left`, `twoPartValue_mleAt`: rules for reading tables at points.
+  `twoPartValue_const_left`, `twoPartValue_mleAt`, `mleAt_sum`, `mleAt_mul_const`, `mleAt_bits`:
+  rules for reading tables at points.
+* `mleAt_lt`, `mleAt_before`: the comparison tables read at a point.
+* `cubeSum_add`: the sum over the cube is additive.
 * `prob_mle_zero`, `prob_dot_eq`, `prob_affine_zero`: a nonzero table vanishes at a uniform point
   with probability at most `n / |F|`, and a uniform combination hides a difference, or a nonzero
   affine function vanishes, with probability at most `1 / |F|`.
@@ -193,6 +196,43 @@ theorem twoPartValue_mleAt (x : Fin m → F128) (p : Fin l → F128) (y : Fin n 
   refine Finset.sum_congr rfl fun _ _ => ?_
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
+
+/-- Reading at a point commutes with a sum of tables. -/
+theorem mleAt_sum {ι : Type} [Fintype ι] (x : Fin n → F128) (f : ι → Fin (2 ^ n) → F128) :
+    mleAt x (fun k => ∑ i, f i k) = ∑ i, mleAt x (f i) := by
+  simp only [mleAt, Finset.mul_sum]
+  exact Finset.sum_comm
+
+/-- Reading at a point commutes with a constant factor on the right. -/
+theorem mleAt_mul_const (x : Fin n → F128) (f : Fin (2 ^ n) → F128) (c : F128) :
+    mleAt x (fun i => f i * c) = mleAt x f * c := by
+  simp only [mleAt, Finset.sum_mul, mul_assoc]
+
+/-- A table read at a Boolean point is its entry there. -/
+theorem mleAt_bits (j : Fin (2 ^ n)) (f : Fin (2 ^ n) → F128) : mleAt (bits j) f = f j := by
+  simp only [mleAt, eq_bits, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ,
+    ite_true]
+
+/-- `lt(x, y)` is the two-part reading at `(x, y)` of the indicator of `a < b`. -/
+private theorem lt_eq_twoPartValue (x y : Fin n → F128) :
+    lt x y = twoPartValue x y fun a b => if a < b then 1 else 0 := by
+  refine (lt_eq_MLE x y).trans ((eval_MLE_twoPart
+    (fun a b : Fin (2 ^ n) => if a < b then (1 : F128) else 0) (Fin.append x y)).trans ?_)
+  simp only [Fin.append_left, Fin.append_right]
+
+/-- **The comparison table `lt(·, r)` reads as `lt(x, r)` at `x`.** -/
+theorem mleAt_lt (x r : Fin n → F128) : mleAt x (fun j => lt (bits j) r) = lt x r := by
+  simp only [lt_eq_twoPartValue, ← mleAt_mleAt, mleAt_bits]
+
+/-- **The indicator of the cycles after `a` reads as `lt(a, x)` at `x`.** -/
+theorem mleAt_before (a : Fin (2 ^ n)) (x : Fin n → F128) :
+    mleAt x (fun j => if a < j then 1 else 0) = lt (bits a) x := by
+  simp only [lt_eq_twoPartValue, ← mleAt_mleAt, mleAt_bits]
+
+/-- The sum over the cube is additive. -/
+theorem cubeSum_add (f g : MvPolynomial (Fin n) F128) :
+    Hosted.cubeSum (f + g) = Hosted.cubeSum f + Hosted.cubeSum g := by
+  simp only [Hosted.cubeSum, map_add, Finset.sum_add_distrib]
 
 end Parts
 
