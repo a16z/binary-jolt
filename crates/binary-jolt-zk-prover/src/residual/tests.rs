@@ -3,10 +3,14 @@ use crate::seed::{Seed, Streams};
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
 use binary_jolt_verifier::domain::StageDomain;
 use binary_jolt_verifier::grinding::GrindBits;
-use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
+use binary_jolt_verifier::transcript::{
+    absorb, recorded_fixture, PaddedBytes, RecordedTranscript, SessionTranscript,
+};
 use binary_jolt_zk_common::rows::{Counter, Event, RowError};
-use binary_jolt_zk_common::{Encoding, EventId, Message, Role, Sends, F128};
-use binary_jolt_zk_verifier::residual::{draw, outside_boolean, verify, Grinds, Site};
+use binary_jolt_zk_common::{domain, Encoding, EventId, Message, Role, Sends, F128};
+use binary_jolt_zk_verifier::residual::{
+    draw, outside_boolean, round_challenge, verify, Grinds, Site,
+};
 use binary_jolt_zk_verifier::rows::Recorded;
 use binary_jolt_zk_verifier::{
     Counting, Equation, Opening, Recording, ResidualError, ResidualProof,
@@ -21,8 +25,9 @@ fn transcript() -> RecordedTranscript {
     recorded_fixture(b"residual")
 }
 
-/// `x + y = c`, the chain `x·y·z` and the row `x·y·z + a·b = t`.
-fn system<D: StageDomain>(domain: &mut D, sends: [F128; 6], c: F128) -> Result<(), D::Error> {
+/// Six lanes: `x + y = c`, the chain `x·y·z` and the row `x·y·z + a·b = t`.
+/// Three lanes: the one row `x·y = t`, with no slot and no affine row.
+fn system<D: StageDomain>(domain: &mut D, sends: &[F128], c: F128) -> Result<(), D::Error> {
     let mut values = Vec::new();
     for (occurrence, lanes) in sends.chunks(3).enumerate() {
         domain.receive(&EventId {
@@ -37,23 +42,33 @@ fn system<D: StageDomain>(domain: &mut D, sends: [F128; 6], c: F128) -> Result<(
             values.push(domain.private(lane).unwrap());
         }
     }
+    if let Ok([x, y, t]) = <[_; 3]>::try_from(values.clone()) {
+        return domain.products_into((x, y), vec![], t);
+    }
     let [x, y, z, a, b, t] = <[_; 6]>::try_from(values).ok().unwrap();
     domain.check_zero(domain.add(&domain.add(&x, &y), &domain.constant(c)))?;
     let h = domain.product(x, y)?;
     domain.products_into((h, z), vec![(a, b)], t)
 }
 
-/// The recorded system, its send and slot pads, and its residual cells.
-fn setup() -> (Recorded, Vec<F128>, Vec<F128>) {
+/// The recorded system of `lanes` lanes, its send and slot pads, and its
+/// residual cells.
+fn setup(lanes: usize) -> (Recorded, Vec<F128>, Vec<F128>) {
     let mut counting = Counting::default();
-    system(&mut counting, [f(0); 6], f(0)).unwrap();
+    system(&mut counting, &vec![f(0); lanes], f(0)).unwrap();
     let plan = counting.finish().unwrap();
     let [x, y, z, a, b] = [3, 5, 7, 11, 13].map(f);
-    let clear = [x, y, z, a, b, x * y * z + a * b];
-    let pads: Vec<F128> = (17..24).map(f).collect();
-    let sends = std::array::from_fn(|lane| clear[lane] + pads[lane]);
+    let clear = match lanes {
+        3 => vec![x, y, x * y],
+        _ => vec![x, y, z, a, b, x * y * z + a * b],
+    };
+    let pads: Vec<F128> = (17..)
+        .take(plan.layout().unwrap().num_pads)
+        .map(f)
+        .collect();
+    let sends: Vec<F128> = clear.iter().zip(&pads).map(|(c, p)| *c + *p).collect();
     let mut recording = Recording::new(&plan).unwrap();
-    system(&mut recording, sends, x + y).unwrap();
+    system(&mut recording, &sends, x + y).unwrap();
     let recorded = recording.finish().unwrap();
     let streams = Streams::new(Seed::new([7; 32]), DescriptorDigest([0; 32]));
     let cells = cells(&plan, &streams.session(Role::Single, 0).unwrap()).unwrap();
@@ -86,7 +101,7 @@ fn false_at(opening: &Opening, private: &[F128]) -> Vec<Equation> {
 // both transcripts in one state, also when the sink changes what it sends.
 #[test]
 fn honest_residual_opens() {
-    let (recorded, pads, cells) = setup();
+    let (recorded, pads, cells) = setup(6);
     let event = |stage: &str, message, occurrence, width| Event {
         stage: stage.into(),
         message,
@@ -140,7 +155,7 @@ fn honest_residual_opens() {
 // before it binds anything.
 #[test]
 fn tampered_residual_fails() {
-    let (recorded, pads, cells) = setup();
+    let (recorded, pads, cells) = setup(6);
     let proof = prove(
         &recorded,
         &pads,
@@ -209,6 +224,94 @@ fn tampered_residual_fails() {
         recorded: 2,
     };
     assert!(matches!(slots, Err(ResidualError::Rows(error)) if error == count));
+}
+
+/// Absorbs `P(D(x))` from the primitives.
+fn label<T: SessionTranscript>(transcript: &mut T, suffix: &str) {
+    absorb(transcript, &PaddedBytes::new(&domain(suffix), 64).unwrap());
+}
+
+/// Absorbs `New(stage-send, V)` from the primitives.
+fn send<T: SessionTranscript>(transcript: &mut T, values: &[F128]) {
+    if !values.is_empty() {
+        transcript.append(&1u64);
+        label(transcript, "stage-send");
+    }
+    for value in values {
+        transcript.append(&2u64);
+        transcript.append(value);
+    }
+}
+
+/// Checks a public grind at `bits` with `nonce`.
+fn grind<T: SessionTranscript>(transcript: &mut T, bits: u32, nonce: Option<u64>) {
+    transcript.check_public_grind(bits, nonce).unwrap();
+}
+
+// keep: (d) the residual transcript follows the event list of the spec,
+// written out here, at mixed difficulties, also with no slot and one row,
+// where `τ` is priced but absent; wrong nonce and pad counts fail before any
+// transcript effect.
+#[test]
+fn transcript_follows_the_event_list() {
+    let grinds = Grinds {
+        rho: GrindBits::new(3),
+        tau: GrindBits::new(2),
+        epsilon: None,
+        round: GrindBits::new(1),
+    };
+    for (lanes, tau) in [(6, 1), (3, 0)] {
+        let (recorded, pads, cells) = setup(lanes);
+        let mut prover = transcript();
+        let mut tape = Tape::default();
+        let proof = prove(&recorded, &pads, &cells, &grinds, &mut prover, &mut tape).unwrap();
+        let mut replay = transcript();
+        let mut nonces = proof.nonces.iter().copied();
+        label(&mut replay, "intermediates");
+        send(&mut replay, &proof.intermediates);
+        grind(&mut replay, 3, nonces.next());
+        let _ = draw(&mut replay).unwrap();
+        if tau > 0 {
+            grind(&mut replay, 2, nonces.next());
+        }
+        for _ in 0..tau {
+            let _ = draw(&mut replay).unwrap();
+        }
+        label(&mut replay, "binary-residual");
+        send(&mut replay, &[proof.mask_sum]);
+        let _ = draw(&mut replay).unwrap();
+        for (round, message) in proof.rounds.iter().enumerate() {
+            send(&mut replay, message);
+            grind(&mut replay, 1, nonces.next());
+            let _ = round_challenge(&mut replay, round).unwrap();
+        }
+        send(&mut replay, &proof.endpoint);
+        assert_eq!(nonces.next(), None);
+        let mut verifier = transcript();
+        let opening = verify(&recorded, &proof, &grinds, &mut verifier).unwrap();
+        assert_eq!(
+            false_at(&opening, &[pads.clone(), cells.clone()].concat()),
+            []
+        );
+        assert_eq!([prover.events(), verifier.events()], [replay.events(); 2]);
+
+        let fresh = draw(&mut transcript()).unwrap();
+        let expected = proof.nonces.len();
+        for got in [expected - 1, expected + 1] {
+            let mut wrong = proof.clone();
+            wrong.nonces.resize(got, 0);
+            let mut untouched = transcript();
+            let result = verify(&recorded, &wrong, &grinds, &mut untouched);
+            assert!(
+                matches!(result, Err(ResidualError::Nonces { expected: e, got: g }) if (e, g) == (expected, got))
+            );
+            assert_eq!(draw(&mut untouched).unwrap(), fresh);
+        }
+        let mut untouched = transcript();
+        let short = &pads[1..];
+        assert!(prove(&recorded, short, &cells, &grinds, &mut untouched, &mut tape).is_err());
+        assert_eq!(draw(&mut untouched).unwrap(), fresh);
+    }
 }
 
 // keep: (c) a covered coordinate skips both zero and one, and the sampler

@@ -55,11 +55,13 @@ mod tests {
         assert_eq!(tag("seed"), expected);
     }
 
-    // keep: (d) the formats spec's probe of the S2 binary residual endpoint.
+    // keep: (d) the formats spec's probe of the S2 binary residual endpoint,
+    // with an empty send before it that absorbs nothing.
     #[test]
     #[expect(clippy::unwrap_used, reason = "a panic is how a test fails")]
     fn endpoint_send_matches_the_fixture() {
         let mut tape = recorded_fixture(b"residual");
+        absorb_send(&mut tape, &[]);
         absorb_send(&mut tape, &[1, 2, 3].map(F128::from_raw));
         let frame: [u8; 120] = tape.absorbed().concat().try_into().unwrap();
         let id: [u8; 32] = std::array::from_fn(|i| i as u8);
