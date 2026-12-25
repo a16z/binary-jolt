@@ -109,21 +109,30 @@ theorem completeAt_rv64iTail (agrees : TableAgrees view bitsOf) {x : TailInput v
   have holds : BytecodeInputHolds (bytecodeInputOf x y z) (bitsOf d) := by
     intro t
     cases t
-    case rs1Ra => exact rs1.trans (termTrueValue_rs1Ra _ _ _ _).symm
-    case rs2Ra => exact rs2.trans (termTrueValue_rs2Ra _ _ _ _).symm
-    case rdWaRead => exact rd.trans (termTrueValue_rdWaRead _ _ _ _).symm
+    case rs1Ra => exact rs1.trans (termTrueValue_rs1Ra (bytecodeInputOf x y z) (bitsOf d)
+      y.openings.p y.openings.γp).symm
+    case rs2Ra => exact rs2.trans (termTrueValue_rs2Ra (bytecodeInputOf x y z) (bitsOf d)
+      y.openings.p y.openings.γp).symm
+    case rdWaRead => exact rd.trans (termTrueValue_rdWaRead (bytecodeInputOf x y z) (bitsOf d)
+      y.openings.p y.openings.γp).symm
     case rdWaWrite =>
-      exact (congrArg ValueValues.rdWa hz).trans (termTrueValue_rdWaWrite _ _ _).symm
-    case store => exact (congrArg ValueValues.store hz).trans (termTrueValue_store _ _ _).symm
-    all_goals exact pre.bytecode y z _ (by decide) (by decide)
+      exact (congrArg ValueValues.rdWa hz).trans
+        (termTrueValue_rdWaWrite (bytecodeInputOf x y z) (bitsOf d) (slice x.x 0 6)).symm
+    case store =>
+      exact (congrArg ValueValues.store hz).trans
+        (termTrueValue_store (bytecodeInputOf x y z) (bitsOf d) (slice x.x 0 6)).symm
+    all_goals exact pre.bytecode y z _ nofun nofun
   refine (memoryBytecodeStage_cert admitted bitsOf).bindCompleteKeeps
     (memoryBytecodeStage_keeps admitted bitsOf) ⟨holds, pre.bytecodeMirror⟩
     fun b post₃ keep₃ => ?_
-  obtain ⟨address, pending⟩ := post₃
-  rw [show b.input = bytecodeInputOf x y z from keep₃] at pending
+  have pending : BytecodeMirrorPending admitted x.r₃ b.aBc (bitsOf d) := by
+    have h : BytecodeMirrorPending admitted b.input.r₃ b.aBc (bitsOf d) := post₃.2
+    rw [show b.input = bytecodeInputOf x y z from keep₃] at h
+    exact h
+  have hr₃ : y.r₃ = x.r₃ := congrArg Prod.snd keep₁
+  rw [hr₃] at ramPending
   have cycles := (cycleInputClaims_iff (agrees d) keep₃).mpr
-    ⟨pre.cycles y z b, address, pending, ramRa,
-      (congrArg Prod.snd keep₁) ▸ ramPending, congrArg ValueValues.ramRa hz,
+    ⟨pre.cycles y z b, post₃.1, pending, ramRa, ramPending, congrArg ValueValues.ramRa hz,
       congrArg ValueValues.inc hz⟩
   refine (cycleReductionStage_cert view shape).bindComplete cycles fun c post₄ => ?_
   refine (columnOpeningStage_cert view shape oracle).bindComplete
@@ -180,8 +189,10 @@ theorem soundAt_rv64iTail (agrees : TableAgrees view bitsOf) (wiring : TailWirin
     have pending := parts.bytecodeMirror
     rw [← show (bytecodeInputOf x y z).r₃ = x.r₃ from rfl, ← show b.input = bytecodeInputOf x y z
       from keep₃] at pending
-    exact ⟨⟨parts.address, pending⟩, ⟨parts.ramRaRead,
-      (congrArg Prod.snd keep₁).symm ▸ parts.ramMirror⟩, ⟨parts.ramRaVal, parts.inc⟩,
+    have ramMirror : RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d) := by
+      rw [show y.r₃ = x.r₃ from congrArg Prod.snd keep₁]
+      exact parts.ramMirror
+    exact ⟨⟨parts.address, pending⟩, ⟨parts.ramRaRead, ramMirror⟩, ⟨parts.ramRaVal, parts.inc⟩,
       fun _ _ _ => routerCycleClaims_transport wiring parts.router⟩
   refine (columnOpeningStage_cert view shape oracle).bindScope (frame := True)
     (fun h => ⟨(columnOpeningStage_pre view shape oracle c d).mp h.1, trivial⟩) fun u => ?_
