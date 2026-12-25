@@ -2279,6 +2279,7 @@ import BinaryJoltQed.Piop.Stages.Batch
 import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.BatchSide
 import BinaryJoltQed.Piop.Stages.Cycles.Defs
+import BinaryJoltQed.Piop.Stages.Cycles.Mirror
 import BinaryJoltQed.Piop.Stages.Cycles.Reduce
 import BinaryJoltQed.Piop.Stages.Cycles.ReduceCert
 import BinaryJoltQed.Piop.Stages.Cycles.Tables

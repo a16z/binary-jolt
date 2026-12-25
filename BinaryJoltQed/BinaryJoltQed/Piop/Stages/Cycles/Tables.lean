@@ -15,16 +15,21 @@ the two readings, one cycle row at a time:
 * the successor weight read at a point is `next` there (`mleAt_next`);
 * the product of the chunk reads of the bytecode chunks at their digit points is `BcRa` read at
   `a_bc`, and likewise for the RAM chunks and `RamRa` at `a_ram` (`bytecode_chunks_prod`,
-  `ram_chunks_prod`): an address is the concatenation of its chunk digits;
+  `ram_chunks_prod`): an address is the concatenation of its chunk digits, and the digit point
+  of a RAM chunk is its slice of `a_ram` (`digitPoint_ramChunk`);
 * the column combination of the bits reduction on one row is the `δ`-combination of the
   column tables `VariantBits`, `Pos₀`, `Pos₁`, `ShouldBranch` and `Inc` on that row, with the
-  digit-zero corrections of the position tables (`columnWeight_row`).
+  digit-zero corrections of the position tables (`columnWeight_row`);
+* the mirror identity of a chunk holds exactly when its batched one-hot mirror residual vanishes
+  at the point of the identity, since in characteristic two the residual there is the left side
+  minus the right side (`mirrorIdentity_iff_eval_residual`).
 
 ## Main statements
 
 * `mleAt_next`, `mleAt_chunkValueAt`, `mleAt_flippedChunkValueAt`, `mleAt_columns`: reads at a
   cycle point.
 * `toArray_eq_ofFn_pointOf`: a point vector is the array of its coordinates.
+* `digitPoint_ramChunk`: the digit point of a RAM chunk is its slice of `a_ram`.
 * `bytecode_chunks_prod`, `ram_chunks_prod`: the address tables as chunk products.
 * `eqAt_zero`, `columnWeight_row`, `sum_eq_mul_mleAt_eq_tableAt`: the bits combination as the
   column tables.
@@ -204,6 +209,46 @@ private theorem digit_factor (i : CycleRecord admitted) (B : Fin T → Fin 256 �
         ((layoutDigitPoints i).getD c.val []) := by
   rw [← points_layout]
   rfl
+
+/-- Digit `h` of slice `i` of consecutive slices from offset `o` is coordinate
+`o + ∑_{i' < i} w_{i'} + h` of the point. -/
+private theorem getD_chunkPoints {n : ℕ} (u : Fin n → F128) :
+    ∀ (ws : List ℕ) (o i h : ℕ), i < ws.length → h < ws.getD i 0 →
+      ((EvalContext.chunkPoints u ws o).getD i []).getD h 0 =
+        EvalContext.coord u (o + (ws.take i).sum + h)
+  | [], _, _, _, hi, _ => absurd hi (Nat.not_lt_zero _)
+  | w :: ws, o, 0, h, _, hh => by
+    simp only [List.getD_cons_zero] at hh
+    simp [EvalContext.chunkPoints, List.getD_eq_getElem?_getD, hh]
+  | w :: ws, o, i + 1, h, hi, hh => by
+    simp only [EvalContext.chunkPoints, List.getD_cons_succ, List.take_succ_cons, List.sum_cons]
+    rw [getD_chunkPoints u ws (o + w) i h (Nat.lt_of_succ_lt_succ hi) hh]
+    congr 1
+    omega
+
+/-- **The digit point of RAM chunk `i` is its slice of `a_ram`**: digit `h` is coordinate
+`∑_{i' < i} k_{i'} + h` of `a_ram`, where `k_{i'}` are the RAM chunk widths, zero past the end
+of `a_ram`. `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`
+(`new_shared`, lines 71-73) -/
+theorem digitPoint_ramChunk (record : CycleRecord admitted) (i : Fin admitted.widths.ram.length)
+    (h : Fin (digitWidth admitted.widths (ramChunk admitted.widths i))) :
+    digitPoint record (ramChunk admitted.widths i) h =
+      EvalContext.coord (pointOf record.aRam) ((admitted.widths.ram.take i.val).sum + h.val) := by
+  have width : digitWidth admitted.widths (ramChunk admitted.widths i) =
+      admitted.widths.ram[i.val] := by
+    have chunk := Verifier.Stages.Reduce.getElem_constraintChunks_ram admitted.widths i.isLt
+    rw [Exec.chunkWidth_ramChunk] at chunk
+    exact congrArg Prod.snd chunk
+  have bytecode := length_chunkPoints (pointOf record.aBc) admitted.widths.bytecode 0
+  have ram := length_chunkPoints (pointOf record.aRam) admitted.widths.ram 0
+  have hh : h.val < admitted.widths.ram.getD i.val 0 := by
+    rw [List.getD_eq_getElem _ _ i.isLt]
+    exact width ▸ h.isLt
+  have index : (ramChunk admitted.widths i).val = admitted.widths.bytecode.length + i.val := rfl
+  rw [digitPoint, points_layout, layoutDigitPoints, index,
+    List.getD_append _ _ _ _ (by simp only [List.length_append, bytecode, ram]; omega),
+    List.getD_append_right _ _ _ _ (by omega), bytecode, Nat.add_sub_cancel_left,
+    getD_chunkPoints _ _ _ _ _ i.isLt hh, Nat.zero_add]
 
 variable (i : CycleRecord admitted) (B : Fin T → Fin 256 → F128) (j : Fin T)
 

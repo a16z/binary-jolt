@@ -24,16 +24,12 @@ after the draw with probability at most `1 / |F|` (`prob_forall_affine_zero`).
 
 **The batch.** Each member's polynomial has degree at most `D` in each cycle variable; at the true
 column values `C = Trace(r₆, ·)` each member's term is its polynomial at `r₆`, the family's only
-when the table does not grow, since the trace columns are then all the committed columns; and the deferred family's weighted value is `β_F` times its value at `r₆`, which
-the endpoint claim states.
-
-**The mirror identities.** `mirrorSum_eq_iff` reads the mirror identity of each chunk of the
-mirror set, a field of `CycleInputClaims`, as the vanishing of the chunk's batched one-hot mirror
-residual at `(r₃, u_c)`, the form in which `memory.read` states its claim `RamMirrorPending`.
+when the table does not grow, since the trace columns are then all the committed columns; and
+the deferred family's weighted value is `β_F` times its value at `r₆`, which the endpoint claim
+states.
 
 ## Main statements
 
-* `mirrorSum_eq_iff`: a mirror identity is the vanishing of the chunk's mirror residual.
 * `cubeSum_bytecode`, `cubeSum_ram`, `cubeSum_bits`, `cubeSum_mirror`, `cubeSum_family`: the sums
   of the members' polynomials over the cycles.
 * `cycleDraw_cert`, `cycleBatch_memberFacts`: the draw is certified, and the members satisfy the
@@ -53,23 +49,6 @@ open scoped ENNReal
 
 variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
   (shape : CycleBatchShape admitted)
-
-/-! ## The mirror identities -/
-
-/-- **The `k`-th mirror identity of `CycleInputClaims` is the vanishing of the mirror residual**:
-`mirrorSum = ∏_p u_{c,p} (1 + u_{c,p})` holds for the `k`-th chunk `c` of the mirror set exactly
-when the batched one-hot mirror residual of `c` on `Bits₀` vanishes at `(r₃, u_c)`
-(`mirrorIdentity_iff_eval_residual`).
-`crates/binary-jolt-verifier/src/claims/chunk_mirror.rs::ChunkMirrorSymbolic` (lines 69-71) -/
-theorem mirrorSum_eq_iff (x : CycleInput view shape) (d : O.Data)
-    (k : Fin shape.mirror.chunks.card) :
-    (mirrorSum view shape x d k = ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
-        (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) ↔
-      MvPolynomial.eval
-        (Sum.elim (pointOf x.base.r₃) (digitPoint x.base (mirrorIndex shape.mirror k)))
-        (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (tableBits view d)
-          (mirrorIndex shape.mirror k))) = 0 :=
-  mirrorIdentity_iff_eval_residual admitted.widths (tableBits view d) _ _ _
 
 /-! ## Sums over the cycles -/
 

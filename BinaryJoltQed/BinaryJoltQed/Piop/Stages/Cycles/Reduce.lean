@@ -39,12 +39,12 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   vanishes at `(r₃, u_c)` (`mirrorSum_eq_iff`). For a RAM chunk `u_c` is a slice of `a_ram`, and
   the identity is equivalent to the claim `RamMirrorPending` that `memory.read` leaves
   (`Memory/Mirror.lean`): its address rounds reduce the residual in the chunk's digit variables to
-  this point. No theorem yet states that equivalence. It needs three facts that are not yet
-  proved: `u_c` is the chunk's slice `ramAddressSlice` of `a_ram`, `Bits₀` is the committed bit
-  table read as field elements (`fieldTable`), and, when the mirror set holds more RAM chunks
-  than `readRamChunks`, the identities of those one-bit chunks hold. For a bytecode chunk `u_c` is
-  a slice of `a_bc`, drawn by the address rounds of `memory.bytecode`, and for a `Pos` chunk it is
-  a position slot of `x_s`, drawn by `router.slots`. No stage of `Piop/Stages/` models those two stages yet, so no modelled stage
+  this point. `ramMirror_iff_pending` (`Cycles/Mirror.lean`) proves the equivalence for the RAM
+  chunks of `readRamChunks`, when `Bits₀` is the committed bit table read as field elements; a
+  mirror set larger than Rust's also tests one-bit RAM chunks, which `RamMirrorPending` does not
+  cover. For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the address rounds of
+  `memory.bytecode`, and for a `Pos` chunk it is a position slot of `x_s`, drawn by
+  `router.slots`. No stage of `Piop/Stages/` models those two stages yet, so no modelled stage
   leaves the identities of the bytecode and `Pos` chunks: that is a known gap.
 
 The block `cycleReduction` is two stages in sequence:
@@ -150,7 +150,8 @@ input claim passes through unchanged otherwise.
 * `eval_cycleReduction`: the verifier's checks on a full transcript, in transcript order.
 
 `Cycles/Defs.lean` states the records and `Cycles/Tables.lean` the table identities that the
-members need; `Cycles/ReduceCert.lean` certifies the stage (`cycleReductionStage_cert`).
+members need; `Cycles/ReduceCert.lean` certifies the stage (`cycleReductionStage_cert`), and
+`Cycles/Mirror.lean` relates the mirror identities to the claim of `memory.read`.
 
 ## Implementation notes
 
@@ -472,8 +473,8 @@ def mirrorSum (x : CycleInput view shape) (d : O.Data) (k : Fin shape.mirror.chu
 /-- **The input claims of `reduce.cycles`** about the committed data `d`: the claims that the
 earlier stages leave, each at the points where it was left, and the mirror identities, which state
 that the one-hot chunks are well formed. Those of the RAM chunks are equivalent to the claim
-`RamMirrorPending` that `memory.read` leaves, but no theorem states that equivalence yet; those of
-the bytecode and `Pos` chunks are not yet reduced by a modelled stage (module docstring).
+`RamMirrorPending` that `memory.read` leaves (`ramMirror_iff_pending`); those of the bytecode and
+`Pos` chunks are not yet reduced by a modelled stage (module docstring).
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in` (lines 194-296)
 -/
 structure CycleInputClaims (x : CycleInput view shape) (d : O.Data) : Prop where
@@ -518,7 +519,7 @@ structure CycleInputClaims (x : CycleInput view shape) (d : O.Data) : Prop where
   holds exactly when the batched mirror residual of `c` vanishes at `(r₃, u_c)`
   (`mirrorSum_eq_iff`). For a RAM chunk it is equivalent to the claim `RamMirrorPending` that
   `memory.read` leaves (`Memory/Mirror.lean`), which states that vanishing at the chunk's slice of
-  `a_ram`; no theorem states that equivalence yet (module docstring). For a bytecode chunk the
+  `a_ram` (`ramMirror_iff_pending`). For a bytecode chunk the
   digit point is a slice of `a_bc` from `memory.bytecode`, and for a `Pos` chunk a position slot
   of `x_s` from `router.slots`; no modelled stage leaves these identities yet.
   The verifier computes the right side, weighted by `μ`, at
