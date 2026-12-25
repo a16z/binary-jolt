@@ -361,9 +361,29 @@ pub fn record_keys(configuration: Configuration) -> Result<Vec<RecordKey>, Domai
 
 const REGISTERED_SET: u16 = DEFAULT_SET_ID as u16;
 
+/// What the rows of a ZkWhir set prove.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ZkProfile {
+    Single,
+    FlatStateHash,
+    FlatStateTables,
+    LastNode,
+}
+
+include!("zk_generated.rs");
+
+/// Recognizes exactly the listed (backend, set) pairs: WHIR's baseline and registered
+/// sets, the TransparentBits baseline and the ZkWhir sets.
 fn supported_set(fields: &DescriptorFields) -> bool {
-    fields.parameter_set == 1
-        || (fields.commitment_backend == 1 && fields.parameter_set == REGISTERED_SET)
+    let Ok(set) = u8::try_from(fields.parameter_set) else {
+        return false;
+    };
+    match fields.commitment_backend {
+        1 => set == 1 || set == DEFAULT_SET_ID,
+        2 => set == 1,
+        ZK_BACKEND => ZK_SETS.iter().any(|&(id, _)| id == set),
+        _ => false,
+    }
 }
 
 impl RegistrationDescriptor {
@@ -420,7 +440,7 @@ impl RegistrationDescriptor {
             return Err(DomainError::Unknown("hash suite"));
         }
         match fields.commitment_backend {
-            1 => {}
+            1 | ZK_BACKEND => {}
             #[cfg(any(test, feature = "test-utils"))]
             2 => {}
             _ => return Err(DomainError::Unknown("commitment backend")),

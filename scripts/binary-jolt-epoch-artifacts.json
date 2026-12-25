@@ -145,7 +145,13 @@
       "path": "crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-planner/data\"\ncp crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json \"$REGEN_OUT/crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json\"",
-      "sha256": "8dfacfc0ebf234660f786f5ab2293df657f366b1e9788b8ca6d71283170123e5"
+      "sha256": "5e417a9f8a4e9e03ae4020d31db042c32ab46239d3b167ba409a8e203e432ec7"
+    },
+    {
+      "path": "crates/binary-jolt-verifier/src/admission/descriptor/zk_generated.rs",
+      "stage": "cpu",
+      "generator": "UPDATE_ZK_PROJECTION=1 cargo nextest run --locked --cargo-profile ci -p binary-jolt-zk-verifier --no-tests=fail -E 'test(=tests::admission_projection_matches_the_catalogue)'\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\"\ncp crates/binary-jolt-verifier/src/admission/descriptor/zk_generated.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/zk_generated.rs\"",
+      "sha256": "1569770395c31867c92ebc7b15036c05a590bf89bdd33c6ebc3068781959c540"
     },
     {
       "path": "crates/binary-jolt-prover/tests/fixtures/real/binary-multiply-m.elf",

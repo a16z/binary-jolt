@@ -146,6 +146,23 @@ class BinaryProofTests(unittest.TestCase):
         for selection in selections:
             self.assertIn(f"Nextest `{selection}` passed.", summary)
 
+    # keep: (e) the wire suite fails on a changed frozen table or a missing baseline result, whatever discovery selects.
+    def test_wire_requires_the_frozen_baseline(self):
+        table = Path("crates/binary-jolt-prover/tests/proof_golden/compatibility.golden")
+        (self.directory / table).parent.mkdir(parents=True)
+        (self.directory / table).write_bytes((ROOT / table).read_bytes() + b"\n")
+        result = self.run_suite(["all()"], suite_name="wire")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(self.calls.exists())
+        self.assertIn("expected 7abb29d8", self.summary.read_text())
+        shutil.copyfile(ROOT / table, self.directory / table)
+        result = self.run_suite([f"test(={ROW['test']})"], suite_name="wire")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        summary = self.summary.read_text()
+        self.assertIn(f"Nextest `test(={ROW['test']})` passed.", summary)
+        self.assertIn("No passing JUnit result for `binary-jolt-prover::proof_golden / compatibility::registered_bytes`",
+                      summary)
+
 
 if __name__ == "__main__":
     unittest.main()

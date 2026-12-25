@@ -269,6 +269,8 @@ jobs:
         env:
           RUST_TEST_THREADS: 1
         run: cargo nextest run --locked -p binary-jolt-kernels --features test-utils --no-tests=fail
+      - name: Test the ZK catalogue and its admission projection
+        run: cargo nextest run --locked -p binary-jolt-zk-common -p binary-jolt-zk-verifier --no-tests=fail
 
   epoch-fixtures:
     needs: changes

@@ -24,6 +24,8 @@
     clippy::unnecessary_wraps
 )]
 
+mod catalogue;
 mod codes;
 
+pub use catalogue::{projection, CatalogueError, Profile, ZkSet, CATALOGUE, ZK_BACKEND};
 pub use codes::{domain, CutObject, Object, Role, Side, Stream, SEED_LABEL};
