@@ -9,9 +9,8 @@ import BinaryJoltQed.Piop.Stages.Memory.Read
 This file proves that `memoryReadStage` is perfectly complete and round-by-round sound, from the
 six input claims `Memory.Read.InputHolds` and `RamMirrorRestricted` to the claims that the seven
 sent values are the openings at their points (`Memory.Read.outputLanguage`) and
-`RamMirrorPending`, with error `a / |F|` at `(τ, γ, γ_p)`, `1 / |F|` at `β` and `3 / |F|` at each
-of the `a + t` rounds: `(4a + 3t + 1) / |F|` in total. The mirror claim rides on the batch as a
-side family (`Batch.stageWithSide_cert`), at no extra error.
+`RamMirrorPending`, with the error of `memoryReadStage_errBound`. The mirror claim rides on the
+batch as a side family (`Batch.stageWithSide_cert`), at no extra error.
 
 The batch needs only the member facts. Each member is a product of three multilinear extensions
 on its window; its sum over the window's cube is its sum over all rounds, because its factor
@@ -303,21 +302,16 @@ private theorem readDraw_bound (x : InputStatement admitted) (bits : BitTable ad
         (Tables.ramRead admitted.widths (fieldTable bits) admitted.pub) +
           γp * twoPartValue x.p x.r₃ (protectedResidual (ReadConfig.native admitted) bits) -
         x.ramReadValue
-      have affine (u v t : F128) : gap (u + t • v) = gap u + t * (gap v - gap 0) := by
-        simp only [gap, smul_eq_mul]
-        ring
       have nonzero : ¬ ∀ γp, gap γp = 0 := fun zero => ram
         ⟨(sub_eq_zero.mp (by simpa [gap] using zero 0)).symm, by
           simpa [gap, sub_eq_zero.mp (by simpa [gap] using zero 0)] using zero 1⟩
       refine SampleableType.prEvent_uniformSample_prod_le_of_forall_fst _ fun _ =>
         SampleableType.prEvent_uniformSample_prod_le_of_forall_fst _ fun _ => ?_
-      refine (prEvent_mono _ _ _ fun γp h => ?_).trans ((prob_affine_zero gap affine nonzero).trans
-        small)
-      exact sub_eq_zero.mpr h.ram.symm
+      exact (prEvent_mono _ _ _ fun γp h => sub_eq_zero.mpr h.ram.symm).trans ((prob_affine_zero gap
+        (fun u v t => by simp only [gap, smul_eq_mul]; ring) nonzero).trans small)
   · refine SampleableType.prEvent_uniformSample_prod_le_of_forall_fst _ fun _ => ?_
     refine (prEvent_mono _ _ _ fun y h => (show y.1 ⬝ᵥ reads = y.1 ⬝ᵥ values by
-      simp only [reads, values, dotProduct, Fin.sum_univ_three, Matrix.cons_val_zero,
-        Matrix.cons_val_one, Matrix.cons_val_two, Matrix.head_cons, Matrix.tail_cons]
+      rw [dotProduct, dotProduct, Fin.sum_univ_three, Fin.sum_univ_three]
       exact h.registers)).trans ?_
     rw [SampleableType.prEvent_uniformSample_fst (fun γ => γ ⬝ᵥ reads = γ ⬝ᵥ values)]
     exact (prob_dot_eq reads values registers).trans small
@@ -338,7 +332,7 @@ theorem readDraw_cert : (readDraw admitted bitsOf).Cert := by
       (readDraw_bound admitted x (bitsOf d) fun h => bad ⟨h, mirror⟩)
   · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h => mirror h.2).trans_le bot_le
 
-/-- **`memory.read` is certified**, with total error `(4a + 3t + 1) / |F|`: from true input
+/-- **`memory.read` is certified**, with the error of `memoryReadStage_errBound`: from true input
 claims every honest run accepts with the true openings and mirror residuals that vanish at the
 batch point, and from false input claims a run ends with true output claims only through a bad
 draw of `(τ, γ, γ_p)` or a bad challenge of the batch. -/
