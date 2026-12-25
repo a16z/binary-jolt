@@ -40,9 +40,10 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   (`ramMirror_iff_pending`). For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the
   address rounds of `memory.bytecode`, and the identity is the claim `BytecodeMirrorPending`
   that `memory.bytecode` leaves (`bytecodeMirror_iff_pending`, `Memory/BytecodeCycles.lean`).
-  For a `Pos` chunk `u_c` is a position slot of `x_s`, drawn by `router.slots`. No stage of
-  `Piop/Stages/` models `router.slots` yet, so no modelled stage leaves the identities of the
-  `Pos` chunks: that is a known gap.
+  For a `Pos` chunk `u_c` is a position slot of `x_s`, drawn by `router.slots`, which no stage of
+  `Piop/Stages/` models yet. The identity at every chunk follows from the claim
+  `ChunkMirrorsRestricted` that `router.cycles` leaves at `r₃` from its input claim that every
+  chunk is one-hot (`Router/ToTail.lean`).
 
 The block `cycleReduction` is two stages in sequence:
 
@@ -467,8 +468,9 @@ def mirrorSum (x : CycleInput view shape) (d : O.Data) (k : Fin shape.mirror.chu
 /-- **The input claims of `reduce.cycles`** about the committed data `d`: the claims that the
 earlier stages leave, each at the points where it was left, and the mirror identities, which state
 that the one-hot chunks are well formed. Those of the RAM chunks are equivalent to the claim
-`RamMirrorPending` that `memory.read` leaves (`ramMirror_iff_pending`); those of the bytecode and
-`Pos` chunks are not yet reduced by a modelled stage (module docstring).
+`RamMirrorPending` that `memory.read` leaves (`ramMirror_iff_pending`); those of the other chunks
+follow from the claim `ChunkMirrorsRestricted` that `router.cycles` leaves at `r₃` from its input
+claim that every chunk is one-hot (`Router.ToTail`).
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in` (lines 194-296)
 -/
 structure CycleInputClaims (x : CycleInput view shape) (d : O.Data) : Prop where
@@ -511,8 +513,9 @@ structure CycleInputClaims (x : CycleInput view shape) (d : O.Data) : Prop where
   `mirrorSum = ∏_p u_{c,p} (1 + u_{c,p})`, the value that a one-hot digit vector gives. The
   earlier stages read the one-hot chunks as if they were well formed; this claim tests it. It
   says that the chunk's batched mirror residual vanishes at `(r₃, u_c)` (`mirrorSum_eq_iff`); for
-  the RAM chunks it is `RamMirrorPending` (`ramMirror_iff_pending`), and for the bytecode and
-  `Pos` chunks no modelled stage leaves it yet.
+  the RAM chunks it is `RamMirrorPending` (`ramMirror_iff_pending`), for the bytecode chunks
+  `BytecodeMirrorPending`, and for every chunk it follows from `ChunkMirrorsRestricted`, which
+  `router.cycles` leaves.
   The verifier computes the right side, weighted by `μ`, at
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::mirror_input`
   (lines 109-127), and the summand is

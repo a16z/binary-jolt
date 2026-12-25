@@ -4,8 +4,9 @@ import BinaryJoltQed.Piop.Stages.TailClaims
 /-!
 # The certificate of the RV64I tail
 
-In Rust the caller passes the outputs of `router.slots` and `router.cycles` to every later
-stage of the tail, so each stage reads `x_s` and `r₃` from the router directly. The Lean outputs
+In Rust the caller passes the router outputs to the later stages of the tail (`memory.value`
+receives only that of `router.slots`), so each stage reads `x_s` and `r₃` from the router
+directly. The Lean outputs
 of the memory stages instead keep the input points, and for `memory.bytecode` the whole input
 record, so that the claims a later stage reads can be stated at the output (`BytecodePost b`,
 `BytecodeMirrorPending … b.aBc`). This is a modelling choice. `Stage.Keeps` says that the two

@@ -243,9 +243,11 @@ the router claims `VariantBits`, `Pos₀`, `Pos₁`, `ShouldBranch`, the added c
 tensor claims, and the mirror identities of the chunks that neither memory stage tests (outside
 `ramMirrorChunks`, left by `memory.read`, and `bytecodeMirrorChunks`, left by `memory.bytecode`).
 These untested chunks are the `Pos` chunks, whose digit points are slices of `x_s`, and the
-bytecode and RAM chunks with a one-bit digit (`digitWidth_eq_one_of_untested`). No modelled
-stage leaves their mirror identities: `reduce.cycles` tests them. Each field is the field of the
-same name of `CycleInputClaims`. -/
+bytecode and RAM chunks with a one-bit digit (`digitWidth_eq_one_of_untested`). No stage of the
+tail leaves their mirror identities. In this model `router.cycles` leaves them at `r₃` from its
+input claim that every chunk is one-hot (`ChunkMirrorsRestricted`, `routerCycleClaims_of_post`);
+the Rust verifier tests one-hotness only in `reduce.cycles`. Each field is the field of the same
+name of `CycleInputClaims`. -/
 structure RouterCycleClaims (c : CycleInput view shape) (d : O.Data) : Prop where
   /-- `VariantBits(x_{s,0:10}, r₃)`. -/
   variantBits : c.base.claims.variantBits =
@@ -284,8 +286,8 @@ variable (view shape) in
 * the terms of `memory.bytecode` that no stage of the tail leaves: the fetched claims of
   `router.cycles`, the next term, the entry term and the membership term. They do not depend on
   the outputs of `memory.read` and `memory.value`, which the statement quantifies over;
-* the bytecode mirror claim at `r₃` (`BytecodeMirrorRestricted`, a condition on the witness that
-  `reduce.cycles` tests);
+* the bytecode mirror claim at `r₃` (`BytecodeMirrorRestricted`), which `router.cycles` leaves
+  from its one-hot input claim (`bytecodeMirrorRestricted_of_post`);
 * the claims of `reduce.cycles` that no stage of the tail leaves (`RouterCycleClaims`), which
   depend only on `x` and the data. -/
 structure TailInputHolds (x : TailInput view shape) (d : O.Data) : Prop where
