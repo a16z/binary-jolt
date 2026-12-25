@@ -43,7 +43,7 @@ through the bit table `bitsOf d`; `routerCycleClaims_of_post` passes between the
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
   (lines 101-169) and
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
-  (lines 194-296): the later stages read the output of `router.cycles`.
+  (lines 194-297): the later stages read the output of `router.cycles`.
 -/
 
 noncomputable section
@@ -66,7 +66,7 @@ them so in
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
 (lines 101-169) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
-(lines 194-296). -/
+(lines 194-297). -/
 structure RouterCyclesFeedsTail (y : RouterCyclesOutput admitted) (t : TailInput view shape) :
     Prop where
   /-- The slot point. -/
