@@ -26,6 +26,13 @@
 
 mod catalogue;
 mod codes;
+pub mod rows;
 
+pub use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
 pub use catalogue::{projection, CatalogueError, Profile, ZkSet, CATALOGUE, ZK_BACKEND};
 pub use codes::{domain, CutObject, Object, Role, Side, Stream, SEED_LABEL};
+pub use jolt_field::F128;
+pub use jolt_zk::masking::{
+    AffineRow, PadIndex, PadLayout, ProductOperand, ProductPair, ProductRow, ResidualRelation,
+    ResidualVar,
+};
