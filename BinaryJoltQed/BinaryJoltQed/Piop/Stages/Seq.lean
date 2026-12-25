@@ -43,6 +43,7 @@ is `Stage.Cert.seq`.
   output claims hold exactly when the second stage's input claims do.
 * `eval_runThenRun`: the checks of two certified stages whose block outputs a function of both
   outputs.
+* `eval_fourRuns`: the checks of a block of four stages, each on the output of the one before.
 * `eval_drawStage_seq`: the verifier's checks of a draw followed by a batch.
 
 ## Implementation notes
@@ -154,6 +155,43 @@ theorem eval_runThenRun {B : Type} {s₁ : Stage O In Mid}
   dsimp only
   rw [c₂.keeps _ d tr₂]
   exact Prod.ext (congrArg (_ ++ ·) (List.append_nil _)) rfl
+
+/-! ## Four stages in one block -/
+
+/-- **The checks of four `run` lines and an `output` line**: in the block that runs `s₁` on `x`,
+each next stage on the output of the one before, and outputs the last stage's output, the
+transcript is the four stages' transcripts in order. When on those transcripts the stages make
+the checks `c₁`, …, `c₄`, keep the committed data `d` and output `y₁`, `y₂`, `y₃` and `z`, the
+block makes the four lists of checks in order, outputs `z` and keeps `d`. A block built from
+four stages, such as the opening with a deferred family, gets its checks theorem from this and
+the four stages' checks. -/
+theorem eval_fourRuns {A B C D E : Type} {s₁ : Stage O A B} {s₂ : Stage O B C}
+    {s₃ : Stage O C D} {s₄ : Stage O D E} {x : A} {d : O.Data} {tr₁ : OracleTranscript s₁.spec}
+    {tr₂ : OracleTranscript s₂.spec} {tr₃ : OracleTranscript s₃.spec}
+    {tr₄ : OracleTranscript s₄.spec} {c₁ c₂ c₃ c₄ : List Choreo.VerifierCheck} {y₁ : B} {y₂ : C}
+    {y₃ : D} {z : E} (e₁ : (s₁.script x).eval d tr₁ = (c₁, y₁, d))
+    (e₂ : (s₂.script y₁).eval d tr₂ = (c₂, y₂, d)) (e₃ : (s₃.script y₂).eval d tr₃ = (c₃, y₃, d))
+    (e₄ : (s₄.script y₃).eval d tr₄ = (c₄, z, d)) :
+    (((s₁.script x).bind fun y => (s₂.script y).bind fun m => (s₃.script m).bind fun c =>
+        (s₄.script c).bind fun u => outputLine u).eval d
+        (Generic.Transcript.append _ (fun _ => _) tr₁ (Generic.Transcript.append _ (fun _ => _)
+          tr₂ (Generic.Transcript.append _ (fun _ => _) tr₃
+            (Generic.Transcript.append _ (fun _ => _) tr₄ ⟨⟩))))) =
+      (c₁ ++ (c₂ ++ (c₃ ++ c₄)), z, d) := by
+  erw [Choreo.eval_bind]
+  dsimp only
+  rw [e₁]
+  erw [Choreo.eval_bind]
+  dsimp only
+  rw [e₂]
+  erw [Choreo.eval_bind]
+  dsimp only
+  rw [e₃]
+  erw [Choreo.eval_bind]
+  dsimp only
+  rw [e₄]
+  exact Prod.ext (congrArg (c₁ ++ ·) (congrArg (c₂ ++ ·) (congrArg (c₃ ++ ·)
+    (List.append_nil c₄)))) rfl
 
 /-! ## A draw followed by a batch -/
 

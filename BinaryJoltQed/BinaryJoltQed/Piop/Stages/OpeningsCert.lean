@@ -18,15 +18,15 @@ sheets with challenges `π` and draws a column point `ρ_col`
 `crates/binary-jolt-verifier/src/verifier/openings.rs:88`), and the compiler that replaces the
 oracle by the commitment opening must account for those draws.
 
-**With a deferred family.** The check that the endpoint is present costs nothing. The mixed claim
+**With a deferred family** the check that the endpoint is present costs nothing. The mixed claim
 minus its true value is
-`ρ − β_F ∑_i γ_{F,i} ∑_z ω̂_i(r₆, z) Cells(r₆, z) + ∑_y δ_y (C_y − Trace(r₆, y))`, affine in `δ`;
-a false
-column value or residual makes it a nonzero affine function, which vanishes with probability at
-most `1 / |F|` (`prob_affine_zero`). The polynomial of the column Sum-check sums over the column
-cube to the true value of the mixed claim (`cubeSum_openingSummand`), so the batch's certificate
-(`Batch.stage_cert`) gives `1 / |F|` at `α` and `2 / |F|` at each round. The last check against
-the oracle rejects every false value `a`.
+`ρ − β_F ∑_i γ_{F,i} ∑_z ω̂_i(r₆, z) Cells(r₆, z) + ∑_y δ_y (C_y − Trace(r₆, y))`, which is
+affine in `δ`. A false column value or residual makes it a nonzero affine function, which
+vanishes with probability at most `1 / |F|` (`prob_affine_zero`). The polynomial of the column
+Sum-check sums over the column cube to the true value of the mixed claim
+(`cubeSum_openingSummand`), so the batch's certificate (`Batch.stage_cert`) gives `1 / |F|` at
+`α` and `2 / |F|` at each round. The last check against the oracle rejects every false value
+`a`.
 
 ## Main statements
 
