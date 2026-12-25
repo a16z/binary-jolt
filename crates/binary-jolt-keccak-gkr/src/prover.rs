@@ -29,7 +29,7 @@ use products::{
 };
 
 use crate::basis::{carry, PolyEval};
-use crate::keccak::{along, BITS, LANES};
+use crate::keccak::{along, shifted_lanes, BITS, LANES};
 use crate::kernels::{
     embed, fold_group, mixed_points, mixed_slot, SkipBlock, SkipWeights, GROUP, MIXED, PACKS, SKIP,
     TERNARY,
@@ -453,7 +453,7 @@ impl Round {
         }
         let group = if point.len() == 1 { 2 } else { 4 };
         let eq = try_eq_table(&point[point.len().min(2)..])?;
-        let shifted: [_; BITS / 64] = std::array::from_fn(|i| (along(64 * i, 1), along(64 * i, 2)));
+        let shifted = shifted_lanes();
         let first_direct = point[0] == F128::zero();
         let second_direct = point.get(1) == Some(&F128::zero());
         assert_eq!(dst.len(), eq.len() * group * ROW);

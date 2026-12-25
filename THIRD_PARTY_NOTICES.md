@@ -12,6 +12,7 @@ The `binary-jolt-keccak-gkr` crate adapts the Keccak GKR prover and verifier of
 [leanVM](https://github.com/leanEthereum/leanVM) at `5bd58de304ed6b4525a59ebdcee6a79f19d83dff`,
 with selected kernel changes through `dd51f0f5e29461b1ea43f79d8e4bb079265b5ddc`. Binary Jolt
 replaces the field, the transcript interface and the boundary-table openings with its own.
+`src/skip_clmul.rs` adapts the file of the same name in leanVM.
 The bit-transpose kernels in `src/primitives/bits.rs` credit
 [flock](https://github.com/succinctlabs/flock) (MIT OR Apache-2.0).
 [Original reduction](https://github.com/leanEthereum/leanVM/tree/5bd58de304ed6b4525a59ebdcee6a79f19d83dff/crates/keccak_gkr) ·

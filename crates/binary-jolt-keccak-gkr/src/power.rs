@@ -250,7 +250,7 @@ impl PowerField {
     /// form plus linear terms as:
     /// `F(t) = (U0 + a0)(V0 + b0) + (U1 + a1)(V1 + b1) + (sigma * t4)^2 + l4 * t4 + delta`
     /// where `U0 = k0*t0 + t2`, `V0 = k1*t1 + p4`, `U1 = t2 + k3*t4`, `V1 = k2*t3 + p4`,
-    /// `p4 = k4*t4`. Cuts `quad_terms` from 5 pairs to 2 and halves table-row loads.
+    /// `p4 = k4*t4`. Cuts `quad_terms` from 5 pairs to 2.
     pub fn quad_sums_dickson(
         &self,
         dickson: &DicksonWeights,
@@ -769,7 +769,25 @@ mod x86 {
     #[inline(always)]
     unsafe fn load2<V: Lane>(row: &[u64], width: usize, j: usize) -> [V; 2] {
         // SAFETY: j + STEP <= width and the row contains both width-word planes.
-        unsafe { std::array::from_fn(|k| V::load(row.as_ptr().add(k * width + j))) }
+        unsafe {
+            let p = row.as_ptr().add(j);
+            [V::load(p), V::load(p.add(width))]
+        }
+    }
+
+    /// # Safety
+    /// As [`load2`], for every row.
+    #[inline(always)]
+    unsafe fn load_rows<V: Lane>(rows: [&[u64]; 4], width: usize, j: usize) -> [[V; 2]; 4] {
+        // SAFETY: the caller bounds the loads from every row.
+        unsafe {
+            [
+                load2(rows[0], width, j),
+                load2(rows[1], width, j),
+                load2(rows[2], width, j),
+                load2(rows[3], width, j),
+            ]
+        }
     }
 
     #[inline(always)]
@@ -782,7 +800,7 @@ mod x86 {
 
     #[inline(always)]
     fn xor2<V: Lane>(a: &[V; 2], b: &[V; 2]) -> [V; 2] {
-        std::array::from_fn(|k| a[k].xor(b[k]))
+        [a[0].xor(b[0]), a[1].xor(b[1])]
     }
 
     /// Leave Karatsuba's middle product intact until all entries have been summed.
@@ -809,8 +827,12 @@ mod x86 {
     #[inline(always)]
     fn reduce3<V: Lane>(field: &PowerField, p: &[V; 3]) -> [V; 2] {
         let q = p[2].xor(p[2].clmul::<0x00>(V::splat(field.barrett[1])).high());
-        let r: [V; 2] = std::array::from_fn(|k| q.clmul::<0x00>(V::splat(field.modulus[k])));
-        std::array::from_fn(|k| word(&[r[0], r[1], V::zero()], k).xor(p[k]))
+        let r = [
+            q.clmul::<0x00>(V::splat(field.modulus[0])),
+            q.clmul::<0x00>(V::splat(field.modulus[1])),
+            V::zero(),
+        ];
+        [word(&r, 0).xor(p[0]), word(&r, 1).xor(p[1])]
     }
 
     /// Keep the even and odd entries of each product separate until reduction.
@@ -827,8 +849,12 @@ mod x86 {
     /// The even and the odd entries' reductions, interleaved back.
     #[inline(always)]
     fn reduce_pair<V: Lane>(field: &PowerField, sums: &[[V; 3]; 2]) -> [V; 2] {
-        let [even, odd] = sums.map(|sums| reduce3(field, &std::array::from_fn(|w| word(&sums, w))));
-        std::array::from_fn(|k| even[k].unpacklo(odd[k]))
+        // No closures here: one that LLVM keeps out of line lacks the caller's target features, so
+        // each intrinsic in it becomes a call.
+        let [even, odd] = sums;
+        let even = reduce3(field, &[word(even, 0), word(even, 1), word(even, 2)]);
+        let odd = reduce3(field, &[word(odd, 0), word(odd, 1), word(odd, 2)]);
+        [even[0].unpacklo(odd[0]), even[1].unpacklo(odd[1])]
     }
 
     #[inline(always)]
@@ -857,11 +883,14 @@ mod x86 {
                     (
                         [0, 1].map(|k| load2(&weights[2 * k * width..], width, base + offset)),
                         load2::<V>(constant, width, base + offset),
-                        rows.map(|row| load2(row, width, s1 + offset)),
-                        rows.map(|row| load2(row, width, s2 + offset)),
+                        load_rows(rows, width, s1 + offset),
+                        load_rows(rows, width, s2 + offset),
                     )
                 };
-                let b = x.map(|x| mul_split(field, &x, &split));
+                let mut b = x;
+                for b in &mut b {
+                    *b = mul_split(field, b, &split);
+                }
                 for (acc, (b, y)) in
                     acc.iter_mut()
                         .zip(quad_terms(b, y, affine_constant, |x, y| xor2(&x, &y)))
@@ -896,6 +925,15 @@ mod x86 {
 
     const DICKSON_TILE: usize = 8;
 
+    /// # Safety
+    /// `j + V::STEP` must be at most `DICKSON_WIDTH`.
+    #[inline(always)]
+    unsafe fn load_split<V: Lane>(dickson: &DicksonWeights, idx: usize, j: usize) -> [[V; 2]; 2] {
+        let (low, high) = dickson.k[idx].split_at(2 * DICKSON_WIDTH);
+        // SAFETY: both halves hold two planes of `DICKSON_WIDTH` words.
+        unsafe { [load2(low, DICKSON_WIDTH, j), load2(high, DICKSON_WIDTH, j)] }
+    }
+
     #[inline(always)]
     unsafe fn dickson_tile<V: Lane>(
         field: &PowerField,
@@ -906,29 +944,20 @@ mod x86 {
         tile: usize,
         pairs: &mut [[[[u64; 2 * DICKSON_TILE]; 4]; 2]; 2],
     ) {
-        let load_k = |idx: usize, d_idx: usize| {
-            // SAFETY: caller ensures `d_idx + V::STEP <= DICKSON_WIDTH`.
-            unsafe {
-                [0, 1].map(|k| {
-                    load2::<V>(
-                        &dickson.k[idx][2 * k * DICKSON_WIDTH..],
-                        DICKSON_WIDTH,
-                        d_idx,
-                    )
-                })
-            }
-        };
         for local in (0..DICKSON_TILE).step_by(V::STEP) {
             let offset = tile + local;
             let d_idx = d_base + offset;
             // SAFETY: `offset + V::STEP <= LANE_BITS`, `dickson` rows have `DICKSON_WIDTH`
             // entries, tile buffers have `2 * DICKSON_TILE` words, and table rows have `BITS`.
             unsafe {
-                let t4 = rows.map(|row| load2::<V>(row, BITS, row_base + 4 * LANE_BITS + offset));
-                let k4 = load_k(4, d_idx);
-                let m4 = t4.map(|x| mul_split(field, &x, &k4));
+                let t4 = load_rows::<V>(rows, BITS, row_base + 4 * LANE_BITS + offset);
+                let k4 = load_split(dickson, 4, d_idx);
+                let mut m4 = t4;
+                for m in &mut m4 {
+                    *m = mul_split(field, m, &k4);
+                }
 
-                let k3 = load_k(3, d_idx);
+                let k3 = load_split(dickson, 3, d_idx);
                 for i in 0..4 {
                     let t2 = load2::<V>(rows[i], BITS, row_base + 2 * LANE_BITS + offset);
                     store2(
@@ -939,7 +968,7 @@ mod x86 {
                     );
                 }
 
-                let k2 = load_k(2, d_idx);
+                let k2 = load_split(dickson, 2, d_idx);
                 for i in 0..4 {
                     let t3 = load2::<V>(rows[i], BITS, row_base + 3 * LANE_BITS + offset);
                     store2(
@@ -950,7 +979,7 @@ mod x86 {
                     );
                 }
 
-                let k1 = load_k(1, d_idx);
+                let k1 = load_split(dickson, 1, d_idx);
                 for i in 0..4 {
                     let t1 = load2::<V>(rows[i], BITS, row_base + LANE_BITS + offset);
                     store2(
@@ -961,7 +990,7 @@ mod x86 {
                     );
                 }
 
-                let k0 = load_k(0, d_idx);
+                let k0 = load_split(dickson, 0, d_idx);
                 for i in 0..4 {
                     let t0 = load2::<V>(rows[i], BITS, row_base + offset);
                     let t2 = load2::<V>(rows[i], BITS, row_base + 2 * LANE_BITS + offset);
@@ -983,7 +1012,7 @@ mod x86 {
         rows: [&[u64]; 4],
     ) -> ([[u64; 4]; 8], [[u64; 4]; 4]) {
         // Stage 1: accumulate `sigma * t4` (4 rows) and `l4 * t4` (rows 0, 2, 1) separately from
-        // the 8-way `quad_terms` accumulators so neither loop spills on 16-register AVX2.
+        // the 8-way `quad_terms` accumulators, so each loop keeps fewer accumulators live.
         let mut sq_acc = [[V::zero(); 3]; 4];
         let mut lin_acc = [[V::zero(); 3]; 3];
         for r in 0..KECCAK_ROWS {
@@ -994,8 +1023,7 @@ mod x86 {
                 // SAFETY: `offset + V::STEP <= LANE_BITS`, `dickson` rows have `DICKSON_WIDTH`
                 // entries and each table row has `BITS` entries.
                 unsafe {
-                    let t4 =
-                        rows.map(|row| load2::<V>(row, BITS, row_base + 4 * LANE_BITS + offset));
+                    let t4 = load_rows::<V>(rows, BITS, row_base + 4 * LANE_BITS + offset);
                     let sigma = load2::<V>(&dickson.sigma, DICKSON_WIDTH, d_idx);
                     for i in 0..4 {
                         add_partial(&mut sq_acc[i], &sigma, &t4[i]);
@@ -1064,12 +1092,11 @@ mod x86 {
         // SAFETY: the caller checked both row lengths and that STEP divides width.
         unsafe {
             for j in (0..width).step_by(V::STEP) {
-                let w: [V; 3] = std::array::from_fn(|k| V::load(wide.as_ptr().add(k * width + j)));
-                let [even, odd] = [0, 1].map(|half| {
-                    let at = |x: V| if half == 0 { x } else { x.high() };
-                    reduce3(field, &w.map(at))
-                });
-                let reduced = std::array::from_fn(|k| even[k].unpacklo(odd[k]));
+                let p = wide.as_ptr().add(j);
+                let w = [V::load(p), V::load(p.add(width)), V::load(p.add(2 * width))];
+                let even = reduce3(field, &w);
+                let odd = reduce3(field, &[w[0].high(), w[1].high(), w[2].high()]);
+                let reduced = [even[0].unpacklo(odd[0]), even[1].unpacklo(odd[1])];
                 store2(dst, width, j, reduced);
             }
         }
@@ -1524,12 +1551,12 @@ mod tests {
     // keep: (c) the factored sums equal the direct quadratic form, on the SIMD and portable paths.
     #[test]
     fn quad_sums_dickson_matches_quad_sums() {
-        use crate::keccak::along;
+        use crate::keccak::{along, shifted_lanes};
         let mut rng = Rng::new(73);
         let s = rng.ext();
         let field = PowerField::new(s).unwrap();
         let eval = PolyEval::new(s, 32);
-        let shifted: [_; BITS / 64] = std::array::from_fn(|i| (along(64 * i, 1), along(64 * i, 2)));
+        let shifted = shifted_lanes();
 
         let weights = rng.ext_vec(BITS);
         let kappa = rng.ext();
@@ -1554,31 +1581,43 @@ mod tests {
             buf
         });
         let rows = rows_owned.each_ref().map(Vec::as_slice);
-        let expected = field.quad_sums(&split_w, &enc_c, rows, BITS, 64, &shifted);
-        let actual = field.quad_sums_dickson(&dickson, &eval, rows);
-        assert_eq!(
-            actual.map(|v| eval.eval(&v)),
-            expected.map(|v| eval.eval(&v))
-        );
-        let (acc, sq_acc) = field.quad_sums_dickson_portable(&dickson, rows);
-        let portable = field.finish_dickson(&dickson, &eval, acc, sq_acc);
-        assert_eq!(
-            portable.map(|v| eval.eval(&v)),
-            expected.map(|v| eval.eval(&v))
-        );
-
         let pair = [rows[0], rows[1], rows[0], rows[1]];
-        let expected_pair = field.quad_sums(&split_w, &enc_c, pair, BITS, 64, &shifted);
-        let actual_pair = field.quad_sums_dickson(&dickson, &eval, pair);
-        assert_eq!(
-            actual_pair.map(|v| eval.eval(&v)),
-            expected_pair.map(|v| eval.eval(&v))
-        );
+        for rows in [rows, pair] {
+            let expected = field
+                .quad_sums(&split_w, &enc_c, rows, BITS, 64, &shifted)
+                .map(|v| eval.eval(&v));
+            let actual = field.quad_sums_dickson(&dickson, &eval, rows);
+            assert_eq!(actual.map(|v| eval.eval(&v)), expected);
 
-        // Zero weight at any w0/w1/w4 position must return None so caller falls back safely.
-        let mut sparse = weights.clone();
-        sparse[64 * 5 + 7] = F128::zero();
-        assert!(DicksonWeights::try_new(&field, &sparse, &constant).is_none());
+            // The dispatcher picks one kernel per host, so also run each supported one directly.
+            let kernels = vec![field.quad_sums_dickson_portable(&dickson, rows)];
+            #[cfg(target_arch = "x86_64")]
+            #[expect(unsafe_code, reason = "each call follows its feature check")]
+            let kernels = {
+                let mut kernels = kernels;
+                if has!("avx2") && has!("pclmulqdq") {
+                    // SAFETY: the features were checked, and every row has `BITS` entries.
+                    kernels.push(unsafe { x86::avx2::quad_sums_dickson(&field, &dickson, rows) });
+                }
+                if has!("avx512f") && has!("vpclmulqdq") {
+                    // SAFETY: the features were checked, and every row has `BITS` entries.
+                    kernels.push(unsafe { x86::avx512::quad_sums_dickson(&field, &dickson, rows) });
+                }
+                kernels
+            };
+            for (n, (acc, sq_acc)) in kernels.into_iter().enumerate() {
+                let sums = field.finish_dickson(&dickson, &eval, acc, sq_acc);
+                assert_eq!(sums.map(|v| eval.eval(&v)), expected, "kernel {n}");
+            }
+        }
+
+        // The plan divides by w0, w1 and w4 only.
+        for lane in 0..5 {
+            let mut sparse = weights.clone();
+            sparse[LANE_BITS * (5 + lane) + 7] = F128::zero();
+            let plan = DicksonWeights::try_new(&field, &sparse, &constant);
+            assert_eq!(plan.is_none(), [0, 1, 4].contains(&lane), "lane {lane}");
+        }
     }
 
     fn check_folds(

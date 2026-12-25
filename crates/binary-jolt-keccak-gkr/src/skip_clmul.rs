@@ -68,11 +68,14 @@ pub(crate) enum SkipBlock<'a> {
 impl<'a> SkipBlock<'a> {
     pub(crate) fn new(weights: &'a SkipWeights<'a>) -> Self {
         if has!("avx512f") && has!("avx512bw") && has!("vpclmulqdq") {
-            Self::Avx512(Avx512State::new(&weights.by_word))
+            // SAFETY: this branch checked AVX-512F, AVX-512BW and VPCLMULQDQ.
+            Self::Avx512(unsafe { Avx512State::new(&weights.by_word) })
         } else if has!("avx2") && has!("vpclmulqdq") {
-            Self::Avx2Vpclmul(VpclmulState::new(&weights.by_word))
+            // SAFETY: this branch checked AVX2 and VPCLMULQDQ.
+            Self::Avx2Vpclmul(unsafe { VpclmulState::new(&weights.by_word) })
         } else if has!("avx2") && has!("pclmulqdq") {
-            Self::Avx2Pclmul(PclmulState::new(&weights.by_word))
+            // SAFETY: this branch checked AVX2 and PCLMULQDQ.
+            Self::Avx2Pclmul(unsafe { PclmulState::new(&weights.by_word) })
         } else {
             Self::Scalar(ScalarBlock::new(&weights.raw))
         }
@@ -106,9 +109,18 @@ impl<'a> SkipBlock<'a> {
     }
 }
 
+/// A register of 64-bit words.
+///
+/// [`Self::load`] and [`Self::zero`] are the only sources of values, and both require a CPU with
+/// every instruction the implementation uses. The other methods take a value, so they are safe.
 pub(crate) trait Lane: Copy {
+    /// # Safety
+    /// The CPU must support every instruction of this implementation, and the register's words
+    /// must be readable at `p`.
     unsafe fn load(p: *const u64) -> Self;
-    fn zero() -> Self;
+    /// # Safety
+    /// The CPU must support every instruction of this implementation.
+    unsafe fn zero() -> Self;
     fn xor(self, other: Self) -> Self;
     fn clmul<const IMM: i32>(self, other: Self) -> Self;
     fn unpacklo(self, other: Self) -> Self;
@@ -116,58 +128,74 @@ pub(crate) trait Lane: Copy {
     fn sum(self) -> u128;
 }
 
-/// Extend `F` groups of 16 registers to the 65 mixed points of `{0, 1, infinity}^4`.
+/// The four low binary assignments at the `k`-th of the nine points of the two high variables.
 #[inline(always)]
-fn extend_group<V: Lane, const F: usize>(
-    v: [&[V; GROUP]; F],
-    mut output: impl FnMut(usize, [V; F]),
-) {
-    for k in 0..9 {
-        let w: [[V; 4]; F] = std::array::from_fn(|f| {
-            std::array::from_fn(|l| {
-                let q = |k: usize| v[f][4 * k + l];
-                match k {
-                    0..4 => q(k),
-                    4 => q(0).xor(q(1)),
-                    5 => q(2).xor(q(3)),
-                    6 => q(0).xor(q(2)),
-                    7 => q(1).xor(q(3)),
-                    _ => q(0).xor(q(1)).xor(q(2).xor(q(3))),
-                }
-            })
-        });
-        if k >= 4 {
-            for l in 0..4 {
-                output(4 * (k - 4) + l, w.map(|w| w[l]));
-            }
-        }
-        let low = w.map(|w| {
-            [
-                w[0].xor(w[1]),
-                w[2].xor(w[3]),
-                w[0].xor(w[2]),
-                w[1].xor(w[3]),
-            ]
-        });
-        for l in 0..4 {
-            output(LOW_AT + 4 * k + l, low.map(|low| low[l]));
-        }
-        output(SUMS_AT + k, low.map(|low| low[0].xor(low[1])));
+fn high_points<V: Lane>(v: &[V; GROUP], k: usize) -> [V; 4] {
+    let mut w = [v[0]; 4];
+    for (l, w) in w.iter_mut().enumerate() {
+        *w = match k {
+            0..4 => v[4 * k + l],
+            4 => v[l].xor(v[4 + l]),
+            5 => v[8 + l].xor(v[12 + l]),
+            6 => v[l].xor(v[8 + l]),
+            7 => v[4 + l].xor(v[12 + l]),
+            _ => v[l].xor(v[4 + l]).xor(v[8 + l].xor(v[12 + l])),
+        };
     }
+    w
+}
+
+#[inline(always)]
+fn low_sums<V: Lane>(w: &[V; 4]) -> [V; 4] {
+    [
+        w[0].xor(w[1]),
+        w[2].xor(w[3]),
+        w[0].xor(w[2]),
+        w[1].xor(w[3]),
+    ]
+}
+
+/// Extend two groups of 16 registers to the 65 mixed points of `{0, 1, infinity}^4`.
+///
+/// A macro and not a function over a closure: a closure does not inherit the caller's target
+/// features, so where LLVM keeps one out of line, each intrinsic in it becomes a call.
+macro_rules! extend_group {
+    ($a:expr, $b:expr, |$i:ident, $x:ident, $y:ident| $output:block) => {
+        for k in 0..9 {
+            let (a, b) = (high_points($a, k), high_points($b, k));
+            if k >= 4 {
+                for l in 0..4 {
+                    let ($i, $x, $y) = (4 * (k - 4) + l, a[l], b[l]);
+                    $output
+                }
+            }
+            let (a, b) = (low_sums(&a), low_sums(&b));
+            for l in 0..4 {
+                let ($i, $x, $y) = (LOW_AT + 4 * k + l, a[l], b[l]);
+                $output
+            }
+            let ($i, $x, $y) = (SUMS_AT + k, a[0].xor(a[1]), b[0].xor(b[1]));
+            $output
+        }
+    };
 }
 
 /// A cofactor `wa * a + wb * b` on `L` slices' values, a register per word.
 #[inline(always)]
 fn cofactor<V: Lane>(a: V, wa: &[V; FIELD_WORDS], b: V, wb: &[V; FIELD_WORDS]) -> [V; WORDS] {
-    let parts: [[V; 2]; FIELD_WORDS] = std::array::from_fn(|k| {
-        [
-            a.clmul::<0x00>(wa[k]).xor(b.clmul::<0x00>(wb[k])),
-            a.clmul::<0x11>(wa[k]).xor(b.clmul::<0x11>(wb[k])),
-        ]
-    });
-    let low = |k: usize| parts[k][0].unpacklo(parts[k][1]);
-    let high = |k: usize| parts[k][0].unpackhi(parts[k][1]);
-    [low(0), high(0).xor(low(1)), high(1)]
+    let mut parts = [[a; 2]; FIELD_WORDS];
+    for (part, (&wa, &wb)) in parts.iter_mut().zip(wa.iter().zip(wb)) {
+        *part = [
+            a.clmul::<0x00>(wa).xor(b.clmul::<0x00>(wb)),
+            a.clmul::<0x11>(wa).xor(b.clmul::<0x11>(wb)),
+        ];
+    }
+    let [[p0, q0], [p1, q1]] = parts;
+    [
+        p0.unpacklo(q0),
+        p0.unpackhi(q0).xor(p1.unpacklo(q1)),
+        p1.unpackhi(q1),
+    ]
 }
 
 #[repr(C, align(64))]
@@ -180,23 +208,32 @@ pub(crate) struct StateInner<'a, V: Lane, const L: usize> {
 }
 
 impl<'a, V: Lane, const L: usize> StateInner<'a, V, L> {
-    fn new(weights: &'a [Vec<u64>; FIELD_WORDS]) -> Box<Self> {
+    /// # Safety
+    /// The CPU must support every instruction of `V`'s [`Lane`] implementation.
+    unsafe fn new(weights: &'a [Vec<u64>; FIELD_WORDS]) -> Box<Self> {
+        const { assert!(size_of::<V>() == L * size_of::<u64>()) };
+        // SAFETY: the caller provides the instructions of `V`.
+        let zero = unsafe { V::zero() };
         Box::new(Self {
-            acc: [[V::zero(); WORDS]; MIXED_PADDED],
+            acc: [[zero; WORDS]; MIXED_PADDED],
             packs: [[[0; L]; PACKS]; 5],
-            cofactors: [[[V::zero(); GROUP]; WORDS]; 2],
-            factors: [[V::zero(); 2]; MIXED],
+            cofactors: [[[zero; GROUP]; WORDS]; 2],
+            factors: [[zero; 2]; MIXED],
             weights,
         })
     }
 
+    /// # Safety
+    /// The CPU must support every instruction of `V`'s [`Lane`] implementation.
     #[inline(always)]
     unsafe fn run_with_embed(
         &mut self,
         block: &[u64],
         embed_fn: impl Fn(&[u64; BLOCK_WORDS]) -> [u32; PACKS],
     ) {
-        self.acc.fill([V::zero(); WORDS]);
+        // SAFETY: the caller provides the instructions of `V`.
+        let zero = unsafe { V::zero() };
+        self.acc.fill([zero; WORDS]);
         for r in 0..5 {
             for z in (0..64).step_by(L) {
                 let js = row_positions(r, z);
@@ -208,20 +245,23 @@ impl<'a, V: Lane, const L: usize> StateInner<'a, V, L> {
                         }
                     }
                 }
-                let w: [[V; FIELD_WORDS]; 5] = js.map(|j| {
-                    std::array::from_fn(|k| {
-                        // SAFETY: `z + L <= 64`, so `j + L <= BITS` and `weights[k]` has `BITS` words.
-                        unsafe { V::load(self.weights[k].as_ptr().add(j)) }
-                    })
-                });
+                let mut w = [[zero; FIELD_WORDS]; 5];
+                for (w, &j) in w.iter_mut().zip(&js) {
+                    for (w, weights) in w.iter_mut().zip(self.weights) {
+                        // SAFETY: `z + L <= 64`, so `j + L <= BITS`, the words of `weights`.
+                        *w = unsafe { V::load(weights.as_ptr().add(j)) };
+                    }
+                }
                 for half in 0..2 {
-                    // SAFETY: `packs` holds `L` words per pack and `size_of::<V>() / 8 == L`.
+                    // SAFETY: the caller provides the instructions of `V`.
                     unsafe { self.run_group(half, &w) };
                 }
             }
         }
     }
 
+    /// # Safety
+    /// The CPU must support every instruction of `V`'s [`Lane`] implementation.
     #[inline(always)]
     unsafe fn run_group(&mut self, half: usize, w: &[[V; FIELD_WORDS]; 5]) {
         let Self {
@@ -231,12 +271,13 @@ impl<'a, V: Lane, const L: usize> StateInner<'a, V, L> {
             factors,
             ..
         } = self;
-        let e: [[V; GROUP]; 5] = std::array::from_fn(|x| {
-            std::array::from_fn(|q| {
-                // SAFETY: `packs[x][GROUP * half + q]` has `L` readable words.
-                unsafe { V::load(packs[x][GROUP * half + q].as_ptr()) }
-            })
-        });
+        let mut e = [[w[0][0]; GROUP]; 5];
+        for (e, packs) in e.iter_mut().zip(packs) {
+            for (e, pack) in e.iter_mut().zip(&packs[GROUP * half..]) {
+                // SAFETY: `pack` has `L` readable words, the width that `new` asserts for `V`.
+                *e = unsafe { V::load(pack.as_ptr()) };
+            }
+        }
         for q in 0..GROUP {
             let values = [
                 cofactor(e[1][q], &w[0], e[3][q], &w[1]),
@@ -248,8 +289,7 @@ impl<'a, V: Lane, const L: usize> StateInner<'a, V, L> {
                 }
             }
         }
-        // Keep every `extend_group` call at F = 2 so all 16-register x86-64 builds stay spill-free.
-        extend_group([&e[0], &e[1]], |i, [e0, e1]| {
+        extend_group!(&e[0], &e[1], |i, e0, e1| {
             let products = e0.clmul::<0x00>(e1).unpacklo(e0.clmul::<0x11>(e1));
             let slot_acc = &mut acc[mixed_slot(half, i)];
             for (a, &wk) in slot_acc.iter_mut().zip(&w[4]) {
@@ -258,11 +298,11 @@ impl<'a, V: Lane, const L: usize> StateInner<'a, V, L> {
                     .xor(products.clmul::<0x11>(wk));
             }
         });
-        extend_group([&e[2], &e[4]], |i, [e2, e4]| {
+        extend_group!(&e[2], &e[4], |i, e2, e4| {
             factors[i] = [e2, e4];
         });
         for k in 0..WORDS {
-            extend_group([&cofactors[0][k], &cofactors[1][k]], |i, [a, b]| {
+            extend_group!(&cofactors[0][k], &cofactors[1][k], |i, a, b| {
                 let [e2, e4] = factors[i];
                 let slot_acc = &mut acc[mixed_slot(half, i)][k];
                 *slot_acc = slot_acc
@@ -299,8 +339,8 @@ pub(crate) mod avx2_pclmul {
             unsafe { load(p.cast()) }
         }
         #[inline(always)]
-        fn zero() -> Self {
-            // SAFETY: SSE2 is baseline on x86-64.
+        unsafe fn zero() -> Self {
+            // SAFETY: the caller provides this instruction.
             unsafe { zero() }
         }
         #[inline(always)]
@@ -310,7 +350,7 @@ pub(crate) mod avx2_pclmul {
         }
         #[inline(always)]
         fn clmul<const IMM: i32>(self, other: Self) -> Self {
-            // SAFETY: `run` enables PCLMULQDQ.
+            // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
             unsafe { clmul::<IMM>(self, other) }
         }
         #[inline(always)]
@@ -330,6 +370,8 @@ pub(crate) mod avx2_pclmul {
         }
     }
 
+    /// # Safety
+    /// The CPU must support AVX2 and PCLMULQDQ.
     #[target_feature(enable = "avx2,pclmulqdq")]
     pub(crate) unsafe fn run(state: &mut State<'_>, block: &[u64]) {
         // SAFETY: AVX2 and PCLMULQDQ are enabled on this function.
@@ -357,28 +399,28 @@ pub(crate) mod avx2_vpclmul {
             unsafe { load(p.cast()) }
         }
         #[inline(always)]
-        fn zero() -> Self {
-            // SAFETY: `run` enables AVX2.
+        unsafe fn zero() -> Self {
+            // SAFETY: the caller provides this instruction.
             unsafe { zero() }
         }
         #[inline(always)]
         fn xor(self, other: Self) -> Self {
-            // SAFETY: `run` enables AVX2.
+            // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
             unsafe { xor(self, other) }
         }
         #[inline(always)]
         fn clmul<const IMM: i32>(self, other: Self) -> Self {
-            // SAFETY: `run` enables AVX2 and VPCLMULQDQ.
+            // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
             unsafe { clmul::<IMM>(self, other) }
         }
         #[inline(always)]
         fn unpacklo(self, other: Self) -> Self {
-            // SAFETY: `run` enables AVX2.
+            // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
             unsafe { unpacklo(self, other) }
         }
         #[inline(always)]
         fn unpackhi(self, other: Self) -> Self {
-            // SAFETY: `run` enables AVX2.
+            // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
             unsafe { unpackhi(self, other) }
         }
         #[inline(always)]
@@ -389,6 +431,8 @@ pub(crate) mod avx2_vpclmul {
         }
     }
 
+    /// # Safety
+    /// The CPU must support AVX2 and VPCLMULQDQ.
     #[target_feature(enable = "avx2,vpclmulqdq")]
     pub(crate) unsafe fn run(state: &mut State<'_>, block: &[u64]) {
         // SAFETY: AVX2 and VPCLMULQDQ are enabled on this function.
@@ -416,28 +460,28 @@ pub(crate) mod avx512 {
             unsafe { load(p.cast()) }
         }
         #[inline(always)]
-        fn zero() -> Self {
-            // SAFETY: `run` enables AVX-512F.
+        unsafe fn zero() -> Self {
+            // SAFETY: the caller provides this instruction.
             unsafe { zero() }
         }
         #[inline(always)]
         fn xor(self, other: Self) -> Self {
-            // SAFETY: `run` enables AVX-512F.
+            // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
             unsafe { xor(self, other) }
         }
         #[inline(always)]
         fn clmul<const IMM: i32>(self, other: Self) -> Self {
-            // SAFETY: `run` enables AVX-512F and VPCLMULQDQ.
+            // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
             unsafe { clmul::<IMM>(self, other) }
         }
         #[inline(always)]
         fn unpacklo(self, other: Self) -> Self {
-            // SAFETY: `run` enables AVX-512F.
+            // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
             unsafe { unpacklo(self, other) }
         }
         #[inline(always)]
         fn unpackhi(self, other: Self) -> Self {
-            // SAFETY: `run` enables AVX-512F.
+            // SAFETY: `load` and `zero`, the sources of `self`, require this instruction.
             unsafe { unpackhi(self, other) }
         }
         #[inline(always)]
@@ -448,6 +492,8 @@ pub(crate) mod avx512 {
         }
     }
 
+    /// # Safety
+    /// The CPU must support AVX-512F, AVX-512BW and VPCLMULQDQ.
     #[target_feature(enable = "avx512f,avx512bw,vpclmulqdq")]
     pub(crate) unsafe fn run(state: &mut State<'_>, block: &[u64]) {
         // SAFETY: AVX-512F, AVX-512BW, and VPCLMULQDQ are enabled on this function.
@@ -470,17 +516,23 @@ mod tests {
         let block: Vec<u64> = (0..BITS * BLOCK_WORDS).map(|_| rng.next_u64()).collect();
         let weights = SkipWeights::new(&raw);
         let mut scalar = ScalarBlock::new(&weights.raw);
-        scalar.run(&block);
+        scalar.run_portable(&block);
 
         let mut kernels = Vec::new();
         if has!("avx2") && has!("pclmulqdq") {
-            kernels.push(SkipBlock::Avx2Pclmul(PclmulState::new(&weights.by_word)));
+            // SAFETY: this branch checked AVX2 and PCLMULQDQ.
+            let state = unsafe { PclmulState::new(&weights.by_word) };
+            kernels.push(SkipBlock::Avx2Pclmul(state));
         }
         if has!("avx2") && has!("vpclmulqdq") {
-            kernels.push(SkipBlock::Avx2Vpclmul(VpclmulState::new(&weights.by_word)));
+            // SAFETY: this branch checked AVX2 and VPCLMULQDQ.
+            let state = unsafe { VpclmulState::new(&weights.by_word) };
+            kernels.push(SkipBlock::Avx2Vpclmul(state));
         }
         if has!("avx512f") && has!("avx512bw") && has!("vpclmulqdq") {
-            kernels.push(SkipBlock::Avx512(Avx512State::new(&weights.by_word)));
+            // SAFETY: this branch checked AVX-512F, AVX-512BW and VPCLMULQDQ.
+            let state = unsafe { Avx512State::new(&weights.by_word) };
+            kernels.push(SkipBlock::Avx512(state));
         }
         for (n, kernel) in kernels.iter_mut().enumerate() {
             kernel.run(&block);
