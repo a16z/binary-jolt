@@ -160,9 +160,11 @@ theorem eval_runThenRun {B : Type} {s₁ : Stage O In Mid}
 
 /-- **The verifier's checks of a draw followed by a batch**, in transcript order. The verifier
 draws `c` (`drawStage`), and the batch `B` runs on `y = input ⟨x, c⟩`: it draws the coefficients
-`β`, makes the round checks of the decoded rounds from the combined claim `∑_m β_m v_m`, which
-give the batch point `r` and the final value `v'`, reads the sent values, and makes the terminal
-check. It outputs the batch's output claims at the points of `r` and keeps the committed data. -/
+`β`, makes the round checks from the combined claim `∑_m β_m v_m` on the decoded rounds (each
+round polynomial with its coefficient of `X` recovered from the round's target, `Batch.decode`),
+which give the batch point `r` and the final value `v'`, reads the sent values, and makes the
+terminal check. It outputs the batch's output claims at the points of `r` and keeps the committed
+data. -/
 theorem eval_drawStage_seq {In' : Type} {C : Type} [SampleableType C] {Pre : In → O.Data → Prop}
     {Post : WithValue In C → O.Data → Prop} {ε : ℝ≥0∞} (B : Batch O In' Out)
     (input : WithValue In C → In') (x : In) (d : O.Data) (c : C) (β : B.Member → F128)

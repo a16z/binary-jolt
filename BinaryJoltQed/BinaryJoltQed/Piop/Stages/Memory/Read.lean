@@ -27,6 +27,8 @@ protocol
   output y, oracles o
 ```
 
+* `x` is the input claims of `router.cycles` above; `o` is the committed data, which
+  `memory.read` passes on unchanged.
 * The first `run` is the draw `readDraw`: the verifier draws `τ ∈ Fᵃ`, `γ = (γ₀, γ₁, γ₂)` and
   `γ_p`, and `drawn` holds them beside the claims `x`.
 * The second `run` is the batch `readBatch` of three members over `a + t` rounds of degree three.
@@ -286,8 +288,8 @@ def readBatch : Batch O (WithValue (ReadInput config) (ReadDraws config))
 
 /-- **The mirror claim as a side family of the batch**, one polynomial per RAM chunk that Rust
 tests (`readMirrorPoly`): the input claim is `RamMirrorRestricted` at `r₃`, the output claim is
-`RamMirrorPending` at `r₃` and `a_ram`. The degree, at most two in each round, is within the
-batch's degree three. -/
+`RamMirrorPending` at `r₃` and `a_ram`. The degree is at most two in each address round and zero
+in each cycle round (`degreeOf_readMirrorPoly_le`), within the batch's degree three. -/
 def readMirror : (readBatch config bitsOf).Side {c // c ∈ readRamChunks config} where
   poly x d := readMirrorPoly config x.claims.r₃ (bitsOf d)
   degree_le _ _ j i := (degreeOf_readMirrorPoly_le config _ _ j i).trans (by
@@ -322,6 +324,18 @@ theorem ReadMember.idleScale_ram (r : Fin (config.logKRam + config.logT) → F12
 
 end Batch
 
+/-- **A value record is its seven values.** Two records of the seven values that `memory.read`
+sends are equal exactly when the three value claims `registersVal`, `ramVal`, `ramFinal` and the
+four access claims `rs1Ra`, `rs2Ra`, `rdWa`, `ramRa` agree. -/
+theorem readValues_eq_iff (v w : ReadValues) :
+    v = w ↔ (v.registersVal = w.registersVal ∧ v.ramVal = w.ramVal ∧ v.ramFinal = w.ramFinal) ∧
+      v.rs1Ra = w.rs1Ra ∧ v.rs2Ra = w.rs2Ra ∧ v.rdWa = w.rdWa ∧ v.ramRa = w.ramRa := by
+  cases v
+  cases w
+  simp only [Verifier.Stages.Memory.Read.Values.mk.injEq]
+  exact ⟨fun ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩ => ⟨⟨h₄, h₆, h₇⟩, h₁, h₂, h₃, h₅⟩,
+    fun ⟨⟨h₄, h₆, h₇⟩, h₁, h₂, h₃, h₅⟩ => ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩⟩
+
 /-! ## The stage -/
 
 section Block
@@ -331,7 +345,7 @@ variable {O : OracleBundle} (admitted : Admitted) (bitsOf : O.Data → BitTable 
 /-- **The draw of `(τ, γ, γ_p)`**, from the six input claims `InputHolds` to the claims after the
 draws `ReadSumsHold`, with the mirror claim `RamMirrorRestricted` beside them, which the draw
 does not touch. The prover sends nothing and the verifier checks nothing. From false input
-claims it makes them true with probability at most `a / |F|`. -/
+claims the draw makes the claims after the draws true with probability at most `a / |F|`. -/
 def readDraw : Stage O (InputStatement admitted)
     (WithValue (InputStatement admitted) (ReadDraws (ReadConfig.native admitted))) :=
   drawStage (ReadDraws (ReadConfig.native admitted))

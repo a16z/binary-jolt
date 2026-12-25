@@ -8,9 +8,9 @@ import BinaryJoltQed.Piop.Stages.Seq
 the bit point `p` and the RAM address `a_ram`, whose last five coordinates are the register
 address `a_reg`: `RegistersVal(a_reg, p, r₄)`, the protected `RamVal(a_ram, p, r₄)` and
 `RamFinal(a_ram, p)`. With `ℓ(j) = lt(j, r₄)`, the initial memory `ι = M̃₀(a_ram, p)` and the
-protection weight `w = γ_p C̃(a_ram)`, the claims are true when three identities hold, sums over
-the cycles `j ∈ {0,1}ᵗ` (`Memory.Value.inputLanguage`), where `C` is the indicator of the
-protected words (`Tables.protectedMask`) and `γ_p` is the protection draw of `memory.read`:
+protection weight `w = γ_p C̃(a_ram)`, where `C` is the indicator of the protected words
+(`Tables.protectedMask`) and `γ_p` is the protection draw of `memory.read`, the claims are true
+when three identities hold, sums over the cycles `j ∈ {0,1}ᵗ` (`Memory.Value.inputLanguage`):
 
 * `RegistersVal = ∑_j ℓ(j) RdWa(a_reg, j) (1 + Store(j)) Inc(p, j)`;
 * `RamVal + ι = ∑_j (ℓ(j) (RamRa(a_ram, j) Store(j) Inc(p, j) + ∑_P WA_P(a_ram, p, j))
@@ -137,9 +137,27 @@ inductive ValueMember
 instance : Fintype ValueMember :=
   ⟨{.registers, .ram}, fun m => by cases m <;> simp⟩
 
-/-- A sum over the members is the registers' summand plus the RAM's. -/
+/-- The batched sum of `memory.value` has two terms, the registers' and the RAM's. -/
 theorem sum_valueMember (f : ValueMember → F128) : ∑ m, f m = f .registers + f .ram :=
   Finset.sum_pair (by decide)
+
+/-- **The register address is the same in both stages.** The register address
+`a_reg = (a_ram)_{a−5..a−1}` that `memory.read` reads from its RAM address is the one that
+`memory.value` reads. -/
+theorem readRegisterPoint_eq (admitted : Verifier.Admitted)
+    (aRam : Fin (Memory.Read.ReadConfig.native admitted).logKRam → F128) :
+    Memory.Read.registerPoint aRam = Memory.Value.registerPoint (ValueConfig.native admitted) aRam
+    := by
+  funext i
+  have bound : (Memory.Read.ReadConfig.native admitted).logKRam - 5 + i.val <
+      (Memory.Read.ReadConfig.native admitted).logKRam := by
+    have : 5 ≤ (Memory.Read.ReadConfig.native admitted).logKRam :=
+      (Memory.Read.ReadConfig.native admitted).ramBound
+    omega
+  unfold Memory.Value.registerPoint Protocol.EvalContext.slice Protocol.EvalContext.coord
+  split
+  · rfl
+  · exact absurd bound ‹_›
 
 variable (config : ValueConfig)
 

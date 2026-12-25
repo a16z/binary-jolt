@@ -44,6 +44,13 @@ protocol
   output ⟨y, z⟩, oracles o
 ```
 
+* The first `run` is `memory.read` on the input claims `x`; `y` is its output.
+* The second `run` is `memory.value` on the three value claims, the points and `γ_p` of `y`
+  (`valueInputOfRead y.openings`); `z` is its output, and `oracles o` is the committed data,
+  which the block passes on unchanged.
+* The output line keeps both outputs (`MemoryReadValueOutput`), so that the claims of
+  `memory.read` that `memory.value` does not read stay available to later stages.
+
 Its error is the sum `(4a + 3t + 1) / |F| + (4t + 2) / |F| = (4a + 7t + 3) / |F|` of the errors
 of the two stages. On the wire other stages can sit between the two: `memory.image` for a
 committed program, the advice reduction with a genesis and the continuation snapshots. This block
@@ -60,11 +67,20 @@ covers the configuration without them.
 
 ## Main statements
 
+* `memoryReadValue_eq_bind`: the block is the two `run` lines and the output line, by `rfl`.
 * `memoryReadStage_post_iff`: the output claims of `memory.read` are the input claims of
   `memory.value` at `valueInputOfRead` and the untouched claims.
 * `eval_memoryReadValue`, `soundAt_memoryReadValue`, `completeAt_memoryReadValue`,
   `memoryReadValue_cert`, `memoryReadValueStage_errBound`: the checks, soundness, completeness,
   certificate and error of the block.
+
+## Implementation notes
+
+The block is its own `Stage` and not `Stage.seq`, because `Stage.seq` outputs only the second
+stage's output, while this block must keep the claims of `memory.read` that `memory.value` does
+not read. `valueOracleBits` exists because `memoryReadStage` takes the map from the committed
+data to the bit table as an argument, and for RV64I the data of `memory.value` is the bit table
+itself, so the map is the identity.
 
 ## References
 
@@ -73,10 +89,15 @@ covers the configuration without them.
   continuation requests (69-78) when they apply, then `memory.value` (79-97).
 * `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`
   (lines 119-237) builds the input of `memory.value` from the output of `memory.read`. It rejects
-  a bit point other than that of `router.slots` (lines 141-148), which the block absorbs by passing
-  on the `p` of `memory.read`. It reads the points and `registers_val`, `ram_val` (lines 149-158,
+  a bit point other than that of `router.slots` (lines 141-148), which holds by construction:
+  `memory.value` uses the `p` of `memory.read`, which the composition takes from `router.slots`
+  (see `Memory/Read.lean`). It reads the points and `registers_val`, `ram_val` (lines 149-158,
   222-236), `ram_final` (212-221) and the weight `γ_p C̃(a_ram)` (174), which `memory.value`
   computes from `γ_p`.
+* `stream.rs::verify` (lines 90-94) also passes `memory.value` the cached evaluation of the input
+  words, and `value/verify.rs::from_upstream_with_evaluators` (lines 178-211) computes
+  `ram_initial_image` from the public program. Both are public functions of the program, which `memory.value` computes as
+  `ι = M̃₀(a_ram, p)`, so they are not in the input record `valueInputOfRead`.
 -/
 noncomputable section
 
@@ -93,42 +114,11 @@ open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable (admitted : Admitted)
 
-/-! ## Lemmas about the stages of `memory.read`, to move to their files
-
-The block uses them, so they come first. `readRegisterPoint_eq` and `readValues_eq_iff` belong
-beside `Memory.Read.registerPoint` and `Memory.Read.trueValues`. -/
-
-/-- The register point of `memory.read`, `Fin.natAdd` into the top five coordinates of `a_ram`,
-is the slice of `memory.value`. -/
-theorem readRegisterPoint_eq (aRam : Fin (ReadConfig.native admitted).logKRam → F128) :
-    Memory.Read.registerPoint aRam = Memory.Value.registerPoint (ValueConfig.native admitted) aRam
-    := by
-  funext i
-  have bound : (ReadConfig.native admitted).logKRam - 5 + i.val <
-      (ReadConfig.native admitted).logKRam := by
-    have : 5 ≤ (ReadConfig.native admitted).logKRam := (ReadConfig.native admitted).ramBound
-    omega
-  unfold Memory.Value.registerPoint Protocol.EvalContext.slice Protocol.EvalContext.coord
-  split
-  · rfl
-  · exact absurd bound ‹_›
-
-/-- Two value records are equal when their three value fields and their four access fields
-are. -/
-theorem readValues_eq_iff (v w : ReadValues) :
-    v = w ↔ (v.registersVal = w.registersVal ∧ v.ramVal = w.ramVal ∧ v.ramFinal = w.ramFinal) ∧
-      v.rs1Ra = w.rs1Ra ∧ v.rs2Ra = w.rs2Ra ∧ v.rdWa = w.rdWa ∧ v.ramRa = w.ramRa := by
-  cases v
-  cases w
-  simp only [Verifier.Stages.Memory.Read.Values.mk.injEq]
-  exact ⟨fun ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩ => ⟨⟨h₄, h₆, h₇⟩, h₁, h₂, h₃, h₅⟩,
-    fun ⟨⟨h₄, h₆, h₇⟩, h₁, h₂, h₃, h₅⟩ => ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩⟩
-
 /-! ## The records and the claims -/
 
-/-- **The bit table of the data of `memory.value`.** For RV64I the data of `memory.value` is the
-bit-table oracle `bitsOracle admitted` (`ValueConfig.native`), so `memory.read` reads the bit table
-as it is. -/
+/-- **The bit table of the data of `memory.value`.** For RV64I the committed data of
+`memory.value` is the bit table itself (`ValueConfig.native`), so `memory.read` reads it through
+the identity map. -/
 abbrev valueOracleBits : (ValueConfig.native admitted).Oracle.Data → BitTable admitted :=
   fun d => d
 
@@ -223,6 +213,16 @@ def memoryReadValue : Choreo.OracleScript (InputStatement admitted)
     run z, oracles o ← fun _ =>
       (memoryValueStage (ValueConfig.native admitted)).script (valueInputOfRead y.openings)
     output ⟨y, z⟩, oracles o
+
+/-- **The block is `memory.read`, then `memory.value`, then the output line**, by definition:
+`memory.value` runs on the input built from the output `y` of `memory.read`, and the output keeps
+both outputs. -/
+theorem memoryReadValue_eq_bind (x : InputStatement admitted) :
+    memoryReadValue admitted x =
+      ((memoryReadStage admitted (valueOracleBits admitted)).script x).bind fun y =>
+        ((memoryValueStage (ValueConfig.native admitted)).script
+          (valueInputOfRead y.openings)).bind fun z => outputLine ⟨y, z⟩ :=
+  rfl
 
 /-- **The transcript of the block**: the transcript `trRead` of `memory.read` (`readTranscript`),
 then the transcript `trValue` of `memory.value` (`memoryValueTranscript`). -/
