@@ -13,7 +13,8 @@
 //! error, and `finish` reports it.
 
 use binary_jolt_verifier::{domain::StageDomain, error::BinaryJoltVerifierError, ClaimDomain};
-use binary_jolt_zk_common::rows::{operand, Counter, Event, ObligationId, Recorded, RowError};
+use binary_jolt_zk_common::residual::{variables, Cells};
+use binary_jolt_zk_common::rows::{operand, Counter, Event, ObligationId, RowError};
 use binary_jolt_zk_common::{
     Action, AffineRow, EventId, PadIndex, PadLayout, ProductPair, ProductRow, ResidualRelation,
     ResidualVar, F128,
@@ -41,10 +42,17 @@ pub struct Plan {
     definitions: Vec<usize>,
     affine: usize,
     products: Vec<usize>,
+    pairs: usize,
     obligations: Vec<ObligationId>,
 }
 
 impl Plan {
+    /// The rounds `k` of the residual sum-check, which fix the residual cells
+    /// before the first challenge.
+    pub fn rounds(&self) -> usize {
+        variables(self.pairs)
+    }
+
     /// `G` sends followed by `I` intermediate slots.
     pub fn layout(&self) -> Result<PadLayout, RowError> {
         let mut sends = self
@@ -112,6 +120,18 @@ impl Counting {
         self.error = self.error.take().or(Some(error));
     }
 
+    /// Counts the next product row with `pairs` pairs.
+    fn pairs(&mut self, pairs: Option<usize>) {
+        let total = pairs.and_then(|pairs| self.plan.pairs.checked_add(pairs));
+        match (pairs, total) {
+            (Some(pairs), Some(total)) => {
+                self.plan.products.push(pairs);
+                self.plan.pairs = total;
+            }
+            _ => self.keep(RowError::Overflow),
+        }
+    }
+
     fn sending(&self) -> Option<&Event> {
         let last = self.plan.tape.last();
         last.and_then(|(event, action)| (*action == Action::Send).then_some(event))
@@ -142,15 +162,12 @@ impl ClaimDomain<F128> for Counting {
 
     fn product(&mut self, (): (), (): ()) -> Result<(), RowError> {
         self.plan.definitions.push(self.plan.products.len());
-        self.plan.products.push(1);
+        self.pairs(Some(1));
         Ok(())
     }
 
     fn products_into(&mut self, _: ((), ()), rest: Vec<((), ())>, (): ()) -> Result<(), RowError> {
-        match rest.len().checked_add(1) {
-            Some(pairs) => self.plan.products.push(pairs),
-            None => self.keep(RowError::Overflow),
-        }
+        self.pairs(rest.len().checked_add(1));
         Ok(())
     }
 
@@ -256,9 +273,10 @@ impl<'p> Recording<'p> {
     ) -> Result<ObligationId, RowError> {
         self.defined(&value)?;
         let tape = self.plan.tape.get(..self.tape).unwrap_or_default();
-        let earlier: Vec<_> = self.obligations.iter().map(|(id, _)| id.clone()).collect();
-        let id = obligation(tape, &earlier, producer)?;
-        match self.plan.obligations.get(earlier.len()) {
+        let matched = self.obligations.len();
+        let earlier = self.plan.obligations.get(..matched).unwrap_or_default();
+        let id = obligation(tape, earlier, producer)?;
+        match self.plan.obligations.get(matched) {
             Some(planned) if *planned == id => {}
             Some(planned) => return Err(RowError::Missing(planned.clone())),
             None => {
@@ -294,15 +312,21 @@ impl<'p> Recording<'p> {
                 return Err(count(counter, planned, recorded));
             }
         }
+        let layout = plan.layout()?;
+        let cells = Cells {
+            base: layout.num_pads,
+            k: plan.rounds(),
+        };
         Ok(Recorded {
             relation: ResidualRelation {
                 affine: self.affine,
                 products: self.products,
-                layout: plan.layout()?,
+                layout,
                 num_witness: plan.definitions.len(),
             },
             definitions: self.definitions,
             obligations: self.obligations,
+            cells,
         })
     }
 
@@ -454,10 +478,104 @@ impl StageDomain for Recording<'_> {
     }
 }
 
+/// The rows of one recording pass, built only by [`Recording::finish`]. Its
+/// rows read pads below `G + I` alone, `relation.num_witness` is the slot
+/// count, and `definitions[j]` is the product row that defines slot `j`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recorded {
+    relation: ResidualRelation<F128>,
+    definitions: Vec<usize>,
+    obligations: Vec<(ObligationId, AffineRow<F128>)>,
+    cells: Cells,
+}
+
+impl Recorded {
+    pub fn relation(&self) -> &ResidualRelation<F128> {
+        &self.relation
+    }
+
+    pub fn definitions(&self) -> &[usize] {
+        &self.definitions
+    }
+
+    /// The residual cells after the `G + I` stage pads and slots.
+    pub fn cells(&self) -> Cells {
+        self.cells
+    }
+
+    /// Rejects a block that does not hold one field per slot.
+    pub fn check_slots(&self, block: &[F128]) -> Result<(), RowError> {
+        let slots = self.relation.num_witness;
+        if block.len() != slots {
+            return Err(count(Counter::Slots, slots, block.len()));
+        }
+        Ok(())
+    }
+
+    /// The relation over pads alone, with the received block in place of
+    /// each slot's value.
+    pub fn resolve(&self, block: &[F128]) -> Result<Resolved, RowError> {
+        self.check_slots(block)?;
+        let relation = &self.relation;
+        let form = |row: &AffineRow<F128>| substitute(row, block);
+        let pair = |pair: &ProductPair<F128>| {
+            Ok(ProductPair {
+                x: operand(form(&pair.x.form())?),
+                y: form(&pair.y)?,
+            })
+        };
+        let products = relation
+            .products
+            .iter()
+            .map(|row| {
+                Ok(ProductRow {
+                    first: pair(&row.first)?,
+                    rest: row.rest.iter().map(pair).collect::<Result<_, RowError>>()?,
+                    z: form(&row.z)?,
+                })
+            })
+            .collect::<Result<_, RowError>>()?;
+        Ok(Resolved {
+            relation: ResidualRelation {
+                affine: relation.affine.iter().map(form).collect::<Result<_, _>>()?,
+                products,
+                layout: relation.layout.clone(),
+                num_witness: 0,
+            },
+            obligations: self
+                .obligations
+                .iter()
+                .map(|(id, value)| Ok((id.clone(), form(value)?)))
+                .collect::<Result<_, RowError>>()?,
+        })
+    }
+}
+
+/// A [`Recorded`] after the intermediate block: every row reads pads only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub relation: ResidualRelation<F128>,
+    pub obligations: Vec<(ObligationId, AffineRow<F128>)>,
+}
+
 fn count(counter: Counter, planned: usize, recorded: usize) -> RowError {
     RowError::Count {
         counter,
         planned,
         recorded,
     }
+}
+
+fn substitute(row: &AffineRow<F128>, block: &[F128]) -> Result<AffineRow<F128>, RowError> {
+    let mut resolved = AffineRow::constant(row.constant);
+    for &(variable, coefficient) in &row.terms {
+        match variable {
+            ResidualVar::Pad(_) => resolved.terms.push((variable, coefficient)),
+            ResidualVar::Witness(slot) => {
+                let value = block.get(slot).ok_or(RowError::Dependency(variable))?;
+                resolved.constant += coefficient * *value;
+            }
+        }
+    }
+    Ok(resolved)
 }
