@@ -29,8 +29,8 @@ mod search;
 #[cfg(feature = "test-utils")]
 pub mod sweeps;
 
-pub use candidates::{Candidates, CandidatesError, LEGACY_IDS};
-pub use certificate::{check, Certified};
+pub use candidates::{Candidates, CandidatesError, LEGACY_IDS, ZK_TRACE_SET};
+pub use certificate::{check, check_zk, Certified, CertifiedZk};
 pub use compose::{certify_cell, CellBound, CellError, CellInventory, SegmentEnvelope};
 pub use emit::{manifest_text, parse_manifest, Manifest, ManifestError};
 pub use exact::Dyadic;

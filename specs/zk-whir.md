@@ -1277,7 +1277,12 @@ sampled before exhaustive.
 For ordinary transitions enforce `c_next+k_next=c`, `d_next<d` and
 `d_next+k_next<d+k`. Validate a join reset independently against all
 source spans. Search the agreement grid and bounded integer query counts
-together. Each `Q` changes `r,D` and the carry at the next level.
+together. Version 1 searches every root width `3 ≤ k_0 ≤ 5` and ranks
+by opening bytes, then grinding bits; prover time enters only through a
+work ceiling, which version 1 does not set. The query bound is `2Q*`
+for the least fixed point `Q*` of each candidate; the certificate
+replays any chosen count, so the bound affects which row wins, never
+soundness. Each `Q` changes `r,D` and the carry at the next level.
 Recompute the whole suffix when one changes. Retain only simultaneous
 solutions of the layout, query and security inequalities. Enumerate
 rounding intervals or all counts when iteration is inconclusive. Never

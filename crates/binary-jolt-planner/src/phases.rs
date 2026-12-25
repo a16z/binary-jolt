@@ -10,7 +10,7 @@ use crate::cost::{Seconds, Wire, MAX_BITS};
 use crate::exact::{bits_for, Bytes, Dyadic};
 use crate::levels::{base_row, fold_rows, Body, Level};
 use crate::prover_time::{commit_ps, grind_ps, level_ps};
-use crate::row::{Role, Row};
+use crate::row::{Role, Row, RowId};
 
 /// `s`: univariate out-of-domain samples after each later Johnson root.
 pub const OOD_SAMPLES: u32 = 2;
@@ -24,6 +24,17 @@ pub const SAMPLED_SNAPSHOT_FROM: u32 = 12;
 pub const COMMIT_SAMPLE_ERROR_BITS: u64 = 176;
 /// Degree of the packing discrepancy in `alpha`.
 pub const BRIDGE: u64 = 127;
+/// Fields of the private packing message: `U_0, ..., U_127` and `A`.
+pub const PACKING_FIELDS: u64 = 129;
+/// Units of `1/q` charged at each packing draw (`delta`, `eta`): the whole proposed loss
+/// `2/q` of the packing reduction at each, since S3 does not split it between the draws.
+const PACKING_UNITS: u64 = 2;
+/// The degree a private entry charges for its nonzero mask coefficient `epsilon`: one
+/// root among `q - 1` values, at most `2/q`.
+const MASK_UNITS: u64 = 2;
+/// Bits of a native private trace's shape and integer stream: it has neither
+/// (`W = J_bits = 0`), as [`crate::search::ordinary_carry`] assumes.
+const NATIVE_STREAM_BITS: u64 = 0;
 
 /// The challenge a phase draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +52,17 @@ pub enum Site {
     SnapshotBridges,
     /// `request batching lambda` (an exact snapshot level 0).
     RequestBatching,
+    /// The point `z` of a private level 0's padding run in whole cells (`false`) or in
+    /// the bits of one cell (`true`).
+    Padding(bool),
+    /// One weight per checked equation, drawn once.
+    EquationBatching,
+    /// `delta_k` of the packing reduction.
+    PackingDelta,
+    /// `eta` of the packing reduction.
+    PackingEta,
+    /// `gamma_0, epsilon` (a private level 0).
+    Entry,
     Ood(usize),
     /// `lambda_i, gamma_i` (a later Johnson level).
     BatchingSampled(usize),
@@ -75,6 +97,11 @@ impl Display for Site {
             }
             Site::SnapshotBridges => write!(f, "bridges alpha_out, alpha_in"),
             Site::RequestBatching => write!(f, "request batching lambda"),
+            Site::Padding(bits) => write!(f, "padding {}", if *bits { "bits" } else { "cells" }),
+            Site::EquationBatching => write!(f, "equation batching"),
+            Site::PackingDelta => write!(f, "packing delta"),
+            Site::PackingEta => write!(f, "packing eta"),
+            Site::Entry => write!(f, "entry gamma_0, epsilon"),
             Site::Ood(i) => write!(f, "ood L{i}"),
             Site::BatchingSampled(i) => write!(f, "lambda_{i}, gamma_{i}"),
             Site::Batching(i) => write!(f, "lambda_{i}"),
@@ -132,8 +159,9 @@ pub fn entry_phases(
     level: &Level,
     index: usize,
     previous_q: Option<u64>,
-    role: Role,
+    id: RowId,
 ) -> (Vec<Phase>, u32) {
+    let role = id.role();
     let ell = level.entry_list();
     let mut out = Vec::new();
     if index == 0 {
@@ -158,6 +186,10 @@ pub fn entry_phases(
                 0,
                 separation_error(ell, level.prefix(), samples),
             ));
+        }
+        if let RowId::Private { t, .. } = id {
+            out.extend(private_entry(level, t, ell, samples));
+            return (out, samples);
         }
         let (units, site) = match (role, level.kind) {
             // Trace bridge: the candidate p* that matches both commit samples fails through
@@ -208,9 +240,49 @@ pub fn entry_phases(
     (out, samples)
 }
 
+/// A private level 0 after its commit samples (S3, Opening event order): a padding run
+/// in whole cells and one within a cell, the equation weights, the two packing draws
+/// and the entry. The trace is not counted here, so each run takes its largest draw
+/// count: `ceil(log2 m) <= log2(l K)` for cells and 7 for bits. The packing claim
+/// replaces the bridge, so the entry charges only the mask coefficient besides the
+/// samples, through the same formula as a sampled bridge.
+fn private_entry(level: &Level, t: u32, ell: u64, samples: u32) -> Vec<Phase> {
+    let units = |x: u64| Dyadic::units(x);
+    let padding = padding_draws(t, level.k + level.c, NATIVE_STREAM_BITS)
+        .into_iter()
+        .filter(|&(_, h)| h > 0)
+        .map(|(bits, h)| Phase::ground(Site::Padding(bits), units(u64::from(h))));
+    padding
+        .chain([
+            Phase::ground(Site::EquationBatching, units(1)),
+            Phase::ground(Site::PackingDelta, units(PACKING_UNITS)),
+            Phase::ground(Site::PackingEta, units(PACKING_UNITS)),
+            Phase::ground(
+                Site::Entry,
+                units(sample_batching_units(MASK_UNITS, u64::from(samples), ell)),
+            ),
+        ])
+        .collect()
+}
+
+/// `ceil(log2 m)` draws of each nonempty padding run of a one-sheet private trace of
+/// `2^t` cycles at a level 0 of `mu` variables (S3, Physical padding): the whole cells
+/// `[C, 2^mu)` after the clear prefix of `C = 2^(t + 1)` cells, then the unused high bits
+/// of the stream's last cell for `stream_bits = W + J_bits`. A run of one takes no draw:
+/// its equation keeps weight one and has no site.
+pub(crate) fn padding_draws(t: u32, mu: u32, stream_bits: u64) -> Vec<(bool, u32)> {
+    let cells = (1_u64 << mu).saturating_sub(1_u64 << (t + 1));
+    let bits = (128 - stream_bits % 128) % 128;
+    [(false, cells), (true, bits)]
+        .into_iter()
+        .filter(|&(_, m)| m > 0)
+        .map(|(unit, m)| (unit, (m - 1).bit_width()))
+        .collect()
+}
+
 /// Grinding seconds and opening bytes of entry phases, or `None` when a site exceeds
 /// `MAX_BITS` or a sample phase would need grinding. Level-0 samples belong to the
-/// commitment and are not opening bytes.
+/// commitment and are not opening bytes; a private level 0 sends its packing message.
 pub fn entry_cost(
     phases: &[Phase],
     samples: u32,
@@ -225,10 +297,10 @@ pub fn entry_cost(
         return None;
     }
     let seconds = phases.iter().map(|p| Seconds::grinding(p.bits)).sum();
-    let answers = if index > 0 {
-        16 * u64::from(samples)
-    } else {
-        0
+    let answers = match (index, wire) {
+        (0, Wire::Clear) => 0,
+        (0, Wire::Fixed) => 16 * PACKING_FIELDS,
+        _ => 16 * u64::from(samples),
     };
     let bytes = phases.iter().map(|p| wire.nonce(p.bits)).sum::<Bytes>() + Bytes::whole(answers);
     Some((seconds, bytes))
@@ -286,7 +358,7 @@ pub fn body_ps(body: &Body, index: usize, entry: &[Phase], role: Role, mu: u32) 
 
 /// Exact opening bytes, seconds, modelled picoseconds and closing sites of a full
 /// schedule, or `None` when an entry phase is infeasible.
-pub fn evaluate(mu: u32, levels: &[&Body], role: Role) -> Option<Evaluation> {
+pub fn evaluate(mu: u32, levels: &[&Body], id: RowId) -> Option<Evaluation> {
     let geometry: Vec<_> = levels
         .iter()
         .map(|v| (v.level.k, v.level.c, v.level.d))
@@ -297,11 +369,11 @@ pub fn evaluate(mu: u32, levels: &[&Body], role: Role) -> Option<Evaluation> {
     let mut samples0 = 0;
     for (i, v) in levels.iter().enumerate() {
         let previous_q = i.checked_sub(1).map(|p| levels[p].level.q);
-        let (entry, samples) = entry_phases(&v.level, i, previous_q, role);
+        let (entry, samples) = entry_phases(&v.level, i, previous_q, id);
         let (es, eb) = entry_cost(&entry, samples, i, wire)?;
         seconds += es + v.seconds;
         bytes += eb + v.bytes;
-        ps += body_ps(v, i, &entry, role, mu);
+        ps += body_ps(v, i, &entry, id.role(), mu);
         if i == 0 {
             samples0 = samples;
         }
@@ -369,13 +441,12 @@ impl Row {
         reason = "rebuilt levels reproduce their fold bits"
     )]
     pub(crate) fn level_phases(&self, start: usize, stop: usize, sampled_last: bool) -> Vec<Phase> {
-        let role = self.role();
         let entry = |i: usize| {
             entry_phases(
                 &self.levels[i].level,
                 i,
                 Some(self.levels[i - 1].level.q),
-                role,
+                self.id,
             )
             .0
         };
@@ -425,7 +496,7 @@ impl Row {
     /// side of the two-recursion committed opening: one joint phase draws the trace
     /// bridge, the static bridges and `lambda_S`; its error is the larger side's.
     pub(crate) fn opening_phases(&self, joint: bool) -> Vec<Phase> {
-        let (entry, _) = entry_phases(&self.levels[0].level, 0, None, self.role());
+        let (entry, _) = entry_phases(&self.levels[0].level, 0, None, self.id);
         let mut ph = Vec::new();
         for p in entry {
             if p.site == Site::CommitSamples {
@@ -467,7 +538,7 @@ impl Row {
     }
 
     pub(crate) fn commit_phases(&self) -> Vec<Phase> {
-        let (entry, _) = entry_phases(&self.levels[0].level, 0, None, self.role());
+        let (entry, _) = entry_phases(&self.levels[0].level, 0, None, self.id);
         entry
             .into_iter()
             .filter(|p| p.site == Site::CommitSamples)
