@@ -405,7 +405,8 @@ fn whir(error: &WhirError) -> WhirCheck {
         | WhirError::GeometryMismatch { .. }
         | WhirError::PointEvaluation(..)
         | WhirError::StaticGeometryMismatch { .. }
-        | WhirError::StaticOpeningContextMismatch { .. } => WhirCheck::Setup,
+        | WhirError::StaticOpeningContextMismatch { .. }
+        | WhirError::UnsupportedDomain { .. } => WhirCheck::Setup,
     }
 }
 

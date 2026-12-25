@@ -25,7 +25,7 @@ use binary_jolt_verifier::{
     },
     hash_suite::HashSuite,
     whir::{
-        code::DomainTable,
+        code::{Domain, DomainTable},
         error::{checked_product, WhirError, WhirPart},
         join_schedule::Selection,
         merkle::Digest,
@@ -195,21 +195,22 @@ pub enum CommitMessage<'a> {
     Native(&'a [F128]),
 }
 
-/// Commits one host oracle, without transcript operations or opening state.
+/// Commits one host oracle on `domain`, without transcript operations or opening state.
 /// Packed input requires an even total number of logical field elements across all lanes.
 /// `extras` follows the logical prefix in the same position-major order and
 /// includes any caller-defined gaps. Only the transform tail is implicit.
 /// The ordinary leaf hash accepts up to 512 bytes (32 lanes) per position.
-/// Use [`CommitPlan::encoding`] and the plan's suite with empty extras to
-/// reproduce a clear commitment.
+/// Use [`CommitPlan::encoding`], the plan's suite, [`Domain::Clear`] and empty
+/// extras to reproduce a clear commitment.
 pub fn commit_with_extras(
     geometry: EncoderGeometry,
+    domain: Domain,
     suite: HashSuite,
     message: CommitMessage<'_>,
     extras: &[F128],
 ) -> Result<(Vec<F128>, MerkleTree), WhirError> {
     let _bytes = checked_product(WhirPart::Leaves, &[geometry.code_len(), size_of::<F128>()])?;
-    let table = DomainTable::new(geometry.transform_log(), geometry.code_log())?;
+    let table = DomainTable::for_domain(domain, geometry.transform_log(), geometry.code_log())?;
     let encoder = Encoder::for_geometry(&table, geometry, suite)?;
     encode_on_host(&encoder, message, extras, &mut |_| {})
 }

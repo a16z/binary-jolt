@@ -342,7 +342,7 @@ impl<'a> DeferredRows<'a> {
                         for layer in (skip..repeated.layers).rev() {
                             let half = lanes << layer;
                             let (left, right) = buf[..2 * half].split_at_mut(half);
-                            add_scaled_slice(left, right, domain.w_hat(layer, base as u32));
+                            add_scaled_slice(left, right, domain.coordinate(layer, base as u32));
                         }
                         out.copy_from_slice(&buf[..group_elems]);
                     },
@@ -374,7 +374,7 @@ impl<'a> DeferredRows<'a> {
         for (gi, &group) in groups.iter().enumerate() {
             let p_base = group << skip;
             for (i, slot) in w_coords.iter_mut().take(rem_bits).enumerate() {
-                *slot = domain.w_hat(skip + i, p_base as u32);
+                *slot = domain.coordinate(skip + i, p_base as u32);
             }
             group_mids.push(basis(&w_coords[..mid_bits], F128::one())?);
             group_tops.push(basis(&w_coords[mid_bits..rem_bits], F128::one())?);
@@ -618,7 +618,7 @@ impl<'a> DeferredRows<'a> {
         let mut w_coords = [F128::zero(); 32];
         for (qi, &pos) in positions.iter().enumerate() {
             for (l, slot) in w_coords.iter_mut().take(s).enumerate() {
-                *slot = domain.w_hat(l, pos as u32);
+                *slot = domain.coordinate(l, pos as u32);
             }
             query_lows.push(basis(&w_coords[..tile_bits], F128::one())?);
             query_mids.push(basis(
@@ -936,6 +936,38 @@ mod tests {
                     0,
                 )
                 .unwrap();
+            }
+        }
+    }
+
+    // keep: (b) pruned-group reconstruction reads absolute coordinates, so it matches the encoder
+    // on both domains, for fused top layers and for a repeated suffix
+    #[test]
+    fn group_totals_match_the_encoder_on_both_domains() {
+        use super::DeferredRows;
+        use crate::ntt::Encoder;
+        use binary_jolt_verifier::whir::code::{Domain, DomainTable};
+        let mut rng = Words(0x1234_5678_9abc_def1);
+        for domain in [Domain::Clear, Domain::Shifted] {
+            for (c, groups) in [(6, &[0, 1, 2, 5, 17, 30][..]), (11, &[0, 3, 100, 1000])] {
+                let table = DomainTable::for_domain(domain, c, c + 1).unwrap();
+                let encoder = Encoder::new(&table, c, c + 1, 2).unwrap();
+                let mut rows = rng.rows(c).to_vec();
+                if c == 11 {
+                    let last = rows[2047];
+                    rows[256..].fill(last);
+                }
+                let code = encoder.encode_rows(&rows).unwrap();
+                let mut totals =
+                    DeferredRows::group_totals(&encoder, &table, &rows, groups, 2).unwrap();
+                for (buf, &group) in totals.as_chunks_mut::<8>().0.iter_mut().zip(groups) {
+                    encoder.local_layers(buf, 2, group << 2, 2, table.w_hat(0, 2));
+                    assert_eq!(
+                        *buf,
+                        code[group * 8..group * 8 + 8],
+                        "{domain:?} {c} {group}"
+                    );
+                }
             }
         }
     }

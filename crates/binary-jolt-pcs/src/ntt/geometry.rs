@@ -1,23 +1,26 @@
 //! Dimensions of a position-major additive code.
 
 use crate::commit::power;
+#[cfg(doc)]
+use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::{
     error::{checked_product, WhirError, WhirPart},
     field::{OpeningElement, OpeningField},
     params::MAX_DOMAIN_VARIABLES,
 };
+use std::marker::PhantomData;
 
 /// Each lane has a logical prefix followed by extra coefficients in the same
 /// additive basis. The transform zero-extends each lane to its span and
-/// evaluates at `domain_offset + β(position)` for every code position.
+/// evaluates it at every code position of the encoder's [`Domain`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EncoderGeometry<F = OpeningElement> {
     logical_positions: usize,
     extra_positions: usize,
     transform_span: usize,
-    domain_offset: F,
     code_positions: usize,
     lanes: usize,
+    field: PhantomData<F>,
 }
 
 impl<F: OpeningField> EncoderGeometry<F> {
@@ -27,7 +30,6 @@ impl<F: OpeningField> EncoderGeometry<F> {
         logical_positions: usize,
         extra_positions: usize,
         lanes: usize,
-        domain_offset: F,
         code_positions: usize,
     ) -> Result<Self, WhirError> {
         if logical_positions == 0 {
@@ -67,9 +69,9 @@ impl<F: OpeningField> EncoderGeometry<F> {
             logical_positions,
             extra_positions,
             transform_span,
-            domain_offset,
             code_positions,
             lanes,
+            field: PhantomData,
         })
     }
 
@@ -91,7 +93,6 @@ impl<F: OpeningField> EncoderGeometry<F> {
             power(WhirPart::Leaves, c)?,
             0,
             lanes,
-            F::zero(),
             power(WhirPart::Leaves, d)?,
         )
     }
@@ -111,10 +112,6 @@ impl<F: OpeningField> EncoderGeometry<F> {
 
     pub fn transform_span(&self) -> usize {
         self.transform_span
-    }
-
-    pub fn domain_offset(&self) -> F {
-        self.domain_offset
     }
 
     pub fn code_positions(&self) -> usize {
