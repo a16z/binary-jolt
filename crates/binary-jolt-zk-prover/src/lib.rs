@@ -5,6 +5,14 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::print_stdout,
+    reason = "a panic is how a test fails, and the test prints its count table"
+)]
+mod differential;
 pub mod residual;
 mod seed;
 
