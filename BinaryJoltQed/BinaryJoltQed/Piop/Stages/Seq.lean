@@ -24,7 +24,7 @@ protocol
 
 A stage file writes its own block in this form and proves that it is `(Stage.seq s₁ s₂
 input).script` by `rfl`; its checks theorem then follows from `Stage.eval_seq` (or, for a draw
-followed by a batch, `eval_drawThenBatch`), and its certificate is `Stage.Cert.seq`.
+followed by a batch, `eval_drawStage_seq`), and its certificate is `Stage.Cert.seq`.
 
 ## Main definitions
 
@@ -37,7 +37,7 @@ followed by a batch, `eval_drawThenBatch`), and its certificate is `Stage.Cert.s
   and its output claims are the second stage's.
 * `Stage.Cert.seq`: the sequence of two certified stages is certified when the first stage's
   output claims hold exactly when the second stage's input claims do.
-* `eval_drawThenBatch`: the verifier's checks of a draw followed by a batch.
+* `eval_drawStage_seq`: the verifier's checks of a draw followed by a batch.
 
 ## Implementation notes
 
@@ -131,7 +131,7 @@ draws `c` (`drawStage`), and the batch `B` runs on `y = input ⟨x, c⟩`: it dr
 `β`, makes the round checks of the decoded rounds from the combined claim `∑_m β_m v_m`, which
 give the batch point `r` and the final value `v'`, reads the sent values, and makes the terminal
 check. It outputs the batch's output claims at the points of `r` and keeps the committed data. -/
-theorem eval_drawThenBatch {In' : Type} {C : Type} [SampleableType C] {Pre : In → O.Data → Prop}
+theorem eval_drawStage_seq {In' : Type} {C : Type} [SampleableType C] {Pre : In → O.Data → Prop}
     {Post : WithValue In C → O.Data → Prop} {ε : ℝ≥0∞} (B : Batch O In' Out)
     (input : WithValue In C → In') (x : In) (d : O.Data) (c : C) (β : B.Member → F128)
     (rounds : OracleTranscript B.roundsSpec) (sent : B.SentOut) :

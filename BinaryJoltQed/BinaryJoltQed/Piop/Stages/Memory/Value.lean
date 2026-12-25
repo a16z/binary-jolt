@@ -293,7 +293,7 @@ theorem eval_memoryValue (x : ValueInput config) (d : config.Oracle.Data) (γ : 
     sum_valueMember f
   rw [memoryValue_eq_seq]
   dsimp -zeta only [memoryValueStage, ramCoefficients, memoryValueTranscript]
-  refine (eval_drawThenBatch (valueBatch config) _ x d γ β rounds _).trans ?_
+  refine (eval_drawStage_seq (valueBatch config) _ x d γ β rounds _).trans ?_
   simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, split,
     (valueBatch config).expected_of_full (fun _ => rfl) rfl _ _ β ⟨⟨rdWa, store, inc, ramRa⟩, wa⟩,
     show (valueBatch config).deferred = none from rfl, ne_eq, not_true_eq_false, false_or,

@@ -430,7 +430,7 @@ theorem eval_memoryRead (x : InputStatement admitted) (d : O.Data)
     ReadMember.sum_univ f
   rw [memoryRead_eq_seq]
   dsimp -zeta only [memoryReadStage, readDraw, readTranscript]
-  refine (eval_drawThenBatch (readBatch (ReadConfig.native admitted) bitsOf) _ x d
+  refine (eval_drawStage_seq (readBatch (ReadConfig.native admitted) bitsOf) _ x d
     (ReadDraws.mk τ γ γp) β rounds sent).trans ?_
   have output (y) : (readBatch (ReadConfig.native admitted) bitsOf).claim y .output = 0 := rfl
   simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, BatchSpec.expected,
