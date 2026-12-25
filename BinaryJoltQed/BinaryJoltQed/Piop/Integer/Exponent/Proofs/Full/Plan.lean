@@ -22,7 +22,11 @@ the Xbigint classes alone. The M-only layout of such a plan is not admitted, so 
 plan is that of its M leaves when some M capacity is positive and empty otherwise (`planMPart`).
 This file states the front and its end claim at that group with the four premises removed. The
 premise that the base's bits are the plan's vector (`SplitBase.AtPlan`) remains, since the base
-is abstract.
+is abstract; `PlanBase.lean` proves it for the base of a supplied record projection
+(`planBase_atPlan`). The prime source conditions also remain: completeness needs the schedule to
+admit the source (`schedule.AdmitsSource source`) and holds up to
+`primeAbortProbability source`, and soundness with a fixed prime needs the prime at least
+`2 ^ logBound`.
 
 ## Main definitions
 
@@ -148,8 +152,11 @@ theorem planXbigintSources_splitSumEq :
 classes are the Xbigint classes that `original_sizes` compiles for the plan's capacities, read on
 the live records `counts`. If the carried claims and the integer equations hold and the schedule
 admits every prime of the source, the honest run succeeds with true pending claims except with
-the sampler's abort probability. The premises are `h` (`SplitBase.AtPlan`, unproved, since the
-base is abstract) and `absent`: every M capacity is zero.
+the sampler's abort probability. The premises are `h` (`SplitBase.AtPlan`, a premise here
+since the base is abstract; `planBase_atPlan` proves it for the base of a supplied projection),
+`absent` (every M capacity is zero), and the source admission `hadm`
+(`schedule.AdmitsSource source`). Completeness holds up to `primeAbortProbability source`, not
+perfectly.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
 theorem planXbigintFront_complete (schedule : ExponentSchedule base.system.logBits)
     (context : FullFrontContext (planXbigintSources base capacities counts widenMask))
@@ -166,8 +173,10 @@ theorem planXbigintFront_complete (schedule : ExponentSchedule base.system.logBi
 
 /-- **Round-by-round soundness of the whole front at a plan with no M class**, with Rust's prime
 source and the errors of `fullBitzFrontRoundError`. If a carried claim or an integer equation
-fails, acceptance with true pending claims on the Xbigint classes requires a bad challenge. A
-fixed prime must satisfy $2^D \le q$. The premises are those of `planXbigintFront_complete`.
+fails, acceptance with true pending claims on the Xbigint classes requires a bad challenge. The
+premises are `h` and `absent`, as in `planXbigintFront_complete`, and in place of `hadm` the
+fixed-prime size condition `hlarge`: a fixed prime $q$ satisfies $2^D \le q$ for the system's
+bound $D$ = `logBound`.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
 theorem planXbigintFront_round_by_round_sound (schedule : ExponentSchedule base.system.logBits)
     (context : FullFrontContext (planXbigintSources base capacities counts widenMask))
@@ -245,11 +254,16 @@ layout hold and the schedule admits every prime of the source, the honest run su
 pending claims except with the sampler's abort probability.
 
 The premises are facts about the plan and the base:
-* `h`: the base's bits are the plan's vector of fitting live records (`SplitBase.AtPlan`,
-  unproved, since the base is abstract);
+* `h`: the base's bits are the plan's vector of fitting live records (`SplitBase.AtPlan`, a
+  premise since the base is abstract; `planBase_atPlan` proves it for the base of a supplied
+  record projection, and connecting that projection to the add-on's fields and to Rust's
+  sources is not done);
 * `fits`: every M capacity fits in 32 bits, so the plan's M-only layout is placed
   (`MLayout.Placed`; it need not be admitted) when some M capacity is positive;
-* `view`: the base's committed data are the configured tables of the M-only layout's rows.
+* `view`: the base's committed data are the configured tables of the M-only layout's rows;
+* `hadm`: the schedule admits every prime of the source (`schedule.AdmitsSource source`).
+
+Completeness holds up to `primeAbortProbability source`, not perfectly.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic`,
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-84` (`original_sizes`) -/
 theorem planFullBitzFront_complete (schedule : ExponentSchedule base.system.logBits)
@@ -268,11 +282,12 @@ theorem planFullBitzFront_complete (schedule : ExponentSchedule base.system.logB
 /-- **Round-by-round soundness of the whole front at Rust's layout of a plan**, with or without
 M classes, with Rust's prime source and the errors of `fullBitzFrontRoundError` at the joint
 sources. If a carried claim or an integer equation of the joint layout fails, acceptance with
-true pending claims on the M and Xbigint classes requires a bad challenge. A fixed prime must
-satisfy $2^D \le q$.
+true pending claims on the M and Xbigint classes requires a bad challenge.
 
-The premises are those of `planFullBitzFront_complete`: `h`, a fact about the base, and `fits`
-and `view`, which define the M leaves of the plan.
+The premises are `h`, a fact about the base, and `fits` and `view`, which define the M leaves of
+the plan, as in `planFullBitzFront_complete`, and in place of `hadm` the fixed-prime size
+condition `hlarge`: a fixed prime $q$ satisfies $2^D \le q$ for the system's bound $D$ =
+`logBound`.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
 theorem planFullBitzFront_round_by_round_sound (schedule : ExponentSchedule base.system.logBits)
     (context : FullFrontContext (planJointSources h fits view))

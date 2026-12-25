@@ -53,10 +53,10 @@ No full-configuration completeness up to the sampler's abort is proved here.
   (`hCount`), the unproved premise `PlanMeterAbortLe`, both cursor coordinates within the lane
   rate, and the allowance `hAllowance`, that the meter at the supplied work leaves
   `34612 * meterScale` after the projection grind. No result supplies `hAllowance` for every
-  plan, and it fails for some work figures that the meter admits: with `work s` equal to the
-  plan's `plannedSamplerWork` plus the version's budget and the cursor at `(0, 0)`, the
-  reservation is the whole budget, the sampler starts with allowance zero, every attempt aborts
-  before a candidate passes the sieve, and `fullAbortError` is one.
+  plan, and it fails for some work figures that the meter admits. For a sampled plan, with
+  `work s` equal to the plan's `plannedSamplerWork` plus the version's budget and the cursor at
+  `(0, 0)`, the reservation is the whole budget, the sampler starts with allowance zero, every
+  attempt aborts before a candidate passes the sieve, and `fullAbortError` is one.
 
 So neither theorem gives a completeness error of 0.2555 for the full configuration: the first
 assumes completeness at the source, and the second bounds the number only where `hAllowance`
@@ -228,9 +228,9 @@ cursor must lie within the rate, as Rust's lane cursor does (`hAbsorbed`, `hSque
 implicit `hCount` is a proof of the published prime-count bound. This bounds the number
 `fullAbortError` at one shape and cursor; it is not a completeness theorem.
 
-No result supplies `hAllowance` for every plan, and it is false for some admitted work figures:
-with `work s = plan.plannedSamplerWork + (bitzVersionOf s).workBudget` and the cursor at
-`(0, 0)`, the reservation equals the budget, so the meter starts at zero
+No result supplies `hAllowance` for every plan, and it is false for some admitted work figures.
+For a sampled plan, with `work s = plan.plannedSamplerWork + (bitzVersionOf s).workBudget` and
+the cursor at `(0, 0)`, the reservation equals the budget, so the meter starts at zero
 (`PlanWork.samplerWorkAt`), every attempt aborts before a candidate pays its positive sieve
 charge, and `fullAbortError` is one.
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/

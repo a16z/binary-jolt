@@ -47,9 +47,12 @@ take a layout, and none exists at any support, including the plain flags.
 
 * **The checks.** The condition fixes the wire and the pricing of every stage, not what a stage
   checks. No module defines the host stages, the extension stages or the closing script as
-  Rust's stage functions. Parts that run Rust's challenges and decide the relation in the closing
-  script, as the degenerate parts do, still meet it. So `FullHostedComplete` and
-  `FullHostedRbrKnowledgeSound` are statements to prove, and only the path bound is proved.
+  Rust's stage functions. So even if the layout's domain were repaired so that a layout existed,
+  the wire and pricing constraints alone would not specify what the checks compute: parts that
+  ran Rust's challenges and decided the relation in the closing script would meet them. No such
+  parts are built here; the degenerate parts draw no challenge and are not hosted
+  (`degenerateParts_not_hosted`). So `FullHostedComplete` and `FullHostedRbrKnowledgeSound` are
+  statements to prove, and only the path bound is proved.
 * **Today's verifier at plain shapes.** The corollaries ask the batches at a plain shape to pull
   back to `todayBatches`. That script runs the cycle reduction inside its closing script, so its
   stage `reduce.cycles` is empty, and no batches that pull back to it meet the condition

@@ -5,16 +5,20 @@ import BinaryJoltQed.Spec.Full.Epoch1.Admission
 # Premises that ask an admitted descriptor to match every raw shape
 
 A raw shape can have any trace exponent, but an admitted descriptor has at most 32
-(`ExponentRange.trace`, Rust's `read_trace_exponent`). Two families of premises ask for an
-admitted descriptor with the trace exponent of every shape they range over, so they cannot hold.
+(`ExponentRange.trace`, the bound of the Lean catalogue). Rust's decoder is stricter: it rejects
+a trace exponent above 31 (`crates/binary-jolt-verifier/src/proof.rs:333`, which calls
+`crates/binary-jolt-arith/src/trace_exponent.rs:48-53`, `TraceExponent::try_from`, with
+`LOG_T_MAX = 31` at `crates/binary-jolt-arith/src/lib.rs:51`). Both bounds exclude 33. Two
+families of premises ask for an admitted descriptor with the trace exponent of every shape they
+range over, so they cannot hold.
 
 * The premise `batch` of `fullSpanPathErrorLe_of_reduction` and `fullPathErrorLe_of_reduction`
-  asks, at every supported shape, that the cycle reduction's descriptor have the ledger's trace
-  exponent, which is the shape's. A public shape with no add-on, no advice and trace exponent 33
+  ranges over supported shapes. It asks, at every supported shape, that the cycle reduction's
+  descriptor have the ledger's trace exponent, which is the shape's. A public shape with no add-on, no advice and trace exponent 33
   is supported at every support, so the premise fails at every support, and both theorems are
   vacuous.
-* `HostLayout.logT_eq` asks the same at every raw shape, so `HostLayout` has no value, and
-  `fullHostedPathErrorLe`, `FullHostedComplete` and `FullHostedRbrKnowledgeSound` are vacuous.
+* `HostLayout.logT_eq` ranges over raw shapes, with no support guard, and asks the same at
+  every raw shape, so `HostLayout` has no value, and `fullHostedPathErrorLe`, `FullHostedComplete` and `FullHostedRbrKnowledgeSound` are vacuous.
 
 `HostLayout.widths_eq` fails for a second reason, which this file does not prove: a raw shape
 with `logKRam = 0` and two RAM chunks has RAM widths `[0, 0]`, while admission asks their sum to
@@ -36,7 +40,9 @@ open Interactive Interaction PFunctor
 open Reduce.Cycles (TableView BatchShape)
 open Spec.Full.Epoch1 (Shape)
 
-/-- An admitted public shape with no add-on and no advice, with its trace exponent set to 33. -/
+/-- A public shape with no add-on and no advice and trace exponent 33. Start from an admitted
+public shape and change `logT` to 33, keeping only support: the result is supported at every
+flag set but no longer admitted, since admission caps the trace exponent. -/
 private theorem exists_public_logT :
     ∃ s : Shape, s.configuration = ⟨false, false, false, false, false, false⟩ ∧
       s.program.mode = .publicProgram ∧ s.advice.isSome = false ∧ s.logT = 33 := by

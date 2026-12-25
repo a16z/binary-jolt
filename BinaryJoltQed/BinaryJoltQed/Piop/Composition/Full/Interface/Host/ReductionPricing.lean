@@ -131,7 +131,7 @@ batching coefficients are one Lean challenge, which groups Rust's consecutive dr
 coefficient per member, and each of the $\log T$ rounds draws one field element. The trace column
 values and the members' output claims are prover messages.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/stages/engine.rs:714-716` (the batching draws) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs:724-728` (the batching draws) -/
 theorem reduceCyclesHost_pricedByNodeCount (view : TableView admitted O)
     (shape : BatchShape admitted) :
     PricedByNodeCount (admitted.logT + 1)

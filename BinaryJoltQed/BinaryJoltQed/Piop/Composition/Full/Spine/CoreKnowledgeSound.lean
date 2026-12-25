@@ -55,13 +55,14 @@ Rust checks M in the integer front
 and its registration
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`, and
 Zicclsm's crossing values
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:239`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:253`
 (`ValuePoint::draw`), all inside `read_body`
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`).
 
 The statement is at one shape, but the section arguments `slotEvents_infix`,
 `batches_routeFree` and `extensions_routeFree` are asked at every shape, and `Q` carries the
-unproved laws `decodeRun_length` and `extracts` at every shape. -/
+unproved step-count law `decodeRun_length` and extraction law `extracts` at every shape, input
+and data. -/
 theorem fullHost_rbrKnowledgeSound_of_coreBlocks {support : SupportFlags}
     (bound : Integer.PublishedPrimeCountBound) {s : Shape} (hs : SupportedShape support s)
     (base : List ((H).Block s)) (hbase : BlockChain base)
@@ -93,16 +94,21 @@ bound on the number of primes in each sampling interval, which the Xbigint block
 The premises range over different sets of shapes:
 * `blocks`: every supported shape that passes header admission and the plan checks
   (`PlanLayoutAdmitted`), including plan-admitted shapes that release admission rejects
-  (`exists_planLayoutAdmitted_not_releaseSizes`).
+  (`exists_planLayoutAdmitted_not_releaseSizes`). The premise `certified` of
+  `fullRbrKnowledgeSound_of_certificates` has the same domain.
 * `coreAddons`: every supported shape, with no admission guard, so also at shapes that fail the
   plan checks, such as an M shape that carries a plan while its empty capacities select none.
   A proof of the M and Zicclsm checks only at plan-admitted shapes
   does not supply it.
 * The section arguments `slotEvents_infix`, `batches_routeFree` and `extensions_routeFree`:
   every shape and, for the extensions, every stage, with no support or admission guard.
-* The `HostParts` laws `decodeRun_length` and `extracts`, carried by `Q`: every shape, input
-  and data. `extracts` is the unproved semantic step, that the core identities give a halting
-  run of the semantic instance (`Spine/Objects.lean`).
+* The `HostParts` laws `decodeRun_length` (the decoded run has the decoded step count) and
+  `extracts`, carried by `Q`: both unproved, both at every shape, input and data. `extracts` is
+  the semantic step, that the core identities give a halting run of the semantic instance
+  (`Spine/Objects.lean`).
+
+The release admission guard in the conclusion (`FullRbrKnowledgeSound`) narrows none of these
+domains: the proof discards it.
 `crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem fullRbrKnowledgeSound_of_coreBlocks {support : SupportFlags}
     (bound : Integer.PublishedPrimeCountBound)

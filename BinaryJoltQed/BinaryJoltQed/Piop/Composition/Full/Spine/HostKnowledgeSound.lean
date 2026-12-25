@@ -23,7 +23,8 @@ each later challenge keeps its ledger error. The extractor reads the witness off
 * `fullHost_rbrKnowledgeSound_of_blocks`: the same from a chain of core blocks and the add-ons'
   blocks, through `certify_all` and `extracts_of_identities`.
 * `fullRbrKnowledgeSound_of_certificates`: `FullRbrKnowledgeSound` from a certificate at every
-  supported shape.
+  supported shape that passes header admission and the plan checks (`PlanLayoutAdmitted`),
+  including such shapes that release admission rejects.
 -/
 
 noncomputable section
@@ -86,6 +87,13 @@ errors `P.nodeError s`. This is the statement of `FullRbrKnowledgeSound` at one 
 
 The host's verifier is the verifier of the top statements after the witness message
 (`fullHost_verifier`), and its errors are theirs (`fullHost_error`).
+
+The statement is at one shape, but forming the host `H` needs the global section arguments:
+`slotEvents_infix` (the slot events are a contiguous part of the ledger schedule), and both
+route laws `batches_routeFree` and `extensions_routeFree`, at every shape and, for the
+extensions, every stage. `Q : HostParts` carries two unproved laws at every shape, input and
+data: the step-count law `decodeRun_length` and the extraction law `extracts`. Both are needed
+to form `H`, even though the last step here uses `holds` directly and not `extracts`.
 `crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem fullHost_rbrKnowledgeSound (s : Shape) {Ids : PublicStatement s →
       ((fullHost P Q slotEvents slotEvents_infix decode expose batches_routeFree
@@ -159,7 +167,9 @@ release admission, which `FullRbrKnowledgeSound` also passes but this proof disc
 certificate is needed at plan-admitted shapes that Rust's release policy never admits
 (`exists_planLayoutAdmitted_not_releaseSizes`). The section arguments `slotEvents_infix`,
 `batches_routeFree` and `extensions_routeFree` are asked at every shape with no guard, and `Q`
-carries the unproved laws `decodeRun_length` and `extracts` at every shape, input and data.
+carries two unproved laws at every shape, input and data: the step-count law `decodeRun_length`
+and the extraction law `extracts`. The admission guard in the conclusion (`FullRbrKnowledgeSound`)
+narrows none of these.
 `crates/binary-jolt-verifier/src/verifier/entry.rs::verify`,
 `crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit_row` -/
 theorem fullRbrKnowledgeSound_of_certificates {support : SupportFlags}

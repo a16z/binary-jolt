@@ -23,6 +23,8 @@ No committed cell holds a padding bit, so no check needs to force one. This file
 of a plan in that form: its committed data are the configured table, and its bits are the plan's
 vector of the records that a projection of the table gives, cut to their class widths. The base's
 bits are then the plan's vector of fitting live records for every table (`planBase_atPlan`).
+This holds for the projection supplied as `read`; that it is the projection of the add-on's own
+record fields, and that those are the sources Rust opens, is not shown here.
 `JointClaims.lean` proves the joint front at that base (`planReadFront_complete`,
 `planReadFront_round_by_round_sound`) with the M classes read from the same projection.
 
@@ -92,7 +94,9 @@ variable (capacities counts : CatalogueClass → ℕ) (widenMask logRows : ℕ)
   (read : ConfiguredBits logRows → (cls : CatalogueClass) → ℕ → cls.Record)
 
 /-- **The base of a plan is at the plan**: for every configured table, its bits are the plan's
-vector of the cut records, and those fit their widths. -/
+vector of the cut records, and those fit their widths. The records are those of the supplied
+projection `read`; connecting `read` to the add-on's record fields and to Rust's sources
+remains. -/
 theorem planBase_atPlan :
     (planBase capacities counts widenMask logRows read).AtPlan capacities counts widenMask :=
   ⟨rfl, fun table => ⟨_, recordsFitWidth_cutToWidths counts (read table), fun _ => rfl⟩⟩

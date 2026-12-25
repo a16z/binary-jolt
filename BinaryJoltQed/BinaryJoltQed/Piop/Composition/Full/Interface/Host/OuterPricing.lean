@@ -92,7 +92,7 @@ theorem length_ledgerNodes_exit (stage : Ledger.Epoch1.Stage) (closure : Ledger.
 /-- **A host batch takes one node for its coefficients and one per round.** The verifier draws one
 coefficient for each native claim and each member, then one field element per round. Rust draws
 the coefficients one challenge at a time
-(`crates/binary-jolt-verifier/src/stages/engine.rs:714-716`); the Lean ledger prices them as one
+(`crates/binary-jolt-verifier/src/stages/engine.rs:724-728`); the Lean ledger prices them as one
 node. The prover's values after the rounds draw nothing.
 
 The premise `claims` is needed: with no claim and no member, the coefficient vector is empty and

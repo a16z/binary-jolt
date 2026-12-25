@@ -48,7 +48,10 @@ are those of the gathers of
 
 * `planBase_bitsOf_mPlace`: the base's bit at the place of an M bit is the M record's bit.
 * `planReadFront_complete`, `planReadFront_round_by_round_sound`: the whole front at those
-  sources, with only the M capacity bound as a premise.
+  sources. The M capacity bound `fits` is the one layout premise. Completeness also needs the
+  schedule to admit the prime source (`schedule.AdmitsSource source`) and holds up to
+  `primeAbortProbability source`; soundness with a fixed prime needs the prime at least
+  `2 ^ logBound` (`hlarge`).
 * `planSourceJoint_claims_of_endpoints`: true endpoints give the pending claims.
 * `planSourceJoint_output_of_endpoints`: with the carried claims, the front's output language.
 -/
@@ -216,9 +219,12 @@ projection**, with Rust's prime source. If the carried claims and the integer eq
 joint layout hold and the schedule admits every prime of the source, the honest run succeeds
 with true pending claims except with the sampler's abort probability.
 
-The one premise, `fits`, says every M capacity is below $2^{32}$. Rust's admission rejects any
-larger capacity (`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:125-137`,
-`Layout::record_entries`, `u32::try_from`).
+The one layout premise, `fits`, says every M capacity is below $2^{32}$. Rust's admission
+rejects any larger capacity (`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:125-137`,
+`Layout::record_entries`, `u32::try_from`). It does not restrict the prime source. The source
+premise `hadm` (`schedule.AdmitsSource source`) asks that a fixed prime be admitted by the
+schedule, or that a sampled interval end at most at $2^{128 - \max_k r_k}$. Completeness is not
+perfect: the error is the sampler's abort probability, `primeAbortProbability source`.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
 theorem planReadFront_complete
     (schedule : ExponentSchedule
@@ -240,8 +246,9 @@ theorem planReadFront_complete
 /-- **Round-by-round soundness of the whole front at a plan's base with the M classes read from
 the projection**, with Rust's prime source and the errors of `fullBitzFrontRoundError`. If a
 carried claim or an integer equation of the joint layout fails, acceptance with true pending
-claims on the M and Xbigint classes requires a bad challenge. A fixed prime must satisfy
-$2^D \le q$. The one layout premise is `fits`, as in `planReadFront_complete`.
+claims on the M and Xbigint classes requires a bad challenge. The one layout premise is `fits`,
+as in `planReadFront_complete`. With a fixed prime $q$, soundness needs $2^D \le q$ for the
+joint system's bound $D$ = `logBound` (`hlarge`); a sampled source needs no such premise.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic` -/
 theorem planReadFront_round_by_round_sound
     (schedule : ExponentSchedule

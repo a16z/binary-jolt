@@ -157,7 +157,7 @@ structure BigintParts (H : HostObjects) where
   The field is total: it asks for a tail, with an exponent forest over the front's bits, at
   every shape, also where the shape runs no Xbigint front. Rust plans a forest only with a joint
   plan (`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent`). Without a joint plan
-  the front is the empty one, over zero bits, and no forest exists there
+  the front is the empty one, at bit logarithm zero (`logBits = 0`), and no forest exists there
   (`BigintParts.false_of_plan_none`). Shapes without a joint plan exist, so `BigintParts` has no
   value, and every theorem in the library that takes a `BigintParts` argument (the modules
   `Full/Spine/Bigint/*`) holds vacuously. -/

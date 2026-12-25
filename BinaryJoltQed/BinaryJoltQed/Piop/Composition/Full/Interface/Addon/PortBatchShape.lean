@@ -14,13 +14,14 @@ The full shape fixes four things, as the Rust verifier computes them.
 
 * The native claim: one claim over the bytecode address, quadratic in each round, with one
   reported value, the address claim (`bytecodeNativeShape`).
-  `stages/memory/bytecode/verify.rs::Bytecode::new`, `:715` (the one input), then
-  `crates/binary-jolt-verifier/src/stages/engine.rs::verify`, `:713` and `:722` (the coefficients
-  and the rounds), then `stages/memory/bytecode/verify.rs::Bytecode::outputs`, `:826` (the
-  address claim).
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::new`, `:802` (the
+  one input), then `crates/binary-jolt-verifier/src/stages/engine.rs::verify`, `:724-728` and
+  `:735` (the coefficients and the rounds), then
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs`, `:913`
+  (the address claim).
 * Whether the stage draws the static column point: exactly for a committed program.
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns` when
-  the program has a key).
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1027-1028`
+  (`static_columns` when the program has a key).
 * The members before the ports: the Keccak early members, the M record member, the product
   members and the Xbigint record members, in host order (`addonMembers`).
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:187-195` (the senders
