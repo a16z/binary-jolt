@@ -9,7 +9,12 @@ import BinaryJoltQed.Piop.Stages.OpeningsCert
 
 The tail is the part of the RV64I verifier after the router stages: `memory.read`,
 `memory.value`, `memory.bytecode`, `reduce.cycles` and `open.columns`, in transcript order, for a
-public program and no continuation. The block `rv64iTail` is
+public program and no continuation. On the wire other steps can sit between these stages
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`): `memory.image` for a
+committed program, the advice reduction with a genesis and the continuation snapshots
+(lines 54-78), and the Keccak records, product records and port preparation before
+`memory.bytecode` verifies (lines 110-200). This block covers the configuration without them.
+The block `rv64iTail` is
 
 ```
 protocol
