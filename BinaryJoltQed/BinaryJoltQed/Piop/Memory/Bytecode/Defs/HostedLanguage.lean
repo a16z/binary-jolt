@@ -70,7 +70,7 @@ def hostedOutputLanguage (native : NativeConfiguration admitted) (occupancy : Oc
 /-- Each member checked at the terminal must evaluate its summand on honest outputs.
 The obligation ranges over all points, coefficients and port parameters because the host
 checks the members together after these draws.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def HostedMemberTermsAgree (native : NativeConfiguration admitted) (occupancy : Occupancy)
     (members : BytecodeMembers admitted) : Prop :=
   ∀ (points : Points admitted) (coefficients : Fin (17 + addedDraws native occupancy) → F128)

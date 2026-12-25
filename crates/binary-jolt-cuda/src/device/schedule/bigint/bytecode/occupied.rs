@@ -2,7 +2,6 @@ use super::*;
 use crate::device::schedule::hosted_records::RecordImage;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_prover::stages::hosted::device::DeviceMemberTerminal;
-use binary_jolt_verifier::stages::hosted::HostedMember;
 
 #[expect(
     clippy::unwrap_used,

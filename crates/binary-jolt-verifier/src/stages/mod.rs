@@ -33,7 +33,7 @@ use jolt_verifier::VerifierError;
 /// `append_output_claims` absorbs the whole batch as one message instead. For
 /// the unframed Keccak sponge both give the same state, but the recorded
 /// absorb events differ, and the transcript tests rely on one event per claim.
-/// The batch driver's `hosted::append_outputs` fixes the order of a batch's
+/// The batch engine's `engine::verify` fixes the order of a batch's
 /// native and hosted outputs on top of this rule.
 pub fn append_output_values<T: Transcript>(transcript: &mut T, values: &[F128]) {
     for value in values {

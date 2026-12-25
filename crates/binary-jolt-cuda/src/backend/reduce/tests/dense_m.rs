@@ -168,7 +168,8 @@ fn real_dense_m_t26_admits_device_reduce_cycles() -> Result<(), Box<dyn Error>> 
             },
             bits_reduction: Default::default(),
             chunk_mirror: Default::default(),
-        },
+        }
+        .into(),
     }
     .with_bridge(Some(BitsColumnClaim {
         support: vec![(0, F128::from_raw(1))],

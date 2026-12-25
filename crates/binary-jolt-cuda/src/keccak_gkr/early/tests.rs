@@ -284,6 +284,7 @@ fn check_dense(
         .map(|_| HostedEndpoint {
             point: fields[21..21 + n].to_vec(),
             weight: one,
+            residual: None::<F128>,
         })
         .collect();
     let claims = shape

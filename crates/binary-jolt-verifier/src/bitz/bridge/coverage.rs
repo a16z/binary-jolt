@@ -325,10 +325,6 @@ pub struct RecordCheck<'a> {
     values: Vec<F128>,
 }
 impl HostedMember for RecordCheck<'_> {
-    fn absorbs_input(&self) -> bool {
-        false
-    }
-
     fn degrees(&self) -> &[usize] {
         &self.reduction.degrees
     }
@@ -339,6 +335,13 @@ impl HostedMember for RecordCheck<'_> {
         &self.values
     }
     fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
+        self.terminal(point)
+    }
+}
+
+impl RecordCheck<'_> {
+    /// The unweighted final claim the output claims imply at `point`.
+    pub fn terminal(&self, point: &[F128]) -> Result<F128, VerifierError> {
         let reduction = self.reduction;
         let digits = self
             .values

@@ -35,7 +35,7 @@ open Interactive Interaction Sumcheck Verifier.Transcript
 record sum. The verifier retains the reported targets for both the cycle router and the
 record reduction. The host absorbs the targets with the other member inputs before batching.
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def straddleLinkDraw (config : PortConfig) :
     Choreo.OracleScript (Fin 6 → F128) config.Oracle (LinkInput config) config.Oracle
       (linkDrawProtocolSpec config) Unit Unit :=

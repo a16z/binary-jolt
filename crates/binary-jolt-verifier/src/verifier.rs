@@ -98,5 +98,5 @@ fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Val
     let result = memory::stream::verify(checked, advice, &mut router, &cycles, domain);
     record!(sync(&router.channel.transcript));
     let (memory, integer) = result?;
-    openings::verify_stream(checked, router, cycles, memory, integer, scratch)
+    openings::verify_stream(checked, router, cycles, memory, integer, scratch, domain)
 }

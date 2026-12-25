@@ -555,11 +555,11 @@ impl<V: Clone, D: StageDomain<Value = V>, I, O: Fields<V>> Hosted<D, I, O> for S
         outputs: &O,
         point: &[F128],
         domain: &mut D,
-    ) -> Result<Sum<V>, BinaryJoltVerifierError> {
+    ) -> Result<Option<Sum<V>>, BinaryJoltVerifierError> {
         let fields = outputs
             .fields(self.index)
             .ok_or(ProofDecodeError::ProofShape)?;
-        self.member.terminal_in(domain, point, fields)
+        self.member.terminal_in(domain, point, fields).map(Some)
     }
 }
 

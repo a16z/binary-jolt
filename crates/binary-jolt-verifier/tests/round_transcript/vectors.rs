@@ -384,8 +384,8 @@ impl Hosted<ClearDomain, F128, Vec<F128>> for TerminalMember {
         _: &Vec<F128>,
         _: &[F128],
         _: &mut ClearDomain,
-    ) -> Result<Sum<F128>, BinaryJoltVerifierError> {
-        Ok(Sum::new(self.0))
+    ) -> Result<Option<Sum<F128>>, BinaryJoltVerifierError> {
+        Ok(Some(Sum::new(self.0)))
     }
 }
 

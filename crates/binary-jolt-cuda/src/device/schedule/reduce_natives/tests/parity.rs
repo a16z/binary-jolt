@@ -602,7 +602,8 @@ impl ProvingBackend for Tap {
         let challenges =
             (upstream.batch.draw_challenges(transcript)).map_err(BinaryJoltVerifierError::from)?;
         host(family_claims, transcript, kernels)?;
-        let relations = (&upstream.batch, &upstream.claims, &challenges);
+        let claims = upstream.claims.concrete();
+        let relations = (&upstream.batch, &claims, &challenges);
         let rows = inputs.witness.bits().unwrap();
         let native = transcript.integer_prover_transcript();
         let (proof, point) = (self.0)(

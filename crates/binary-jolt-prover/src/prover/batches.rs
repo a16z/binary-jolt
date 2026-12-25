@@ -896,6 +896,7 @@ fn prove_from_outer<
                     outcome.weight(),
                     outcome.residual(),
                     (&mut transcript, &mut wire),
+                    sends,
                 )?,
                 FamilyTables::Resident(_) => proving
                     .reduce_columns(
@@ -905,6 +906,7 @@ fn prove_from_outer<
                         outcome.weight(),
                         outcome.residual(),
                         (&mut transcript, &mut wire),
+                        sends,
                     )?
                     .ok_or_else(shape)?,
             })

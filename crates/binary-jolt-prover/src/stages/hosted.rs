@@ -125,6 +125,10 @@ pub trait HostedProver: ProveRounds<F128> + Send + Sync {
     fn gather_source(&self) -> Option<SourceId> {
         None
     }
+    /// Whether this is the `reduce.cycles` family member, which the shape declares.
+    fn reduces_family(&self) -> bool {
+        false
+    }
     /// The member's unweighted share of the fields a prefix-exit batch sends
     /// after `c_native`, at the member's exit point.
     #[cfg(not(target_os = "zkvm"))]

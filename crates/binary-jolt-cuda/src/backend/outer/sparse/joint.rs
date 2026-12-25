@@ -17,6 +17,7 @@ use binary_jolt_transcript::schedule::{
 use binary_jolt_verifier::bitz::auxiliary::{reduce::AuxDraw, AuxSource};
 use binary_jolt_verifier::bitz::leaves::AuxiliaryEndpoint;
 use binary_jolt_verifier::bitz::sparse::{SparseGeometry, SparsePrologue};
+use binary_jolt_verifier::error::ProofDecodeError;
 use binary_jolt_verifier::proof::BatchProof;
 use binary_jolt_verifier::stages::engine::{verify, Decoded, Hosted, Instance};
 use binary_jolt_verifier::stages::hosted::boolean_rounds;
@@ -798,6 +799,7 @@ impl JointBatch {
                     &endpoint.point,
                     &mut ClearDomain,
                 )
+                .and_then(|sum| sum.ok_or_else(|| ProofDecodeError::ProofShape.into()))
                 .map_err(SumcheckError::backend)?
                 .affine;
                 let coefficient = coefficient(placed + index)?;

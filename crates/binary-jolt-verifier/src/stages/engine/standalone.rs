@@ -52,7 +52,7 @@ impl HostedOnly<'_, ClearDomain> {
         transcript: &mut T,
         rounds: &CompressedSumcheckProof<F128>,
         fields: Vec<F128>,
-    ) -> Read<Vec<Endpoint>> {
+    ) -> Read<Vec<Endpoint<F128>>> {
         let mut evidence = Decoded::hosted(self.label, transcript, rounds, fields);
         Ok(verify(Instance::new(self)?, &mut evidence, &mut ClearDomain)?.endpoints)
     }
@@ -60,17 +60,7 @@ impl HostedOnly<'_, ClearDomain> {
 
 /// A clear member checks the outputs it holds, which the engine binds as
 /// its decoded fields.
-struct Clear<'m>(&'m dyn HostedMember);
-
-impl Clear<'_> {
-    fn bound(&self) -> &[F128] {
-        if self.0.absorbs_outputs() {
-            self.0.output_claims()
-        } else {
-            self.0.wire_outputs()
-        }
-    }
-}
+pub(crate) struct Clear<'m>(pub(crate) &'m dyn HostedMember);
 
 impl Hosted<ClearDomain, F128, Vec<F128>> for Clear<'_> {
     fn degrees(&self) -> &[usize] {
@@ -81,8 +71,13 @@ impl Hosted<ClearDomain, F128, Vec<F128>> for Clear<'_> {
         Ok(*claim)
     }
 
-    fn terminal(&self, _: &Vec<F128>, point: &[F128], _: &mut ClearDomain) -> Read<Sum<F128>> {
-        Ok(Sum::new(self.0.expected_final_claim(point)?))
+    fn terminal(
+        &self,
+        _: &Vec<F128>,
+        point: &[F128],
+        _: &mut ClearDomain,
+    ) -> Read<Option<Sum<F128>>> {
+        Ok(Some(Sum::new(self.0.expected_final_claim(point)?)))
     }
 }
 
@@ -94,16 +89,16 @@ pub fn verify_clear<T: FieldTranscript<F128>>(
     rounds: &DegreeSchedule,
     proof: &CompressedSumcheckProof<F128>,
     transcript: &mut T,
-) -> Read<Vec<Endpoint>> {
+) -> Read<Vec<Endpoint<F128>>> {
     let clear = members
         .iter()
         .map(|&member| Clear(member))
         .collect::<Vec<_>>();
-    let fields = clear.iter().flat_map(Clear::bound).copied().collect();
+    let fields = members.iter().flat_map(|m| m.output_claims()).copied();
     let supplied = clear
         .iter()
-        .map(|m| (m as Member<'_, _>, m.0.input_claim(), m.bound().len()));
-    HostedOnly::new(label, rounds, supplied.collect()).verify(transcript, proof, fields)
+        .map(|m| (m as _, m.0.input_claim(), m.0.output_claims().len()));
+    HostedOnly::new(label, rounds, supplied.collect()).verify(transcript, proof, fields.collect())
 }
 
 /// The plan of a standalone check under the stated round schedule, over
@@ -151,7 +146,7 @@ impl<D: StageDomain> Hosted<D, Outputs<D>, Vec<Outputs<D>>> for Supplied<'_, D> 
         outputs: &Vec<Outputs<D>>,
         point: &[F128],
         domain: &mut D,
-    ) -> Read<Sum<D::Value>> {
+    ) -> Read<Option<Sum<D::Value>>> {
         let outputs = outputs
             .get(self.index)
             .ok_or(ProofDecodeError::ProofShape)?;

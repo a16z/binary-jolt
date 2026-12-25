@@ -317,7 +317,7 @@ impl<D: StageDomain> Hosted<D, Links<D::Value>, CycleOutputs<D::Value>> for Memb
         outputs: &CycleOutputs<D::Value>,
         _: &[F128],
         domain: &mut D,
-    ) -> Read<Sum<D::Value>> {
+    ) -> Read<Option<Sum<D::Value>>> {
         let pairs = outputs
             .hosted
             .get(self.index)
@@ -326,7 +326,7 @@ impl<D: StageDomain> Hosted<D, Links<D::Value>, CycleOutputs<D::Value>> for Memb
         for (x, y) in pairs {
             sum.add_product(domain, x.clone(), y.clone())?;
         }
-        Ok(sum)
+        Ok(Some(sum))
     }
 }
 

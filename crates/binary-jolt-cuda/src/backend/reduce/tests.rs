@@ -10,18 +10,26 @@ use binary_jolt_prover::key::StaticBytecode;
 use binary_jolt_prover::optimized::source::SourcePreparation;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::{prove_admitted_in, CpuBackend, ProverPreprocessing};
+use binary_jolt_prover::stages::reduce::cycles as reduce_cycles;
 use binary_jolt_prover::test_programs::Program;
 use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
+use binary_jolt_transcript::event::Message;
+use binary_jolt_transcript::schedule::{EndState, Output as WireOutput, Run};
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
 use binary_jolt_verifier::proof::{inspect, inspect_checked};
+use binary_jolt_verifier::stages::reduce::cycles::verify::ReductionShape;
+use binary_jolt_verifier::stages::reduce::cycles::ReduceCyclesBatchSumchecks;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyRequest};
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
 use binary_jolt_verifier::whir::WhirBits;
 use common::jolt_device::MemoryConfig;
+use jolt_field::{Zero, F128};
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
+use super::layout::scratch_transcript;
+use crate::backend::memory::composite::{device_error, shape_error};
 use crate::backend::CudaBackend;
 use crate::device::schedule::reduce_family::FamilyCapacity;
 use crate::device::{fits, ExpandCapacity, Shape, DEVICE_BYTES};
@@ -270,6 +278,62 @@ fn t26_reduce_cycles_arena_fits() -> Result<(), Box<dyn Error>> {
         shape.reduce_cycles(&layout, capacity)?;
         let bytes = fits(&shape)?.bytes();
         assert!(bytes <= DEVICE_BYTES, "{name}: {bytes} B");
+    }
+    Ok(())
+}
+
+// keep: (c) each device schedule derives exactly the inputs its plan skips, writes exactly the
+// computed fields it sends, refuses a run without rounds before any write, and refuses the other plan
+#[test]
+fn cycles_schedules_follow_their_plans() -> Result<(), Box<dyn Error>> {
+    let (log_t, layout) = (7, Layout::new(8, 8, 0)?);
+    let mut shape = Shape::new(log_t, 1, vec![]);
+    let capacity = FamilyCapacity {
+        job_fields: 1 << 14,
+        const_fields: 1 << 16,
+        work_fields: 1 << 16,
+    };
+    shape.reduce_cycles(&layout, Some(capacity))?;
+    let cycles = shape.reduce_layouts().cycles.as_ref().ok_or("no cycles")?;
+    let family = &cycles.family.as_ref().ok_or("no family")?.schedule;
+    let batch = ReduceCyclesBatchSumchecks::for_geometry(log_t as usize, &layout)?;
+    let head = batch.geometry()?;
+    let native = reduce_cycles::plan(&ReductionShape::default(), &batch)?;
+    let hosted = reduce_cycles::plan(&ReductionShape::hosted(log_t as usize), &batch)?;
+    let runs = [
+        (&native, &cycles.native, None),
+        (&hosted, family, Some(F128::zero())),
+    ];
+    for (run, (other, crossed, _)) in runs.iter().zip(runs.iter().rev()) {
+        let &(plan, schedule, claim) = run;
+        let translated = schedule.translate(plan)?;
+        let mut values = schedule.values(&head, claim, &translated)?;
+        let width = |message| plan.events().filter(move |(_, id)| id.message == message);
+        let skipped: u32 = width(Message::Input).map(|(_, id)| id.width as u32).sum();
+        let [derived] = values.derived_ranges() else {
+            return Err("one derived range".into());
+        };
+        assert_eq!(derived.len, skipped);
+        let sent = width(Message::Output).next().map(|(_, id)| id.width);
+        let computed = schedule.composite.lowered().computed_slots().count();
+        assert_eq!(sent, Some(computed));
+        let writes: Vec<_> = (0..=computed).filter(|&i| translated.writes(i)).collect();
+        assert_eq!(writes, (0..computed).collect::<Vec<_>>());
+        let mut run = Run::default();
+        run.records.computed = vec![F128::zero(); computed];
+        let (mut transcript, mut out) = (scratch_transcript(None), WireOutput::default());
+        let error = schedule.replay(run, (&mut values, &translated), &mut transcript, &mut out);
+        let refused = format!("{:?}", Some(device_error(shape_error())));
+        assert_eq!(format!("{:?}", error.err()), refused);
+        let fresh = EndState::capture(&scratch_transcript(None));
+        assert_eq!(
+            (EndState::capture(&transcript), out.into_bytes()),
+            (fresh, Vec::new())
+        );
+        assert!(schedule.translate(other).is_err());
+        assert!(schedule
+            .values(&head, claim, &crossed.translate(other)?)
+            .is_err());
     }
     Ok(())
 }

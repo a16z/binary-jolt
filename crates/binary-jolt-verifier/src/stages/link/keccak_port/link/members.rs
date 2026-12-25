@@ -251,10 +251,6 @@ impl LinkCheck {
 }
 
 impl HostedMember for LinkCheck {
-    fn absorbs_input(&self) -> bool {
-        false
-    }
-
     fn degrees(&self) -> &[usize] {
         &self.degrees
     }
@@ -272,6 +268,13 @@ impl HostedMember for LinkCheck {
     }
 
     fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
+        self.terminal(point)
+    }
+}
+
+impl LinkCheck {
+    /// The unweighted final claim the output claims imply at `point`.
+    pub fn terminal(&self, point: &[F128]) -> Result<F128, VerifierError> {
         let values = (self.member.columns.iter().zip(&self.values))
             .map(|(column, value)| match (column, value) {
                 (_, Some(value)) => Ok(*value),

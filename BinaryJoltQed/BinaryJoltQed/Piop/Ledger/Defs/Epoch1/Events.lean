@@ -227,20 +227,20 @@ inductive Absorb
   /-- The claimed initial-image evaluation. -/
   | imageClaim
   /-- The output claims of a batch after its terminal check.
-  `crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
+  `crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values` -/
   | outputs (stage : Stage)
   /-- The 128 partials of the column opening, one message each. -/
   | columnPartials
   deriving DecidableEq, Repr
 
 /-- How a batch closes its last round.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 inductive Closure
   /-- The verifier checks the terminal equation. -/
   | checked
   /-- The family member defers its residual to the column opening, so the terminal equation is
   not checked here; the column endpoint check closes it.
-  `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::closure` -/
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer` -/
   | deferred
   deriving DecidableEq, Repr
 
@@ -281,7 +281,7 @@ inductive Check
   `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
   | valueIdentity (family : StraddleFamily)
   /-- A batch's terminal check under its closure.
-  `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+  `crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
   | terminal (stage : Stage) (closure : Closure)
   /-- A binary product finds advice coverage for its count.
   `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::residual` -/
@@ -433,7 +433,7 @@ def Squeeze.nonce (squeeze : Squeeze) : Option Nonce :=
 /-- One Sum-check window: `rounds` native rounds of degree `degree`, tail-aligned members whose
 degrees can exceed it, a head-aligned prefix (the slot gathers), and the items absorbed after a
 given number of rounds.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::begin`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::Instance::new`,
 `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 structure Window where
   /-- The batch. -/
@@ -486,8 +486,8 @@ def plainLinear (site : Site) (count : ℕ) : List Event :=
   draw site .plain [group (.linear count) 0]
 
 /-- The terminal check of a batch under its closure and the absorb of its outputs.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values` -/
 def exit (stage : Stage) (closure : Closure) : List Event :=
   [.check (.terminal stage closure), .absorb (.outputs stage)]
 

@@ -10,7 +10,7 @@ use crate::plane::BinaryJoltWitness;
 use crate::prover::ProverPreprocessing;
 use crate::stages::memory::advice::prove_stream;
 use crate::witness_fixtures::asm;
-use binary_jolt_arith::{Addon, Configuration, ROW_WORDS};
+use binary_jolt_arith::{Addon, Configuration, LOG_SHEET_COLUMNS, ROW_WORDS};
 use binary_jolt_transcript::event::{Action, Checked, ClearSends, Encoding, EventId, Message};
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_transcript::LaneKeccak;
@@ -24,7 +24,7 @@ use binary_jolt_verifier::ids::{CommittedPolynomial, OpeningId, RelationId, Virt
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::stream::{ProofChannel, Stream};
 use binary_jolt_verifier::proof::LinkPresence;
-use binary_jolt_verifier::stages::engine::{Batch, Instance};
+use binary_jolt_verifier::stages::engine::{self, Batch, Instance};
 use binary_jolt_verifier::stages::memory::image::verify::Inputs;
 use binary_jolt_verifier::stages::memory::image::{
     ImageInitEval, MemoryImageBatchInputPoints, MemoryImageBatchSumchecks,
@@ -37,6 +37,11 @@ use binary_jolt_verifier::stages::memory::value::verify::{
     Inputs as ValueInputs, Prepared as ValueBatch, ValueInputClaims,
 };
 use binary_jolt_verifier::stages::memory::value::MemoryValueBatchSumchecks;
+use binary_jolt_verifier::stages::reduce::cycles::columns::{
+    column_partials_event, COLUMNS_DEGREE,
+};
+use binary_jolt_verifier::stages::reduce::cycles::verify::{parts, ReductionShape};
+use binary_jolt_verifier::stages::reduce::cycles::ReduceCyclesBatchSumchecks;
 use binary_jolt_verifier::stages::spartan::lane::SpartanLaneBatchSumchecks;
 use binary_jolt_verifier::statement::{Statement, TraceExponent};
 use binary_jolt_verifier::test_utils::dump::{verify_dump, Value};
@@ -205,6 +210,39 @@ fn geometry_events<S: BitsCommitmentDriver>(
                 Default::default(),
             ))
         }
+        "reduce.cycles" => {
+            let batch = ReduceCyclesBatchSumchecks::for_geometry(log_T, layout).unwrap();
+            let shape = ReductionShape::new(&checked).unwrap();
+            let degrees: Vec<&[usize]> = shape.family.as_deref().into_iter().collect();
+            let parts = parts(batch.bits_reduction.columns(), shape.family.is_some());
+            let plan = engine::plan("reduce.cycles", &batch.geometry().unwrap(), &degrees, parts);
+            let hosted = 4..4 + usize::from(shape.family.is_some());
+            let inputs = events(Action::Skip, "reduce.cycles", Message::Input, 0..1, 0..1, 4)
+                .chain(events(
+                    Action::Skip,
+                    "reduce.cycles",
+                    Message::Input,
+                    hosted,
+                    0..1,
+                    1,
+                ));
+            let plan = plan.unwrap();
+            let rest = plan.events().filter(|(_, id)| id.message != Message::Input);
+            inputs.chain(rest).collect()
+        }
+        "open.columns" => {
+            let sheets = checked.families().placement().log_committed_sheets();
+            let rounds = 0..LOG_SHEET_COLUMNS + sheets;
+            let rounds = events(
+                Action::Send,
+                "open.columns",
+                Message::Round,
+                0..1,
+                rounds,
+                COLUMNS_DEGREE,
+            );
+            rounds.chain([column_partials_event()]).collect()
+        }
         _ => {
             let m = (preprocessing.verifier().program())
                 .metadata()
@@ -319,6 +357,18 @@ fn straddle(value: i32) -> Prepared {
     )
 }
 
+/// A committed Zicclsm program whose straddling stores grow the committed
+/// table, and whose shape does not depend on `value`.
+fn growth(value: i32) -> Prepared {
+    let mut body = vec![asm::auipc(5, 4), asm::addi(6, 0, value)];
+    body.extend([asm::sd(5, 6, 3); 769]);
+    program(
+        Configuration::RV64I.with(Addon::Zicclsm),
+        ProgramMode::Committed,
+        &body,
+    )
+}
+
 /// The u64 GF(2^128) multiply program, whose register reads and writes pair.
 fn gf(value: i32) -> Prepared {
     let mut words = fixture::single_record_words(1);
@@ -336,7 +386,8 @@ fn gf(value: i32) -> Prepared {
 // plan's events, the verifier receives exactly its plan's sends at the same
 // cursors, only the unpadding verifier accepts, and two programs of one shape
 // do the same work; paired registers add their cells, and with straddle ports
-// read sends RA and WA and value sends WA last
+// read sends RA and WA and value sends WA last; a growing family defers to
+// `open.columns`, which sends its rounds and partials
 #[test]
 fn planned_batches_send_what_their_plans_read() {
     let zicclsm = Configuration::RV64I.with(Addon::Zicclsm);
@@ -431,6 +482,16 @@ fn planned_batches_send_what_their_plans_read() {
         );
         let tape = plan_events(proving, stages[0], outputs);
         same(prepared, program(9), stages, tape);
+    }
+    for stages in [&["reduce.cycles"][..], &["open.columns"]] {
+        let prepared = growth(3);
+        let proving = (
+            &prepared.preprocessing,
+            &prepared.statement,
+            &prepared.witness,
+        );
+        let tape = geometry_events(proving, stages[0]);
+        same(prepared, growth(9), stages, tape);
     }
 }
 

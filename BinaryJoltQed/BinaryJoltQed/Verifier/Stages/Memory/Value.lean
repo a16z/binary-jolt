@@ -20,10 +20,10 @@ and the four wire values `rd_wa`, `store`, `inc`, `ram_ra` (`ValEvaluationValues
 reads no bytes; the test reads Rust's proof bytes with readers of its own.
 
 **Program.** `run` follows `verify_stream` and the batch driver it runs through
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`
-(`crates/binary-jolt-verifier/src/proof.rs::batch_geometry`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::begin` and
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`):
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`
+(`crates/binary-jolt-verifier/src/proof.rs::batch_prelude`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::Instance::new` and
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`):
 1. draw $\gamma_v$, then $\gamma_f$, the RAM member's challenges
    (`stages/memory/value/mod.rs::MemoryValueBatchSumchecks::draw_ordered_challenges`); the
    registers member draws nothing and uses $\mathrm{val} = 1$, $\mathrm{final} = 0$, the branch of
@@ -33,11 +33,11 @@ reads no bytes; the test reads Rust's proof bytes with readers of its own.
    (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds`,
    `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`,
    `crates/binary-jolt-verifier/src/proof/stream.rs::Stream::round`), because
-   `crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream` passes `begin` no round evidence. The input claims $\mathrm{in}_R = \mathrm{RegistersVal}$ and
+   the stream evidence of `crates/binary-jolt-verifier/src/stages/engine.rs::verify` admits no round before the draws. The input claims $\mathrm{in}_R = \mathrm{RegistersVal}$ and
    $\mathrm{in}_M = \gamma_v (\mathrm{RamVal} + \iota) + \gamma_f (\mathrm{RamFinal} + \iota)$,
    with $\iota$ the input evaluation `memory/read` hands on plus the image evaluation
    `ramInitialImage`, are derived, so the stage absorbs neither
-   (`crates/binary-jolt-verifier/src/stages/hosted.rs::begin`);
+   (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`);
 3. run the $t$ compressed rounds from $\beta_R \mathrm{in}_R + \beta_M \mathrm{in}_M$
    (`Sumcheck.rounds`);
 4. compare the reduced claim with $\beta_R \mathrm{out}_R + \beta_M \mathrm{out}_M$

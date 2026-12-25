@@ -197,6 +197,21 @@ impl<V: Clone> Sum<V> {
         );
     }
 
+    /// The residual `target + Σ terms` that a deferring member's weighted
+    /// final claim must equal; pending products fold through `product`.
+    pub(crate) fn close<D: StageDomain<Value = V>>(
+        self,
+        domain: &mut D,
+        target: &V,
+    ) -> Result<V, D::Error> {
+        let mut residual = domain.add(target, &self.affine);
+        for (x, y) in self.pairs {
+            let product = domain.product(x, y)?;
+            residual = domain.add(&residual, &product);
+        }
+        Ok(residual)
+    }
+
     pub(crate) fn check<D: StageDomain<Value = V>>(
         self,
         domain: &mut D,
