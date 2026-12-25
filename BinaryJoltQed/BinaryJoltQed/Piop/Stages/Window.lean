@@ -42,8 +42,8 @@ the map `c = w.coords`.
 * `upstream/crates/jolt-sumcheck/src/batch.rs::BatchPrelude::member_output_scales`, which
   `engine.rs::verify` calls at line 739: the idle factor of each member, `∏ (1 − r_j)` over the
   rounds outside its windows, computed by
-  `upstream/crates/jolt-sumcheck/src/batch.rs::BatchMember::output_scale` (lines 103-120) under the
-  zero extension that a field of characteristic two takes.
+  `upstream/crates/jolt-sumcheck/src/batch.rs::BatchMember::output_scale` (lines 103-120), with
+  the idle rounds extended by zero, which gives the factor `1 − r_j` for each.
 * `specs/stage-declarations.md`, "Windows and weights".
 -/
 

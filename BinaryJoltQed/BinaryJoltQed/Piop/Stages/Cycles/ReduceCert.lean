@@ -30,6 +30,8 @@ None: `cycleReductionStage` is defined in `Cycles/Reduce.lean`.
 
 ## Main statements
 
+* `bytecodeAddressSum_eq`, `mirrorSum_eq_iff`: the bytecode address claim and the mirror
+  identities in the form of `Reduce.Cycles`.
 * `cycleInputClaims_iff`, `cycleOutputClaims_iff`: the claims are the languages of
   `Reduce.Cycles`.
 * `sumsHold_iff_afterDraw`: the claims after the draw are those of `Reduce.Cycles`.
@@ -217,17 +219,21 @@ section Terms
 variable {view shape} {live : Bool} (x : ConfiguredInput view shape) (θ : CycleCoefficients shape)
   (r₆ : Fin admitted.logT → F128) (C : Fin view.traceColumns → F128)
 
+/-- A product of chunk factors over a list of chunks is the product over `Fin n`. -/
 private theorem factors_prod {n : ℕ} (f : Fin n → CycleFactor admitted view.traceColumns) :
     (((List.finRange n).map f).map (CycleFactor.valueAt r₆ C)).prod =
       ∏ c, (f c).valueAt r₆ C := by
   rw [List.map_map, Fin.prod_univ_def]
   rfl
 
+/-- The value of a list of factor terms is the sum of the term values over `Fin n`. -/
 private theorem terms_sum {n : ℕ} (f : Fin n → FactorTerm admitted view.traceColumns) :
     termsValueAt r₆ C ((List.finRange n).map f) = ∑ i, (f i).valueAt r₆ C := by
   rw [termsValueAt, List.map_map, Fin.sum_univ_def]
   rfl
 
+/-- The terms of `Reduce.Cycles`'s bytecode read-cycle member at `(r₆, C)` are the bytecode
+member's term `(∑_ℓ h_ℓ E_ℓ(r₆)) ∏_c Chunk_c(u_c, C)`. -/
 private theorem bytecode_term :
     termsValueAt r₆ C (bytecodeReadCycleTerms x.base) =
       (bytecodeRead : CycleBatchMember live).term x θ r₆ C := by
@@ -236,6 +242,8 @@ private theorem bytecode_term :
     factors_prod, CycleFactor.valueAt, term]
   ring
 
+/-- The terms of `Reduce.Cycles`'s RAM address-product member at `(r₆, C)` are the RAM address
+member's term `(γ₀ eq(r₄, r₆) + γ₁ eq(r₅, r₆)) ∏_c Chunk_c(u_c, C)`. -/
 private theorem ram_term :
     termsValueAt r₆ C (ramRaProductTerms x.base θ.γ) =
       (ramAddress : CycleBatchMember live).term x θ r₆ C := by
@@ -244,6 +252,9 @@ private theorem ram_term :
     CycleFactor.valueAt, term]
   ring
 
+/-- The bits-reduction terms of `Reduce.Cycles` and its added-claim terms at `(r₆, C)` are
+together the bits member's term, the `δ`-combination of the column reads plus `∑_i κ_i` times
+the added claims' column combinations. -/
 private theorem bits_term :
     termsValueAt r₆ C (bitsReductionTerms x.base θ.δ ++ addedClaimTerms x.base x.added θ.κ) =
       (bitsReduction : CycleBatchMember live).term x θ r₆ C := by
@@ -255,6 +266,8 @@ private theorem bits_term :
   exact congrArg₂ (· + ·) (Finset.sum_congr rfl fun _ _ => by ring)
     (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring)
 
+/-- The chunk-mirror terms of `Reduce.Cycles` at `(r₆, C)` are the mirror member's term
+`eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)`. -/
 private theorem mirror_term :
     termsValueAt r₆ C (chunkMirrorTerms shape.mirror x.base θ.μ) =
       (chunkMirror : CycleBatchMember live).term x θ r₆ C := by

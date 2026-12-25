@@ -7,8 +7,33 @@ import BinaryJoltQed.Piop.Stages.Seq
 
 `reduce.cycles` receives the claims that the earlier stages leave about tables read from the
 trace, each at its own point, and the mirror identities of the one-hot chunks, and reduces all of
-them to the values `C = Trace(r₆, ·)` of the trace columns at one cycle point `r₆`. The block
-`cycleReduction` is two stages in sequence:
+them to the values `C = Trace(r₆, ·)` of the trace columns at one cycle point `r₆`.
+
+The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gathers them in
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`, lines
+194-296, and the family claims in `draw_family`, lines 301-329):
+
+* from `memory.bytecode`, the bytecode address claim `z_bc` (`bytecodeAddressSum`) at the
+  address point `a_bc` and the cycle points `r₃, r₄, r₅`, with the five folds `h₀, …, h₄`;
+* from `memory.read`, the RAM address claim `ramRa_read = RamRa(a_ram, r₄)`;
+* from `memory.value`, the RAM address claim `ramRa_val = RamRa(a_ram, r₅)` and the increment
+  claim `Inc(x_{s,0:6}, r₅)`;
+* from `router.cycles`, the router claims `VariantBits(x_{s,0:10}, r₃)`, `Pos₀(x_{s,6:9}, r₃)`,
+  `Pos₁(x_{s,9:12}, r₃)` and `ShouldBranch(r₃)`, and among the added column claims `v_i` the
+  IncLink and straddle claims; the BitZ bridge claim is the other added column claim;
+* from the family records, the tensor claims `t_i`, which include the deferred Keccak values;
+* for each chunk `c` of the mirror set, the mirror identity
+  `∑_j eq(r₃, j) Chunk_c(u_c, j) Flip_c(u_c, j) = ∏_p u_{c,p} (1 + u_{c,p})`. Rust tests these
+  identities only here, at digit points drawn earlier
+  (`stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`, lines 20-24). For a RAM chunk `u_c` is a
+  slice of `a_ram`, and `memory.read` leaves the identity as `RamMirrorPending`
+  (`Memory/Mirror.lean`): its address rounds reduce the identity in the chunk's digit variables
+  to this point. For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the address rounds of
+  `memory.bytecode`, and for a `Pos` chunk it is a position slot of `x_s`, drawn by
+  `router.slots`. No stage of `Piop/Stages/` models those two stages yet, so no modelled stage
+  leaves the identities of the bytecode and `Pos` chunks: that is a known gap.
+
+The block `cycleReduction` is two stages in sequence:
 
 ```
 protocol
@@ -18,56 +43,63 @@ protocol
   output y, oracles o
 ```
 
-* `x` holds the input claims (`CycleInputClaims`) with their points and folds; `o` is the
+* `x` holds the claimed values of the input claims with their points and folds; `o` is the
   committed data, which the stage passes on unchanged.
 * The first `run` is the draw `cycleDraw` of the member coefficients `θ = (δ, κ, γ, μ, γ_F)`
   (`CycleCoefficients`), which combine the input claims into one claim per member: after the
   draw each member's claim is its sum over the `2^logT` cycles (`CycleSumsHold`).
 * The second `run` is the batch `cycleBatch` (`Batch.lean`) of the members below over the `logT`
-  cycle rounds, every member on all of them, each round of degree `D` (`cycleDegree`).
+  cycle rounds, every member on all of them, each round of degree
+  `D = max(3, 1 + m_bc, 1 + m_ram)` (`cycleDegree`), the largest member degree.
 * The output `y` is the claims `C_y = Trace(r₆, y)` and, when the family member defers, the
   family endpoint (`CycleOutputClaims`).
 
-**Notation.** `admitted` fixes `logT` and the chunk widths (`m_bc` bytecode chunks, `m_ram` RAM
-chunks); `view` is the committed table, with `W_T` trace columns `Trace(j, y)` and the committed
-columns `Cells(j, z)`, the trace columns and then the *growth sheets*; the table *grows* when it
-has growth sheets. `Bits₀` is sheet 0 of the trace (`tableBits`), from which the one-hot tables
-`BcRa`, `RamRa`, the router tables `VariantBits`, `Pos₀`, `Pos₁`, `ShouldBranch`, the increment
-table `Inc` and the digit vectors `Chunk_c` of the one-hot chunks are read. `eq(u, q) =
-∏_p (1 + u_p + q_p)`, and `next(r, j) = ∑_i (∏_{l<i} r_l (1 + j_l)) (1 + r_i) j_i
-∏_{l>i} (1 + r_l + j_l)` is the successor weight (`Protocol.next`), which on cycles is `1` when
-`j = r + 1` and `0` otherwise, with no wraparound. The five cycle weights of the bytecode read are
-`E₀ = eq(r₃, ·)`, `E₁ = eq(r₄, ·)`, `E₂ = eq(r₅, ·)`, `E₃ = eq(0, ·)` and `E₄ = next(r₃, ·)`.
-`T(u, r)` is the extension of a table `T` at `(u, r)` (`tableAt`). `shape` fixes the *mirror
-set* of chunks, the number of added column claims and, when a family record is live, the number
-of tensor claims. The input `x`
-holds the slot point `x_s`, the cycle points `r₃, r₄, r₅`, the address points `a_ram`, `a_bc`, the
-five bytecode folds `h₀, …, h₄`, and the claimed values; `u_c` is the digit point of chunk `c`
-(`digitPoint`). `Chunk_c(u, j)` is the digit vector of chunk `c` at cycle `j` read at the digit
-point `u` (`chunkValueAt`), and `Flip_c(u, ·) = Chunk_c(1 + u, ·)` is the same chunk read at the
-complemented digit point `1 + u` (`flippedChunkValueAt`). On a one-hot chunk
-`∑_j eq(r₃, j) Chunk_c(u, j) Flip_c(u, j) = ∏_p u_p (1 + u_p)`, which the mirror member tests.
-`Chunk_c(u, C)` and `Flip_c(u, C)` are the same reads from sheet 0 of the column values `C`.
+**Notation.**
 
-**The members** (`CycleBatchMember`), with their claims after the draw and their terms at `r₆`
-from the sent column values `C` (`CycleBatchMember.claim`, `CycleBatchMember.term`):
+* `admitted` fixes `logT` and the chunk widths (`m_bc` bytecode chunks, `m_ram` RAM chunks).
+* `view` is the committed table, with `W_T` trace columns `Trace(j, y)` and the committed columns
+  `Cells(j, z)`, the trace columns and then the *growth sheets*; the table *grows* when it has
+  growth sheets.
+* `Bits₀` is sheet 0 of the trace (`tableBits`). The one-hot tables `BcRa`, `RamRa`, the router
+  tables `VariantBits`, `Pos₀`, `Pos₁`, `ShouldBranch`, the increment table `Inc` and the digit
+  vectors `Chunk_c` of the one-hot chunks are read from it. `T(u, r)` is the extension of a table
+  `T` at `(u, r)` (`tableAt`).
+* `eq(u, q) = ∏_p (1 + u_p + q_p)`, and
+  `next(r, j) = ∑_i (∏_{l<i} r_l (1 + j_l)) (1 + r_i) j_i ∏_{l>i} (1 + r_l + j_l)` is the
+  successor weight (`Protocol.next`), which on cycles is `1` when `j = r + 1` and `0` otherwise,
+  with no wraparound. The five cycle weights of the bytecode read are `E₀ = eq(r₃, ·)`,
+  `E₁ = eq(r₄, ·)`, `E₂ = eq(r₅, ·)`, `E₃ = eq(0, ·)` and `E₄ = next(r₃, ·)`.
+* `shape` fixes the *mirror set* of chunks, the number of added column claims and, when a family
+  record is live, the number of tensor claims.
+* The input `x` holds the slot point `x_s`, the cycle points `r₃, r₄, r₅`, the address points
+  `a_ram`, `a_bc`, the five bytecode folds `h₀, …, h₄`, and the claimed values; `u_c` is the
+  digit point of chunk `c` (`digitPoint`).
+* `Chunk_c(u, j)` is the digit vector of chunk `c` at cycle `j` read at the digit point `u`
+  (`chunkValueAt`), and `Flip_c(u, ·) = Chunk_c(1 + u, ·)` is the same chunk read at the
+  complemented digit point `1 + u` (`flippedChunkValueAt`). On a one-hot chunk
+  `∑_j eq(r₃, j) Chunk_c(u, j) Flip_c(u, j) = ∏_p u_p (1 + u_p)`, which the mirror member tests.
+  `Chunk_c(u, C)` and `Flip_c(u, C)` are the same reads from sheet 0 of the column values `C`.
 
-* bytecode read: `z_bc`, term `(∑_ℓ h_ℓ E_ℓ(r₆)) ∏_c Chunk_c(u_c, C)` over the bytecode chunks;
+**The members** (`CycleBatchMember`), with their claims after the draw, their terms
+`term_m(r₆, C)` at `r₆` from the sent column values `C` (`CycleBatchMember.claim`,
+`CycleBatchMember.term`) and the degree of their summands in each cycle variable:
+
+* bytecode read: `z_bc`, term `(∑_ℓ h_ℓ E_ℓ(r₆)) ∏_c Chunk_c(u_c, C)` over the bytecode chunks,
+  degree `m_bc + 1`;
 * RAM address: `γ₀ ramRa_read + γ₁ ramRa_val`, term
-  `(γ₀ eq(r₄, r₆) + γ₁ eq(r₅, r₆)) ∏_c Chunk_c(u_c, C)` over the RAM chunks;
+  `(γ₀ eq(r₄, r₆) + γ₁ eq(r₅, r₆)) ∏_c Chunk_c(u_c, C)` over the RAM chunks, degree `m_ram + 1`;
 * bits reduction: the `δ`-combination of the five router and increment claims with two
-  digit-zero corrections, plus `∑_i κ_i v_i` over the added column claims (the IncLink claim when
-  the configuration links `Inc`, the BitZ bridge claim and the straddle claims); its term is
-  linear in `C`;
+  digit-zero corrections, plus `∑_i κ_i v_i` over the added column claims; its term is linear in
+  `C`, degree 2;
 * chunk mirror: `∑_k μ_k ∏_p u_{c_k,p} (1 + u_{c_k,p})`, term
-  `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)`;
+  `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)`, degree 3;
 * family, present only when a family record is live: `∑_i γ_{F,i} t_i` over the tensor claims,
-  which include the deferred Keccak values, term `∑_i γ_{F,i} ∑_y ω̂_i(r₆, y) C_y`.
+  term `∑_i γ_{F,i} ∑_y ω̂_i(r₆, y) C_y`, degree 2.
 
 When the table grows, the family's term reads growth columns, which `C` does not hold: the family
 member *defers* (`cycleDeferred`). The verifier then skips the terminal check and outputs the
-residual `v' − ∑_{m ≠ F} β_m t_m` as the family endpoint, which `open.columns` proves equal to
-`β_F` times the family's value at `r₆`.
+residual `v' − ∑_{m ≠ F} β_m term_m(r₆, C)` as the family endpoint, which `open.columns` proves
+equal to `β_F` times the family's value at `r₆`.
 
 **Pass-through.** The family's tensor claims and coefficients `γ_F` pass into the endpoint; no
 input claim passes through unchanged otherwise.
@@ -93,7 +125,9 @@ input claim passes through unchanged otherwise.
 * `cycleReduction_eq_script`: the block is the script of the stage, by `rfl`.
 * `eval_cycleReduction`: the verifier's checks on a full transcript, in transcript order.
 
-`Cycles/ReduceCert.lean` certifies the stage (`cycleReductionStage_cert`).
+`Cycles/ReduceCert.lean` certifies the stage (`cycleReductionStage_cert`) and reads the bytecode
+address claim and the mirror identities in the form of `Reduce.Cycles` (`bytecodeAddressSum_eq`,
+`mirrorSum_eq_iff`).
 
 ## Implementation notes
 
@@ -108,13 +142,15 @@ claims and then the deferred Keccak values (`family/hosted.rs::FamilyMember::inp
 185-195), and `bind` draws their coefficients interleaved by a draw schedule (lines 124-131);
 here the deferred Keccak values are among the tensor claims `t_i`, with one coefficient of `γ_F`
 each, and since the coefficients are independent and uniform the draw order does not change their
-distribution. The family
-claims that Rust receives before these draws (`stages/reduce/cycles/verify.rs::draw_family`,
-lines 301-329) are part of the input `x`. Rust hosts the family member in the engine
-(`stages/engine.rs::verify`, lines 674-800): its terminal returns `None` when
-`FamilyMember::defers_columns` holds (`stages/reduce/cycles/verify.rs::FamilyHost::terminal`,
-lines 464-476), and the engine then writes the residual in place of the terminal check
-(`engine.rs::verify`, lines 756-786).
+distribution. The family claims that Rust receives before these draws
+(`stages/reduce/cycles/verify.rs::draw_family`, lines 301-329) are part of the input `x`. Rust
+hosts the family member in the engine (`stages/engine.rs::verify`, lines 674-800): its terminal
+returns `None` when `FamilyMember::defers_columns` holds
+(`stages/reduce/cycles/verify.rs::FamilyHost::terminal`, lines 464-476), and the engine then
+writes the residual in place of the terminal check (`engine.rs::verify`, lines 756-786). Rust's
+output `Reduced` (`stages/reduce/cycles/verify.rs::Reduced`, lines 362-367) also carries every
+member's output points; they are functions of `r₆` and the input points, so `CycleOutputClaims`
+keeps only `r₆`.
 
 ## References
 
@@ -193,7 +229,9 @@ instance : SampleableType (CycleCoefficients shape) :=
 
 /-- **The members of the batch**, in the order of their batching coefficients; `live` says
 whether a family record is live, and the family member exists only then.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_drawn` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Prepared::inputs` (lines
+506-564) gathers the native claims in this order, and `stages/engine.rs::verify` appends the hosted
+family claim after them (lines 701-703). -/
 inductive CycleBatchMember (live : Bool)
   /-- The bytecode read-cycle member, for the bytecode address claim. -/
   | bytecodeRead
@@ -351,9 +389,12 @@ def mirrorSum (x : ConfiguredInput view shape) (d : O.Data) (k : Fin shape.mirro
       (digitPoint x.base (mirrorIndex shape.mirror k))
 
 /-- **The input claims of `reduce.cycles`** about the committed data `d`: the claims that the
-earlier stages leave, each at the points where it was left, and the mirror identities, which no
-earlier stage leaves: they state that the one-hot chunks are well formed.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` (lines 173-190) -/
+earlier stages leave, each at the points where it was left, and the mirror identities, which state
+that the one-hot chunks are well formed. `memory.read` leaves those of the RAM chunks
+(`RamMirrorPending`); those of the bytecode and `Pos` chunks are not yet reduced by a modelled
+stage (module docstring).
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in` (lines 194-296)
+-/
 structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop where
   /-- The bytecode address claim, `z_bc = bytecodeAddressSum`. -/
   address : x.base.claims.addressClaim = bytecodeAddressSum view shape x d
@@ -392,7 +433,11 @@ structure CycleInputClaims (x : ConfiguredInput view shape) (d : O.Data) : Prop 
   family : ∀ i, (x.family i).value = ∑ j, ∑ z, (x.family i).weight j z * view.cells d j z
   /-- The mirror identity of the `k`-th chunk `c` of the mirror set:
   `mirrorSum = ∏_p u_{c,p} (1 + u_{c,p})`, the value that a one-hot digit vector gives. The
-  earlier stages read the one-hot chunks as if they were well formed; this claim tests it.
+  earlier stages read the one-hot chunks as if they were well formed; this claim tests it. For a
+  RAM chunk it is the claim `RamMirrorPending` that `memory.read` leaves (`Memory/Mirror.lean`,
+  read through `mirrorSum_eq_iff`). For a bytecode chunk the digit point is a slice of `a_bc` from
+  `memory.bytecode`, and for a `Pos` chunk a position slot of `x_s` from `router.slots`; no
+  modelled stage leaves these identities yet.
   The verifier computes the right side, weighted by `μ`, at
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::mirror_input`
   (lines 109-127), and the summand is
@@ -426,8 +471,7 @@ structure CycleOutputClaims (out : CyclesOutput view shape) (d : O.Data) : Prop 
 
 /-- **The deferred member**: the family member when a family record is live and the table grows,
 and none otherwise.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::defers_columns`
-(lines 175-179) -/
+`stages/reduce/cycles/family/hosted.rs::FamilyMember::defers_columns` (lines 175-178) -/
 def cycleDeferred : Option (CycleBatchMember shape.familyCount.isSome) :=
   if h : familyDeferred view shape = true then some (family (Bool.and_eq_true _ _ ▸ h).1)
   else none
@@ -477,7 +521,8 @@ def cycleBatch : Batch O (WithValue (ConfiguredInput view shape) (CycleCoefficie
 1. The verifier draws `θ = (δ, κ, γ, μ, γ_F)` (`cycleDraw`).
 2. It draws one batching coefficient `β_m` per member present.
 3. The `logT` rounds of degree `D` run from `∑_m β_m claim_m`: in each the prover sends the round
-   polynomial `gᵢ`, the verifier checks `gᵢ(0) + gᵢ(1)` against the running claim and draws
+   polynomial `gᵢ`, the verifier checks `gᵢ(0) + gᵢ(1)` against the running claim (implicit in
+   the compressed encoding, see `eval_cycleReduction`) and draws
    `rᵢ`; the challenges are `r₆` and the last target is the final value `v'`.
 4. The prover sends the column values `C`.
 5. Unless the family member defers, the verifier checks `v' = ∑_m β_m term_m(r₆, C)`.
