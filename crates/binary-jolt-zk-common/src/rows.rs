@@ -1,5 +1,5 @@
-//! The rows that one recording pass writes, the identities of its opening
-//! obligations, and the typed errors of recording them.
+//! The identities of opening obligations, the typed errors of recording
+//! rows, and the affine forms that recording and the residual share.
 //!
 //! Private coordinates are relative to the start of the binary pad range:
 //! the `G` stage sends in event and lane order, then the `I` intermediate
@@ -8,9 +8,7 @@
 
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use jolt_field::F128;
-use jolt_zk::masking::{
-    AffineRow, ProductOperand, ProductPair, ProductRow, ResidualRelation, ResidualVar,
-};
+use jolt_zk::masking::{AffineRow, ProductOperand, ResidualVar};
 use thiserror::Error;
 
 /// An owned [`EventId`].
@@ -74,6 +72,10 @@ pub enum Counter {
     /// Pairs of one product row.
     Pairs,
     Obligations,
+    /// Residual cells against the residual layout.
+    Cells,
+    /// Coordinates of the row point `τ` against the row count.
+    Point,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -104,68 +106,6 @@ pub enum RowError {
     Overflow,
 }
 
-/// The rows of one recording pass. `relation.num_witness` is the slot count,
-/// and `definitions[j]` is the product row that defines slot `j`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Recorded {
-    pub relation: ResidualRelation<F128>,
-    pub definitions: Vec<usize>,
-    pub obligations: Vec<(ObligationId, AffineRow<F128>)>,
-}
-
-impl Recorded {
-    /// The relation over pads alone, with the received block in place of
-    /// each slot's value.
-    pub fn resolve(&self, block: &[F128]) -> Result<Resolved, RowError> {
-        let relation = &self.relation;
-        if block.len() != relation.num_witness {
-            return Err(RowError::Count {
-                counter: Counter::Slots,
-                planned: relation.num_witness,
-                recorded: block.len(),
-            });
-        }
-        let form = |row: &AffineRow<F128>| substitute(row, block);
-        let pair = |pair: &ProductPair<F128>| {
-            Ok(ProductPair {
-                x: operand(form(&pair.x.form())?),
-                y: form(&pair.y)?,
-            })
-        };
-        let products = relation
-            .products
-            .iter()
-            .map(|row| {
-                Ok(ProductRow {
-                    first: pair(&row.first)?,
-                    rest: row.rest.iter().map(pair).collect::<Result<_, RowError>>()?,
-                    z: form(&row.z)?,
-                })
-            })
-            .collect::<Result<_, RowError>>()?;
-        Ok(Resolved {
-            relation: ResidualRelation {
-                affine: relation.affine.iter().map(form).collect::<Result<_, _>>()?,
-                products,
-                layout: relation.layout.clone(),
-                num_witness: 0,
-            },
-            obligations: self
-                .obligations
-                .iter()
-                .map(|(id, value)| Ok((id.clone(), form(value)?)))
-                .collect::<Result<_, RowError>>()?,
-        })
-    }
-}
-
-/// A [`Recorded`] after the intermediate block: every row reads pads only.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Resolved {
-    pub relation: ResidualRelation<F128>,
-    pub obligations: Vec<(ObligationId, AffineRow<F128>)>,
-}
-
 /// `Σ_x weights(x)·form(x)` as one affine form.
 pub fn combine<'f>(
     terms: impl IntoIterator<Item = (F128, &'f AffineRow<F128>)>,
@@ -189,18 +129,4 @@ pub fn affine_batch(rows: &[AffineRow<F128>], rho: F128) -> AffineRow<F128> {
 pub fn operand(form: AffineRow<F128>) -> ProductOperand<F128> {
     form.as_masked_operand()
         .map_or(ProductOperand::Affine(form), ProductOperand::Masked)
-}
-
-fn substitute(row: &AffineRow<F128>, block: &[F128]) -> Result<AffineRow<F128>, RowError> {
-    let mut resolved = AffineRow::constant(row.constant);
-    for &(variable, coefficient) in &row.terms {
-        match variable {
-            ResidualVar::Pad(_) => resolved.terms.push((variable, coefficient)),
-            ResidualVar::Witness(slot) => {
-                let value = block.get(slot).ok_or(RowError::Dependency(variable))?;
-                resolved.constant += coefficient * *value;
-            }
-        }
-    }
-    Ok(resolved)
 }
