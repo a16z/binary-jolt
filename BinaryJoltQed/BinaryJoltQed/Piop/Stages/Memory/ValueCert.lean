@@ -228,7 +228,7 @@ private theorem ramValue_iff_opening :
   simp only [Tables.protectedRamVal, Tables.ramVal, mleAt_add, mleAt_const]
   rw [protection_opening]
   simp only [mleAt_sum, mleAt_ite_lt, mleAt_mul_const, mleAt_const_mul, Finset.sum_add_distrib]
-  simp only [initialMemoryAt, ← mleAt_mleAt]
+  simp only [← mleAt_mleAt]
   rw [add_comm, ← add_assoc]
   rfl
 
@@ -240,7 +240,7 @@ private theorem ramFinal_iff_opening :
   rw [RamFinalIdentity, CharTwo.add_eq_iff_eq_add]
   refine iff_of_eq (congrArg (x.ramFinal = ·) ?_)
   simp only [Tables.ramFinal, mleAt_add, mleAt_sum, mleAt_mul_const, mleAt_const_mul]
-  simp only [initialMemoryAt, ← mleAt_mleAt]
+  simp only [← mleAt_mleAt]
   exact add_comm _ _
 
 /-- **The identities are the openings of the value tables.** The identities hold exactly

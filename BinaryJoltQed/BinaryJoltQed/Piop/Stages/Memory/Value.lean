@@ -188,7 +188,7 @@ variable {admitted}
 `RamInitialInput + RamInitialImage` that Rust adds to both RAM claims, because the image and input
 supports are disjoint. `RamValEvaluationSymbolic::input_expression`
 (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284`) -/
-def initialMemoryAt (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128) : F128 :=
+abbrev initialMemoryAt (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128) : F128 :=
   twoPartValue aRam p (Tables.initialRam admitted.widths admitted.pub)
 
 /-- **The protection weight** `w = γ_p C̃(a_ram)`, where `C` is the indicator of the protected
@@ -206,7 +206,7 @@ def writeAddressTable (bits : BitTable admitted) (aRam : Fin admitted.logKRam �
   mleAt (registerPoint aRam) fun k => Tables.rdWa admitted.widths (fieldTable bits) admitted.pub k j
 
 /-- `Store(j)` at each cycle `j`: the store flag of the fetched row (`Tables.store`). -/
-def storeTable (bits : BitTable admitted) (j : Fin (2 ^ admitted.logT)) : F128 :=
+abbrev storeTable (bits : BitTable admitted) (j : Fin (2 ^ admitted.logT)) : F128 :=
   Tables.store admitted.widths (fieldTable bits) admitted.pub j
 
 /-- `Inc(p, j)` at each cycle `j`: the committed increment bits (`Tables.incTable`) at the bit
