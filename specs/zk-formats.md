@@ -889,7 +889,8 @@ absorb-only block tag. Commitment and opening events have their own tables.
 
 The following widths count transmitted fields per new event. The supplier
 determines which steps occur. A wider vector at an inherited site still
-uses that site's frame.
+uses that site's frame. The intermediate block takes the next expanded
+event ordinal after the stage tape.
 
 | Event | Width | Supplier |
 |---|---|---|

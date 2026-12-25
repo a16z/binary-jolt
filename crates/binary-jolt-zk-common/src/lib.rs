@@ -29,7 +29,7 @@ mod codes;
 pub mod residual;
 pub mod rows;
 
-pub use binary_jolt_transcript::event::{Action, Encoding, EventId, Message, Sends};
+pub use binary_jolt_transcript::event::{Action, ClearSends, Encoding, EventId, Message, Sends};
 pub use catalogue::{projection, CatalogueError, Profile, ZkSet, CATALOGUE, ZK_BACKEND};
 pub use codes::{domain, CutObject, Object, Role, Side, Stream, SEED_LABEL};
 pub use jolt_field::F128;

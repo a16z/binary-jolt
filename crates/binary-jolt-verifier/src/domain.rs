@@ -3,7 +3,7 @@
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::field::add_product;
 use crate::ids::{ChallengeId, DerivedId, FamilyExpr, OpeningId};
-use binary_jolt_transcript::event::EventId;
+use binary_jolt_transcript::event::{Action, EventId};
 use jolt_field::F128;
 use jolt_protocol_traits::claims::{MapCells, SumcheckChallenges};
 use jolt_protocol_traits::expr::Source;
@@ -85,6 +85,9 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
     /// Names the sent vector that the next private reads decode. A domain
     /// that undoes per-element transformations keys them by this identity.
     fn receive(&mut self, _event: &EventId<'_>) {}
+
+    /// Notes a planned skip or absorb in tape order; it takes no read.
+    fn step(&mut self, _event: &EventId<'_>, _action: Action) {}
 
     fn record_scalar(&self, _label: &'static str, _value: &Self::Value) {}
     fn record_fields(&self, _label: &'static str, _values: &[Self::Value]) {}

@@ -9,13 +9,14 @@
 #[expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
-    clippy::print_stdout,
-    reason = "a panic is how a test fails, and the test prints its count table"
+    reason = "a panic is how a test fails"
 )]
 mod differential;
+mod pads;
 pub mod residual;
 mod seed;
 
+pub use pads::{pads, PadError, Padding};
 pub use seed::{
     Boundary, CommitmentOrdinal, Event, EventOrdinal, Seed, Session, StateSalt, StreamError,
     Streams, TreeLevel, BRIDGE_CELLS,
