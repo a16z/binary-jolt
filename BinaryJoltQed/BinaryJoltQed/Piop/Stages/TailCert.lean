@@ -2,7 +2,7 @@ import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.TailClaims
 
 /-!
-# The points that the memory stages of the RV64I tail pass on
+# The certificate of the RV64I tail
 
 The inputs that the tail builds for `memory.bytecode` and `reduce.cycles` read points from the
 outputs of the earlier memory stages, and the claims of the later stages are about the points of
