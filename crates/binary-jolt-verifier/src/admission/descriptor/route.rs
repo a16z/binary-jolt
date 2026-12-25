@@ -1,4 +1,4 @@
-use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor};
+use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor, ZK_BACKEND};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -38,6 +38,10 @@ impl DescriptorFields {
     }
 
     pub(super) fn classify_route(&self) -> Option<Route> {
+        // No ZkWhir set has a published schedule yet, so no ZK row has a route.
+        if self.commitment_backend == ZK_BACKEND {
+            return None;
+        }
         match self.continuation_scope {
             ContinuationScope::SingleOnly => Some(Route::Single),
             #[cfg(any(test, feature = "test-utils"))]
@@ -103,7 +107,11 @@ impl DescriptorFields {
             #[cfg(any(test, feature = "test-utils"))]
             ContinuationScope::TestChunks => true,
             ContinuationScope::Advised => true,
-            ContinuationScope::SingleOnly => self.configuration.m() || self.configuration.xbigint(),
+            // The M and Xbigint chunk exception belongs to clear rows only.
+            ContinuationScope::SingleOnly => {
+                self.commitment_backend != ZK_BACKEND
+                    && (self.configuration.m() || self.configuration.xbigint())
+            }
             ContinuationScope::SingleAdvised => false,
         }
     }

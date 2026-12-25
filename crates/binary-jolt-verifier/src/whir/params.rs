@@ -156,6 +156,11 @@ impl ParameterSet {
             .ok_or(WhirError::UnsupportedParameterSet { id })
     }
 
+    /// Every registered set, in ID order.
+    pub fn all() -> impl Iterator<Item = Self> {
+        PARAMETER_SETS.into_iter().map(Self)
+    }
+
     /// A set a native statement may configure: a [`SetRole::Trace`] set.
     pub fn trace(id: u8) -> Result<Self, WhirError> {
         Self::new(id)

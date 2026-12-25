@@ -360,6 +360,9 @@ CPU_WRITERS = {
     _NEXT + "prover" + _LIB + "--no-tests=fail -E 'test(=continuation::fit::tests::export_production_shape_inputs)'": "shapes",
     _RUN + "planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write": "catalogue",
 }
+# The ZK crates sit outside the prover's `rest` driver, so this writer runs after it.
+ZK_PROJECTION = ("UPDATE_ZK_PROJECTION=1 " + _NEXT + "zk-verifier --no-tests=fail "
+                 "-E 'test(=tests::admission_projection_matches_the_catalogue)'")
 
 
 def bootstrap_cpu(manifest, root, staged, commands):
@@ -417,9 +420,12 @@ def cpu_commands(commands, env, temporary):
                     finish.append(step)
                 break
         else:
-            if "cargo " in command or "scripts/binary_jolt_family_level_inputs.sh" in command:
+            if lines[0] == ZK_PROJECTION:
+                finish.append(command)
+            elif "cargo " in command or "scripts/binary_jolt_family_level_inputs.sh" in command:
                 return list(commands)
-            finish.append(command)
+            else:
+                finish.append(command)
     if not tasks:
         return list(commands)
     env["REGEN_CPU_TASKS"] = "\n".join(tasks)

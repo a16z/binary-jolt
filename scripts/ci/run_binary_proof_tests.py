@@ -1,5 +1,6 @@
 """Run one fast proof suite and record the outcome of each manifest selection."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,12 +8,20 @@ import shutil
 import subprocess
 import sys
 from typing import TextIO
+import xml.etree.ElementTree as ET
 
 from epoch_stale import (
     REPO_ROOT, STALE_LIST, ProofSelection, TestIdentity, discover, filter_selection,
     normalize_features, proof_selections, validated_rows,
 )
-from proof_test_results import report_results
+from proof_test_results import read_results, report_results
+
+# The frozen clear compatibility baseline of specs/zk-formats.md. The wire suite checks the
+# table's hash before nextest and requires a passing result for the test, whatever discovery found.
+BASELINE_SUITE = "wire"
+BASELINE_TABLE = "crates/binary-jolt-prover/tests/proof_golden/compatibility.golden"
+BASELINE_SHA256 = "7abb29d860b35e111a5387cd5da9fd736a32c31dc3c513f12ed86761c0c355b4"
+BASELINE_TEST = ("binary-jolt-prover::proof_golden", "compatibility::registered_bytes")
 
 
 def cargo_args(selection: ProofSelection) -> list[str]:
@@ -32,6 +41,28 @@ def build_all() -> int:
         subprocess.run(["cargo", "nextest", "list", *args, "--list-type", "binaries-only"],
                        stdout=subprocess.DEVNULL, check=True)
     return 0
+
+
+def baseline_table_matches(summary: TextIO) -> bool:
+    try:
+        digest = hashlib.sha256((REPO_ROOT / BASELINE_TABLE).read_bytes()).hexdigest()
+    except OSError as error:
+        digest = f"unreadable ({error})"
+    if digest != BASELINE_SHA256:
+        print(f"The frozen table `{BASELINE_TABLE}` has SHA-256 {digest}, expected {BASELINE_SHA256}.\n",
+              file=summary)
+    return digest == BASELINE_SHA256
+
+
+def baseline_passed(reports: list[Path], summary: TextIO) -> bool:
+    for report in reports:
+        try:
+            if read_results(report).get(BASELINE_TEST) == "passed":
+                return True
+        except (OSError, ET.ParseError, ValueError):
+            pass
+    print(f"No passing JUnit result for `{' / '.join(BASELINE_TEST)}`.\n", file=summary)
+    return False
 
 
 def run_selection(selection: ProofSelection, rows: dict[TestIdentity, dict] | None,
@@ -97,6 +128,10 @@ def main(suite: str) -> int:
         (directory / "receipts.jsonl").open("w", encoding="utf-8") as receipts,
         Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8", buffering=1) as summary,
     ):
+        if suite == BASELINE_SUITE:
+            os.environ.pop("UPDATE_REGISTERED_GOLDEN", None)
+            if not baseline_table_matches(summary):
+                return 1
         try:
             if "BASE_REF" in os.environ or os.environ.get("CI"):
                 base_ref = os.environ["BASE_REF"]
@@ -116,6 +151,9 @@ def main(suite: str) -> int:
         for index, selection in enumerate(selections, 1):
             if not run_selection(selection, rows, directory, index, receipts, summary):
                 passed = False
+        reports = [directory / f"selection-{index}.xml" for index in range(1, len(selections) + 1)]
+        if suite == BASELINE_SUITE and not baseline_passed(reports, summary):
+            passed = False
     return int(not passed)
 
 

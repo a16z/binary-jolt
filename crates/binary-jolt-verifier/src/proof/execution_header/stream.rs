@@ -696,9 +696,10 @@ fn budget<S: BitsCommitmentScheme>(
         ProofKind::Bigint => bigint::payload_bound(checked)?,
         ProofKind::Integer => IntegerProof::wire_bound(&checked.integer_context()?)?,
         ProofKind::RegisteredNative => 0,
-        ProofKind::Advised | ProofKind::StagedNative | ProofKind::Arithmetic => {
-            return Err(ProofDecodeError::ProofShape.into())
-        }
+        ProofKind::Advised
+        | ProofKind::StagedNative
+        | ProofKind::Arithmetic
+        | ProofKind::ZkExecution => return Err(ProofDecodeError::ProofShape.into()),
     };
     let native = native_wire_bound(
         u64::try_from(offset).map_err(|_| ProofDecodeError::Length)?,

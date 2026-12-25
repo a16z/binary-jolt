@@ -98,8 +98,8 @@ impl Admission {
         }
         fields.continuation_scope = scope;
         fields.commitment_backend = S::BACKEND_ID.expect("fixture backend");
-        if fields.commitment_backend != 1 {
-            // Schemes without selectable trace parameters bind the baseline transcript.
+        if fields.commitment_backend == 2 {
+            // TransparentBits has no selectable trace parameters and binds the baseline transcript.
             fields.parameter_set = 1;
         }
         Self::admit(DescriptorPolicy::experimental(), &fields.encode()).expect("fixture admission")

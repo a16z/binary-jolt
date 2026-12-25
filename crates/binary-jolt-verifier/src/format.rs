@@ -88,6 +88,7 @@ kinds!(
     StagedNative = 5,
     Arithmetic = 6,
     Advised = 7,
+    ZkExecution = 8,
 );
 kinds!(KeyKind, b"BJKY", Registered = 2);
 
