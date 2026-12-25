@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::error::WhirError;
 use binary_jolt_verifier::whir::params::{CommitmentDescriptor, LevelKind, ParameterSet};
 use rayon::prelude::*;
@@ -127,6 +128,12 @@ impl TryFrom<&Row> for CommitmentDescriptor {
             c: level.c as usize,
             d: level.d as usize,
             commit_samples: bytes / Self::SAMPLE_BYTES,
+            domain: if level.lanes.is_some() {
+                Domain::Shifted
+            } else {
+                Domain::Clear
+            },
+            coefficients: usize::try_from(level.length()).map_err(|_| INVALID)?,
         })
     }
 }

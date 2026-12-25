@@ -77,8 +77,9 @@ The body follows the stage order of [Layout and stage order](05-layout.md):
    one write evaluation per writing family.
 5. the genesis image and advice reductions, when the proof starts at genesis and needs them;
 6. the snapshot columns of a continuation chunk;
-7. value evaluation and the bytecode sum-check, with the family records they host;
-8. the cycle reduction;
+7. value evaluation, with the port writes, and the bytecode sum-check, which hosts the family
+   records;
+8. the cycle reduction, then the column continuation when growth sheets exist;
 9. the openings: the main WHIR opening, then any BitZ auxiliary and advice openings.
 
 The continuation seal comes from the transcript and takes no proof bytes.

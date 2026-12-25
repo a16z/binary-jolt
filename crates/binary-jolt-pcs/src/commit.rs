@@ -25,9 +25,10 @@ use binary_jolt_verifier::{
     },
     hash_suite::HashSuite,
     whir::{
-        code::{Domain, DomainTable},
+        code::DomainTable,
         error::{checked_product, WhirError, WhirPart},
         join_schedule::Selection,
+        lanes::Lanes,
         merkle::Digest,
         params::{OracleContext, ParameterSet, Schedule, TraceOpening},
         wire::WhirCommitment,
@@ -195,22 +196,39 @@ pub enum CommitMessage<'a> {
     Native(&'a [F128]),
 }
 
-/// Commits one host oracle on `domain`, without transcript operations or opening state.
+/// Commits one host oracle on the domain of `lanes`, without transcript
+/// operations or opening state. Clear lanes hold no extras, and private lanes
+/// commit only through their schedule's [`CommitPlan`], which derives their
+/// dimensions.
 /// Packed input requires an even total number of logical field elements across all lanes.
 /// `extras` follows the logical prefix in the same position-major order and
 /// includes any caller-defined gaps. Only the transform tail is implicit.
 /// The ordinary leaf hash accepts up to 512 bytes (32 lanes) per position.
-/// Use [`CommitPlan::encoding`], the plan's suite, [`Domain::Clear`] and empty
+/// Use [`CommitPlan::encoding`], the plan's suite, [`Lanes::Clear`] and empty
 /// extras to reproduce a clear commitment.
 pub fn commit_with_extras(
     geometry: EncoderGeometry,
-    domain: Domain,
+    lanes: Lanes,
     suite: HashSuite,
     message: CommitMessage<'_>,
     extras: &[F128],
 ) -> Result<(Vec<F128>, MerkleTree), WhirError> {
+    if let Lanes::Private { .. } = lanes {
+        return Err(WhirError::InvalidSchedule { level: 0 });
+    }
+    if lanes == Lanes::Clear && geometry.extra_positions() != 0 {
+        return Err(WhirError::Shape {
+            part: WhirPart::LaneValues,
+            expected: 0,
+            actual: geometry.extra_positions(),
+        });
+    }
     let _bytes = checked_product(WhirPart::Leaves, &[geometry.code_len(), size_of::<F128>()])?;
-    let table = DomainTable::for_domain(domain, geometry.transform_log(), geometry.code_log())?;
+    let table = DomainTable::for_domain(
+        lanes.domain(),
+        geometry.transform_log(),
+        geometry.code_log(),
+    )?;
     let encoder = Encoder::for_geometry(&table, geometry, suite)?;
     encode_on_host(&encoder, message, extras, &mut |_| {})
 }
@@ -473,9 +491,24 @@ pub fn commit_with_schedule<T: FieldTranscript<F128>>(
     rows: &Arc<[[u64; 4]]>,
     transcript: &mut T,
 ) -> Result<(WhirCommitment, ProverState), WhirError> {
-    let input = OwnedCommitInput::new(
+    commit_private_lanes(geometry, schedule, rows, Arc::from([]), transcript)
+}
+
+/// [`commit_with_schedule`] for a schedule whose lanes may be private:
+/// `extras` holds each lane's coefficients past its message, in the
+/// encoder's position-major order after the rows.
+#[cfg(any(test, feature = "test-utils"))]
+pub fn commit_private_lanes<T: FieldTranscript<F128>>(
+    geometry: BitsGeometry,
+    schedule: Schedule,
+    rows: &Arc<[[u64; 4]]>,
+    extras: Arc<[F128]>,
+    transcript: &mut T,
+) -> Result<(WhirCommitment, ProverState), WhirError> {
+    let input = OwnedCommitInput::with_extras(
         CommitPlan::new(geometry, OracleContext::Geometry(schedule))?,
         rows,
+        extras,
     )?;
     let mut spans = Spans::default();
     commit_on_host(input, transcript, &mut |event| spans.observe(event))
@@ -605,7 +638,7 @@ impl<O: FnMut(Event)> CommitCommands for HostBackend<'_, O> {
         let (codeword, tree) = encode_on_host(
             &request.encoder()?,
             CommitMessage::Packed(request.rows()?),
-            &[],
+            request.extras(),
             &mut *self.observer.borrow_mut(),
         )?;
         Ok(HostOracle::new(codeword, tree.into_nodes()))

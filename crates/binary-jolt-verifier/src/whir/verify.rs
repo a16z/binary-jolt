@@ -772,10 +772,11 @@ impl WhirBits {
 }
 
 /// The dimension checks of a domain table for the first level that covers
-/// every level, without building the table, and the Johnson geometry:
-/// `k ≤ K` and `K + k < n` at a Johnson level.
+/// every level, without building the table, the Johnson geometry
+/// `k ≤ K` and `K + k < n` at a Johnson level, and the lane layout.
 fn check_levels(first: &Level, schedule: &Schedule) -> Result<(), WhirError> {
     DomainTable::<OpeningElement>::check_dimensions(first.c, first.d)?;
+    schedule.check_lanes_without_extras()?;
     for (i, level) in schedule.levels().iter().enumerate() {
         DomainTable::<OpeningElement>::check_covered(first.c, first.d, level.c, level.d)?;
         if level.kind.fold_form() == FoldForm::Affine

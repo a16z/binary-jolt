@@ -258,6 +258,8 @@ pub(super) struct Walk {
     pub(super) lane_rounds: Vec<FoldChallenges>,
     pending: Option<ClaimBatch>,
     leaf_fold: LeafFold,
+    /// The domain of every code this walk reads.
+    pub(super) domain: Domain,
 }
 
 type LevelQueries<'a> = (Vec<usize>, (LeafView<'a>, SiblingView<'a>));
@@ -279,6 +281,7 @@ impl Walk {
             lane_rounds: Vec::new(),
             pending: None,
             leaf_fold: LeafFold::default(),
+            domain: schedule.domain(),
         };
         if !state.samples.is_empty() {
             let mut samples = try_vec(WhirPart::CommitSamples, state.samples.len())?;
@@ -286,6 +289,7 @@ impl Walk {
             let claims = ClaimBatch {
                 offset: 0,
                 c: schedule.mu(),
+                domain: walk.domain,
                 positions: Vec::new(),
                 values: Vec::new(),
                 samples,
@@ -473,7 +477,7 @@ impl Walk {
             ..
         } = message
         {
-            let code = final_code(level.c, level.d, Domain::Clear, &positions, coefficients)?;
+            let code = final_code(level.c, level.d, self.domain, &positions, coefficients)?;
             for ((&position, value), expected) in positions.iter().zip(values).zip(code) {
                 if value != expected {
                     return Err(WhirError::FinalCodeMismatch { position });
@@ -506,7 +510,7 @@ impl Walk {
             positions,
             hints.0,
             level.c,
-            Domain::Clear,
+            self.domain,
             overflow,
         )
     }
@@ -542,6 +546,7 @@ impl Walk {
         self.pending = Some(ClaimBatch {
             offset: self.q.len(),
             c: level.c,
+            domain: self.domain,
             positions,
             values,
             samples,

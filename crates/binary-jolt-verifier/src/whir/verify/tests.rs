@@ -698,7 +698,7 @@ fn verifier_all_position_counts_and_numeric_counts() {
 // keep: (e) Verifier rejects a terminal codeword inconsistent with folded leaves
 #[test]
 fn final_message_mismatch_rejects_at_the_trace_final_shape() {
-    use crate::whir::code::DomainTable;
+    use crate::whir::code::{Domain, DomainTable};
     let t = 22;
     let schedule = Schedule::new(BitsGeometry { log_rows: t }).unwrap();
     let last = schedule.levels().last().unwrap();
@@ -709,7 +709,7 @@ fn final_message_mismatch_rejects_at_the_trace_final_shape() {
         word_fixture(&schedule, &message, &mut native_fixture(b"whir-final"));
     assert_eq!(positions.len(), proof.levels.last().unwrap().leaves.len());
     // The code by `Ŵ_l` from the prover's table; every leaf is zero.
-    let table = DomainTable::<F128>::new(last.c, last.d).unwrap();
+    let table = DomainTable::<F128>::for_domain(Domain::Clear, last.c, last.d).unwrap();
     let code = |x: usize| {
         message
             .iter()

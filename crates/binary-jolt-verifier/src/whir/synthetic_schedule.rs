@@ -1,6 +1,6 @@
 //! Explicit schedules for nonproduction tests, carrying no soundness claim.
 
-use super::{Level, LevelKind, OpeningParameters, Queries, Schedule};
+use super::{Lanes, Level, LevelKind, OpeningParameters, Queries, Schedule};
 use crate::commitment::BitsGeometry;
 use crate::grinding::GrindBits;
 use crate::whir::error::{try_vec, WhirError, WhirPart};
@@ -74,6 +74,7 @@ impl Schedule {
                 bridge_grind_bits: None,
                 closing_grind_bits: vec![None; remaining],
             },
+            lanes: Lanes::Clear,
         })
     }
 

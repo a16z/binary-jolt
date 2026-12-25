@@ -260,20 +260,19 @@ point \\(z\\) is therefore
 
 where \\(c_i\\) is the coefficient of member \\(i\\) and \\(e_i\\) its final claim at its window
 \\(W_i\\). Every native batch sends ordinary rounds that omit the linear coefficient
-([Transcript](../01-transcript.md)). For a public program at \\((t, b, a) = (22, 20, 20)\\), with
-\\(b\\) and \\(a\\) the widths of the bytecode and RAM indices, the PIOP sends 908 field elements,
-or 14,528 bytes, before the opening:
+([Transcript](../01-transcript.md)). For native RV64I, with \\(t\\), \\(b\\) and \\(a\\) the
+widths of the cycle, bytecode and RAM indices, the batches have these rounds and degrees:
 
-| Batch | Rounds | Degree | Values sent |
-| --- | --- | --- | --- |
-| `spartan.outer` | \\(6 + t\\) | 3 | \\(v_A, v_B, v_C\\) |
-| `router.slots` | 17 | 2 | one fold per router |
-| `router.cycles` | \\(t\\) | up to 5 | words, row fields and bit claims at \\(r_3\\) |
-| `memory.read` | \\(a + t\\) | 3 | addresses and states at \\((a_{\mathrm{ram}}, r_4)\\) |
-| `memory.image` | \\(\log M\\) | 2 | image term and static columns (committed programs) |
-| `memory.value` | \\(t\\) | 4 | addresses, \\(\mathsf{Store}\\) and \\(\mathsf{Inc}\\) at \\(r_5\\) |
-| `memory.bytecode` | \\(b\\) | 2 | bytecode claim, and static columns (committed programs) |
-| `reduce.cycles` | \\(t\\) | \\(\max(3, d_a + 1, d_b + 1)\\) | the row \\(C\\) |
+| Batch | Rounds | Degree |
+| --- | --- | --- |
+| `spartan.outer` | \\(6 + t\\) | 3 |
+| `router.slots` | 17 | 2 |
+| `router.cycles` | \\(t\\) | up to 5 |
+| `memory.read` | \\(a + t\\) | 3 |
+| `memory.image` | \\(\log M\\) | 2 |
+| `memory.value` | \\(t\\) | 4 |
+| `memory.bytecode` | \\(b\\) | 2 |
+| `reduce.cycles` | \\(t\\) | \\(\max(3, d_a + 1, d_b + 1)\\) |
 
 ## Soundness
 

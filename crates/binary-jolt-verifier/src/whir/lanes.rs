@@ -1,0 +1,200 @@
+//! Lane dimensions of a level's code and the layout law of a private code
+//! (`specs/zk-whir.md`, "Lane geometry and encoding").
+
+use super::code::Domain;
+use super::error::{try_vec, WhirError, WhirPart};
+use super::params::{shrinks, Level, LevelKind, Queries};
+
+/// What each level's lanes hold besides their messages, and on which domain.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lanes {
+    /// Each lane holds its `2^c` message coefficients, on the clear domain.
+    #[default]
+    Clear,
+    /// A synthetic code for encoder and opening fixtures: lanes on the shifted
+    /// domain without the layout law.
+    #[cfg(any(test, feature = "test-utils"))]
+    Shifted,
+    /// A private code: level 0's lanes carry `carry` public fields after their
+    /// main rows, and every level's `D` follows from the layout law.
+    Private { carry: usize },
+}
+
+impl Lanes {
+    pub fn domain(self) -> Domain {
+        match self {
+            Lanes::Clear => Domain::Clear,
+            #[cfg(any(test, feature = "test-utils"))]
+            Lanes::Shifted => Domain::Shifted,
+            Lanes::Private { .. } => Domain::Shifted,
+        }
+    }
+}
+
+/// The rows of one private lane: the `K` main rows, `carry` fields spread
+/// over the `A_used` rows from row `K`, `p` mask rows at `M` and `r` seed rows
+/// at `B`, so the lane holds `D = B + r` coefficients.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LaneRows {
+    pub a_used: usize,
+    pub m: usize,
+    pub p: usize,
+    pub b: usize,
+    pub r: usize,
+    /// `D`.
+    pub coefficients: usize,
+}
+
+impl LaneRows {
+    /// The layout law of `2^k` lanes of `2^c` main rows with `q` position
+    /// draws: `A_used = ⌈(carry + 2)/l⌉`, `r = up(q + [last] + k,
+    /// pow2ceil(k))`, and the mask block and seed start of an ordinary or a
+    /// last level. `None` when an extent overflows.
+    pub fn new(k: usize, c: usize, carry: usize, q: usize, last: bool) -> Option<Self> {
+        let l = 1usize.checked_shl(u32::try_from(k).ok()?)?;
+        let a_used = carry.checked_add(2)?.div_ceil(l);
+        let main = 1usize
+            .checked_shl(u32::try_from(c).ok()?)?
+            .checked_add(a_used)?;
+        let r = q
+            .checked_add(usize::from(last))?
+            .checked_add(k)?
+            .checked_next_multiple_of(k.checked_next_power_of_two()?)?;
+        let rk = r.checked_add(k)?;
+        let (m, p, b) = if last {
+            let h = rk
+                .max(k.checked_add(2)?.checked_mul(4)?)
+                .checked_next_power_of_two()?;
+            let b = main.checked_add(h / 2)?.checked_next_multiple_of(h)?;
+            (b.checked_sub(h / 2)?, h / 2, b)
+        } else {
+            let p = k
+                .checked_add(1)?
+                .checked_mul(2)?
+                .checked_next_power_of_two()?;
+            let m = main.checked_next_multiple_of(p.checked_mul(2)?)?;
+            let b = m
+                .checked_add(p)?
+                .checked_next_multiple_of(rk.checked_next_power_of_two()?)?;
+            (m, p, b)
+        };
+        Some(Self {
+            a_used,
+            m,
+            p,
+            b,
+            r,
+            coefficients: b.checked_add(r)?,
+        })
+    }
+}
+
+/// `pow2ceil(D)`: the span a transform zero-extends a lane of `D`
+/// coefficients to, or `None` when it overflows.
+pub fn transform_span(coefficients: usize) -> Option<usize> {
+    coefficients.checked_next_power_of_two()
+}
+
+/// Whether the sampled flat indices `t < N = l·K + carry` fit the sample
+/// evaluator's 33 variables.
+pub fn prefix_fits(k: usize, c: usize, carry: usize) -> bool {
+    let sampled = k
+        .checked_add(c)
+        .and_then(|bits| u32::try_from(bits).ok())
+        .and_then(|bits| 1u64.checked_shl(bits));
+    let carry = u64::try_from(carry).ok();
+    sampled
+        .zip(carry)
+        .and_then(|(sampled, carry)| sampled.checked_add(carry))
+        .is_some_and(|prefix| prefix <= 1 << 33)
+}
+
+/// One private level's code: `l = 2^k` lanes of `D` coefficients each, of
+/// which the first `K = 2^c` are the message, evaluated at the `n = 2^d`
+/// points of the shifted domain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LaneDimensions {
+    message: usize,
+    carry: usize,
+    coefficients: usize,
+    span_log: usize,
+}
+
+impl LaneDimensions {
+    /// Every level's dimensions under a level-0 `carry`, each later level
+    /// carrying the previous level's `E`, after the layout checks. Level 0
+    /// keeps the initial lane cap, and each later level continues the chain
+    /// `c_i + k_i = c_(i−1)` and shrinks.
+    pub(super) fn private(levels: &[Level], carry: usize) -> Result<Vec<Self>, WhirError> {
+        if levels.is_empty() {
+            return Err(WhirError::InvalidSchedule { level: 0 });
+        }
+        let mut out = try_vec(WhirPart::Levels, levels.len())?;
+        let mut carry = carry;
+        let mut previous: Option<&Level> = None;
+        for (i, level) in levels.iter().enumerate() {
+            let follows = previous.map_or(level.initial_lanes().is_ok(), |prev| {
+                shrinks((prev.d, prev.k), (level.d, level.k))
+                    && level.c.checked_add(level.k) == Some(prev.c)
+            });
+            let lanes = follows
+                .then(|| Self::laid_out(level, carry, i + 1 == levels.len()))
+                .flatten()
+                .ok_or(WhirError::InvalidSchedule { level: i })?;
+            carry = lanes.extra();
+            previous = Some(level);
+            out.push(lanes);
+        }
+        Ok(out)
+    }
+
+    /// The level's [`LaneRows`] when it folds `3 ≤ k ≤ min(8, K)` variables
+    /// with `c ≥ 2` at a Johnson level, samples `0 < Q < n` positions, and
+    /// `D + k < n`, with `pow2ceil(k)` dividing `D` and the prefix bound
+    /// ([`prefix_fits`]). `D < n` makes the transform span fit `n`.
+    fn laid_out(level: &Level, carry: usize, last: bool) -> Option<Self> {
+        let (k, c, d) = (level.k, level.c, level.d);
+        let Queries::Count(q) = level.queries else {
+            return None;
+        };
+        let coefficients = LaneRows::new(k, c, carry, usize::try_from(q).ok()?, last)?.coefficients;
+        let n = u32::try_from(d).ok().and_then(|d| 1u64.checked_shl(d))?;
+        let fits = (3..=8).contains(&k)
+            && c >= 2
+            && k <= 1 << c.min(3)
+            && level.kind == LevelKind::Johnson
+            && 0 < q
+            && u64::from(q) < n
+            && d <= 32
+            && u64::try_from(coefficients).is_ok_and(|len| len.saturating_add(k as u64) < n)
+            && coefficients.is_multiple_of(k.next_power_of_two())
+            && prefix_fits(k, c, carry);
+        fits.then_some(Self {
+            message: 1usize.checked_shl(u32::try_from(c).ok()?)?,
+            carry,
+            coefficients,
+            span_log: transform_span(coefficients)?.ilog2() as usize,
+        })
+    }
+
+    /// The public fields after the main rows: level 0's carry, then the
+    /// previous level's `E`.
+    pub fn carry(&self) -> usize {
+        self.carry
+    }
+
+    /// `D`.
+    pub fn coefficients(&self) -> usize {
+        self.coefficients
+    }
+
+    /// `E = D − K`, the coefficients past the message in each lane.
+    pub fn extra(&self) -> usize {
+        self.coefficients.saturating_sub(self.message)
+    }
+
+    /// `log2 pow2ceil(D)`, the transform span of the level's lanes.
+    pub fn transform_log(&self) -> usize {
+        self.span_log
+    }
+}

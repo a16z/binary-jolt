@@ -1,6 +1,6 @@
-use super::{Counting, Recording};
+use super::{Counting, Recorded, Recording};
 use binary_jolt_verifier::{domain::StageDomain, ClaimDomain};
-use binary_jolt_zk_common::rows::{affine_batch, Counter, Event, Recorded, RowError};
+use binary_jolt_zk_common::rows::{affine_batch, Counter, Event, RowError};
 use binary_jolt_zk_common::{
     Action, AffineRow, Encoding, EventId, Message, PadIndex, ResidualVar, F128,
 };
@@ -171,8 +171,8 @@ fn swapped_definition_is_rejected() {
 }
 
 // keep: (e) an obligation takes its identity from a producer on the tape,
-// with ordinals per producer, and a skipped event takes a tape ordinal but
-// no pads.
+// with ordinals per producer, recording must register exactly the planned
+// obligations, and a skipped event takes a tape ordinal but no pads.
 #[test]
 fn obligations_come_from_producers() {
     let mut counting = Counting::default();
@@ -191,16 +191,25 @@ fn obligations_come_from_producers() {
     let mut recording = Recording::new(&plan).unwrap();
     let order = Err(RowError::Order { ordinal: 0 });
     assert_eq!(recording.open(&event(0), Action::Send), order);
-    recording.open(&event(0), Action::Skip).unwrap();
-    recording.open(&event(1), Action::Send).unwrap();
-    assert_eq!(
-        recording.read(PadIndex(0), f(1)),
-        Ok(AffineRow::masked(f(1), PadIndex(0)))
-    );
-    for pad in 1..3 {
-        assert!(recording.read(PadIndex(pad), f(1)).is_ok());
-    }
+    let ready = || {
+        let mut recording = Recording::new(&plan).unwrap();
+        recording.open(&event(0), Action::Skip).unwrap();
+        recording.open(&event(1), Action::Send).unwrap();
+        let first = recording.read(PadIndex(0), f(1));
+        assert_eq!(first, Ok(AffineRow::masked(f(1), PadIndex(0))));
+        for pad in 1..3 {
+            assert!(recording.read(PadIndex(pad), f(1)).is_ok());
+        }
+        recording
+    };
     let claim = || AffineRow::constant(f(1));
+    let mut omitted = ready();
+    for producer in [1, 1] {
+        assert!(omitted.oblige(&event(producer), claim()).is_ok());
+    }
+    let last = Err(RowError::Missing(plan.obligations[2].clone()));
+    assert_eq!(omitted.finish(), last);
+    let mut recording = ready();
     let missing = Err(RowError::Missing(plan.obligations[0].clone()));
     assert_eq!(recording.oblige(&event(0), claim()).map(|_| ()), missing);
     let unproduced = Err(RowError::Unproduced(Event::from(&event(2))));
@@ -211,5 +220,11 @@ fn obligations_come_from_producers() {
         .map(|id| (id.producer().occurrence, id.ordinal()))
         .collect();
     assert_eq!(ids, [(1, 0), (1, 1), (0, 0)]);
+    let extra = Err(RowError::Count {
+        counter: Counter::Obligations,
+        planned: 3,
+        recorded: 4,
+    });
+    assert_eq!(recording.oblige(&event(1), claim()).map(|_| ()), extra);
     assert!(recording.finish().is_ok());
 }

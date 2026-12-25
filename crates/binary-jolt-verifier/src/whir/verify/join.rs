@@ -514,7 +514,7 @@ impl WhirBits {
                     QueryWeights::new(subcube).ok_or(WhirError::ClosingIdentityMismatch)?;
                 let mut coefficient = query_start;
                 for &position in positions {
-                    value += coefficient * queries.at(position as u32);
+                    value += coefficient * queries.at(residual.domain, position as u32);
                     coefficient *= lambda;
                 }
                 Ok(padding

@@ -1069,7 +1069,8 @@ Use zero for inapplicable indices. Count from zero within each session.
 | `base-mask` | One F per coefficient of S3's independent last-tree vector `m_star`. Use lane zero and coefficient index as slot. |
 
 For `binary-mask`, `cover-a`, `cover-b` and `target-pad` use the execution
-role and index with only the relative slot varying. For `bridge` use
+role and index with only the relative slot varying. The slot restarts at
+zero in each of these four streams. For `bridge` use
 [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing).
 Slots 0 through 126 supply the independent t values and slot 127 supplies
 `r_b`. S3 derives cell 129 as `b_b = r_b²`. Assign no slot to this cell
