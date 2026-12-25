@@ -534,14 +534,10 @@ impl Round {
         });
         let terms = match &self.dickson {
             Some(dickson) => self.field.quad_sums_dickson(dickson, &self.eval, row_refs),
-            None => self.field.quad_sums(
-                &self.weights,
-                &self.constant,
-                row_refs,
-                BITS,
-                64,
-                shifted,
-            ),
+            None => {
+                self.field
+                    .quad_sums(&self.weights, &self.constant, row_refs, BITS, 64, shifted)
+            }
         };
         for (sum, term) in sums.terms.iter_mut().zip(&terms) {
             add_mul(sum, term, weight);

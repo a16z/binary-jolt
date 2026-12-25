@@ -258,11 +258,22 @@ impl PowerField {
         rows: [&[u64]; 4],
     ) -> [[u64; 4]; 8] {
         assert!(rows.iter().all(|row| BITS <= row.len() / FIELD_WORDS));
-        let (mut acc, sq_acc) = row_kernel!(
+        let (acc, sq_acc) = row_kernel!(
             LANE_BITS,
             quad_sums_dickson(self, dickson, rows),
             self.quad_sums_dickson_portable(dickson, rows)
         );
+        self.finish_dickson(dickson, eval, acc, sq_acc)
+    }
+
+    /// Add the squares `(sigma * t4)^2` and the constant `delta` to a kernel's product sums.
+    fn finish_dickson(
+        &self,
+        dickson: &DicksonWeights,
+        eval: &PolyEval,
+        mut acc: [[u64; 4]; 8],
+        sq_acc: [[u64; 4]; 4],
+    ) -> [[u64; 4]; 8] {
         let sq: [Element; 4] = sq_acc.map(|s| self.encode(eval.eval(&s).square()));
         let sq_terms = [
             sq[0],
@@ -332,19 +343,19 @@ impl PowerField {
                 let u1 = std::array::from_fn(|i| add(&t[2][i], &m3[i]));
                 let v1 = std::array::from_fn(|i| add(&m2[i], &m4[i]));
 
-                for (sum, (u, v)) in sums
-                    .iter_mut()
-                    .zip(quad_terms_affine(u0, v0, alpha[0], beta[0], |x, y| {
-                        add(&x, &y)
-                    }))
+                for (sum, (u, v)) in
+                    sums.iter_mut()
+                        .zip(quad_terms_affine(u0, v0, alpha[0], beta[0], |x, y| {
+                            add(&x, &y)
+                        }))
                 {
                     add_mul(sum, &u, &v);
                 }
-                for (sum, (u, v)) in sums
-                    .iter_mut()
-                    .zip(quad_terms_affine(u1, v1, alpha[1], beta[1], |x, y| {
-                        add(&x, &y)
-                    }))
+                for (sum, (u, v)) in
+                    sums.iter_mut()
+                        .zip(quad_terms_affine(u1, v1, alpha[1], beta[1], |x, y| {
+                            add(&x, &y)
+                        }))
                 {
                     add_mul(sum, &u, &v);
                 }
@@ -1018,17 +1029,16 @@ mod x86 {
                         let d_idx = d_base + tile + local;
                         // SAFETY: `local + V::STEP <= DICKSON_TILE` and buffers hold `2 * DICKSON_TILE` words.
                         unsafe {
-                            let u = std::array::from_fn(|i| load2::<V>(&u_buf[i], DICKSON_TILE, local));
-                            let v = std::array::from_fn(|i| load2::<V>(&v_buf[i], DICKSON_TILE, local));
+                            let u =
+                                std::array::from_fn(|i| load2::<V>(&u_buf[i], DICKSON_TILE, local));
+                            let v =
+                                std::array::from_fn(|i| load2::<V>(&v_buf[i], DICKSON_TILE, local));
                             let alpha = load2::<V>(&dickson.alpha[pair_idx], DICKSON_WIDTH, d_idx);
                             let beta = load2::<V>(&dickson.beta[pair_idx], DICKSON_WIDTH, d_idx);
-                            for (slot, (u, v)) in acc.iter_mut().zip(quad_terms_affine(
-                                u,
-                                v,
-                                alpha,
-                                beta,
-                                |x, y| xor2(&x, &y),
-                            )) {
+                            for (slot, (u, v)) in
+                                acc.iter_mut()
+                                    .zip(quad_terms_affine(u, v, alpha, beta, |x, y| xor2(&x, &y)))
+                            {
                                 add_partial(slot, &u, &v);
                             }
                         }
@@ -1313,18 +1323,10 @@ mod neon {
                     add_karatsuba(&mut acc[4], &l4, &t4[1]);
 
                     let k3 = [0, 1].map(|k| {
-                        load2(
-                            &dickson.k[3][2 * k * DICKSON_WIDTH..],
-                            DICKSON_WIDTH,
-                            d_idx,
-                        )
+                        load2(&dickson.k[3][2 * k * DICKSON_WIDTH..], DICKSON_WIDTH, d_idx)
                     });
                     let k4 = [0, 1].map(|k| {
-                        load2(
-                            &dickson.k[4][2 * k * DICKSON_WIDTH..],
-                            DICKSON_WIDTH,
-                            d_idx,
-                        )
+                        load2(&dickson.k[4][2 * k * DICKSON_WIDTH..], DICKSON_WIDTH, d_idx)
                     });
                     let m3 = t4.map(|x| mul_split(rc, &x, &k3));
                     let m4 = t4.map(|x| mul_split(rc, &x, &k4));
@@ -1332,11 +1334,7 @@ mod neon {
                     let t2 = rows.map(|row| load2(row, BITS, row_base + 2 * LANE_BITS + offset));
                     let u1 = std::array::from_fn(|i| xor2(&t2[i], &m3[i]));
                     let k2 = [0, 1].map(|k| {
-                        load2(
-                            &dickson.k[2][2 * k * DICKSON_WIDTH..],
-                            DICKSON_WIDTH,
-                            d_idx,
-                        )
+                        load2(&dickson.k[2][2 * k * DICKSON_WIDTH..], DICKSON_WIDTH, d_idx)
                     });
                     let v1: [[uint64x2_t; 2]; 4] = std::array::from_fn(|i| {
                         let t3 = load2(rows[i], BITS, row_base + 3 * LANE_BITS + offset);
@@ -1354,22 +1352,14 @@ mod neon {
                     }
 
                     let k0 = [0, 1].map(|k| {
-                        load2(
-                            &dickson.k[0][2 * k * DICKSON_WIDTH..],
-                            DICKSON_WIDTH,
-                            d_idx,
-                        )
+                        load2(&dickson.k[0][2 * k * DICKSON_WIDTH..], DICKSON_WIDTH, d_idx)
                     });
                     let u0: [[uint64x2_t; 2]; 4] = std::array::from_fn(|i| {
                         let t0 = load2(rows[i], BITS, row_base + offset);
                         xor2(&mul_split(rc, &t0, &k0), &t2[i])
                     });
                     let k1 = [0, 1].map(|k| {
-                        load2(
-                            &dickson.k[1][2 * k * DICKSON_WIDTH..],
-                            DICKSON_WIDTH,
-                            d_idx,
-                        )
+                        load2(&dickson.k[1][2 * k * DICKSON_WIDTH..], DICKSON_WIDTH, d_idx)
                     });
                     let v0: [[uint64x2_t; 2]; 4] = std::array::from_fn(|i| {
                         let t1 = load2(rows[i], BITS, row_base + LANE_BITS + offset);
@@ -1531,6 +1521,7 @@ mod tests {
         }
     }
 
+    // keep: (c) the factored sums equal the direct quadratic form, on the SIMD and portable paths.
     #[test]
     fn quad_sums_dickson_matches_quad_sums() {
         use crate::keccak::along;
@@ -1569,8 +1560,12 @@ mod tests {
             actual.map(|v| eval.eval(&v)),
             expected.map(|v| eval.eval(&v))
         );
-        let (p_acc, _) = field.quad_sums_dickson_portable(&dickson, rows);
-        let _ = p_acc;
+        let (acc, sq_acc) = field.quad_sums_dickson_portable(&dickson, rows);
+        let portable = field.finish_dickson(&dickson, &eval, acc, sq_acc);
+        assert_eq!(
+            portable.map(|v| eval.eval(&v)),
+            expected.map(|v| eval.eval(&v))
+        );
 
         let pair = [rows[0], rows[1], rows[0], rows[1]];
         let expected_pair = field.quad_sums(&split_w, &enc_c, pair, BITS, 64, &shifted);

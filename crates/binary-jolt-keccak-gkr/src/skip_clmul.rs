@@ -16,11 +16,16 @@ use std::arch::is_x86_feature_detected as has;
 
 use crate::basis::carry;
 use crate::keccak::BITS;
-use crate::kernels::{mixed_slot, skip_words, GROUP, LOW_AT, MIXED, MIXED_PADDED, PACKS, SUMS_AT};
+use crate::kernels::skip_words::{SkipBlock as ScalarBlock, SkipWeights as ScalarWeights};
+use crate::kernels::{mixed_slot, GROUP, LOW_AT, MIXED, MIXED_PADDED, PACKS, SUMS_AT};
 use crate::primitives::packed::FIELD_WORDS;
 use crate::prover::{row_positions, words};
 use crate::rmfe::EMBED_BITS;
 use crate::witness::BLOCK_WORDS;
+
+use avx2_pclmul::State as PclmulState;
+use avx2_vpclmul::State as VpclmulState;
+use avx512::State as Avx512State;
 
 /// Words of a cofactor: a 128-bit weight times a 24-bit embedding has degree <= 150 < 192.
 const WORDS: usize = FIELD_WORDS + 1;
@@ -40,36 +45,36 @@ const _: () = assert!(
 /// Position weights laid out by word for contiguous slice loads, plus scalar fallback view.
 pub(crate) struct SkipWeights<'a> {
     by_word: [Vec<u64>; FIELD_WORDS],
-    raw: skip_words::SkipWeights<'a>,
+    raw: ScalarWeights<'a>,
 }
 
 impl<'a> SkipWeights<'a> {
     pub(crate) fn new(weights: &'a [[u64; FIELD_WORDS]]) -> Self {
         Self {
             by_word: std::array::from_fn(|k| weights[..BITS].iter().map(|w| w[k]).collect()),
-            raw: skip_words::SkipWeights::new(weights),
+            raw: ScalarWeights::new(weights),
         }
     }
 }
 
 /// Runtime-dispatched block Skip state for x86-64 without compile-time GFNI.
 pub(crate) enum SkipBlock<'a> {
-    Avx512(Box<avx512::State<'a>>),
-    Avx2Vpclmul(Box<avx2_vpclmul::State<'a>>),
-    Avx2Pclmul(Box<avx2_pclmul::State<'a>>),
-    Scalar(Box<skip_words::SkipBlock<'a>>),
+    Avx512(Box<Avx512State<'a>>),
+    Avx2Vpclmul(Box<VpclmulState<'a>>),
+    Avx2Pclmul(Box<PclmulState<'a>>),
+    Scalar(Box<ScalarBlock<'a>>),
 }
 
 impl<'a> SkipBlock<'a> {
     pub(crate) fn new(weights: &'a SkipWeights<'a>) -> Self {
         if has!("avx512f") && has!("avx512bw") && has!("vpclmulqdq") {
-            Self::Avx512(avx512::State::new(&weights.by_word))
+            Self::Avx512(Avx512State::new(&weights.by_word))
         } else if has!("avx2") && has!("vpclmulqdq") {
-            Self::Avx2Vpclmul(avx2_vpclmul::State::new(&weights.by_word))
+            Self::Avx2Vpclmul(VpclmulState::new(&weights.by_word))
         } else if has!("avx2") && has!("pclmulqdq") {
-            Self::Avx2Pclmul(avx2_pclmul::State::new(&weights.by_word))
+            Self::Avx2Pclmul(PclmulState::new(&weights.by_word))
         } else {
-            Self::Scalar(skip_words::SkipBlock::new(&weights.raw))
+            Self::Scalar(ScalarBlock::new(&weights.raw))
         }
     }
 
@@ -447,5 +452,41 @@ pub(crate) mod avx512 {
     pub(crate) unsafe fn run(state: &mut State<'_>, block: &[u64]) {
         // SAFETY: AVX-512F, AVX-512BW, and VPCLMULQDQ are enabled on this function.
         unsafe { state.run_with_embed(block, |w| embed(w)) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitives::test_rng::Rng;
+
+    // keep: (c) `SkipBlock::new` picks one kernel per host, so run each supported one against the scalar sums.
+    #[test]
+    fn every_supported_kernel_matches_the_scalar_sums() {
+        let mut rng = Rng::new(97);
+        let raw: Vec<[u64; FIELD_WORDS]> = (0..BITS)
+            .map(|_| std::array::from_fn(|_| rng.next_u64()))
+            .collect();
+        let block: Vec<u64> = (0..BITS * BLOCK_WORDS).map(|_| rng.next_u64()).collect();
+        let weights = SkipWeights::new(&raw);
+        let mut scalar = ScalarBlock::new(&weights.raw);
+        scalar.run(&block);
+
+        let mut kernels = Vec::new();
+        if has!("avx2") && has!("pclmulqdq") {
+            kernels.push(SkipBlock::Avx2Pclmul(PclmulState::new(&weights.by_word)));
+        }
+        if has!("avx2") && has!("vpclmulqdq") {
+            kernels.push(SkipBlock::Avx2Vpclmul(VpclmulState::new(&weights.by_word)));
+        }
+        if has!("avx512f") && has!("avx512bw") && has!("vpclmulqdq") {
+            kernels.push(SkipBlock::Avx512(Avx512State::new(&weights.by_word)));
+        }
+        for (n, kernel) in kernels.iter_mut().enumerate() {
+            kernel.run(&block);
+            for i in 0..MIXED_PADDED {
+                assert_eq!(kernel.get(i), scalar.get(i), "kernel {n}, slot {i}");
+            }
+        }
     }
 }
