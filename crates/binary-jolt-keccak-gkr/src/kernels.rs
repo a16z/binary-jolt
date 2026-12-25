@@ -262,6 +262,9 @@ cfg_select! {
     all(target_arch = "x86_64", target_feature = "avx2", target_feature = "gfni") => {
         pub(crate) use crate::skip_gfni::{SkipBlock, SkipWeights};
     }
+    target_arch = "x86_64" => {
+        pub(crate) use crate::skip_clmul::{SkipBlock, SkipWeights};
+    }
     _ => { pub(crate) use skip_words::{SkipBlock, SkipWeights}; }
 }
 
@@ -273,7 +276,7 @@ cfg_select! {
         target_feature = "gfni"
     ))
 ))]
-mod skip_words {
+pub(crate) mod skip_words {
     use super::{embed_extend, FIELD_WORDS, MIXED_PADDED};
     use crate::basis::carry;
     #[cfg(any(test, not(all(target_arch = "aarch64", target_feature = "aes"))))]
@@ -437,7 +440,7 @@ static NIBBLES: [[u8; 16]; 12] = {
 };
 
 #[cfg(target_arch = "x86_64")]
-mod x86 {
+pub(crate) mod x86 {
     use super::{BLOCK_WORDS, FIELD_WORDS, GROUP, MIXED_PADDED, NIBBLES, PACKS, RMFE};
     use std::arch::is_x86_feature_detected as has;
 
@@ -522,7 +525,7 @@ mod x86 {
             const LANES: usize = size_of::<V>() / 8;
 
             #[target_feature(enable=$byte_features)]
-            pub(in super::super) fn embed(words: &[u64; BLOCK_WORDS]) -> [u32; PACKS] {
+            pub(crate) fn embed(words: &[u64; BLOCK_WORDS]) -> [u32; PACKS] {
                 let mut out = [0u32; PACKS];
                 // SAFETY: each load widens half a register of u16s. Each table holds 16 bytes.
                 unsafe {
@@ -649,7 +652,7 @@ mod x86 {
         };
     }
 
-    pub(super) mod narrow {
+    pub(crate) mod narrow {
         use core::arch::x86_64::{
             __m256i as V, _mm256_and_si256 as and, _mm256_broadcastsi128_si256 as broadcast,
             _mm256_castsi256_si128 as lo, _mm256_cvtepu16_epi32 as widen16,
@@ -676,7 +679,7 @@ mod x86 {
         kernels!("avx2,pclmulqdq", "avx2", "avx2,gfni");
     }
 
-    pub(super) mod wide {
+    pub(crate) mod wide {
         use core::arch::x86_64::{
             __m512i as V, _mm256_loadu_si256 as half_load, _mm512_and_si512 as and,
             _mm512_broadcast_i32x4 as broadcast, _mm512_clmulepi64_epi128 as mul,
