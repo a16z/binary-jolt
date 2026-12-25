@@ -19,12 +19,12 @@ the converse.
   (`TableAgrees`) these input claims are the output claims of the memory stages, together with
   the router claims (`cycleInputClaims_iff`).
 * The claims before the tail that range over the outputs of the memory stages hold at every
-  output once they hold at one (`bytecodeTerm_transport`, `routerCycleClaims_transport`).
+  output once they hold at one (`bytecodeTerm_transport`, `routerCycleClaims_transport`); the
+  untested mirror identities read only `x_s` and `r₃` (`untestedMirror_transport`).
 
 ## Main definitions
 
 * `TableAgrees`: the trace view and the bit table read the same committed data.
-* `TailWiring`: the premise of the certificate that is not proved yet.
 * `CycleClaimsOfMemory`: the input claims of `reduce.cycles`, sorted by the stage that leaves
   each.
 
@@ -34,6 +34,17 @@ the converse.
   `termTrueValue_rdWaWrite`, `termTrueValue_store`.
 * `cycleInputClaims_iff`.
 * `bytecodeTerm_transport`, `routerCycleClaims_transport`.
+* `untestedMirror_transport`: a mirror identity of a chunk that neither memory stage tests reads
+  only `x_s` and `r₃`.
+
+## Implementation notes
+
+A chunk of the mirror set outside the tested RAM and bytecode chunks is a `Pos` chunk, whose digit
+point is a slice of `x_s` (`digitPoint_eq_of_pos`), or a bytecode or RAM chunk with a one-bit digit
+(`digitWidth_eq_one_of_untested`). For the second kind the mirror sum at the digit point `u` is
+`∑_j eq(r₃, j) s_j (1 + s_j) + u (1 + u)`, with `s_j` the stored digit at cycle `j`, because
+`(1 + s + u)(s + u) = s (1 + s) + u (1 + u)` in characteristic two and `∑_j eq(r₃, j) = 1`
+(`sum_mul_oneBit`). So the identity at one digit point holds at every other.
 
 ## References
 
@@ -41,6 +52,8 @@ the converse.
   (lines 101-169) reads the claims of `memory.read` and `memory.value`.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
   (lines 194-296) reads the claims of the memory stages.
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+  (lines 50-89) takes the digit points from `a_bc`, `a_ram` and `x_s`.
 -/
 
 noncomputable section
@@ -179,34 +192,149 @@ layout of the committed columns, where sheet 0 holds the 256 bit columns of each
 def TableAgrees (bitsOf : O.Data → BitTable admitted) : Prop :=
   ∀ d, tableBits view d = fieldTable (bitsOf d)
 
-variable (view shape) in
-/-- **The premise of the tail certificate that is not proved yet.**
+/-! ## The mirror identities outside the tested chunks -/
 
-* `untestedMirror`: the mirror identity of a chunk of the mirror set that is neither a tested
-  RAM chunk nor a tested bytecode chunk reads only the slot point and `r₃` of the cycle record.
-  Such a chunk is a `Pos` chunk of `router.slots`, whose digit point is a slice of `x_s`
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`,
-  `Verifier.Stages.Reduce.digitPoints`), or a chunk with a one-bit digit, whose identity
-  `∑_j eq(r₃, j) (1 + s_j + u)(s_j + u) = u (1 + u)` is `∑_j eq(r₃, j) s_j (1 + s_j) = 0` at
-  every digit point `u`, over a field of characteristic two. Unproved: it needs the layout of
-  `digitPoints` past the RAM chunks and that computation. The tail needs it because the claims
-  before the tail cannot depend on the points `a_ram`, `a_bc` that the memory stages draw. -/
-structure TailWiring : Prop where
-  /-- The untested mirror identities read only `x_s` and `r₃`. -/
-  untestedMirror : ∀ (c c' : CycleInput view shape) (d : O.Data)
-    (k : Fin shape.mirror.chunks.card), c.base.x = c'.base.x → c.base.r₃ = c'.base.r₃ →
-    mirrorIndex shape.mirror k ∉ ramMirrorChunks admitted →
-    mirrorIndex shape.mirror k ∉ bytecodeMirrorChunks admitted →
-    mirrorSum view shape c d k = ∏ p, digitPoint c.base (mirrorIndex shape.mirror k) p *
-      (1 + digitPoint c.base (mirrorIndex shape.mirror k) p) →
-    mirrorSum view shape c' d k = ∏ p, digitPoint c'.base (mirrorIndex shape.mirror k) p *
-      (1 + digitPoint c'.base (mirrorIndex shape.mirror k) p)
+/-- Entry `c` of `A ++ B ++ C` past `A` and `B` reads only `C`. -/
+private theorem getD_append_append_of_le {α : Type} {A A' B B' C : List α} {c : ℕ} {d : α}
+    (hA : A.length = A'.length) (hB : B.length = B'.length) (hc : A.length + B.length ≤ c) :
+    (A ++ B ++ C).getD c d = (A' ++ B' ++ C).getD c d := by
+  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+    List.getElem?_append_right (by rw [List.length_append]; exact hc),
+    List.getElem?_append_right (by rw [List.length_append, ← hA, ← hB]; exact hc),
+    List.length_append, List.length_append, hA, hB]
+
+/-- **The digit point of a `Pos` chunk reads only `x_s`**: `digitPoints` lists the slices of
+`a_bc`, then of `a_ram`, then `x_{6:9}` and `x_{9:12}`, so a chunk past the bytecode and RAM
+chunks has a slice of `x_s` as its digit point
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs:67-77`). -/
+theorem digitPoint_eq_of_pos (r r' : CycleRecord admitted)
+    (c : Fin (Layout.constraintChunks admitted.widths).length)
+    (hc : admitted.widths.bytecode.length + admitted.widths.ram.length ≤ c.val) (hx : r.x = r'.x) :
+    digitPoint r c = digitPoint r' c := by
+  have len (u : Array F128) (ws : List ℕ) (o : ℕ) :
+      (Exec.chunkPointsAt u ws o).length = ws.length := by
+    simpa only [List.length_map] using
+      congrArg List.length (Verifier.Stages.Reduce.map_length_chunkPointsAt u ws o)
+  funext h
+  simp only [digitPoint, Verifier.Stages.Reduce.Cycles.digitPointsOf,
+    Verifier.Stages.Reduce.digitPoints, hx]
+  congr 1
+  exact getD_append_append_of_le ((len _ _ _).trans (len _ _ _).symm)
+    ((len _ _ _).trans (len _ _ _).symm) (by rw [len, len]; exact hc)
+
+/-- **A bytecode or RAM chunk outside the tested lists has a one-bit digit**: the tested lists
+hold every bytecode and RAM chunk whose digit is not one bit (`Protocol.certifiedIndices`). -/
+theorem digitWidth_eq_one_of_untested (c : Fin (Layout.constraintChunks admitted.widths).length)
+    (hc : c.val < admitted.widths.bytecode.length + admitted.widths.ram.length)
+    (hr : c ∉ ramMirrorChunks admitted) (hb : c ∉ bytecodeMirrorChunks admitted) :
+    digitWidth admitted.widths c = 1 := by
+  by_contra hw
+  have hmem : c ∈ certifiedIndices (Layout.constraintChunks admitted.widths) :=
+    List.mem_filter.mpr ⟨List.mem_finRange c, bne_iff_ne.mpr hw⟩
+  by_cases hbc : c.val < admitted.widths.bytecode.length
+  · exact hb (List.mem_filter.mpr ⟨hmem, decide_eq_true hbc⟩)
+  · exact hr (List.mem_filter.mpr
+      ⟨hmem, decide_eq_true (show IsRamChunk admitted c from ⟨Nat.le_of_not_lt hbc, hc⟩)⟩)
+
+/-- The restored digit `0` of a one-bit chunk is one plus its stored digit `1`. -/
+private theorem restoredEntry_oneBit {T : ℕ} (b : Fin T → Fin 256 → F128) (col : ℕ → ℕ) {k : ℕ}
+    (hk : k = 1) (j : Fin T) :
+    Tables.restoredEntry b col k 0 j = 1 + Tables.restoredEntry b col k 1 j := by
+  subst hk
+  simp only [Tables.restoredEntry, ↓reduceIte, one_ne_zero,
+    show Finset.Ico 1 (2 ^ 1) = {1} by decide, Finset.sum_singleton]
+
+/-- **The mirror product of a one-bit chunk**: with digit `0` restored as `E₀ = 1 + E₁`, the
+chunk and its flip at the digit point `u` are `1 + E₁ + u` and `E₁ + u`, whose product is
+`E₁ (1 + E₁) + u (1 + u)` over a field of characteristic two. -/
+theorem oneBit_mul_flip {k : ℕ} (hk : k = 1) (u : Fin k → F128) (E : ℕ → F128)
+    (hE : E 0 = 1 + E 1) :
+    (∑ v : Fin (2 ^ k), eq u (bits v) * E v) * (∑ v : Fin (2 ^ k), eq u (bits v) * E v.rev) =
+      E 1 * (1 + E 1) + ∏ p, u p * (1 + u p) := by
+  subst hk
+  have two : (2 : F128) = 0 := CharTwo.two_eq_zero
+  have sum (f : Fin (2 ^ 1) → F128) :
+      ∑ v, f v = f ⟨0, Nat.two_pow_pos 1⟩ + f ⟨1, Nat.lt_succ_self 1⟩ :=
+    Fin.sum_univ_two f
+  have r₀ : ((⟨0, by decide⟩ : Fin (2 ^ 1)).rev : ℕ) = 1 := rfl
+  have r₁ : ((⟨1, by decide⟩ : Fin (2 ^ 1)).rev : ℕ) = 0 := rfl
+  have e₀ : eq u (bits (⟨0, by decide⟩ : Fin (2 ^ 1))) = 1 + u 0 := by
+    simp [eq, bits]
+  have e₁ : eq u (bits (⟨1, by decide⟩ : Fin (2 ^ 1))) = u 0 := by
+    have h : eq u (bits (⟨1, by decide⟩ : Fin (2 ^ 1))) = 1 + u 0 + 1 := by
+      simp [eq, bits]
+    linear_combination h + two
+  simp only [sum, r₀, r₁, e₀, e₁, Fin.prod_univ_one]
+  rw [hE]
+  linear_combination (2 * u 0 * E 1 + 2 * u 0 * E 1 * (E 1 + u 0) + 2 * u 0 ^ 2 * E 1 ^ 2) * two
+
+/-- **The mirror sum of a one-bit chunk** is `∑_j eq(r, j) E₁(j) (1 + E₁(j)) + u (1 + u)`,
+since `∑_j eq(r, j) = 1`; the first term does not read the digit point `u`. -/
+theorem sum_mul_oneBit {n k : ℕ} (hk : k = 1) (r : Fin n → F128) (u : Fin k → F128)
+    (E : Fin (2 ^ n) → ℕ → F128) (hE : ∀ j, E j 0 = 1 + E j 1) :
+    ∑ j, eq r (bits j) * (∑ v : Fin (2 ^ k), eq u (bits v) * E j v) *
+        (∑ v : Fin (2 ^ k), eq u (bits v) * E j v.rev) =
+      (∑ j, eq r (bits j) * (E j 1 * (1 + E j 1))) + ∏ p, u p * (1 + u p) := by
+  have one : ∑ j, eq r (bits j) = (1 : F128) := by
+    simpa only [mleAt, mul_one] using Verifier.Stages.Reduce.mleAt_one r
+  calc _ = ∑ j, (eq r (bits j) * (E j 1 * (1 + E j 1)) +
+          eq r (bits j) * ∏ p, u p * (1 + u p)) :=
+        Finset.sum_congr rfl fun j _ => by
+          rw [mul_assoc, oneBit_mul_flip hk u (E j) (hE j), mul_add]
+    _ = _ := by rw [Finset.sum_add_distrib, ← Finset.sum_mul, one, one_mul]
+
+/-- **The mirror identity of a one-bit chunk reads only `r₃`**: the identity
+`∑_j eq(r₃, j) Chunk(u, j) Flip(u, j) = u (1 + u)` states `∑_j eq(r₃, j) E₁(j) (1 + E₁(j)) = 0`
+(`sum_mul_oneBit`), which does not read the digit point `u`. -/
+theorem mirrorSum_transport_oneBit (x x' : CycleInput view shape) (d : O.Data)
+    (k : Fin shape.mirror.chunks.card)
+    (hw : digitWidth admitted.widths (mirrorIndex shape.mirror k) = 1)
+    (hr : x.base.r₃ = x'.base.r₃)
+    (h : mirrorSum view shape x d k = ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
+      (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) :
+    mirrorSum view shape x' d k = ∏ p, digitPoint x'.base (mirrorIndex shape.mirror k) p *
+      (1 + digitPoint x'.base (mirrorIndex shape.mirror k) p) := by
+  have key (y : CycleInput view shape) := sum_mul_oneBit hw (pointOf y.base.r₃)
+    (digitPoint y.base (mirrorIndex shape.mirror k))
+    (fun j v => Tables.restoredEntry (fun _ : Fin 1 => tableBits view d j)
+      (fun w => ((Layout.constraintChunks admitted.widths)[mirrorIndex shape.mirror k]).1 + w - 1)
+      ((Layout.constraintChunks admitted.widths)[mirrorIndex shape.mirror k]).2 v 0)
+    (fun _ => restoredEntry_oneBit _ _ hw 0)
+  have hx := (key x).symm.trans h
+  rw [hr] at hx
+  exact (key x').trans (by rw [add_eq_right.mp hx, zero_add])
+
+/-- **The mirror identities outside the tested chunks read only `x_s` and `r₃`**: a chunk of the
+mirror set that is neither a tested RAM chunk nor a tested bytecode chunk is a `Pos` chunk, whose
+digit point is a slice of `x_s` (`digitPoint_eq_of_pos`), or a bytecode or RAM chunk with a
+one-bit digit (`digitWidth_eq_one_of_untested`), whose identity reads only `r₃`
+(`mirrorSum_transport_oneBit`). So the identity holds at a cycle input once it holds at one
+with the same `x_s` and `r₃`; the points `a_ram`, `a_bc` that the memory stages draw do not
+matter. -/
+theorem untestedMirror_transport (x x' : CycleInput view shape) (d : O.Data)
+    (k : Fin shape.mirror.chunks.card) (hx : x.base.x = x'.base.x) (hr : x.base.r₃ = x'.base.r₃)
+    (h₁ : mirrorIndex shape.mirror k ∉ ramMirrorChunks admitted)
+    (h₂ : mirrorIndex shape.mirror k ∉ bytecodeMirrorChunks admitted)
+    (h : mirrorSum view shape x d k = ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
+      (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) :
+    mirrorSum view shape x' d k = ∏ p, digitPoint x'.base (mirrorIndex shape.mirror k) p *
+      (1 + digitPoint x'.base (mirrorIndex shape.mirror k) p) := by
+  by_cases hpos : admitted.widths.bytecode.length + admitted.widths.ram.length ≤
+      (mirrorIndex shape.mirror k).val
+  · have hp := digitPoint_eq_of_pos x.base x'.base _ hpos hx
+    have same : mirrorSum view shape x' d k = mirrorSum view shape x d k := by
+      unfold mirrorSum
+      rw [← hp, ← hr]
+    rw [same, h, hp]
+  · exact mirrorSum_transport_oneBit x x' d k
+      (digitWidth_eq_one_of_untested _ (Nat.lt_of_not_le hpos) h₁ h₂) hr h
 
 /-- **The router claims do not depend on the memory stages**: they read the slot point, `r₃`,
 the router claims, the added column claims and the tensor claims of the tail input, and the
-untested mirror identities (`TailWiring.untestedMirror`). So they hold at the cycle input built
-from any outputs once they hold at the one built from some outputs. -/
-theorem routerCycleClaims_transport (wiring : TailWiring view shape) {x : TailInput view shape}
+untested mirror identities, which read only `x_s` and `r₃` (`untestedMirror_transport`). So they
+hold at the cycle input built from any outputs once they hold at the one built from some
+outputs. -/
+theorem routerCycleClaims_transport {x : TailInput view shape}
     {d : O.Data} {y y' : ReadStageOutput admitted} {z z' : ValueOutput admitted}
     {b b' : BytecodeOutput admitted} (h : RouterCycleClaims view shape (cycleInputOf x y z b) d) :
     RouterCycleClaims view shape (cycleInputOf x y' z' b') d := by
@@ -218,7 +346,7 @@ theorem routerCycleClaims_transport (wiring : TailWiring view shape) {x : TailIn
   have cs (y z b) : (cycleInputOf x y z b).base.claims.shouldBranch = x.shouldBranch := rfl
   have ca (y z b) : (cycleInputOf x y z b).added = x.added := rfl
   have cf (y z b) : (cycleInputOf x y z b).family = x.family := rfl
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun k h₁ h₂ => wiring.untestedMirror _ _ d k
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun k h₁ h₂ => untestedMirror_transport _ _ d k
     ((px y z b).trans (px y' z' b').symm) ((pr y z b).trans (pr y' z' b').symm) h₁ h₂
     (h.mirror k h₁ h₂)⟩
   · simpa only [px, pr, cv] using h.variantBits
