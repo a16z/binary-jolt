@@ -9,14 +9,15 @@
 
 #[cfg(not(target_os = "none"))]
 use alloc::vec::Vec;
+use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 
 use super::{N16, SHA256_IV, adrs, pad};
 use crate::buf::Buf;
+use crate::calls::{call_abd, call_ad};
 use crate::keccak::{Input, keccak256_prefix};
 use crate::lean::nibble_sum;
 use crate::slh::verify::{Buffers, Hashes, Params, T_K_WORDS, T_LEN_WORDS, Work, verify};
-use crate::{call_abd, call_ad};
 
 /// SHRINCS's stateless component.
 pub struct ShrincsSl;
@@ -92,7 +93,7 @@ struct Extra {
     t_sf: [u64; T_WORDS],
 }
 
-struct Stateful {
+struct Stateful<'a> {
     inner: Buf,
     tail: Buf,
     outer: Buf,
@@ -101,6 +102,7 @@ struct Stateful {
     grind: Buf,
     digits: Buf,
     t_sf: Buf,
+    storage: PhantomData<&'a mut Extra>,
 }
 
 /// Writes SHA-256 padding into the block that starts at byte `at` of `buf`: `0x80` after `used` bytes, zeros, and
@@ -115,19 +117,22 @@ fn pad_block(buf: Buf, at: usize, used: usize, bits: u64) {
     }
 }
 
-impl Stateful {
+impl<'a> Stateful<'a> {
     /// Places the buffers in `extra` and writes their padding.
-    fn new(extra: &mut MaybeUninit<Extra>) -> Self {
+    fn new(extra: &'a mut MaybeUninit<Extra>) -> Self {
         let base = extra.as_mut_ptr();
         macro_rules! buf {
             ($($field:ident),*) => {
                 Self {
-                    // SAFETY: fields of `extra`, which outlives the buffers.
+                    // SAFETY: fields of `extra`, which the buffers borrow for their lifetime.
                     $($field: Buf::of(unsafe { &raw mut (*base).$field }),)*
+                    storage: PhantomData,
                 }
             };
         }
         let s = buf!(inner, tail, outer, outer_tail, state, grind, digits, t_sf);
+        s.tail.put(8, 0);
+        s.grind.put(8, 0);
         pad_block(s.tail, 5, 43, 8 * 107);
         pad_block(s.outer_tail, 0, 9, 8 * 73);
         pad_block(s.grind, 6, 52, 8 * 116);
@@ -152,19 +157,23 @@ impl Stateful {
         let mid = w.mid256.at(0);
         #[cfg(not(feature = "projected-calls"))]
         let mid = {
-            call_abd!(
-                sha256_derive_0_4,
-                SHA256_IV.as_ptr(),
-                w.seed.at(0),
-                self.state.at(0)
-            );
+            // SAFETY: the seed buffer holds its padded block, and the state buffer four words.
+            unsafe {
+                call_abd!(
+                    sha256_derive_0_4,
+                    SHA256_IV.as_ptr(),
+                    w.seed.at(0),
+                    self.state.at(0)
+                )
+            };
             self.state.at(0)
         };
         self.grind.put(0, height << 48);
         self.grind.put(1, (head >> 32) << 24 | WOTS_C_GRIND << 56);
         self.grind.put_byte(56, (head >> 8) as u8);
         self.grind.put_byte(57, (head >> 16) as u8);
-        call_abd!(sha256_derive_6_2, mid, self.grind.at(0), self.digits.at(0));
+        // SAFETY: the midstate has four words, the grinding buffer's nine words are written, and the digits take two.
+        unsafe { call_abd!(sha256_derive_6_2, mid, self.grind.at(0), self.digits.at(0)) };
         if nibble_sum(self.digits.word(0)) + nibble_sum(self.digits.word(1)) != SUM {
             return false;
         }
@@ -192,35 +201,39 @@ impl Stateful {
         self.inner.put(6, leaf);
         self.inner.put(7, head >> 56 | claim[2] << 24);
         N16::copy(pk.wrapping_add(2), self.tail.at(0));
-        call_ad!(copy_4, pk.wrapping_add(6), self.tail.at(2));
-        call_abd!(
-            sha256_derive_0_4,
-            SHA256_IV.as_ptr(),
-            self.inner.at(0),
-            self.state.at(0)
-        );
-        N16::copy(r, self.outer.at(0));
-        N16::copy(pk, self.outer.at(2));
-        call_abd!(
-            sha256_derive_5_4,
-            self.state.at(0),
-            self.tail.at(0),
-            self.outer.at(4)
-        );
-        self.outer_tail.put(0, leaf);
-        self.outer_tail.put_byte(8, (head >> 56) as u8);
-        call_abd!(
-            sha256_derive_0_4,
-            SHA256_IV.as_ptr(),
-            self.outer.at(0),
-            self.state.at(0)
-        );
-        call_abd!(
-            sha256_derive_0_4,
-            self.state.at(0),
-            self.outer_tail.at(0),
-            self.grind.at(2)
-        );
+        // SAFETY: the claim has ten words, and each block that a derive reads is written in full before it, in
+        // buffers of the calls' widths.
+        unsafe {
+            call_ad!(copy_4, pk.wrapping_add(6), self.tail.at(2));
+            call_abd!(
+                sha256_derive_0_4,
+                SHA256_IV.as_ptr(),
+                self.inner.at(0),
+                self.state.at(0)
+            );
+            N16::copy(r, self.outer.at(0));
+            N16::copy(pk, self.outer.at(2));
+            call_abd!(
+                sha256_derive_5_4,
+                self.state.at(0),
+                self.tail.at(0),
+                self.outer.at(4)
+            );
+            self.outer_tail.put(0, leaf);
+            self.outer_tail.put_byte(8, (head >> 56) as u8);
+            call_abd!(
+                sha256_derive_0_4,
+                SHA256_IV.as_ptr(),
+                self.outer.at(0),
+                self.state.at(0)
+            );
+            call_abd!(
+                sha256_derive_0_4,
+                self.state.at(0),
+                self.outer_tail.at(0),
+                self.grind.at(2)
+            );
+        }
     }
 
     /// The chains at `chains` from the digits to 15, their ends into the `T_sf` buffer.

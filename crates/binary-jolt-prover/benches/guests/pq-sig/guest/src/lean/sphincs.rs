@@ -89,12 +89,12 @@ const TYPES: Types = Types {
 pub type Buffers = layer::Buffers<{ t_words(V) }, { t_words(FORS_TREES) }>;
 
 /// The hashing of a batch.
-pub struct Work {
-    th: Th,
+pub struct Work<'a> {
+    th: Th<'a>,
 }
 
-impl Work {
-    pub fn new(buffers: &mut MaybeUninit<Buffers>) -> Self {
+impl<'a> Work<'a> {
+    pub fn new(buffers: &'a mut MaybeUninit<Buffers>) -> Self {
         Self {
             th: Th::new(buffers, V, FORS_TREES),
         }

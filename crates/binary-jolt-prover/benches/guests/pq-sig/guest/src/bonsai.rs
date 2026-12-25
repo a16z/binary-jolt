@@ -12,12 +12,12 @@
 
 #[cfg(not(target_os = "none"))]
 use alloc::vec::Vec;
+use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 
 use crate::buf::Buf;
-use crate::calls::{BLAKE2B_IV, BLAKE2S_IV};
+use crate::calls::{BLAKE2B_IV, BLAKE2S_IV, call_ab, call_ad};
 use crate::keccak::{Input, keccak256_prefix};
-use crate::{call_ab, call_ad};
 
 pub const PK_BYTES: usize = 40;
 pub const SIGNATURE_BYTES: usize = 7812;
@@ -178,7 +178,7 @@ struct Buffers {
 
 /// The buffers of one batch. A BLAKE2s buffer holds a block, its byte counter and its flag word, the input of one
 /// update call; `big` is that of a BLAKE2b update, into which [`Work::hash512`] copies each block of a stream.
-struct Work {
+struct Work<'a> {
     mid256: Buf,
     mid512: Buf,
     state: Buf,
@@ -191,10 +191,11 @@ struct Work {
     big: Buf,
     roots: Buf,
     ends: Buf,
+    storage: PhantomData<&'a mut Buffers>,
 }
 
-impl Work {
-    fn new(buffers: &mut MaybeUninit<Buffers>) -> Self {
+impl<'a> Work<'a> {
+    fn new(buffers: &'a mut MaybeUninit<Buffers>) -> Self {
         let base = buffers.write(Buffers {
             mid256: [0; 4],
             mid512: [0; 8],
@@ -222,6 +223,7 @@ impl Work {
             big: Buf::of(&raw mut base.big),
             roots: Buf::of(&raw mut base.roots),
             ends: Buf::of(&raw mut base.ends),
+            storage: PhantomData,
         };
         w.seed256.put(8, 64);
         w.seed512.put(16, 128);
@@ -243,26 +245,39 @@ impl Work {
             buf.put(1, seed[1]);
             buf.put(2, seed[2] << 32 >> 32);
         }
-        call_ad!(copy_4, IV_TREE_S.as_ptr(), self.mid256.at(0));
-        call_ab!(blake2s_update, self.mid256.at(0), self.seed256.at(0));
-        call_ad!(copy_8, IV_TREE_B.as_ptr(), self.mid512.at(0));
-        call_ab!(blake2b_update, self.mid512.at(0), self.seed512.at(0));
+        // SAFETY: every port is a constant or a buffer of the batch with the call's words, all initialized.
+        unsafe {
+            call_ad!(copy_4, IV_TREE_S.as_ptr(), self.mid256.at(0));
+            call_ab!(blake2s_update, self.mid256.at(0), self.seed256.at(0));
+            call_ad!(copy_8, IV_TREE_B.as_ptr(), self.mid512.at(0));
+            call_ab!(blake2b_update, self.mid512.at(0), self.seed512.at(0));
+        }
     }
 
     /// The tree hash `BLAKE2s` of the block in `buf`, from the seed midstate.
     #[inline(always)]
     fn hash256(&self, buf: Buf) -> Node {
-        call_ad!(copy_4, self.mid256.at(0), self.state.at(0));
-        call_ab!(blake2s_update, self.state.at(0), buf.at(0));
+        // SAFETY: `buf` is one of the batch's BLAKE2s buffers, and the other ports are buffers of the batch with the
+        // call's words, all initialized.
+        unsafe {
+            call_ad!(copy_4, self.mid256.at(0), self.state.at(0));
+            call_ab!(blake2s_update, self.state.at(0), buf.at(0));
+        }
         [self.state.word(0), self.state.word(1), self.state.word(2)]
     }
 
     /// The tree hash `BLAKE2b` of the first `len` bytes of `stream`, from the seed midstate.
     #[inline(never)]
     fn hash512(&self, stream: Buf, blocks: usize, len: u64) -> Node {
-        call_ad!(copy_8, self.mid512.at(0), self.wide.at(0));
+        // SAFETY: every port is a constant or a buffer of the batch with the call's words, all initialized.
+        unsafe {
+            call_ad!(copy_8, self.mid512.at(0), self.wide.at(0));
+        }
         for j in 0..blocks {
-            call_ad!(copy_16, stream.at(16 * j), self.big.at(0));
+            // SAFETY: `stream` holds `blocks` initialized blocks, and `big` is the batch's BLAKE2b buffer.
+            unsafe {
+                call_ad!(copy_16, stream.at(16 * j), self.big.at(0));
+            }
             let last = j + 1 == blocks;
             self.big.put(
                 16,
@@ -273,7 +288,10 @@ impl Work {
                 },
             );
             self.big.put(18, u64::from(last));
-            call_ab!(blake2b_update, self.wide.at(0), self.big.at(0));
+            // SAFETY: every port is a constant or a buffer of the batch with the call's words, all initialized.
+            unsafe {
+                call_ab!(blake2b_update, self.wide.at(0), self.big.at(0));
+            }
         }
         [self.wide.word(0), self.wide.word(1), self.wide.word(2)]
     }
@@ -297,8 +315,11 @@ impl Work {
         }
         self.big.put(16, 2 * N as u64 + 64);
         self.big.put(18, 1);
-        call_ad!(copy_8, IV_DIGEST.as_ptr(), self.wide.at(0));
-        call_ab!(blake2b_update, self.wide.at(0), self.big.at(0));
+        // SAFETY: every port is a constant or a buffer of the batch with the call's words, all initialized.
+        unsafe {
+            call_ad!(copy_8, IV_DIGEST.as_ptr(), self.wide.at(0));
+            call_ab!(blake2b_update, self.wide.at(0), self.big.at(0));
+        }
         core::array::from_fn(|k| self.wide.word(k).swap_bytes())
     }
 
@@ -319,9 +340,12 @@ impl Work {
             self.g.put(k, word);
         }
         self.g.put(10, counter << 32 >> 48);
-        call_ad!(copy_4, IV_WOTS.as_ptr(), self.state.at(0));
-        call_ab!(blake2s_update, self.state.at(0), self.g.at(0));
-        call_ab!(blake2s_update, self.state.at(0), self.g.at(10));
+        // SAFETY: every port is a constant or a buffer of the batch with the call's words, all initialized.
+        unsafe {
+            call_ad!(copy_4, IV_WOTS.as_ptr(), self.state.at(0));
+            call_ab!(blake2s_update, self.state.at(0), self.g.at(0));
+            call_ab!(blake2s_update, self.state.at(0), self.g.at(10));
+        }
         [
             self.state.word(0).swap_bytes(),
             self.state.word(1).swap_bytes(),
@@ -475,8 +499,11 @@ fn message_hash(w: &Work, r: Node, pk: &[u64; 5], m: &[u64]) -> [u64; 8] {
     }
     w.big.put(16, (N + PK_BYTES + 2 + MESSAGE) as u64);
     w.big.put(18, 1);
-    call_ad!(copy_8, IV_MESSAGE.as_ptr(), w.wide.at(0));
-    call_ab!(blake2b_update, w.wide.at(0), w.big.at(0));
+    // SAFETY: every port is a constant or a buffer of the batch with the call's words, all initialized.
+    unsafe {
+        call_ad!(copy_8, IV_MESSAGE.as_ptr(), w.wide.at(0));
+        call_ab!(blake2b_update, w.wide.at(0), w.big.at(0));
+    }
     core::array::from_fn(|k| w.wide.word(k))
 }
 
@@ -524,7 +551,10 @@ pub fn verify(pk: &[u8], message: &[u8], context: &[u8], sig: &[u8]) -> bool {
     let input = [&sig[..N], pk, &[0, context_len], context, message].concat();
     let mut buffers = MaybeUninit::uninit();
     let w = Work::new(&mut buffers);
-    call_ad!(copy_8, IV_MESSAGE.as_ptr(), w.wide.at(0));
+    // SAFETY: every port is a constant or a buffer of the batch with the call's words, all initialized.
+    unsafe {
+        call_ad!(copy_8, IV_MESSAGE.as_ptr(), w.wide.at(0));
+    }
     let blocks = input.len().div_ceil(128);
     for (j, block) in input.chunks(128).enumerate() {
         let mut padded = [0; 128];
@@ -537,7 +567,10 @@ pub fn verify(pk: &[u8], message: &[u8], context: &[u8], sig: &[u8]) -> bool {
         w.big
             .put(16, if last { input.len() } else { 128 * (j + 1) } as u64);
         w.big.put(18, u64::from(last));
-        call_ab!(blake2b_update, w.wide.at(0), w.big.at(0));
+        // SAFETY: every port is a constant or a buffer of the batch with the call's words, all initialized.
+        unsafe {
+            call_ab!(blake2b_update, w.wide.at(0), w.big.at(0));
+        }
     }
     let i = core::array::from_fn(|k| w.wide.word(k));
     let pk: [u64; 5] = core::array::from_fn(|k| {

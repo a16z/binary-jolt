@@ -106,7 +106,8 @@ pub(super) fn steps<const NV: usize>(mid: *const u64, block: *const u64, from: u
 
 /// The root over `height` levels of a SHA-256 `H` on 16-byte values, from the node in the `H` buffer `block`'s slot
 /// for bit 0 of `x`, with the siblings from `auth`, into `out`. The height is byte 1 of word 4, and the index the
-/// rest of word 4 and the top half of word 5.
+/// rest of word 4 and the top half of word 5. Of `block` the fold reads the address, the padding and the node's slot,
+/// so the other slot may be unwritten.
 #[inline(always)]
 pub(super) fn fold(
     mid: *const u64,
@@ -117,7 +118,9 @@ pub(super) fn fold(
     out: *mut u64,
 ) {
     let mid = load_mid(mid);
-    let mut w = load_be::<16, 2>(block);
+    let mut w = [0; 16];
+    w[..4].copy_from_slice(&load_be::<4, 2>(block));
+    w[14..].copy_from_slice(&load_be::<2, 2>(block.wrapping_add(7)));
     let mut node = load_be::<4, 0>(block.wrapping_add(3 + 2 * (x & 1) as usize));
     let (mut x, mut auth) = (x as u32, auth);
     for level in 1..=height as u32 {

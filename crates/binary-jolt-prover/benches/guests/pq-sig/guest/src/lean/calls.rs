@@ -11,11 +11,12 @@
 //! next index bit selects; the sibling goes to the other slot, four bytes into a word. A path node in node form
 //! moves into a sibling slot with four-byte and eight-byte stores.
 
+use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 
 use super::{Adrs, Types, Value, cut, t_blocks, t_words};
 use crate::buf::{Buf, ZERO, move20};
-use crate::{call_ab, call_ad};
+use crate::calls::{call_ab, call_ad};
 
 /// Words of a one-block buffer.
 const BLOCK_WORDS: usize = 18;
@@ -151,11 +152,14 @@ fn prepare_t(t: Buf, count: usize) {
 #[inline(never)]
 fn t_hash(t: Buf, count: usize, state: Buf, out: *mut u64) {
     t.put_u32(X + 20 * count, 0x01);
-    call_ad!(copy_25, ZERO.as_ptr(), state.at(0));
-    for k in 0..t_blocks(count) {
-        call_ab!(keccak_absorb_6, state.at(0), t.at(17 * k));
+    // SAFETY: `t` is the initialized `T` buffer of `count` values, `state` holds 25 words, and `out` takes three.
+    unsafe {
+        call_ad!(copy_25, ZERO.as_ptr(), state.at(0));
+        for k in 0..t_blocks(count) {
+            call_ab!(keccak_absorb_6, state.at(0), t.at(17 * k));
+        }
+        call_ad!(copy_3, state.at(0), out);
     }
-    call_ad!(copy_3, state.at(0), out);
 }
 
 /// Chain steps `from..=last` on the one-value buffer `one`: each writes its step to the address and the padding, and
@@ -183,8 +187,8 @@ fn steps(one: Buf, from: u32, last: u32, end: *mut u64) {
             f = sym crate::calls::keccak_block_6_3,
             word3 = const WORD3,
             pad_one = const PAD_ONE,
-            j = inout(reg) from => _,
-            last = in(reg) last,
+            j = inout(reg) u64::from(from) => _,
+            last = in(reg) u64::from(last),
             pad = in(reg) 1u64,
             end = in(reg) end,
             in("a0") one.at(0),
@@ -196,11 +200,14 @@ fn steps(one: Buf, from: u32, last: u32, end: *mut u64) {
     for j in from..=last {
         one.put_byte(WORD3, j as u8);
         one.put_u32(PAD_ONE, 0x01);
-        call_ad!(
-            keccak_block_6_3,
-            one.at(0),
-            if j == last { end } else { one.at(X / 8) }
-        );
+        // SAFETY: `one` is the initialized one-value buffer, and `end` takes three words.
+        unsafe {
+            call_ad!(
+                keccak_block_6_3,
+                one.at(0),
+                if j == last { end } else { one.at(X / 8) }
+            );
+        }
     }
 }
 
@@ -234,12 +241,15 @@ fn chains<const BITS: u32, const V: usize>(one: Buf, ends: Buf, digits: Value, s
         let even = i % 2 == 0;
         if digit > last {
             if even {
-                call_ad!(copy_3, start, end.cast());
+                // SAFETY: the chain's value at `start` has three words, and an even end is aligned with room for
+                // three.
+                unsafe { call_ad!(copy_3, start, end.cast()) };
             } else {
                 move20(start.cast(), end);
             }
         } else {
-            call_ad!(copy_3, start, x);
+            // SAFETY: the chain's value at `start` has three words, and `x` is the value field of `one`.
+            unsafe { call_ad!(copy_3, start, x) };
             one.put_byte(WORD2, i as u8);
             if even {
                 steps(one, digit, last, end.cast());
@@ -388,11 +398,14 @@ fn fold<const IB: usize>(nodes: Buf, x: u64, height: u64, auth: *const u64, out:
                 buf.put_byte(at + 4 - k, (x >> (8 * k)) as u8);
             }
             let d = if level == height { out } else { slot(nodes, x) };
-            if right {
-                r.put_u32(RIGHT + 20, 0x01);
-                call_ad!(keccak_block_2_3, r.at(0), d);
-            } else {
-                call_ad!(keccak_block_6_3, nodes.at(0), d);
+            // SAFETY: both node buffers are initialized, and `d` is `out` or a slot of `nodes`, three words each.
+            unsafe {
+                if right {
+                    r.put_u32(RIGHT + 20, 0x01);
+                    call_ad!(keccak_block_2_3, r.at(0), d);
+                } else {
+                    call_ad!(keccak_block_6_3, nodes.at(0), d);
+                }
             }
             auth = auth.wrapping_add(3);
         }
@@ -415,7 +428,7 @@ pub struct Buffers<const ENDS: usize, const ROOTS: usize> {
 }
 
 /// The tweakable hash of a batch, over its buffers with the bytes that stay fixed written.
-pub struct Th {
+pub struct Th<'a> {
     one: Buf,
     encoding: Buf,
     nodes: Buf,
@@ -423,19 +436,20 @@ pub struct Th {
     roots: Buf,
     state: Buf,
     out: Buf,
+    storage: PhantomData<&'a mut [u64]>,
 }
 
-impl Th {
+impl<'a> Th<'a> {
     /// Places the buffers in `buffers` for `T` hashes of `values` chain ends and of `roots` FORS roots (zero for
     /// none).
     pub fn new<const ENDS: usize, const ROOTS: usize>(
-        buffers: &mut MaybeUninit<Buffers<ENDS, ROOTS>>,
+        buffers: &'a mut MaybeUninit<Buffers<ENDS, ROOTS>>,
         values: usize,
         roots: usize,
     ) -> Self {
         assert!(ENDS == t_words(values) && (roots == 0 || ROOTS == t_words(roots)));
         let base = buffers.as_mut_ptr();
-        // SAFETY: fields of `buffers`, which outlives the hash.
+        // SAFETY: fields of `buffers`, which the hash borrows for its lifetime.
         let th = unsafe {
             Self {
                 one: Buf::of(&raw mut (*base).one),
@@ -445,6 +459,7 @@ impl Th {
                 roots: Buf::of(&raw mut (*base).roots),
                 state: Buf::of(&raw mut (*base).state),
                 out: Buf::of(&raw mut (*base).out),
+                storage: PhantomData,
             }
         };
         prepare(th.one, th.nodes);
@@ -512,9 +527,13 @@ impl Th {
         for (c, &x) in leaves.iter().enumerate() {
             self.one.put_byte(WORD3, x as u8);
             self.one.put_byte(WORD3 - 1, (x >> 8) as u8);
-            call_ad!(copy_3, opening, secret);
-            self.one.put_u32(X + 20, 0x01);
-            call_ad!(keccak_block_6_3, self.one.at(0), slot(self.nodes, x.into()));
+            // SAFETY: the opening's secret has three words, `secret` is the value field of `one`, and the slot of
+            // `nodes` takes three words.
+            unsafe {
+                call_ad!(copy_3, opening, secret);
+                self.one.put_u32(X + 20, 0x01);
+                call_ad!(keccak_block_6_3, self.one.at(0), slot(self.nodes, x.into()));
+            }
             let root = self.roots.byte_at(X + 20 * c);
             let auth = opening.wrapping_add(3);
             if c % 2 == 0 {
@@ -537,7 +556,8 @@ impl Th {
         self.encoding.put(X / 8 + 1, signed[1]);
         self.encoding.put_u32(X + 16, signed[2] as u32);
         self.encoding.put_u32(COUNTER, counter);
-        call_ad!(keccak_block_6_3, self.encoding.at(0), self.out.at(0));
+        // SAFETY: the encoding buffer is initialized, and `out` takes three words.
+        unsafe { call_ad!(keccak_block_6_3, self.encoding.at(0), self.out.at(0)) };
         self.out()
     }
 }

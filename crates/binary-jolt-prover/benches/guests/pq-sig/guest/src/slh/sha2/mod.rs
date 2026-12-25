@@ -27,9 +27,9 @@ pub use p256s::Sha2_256s;
 #[cfg(feature = "projected-calls")]
 use super::verify::loops;
 use super::verify::{Buf, Hashes, Params, Work};
-use crate::call_abd;
+use crate::calls::call_abd;
 #[cfg(feature = "projected-calls")]
-use crate::call_ad;
+use crate::calls::call_ad;
 use crate::calls::{BLAKE2B_IV, BLAKE2S_IV};
 
 /// SHA-256's and SHA-512's initial hash values (FIPS 180-4, 5.3) as RAM words. BLAKE2's IVs are the same numbers
@@ -75,15 +75,18 @@ macro_rules! sha2 {
             const WIDE: bool = $wide;
             #[inline(always)]
             fn h(state: *const u64, block: *const u64, d: *mut u64) {
-                call_abd!($h, state, block, d)
+                // SAFETY: the callers pass buffers of the batch that hold the call's words.
+                unsafe { call_abd!($h, state, block, d) }
             }
             #[inline(always)]
             fn t(state: *const u64, block: *const u64, d: *mut u64) {
-                call_abd!($t, state, block, d)
+                // SAFETY: the callers pass buffers of the batch that hold the call's words.
+                unsafe { call_abd!($t, state, block, d) }
             }
             #[inline(always)]
             fn whole(state: *const u64, block: *const u64, d: *mut u64) {
-                call_abd!($whole, state, block, d)
+                // SAFETY: the callers pass buffers of the batch that hold the call's words.
+                unsafe { call_abd!($whole, state, block, d) }
             }
         }
 
@@ -98,12 +101,14 @@ macro_rules! sha2 {
             #[cfg(feature = "projected-calls")]
             #[inline(always)]
             fn f(mid: *const u64, block: *const u64, d: *mut u64) {
-                call_abd!($f, mid, block, d)
+                // SAFETY: the callers pass buffers of the batch that hold the call's words.
+                unsafe { call_abd!($f, mid, block, d) }
             }
             #[cfg(feature = "projected-calls")]
             #[inline(always)]
             fn copy(a: *const u64, d: *mut u64) {
-                call_ad!($copy, a, d)
+                // SAFETY: the callers pass buffers of the batch that hold the call's words.
+                unsafe { call_ad!($copy, a, d) }
             }
             #[cfg(feature = "projected-calls")]
             loops!($n, $copy, $f, $h);
@@ -176,7 +181,10 @@ macro_rules! sha2 {
             fn seed(w: &Work, seed: *const u64) {
                 Self::copy(seed, w.seed.at(0));
                 #[cfg(feature = "projected-calls")]
-                call_abd!(sha256_derive_0_4, SHA256_IV.as_ptr(), w.seed.at(0), w.mid256.at(0));
+                // SAFETY: the seed buffer holds its padded block, and the midstate buffer four words.
+                unsafe {
+                    call_abd!(sha256_derive_0_4, SHA256_IV.as_ptr(), w.seed.at(0), w.mid256.at(0))
+                };
                 #[cfg(not(feature = "projected-calls"))]
                 native::seed(w.seed, w.mid256);
                 if $wide {

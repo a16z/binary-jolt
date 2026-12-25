@@ -14,9 +14,9 @@ use super::verify::loops;
 use super::verify::{Buf, Hashes, Params, Work};
 #[cfg(feature = "projected-calls")]
 use crate::buf::ZERO;
-use crate::keccak::{PAD_LAST, RATE_LANES, SHAKE_PAD, State, absorb_block};
 #[cfg(feature = "projected-calls")]
-use crate::{call_abd, call_ad};
+use crate::calls::{call_abd, call_ad};
+use crate::keccak::{PAD_LAST, RATE_LANES, SHAKE_PAD, State, absorb_block};
 
 /// SHAKE256 for `n = 16`.
 pub struct Shake16;
@@ -32,12 +32,14 @@ impl Hashes for Shake16 {
     #[cfg(feature = "projected-calls")]
     #[inline(always)]
     fn f(mid: *const u64, block: *const u64, d: *mut u64) {
-        call_abd!(keccak_block_0_2, mid, block, d)
+        // SAFETY: the callers pass buffers of the batch that hold the call's words.
+        unsafe { call_abd!(keccak_block_0_2, mid, block, d) }
     }
     #[cfg(feature = "projected-calls")]
     #[inline(always)]
     fn copy(a: *const u64, d: *mut u64) {
-        call_ad!(copy_2, a, d)
+        // SAFETY: the callers pass buffers of the batch that hold the call's words.
+        unsafe { call_ad!(copy_2, a, d) }
     }
     #[cfg(feature = "projected-calls")]
     loops!(16, copy_2, keccak_block_0_2, keccak_block_0_2);
@@ -134,7 +136,10 @@ impl Hashes for Shake16 {
             previous >> 48 | u64::from(SHAKE_PAD) << 16,
         );
         #[cfg(feature = "projected-calls")]
-        call_ad!(keccak_block_0_4, w.inner.at(0), w.digest.at(0));
+        // SAFETY: the inner buffer holds a written block, and the digest buffer four words.
+        unsafe {
+            call_ad!(keccak_block_0_4, w.inner.at(0), w.digest.at(0))
+        };
         #[cfg(not(feature = "projected-calls"))]
         {
             let mut state = core::mem::MaybeUninit::uninit();
@@ -150,7 +155,10 @@ impl Hashes for Shake16 {
     #[cfg_attr(not(feature = "projected-calls"), inline(always))]
     fn t_hash(w: &Work, buf: Buf, blocks: usize, out: *mut u64) {
         #[cfg(feature = "projected-calls")]
-        call_ad!(copy_25, ZERO.as_ptr(), w.state.at(0));
+        // SAFETY: the state buffer holds 25 words.
+        unsafe {
+            call_ad!(copy_25, ZERO.as_ptr(), w.state.at(0))
+        };
         #[cfg(not(feature = "projected-calls"))]
         for k in 0..25 {
             w.state.put(k, 0);

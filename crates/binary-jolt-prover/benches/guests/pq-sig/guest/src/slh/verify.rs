@@ -7,6 +7,7 @@
 //! rewrites only the address bytes that change, and with the proposed epoch 2 calls its call writes the result where
 //! the next hash reads it. The padding of every buffer is written once per batch.
 
+use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 
 use super::MESSAGE_LEN;
@@ -104,8 +105,8 @@ macro_rules! loops {
                         "jal ra, {f}",
                         f = sym $crate::calls::$f,
                         hash = const Self::HASH,
-                        j = inout(reg) from => _,
-                        last = in(reg) 14u32,
+                        j = inout(reg) u64::from(from) => _,
+                        last = in(reg) 14u64,
                         end = in(reg) end,
                         in("a0") mid,
                         in("a1") block,
@@ -118,7 +119,8 @@ macro_rules! loops {
                     // SAFETY: the hash address byte is inside the buffer.
                     unsafe { block.cast::<u8>().add(Self::HASH).write_volatile(j as u8) };
                     let d = if j == 14 { end } else { block.wrapping_add(Self::VALUES) };
-                    $crate::call_abd!($f, mid, block, d);
+                    // SAFETY: `walk` passes the state, the `F` buffer and a chain end, of the call's widths.
+                    unsafe { $crate::calls::call_abd!($f, mid, block, d) };
                 }
             });
         }
@@ -136,7 +138,11 @@ macro_rules! loops {
         ) {
             debug_assert!(height >= 2 && (1..=3).contains(&IB));
             #[cfg(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none"))]
-            // SAFETY: as for `steps`; the loop writes only the height and index bytes of `block`.
+            // SAFETY: `block` is an `H` buffer whose two adjacent slots at `left` hold one value each, and
+            // `sub a2, k, a2` selects the slot opposite `a2`. Each of the `height` iterations copies one `n`-byte node
+            // of `auth` into that slot, writes the height and index bytes of `block`, and hashes into the slot of the
+            // next level's bit, except the last, which writes `n / 8` words to `out`. Each call reads and writes only
+            // its ports and changes no register but `ra`.
             unsafe {
                 let left = block.wrapping_add(Self::VALUES);
                 let node = left.wrapping_add($n / 8 * (x & 1) as usize);
@@ -213,7 +219,8 @@ macro_rules! loops {
             }
             #[cfg(not(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none")))]
             $crate::slh::verify::fold_with::<Self, IB>(
-                |a, b, d| $crate::call_abd!($h, a, b, d),
+                // SAFETY: `fold_with` passes the state, the `H` buffer and a slot of it or `out`.
+                |a, b, d| unsafe { $crate::calls::call_abd!($h, a, b, d) },
                 mid,
                 block,
                 x,
@@ -375,7 +382,7 @@ pub(super) struct Buffers {
 }
 
 /// The buffers of one batch. A family uses those it needs.
-pub struct Work {
+pub struct Work<'a> {
     pub(super) seed: Buf,
     pub(super) mid256: Buf,
     pub(super) mid512: Buf,
@@ -389,17 +396,19 @@ pub struct Work {
     pub(super) digest: Buf,
     pub(super) t_len: Buf,
     pub(super) t_k: Buf,
+    storage: PhantomData<&'a mut Buffers>,
 }
 
-impl Work {
+impl<'a> Work<'a> {
     /// Places the buffers in `buffers` and writes every byte that stays fixed for the batch.
-    pub(super) fn new<P: Params>(buffers: &mut MaybeUninit<Buffers>) -> Self {
+    pub(super) fn new<P: Params>(buffers: &'a mut MaybeUninit<Buffers>) -> Self {
         let base = buffers.as_mut_ptr();
         macro_rules! buf {
             ($($field:ident),*) => {
                 Self {
-                    // SAFETY: fields of `buffers`, which outlives the work.
+                    // SAFETY: fields of `buffers`, which the work borrows for its lifetime.
                     $($field: Buf::of(unsafe { &raw mut (*base).$field }),)*
+                    storage: PhantomData,
                 }
             };
         }

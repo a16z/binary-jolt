@@ -6,6 +6,7 @@
 //! above the keypair, bytes 40 and 41 in lane 5 below the first value. So a value starts two bytes into a lane, and
 //! every block is built from whole-lane stores.
 
+use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 
 use super::{Adrs, Types, Value, cut, t_blocks, t_words};
@@ -279,26 +280,28 @@ pub struct Buffers<const ENDS: usize, const ROOTS: usize> {
 }
 
 /// The tweakable hash of a batch, over its `T` buffers.
-pub struct Th {
+pub struct Th<'a> {
     ends: Buf,
     roots: Buf,
+    storage: PhantomData<&'a mut [u64]>,
 }
 
-impl Th {
+impl<'a> Th<'a> {
     /// Places the buffers in `buffers` for `T` hashes of `values` chain ends and of `roots` FORS roots (zero for
     /// none).
     pub fn new<const ENDS: usize, const ROOTS: usize>(
-        buffers: &mut MaybeUninit<Buffers<ENDS, ROOTS>>,
+        buffers: &'a mut MaybeUninit<Buffers<ENDS, ROOTS>>,
         values: usize,
         roots: usize,
     ) -> Self {
         assert!(ENDS == t_words(values) && (roots == 0 || ROOTS == t_words(roots)));
         let base = buffers.as_mut_ptr();
-        // SAFETY: fields of `buffers`, which outlives the hash.
+        // SAFETY: fields of `buffers`, which the hash borrows for its lifetime.
         unsafe {
             Self {
                 ends: Buf::of(&raw mut (*base).ends),
                 roots: Buf::of(&raw mut (*base).roots),
+                storage: PhantomData,
             }
         }
     }

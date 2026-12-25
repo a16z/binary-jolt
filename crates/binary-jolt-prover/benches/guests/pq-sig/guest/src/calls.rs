@@ -3,11 +3,15 @@
 //!
 //! With the `projected-calls` feature, on the bare-metal guest each call `name` is a trampoline that saves and
 //! restores every register it uses except `ra` around the C-ABI body `__call_name`, so a call site is one
-//! `jal ra, name` with the ports' addresses in `x10` (A), `x11` (B) and `x12` (D) ([`call_abd!`], [`call_ab!`],
-//! [`call_ad!`]). A call then costs one row at its site, as the instruction will, and every row of the trampoline and
+//! `jal ra, name` with the ports' addresses in `x10` (A), `x11` (B) and `x12` (D) (`call_abd!`, `call_ab!`,
+//! `call_ad!`). A call then costs one row at its site, as the instruction will, and every row of the trampoline and
 //! the body belongs to the call. Without the feature, and on the host, a call site calls the body directly. Each body
 //! reads all of its inputs before it writes, so a destination that overlaps a port still sees RAM from before the
 //! call.
+//!
+//! A call's ports must be aligned and valid for the words that it uses, every word that it reads must be
+//! initialized, and the port that it writes (A for an update or an absorb, D otherwise) must be writable. The call
+//! macros expand to unsafe code, so each call site sits in an `unsafe` block that states why its ports meet this.
 //!
 //! Names carry the call's parameters: `sha256_derive_O_W` is SHA-256 derive `[o, w]`, `keccak_block_O_W` the Keccak
 //! block hash `[o, w]`, `keccak_absorb_O` the absorb with offset `[o]`, `copy_N` and `xor_N` the bulk calls on `n`
@@ -57,66 +61,47 @@ macro_rules! call {
         $(#[doc = $doc])*
         ///
         /// # Safety
-        /// Every port that the call uses must be valid and aligned for its words.
+        /// The ports must meet the contract of the [module](self).
         #[inline(never)]
         pub unsafe extern "C-unwind" fn $name($a: *const u64, $b: *const u64, $d: *mut u64) $body
     };
 }
 
 /// One call with ports A, B and D: `call_abd!(name, a, b, d)` with `a`, `b` of type `*const u64` and `d` of type
-/// `*mut u64`.
-#[macro_export]
+/// `*mut u64`, in an `unsafe` block.
 macro_rules! call_abd {
     ($f:ident, $a:expr, $b:expr, $d:expr) => {{
         let (a, b, d): (*const u64, *const u64, *mut u64) = ($a, $b, $d);
         #[cfg(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none"))]
-        // SAFETY: the call reads and writes only its ports and changes no register but `ra`.
-        unsafe {
-            core::arch::asm!("jal ra, {f}", f = sym $crate::calls::$f, in("a0") a, in("a1") b, in("a2") d, out("ra") _)
-        };
+        core::arch::asm!("jal ra, {f}", f = sym $crate::calls::$f, in("a0") a, in("a1") b, in("a2") d, out("ra") _);
         #[cfg(not(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none")))]
-        // SAFETY: the caller passes ports that are valid for the call.
-        unsafe {
-            $crate::calls::$f(a, b, d)
-        };
+        $crate::calls::$f(a, b, d);
     }};
 }
 
-/// One call with ports A and B: `call_ab!(name, a, b)`.
-#[macro_export]
+/// One call with ports A and B: `call_ab!(name, a, b)`, in an `unsafe` block.
 macro_rules! call_ab {
     ($f:ident, $a:expr, $b:expr) => {{
         let (a, b): (*const u64, *const u64) = ($a, $b);
         #[cfg(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none"))]
-        // SAFETY: the call reads and writes only its ports and changes no register but `ra`.
-        unsafe {
-            core::arch::asm!("jal ra, {f}", f = sym $crate::calls::$f, in("a0") a, in("a1") b, out("ra") _)
-        };
+        core::arch::asm!("jal ra, {f}", f = sym $crate::calls::$f, in("a0") a, in("a1") b, out("ra") _);
         #[cfg(not(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none")))]
-        // SAFETY: the caller passes ports that are valid for the call.
-        unsafe {
-            $crate::calls::$f(a, b, core::ptr::null_mut())
-        };
+        $crate::calls::$f(a, b, core::ptr::null_mut());
     }};
 }
 
-/// One call with ports A and D: `call_ad!(name, a, d)`.
-#[macro_export]
+/// One call with ports A and D: `call_ad!(name, a, d)`, in an `unsafe` block.
 macro_rules! call_ad {
     ($f:ident, $a:expr, $d:expr) => {{
         let (a, d): (*const u64, *mut u64) = ($a, $d);
         #[cfg(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none"))]
-        // SAFETY: the call reads and writes only its ports and changes no register but `ra`.
-        unsafe {
-            core::arch::asm!("jal ra, {f}", f = sym $crate::calls::$f, in("a0") a, in("a2") d, out("ra") _)
-        };
+        core::arch::asm!("jal ra, {f}", f = sym $crate::calls::$f, in("a0") a, in("a2") d, out("ra") _);
         #[cfg(not(all(feature = "projected-calls", target_arch = "riscv64", target_os = "none")))]
-        // SAFETY: the caller passes ports that are valid for the call.
-        unsafe {
-            $crate::calls::$f(a, core::ptr::null(), d)
-        };
+        $crate::calls::$f(a, core::ptr::null(), d);
     }};
 }
+
+pub(crate) use {call_ab, call_abd, call_ad};
 
 /// `N` words from `port`.
 #[inline(always)]
