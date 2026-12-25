@@ -2302,6 +2302,8 @@ import BinaryJoltQed.Piop.Stages.Openings
 import BinaryJoltQed.Piop.Stages.OpeningsCert
 import BinaryJoltQed.Piop.Stages.Router.Cycles
 import BinaryJoltQed.Piop.Stages.Router.CyclesCert
+import BinaryJoltQed.Piop.Stages.Router.Mirror
+import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.SoundAt
