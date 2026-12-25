@@ -35,7 +35,11 @@ pub fn compute(root: &Path, name: &str) -> Result<Value> {
     }
     match name {
         "bitz" => bitz(&request.stdout),
-        "public" | "transcript" => transcript(root, &request.stdout, name == "transcript"),
+        "public" | "transcript" => transcript(
+            &fs::read_to_string(root.join("scripts/binary_jolt_johnson_schedules.json"))?,
+            &request.stdout,
+            name == "transcript",
+        ),
         _ => Err(format!("unknown sweep {name}").into()),
     }
 }
@@ -153,7 +157,9 @@ fn row(t: u32, set: u8, bound: &Bound, v: u64) -> StdResult<Value, &'static str>
     )
 }
 
-fn transcript(root: &Path, input: &[u8], committed: bool) -> Result<Value> {
+/// The public or committed transcript sweep over the clear manifest `text`, which must
+/// certify in full before selection reads it.
+fn transcript(text: &str, input: &[u8], committed: bool) -> Result<Value> {
     let layouts: Vec<Vec<(usize, usize, Runs, Runs)>> = serde_json::from_slice(input)?;
     if layouts.len() != usize::from(LOG_T_MAX) {
         return Err("incomplete transcript layout domain".into());
@@ -167,8 +173,7 @@ fn transcript(root: &Path, input: &[u8], committed: bool) -> Result<Value> {
                 .collect::<Vec<_>>()
         })
         .collect();
-    let text = fs::read_to_string(root.join("scripts/binary_jolt_johnson_schedules.json"))?;
-    let certified = check(&parse_manifest(&text, &Candidates::legacy())?)?;
+    let certified = check(&parse_manifest(text, &Candidates::legacy())?)?;
     let traces = certified.traces();
     let sets = certified.candidates().trace();
     let mut bounds: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -227,19 +232,19 @@ fn transcript(root: &Path, input: &[u8], committed: bool) -> Result<Value> {
 #[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
-    use binary_jolt_verifier::whir::params::ParameterSet;
+    use crate::ManifestError;
 
     // keep: (b) the sweep certifies the whole candidate grid, so a missing row is an error
     #[test]
     fn a_missing_trace_row_is_an_error() {
         let text = include_str!("../../../scripts/binary_jolt_johnson_schedules.json");
-        let gap = RowId::Trace {
-            t: 32,
-            set: ParameterSet::new(1).unwrap(),
-        };
-        let mut manifest = parse_manifest(text, &Candidates::legacy()).unwrap();
-        manifest.traces.retain(|r| r.id != gap);
-        let err = check(&manifest).err().unwrap();
-        assert!(err.to_string().contains("rows, expected"), "{err}");
+        let mut manifest: Value = serde_json::from_str(text).unwrap();
+        let traces = manifest["traces"].as_array_mut().unwrap();
+        let before = traces.len();
+        traces.retain(|row| (row["set_id"].as_u64(), row["t"].as_u64()) != (Some(1), Some(32)));
+        assert_eq!(traces.len() + 1, before);
+        let layouts = serde_json::to_vec(&vec![Vec::<()>::new(); usize::from(LOG_T_MAX)]).unwrap();
+        let err = transcript(&manifest.to_string(), &layouts, true).unwrap_err();
+        assert!(err.downcast_ref::<ManifestError>().is_some(), "{err}");
     }
 }

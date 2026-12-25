@@ -6,6 +6,10 @@ use thiserror::Error;
 
 /// The clear parameter sets, in id order: trace sets 1 to 6 and auxiliary sets 7 to 10.
 pub const LEGACY_IDS: [u8; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+/// The zero-knowledge trace set of single proofs (S7, Identifiers and ownership): one
+/// native private source on the first trace set's rate and shrink `(1, 2)`. The verifier's
+/// clear registry does not hold it.
+pub const ZK_TRACE_SET: u8 = 128;
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum CandidatesError {
@@ -15,10 +19,14 @@ pub enum CandidatesError {
     Order(u8),
 }
 
-/// The parameter sets one generation may use, in strictly ascending id order. Generation,
-/// selection, certification and rendering read the same list.
+/// The parameter sets one generation may use: clear sets in strictly ascending id order,
+/// or the zero-knowledge trace set alone, never both. Generation, selection,
+/// certification and rendering read the same list.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Candidates(Vec<ParameterSet>);
+pub struct Candidates {
+    sets: Vec<ParameterSet>,
+    zk: Option<u8>,
+}
 
 impl Candidates {
     pub fn new(ids: &[u8]) -> Result<Self, CandidatesError> {
@@ -30,7 +38,20 @@ impl Candidates {
             }
             sets.push(set);
         }
-        Ok(Self(sets))
+        Ok(Self { sets, zk: None })
+    }
+
+    /// The zero-knowledge list: [`ZK_TRACE_SET`] and no clear set.
+    pub fn zk() -> Self {
+        Self {
+            sets: Vec::new(),
+            zk: Some(ZK_TRACE_SET),
+        }
+    }
+
+    /// The zero-knowledge trace set of this list.
+    pub fn zk_set(&self) -> Option<u8> {
+        self.zk
     }
 
     /// The clear generators' list, [`LEGACY_IDS`].
@@ -41,13 +62,13 @@ impl Candidates {
 
     /// Every candidate, trace and auxiliary.
     pub fn sets(&self) -> &[ParameterSet] {
-        &self.0
+        &self.sets
     }
 
     /// The [`SetRole::Trace`] candidates: the configured sets, sources and join tails of the
     /// committed selection.
     pub fn trace(&self) -> Vec<ParameterSet> {
-        self.0
+        self.sets
             .iter()
             .copied()
             .filter(|set| set.role() == SetRole::Trace)
