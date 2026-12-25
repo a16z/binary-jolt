@@ -29,6 +29,7 @@ the map `c = w.coords`.
 
 ## Main statements
 
+* `MemberWindow.mem_idle_range`: the idle rounds of a window of consecutive rounds.
 * `MemberWindow.eval_embed`: `f̂(r) = s(r) · f(r|_window)`.
 * `MemberWindow.cubeSum_embed`: `f̂` and `f` have the same sum over the cube.
 * `MemberWindow.degreeOf_embed_le`: `f̂` has degree at most the round's degree in each variable.
@@ -98,6 +99,20 @@ def embed (p : MvPolynomial (Fin w.len) F128) : MvPolynomial (Fin rounds) F128 :
 /-- Round `j` is idle exactly when no variable of the member is bound in it. -/
 theorem mem_idle {j : Fin rounds} : j ∈ w.idle ↔ ∀ k, w.coords k ≠ j := by
   simp [idle]
+
+/-- **The idle rounds of a window of consecutive rounds**: round `j` is idle in the window of
+`len` rounds from `offset` exactly when it comes before the window or after it. -/
+theorem mem_idle_range {offset len : ℕ} {fits : offset + len ≤ rounds} {j : Fin rounds} :
+    j ∈ (range offset len fits).idle ↔ j.val < offset ∨ offset + len ≤ j.val := by
+  rw [mem_idle]
+  constructor
+  · intro h
+    by_contra! inside
+    exact h (⟨j.val - offset, by omega⟩ : Fin len) (Fin.ext (by simp only [range]; omega))
+  · intro outside k same
+    have := congrArg Fin.val same
+    simp only [range] at this
+    omega
 
 /-- The extension at `r` is the idle factor times the polynomial at the member's point. -/
 theorem eval_embed (r : Fin rounds → F128) (p : MvPolynomial (Fin w.len) F128) :

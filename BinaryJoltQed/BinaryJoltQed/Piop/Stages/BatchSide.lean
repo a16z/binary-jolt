@@ -1,0 +1,119 @@
+import BinaryJoltQed.Piop.Stages.BatchCert
+import BinaryJoltQed.Piop.Stages.SumcheckSide
+
+/-!
+# A side polynomial on a batch: an identity that the batch point finishes
+
+Some batches carry, beside their sum claims, a claim that is not a sum: a polynomial identity
+that the batch point finishes. A *side family* of a batch is a family of polynomials `h_i` in the
+batch's rounds, read from the input claims and the committed data, of degree at most `deg_j` in
+the variable `X_j` of round `j`. The input claim is that every `h_i` is the zero polynomial; the
+output claim is that every `h_i` vanishes at the batch point `r`.
+
+In `memory.read`, the address rounds bind the digit variables of the one-hot mirror residuals of
+the RAM chunks: the input claim is that each residual, with its cycle variables set to `r₃`, is
+the zero polynomial, and the output claim is that it vanishes at the address point that the
+rounds draw, which `reduce.cycles` consumes.
+
+The verifier is the batch's verifier: the side family adds no message, no challenge and no check.
+Its error is the batch's error. In each round the state is "the sum claim is true and every
+`h_i` after the challenges so far is zero". If some `h_i` after the challenges so far is nonzero,
+the next challenge makes it zero with probability at most its degree over `|F|`; otherwise the
+Sum-check argument applies. The round error is the larger of the two degrees over `|F|`, which is
+the batch's round error since `h_i` has degree at most `deg_j`.
+
+## Main definitions
+
+* `Batch.Side`: a side family of a batch, with its degree bound and its output claim.
+* `Batch.stageWithSide`: the batch as a stage from the input claims and the side claim to the
+  output claims and the side output claim.
+
+## Main statements
+
+* `Batch.stageWithSide_script`: the stage runs the batch's script, by `rfl`.
+* `Batch.stage_cert_withSide`: a batch whose members satisfy `Batch.MemberFacts` is certified with
+  any side family, at the batch's errors.
+
+## References
+
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-784): the batch's
+  verifier, which a side family leaves unchanged.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive Interaction OracleComp
+open Router.Slots (Checked)
+open Verifier.Transcript (F128)
+open scoped ENNReal NNReal
+
+namespace Batch
+
+variable {O : OracleBundle} {In Out : Type} (B : Batch O In Out) {ι : Type}
+
+/-- **A side family of a batch**, indexed by `ι`: polynomials `h_i` in the batch's rounds, read
+from the input claims and the committed data, whose input claim is that each `h_i` is the zero
+polynomial and whose output claim is that each vanishes at the batch point. A family that lives
+on some rounds only is renamed into the batch's variables (`MvPolynomial.rename` along the
+rounds it lives on). -/
+structure Side (ι : Type) where
+  /-- The polynomial `h_i` in the batch's rounds, from the input claims and the committed data. -/
+  poly : In → O.Data → ι → MvPolynomial (Fin B.rounds) F128
+  /-- Each `h_i` has degree at most the round's degree in the variable of that round. -/
+  degree_le : ∀ x d i j, (poly x d i).degreeOf j ≤ B.degree j
+  /-- The output claim of the side family, read from the batch's output claims. -/
+  post : Out → O.Data → Prop
+  /-- On the output claims at the batch point `r`, the side output claim says exactly that every
+  `h_i` vanishes at `r`. -/
+  post_iff : ∀ x d r β sent residual,
+    post (B.makeOutput x (B.points x r) β sent residual) d ↔
+      ∀ i, MvPolynomial.eval r (poly x d i) = 0
+
+variable {B}
+
+/-- **The batch with a side family as a stage.** It runs the batch's script and charges the
+batch's errors; its input claims are the batch's input claims and `h_i = 0` for every `i`, and
+its output claims are the batch's output claims and the side output claim `h_i(r) = 0`. -/
+def stageWithSide (S : B.Side ι) : Stage O In Out where
+  spec := B.spec
+  script := B.script
+  Pre x d := B.Pre x d ∧ ∀ i, S.poly x d i = 0
+  Post y d := B.Post y d ∧ S.post y d
+  err := B.rbrError
+  errBound := B.errBound
+
+/-- **The side family changes nothing the verifier does**: the stage runs the batch's script. -/
+theorem stageWithSide_script (S : B.Side ι) : (B.stageWithSide S).script = B.stage.script :=
+  rfl
+
+/-- **A batch with a side family is certified** when its members satisfy `Batch.MemberFacts`, at
+the batch's errors `1 / |F|` at the coefficients and `deg_j / |F|` at round `j`. Completeness:
+zero polynomials vanish at every point. Soundness at the coefficients: they do not touch the side
+family, so a false side claim stays false, and from false input claims the combined claim
+becomes true with probability at most `1 / |F|`. In the rounds: when some `h_i` after the
+challenges so far is nonzero, round `j` makes it zero with probability at most `deg_j / |F|`
+(`soundAt_sumcheckWithSchedule_side`), and otherwise the batch's argument applies; the two
+certificates are joined at their common error (`Router.Slots.Checked.and`). -/
+theorem stage_cert_withSide (h : B.MemberFacts) (S : B.Side ι) : (B.stageWithSide S).Cert := by
+  refine Stage.Cert.of_inputs (B.stage_cert h).keeps (fun x d pre => ?_) (fun x d => ?_)
+    (B.stage_cert h).bound
+  · exact B.completeAt_script h pre.1 fun r β sent residual =>
+      (S.post_iff x d r β sent residual).mpr fun i => by rw [pre.2 i, map_zero]
+  · refine Checked.draw (fun β => B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d) ∧
+      ∀ i, S.poly x d i = 0) (fun npre => ?_) fun β => ?_
+    · by_cases zero : ∀ i, S.poly x d i = 0
+      · exact (prEvent_mono _ _ _ fun _ hβ => hβ.1).trans
+          (B.prob_combinedClaim_le h fun pre => npre ⟨pre, zero⟩)
+      · exact (prEvent_eq_zero_of_forall_not _ _ fun _ hβ => zero hβ.2).trans_le bot_le
+    refine Checked.bind_of_accepts ((soundAt_sumcheckWithSchedule B.degree_pos
+      (B.degreeOf_combinedPoly_le h x β) (fun _ => True) fun hin => hin.2).and
+      (soundAt_sumcheckWithSchedule_side (fun d => S.poly x d) (S.degree_le x) _ d))
+      fun tr _ => Checked.message fun sent => soundAt_done fun checks post =>
+        ⟨⟨trivial, B.value_of_post h (of_decide_eq_true (checks _ List.mem_cons_self)) post.1⟩,
+          (S.post_iff x _ _ β sent _).mp post.2⟩
+
+end Batch
+
+end BinaryJoltQed.Piop.Stages

@@ -81,7 +81,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages.Examples
 
 open Interactive Interaction OracleComp PFunctor FreeM
-open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 

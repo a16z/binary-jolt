@@ -30,6 +30,8 @@ Soundness has two bad events, one per kind of challenge, and the terminal check 
 * `Batch.value_of_post`: the terminal check and true output claims give `v' = g(r)`.
 * `Batch.MemberFacts.ofHonest`: the member facts of a batch with no deferred member whose output
   claims say that the sent values are the honest ones, from the degrees and the honest terms.
+* `Batch.completeAt_script`, `Batch.prob_combinedClaim_le`: the honest run accepts with true
+  output claims, and the coefficients make false input claims true with probability `1 / |F|`.
 * `Batch.stage_cert`: a batch whose members satisfy `Batch.MemberFacts` is certified.
 -/
 
@@ -67,7 +69,8 @@ degree at most `degree j ≥ 1` in each variable `X_j`, a run ends with a true e
 through a round `j` whose challenge is bad, which has probability at most `degree j / |F|`.
 The fact `A` about the committed data is carried to the output claim unchanged, since the
 Sum-check keeps the data; a block passes the claims in scope there, or `True`. The claim `state`
-before the Sum-check is false whenever `A` fails or the sum claim is false (`start`). -/
+before the Sum-check holds whenever `A` holds and the sum claim is true (`start`). So when `state`
+is false, `A` fails or the sum claim is false, and the rounds start from there. -/
 theorem soundAt_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
     {g : O.Data → MvPolynomial (Fin n) F128} {degree : Fin n → ℕ}
     (pos : ∀ j, 1 ≤ degree j) (deg : ∀ d j, (g d).degreeOf j ≤ degree j)
@@ -130,7 +133,7 @@ over the cube, and that the output claims hold exactly when the sent values are 
 prover's. Then the members satisfy `MemberFacts` once each member's polynomial has degree at most
 the round degree in each variable and the honest values give each member its value at the batch
 point as its term. -/
-theorem MemberFacts.ofHonest (none : B.deferred = none)
+theorem MemberFacts.ofHonest (no_defer : B.deferred = none)
     (pre : ∀ x d, B.Pre x d ↔ ∀ m, B.claim x m = Hosted.cubeSum (B.summand x d m))
     (post : ∀ x d r β sent residual, sent = B.honestSent x (B.points x r) d ↔
       B.Post (B.makeOutput x (B.points x r) β sent residual) d)
@@ -147,7 +150,7 @@ theorem MemberFacts.ofHonest (none : B.deferred = none)
   term_of_post x d r β sent residual h m _ := by
     rw [(post x d r β sent residual).mpr h]
     exact honest_term x d r m
-  residual_of_post _ _ _ _ _ _ _ _ h := nomatch none.symm.trans h
+  residual_of_post _ _ _ _ _ _ _ _ h := nomatch no_defer.symm.trans h
 
 /-- The combined polynomial at `r` is `∑_m β_m s_m(r) f_m(r|_window)`. -/
 theorem eval_combinedPoly (x : In) (β : B.Member → F128) (d : O.Data) (r : Fin B.rounds → F128) :
@@ -236,6 +239,43 @@ private theorem honest_terminal (h : B.MemberFacts) {x : In} {d : O.Data} (pre :
     simp only [BatchSpec.residual, hdef, Option.map_some, Option.some.injEq]
     rw [hv, B.sum_eq_add_deferred _ hdef, ← B.expected_eq terms, add_sub_cancel_left]
 
+/-- **The honest run of a batch is complete**: from true input claims at the table `d`, every
+honest run accepts, keeps `d`, and leaves true output claims. It also leaves true any fact `Q` of
+the output claims that holds of every output the verifier forms, `B.makeOutput` at any batch
+point, coefficients, sent values and residual. -/
+theorem completeAt_script (h : B.MemberFacts) {x : In} {d : O.Data} (pre : B.Pre x d)
+    {Q : Out → Prop}
+    (extra : ∀ r β sent residual, Q (B.makeOutput x (B.points x r) β sent residual)) :
+    CompleteAt (B.script x) d fun y e => e = d ∧ B.Post y d ∧ Q y := by
+  refine CompleteAt.challenge fun β => ?_
+  have sum : B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d) := by
+    rw [B.cubeSum_combinedPoly]
+    exact Finset.sum_congr rfl fun m _ => congrArg (β m * ·) (h.claim_of_pre x d pre m)
+  refine CompleteAt.bind (completeAt_sumcheckWithSchedule B.degree_pos
+    (B.degreeOf_combinedPoly_le h x β) sum.symm) fun e o mid => ?_
+  obtain ⟨rfl, value⟩ := mid
+  obtain ⟨terminal, residual⟩ := B.honest_terminal h pre value
+  refine CompleteAt.send
+    (completeAt_finish_check (decide_eq_true terminal) ⟨rfl, ?_, extra _ _ _ _⟩)
+  erw [residual]
+  exact h.honest_post x o _ β pre
+
+/-- **The coefficients rarely make false input claims true**: from false input claims, the
+combined claim `∑_m β_m v_m = ∑_y g(y)` holds with probability at most `1 / |F|` over uniform
+coefficients `β`, since it says that `β` is a zero of the nonzero linear form
+`∑_m β_m (v_m − ∑_y f_m(y))`. -/
+theorem prob_combinedClaim_le (h : B.MemberFacts) {x : In} {d : O.Data} (npre : ¬ B.Pre x d) :
+    Pr{let β ← $ᵗ (B.Member → F128)}[
+      B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d)] ≤
+      (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
+  have hv : (fun m => B.claim x m) - (fun m => Hosted.cubeSum (B.summand x d m)) ≠ 0 :=
+    fun h0 => npre (h.pre_of_claim x d fun m => sub_eq_zero.mp (congrFun h0 m))
+  have hProb := CoreDefinitions.prob_dotProduct_independentGenerator_eq_zero _ hv
+  simp only [CoreDefinitions.independentGenerator, dotProduct_sub, sub_eq_zero,
+    one_div] at hProb
+  simp only [B.cubeSum_combinedPoly, BatchSpec.combinedClaim]
+  exact hProb.le
+
 /-- **A batch is certified** when its members satisfy `Batch.MemberFacts`. It is perfectly complete.
 From false input claims, the coefficients make the combined claim true with probability at most
 `1 / |F|`, since a nonzero linear form in independent uniform coefficients vanishes with that
@@ -247,26 +287,10 @@ theorem stage_cert (h : B.MemberFacts) : B.stage.Cert := by
   · obtain ⟨β, rounds, sent, rfl⟩ : ∃ β rounds sent, tr = B.transcript β rounds sent :=
       ⟨tr.1, _, _, (congrArg (Sigma.mk tr.1) (Generic.Transcript.append_split _ _ tr.2).symm)⟩
     exact congrArg (fun e => e.2.2) (B.eval_stage x d β rounds sent)
-  · refine CompleteAt.challenge fun β => ?_
-    have sum : B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d) := by
-      rw [B.cubeSum_combinedPoly]
-      exact Finset.sum_congr rfl fun m _ => congrArg (β m * ·) (h.claim_of_pre x d pre m)
-    refine CompleteAt.bind (completeAt_sumcheckWithSchedule B.degree_pos
-      (B.degreeOf_combinedPoly_le h x β) sum.symm) fun e o mid => ?_
-    obtain ⟨rfl, value⟩ := mid
-    obtain ⟨terminal, residual⟩ := B.honest_terminal h pre value
-    refine CompleteAt.send (completeAt_finish_check (decide_eq_true terminal) ⟨rfl, ?_⟩)
-    erw [residual]
-    exact h.honest_post x o _ β pre
+  · exact fun obs hobs => (B.completeAt_script h pre (Q := fun _ => True)
+      (fun _ _ _ _ => trivial) obs hobs).imp_right fun p => ⟨p.1, p.2.1⟩
   · refine Checked.draw (fun β => B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d))
-      (fun npre => ?_) fun β => ?_
-    · have hv : (fun m => B.claim x m) - (fun m => Hosted.cubeSum (B.summand x d m)) ≠ 0 :=
-        fun h0 => npre (h.pre_of_claim x d fun m => sub_eq_zero.mp (congrFun h0 m))
-      have hProb := CoreDefinitions.prob_dotProduct_independentGenerator_eq_zero _ hv
-      simp only [CoreDefinitions.independentGenerator, dotProduct_sub, sub_eq_zero,
-        one_div] at hProb
-      simp only [B.cubeSum_combinedPoly, BatchSpec.combinedClaim]
-      exact hProb.le
+      (fun npre => B.prob_combinedClaim_le h npre) fun β => ?_
     refine Checked.bind_of_accepts (soundAt_sumcheckWithSchedule B.degree_pos
       (B.degreeOf_combinedPoly_le h x β) (fun _ => True) fun hin => hin.2)
       fun tr _ => Checked.message fun sent => soundAt_done fun checks post =>

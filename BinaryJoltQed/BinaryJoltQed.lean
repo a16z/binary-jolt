@@ -2256,8 +2256,10 @@ import BinaryJoltQed.Piop.SpartanOuter.Soundness
 import BinaryJoltQed.Piop.SpartanOuter.Summand
 import BinaryJoltQed.Piop.Stages.Batch
 import BinaryJoltQed.Piop.Stages.BatchCert
+import BinaryJoltQed.Piop.Stages.BatchSide
 import BinaryJoltQed.Piop.Stages.CycleBatch
 import BinaryJoltQed.Piop.Stages.Cycles
+import BinaryJoltQed.Piop.Stages.Examples.BatchWithSide
 import BinaryJoltQed.Piop.Stages.Examples.DrawThenSumcheck
 import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
 import BinaryJoltQed.Piop.Stages.Examples.SumcheckThenCycles
@@ -2269,6 +2271,7 @@ import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.Stage
 import BinaryJoltQed.Piop.Stages.Sumcheck
+import BinaryJoltQed.Piop.Stages.SumcheckSide
 import BinaryJoltQed.Piop.Stages.Window
 import BinaryJoltQed.Piop.Stages.WindowTable
 import BinaryJoltQed.Piop.Straddle.BitMap
