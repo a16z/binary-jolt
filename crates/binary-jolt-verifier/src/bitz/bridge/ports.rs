@@ -53,9 +53,9 @@ pub struct PortGeometry {
 }
 
 #[derive(Clone, Debug)]
-pub struct OffsetGather {
+pub struct OffsetGather<V = F128> {
     pub source: SourceId,
-    pub value: F128,
+    pub value: V,
     /// The weights the cycle join pushes, one per gathered pointer offset.
     pub weights: Vec<OffsetWeight>,
     /// Port mode: the RAM views' weights, which read `M` at the call's word
@@ -66,19 +66,27 @@ pub struct OffsetGather {
 
 impl OffsetGather {
     pub fn new(source: SourceId) -> Self {
-        Self {
-            source,
-            value: F128::default(),
-            weights: Vec::new(),
-            ports: BTreeMap::new(),
-        }
+        Self::with_value(source, F128::default())
     }
+}
 
-    pub(crate) fn prefix_claim(&self) -> SourceGather {
+impl<V: Clone> OffsetGather<V> {
+    pub(crate) fn prefix_claim(&self) -> SourceGather<V> {
         SourceGather {
             source: self.source,
             omega: Omega::default(),
-            value: self.value,
+            value: self.value.clone(),
+        }
+    }
+}
+
+impl<V> OffsetGather<V> {
+    pub(super) fn with_value(source: SourceId, value: V) -> Self {
+        Self {
+            source,
+            value,
+            weights: Vec::new(),
+            ports: BTreeMap::new(),
         }
     }
 
@@ -335,9 +343,9 @@ impl PortWeights<'_> {
 pub struct PortPrefix<'a>(BTreeMap<usize, PortWeights<'a>>);
 
 impl<'a> PortPrefix<'a> {
-    pub fn new(
+    pub fn new<V: 'a>(
         geometries: impl ExactSizeIterator<Item = PortGeometry>,
-        gathers: impl IntoIterator<Item = (&'a OffsetGather, F128)>,
+        gathers: impl IntoIterator<Item = (&'a OffsetGather<V>, F128)>,
         r_bit: &'a [F128],
         deltas: &[F128],
     ) -> Result<Option<Self>, PortError> {

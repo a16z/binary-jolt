@@ -549,7 +549,7 @@ fn verify(fixture: &Fixture, proved: &Proved, tamper: Tamper) -> Result<Run, Str
         _ => {}
     }
     inputs.batch.check_width(values.len()).map_err(at(REDUCE))?;
-    let terms = member.input_terms().map(|(_, value)| value);
+    let terms = member.input_terms_split().1.map(|(_, value)| value);
     let mut evidence = Decoded::hosted(REDUCE, &mut t, &rounds, values.clone());
     let reduced = verify_drawn(
         &shape,

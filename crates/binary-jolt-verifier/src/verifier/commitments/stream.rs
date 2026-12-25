@@ -69,7 +69,7 @@ pub struct RouterSession<'a, 'wire, T, St, V = F128> {
     pub products: Vec<RegisteredProduct<V>>,
     pub keccak: Option<KeccakChain<'a>>,
     pub hash: Option<[OffsetGather; 2]>,
-    pub straddles: Straddles,
+    pub straddles: Straddles<V>,
     pub outer: SpartanOutput<V>,
     pub slots: RouterOutput<V>,
     pub prefix: Option<PrefixContinuation<V>>,
@@ -242,7 +242,10 @@ pub(in crate::verifier) fn read_body<
     if let Some(hash) = &hash {
         gathers_rest.extend(hash.iter().map(OffsetGather::prefix_claim));
     }
-    let mut straddles = Straddles::default();
+    if !gathers_rest.is_empty() {
+        gathers.extend(clear::<_, Vec<_>>(gathers_rest, GATHERS)?);
+    }
+    let mut straddles = Straddles(Vec::new());
     for geometry in checked
         .port_families()
         .families()
@@ -256,16 +259,12 @@ pub(in crate::verifier) fn read_body<
         domain.receive(&id);
         let sent = channel.stream.vector(id.width)?;
         let values = domain.coefficients(&sent)?;
-        let values: Vec<F128> = clear(values.into_owned(), "straddle values")?;
         let registration = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
-            point.register(geometry, &values, &sent, t, v)
+            point.register(domain, geometry, &values, &sent, (t, v))
         })?;
-        gathers_rest.push(registration.trace.clone());
-        gathers_rest.push(registration.ram.prefix_claim());
+        gathers.push(registration.trace.clone());
+        gathers.push(registration.ram.prefix_claim());
         straddles.0.push(registration);
-    }
-    if !gathers_rest.is_empty() {
-        gathers.extend(clear::<_, Vec<_>>(gathers_rest, GATHERS)?);
     }
     record!(stage("router.slots"));
     let shape = SlotsShape::new(checked)?;

@@ -163,15 +163,15 @@ impl<V: Clone> StraddleValues<V> {
     }
 }
 
-impl StraddleValues {
+impl<V: Clone> StraddleValues<V> {
     pub(crate) fn column_claims(
         &self,
         layout: &Layout,
         r_bit: &[F128],
-    ) -> Result<Vec<BitsColumnClaim<F128>>, VerifierError> {
+    ) -> Result<Vec<BitsColumnClaim<F128, V>>, VerifierError> {
         let [pos, _] = layout.pos_ra();
         let mut claims = Vec::new();
-        if let Some([_, address]) = self.cells {
+        if let Some([_, address]) = &self.cells {
             let mut support = Vec::new();
             let lift = WordLift::new(r_bit).map_err(|_| error("invalid bit point"))?;
             visit_ram_address(pos, layout.ram_ra(), &lift, |column, weight| {
@@ -181,11 +181,14 @@ impl StraddleValues {
             .map_err(|_| error("invalid relative address layout"))?;
             claims.push(BitsColumnClaim {
                 support,
-                value: address,
+                value: address.clone(),
             });
         }
         Ok(claims)
     }
+}
+
+impl StraddleValues {
 
     pub fn bound(&self, family: Family) -> Option<StraddleBound> {
         let index = Family::ALL.iter().position(|&other| other == family)?;

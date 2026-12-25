@@ -292,7 +292,7 @@ impl GatherReads {
         }
     }
 
-    pub fn scalar(straddles: &Straddles) -> Self {
+    pub fn scalar<V>(straddles: &Straddles<V>) -> Self {
         Self::straddle_reads(straddles.0.len())
     }
 

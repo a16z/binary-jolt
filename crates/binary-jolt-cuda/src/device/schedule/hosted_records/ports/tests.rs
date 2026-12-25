@@ -594,7 +594,7 @@ fn reduce_natives_column_weights_includes_straddle_support() {
         bridge: None,
         straddle: Some(BitsColumnClaim {
             support: vec![(0, F128::from_raw(0x111)), (5, F128::from_raw(0x222))],
-            value: F128::from_raw(0x333),
+            value: Some(F128::from_raw(0x333)),
         }),
         straddle_coefficients: Vec::new(),
     };

@@ -58,7 +58,7 @@ pub struct CycleSession<V = F128> {
     pub bigint_values: Option<BigintCycleValues>,
     pub columns: Option<BitsColumnClaim<F128, V>>,
     pending: PrefixContinuation<V>,
-    bound: Bound,
+    bound: Bound<V>,
 }
 
 /// The prefix of `router.slots` split into the cycle gathers' α shares. The
@@ -162,7 +162,7 @@ impl<V: 'static> CycleSession<V> {
         &'a self,
         bigint: Option<&'a RegisteredBigint>,
         hash: Option<&'a [OffsetGather; 2]>,
-        straddles: &'a Straddles,
+        straddles: &'a Straddles<V>,
         deltas: Option<&Vec<V>>,
         families: &FamilyDescriptor,
     ) -> Read<Option<PortPrefix<'a>>> {
@@ -211,7 +211,7 @@ impl<V: 'static> CycleSession<V> {
                 straddles.prefix(
                     &p.r_bit,
                     *p.alphas.first().ok_or(ProofDecodeError::ProofShape)?,
-                    &self.bound,
+                    clear_ref(&self.bound, "port prefix")?,
                 )
             })
             .transpose()?
@@ -250,7 +250,7 @@ struct Gather<'s, V> {
     bigint: Option<(&'s RegisteredBigint, &'s PendingCycleClaim<V>, usize)>,
     scalar: (
         Option<&'s PendingCycleClaim<V>>,
-        Vec<SourceGather>,
+        Vec<SourceGather<V>>,
         ReadPlan,
     ),
 }
@@ -743,10 +743,7 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
         let r_bit = self.slots.x.get(..6).ok_or(ProofDecodeError::ProofShape)?;
         let r_3 = output.r_3();
         let channel = &mut self.channel;
-        let scalar_fields = clear_all(scalar_fields, "straddle scalar fields")?;
-        let bound = self
-            .straddles
-            .bind(&scalar_fields, &mut channel.transcript)?;
+        let bound = (self.straddles).bind(domain, &scalar_fields, &mut channel.transcript)?;
         let mut columns = None;
         let mut bigint = Vec::new();
         let classes = families.bigint_placement().zip(bigint_values.as_ref());

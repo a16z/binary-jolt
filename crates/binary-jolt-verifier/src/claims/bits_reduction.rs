@@ -102,7 +102,9 @@ pub struct BitsReductionChallenges<F> {
     pub inc_link: Option<F>,
     /// `c.Bridge`, drawn only when a BitZ bridge reads columns.
     pub bridge: Option<F>,
-    pub straddle: Option<BitsColumnClaim<F>>,
+    /// The mixed straddle support, with its value when the relation holds the
+    /// column values.
+    pub straddle: Option<BitsColumnClaim<F, Option<F>>>,
     /// The coefficients that `straddle` mixes the straddle columns with.
     pub straddle_coefficients: Vec<F>,
 }
