@@ -230,7 +230,7 @@ fn read_members_prepared_apart_keep_their_own_cycle_rounds() {
     let (mut inputs, mut transcript, mut vectors) = upstream_inputs(&checked, &reference);
     let (challenges, _) = read_verify::finish_read::<true, _>(
         &checked,
-        &mut inputs,
+        &mut inputs.batch,
         None,
         &mut transcript,
         &mut vectors,

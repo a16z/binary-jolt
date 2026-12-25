@@ -56,7 +56,7 @@ pub fn verify_read<S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
     let mut inputs = read::from_upstream(checked, transcript, vectors, slots, cycles)?;
     let (challenges, protection) = read::finish_read::<true, _>(
         checked,
-        &mut inputs,
+        &mut inputs.batch,
         slots.memory.clone(),
         transcript,
         vectors,

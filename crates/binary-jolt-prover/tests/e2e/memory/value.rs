@@ -172,7 +172,8 @@ fn router_slots(x: Vec<F128>) -> RouterSlotsBatchOutput {
                 compare: zero,
                 branch: zero,
             },
-        },
+        }
+        .into(),
         #[cfg(not(target_os = "zkvm"))]
         memory: None,
     }

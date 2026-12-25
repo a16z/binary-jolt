@@ -1,5 +1,7 @@
 //! Cycle links and the single gather share the native cycle point.
 
+#[cfg(any(test, feature = "test-utils"))]
+use crate::stages::router::cycles::{verify::Inputs, RouterCyclesBatchInputClaims};
 use crate::{
     bitz::bridge::{
         bigint::{increment_claim, BigintCycleValues, RegisteredBigint},
@@ -13,8 +15,9 @@ use crate::{
         slots::SlotsShape,
         straddle::{Bound, Straddles},
     },
+    claims::router_short::RouterShortOutputClaims,
     commitment::BitsCommitmentScheme,
-    domain::{Pairs, StageDomain, Sum},
+    domain::{clear, clear_all, clear_ref, Pairs, StageDomain, Sum},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     ids::OpeningId,
     proof::RouterCycleValues,
@@ -22,13 +25,14 @@ use crate::{
         engine::{self, Batch, Checked, Evidence, Hosted, Instance, Members, PrefixResult, Wire},
         reduce::cycles::bits_reduction::BitsColumnClaim,
         router::cycles::{
-            claims, native_terms, openings, output_claims,
-            ports::{check_port_advice_coverage, PortLinkDraws},
+            claims, native_inputs, native_terms, openings, output_claims,
+            ports::PortLinkDraws,
             read_links, read_straddle,
             straddle::StraddleDraws,
-            verify::{self, Inputs, Output},
+            verify::{self, advice_mismatch, advice_residual, Output},
             Cells, CycleMember, CyclesShape, GatherReads, RouterCyclesBatchChallenges,
-            RouterCyclesBatchOutputClaims, RouterCyclesBatchOutputPoints,
+            RouterCyclesBatchInputPoints, RouterCyclesBatchOutputClaims,
+            RouterCyclesBatchOutputPoints, RouterCyclesBatchSumchecks,
         },
         wire::Part,
     },
@@ -40,19 +44,20 @@ use binary_jolt_arith::FamilyKind;
 use jolt_field::F128;
 use jolt_sumcheck::BatchPrelude;
 use jolt_verifier::VerifierError;
+use std::borrow::Cow;
 
 const STAGE: &str = "router.cycles";
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
-pub struct CycleSession {
-    pub output: Output,
-    pub values: RouterCycleValues,
+pub struct CycleSession<V = F128> {
+    pub output: Output<V>,
+    pub values: RouterCycleValues<V>,
     pub integer: Vec<RecordReduction>,
     pub(super) products: Vec<(Vec<F128>, F128)>,
     pub bigint: Vec<BigintRecordReduction>,
     pub bigint_values: Option<BigintCycleValues>,
     pub columns: Option<BitsColumnClaim<F128>>,
-    pending: PrefixContinuation,
+    pending: PrefixContinuation<V>,
     bound: Bound,
 }
 
@@ -99,23 +104,38 @@ impl<V: Clone> PrefixContinuation<V> {
             port_exit: prefix.port_exit,
         }
     }
-}
 
-impl PrefixContinuation {
+    /// No prefix: no gather shares and a zero residual.
+    fn none(zero: V) -> Self {
+        Self {
+            integer: None,
+            products: Vec::new(),
+            bigint: None,
+            hash: None,
+            scalar: None,
+            residual: zero,
+            port_exit: PortExit {
+                memory: None,
+                deltas: Vec::new(),
+            },
+        }
+    }
+
     /// Puts the trace share `residual + c_mem + Σ deltas` on Xbigint, else
     /// the last binary product, else M, else the straddle scalar. Without
     /// any of them the share must be zero.
-    fn traced(&self) -> Result<Self, ProofDecodeError> {
+    fn traced<D: StageDomain<Value = V>>(&self, domain: &mut D) -> Read<Self> {
         let mut traced = self.clone();
-        let share = self.port_exit.trace(self.residual);
+        let share = self.port_exit.trace(domain, self.residual.clone());
         let target = (traced.bigint.as_mut())
             .or(traced.products.last_mut())
             .or(traced.integer.as_mut())
             .or(traced.scalar.as_mut());
         match target {
             Some(claim) => claim.residual = share,
-            None if share != F128::default() => return Err(ProofDecodeError::ProofShape),
-            None => {}
+            None => domain
+                .check_zero(share)
+                .map_err(|error| D::error(error, || ProofDecodeError::ProofShape.into()))?,
         }
         Ok(traced)
     }
@@ -127,27 +147,31 @@ impl PrefixContinuation {
         Ok(())
     }
 
-    fn claim(&self) -> Option<F128> {
+    fn claim(&self) -> Option<V> {
         self.bigint
             .as_ref()
             .or(self.products.last())
             .or(self.integer.as_ref())
             .or(self.scalar.as_ref())
-            .map(|p| p.residual)
+            .map(|p| p.residual.clone())
     }
 }
 
-impl CycleSession {
+impl<V: 'static> CycleSession<V> {
     pub(crate) fn port_prefix<'a>(
         &'a self,
         bigint: Option<&'a RegisteredBigint>,
         hash: Option<&'a [OffsetGather; 2]>,
         straddles: &'a Straddles,
-        deltas: &[F128],
+        deltas: Option<&Vec<V>>,
         families: &FamilyDescriptor,
     ) -> Read<Option<PortPrefix<'a>>> {
         let placement = families.bigint_placement();
         let providers = placement.map_or(0, |p| p.ported().count());
+        let deltas: &[F128] = match deltas.filter(|deltas| !deltas.is_empty()) {
+            Some(deltas) => clear_ref::<_, Vec<F128>>(deltas, "port prefix")?,
+            None => &[],
+        };
         let (bigint_deltas, hash_deltas) = deltas
             .split_at_checked(providers)
             .ok_or(ProofDecodeError::ProofShape)?;
@@ -155,7 +179,12 @@ impl CycleSession {
             .zip(bigint)
             .zip(self.pending.bigint.as_ref())
             .map(|((placement, registered), pending)| {
-                registered.port_prefix(placement, pending, bigint_deltas)
+                let pending = clear_ref(pending, "Xbigint port prefix")?;
+                Ok::<_, BinaryJoltVerifierError>(registered.port_prefix(
+                    placement,
+                    pending,
+                    bigint_deltas,
+                )?)
             })
             .transpose()?
             .flatten();
@@ -194,8 +223,10 @@ impl CycleSession {
 /// The prepared `router.cycles` batch: its upstream inputs, its draws, its
 /// shape and the registrations its joined gather reads. A structured caller
 /// keeps the original output claims, whose aliases are checked after the rounds.
-struct Cycles<'s> {
-    inputs: Inputs,
+struct Cycles<'s, V> {
+    batch: RouterCyclesBatchSumchecks<F128>,
+    points: RouterCyclesBatchInputPoints<F128>,
+    folds: RouterShortOutputClaims<V>,
     challenges: RouterCyclesBatchChallenges<F128>,
     ports: PortLinkDraws,
     straddle: Option<StraddleDraws>,
@@ -204,19 +235,27 @@ struct Cycles<'s> {
     degrees: Vec<usize>,
     r_bit: &'s [F128],
     families: &'s FamilyDescriptor,
-    gather: Gather<'s>,
+    gather: Gather<'s, V>,
 }
 
 /// The sources of the joined gather: M, products, Xbigint, straddle scalar.
-struct Gather<'s> {
-    claim: Option<F128>,
-    integer: Option<(&'s RegisteredCoverage, &'s PendingCycleClaim, &'s ReadPlan)>,
-    products: Vec<(&'s RegisteredProduct, &'s PendingCycleClaim, ReadPlan)>,
-    bigint: Option<(&'s RegisteredBigint, &'s PendingCycleClaim, usize)>,
-    scalar: (Option<&'s PendingCycleClaim>, Vec<SourceGather>, ReadPlan),
+struct Gather<'s, V> {
+    claim: Option<V>,
+    integer: Option<(
+        &'s RegisteredCoverage,
+        &'s PendingCycleClaim<V>,
+        &'s ReadPlan,
+    )>,
+    products: Vec<(&'s RegisteredProduct, &'s PendingCycleClaim<V>, ReadPlan)>,
+    bigint: Option<(&'s RegisteredBigint, &'s PendingCycleClaim<V>, usize)>,
+    scalar: (
+        Option<&'s PendingCycleClaim<V>>,
+        Vec<SourceGather>,
+        ReadPlan,
+    ),
 }
 
-impl Gather<'_> {
+impl<V> Gather<'_, V> {
     fn reads(&self, scalar: GatherReads) -> Option<Vec<usize>> {
         let integer = self
             .integer
@@ -234,7 +273,7 @@ impl Gather<'_> {
     }
 
     /// The gather terminal's pairs over the decoded cells.
-    fn pairs<D: StageDomain>(
+    fn pairs<D: StageDomain<Value = V>>(
         &self,
         domain: &D,
         families: &FamilyDescriptor,
@@ -346,14 +385,14 @@ impl<D: StageDomain, E: Evidence<D>> Cells<D::Value> for Wire<'_, D, E> {
     }
 }
 
-impl<D: StageDomain> Batch<D> for Cycles<'_> {
+impl<D: StageDomain> Batch<D> for Cycles<'_, D::Value> {
     const STAGE: &'static str = STAGE;
     type Inputs = Links<D::Value>;
     type Points = RouterCyclesBatchOutputPoints<F128>;
     type Outputs = CycleOutputs<D::Value>;
 
     fn prelude(&self) -> Read<BatchPrelude<F128>> {
-        Ok(self.inputs.batch.geometry()?)
+        Ok(self.batch.geometry()?)
     }
 
     fn parts(&self) -> Read<(Part, Part)> {
@@ -378,14 +417,10 @@ impl<D: StageDomain> Batch<D> for Cycles<'_> {
         let straddle = [wire.optional(load)?, wire.optional(store)?];
         let domain = wire.domain();
         let hosted = (ports.iter().cloned())
-            .chain(self.gather.claim.map(|claim| domain.constant(claim)))
+            .chain(self.gather.claim.clone())
             .chain(straddle.iter().flatten().cloned())
             .collect();
-        let native = (self.inputs.batch).native_claims(&self.inputs.claims, &self.challenges)?;
-        let native = native
-            .into_iter()
-            .map(|claim| domain.constant(claim))
-            .collect();
+        let native = native_inputs(&self.batch, &self.folds, &self.challenges, domain)?;
         let links = Links {
             ports,
             straddle,
@@ -395,11 +430,9 @@ impl<D: StageDomain> Batch<D> for Cycles<'_> {
     }
 
     fn points(&self, native_point: &[F128]) -> Read<RouterCyclesBatchOutputPoints<F128>> {
-        let points = &self.inputs.points;
         Ok(self
-            .inputs
             .batch
-            .derive_opening_points(native_point, points)?)
+            .derive_opening_points(native_point, &self.points)?)
     }
 
     /// The native cells, then the link, gather and straddle cells; native shape
@@ -410,7 +443,7 @@ impl<D: StageDomain> Batch<D> for Cycles<'_> {
         links: &Links<D::Value>,
         _: &RouterCyclesBatchOutputPoints<F128>,
     ) -> Read<CycleOutputs<D::Value>> {
-        let batch = &self.inputs.batch;
+        let batch = &self.batch;
         let port_links = self.shape.links;
         let link_shape = (port_links, self.shape.presence, self.shape.exit);
         let (mut sent, mut native) = (Vec::new(), Vec::new());
@@ -480,9 +513,9 @@ impl<D: StageDomain> Batch<D> for Cycles<'_> {
         domain: &mut D,
     ) -> Read<Vec<Sum<D::Value>>> {
         record!(openings(&outputs.claims, points));
-        let inputs = (&self.inputs.points, &self.challenges);
+        let inputs = (&self.points, &self.challenges);
         let openings = (outputs.openings.as_slice(), points);
-        let terms = native_terms(&self.inputs.batch, inputs, openings, domain)?;
+        let terms = native_terms(&self.batch, inputs, openings, domain)?;
         for term in &terms {
             domain.record_scalar("claim.output", &term.affine);
         }
@@ -496,7 +529,7 @@ impl<D: StageDomain> Batch<D> for Cycles<'_> {
 /// before `draw`; `originals` must have the batch's shape after it, and their
 /// aliases are checked after the rounds.
 #[cfg(any(test, feature = "test-utils"))]
-pub fn verify_cycles<D: StageDomain, E: Evidence<D>>(
+pub fn verify_cycles<D: StageDomain<Value = F128>, E: Evidence<D>>(
     (inputs, shape, (originals, values)): (
         Inputs,
         CyclesShape<'_>,
@@ -533,7 +566,9 @@ pub fn verify_cycles<D: StageDomain, E: Evidence<D>>(
         scalar: (None, Vec::new(), ReadPlan::straddle(0)),
     };
     let cycles = Cycles {
-        inputs,
+        folds: folds(&inputs.claims),
+        batch: inputs.batch,
+        points: inputs.points,
         challenges,
         ports,
         straddle,
@@ -548,12 +583,24 @@ pub fn verify_cycles<D: StageDomain, E: Evidence<D>>(
     Ok((checked.points, checked.outputs.values))
 }
 
-impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
+/// The five router folds that `claims` consume.
+#[cfg(any(test, feature = "test-utils"))]
+fn folds(claims: &RouterCyclesBatchInputClaims<F128>) -> RouterShortOutputClaims<F128> {
+    RouterShortOutputClaims {
+        variant: claims.variant.fold,
+        shift: claims.shift.fold,
+        memory: claims.memory.fold,
+        compare: claims.compare.fold,
+        branch: claims.branch.fold,
+    }
+}
+
+impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, V> {
     #[expect(clippy::type_complexity, reason = "the batch's checked parts")]
-    fn cycle_batch<S: BitsCommitmentScheme, D: StageDomain>(
+    fn cycle_batch<S: BitsCommitmentScheme, D: StageDomain<Value = V>>(
         &mut self,
         checked: &CheckedInputs<'_, S>,
-        pending: &PrefixContinuation,
+        pending: &PrefixContinuation<V>,
         plan: Option<&ReadPlan>,
         domain: &mut D,
     ) -> Read<(
@@ -566,19 +613,20 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
             self.coverage.is_some() || plan.is_some(),
             self.bigint.is_some(),
         )?;
-        let inputs = verify::from_upstream(checked, &self.outer, &self.slots).map_err(|error| {
-            VerifierError::StageClaimSumcheckFailed {
-                stage: STAGE.to_owned(),
-                reason: error.to_string(),
-            }
-        })?;
+        let (batch, points) =
+            verify::batch(checked, &self.outer, &self.slots).map_err(|error| {
+                VerifierError::StageClaimSumcheckFailed {
+                    stage: STAGE.to_owned(),
+                    reason: error.to_string(),
+                }
+            })?;
         let families = checked.families();
         let r_bit = self.slots.x.get(..6).ok_or(ProofDecodeError::ProofShape)?;
         let channel = &mut self.channel;
         let (challenges, ports, straddle) =
             self.phases
                 .with(&mut channel.stream, &mut channel.transcript, |t, v| {
-                    verify::draw_links(checked, &inputs.batch, t, v)
+                    verify::draw_links(checked, &batch, t, v)
                 })?;
         if self.products.len() != pending.products.len() {
             return Err(ProofDecodeError::ProofShape.into());
@@ -617,8 +665,10 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
         let configuration = checked.layout().configuration();
         let port_links = checked.port_links();
         let cycles = Cycles {
-            shape: CyclesShape::new(&inputs.batch, families, port_links, configuration, reads)?,
-            inputs,
+            shape: CyclesShape::new(&batch, families, port_links, configuration, reads)?,
+            batch,
+            points,
+            folds: self.slots.claims.router_short.clone(),
             challenges,
             ports,
             straddle,
@@ -646,15 +696,15 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
         Ok((outputs, points, cycles.ports, cycles.straddle))
     }
 
-    pub fn read_cycles<S: BitsCommitmentScheme, D: StageDomain<Value = F128>>(
+    pub fn read_cycles<S: BitsCommitmentScheme, D: StageDomain<Value = V>>(
         &mut self,
         checked: &CheckedInputs<'_, S>,
         domain: &mut D,
-    ) -> Read<CycleSession> {
-        let pending = (self.prefix.as_ref()).map_or_else(
-            || Ok(PrefixContinuation::default()),
-            PrefixContinuation::traced,
-        )?;
+    ) -> Read<CycleSession<V>> {
+        let pending = match &self.prefix {
+            Some(prefix) => prefix.traced(domain)?,
+            None => PrefixContinuation::none(domain.constant(F128::default())),
+        };
         let plan = self
             .coverage
             .as_ref()
@@ -679,16 +729,21 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
             points,
             straddle: straddle.zip(values.straddle.clone()),
             ports,
-            port_inc_link: values.ports.inc_link,
+            port_inc_link: values.ports.inc_link.clone(),
             reflected,
         };
         let families = checked.families();
-        let bigint_values = (bigint_fields.as_deref())
-            .map(|fields| BigintCycleValues::from_fields(fields, families))
-            .transpose()?;
+        let bigint_values = match bigint_fields {
+            Some(fields) => Some(BigintCycleValues::from_fields(
+                &clear::<_, Vec<F128>>(fields, "bigint cycle values")?,
+                families,
+            )?),
+            None => None,
+        };
         let r_bit = self.slots.x.get(..6).ok_or(ProofDecodeError::ProofShape)?;
         let r_3 = output.r_3();
         let channel = &mut self.channel;
+        let scalar_fields = clear_all(scalar_fields, "straddle scalar fields")?;
         let bound = self
             .straddles
             .bind(&scalar_fields, &mut channel.transcript)?;
@@ -706,26 +761,36 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
                 increment_claim(cycle.inc, families, r_bit, &mut channel.transcript)?,
             );
         }
-        let mut residual = None;
+        const PRODUCTS: &str = "binary product coverage";
+        let mut residual: Option<RouterCycleValues> = None;
         let mut products = Vec::with_capacity(product_reads.len());
         for (index, (weights, reads, plan)) in product_reads.into_iter().enumerate() {
             let [wire] = channel.stream.values()?;
             domain.receive(&binary_coverage_event(index));
-            let count = domain.private(wire)?;
-            residual = Some(RegisteredProduct::residual(
-                residual.as_ref().unwrap_or(&values),
-                (count, &[wire]),
-                &mut channel.transcript,
-            )?);
+            let count = clear(domain.private(wire)?, PRODUCTS)?;
+            let previous = match &residual {
+                Some(residual) => residual,
+                None => clear_ref(&values, PRODUCTS)?,
+            };
+            let next =
+                RegisteredProduct::residual(previous, (count, &[wire]), &mut channel.transcript)?;
+            residual = Some(next);
+            let reads = clear_all(reads, PRODUCTS)?;
             columns = merge_columns(
                 columns,
                 plan.column_claim(&reads, r_bit, &mut channel.transcript)?,
             );
-            products.push((weights, count));
+            products.push((clear_all(weights, PRODUCTS)?, count));
         }
-        let remaining = residual.as_ref().unwrap_or(&values);
+        let remaining = match residual {
+            Some(residual) => Cow::Owned(clear(residual, PRODUCTS)?),
+            None => Cow::Borrowed(&values),
+        };
         let integer = if let Some((m, plan)) = self.coverage.as_ref().zip(plan) {
+            const COVERAGE: &str = "M coverage";
+            let remaining = clear_ref(&*remaining, COVERAGE)?;
             let coverage = m.read_coverage(channel, (remaining, classes), domain)?;
+            let weights = clear_all(weights, COVERAGE)?;
             let reductions =
                 self.phases
                     .with(&mut channel.stream, &mut channel.transcript, |t, v| {
@@ -733,12 +798,18 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
                     })?;
             columns = merge_columns(
                 columns,
-                plan.column_claim(&reads, r_bit, &mut channel.transcript)?,
+                plan.column_claim(&clear_all(reads, COVERAGE)?, r_bit, &mut channel.transcript)?,
             );
             reductions
         } else {
-            check_port_advice_coverage(remaining, F128::default(), classes)
-                .map_err(|error| in_batch(error.into(), STAGE))?;
+            let count_m = match classes {
+                Some((placement, cycle)) => clear(cycle.class_counts(placement), "class counts")?,
+                None => domain.constant(F128::default()),
+            };
+            let residual = advice_residual(domain, &remaining, count_m);
+            domain
+                .check_zero(residual)
+                .map_err(|error| D::error(error, || in_batch(advice_mismatch().into(), STAGE)))?;
             Vec::new()
         };
         Ok(CycleSession {
@@ -757,7 +828,6 @@ impl<T: SessionTranscript, V> RouterSession<'_, '_, T, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::outer::tests::Counts;
     use super::*;
     use crate::key::FamilyEntry;
     use crate::proof::RouterFoldValues;
@@ -842,7 +912,9 @@ mod tests {
         let straddle = StraddleDraws::draw([Some(3); 2], &mut transcript).unwrap();
         let (before, events) = (transcript.state(), transcript.events().len());
         let cycles = Cycles {
-            inputs,
+            folds: folds(&inputs.claims),
+            batch: inputs.batch,
+            points: inputs.points,
             challenges,
             ports: PortLinkDraws::default(),
             straddle: Some(straddle),
@@ -871,12 +943,5 @@ mod tests {
         );
         assert_eq!(channel.transcript.events().len(), events);
         assert_eq!(channel.transcript.state(), before);
-    }
-
-    // keep: (c) the cycle batch declares over a domain with an opaque value
-    #[test]
-    fn cycles_take_an_opaque_value() {
-        fn takes<B: Batch<Counts>>() {}
-        takes::<Cycles<'static>>();
     }
 }

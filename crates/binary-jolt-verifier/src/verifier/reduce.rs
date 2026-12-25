@@ -14,21 +14,16 @@ use crate::stages::{
 };
 use crate::statement::CheckedInputs;
 use crate::transcript::SessionTranscript;
-use jolt_field::F128;
 use jolt_verifier::VerifierError;
 
-pub(super) fn verify_stream<
-    S: BitsCommitmentScheme,
-    T: SessionTranscript,
-    D: StageDomain<Value = F128>,
->(
+pub(super) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
-    router: &mut RouterSession<'_, '_, T, S::VerifierState>,
-    cycles: CycleSession,
-    memory: &mut Memory,
+    router: &mut RouterSession<'_, '_, T, S::VerifierState, D::Value>,
+    cycles: CycleSession<D::Value>,
+    memory: &mut Memory<D::Value>,
     integer_claims: Option<Vec<TensorClaim>>,
     domain: &mut D,
-) -> Result<Reduced<F128>, BinaryJoltVerifierError> {
+) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
     let binary = memory.binary.take();
     let mut ports = memory.ports.take();
     let mut ports_ran = false;

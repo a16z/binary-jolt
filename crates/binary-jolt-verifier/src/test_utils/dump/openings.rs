@@ -56,7 +56,7 @@ impl Recorder {
         }
     }
 
-    pub(crate) fn read_points(&mut self, output: &ReadOutput, address: &[F128]) {
+    pub(crate) fn read_points(&mut self, output: &ReadOutput<impl Sized>, address: &[F128]) {
         self.fields("a_ram", address);
         for (name, point) in [
             ("a_reg", output.a_reg(Configuration::RV64I)),

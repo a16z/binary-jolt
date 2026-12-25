@@ -13,9 +13,9 @@ use super::members::{
     member_point, member_target, reads_pushed, validate_values, FamilyBound,
 };
 use crate::bitz::bridge::ports::PortView;
-use crate::domain::{StageDomain, Sum};
+use crate::domain::{clear, StageDomain, Sum};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
-use crate::stages::memory::bytecode::verify::Sender;
+use crate::stages::memory::bytecode::verify::{clear_terminal, Sender};
 use crate::stages::link::record::RecordRelation;
 use crate::stages::memory::read::ports::RamPortFields;
 #[cfg(any(test, feature = "test-utils"))]
@@ -525,31 +525,35 @@ pub(super) fn held<'a>(
     Ok(held)
 }
 
-impl<D: StageDomain<Value = F128>> Sender<D> for Held<'_> {
+impl<D: StageDomain> Sender<D> for Held<'_> {
     fn width(&self) -> usize {
         self.width
     }
     fn degrees(&self) -> Vec<&[usize]> {
         self.checks.iter().map(|check| check.degrees).collect()
     }
-    fn input(&self, member: usize, _: &mut D) -> Result<F128, BinaryJoltVerifierError> {
+    fn input(&self, member: usize, _: &mut D) -> Result<D::Value, BinaryJoltVerifierError> {
         let check = self.checks.get(member).ok_or(ProofDecodeError::ProofShape)?;
-        Ok(check.target)
+        clear(check.target, PORTS)
     }
     fn terminal(
         &self,
         member: usize,
-        span: &[F128],
+        span: &[D::Value],
         point: &[F128],
         _: &mut D,
-    ) -> Result<Sum<F128>, BinaryJoltVerifierError> {
+    ) -> Result<Sum<D::Value>, BinaryJoltVerifierError> {
         let check = self.checks.get(member).ok_or(ProofDecodeError::ProofShape)?;
-        if self.sent.get_or_init(|| span.to_vec()) != span {
-            return Err(ProofDecodeError::ProofShape.into());
-        }
-        Ok(Sum::new(check.expected_final_claim(point)?))
+        clear_terminal(span, PORTS, |span| {
+            if *self.sent.get_or_init(|| span.clone()) != span {
+                return Err(ProofDecodeError::ProofShape.into());
+            }
+            Ok(check.expected_final_claim(point)?)
+        })
     }
 }
+
+const PORTS: &str = "port reductions";
 
 /// Sent fields that a structured proof holds from the start.
 pub(super) fn cells(fields: &[Vec<F128>]) -> Vec<OnceCell<Vec<F128>>> {

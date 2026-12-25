@@ -12,13 +12,13 @@ use crate::stages::{
 };
 use jolt_field::F128;
 
-pub(super) struct Memory {
-    pub(super) read: memory_read::Output,
-    pub(super) image: Option<memory_image::Output>,
-    pub(super) value: memory_value::Output,
-    pub(super) bytecode: memory_bytecode::Output,
+pub(super) struct Memory<V = F128> {
+    pub(super) read: memory_read::Output<V>,
+    pub(super) image: Option<memory_image::Output<V>>,
+    pub(super) value: memory_value::Output<V>,
+    pub(super) bytecode: memory_bytecode::Output<V>,
     pub(super) requests: Requests,
     pub(super) binary: Option<Vec<TensorClaim>>,
     pub(super) ports: Option<Vec<PortEndpoint>>,
-    pub(super) advice_eval: Option<(F128, ColumnsClaim)>,
+    pub(super) advice_eval: Option<(V, ColumnsClaim<V>)>,
 }

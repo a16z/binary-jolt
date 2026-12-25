@@ -497,6 +497,9 @@ from source. Recompute the ZK geometry separately under S5. `N × w` means
 | Tail rounds | Send 11 × 2 | Same |
 | Final folds, then their cycle aliases | Send 5 × 1, then Skip 5 × 1 | Same |
 
+The table counts fields, not events: the five slot folds are one event of
+width five, as the clear plans have them.
+
 In the offset replay only, evaluate the slot expression on test-decoded
 outer values as in
 `crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic::input_expression`.

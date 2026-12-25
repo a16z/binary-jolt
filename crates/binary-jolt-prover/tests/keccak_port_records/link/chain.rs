@@ -292,7 +292,8 @@ impl Host {
             &memory_value_output,
             None,
         )?;
-        let draws = bytecode_verify::draw_host_challenges(&checked, &inputs, &mut transcript)?;
+        let draws =
+            bytecode_verify::draw_host_challenges(&checked, &inputs.batch, &mut transcript)?;
         let link = std::slice::from_ref(link);
         let early = chain.prepare_host(link, r_bit, r_3, &mut transcript, &mut vectors)?;
         let values = &hosted.bytecode.values;

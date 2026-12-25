@@ -33,9 +33,9 @@ impl LateLink {
 /// port link draws and sent values, `r_3`, and the Keccak early proof's
 /// bound address share when a Keccak family is occupied.
 #[derive(Clone, Copy, Debug)]
-pub struct LateInputs<'a> {
+pub struct LateInputs<'a, V = F128> {
     pub draws: &'a PortLinkDraws,
-    pub values: &'a PortLinkValues,
+    pub values: &'a PortLinkValues<V>,
     pub r_3: &'a [F128],
     pub keccak_addresses: &'a [F128],
 }

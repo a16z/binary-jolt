@@ -139,7 +139,7 @@ pub const CYCLE_DEGREE: usize = 2;
 /// that the member's endpoint is the native `r_3` its sources were read at.
 pub(crate) fn cycle_pairs<D: StageDomain>(
     domain: &D,
-    (pending, gathers): (&PendingCycleClaim, &[SourceGather]),
+    (pending, gathers): (&PendingCycleClaim<impl Sized>, &[SourceGather]),
     values: &RouterCycleValues<D::Value>,
     (weights, reads, plan): (&[D::Value], &[D::Value], &ReadPlan),
     high: Option<&[D::Value; 3]>,

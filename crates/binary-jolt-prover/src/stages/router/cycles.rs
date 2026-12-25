@@ -495,7 +495,7 @@ impl PreparedRouterCycles {
             .transpose()?;
         values.straddle = straddle.as_ref().map(|(_, values)| values.clone());
         let output = Output {
-            claims,
+            claims: claims.into(),
             points,
             straddle,
             ports: port_draws,

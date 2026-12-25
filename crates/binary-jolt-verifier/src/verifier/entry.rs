@@ -337,6 +337,24 @@ pub fn replay_bytes_in<
 }
 
 #[cfg(any(test, feature = "test-utils"))]
+/// [`replay_bytes`] over any `domain`, through the last draw before the openings.
+pub fn replay_stages_in<T: SessionTranscript, S: BitsCommitmentScheme, D: StageDomain>(
+    request: VerifyRequest<S, Bytes<'_, S>, Single>,
+    domain: &mut D,
+) -> Result<T, BinaryJoltVerifierError> {
+    let source = request.source;
+    let (header, checked) = admit_request(
+        source.bytes,
+        source.preprocessing,
+        source.statement,
+        request.role.0,
+        None,
+        StreamAdmission::Single(source.admission),
+    )?;
+    super::verify_stages_in::<S, T, D>(&checked, &header, domain)
+}
+
+#[cfg(any(test, feature = "test-utils"))]
 /// Replays chunk verification with the same registration and shared advice
 /// checks, with `domain` reading the sent elements of the stages that take one.
 pub fn replay_chunk_bytes<

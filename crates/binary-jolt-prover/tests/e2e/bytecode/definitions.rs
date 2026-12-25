@@ -158,7 +158,8 @@ fn bytecode_batches_match_definitions_and_terminal_opening() {
     let state = retained(&commitment, &mut stage_transcript);
     let bytecode_rounds = address.recorded.proof.clone();
     let inputs6a = verify6a::from_points(&checked, f.points.clone(), f.inputs.clone()).unwrap();
-    let draws = verify6a::draw_host_challenges(&checked, &inputs6a, &mut stage_transcript).unwrap();
+    let draws =
+        verify6a::draw_host_challenges(&checked, &inputs6a.batch, &mut stage_transcript).unwrap();
     let claims = &address.output_claims.bytecode_read_address;
     let fields = [vec![claims.address_claim], claims.columns.clone()].concat();
     let mut evidence = Decoded::hosted(
@@ -179,7 +180,7 @@ fn bytecode_batches_match_definitions_and_terminal_opening() {
         (&mut evidence, &mut ClearDomain),
     )
     .unwrap();
-    assert_eq!(previous.bytecode_folds, h_values);
+    assert_eq!(previous.bytecode_folds.values(&ClearDomain), h_values);
     let (_, final_points) = proved
         .verify_terminal(
             &ReductionShape::default(),
