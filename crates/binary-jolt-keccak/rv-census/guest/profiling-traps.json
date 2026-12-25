@@ -287,11 +287,6 @@
       "count": 1
     },
     {
-      "function": "binary_jolt_verifier::stages::memory::bytecode::verify::finish::<binary_jolt_verifier::whir::verify::WhirBits, jolt_transcript::claim_domain::ClearDomain>",
-      "word": "0xc0001073",
-      "count": 1
-    },
-    {
       "function": "binary_jolt_verifier::stages::memory::read::verify::verify_stream::<binary_jolt_verifier::whir::verify::WhirBits, &[u64], spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>",
       "word": "0xc0001073",
       "count": 1
@@ -307,7 +302,7 @@
       "count": 1
     },
     {
-      "function": "binary_jolt_verifier::stages::reduce::ports::batch::pipeline::prepare_ports_stream::<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, (binary_jolt_verifier::stages::memory::bytecode::verify::Output, alloc::vec::Vec<binary_jolt_verifier::stages::engine::Endpoint<jolt_algebra::binary::f128::F128>>, alloc::vec::Vec<alloc::vec::Vec<jolt_algebra::binary::f128::F128>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>, core::option::Option<alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>), binary_jolt_verifier::verifier::memory::stream::verify<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#16}>",
+      "function": "binary_jolt_verifier::stages::reduce::ports::batch::pipeline::prepare_ports_stream::<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_algebra::binary::f128::F128, (binary_jolt_verifier::stages::memory::bytecode::verify::Output, alloc::vec::Vec<binary_jolt_verifier::stages::engine::Endpoint<jolt_algebra::binary::f128::F128>>, alloc::vec::Vec<alloc::vec::Vec<jolt_algebra::binary::f128::F128>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>, core::option::Option<alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>, alloc::vec::Vec<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>), binary_jolt_verifier::verifier::memory::stream::verify<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#17}>",
       "word": "0xc0001073",
       "count": 1
     },
@@ -323,6 +318,11 @@
     },
     {
       "function": "binary_jolt_verifier::verifier::commitments::stream::register_integer::<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>>",
+      "word": "0xc0001073",
+      "count": 1
+    },
+    {
+      "function": "binary_jolt_verifier::verifier::memory::stream::verify::<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#17}",
       "word": "0xc0001073",
       "count": 1
     },
@@ -372,7 +372,7 @@
       "count": 1
     },
     {
-      "function": "core::slice::sort::stable::quicksort::quicksort::<(usize, binary_jolt_verifier::bitz::bridge::ports::PortWeights), <[(usize, binary_jolt_verifier::bitz::bridge::ports::PortWeights)]>::sort_by<<alloc::collections::btree::map::BTreeMap<usize, binary_jolt_verifier::bitz::bridge::ports::PortWeights> as core::iter::traits::collect::FromIterator<(usize, binary_jolt_verifier::bitz::bridge::ports::PortWeights)>>::from_iter<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<binary_jolt_verifier::bitz::bridge::ports::PortProvider, (binary_jolt_verifier::bitz::bridge::ports::PortWeights, usize)>, <binary_jolt_verifier::bitz::bridge::ports::PortPrefix>::new<core::iter::adapters::map::Map<core::slice::iter::Iter<binary_jolt_verifier::statement::keccak::KeccakPortFamily>, <binary_jolt_verifier::verifier::lanes::CycleSession>::port_prefix::{closure#2}::{closure#0}>, core::iter::adapters::zip::Zip<core::slice::iter::Iter<binary_jolt_verifier::bitz::bridge::ports::OffsetGather>, core::iter::adapters::copied::Copied<core::slice::iter::Iter<jolt_algebra::binary::f128::F128>>>>::{closure#4}>>::{closure#0}>::{closure#0}>",
+      "function": "core::slice::sort::stable::quicksort::quicksort::<(usize, binary_jolt_verifier::bitz::bridge::ports::PortWeights), <[(usize, binary_jolt_verifier::bitz::bridge::ports::PortWeights)]>::sort_by<<alloc::collections::btree::map::BTreeMap<usize, binary_jolt_verifier::bitz::bridge::ports::PortWeights> as core::iter::traits::collect::FromIterator<(usize, binary_jolt_verifier::bitz::bridge::ports::PortWeights)>>::from_iter<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<binary_jolt_verifier::bitz::bridge::ports::PortProvider, (binary_jolt_verifier::bitz::bridge::ports::PortWeights, usize)>, <binary_jolt_verifier::bitz::bridge::ports::PortPrefix>::new<core::iter::adapters::map::Map<core::slice::iter::Iter<binary_jolt_verifier::statement::keccak::KeccakPortFamily>, <binary_jolt_verifier::verifier::lanes::CycleSession>::port_prefix::{closure#3}::{closure#0}>, core::iter::adapters::zip::Zip<core::slice::iter::Iter<binary_jolt_verifier::bitz::bridge::ports::OffsetGather>, core::iter::adapters::copied::Copied<core::slice::iter::Iter<jolt_algebra::binary::f128::F128>>>>::{closure#4}>>::{closure#0}>::{closure#0}>",
       "word": "0xc0001073",
       "count": 1
     },
