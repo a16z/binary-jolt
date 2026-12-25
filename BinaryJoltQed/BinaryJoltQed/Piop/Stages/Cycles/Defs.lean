@@ -123,8 +123,8 @@ def mirrorIndex {widths : Layout.ChunkWidths} (M : MirrorSet widths) :
     Fin M.chunks.card → Fin (Layout.constraintChunks widths).length :=
   M.chunks.orderEmbOfFin rfl
 
-/-- The RV64I record of `reduce.cycles`: the eight input claims, the points `x_s`, `r₃`, `r₄`,
-`r₅`, `a_ram`, `a_bc` and the five bytecode folds (the verifier's `Reduce.Cycles.In`).
+/-- The RV64I record of `reduce.cycles`: the input claims, the points `x_s`, `r₃`, `r₄`,
+`r₅`, `a_ram`, `a_bc` and the bytecode folds (the verifier's `Reduce.Cycles.In`).
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in` -/
 abbrev StageInput (admitted : Admitted) := Verifier.Stages.Reduce.Cycles.In admitted
 
@@ -227,7 +227,7 @@ def familyDeferred (view : TableView admitted O) (shape : BatchShape admitted) :
 bridge, straddle, in that order) and the tensor claims of the family member.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream` -/
 structure ConfiguredInput (view : TableView admitted O) (shape : BatchShape admitted) where
-  /-- The RV64I record: the eight claims, the points and the folds. -/
+  /-- The RV64I record: the claims, the points and the folds. -/
   base : StageInput admitted
   /-- The added column claims. -/
   added : Fin shape.addedCount → AddedColumnClaim view.traceColumns

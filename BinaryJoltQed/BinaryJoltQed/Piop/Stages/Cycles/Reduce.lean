@@ -12,7 +12,7 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
 194-296, and the family claims in `draw_family`, lines 301-329):
 
 * from `memory.bytecode`, the bytecode address claim `z_bc` (`bytecodeAddressSum`) at the
-  address point `a_bc` and the cycle points `r₃, r₄, r₅`, with the five folds `h₀, …, h₄`;
+  address point `a_bc` and the cycle points `r₃, r₄, r₅`, with the folds `h₀, …, h₄`;
 * from `memory.read`, the RAM address claim `ramRa_read = RamRa(a_ram, r₄)`;
 * from `memory.value`, the RAM address claim `ramRa_val = RamRa(a_ram, r₅)` and the increment
   claim `Inc(x_{s,0:6}, r₅)`;
@@ -77,14 +77,14 @@ protocol
 * `eq(u, q) = ∏_p (1 + u_p + q_p)`, and
   `next(r, j) = ∑_i (∏_{l<i} r_l (1 + j_l)) (1 + r_i) j_i ∏_{l>i} (1 + r_l + j_l)` is the
   successor weight (`Protocol.next`), which on cycles is `1` when `j = r + 1` and `0` otherwise,
-  with no wraparound. The five cycle weights of the bytecode read are `E₀ = eq(r₃, ·)`,
+  with no wraparound. The cycle weights of the bytecode read are `E₀ = eq(r₃, ·)`,
   `E₁ = eq(r₄, ·)`, `E₂ = eq(r₅, ·)`, `E₃ = eq(0, ·)` and `E₄ = next(r₃, ·)`.
 * `shape` fixes the *mirror set* of chunks, the bytecode, RAM and `Pos` chunks wider than one
   bit (Rust's `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks`, lines
   698-706; its RAM part is `readRamChunks`), the number of added column claims and, when a family
   record is live, the number of tensor claims.
 * The input `x` holds the slot point `x_s`, the cycle points `r₃, r₄, r₅`, the address points
-  `a_ram`, `a_bc`, the five bytecode folds `h₀, …, h₄`, and the claimed values; `u_c` is the
+  `a_ram`, `a_bc`, the bytecode folds `h₀, …, h₄`, and the claimed values; `u_c` is the
   digit point of chunk `c` (`digitPoint`).
 * `Chunk_c(u, j)` is the digit vector of chunk `c` at cycle `j` read at the digit point `u`
   (`chunkValueAt`), and `Flip_c(u, ·) = Chunk_c(1 + u, ·)` is the same chunk read at the
@@ -100,9 +100,9 @@ protocol
   degree `m_bc + 1`;
 * RAM address: `γ₀ ramRa_read + γ₁ ramRa_val`, term
   `(γ₀ eq(r₄, r₆) + γ₁ eq(r₅, r₆)) ∏_c Chunk_c(u_c, C)` over the RAM chunks, degree `m_ram + 1`;
-* bits reduction: the `δ`-combination of the five router and increment claims with two
-  digit-zero corrections, plus `∑_i κ_i v_i` over the added column claims; its term is linear in
-  `C`, degree 2;
+* bits reduction: the `δ`-combination of the router and increment claims with the digit-zero
+  corrections of `Pos₀` and `Pos₁`, plus `∑_i κ_i v_i` over the added column claims; its term is
+  linear in `C`, degree 2;
 * chunk mirror: `∑_k μ_k ∏_p u_{c_k,p} (1 + u_{c_k,p})`, term
   `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)`, degree 3;
 * family, present only when a family record is live: `∑_i γ_{F,i} t_i` over the tensor claims,
@@ -132,7 +132,8 @@ input claim passes through unchanged otherwise.
 ## Main statements
 
 * `cycleDegree_eq`: `D` is the degree of the verifier's model.
-* `CycleBatchMember.sum_univ`: a sum over the members is its four or five terms.
+* `CycleBatchMember.sum_univ`: a sum over the members is the sum of the native
+  terms and, when a family record is live, the family term.
 * `cycleReductionStage_pre`, `cycleReductionStage_post`: the stage's input and output claims.
 * `cycleReductionStage_errBound`: the stage's error.
 * `cycleReduction_eq_script`: the block is the script of the stage, by `rfl`.
@@ -218,7 +219,7 @@ structure CycleCoefficients (shape : BatchShape admitted) where
   δ : Fin 5 → F128
   /-- `κ`, for the added column claims: IncLink, the bridge claim and the straddle claims. -/
   κ : Fin shape.addedCount → F128
-  /-- `γ`, for the two RAM address claims. -/
+  /-- `γ`, for the RAM address claims at `r₄` and `r₅`. -/
   γ : Fin 2 → F128
   /-- `μ`, for the chunks of the mirror set. -/
   μ : Fin shape.mirror.chunks.card → F128
@@ -246,7 +247,7 @@ instance : SampleableType (CycleCoefficients shape) :=
 
 variable {view shape} in
 /-- **The cycle weight of the bytecode read**, `W_bc(j) = h₀ eq(r₃, j) + h₁ eq(r₄, j) +
-h₂ eq(r₅, j) + h₃ eq(0, j) + h₄ next(r₃, j)`: the five cycle weights `E_ℓ` with the folds `h_ℓ`.
+h₂ eq(r₅, j) + h₃ eq(0, j) + h₄ next(r₃, j)`: the cycle weights `E_ℓ` with the folds `h_ℓ`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/bytecode_read_cycle.rs::BytecodeReadCycle` -/
 def bytecodeWeight (x : ConfiguredInput view shape) (j : Fin (2 ^ admitted.logT)) : F128 :=
   x.base.folds[0] * Protocol.eq (pointOf x.base.r₃) (Protocol.bits j) +
@@ -288,7 +289,7 @@ them (lines 701-703). -/
 inductive CycleBatchMember (live : Bool)
   /-- The bytecode read-cycle member, for the bytecode address claim. -/
   | bytecodeRead
-  /-- The RAM address-product member, for the two RAM address claims. -/
+  /-- The RAM address-product member, for the RAM address claims at `r₄` and `r₅`. -/
   | ramAddress
   /-- The bits-reduction member, for the column claims. -/
   | bitsReduction
@@ -300,14 +301,16 @@ inductive CycleBatchMember (live : Bool)
 
 namespace CycleBatchMember
 
-/-- The members form a finite type: four, and the family when it is live. -/
+/-- The members form a finite type: the native members, and the family when it
+is live. -/
 instance (live : Bool) : Fintype (CycleBatchMember live) where
   elems := if h : live = true then
       {bytecodeRead, ramAddress, bitsReduction, chunkMirror, family h}
     else {bytecodeRead, ramAddress, bitsReduction, chunkMirror}
   complete m := by cases m <;> split <;> simp_all
 
-/-- A sum over the members is the sum of its four or five terms. -/
+/-- A sum over the members is the sum of the native terms and, when a family record is live, the
+family term. -/
 theorem sum_univ {live : Bool} (f : CycleBatchMember live → F128) :
     ∑ m, f m = f bytecodeRead + f ramAddress + f bitsReduction + f chunkMirror +
       if h : live = true then f (family h) else 0 := by
@@ -358,13 +361,13 @@ def claim (x : ConfiguredInput view shape) (θ : CycleCoefficients shape) :
   h₄ next(r₃, r₆)) ∏_c Chunk_c(u_c, C)` over the bytecode chunks;
 * RAM address: `(γ₀ eq(r₄, r₆) + γ₁ eq(r₅, r₆)) ∏_c Chunk_c(u_c, C)` over the RAM chunks;
 * bits reduction: `∑_y (A_y eq(r₃, r₆) + B_y eq(r₅, r₆)) C_y + ∑_i κ_i ∑_y w_{i,y} eq(r₃, r₆) C_y`,
-  where `A_y`, `B_y` are the `δ`-combined weights of column `y` in the five column claims
+  where `A_y`, `B_y` are the `δ`-combined weights of column `y` in the column claims
   (`bitsColumnWeight` with the arguments `(1, 0)` for the reads at `r₃` and `(0, 1)` for the read
   at `r₅`), and `w_{i,y}` its weight in the added claim `v_i`;
 * chunk mirror: `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)`;
 * family: `∑_i γ_{F,i} ∑_y ω̂_i(r₆, y) C_y` over the trace columns, where
   `ω̂_i(r₆, y) = ∑_j eq(r₆, j) ω_i(j, y)` (`familyTerm`); a deferred family's term is not read.
-The four native terms are
+The native terms are
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Prepared::native_terminal`
 (lines 587-651), the family's
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::FamilyHost::terminal`

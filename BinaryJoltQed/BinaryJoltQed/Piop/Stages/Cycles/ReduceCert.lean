@@ -14,8 +14,8 @@ input claims.
 identities of `Cycles/Tables.lean` express through the tables of the input claims
 (`cubeSum_bytecode`, `cubeSum_ram`, `cubeSum_bits`, `cubeSum_mirror`, `cubeSum_family`): the
 bytecode read to the bytecode address sum, since `BcRa` is the product of the bytecode chunk
-reads; the RAM address member to the `γ`-combination of the two `RamRa` reads; the bits
-reduction to the `δ`-combination of the five column tables with the digit-zero corrections, plus
+reads; the RAM address member to the `γ`-combination of the `RamRa` reads at `r₄` and `r₅`; the bits
+reduction to the `δ`-combination of the column tables with the digit-zero corrections, plus
 the `κ`-combination of the added claims' true values; the mirror member to the `μ`-combination of
 the mirror sums; the family to the `γ_F`-combination of the tensor sums. So true input claims give
 the claims after the draw at every `θ`. Each member's claim minus its sum is affine in `θ`, and a
@@ -101,7 +101,7 @@ theorem cubeSum_ram :
     ram_chunks_prod x.base (tableBits view d), ← sum_eq_mleAt, ramWeight]
   simp only [mleAt, add_mul, Finset.sum_add_distrib, Finset.mul_sum, mul_assoc]
 
-/-- The bits combination of one cycle row, at the two cycle weights. -/
+/-- The bits combination of one cycle row, at the cycle weights `eq(r₃, j)` and `eq(r₅, j)`. -/
 private theorem bits_row (j : Fin (2 ^ admitted.logT)) :
     Protocol.eq (pointOf x.base.r₃) (bits j) *
         columnTable view d (fun y => bitsColumnWeight x.base θ.δ 1 0 y) j +
@@ -131,7 +131,7 @@ private theorem bits_row (j : Fin (2 ^ admitted.logT)) :
   unfold tableBits
   ring
 
-/-- **The bits reduction sums to the `δ`-combination of the five column tables**, the position
+/-- **The bits reduction sums to the `δ`-combination of the column tables**, the position
 tables with their digit-zero corrections, plus the `κ`-combination of the added claims' sums. -/
 theorem cubeSum_bits :
     Hosted.cubeSum ((bitsReduction : CycleBatchMember live).summand view x θ d) =
@@ -143,7 +143,8 @@ theorem cubeSum_bits :
         θ.δ 2 * tableAt (EvalContext.slice (pointOf x.base.x) 9 3) (pointOf x.base.r₃)
           (Tables.posTable (tableBits view d) 1) +
         θ.δ 2 * Protocol.eq (EvalContext.slice (pointOf x.base.x) 9 3) (fun _ => 0) +
-        θ.δ 3 * ∑ j, Protocol.eq (pointOf x.base.r₃) (bits j) * Tables.sbTable (tableBits view d) j +
+        θ.δ 3 * ∑ j, Protocol.eq (pointOf x.base.r₃) (bits j) *
+          Tables.sbTable (tableBits view d) j +
         θ.δ 4 * tableAt (EvalContext.slice (pointOf x.base.x) 0 6) (pointOf x.base.r₅)
           (Tables.incTable (tableBits view d)) +
         ∑ i, θ.κ i * ∑ j, Protocol.eq (pointOf x.base.r₃) (bits j) *

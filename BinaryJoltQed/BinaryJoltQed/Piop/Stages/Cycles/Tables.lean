@@ -16,15 +16,17 @@ the two readings, one cycle row at a time:
 * the product of the chunk reads of the bytecode chunks at their digit points is `BcRa` read at
   `a_bc`, and likewise for the RAM chunks and `RamRa` at `a_ram` (`bytecode_chunks_prod`,
   `ram_chunks_prod`): an address is the concatenation of its chunk digits;
-* the column combination of the bits reduction on one row is the `δ`-combination of the five
+* the column combination of the bits reduction on one row is the `δ`-combination of the
   column tables `VariantBits`, `Pos₀`, `Pos₁`, `ShouldBranch` and `Inc` on that row, with the
-  digit-zero corrections of the two position tables (`columnWeight_row`).
+  digit-zero corrections of the position tables (`columnWeight_row`).
 
 ## Main statements
 
-* `mleAt_next`, `mleAt_chunkValueAt`, `mleAt_flippedChunkValueAt`: reads at a cycle point.
+* `mleAt_next`, `mleAt_chunkValueAt`, `mleAt_flippedChunkValueAt`, `mleAt_columns`: reads at a
+  cycle point.
+* `point_array`: a point vector is the array of its coordinates.
 * `bytecode_chunks_prod`, `ram_chunks_prod`: the address tables as chunk products.
-* `columnWeight_row`, `sum_eq_mleAt`: the bits combination as the column tables.
+* `eqAt_zero`, `columnWeight_row`, `sum_eq_mleAt`: the bits combination as the column tables.
 -/
 
 noncomputable section
@@ -362,7 +364,7 @@ private theorem restored_position (B : Fin t → Fin 256 → F128) (d : Fin 2) (
   rw [add_left_comm (EvalContext.eqAt p 0) (_ * _), CharTwo.add_self_eq_zero, add_zero]
 
 include hw in
-/-- The seven stored position columns read the position table with its digit-zero correction. -/
+/-- The stored position columns read the position table with its digit-zero correction. -/
 private theorem position_row (d : Fin 2) (p : Fin 3 → F128) (a : F128) :
     let s := Layout.posChunkStart d
     (∑ y : Fin w, (if s ≤ y.val ∧ y.val < s + 7 then
@@ -398,7 +400,7 @@ theorem eqAt_zero {n : ℕ} (p : Fin n → F128) :
   simp [Protocol.bits]
 
 include hw in
-/-- **The bits combination on one row is the `δ`-combination of the five column tables**, the
+/-- **The bits combination on one row is the `δ`-combination of the column tables**, the
 position tables with their digit-zero corrections `eq(p, 0)`:
 `∑_y w_y(a, b) Trace(j, y) = δ₀ a VariantBits(x_{s,0:10}, j) + δ₁ a (Pos₀(p, j) + eq(p, 0)) +
 δ₂ a (Pos₁(q, j) + eq(q, 0)) + δ₃ a ShouldBranch(j) + δ₄ b Inc(x_{s,0:6}, j)`, with
