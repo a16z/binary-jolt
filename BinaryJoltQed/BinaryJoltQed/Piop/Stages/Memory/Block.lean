@@ -229,8 +229,9 @@ theorem eval_memoryReadValue (x : ReadInput admitted) (d : O.Data)
         (memoryReadValueTranscript admitted bitsOf trRead trValue) =
       let read := (memoryRead admitted bitsOf x).eval d trRead
       let value := (memoryValue admitted bitsOf (valueInputOfRead read.2.1.openings)).eval d trValue
-      (read.1 ++ value.1, ⟨read.2.1, value.2.1⟩, d) :=
-  eval_runThenRun (memoryReadStage_cert admitted bitsOf) (memoryValueStage_cert admitted bitsOf)
+      (read.1 ++ value.1, ⟨read.2.1, value.2.1⟩, d) := by
+  rw [memoryReadValue_eq_bind, memoryRead_eq_script, memoryValue_eq_script]
+  exact eval_runThenRun (memoryReadStage_cert admitted bitsOf) (memoryValueStage_cert admitted bitsOf)
     (fun y => valueInputOfRead y.openings) MemoryReadValueOutput.mk x d trRead trValue
 
 /-- **The block as a stage**, from the claims before the block to the claims after it, both
@@ -270,11 +271,17 @@ theorem completeAt_memoryReadValue {x : ReadInput admitted} {d : O.Data}
   refine (memoryValueStage_cert admitted bitsOf).bindComplete bridge.1 fun z post => ?_
   exact completeAt_output ⟨rfl, post, bridge.2⟩
 
+/-- **The block keeps the committed data**: each stage keeps it, and so does the output line. -/
+private theorem memoryReadValue_keeps (x : ReadInput admitted) (d : O.Data)
+    (tr : OracleTranscript (memoryReadValueSpec admitted bitsOf)) :
+    ((memoryReadValue admitted bitsOf x).eval d tr).2.2 = d := by
+  rw [memoryReadValue_eq_bind]
+  exact eval_bind_keeps ((memoryReadStage_cert admitted bitsOf).keeps x d)
+    (fun _ => eval_bind_keeps ((memoryValueStage_cert admitted bitsOf).keeps _ d) fun _ _ => rfl) tr
+
 /-- **The block is certified**, with the sum of the errors of the two stages. -/
 theorem memoryReadValue_cert : (memoryReadValueStage admitted bitsOf).Cert :=
-  Stage.Cert.of_inputs (fun x d => eval_bind_keeps
-      ((memoryReadStage_cert admitted bitsOf).keeps x d)
-      fun _ => eval_bind_keeps ((memoryValueStage_cert admitted bitsOf).keeps _ d) fun _ _ => rfl)
+  Stage.Cert.of_inputs (memoryReadValue_keeps admitted bitsOf)
     (fun _ _ pre => completeAt_memoryReadValue admitted bitsOf pre)
     (soundAt_memoryReadValue admitted bitsOf)
     ((memoryReadStage_cert admitted bitsOf).sum_errThen_le
