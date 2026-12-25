@@ -249,10 +249,17 @@ def Registration.permitsChunkRoles (r : Registration) : Bool :=
   | .singleOnly => r.configuration.m || r.configuration.xbigint
   | .singleAdvised => false
 
-/-- The WHIR parameter set is 1, or the backend is WHIR and the set is the registered set 5.
+/-- The commitment backend supports the parameter set. The set must fit in a `u8`. Backend 1
+(WHIR) accepts set 1 or the registered set 5, backend 2 accepts set 1, backend 3 (the
+zero-knowledge WHIR backend) accepts the sets of `zkSets`, and every other backend is refused.
 `crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::supported_set` -/
 def Registration.supportedSet (r : Registration) : Bool :=
-  r.parameterSet == 1 || (r.commitmentBackend == 1 && r.parameterSet == registeredSet)
+  decide (r.parameterSet < 256) &&
+    match r.commitmentBackend with
+    | 1 => r.parameterSet == 1 || r.parameterSet == registeredSet
+    | 2 => r.parameterSet == 1
+    | 3 => zkSets.contains r.parameterSet
+    | _ => false
 
 /-- One record domain passes the descriptor checks. Crossing classes have the trace ceiling.
 `crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::RegistrationDescriptor::check_parameters` -/
