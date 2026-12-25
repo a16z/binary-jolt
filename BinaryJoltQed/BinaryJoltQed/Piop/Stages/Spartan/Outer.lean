@@ -70,7 +70,8 @@ protocol
 Rust draws `τ` in the grinding phase of the outer point (`PhaseSite::F2`); this model omits the
 grinding nonce, and no prover message falls between `τ` and `β`. Rust's batch reads an empty input
 message, so the batch's claim is `0`. Rust hosts the members of the precompile families in the
-tail rounds of this batch (`crates/binary-jolt-verifier/src/verifier/outer.rs`, lines 1-2);
+tail rounds of this batch (`crates/binary-jolt-verifier/src/verifier/outer.rs::Outer::draw`,
+lines 71-88);
 RV64I has no family records, so the batch has the lane member alone, here the single element of
 `Unit`. Rust appends `az`, `bz`, `cz` to the transcript after the terminal check
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 789); no challenge falls
@@ -88,8 +89,9 @@ needs the routing facts of the protocol model and lives with the RV64I statement
   draw of `τ`; `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 674-800), the
   batch.
 * `crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs::SpartanOuter`
-  (lines 118-145) and `crates/binary-jolt-verifier/src/claims/spartan_outer.rs`
-  (`output_expression`, line 69), the member's term `eq(τ, r) (az bz + cz)`.
+  (lines 118-145) and
+  `crates/binary-jolt-verifier/src/claims/spartan_outer.rs::SpartanOuterSymbolic::output_expression`
+  (line 69), the member's term `eq(τ, r) (az bz + cz)`.
 -/
 
 noncomputable section
@@ -225,8 +227,9 @@ polynomial is `outerSummand`, and its term is `eq(τ, r) (az bz + cz)`, the veri
 `eq(τ, r)` itself. The honest prover sends `outerValues` at `(ρ₁, r₁)`, and the output claims say
 that the sent values are those values.
 `crates/binary-jolt-verifier/src/stages/spartan/lane/mod.rs::SpartanLaneBatchSumchecks`
-(lines 13-18); the term is `crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs`
-`::expected_output` (line 118) with `derive_output_term` (line 133) -/
+(lines 13-18); the term is
+`crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs::expected_output`
+(line 118) with `derive_output_term` (line 133) -/
 def outerBatch : Batch O (WithValue SpartanOuterInput (Fin (6 + admitted.logT) → F128))
     (SpartanOuterOutput admitted) where
   Member := Unit
