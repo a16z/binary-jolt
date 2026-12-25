@@ -5,24 +5,25 @@ import BinaryJoltQed.Piop.Memory.Read.Proofs.Mirrors
 
 A RAM address is committed in chunks: at each cycle `j`, RAM chunk `c` of `k_c` bits holds the
 vector `e_c[j]` of its `2^{k_c}` digit indicators, and the verifier must know that it is one-hot.
-The one-hot mirror identity says so with one polynomial: `e` is one-hot exactly when its
-multilinear extension `A` satisfies `A(u) A(1 + u) = target(u)` in the digit variables `u`. The
-batched residual `OneHotMirror.batchedResidual` combines these identities over the cycles with
-the equality kernel, so all cycles of chunk `c` are one-hot exactly when it is the zero
-polynomial. It is multilinear in the cycle variables and has degree at most two in each digit
-variable. A one-bit chunk needs no test: its indicator vector `(1 + b, b)` is one-hot for every
-committed bit `b`. The claim covers exactly the other RAM chunks (`readRamChunks`), which Rust
-tests.
+The one-hot mirror identity says so with one polynomial: `e` is one-hot exactly when its multilinear
+extension `A` satisfies `A(u) A(1 + u) = target(u)` in the digit variables `u`, where
+`target(u) = ∏_h u_h (1 + u_h)` (`OneHotMirror.target`). The batched residual
+`OneHotMirror.batchedResidual` combines these identities over the cycles with the equality kernel,
+so all cycles of chunk `c` are one-hot exactly when it is the zero polynomial. It is multilinear in
+the cycle variables and has degree at most two in each digit variable. A one-bit chunk needs no
+test: its indicator vector `(1 + b, b)` is one-hot for every committed bit `b`. The claim covers
+exactly the other RAM chunks (`readRamChunks`), which Rust tests.
 
 After `router.cycles` draws the cycle point `r₃`, the claim is that the residual with its cycle
-variables set to `r₃` is the zero polynomial in the digit variables (`RamMirrorRestricted`).
-The claim is an identity, not a sum, so it needs no Sum-check of its own: the address rounds of
-`memory.read` draw a fresh challenge for every address coordinate, and the digits of RAM chunk
-`c` are the address coordinates from `∑_{i < c} k_i` on. Renamed along those rounds, the
-residual is a polynomial in the batch's variables of degree at most two in each, so a nonzero
-one becomes zero at a round challenge with probability at most `2 / |F|`, within the `3 / |F|`
-that each round already charges. The output claim is that the residual vanishes at `r₃` and the
-chunk's slice `a_c` of the address point `a_ram` (`RamMirrorPending`).
+variables set to `r₃` is the zero polynomial in the digit variables (`RamMirrorRestricted`). The
+claim is an identity, not a sum, so it needs no Sum-check of its own: the address rounds of
+`memory.read` draw a fresh challenge for every address coordinate, and the digits of RAM chunk `c`
+are the address coordinates from `o_c` on, where `o_c` is the offset of `c` in `a_ram`: the total
+width of the RAM chunks before `c` (bytecode chunks do not count). Renamed along those rounds, the
+residual is a polynomial in the batch's variables of degree at most two in each, so a nonzero one
+becomes zero at a round challenge with probability at most `2 / |F|`, within the `3 / |F|` that each
+round already charges. The output claim is that the residual vanishes at `r₃` and the chunk's slice
+`a_c` of the address point `a_ram` (`RamMirrorPending`).
 
 Rust tests the identity in `reduce.cycles`: its member `ChunkMirror` sums
 `eq(r₃, j) Chunk_c(a_c, j) Chunk_c(1 + a_c, j)` over the cycles `j`, with a coefficient `μ_c` for
@@ -48,8 +49,9 @@ pending claim. Here the stage `reduce.cycles` consumes it as the field `mirror` 
 
 ## References
 
-* `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks`: the chunks that need a mirror
-  test (`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror`), with their offsets.
+* `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706): the chunks
+  that need a mirror test (`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror`,
+  lines 34-36), with their offsets.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`: the test;
   `ChunkMirror::new_shared` (lines 50-95) slices the point of RAM chunk `c` from `a_ram` at the
   chunk's offset, and `ChunkMirror::mirror_input` (lines 110-127) is the right-hand side.
@@ -71,7 +73,7 @@ variable (config : ReadConfig)
 /-- **The RAM chunks that Rust tests**, as positions in `Layout.constraintChunks`, in layout
 order: the RAM chunks (`IsRamChunk`) among the chunks whose digit has more than one bit
 (`Protocol.certifiedIndices`), the selection of `Reduce.Cycles.certifiedMirrorSet`.
-`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706) -/
 def readRamChunks : List (Fin (Layout.constraintChunks config.widths).length) :=
   (certifiedIndices (Layout.constraintChunks config.widths)).filter fun c =>
     decide (config.widths.bytecode.length ≤ c.val ∧
@@ -83,8 +85,11 @@ theorem isRamChunk_of_mem_readRamChunks {c : Fin (Layout.constraintChunks config
   have ram := of_decide_eq_true (List.mem_filter.mp h).2
   exact ram
 
-/-- **The batch round of digit `h` of RAM chunk `c`**: address round `∑_{i < c} k_i + h`, the
-coordinate of `a_ram` that `ramAddressSlice` reads, below `a` by `ram_digit_lt`. -/
+/-- **The batch round of digit `h` of RAM chunk `c`**: address round `o_c + h`, where the offset
+`o_c` is the total width of the RAM chunks before `c` (bytecode chunks do not count). It is the
+coordinate of `a_ram` that `ramAddressSlice` reads, below `a` by `ram_digit_lt`, and the start
+that `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+takes (lines 71-73). -/
 def readMirrorRound (c : {c // c ∈ readRamChunks config})
     (h : Fin ((Layout.constraintChunks config.widths)[c.val]).2) :
     Fin (config.logKRam + config.logT) :=

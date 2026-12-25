@@ -212,7 +212,7 @@ private theorem cubeSum_ram (x : WithValue (ReadInput config) (ReadDraws config)
     fun _ accessor => accessor.elim0, read, protection]
   simp only [reads, zero_mul, Finset.sum_const_zero, add_zero, protectionCoefficient, constant]
 
-/-- **The output check's sum** is `Σ_k eq(τ, k) IoMask(k) (RamFinal(k, p) + ValIo(k, p))`. -/
+/-- **The output check's sum** is `∑_k eq(τ, k) IoMask(k) (RamFinal(k, p) + ValIo(k, p))`. -/
 private theorem cubeSum_output (x : WithValue (ReadInput config) (ReadDraws config))
     (d : O.Data) :
     Hosted.cubeSum ((readBatch config bitsOf).summand x d .output) =
@@ -335,7 +335,8 @@ theorem readDraw_cert : (readDraw admitted bitsOf).Cert := by
 /-- **`memory.read` is certified**, with the error of `memoryReadStage_errBound`: from true input
 claims every honest run accepts with the true openings and mirror residuals that vanish at the
 batch point, and from false input claims a run ends with true output claims only through a bad
-draw of `(τ, γ, γ_p)` or a bad challenge of the batch. -/
+draw of `(τ, γ, γ_p)` or a bad challenge of the batch. The input and output claims are those of
+`memoryReadStage_pre` and `memoryReadStage_post`. -/
 theorem memoryReadStage_cert : (memoryReadStage admitted bitsOf).Cert :=
   Stage.Cert.seq (input := id) (readDraw_cert admitted bitsOf)
     ((readBatch (ReadConfig.native admitted) bitsOf).stageWithSide_cert
