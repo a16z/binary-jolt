@@ -582,8 +582,8 @@ theorem eval_deferredOpening (oracle : ColumnOracle view) (x : CycleOutput view 
       (columnBatch view shape).term ⟨deferredColumns view shape x, δ⟩ q a () =
         mleAt q (psiTable (deferredColumns view shape x) δ) * a :=
     rfl
-  have output (q : Fin (columnBatch view shape).rounds → F128) (β : (columnBatch view shape).Member → F128)
-      (res : Option F128) :
+  have output (q : Fin (columnBatch view shape).rounds → F128)
+      (β : (columnBatch view shape).Member → F128) (res : Option F128) :
       (columnBatch view shape).makeOutput ⟨deferredColumns view shape x, δ⟩ q β a res =
         ⟨x.point, fun _ => q, fun _ => a⟩ :=
     rfl
@@ -596,8 +596,8 @@ theorem eval_deferredOpening (oracle : ColumnOracle view) (x : CycleOutput view 
   refine (eval_fourRuns present mix (Batch.eval_stage _ _ d (fun _ => α) rounds a)
     (eval_openingCheck view oracle _ d)).trans ?_
   simp only [BatchSpec.combinedClaim, sumMember, deferred, window, MemberWindow.idleScale_full,
-    claim, points, term, output, one_mul, ne_eq, not_true_eq_false, false_or, reduceCtorEq, ↓reduceIte, mul_assoc,
-    Fin.forall_fin_one, List.nil_append, List.append_assoc, List.cons_append]
+    claim, points, term, output, one_mul, ne_eq, not_true_eq_false, false_or, reduceCtorEq,
+    ↓reduceIte, mul_assoc, Fin.forall_fin_one, List.nil_append, List.append_assoc, List.cons_append]
   exact Prod.ext (congrArg (_ :: ·) (congrArg (_ ++ ·) (List.cons_eq_cons.mpr
     ⟨congrArg _ (decide_eq_decide.mpr Iff.rfl), List.cons_eq_cons.mpr
       ⟨congrArg _ (decide_eq_decide.mpr Iff.rfl), rfl⟩⟩))) rfl
