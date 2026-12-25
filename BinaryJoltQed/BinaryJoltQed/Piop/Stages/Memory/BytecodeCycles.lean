@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Cycles.Reduce
+import BinaryJoltQed.Piop.Stages.Cycles.Mirror
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode
 
 /-!
@@ -9,8 +9,9 @@ verifier passes `z_bc`, `a_bc`, the folds `h_e` and the cycle points to `reduce.
 input claim `CycleInputClaims.address` states `z_bc = ∑_q eq(a_bc, q) ∑_j w(j) BcRa(q, j)` with
 the cycle weight `w(j) = ∑_e h_e E_e(j)` (`bytecodeWeight`). This file proves that the first
 gives the second when the cycle record carries the output of `memory.bytecode`
-(`BytecodeFeeds`) and the committed bit table is `Bits₀`. It covers the RV64I public program
-only.
+(`BytecodeFeeds`) and the committed bit table is `Bits₀`, and that the mirror identities of the
+tested bytecode chunks are the mirror claim `BytecodeMirrorPending` at `r₃` and `a_bc`. It covers
+the RV64I public program only.
 
 ## Main definitions
 
@@ -20,6 +21,8 @@ only.
 
 * `addressClaim_of_bytecodePost`: the true address claim of `memory.bytecode` is the address
   claim of `CycleInputClaims`.
+* `bytecodeMirror_iff_pending`: the mirror identities of the tested bytecode chunks are the claim
+  `BytecodeMirrorPending` that `memory.bytecode` leaves.
 
 ## References
 
@@ -88,5 +91,84 @@ theorem addressClaim_of_bytecodePost (x : CycleInput view shape) (d : O.Data)
     mul_assoc]
   exact Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
     (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => mul_left_comm _ _ _))
+
+/-- Digit `h` of slice `i` of consecutive slices from offset `o` is coordinate
+`o + ∑_{i' < i} w_{i'} + h` of the point. -/
+private theorem getD_chunkPoints {n : ℕ} (u : Fin n → F128) :
+    ∀ (ws : List ℕ) (o i h : ℕ), i < ws.length → h < ws.getD i 0 →
+      ((EvalContext.chunkPoints u ws o).getD i []).getD h 0 =
+        EvalContext.coord u (o + (ws.take i).sum + h)
+  | [], _, _, _, hi, _ => absurd hi (Nat.not_lt_zero _)
+  | w :: ws, o, 0, h, _, hh => by
+    simp only [List.getD_cons_zero] at hh
+    simp [EvalContext.chunkPoints, List.getD_eq_getElem?_getD, hh]
+  | w :: ws, o, i + 1, h, hi, hh => by
+    simp only [EvalContext.chunkPoints, List.getD_cons_succ, List.take_succ_cons, List.sum_cons]
+    rw [getD_chunkPoints u ws (o + w) i h (Nat.lt_of_succ_lt_succ hi) hh]
+    congr 1
+    omega
+
+/-- **The digit point of a tested bytecode chunk is its slice of `a_bc`**: digit `h` of chunk
+`c` is coordinate `∑_{c' < c} k_{c'} + h` of `a_bc`, the round `bytecodeMirrorRound`. -/
+private theorem digitPoint_bytecode (record : CycleRecord admitted)
+    (c : {c // c ∈ bytecodeMirrorChunks admitted}) :
+    digitPoint record c.val = pointOf record.aBc ∘ bytecodeMirrorRound admitted c := by
+  have hc : c.val.val < admitted.widths.bytecode.length :=
+    of_decide_eq_true (List.mem_filter.mp c.2).2
+  have width : ((Layout.constraintChunks admitted.widths)[c.val]).2 =
+      admitted.widths.bytecode[c.val.val] := by
+    have chunk := Verifier.Stages.Reduce.getElem_constraintChunks_bytecode admitted.widths hc
+    rw [Exec.chunkWidth_bytecodeChunk] at chunk
+    exact congrArg Prod.snd chunk
+  have length := Exec.length_chunkPoints (pointOf record.aBc) admitted.widths.bytecode 0
+  have layout : Verifier.Stages.Reduce.Cycles.digitPointsOf record =
+      EvalContext.chunkPoints (pointOf record.aBc) admitted.widths.bytecode 0 ++
+        (EvalContext.chunkPoints (pointOf record.aRam) admitted.widths.ram 0 ++
+          [List.ofFn (EvalContext.slice (pointOf record.x) 6 3),
+            List.ofFn (EvalContext.slice (pointOf record.x) 9 3)]) := by
+    simp only [Verifier.Stages.Reduce.Cycles.digitPointsOf, Verifier.Stages.Reduce.digitPoints,
+      toArray_eq_ofFn_pointOf, Exec.chunkPointsAt_ofFn, Exec.slicePt_ofFn, Array.toList_ofFn,
+      List.append_assoc]
+  funext h
+  have hh : h.val < admitted.widths.bytecode.getD c.val.val 0 := by
+    rw [List.getD_eq_getElem _ _ hc]
+    exact width ▸ h.isLt
+  rw [digitPoint, layout, List.getD_append _ _ _ _ (by omega),
+    getD_chunkPoints _ _ _ _ _ hc hh, Nat.zero_add, EvalContext.coord,
+    dite_eq_left (bytecode_digit_lt admitted c.val hc h)]
+  rfl
+
+/-- Each tested bytecode chunk is a chunk of the mirror set, since it is wider than one bit. -/
+private theorem exists_mirrorIndex (c : Fin (Layout.constraintChunks admitted.widths).length)
+    (hc : c ∈ bytecodeMirrorChunks admitted) : ∃ k, mirrorIndex shape.mirror k = c := by
+  have wide := (List.mem_filter.mp (List.mem_filter.mp hc).1).2
+  have mem : c ∈ shape.mirror.chunks := by
+    by_contra out
+    exact absurd (shape.mirror.digitWidth_eq_one_of_not_mem c out) (bne_iff_ne.mp wide)
+  have range : c ∈ Set.range (mirrorIndex shape.mirror) := by
+    simpa only [mirrorIndex, Finset.range_orderEmbOfFin, Finset.mem_coe] using mem
+  exact range
+
+/-- **The bytecode mirror identities are the claim `BytecodeMirrorPending`** (RV64I public
+program). When `Bits₀` is the committed bit table `bits` read as field elements, the mirror
+identities of the chunks of `bytecodeMirrorChunks` hold exactly when the claim
+`BytecodeMirrorPending` that `memory.bytecode` leaves holds at `r₃` and `a_bc`: the digit point
+of each such chunk is its slice of `a_bc`, and the chunk is in the mirror set because it is wider
+than one bit. -/
+theorem bytecodeMirror_iff_pending (x : CycleInput view shape) (d : O.Data)
+    (bits : BitTable admitted) (hbits : tableBits view d = fieldTable bits) :
+    (∀ k, mirrorIndex shape.mirror k ∈ bytecodeMirrorChunks admitted →
+        mirrorSum view shape x d k = ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
+          (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) ↔
+      BytecodeMirrorPending admitted (pointOf x.base.r₃) (pointOf x.base.aBc) bits := by
+  constructor
+  · intro h ⟨c, hc⟩
+    obtain ⟨k, rfl⟩ := exists_mirrorIndex shape c hc
+    have residual := (mirrorSum_eq_iff view shape x d k).1 (h k hc)
+    rwa [hbits, digitPoint_bytecode x.base ⟨_, hc⟩] at residual
+  · intro h k hk
+    refine (mirrorSum_eq_iff view shape x d k).2 ?_
+    rw [hbits, digitPoint_bytecode x.base ⟨_, hk⟩]
+    exact h ⟨_, hk⟩
 
 end BinaryJoltQed.Piop.Stages
