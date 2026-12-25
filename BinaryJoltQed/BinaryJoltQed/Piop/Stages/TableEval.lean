@@ -20,6 +20,7 @@ three parts as `threePartValue`. On the cube of `m + n` variables the two-part t
 
 * `twoPartValue`, `threePartValue`: the extensions of tables on two and three integer parts.
 * `onePart`, `twoPart`: tables on one and two integer parts as tables on the cube.
+* `onePartProd`, `twoPartProd`: the products of the extensions of lists of such tables.
 
 ## Main statements
 
@@ -28,15 +29,22 @@ three parts as `threePartValue`. On the cube of `m + n` variables the two-part t
   sum of the product of the tables, and at a point is the product of the extensions there.
 * `eval_MLE_onePart`, `eval_MLE_twoPart`, `sum_onePart`, `sum_twoPart`: one- and two-part tables
   on the cube, read at a point and summed.
+* `degreeOf_onePartProd_le`, `cubeSum_onePartProd`, `eval_onePartProd` and their two-part peers:
+  the degree, the sum over the cube and the value at a point of a product of a list of tables.
 * `mleAt_const`, `mleAt_eq`, `mleAt_add`, `mleAt_const_mul`, `mleAt_mleAt`,
   `twoPartValue_const_left`, `twoPartValue_mleAt`, `mleAt_sum`, `mleAt_mul_const`, `mleAt_bits`:
   rules for reading tables at points.
 * `eval_MLE`: the multilinear extension of a table on the cube is the table read at a point.
 * `mleAt_lt`, `mleAt_ite_lt`: the comparison tables read at a point.
-* `cubeSum_add`: the sum over the cube is additive.
+* `cubeSum_add`, `cubeSum_list_sum`, `degreeOf_list_sum_le`: the sum over the cube is additive,
+  and a sum of polynomials has at most their largest degree.
 * `prob_mleAt_eq_zero_le`, `prob_dot_eq`, `prob_affine_zero`: a nonzero table vanishes at a
   uniform point with probability at most `n / |F|`, and a uniform combination hides a difference,
   or a nonzero affine function vanishes, with probability at most `1 / |F|`.
+* `prob_forall_affine_zero`: a family of affine residuals, not all zero, vanishes together with
+  probability at most `1 / |F|`.
+* `prob_le_of_not_and`, `prob_le_of_not_imp`: a draw is bounded by the first false claim, and a
+  claim the draw does not touch costs nothing.
 -/
 
 noncomputable section
@@ -149,6 +157,73 @@ theorem sum_twoPart (f : Fin (2 ^ m) → Fin (2 ^ n) → F128) :
   rw [← finFunctionFinEquiv.sum_comp]
   simp only [twoPart, Fin.appendEquiv_apply, Fin.append_left, Fin.append_right]
 
+/-- **The product of the extensions of a list of one-part tables**, the polynomial of a member
+whose summand at cycle `j` is `∏_f f(j)`. A list fixes the order of the factors and lets their
+number vary with the member. -/
+def onePartProd (fs : List (Fin (2 ^ n) → F128)) : MvPolynomial (Fin n) F128 :=
+  (fs.map fun f => MLE (onePart f)).prod
+
+/-- **The product of the extensions of a list of two-part tables** on the cube of `m + n`
+variables, low part first. -/
+def twoPartProd (fs : List (Fin (2 ^ m) → Fin (2 ^ n) → F128)) :
+    MvPolynomial (Fin (m + n)) F128 :=
+  (fs.map fun f => MLE (twoPart f)).prod
+
+/-- A product of the extensions of a list of tables has degree at most the length of the list in
+each variable. -/
+private theorem degreeOf_prod_map_MLE_le {α : Type} (g : α → (Fin n → Fin 2) → F128)
+    (fs : List α) (k : Fin n) : ((fs.map fun f => MLE (g f)).prod).degreeOf k ≤ fs.length := by
+  induction fs with
+  | nil => simp
+  | cons f fs ih =>
+    rw [List.map_cons, List.prod_cons, List.length_cons, add_comm]
+    exact (degreeOf_mul_le k _ _).trans (Nat.add_le_add (MLE_degreeOf _ k) ih)
+
+/-- A product of the extensions of a list of tables sums over the cube to the sum of the
+products of the tables. -/
+private theorem cubeSum_prod_map_MLE {α : Type} (g : α → (Fin n → Fin 2) → F128)
+    (fs : List α) :
+    Hosted.cubeSum (fs.map fun f => MLE (g f)).prod = ∑ y, (fs.map fun f => g f y).prod := by
+  unfold Hosted.cubeSum
+  simp only [grid, map_list_prod, List.map_map]
+  exact Finset.sum_congr rfl fun y _ =>
+    congrArg List.prod (List.map_congr_left fun f _ => MLE_eval_zeroOne y (g f))
+
+/-- Each cycle variable of `onePartProd fs` has degree at most the number of factors. -/
+theorem degreeOf_onePartProd_le (fs : List (Fin (2 ^ n) → F128)) (k : Fin n) :
+    (onePartProd fs).degreeOf k ≤ fs.length :=
+  degreeOf_prod_map_MLE_le onePart fs k
+
+/-- Each variable of `twoPartProd fs` has degree at most the number of factors. -/
+theorem degreeOf_twoPartProd_le (fs : List (Fin (2 ^ m) → Fin (2 ^ n) → F128))
+    (k : Fin (m + n)) : (twoPartProd fs).degreeOf k ≤ fs.length :=
+  degreeOf_prod_map_MLE_le twoPart fs k
+
+/-- **`onePartProd fs` sums over the cube** to `∑_j ∏_f f(j)`. -/
+theorem cubeSum_onePartProd (fs : List (Fin (2 ^ n) → F128)) :
+    Hosted.cubeSum (onePartProd fs) = ∑ j, (fs.map fun f => f j).prod :=
+  (cubeSum_prod_map_MLE onePart fs).trans (sum_onePart fun j => (fs.map fun f => f j).prod)
+
+/-- **`twoPartProd fs` sums over the cube** to `∑_{i,j} ∏_f f(i, j)`. -/
+theorem cubeSum_twoPartProd (fs : List (Fin (2 ^ m) → Fin (2 ^ n) → F128)) :
+    Hosted.cubeSum (twoPartProd fs) = ∑ i, ∑ j, (fs.map fun f => f i j).prod :=
+  (cubeSum_prod_map_MLE twoPart fs).trans (sum_twoPart fun i j => (fs.map fun f => f i j).prod)
+
+/-- **`onePartProd fs` at a point** is the product of the tables read there. -/
+theorem eval_onePartProd (fs : List (Fin (2 ^ n) → F128)) (u : Fin n → F128) :
+    eval u (onePartProd fs) = (fs.map (mleAt u)).prod := by
+  rw [onePartProd, map_list_prod, List.map_map]
+  exact congrArg List.prod (List.map_congr_left fun f _ => eval_MLE_onePart f u)
+
+/-- **`twoPartProd fs` at a point** is the product of the two-part readings at the point's low
+and high parts. -/
+theorem eval_twoPartProd (fs : List (Fin (2 ^ m) → Fin (2 ^ n) → F128))
+    (u : Fin (m + n) → F128) :
+    eval u (twoPartProd fs) =
+      (fs.map (twoPartValue (fun i => u (Fin.castAdd n i)) fun i => u (Fin.natAdd m i))).prod := by
+  rw [twoPartProd, map_list_prod, List.map_map]
+  exact congrArg List.prod (List.map_congr_left fun f _ => eval_MLE_twoPart f u)
+
 /-- A constant table reads as the constant at every point. -/
 theorem mleAt_const (x : Fin n → F128) (c : F128) : mleAt x (fun _ => c) = c := by
   have one := Exec.mleAt_one x
@@ -235,6 +310,23 @@ theorem cubeSum_add (f g : MvPolynomial (Fin n) F128) :
     Hosted.cubeSum (f + g) = Hosted.cubeSum f + Hosted.cubeSum g := by
   simp only [Hosted.cubeSum, map_add, Finset.sum_add_distrib]
 
+/-- **The sum over the cube of a sum of polynomials** is the sum of their sums, as a member whose
+polynomial is a sum of products states its claim. -/
+theorem cubeSum_list_sum (ps : List (MvPolynomial (Fin n) F128)) :
+    Hosted.cubeSum ps.sum = (ps.map Hosted.cubeSum).sum := by
+  induction ps with
+  | nil => simp only [List.sum_nil, List.map_nil, Hosted.cubeSum, map_zero, Finset.sum_const_zero]
+  | cons p ps ih => rw [List.sum_cons, cubeSum_add, ih, List.map_cons, List.sum_cons]
+
+/-- **A sum of polynomials of degree at most `d` in a variable** has degree at most `d` there. -/
+theorem degreeOf_list_sum_le (ps : List (MvPolynomial (Fin n) F128)) (k : Fin n) {d : ℕ}
+    (h : ∀ p ∈ ps, p.degreeOf k ≤ d) : ps.sum.degreeOf k ≤ d := by
+  induction ps with
+  | nil => simp only [List.sum_nil, degreeOf_zero, zero_le]
+  | cons p ps ih =>
+    obtain ⟨hp, hps⟩ := List.forall_mem_cons.mp h
+    exact (degreeOf_add_le k _ _).trans (max_le hp (ih hps))
+
 end Parts
 
 /-! ## The draws -/
@@ -290,5 +382,33 @@ theorem prob_affine_zero {V : Type} [AddCommGroup V] [Module F128 V] [Sampleable
   have bound := SampleableType.prEvent_uniformSample_apply_eq_le injective 0
   rw [Nat.card_eq_fintype_card] at bound
   exact bound
+
+/-- **A family of affine functions vanishes together at a uniform point with probability at most
+`1 / |F|`** unless every member is identically zero. A draw that tests member claims has this
+form: the residual of a member that the draw does not combine is a constant, which is affine, and
+a false claim makes one residual nonzero. -/
+theorem prob_forall_affine_zero {ι V : Type} [AddCommGroup V] [Module F128 V] [SampleableType V]
+    [Fintype V] (r : ι → V → F128)
+    (aff : ∀ i x y t, r i (x + t • y) = r i x + t * (r i y - r i 0)) (h : ¬ ∀ i x, r i x = 0) :
+    Pr{let x ← $ᵗ V}[∀ i, r i x = 0] ≤ (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
+  obtain ⟨i, hi⟩ := not_forall.mp h
+  exact (prEvent_mono _ _ _ fun _ zero => zero i).trans (prob_affine_zero (r i) (aff i) hi)
+
+/-- **A false conjunction of claims bounds a draw by its first false claim**: a bound `p ≤ ε`
+that holds when `A` fails, and when `A` holds and `B` fails, holds when `A ∧ B` fails. A draw of
+several independent coefficients, each testing one claim, is bounded this way one claim at a
+time. -/
+theorem prob_le_of_not_and {A B : Prop} {p ε : ℝ≥0∞} (h : ¬ (A ∧ B)) (left : ¬ A → p ≤ ε)
+    (right : A → ¬ B → p ≤ ε) : p ≤ ε :=
+  (em A).elim (fun a => right a fun b => h ⟨a, b⟩) left
+
+/-- **A claim that the draw does not touch costs nothing**: if the event at every draw implies
+the claim `B`, and the claims `A ∧ B` fail, then a bound on the event that holds when `A` fails
+bounds it. If `B` fails the event never holds. -/
+theorem prob_le_of_not_imp {α : Type} [SampleableType α] {E : α → Prop} {A B : Prop}
+    {ε : ℝ≥0∞} (h : ¬ (A ∧ B)) (needs : ∀ x, E x → B)
+    (bound : ¬ A → Pr{let x ← $ᵗ α}[E x] ≤ ε) : Pr{let x ← $ᵗ α}[E x] ≤ ε :=
+  prob_le_of_not_and h bound fun _ b =>
+    (prEvent_eq_zero_of_forall_not _ _ fun x e => b (needs x e)).trans_le bot_le
 
 end BinaryJoltQed.Piop.Stages
