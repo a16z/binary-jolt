@@ -8,11 +8,11 @@ import BinaryJoltQed.Piop.Stages.Scope
 
 The block runs `memory.read` and then `memory.value` on three of its output claims, for RV64I with
 a public program and no continuation. Its input claims are those of `memory.read`
-(`ReadValueInputHolds`): the four read claims and the protected-write and output residuals at the
-bit point `p` and the cycle point `r₃`, and the mirror claim at `r₃`. Its output claims
-(`MemoryReadValueOutput.Holds`) are the openings of `memory.value` at `(a_ram, p, r₅)` and the
-claims of `memory.read` that pass through `memory.value` untouched (`UntouchedReadClaims`): the
-four access claims `rs1Ra`, `rs2Ra`, `rdWa` at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)`, and
+(`ReadValueInputHolds`): the four read claims and the protected-write residual at the bit point
+`p` and the cycle point `r₃`, the output residual at `p`, and the mirror claim at `r₃`. Its output
+claims (`MemoryReadValueOutput.Holds`) are the openings of `memory.value` at `(a_ram, p, r₅)` and
+the claims of `memory.read` that pass through `memory.value` untouched (`UntouchedReadClaims`):
+the four access claims `rs1Ra`, `rs2Ra`, `rdWa` at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)`, and
 the pending mirror claim at `r₃` and `a_ram`. `memory.value` consumes the three value claims
 `registersVal`, `ramVal`, `ramFinal`, the points `a_ram`, `p`, `r₄` and the draw `γ_p`
 (`valueInputOfRead`). In transcript order, with the formulas in the docstrings of
@@ -68,9 +68,9 @@ covers the configuration without them.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 23-96) runs
-  `memory.read` (lines 41-53), then `memory.image` (54-59), the advice reduction (61-68) and the
-  continuation requests (69-78) when they apply, then `memory.value` (79-96).
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 23-262) runs
+  `memory.read` (lines 41-53), then `memory.image` (54-59), the advice reduction (62-68) and the
+  continuation requests (69-78) when they apply, then `memory.value` (79-97).
 * `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`
   (lines 119-237) builds the input of `memory.value` from the output of `memory.read`. It rejects
   a bit point other than that of `router.slots` (lines 141-148), which the block absorbs by passing
@@ -141,8 +141,9 @@ def valueInputOfRead (y : ReadOutput (ReadConfig.native admitted)) :
     ValueInput (ValueConfig.native admitted) :=
   ⟨y.values.registersVal, y.values.ramVal, y.values.ramFinal, y.aRam, y.p, y.r₄, y.γp⟩
 
-/-- **The claims before the block**, those of `memory.read`: the six input claims `InputHolds` at
-`(p, r₃)` and the mirror claim at `r₃` for the RAM chunks that Rust tests. -/
+/-- **The claims before the block**, those of `memory.read`: the six input claims `InputHolds` (the
+four read claims and the protected-write residual at `(p, r₃)`, the output residual at `p`) and
+the mirror claim at `r₃` for the RAM chunks that Rust tests. -/
 def ReadValueInputHolds (x : InputStatement admitted) (d : BitTable admitted) : Prop :=
   InputHolds admitted x d ∧
     RamMirrorRestricted (ReadConfig.native admitted) (readRamChunks _) x.r₃ d
