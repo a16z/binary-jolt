@@ -1038,37 +1038,3 @@ pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
     Ok((output, spans, endpoints))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{verify, AddressInputs, Output, ProductReduction, Shape};
-    use crate::error::BinaryJoltVerifierError;
-    use crate::proof::stream::ProofChannel;
-    use crate::stages::memory::bytecode::MemoryBytecodeBatchChallenges;
-    use crate::statement::CheckedInputs;
-    use crate::transcript::RecordedTranscript;
-    use crate::verifier::outer::tests::{Counts, Value};
-    use crate::whir::verify::WhirBits;
-    use jolt_field::F128;
-
-    // keep: (c) batch `memory.bytecode`, its opaque input claims and its binary
-    // records verify over a domain whose values have no extraction, arithmetic
-    // or equality
-    #[test]
-    fn bytecode_compiles_for_an_opaque_domain() {
-        fn entry(
-            checked: &CheckedInputs<'_, WhirBits>,
-            (inputs, challenges): (AddressInputs<'_, Value>, &MemoryBytecodeBatchChallenges<F128>),
-            records: &[ProductReduction<Value>],
-            channel: &mut ProofChannel<'_, RecordedTranscript>,
-        ) -> Result<Output<Value>, BinaryJoltVerifierError> {
-            let senders = records.iter().map(|record| Box::new(record) as _);
-            let shape = Shape {
-                senders: senders.collect(),
-                columns: None,
-            };
-            let domain = &mut Counts::default();
-            Ok(verify(checked, inputs, challenges, &shape, (channel, domain))?.0)
-        }
-        let _ = entry;
-    }
-}

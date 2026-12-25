@@ -19,17 +19,19 @@ use binary_jolt_arith::FamilyKind;
 
 pub struct RegisteredProduct<V = F128> {
     gathers: Vec<SourceGather<V>>,
-    endpoint: ProductEndpoint<V>,
+    family: FamilyKind,
+    point: Vec<F128>,
+    high: V,
     live: usize,
 }
 
 impl<V> RegisteredProduct<V> {
     pub fn family(&self) -> FamilyKind {
-        self.endpoint.family
+        self.family
     }
 
     pub fn rounds(&self) -> usize {
-        self.endpoint.point.len()
+        self.point.len()
     }
     pub fn live(&self) -> usize {
         self.live
@@ -78,9 +80,9 @@ impl<V: Clone> RegisteredProduct<V> {
             Ok::<_, GrindingError>((point, draws.gather_lambdas::<5>()?))
         })?;
         let mut coefficients = coefficients.into_iter();
-        let [a, b, p, _] = endpoint.values.clone();
+        let [a, b, p, high] = &endpoint.values;
         let family = endpoint.family;
-        let values = [a, b, p];
+        let values = [a, b, p].map(V::clone);
         let gathers = register_with(
             domain,
             family,
@@ -107,7 +109,9 @@ impl<V: Clone> RegisteredProduct<V> {
             .live() as usize;
         Ok(Self {
             gathers,
-            endpoint: endpoint.clone(),
+            family,
+            point: endpoint.point.clone(),
+            high: high.clone(),
             live,
         })
     }
@@ -177,8 +181,8 @@ impl<V: Clone> RegisteredProduct<V> {
             omega.add_scaled(coefficient, &gather.omega);
             input = domain.add_scaled(&input, weight, coefficient);
         }
-        let [_, _, _, high] = self.endpoint.values.clone();
-        let packed = packed_claim(domain, &shape, rects, &self.endpoint.point, high, records)?;
+        let high = self.high.clone();
+        let packed = packed_claim(domain, &shape, rects, &self.point, high, records)?;
         let record = ProductReduction::new(
             shape,
             rects.clone(),

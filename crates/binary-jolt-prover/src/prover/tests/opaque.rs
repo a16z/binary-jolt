@@ -98,17 +98,29 @@ fn reaches_the_openings(prepared: &Prepared) {
     assert!(opaque.reads > 0 && opaque.products > 0);
 }
 
+/// Replays the stages of an honest proof of `prepared` over an opaque domain
+/// and checks that they stop with `HiddenValue` at `check`.
+fn stops_at(prepared: &Prepared, check: &str) {
+    let (proof, _) = prove(prepared, &mut ClearSends);
+    let error = replay_stages_in::<RecordedTranscript, _, _>(
+        request(prepared, &proof),
+        &mut Opaque::default(),
+    )
+    .err();
+    assert!(
+        matches!(&error, Some(BinaryJoltVerifierError::HiddenValue { check: c }) if *c == check),
+        "{error:?}"
+    );
+}
+
 // keep: (c) honest public and committed proofs with no clear-only family,
 // and a proof with Zbc and Xgf128 product records, reach the openings over an
-// opaque domain, and a Keccak port, whose links are clear-only, stops the
-// replay with `HiddenValue` at those links
+// opaque domain; a proof with a clear-only family stops the replay with
+// `HiddenValue` at that family's first clear check
 #[test]
 fn stages_run_over_an_opaque_domain() {
-    let body = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
-    for mode in [ProgramMode::Public, ProgramMode::Committed] {
-        reaches_the_openings(&program(Configuration::RV64I, mode, &body));
-    }
-    let body = [
+    let plain = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
+    let zbc = [
         asm::auipc(20, 0),
         asm::addi(20, 20, -8),
         asm::addi(2, 0, 3),
@@ -116,30 +128,47 @@ fn stages_run_over_an_opaque_domain() {
         fixture::binary_word(0x33, 5, 1, 12, 2, 4),
         fixture::binary_word(0xb, 0x60, 0, 8, 2, 4),
     ];
-    let configuration = Configuration::RV64I.with(Addon::Zbc).with(Addon::Xgf128);
-    reaches_the_openings(&program(configuration, ProgramMode::Public, &body));
-
-    let body = [
+    let keccak = [
         asm::addi(10, 0, 1),
         asm::slli(10, 10, 31),
         asm::addi(10, 10, 1024),
         0xc200_000b,
     ];
-    let configuration = Configuration::RV64I.with(Addon::Xkeccak);
-    let keccak = program(configuration, ProgramMode::Public, &body);
-    let (proof, _) = prove(&keccak, &mut ClearSends);
-    let error = replay_stages_in::<RecordedTranscript, _, _>(
-        request(&keccak, &proof),
-        &mut Opaque::default(),
-    )
-    .err();
-    assert!(
-        matches!(
-            error,
-            Some(BinaryJoltVerifierError::HiddenValue {
-                check: "Keccak links"
-            })
+    let straddle = [
+        asm::auipc(5, 1),
+        asm::addi(6, 0, 7),
+        asm::sh(5, 6, 7),
+        asm::lh(10, 5, 7),
+    ];
+    let (public, committed) = (ProgramMode::Public, ProgramMode::Committed);
+    let rv64i = Configuration::RV64I;
+    let rows: [(_, _, &[u32], _); 5] = [
+        (rv64i, public, &plain, None),
+        (rv64i, committed, &plain, None),
+        (
+            rv64i.with(Addon::Zbc).with(Addon::Xgf128),
+            public,
+            &zbc,
+            None,
         ),
-        "{error:?}"
-    );
+        (
+            rv64i.with(Addon::Xkeccak),
+            public,
+            &keccak,
+            Some("Keccak links"),
+        ),
+        (
+            rv64i.with(Addon::Zicclsm),
+            committed,
+            &straddle,
+            Some("straddle values"),
+        ),
+    ];
+    for (configuration, mode, body, hidden) in rows {
+        let prepared = program(configuration, mode, body);
+        match hidden {
+            None => reaches_the_openings(&prepared),
+            Some(check) => stops_at(&prepared, check),
+        }
+    }
 }

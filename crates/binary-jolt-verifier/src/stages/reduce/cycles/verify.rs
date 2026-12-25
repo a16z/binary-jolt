@@ -123,22 +123,15 @@ impl CyclesClaims {
 }
 
 impl<V> Inputs<V> {
-    fn bridged(mut self, support: Vec<(usize, F128)>, value: V) -> Self {
-        self.batch.bits_reduction = self.batch.bits_reduction.with_bridge(support);
-        self.points.bits_reduction.bridge = Some(self.batch.bits_reduction.r_3().to_vec());
-        self.claims.bits_reduction.bridge = Some(value);
-        self
-    }
-}
-
-impl Inputs {
     /// Adds a BitZ bridge's column reads to `BitsReduction`.
     #[must_use]
-    pub fn with_bridge(self, claim: Option<BitsColumnClaim<F128>>) -> Self {
-        match claim {
-            Some(BitsColumnClaim { support, value }) => self.bridged(support, value),
-            None => self,
+    pub fn with_bridge(mut self, claim: Option<BitsColumnClaim<F128, V>>) -> Self {
+        if let Some(BitsColumnClaim { support, value }) = claim {
+            self.batch.bits_reduction = self.batch.bits_reduction.with_bridge(support);
+            self.points.bits_reduction.bridge = Some(self.batch.bits_reduction.r_3().to_vec());
+            self.claims.bits_reduction.bridge = Some(value);
         }
+        self
     }
 }
 
@@ -288,7 +281,7 @@ pub fn from_upstream<S: BitsCommitmentScheme, V: Clone + 'static>(
 }
 
 
-/// The drawn family member with the values of its input terms.
+/// The drawn family member with the values of its deferred port terms.
 type DrawnMember<V> = (FamilyMember<V>, Vec<V>);
 
 type Drawn<V> = Option<(ReduceCyclesBatchChallenges<F128>, FamilyMember<V>)>;
@@ -347,11 +340,7 @@ pub(crate) fn verify_stream<S: BitsCommitmentScheme, T: FieldTranscript<F128>, D
         memory_value,
         memory_bytecode,
     )?;
-    let inputs = match bridge {
-        Some(BitsColumnClaim { support, value }) => inputs.bridged(support, value),
-        None => inputs,
-    };
-    verify_in(checked, channel, inputs, families, domain)
+    verify_in(checked, channel, inputs.with_bridge(bridge), families, domain)
 }
 
 /// What the batch leaves: the opening point, every output point, the family's deferred terminal
@@ -380,21 +369,19 @@ pub fn verify_in<S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
         None => (inputs.batch.draw_challenges(evidence.transcript())?, None),
     };
     record!(reduce(&challenges));
-    let family = match member {
-        Some(member) => {
-            let (claims, deferred) = member.input_terms_split();
-            let deferred = deferred.map(|(_, value)| clear(value, "deferred port values"));
-            let values = claims.map(|(_, value)| Ok(value.clone())).chain(deferred);
-            let values = values.collect::<Result<_, _>>()?;
-            Some((member, values))
-        }
-        None => None,
-    };
+    let family = member
+        .map(|member| {
+            let (_, deferred) = member.input_terms_split();
+            let values = deferred.map(|(_, value)| clear(value, "deferred port values"));
+            let values = values.collect::<Result<_, BinaryJoltVerifierError>>()?;
+            Ok::<_, BinaryJoltVerifierError>((member, values))
+        })
+        .transpose()?;
     verify_drawn(&shape, evidence, inputs, &challenges, family, domain)
 }
 
 /// [`verify_in`] after the draws, from the batch challenges and the drawn
-/// family member with the values of its input terms.
+/// family member with the values of its deferred port terms.
 pub fn verify_drawn<D: StageDomain, E: Evidence<D>>(
     shape: &ReductionShape,
     evidence: &mut E,
@@ -406,7 +393,7 @@ pub fn verify_drawn<D: StageDomain, E: Evidence<D>>(
     let shape_error = || BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape);
     let host = match (&family, shape.family.as_deref()) {
         (Some((member, values)), Some(degrees))
-            if member.degrees() == degrees && values.len() == member.input_count() =>
+            if member.degrees() == degrees && values.len() == member.input_terms_split().1.count() =>
         {
             Some(FamilyHost { member, degrees, values })
         }
@@ -447,7 +434,7 @@ struct Prepared<'a, V> {
 }
 
 /// The family member over the batch's column vector, with the values of its
-/// input terms. Under growth its terminal reads columns outside the trace,
+/// deferred port terms. Under growth its terminal reads columns outside the trace,
 /// and it defers to `open.columns`.
 struct FamilyHost<'a, V> {
     member: &'a FamilyMember<V>,
@@ -463,8 +450,8 @@ impl<D: StageDomain> Hosted<D, (), Projected<D::Value>> for FamilyHost<'_, D::Va
     /// `v = Σ_i γ_i v_i`.
     fn input(&self, (): &(), domain: &mut D) -> Result<D::Value, BinaryJoltVerifierError> {
         let (claims, deferred) = self.member.input_terms_split();
-        let gammas = claims.map(|(gamma, _)| gamma).chain(deferred.map(|(gamma, _)| gamma));
-        Ok(weighted(domain, gammas.zip(self.values)))
+        let deferred = deferred.map(|(gamma, _)| gamma).zip(self.values);
+        Ok(weighted(domain, claims.chain(deferred)))
     }
 
     fn terminal(

@@ -200,12 +200,6 @@ impl<V> FamilyMember<V> {
         (self.gammas.iter().copied().zip(claims), deferred.flatten())
     }
 
-    /// The number of input terms.
-    pub fn input_count(&self) -> usize {
-        let (claims, deferred) = self.input_terms_split();
-        claims.count() + deferred.count()
-    }
-
     /// `Ω` at a table cell, `Σ_i γ_i ω̂_i`.
     pub fn weight_at_cell(&self, column: usize, row: u64) -> F128 {
         let mut sum: F128 = self
