@@ -2,17 +2,18 @@ import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.SumcheckSide
 
 /-!
-# A side polynomial on a batch: an identity that the batch point finishes
+# A side family on a batch: an identity that the batch point finishes
 
 Some batches carry, beside their sum claims, a claim that is not a sum: a polynomial identity
 that the batch point finishes. A *side family* of a batch is a family of polynomials `h_i` in the
 batch's rounds, read from the input claims and the committed data, of degree at most `deg_j` in
-the variable `X_j` of round `j`. The input claim is that every `h_i` is the zero polynomial; the
-output claim is that every `h_i` vanishes at the batch point `r`.
+the variable `X_j` of round `j`; a *side polynomial* is a member `h_i`. The *side claim* is that
+every `h_i` is the zero polynomial, and the *side output claim* is that every `h_i` vanishes at
+the batch point `r`.
 
 In `memory.read`, the address rounds bind the digit variables of the one-hot mirror residuals of
-the RAM chunks: the input claim is that each residual, with its cycle variables set to `r₃`, is
-the zero polynomial, and the output claim is that it vanishes at the address point that the
+the RAM chunks: the side claim is that each residual, with its cycle variables set to `r₃`, is
+the zero polynomial, and the side output claim is that it vanishes at the address point that the
 rounds draw, which `reduce.cycles` consumes.
 
 The verifier is the batch's verifier: the side family adds no message, no challenge and no check.
@@ -24,15 +25,30 @@ the batch's round error since `h_i` has degree at most `deg_j`.
 
 ## Main definitions
 
-* `Batch.Side`: a side family of a batch, with its degree bound and its output claim.
+* `Batch.Side`: a side family of a batch, with its degree bound and its side output claim.
 * `Batch.stageWithSide`: the batch as a stage from the input claims and the side claim to the
   output claims and the side output claim.
 
 ## Main statements
 
 * `Batch.stageWithSide_script`: the stage runs the batch's script, by `rfl`.
-* `Batch.stage_cert_withSide`: a batch whose members satisfy `Batch.MemberFacts` is certified with
+* `Batch.stageWithSide_cert`: a batch whose members satisfy `Batch.MemberFacts` is certified with
   any side family, at the batch's errors.
+
+## Implementation notes
+
+* The side output claim is a field `post` with the law `post_iff`, not the formula
+  `∀ i, h_i(r) = 0`, because the stage's `Post` is a predicate on the output record `Out` and the
+  data only. `post_iff` must hold for every input, point, coefficients, sent values and residual,
+  so `makeOutput` must put into `Out` the batch point, or the part of it that the `h_i` read, and
+  every part of the input claims that the `h_i` read.
+* A family that lives on the first `k` rounds only, from polynomials `p_i` in `k` variables
+  (`hk : k ≤ B.rounds`), is `h_i = MvPolynomial.rename (Fin.castLE hk) p_i`, of degree zero in the
+  later rounds. `degree_le` follows from `MvPolynomial.degreeOf_rename_of_injective` on the first
+  `k` rounds and from `MvPolynomial.mem_vars_rename` on the others, as in
+  `MemberWindow.degreeOf_embed_le`. `post_iff` follows from `MvPolynomial.eval_rename`: the output
+  record must carry `r ∘ Fin.castLE hk`. Other sets of rounds work the same way along their
+  embedding.
 
 ## References
 
@@ -54,28 +70,35 @@ namespace Batch
 variable {O : OracleBundle} {In Out : Type} (B : Batch O In Out) {ι : Type}
 
 /-- **A side family of a batch**, indexed by `ι`: polynomials `h_i` in the batch's rounds, read
-from the input claims and the committed data, whose input claim is that each `h_i` is the zero
-polynomial and whose output claim is that each vanishes at the batch point. A family that lives
-on some rounds only is renamed into the batch's variables (`MvPolynomial.rename` along the
-rounds it lives on). -/
+from the input claims and the committed data. The side claim is that each `h_i` is the zero
+polynomial; the side output claim `post` says, on every output that the verifier forms, that each
+`h_i` vanishes at the batch point. -/
 structure Side (ι : Type) where
   /-- The polynomial `h_i` in the batch's rounds, from the input claims and the committed data. -/
   poly : In → O.Data → ι → MvPolynomial (Fin B.rounds) F128
-  /-- Each `h_i` has degree at most the round's degree in the variable of that round. -/
+  /-- Round `j` turns a nonzero `h_i` zero with probability at most its degree in `X_j` over
+  `|F|`. This bound keeps that at most `deg_j / |F|`, the batch's error at round `j`, so the side
+  family adds no error. Every multilinear family fits, since every `deg_j ≥ 1`
+  (`BatchSpec.degree_pos`). It holds for every input and data, also where the claims are false,
+  since soundness starts from false claims. -/
   degree_le : ∀ x d i j, (poly x d i).degreeOf j ≤ B.degree j
-  /-- The output claim of the side family, read from the batch's output claims. -/
+  /-- The side output claim, as a predicate on the batch's output record and the data. -/
   post : Out → O.Data → Prop
-  /-- On the output claims at the batch point `r`, the side output claim says exactly that every
-  `h_i` vanishes at `r`. -/
+  /-- On the output that the verifier forms at the batch point `r`, the side output claim says
+  exactly that every `h_i` vanishes at `r`. It is asked for every input, coefficients, sent values
+  and residual, so the output record must carry what the `h_i` read of the input claims and
+  of `r`. -/
   post_iff : ∀ x d r β sent residual,
     post (B.makeOutput x (B.points x r) β sent residual) d ↔
       ∀ i, MvPolynomial.eval r (poly x d i) = 0
 
 variable {B}
 
-/-- **The batch with a side family as a stage.** It runs the batch's script and charges the
-batch's errors; its input claims are the batch's input claims and `h_i = 0` for every `i`, and
-its output claims are the batch's output claims and the side output claim `h_i(r) = 0`. -/
+/-- **The batch with a side family as a stage.** It runs the batch's script, so its checks are
+those of `Batch.eval_stage`, and charges the batch's errors. Its input claims are the batch's
+input claims and the side claim `h_i = 0` for every `i`. Its output claims are the batch's output
+claims and the side output claim `S.post`, which on the verifier's output says `h_i(r) = 0` for
+every `i` (`post_iff`). -/
 def stageWithSide (S : B.Side ι) : Stage O In Out where
   spec := B.spec
   script := B.script
@@ -96,7 +119,7 @@ becomes true with probability at most `1 / |F|`. In the rounds: when some `h_i` 
 challenges so far is nonzero, round `j` makes it zero with probability at most `deg_j / |F|`
 (`soundAt_sumcheckWithSchedule_side`), and otherwise the batch's argument applies; the two
 certificates are joined at their common error (`Router.Slots.Checked.and`). -/
-theorem stage_cert_withSide (h : B.MemberFacts) (S : B.Side ι) : (B.stageWithSide S).Cert := by
+theorem stageWithSide_cert (h : B.MemberFacts) (S : B.Side ι) : (B.stageWithSide S).Cert := by
   refine Stage.Cert.of_inputs (B.stage_cert h).keeps (fun x d pre => ?_) (fun x d => ?_)
     (B.stage_cert h).bound
   · exact B.completeAt_script h pre.1 fun r β sent residual =>

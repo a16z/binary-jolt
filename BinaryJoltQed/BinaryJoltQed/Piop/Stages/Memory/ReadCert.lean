@@ -11,7 +11,7 @@ six input claims `Memory.Read.InputHolds` and `RamMirrorRestricted` to the claim
 sent values are the openings at their points (`Memory.Read.outputLanguage`) and
 `RamMirrorPending`, with error `a / |F|` at `(τ, γ, γ_p)`, `1 / |F|` at `β` and `3 / |F|` at each
 of the `a + t` rounds: `(4a + 3t + 1) / |F|` in total. The mirror claim rides on the batch as a
-side family (`Batch.stage_cert_withSide`), at no extra error.
+side family (`Batch.stageWithSide_cert`), at no extra error.
 
 The batch needs only the member facts. Each member is a product of three multilinear extensions
 on its window; its sum over the window's cube is its sum over all rounds, because its factor
@@ -344,7 +344,7 @@ batch point, and from false input claims a run ends with true output claims only
 draw of `(τ, γ, γ_p)` or a bad challenge of the batch. -/
 theorem memoryRead_cert : (memoryReadStage admitted bitsOf).Cert :=
   Stage.Cert.seq (input := id) (readDraw_cert admitted bitsOf)
-    ((readBatch (ReadConfig.native admitted) bitsOf).stage_cert_withSide
+    ((readBatch (ReadConfig.native admitted) bitsOf).stageWithSide_cert
       (readBatch_memberFacts (ReadConfig.native admitted) bitsOf) _) fun y d =>
     and_congr Iff.rfl (readMirrorPoly_eq_zero_iff _ y.claims.r₃ (bitsOf d)).symm
 

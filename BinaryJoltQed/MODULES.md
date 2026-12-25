@@ -2288,7 +2288,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/SpartanOuter/Summand.lean`](BinaryJoltQed/Piop/SpartanOuter/Summand.lean) | The summand of Spartan's outer Sum-check | hand-written |
 | [`Piop/Stages/Batch.lean`](BinaryJoltQed/Piop/Stages/Batch.lean) | One batch of Sum-checks as a stage | hand-written |
 | [`Piop/Stages/BatchCert.lean`](BinaryJoltQed/Piop/Stages/BatchCert.lean) | A batch of Sum-checks is certified | hand-written |
-| [`Piop/Stages/BatchSide.lean`](BinaryJoltQed/Piop/Stages/BatchSide.lean) | A side polynomial on a batch: an identity that the batch point finishes | hand-written |
+| [`Piop/Stages/BatchSide.lean`](BinaryJoltQed/Piop/Stages/BatchSide.lean) | A side family on a batch: an identity that the batch point finishes | hand-written |
 | [`Piop/Stages/CycleBatch.lean`](BinaryJoltQed/Piop/Stages/CycleBatch.lean) | The members of the final cycle reduction's batch | hand-written |
 | [`Piop/Stages/Cycles.lean`](BinaryJoltQed/Piop/Stages/Cycles.lean) | The final cycle reduction as a stage | hand-written |
 | [`Piop/Stages/Examples/BatchWithSide.lean`](BinaryJoltQed/Piop/Stages/Examples/BatchWithSide.lean) | Example: a batch that also finishes a polynomial identity | hand-written |

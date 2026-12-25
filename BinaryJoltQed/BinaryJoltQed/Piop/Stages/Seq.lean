@@ -6,10 +6,10 @@ import BinaryJoltQed.Piop.Stages.Batch
 Most blocks of the protocol run two stages, the second on the output claims of the first: a
 draw of challenges and then a batch of Sum-checks, or two batches. `Stage.seq s₁ s₂ input` is
 that block as a stage. The second stage reads `input y` of the output claims `y` of the first,
-which is `y` itself or a record that reads the same claims under other names. That the claims
-under the new names are true exactly when the old ones are is the premise `link` of
-`Stage.Cert.seq`: it holds by definition in `memory.value`, and is a lemma about multilinear
-polynomials in `Examples/EvalThenEval.lean`.
+which is `y` itself or a record that reads the same claims under other names. The premise `link`
+of `Stage.Cert.seq` says that the claims under the new names are true exactly when the old ones
+are. It holds by definition in `memory.value` and is a lemma about multilinear polynomials in
+`Examples/EvalThenEval.lean`.
 
 ```
 protocol
@@ -34,8 +34,6 @@ followed by a batch, `eval_drawThenBatch`), and its certificate is `Stage.Cert.s
   and its output claims are the second stage's.
 * `Stage.Cert.seq`: the sequence of two certified stages is certified when the first stage's
   output claims hold exactly when the second stage's input claims do.
-* `BatchSpec.expected_of_full`: with every window full and no deferred member, the expected
-  final value is `∑_m β_m t_m`.
 * `eval_drawThenBatch`: the verifier's checks of a draw followed by a batch.
 
 ## Implementation notes
@@ -124,18 +122,6 @@ theorem Stage.Cert.seq {s₁ : Stage O In Mid} {s₂ : Stage O Mid' Out} {input 
   · exact c₁.sum_errThen_le c₂.sum_errThenOutput_le
 
 /-! ## A draw followed by a batch -/
-
-/-- **The expected final value of a batch with full windows and no deferred member** is the plain
-weighted sum `∑_m β_m t_m`: every idle factor is `1`. -/
-theorem BatchSpec.expected_of_full {In Out : Type} (B : BatchSpec In Out)
-    (full : ∀ m, B.window m = MemberWindow.full) (no_defer : B.deferred = none) (x : In)
-    (r : Fin B.rounds → F128) (β : B.Member → F128) (sent : B.SentOut) :
-    B.expected x r β sent = ∑ m, β m * B.term x (B.points x r) sent m := by
-  refine Finset.sum_congr rfl fun m _ => ?_
-  have idle : (B.window m).idleScale r = 1 := by
-    rw [full m]
-    exact Finset.prod_eq_one fun j hj => absurd rfl ((MemberWindow.full.mem_idle).mp hj j)
-  simp only [no_defer, reduceCtorEq, ite_false, idle, mul_one]
 
 /-- **The verifier's checks of a draw followed by a batch**, in transcript order. The verifier
 draws `c` (`drawStage`), and the batch `B` runs on `y = input ⟨x, c⟩`: it draws the coefficients

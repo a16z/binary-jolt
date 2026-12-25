@@ -85,11 +85,11 @@ batch.
 `ρ = v' − β_a y_a − β_c (1 − r₂)(1 − r₃) eq(τ, (r₀, r₁)) y_c` and output the claim
 `ρ = β_b (1 − r₀)(1 − r₁) f_b(r₂, r₃)`, whose points and coefficient the later stage reads.
 
-**A side polynomial.** A batch may also carry a claim that is not a sum: a family of polynomials
+**A side family.** A batch may also carry a claim that is not a sum: a family of polynomials
 in its rounds, of degree at most the round's degree in each variable, that the input claims say
 are zero and the output claims say vanish at the batch point. The verifier does nothing more, and
 the error is the batch's error. `BatchSide.lean` defines the family (`Batch.Side`), the stage
-(`Batch.stageWithSide`) and its certificate (`Batch.stage_cert_withSide`).
+(`Batch.stageWithSide`) and its certificate (`Batch.stageWithSide_cert`).
 
 ## Main definitions
 
@@ -121,6 +121,8 @@ the error is the batch's error. `BatchSide.lean` defines the family (`Batch.Side
 * `Batch.eval_stage`: on a full transcript, the verifier's checks are the round checks and then
   the terminal check `v' = ∑_m β_m s_m(r) t_m`, and its output claims carry the residual of a
   deferred member; the statement writes the sum out.
+* `BatchSpec.expected_of_full`: with every window full and no deferred member, the expected
+  final value is `∑_m β_m t_m`.
 
 `BatchCert.lean` proves that a batch is certified (`Batch.stage_cert`) from the facts that its
 instance proves about its members (`Batch.MemberFacts`).
@@ -354,6 +356,17 @@ def expected (x : In) (r : Fin B.rounds → F128) (β : B.Member → F128) (sent
     F128 :=
   ∑ m, if B.deferred = some m then 0 else
     β m * (B.window m).idleScale r * B.term x (B.points x r) sent m
+
+/-- **The expected final value of a batch with full windows and no deferred member** is the plain
+weighted sum `∑_m β_m t_m`: every idle factor is `1`. -/
+theorem expected_of_full (full : ∀ m, B.window m = MemberWindow.full) (no_defer : B.deferred = none)
+    (x : In) (r : Fin B.rounds → F128) (β : B.Member → F128) (sent : B.SentOut) :
+    B.expected x r β sent = ∑ m, β m * B.term x (B.points x r) sent m := by
+  refine Finset.sum_congr rfl fun m _ => ?_
+  have idle : (B.window m).idleScale r = 1 := by
+    rw [full m]
+    exact Finset.prod_eq_one fun j hj => absurd rfl ((MemberWindow.full.mem_idle).mp hj j)
+  simp only [no_defer, reduceCtorEq, ite_false, idle, mul_one]
 
 /-- **The terminal check** on the final value `v'` of the rounds: `v'` is the expected value,
 unless a member defers. -/
