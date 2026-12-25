@@ -411,7 +411,17 @@ mod tests {
         let mut bodies = check_trace(&manifest, id).unwrap().levels;
         let level_count = bodies.len();
         let last = &bodies.last().unwrap().level;
-        let exact = level_body(last.k, last.c, last.d, None, LevelKind::Exact, 0, None).unwrap();
+        let exact = level_body(
+            last.k,
+            last.c,
+            last.d,
+            None,
+            LevelKind::Exact,
+            0,
+            None,
+            None,
+        )
+        .unwrap();
         let expected_leaves = exact.level.n();
         *bodies.last_mut().unwrap() = Arc::new(exact);
 
