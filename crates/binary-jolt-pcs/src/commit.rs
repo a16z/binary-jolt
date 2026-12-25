@@ -10,7 +10,7 @@ use crate::measure::{self, Event, Phase, Spans};
 use crate::{
     merkle::{MerkleBuilder, MerkleTree},
     ntt::{Encoder, EncoderGeometry},
-    sample::row_answers,
+    sample::{padded_answers, row_answers},
 };
 use binary_jolt_transcript::schedule::{
     run_host_field, Channel, Failure, FieldSource, Op, OpSink, ProducerInputs, RoundMessage,
@@ -25,12 +25,14 @@ use binary_jolt_verifier::{
     },
     hash_suite::HashSuite,
     whir::{
+        challenge::append_elements,
         code::DomainTable,
         error::{checked_product, WhirError, WhirPart},
         join_schedule::Selection,
         lanes::Lanes,
         merkle::Digest,
         params::{OracleContext, ParameterSet, Schedule, TraceOpening},
+        sample::PaddedSamples,
         wire::WhirCommitment,
     },
 };
@@ -306,6 +308,7 @@ pub(crate) fn commit_with_plan_deferred_skip<T: FieldTranscript<F128>>(
     let (commitment, core, tree) = finish(
         &plan,
         Arc::clone(rows),
+        &[],
         transcript,
         &mut observer,
         &mut (),
@@ -451,6 +454,7 @@ pub fn commit_static_with_suite<T: FieldTranscript<F128>>(
     let (key, core, (codeword, tree)) = finish(
         &plan,
         Arc::clone(rows),
+        &[],
         transcript,
         &mut |_| {},
         &mut (),
@@ -596,6 +600,7 @@ where
         finish(
             &checked.plan,
             checked.rows.clone(),
+            &checked.extras,
             transcript,
             &mut |event| observer.borrow_mut()(event),
             commands,
@@ -807,9 +812,18 @@ where
     }
 }
 
+/// Encodes, absorbs the root and answers the commit samples. A private root
+/// absorbs its root alone, then draws [`PaddedSamples`] and adds the weights
+/// of `extras`, the coefficients after the main block, to `evaluate`'s
+/// answers on the main block.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the commit's inputs and producers"
+)]
 fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
     plan: &CommitPlan,
     rows: R,
+    extras: &[F128],
     transcript: &mut T,
     observer: &mut impl FnMut(Event),
     commands: &mut C,
@@ -817,7 +831,13 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
     evaluate: impl FnOnce(&mut C, &R, &[F128]) -> Result<Vec<F128>, E>,
 ) -> Result<Assembled<R, H>, E> {
     let context = plan.context();
-    let schedule = commit_schedule(plan.commit_samples())?;
+    let prefix = plan.sample_prefix();
+    let clear_samples = if prefix.is_some() {
+        0
+    } else {
+        plan.commit_samples()
+    };
+    let schedule = commit_schedule(clear_samples)?;
     let mut values =
         Values::with_digest_slots((0..schedule.slot_counts().0).map(|_| None), vec![None]);
     let mut producer = CommitProducer {
@@ -837,8 +857,24 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
                 .take()
                 .unwrap_or_else(|| WhirError::Transcript.into())
         })?;
-    let oracle = producer.oracle.ok_or(WhirError::Transcript)?;
+    let CommitProducer {
+        oracle, evaluate, ..
+    } = producer;
+    let oracle = oracle.ok_or(WhirError::Transcript)?;
     let root = values.read_digest(0).map_err(|_| WhirError::Transcript)?;
+    let (points, samples) = match (prefix, evaluate) {
+        (Some(prefix), Some(evaluate)) => {
+            observer(Event::Start(Phase::CommitSample));
+            let pads = PaddedSamples::draw(transcript, prefix)?;
+            let points = pads.points();
+            let main = evaluate(commands, &rows, &points)?;
+            let samples = padded_answers(main, extras, plan.message_len()?, &pads);
+            append_elements(transcript, &samples)?;
+            (points.to_vec(), samples)
+        }
+        (None, _) => (records.squeezed, records.computed),
+        (Some(_), None) => return Err(WhirError::Transcript.into()),
+    };
     if plan.commit_samples() != 0 {
         observer(Event::End(Phase::CommitSample));
     }
@@ -846,12 +882,12 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
         WhirCommitment {
             parameters: context.parameters(),
             root,
-            samples: records.computed,
+            samples,
         },
         CommitCore {
             rows,
             suite: plan.hash_suite(),
-            sample_points: records.squeezed,
+            sample_points: points,
             geometry: plan.geometry(),
             context: context.clone(),
         },

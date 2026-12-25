@@ -12,6 +12,7 @@ use super::{
     join::{CommittedOpeningProof, JoinContext},
     merkle::{Digest, MerkleScratch},
     params::{Level, LevelKind, OracleContext, ParameterSet, Schedule, TraceContext, TraceOpening},
+    sample::PaddedSamples,
     wire::{
         validate_nonce, StaticOpeningProof, WhirCommitment, WhirLevelMessage, WhirOpeningProof,
         WhirOpeningSpan,
@@ -51,6 +52,9 @@ pub struct WhirVerifierState {
     suite: HashSuite,
     root: Digest,
     samples: Vec<(OpeningElement, OpeningElement)>,
+    /// The points and pad matrix of private commit samples, boxed so that a
+    /// clear state stays small.
+    pads: Option<Box<PaddedSamples>>,
     context: OracleContext,
 }
 
@@ -80,6 +84,20 @@ impl WhirVerifierState {
     #[cfg(any(test, feature = "test-utils"))]
     pub fn sample_point(&self) -> Vec<OpeningElement> {
         self.samples.iter().map(|&(z, _)| z).collect()
+    }
+
+    /// Refuses an opening of `schedule` against this state when either has
+    /// private lanes ([`Schedule::check_clear_opening`]). Every opening
+    /// entrance calls this before it reads a proof byte or touches the
+    /// transcript.
+    pub(super) fn check_clear_opening(&self, schedule: &Schedule) -> Result<(), WhirError> {
+        self.context.schedule().check_clear_opening()?;
+        schedule.check_clear_opening()
+    }
+
+    /// The points and pad matrix of a private root's commit samples.
+    pub fn pads(&self) -> Option<&PaddedSamples> {
+        self.pads.as_deref()
     }
 }
 
@@ -638,14 +656,33 @@ impl WhirBits {
         commitment.validate(schedule)?;
         // Check all explicit-schedule dimensions before transcript draws or shifts.
         check_levels(first, schedule)?;
+        let prefix = schedule.sample_prefix()?;
         absorb(transcript, &Digest256(commitment.root));
         absorbed_root!(&commitment.root);
-        // The points of both samples after `root_0`, then their values.
+        // The points of both samples after `root_0`, a private root's pad
+        // matrix, then their values.
+        let (samples, pads) = match prefix {
+            None => (
+                draw_samples(transcript, WhirPart::CommitSamples, &commitment.samples)?,
+                None,
+            ),
+            Some(prefix) => {
+                let pads = PaddedSamples::draw(transcript, prefix)?;
+                record!(message("whir.ood"));
+                append_elements(transcript, &commitment.samples)?;
+                let points = pads.points().into_iter();
+                (
+                    points.zip(commitment.samples.iter().copied()).collect(),
+                    Some(Box::new(pads)),
+                )
+            }
+        };
         Ok(WhirVerifierState {
             geometry,
             suite,
             root: commitment.root,
-            samples: draw_samples(transcript, WhirPart::CommitSamples, &commitment.samples)?,
+            samples,
+            pads,
             context,
         })
     }
@@ -772,11 +809,10 @@ impl WhirBits {
 }
 
 /// The dimension checks of a domain table for the first level that covers
-/// every level, without building the table, the Johnson geometry
-/// `k ≤ K` and `K + k < n` at a Johnson level, and the lane layout.
+/// every level, without building the table, and the Johnson geometry
+/// `k ≤ K` and `K + k < n` at a Johnson level.
 fn check_levels(first: &Level, schedule: &Schedule) -> Result<(), WhirError> {
     DomainTable::<OpeningElement>::check_dimensions(first.c, first.d)?;
-    schedule.check_lanes_without_extras()?;
     for (i, level) in schedule.levels().iter().enumerate() {
         DomainTable::<OpeningElement>::check_covered(first.c, first.d, level.c, level.d)?;
         if level.kind.fold_form() == FoldForm::Affine
