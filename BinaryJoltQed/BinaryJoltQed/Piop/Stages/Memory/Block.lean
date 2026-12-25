@@ -96,8 +96,9 @@ itself, so the map is the identity.
   computes from `γ_p`.
 * `stream.rs::verify` (lines 90-94) also passes `memory.value` the cached evaluation of the input
   words, and `value/verify.rs::from_upstream_with_evaluators` (lines 178-211) computes
-  `ram_initial_image` from the public program. Both are public functions of the program, which `memory.value` computes as
-  `ι = M̃₀(a_ram, p)`, so they are not in the input record `valueInputOfRead`.
+  `ram_initial_image` from the public program. Both are public functions of the program, which
+  `memory.value` computes as `ι = M̃₀(a_ram, p)`, so they are not in the input record
+  `valueInputOfRead`.
 -/
 noncomputable section
 
