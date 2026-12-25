@@ -14,24 +14,24 @@ The full shape fixes four things, as the Rust verifier computes them.
 
 * The native claim: one claim over the bytecode address, quadratic in each round, with one
   reported value, the address claim (`bytecodeNativeShape`).
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::new`, `:802` (the
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::new`, `:789` (the
   one input), then `crates/binary-jolt-verifier/src/stages/engine.rs::verify`, `:724-728` and
   `:735` (the coefficients and the rounds), then
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs`, `:913`
-  (the address claim).
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs`,
+  `:900-907` (the address claim, then the static columns).
 * Whether the stage draws the static column point: exactly for a committed program.
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1014-1016`
   (`static_columns` when the program has a key).
 * The members before the ports: the Keccak early members, the M record member, the product
   members and the Xbigint record members, in host order (`addonMembers`).
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:188-196` (the senders
-  before the ports).
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:189-197` (the senders
+  before the ports, the Xbigint records last), `:209` (the batch).
 * Per port family, in key order: its parameter draws and its members (`portFamilyRows`): the
   Keccak partitions and the Xbigint classes, then the crossing families.
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205`
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:221-226`
   (`draw_parameters`, one slice per family),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:197` (the port families
-  last).
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:198` (the held port
+  families last).
 
 A port batch of the full shape (`FullPortBatch`) carries the claims of `Schedule.PortBatchStage`
 with the native shape and the committed flag read from the full shape, and two laws that tie its
@@ -39,8 +39,9 @@ add-on claims and port contracts to the shape's members and draws (`AddonMembers
 `PortFamiliesOf`). For an admitted shape whose header lists no Keccak and no Xbigint record,
 `shapePortBatch` and `shapePortBatchOfNone` build the batch with both laws proved, from the
 shape's add-on parts and its crossing contracts. With a Keccak or an Xbigint record the laws
-are not proved: Lean has no Keccak early or Xbigint record claims and no Keccak or Xbigint port
-contract yet.
+are not proved. The Keccak early claims are supplied (`XkeccakPart`), but no result identifies
+the add-on members and the family draws with the full inventory at such a shape: Lean has no
+Xbigint record claims among the add-on parts and no Keccak or Xbigint port contract yet.
 
 ## Main definitions
 
@@ -80,7 +81,7 @@ open Schedule (AddonClaims BytecodeStatement ScheduledPortBatchOutput)
 variables, of degree two in each, and one reported value, the address claim. The address window
 is nonempty: the program table has at least two rows.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::new` (one input),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:913` (the address claim) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:900` (the address claim) -/
 def bytecodeNativeShape (full : FullShape) (bytecode : 0 < full.base.logKBytecode) :
     Hosted.NativeShape where
   claimCount := 1
@@ -134,7 +135,9 @@ shape's Keccak early, M record, product and Xbigint record degree lists.
 
 Proved for the add-on claims of a shape with no Keccak and no Xbigint record
 (`addonMembersOf_products`, used by `shapePortBatch`). Unproved with a Keccak or Xbigint record:
-Lean has no Keccak early or Xbigint record claims yet.
+the Keccak early claims are supplied (`XkeccakPart`), but no result identifies them and the
+Xbigint record members with the full inventory, and Lean has no Xbigint record claims among the
+add-on parts.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def AddonMembersOf (full : FullShape) (A : AddonClaims (O := O) cfg (BytecodeStatement host)) :
     Prop :=
@@ -307,7 +310,8 @@ theorem portBatchHasShape : PortBatchHasShape full d.toStage where
 
 /-- **The scheduled port batch of a full shape is exactly priced** by the rows of the port
 parameters and the batch, for both kinds of program, with no shape premise.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:221-226`
+(`draw_parameters`),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1014-1016` (`static_columns`) -/
 theorem scheduledPortBatch_exactlyPricedBy :
     ExactlyPricedBy (FullShape.stageRows full .portParameters ++
