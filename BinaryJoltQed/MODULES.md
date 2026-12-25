@@ -2316,6 +2316,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Cycles/ReduceCert.lean`](BinaryJoltQed/Piop/Stages/Cycles/ReduceCert.lean) | `reduce.cycles` is certified | hand-written |
 | [`Piop/Stages/Cycles/Tables.lean`](BinaryJoltQed/Piop/Stages/Cycles/Tables.lean) | The table identities of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Examples/BatchWithSide.lean`](BinaryJoltQed/Piop/Stages/Examples/BatchWithSide.lean) | Example: a batch that also reduces a polynomial identity to its point | hand-written |
+| [`Piop/Stages/Examples/CyclesThenOpenings.lean`](BinaryJoltQed/Piop/Stages/Examples/CyclesThenOpenings.lean) | Example: the final cycle reduction, then the column opening | hand-written |
 | [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
 | [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
@@ -2328,6 +2329,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Memory/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ReadCert.lean) | `memory.read` is certified | hand-written |
 | [`Piop/Stages/Memory/Value.lean`](BinaryJoltQed/Piop/Stages/Memory/Value.lean) | The value evaluation `memory.value` as a draw and a batch | hand-written |
 | [`Piop/Stages/Memory/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ValueCert.lean) | `memory.value` is certified | hand-written |
+| [`Piop/Stages/Openings.lean`](BinaryJoltQed/Piop/Stages/Openings.lean) | The column opening `open.columns` | hand-written |
+| [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
 | [`Piop/Stages/SoundAt.lean`](BinaryJoltQed/Piop/Stages/SoundAt.lean) | Soundness at one input | hand-written |
