@@ -18,16 +18,21 @@ The full configuration covers all 64 add-on masks, public and committed programs
 This file states what its proof will give, as three named propositions. It proves none of them.
 
 * `FullComplete`: at a header Rust selects, the honest prover always convinces the verifier.
-  This perfect form is the case of error zero; where the integer front samples its prime the
-  honest run can abort, and the target is `FullCompleteUpTo` (`CompleteWithAbort.lean`).
+  This perfect form is the case of error zero. In the intended verifier the honest run can
+  abort where the integer front samples its prime, and the target there is `FullCompleteUpTo`
+  (`CompleteWithAbort.lean`); parts that sample nothing, such as the degenerate parts below, can
+  meet the perfect form.
 * `FullRbrKnowledgeSound`: the verifier is round-by-round knowledge sound for `FullRelation`.
 * `FullPathErrorLe`: on every path the challenge errors sum to at most the ledger total.
 
-The statements are proved for one value of the parts so far: today's protocol
-`plainParts projectedMap` at `SupportFlags.plain` (`Instances/Plain/`). Soundness assumes the
-published prime-count bound (`placementMirrors_fullRbrKnowledgeSound`), and completeness holds
-up to the epoch-1 abort error (`placementMirrors_completeUpTo`). No value of the parts for the
-full configuration is assembled yet.
+Among values of the parts that run the intended verifier, the statements are proved for one so far:
+today's protocol `plainParts projectedMap` at `SupportFlags.plain` (`Instances/Plain/`). Other
+values satisfy them only logically: the parts with no challenge in `Examples/Degenerate.lean` decide
+the relation in the closing script and meet all three, also `FullComplete` with no abort, at every
+support, including all flags. They model no Rust verifier. Soundness assumes the published
+prime-count bound (`placementMirrors_fullRbrKnowledgeSound`), and completeness holds up to the
+epoch-1 abort error (`placementMirrors_completeUpTo`). No value of the parts for the full
+configuration is assembled yet.
 
 They have the shape of the epoch-1 statements in `Configured/Epoch1/Statements.lean`. The
 protocol is the witness message, then the scheduled verifier `Schedule.fullRemaining`.
@@ -120,7 +125,7 @@ structure FullProtocolParts where
   member coefficients of the cycle reduction take the native row and one row per family group
   with a claim, since Rust draws them with no prover message between them, and every other
   priced challenge takes one row (`unitSpan`). The node error grows only at such a joint draw.
-  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310` (the native draw),
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:306` (the native draw),
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131` (the family
   draws) -/
   wireSpan : (s : Shape) → SpanMap (fullWire s.derivedFacts s (batches s) (extensions s))
@@ -210,7 +215,7 @@ def spanNodeError (w : SpanMap (P.wire s)) : ChallengeNode oracleRoles (P.spec s
 later challenge takes the errors of its run of ledger nodes at the parts' span map: one node,
 except at a joint draw such as the member coefficients of the cycle reduction.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::loss`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310-327` (the joint draw) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:306-322` (the joint draw) -/
 def nodeError : ChallengeNode oracleRoles (P.spec s) → ENNReal :=
   P.spanNodeError s (P.wireSpan s)
 

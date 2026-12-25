@@ -32,6 +32,17 @@ These are the premises of `fullPathErrorLe_of_reduction` at each supported shape
 bound follows (`fullHostedPathErrorLe`). The condition fails for the parts with no challenge at
 every supported shape (`degenerateParts_not_hostedAt`).
 
+## No layout exists, so every statement here is vacuous
+
+`HostLayout` has no value (`HostLayout.instIsEmpty`, `TraceCap.lean`). It asks, at every
+raw shape, for an admitted descriptor with the shape's trace exponent and chunk widths, and
+admission restricts both. A raw shape with trace exponent 33 has no admitted descriptor
+(`ExponentRange.trace` caps it at 32). Independently, a raw shape with `logKRam = 0` and two RAM
+chunks, such as the plain release example with `logT = 10` and only `logKRam` changed, has RAM
+widths `[0, 0]`, and admission asks their sum to be at least five (`ExponentRange.ram`). So
+`fullHostedPathErrorLe`, `FullHostedComplete` and `FullHostedRbrKnowledgeSound` are vacuous: they
+take a layout, and none exists at any support, including the plain flags.
+
 ## What remains free, and is therefore unproved about Rust
 
 * **The checks.** The condition fixes the wire and the pricing of every stage, not what a stage
@@ -76,16 +87,25 @@ open Schedule
 `view s` at the batch shape `shape s`. Every other body stage `st` runs the segments `segs s st`,
 each with its ledger rows, and the rows `tail s` price the closing script.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule`
+
+**This type has no value** (`HostLayout.instIsEmpty`). `logT_eq` and `widths_eq` ask for an
+admitted descriptor that matches every raw shape, and admission bounds both: at a raw shape with
+trace exponent 33, `logT_eq` asks for an admitted trace exponent of 33, above the cap 32
+(`ExponentRange.trace`); at a raw shape with `logKRam = 0` and two RAM chunks, `widths_eq` asks
+for admitted RAM widths `[0, 0]`, whose sum admission requires to be at least five
+(`ExponentRange.ram`, `crates/binary-jolt-verifier/src/statement.rs::check_layout`). -/
 structure HostLayout where
   /-- The admitted descriptor that the cycle reduction reads at each shape. -/
   admitted : Shape → Verifier.Admitted
   /-- The descriptor has the shape's trace exponent, as the context that the verifier admits
-  from an instance's header does.
+  from an instance's header does. Asked at every raw shape, it cannot hold at a trace exponent
+  above 32.
   `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_header_geometry` -/
   logT_eq : ∀ s, (admitted s).logT = s.logT
   /-- The descriptor has the chunk widths of the shape's placement, as the admitted context
-  does. `crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
+  does. Asked at every raw shape, it cannot hold where the RAM widths sum to less than five.
+  `crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
   widths_eq : ∀ s, (admitted s).widths = s.core.widths
   /-- The committed oracles that the cycle reduction reads. -/
   O : Shape → OracleBundle
@@ -114,7 +134,7 @@ theorem not_reductionBatchHasShape_of_pass (host : HostBatches I B σ)
 
 /-- **Today's batches do not have the stage layout.** Today's script runs the cycle reduction
 inside its closing script, so its stage `reduce.cycles` is empty.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:40` (`reduce::verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:94` (`reduce::verify_stream`) -/
 theorem not_reductionBatchHasShape_todayBatches (s : Shape) (cursor : Integer.LaneCursor)
     (π : ℕ → ℕ)
     (ρ : Composition.Epoch1.UnreservedVerifier.Route) :
@@ -130,7 +150,7 @@ variable (P : FullProtocolParts) (L : HostLayout)
 /-- **The parts run the layout `L` at the shape `s`.** The fields are the premises of
 `fullPathErrorLe_of_reduction` at `s`; the module docstring reads them.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310-327` (the joint draw) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:306-322` (the joint draw) -/
 structure HostedAt (s : Shape) : Prop where
   /-- The stage `reduce.cycles` is the cycle reduction at the layout's dimensions. -/
   batch : ReductionBatchHasShape (L.view s) (L.shape s) (P.ledger s) (P.batches s)
@@ -163,7 +183,9 @@ variable (L : HostLayout) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
   (support : SupportFlags)
 
 /-- **Completeness for hosted parts.** All parts that run the layout `L` satisfy
-`FullComplete`. This is not proved. The condition does not fix what the stages check. An
+`FullComplete`. This is not proved, and it is vacuous: no `L : HostLayout` exists
+(`HostLayout.instIsEmpty`), for example at a raw shape with `logKRam = 0` and two RAM chunks or
+with trace exponent 33. The condition does not fix what the stages check. An
 honest input is in the relation, also for a committed table (`Degenerate.honestRunInRelation`).
 `crates/binary-jolt-prover/src/prover.rs::prove` -/
 def FullHostedComplete : Prop :=
@@ -171,6 +193,8 @@ def FullHostedComplete : Prop :=
 
 /-- **Knowledge soundness for hosted parts.** All parts that run the layout `L` satisfy
 `FullRbrKnowledgeSound`. This is not proved: the condition does not fix what the stages check.
+It is also vacuous, since no `L : HostLayout` exists (`HostLayout.instIsEmpty`), for example at
+a raw shape with `logKRam = 0` and two RAM chunks or with trace exponent 33.
 `crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def FullHostedRbrKnowledgeSound : Prop :=
   ∀ P : FullProtocolParts, P.Hosted L support → FullRbrKnowledgeSound P mirrors support
@@ -178,6 +202,12 @@ def FullHostedRbrKnowledgeSound : Prop :=
 /-- **The path bound for hosted parts.** On every path the challenge errors at the parts' span
 map sum to at most the ledger total. It is `fullPathErrorLe_of_reduction` with the fields of
 the condition.
+
+The theorem is vacuous: no `L : HostLayout` exists (`HostLayout.instIsEmpty`). A raw shape with
+`logKRam = 0` and two RAM chunks forces RAM widths `[0, 0]` through `widths_eq`, below the five
+that admission requires, and a raw shape with trace exponent 33 forces an admitted trace exponent
+above the cap 32 through `logT_eq`. So the premise `hosted` can never be supplied, and the theorem
+gives no path bound for any parts.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem fullHostedPathErrorLe (P : FullProtocolParts) (hosted : P.Hosted L support) :
     FullPathErrorLe P mirrors support :=

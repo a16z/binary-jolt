@@ -90,7 +90,13 @@ theorem prices_of_disabled {s : Shape} (off : ext.semantics.enabled s.configurat
 /-- **The verifier certifies Xbigint's identities at one shape, from the exchange before
 `spartan.outer`.** Where Xbigint is on, the route's lift carries the exchange's certificate
 (`outerExchange_checked`) to the whole verifier, and its `identities` read the identities off
-what the exchange certifies. `tail` and `keeps` are the tail's unproved facts. -/
+what the exchange certifies. `tail` and `keeps` are the tail's unproved facts.
+
+The inputs are four unproved facts: `tail`, `keeps`, the route `route`, and `replay`
+(`C.Replay`). `replay` is asked at every shape where Xbigint is on, supported or not: the core
+and Xbigint identities make the Xbigint steps valid on the decoded run. The route certifies only
+the identities; no module derives that semantic step from them, and without `replay` the slots
+`C.slots replay` cannot be formed, although this proof never reads it. -/
 theorem sound_of_outer (C : BigintParts H.toHostObjects) (replay : C.Replay)
     {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
     (tail : C.TailChecked deferred) (keeps : C.TailKeeps) {s : Shape}
@@ -110,6 +116,10 @@ theorem sound_of_outer (C : BigintParts H.toHostObjects) (replay : C.Replay)
 `prices` is `prices_of_disabled` where Xbigint is off and `pricesOn` where it is on. Each
 other input is an unproved fact named after its field; what each needs:
 
+* `replay` (`C.Replay`): at every shape where Xbigint is on, supported or not, the core and
+  Xbigint identities make the Xbigint steps valid on the decoded run. The slots need it, and
+  the route certifies only the identities, not this semantic step.
+
 * `premise`: what Xbigint assumes on committed data. The registration assumes the membership
   of each class (`Bigint.ClassRecords.MembershipHolds`), and the record phase assumes true
   pushes and counts (`Bigint.RecordInputsTrue`), which the cycle member's certificate gives.
@@ -119,7 +129,11 @@ other input is an unproved fact named after its field; what each needs:
   stages to the whole verifier (`OuterRoute.lifts`), as `Products.ProductSegment.Lifts` is for
   the products.
 * `honest`: the honest run's Xbigint values pass each stage. Missing: completeness of each
-  stage.
+  stage. `HonestAddonPasses` asks each exchange of the slice to accept with probability one
+  (`PerfectlyComplete`), so it rules out a sampler abort. Where the front samples its prime,
+  the verifier's sampler aborts with positive probability (a repeated draw of a multiple of
+  three exhausts the meter or a cap), so `honest` cannot hold at a supported honest input with
+  Xbigint on and a sampled source, and completeness up to the sampler's abort cannot supply it.
 * `encodes`: the honest commitment holds Xbigint's records. Missing: the placement of the
   Xbigint records in the commitment.
 * `sources_agree`: every provider's source values are its tables at the common points. The
@@ -129,7 +143,8 @@ other input is an unproved fact named after its field; what each needs:
   count of the classes (`MemberClass.trueCount_eq` gives it at a one-hot pointer).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:176` (registration),
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:456`
-(`RegisteredBigint::prepare`) -/
+(`RegisteredBigint::prepare`), `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`
+(the abort) -/
 def proof (C : BigintParts H.toHostObjects) (replay : C.Replay) (support : SupportFlags)
     (premise : (s : Shape) → H.Instance s → (H.Bundle s).Data → Prop)
     {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}

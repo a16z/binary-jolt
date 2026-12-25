@@ -3,12 +3,12 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Support
 import BinaryJoltQed.Spec.Full.Epoch1.PlanLayout
 
 /-!
-# Supported shapes with no add-on are today's shapes
+# Supported shapes with no add-on beyond M and Zicclsm are today's shapes
 
 `todayFullShape_spec` goes from today's epoch-1 shapes to full shapes. This file goes back. A
 full shape that the proof supports with every flag off, and that passes header admission and the
-plan checks, is plain: no add-on, a public program, no advice, and records only of enabled
-families. A plain shape is `shapeOf` of its own projection, placement and plan.
+plan checks, is plain: no add-on beyond M and Zicclsm, a public program, no advice, and records
+only of enabled families. A plain shape is `shapeOf` of its own projection, placement and plan.
 
 Header admission fixes the placement to the one the placement mirror selects. That is the full
 placement of today's shape `fullPlacement s.core` exactly when the mirror selects it, which the
@@ -34,15 +34,16 @@ namespace BinaryJoltQed.Piop.Composition.Full
 open Spec.Full.Epoch1 (Shape shapeOf fullPlacement fullPlan slotSpanLogBits)
 open Schedule (PlainShape)
 
-/-- **No feature beyond today's epoch-1 proofs.** Public programs only, no advice and no
-add-on. The shapes these flags support are the shapes today's verifier covers.
+/-- **No feature beyond today's epoch-1 proofs.** Public programs only, no advice and no add-on
+beyond M and Zicclsm, which the flags do not restrict. The shapes these flags support are the shapes
+today's verifier covers.
 `crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 def SupportFlags.plain : SupportFlags :=
   ⟨false, false, false, false, false, false⟩
 
-/-- **A supported shape with no add-on is plain.** At the plain flags the shape has a public
-program, no advice and no add-on. Admission adds that every record entry belongs to an enabled
-family, as Rust's header reader requires.
+/-- **A supported shape with no add-on beyond M and Zicclsm is plain.** At the plain flags the shape
+has a public program, no advice and no add-on beyond M and Zicclsm. Admission adds that every record
+entry belongs to an enabled family, as Rust's header reader requires.
 `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs::read_header` -/
 theorem plainShape_of_supported {s : Shape} (supported : SupportedShape SupportFlags.plain s)
     (admitted : s.Admitted) : PlainShape s := by
@@ -57,7 +58,8 @@ theorem plainShape_of_supported {s : Shape} (supported : SupportedShape SupportF
     | committed => exact absurd (committed h) Bool.false_ne_true
   · exact Option.not_isSome_iff_eq_none.1 fun h => Bool.false_ne_true (advice h)
 
-/-- **A supported shape with no add-on that passes the plan checks is plain.** These are the
+/-- **A supported shape with no add-on beyond M and Zicclsm that passes the plan checks is
+plain.** These are the
 premises of the top statements (`FullComplete` and its siblings) at the plain flags. The plan
 checks contain header admission, which contains admission. -/
 theorem plainShape_of_planLayoutAdmitted {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}

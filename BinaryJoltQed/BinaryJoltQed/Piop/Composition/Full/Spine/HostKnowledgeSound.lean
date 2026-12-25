@@ -120,6 +120,10 @@ statements is round-by-round knowledge sound for `FullRelation` at `s`, with the
 `certify_all` combines the blocks into one certificate. `extracts_of_identities` turns the core
 identities and the add-ons' identities into the relation. The premise `bound` is the published
 lower bound on the number of primes in each sampling interval, which the Xbigint blocks use.
+
+The statement is at one shape, but the section arguments `slotEvents_infix`,
+`batches_routeFree` and `extensions_routeFree` are asked at every shape, and `Q` carries the
+unproved laws `decodeRun_length` and `extracts` at every shape, input and data.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullHost_rbrKnowledgeSound_of_blocks {support : SupportFlags}
     (bound : Integer.PublishedPrimeCountBound) {s : Shape} (hs : SupportedShape support s)
@@ -149,6 +153,13 @@ witness of the relation. Then the full protocol is round-by-round knowledge soun
 
 The full host asks no pricing of the wire, so the statement asks nothing at the shapes that
 admission rejects, where the pricing may fail.
+
+The premise `certified` is guarded by the plan checks (`PlanLayoutAdmitted`) only, not by
+release admission, which `FullRbrKnowledgeSound` also passes but this proof discards. So a
+certificate is needed at plan-admitted shapes that Rust's release policy never admits
+(`exists_planLayoutAdmitted_not_releaseSizes`). The section arguments `slotEvents_infix`,
+`batches_routeFree` and `extensions_routeFree` are asked at every shape with no guard, and `Q`
+carries the unproved laws `decodeRun_length` and `extracts` at every shape, input and data.
 `crates/binary-jolt-verifier/src/verifier/entry.rs::verify`,
 `crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit_row` -/
 theorem fullRbrKnowledgeSound_of_certificates {support : SupportFlags}

@@ -841,7 +841,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/MemoryStream/Soundness.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Soundness.lean) | The memory stream's certificate, proved | hand-written |
 | [`Piop/Composition/Full/MemoryStream/Steps.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Steps.lean) | The memory stream's image and advice steps: certificates and outputs | hand-written |
 | [`Piop/Composition/Full/MemoryStream/Wiring.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Wiring.lean) | The value stage reads the image and advice batches | hand-written |
-| [`Piop/Composition/Full/PlainShapes.lean`](BinaryJoltQed/Piop/Composition/Full/PlainShapes.lean) | Supported shapes with no add-on are today's shapes | hand-written |
+| [`Piop/Composition/Full/PlainShapes.lean`](BinaryJoltQed/Piop/Composition/Full/PlainShapes.lean) | Supported shapes with no add-on beyond M and Zicclsm are today's shapes | hand-written |
 | [`Piop/Composition/Full/PlainVerifier.lean`](BinaryJoltQed/Piop/Composition/Full/PlainVerifier.lean) | The parts' verifier at a plain shape is today's verifier | hand-written |
 | [`Piop/Composition/Full/Program/BaseReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseReplay.lean) | The base replay of a committed program from the sheet identities | hand-written |
 | [`Piop/Composition/Full/Program/BaseSource.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseSource.lean) | Committed sources that list only base instructions | hand-written |
@@ -1013,6 +1013,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Transcript.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Transcript.lean) | The full host's transcript | hand-written |
 | [`Piop/Composition/Full/Spine/ZbcPrices.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ZbcPrices.lean) | The ledger prices of the carry-less product | hand-written |
 | [`Piop/Composition/Full/Spine/ZbcSound.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ZbcSound.lean) | The soundness of the carry-less product from its segment | hand-written |
+| [`Piop/Composition/Full/TraceCap.lean`](BinaryJoltQed/Piop/Composition/Full/TraceCap.lean) | Premises that ask an admitted descriptor to match every raw shape | hand-written |
 | [`Piop/Composition/Proofs/Auxiliary.lean`](BinaryJoltQed/Piop/Composition/Proofs/Auxiliary.lean) | Opening a partial of the original payload | hand-written |
 | [`Piop/Composition/Proofs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Proofs/Bridge.lean) | Agreement of the bridge and the admitted witness | hand-written |
 | [`Piop/Composition/Proofs/Carry.lean`](BinaryJoltQed/Piop/Composition/Proofs/Carry.lean) | Carrying earlier claims across a batch | hand-written |

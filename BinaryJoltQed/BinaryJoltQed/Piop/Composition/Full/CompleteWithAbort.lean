@@ -48,10 +48,19 @@ No full-configuration completeness up to the sampler's abort is proved here.
 * `fullCompleteUpTo_of_frontSource`: completeness up to `fullAbortError`, under the unproved
   premise `FullCompleteAtFrontSource`, which already states completeness up to the same error.
   The theorem only unfolds the premise.
-* `fullAbortError_le`: a bound on a number, not a completeness theorem. Under the unproved
-  premise `PlanMeterAbortLe`, the error at one shape and cursor is at most 2555/10000 when the
-  cursor lies within the rate and the meter at the supplied work leaves 34,612 weight units.
-  No theorem shows that the planner's work figures meet that allowance.
+* `fullAbortError_le`: a bound on a number at one shape and cursor, not a completeness theorem.
+  The error is at most 2555/10000 under four inputs: a proof of the published prime-count bound
+  (`hCount`), the unproved premise `PlanMeterAbortLe`, both cursor coordinates within the lane
+  rate, and the allowance `hAllowance`, that the meter at the supplied work leaves
+  `34612 * meterScale` after the projection grind. No result supplies `hAllowance` for every
+  plan, and it fails for some work figures that the meter admits: with `work s` equal to the
+  plan's `plannedSamplerWork` plus the version's budget and the cursor at `(0, 0)`, the
+  reservation is the whole budget, the sampler starts with allowance zero, every attempt aborts
+  before a candidate passes the sieve, and `fullAbortError` is one.
+
+So neither theorem gives a completeness error of 0.2555 for the full configuration: the first
+assumes completeness at the source, and the second bounds the number only where `hAllowance`
+is shown.
 -/
 
 noncomputable section
@@ -215,9 +224,16 @@ def PlanMeterAbortLe : Prop :=
 /-- **The abort error number is at most 0.2555**, under the unproved premise `PlanMeterAbortLe`,
 when the meter at the supplied work `work s` leaves the allowance one attempt needs: 34,612
 weight units after the projection grind (`hAllowance`, for the shape's plan if it has one). The
-cursor must lie within the rate, as Rust's lane cursor does. This bounds the number
-`fullAbortError` at one shape and cursor; it is not a completeness theorem, and no theorem
-shows that a planned shape meets `hAllowance`. -/
+cursor must lie within the rate, as Rust's lane cursor does (`hAbsorbed`, `hSqueezed`), and the
+implicit `hCount` is a proof of the published prime-count bound. This bounds the number
+`fullAbortError` at one shape and cursor; it is not a completeness theorem.
+
+No result supplies `hAllowance` for every plan, and it is false for some admitted work figures:
+with `work s = plan.plannedSamplerWork + (bitzVersionOf s).workBudget` and the cursor at
+`(0, 0)`, the reservation equals the budget, so the meter starts at zero
+(`PlanWork.samplerWorkAt`), every attempt aborts before a candidate pays its positive sieve
+charge, and `fullAbortError` is one.
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
 theorem fullAbortError_le (hBound : PlanMeterAbortLe) {hCount : PublishedPrimeCountBound}
     {work : Shape → ℕ} {s : Shape} {cursor : LaneCursor}
     (hAbsorbed : cursor.absorbed ≤ laneRate) (hSqueezed : cursor.squeezed ≤ laneRate)

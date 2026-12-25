@@ -5,8 +5,9 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.Contents
 
 `BigintParts.tailParts` asks for a front tail at every shape, and the tail holds an exponent
 forest over the bits of the ledger's front. At a shape without a joint plan that front is the
-empty front, whose plan has zero bit logarithm, and an exponent forest over zero bits does not
-exist: its first level would need at least one row bit and at most zero.
+empty front, whose plan has bit logarithm zero (`logBits = 0`), and an exponent forest at bit
+logarithm zero does not exist: the row logarithm of its first level would need to be at least
+one and at most zero.
 
 So `BigintParts H` has no value as soon as one shape has no joint plan, and a theorem that takes
 a `BigintParts` argument holds vacuously. Rust plans no exponent forest at such a shape: the
@@ -16,7 +17,7 @@ front runs only with a joint plan
 
 ## Main results
 
-* `exponentSchedule_zero_false`: no exponent forest exists over zero bits.
+* `exponentSchedule_zero_false`: no exponent forest exists at bit logarithm zero.
 * `BigintParts.false_of_plan_none`: a value of `BigintParts` and a shape without a joint plan
   give `False`.
 -/
@@ -26,8 +27,8 @@ namespace BinaryJoltQed.Piop.Composition.Full.Spine
 open Spec.Full.Epoch1 (Shape)
 open Integer (ExponentSchedule chainLogBits)
 
-/-- **No exponent forest exists over zero bits**: level zero would need at least one row bit
-and at most `chainLogBits 0 _ 0 = 0`.
+/-- **No exponent forest exists at bit logarithm zero** (`ExponentSchedule 0`): the row
+logarithm of level zero would need to be at least one and at most `chainLogBits 0 _ 0 = 0`.
 `crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::Level::admitted` -/
 theorem exponentSchedule_zero_false (e : ExponentSchedule 0) : False := by
   have hPos := e.logRows_pos 0 (Nat.zero_le _)
@@ -36,7 +37,7 @@ theorem exponentSchedule_zero_false (e : ExponentSchedule 0) : False := by
   omega
 
 /-- **The Xbigint parts have no value at a shape without a joint plan.** The tail that
-`tailParts` gives there is an exponent forest over the empty front's zero bits. -/
+`tailParts` gives there is an exponent forest at the empty front's bit logarithm zero. -/
 theorem BigintParts.false_of_plan_none {H : HostObjects} (C : BigintParts H) {s : Shape}
     (h : s.plan = none) : False := by
   have e := (C.tailParts s).schedule

@@ -239,7 +239,7 @@ theorem length_ledgerNodes_reductionRounds (full : FullShape) :
 /-- **The rows of the joint challenge of the cycle reduction**: the native row, then the family
 rows. Rust draws the native coefficients, then the coefficients of each family group in the
 order of the draw schedule, with no message between them.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310` (the native draw),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:306` (the native draw),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`
 (the family draws) -/
 def reductionLeadEvents (full : FullShape) : List Ledger.Full.Event :=
@@ -297,7 +297,7 @@ followed by the host batch. The member coefficients take the native row and ever
 whatever the family groups; the host batch is priced exactly by its rows. So the next stage's
 draws start right after `full.reductionEvents` (`reductionEvents_eq`). `logT` says that the
 ledger shape has the admitted trace length.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310` (the native draw),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:306` (the native draw),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`
 (the family draws) -/
 theorem reductionEvents_jointlyPricedBy (logT : admitted.logT = full.base.logT) :

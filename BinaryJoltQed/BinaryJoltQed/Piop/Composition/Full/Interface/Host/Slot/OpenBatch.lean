@@ -204,16 +204,20 @@ theorem checked_openBatch {laneRows rounds : List Ledger.Full.Event}
       · exact Checked.impossible fun _ accepts => holds accepts
 
 /-- **Without a closing gather the step before the join is certified at the rows of
-`router.slots`**, from the gathered part and the native slot claims to any end condition that a
-true batch output gives. The rows are the lane row and the mix row at one loss each, then the
-rows of the rounds (`routerSlotsRows_split_of_open`); the rounds are the epoch-1 prefix, sound
-at the rows of the rounds (`batchSound`).
+`router.slots`**, from the gathered part and the native slot claims to any end condition `post` that
+implies a true batch output. The rows are the lane row and the mix row at one loss each, then the
+rows of the rounds (`routerSlotsRows_split_of_open`); the rounds are the epoch-1 prefix, sound at
+the rows of the rounds (`batchSound`).
 
 Why each premise is there:
 * `noClosing`: no gather closes the slot inputs, so the batch draws its own lane pair and mix.
 * `shape`: the step before the join is the lane pair, the mix and the handoff's rounds.
 * `registered`: the gathers' registered sum gives the gathered part.
-* `output`: a true batch output at the stored output gives the end condition.
+* `output`: the end condition implies a true batch output (`BatchOutputHolds`) at every stored
+  output and data, so `post` must be at least as strong as `BatchOutputHolds`. The choice
+  `post = True` meets `output` only when every stored output and data, including a wrong
+  terminal claim, is in the batch's output language. The handoff's laws `sums` and `terminal`
+  (the batch's identity and final check under its routing) make that output language sound.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem checked_open (full : FullShape) (noClosing : full.base.gathered = false)
     (shape : p.OpenShape) (registered : ∀ y sigma lambdas, p.Gathered data y sigma lambdas →
