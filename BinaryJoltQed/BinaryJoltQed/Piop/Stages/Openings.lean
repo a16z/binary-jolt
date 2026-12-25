@@ -123,10 +123,13 @@ WHIR commitment and its opening proof is outside this model. In particular:
   `ColumnEquality::new` forms the equality tables of `q`, `FamilyMember::evaluate_column_weights`
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:234-243`) evaluates
   the family terminal with `TerminalOutput::Growth` on them, and
-  `ColumnEquality::psi` (`columns.rs:243-245`) adds `β_F` times that value to the `δ` part. It
-  also multiplies by `zero_bits` (`columns.rs:223`), which is 1 here: `ColumnEquality::new` gets
-  `W_C = 256 · P_C` valid columns (`family/hosted.rs:160-163`), so `q` has no coordinates above
-  the highest column index. The
+  `ColumnEquality::psi`
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:243-245`) adds `β_F` times
+  that value to the `δ` part. It also multiplies by `zero_bits`
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:223`), which is 1 here:
+  `ColumnEquality::new` gets `W_C = 256 · P_C` valid columns
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:160-163`), so `q` has
+  no coordinates above the highest column index. The
   step that is not proved here is that `evaluate_column_weights(r₆, eq-tables of q)` equals
   `∑_i γ_{F,i} ∑_z eq(q, z) ω̂_i(r₆, z)`. (`columns.rs::psi_at`, lines 172-205, computes the
   formula used here from the Boolean weights, but only tests call it.)
