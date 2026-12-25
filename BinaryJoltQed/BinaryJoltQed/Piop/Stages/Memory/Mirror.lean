@@ -5,7 +5,7 @@ import BinaryJoltQed.Protocol.Constraints.Lemmas
 import BinaryJoltQed.Verifier.Stages.Reduce.Chunks
 
 /-!
-# The RAM mirror residuals in the rounds of `memory.read`
+# The mirror residuals of a chunk in the rounds of a batch
 
 A RAM address is committed in chunks: at each cycle `j`, RAM chunk `c` of `k_c` bits holds the
 vector `e_c[j]` of its `2^{k_c}` digit indicators, and the verifier must know that it is one-hot.
