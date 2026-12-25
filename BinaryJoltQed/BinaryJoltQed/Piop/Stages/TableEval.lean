@@ -31,11 +31,12 @@ three parts as `threePartValue`. On the cube of `m + n` variables the two-part t
 * `mleAt_const`, `mleAt_eq`, `mleAt_add`, `mleAt_const_mul`, `mleAt_mleAt`,
   `twoPartValue_const_left`, `twoPartValue_mleAt`, `mleAt_sum`, `mleAt_mul_const`, `mleAt_bits`:
   rules for reading tables at points.
-* `mleAt_lt`, `mleAt_before`: the comparison tables read at a point.
+* `eval_MLE`: the multilinear extension of a table on the cube is the table read at a point.
+* `mleAt_lt`, `mleAt_ite_lt`: the comparison tables read at a point.
 * `cubeSum_add`: the sum over the cube is additive.
-* `prob_mle_zero`, `prob_dot_eq`, `prob_affine_zero`: a nonzero table vanishes at a uniform point
-  with probability at most `n / |F|`, and a uniform combination hides a difference, or a nonzero
-  affine function vanishes, with probability at most `1 / |F|`.
+* `prob_mleAt_eq_zero_le`, `prob_dot_eq`, `prob_affine_zero`: a nonzero table vanishes at a
+  uniform point with probability at most `n / |F|`, and a uniform combination hides a difference,
+  or a nonzero affine function vanishes, with probability at most `1 / |F|`.
 -/
 
 noncomputable section
@@ -225,7 +226,7 @@ theorem mleAt_lt (x r : Fin n → F128) : mleAt x (fun j => lt (bits j) r) = lt 
   simp only [lt_eq_twoPartValue, ← mleAt_mleAt, mleAt_bits]
 
 /-- **The indicator of the cycles after `a` reads as `lt(a, x)` at `x`.** -/
-theorem mleAt_before (a : Fin (2 ^ n)) (x : Fin n → F128) :
+theorem mleAt_ite_lt (a : Fin (2 ^ n)) (x : Fin n → F128) :
     mleAt x (fun j => if a < j then 1 else 0) = lt (bits a) x := by
   simp only [lt_eq_twoPartValue, ← mleAt_mleAt, mleAt_bits]
 
@@ -240,7 +241,7 @@ end Parts
 
 /-- **A nonzero table vanishes at a uniform point with probability at most `n / |F|`**: its
 reading is a nonzero multilinear polynomial in `n` variables. -/
-theorem prob_mle_zero {n : ℕ} (f : Fin (2 ^ n) → F128) (h : ¬ ∀ i, f i = 0) :
+theorem prob_mleAt_eq_zero_le {n : ℕ} (f : Fin (2 ^ n) → F128) (h : ¬ ∀ i, f i = 0) :
     Pr{let x ← $ᵗ (Fin n → F128)}[mleAt x f = 0] ≤ (n : ℝ≥0∞) / Fintype.card F128 := by
   let v := f ∘ (finFunctionFinEquiv : (Fin n → Fin 2) ≃ _)
   have nonzero : v ≠ 0 := fun zero => h fun i => by

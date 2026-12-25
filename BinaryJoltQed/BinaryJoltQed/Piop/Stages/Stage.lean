@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
+import BinaryJoltQed.Piop.Stages.SoundAt
 import ArkLib.Interactive.Choreo.Lift
 
 /-!
@@ -36,14 +36,13 @@ of a script on given claims and data, rooted at the truth of the input claims, w
 that every check pass and that the output claims hold, and in which, while the claims are false,
 the challenge at each node makes them true with probability at most its error.
 `Stage.Cert.soundAt_beside` and `Stage.Cert.completeAt` give each `run` line's soundness and
-completeness at that input, `Router.Slots.Checked.bind_of_accepts` and `CompleteAt.bind` chain
+completeness at that input, `SoundAt.bind_of_accepts` and `CompleteAt.bind` chain
 them along the block, and `Stage.Cert.of_inputs` collects them into a certificate.
 
 ## Main definitions
 
 * `Stage`: a stage over the committed data, from input claims to output claims.
 * `holdsAt`: the claims true of one committed table, as a relation of ArkLib's completeness.
-* `SoundAt`: soundness at one input, a round-by-round soundness tree for one run.
 * `Stage.Cert`: its certificate: it keeps the data, it is perfectly complete, it is
   round-by-round sound, and its errors along a run sum to at most its error bound.
 * `verdict`, `honestOutput`: the verifier's verdict and the honest prover's output in an outcome
@@ -73,9 +72,8 @@ nothing. This is what lets a claim about the data stay true or false while anoth
 so lets a later `run` line read it from scope. Soundness is proved one input at a time because a
 later line of a block may read any earlier name, also the block's input, which the composition
 theorems of ArkLib (`Choreo.rbrSoundnessUsing_bind`, `PerfectlyComplete.bind`) do not allow.
-`SoundAt` is the library's `Router.Slots.Checked` under a name that says what it states, and
-`Router.Slots.Checked.sound` turns soundness at every input back into ArkLib's round-by-round
-soundness.
+`SoundAt` and its rules are in `Piop/Stages/SoundAt.lean`, and `SoundAt.sound` turns soundness
+at every input back into ArkLib's round-by-round soundness.
 
 A stage may assume a claim that a later stage establishes. In Binary Jolt the earlier stages read
 the one-hot chunks of the trace as if they were well formed, and the final cycle reduction checks
@@ -106,7 +104,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open Router.Slots (Checked)
 open scoped ENNReal
 
 /-- **A stage** over the committed data `O`, from input claims of type `In` to output claims of
@@ -138,16 +135,6 @@ variable {O M N : OracleBundle} {In Out A B : Type} {p q : OracleProtocolSpec}
 statements `x` at the data `d` with `C x d`, with the empty prover state. -/
 def holdsAt (C : In → O.Data → Prop) (d : O.Data) : Set ((In × O.Data) × Unit) :=
   {z | z.1.2 = d ∧ C z.1.1 d}
-
-/-- **Soundness at one input.** `SoundAt s d state post err` says that there is an ArkLib
-round-by-round soundness tree for the run of `s` on the committed data `d`, rooted at the truth
-value `state` of the input claims. Its leaves ask that every check pass and that `post` hold of
-the output claims and data. While the state is false, the challenge at node `c` makes it true
-with probability at most `err c`. It is the library's `Router.Slots.Checked`. -/
-abbrev SoundAt [Choreo.HasUniformChallenges p] (s : Choreo .oracle (.base O) M Unit Unit A p)
-    (d : O.Data) (state : Prop)
-    (post : A → M.Data → Prop) (err : ChallengeNode oracleRoles p → ℝ≥0∞) : Prop :=
-  Checked s d state post err
 
 /-- **The certificate of a stage.** Every run keeps the committed data. From input claims true of
 a table `d`, every honest run accepts with output claims true of `d`. The verifier is
@@ -223,7 +210,7 @@ theorem Stage.Cert.of_inputs {s : Stage O In Out}
     rintro ⟨x, e⟩ ⟨⟩ ⟨same, pre⟩ obs hobs
     subst same
     exact complete x e pre obs hobs
-  sound := Checked.sound sound
+  sound := SoundAt.sound sound
   bound := bound
 
 /-- **Completeness at one input.** From true input claims at the table `d`, every honest run of
@@ -237,7 +224,7 @@ from false input claims reaches an accepting transcript with true output claims 
 bad challenge. -/
 theorem Stage.Cert.soundAt {s : Stage O In Out} (c : s.Cert) (x : In) (d : O.Data) :
     SoundAt (s.script x) d (s.Pre x d) s.Post s.err :=
-  Checked.of_sound c.sound id fun _ h => h
+  SoundAt.of_sound c.sound id fun _ h => h
 
 /-- **A stage beside the rest of the scope.** Let `rest` be a fact about the committed data, such
 as the claims in scope that the stage does not read. From false input claims or a false `rest`,
@@ -248,8 +235,8 @@ theorem Stage.Cert.soundAt_beside {s : Stage O In Out} (c : s.Cert) (rest : O.Da
     (x : In) (d : O.Data) :
     SoundAt (s.script x) d (s.Pre x d ∧ rest d) (fun y e => s.Post y e ∧ rest e) s.err := by
   by_cases held : rest d
-  · exact Checked.weaken (c.soundAt x d) (fun h => ⟨h, held⟩) fun _ _ h => h.1
-  · refine Checked.impossible fun tr h => held ?_
+  · exact SoundAt.weaken (c.soundAt x d) (fun h => ⟨h, held⟩) fun _ _ h => h.1
+  · refine SoundAt.impossible fun tr h => held ?_
     rw [← c.keeps x d tr]
     exact h.2
 
@@ -279,8 +266,8 @@ theorem soundAt_output {z : A} {d : O.Data} {state : Prop} {post : A → O.Data 
     {err : ChallengeNode oracleRoles OracleProtocolSpec.done → ℝ≥0∞} (h : post z d → state) :
     SoundAt (outputLine z) d state post err := by
   by_cases held : state
-  · exact Checked.of_holds held
-  · exact Checked.impossible fun _ out => held (h out)
+  · exact SoundAt.of_holds held
+  · exact SoundAt.impossible fun _ out => held (h out)
 
 /-- **The `output` line of a block is complete** when its output satisfies `post`. -/
 theorem completeAt_output {z : A} {d : O.Data} {post : A → O.Data → Prop} (h : post z d) :

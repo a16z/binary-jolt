@@ -68,7 +68,6 @@ namespace BinaryJoltQed.Piop.Stages.Examples
 
 open Interactive Interaction OracleComp
 open Reduce.Cycles Hosted
-open Router.Slots (Checked)
 open Sumcheck (sumcheckChallenges sumcheckTarget)
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
@@ -199,10 +198,10 @@ theorem sumcheckThenCycles_cert (pos : 1 ≤ b) (deg : ∀ d i, (f d).degreeOf i
     obtain ⟨rfl, columnPost⟩ := reduced
     exact completeAt_output ⟨rfl, evalPost, columnPost⟩
   · intro c d
-    refine Checked.bind_of_accepts
+    refine SoundAt.bind_of_accepts
       (sum.soundAt_beside (CycleInputClaims view shape c.cycles) c.sum d) fun tr _ => ?_
-    refine Checked.bind_of_accepts
-      (Checked.weaken (cycles.soundAt_beside
+    refine SoundAt.bind_of_accepts
+      (SoundAt.weaken (cycles.soundAt_beside
         (EvalClaim.Holds f ((sumcheck f b).script c.sum |>.eval d tr).2.1) c.cycles _)
         (fun h => ⟨h.2, h.1⟩) fun _ _ h => h)
       fun _ _ => soundAt_output fun h => ⟨h.2, h.1⟩

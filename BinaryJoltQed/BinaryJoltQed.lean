@@ -2292,6 +2292,7 @@ import BinaryJoltQed.Piop.Stages.Memory.Value
 import BinaryJoltQed.Piop.Stages.Memory.ValueCert
 import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Seq
+import BinaryJoltQed.Piop.Stages.SoundAt
 import BinaryJoltQed.Piop.Stages.Stage
 import BinaryJoltQed.Piop.Stages.Sumcheck
 import BinaryJoltQed.Piop.Stages.SumcheckSide

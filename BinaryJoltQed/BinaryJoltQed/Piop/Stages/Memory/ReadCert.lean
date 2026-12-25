@@ -287,7 +287,7 @@ private theorem readDraw_bound (x : ReadInput admitted) (bits : BitTable admitte
         (h.output : mleAt y.1 (outputResidual bits x.p) = 0)).trans ?_
       rw [SampleableType.prEvent_uniformSample_fst
         (fun τ => mleAt τ (outputResidual bits x.p) = 0)]
-      exact prob_mle_zero _ outputs
+      exact prob_mleAt_eq_zero_le _ outputs
     · let gap := fun γp : F128 => twoPartValue x.p x.r₃
         (Tables.ramRead admitted.widths (fieldTable bits) admitted.pub) +
           γp * twoPartValue x.p x.r₃ (protectedResidual bits) -
@@ -308,8 +308,8 @@ private theorem readDraw_bound (x : ReadInput admitted) (bits : BitTable admitte
 
 /-- **The draw of `(τ, γ, γ_p)` is certified** with error `a / |F|`: true input claims give the
 claims after the draws at every draw, and from false input claims the draw makes them true with
-probability at most `a / |F|` (`prob_dot_eq`, `prob_affine_zero`, `prob_mle_zero`). The mirror
-claim does not depend on the draw. -/
+probability at most `a / |F|` (`prob_dot_eq`, `prob_affine_zero`, `prob_mleAt_eq_zero_le`). The
+mirror claim does not depend on the draw. -/
 theorem readDraw_cert : (readDraw admitted bitsOf).Cert := by
   refine drawStage_cert (fun x d drawn ⟨h, mirror⟩ => ⟨⟨?_, ?_, ?_⟩, mirror⟩) fun x d bad => ?_
   · exact congrArg₂ (· + ·) (congrArg₂ (· + ·) (congrArg (_ * ·) h.rs1)

@@ -13,7 +13,7 @@ After the challenges `r₀, …, r_{j−1}` of the first `j` rounds, the side cl
 polynomial in `X_j` of degree at most `deg_j` over the polynomials in the later variables. A *bad
 challenge* of round `j` is an `r_j` that makes it zero, which has probability at most
 `deg_j / |F|`. That is the error of round `j` of the Sum-check, so the side claim and the sum claim
-together have the Sum-check's error (`Router.Slots.Checked.and`).
+together have the Sum-check's error (`SoundAt.and`).
 
 ## Main definitions
 
@@ -52,7 +52,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal NNReal
 
@@ -257,7 +256,7 @@ theorem soundAt_sumcheckWithSchedule_side {O : OracleBundle} {n : ℕ} {ι : Typ
     SoundAt (sumcheckWithSchedule g degree c) d (∀ i, side d i = 0)
       (fun e o => ∀ i, MvPolynomial.eval e.point (side o i) = 0)
       (Hosted.scheduledRbrError (Finset.univ.sup degree) (degreeLeft degree) n) :=
-  soundAt_liftContext (Checked.of_sound (SumcheckSide.scheduledSound degree side deg _ _)
+  soundAt_liftContext (SoundAt.of_sound (SumcheckSide.scheduledSound degree side deg _ _)
     (a := c.value) id fun _ hp => hp) fun _ _ h => h
 
 end BinaryJoltQed.Piop.Stages

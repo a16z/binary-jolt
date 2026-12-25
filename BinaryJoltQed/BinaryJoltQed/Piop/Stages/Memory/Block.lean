@@ -120,20 +120,18 @@ def valueInputOfRead (y : ReadOutput admitted) : ValueInput admitted :=
 /-- **The claims before the block**, those of `memory.read`: the six input claims `InputHolds` (the
 four read claims and the protected-write residual at `(p, r₃)`, the output residual at `p`) and
 the mirror claim at `r₃` for the RAM chunks that Rust tests. -/
-def ReadValueInputHolds (x : ReadInput admitted) (d : BitTable admitted) : Prop :=
-  InputHolds x d ∧
-    RamMirrorRestricted admitted x.r₃ d
+def ReadValueInputHolds (x : ReadInput admitted) (bits : BitTable admitted) : Prop :=
+  InputHolds x bits ∧ RamMirrorRestricted admitted x.r₃ bits
 
 /-- **The claims of `memory.read` that `memory.value` does not read**: `rs1Ra`, `rs2Ra`, `rdWa`
 are the openings at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)` (`trueValues`), and the mirror
 residuals vanish at `r₃` and the slices of `a_ram` (`RamMirrorPending`). -/
 def UntouchedReadClaims (y : ReadStageOutput admitted)
-    (d : BitTable admitted) : Prop :=
-  let v := trueValues d y.openings.p y.openings.γp y.openings.aRam
-    y.openings.r₄
+    (bits : BitTable admitted) : Prop :=
+  let v := trueValues bits y.openings.p y.openings.γp y.openings.aRam y.openings.r₄
   (y.openings.values.rs1Ra = v.rs1Ra ∧ y.openings.values.rs2Ra = v.rs2Ra ∧
     y.openings.values.rdWa = v.rdWa ∧ y.openings.values.ramRa = v.ramRa) ∧
-    RamMirrorPending admitted y.r₃ y.openings.aRam d
+    RamMirrorPending admitted y.r₃ y.openings.aRam bits
 
 variable (admitted) in
 /-- **The output of the block**: the output of `memory.read`, whose three value claims
@@ -146,9 +144,9 @@ structure MemoryReadValueOutput where
 
 /-- **The claims after the block**: the openings of `memory.value` at `(a_ram, p, r₅)`, and the
 claims of `memory.read` that `memory.value` does not read. -/
-def MemoryReadValueOutput.Holds (z : MemoryReadValueOutput admitted) (d : BitTable admitted) :
-    Prop :=
-  (z.value, d) ∈ valueOutputLanguage admitted ∧ UntouchedReadClaims z.read d
+def MemoryReadValueOutput.Holds (z : MemoryReadValueOutput admitted)
+    (bits : BitTable admitted) : Prop :=
+  (z.value, bits) ∈ valueOutputLanguage admitted ∧ UntouchedReadClaims z.read bits
 
 /-! ## The bridge between the two stages -/
 
@@ -157,12 +155,12 @@ input built from `y`, the three identities of `valueInputLanguage` hold exactly 
 `registersVal`, `ramVal` and `ramFinal` are the openings at their points
 (`valueInputLanguage_iff`). -/
 theorem mem_inputLanguage_valueInputOfRead (y : ReadOutput admitted)
-    (d : BitTable admitted) :
-    (valueInputOfRead y, d) ∈ valueInputLanguage admitted ↔
-      let v := trueValues d y.p y.γp y.aRam y.r₄
+    (bits : BitTable admitted) :
+    (valueInputOfRead y, bits) ∈ valueInputLanguage admitted ↔
+      let v := trueValues bits y.p y.γp y.aRam y.r₄
       y.values.registersVal = v.registersVal ∧ y.values.ramVal = v.ramVal ∧
         y.values.ramFinal = v.ramFinal := by
-  refine (valueInputLanguage_iff _ d).trans ?_
+  refine (valueInputLanguage_iff _ bits).trans ?_
   simp only [valueInputOfRead, trueValues, threePartValue, twoPartValue, mleAt, Finset.mul_sum,
     mul_assoc]
 

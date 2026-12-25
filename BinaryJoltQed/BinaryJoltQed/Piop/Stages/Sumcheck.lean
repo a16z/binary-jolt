@@ -68,9 +68,122 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive Interaction OracleComp PFunctor FreeM
 open Sumcheck (sumcheckMessages sumcheckChallenges sumcheckRoundTargets sumcheckTarget)
 open Sumcheck.Impl.Representation (Message evaluate)
-open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal NNReal Interactive.Choreo.ProtocolNotation
+
+/-! ## The scheduled loop at one input -/
+
+section Scheduled
+
+open Sumcheck Interaction.TwoParty.Lens
+
+variable {O : OracleBundle}
+
+/-- A full-degree schedule permits ArkLib's soundness bound at every round. -/
+private theorem scheduled_sound {b : ℕ} (S : Summand F128 b) (n : ℕ) (ds : Fin n → ℕ)
+    (full : ∀ i, ds i = b) :
+    (Choreo.oracleVerifier
+      (Hosted.scheduledSumcheck S (Hosted.degreeLeftOf ds) n Unit)).rbrSoundnessUsing
+      (S.language ![0, 1] n) (S.language ![0, 1] 0)
+      ⟨Choreo.uniformDraw (Hosted.scheduledSumcheckProtocolSpec b (Hosted.degreeLeftOf ds) n)⟩
+      (Hosted.scheduledRbrError b (Hosted.degreeLeftOf ds) n) := by
+  let codec k := Hosted.scheduledCodec b (Hosted.degreeLeftOf ds k)
+  refine Choreo.rbrSoundness_repeatDown (T := fun k => F128 × S.Stmt k) (B := S.Oracle)
+    (W := fun _ => Unit) (p := fun k => (codec k).roundProtocolSpec) n
+    (fun k => S.roundWith ![0, 1] (codec k) k)
+    (S.sumcheckWith ![0, 1] (Hosted.scheduledCodec b 0) 0)
+    (S.language ![0, 1]) (fun k _ =>
+      (((Hosted.degreeLeftOf ds k : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞))
+    ?_ (S.sumcheck_zero_rbrSoundness ![0, 1])
+  intro k
+  have eq : Hosted.degreeLeftOf ds k = b := by
+    rw [Hosted.degreeLeftOf, dite_eq_left k.isLt, full]
+  simpa only [eq] using S.roundWith_rbrSoundness ![0, 1] (codec k) k
+
+/-- On any transcript, the scheduled loop fixes its statement at the draws in order. -/
+private theorem scheduled_fixes {b : ℕ} (S : Summand F128 b) (degree : ℕ → ℕ) (n : ℕ)
+    (input : F128 × S.Stmt n) (d : (S.Oracle n).Data)
+    (tr : OracleTranscript (Hosted.scheduledSumcheckProtocolSpec b degree n)) :
+    let out := (Hosted.scheduledSumcheck S degree n Unit input).eval d tr
+    ∃ r : Fin n → F128, out.2.1.2 = S.fixStmts r input.2 ∧ out.2.2 = (S.fixOracles r).f d := by
+  induction n with
+  | zero => exact ⟨Fin.elim0, rfl, rfl⟩
+  | succ n ih =>
+    let spec := (Hosted.scheduledCodec b (degree n)).roundProtocolSpec
+    let rest := fun _ : Path spec => Hosted.scheduledSumcheckProtocolSpec b degree n
+    obtain ⟨⟨msg, r, ⟨⟩⟩, tail, rfl⟩ : ∃ first tail,
+        tr = Generic.Transcript.append spec rest first tail :=
+      ⟨_, _, (Generic.Transcript.append_split spec rest tr).symm⟩
+    dsimp only [Hosted.scheduledSumcheck]
+    erw [Choreo.repeatDown_succ, Choreo.eval_bind]
+    let mid := (S.roundWith ![0, 1] (Hosted.scheduledCodec b (degree n)) n Unit input).eval
+      d ⟨msg, r, ⟨⟩⟩
+    obtain ⟨xs, stmt, data⟩ := ih mid.2.1 mid.2.2 tail
+    refine ⟨Fin.cons r xs, ?_⟩
+    rw [Summand.fixStmts, Summand.fixOracles, Fin.cons_zero, Fin.tail_cons]
+    exact ⟨stmt, data⟩
+
+/-- The symbolic loop preserves the oracles and records all draws in its list. -/
+private theorem symbolic_fixes (b n : ℕ) (x : (O.Data → Sumcheck.Input F128 b n) × List F128)
+    (r : Fin n → F128) (d : O.Data) :
+    let S := (Hosted.symbolicSummand O b).recordChallenges
+    (S.fixStmts r x).2 = x.2 ++ List.ofFn r ∧ (S.fixOracles r).f d = d := by
+  induction n with
+  | zero => simp only [List.ofFn_zero, List.append_nil]; exact ⟨rfl, rfl⟩
+  | succ n ih =>
+    let S := (Hosted.symbolicSummand O b).recordChallenges
+    obtain ⟨stmt, data⟩ := ih (S.fixStmt (r 0) x) (Fin.tail r)
+    refine ⟨stmt.trans ?_, data⟩
+    simp only [S, Summand.recordChallenges, List.ofFn_succ, List.append_assoc,
+      List.singleton_append]
+    rfl
+
+/-- A bounded Mathlib polynomial has the same evaluation as the input to the symbolic loop. -/
+private theorem bounded_eval {n b : ℕ} (f : MvPolynomial (Fin n) F128)
+    (deg : ∀ i, f.degreeOf i ≤ b) (r : Fin n → F128) :
+    (Hosted.boundedInput b f).val.eval r = MvPolynomial.eval r f := by
+  rw [Hosted.boundedInput, dite_eq_left deg, CPoly.eval_equiv, ← CPoly.coe_polyRingEquiv]
+  exact congrArg (MvPolynomial.eval r) (RingEquiv.apply_symm_apply _ _)
+
+/-- **The scheduled Sum-check loop at one input.** Let `f` have degree at most `b` in each
+variable and let every round have the full degree `b`. From a claimed sum `t` with
+`gate d ∧ t = ∑_{x ∈ {0,1}ⁿ} f(x)` false, an accepting run ends with `gate` true and the final
+value equal to `f` at the recorded point only through a bad challenge, at ArkLib's Sum-check error
+for each round. -/
+theorem SoundAt.scheduled (b n : ℕ) (ds : Fin n → ℕ) (full : ∀ i, ds i = b)
+    (f : O.Data → MvPolynomial (Fin n) F128) (deg : ∀ d i, (f d).degreeOf i ≤ b)
+    (t : F128) (d : O.Data) (gate : O.Data → Prop) :
+    SoundAt (Hosted.scheduledSumcheck (Hosted.symbolicSummand O b).recordChallenges
+      (Hosted.degreeLeftOf ds) n Unit (t, (fun data => Hosted.boundedInput b (f data), [])))
+      d (gate d ∧ t = Hosted.cubeSum (f d))
+      (fun out data => gate data ∧ out.1 =
+        MvPolynomial.eval (Hosted.pointOfChallenges n out.2.2) (f data))
+      (Hosted.scheduledRbrError b (Hosted.degreeLeftOf ds) n) := by
+  let S := (Hosted.symbolicSummand O b).recordChallenges
+  let x := (fun data => Hosted.boundedInput b (f data), ([] : List F128))
+  by_cases ok : gate d
+  case neg =>
+    refine SoundAt.impossible fun tr h => ok ?_
+    obtain ⟨r, _, data⟩ := scheduled_fixes S (Hosted.degreeLeftOf ds) n (t, x) d tr
+    exact (data.trans (symbolic_fixes b n x r d).2) ▸ (show gate _ from h.1)
+  apply SoundAt.of_sound (scheduled_sound S n ds full)
+  · intro h
+    refine ⟨ok, ((S.mem_language ![0, 1] t x d).mp h).symm.trans ?_⟩
+    exact Finset.sum_congr rfl fun _ _ => bounded_eval _ (deg d) _
+  · intro tr h
+    obtain ⟨r, stmt, data⟩ := scheduled_fixes S (Hosted.degreeLeftOf ds) n (t, x) d tr
+    obtain ⟨record, same⟩ := symbolic_fixes b n x r d
+    have point : Hosted.pointOfChallenges n (S.fixStmts r x).2 = r := by
+      rw [record]
+      funext i
+      simp [x, Hosted.pointOfChallenges, List.getD]
+    replace h := h.2
+    erw [stmt, point, data, same] at h
+    apply (S.mem_language_zero ![0, 1] _ _ _).mpr
+    erw [stmt, data, S.eval_poly_fixStmts_fixOracles]
+    exact (bounded_eval _ (deg d) r).trans h.symm
+
+end Scheduled
 
 /-! ## The claims -/
 
@@ -338,7 +451,7 @@ private theorem sumcheckSchedule_le (k : ℕ) : sumcheckSchedule n b k ≤ b := 
 
 /-- **The Sum-check is certified**, for a polynomial of degree at most `b ≥ 1` in each variable:
 it is perfectly complete (`Hosted.scheduledPerfectlyComplete`), round-by-round sound
-(`Router.Slots.Checked.scheduled`, soundness at each input), and its errors along a run sum to at
+(`SoundAt.scheduled`, soundness at each input), and its errors along a run sum to at
 most `n · b / |F|`. -/
 theorem sumcheck_cert (pos : 1 ≤ b) (deg : ∀ d i, (f d).degreeOf i ≤ b) :
     (sumcheck f b).Cert where
@@ -357,8 +470,8 @@ theorem sumcheck_cert (pos : 1 ≤ b) (deg : ∀ d i, (f d).degreeOf i ≤ b) :
       refine ⟨same, ?_⟩
       rw [← same]
       exact value.symm
-  sound := Checked.sound fun x d => by
-    have inner := Checked.scheduled b n (fun _ => b) (fun _ => rfl) f deg x.value d fun _ => True
+  sound := SoundAt.sound fun x d => by
+    have inner := SoundAt.scheduled b n (fun _ => b) (fun _ => rfl) f deg x.value d fun _ => True
     exact soundAt_liftContext (inner.weaken (fun h => h.2.symm) fun _ _ h => h)
       fun _ _ h => And.intro trivial h.symm
   bound path := by

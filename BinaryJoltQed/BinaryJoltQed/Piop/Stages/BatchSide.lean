@@ -63,7 +63,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open Router.Slots (Checked)
 open Verifier.Transcript (F128)
 open scoped ENNReal NNReal
 
@@ -121,22 +120,22 @@ family, so a false side claim stays false, and from false input claims the combi
 becomes true with probability at most `1 / |F|`. In the rounds: when some `h_i` after the
 challenges so far is nonzero, round `j` makes it zero with probability at most `deg_j / |F|`
 (`soundAt_sumcheckWithSchedule_side`), and otherwise the batch's argument applies; the two
-certificates are joined at their common error (`Router.Slots.Checked.and`). -/
+certificates are joined at their common error (`SoundAt.and`). -/
 theorem stageWithSide_cert (h : B.MemberFacts) (S : B.Side ι) : (B.stageWithSide S).Cert := by
   refine Stage.Cert.of_inputs (B.stage_cert h).keeps (fun x d pre => ?_) (fun x d => ?_)
     (B.stage_cert h).bound
   · exact B.completeAt_script h pre.1 fun r β sent residual =>
       (S.post_iff x d r β sent residual).mpr fun i => by rw [pre.2 i, map_zero]
-  · refine Checked.draw (fun β => B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d) ∧
+  · refine SoundAt.draw (fun β => B.combinedClaim x β = Hosted.cubeSum (B.combinedPoly x β d) ∧
       ∀ i, S.poly x d i = 0) (fun npre => ?_) fun β => ?_
     · by_cases zero : ∀ i, S.poly x d i = 0
       · exact (prEvent_mono _ _ _ fun _ hβ => hβ.1).trans
           (B.prob_combinedClaim_le h fun pre => npre ⟨pre, zero⟩)
       · exact (prEvent_eq_zero_of_forall_not _ _ fun _ hβ => zero hβ.2).trans_le bot_le
-    refine Checked.bind_of_accepts ((soundAt_sumcheckWithSchedule B.degree_pos
+    refine SoundAt.bind_of_accepts ((soundAt_sumcheckWithSchedule B.degree_pos
       (B.degreeOf_combinedPoly_le h x β) (fun _ => True) fun hin => hin.2).and
       (soundAt_sumcheckWithSchedule_side (fun d => S.poly x d) (S.degree_le x) _ d))
-      fun tr _ => Checked.message fun sent => soundAt_done fun checks post =>
+      fun tr _ => SoundAt.message fun sent => soundAt_done fun checks post =>
         ⟨⟨trivial, B.value_of_post h (of_decide_eq_true (checks _ List.mem_cons_self)) post.1⟩,
           (S.post_iff x _ _ β sent _).mp post.2⟩
 

@@ -64,7 +64,8 @@ inputs.
 * `ReadDraws`, `ReadPoint`, `ReadStageOutput`, `ReadMember`: the draws before the batch, the batch
   point, the output and the members; `ReadMember.window`, `ReadMember.summand`: each member's
   rounds and its polynomial, a product of three multilinear extensions on its window.
-* `ReadSumsHold`: the claims after the draws, that each member's claim is its sum over the cube.
+* `ReadSumsHold`: the claims after the draws, that each member's claim equals its sum over the
+  cube, which `Memory/ReadCert.lean` computes as table values.
 * `readDraw`, `readBatch`, `readMirror`: the draw, the batch and the mirror claim on the batch.
 * `memoryReadStage`, `memoryRead`, `readTranscript`: the stage, its block and its transcript.
 
@@ -177,8 +178,13 @@ variable {admitted}
 /-- **The protected-write residual** `P[i, j] = (∑_k RamRa[k, j] C[k]) Store[j] Inc[i, j]`, with
 `C` the mask of the protected RAM words (`Tables.protectedMask`). It vanishes at every bit `i`
 and cycle `j` exactly when no store writes a protected word with a nonzero increment. The RAM
-member carries it with the coefficient `γ_p`.
-`crates/binary-jolt-kernels/src/ram/protection.rs::Protection::new` -/
+member carries it with the coefficient `γ_p`. No earlier stage produces the claim
+`P(p, r₃) = 0`: Rust's input claim of RAM read checking is the read value of `router.cycles` alone
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:117-126`), and the verifier draws
+`γ_p` after it (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:195-215`). The
+claim is true of an honest trace, in which no store changes a protected word, and a nonzero
+`P(p, r₃)` passes the RAM claim with probability at most `1 / |F|`.
+`crates/binary-jolt-kernels/src/ram/protection.rs::Protection` (lines 11-17) -/
 def protectedResidual (bits : BitTable admitted) (bit : Fin 64)
     (cycle : Fin (2 ^ admitted.logT)) : F128 :=
   (∑ k, Tables.ramRa admitted.widths (fieldTable bits) k cycle *
@@ -397,10 +403,12 @@ variable (admitted)
 
 /-! ## The claims after the draws -/
 
-/-- **The claims after the draws** hold for the witness `bits`: each member's claim is its sum
-over the cube. The registers claim `γ₀ rs1 + γ₁ rs2 + γ₂ rdPre` is the same combination of
-`Rs1(p, r₃)`, `Rs2(p, r₃)` and `RdPre(p, r₃)`, the RAM claim `ramRead` is
-`RamRead(p, r₃) + γ_p P(p, r₃)`, and the output residual vanishes at `τ`. -/
+/-- **The claims after the draws** hold for the witness `bits`: each member's claim equals its sum
+over the cube, which `Memory/ReadCert.lean` computes as the table values below
+(`cubeSum_registers`, `cubeSum_ram`, `cubeSum_output`). The registers claim
+`γ₀ rs1 + γ₁ rs2 + γ₂ rdPre` is the same combination of `Rs1(p, r₃)`, `Rs2(p, r₃)` and
+`RdPre(p, r₃)`, the RAM claim `ramRead` is `RamRead(p, r₃) + γ_p P(p, r₃)`, and the output
+residual vanishes at `τ`. -/
 structure ReadSumsHold (x : WithValue (ReadInput admitted) (ReadDraws admitted))
     (bits : BitTable admitted) : Prop where
   /-- `γ₀ rs1 + γ₁ rs2 + γ₂ rdPre = γ₀ Rs1(p, r₃) + γ₁ Rs2(p, r₃) + γ₂ RdPre(p, r₃)`. -/
@@ -517,7 +525,9 @@ variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 /-- **The draw of `(τ, γ, γ_p)`**, from the six input claims `InputHolds` to the claims after the
 draws `ReadSumsHold`, with the mirror claim `RamMirrorRestricted` beside them, which the draw
 does not touch. The prover sends nothing and the verifier checks nothing. From false input
-claims the draw makes the claims after the draws true with probability at most `a / |F|`. -/
+claims the draw makes the claims after the draws true with probability at most `a / |F|`: one
+false claim suffices, and it passes with probability at most `1 / |F|` through `γ` (registers),
+`1 / |F|` through `γ_p` (RAM) or `a / |F|` through `τ` (output), and `a ≥ 5`. -/
 def readDraw : Stage O (ReadInput admitted)
     (WithValue (ReadInput admitted) (ReadDraws admitted)) :=
   drawStage (ReadDraws admitted)
@@ -535,11 +545,12 @@ and the idle factors `s_R`, `s_O` of the module docstring:
 1. The verifier draws `τ ∈ Fᵃ`, `γ = (γ₀, γ₁, γ₂)` and `γ_p` (`readDraw`).
 2. It draws the batching coefficients `(β_R, β_M, β_O) = (β .registers, β .ram, β .output)`.
 3. The `a + t` rounds of degree three run from the combined claim
-   `β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M ramRead` (the output check's claim is `0`). In each
-   the prover sends a round polynomial `gᵢ` and the verifier checks `gᵢ(0) + gᵢ(1) = targetᵢ`,
-   where the target is the combined claim in round 0 and `gᵢ₋₁(rᵢ₋₁)` after it, and draws `rᵢ`;
-   the challenges are the point `(a_ram, r₄)` and the last target is the final
-   value `v'`.
+   `target₀ = β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M ramRead` (the output check's claim is `0`).
+   In round `i` the prover sends `gᵢ`, of degree at most three, without its coefficient of `X`;
+   the verifier recovers that coefficient from `gᵢ(0) + gᵢ(1) = targetᵢ`, draws `rᵢ` and sets
+   `targetᵢ₊₁ = gᵢ(rᵢ)`. The round check therefore holds by construction, and the rounds
+   constrain the prover only through the final value. The challenges are the point
+   `(a_ram, r₄)` and the last target is the final value `v'`.
 4. The prover sends `rs1Ra, rs2Ra, rdWa, registersVal, ramRa, ramVal, ramFinal`.
 5. The verifier checks `v' = β_R s_R e (γ₀ rs1Ra + γ₁ rs2Ra + γ₂ rdWa) registersVal +
    β_M e ramRa ramVal + β_O s_O eq(τ, a_ram) IoMask(a_ram) (ramFinal + ValIo(a_ram, p))`.

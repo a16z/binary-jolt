@@ -26,12 +26,12 @@ The block `memoryValue` is two stages in sequence:
 ```
 protocol
   input x
-  run drawn ← fun _ => (ramCoefficients admitted bitsOf).script x
+  run drawn ← fun _ => (valueDraw admitted bitsOf).script x
   run e, oracles o ← fun _ => (valueBatch admitted bitsOf).stage.script drawn
   output e, oracles o
 ```
 
-* The first `run` is the draw `ramCoefficients`: the verifier draws the RAM coefficients
+* The first `run` is the draw `valueDraw`: the verifier draws the RAM coefficients
   `(γ_v, γ_f)`, and `drawn` holds them beside the claims `x` of `memory.read`.
 * The second `run` is the batch `valueBatch` of two members, the registers and the RAM, over the
   `t` cycle rounds, on the claims and the coefficients (`γ 0 = γ_v`, `γ 1 = γ_f`).
@@ -52,7 +52,7 @@ claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 * `ValueMember`: the two members, `registers` and `ram`.
 * `valueClaim`, `valuePolynomial`: each member's input claim and its polynomial in the cycle
   variables, a sum of products of multilinear extensions of cycle tables.
-* `valueBatch`: the batch; `ramCoefficients`: the draw of `(γ_v, γ_f)` before it.
+* `valueBatch`: the batch; `valueDraw`: the draw of `(γ_v, γ_f)` before it.
 * `memoryValueStage`: the stage, with its claims and its error.
 * `memoryValue`: the stage's block; `memoryValueTranscript`: its transcript.
 
@@ -82,9 +82,9 @@ The stage reads `ValueInput admitted`, `⟨registersVal, ramVal, ramFinal, aRam,
 three claims of `memory.read`, the parts `a_ram` and `r₄` of its point, the bit part `p` of its
 final point and its protection draw `γ_p` (Rust passes `w = γ_p C̃(a_ram)` instead). Before the
 draw, Rust checks that the three claims of `memory.read` share their address, bit and cycle
-points and have the expected lengths
-(`stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`,
-lines 72-86 and 108-116), that the bit point is the bit point of `router.slots`
+points and have the expected lengths (`MemoryValueBatchSumchecks::from_points`,
+`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:72-86` and lines 108-116), that the
+bit point is the bit point of `router.slots`
 (`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`,
 lines 141-148), and that the snapshots, the image source and the final RAM source match the
 continuation role and the program mode (same function, lines 165-170, 178-209 and 212-221).
@@ -100,15 +100,16 @@ claims gives `(input, bitsOf d) ∈ valueInputLanguage admitted`.
   495-500 and the pair writes at lines 391-395 and 427.
 * `crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs::draw_challenges`
   (lines 112-127): the register coefficients `(1, 0)` without a final register state.
-* `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`:
-  the record from `memory.read`.
+* `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`
+  (lines 119-237): the record from `memory.read`.
 * The boundary values and the pair writes:
 `crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`
   (lines 133-139: `RegistersInitial` is zero without a continuation; line 155: pair writes come
   with the GF families).
 * `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic`:
   the register claim, its `input_expression` (lines 152-159). The RAM term:
-  `claims/val_evaluation.rs::RamValEvaluationSymbolic::output_expression` (lines 298-324).
+  `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic` and its
+  `output_expression` (lines 298-324).
 -/
 
 noncomputable section
@@ -134,7 +135,8 @@ variable (admitted : Admitted)
 * the address point `a_ram`, the bit point `p` and the cycle point `r₄`;
 * the protection draw `γ_p` of `memory.read`.
 
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`
+(lines 119-237) -/
 structure ValueInput where
   /-- The claimed value of `RegistersVal` at `(a_reg, p, r₄)`. -/
   registersVal : F128
@@ -185,14 +187,16 @@ variable {admitted}
 /-- **The initial memory** `ι = M̃₀(a_ram, p)`, the public initial RAM (for an admitted statement,
 `imageRam ⊕ inputRam`) read at `(a_ram, p)`. In characteristic two this is the sum
 `RamInitialInput + RamInitialImage` that Rust adds to both RAM claims, because the image and input
-supports are disjoint.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression` -/
+supports are disjoint. `RamValEvaluationSymbolic::input_expression`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284`) -/
 def initialMemoryAt (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128) : F128 :=
   twoPartValue aRam p (Tables.initialRam admitted.widths admitted.pub)
 
 /-- **The protection weight** `w = γ_p C̃(a_ram)`, where `C` is the indicator of the protected
 words (`Tables.protectedMask`).
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic::with_protection` -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:256` (`protection_weight`) and the
+protection term of `RamValEvaluationSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:311-320`) -/
 def protectionWeightAt (γp : F128) (aRam : Fin admitted.logKRam → F128) : F128 :=
   γp * mleAt aRam (Tables.protectedMask admitted.protectedWords)
 
@@ -219,8 +223,10 @@ def ramAddressTable (bits : BitTable admitted) (aRam : Fin admitted.logKRam → 
   mleAt aRam fun k => Tables.ramRa admitted.widths (fieldTable bits) k j
 
 /-- **The true values at `r₅`**: the four cycle tables read at `r₅`. These are the honest
-prover's messages.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationOutputClaims` -/
+prover's messages: `rdWa` is an opening of the register record and `ramRa` of the RAM record,
+and both records open `store` and `inc` at `r₅`.
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationOutputClaims`
+(lines 36-47) and `RamValEvaluationOutputClaims` (lines 64-74) -/
 def valueOpenings (bits : BitTable admitted) (aRam : Fin admitted.logKRam → F128)
     (p : Fin 6 → F128) (r₅ : Fin admitted.logT → F128) : ValueValues :=
   ⟨mleAt r₅ (writeAddressTable bits aRam), mleAt r₅ (storeTable bits),
@@ -228,7 +234,8 @@ def valueOpenings (bits : BitTable admitted) (aRam : Fin admitted.logKRam → F1
 
 /-- **The register identity**
 `RegistersVal = ∑_j lt(j, r₄) RdWa(a_reg, j) (1 + Store(j)) Inc(p, j)` over the cycles `j`.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic` -/
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic`
+(`input_expression` and `output_expression`, lines 139-194) -/
 def RegisterIdentity (x : ValueInput admitted) (bits : BitTable admitted) : Prop :=
   x.registersVal = ∑ j, lt (Protocol.bits j) x.r₄ * writeAddressTable bits x.aRam j *
     (1 + storeTable bits j) * incrementTable bits x.p j
@@ -237,7 +244,8 @@ def RegisterIdentity (x : ValueInput admitted) (bits : BitTable admitted) : Prop
 w eq(r₄, j) Store(j) Inc(p, j))` over the cycles `j`, with `ι = M̃₀(a_ram, p)` and the protection
 weight `w = γ_p C̃(a_ram)`. The claim is about the protected value table, so the protection term
 stays in the identity.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic` -/
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic`
+(`input_expression` and `output_expression`, lines 251-325) -/
 def RamValueIdentity (x : ValueInput admitted) (bits : BitTable admitted) : Prop :=
   x.ramVal + initialMemoryAt x.aRam x.p =
     ∑ j, (lt (Protocol.bits j) x.r₄ * ramAddressTable bits x.aRam j * storeTable bits j *
@@ -247,7 +255,8 @@ def RamValueIdentity (x : ValueInput admitted) (bits : BitTable admitted) : Prop
 
 /-- **The final RAM identity** `RamFinal + ι = ∑_j RamRa(a_ram, j) Store(j) Inc(p, j)` over the
 cycles `j`, with `ι = M̃₀(a_ram, p)`.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic` -/
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic`
+(`input_expression` and `output_expression`, lines 251-325) -/
 def RamFinalIdentity (x : ValueInput admitted) (bits : BitTable admitted) : Prop :=
   x.ramFinal + initialMemoryAt x.aRam x.p =
     ∑ j, ramAddressTable bits x.aRam j * storeTable bits j * incrementTable bits x.p j
@@ -279,7 +288,7 @@ instance : Fintype ValueMember :=
   ⟨{.registers, .ram}, fun m => by cases m <;> simp⟩
 
 /-- The batched sum of `memory.value` has two terms, the registers' and the RAM's. -/
-theorem sum_valueMember (f : ValueMember → F128) : ∑ m, f m = f .registers + f .ram :=
+theorem ValueMember.sum_univ (f : ValueMember → F128) : ∑ m, f m = f .registers + f .ram :=
   Finset.sum_pair (by decide)
 
 /-- **The input claim of each member**, from the claims of `memory.read` and `(γ_v, γ_f)`:
@@ -370,7 +379,7 @@ identities of the claims of `memory.read` (`valueInputLanguage`) to the member c
 for `(γ_v, γ_f)` on a line, and if the register identity fails, the register claim never holds.
 `crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::draw_ordered_challenges`
 (lines 167-177) -/
-def ramCoefficients :
+def valueDraw :
     Stage O (ValueInput admitted) (WithValue (ValueInput admitted) (Fin 2 → F128)) :=
   drawStage (Fin 2 → F128) (fun x d => (x, bitsOf d) ∈ valueInputLanguage admitted)
     (fun drawn d => (valueBatch admitted bitsOf).Pre drawn d)
@@ -382,7 +391,7 @@ def ramCoefficients :
 and after the point checks that the record `ValueInput` makes hold by construction (see
 "Interface with memory.read" in the module docstring):
 
-1. The verifier draws the RAM coefficients `(γ_v, γ_f)` (`ramCoefficients`).
+1. The verifier draws the RAM coefficients `(γ_v, γ_f)` (`valueDraw`).
 2. It draws the batching coefficients `(β_reg, β_ram)`, written `β .registers` and `β .ram` in
    `eval_memoryValue`.
 3. The `t` rounds of degree four run from the combined claim
@@ -402,17 +411,17 @@ the `t` rounds (`memoryValueStage_errBound`). As in `Batch`, the sent values are
 the terminal check; Rust appends them to the transcript after it, and no challenge falls between
 the two. -/
 def memoryValueStage : Stage O (ValueInput admitted) (ValueOutput admitted) :=
-  (ramCoefficients admitted bitsOf).seq (valueBatch admitted bitsOf).stage id
+  (valueDraw admitted bitsOf).seq (valueBatch admitted bitsOf).stage id
 
 /-- **The error of `memory.value`** is `(4t + 2) / |F|`: `1 / |F|` at `(γ_v, γ_f)`
-(`ramCoefficients`), `1 / |F|` at `β` and `4 / |F|` at each of the `t` rounds of degree four. -/
+(`valueDraw`), `1 / |F|` at `β` and `4 / |F|` at each of the `t` rounds of degree four. -/
 theorem memoryValueStage_errBound :
     (memoryValueStage admitted bitsOf).errBound =
       (4 * admitted.logT + 2 : ℝ≥0∞) / Fintype.card F128 := by
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
   have degree (j) : (valueBatch admitted bitsOf).degree j = 4 := rfl
   have rounds : (valueBatch admitted bitsOf).rounds = admitted.logT := rfl
-  simp only [memoryValueStage, Stage.seq, ramCoefficients, drawStage, Batch.stage,
+  simp only [memoryValueStage, Stage.seq, valueDraw, drawStage, Batch.stage,
     BatchSpec.errBound, degree, Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds,
     nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
   push_cast [div_eq_mul_inv]
@@ -424,11 +433,11 @@ def memoryValue : Choreo.OracleScript (ValueInput admitted) O (ValueOutput admit
     (memoryValueStage admitted bitsOf).spec Unit Unit :=
   protocol
     input x
-    run drawn ← fun _ => (ramCoefficients admitted bitsOf).script x
+    run drawn ← fun _ => (valueDraw admitted bitsOf).script x
     run e, oracles o ← fun _ => (valueBatch admitted bitsOf).stage.script drawn
     output e, oracles o
 
-/-- **The block is the script of the stage** `memoryValueStage`, the draw `ramCoefficients`
+/-- **The block is the script of the stage** `memoryValueStage`, the draw `valueDraw`
 followed by the batch `valueBatch` (`Stage.seq`), by definition. -/
 theorem memoryValue_eq_script :
     memoryValue admitted bitsOf = (memoryValueStage admitted bitsOf).script :=
@@ -439,7 +448,7 @@ batching coefficients `β`, the rounds and the four values. -/
 def memoryValueTranscript (γ : Fin 2 → F128) (β : ValueMember → F128)
     (rounds : OracleTranscript (valueBatch admitted bitsOf).roundsSpec) (values : ValueValues) :
     OracleTranscript (memoryValueStage admitted bitsOf).spec :=
-  (ramCoefficients admitted bitsOf).seqTranscript (valueBatch admitted bitsOf).stage ⟨γ, ⟨⟩⟩
+  (valueDraw admitted bitsOf).seqTranscript (valueBatch admitted bitsOf).stage ⟨γ, ⟨⟩⟩
     ((valueBatch admitted bitsOf).transcript β rounds values)
 
 /-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryValueStage`). On the
@@ -470,9 +479,9 @@ theorem eval_memoryValue (x : ValueInput admitted) (d : O.Data) (γ : Fin 2 → 
               γ_v * w * eq x.r₄ r₅ * store * inc))⟩],
         ⟨x.aRam, x.p, r₅, ⟨rdWa, store, inc, ramRa⟩⟩, d) := by
   have split (f : (valueBatch admitted bitsOf).Member → F128) : ∑ m, f m = f .registers + f .ram :=
-    sum_valueMember f
+    ValueMember.sum_univ f
   rw [memoryValue_eq_script]
-  dsimp -zeta only [memoryValueStage, ramCoefficients, memoryValueTranscript]
+  dsimp -zeta only [memoryValueStage, valueDraw, memoryValueTranscript]
   refine (eval_drawStage_seq (valueBatch admitted bitsOf) _ x d γ β rounds _).trans ?_
   simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, split,
     (valueBatch admitted bitsOf).expected_of_full (fun _ => rfl) rfl _ _ β
