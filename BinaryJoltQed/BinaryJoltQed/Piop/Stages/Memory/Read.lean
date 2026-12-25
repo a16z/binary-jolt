@@ -141,6 +141,7 @@ structure ReadInput where
 /-- **The seven values that `memory.read` sends**, in wire order.
 `crates/binary-jolt-verifier/src/proof/values.rs::ReadCheckingValues` (lines 4-15), without the
 register-pair and port values, which RV64I does not send -/
+@[ext]
 structure ReadValues where
   /-- `rs1_ra`. -/
   rs1Ra : F128
@@ -252,18 +253,6 @@ variable (admitted) in
 (`trueValues`). -/
 def readOutputLanguage : Set (ReadOutput admitted × BitTable admitted) :=
   {y | y.1.values = trueValues y.2 y.1.p y.1.γp y.1.aRam y.1.r₄}
-
-/-- **A value record is its seven values.** Two records of the seven values that `memory.read`
-sends are equal exactly when the three value claims `registersVal`, `ramVal`, `ramFinal` and the
-four access claims `rs1Ra`, `rs2Ra`, `rdWa`, `ramRa` agree. -/
-theorem readValues_eq_iff (v w : ReadValues) :
-    v = w ↔ (v.registersVal = w.registersVal ∧ v.ramVal = w.ramVal ∧ v.ramFinal = w.ramFinal) ∧
-      v.rs1Ra = w.rs1Ra ∧ v.rs2Ra = w.rs2Ra ∧ v.rdWa = w.rdWa ∧ v.ramRa = w.ramRa := by
-  cases v
-  cases w
-  simp only [ReadValues.mk.injEq]
-  exact ⟨fun ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩ => ⟨⟨h₄, h₆, h₇⟩, h₁, h₂, h₃, h₅⟩,
-    fun ⟨⟨h₄, h₆, h₇⟩, h₁, h₂, h₃, h₅⟩ => ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩⟩
 
 variable (admitted)
 

@@ -173,9 +173,11 @@ all seven openings and the mirror claim. -/
 theorem memoryReadStage_post_iff (y : ReadStageOutput admitted) (d : O.Data) :
     (memoryReadStage admitted bitsOf).Post y d ↔
       (memoryValueStage admitted bitsOf).Pre (valueInputOfRead y.openings) d ∧
-        UntouchedReadClaims y (bitsOf d) :=
-  (and_congr_left' ((readValues_eq_iff _ _).trans (and_congr_left'
-    (mem_inputLanguage_valueInputOfRead y.openings (bitsOf d)).symm))).trans and_assoc
+        UntouchedReadClaims y (bitsOf d) := by
+  change (_ = _ ∧ _) ↔ (valueInputOfRead y.openings, bitsOf d) ∈ valueInputLanguage admitted ∧ _
+  rw [ReadValues.ext_iff, mem_inputLanguage_valueInputOfRead]
+  exact ⟨fun ⟨⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩, m⟩ => ⟨⟨h₄, h₆, h₇⟩, ⟨h₁, h₂, h₃, h₅⟩, m⟩,
+    fun ⟨⟨h₄, h₆, h₇⟩, ⟨h₁, h₂, h₃, h₅⟩, m⟩ => ⟨⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩, m⟩⟩
 
 /-! ## The block -/
 
