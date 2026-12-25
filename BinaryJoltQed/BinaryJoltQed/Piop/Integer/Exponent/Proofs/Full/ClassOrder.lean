@@ -48,7 +48,8 @@ open Records (MOpcode RecordWord RecordFlag BitPiece slotSpansWith dyadicRanges)
 rectangles of the joint layout in bit order, skips the rectangles of a span whose first rank is
 not zero and those of Xbigint classes, reads the sources of the rectangle's columns in view
 order, and gives each new (opcode, source) pair the next index. The Xbigint classes follow the M
-classes. The reads of each column are those of `LeafSources.classes`.
+classes. The reads of each column are those of `LeafSources.classes`. This definition transcribes
+the Rust by reading; no theorem relates it to the Rust code.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:27-64` (`original_sizes`),
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:515-546` (`check_rectangles`: the joint
 rectangles are the pieces of the plan's widen mask) -/

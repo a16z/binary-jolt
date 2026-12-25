@@ -247,8 +247,8 @@ pending claims except with the sampler's abort probability.
 The premises are facts about the plan and the base:
 * `h`: the base's bits are the plan's vector of fitting live records (`SplitBase.AtPlan`,
   unproved, since the base is abstract);
-* `fits`: every M capacity fits in 32 bits, so the plan's M-only layout is admitted when some
-  M capacity is positive;
+* `fits`: every M capacity fits in 32 bits, so the plan's M-only layout is placed
+  (`MLayout.Placed`; it need not be admitted) when some M capacity is positive;
 * `view`: the base's committed data are the configured tables of the M-only layout's rows.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic`,
 `crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-84` (`original_sizes`) -/

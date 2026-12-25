@@ -364,10 +364,11 @@ def MLayout.Admitted (layout : MLayout) : Prop :=
 
 /-- **A placed M layout**: the geometry that the leaf compiler reads. It is `MLayout.Admitted`
 without the bit-exponent check of a per-class layout: the widen mask may give more bits than
-the default mask of the M classes alone. Rust makes that check only for a layout of M classes
-alone (`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:497-511`). For the M classes of a
-joint layout it checks the exponent of the joint layout instead, so their layout is placed but
-need not be admitted.
+the default mask of the M classes alone. Rust compares the exponent of the whole layout it
+compiles under the mask with that of the same layout under the default mask
+(`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:497-511`). For a layout of M classes alone
+that is the check of `MLayout.Admitted`. For a joint layout it is a check of the joint exponent,
+so the layout of its M classes is placed but need not be admitted.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::bind_bigint_counts`,
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_shared` -/
 def MLayout.Placed (layout : MLayout) : Prop :=
