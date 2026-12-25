@@ -64,12 +64,12 @@ at the true values. -/
 private theorem eval_outerSummand (τ r : Fin (6 + admitted.logT) → F128)
     (bits : BitTable admitted) :
     MvPolynomial.eval r (outerSummand τ bits) =
-      let v := outerValues bits (fun i => r (Fin.castAdd admitted.logT i))
+      let v := outerTrueValues bits (fun i => r (Fin.castAdd admitted.logT i))
         fun i => r (Fin.natAdd 6 i)
       eq τ r * (v.az * v.bz + v.cz) := by
   rw [outerSummand, map_add, eval_twoPartProd, eval_twoPartProd, eq_castAdd_mul_natAdd τ r]
   simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
-    twoPartValue_outerEqTable, outerValues]
+    twoPartValue_outerEqTable, outerTrueValues]
   ring
 
 /-- Each variable of the member's polynomial has degree at most three. -/

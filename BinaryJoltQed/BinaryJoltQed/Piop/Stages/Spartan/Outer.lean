@@ -6,15 +6,16 @@ import BinaryJoltQed.Protocol.Constraints.Encoding
 /-!
 # Spartan's outer Sum-check `spartan.outer` as a draw and a batch
 
-`spartan.outer` is the first stage of the RV64I verifier. Each cycle `j < T = 2^t` has 64 lane
-rows `i`, and the lane relation asks that the residual of each row vanish:
+`spartan.outer` is the first stage of the RV64I verifier. Each cycle `j < T = 2^t` has 64 lane rows
+`i`, and the lane relation asks that the residual of each row vanish:
 `A[i, j] · B′[i, j] + C″[i, j] = 0`, where `A`, `B′`, `C″` are the lane factors of the routed
-witness (`Tables.laneA`, `Tables.laneB`, `Tables.laneC`, with `θ = X`). The stage reduces this
-zero-check to three evaluation claims at one point `(ρ₁, r₁)` with `ρ₁ ∈ F⁶` and `r₁ ∈ Fᵗ`,
-`A(ρ₁, r₁) = az`, `B′(ρ₁, r₁) = bz` and `C″(ρ₁, r₁) = cz`, which `router.slots`,
+witness (`Tables.laneA`, `Tables.laneB`, `Tables.laneC`), and `θ = X`, the class of the polynomial
+variable in `F`, is the element by which lane rows combine their blocks (`Encoding.theta`). The
+stage reduces this zero-check to three evaluation claims at one point `(ρ₁, r₁)` with `ρ₁ ∈ F⁶` and
+`r₁ ∈ Fᵗ`, `A(ρ₁, r₁) = az`, `B′(ρ₁, r₁) = bz` and `C″(ρ₁, r₁) = cz`, which `router.slots`,
 `router.cycles` and `reduce.cycles` consume. A table written at a field point stands for its
-multilinear extension there (`twoPartValue`), row part first. The relation that the Sum-check
-proves is, for the drawn point `τ ∈ F^{6+t}`,
+multilinear extension there (`twoPartValue`), row part first. The relation that the Sum-check proves
+is, for the drawn point `τ ∈ F^{6+t}`,
 
 `0 = ∑_{y ∈ {0,1}^{6+t}} eq(τ, y) · (A(y) · B′(y) + C″(y))`,
 
@@ -48,7 +49,7 @@ protocol
   values and the output claims.
 * `outerLaneWitness`, `outerFactorA`, `outerFactorB`, `outerFactorC`, `outerResidual`: the routed
   witness, the three lane factors and the lane residual `A B′ + C″`.
-* `OuterResidualVanishes`, `OuterZeroCheck`, `outerValues`: the input claim, the claim after the
+* `OuterResidualVanishes`, `OuterZeroCheck`, `outerTrueValues`: the input claim, the claim after the
   draw of `τ`, and the true values of the output claims.
 * `outerEqTable`, `outerSummand`: the table `eq(τ, ·)` and the member's polynomial
   `eq(τ, ·) (Ã B̃′ + C̃″)` of degree three in each variable.
@@ -67,17 +68,23 @@ protocol
 
 ## Implementation notes
 
-Rust draws `τ` in the grinding phase of the outer point (`PhaseSite::F2`); this model omits the
-grinding nonce, and no prover message falls between `τ` and `β`. Rust's batch reads an empty input
-message, so the batch's claim is `0`. Rust hosts the members of the precompile families in the
-tail rounds of this batch (`crates/binary-jolt-verifier/src/verifier/outer.rs::Outer::draw`,
-lines 71-88);
-RV64I has no family records, so the batch has the lane member alone, here the single element of
-`Unit`. Rust appends `az`, `bz`, `cz` to the transcript after the terminal check
-(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 789); no challenge falls
-between the two, so the order changes no challenge. The weight `eq(τ, r)` is one table on two
-parts, `eq(τ_{0..5}, i) · eq(τ_{6..}, j)`, so that the member is a sum of products of two-part
-tables (`twoPartProd`); `eq` over `6 + t` coordinates splits the same way.
+Rust draws `τ` in the grinding phase of the outer point (`PhaseSite::F2`), and it reads a grinding
+nonce with each round message and checks it before the round challenge
+(`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 143-157). Apart
+from the grinding nonces, of the `τ` phase and of each round, which this model omits, no prover
+message falls between `τ` and `β`. Rust's batch reads an empty input message, so the batch's claim
+is `0`. Rust hosts three groups of members in the tail rounds of this batch, after the lane member:
+the sparse members, the auxiliary member and one product member per product family with records
+(`crates/binary-jolt-verifier/src/verifier/outer.rs::OuterShape`, lines 39-46). The sparse and
+auxiliary members come from the integer front, which exists only for a configuration with M or
+Xbigint (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`, lines
+331-372, called at lines 135-161). RV64I has no integer front and no family records, so the batch
+has the lane member alone, here the single element of `Unit`. Rust appends `az`, `bz`, `cz` to the
+transcript after the terminal check (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+line 789); no challenge falls between the two, so the order changes no challenge. The weight
+`eq(τ, r)` is one table on two parts, `eq(τ_{0..5}, i) · eq(τ_{6..}, j)`, so that the member is a
+sum of products of two-part tables (`twoPartProd`); `eq` over `6 + t` coordinates splits the same
+way.
 
 The derivation of the machine constraints from the vanishing residual is outside this stage: it
 needs the routing facts of the protocol model and lives with the RV64I statement.
@@ -88,8 +95,8 @@ needs the routing facts of the protocol model and lives with the RV64I statement
 * `crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 63-80), the
   draw of `τ`; `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 674-800), the
   batch.
-* `crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs::SpartanOuter`
-  (lines 118-145) and
+* `crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs`: `SpartanOuter`'s
+  `expected_output` (line 118) with `derive_output_term` (line 133), and
   `crates/binary-jolt-verifier/src/claims/spartan_outer.rs::SpartanOuterSymbolic::output_expression`
   (line 69), the member's term `eq(τ, r) (az bz + cz)`.
 -/
@@ -119,11 +126,13 @@ def outerLaneWitness (bits : BitTable admitted) : Fin 448 → Fin (2 ^ admitted.
 def outerFactorA (bits : BitTable admitted) : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128 :=
   Tables.laneA (outerLaneWitness bits)
 
-/-- **The lane factor** `B′[i, j]` (Rust `Bz`), with `θ = X`. -/
+/-- **The lane factor** `B′[i, j]` (Rust `Bz`), the lane rows' `B` block with `θ = X`
+(`Tables.laneB`). -/
 def outerFactorB (bits : BitTable admitted) : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128 :=
   Tables.laneB Encoding.theta (outerLaneWitness bits)
 
-/-- **The lane factor** `C″[i, j]` (Rust `Cz`), with `θ = X`. -/
+/-- **The lane factor** `C″[i, j]` (Rust `Cz`), the lane rows' `C` block with `θ = X`
+(`Tables.laneC`). -/
 def outerFactorC (bits : BitTable admitted) : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128 :=
   Tables.laneC Encoding.theta (outerLaneWitness bits)
 
@@ -182,7 +191,7 @@ def OuterZeroCheck (τ : Fin (6 + admitted.logT) → F128) (bits : BitTable admi
 
 /-- **The true values** of the output claims at `(ρ, r)`: `A(ρ, r)`, `B′(ρ, r)` and `C″(ρ, r)`.
 They are what the honest prover sends. -/
-def outerValues (bits : BitTable admitted) (ρ : Fin 6 → F128) (r : Fin admitted.logT → F128) :
+def outerTrueValues (bits : BitTable admitted) (ρ : Fin 6 → F128) (r : Fin admitted.logT → F128) :
     SpartanOuterValues :=
   ⟨twoPartValue ρ r (outerFactorA bits), twoPartValue ρ r (outerFactorB bits),
     twoPartValue ρ r (outerFactorC bits)⟩
@@ -224,8 +233,8 @@ def outerDraw : Stage O SpartanOuterInput
 /-- **The outer batch**, over the `6 + t` rounds of degree three, with one member on all rounds,
 from the claim after the draw `OuterZeroCheck` (field `Pre`). The member's claim is `0`, its
 polynomial is `outerSummand`, and its term is `eq(τ, r) (az bz + cz)`, the verifier computing
-`eq(τ, r)` itself. The honest prover sends `outerValues` at `(ρ₁, r₁)`, and the output claims say
-that the sent values are those values.
+`eq(τ, r)` itself. The honest prover sends `outerTrueValues` at `(ρ₁, r₁)`, and the output
+claims say that the sent values are those values.
 `crates/binary-jolt-verifier/src/stages/spartan/lane/mod.rs::SpartanLaneBatchSumchecks`
 (lines 13-18); the term is
 `crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs::expected_output`
@@ -247,9 +256,10 @@ def outerBatch : Batch O (WithValue SpartanOuterInput (Fin (6 + admitted.logT) �
     ⟨fun i => r (Fin.castAdd admitted.logT i), fun i => r (Fin.natAdd 6 i), v⟩
   summand x d _ := outerSummand x.value (bitsOf d)
   honestSent _ r d :=
-    outerValues (bitsOf d) (fun i => r (Fin.castAdd admitted.logT i)) fun i => r (Fin.natAdd 6 i)
+    outerTrueValues (bitsOf d) (fun i => r (Fin.castAdd admitted.logT i))
+      fun i => r (Fin.natAdd 6 i)
   Pre x d := OuterZeroCheck x.value (bitsOf d)
-  Post y d := y.values = outerValues (bitsOf d) y.ρ₁ y.r₁
+  Post y d := y.values = outerTrueValues (bitsOf d) y.ρ₁ y.r₁
 
 /-! ## The stage and its block -/
 
@@ -260,7 +270,8 @@ With `n = 6 + t`:
 1. The verifier draws `τ ∈ Fⁿ`, row coordinates first (`outerDraw`).
 2. It draws the batching coefficient `β`.
 3. The `n` rounds of degree three run from the claim `β · 0 = 0`. In round `i` the prover sends
-   `gᵢ`, of degree at most three, without its coefficient of `X`; the verifier recovers that
+   `gᵢ`, of degree at most three, without its coefficient of `X` (Rust also reads and checks a
+   grinding nonce, which this model omits); the verifier recovers that
    coefficient from `gᵢ(0) + gᵢ(1) = targetᵢ`, draws `rᵢ` and sets `targetᵢ₊₁ = gᵢ(rᵢ)`. The
    challenges are the point `r` and the last target is the final value `v'`.
 4. The prover sends `az`, `bz`, `cz`.
@@ -282,7 +293,7 @@ theorem spartanOuterStage_pre (x : SpartanOuterInput) (d : O.Data) :
 `cz = C″(ρ₁, r₁)`. -/
 theorem spartanOuterStage_post (y : SpartanOuterOutput admitted) (d : O.Data) :
     (spartanOuterStage admitted bitsOf).Post y d ↔
-      y.values = outerValues (bitsOf d) y.ρ₁ y.r₁ :=
+      y.values = outerTrueValues (bitsOf d) y.ρ₁ y.r₁ :=
   Iff.rfl
 
 /-- **The error of `spartan.outer`** is `(4t + 25) / |F|`: `(6 + t) / |F|` at `τ`, `1 / |F|` at
@@ -333,7 +344,7 @@ rounds from the claim `0`, which give the point `r` and the final value `v'`, th
 check `v' = β · eq(τ, r) · (az · bz + cz)`, and outputs `(ρ₁, r₁)` with the sent values. The
 round checks pass on every transcript (`roundChecks_decodeRounds`), so the terminal check is the
 test.
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 711-789) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 713-789) -/
 theorem eval_spartanOuter (x : SpartanOuterInput) (d : O.Data) (τ : Fin (6 + admitted.logT) → F128)
     (β : Unit → F128) (rounds : OracleTranscript (outerBatch admitted bitsOf).roundsSpec)
     (sent : SpartanOuterValues) :
@@ -342,9 +353,11 @@ theorem eval_spartanOuter (x : SpartanOuterInput) (d : O.Data) (τ : Fin (6 + ad
       let tr := B.decode 0 rounds
       let r := B.point tr
       let v' := B.finalValue 0 tr
+      let ρ₁ := fun i => r (Fin.castAdd admitted.logT i)
+      let r₁ := fun i => r (Fin.natAdd 6 i)
       (B.roundChecks 0 tr ++
           [⟨"terminal", decide (v' = β () * (eq τ r * (sent.az * sent.bz + sent.cz)))⟩],
-        ⟨fun i => r (Fin.castAdd admitted.logT i), fun i => r (Fin.natAdd 6 i), sent⟩, d) := by
+        ⟨ρ₁, r₁, sent⟩, d) := by
   have claim (y m) : (outerBatch admitted bitsOf).claim y m = 0 := rfl
   have window (m) : (outerBatch admitted bitsOf).window m = MemberWindow.full := rfl
   have sum (f : (outerBatch admitted bitsOf).Member → F128) : ∑ m, f m = f () :=
