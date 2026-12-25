@@ -13,14 +13,14 @@ stages run over one committed trace table. The input holds two groups of claims:
 the final cycle reduction (`Stages/Cycles/Reduce.lean`, whose notation this file uses).
 
 1. `sumcheck`: the Sum-check reduces the sum claim to the evaluation claim `f(r) = v'`.
-2. `cycleReduction`: the final cycle reduction reduces its input claims to the column values
-   `C_y = Trace(r₆, y)` and the family endpoint.
+2. `cycleReductionStage`: the final cycle reduction reduces its input claims to the column
+   values `C_y = Trace(r₆, y)` and the family endpoint.
 
 ```
 protocol
   input c
   run ev ← fun _ => (sumcheck f b).script c.sum
-  run out, oracles o ← fun _ => (cycleReduction view shape).script c.cycles
+  run out, oracles o ← fun _ => (cycleReductionStage view shape).script c.cycles
   output ⟨ev, out⟩, oracles o
 ```
 
@@ -106,7 +106,7 @@ def EvalAndColumnClaims.Holds (c : EvalAndColumnClaims n view shape) (d : O.Data
 /-- **The messages and challenges of the protocol**: the Sum-check's, then the cycle
 reduction's. -/
 abbrev sumcheckThenCyclesSpec : OracleProtocolSpec :=
-  (sumcheck f b).spec.append fun _ => (cycleReduction view shape).specThenOutput
+  (sumcheck f b).spec.append fun _ => (cycleReductionStage view shape).specThenOutput
 
 /-- **The transcript of the protocol**: the Sum-check's transcript `tr₁`, then the cycle
 reduction's member coefficients `θ`, batching coefficients `β`, rounds `tr₂` and column values
@@ -126,14 +126,15 @@ def sumcheckThenCycles : Choreo.OracleScript (SumAndCycleClaims view shape) O
   protocol
     input c
     run ev ← fun _ => (sumcheck f b).script c.sum
-    run out, oracles o ← fun _ => (cycleReduction view shape).script c.cycles
+    run out, oracles o ← fun _ => (cycleReductionStage view shape).script c.cycles
     output ⟨ev, out⟩, oracles o
 
 /-- **The block is the Sum-check bound to the cycle reduction**, by definition. -/
 theorem sumcheckThenCycles_eq_bind :
     sumcheckThenCycles f b view shape = fun c =>
       ((sumcheck f b).script c.sum).bind fun ev =>
-        ((cycleReduction view shape).script c.cycles).bind fun out => outputLine ⟨ev, out⟩ :=
+        ((cycleReductionStage view shape).script c.cycles).bind fun out =>
+          outputLine ⟨ev, out⟩ :=
   rfl
 
 /-- **The verifier's checks**, in transcript order. On the Sum-check's transcript `tr₁`, then the
@@ -151,13 +152,14 @@ theorem eval_sumcheckThenCycles (c : SumAndCycleClaims view shape) (d : O.Data)
     (C : Fin view.traceColumns → F128) :
     (sumcheckThenCycles f b view shape c).eval d
         (sumcheckThenCyclesTranscript f b view shape tr₁ θ β tr₂ C) =
-      let cycles := ((cycleReduction view shape).script c.cycles).eval d
+      let cycles := ((cycleReductionStage view shape).script c.cycles).eval d
         (cycleTranscript view shape θ β tr₂ C)
       (sumcheckChecks n b c.sum tr₁ ++ cycles.1,
         ⟨sumcheckOutput n b c.sum tr₁, cycles.2.1⟩, d) := by
   rw [sumcheckThenCycles_eq_bind, sumcheckThenCyclesTranscript]
   erw [Choreo.eval_bind, eval_sumcheck]
   dsimp only
+  rw [← cycleReduction_eq_script]
   erw [Choreo.eval_bind, eval_cycleReduction]
   dsimp only
   exact Prod.ext (congrArg (_ ++ ·) (List.append_nil _)) rfl
@@ -171,8 +173,8 @@ def sumcheckThenCyclesStage :
   script := sumcheckThenCycles f b view shape
   Pre := SumAndCycleClaims.Holds f view shape
   Post := EvalAndColumnClaims.Holds f view shape
-  err := (sumcheck f b).errThen (cycleReduction view shape).errThenOutput
-  errBound := (sumcheck f b).errBound + (cycleReduction view shape).errBound
+  err := (sumcheck f b).errThen (cycleReductionStage view shape).errThenOutput
+  errBound := (sumcheck f b).errBound + (cycleReductionStage view shape).errBound
 
 /-- **The protocol is certified**, for a polynomial `f` of degree at most `b ≥ 1` in each
 variable. From true input claims every honest run accepts with a true evaluation claim and true
@@ -185,9 +187,9 @@ theorem sumcheckThenCycles_cert (pos : 1 ≤ b) (deg : ∀ d i, (f d).degreeOf i
         n * (((b : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞) +
           (2 + admitted.logT * cycleDegree admitted : ℝ≥0∞) / Fintype.card F128 := by
   have sum := sumcheck_cert f b pos deg
-  have cycles := cycleReduction_cert view shape
+  have cycles := cycleReductionStage_cert view shape
   refine ⟨Stage.Cert.of_inputs ?_ ?_ ?_ ?_,
-    congrArg ((sumcheck f b).errBound + ·) (cycleReduction_errBound view shape)⟩
+    congrArg ((sumcheck f b).errBound + ·) (cycleReductionStage_errBound view shape)⟩
   · exact fun c d => eval_bind_keeps (sum.keeps c.sum d) fun _ =>
       eval_bind_keeps (cycles.keeps c.cycles d) fun _ _ => rfl
   · intro c d ⟨sumPre, cyclesPre⟩

@@ -7,10 +7,10 @@ import BinaryJoltQed.Piop.Stages.Cycles.Reduce
 /-!
 # `reduce.cycles` is certified
 
-This file proves that `cycleReduction` is perfectly complete and round-by-round sound, from the
-input claims `CycleInputClaims` to the output claims `CycleOutputClaims`, with the error
-`(2 + logT · D) / |F|` of `cycleReduction_errBound`, and with no hypothesis beyond the input
-claims.
+This file proves that `cycleReductionStage` is perfectly complete and round-by-round sound,
+from the input claims `CycleInputClaims` to the output claims `CycleOutputClaims`, with the
+error `(2 + logT · D) / |F|` of `cycleReductionStage_errBound`, and with no hypothesis beyond the
+input claims.
 
 The draw of `θ` needs the two facts of `Reduce.Cycles` about its member challenge: true input
 claims give true member claims at every `θ` (`afterDraw_of_input`), and false input claims give
@@ -24,6 +24,10 @@ the family's when the table does not grow, since the trace columns are then all 
 columns; and the deferred family's weighted value is `β_F` times its value at `r₆`, which the
 endpoint claim states (`eval_family`).
 
+## Main definitions
+
+None: `cycleReductionStage` is defined in `Cycles/Reduce.lean`.
+
 ## Main statements
 
 * `cycleInputClaims_iff`, `cycleOutputClaims_iff`: the claims are the languages of
@@ -31,7 +35,7 @@ endpoint claim states (`eval_family`).
 * `sumsHold_iff_afterDraw`: the claims after the draw are those of `Reduce.Cycles`.
 * `cycleDraw_cert`, `cycleBatch_memberFacts`: the draw is certified, and the members satisfy the
   member facts.
-* `cycleReduction_cert`: `reduce.cycles` is certified.
+* `cycleReductionStage_cert`: `reduce.cycles` is certified.
 -/
 
 noncomputable section
@@ -282,7 +286,7 @@ private theorem deferred_family (h : shape.familyCount.isSome = true) :
     cycleDeferred view shape = some (family h) ↔ view.grows = true := by
   by_cases hg : view.grows = true <;> simp [cycleDeferred, familyDeferred, h, hg]
 
-/-- A member is present when the family defers. -/
+/-- Some member defers exactly when the family defers. -/
 private theorem deferred_isSome :
     (cycleDeferred view shape).isSome = familyDeferred view shape := by
   unfold cycleDeferred
@@ -311,7 +315,12 @@ private theorem term_eq_eval (x : ConfiguredInput view shape) (θ : CycleCoeffic
   | family h =>
     exact family_terminal view _ _ d r (Bool.not_eq_true _ ▸ mt (deferred_family view shape h).2 nd)
 
-/-- **The members of `cycleBatch` satisfy the member facts.** -/
+/-- **The members of `cycleBatch` satisfy the member facts.** Each member's polynomial has degree
+at most `D` in each cycle variable; the claims are the cycle sums by the definition of
+`CycleSumsHold`; at the true column values `C = Trace(r₆, ·)` each member that does not defer has
+its polynomial's value at `r₆` as its term (the family's only when the table does not grow); and
+the deferred family's weighted value is `β_F` times its value at `r₆`, which the endpoint claim
+states. -/
 theorem cycleBatch_memberFacts : (cycleBatch view shape).MemberFacts where
   degree_le x d m k := by
     cases m with
@@ -352,12 +361,13 @@ theorem cycleBatch_memberFacts : (cycleBatch view shape).MemberFacts where
     rw [dite_eq_left_of_eq_true (eq_true h)]
     exact congrArg (fun v => some (β (family h) * v)) (eval_family _ _ d r).symm
 
-/-- **`reduce.cycles` is certified**, with the error of `cycleReduction_errBound` and no
-hypothesis beyond the input claims: from true input claims every honest run accepts with the
-true column values and, when the family defers, the true endpoint; from false input claims a
-run ends with true output claims only through a bad draw of `θ` or a bad challenge of the
-batch. -/
-theorem cycleReduction_cert : (cycleReduction view shape).Cert :=
+/-- **`reduce.cycles` is certified** from the input claims `CycleInputClaims` to the output
+claims `CycleOutputClaims` (`cycleReductionStage_pre`, `cycleReductionStage_post`), with the error
+of `cycleReductionStage_errBound` and no hypothesis beyond the input claims: from true input
+claims every honest run accepts with the true column values and, when the family defers, the true
+endpoint; from false input claims a run ends with true output claims only through a bad draw of
+`θ` or a bad challenge of the batch. -/
+theorem cycleReductionStage_cert : (cycleReductionStage view shape).Cert :=
   Stage.Cert.seq (input := id) (cycleDraw_cert view shape)
     ((cycleBatch view shape).stage_cert (cycleBatch_memberFacts view shape)) fun _ _ => Iff.rfl
 

@@ -29,6 +29,7 @@ the map `c = w.coords`.
 
 ## Main statements
 
+* `MemberWindow.idleScale_full`: a member on all the rounds has idle factor `1`.
 * `MemberWindow.mem_idle_range`: the idle rounds of a window of consecutive rounds.
 * `MemberWindow.eval_embed`: `f̂(r) = s(r) · f(r|_window)`.
 * `MemberWindow.cubeSum_embed`: `f̂` and `f` have the same sum over the cube.
@@ -38,6 +39,11 @@ the map `c = w.coords`.
 
 * `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 738-743): the weight of each
   member, its coefficient times its idle factor.
+* `upstream/crates/jolt-sumcheck/src/batch.rs::BatchPrelude::member_output_scales`, which
+  `engine.rs::verify` calls at line 739: the idle factor of each member, `∏ (1 − r_j)` over the
+  rounds outside its windows, computed by
+  `upstream/crates/jolt-sumcheck/src/batch.rs::BatchMember::output_scale` (lines 103-120) under the
+  zero extension that a field of characteristic two takes.
 * `specs/stage-declarations.md`, "Windows and weights".
 -/
 
@@ -99,6 +105,10 @@ def embed (p : MvPolynomial (Fin w.len) F128) : MvPolynomial (Fin rounds) F128 :
 /-- Round `j` is idle exactly when no variable of the member is bound in it. -/
 theorem mem_idle {j : Fin rounds} : j ∈ w.idle ↔ ∀ k, w.coords k ≠ j := by
   simp [idle]
+
+/-- A member on all the rounds has no idle round, so its idle factor is `1`. -/
+theorem idleScale_full (r : Fin rounds → F128) : (full : MemberWindow rounds).idleScale r = 1 :=
+  Finset.prod_eq_one fun j hj => (full.mem_idle.mp hj j rfl).elim
 
 /-- **The idle rounds of a window of consecutive rounds**: round `j` is idle in the window of
 `len` rounds from `offset` exactly when it comes before the window or after it. -/
