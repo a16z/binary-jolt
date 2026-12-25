@@ -2288,10 +2288,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/SpartanOuter/Summand.lean`](BinaryJoltQed/Piop/SpartanOuter/Summand.lean) | The summand of Spartan's outer Sum-check | hand-written |
 | [`Piop/Stages/Batch.lean`](BinaryJoltQed/Piop/Stages/Batch.lean) | One batch of Sum-checks as a stage | hand-written |
 | [`Piop/Stages/BatchCert.lean`](BinaryJoltQed/Piop/Stages/BatchCert.lean) | A batch of Sum-checks is certified | hand-written |
-| [`Piop/Stages/BatchSide.lean`](BinaryJoltQed/Piop/Stages/BatchSide.lean) | A side family on a batch: an identity that the batch point finishes | hand-written |
+| [`Piop/Stages/BatchSide.lean`](BinaryJoltQed/Piop/Stages/BatchSide.lean) | A side family on a batch: an identity reduced to the batch point | hand-written |
 | [`Piop/Stages/CycleBatch.lean`](BinaryJoltQed/Piop/Stages/CycleBatch.lean) | The members of the final cycle reduction's batch | hand-written |
 | [`Piop/Stages/Cycles.lean`](BinaryJoltQed/Piop/Stages/Cycles.lean) | The final cycle reduction as a stage | hand-written |
-| [`Piop/Stages/Examples/BatchWithSide.lean`](BinaryJoltQed/Piop/Stages/Examples/BatchWithSide.lean) | Example: a batch that also finishes a polynomial identity | hand-written |
+| [`Piop/Stages/Examples/BatchWithSide.lean`](BinaryJoltQed/Piop/Stages/Examples/BatchWithSide.lean) | Example: a batch that also reduces a polynomial identity to its point | hand-written |
 | [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
 | [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
@@ -2304,7 +2304,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |
 | [`Piop/Stages/Sumcheck.lean`](BinaryJoltQed/Piop/Stages/Sumcheck.lean) | The Sum-check as a stage | hand-written |
-| [`Piop/Stages/SumcheckSide.lean`](BinaryJoltQed/Piop/Stages/SumcheckSide.lean) | A side family on the Sum-check: an identity that the challenges finish | hand-written |
+| [`Piop/Stages/SumcheckSide.lean`](BinaryJoltQed/Piop/Stages/SumcheckSide.lean) | A side family on the Sum-check: an identity reduced to the point of the challenges | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
 | [`Piop/Stages/WindowTable.lean`](BinaryJoltQed/Piop/Stages/WindowTable.lean) | Products of tables on a member's window | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |

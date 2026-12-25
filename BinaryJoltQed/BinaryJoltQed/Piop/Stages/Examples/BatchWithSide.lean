@@ -2,7 +2,7 @@ import BinaryJoltQed.Piop.Stages.BatchSide
 import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
 
 /-!
-# Example: a batch that also finishes a polynomial identity
+# Example: a batch that also reduces a polynomial identity to its point
 
 The batch `sumsToEvals` of `EvalThenEval.lean` reduces the sum claims `∑_y f_m(y) = v_m` to the
 evaluation claims `f_m(r) = a_m` at its batch point `r`. Here it also carries a side family:
@@ -13,9 +13,9 @@ is the error: a nonzero `h_i` after the challenges so far has degree at most one
 round's variable, so the next challenge makes it zero with probability at most `1 / |F|`, the
 error of a round of degree one.
 
-`memory.read` has this shape: its address rounds also finish the claim that the mirror residuals
-of the RAM chunks, with their cycle variables set to `r₃`, are zero, and its output claims say
-that they vanish at the address point.
+`memory.read` has this shape: its address rounds also reduce the claim that the mirror residuals
+of the RAM chunks, with their cycle variables set to `r₃`, are zero, to the output claim that
+they vanish at the address point.
 
 ## Main definitions
 

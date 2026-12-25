@@ -1,12 +1,12 @@
 import BinaryJoltQed.Piop.Stages.Batch
 
 /-!
-# A side family on the Sum-check: an identity that the challenges finish
+# A side family on the Sum-check: an identity reduced to the point of the challenges
 
 Let `h_i` be polynomials in the `n` variables of a Sum-check with a degree schedule, with degree at
 most `deg_j` in the variable `X_j` of round `j`; rounds are numbered `j = 0, …, n − 1` in draw
-order. The *side claim* is that every `h_i` is the zero polynomial. The Sum-check finishes it: its
-output claim is that every `h_i` vanishes at the point `r` of the challenges.
+order. The *side claim* is that every `h_i` is the zero polynomial. The Sum-check reduces it to
+the *side output claim*, that every `h_i` vanishes at the point `r` of the challenges.
 
 After the challenges `r₀, …, r_{j−1}` of the first `j` rounds, the side claim is that every
 `h_i(r₀, …, r_{j−1}, X_j, …, X_{n−1})` is the zero polynomial. If one is nonzero, it is a nonzero
@@ -23,9 +23,10 @@ together have the Sum-check's error (`Router.Slots.Checked.and`).
 ## Main statements
 
 * `SumcheckSide.prob_fixPrefix_append_le`: a challenge turns a nonzero partially evaluated
-  polynomial into zero with probability at most its degree in the challenge's variable over `|F|`.
-* `SumcheckSide.scheduledSound`: the round loop is sound from the side claim to its value at the
-  challenges, at the loop's errors.
+  polynomial into zero with probability at most the degree of the original polynomial in the
+  challenge's variable over `|F|`.
+* `SumcheckSide.scheduledSound`: the round loop is sound from the side claim to the side output
+  claim, at the loop's errors.
 * `soundAt_sumcheckWithSchedule_side`: the same, for `sumcheckWithSchedule`.
 
 ## Implementation notes
@@ -40,6 +41,10 @@ together have the Sum-check's error (`Router.Slots.Checked.and`).
 * `language` holds vacuously on a statement whose `L` does not have `n − k` entries. Every
   statement that the loop reaches from an empty list has `n − k` entries, so the guard drops no
   run, and `roundSound` only treats statements in which the next variable is `X_{|L|}`.
+* `bound` is the degree bound of the summand, which fixes the format of the round messages. The
+  side claim does not read it and the errors do not depend on it. The loop runs
+  `sumcheckSummand O bound = (Hosted.symbolicSummand O bound).recordChallenges`, whose statement
+  is a statement `x` of the symbolic summand with the list `L`, so the loop starts from `(x₀, [])`.
 -/
 
 noncomputable section
@@ -142,7 +147,7 @@ theorem natDegree_roundPoly_le (L : List F128) (p : MvPolynomial (Fin n) F128)
   exact MvPolynomial.monomial_le_degreeOf _ hm
 
 /-- **A challenge turns a nonzero polynomial into zero with probability at most `D / |F|`**: if
-`p` after the challenges `L` is nonzero and has degree at most `D` in `X_{|L|}`, a uniform
+`p` has degree at most `D` in `X_{|L|}` and `p` after the challenges `L` is nonzero, a uniform
 challenge `r` makes `p` after `L ++ [r]` zero with probability at most `D / |F|`, since `r` is
 then a root of a nonzero univariate polynomial of degree at most `D`. -/
 theorem prob_fixPrefix_append_le {L : List F128} {p : MvPolynomial (Fin n) F128}

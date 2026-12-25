@@ -33,7 +33,7 @@ five points: `rs1Ra = Rs1Ra(a_reg, r₄)`, `rs2Ra = Rs2Ra(a_reg, r₄)`, `rdWa =
 `ramVal = RamVal_{γ_p}(a_ram, p, r₄)` and `ramFinal = RamFinal(a_ram, p)`. Here `RamVal_{γ_p}` is
 the RAM state with the protection term of `γ_p` (`Tables.protectedRamVal`), which is why the
 output keeps `γ_p`. The address rounds also draw the digit variables of the RAM chunks, so they
-finish the mirror claim as a side family of the batch (`readMirror`, `Memory/Mirror.lean`): the
+reduce the mirror claim, a side family of the batch (`readMirror`, `Memory/Mirror.lean`): the
 last output claim is that each residual vanishes at `r₃` and the slice of `a_ram` for the chunk
 (`RamMirrorPending`), which `reduce.cycles` consumes. The output keeps `r₃` for it.
 

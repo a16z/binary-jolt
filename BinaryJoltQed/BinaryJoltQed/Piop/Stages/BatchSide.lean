@@ -2,14 +2,14 @@ import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.SumcheckSide
 
 /-!
-# A side family on a batch: an identity that the batch point finishes
+# A side family on a batch: an identity reduced to the batch point
 
-Some batches carry, beside their sum claims, a claim that is not a sum: a polynomial identity
-that the batch point finishes. A *side family* of a batch is a family of polynomials `h_i` in the
-batch's rounds, read from the input claims and the committed data, of degree at most `deg_j` in
-the variable `X_j` of round `j`; a *side polynomial* is a member `h_i`. The *side claim* is that
-every `h_i` is the zero polynomial, and the *side output claim* is that every `h_i` vanishes at
-the batch point `r`.
+Some batches carry, beside their sum claims, a claim that is not a sum: a polynomial identity,
+which the rounds reduce to its value at the batch point. A *side family* of a batch is a family of
+polynomials `h_i` in the batch's rounds, read from the input claims and the committed data, of
+degree at most `deg_j` in the variable `X_j` of round `j`; a *side polynomial* is a member `h_i`.
+The *side claim* is that every `h_i` is the zero polynomial, and the *side output claim* is that
+every `h_i` vanishes at the batch point `r`.
 
 In `memory.read`, the address rounds bind the digit variables of the one-hot mirror residuals of
 the RAM chunks: the side claim is that each residual, with its cycle variables set to `r₃`, is
@@ -20,8 +20,9 @@ The verifier is the batch's verifier: the side family adds no message, no challe
 Its error is the batch's error. In each round the state is "the sum claim is true and every
 `h_i` after the challenges so far is zero". If some `h_i` after the challenges so far is nonzero,
 the next challenge makes it zero with probability at most its degree over `|F|`; otherwise the
-Sum-check argument applies. The round error is the larger of the two degrees over `|F|`, which is
-the batch's round error since `h_i` has degree at most `deg_j`.
+Sum-check argument applies. The error of round `j` is the larger of the degree of `h_i` in `X_j`
+and the round's degree `deg_j`, over `|F|`, which is the batch's round error since `h_i` has
+degree at most `deg_j`.
 
 ## Main definitions
 
@@ -76,8 +77,9 @@ polynomial; the side output claim `post` says, on every output that the verifier
 structure Side (ι : Type) where
   /-- The polynomial `h_i` in the batch's rounds, from the input claims and the committed data. -/
   poly : In → O.Data → ι → MvPolynomial (Fin B.rounds) F128
-  /-- Round `j` turns a nonzero `h_i` zero with probability at most its degree in `X_j` over
-  `|F|`. This bound keeps that at most `deg_j / |F|`, the batch's error at round `j`, so the side
+  /-- If `h_i` after the challenges of the earlier rounds is nonzero, round `j` makes it zero with
+  probability at most its degree in `X_j` over `|F|`. This field bounds that degree by `deg_j`,
+  so the probability is at most `deg_j / |F|`, the batch's error at round `j`, and the side
   family adds no error. Every multilinear family fits, since every `deg_j ≥ 1`
   (`BatchSpec.degree_pos`). It holds for every input and data, also where the claims are false,
   since soundness starts from false claims. -/
