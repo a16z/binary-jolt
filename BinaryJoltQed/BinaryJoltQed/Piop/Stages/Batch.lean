@@ -134,13 +134,13 @@ as one draw per member. The rounds are `sumcheckWithSchedule`, the scheduled Sum
 `Hosted.scheduledSumcheck` with its output named as an evaluation claim; round `j` has degree
 `degree j`, and every round has degree at least one, for the idle factors. The loop takes the
 degrees indexed by the number of variables left after a round (`degreeLeft`), so the statements
-pass it `degreeLeft degree`. Here the sent values
-are a message before the terminal check, and Rust appends them to the transcript after the check
-(`engine.rs::verify`, line 773); no challenge falls between the two, so the order changes no
-challenge.
+pass it `degreeLeft degree`. Here the sent values are a message before the terminal check, and
+Rust appends them to the transcript after the check
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 773); no challenge falls between
+the two, so the order changes no challenge.
 
 **What `Batch` covers of Rust's `verify`.** `engine.rs::verify` (lines 671-784) runs one batch.
-`Batch` covers the coefficients and the combined claim (lines 710-715), the rounds (719-725), the
+`Batch` covers the coefficients and the combined claim (lines 710-715), the rounds (720-723), the
 sent values (727-730), the weights, the terms and the terminal check (732-771), and the append of
 the sent values (773). The claims of hosted members, which Rust computes from the inputs
 (698-700), are `claim`. Two parts of `verify` are other stages, on the lines before the batch in
@@ -155,8 +155,8 @@ a block:
 
 `verify` has no deferral: it always makes the terminal check (lines 763-769). Deferral comes from
 the hosted rounds, `hosted.rs::HostedRounds::check_terminal` (lines 540-628), which gives the
-residual to the member that defers (`HostedMember::defers`, line 75); the `batch_geometry!`
-macro of `proof.rs` calls it (line 655).
+residual to the member that defers (`HostedMember::defers`, line 75); the `batch_geometry!` macro
+calls it (`crates/binary-jolt-verifier/src/proof.rs::batch_geometry`, line 655).
 
 The prefix mode, which `router.slots` uses when it has gathers, replaces the rounds by a head, an
 exit message and a tail; it is outside `Batch`. In `verify` it is the gathers (lines 706-709) and
@@ -166,8 +166,8 @@ the call of `engine/prefix.rs::reduce` in place of the rounds (lines 716-718).
 
 * `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-784), as above.
 * `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`
-  (lines 540-628): the idle factor `1 − r_j` (`idle_selector`, lines 528-531) and the deferral of
-  a member (lines 565-570 and 626-630), whose residual is the final value minus the expected sum.
+  (lines 540-628): the idle factor `1 − r_j` (`idle_selector`, lines 524-527) and the deferral of
+  a member (lines 561-566 and 622-626), whose residual is the final value minus the expected sum.
 * `specs/stage-declarations.md`, "Windows and weights": the weight of a member; "Prefix mode".
 -/
 
@@ -239,11 +239,12 @@ structure BatchSpec (In Out : Type) where
   /-- The window of each member: its variable `k` is bound in round `(window m).coords k`, where
   round `0` is drawn first. A Rust window `(offset, len)` is `MemberWindow.range offset len`; a
   hosted member is tail-aligned, at offset `n − len`, and a native member's offset is its offset in
-  the native block plus the block's offset (`native_offset`, `engine.rs::verify`, line 727). -/
+  the native block plus the block's offset (`native_offset`,
+  `crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 727). -/
   window : Member → MemberWindow rounds
   /-- The degree of the round polynomial in round `j`. It bounds the degree in `X_j` of every
   member, which `MemberFacts.degree_le` asks of the instance, and is Rust's degree schedule
-  (`engine.rs::verify`, line 721). -/
+  (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 721). -/
   degree : Fin rounds → ℕ
   /-- Every round has degree at least one, the degree of an idle factor. -/
   degree_pos : ∀ j, 1 ≤ degree j
@@ -261,15 +262,15 @@ structure BatchSpec (In Out : Type) where
   a function of the members with the evaluations that the output claims name. -/
   SentOut : Type
   /-- The points, from the input claims and the batch point `r`; Rust's `Batch::points`
-  (`engine.rs::verify`, line 727). -/
+  (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 727). -/
   points : In → (Fin rounds → F128) → Points
   /-- The input claim `v_m` of each member, read from the input claims. -/
   claim : In → Member → F128
   /-- The term `t_m` of each member: the value of `f_m` at its point `r|_window` that the sent
   values imply, read from the points. It is unweighted: it carries neither the coefficient `β_m`
   nor the idle factor `s_m(r)`, which the verifier applies. The term of a deferred member is not
-  read. Rust's `Batch::native_terminal` and `Hosted::terminal` (`engine.rs::verify`, lines 741
-  and 757). -/
+  read. Rust's `Batch::native_terminal` and `Hosted::terminal`
+  (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 741 and 757). -/
   term : In → Points → SentOut → Member → F128
   /-- The output claims, from the points, the coefficients `β`, the sent values and the residual.
   The residual is `none` when no member defers and `some (v' − ∑_{m ≠ m₀} β_m s_m(r) t_m)` when

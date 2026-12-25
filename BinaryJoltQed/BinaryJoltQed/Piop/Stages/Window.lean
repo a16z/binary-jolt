@@ -36,7 +36,7 @@ the map `c = w.coords`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/hosted.rs::idle_selector` (lines 528-531): the idle
+* `crates/binary-jolt-verifier/src/stages/hosted.rs::idle_selector` (lines 524-527): the idle
   factor `1 − r_j` of one round.
 * `specs/stage-declarations.md`, "Windows and weights".
 -/

@@ -9,7 +9,10 @@ that block as a stage. The second stage reads `input y` of the output claims `y`
 which is `y` itself or a record that reads the same claims under other names. The premise `link`
 of `Stage.Cert.seq` says that the claims under the new names are true exactly when the old ones
 are. It holds by definition in `memory.value` and is a lemma about multilinear polynomials in
-`Examples/EvalThenEval.lean`.
+`Examples/EvalThenEval.lean`. In Rust,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 23-262) runs
+`memory.read` and the stages after it on one transcript channel, and passes the output `read` of
+`memory.read` to `memory.value` (lines 44-53 and 80-97).
 
 ```
 protocol
@@ -21,7 +24,7 @@ protocol
 
 A stage file writes its own block in this form and proves that it is `(Stage.seq s₁ s₂
 input).script` by `rfl`; its checks theorem then follows from `Stage.eval_seq` (or, for a draw
-followed by a batch, `eval_drawThenBatch`), and its certificate is `Stage.Cert.seq`.
+followed by a batch, `eval_drawStage_seq`), and its certificate is `Stage.Cert.seq`.
 
 ## Main definitions
 
@@ -34,7 +37,7 @@ followed by a batch, `eval_drawThenBatch`), and its certificate is `Stage.Cert.s
   and its output claims are the second stage's.
 * `Stage.Cert.seq`: the sequence of two certified stages is certified when the first stage's
   output claims hold exactly when the second stage's input claims do.
-* `eval_drawThenBatch`: the verifier's checks of a draw followed by a batch.
+* `eval_drawStage_seq`: the verifier's checks of a draw followed by a batch.
 
 ## Implementation notes
 
@@ -128,7 +131,7 @@ draws `c` (`drawStage`), and the batch `B` runs on `y = input ⟨x, c⟩`: it dr
 `β`, makes the round checks of the decoded rounds from the combined claim `∑_m β_m v_m`, which
 give the batch point `r` and the final value `v'`, reads the sent values, and makes the terminal
 check. It outputs the batch's output claims at the points of `r` and keeps the committed data. -/
-theorem eval_drawThenBatch {In' : Type} {C : Type} [SampleableType C] {Pre : In → O.Data → Prop}
+theorem eval_drawStage_seq {In' : Type} {C : Type} [SampleableType C] {Pre : In → O.Data → Prop}
     {Post : WithValue In C → O.Data → Prop} {ε : ℝ≥0∞} (B : Batch O In' Out)
     (input : WithValue In C → In') (x : In) (d : O.Data) (c : C) (β : B.Member → F128)
     (rounds : OracleTranscript B.roundsSpec) (sent : B.SentOut) :
