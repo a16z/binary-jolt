@@ -264,8 +264,7 @@ batch's degree three. -/
 def readMirror : (readBatch config bitsOf).Side (Fin config.widths.ram.length) where
   poly x d := readMirrorPoly config x.claims.r₃ (bitsOf d)
   degree_le _ _ j i := (degreeOf_readMirrorPoly_le config _ _ j i).trans (by
-    show _ ≤ 3
-    split <;> omega)
+    show _ ≤ 3; split <;> omega)
   post y d := RamMirrorPending config (readRamChunks config) y.r₃ y.openings.aRam (bitsOf d)
   post_iff x d r _ _ _ := (readMirrorPoly_eval_eq_zero_iff config x.claims.r₃ (bitsOf d) r).symm
 
@@ -378,13 +377,14 @@ def readTranscript (τ : Fin (ReadConfig.native admitted).logKRam → F128) (γ 
     (rounds : OracleTranscript (readBatch (ReadConfig.native admitted) bitsOf).roundsSpec)
     (sent : ReadValues) : OracleTranscript (memoryReadStage admitted bitsOf).spec :=
   (readDraw admitted bitsOf).seqTranscript (input := id)
-    (readBatch (ReadConfig.native admitted) bitsOf).stage ⟨⟨τ, γ, γp⟩, ⟨⟩⟩ ((readBatch (ReadConfig.native admitted) bitsOf).transcript β rounds sent)
+    (readBatch (ReadConfig.native admitted) bitsOf).stage ⟨⟨τ, γ, γp⟩, ⟨⟩⟩
+    ((readBatch (ReadConfig.native admitted) bitsOf).transcript β rounds sent)
 
 /-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryReadStage`). On the draws
 `τ`, `γ`, `γ_p` and `β`, the rounds and the sent values, the verifier makes the round checks of
 the decoded rounds from the combined claim, which give `(a_ram, r₄)` and `v'`, then the terminal
-check, and outputs the sent values as the openings at their points. The round checks pass on
-every transcript (`roundChecks_decodeRounds`), so the terminal check is the test.
+check, and outputs the sent values as the openings at their points, with `r₃`. The round checks
+pass on every transcript (`roundChecks_decodeRounds`), so the terminal check is the test.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 394-474) -/
 theorem eval_memoryRead (x : InputStatement admitted) (d : O.Data)
     (τ : Fin (ReadConfig.native admitted).logKRam → F128) (γ : Fin 3 → F128) (γp : F128)
