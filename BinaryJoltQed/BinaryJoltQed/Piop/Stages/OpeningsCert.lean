@@ -33,7 +33,7 @@ the oracle rejects every false value `a`.
 * `directOpeningStage_cert`, `deferredOpeningStage_cert`, `columnOpeningStage_cert`: the two
   cases, and `open.columns`, are certified.
 * `columnOpeningStage_pre`: the input claims are `CycleOutputClaims` in both cases.
-* `columnOpeningStage_errBound`: the error is `(2 + 2 · (8 + log P_C)) / |F|` with a deferred
+* `columnOpeningStage_errBound`: the error is `(2 + 2 · log W_C) / |F|` with a deferred
   family, and zero without.
 -/
 
@@ -294,8 +294,8 @@ theorem columnOpeningStage_cert (oracle : ColumnOracle view) :
   · simp only [columnOpeningStage, hD, Bool.false_eq_true, ↓reduceIte]
     exact directOpeningStage_cert view shape (Bool.eq_false_iff.mpr hD) oracle
 
-/-- **The error of `open.columns`** is `(2 + 2 · (8 + log P_C)) / |F|` with a deferred family:
-`1 / |F|` at `δ`, `1 / |F|` at `α` and `2 / |F|` at each of the `8 + log P_C` rounds. Without a
+/-- **The error of `open.columns`** is `(2 + 2 · log W_C) / |F|` with a deferred family:
+`1 / |F|` at `δ`, `1 / |F|` at `α` and `2 / |F|` at each of the `log W_C` rounds. Without a
 deferred family it is zero. -/
 theorem columnOpeningStage_errBound (oracle : ColumnOracle view) :
     (columnOpeningStage view shape oracle).errBound =

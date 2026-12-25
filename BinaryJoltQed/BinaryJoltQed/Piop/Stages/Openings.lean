@@ -17,7 +17,7 @@ answer is `Trace(r₆, y)`, and the verifier checks it against `C_y`. It draws n
 
 **With a deferred family** (`deferredOpeningStage`) the verifier cannot evaluate the family's
 weights against the growth sheets from `C`, so it reduces both claims to one query by a
-quadratic Sum-check over the `8 + log P_C` column and sheet variables.
+quadratic Sum-check over the `log W_C` column and sheet variables (`openingRounds`).
 
 1. It checks that the endpoint is present (`endpointPresent`).
 2. It draws one coefficient `δ_y` per trace column (`mixDraw`) and forms the mixed claim
@@ -42,10 +42,11 @@ In particular:
   lines 17-47), draws a column point `ρ` (`openings.rs`, line 88) and opens the trace commitment
   at the folded point. Those draws belong to the commitment opening, so here the verifier
   queries every trace column at `r₆` and draws nothing.
-* With a deferred family, Rust's prover sends 128 partials after the rounds and the verifier
-  computes `A_{r₆}(q)` from them (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs`,
-  lines 300-311, `bits_at`); the WHIR opening then proves the partials. Here the prover sends
-  the value `a` itself, and the oracle query checks it.
+* With a deferred family, Rust's prover sends the column partials after the rounds and the
+  verifier computes `A_{r₆}(q)` from them
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`, lines
+  300-311, which call `bits_at_in`); the WHIR opening then proves the partials. Here the prover
+  sends the value `a` itself, and the oracle query checks it.
 * The verifier here computes `Ψ̃(q)` as the multilinear extension of the Boolean weights `Ψ`.
   Rust computes it from the tensor factors of `q` (`columns.rs::psi_at`, lines 173-205, and
   `ColumnEquality::psi`); that the two agree is not proved here.
@@ -294,7 +295,7 @@ def openingSummand (x : DeferredColumns view shape) (δ : Fin view.traceColumns 
   onePartProd [psiTable x δ, openingTable view x.point d]
 
 /-- **The column Sum-check as a one-member batch.** The batching coefficient of the one member
-is the scale `α`; the combined claim is `α · h`. The `8 + log P_C` rounds have degree two and
+is the scale `α`; the combined claim is `α · h`. The `log W_C` rounds have degree two and
 bind the column variables before the sheet variables. The prover sends `a = A_{r₆}(q)` at the
 point `q` of the challenges, and the terminal check is `v' = α · Ψ̃(q) · a`. The output is the
 claim `a = A_{r₆}(q)`.
@@ -323,7 +324,7 @@ def columnBatch : Batch O (WithValue (DeferredColumns view shape) (Fin view.trac
 
 1. The verifier checks that the family endpoint is present (`endpointPresent`).
 2. It draws `δ`, one coefficient per trace column, and forms `h = ρ + ∑_y δ_y C_y` (`mixDraw`).
-3. It draws `α` and runs the `8 + log P_C` quadratic rounds from `α · h` over
+3. It draws `α` and runs the `log W_C` quadratic rounds from `α · h` over
    `α · Ψ(z) · A_{r₆}(z)`; the prover sends `a`, and the verifier checks
    `v' = α · Ψ̃(q) · a` at the point `q` of the rounds (`columnBatch`).
 4. It queries the oracle at `(q, r₆)` and checks the answer against `a` (`openingCheck`).
