@@ -6,6 +6,7 @@ use crate::open::test_support::{on_threads, packed_rows, Words};
 use binary_jolt_transcript::ScriptedLaneInspection;
 use binary_jolt_verifier::commitment::{BitsGeometry, BitsWire};
 use binary_jolt_verifier::transcript::recorded_fixture;
+use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::params::{Schedule, OOD_SAMPLES};
 use binary_jolt_verifier::whir::sample::sample_coordinates;
 use binary_jolt_verifier::whir::{wire::WhirCommitment, WhirBits};
@@ -94,19 +95,25 @@ fn exact_and_sampled_commit_bytes() -> Result<(), WhirError> {
 #[test]
 fn shifted_commitment_round_trip() -> Result<(), WhirError> {
     let mut rng = Words(113);
-    let lanes = 4;
-    let offset = F128::from_raw(1 << 32);
+    let (lanes, domain) = (4, Domain::Shifted);
     let suite = HashSuite::Keccak256;
     for (log, extra, n) in [(2, 2, 16), (9, 3, 2048)] {
-        let geometry = EncoderGeometry::new(1 << log, extra, lanes, offset, n)?;
+        let geometry = EncoderGeometry::new(1 << log, extra, lanes, n)?;
         let rows = rng.rows(log + 1);
         let mut coefficients = packed_rows(&rows);
         let extras = rng.elements(lanes * extra);
         let (mut code, tree) = on_threads(4, || {
-            commit_with_extras(geometry, suite, CommitMessage::Packed(&rows), &extras)
+            commit_with_extras(
+                geometry,
+                domain,
+                suite,
+                CommitMessage::Packed(&rows),
+                &extras,
+            )
         })?;
         let (native, _) = commit_with_extras(
             geometry,
+            domain,
             suite,
             CommitMessage::Native(&coefficients),
             &extras,
@@ -124,7 +131,7 @@ fn shifted_commitment_round_trip() -> Result<(), WhirError> {
         for layer in 0..geometry.transform_log() {
             let positions = 2 << layer;
             for (block, values) in code.chunks_exact_mut(positions * lanes).enumerate() {
-                let x = offset + F128::from_raw((block * positions) as u128);
+                let x = domain.point(block * positions)?;
                 sample_coordinates(x, &mut coordinates[..=layer]);
                 let (low, high) = values.split_at_mut(values.len() / 2);
                 for (a, b) in low.iter_mut().zip(high) {
@@ -148,8 +155,13 @@ fn clear_commitment_matches_zero_extras() -> Result<(), WhirError> {
     for suite in HashSuite::ALL {
         let plan =
             CommitPlan::with_schedule(geometry, Schedule::new(geometry)?)?.with_hash_suite(suite);
-        let (code, tree) =
-            commit_with_extras(plan.encoding()?, suite, CommitMessage::Packed(&rows), &[])?;
+        let (code, tree) = commit_with_extras(
+            plan.encoding()?,
+            Domain::Clear,
+            suite,
+            CommitMessage::Packed(&rows),
+            &[],
+        )?;
         let (commitment, state) =
             commit_with_plan(plan, &rows, &mut recorded_fixture(b"zero_extras"))?;
         assert_eq!(commitment.root, *tree.root());
@@ -162,16 +174,22 @@ fn clear_commitment_matches_zero_extras() -> Result<(), WhirError> {
 // keep: (a) Reject invalid spans and mis-sized inputs before building the tree.
 #[test]
 fn checked_extra_dimensions() -> Result<(), WhirError> {
-    let shape = |logical, extra, size| EncoderGeometry::new(logical, extra, 2, F128::zero(), size);
+    let shape = |logical, extra, size| EncoderGeometry::new(logical, extra, 2, size);
     for (logical, extra, size) in [(0, 1, 2), (4, 5, 8), (4, 1, 7), (1, usize::MAX, 8)] {
         assert!(shape(logical, extra, size).is_err());
     }
     let geometry = shape(4, 1, 8)?;
     let values = [F128::zero(); 10];
-    let odd = EncoderGeometry::new(3, 1, 1, F128::zero(), 8)?;
+    let odd = EncoderGeometry::new(3, 1, 1, 8)?;
     let packed = CommitMessage::Packed(&[[0; 4]]);
     assert!(matches!(
-        commit_with_extras(odd, HashSuite::default(), packed, &values[..1]),
+        commit_with_extras(
+            odd,
+            Domain::Clear,
+            HashSuite::default(),
+            packed,
+            &values[..1]
+        ),
         Err(WhirError::Shape {
             part: WhirPart::FinalValues,
             expected: 3,
@@ -182,6 +200,7 @@ fn checked_extra_dimensions() -> Result<(), WhirError> {
         assert!(matches!(
             commit_with_extras(
                 geometry,
+                Domain::Clear,
                 HashSuite::default(),
                 CommitMessage::Native(&values[..len]),
                 &values[..extra]

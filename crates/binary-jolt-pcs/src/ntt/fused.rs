@@ -245,7 +245,8 @@ impl<F: OpeningField> Encoder<'_, F> {
             let half = 1usize << (l - layers.start);
             let groups = rows / (2 * half);
             for group in 0..groups {
-                twiddles[groups + group] = self.twiddle(l, (base + (group << (l + 1))) as u32);
+                twiddles[groups + group] =
+                    self.table.coordinate(l, (base + (group << (l + 1))) as u32);
             }
         }
         twiddles
@@ -578,10 +579,10 @@ impl<F: OpeningField> Encoder<'_, F> {
                     ));
                 }
                 let mut t0 = FullTwiddle::from_f128(F128::from_raw(
-                    self.twiddle(l0, base as u32).raw_bits(),
+                    self.table.coordinate(l0, base as u32).raw_bits(),
                 ));
                 let mut t1 = FullTwiddle::from_f128(F128::from_raw(
-                    self.twiddle(l1, base as u32).raw_bits(),
+                    self.table.coordinate(l1, base as u32).raw_bits(),
                 ));
                 for (run, block) in data.chunks_exact_mut(block_elems).enumerate() {
                     if run > 0 {
@@ -600,10 +601,12 @@ impl<F: OpeningField> Encoder<'_, F> {
             } else {
                 for (run, block) in data.chunks_exact_mut(block_elems).enumerate() {
                     let pos = (base + run * block_pos) as u32;
-                    let t0 =
-                        FullTwiddle::from_f128(F128::from_raw(self.twiddle(l0, pos).raw_bits()));
-                    let t1 =
-                        FullTwiddle::from_f128(F128::from_raw(self.twiddle(l1, pos).raw_bits()));
+                    let t0 = FullTwiddle::from_f128(F128::from_raw(
+                        self.table.coordinate(l0, pos).raw_bits(),
+                    ));
+                    let t1 = FullTwiddle::from_f128(F128::from_raw(
+                        self.table.coordinate(l1, pos).raw_bits(),
+                    ));
                     PreparedTwiddle::butterfly_radix4(
                         block,
                         stride,
@@ -633,8 +636,9 @@ impl<F: OpeningField> Encoder<'_, F> {
                         self.table.w_hat(l, mask).raw_bits(),
                     ));
                 }
-                let mut twiddle =
-                    FullTwiddle::from_f128(F128::from_raw(self.twiddle(l, base as u32).raw_bits()));
+                let mut twiddle = FullTwiddle::from_f128(F128::from_raw(
+                    self.table.coordinate(l, base as u32).raw_bits(),
+                ));
                 for (run, block) in data.chunks_exact_mut(run_elems).enumerate() {
                     if run > 0 {
                         twiddle = twiddle.xor(steps[run.trailing_zeros() as usize]);
@@ -645,8 +649,9 @@ impl<F: OpeningField> Encoder<'_, F> {
             } else {
                 for (run, block) in data.chunks_exact_mut(run_elems).enumerate() {
                     let pos = (base + run * run_positions) as u32;
-                    let twiddle =
-                        PreparedTwiddle::new(F128::from_raw(self.twiddle(l, pos).raw_bits()));
+                    let twiddle = PreparedTwiddle::new(F128::from_raw(
+                        self.table.coordinate(l, pos).raw_bits(),
+                    ));
                     let (top, bot) = block.split_at_mut(block.len() / 2);
                     twiddle.butterfly(top, bot);
                 }

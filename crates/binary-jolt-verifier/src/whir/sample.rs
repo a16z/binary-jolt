@@ -65,6 +65,7 @@ pub fn sample_value(z: OpeningElement, g: &[OpeningElement]) -> Option<OpeningEl
 #[cfg(test)]
 #[expect(clippy::indexing_slicing, reason = "small literal tests")]
 mod tests {
+    use super::super::code::{coordinates, Domain};
     use super::*;
 
     /// `X_t(z) = Π_{l ∈ bits(t)} Ŵ_l(z)`, by definition, against the fold and
@@ -97,7 +98,7 @@ mod tests {
         }
         // At a position the coordinates are the query weights' `Ŵ_l(x)`.
         let mut at = [OpeningElement::zero(); 5];
-        super::super::code::coordinates(9, &mut at);
+        assert_eq!(coordinates(Domain::Clear, 9, &mut at), Ok(()));
         sample_coordinates(OpeningElement::from_raw(9), &mut w);
         assert_eq!(at, w);
         assert_eq!(sample_value(z, &g[..1]), Some(g[0]));

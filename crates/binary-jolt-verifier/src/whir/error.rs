@@ -1,5 +1,6 @@
 //! Typed faults shared by commitment verification and proving.
 
+use super::code::Domain;
 use crate::commitment::{BitsGeometry, StaticGeometry};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::hash_suite::HashSuite;
@@ -117,6 +118,8 @@ pub enum WhirError {
     LengthOverflow { part: WhirPart },
     #[error("{part} allocation failed")]
     Allocation { part: WhirPart },
+    #[error("the {domain:?} domain is not supported here")]
+    UnsupportedDomain { domain: Domain },
     #[error("{phase} nonce shape at level {level}, round {round}")]
     NonceShape {
         phase: WhirPhase,

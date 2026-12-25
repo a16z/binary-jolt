@@ -1,9 +1,10 @@
 use super::{
-    coordinates, encode_by_definition, final_code, DomainTable, QueryWeights, STEPS,
+    coordinates, encode_by_definition, final_code, Domain, DomainTable, QueryWeights, STEPS,
     SUBSPACE_AT_BASIS,
 };
 use crate::whir::error::{WhirError, WhirPart};
-use jolt_field::{Field, One, Zero, F128};
+use crate::whir::sample::sample_value;
+use jolt_field::{Field, One, Zero, F128, F8};
 
 fn word(raw: u64) -> F128 {
     F128::from_raw(u128::from(raw))
@@ -81,7 +82,7 @@ fn query_weight_matches_direct_equality_sum() {
     }
 }
 
-// keep: (e) Code and query construction reject out-of-domain dimensions
+// keep: (e) Code and query construction reject out-of-domain dimensions and unsupported shifted points
 #[test]
 fn code_dimensions_reject_typed_faults() {
     for (c, d, expected, actual) in [
@@ -137,6 +138,14 @@ fn code_dimensions_reject_typed_faults() {
     assert_eq!(table.w_hat(usize::MAX, u32::MAX), F128::zero());
     assert_eq!(table.w_hat(1, u32::MAX), F128::zero());
     assert!(QueryWeights::new(&[F128::one(); 33]).is_none());
+    let shifted = DomainTable::<F128>::for_domain(Domain::Shifted, 2, 3).unwrap();
+    assert_eq!(shifted.coordinate(0, 8), F128::zero());
+    let unsupported = Err(WhirError::UnsupportedDomain {
+        domain: Domain::Shifted,
+    });
+    assert_eq!(Domain::Shifted.point::<F128>(1 << 32), unsupported);
+    assert!(Domain::Shifted.point::<F8>(3).is_err());
+    assert!(DomainTable::<F8>::for_domain(Domain::Shifted, 1, 2).is_err());
 }
 
 // keep: (e) Final code evaluation rejects incompatible message and positions
@@ -146,13 +155,16 @@ fn final_code_evaluation_literal_and_shape() {
         [1, 2, 4, 8].map(|raw| raw_words(|i| if i == 0 { word(raw) } else { F128::zero() }));
     // Coefficients at 2 are (1,x,1,x), at 4 (1,x²,x²+x,x⁴+x³).
     let literal = [17, 209].map(|raw| raw_words(|i| if i == 0 { word(raw) } else { F128::zero() }));
-    assert_eq!(final_code(2, 3, &[2, 4], &message).unwrap(), literal);
     assert_eq!(
-        final_code(2, 3, &[4, 2], &message).unwrap(),
+        final_code(2, 3, Domain::Clear, &[2, 4], &message).unwrap(),
+        literal
+    );
+    assert_eq!(
+        final_code(2, 3, Domain::Clear, &[4, 2], &message).unwrap(),
         [literal[1], literal[0]]
     );
     assert_eq!(
-        final_code(2, 3, &[0], &message[..3]),
+        final_code(2, 3, Domain::Clear, &[0], &message[..3]),
         Err(WhirError::Shape {
             part: WhirPart::FinalValues,
             expected: 4,
@@ -160,7 +172,7 @@ fn final_code_evaluation_literal_and_shape() {
         })
     );
     assert_eq!(
-        final_code(2, 3, &[2, 8], &message),
+        final_code(2, 3, Domain::Clear, &[2, 8], &message),
         Err(WhirError::FinalCodeMismatch { position: 8 })
     );
 }
@@ -342,7 +354,7 @@ fn every_tiny_domain_interpolates_back_to_novel_basis_coefficients() {
                 .map(|i| F128::from_raw((i as u128 + 1).rotate_left(101) ^ (31 * i as u128 + 7)))
                 .collect();
             let all: Vec<_> = (0..1usize << d).collect();
-            let code = final_code(c, d, &all, &message).unwrap();
+            let code = final_code(c, d, Domain::Clear, &all, &message).unwrap();
             // Root products construct the interpolation matrix independently
             // of the production evaluator's triangular subspace constants.
             let subspace = |l: usize, x: F128| {
@@ -417,7 +429,7 @@ fn novel_recurrence_is_the_normalized_subspace_polynomial() {
     // Ŵ_l(β_l) = 1 fixes κ_{l−1} given Ŵ_{l−1}; Ŵ_l(β_i) = 0 for i < l.
     let mut y = [F128::zero(); 33];
     for i in 0..33 {
-        coordinates(1 << i, &mut y);
+        coordinates(Domain::Clear, 1 << i, &mut y).unwrap();
         for (l, value) in y.iter().enumerate().skip(i) {
             assert_eq!(*value, if i == l { F128::one() } else { F128::zero() });
         }
@@ -453,7 +465,7 @@ fn novel_recurrence_is_the_normalized_subspace_polynomial() {
     let mut seed = 0x2545_f491_u32;
     for _ in 0..64 {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        coordinates(seed as usize, &mut y);
+        coordinates(Domain::Clear, seed as usize, &mut y).unwrap();
         for (l, w) in y.iter().enumerate().take(32) {
             assert_eq!(*w, table.w_hat(l, seed));
             if l <= 8 {
@@ -464,7 +476,7 @@ fn novel_recurrence_is_the_normalized_subspace_polynomial() {
     }
 }
 
-// keep: (e) Final code evaluation rejects positions outside the domain
+// keep: (e) Final code evaluation on both domains matches its definition and rejects positions outside the domain
 #[test]
 fn final_code_at_any_positions_matches_encoding_by_definition() {
     let mut seed = 0x9e37_79b9_u64;
@@ -481,23 +493,36 @@ fn final_code_at_any_positions_matches_encoding_by_definition() {
         for d in c..=c + 3 {
             let expected = encode_by_definition(&message, c, d, 1).unwrap();
             let all: Vec<_> = (0..1usize << d).collect();
-            assert_eq!(final_code(c, d, &all, &message).unwrap(), expected);
+            assert_eq!(
+                final_code(c, d, Domain::Clear, &all, &message).unwrap(),
+                expected
+            );
+            let shifted = final_code(c, d, Domain::Shifted, &all, &message).unwrap();
+            for (x, value) in shifted.into_iter().enumerate() {
+                assert_eq!(
+                    sample_value(Domain::Shifted.point(x).unwrap(), &message),
+                    Some(value)
+                );
+            }
             for (x, value) in expected.iter().enumerate() {
-                assert_eq!(final_code(c, d, &[x], &message).unwrap(), [*value]);
+                assert_eq!(
+                    final_code(c, d, Domain::Clear, &[x], &message).unwrap(),
+                    [*value]
+                );
             }
             for count in [2, 3, 5, 9] {
                 let mut positions: Vec<_> = (0..count).map(|_| next(1 << d)).collect();
-                let code = final_code(c, d, &positions, &message).unwrap();
+                let code = final_code(c, d, Domain::Clear, &positions, &message).unwrap();
                 let by_definition: Vec<_> = positions.iter().map(|&x| expected[x]).collect();
                 assert_eq!(code, by_definition, "unsorted c={c} d={d}");
                 positions.sort_unstable();
-                let code = final_code(c, d, &positions, &message).unwrap();
+                let code = final_code(c, d, Domain::Clear, &positions, &message).unwrap();
                 let by_definition: Vec<_> = positions.iter().map(|&x| expected[x]).collect();
                 assert_eq!(code, by_definition, "sorted c={c} d={d}");
             }
-            assert_eq!(final_code(c, d, &[], &message).unwrap(), []);
+            assert_eq!(final_code(c, d, Domain::Clear, &[], &message).unwrap(), []);
             assert_eq!(
-                final_code(c, d, &[0, 1 << d], &message),
+                final_code(c, d, Domain::Clear, &[0, 1 << d], &message),
                 Err(WhirError::FinalCodeMismatch { position: 1 << d })
             );
         }
@@ -515,7 +540,7 @@ fn final_code_at_the_top_of_the_largest_domain() {
         .map(|i| F128::from_raw((i + 5).rotate_left(77) ^ (i * 0x510e_527f + 3)))
         .collect();
     let positions = [0xffff_fff0, 0xffff_fff3, 0xffff_ffff, 0x8000_0005, 7];
-    let code = final_code(3, 32, &positions, &message).unwrap();
+    let code = final_code(3, 32, Domain::Clear, &positions, &message).unwrap();
     for (&x, value) in positions.iter().zip(code) {
         let point = F128::from_raw(x as u128);
         let w: Vec<_> = (0..3)
