@@ -426,8 +426,8 @@ parameter.
 * `draws`, `present`: the link phase is present exactly when the link groups draw a coordinate,
   and it draws as many field elements as they do.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:240` (`RouterSession::cycle_batch`, the link
-draws), `crates/binary-jolt-verifier/src/verifier/lanes.rs:248` (the hosted members) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`, `:228` (the link
+draws) and `:236` (the hosted members) -/
 structure CycleShapeMatch (stage : CycleStage O) (full : FullShape) : Prop where
   /-- One round per cycle variable. -/
   logT : stage.admitted.logT = full.base.logT
@@ -444,8 +444,8 @@ order, so the rows price the join exactly. The batching row charges $1/q$ and ea
 $5/q$, the join's own errors there. The link row charges the loss of the link groups, at least
 the link phase's error `linkError`.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem FullShape.routerCyclesRows_priceJoin (stage : CycleStage O) (full : FullShape)
     (shape : CycleShapeMatch stage full) (linkError : ℝ≥0∞)
     (link : linkError ≤ nodeError (phaseLoss full.linkGroups)) :

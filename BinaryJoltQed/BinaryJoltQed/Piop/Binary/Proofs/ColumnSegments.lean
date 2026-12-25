@@ -42,7 +42,7 @@ read from the family's view (`BinaryView.carrylessRecordAt`, `BinaryView.carryle
 Why the premises: `hTrace` replaces `hColumns`. It says the base view's trace columns hold
 Boolean words. The class and committed-word parts of `hColumns` need no premise. The other
 premises are those of `checked_tiledZbcSegment`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 theorem checked_columnZbcSegment
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT false)
@@ -117,7 +117,7 @@ sources read from the family's view (`BinaryView.gfRecordAt`, `BinaryView.gfSour
 
 Why the premises: `hTrace` replaces `hColumns`, as for Zbc. The other premises are those of
 `checked_tiledGfSegment`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 theorem checked_columnGfSegment
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT true)

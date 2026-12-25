@@ -50,7 +50,7 @@ the native output claims of the bytecode read-address check, then each hosted me
 the record member among them. The streaming verifier reads each member's values from the proof,
 and the verifier appends them to the transcript in member order. The second part is one
 endpoint per hosted member, from the terminal check. An endpoint holds only metadata: the
-member's point, its coefficient, its idle scale and an optional residual. The verifier then
+member's point and its weight, the coefficient times the idle scale. The verifier then
 pairs each binary product's endpoint point with that member's values (`ProductClaims::finish`).
 
 So the batch's output language should be the hosted one, `hostOutputLanguage`, for the
@@ -59,15 +59,12 @@ point and each member's outputs at its own point. The record member is not defer
 residual is asked of it. With that language, `hSplit` holds with `Rest` the native claims, the
 other members' claims and the terminal condition on the rest of the host. That condition is the
 terminal check: the batch's final value is the sum over members of coefficient, idle scale and
-expected final claim. When one member is deferred, its term is left out, and its endpoint
-carries the difference as its residual.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:249`
-(`verify_hosting_with_rounds`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:572` (`check_terminal`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:581` (`check_terminal`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:591` (`append_outputs`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:211` (`verify`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:236` (`verify`)
+expected final claim. Rust's batch engine defers no member: every hosted member's term enters
+the sum, and no endpoint carries a residual.
+`bytecode/verify.rs::verify_batch`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::Endpoint`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
 -/
 
 noncomputable section
@@ -136,7 +133,7 @@ pointer's family and rectangles. It is a lookup only. `hLive` is the
 premise of `BinaryView.onPlacement`. `hSplit` stays because the bytecode batch leaves its output
 language abstract. The others are those of `checked_canonicalZbcSegment`. The module docstring
 says why each remains.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_placedZbcSegment
     (hPlaced : Full.Epoch1.binaryRectsOf placement base.logT logKRam logKBytecode entries false =
       some (pointer.family, pointer.rects))
@@ -217,7 +214,7 @@ pointer's family and rectangles. It is a lookup only. `hLive` is the
 premise of `BinaryView.onPlacement`. `hSplit` stays because the bytecode batch leaves its output
 language abstract. The others are those of `checked_canonicalGfSegment`. The module docstring
 says why each remains.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_placedGfSegment
     (hPlaced : Full.Epoch1.binaryRectsOf placement base.logT logKRam logKBytecode entries true =
       some (pointer.family, pointer.rects))

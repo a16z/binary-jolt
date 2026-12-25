@@ -8,8 +8,8 @@ table in `frontier`. This module holds the Xbigint table in the same format.
 
 Each word lists the row exponents of one chain in hexadecimal, first level first. The words for a
 bit exponent come grouped by largest row exponent, from 1 to 12. Within a group they follow
-Rust's order in `INDICES`. The text was generated from `schedule/frontier.rs:5`, from the second
-half of `START`, and checked against it word by word.
+Rust's order in `INDICES`. The text was generated from `schedule/frontier.rs::START`, from the
+second half of `START`, and checked against it word by word.
 
 ## Main definitions
 
@@ -24,9 +24,9 @@ hexadecimal, first level first. Words are grouped by largest row exponent, in in
 
 Read `xbigintFrontier logBits`. It is empty outside the bit exponents 1 to 36.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:5` (`START`, Xbigint half),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:64` (`INDICES`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:250` (`ROWS`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs::START` (Xbigint half),
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs::INDICES`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs::ROWS` -/
 def xbigintFrontier : ℕ → List String
   | 1 =>
     ["1"]
@@ -243,7 +243,7 @@ def xbigintFrontier : ℕ → List String
 /-- **Rust's Xbigint frontier, as row chains.** It parses each word as `frontierChains` does for
 the Default table.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:408` (`tabled_bucket`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::tabled_bucket` -/
 def xbigintFrontierChains (logBits : ℕ) : List (List ℕ) :=
   ((xbigintFrontier logBits).flatMap fun line => line.splitOn " ").map frontierWordRows
 

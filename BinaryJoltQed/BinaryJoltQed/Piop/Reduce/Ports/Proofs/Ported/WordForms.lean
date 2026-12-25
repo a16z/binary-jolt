@@ -23,8 +23,8 @@ namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
 
 How to read it. The partition's key plan activates both flavours (`keccakKeyCalls`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:89` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::word_functionals`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 theorem wordForms_keccak_sponge :
     wordForms (keccakWords true keccakKeyCalls) (keccakRoutes true keccakKeyCalls) =
       [(0, 25)] := by
@@ -33,8 +33,8 @@ theorem wordForms_keccak_sponge :
 /-- **The short partition has one word form**: the written digest port, port 2, with 4 words.
 The two message halves are read-only ports, so they add no form. Both flavours share the form.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:89` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::word_functionals`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 theorem wordForms_keccak_short :
     wordForms (keccakWords false keccakKeyCalls) (keccakRoutes false keccakKeyCalls) =
       [(2, 4)] := by
@@ -45,8 +45,8 @@ operand ports are read-only.
 
 How to read it. Flavour index 0 is `MULMOD` modulo the secp256k1 base field.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:89` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::word_functionals`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 theorem wordForms_bigint_mulmod : wordForms (bigintWords 0) (bigintRoutes 0) = [(2, 4)] := by
   decide +kernel
 
@@ -55,8 +55,8 @@ port is read-only.
 
 How to read it. Flavour index 1 is `INVMOD` modulo the secp256k1 base field.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:456` (`word_functionals`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:89` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::word_functionals`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 theorem wordForms_bigint_invmod : wordForms (bigintWords 1) (bigintRoutes 1) = [(1, 4)] := by
   decide +kernel
 

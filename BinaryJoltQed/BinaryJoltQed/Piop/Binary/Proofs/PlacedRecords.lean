@@ -86,7 +86,7 @@ the committed cells holds.
 
 How to read it: this is `wordRead_iff_wordClaimHolds` with the record point taken in the cube
 of $2^{\lceil \log_2 B \rceil}$ ranks. Its premise on the dimension then holds by definition.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:160` (`reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads` -/
 theorem wordRead_iff_wordClaimHolds_onCapacity (data : O.Data) (bitPoint : Fin wordBits → F128)
     (point : Fin (Full.clog2 pointer.family.capacity) → F128) (output : F128) :
     output = multilinearAt point (fun record : Fin (2 ^ Full.clog2 pointer.family.capacity) =>
@@ -108,7 +108,7 @@ How to read it: `ReadClaimsHold` reads the reduction's logical word and asks the
 when the reduction has one. `StoredClaimsHold` reads the committed word cells and asks the
 write term for an Xgf128 family. For the placed reduction these agree with no premise. Its word
 is the placed word, its write term is the family's, and its record dimension is the capacity's.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:133` (`reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads` -/
 theorem ofPlacement_readClaimsHold_iff_storedClaimsHold (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin base.logT → F128)
     (draws : Fin (ofPlacement base pointer hLive rho sigma lambdas).drawCount → F128)
@@ -141,8 +141,8 @@ offsets, and says nothing about the wire when the layouts differ.
 Why the premises: `hStored` says the reduction reads the stored pointer. `hCapacity` and
 `hRounds` are the checks of Rust's `RecordPieces::new`. `hWrites` and `hWord` tie the write term
 and the word to the family.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:133` (`reads`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:38` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem readsHold_iff_storedClaimsHold (pointer : CommittedPointer O R.logT) (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (draws : Fin R.drawCount → F128) (point : Fin R.logRecords → F128)
@@ -167,7 +167,7 @@ committed cells hold.** Only a positive capacity is asked; every other premise o
 
 Why the premise: Rust's `RecordPieces::new` rejects a zero capacity. A placed family has a
 positive one (`CommittedPointer.ofPlacement_capacity_pos`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:38` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem ofPlacement_readsHold_iff_storedClaimsHold (hCapacity : 0 < pointer.family.capacity)
     (data : O.Data) (bitPoint : Fin wordBits → F128)
     (cyclePoint writePoint : Fin base.logT → F128)

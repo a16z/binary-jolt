@@ -188,7 +188,7 @@ The fields `cycles…`, `weights…`, `product…`, `opening…`, `registration�
 `certificate…` and `read…` give the library's scripts their inputs and say how they read the
 carried value and fold their outputs into it. Every other field is the scripts of one stage that
 has no library script at its wire, typed by the stage's segments (module docstring).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : ReductionInputs)
     (w : StageWires s) where
   /-- The value before the first stage. -/
@@ -199,10 +199,12 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   /-- How the carried value takes the cycle reduction's output. -/
   cyclesMerge : σ → CyclesOutput (red.view s) (red.shape s) → σ
   /-- How the carried value takes the crossing weights.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:455-457` (`straddles.bind`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:446-448`
+  (`straddles.bind`) -/
   weightsMerge : σ → (Fin full.base.crossings.length → F128) → σ
   /-- Whether Advice is opened, which the product rounds check.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:473-486` (the product reads) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:464-477`
+  (the product reads) -/
   productAdvice : Bool
   /-- The honest advice count of each product, read from the committed oracles. -/
   productCount : ℕ → (committedBundle s).Data → F128
@@ -215,7 +217,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   `crates/binary-jolt-verifier/src/verifier/openings.rs:67` (`columns::verify_stream`) -/
   openingInput : I → σ → CyclesOutput (red.view s) (red.shape s)
   /-- The check of `keccak.finish` on the Keccak records at the cycle point.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:294-298` (`finish_records`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`finish_records`) -/
   keccakFinish : I → σ → Bool
   /-- The scripts of `m.front`. -/
   mFront : SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .mFront)
@@ -248,7 +250,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .crossingValues)
   /-- The cycle join stage: the binary segment whose router steps start at `router.slots`, with
   the outer output and gather draw that they read from the carried value.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
   join : CycleJoinStage I (committedBundle s) σ
   /-- The epoch-1 slot batch at the join: its exit shape, routing, native input and gathers. -/
   slots : SlotHandoff.PrefixHandoff join
@@ -259,7 +261,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   joinSlots : JoinSlots join
   /-- The join's wire is the configured cycle batch at the shape's link phase, routers and
   members.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
   joinWire : join.stage.spec = routerCyclesWire full w.Opening
   /-- How the carried value takes the native slot batch's output, with no gather. -/
   slotsNativeMerge : σ → Router.Slots.Output ⟨join.view.logT⟩ → σ
@@ -272,7 +274,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   certificateCyclePoint : I → σ → Fin w.bridge.logT → F128
   /-- The record input of M's record preparation at each read count: the pushed weights, the
   column reads, $\mathrm{Advice}(r_3)$ and the other families' counts.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:489-497` -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:480-485` -/
   certificateInput : I → σ → (n : ℕ) → RecordPreparationInput w.bridge.sourceCount n
   /-- How the carried value takes the record preparation's outcome. -/
   certificateMerge : σ → (n : ℕ) → RecordPreparationInput w.bridge.sourceCount n ×
@@ -316,7 +318,7 @@ structure HostScripts (I σ : Type) (s : Shape) (full : FullShape) (red : Reduct
   adviceOpening :
     SegmentScripts I (committedBundle s) σ (stageSegments full (red.view s) w .adviceOpening)
   /-- The closing script: the end of the proof stream and the public output checks. It draws
-  nothing. `crates/binary-jolt-verifier/src/verifier/openings.rs:166-167` (`finish`) -/
+  nothing. `crates/binary-jolt-verifier/src/verifier/openings.rs::finish` -/
   finish : I → σ → Schedule.Rest (committedBundle s) OracleProtocolSpec.done
 
 namespace HostScripts
@@ -405,7 +407,7 @@ end HostScripts
 /-- **The host batches of the host layout at one shape.** Every host stage is the scripts'
 step, `memory.bytecode` as a plain step, and the closing script is the scripts' `finish`, with
 no move.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def hostedBatches {I σ : Type} {s : Shape} {full : FullShape} {red : ReductionInputs}
     {w : StageWires s} (h : HostScripts I σ s full red w) :
     HostBatches I (committedBundle s) σ where

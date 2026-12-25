@@ -39,7 +39,7 @@ Rust computes the bit width of `e^k` in `u128` when the power fits. When it over
 bounds the bit width by `(w-1)k + 1` and `w k`, with `w` the bit width of `e`. It then computes
 the power exactly. Every branch returns the same comparison, so the model keeps that comparison.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:363` (`below_defect`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::below_defect` -/
 def belowDefect (defectBits lowShift eighths k : ℕ) : Bool :=
   if defectBits < k * lowShift then false
   else decide (_root_.BinaryJoltQed.Full.bitWidth (eighths ^ k) ≤ defectBits - k * lowShift)
@@ -76,7 +76,7 @@ theorem belowDefect_iff {defectBits lowShift eighths k : ℕ} (he : 0 < eighths)
 
 Read `badPrimeSearch test low high`. `test k` is Rust's `below_defect` at exponent `k`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:396` (`bad_prime_count`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::bad_prime_count` -/
 def badPrimeSearch (test : ℕ → Bool) (low high : ℕ) : ℕ :=
   if h : low < high then
     let mid := low + (high - low + 1) / 2
@@ -92,7 +92,7 @@ returns `PlanError::Overflow`: when `r > 125`, when `e = 0`, or when `f = 0`.
 Read `badPrimeCount D r e`. `D` is the defect bound, `r` the largest row exponent and `e` the
 interval's eighths.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:386` (`bad_prime_count`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::bad_prime_count` -/
 def badPrimeCount (defectBits r eighths : ℕ) : Option ℕ :=
   if 125 < r ∨ eighths = 0 then none
   else

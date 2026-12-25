@@ -79,8 +79,8 @@ transcript.** Rust's order lists Xbigint before `spartan.outer` and after `route
 Xkeccak before `spartan.outer` and `memory.bytecode`, and the two products at the other three
 positions. Each add-on's exchange at the remaining positions is the empty one, gated by the
 add-on's flag; M's and Zicclsm's exchanges are empty everywhere.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-verifier/src/verifier/outer.rs:43` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem AddonFacts.placed_or_keeps {laws : inp.HostLaws} (f : inp.AddonFacts laws) {s : Shape}
     {x : (inp.fullHost laws).Input s} {w : (inp.fullHost laws).Witness s}
     (g : AssembledRun (inp.fullHost laws) f.slotsOf ExchangePosition.addons s x w) (a : Addon)
@@ -149,9 +149,9 @@ assembled run (`ReadsCall`), and the merge of each result the exchange can outpu
 `mid` after it. Unproved: the carried value, its access and the host's transcript readers are
 inputs (`BinaryJoltInputs.access`, `HostedInputs.decode`, `HostedInputs.expose`). In Rust the
 add-ons' exchanges read the one transcript that the host stages write.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-prover/src/prover.rs:532` (`prove`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 structure HostStagesHonest (laws : inp.HostLaws) (f : inp.AddonFacts laws) (s : Shape)
     (S : Set (FullInput s × Spec.Full.Epoch1.Witness s)) (ε : ℝ≥0∞) where
   /-- The invariant before each suffix of the body. -/
@@ -253,9 +253,9 @@ variable (inp) in
 checks and release admission and is not plain, on its honest inputs, up to the sampler's abort
 error at each lane cursor (`HostStagesHonest`). Unproved: the host batches, the image and advice
 stages, the carried value and the host's transcript readers are inputs.
-`crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 def HostedStagesComplete (laws : inp.HostLaws) (f : inp.AddonFacts laws)
     (hCount : PublishedPrimeCountBound) (work : Shape → ℕ) : Prop :=
   ∀ s, s.PlanLayoutAdmitted inp.mirrors slotSpanLogBits → s.ReleaseAdmitted inp.mirrors →
@@ -270,8 +270,8 @@ host laws make the host batches and the image and advice stages ignore the route
 (`HostLaws.batches_routeFree`, `addonStages_routeFree`), so the reduction runs at the honest
 route (`FullProtocolParts.completeness_of_stagesComplete`), and the add-on stages complete by
 the add-ons' honest obligations (`HostStagesHonest.toStagesComplete`).
-`crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove`,
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem HostedCompleteUpTo.of_stages {hCount : PublishedPrimeCountBound} {work : Shape → ℕ}
     (laws : inp.HostLaws) (f : inp.AddonFacts laws)
     (h : inp.HostedStagesComplete laws f hCount work) : inp.HostedCompleteUpTo hCount work :=

@@ -126,7 +126,7 @@ def layerTick (params : Params F128) (opened : OpenedLayer shape)
 the reported terminal values with `β` at the tick's pack coordinates. The layer records its
 challenges `(s, pack, local, β)`.
 `crates/binary-jolt-keccak-gkr/src/verify.rs:428` (`set_pack_segment_point`),
-`crates/binary-jolt-keccak-gkr/src/verify.rs:435` (`layer_draw`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:435` (`VerificationClaim::layer_draw`) -/
 def layerClosing (params : Params F128) (k : Fin shape.depth) :
     Step (keccakTables shape F128)
       (OpenedLayer shape × (Fin (shape.yVars + localVars) → F128) × (Fin 3 → F128))

@@ -132,7 +132,7 @@ def spanPrice (ns : List Ledger.Full.Node) (p : OracleProtocolSpec) (w : SpanMap
 /-- **The error of each challenge at a span map, read from the ledger.** A priced challenge takes
 the sum of the errors of its run of ledger nodes, and `⊤` if the run passes the end of the
 ledger; `SpanPricedBy` rules that out. A single-valued challenge has error zero.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def spanLedgerError (events : List Ledger.Full.Event) (p : OracleProtocolSpec) (w : SpanMap p) :
     Errors p :=
   spanPrice (ledgerNodes events) p w

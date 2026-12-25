@@ -63,16 +63,16 @@ Why each field is there.
 * `window_eq`, `count_eq`: the record member's shape has the record cube as its window and one
   output per read. Rust's shape has these lengths.
 * `record_outputs`: the record member's outputs are the record reduction's reads. Rust's record
-  member reports its read values as its output claims.
+  member's output claims are its span, the read values that the batch reads for it and passes
+  to its terminal.
 
 Rust's members come in a fixed order: Keccak, integer, binary, big integer, then ports. A
 concrete batch that follows Rust puts the binary record member at `record` in that order. This
 structure does not check the order.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:632` (`finish_stream`),
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:591` (`append_outputs`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:302`
-(`RecordCheck::output_claims`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::ProductReduction::terminal` -/
 structure BinaryHost.BytecodeBatch.HostedOutput
     (batch : host.BytecodeBatch digits writes)
     (sigma : host.Output → Fin view.logRecords → F128) (lambdas : host.Output → Fin 5 → F128)

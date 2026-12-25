@@ -12,10 +12,9 @@ increments $\Delta_C$ of the class. It combines the residual check of a ported f
 
 As for a Keccak partition, the terminal reads of the class's members, its link members
 included, enter through the premise `agree`. The port batch returns the endpoint fields
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`,
-`with_port_members`). A later batch reduces each field to an opening of a committed column
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:140`,
-`PortClaims::new_fused`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members`). A later
+batch reduces each field to an opening of a committed column
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::new_fused`).
 
 ## Main statements
 
@@ -61,8 +60,8 @@ Why each premise is there:
 * `fits`, `table`: the capacity holds the live records, and the committed table has a row for
   each. The residual is the true increment of the first `live` rows.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 theorem bigint_checked_residual (flavour : Fin 10) (capacity live : ℕ)
     (records : O.Data → List (BigintPortRecord flavour)) (p : Fin 6 → F128)
     (endpoints : S → List Endpoint)

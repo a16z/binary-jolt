@@ -88,7 +88,7 @@ theorem scheduledWithRunView_eq_scheduled :
 /-- **The run-view host accepts exactly when the scheduled verifier accepts.** The two hosts
 have the same verifier at the default route. So `fullRelation_of_scheduledSourcePremises` and
 `scheduledAccepts_iff` apply to the run-view host's acceptance.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem scheduledWithRunView_accepts_iff (s : Shape) (i : H.Instance s)
     (data : (H.Bundle s).Data) (tr : OracleTranscript (fullWire (facts s) s (batches s) (ext s))) :
     Program.HostAccepts
@@ -122,7 +122,7 @@ include base
 route `r`. The host's committed oracles are today's sheets (`hB`). Its threaded value at this
 shape is empty (`hσ`). Its batches, read along `i ↦ (r, ofEpoch1 i)`, are today's whole script
 (`pull`). Then its verifier at `ofEpoch1 i` is `PublicVerifier.remaining` at `i`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem scheduledWithRunView_remaining_ofEpoch1 (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route)
     (hB : H.Bundle (shapeOf core placement plan) = SheetBundle core)
@@ -141,7 +141,7 @@ theorem scheduledWithRunView_remaining_ofEpoch1 (cursor : Integer.LaneCursor) (�
 /-- **The same for the split reader without an M reservation.** This is
 `Host.scheduled_remaining_ofEpoch1_unreserved` for the run-view host. The host's stages
 `mFront` and `spartanOuter` run the empty-front check and the outer batch.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem scheduledWithRunView_remaining_ofEpoch1_unreserved (cursor : Integer.LaneCursor) (π : ℕ → ℕ)
     (ρ : UnreservedVerifier.Route) (off : core.placement.integer = none)
     (hB : H.Bundle (shapeOf core placement plan) = Bundle core)

@@ -21,6 +21,7 @@ use binary_jolt_verifier::proof::PortBatchProof;
 use binary_jolt_verifier::proof::StandalonePortProof;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::stages::hosted::HostSchedule;
+use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member};
 use binary_jolt_verifier::stages::memory::read::ports::RamPortFields;
 use binary_jolt_verifier::stages::reduce::ports::PortEndpoint;
 use binary_jolt_verifier::stages::reduce::ports::{
@@ -250,6 +251,12 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
             .zip(targets)
             .chain(link.iter().map(|(m, t)| (m, *t)));
         let (built, inputs): (Vec<_>, Vec<_>) = built.unzip();
+        let family_id = Family::Port { id: geometry.id };
+        let identities = built.iter().map(|member| Member {
+            family: family_id,
+            relation: Some(member.check().relation()),
+            degrees: member.check().degrees(),
+        });
         let endpoint = Arc::new(OnceLock::new());
         match &witness.records {
             FamilyPortRecords::Host(records) => {
@@ -271,12 +278,15 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
                     #[cfg(not(target_os = "zkvm"))]
                     replay: replay.take(),
                 });
-                for (inner, input) in tables.provers.into_iter().zip(inputs) {
+                for ((inner, input), member) in
+                    tables.provers.into_iter().zip(inputs).zip(identities)
+                {
                     members.push(Box::new(Carrier {
                         body: CarrierBody::Host(inner),
                         input,
                         send: send.take(),
                         family_code,
+                        member,
                     }));
                 }
             }
@@ -299,15 +309,16 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
                     #[cfg(not(target_os = "zkvm"))]
                     replay: replay.take(),
                 });
-                for (member, input) in inputs.into_iter().enumerate() {
+                for ((index, input), member) in inputs.into_iter().enumerate().zip(identities) {
                     members.push(Box::new(Carrier {
                         body: CarrierBody::Symbolic {
                             family: Arc::clone(&symbolic.family),
-                            member,
+                            member: index,
                         },
                         input,
                         send: send.take(),
                         family_code,
+                        member,
                     }));
                 }
             }

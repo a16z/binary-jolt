@@ -7,9 +7,9 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Registration
 `PrefixHandoff` reads the slot batch's gathers and stored output at the outer output and the
 binary product's gather draw $(\sigma, \lambda)$. A provider registered after the product's
 coefficients draws its own coefficients later
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:213-246`, `read_body`), and its
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`), and its
 gathers enter the sum that the slot batch tests
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:53-63`, `draw_mix`). Those gathers are a
+(`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`). Those gathers are a
 function of the whole state after registration, not of $(\sigma, \lambda)$. This file states the
 slot batch over any state type: its gathers, stored output, rounds, registered sum, output
 language and split soundness are read at a state `t`. `PrefixHandoff` is the instance at the
@@ -62,8 +62,8 @@ pair and mix, the routing with its two facts and the native input at an outer ou
 `PrefixHandoff`; the outer output at a state; and the gathers and the stored output at a state.
 For a provider registered after the binary product's coefficients, the state is the one after
 its registration, so the gathers include its own at its drawn coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:245` (`read_body`, the slot
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the slot
 batch after every registration) -/
 structure StateBatch (d : CycleJoinStage I B σ) (τ : Type) where
   /-- The exit shape of the slot batch. -/
@@ -91,7 +91,7 @@ structure StateBatch (d : CycleJoinStage I B σ) (τ : Type) where
 17 rounds at each value, and that they keep the committed data. The triple-indexed handoff reads
 them at the outer output and the gather draw (`SlotHandoff.slotRounds`); the batch read at a
 state reads them at the state after registration (`StateBatch.slotRounds`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 structure SlotRounds (d : CycleJoinStage I B σ) where
   /-- The exit shape of the slot batch. -/
   exit : ExitShape
@@ -160,7 +160,7 @@ def NativeClaimsHold (data : B.Data) (t : τ) : Prop :=
 /-- **The slot batch is sound at every state, with its lane check stated**: the split soundness
 of `SlotHandoff.BatchSound`, read at a state. `gathered` is the part that the gathers carry,
 `native` the part that the lane pair tests.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 structure Sound (data : B.Data) (gathered native : τ → Prop)
     (post : d.link.Pre → B.Data → Prop)
     (roundsErr : Errors (slotRoundsSpec q.exit)) extends LaneMixSound τ gathered native where
@@ -172,7 +172,7 @@ structure Sound (data : B.Data) (gathered native : τ → Prop)
 the gathers' registered sum at the state and the native slot claims to any end condition `post`
 that gives a true batch output (`output`). Each state's batch is the handoff at that state
 (`atState`), sound by `BatchSound.ofPrefixRoundsAt`.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def batchSound {rows : List Ledger.Full.Event}
     (errors : (ledgerNodes rows).map (·.charge.error) = List.replicate 17 (Ledger.nodeError 2))
     (data : B.Data) {post : d.link.Pre → B.Data → Prop}
@@ -193,7 +193,7 @@ def batchSound {rows : List Ledger.Full.Event}
 
 /-- **The rounds as a schedule step, at the state the value carries.** It runs the rounds at the
 state `keyOf i v` and the carried lane pair and mix, and stores its output with `setPre`.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def roundsStep (keyOf : I → σ → τ) (setPre : σ → d.link.Pre → σ) : Step I B σ :=
   Step.ofScript (slotRoundsSpec q.exit)
     (fun i v => q.rounds (keyOf i v) (q.lanesOf i v) (q.mixOf i v)) setPre
@@ -226,7 +226,7 @@ its rows from the gather's start condition to the batch's state after the carrie
 mix at the carried state, the start of `roundsStep_checkedAt`. The bound on the gathered part is
 at the state after registration, so it covers the gathers of providers registered after the
 binary product's coefficients.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 theorem closingStep_checkedAt (keyOf : I → σ → τ) {data : B.Data}
     {gathered native : τ → Prop} {post : d.link.Pre → B.Data → Prop}
     {roundsErr : Errors (slotRoundsSpec q.exit)}
@@ -256,7 +256,7 @@ Why each premise is there:
 * `closing`, `phase`: a gather closes the slot inputs, at the ledger's closing phase.
 * `g`: the closing gather stores its draws keyed by the state after registration, leaves the
   native part as it was, and has its own bound at the loss of its first part.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations, and line 245, the slot batch) -/
 theorem closingBlock_checkedAt (full : FullShape) (keyOf : I → σ → τ)
     (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}

@@ -48,13 +48,13 @@ open BinaryJoltQed.Rv64i (Word Reg sourceRow withRdX0 rowOf)
 
 /-- **A sign-extended 32-bit word.** The word is the sign extension of its low 32 bits.
 `Codec::encode` requires this of the immediate of a row without a memory access.
-`crates/binary-jolt-arith/src/codec.rs:180` (`Codec::encode`) -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode` -/
 def SignExtended32 (w : Word) : Prop := w = (w.setWidth 32).signExtend 64
 
 /-- **An immediate in the access window.** Let $\ell$ be the lowest RAM address. Then
 $\mathrm{imm}+\ell+2048$ lies below 4096. And the high word of the immediate is $U$ or $U+1$,
 the two words of `upperWord`. `Codec::encode` requires this of an access row.
-`crates/binary-jolt-arith/src/codec.rs:172` (`Codec::encode`) -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode` -/
 def AccessImmOk (lowestAddress imm : Word) : Prop :=
   (imm + lowestAddress + 2048#64).toNat < 4096 ∧
     (highWord imm = upperWord lowestAddress ∨ highWord imm = upperWord lowestAddress + 1#32)
@@ -71,8 +71,8 @@ facts about the row at `pc`, under configuration `cfg` and lowest address `ℓ`.
 
 These are the row identities of `Protocol.Configured.RowsEncoded` that do not follow from storing
 the row. `Codec::encode` checks the first two. `canonicalize_pc_plus_imm` sets the last one.
-`crates/binary-jolt-arith/src/codec.rs:134` (`Codec::encode`),
-`crates/binary-jolt-arith/src/bytecode/row.rs:229` (`BytecodeRow::canonicalize_pc_plus_imm`) -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode`,
+`crates/binary-jolt-arith/src/bytecode/row.rs::BytecodeRow::canonicalize_pc_plus_imm` -/
 structure CodecChecks (cfg : Configuration) (lowestAddress pc : Word) (row : BytecodeRow)
     (v : Variant) : Prop where
   /-- An access row has its immediate in the access window. -/
@@ -85,13 +85,13 @@ structure CodecChecks (cfg : Configuration) (lowestAddress pc : Word) (row : Byt
   target : row.pcPlusImm = if readsTarget cfg v then pc + row.imm else pc
 
 /-- **A row passes the codec checks.** It has a variant, and `CodecChecks` holds for it.
-`crates/binary-jolt-arith/src/codec.rs:134` (`Codec::encode`) -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode` -/
 def PassesCodec (cfg : Configuration) (lowestAddress pc : Word) (row : BytecodeRow) : Prop :=
   ∃ v, row.variant = some v ∧ CodecChecks cfg lowestAddress pc row v
 
 /-- **Every lowered row of `I` passes the codec checks.** Let instruction `i` of `I` lower under
 `cfg` at lowest address `ℓ` and PC `pc` to `row`. Then `row` passes the checks at `pc`.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:383` (`Bytecode::place_sorted`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::place_sorted` -/
 def LowersCodecRows (I : InstructionSet) (cfg : Configuration) : Prop :=
   ∀ (lowestAddress pc : Word) (i : I.Instr) (row : BytecodeRow),
     I.lower cfg lowestAddress pc i = some row → PassesCodec cfg lowestAddress pc row
@@ -283,7 +283,7 @@ private theorem adviceRow_passesCodec {cfg : Configuration} {lowestAddress pc : 
 lowest address and PC. A load or store has immediate $\mathrm{sext}(o)-\ell$ for a 12-bit
 offset $o$, which lies in the access window. Every other immediate is a sign-extended value of
 at most 32 bits, a shift amount or a small code. `sourceRow` stores the canonical `PCImm`.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:231` (`Bytecode::source_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row` -/
 theorem rowOf_passesCodec (cfg : Configuration) (lowestAddress pc : Word) (i : Rv64i.Instr) :
     PassesCodec cfg lowestAddress pc (rowOf lowestAddress pc i) := by
   cases i with
@@ -314,7 +314,7 @@ theorem rowOf_passesCodec (cfg : Configuration) (lowestAddress pc : Word) (i : R
 
 /-- **The lowered rows of RV64IM pass the codec checks.** An admitted M instruction keeps the
 row of `rowOf` and adds only its operation.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:305` (`Bytecode::family_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::family_row` -/
 theorem rv64im_lowersCodecRows (cfg : Configuration) : LowersCodecRows rv64im cfg := by
   intro lowestAddress pc i row lower
   change Rv64i.Configured.lower cfg lowestAddress pc i = some row at lower
@@ -327,7 +327,7 @@ theorem rv64im_lowersCodecRows (cfg : Configuration) : LowersCodecRows rv64im cf
 
 /-- **The lowered rows of Zbc pass the codec checks.** Each is an `ADVICE` row, or a `NOOP` row
 for destination `x0`, with a small immediate and `PCImm` the PC.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:305` (`Bytecode::family_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::family_row` -/
 theorem zbcSet_lowersCodecRows (cfg : Configuration) : LowersCodecRows zbcSet cfg := by
   intro lowestAddress pc i row lower
   change (if cfg.zbc then some (i.row pc) else none) = some row at lower
@@ -345,7 +345,7 @@ theorem zbcSet_lowersCodecRows (cfg : Configuration) : LowersCodecRows zbcSet cf
 
 /-- **The lowered rows of Xgf128 pass the codec checks.** Each is an `ADVICE` row with a small
 immediate and `PCImm` the PC.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:305` (`Bytecode::family_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::family_row` -/
 theorem gf128Set_lowersCodecRows (cfg : Configuration) : LowersCodecRows gf128Set cfg := by
   intro lowestAddress pc i row lower
   change (if cfg.xgf128 then some (BinaryJoltQed.Full.Gf128Set.row pc i) else none) = some row
@@ -360,7 +360,7 @@ theorem gf128Set_lowersCodecRows (cfg : Configuration) : LowersCodecRows gf128Se
 
 /-- **The lowered rows of Xkeccak pass the codec checks.** Each is an `ADVICE` row with a small
 immediate and `PCImm` the PC.
-`crates/binary-jolt-arith/src/bytecode/ports.rs:132` (`MemoryCall::lower_port_call`) -/
+`crates/binary-jolt-arith/src/bytecode/ports.rs::MemoryCall::lower_port_call` -/
 theorem keccakSet_lowersCodecRows (cfg : Configuration) : LowersCodecRows keccakSet cfg := by
   intro lowestAddress pc i row lower
   change (if cfg.xkeccak then some (BinaryJoltQed.Full.Keccak.row pc i) else none) = some row
@@ -374,7 +374,7 @@ theorem keccakSet_lowersCodecRows (cfg : Configuration) : LowersCodecRows keccak
 
 /-- **The lowered rows of Xbigint pass the codec checks.** Each is an `ADVICE` row with a small
 immediate and `PCImm` the PC.
-`crates/binary-jolt-arith/src/bytecode/ports.rs:132` (`MemoryCall::lower_port_call`) -/
+`crates/binary-jolt-arith/src/bytecode/ports.rs::MemoryCall::lower_port_call` -/
 theorem bigintSet_lowersCodecRows (cfg : Configuration) : LowersCodecRows bigintSet cfg := by
   intro lowestAddress pc i row lower
   change (if cfg.xbigint then some (BinaryJoltQed.Full.Bigint.row pc i) else none) = some row
@@ -388,7 +388,7 @@ theorem bigintSet_lowersCodecRows (cfg : Configuration) : LowersCodecRows bigint
 
 /-- **The lowered rows of the full instruction set pass the codec checks.** Read the instruction
 as a present member and an instruction of that member. The lemma of that member applies.
-`crates/binary-jolt-arith/src/codec.rs:134` (`Codec::encode`) -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode` -/
 theorem fullSet_lowersCodecRows (cfg : Configuration) : LowersCodecRows (fullSet cfg) cfg := by
   rintro lowestAddress pc ⟨⟨m, present⟩, i⟩ row lower
   cases m with

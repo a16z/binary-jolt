@@ -17,13 +17,12 @@ cycle, head, carry, base and padding values from those fields. The descriptor's 
 `PortedDescriptor.GridReadsHonest` and `PortedDescriptor.RecordReadsHonest` say the fields are
 the committed columns at the member's point. The port batch evaluates each terminal on the
 fields the prover sent. It returns those fields as port endpoints
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`,
-`with_port_members`). The verifier turns each one into a tensor claim of a later batch
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:140`,
-`PortClaims::new_fused`), which reduces it to an opening of a committed column. So this theorem
-takes the fields' honesty as the premise `agree`: with honest reads, each Keccak member's
-terminal is its summand at the point (`accessMember_terminal` and its siblings). The link
-member `LinkAddr` reads the same fields.
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members`). The
+verifier turns each one into a tensor claim of a later batch
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::new_fused`),
+which reduces it to an opening of a committed column. So this theorem takes the fields' honesty as
+the premise `agree`: with honest reads, each Keccak member's terminal is its summand at the point
+(`accessMember_terminal` and its siblings). The link member `LinkAddr` reads the same fields.
 
 ## Main statements
 
@@ -67,8 +66,8 @@ Why each premise is there:
 * `finish`: the host's final output check, as in `portProtocol_checked_of_lawful`.
 * `fits`, `active`: the records fill the table and set one flag of a called flavour.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 theorem keccak_checked_residual (sponge : Bool) (called : Fin 2 → Bool) (capacity : ℕ)
     (records : O.Data → List KeccakPortRecord) (p : Fin 6 → F128) (endpoints : S → List Endpoint)
     (geometry : PortedGeometry O S (keccakLaneBits sponge called) (keccakRecordBits capacity) 2

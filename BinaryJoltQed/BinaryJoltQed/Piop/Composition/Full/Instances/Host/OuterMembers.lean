@@ -4,8 +4,8 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.Host.EarlyPricing
 # The outer members from the shape
 
 Rust plans `spartan.outer` over hosted members given by their degree lists and output widths
-(`outer_plan`, `crates/binary-jolt-verifier/src/verifier/outer.rs:180-206`). The degree lists come
-from the sparse geometry and the product records (`outer_groups`, `outer.rs:164-176`), and the
+(`crates/binary-jolt-verifier/src/verifier/outer.rs::outer_plan`). The degree lists come
+from the sparse geometry and the product records (`outer_groups`, `outer.rs::outer_groups`), and the
 ledger lists the same degree lists (`FullShape.outerMembers`). This file defines the outer
 members from those lists, so that their window lengths are the ledger's by construction
 (`OuterInputs.Agrees.lengths`).
@@ -61,7 +61,7 @@ theorem outerMembers_degree_pos (full : FullShape) :
 /-- **The outer members at the shape**: one member per ledger outer member, in order, whose
 window has that member's degree list, with the output count `outputs k` and the deferral flag
 `defers k` of the member at position `k`.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:180-190` (`outer_plan`) -/
+`crates/binary-jolt-verifier/src/verifier/outer.rs::outer_plan` -/
 def outerMembersOf (full : FullShape) (outputs : ℕ → ℕ) (defers : ℕ → Bool) :
     List MemberShape :=
   List.ofFn fun k : Fin full.outerMembers.length =>

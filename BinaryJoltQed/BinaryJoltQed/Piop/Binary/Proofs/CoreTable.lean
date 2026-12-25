@@ -130,7 +130,7 @@ Why the premises: `hTrace` says sheet zero of the core table holds bits. It hold
 epoch-1 committed tables, which read a Boolean witness (`SizedTable.CellsBoolean`,
 `TraceSources.traceBoolean_of_cellsBoolean`). `hHigh` says the high increments hold bits. It is
 a fact of the GF link's Boolean table, which the development does not model.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:248` (`SourceId::shape`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::shape` -/
 theorem sourcesBoolean {data : O.Data} (hTrace : sources.TraceBoolean data)
     (hHigh : sources.HighBoolean data) :
     (BinaryView.ofTrace sources).SourcesBoolean data := by
@@ -168,7 +168,7 @@ high increment is a bit.** The reflected high words are Rust's reads, not an inp
 Why the premises: `hCells` says every committed cell is a bit. The epoch-1 tables meet it with no
 premise (`Composition.traceView_cellsBoolean`, `Epoch1.Original.table_cellsBoolean`). `hHigh`
 says the high increments hold bits; it holds with no premise when they are zero.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:248` (`SourceId::shape`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::shape` -/
 theorem sourcesBoolean_of_cellsBoolean {data : O.Data} (hCells : sources.table.CellsBoolean data)
     (hHigh : sources.HighBoolean data) : (BinaryView.ofTrace sources).SourcesBoolean data :=
   sources.sourcesBoolean (sources.traceBoolean_of_cellsBoolean hCells) hHigh
@@ -256,7 +256,7 @@ oracle opens.
 
 Why the premises: `hAgree` is the opening's law for the oracle. `hBits` says every committed
 cell is a bit, which the epoch-1 tables give by construction (`SizedTable.cellsBoolean_of_bool`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:95` (`bits_at`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::bits_at` -/
 theorem _root_.BinaryJoltQed.Piop.Openings.ColumnAccess.answer_eq_cellTable
     {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
     (access : Openings.ColumnAccess view) (hAgree : access.Agrees)

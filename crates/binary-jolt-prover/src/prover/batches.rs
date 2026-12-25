@@ -376,7 +376,7 @@ fn prove_from_outer<
         coverage.as_ref().map_or(&[][..], G2Run::products),
         &router_cycles,
         &mut router_cycles_output,
-        (&mut transcript, &mut wire),
+        (&mut transcript, &mut wire, sends),
     )?;
     #[cfg(not(target_os = "zkvm"))]
     let keccak_port_link = checked
@@ -395,6 +395,7 @@ fn prove_from_outer<
             (residual.as_ref().unwrap_or(&router_cycles), classes),
             router_cycles_output.r_3(),
             (&mut transcript, &mut vectors, &mut wire),
+            sends,
         )?;
     }
     #[cfg(not(target_os = "zkvm"))]
@@ -545,7 +546,7 @@ fn prove_from_outer<
                     memory_value: &memory_value_output,
                     bigint_lanes,
                 },
-                |_transcript, kernels, _wire| {
+                |_transcript, kernels, _wire, _sends| {
                     #[cfg(not(target_os = "zkvm"))]
                     let resident_k2 = if let Some(chain) = keccak_chain.as_mut() {
                         let resident = proving.resident_k2_addresses(
@@ -557,7 +558,7 @@ fn prove_from_outer<
                             keccak_link,
                             (r_bit, router_cycles_output.r_3()),
                             resident.as_deref(),
-                            (_transcript, &mut vectors, _wire),
+                            (_transcript, &mut vectors, _wire, _sends),
                             kernels,
                         )?;
                         resident

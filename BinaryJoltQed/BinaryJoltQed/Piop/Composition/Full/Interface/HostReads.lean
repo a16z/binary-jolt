@@ -42,7 +42,7 @@ open Spec.Full.Epoch1 (Shape)
 
 /-- **The place whose host draws the exchanges at a position read.** The exchange before
 `memory.bytecode` reads the place `bytecode`, the start of that stage.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def ExchangePosition.hostPosition : ExchangePosition → HostPosition
   | .beforeOuter => .beforeOuter
   | .beforeSlots => .beforeSlots
@@ -98,7 +98,7 @@ anchor. Every stage from the anchor to `i` belongs to the add-ons.
 
 So the host exposes the draws that the exchange reads before the anchor. The add-on stages in
 between draw on the add-ons' own rows.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Schedule.Addon.stagesAt_after_anchor (a : Addon) (p : ExchangePosition) :
     ∀ st ∈ a.stagesAt p, ∃ i : Fin hostSegments.length,
       hostSegments[i].stage = st ∧ p.segmentIndex ≤ i.1 ∧

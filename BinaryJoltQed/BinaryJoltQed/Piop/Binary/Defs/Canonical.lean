@@ -45,8 +45,8 @@ variable {O : OracleBundle}
 
 The write term opens the high increment of an Xgf128 destination pair through the record
 pointers. Zbc writes one register only, so it has no such claim.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:151` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:410` (`BinaryRecordShape::is_gf`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::BinaryRecordShape::is_gf` -/
 def BinaryKind.writes : BinaryKind → Bool
   | .carryless => false
   | .gf128 => true
@@ -68,17 +68,18 @@ It fixes every field from the view and the kind.
 
 How to read the premises: `digits` is the commitment to the record pointers. Its layout is the
 descriptor's, so it stays an argument. The component's relation ties it to the view's pointers.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:161` (`Omega::add_scaled`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:78` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:35` (`sources`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
+(`Omega::add_scaled`),
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::sources` -/
 def canonicalRecords (digits : DigitPointer O view.logT) (rho sigma : Fin view.logRecords → F128)
     (lambdas : Fin 5 → F128) : RecordReduction O :=
   view.records digits view.kind.writes rho sigma lambdas
 
 /-- **The length of the canonical record draw**: the source coefficients, the count
 coefficient, the write coefficient for Xgf128, the record point and the mirror draws.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:142` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 abbrev canonicalDrawCount (digits : DigitPointer O view.logT) : ℕ :=
   view.recordDrawCount digits view.kind.writes
 
@@ -88,8 +89,8 @@ the advice count $C$ and the high increment $I$.
 Who supplies each input. The cycle join reports `pushed` and `count` at $(r_{\mathrm{bit}}, r_3)$.
 For Xgf128, the register value evaluation of `memory.value` reports `highIncrement` at
 $(r_{\mathrm{bit}}, r_5)$. For Zbc no stage reports it, and the claim is zero.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:135` (`verify`, `inc_hi`),
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`inc_hi`),
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def recordClaims (pushed : Fin view.kind.sources.length → F128) (count highIncrement : F128) :
     RecordInput view.kind.sources.length where
   pushed := pushed
@@ -103,8 +104,8 @@ def recordClaims (pushed : Fin view.kind.sources.length → F128) (count highInc
 * The cycle join reports $C = \sum_{i < \mathit{live}} \mathrm{eq}(r_3, p_i)$.
 * For Xgf128, `memory.value` reports $I = \sum_i \mathrm{eq}(r_5, p_i) W(i)$, with $W$ the
   committed word read at $r_{\mathrm{bit}}$.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call),
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare` call),
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def honestClaims (rho sigma : Fin view.logRecords → F128) (lambdas : Fin 5 → F128)
     (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin view.logT → F128)
     (data : O.Data) : RecordInput view.kind.sources.length :=

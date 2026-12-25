@@ -86,7 +86,7 @@ def imageBatchError (shape : ImageShape) :
 
 /-- **The image reduction returns its input.** On every input, oracle data and transcript, the
 output point is the input point, the output claim is the input claim, and the data is unchanged.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:211` (`finish`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::finish` -/
 theorem imageReduction_output (view : ImageView O shape) (input : ImagePoint shape × F128)
     (data : O.Data) (tr : OracleTranscript (imageProtocolSpec shape)) :
     ((imageReduction view input).eval data tr).2.1.point = input.1 ∧
@@ -111,7 +111,7 @@ theorem imageReduction_output (view : ImageView O shape) (input : ImagePoint sha
 
 /-- **The image batch returns its input point.** On every input point, oracle data and
 transcript, the output point is the input point, and the data is unchanged.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem imageBatch_output (view : ImageView O shape) (point : ImagePoint shape) (data : O.Data)
     (tr : OracleTranscript (imageBatchProtocolSpec shape)) :
     ((imageBatch view point).eval data tr).2.1.point = point ∧
@@ -172,7 +172,7 @@ carried claim:
 
 So a later batch may replace the true image value by the returned claim, at the cost of
 `imageBatchError`. The side condition `deferralCount [] ≤ 1` holds, since there is no member.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem imageBatch_secure (view : ImageView O shape)
     (carried : ImagePoint shape → F128 → O.Data → Prop) :
     Secure (deferralCount ([] : List MemberShape) ≤ 1) (imageBatch view)

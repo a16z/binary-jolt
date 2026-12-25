@@ -102,7 +102,10 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain> Evidence<D>
         claim: D::Value,
         domain: &mut D,
     ) -> Read<(Vec<F128>, D::Value)> {
-        self.reduce_rounds_in(stage, schedule, claim, domain)
+        let rounds = self.reduce_rounds_in(stage, schedule, claim, domain)?;
+        #[cfg(feature = "test-utils")]
+        crate::test_utils::grind_audit::record_rounds_end(self.stream.position());
+        Ok(rounds)
     }
 
     fn prefix(
@@ -354,6 +357,16 @@ impl<'w, D: StageDomain, E: Evidence<D>> Wire<'w, D, E> {
         Ok(self.sent.get(start..).unwrap_or_default())
     }
 
+    /// Reads every remaining span in plan order and lends all the fields read,
+    /// undecoded.
+    pub fn read_all(&mut self) -> Read<&[F128]> {
+        while let Some(&width) = self.part.reads.get(self.reads) {
+            self.evidence.fields(width, &mut self.sent)?;
+            self.reads += 1;
+        }
+        Ok(&self.sent)
+    }
+
     /// Decodes the next `width` read fields. The domain receives each sent
     /// event's identity before the first of its fields.
     pub fn decode(&mut self, width: usize) -> Read<Vec<D::Value>> {
@@ -514,8 +527,8 @@ pub trait Batch<D: StageDomain>: Sized {
     /// The opening points at the native point, before any output is read.
     fn points(&self, native_point: &[F128]) -> Read<Self::Points>;
 
-    /// Reads, validates and decodes the whole output message. Validation of
-    /// the native outputs happens here, before the first hosted read.
+    /// Reads, validates and decodes the whole output message, after the
+    /// rounds and before any terminal.
     fn outputs<E: Evidence<D>>(
         &self,
         wire: &mut Wire<'_, D, E>,
@@ -776,7 +789,7 @@ pub use prefix::{Mode, PrefixResult};
 #[cfg(any(test, feature = "test-utils"))]
 mod standalone;
 #[cfg(any(test, feature = "test-utils"))]
-pub use standalone::{standalone_plan, HostedOnly, Member};
+pub use standalone::{standalone_plan, verify_clear, HostedOnly, Member};
 
 #[cfg(test)]
 mod tests;

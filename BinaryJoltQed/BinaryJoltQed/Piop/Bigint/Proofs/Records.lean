@@ -184,9 +184,8 @@ value is the folded residual plus the mirror constant.
 Why no premise: the reads are affine in the stored indicators. The equality weights sum to one,
 so each constant passes through the extension. The mirror constant cancels in characteristic
 two.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:106`
-(`bigint_claims_with`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:76` (`bigint_outputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_outputs` -/
 theorem readClaimsHold_iff (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : Fin R.mirrorCount → F128) (point : Fin R.logRecords → F128)
     (values : Fin R.outputCount → F128) :

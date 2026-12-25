@@ -54,7 +54,7 @@ private abbrev Cells (frame : Spec.Epoch1.PlacedHeader) :=
   NativeCells (families frame).advice (families frame).load.isSome (families frame).store.isSome false
 
 /-- RAM includes earlier store increments. Only the load link needs the trace increment.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read_native` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 private def opening (input : Input bridge.admitted) (point : Fin bridge.logT → F128)
     (data : bundle.Data) : Cells placed.frame :=
   let bits := fieldTable (bridge.trace data)

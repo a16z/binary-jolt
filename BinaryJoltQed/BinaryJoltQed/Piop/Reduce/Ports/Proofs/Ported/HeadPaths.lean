@@ -15,14 +15,14 @@ scopes, up to order. Rust's construction makes it hold, so Rust needs no check.
 
 * One factor per chunk. A head's products are the paths through its carry matrices, one matrix
   per chunk. Each path takes exactly one entry from each matrix
-  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:348`, `visit_products`).
+  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::visit_products`).
 * Scopes fixed by the chunk. An entry's scope is read from the lane range of its chunk alone
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:488`, `head_scope`). Those
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::head_scope`). Those
   ranges depend on the layout and the port's lane bits, not on the path
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:130`, in `ReadPlan::new`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new`).
 
 So every path of a head has one factor per chunk, with that chunk's scope. Rust then counts one
-path per head (`builder.rs:216`, in `MemberPlan::expand`). A Lean descriptor's scopes are an
+path per head (`builder.rs::MemberPlan::expand`). A Lean descriptor's scopes are an
 abstract parameter, with no chunks. A product's factors may lie anywhere. So the invariant stays
 a law of the scopes, which a concrete geometry proves.
 
@@ -38,7 +38,7 @@ a law of the scopes, which a concrete geometry proves.
 * `PortedScopes.accessDegrees_eq_path`, `PortedScopes.writeDegrees_eq_path`: the two counts
   agree under the invariant.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:216` (in `MemberPlan::expand`)
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan::expand`
 -/
 
 namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
@@ -86,7 +86,7 @@ theorem scopedDegree_congr {slots round : ℕ} {terms terms' : List (List Column
 /-- **The first product of a head**, the one path Rust counts for the degrees. It is empty when
 the head has no products, as Rust then adds no term.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:218` (in `MemberPlan::expand`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan::expand` -/
 def firstPath (n : ℕ) : List (Fin n) :=
   if h : 0 < n then [⟨0, h⟩] else []
 
@@ -106,15 +106,15 @@ How to read it. `headScopes π term` lists the scopes of the factors of product 
 head $H_\pi$. Rust assumes this when it counts one path per head: each path reads one factor from
 each chunk, and a factor's scope is its chunk's lane range.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:216` (in `MemberPlan::expand`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:488` (`Builder::head_scope`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan::expand`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::head_scope` -/
 def HeadPathsAgree : Prop :=
   ∀ π (term term' : Fin (descriptor.headTerms π)),
     (scopes.headScopes π term).Perm (scopes.headScopes π term')
 
 /-- **The access terms Rust counts**: as `accessTerms`, with the first product of each head only.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:131` (`plan_access`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_access` -/
 def pathAccessTerms : List (List ColumnScope) :=
   (List.finRange descriptor.flavours).flatMap fun f =>
     (List.finRange descriptor.ports).flatMap fun π =>
@@ -125,7 +125,7 @@ def pathAccessTerms : List (List ColumnScope) :=
 /-- **The write terms Rust counts**: as `writeTerms`, with the first product of each head only.
 The residual term is kept.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 def pathWriteTerms : List (List ColumnScope) :=
   (List.finRange descriptor.flavours).flatMap fun f =>
     (List.finRange descriptor.ports).flatMap fun π =>
@@ -137,13 +137,13 @@ def pathWriteTerms : List (List ColumnScope) :=
 
 /-- **The access degrees as Rust counts them**, one path per head.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 def pathAccessDegrees (round : Fin (descriptor.laneBits + descriptor.recordBits)) : ℕ :=
   scopedDegree descriptor.laneBits scopes.pathAccessTerms round
 
 /-- **The write degrees as Rust counts them**, one path per head, the residual term included.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 def pathWriteDegrees (round : Fin (descriptor.laneBits + descriptor.recordBits)) : ℕ :=
   scopedDegree descriptor.laneBits scopes.pathWriteTerms round
 

@@ -122,8 +122,8 @@ they compose to. At each supported shape `s`:
 
 `span_eq` and `exact` fix where each challenge's run of rows starts: a segment's runs start right
 after the rows of the segments before it, whatever the span maps inside those segments.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem fullSpanPathErrorLe_of_segments {w : ∀ s, SpanMap (P.wire s)}
     (segs : Shape → Stage → List (List Ledger.Full.Event × Σ p : OracleProtocolSpec, SpanMap p))
     (tail : Shape → List Ledger.Full.Event) (tailSpan : ∀ s, SpanMap (P.batches s).closeWire)

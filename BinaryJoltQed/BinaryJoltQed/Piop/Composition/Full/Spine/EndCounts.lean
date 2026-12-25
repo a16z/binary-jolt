@@ -48,10 +48,9 @@ word read.
 
 Why every digit has a mirrored read: the binary pointer stores its digit zero, so every digit
 needs a mirror.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:133` (`reads`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:467`
-(`MirrorCertificate::new_with_tables`),
-`crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::new_with_tables`,
+`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` -/
 def productReadCountOf (kind : BinaryKind) (digits : ℕ) : ℕ :=
   digits + digits + 1 + if kind.writes then digits + 1 else 0
 
@@ -59,9 +58,9 @@ def productReadCountOf (kind : BinaryKind) (digits : ℕ) : ℕ :=
 of the binary pointer. It is `none` when the placement has no binary pointer.
 
 Why one digit count for both products: Xgf128 and Zbc share the record pointer layout.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:214` (`verify`,
-`g.record.read_count()`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:245` (`RecordCheck::read_count`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::ProductReduction::width`
+(`read_count()`),
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:250` (`RecordReduction::read_count`) -/
 def productReadCount (s : Shape) (kind : BinaryKind) : Option ℕ :=
   s.placement.pointerDigits.map (productReadCountOf kind)
 
@@ -90,10 +89,9 @@ padding read per aligned span of the cells.
 
 Why a digit of width one has no mirror: the Keccak cycle pointer is affine. Its digit zero is
 not stored, so a one-bit digit cannot hold two ones.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:225` (`link_outputs`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:153`
-(`PointerLayout::certified`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:115` (`block_count`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_outputs`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::PointerLayout::certified`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::PackedPointer::block_count` -/
 def keccakLinkOutputCountOf (widths : List ℕ) (cells : ℕ) : ℕ :=
   2 + widths.length + (widths.filter (· != 1)).length +
     (_root_.BinaryJoltQed.Full.capacitySpans cells).length
@@ -103,8 +101,9 @@ rejects the cycle pointer.
 
 Why both partitions have the same count: the count reads only the cycle pointer, which depends
 on $\log T$ alone.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:221` (`read_records`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:102` (`PackedPointer::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::EarlyMembers::push` (the
+partition's `link_outputs`, which the batch reads as its span),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::PackedPointer::new` -/
 def keccakLinkOutputCount (logT : ℕ) : Option ℕ := do
   let widths ← _root_.BinaryJoltQed.Full.keccakCycleWidths logT
   let cells ← _root_.BinaryJoltQed.Full.affineCells widths
@@ -124,14 +123,14 @@ one combined certificate read.
 
 How to read the argument: `pointerWidths logT` is the call pointer's digit widths. Lean takes it
 from the geometry mirrors, since the shape does not record it.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:54` (`claim_count_for`),
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:53` (`BigintPointer::geometry`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:55` (`claim_count_for`),
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::geometry` -/
 def bigintRecordOutputCount (pointerWidths : ℕ → List ℕ) (logT : ℕ) : ℕ :=
   (pointerWidths logT).length + 1
 
 /-- **An Xbigint endpoint has the output count of its shape**: every record endpoint reports
 one value per call pointer digit, plus one.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:220` (`verify`, `m.read_count()`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`m.read_count()`) -/
 def BigintReduceEnd.WellFormed (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (s : Shape) (e : BigintReduceEnd) : Prop :=
   ∀ m ∈ e.records, m.outputs.length = bigintRecordOutputCount mirrors.bigintPointerWidths s.logT

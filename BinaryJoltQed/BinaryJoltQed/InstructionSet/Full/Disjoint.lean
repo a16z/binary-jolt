@@ -21,7 +21,7 @@ Each proof reads only two fields of the word: the major opcode and `funct7`.
   `Ext/Disjoint.lean` shows.
 
 Rust's decoder dispatches on the same two fields before it calls the base decoder.
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`)
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction`
 
 ## Main statements
 
@@ -46,7 +46,7 @@ variable {bits : BitVec 32}
 
 Read `Decode.joltDecode w advice = none` as "Jolt's standard decoder rejects `w`". The advice
 word is the unused division operand. It plays no part here.
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 theorem joltDecode_eq_none_of_custom0 {w : BitVec 32} (advice : BitVec 64)
     (custom : (RType.ofWord w).opcode = custom0) : Decode.joltDecode w advice = none := by
   have opcode : (w.extractLsb 6 0).toNat = 0x0b := congrArg BitVec.toNat custom
@@ -56,7 +56,7 @@ theorem joltDecode_eq_none_of_custom0 {w : BitVec 32} (advice : BitVec 64)
 
 /-- The base decoder accepts no word with opcode OP (`0x33`) and `funct7 = 5`. These are the
 fields of every Zbc word. Under OP the base decoder accepts only `funct7` 0, 1 and `0x20`.
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 theorem joltDecode_eq_none_of_zbcFields {w : BitVec 32} (advice : BitVec 64)
     (opcode : (RType.ofWord w).opcode = 0x33) (funct7 : (RType.ofWord w).funct7 = 5) :
     Decode.joltDecode w advice = none := by
@@ -96,7 +96,7 @@ theorem rv64im_not_zbcFields {i : Instr} (decodes : rv64im.Decodes bits i) :
     cases decoded
 
 /-- A Zbc word has opcode OP (`0x33`) and `funct7 = 5`. The Zbc decoder checks both.
-`crates/binary-jolt-isa/src/binary_multiply.rs:20` (`BinaryMultiply::from_key`) -/
+`crates/binary-jolt-isa/src/binary_multiply.rs::BinaryMultiply::from_key` -/
 theorem zbcSet_fields {i : Zbc.Instr} (decodes : zbcSet.Decodes bits i) :
     (RType.ofWord bits).opcode = 0x33 ∧ (RType.ofWord bits).funct7 = 5 := by
   change Zbc.decode bits = some i at decodes

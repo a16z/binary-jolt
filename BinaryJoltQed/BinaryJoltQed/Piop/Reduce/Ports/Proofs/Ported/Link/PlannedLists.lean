@@ -104,7 +104,7 @@ theorem digitEnd_lt_sum {widths : List ℕ} (positive : ∀ w ∈ widths, 0 < w)
 Why `positive` is there. `headEntries` finds the top digit by its end bit, and a head path by
 its position. They agree when every digit has positive width.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95` (`PointerFactorPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new` -/
 theorem mem_headEntries_of_mem_headPaths {lanes : ℕ} {widths : List ℕ}
     (positive : ∀ w ∈ widths, 0 < w) {path : List Bool}
     (hpath : path ∈ headPaths lanes widths)
@@ -148,7 +148,7 @@ theorem false_false_mem_headEntries (widths : List ℕ) (lanes u : ℕ) :
 
 /-- **A used port's word count is one of its bound scalars.**
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:223` (`port_words`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::port_words` -/
 theorem mem_portWords {flavours ports : ℕ} (words : Fin flavours → Fin ports → ℕ)
     (f : Fin flavours) (π : Fin ports) (hpos : 0 < words f π) :
     words f π ∈ portWords words π := by
@@ -215,8 +215,8 @@ value endpoint's cycle digits when the family writes, as the members read them.
 Every digit of a base has positive width (`PortedLayouts.positive`). So the head entries of a
 digit contain every head path's carries there.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new` -/
 theorem PortedPlan.ofReadPlan_listsReads :
     (PortedPlan.ofReadPlan reads layouts words routes constantRead aliasClass
       selector).ListsReads layouts words routes where

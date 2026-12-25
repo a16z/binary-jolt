@@ -72,7 +72,7 @@ cycles and $q$ field elements, whatever the number of records.
 It is not a union bound. One failing record and digit is fixed by the committed data. A digit of
 width $w$ fails on at most $2w/q$ of the cycle points, and $w$ is at most $\log T$. The cycle
 point is drawn by the cycle join, so this error is not one of the five draws of `binaryError`.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual` -/
 def certificateError (logT : ℕ) : ℚ :=
   (2 * logT : ℚ) / Fintype.card F128
 

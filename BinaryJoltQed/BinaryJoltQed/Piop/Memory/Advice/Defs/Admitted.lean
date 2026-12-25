@@ -58,8 +58,8 @@ the Rust boundary, use the region of an epoch-1 shape (`AdviceShape.toRegion`), 
 Rust computes $w$ as `div_ceil(8).checked_next_power_of_two().ilog2().max(5)`. That is the
 ceiling logarithm `Full.clog2` of $\lceil L/8 \rceil$, at least 5.
 
-`crates/binary-jolt-verifier/src/advice/mod.rs:94`, `AdviceRegion::new`;
-`crates/binary-jolt-verifier/src/advice/mod.rs:121`, `AdviceRegion::aligned_capacity_words` -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::new`;
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::aligned_capacity_words` -/
 structure Region.Admitted (region : Region) (capacityBytes : ℕ) : Prop where
   /-- The advice has at least one byte. -/
   nonempty : 0 < region.byteLength
@@ -81,7 +81,7 @@ structure Region.Admitted (region : Region) (capacityBytes : ℕ) : Prop where
 table has `shape.logWords` word variables, so `shape.logWords - 2` row variables. The capacity is
 `shape.capacityBytes`, which the region does not store.
 
-`crates/binary-jolt-verifier/src/advice/mod.rs:94`, `AdviceRegion::new` -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::new` -/
 def _root_.BinaryJoltQed.Spec.Full.Epoch1.AdviceShape.toRegion
     (shape : Spec.Full.Epoch1.AdviceShape) : Region where
   startWord := shape.startWord.toNat
@@ -100,7 +100,7 @@ theorem _root_.BinaryJoltQed.Spec.Full.Epoch1.AdviceShape.toRegion_logWords
 /-- **The region of an advice shape is admitted** with the shape's capacity. Every check of
 `AdviceRegion::new` is a field of `AdviceShape`, so this only moves the fields across.
 
-`crates/binary-jolt-verifier/src/advice/mod.rs:94`, `AdviceRegion::new` -/
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::new` -/
 theorem _root_.BinaryJoltQed.Spec.Full.Epoch1.AdviceShape.toRegion_admitted
     (shape : Spec.Full.Epoch1.AdviceShape) :
     shape.toRegion.Admitted shape.capacityBytes.toNat := by
@@ -186,8 +186,8 @@ runs. Later batches use this structure, so a region that Rust rejects cannot rea
 * `inRam`: the whole capacity lies inside the RAM of $2^{\mathrm{logKRam}}$ words
   (`AdviceShape.InRam`). Batch `memory.read` rejects any other advice region.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:141`, `validate_points`;
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:155`, `draw` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::validate_points`;
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::draw` -/
 structure CheckedConfig where
   /-- The advice shape of the epoch-1 statement. -/
   shape : Spec.Full.Epoch1.AdviceShape
@@ -227,8 +227,8 @@ theorem admitted : checked.toConfig.region.Admitted checked.shape.capacityBytes.
 
 /-- **The round schedule is Rust's.** The reduction runs $w$ Sum-check rounds, with
 $w = \max(5, \lceil \log_2 \lceil L/8 \rceil \rceil)$ computed from the advice length alone.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:287`, `verify_stream`;
-`crates/binary-jolt-verifier/src/advice/mod.rs:94`, `AdviceRegion::new` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream`;
+`crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::new` -/
 theorem logWords_eq : checked.toConfig.region.logWords =
     max Full.minAdviceLogWords (Full.clog2 ((checked.shape.byteLength.toNat + 7) / 8)) :=
   checked.shape.toRegion_logWords

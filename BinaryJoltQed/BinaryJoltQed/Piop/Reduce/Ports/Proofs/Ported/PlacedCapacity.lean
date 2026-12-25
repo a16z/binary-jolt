@@ -15,15 +15,15 @@ The law holds by construction of the view from the oracle data. Three facts carr
 
 * The record pieces of a family span only its allocated ranks. `RecordPieces::new` splits the
   capacity into its binary spans
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`). The endpoint
-  reduces each field to segment reads on the placed blocks and a public constant
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:615`, `segment_reads_with`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new`). The
+  endpoint reduces each field to segment reads on the placed blocks and a public constant
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::segment_reads_with`).
 * A claim's value is its stored reads over those spans. Rust adds one more term only for digit
   constants: the zero digit of a full pointer, times the mass of the ranks past the capacity
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:25`,
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`,
   `tensor_claims_with`, lines 31 to 54 and 91 to 119). Both pointers of a crossing family are
   affine, so its claims have no such term
-  (`crates/binary-jolt-verifier/src/statement/straddle.rs:135`, `straddle_geometry`).
+  (`crates/binary-jolt-verifier/src/statement/straddle.rs::straddle_geometry`).
 * The Lean tables have `2 ^ m` ranks. The view reads each cell from its placed rectangle, and a
   cell with no address reads as zero (`placedRows`). Every rank past the reservation has no
   address, so its row is blank on any committed data (`placedRows_unused`).
@@ -69,8 +69,7 @@ from its placed rectangle in the committed sheets. A cell with no address reads 
 
 Read `bits data` as the committed Boolean table of the datum `data`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`
-(`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 def placedView (frame : PlacedHeader) (bits : O.Data → PlacedBits frame) :
     O.Data → Tables (Geometry.ofPlaced frame) :=
   fun data => placedRows frame (bits data)
@@ -78,8 +77,7 @@ def placedView (frame : PlacedHeader) (bits : O.Data → PlacedBits frame) :
 /-- **The placed tables leave every rank past the capacity unused, at every oracle datum.**
 Those ranks have no placed cells, so their rows read as blank whatever the prover committed.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`
-(`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem placedView_unused (frame : PlacedHeader) (bits : O.Data → PlacedBits frame) :
     ∀ data family,
       PastCapacityUnused (Geometry.ofPlaced frame) family (placedView frame bits data family) :=
@@ -95,8 +93,7 @@ variable (contracts : PortId → PortFamilyContract O S) (ids : List PortId)
 Why each premise is there:
 * `listed`, `named`: the batch runs the crossing family under its name.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200`
-(`expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::expected_final_claim` -/
 theorem crossing_familyTermsAgree_placed (frame : PlacedHeader) (bits : O.Data → PlacedBits frame)
     (family : StraddleFamily) (input : S → Input (Geometry.ofPlaced frame)) {id : PortId}
     (listed : id ∈ ids)
@@ -111,8 +108,7 @@ Why each premise is there:
 * `nativeAgree`, `early`: the native terms and the earlier claims agree.
 * `crossing`: every listed family other than `skip` is a straddle family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem othersTermsAgree_of_placed_crossing (frame : PlacedHeader)
     (bits : O.Data → PlacedBits frame) (input : S → Input (Geometry.ofPlaced frame))
     (skip : PortId) (nativeAgree : Hosted.NativeTermsAgree native)
@@ -130,8 +126,7 @@ Why each premise is there:
 * `named`: each listed family runs its linked contract, with its reader laws.
 * `nativeAgree`, `early`: the native terms and the earlier claims agree.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem termsAgree_of_linked_placed (frame : PlacedHeader) (bits : O.Data → PlacedBits frame)
     (input : S → Input (Geometry.ofPlaced frame))
     (named : ∀ id ∈ ids, LinkedFamilyNamed contracts _ (placedView frame bits) input id)
@@ -152,8 +147,7 @@ Why each premise is there:
 * `crossing`: every other listed family is a straddle family over the placed sheets.
 * `nativeAgree`, `early`: the native terms and the earlier claims agree.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem termsAgree_of_linked_keccak_bigint_placed {sponge : Bool}
     (keccak : LinkedKeccak O S sponge) (keccakReaders : keccak.ReaderLaws)
     (keccakNamed : contracts (.keccak sponge) = keccak.contract)

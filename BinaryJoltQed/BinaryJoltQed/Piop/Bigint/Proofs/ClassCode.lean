@@ -40,15 +40,15 @@ variable (c : RegisteredClass)
 /-- **The class code**: Rust's advice code of the class's instruction, as a raw field element.
 
 How to read it: `Full.Bigint.adviceCode` is `PortCall::advice_code` on an Xbigint call.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:348` (`RegisteredBigint::register`),
-`crates/binary-jolt-isa/src/ports.rs:26` (`PortCall::advice_code`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-isa/src/ports.rs::PortCall::advice_code` -/
 def code : F128 := rawField (Full.Bigint.adviceCode c.call)
 
 /-- **The records of a registered class**: its record reduction, the cycle of each record's
 call, and the class's code.
 
 How to read it: `reduction` and `pointer` are given. The code is fixed by the flavour.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:348` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def classRecords {O : OracleBundle} (reduction : RecordReduction O) (pointer : ℕ → ℕ) :
     ClassRecords O :=
   ⟨reduction, pointer, c.code⟩
@@ -58,14 +58,14 @@ def classRecords {O : OracleBundle} (reduction : RecordReduction O) (pointer : �
     (pointer : ℕ → ℕ) : (c.classRecords reduction pointer).code = c.code := rfl
 
 /-- The index of the class's instruction is its flavour.
-`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs:167` (`IntegerClass::bigint_arithmetic`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::IntegerClass::bigint_arithmetic` -/
 theorem call_index : c.call.index = c.flavour := by
   unfold call
   generalize c.flavour = flavour
   fin_cases flavour <;> rfl
 
 /-- **The code is $768 + f$** for the flavour index $f$, as a raw field element.
-`crates/binary-jolt-isa/src/ports.rs:26` (`PortCall::advice_code`) -/
+`crates/binary-jolt-isa/src/ports.rs::PortCall::advice_code` -/
 theorem code_eq : c.code = rawField (768 + c.flavour) := by
   rw [code, Full.Bigint.adviceCode, call_index]
 
@@ -87,7 +87,7 @@ end RegisteredClass
 
 /-- **The registered classes have pairwise distinct codes.** Registration takes each flavour at
 most once, and the code determines the flavour.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::place_classes` -/
 theorem registration_codes_nodup (capacities : Fin 10 → ℕ) :
     ((registration capacities).map RegisteredClass.code).Nodup := by
   refine List.Nodup.map_on (fun c hc d hd h => ?_) ?_

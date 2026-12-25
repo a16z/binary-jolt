@@ -48,7 +48,7 @@ variable {O : OracleBundle} (R : RecordReduction O)
 
 Why: a set bit $e$ of the capacity $B$ has $2^e \le B \le 2^{\lceil \log_2 B \rceil}$. Equality
 forces $B = 2^e$, a capacity with one rank span.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:52` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem exponent_lt_logRecords (several : R.spanCount ≠ 1) {e : ℕ}
     (he : e ∈ dyadicExponents R.capacity) : e < R.logRecords := by
   by_contra hc
@@ -65,7 +65,7 @@ theorem exponent_lt_logRecords (several : R.spanCount ≠ 1) {e : ℕ}
 Why the premises: `h` and `rectangleCount` are as in `fusedSpans_of_recordRects`. `hT` bounds
 the record point, which has at most $\log T$ coordinates. An admitted trace has
 $\log T \le 31$, by `logT_le_of_traceAdmitted`.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem piecesAccept_of_recordRects {rects : List Full.Rect} {width : ℕ}
     (h : R.pointer.spans = recordRects rects R.capacity width)
     (rectangleCount : rects.length = (recordPieces width R.capacity).length)
@@ -83,7 +83,7 @@ claim's weights and the window, and the four sizes fit 32 bits.
 
 Why the premises: `fused` bounds the window by $2^{12}$ entries. `hT` bounds the stored
 indicators by $2^{32}$, so every offset below them fits. An admitted trace has $\log T \le 31$.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:89` (`SharedTable::padded`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::SharedTable::padded` -/
 theorem paddedChecks_of_fusedPath (fused : R.FusedPath) (hT : R.logT ≤ 32)
     {first len segment : ℕ} (head : segment * R.spanCount < R.pointer.spans.length)
     (reach : max first R.pointer.spans[segment * R.spanCount].offset <
@@ -121,7 +121,7 @@ span `i`'s exponent.
 
 Why the premises: `rectangleCount` and `rectangleSize` are Rust's checks in `RecordRects::new`.
 `hS` names the number of rank spans. `hi`, `hk` and `head` keep the indices in range.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:172` (`RecordRects::new`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new` -/
 theorem logCells_of_recordRects {rects : List Full.Rect} {ranks width segment i S : ℕ}
     (hS : S = (dyadicRanges ranks).length)
     (rectangleCount : rects.length = (recordPieces width ranks).length)
@@ -171,7 +171,7 @@ all exist.
 
 Why the premises: `layout` and `rectangleCount` are as in `fusedSpans_of_recordRects`. `head`
 says the segment's first rectangle exists.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:167` (`RecordRects::new`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new` -/
 theorem segment_le_of_recordRects {rects : List Full.Rect} {width segment : ℕ}
     (layout : R.pointer.spans = recordRects rects R.capacity width)
     (rectangleCount : rects.length = (recordPieces width R.capacity).length)
@@ -223,8 +223,7 @@ theorem length_lt_of_recordRects {rects : List Full.Rect}
 Why: a set bit $e$ of the capacity has $e < 2^e \le B \le 2^{32}$.
 
 Why the premise: `hT` bounds the capacity by $2^{\log T}$. An admitted trace has $\log T \le 31$.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:283`
-(`RecordWindows::fused_window`) -/
+`binary-jolt-verifier/src/stages/reduce/cycles/family.rs::RecordWindows::fused_window` -/
 theorem headD_dyadicExponents_lt (hT : R.logT ≤ 32) :
     (dyadicExponents R.capacity).headD 0 < 2 ^ 32 := by
   cases h : dyadicExponents R.capacity with
@@ -247,7 +246,7 @@ Read it as: Rust's `segment_widths` entry for the segment is its first span's ce
 Why the premises: `layout`, `rectangleCount` and `rectangleSize` are what `RecordRects::new`
 builds and checks. `fused` bounds the width by 12, below Rust's mismatch mark. `head` says the
 segment exists.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:64` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem segmentWidthIs_of_recordRects {rects : List Full.Rect} {width segment : ℕ}
     (layout : R.pointer.spans = recordRects rects R.capacity width)
     (rectangleCount : rects.length = (recordPieces width R.capacity).length)
@@ -287,8 +286,7 @@ theorem segmentWidthIs_of_recordRects {rects : List Full.Rect} {width segment : 
 
 Why the premises: `layout` and `rectangleCount` are as in `fusedSpans_of_recordRects`. `hT`
 bounds the rectangle count and the capacity. An admitted trace has $\log T \le 31$.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:283`
-(`RecordWindows::fused_window`) -/
+`binary-jolt-verifier/src/stages/reduce/cycles/family.rs::RecordWindows::fused_window` -/
 theorem recordWindow_of_recordRects {rects : List Full.Rect} {segment : ℕ}
     (layout : R.pointer.spans = recordRects rects R.capacity R.indicatorCount)
     (rectangleCount : rects.length = (recordPieces R.indicatorCount R.capacity).length)
@@ -304,7 +302,7 @@ theorem recordWindow_of_recordRects {rects : List Full.Rect} {segment : ℕ}
 
 Why the premises: they are those of `FusedAcceptsWhenAdmitted`, with `hT` the trace bound that
 admission gives.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:295` (`fused_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims` -/
 theorem segmentReadAccepts_of_recordRects {rects : List Full.Rect}
     (layout : R.pointer.spans = recordRects rects R.capacity R.indicatorCount)
     (rectangleCount : rects.length = (recordPieces R.indicatorCount R.capacity).length)
@@ -339,12 +337,11 @@ Why each premise:
 The verifier's key construction establishes `layout`, `rectangleCount`, `rectangleSize` and
 `rectangleFits`. It places each class's pointer through `BigintPointer::placed_spans`, which
 calls `RecordRects::new` and rejects the key when any of the three checks fails.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:281` (`fused_claims`),
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:167` (`RecordRects::new`),
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:172` (`RecordRects::new`),
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:173` (`RecordRects::new`),
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:79` (`BigintPointer::placed_spans`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:839` (`ClassShape::placed`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims`,
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new`,
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new`,
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::placed_spans`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::ClassShape::placed` -/
 def FusedAcceptsWhenAdmitted : Prop :=
   ∀ (O : OracleBundle) (R : RecordReduction O) (rects : List Full.Rect),
     (layout : R.pointer.spans = recordRects rects R.capacity R.indicatorCount) →
@@ -360,7 +357,7 @@ def FusedAcceptsWhenAdmitted : Prop :=
 
 How to read it: `RecordPieces::new` accepts by `piecesAccept_of_recordRects`. Each segment's
 read passes by `segmentReadAccepts_of_recordRects`. An admitted trace has $\log T \le 31$.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:281` (`fused_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims` -/
 theorem fusedAcceptsWhenAdmitted : FusedAcceptsWhenAdmitted := by
   intro _ R _ layout rectangleCount rectangleSize _ admitted fused
   have hT : R.logT ≤ 32 := admitted.trans (by norm_num [Full.logTMax])

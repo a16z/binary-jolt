@@ -291,7 +291,7 @@ end Keccak
 /-- The Xkeccak instruction set satisfies the laws of an instruction set. Decoding is unique,
 lowering accepts exactly the enabled instructions and sets no `Exit`, and one machine step is one
 retiring Sail step through the clause `Keccak.sailExecute`, with agreeing states.
-`crates/binary-jolt-arith/src/bytecode/ports.rs:132`, `MemoryCall::lower_port_call` -/
+`crates/binary-jolt-arith/src/bytecode/ports.rs::MemoryCall::lower_port_call` -/
 theorem keccakSet_lawful : keccakSet.Lawful where
   unique first second := Option.some.inj (first.symm.trans second)
   lower_isSome cfg _ pc c := by

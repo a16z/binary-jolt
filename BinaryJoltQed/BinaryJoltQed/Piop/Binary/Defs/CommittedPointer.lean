@@ -55,9 +55,8 @@ span. With one span the capacity is $2^n$, so $S = 0$ and the correction would v
 So `stored` returns the indicator of value zero at ranks $B$ to $2^n - 1$. The logical read over
 all $2^n$ ranks is then the committed read plus $S \cdot W$
 (`CommittedPointer.logicalRead_eq_committedRead_add`).
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:82` (`BinaryRecordShape::read_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:119`
-(`RecordPieces::suffix_mass`)
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims`,
+`pieces.rs::RecordPieces::suffix_mass`
 -/
 
 noncomputable section
@@ -71,8 +70,7 @@ open Interactive Verifier.Transcript
 How to read it: `layout` gives the digit widths. `family`, `aux` and `rects` are the family's
 retained placement: its capacity, the auxiliary group width and the committed rectangles.
 `cell data c` is the committed bit at cell `c`, a column and a row of the Boolean table.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:470`
-(`BinaryRecordShape::encode_record_into`) -/
+`binary/descriptor.rs::BinaryRecordShape::encode_record_into` -/
 structure CommittedPointer (O : OracleBundle) (logT : ℕ) where
   /-- The digit layout. -/
   layout : DigitLayout logT
@@ -94,15 +92,14 @@ $\sum_{v < u} 2^{w_v} + e$ of the auxiliary group.
 
 How to read it: the digits sit side by side from column zero, $2^w$ columns for a digit of width
 $w$. Column zero of each digit holds value zero.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:169`
-(`PointerLayout::without_flags`) -/
+`binary/descriptor.rs::PointerLayout::without_flags` -/
 def column (digit : Fin pointer.layout.digitCount)
     (entry : Fin (2 ^ pointer.layout.width digit)) : ℕ :=
   (∑ earlier ∈ Finset.Iio digit, 2 ^ pointer.layout.width earlier) + entry.val
 
 /-- **A rank of the public suffix**: past the capacity $B$ but inside the logical cube of
 $2^{\lceil \log_2 B \rceil}$ ranks. Such a rank has no committed cell.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:85` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 def InSuffix (record : ℕ) : Prop :=
   pointer.family.capacity ≤ record ∧ record < Full.domainHeight pointer.family.capacity
 
@@ -114,8 +111,7 @@ A rank or column outside the family's rectangles reads zero.
 
 How to read it: `Full.Epoch1.BinaryFamily.cell` with group `1`, the auxiliary group, locates the
 cell of a column at a family rank.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:470`
-(`BinaryRecordShape::encode_record_into`) -/
+`binary/descriptor.rs::BinaryRecordShape::encode_record_into` -/
 def cellBit (data : O.Data) (column record : ℕ) : F128 :=
   match pointer.family.cell pointer.aux pointer.rects 1 column record with
   | none => 0
@@ -126,7 +122,7 @@ public suffix stores the indicator of value zero: one at value zero, zero elsewh
 
 How to read it: the suffix branch is the record that Rust's public correction stands for. It
 names cycle zero. Every other rank reads its committed cell through `cellBit`.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:91` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 def stored (data : O.Data) (record : ℕ) (digit : Fin pointer.layout.digitCount)
     (entry : Fin (2 ^ pointer.layout.width digit)) : F128 :=
   if pointer.InSuffix record then (if entry.val = 0 then 1 else 0)
@@ -145,7 +141,7 @@ auxiliary column $c$ and $s_{i, u, v}$ is the stored indicator of value $v$ of d
 
 How to read it: `weight c` is the weight of column `c`. Rust's `BinaryRead` holds the same
 weights, indexed by column.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:31` (`BinaryRead::evaluate`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRead::evaluate` -/
 def recordRead (data : O.Data) (weight : ℕ → F128) (record : ℕ) : F128 :=
   ∑ digit, ∑ entry, weight (pointer.column digit entry) * pointer.stored data record digit entry
 
@@ -166,7 +162,7 @@ def logicalRead {n : ℕ} (data : O.Data) (weight : ℕ → F128) (point : Fin n
 
 /-- **The committed read** at the record point: $\sum_{i < B} \mathrm{eq}(\rho, i) \, C(i)$,
 with $C$ the read of the committed cells and $B$ the capacity. Only committed cells enter it.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:98` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 def committedRead {n : ℕ} (data : O.Data) (weight : ℕ → F128) (point : Fin n → F128) : F128 :=
   ∑ record ∈ Finset.range pointer.family.capacity,
     Integer.cubeWeight point record * pointer.committedRecordRead data weight record
@@ -174,15 +170,14 @@ def committedRead {n : ℕ} (data : O.Data) (weight : ℕ → F128) (point : Fin
 /-- **The suffix mass** $S = \sum_{B \le i < 2^n} \mathrm{eq}(\rho, i)$: the weight of the
 ranks past the capacity. Rust computes it as one plus the span masses
 (`CommittedPointer.suffixMass_eq_one_add`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:119`
-(`RecordPieces::suffix_mass`) -/
+`pieces.rs::RecordPieces::suffix_mass` -/
 def suffixMass {n : ℕ} (point : Fin n → F128) : F128 :=
   ∑ record ∈ Finset.Ico pointer.family.capacity (Full.domainHeight pointer.family.capacity),
     Integer.cubeWeight point record
 
 /-- **The dead weight** $W = \sum_u w_{c(u, 0)}$: the weights of the columns of value zero.
 These are the columns that the encoding of cycle zero sets.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:92` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 def deadWeight (weight : ℕ → F128) : F128 :=
   ∑ digit, weight (pointer.column digit ⟨0, Nat.two_pow_pos _⟩)
 

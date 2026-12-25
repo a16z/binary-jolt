@@ -12,14 +12,16 @@ at no error beyond the one the rounds that draw the point already carry.
 
 ## Where Rust draws the point
 
-Rust passes `(r_bit, r_3, value.r_5())` to the record reduction (`memory/stream.rs:137`). Only
+Rust passes `(r_bit, r_3, value.r_5())` to the record reduction
+(`memory/stream.rs::verify`, `:150`). Only
 $r_{\mathrm{bit}}$ and $r_5$ enter the compared values.
 
 * $r_{\mathrm{bit}}$ is six coordinates of the short slot point `slots.x`
-  (`memory/stream.rs:30`). That point is the `router.slots` sumcheck point, permuted into slot
-  order (`short_point`). So each coordinate is the challenge of one round of that sumcheck, of
-  degree 2.
-* $r_5$ is the round point of the `memory.value` sumcheck (`value/val_evaluation.rs:164`), one
+  (`memory/stream.rs::verify`, `:35-39`). That point is the `router.slots` sumcheck point,
+  permuted into slot order (`short_point`). So each coordinate is the challenge of one round of
+  that sumcheck, of degree 2.
+* $r_5$ is the round point of the `memory.value` sumcheck
+  (`value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points`, `:164`), one
   coordinate per round, drawn after the slot rounds.
 
 ## The argument
@@ -160,9 +162,8 @@ Why each premise is there:
 
 In Rust each coordinate is the challenge of one round of the `router.slots` or `memory.value`
 sumcheck.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:28` (`verify`),
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:164`
-(`derive_opening_points`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points` -/
 theorem coordinate_checked {n : ℕ} {E : (Fin n → F128) → F128} {i : Fin n} (hE : AffineIn i E)
     {S : Finset (Fin n)} (hi : i ∉ S) (a : Fin n → F128)
     {k : F128 → Choreo .oracle (.base O) M Unit Unit A tail} {d : O.Data}
@@ -179,7 +180,7 @@ is priced at least $d/|F|$, which is at least $1/|F|$.
 
 How to read it: with this, `coordinate_checked` runs at the round's error, and
 `Router.Slots.Checked.and` joins it to the round's own certificate with no added error.
-`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs:46` (`Output::new`) -/
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::Output::new` -/
 theorem coordinatePrice_of_degree {degree : ℕ} {e : ℝ≥0∞} (hdegree : 1 ≤ degree)
     (price : (degree : ℝ≥0∞) / (Fintype.card F128 : ℝ≥0∞) ≤ e) :
     1 / (Fintype.card F128 : ℝ≥0∞) ≤ e :=
@@ -247,7 +248,7 @@ the run from the claim at $(p, r)$ is one from the slice that fixes every coordi
 $(p, r)$.
 
 Why the premise is there: `hEncodes` is as in `highCertifiedOnCube_of_vanishes`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:135` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem highCertified_finish_checked {s : Choreo .oracle (.base O) M Unit Unit A tail}
     {d : O.Data} {post : A → M.Data → Prop} {err : Errors tail} {data : V.Data}
     {cycle : ℕ → ℕ} (hEncodes : digits.Encodes data view.logRecords cycle)

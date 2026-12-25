@@ -46,7 +46,7 @@ variable {laneBits recordBits flavours ports : ℕ} (layouts : PortedLayouts por
 zero linear part, and the reads of one group share theirs. No premise remains: the head tests
 are Rust's (`headClassesRight`), and every listed carry has a digit addend.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 theorem aliasesShareLinearParts_tested (reads : FamilyReadPlan ports)
     {places : List CyclePlace} {forms : ℕ} {flags : List ℕ} {cycleChunks : ℕ} :
     AliasesShareLinearParts (layouts.supportEmpty layouts.headConstant)
@@ -94,7 +94,7 @@ Why each premise is there:
 * `unstraddled`: a Keccak partition reads its byte addresses, so it is not a straddle family.
 * `flags`: a flag selector of the link names a flag that the endpoint sends.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:90` (in `LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 theorem LinkedKeccak.onTestedPlan_readerLaws
     (laws : (keccakDescriptor sponge called capacity records bitPoint endpoints
       keccakTestedGeometry).DegreeLaws)
@@ -147,7 +147,7 @@ No alias or flag premise remains.
 
 Why `unstraddled` is there: a Keccak partition is not a straddle family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:178` (in `link_shape`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::link_shape` -/
 theorem LinkedKeccak.onTestedRouter_readerLaws
     (laws : (keccakDescriptor sponge called capacity records bitPoint endpoints
       keccakTestedGeometry).DegreeLaws)
@@ -196,7 +196,7 @@ Why each premise is there:
 * `hlinked`: the batch has a class link, so the class reads the link cycle.
 * `flags`: a flag selector of the link names a sent flag.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:97` (in `LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 theorem LinkedBigint.onTestedPlan_readerLaws
     (laws : (bigintDescriptor flavour capacity live records bitPoint endpoints
       bigintTestedGeometry).DegreeLaws)
@@ -253,7 +253,7 @@ Rust's tests.** No alias or flag premise remains.
 
 Why each premise is there: as in `onTestedPlan_readerLaws`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:97` (in `LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 theorem LinkedBigint.onTestedRouter_readerLaws (registers : ℕ) (weight : S → F128)
     (laws : (bigintDescriptor flavour capacity live records bitPoint endpoints
       bigintTestedGeometry).DegreeLaws)
@@ -297,8 +297,7 @@ local notation "testedPlan" => PortedPlan.ofReadPlan reads layouts words routes
 Why `linkable` is there: the plan reads the link cycle only when the batch has a class link,
 the selector is a live tile and the family is not a straddle family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:548`
-(`endpoint_values_for_verifier`) -/
+`ports/endpoint.rs::endpoint_values_for_verifier` -/
 theorem classLinkReads_opensLinkCycle_tested
     (linkable : ((testedPlan).linked && (testedPlan).tiled &&
       !(testedPlan).shape.straddle) = true)

@@ -13,7 +13,7 @@ For the weighted mass, Rust first makes a pass from the low bit up. It caches th
 products, then runs the recurrence and reads the cache. Lean has no cache. `lowPrefix` states the
 cached value at each bit as a product. This file states the two recurrences as Rust runs them.
 `Bigint/Proofs/Masses.lean` proves that each computes its sum.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs:107-125` (`weighted_prefix_mass`)
+`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs::weighted_prefix_mass`
 
 Rust items and their Lean names:
 
@@ -38,7 +38,7 @@ How to read it: the state is the pair (mass, scale). The scale is the weight of 
 the live count read so far. If the live count's bit is set, the records with a zero bit there
 lie below it. Their weight $\mathrm{scale} \cdot (1 - x)$ joins the mass. The scale then takes
 the factor of the live count's bit.
-`crates/binary-jolt-verifier/src/bitz/bridge/weight_recipe.rs:4` (`prefix_step`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weight_recipe.rs::prefix_step` -/
 def prefixMassStep (bitSet : Bool) (coordinate : F128) (state : F128 × F128) : F128 × F128 :=
   if bitSet then (state.1 + state.2 * (1 - coordinate), state.2 * coordinate)
   else (state.1, state.2 * (1 - coordinate))
@@ -50,7 +50,7 @@ scale one. It runs over the coordinates from the high one down, with the live co
 
 What it leaves out: Rust rejects a live count above $2^m$ and a point too wide for a machine
 word. The loop here takes any input. `prefixMassLoop_eq` assumes the live count fits.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:943` (`prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::prefix_mass` -/
 def prefixMassLoop {count : ℕ} (point : Fin count → F128) (live : ℕ) : F128 :=
   if live = 2 ^ count then 1
   else ((List.finRange count).reverse.foldl
@@ -60,7 +60,7 @@ def prefixMassLoop {count : ℕ} (point : Fin count → F128) (live : ℕ) : F12
 /-- **The low prefix** at bit $b$: $\prod_{j < b} (1 + \tau_j + \rho_j)$. In characteristic two
 each factor is $\sum_{x \in \{0,1\}} \mathrm{eq}(\tau_j, x)\, \mathrm{eq}(\rho_j, x)$. It is the
 value that Rust's first pass caches at bit $b$.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs:111` (`weighted_prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs::weighted_prefix_mass` -/
 def lowPrefix {count : ℕ} (tau rho : Fin count → F128) (bit : Fin count) : F128 :=
   ∏ j : Fin count, if j < bit then 1 + tau j + rho j else 1
 
@@ -70,7 +70,7 @@ How to read it: the state is the pair (mass, suffix). The suffix is the weight o
 count's high bits read so far. If the live count's bit is set, the records with a zero bit there
 lie below it. Their weight is the low prefix times the zero digit $(1 + t)(1 + r)$ times the
 suffix. The suffix then takes the factor of the live count's bit.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs:118` (`weighted_prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs::weighted_prefix_mass` -/
 def weightedMassStep (bitSet : Bool) (t r low : F128) (state : F128 × F128) : F128 × F128 :=
   if bitSet then (state.1 + low * ((1 + t) * (1 + r)) * state.2, state.2 * (t * r))
   else (state.1, state.2 * ((1 + t) * (1 + r)))
@@ -84,7 +84,7 @@ runs over the coordinates from the high one down, with the live count's bits.
 
 What it leaves out: Rust rejects a live count above $2^m$ and a point too wide for a machine
 word. The loop here takes any input. `weightedPrefixMassLoop_eq` assumes the live count fits.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs:90` (`weighted_prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs::weighted_prefix_mass` -/
 def weightedPrefixMassLoop {count : ℕ} (tau rho : Fin count → F128) (live : ℕ) : F128 :=
   if live = 0 then 0
   else if live = 2 ^ count then ∏ j, (1 + tau j + rho j)

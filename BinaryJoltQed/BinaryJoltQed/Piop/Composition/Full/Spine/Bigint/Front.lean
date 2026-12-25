@@ -6,9 +6,10 @@ import BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 # The Xbigint front on the host's bundle
 
 Under Xbigint the verifier runs the BitZ front before `spartan.outer`, where the shape has an
-Xbigint arithmetic plan (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126`
-to `:139`). The front is `verify_arithmetic_stream`
-(`crates/binary-jolt-verifier/src/bitz/front.rs:372`), in two parts:
+Xbigint arithmetic plan
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:135` to `:148`). The
+front is `verify_arithmetic_stream` (`crates/binary-jolt-verifier/src/bitz/front.rs:372`), in two
+parts:
 
 1. **The head**: the prime phase (`prime::verify_stream`, `front.rs:383`) and the integer
    argument over $\mathbb{F}_q$ (`integer_query_stream`, `front.rs:386`). It reads the committed
@@ -17,7 +18,7 @@ to `:139`). The front is `verify_arithmetic_stream`
    (`bundleContext`), so the head's proved soundness
    (`Integer.frontContext_bitzFront_round_by_round_sound`) is its certificate there.
 2. **The tail**: the auxiliary commitment (`front.rs:389`), the terminal partials and the
-   exponent forest (`front.rs:396`, `verify_exponent`), in shared ticks with the Keccak GKR when
+   exponent forest (`front.rs::verify_exponent`), in shared ticks with the Keccak GKR when
    both run (`chains`). The tail stays an exchange given by the caller: the auxiliary commitment
    adds an oracle that the host's bundle does not hold, so the library's whole front
    (`Integer.fullBitzFront`) changes the bundle, and the shared ticks interleave Keccak layers.
@@ -70,7 +71,7 @@ abbrev bundleContext (O : OracleBundle) (system : IntegerSystem) (bits : O.Data 
 context `bundleContext`), and returns the bit query: the prime, the points and the claims of the
 integer argument. The tail `tail` then runs at that query. The head's prover messages are the
 honest ones of the script, so the route reaches only the tail.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def bitzFrontExchange (O : OracleBundle) {R Out : Type} (system : IntegerSystem)
     (bits : O.Data → system.Bits) (source : PrimeSource) (tailSpec : OracleProtocolSpec)
     [u : Choreo.HasUniformChallenges tailSpec]
@@ -105,7 +106,7 @@ theorem bitzFrontHead_checked (O : OracleBundle) (system : IntegerSystem)
 /-- **The front is certified, given its tail's certificate.** The head carries the integer
 equations to a true bit query (`bitzFrontHead_checked`); `tailChecked` says that the tail
 carries a true bit query at its input to `post`. The error is the head's, then the tail's.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem bitzFrontExchange_checked (O : OracleBundle) {R Out : Type} (system : IntegerSystem)
     (bits : O.Data → system.Bits) (source : PrimeSource) (tailSpec : OracleProtocolSpec)
     [Choreo.HasUniformChallenges tailSpec]

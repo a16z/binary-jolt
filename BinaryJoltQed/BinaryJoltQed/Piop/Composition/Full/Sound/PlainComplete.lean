@@ -53,7 +53,7 @@ message and runs `plainRemaining` decides as the same verifier at the public def
 decides as the epoch-1 verifier at its route on the transcript with the message projected onto
 the sheets (`Transport.decisionOn_firstMessage`), and the epoch-1 verifier ignores the route
 (`PublicVerifier.decisionOn_run_eq_defaultRun`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem withMessage_agrees (r : PlainRoute) :
     OracleVerifier.Agrees (Choreo.oracleVerifier (withMessage (plainRemaining f cursor r.1 r.2)))
       (Choreo.oracleVerifier
@@ -121,7 +121,7 @@ is complete up to `ε` on the inputs that satisfy `P`,
 under its uniform draws. Then the reduction whose prover sends the honest message of those sheets
 and runs `plainRemaining` at that route, against the verifier at the public defaults, is complete
 up to `ε` on the full inputs whose sheets satisfy `P` at `f x`, under any uniform draws.
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 theorem withMessage_complete (route : FullInput s → Spec.Full.Epoch1.Witness s → PlainRoute)
     (sheets : FullInput s → Spec.Full.Epoch1.Witness s → TraceSheets s)
     (hroute : ∀ x w, route x w = PlainRoute.honest (f x.1) (sheets x w))
@@ -178,7 +178,7 @@ the inputs that satisfy `P`, under its uniform draws. Then the plain parts' redu
 up to `ε` on the full inputs whose honest sheets satisfy `P` at `f x`, under any uniform draws.
 The parts' wire is the epoch-1 wire after the sheet message (`plainParts_wire`), and the parts'
 verifier after the witness message is `plainRemaining` (`plainParts_remainingAt`).
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 theorem plainParts_complete
     (toEpoch1 : ∀ s : Shape, Option (PublicStatement s → Spec.Epoch1.Instance s.core))
     (plain : PlainShape s) (hs : toEpoch1 s = some f)

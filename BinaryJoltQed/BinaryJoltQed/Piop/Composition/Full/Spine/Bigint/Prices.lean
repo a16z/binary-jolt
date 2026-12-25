@@ -53,7 +53,8 @@ theorem xbigint_hostedAt (p : ExchangePosition) : Addon.xbigint.hostedAt p = fal
   cases p <;> rfl
 
 /-- **The Xbigint exchange after `router.cycles` runs where Xbigint is on and its family has
-records.** `crates/binary-jolt-verifier/src/verifier/lanes.rs:461` -/
+records.** `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:452`
+-/
 theorem xbigint_runsAt_afterCycles (s : Shape) :
     Addon.xbigint.runsAt s.derivedFacts s .afterCycles =
       (Addon.xbigint.enabled s.configuration && familyOccupied s .bigint) := by
@@ -63,7 +64,8 @@ theorem xbigint_runsAt_afterCycles (s : Shape) :
   cases familyOccupied s .bigint <;> rfl
 
 /-- **The Xbigint exchange before `spartan.outer` runs where its family has records**, whether
-or not the front runs. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:136` -/
+or not the front runs. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`:162` -/
 theorem xbigint_runsAt_beforeOuter {s : Shape} (on : Addon.xbigint.enabled s.configuration = true)
     (occupied : familyOccupied s .bigint = true) :
     Addon.xbigint.runsAt s.derivedFacts s .beforeOuter = true := by
@@ -80,7 +82,7 @@ variable {H : Host} (C : BigintParts H.toHostObjects) (replay : C.Replay)
 commitment and the forest, in shared ticks with the Keccak GKR where both run
 (`FrontTail.exactlyPricedBy`).
 `crates/binary-jolt-verifier/src/bitz/front.rs:389` (the auxiliary commitment),
-`crates/binary-jolt-verifier/src/bitz/front.rs:397` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 theorem tailPriced {s : Shape} (runs : frontRuns s = true) :
     ExactlyPricedBy (C.tailEvents s) (C.tailSpec s) :=
   (C.tailParts s).exactlyPricedBy (C.forest s runs)
@@ -88,7 +90,7 @@ theorem tailPriced {s : Shape} (runs : frontRuns s = true) :
 /-- **The front's rows price the gated front.** Where the shape has an Xbigint front, the
 ledger's prime rows price the prime phase and its integer-argument rows the integer argument, at
 the dimensions of `agrees`, and the tail's rows the tail. Elsewhere both are empty.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem frontEvents_exactlyPricedBy (s : Shape) :
     ExactlyPricedBy (C.frontEvents s) (gateSpec (frontRuns s) (C.frontSpec s)) := by
   cases runs : frontRuns s
@@ -102,7 +104,7 @@ theorem frontEvents_exactlyPricedBy (s : Shape) :
 /-- **Where Xbigint is on, the slots' front rows are the ledger's front rows**
 (`FullShape.frontEvents`): the prime phase, the integer argument, the auxiliary commitment and
 the forest of the ledger's front where the shape has one, and no row elsewhere.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126` (`read_body`, the Xbigint
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the Xbigint
 front) -/
 theorem frontEvents_ledger {s : Shape} (on : s.configuration.xbigint = true) :
     C.frontEvents s = (C.ledger s).frontEvents := by
@@ -119,7 +121,7 @@ theorem frontEvents_ledger {s : Shape} (on : s.configuration.xbigint = true) :
     simp only [frontEvents, runs, ↓reduceIte, tailEvents, FrontTail.events, List.append_assoc]
 
 /-- **Where the shape has an Xbigint front, the Xbigint exchange before `spartan.outer`
-runs.** `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126` -/
+runs.** `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:135-147` -/
 theorem xbigint_runsAt_beforeOuter_of_front {s : Shape}
     (on : Addon.xbigint.enabled s.configuration = true) (runs : frontRuns s = true) :
     Addon.xbigint.runsAt s.derivedFacts s .beforeOuter = true := by
@@ -155,7 +157,7 @@ theorem slots_spec_of_on {s : Shape} (on : Addon.xbigint.enabled s.configuration
 gated registration (`bigintRegistration_exactlyPricedBy`); after `router.cycles` the record rows
 price the gated record phase (`bigintRecords_exactlyPricedBy`). Where an exchange does not run,
 the family has no records and the shape has no front, so the gated rows are empty.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 theorem pricesOn {s : Shape} (on : Addon.xbigint.enabled s.configuration = true) :
     AddonPricesMatch H .xbigint (C.slots replay).contents s := by
   intro p

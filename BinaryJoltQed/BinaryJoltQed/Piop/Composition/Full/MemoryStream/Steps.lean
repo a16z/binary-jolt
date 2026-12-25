@@ -45,7 +45,7 @@ open BinaryJoltQed.Piop.Memory.Advice (afterEvaluation sumcheck_data)
 
 /-- **The advice batch keeps its oracle data.** On every input, data and transcript, the batch
 returns the committed data it started from.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem adviceBatch_eval_data (config : AdviceConfig) {R : Type} (x : InputStatement config R)
     (d : config.Oracle.Data) (tr : OracleTranscript (adviceProtocolSpec config.region.logWords)) :
     ((Memory.Advice.«protocol» config R x).eval d tr).2.2 = d := by
@@ -61,20 +61,20 @@ variable {s : StreamConfig} {R : Type}
 
 /-- **A forged image claim in a stream record.** The image batch ran. Its partials are the
 committed table's, yet its claim is not the table's image sum at its point.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def ImageForged (record : StreamRecord s R) (data : s.value.Oracle.Data) : Prop :=
   ∃ out, record.image = some out ∧ (out, data) ∈ imageForgedOutput s.imageView
 
 /-- **A wrong initial advice evaluation in a stream record.** The advice batch ran, and its output
 is a wrong initial advice evaluation for the advice RAM `advice` (`InitialAdviceWrong`).
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218` (`finish`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def AdviceWrong (advice : ℕ → BitVec 64) (record : StreamRecord s R)
     (data : s.value.Oracle.Data) : Prop :=
   ∃ out, record.advice = some out ∧ InitialAdviceWrong s.checked advice out data
 
 /-- **The image step forges a claim only after a bad challenge.** The errors are `imageErrors`.
 Without the image batch, the record has no image output, so there is nothing to forge.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem imageStep_checked (view : UpstreamView s.value R) (hasImage : Bool) (record : R)
     (d : s.value.Oracle.Data) :
     Router.Slots.Checked (imageStep view hasImage record) d False ImageForged
@@ -93,7 +93,7 @@ theorem imageStep_checked (view : UpstreamView s.value R) (hasImage : Bool) (rec
 /-- **The advice step reaches a wrong initial advice evaluation only after a bad challenge.** The
 errors are `adviceErrors`. The record must come without an advice output (`fresh`), as the image
 step leaves it. Then without the advice batch there is nothing to get wrong.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem adviceStep_checked (view : UpstreamView s.value R) (hasAdvice : Bool)
     (advice : ℕ → BitVec 64) (record : StreamRecord s R) (fresh : record.advice = none)
     (d : s.value.Oracle.Data) :
@@ -112,7 +112,7 @@ theorem adviceStep_checked (view : UpstreamView s.value R) (hasAdvice : Bool)
 
 /-- **What the image step returns.** It keeps the oracle data and the read record, and gives no
 advice output. It gives an image output exactly when the image batch is on, at the read point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem imageStep_eval_facts (view : UpstreamView s.value R) (hasImage : Bool) (record : R)
     (d : s.value.Oracle.Data) (tr : OracleTranscript (imageSpec s hasImage)) :
     let out := (imageStep view hasImage record).eval d tr
@@ -136,7 +136,7 @@ theorem imageStep_eval_facts (view : UpstreamView s.value R) (hasImage : Bool) (
 /-- **What the advice step returns.** On a record without an advice output, it keeps the oracle
 data, the read record and the image output. It gives an advice output exactly when the advice
 batch is on, whose input is the read point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem adviceStep_eval_facts (view : UpstreamView s.value R) (hasAdvice : Bool)
     (record : StreamRecord s R) (fresh : record.advice = none) (d : s.value.Oracle.Data)
     (tr : OracleTranscript (adviceSpec s hasAdvice)) :

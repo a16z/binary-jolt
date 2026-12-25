@@ -48,7 +48,7 @@ structure Layer.KeepsData (u : Layer O X) : Prop where
 /-- **A layer on a larger bundle.** Each step of `u` runs through `widenStep route`, which
 answers its oracle queries through `route`. The summand and the report read the mapped data
 `route.f d`. The messages, challenges, rounds, degrees, terms and errors are those of `u`.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks` -/
 def Layer.widen (u : Layer O X) (route : OracleMap J O) : Layer J X where
   aloneSpec := u.aloneSpec
   aloneUniform := u.aloneUniform
@@ -104,7 +104,7 @@ theorem Layer.Sound.widen {u : Layer O X} (route : OracleMap J O) (keeps : u.Kee
 /-- **A stream on a larger bundle.** Its layers are the layers of `a` moved along `route`, and its
 language before layer `i` is the language of `a` pulled back along `route`. The premise `keeps`
 says that every step of every layer returns its input data.
-`crates/binary-jolt-verifier/src/chains.rs:23` (`Chains`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains` -/
 def LayerStream.widen (a : LayerStream O X) (route : OracleMap J O)
     (keeps : ∀ u ∈ a.layers, u.KeepsData) : LayerStream J X where
   layers := a.layers.map fun u => u.widen route

@@ -11,19 +11,18 @@ construction, with no premise.
 ## What Rust does
 
 * A deferred family keeps its sent `values`; `claim_count` is their number
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:223`).
+  (`stages/reduce/ports/batch/deferred.rs::DeferredPortFamily::claim_count`).
 * `split_ordered` keeps the deferred families whole, and counts their values
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:186`).
+  (`family/claims.rs::FamilyClaims::split_ordered`).
 * Each value is the claimed sum of one field read. The terminal evaluates these reads at the
-  final point (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:947`,
-  `evaluate_deferred_ports`).
+  final point (`batch/deferred.rs::evaluate_deferred_ports`).
 
 ## How to read the model
 
 `DeferredFamily.weight index` is the cell weight of the read behind the value at `index`. It is
 an input: no statement here ties it to Rust's read geometry. It is not a claim: Rust counts the
 family's claims as its values
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:223`, `claim_count`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs::claim_count`).
 The model pairs the weight with the value so the cycle stage can index it.
 `RegisteredGroup` is one registered group with its deferred families kept whole.
 `RegisteredGroup.toFamilyGroup` gives the cycle stage's `FamilyGroup`, one claim per value.
@@ -58,12 +57,10 @@ last value are never used.
 
 `weight` is an input. No statement here ties it to the weight that Rust's segment and span pass
 applies from the family's geometry, segment widths and scales
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:496`,
-`DeferredPortFamily::evaluate_with_scratch`). That statement belongs with a model of the fused
-pass, beside `FamilyTerminal.lean`, and is not yet written.
+(`batch/deferred.rs::DeferredPortFamily::evaluate_with_scratch`). That statement belongs with a
+model of the fused pass, beside `FamilyTerminal.lean`, and is not yet written.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:39`
-(`DeferredPortFamily`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs::DeferredPortFamily` -/
 structure DeferredFamily (view : Cycles.SizedTable logT O) where
   /-- The sent values, in field order. -/
   values : List F128
@@ -82,7 +79,7 @@ def claims : List (Cycles.TensorClaim view) :=
 
 /-- **A family has one claim per sent value.** `claim_count` counts the values.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:223` (`claim_count`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs::claim_count` -/
 @[simp] theorem claims_length : family.claims.length = family.values.length := by
   simp [claims]
 
@@ -97,7 +94,7 @@ end DeferredFamily
 /-- **One registered group, with its deferred families kept whole**: its catalogue code, its
 tensor claims, and its deferred port families in registration order.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:31` (`FamilyClaims`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::FamilyClaims` -/
 structure RegisteredGroup (view : Cycles.SizedTable logT O) where
   /-- The family's catalogue code. -/
   code : ℕ
@@ -130,8 +127,7 @@ namespace KeccakRoutedGroups
 
 How to read it. `families` are the deferred Keccak port families that the port batch keeps.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:114` (in
-`extend_keccak`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak` -/
 def registered (routed : KeccakRoutedGroups view) (families : List (DeferredFamily view)) :
     RegisteredGroup view :=
   ⟨Full.FamilyKind.code .keccak, routed.toRouted.claims, families⟩

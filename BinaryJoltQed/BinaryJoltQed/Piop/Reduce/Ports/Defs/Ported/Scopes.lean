@@ -44,9 +44,9 @@ two agree when, as in Rust, all products of a head have the same scopes.
 * `PortedScopes.DegreesAgree`, `PortedScopes.memberDegrees`: a descriptor whose degrees follow
   the rule, and the degree lists that Rust charges.
 
-`crates/binary-jolt-verifier/src/stages/link/record.rs:488` (`RecordCheck::scoped_degrees`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:462` (`Builder::push_column`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713` (`Builder::finish`)
+`crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::scoped_degrees`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::push_column`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish`
 -/
 
 noncomputable section
@@ -61,7 +61,7 @@ open Interactive Verifier.Transcript
 How to read it. Rust stores a scope kind and a lane range. `Slot` has `calls` false. `Record`
 and `Call` have `calls` true; Rust gives `Call` the empty lane range.
 
-`crates/binary-jolt-verifier/src/stages/link/record.rs:48` (`ColumnScope`) -/
+`crates/binary-jolt-verifier/src/stages/link/record.rs::ColumnScope` -/
 structure ColumnScope where
   /-- The first lane bit the column depends on. -/
   lanesFrom : ℕ
@@ -87,7 +87,7 @@ def slot (lanes : ℕ) : ColumnScope := ⟨0, lanes, false⟩
 bits. A lane round counts when it lies in the lane range. A record round counts when the column
 depends on the record bits.
 
-`crates/binary-jolt-verifier/src/stages/link/record.rs:510` (in `scoped_degrees`) -/
+`crates/binary-jolt-verifier/src/stages/link/record.rs::scoped_degrees` -/
 def uses (scope : ColumnScope) (slots round : ℕ) : Bool :=
   if round < slots then decide (scope.lanesFrom ≤ round ∧ round < scope.lanesTo)
   else scope.calls
@@ -100,7 +100,7 @@ term whose column depends on the round, and at least one.
 How to read it. Each term is the list of its factors' scopes. Read `slots` as the number of lane
 bits of the window and `round` as the round's index in the window.
 
-`crates/binary-jolt-verifier/src/stages/link/record.rs:488` (`RecordCheck::scoped_degrees`) -/
+`crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::scoped_degrees` -/
 def scopedDegree (slots : ℕ) (terms : List (List ColumnScope)) (round : ℕ) : ℕ :=
   terms.foldr (fun term degree => max (term.countP fun scope => scope.uses slots round) degree) 1
 
@@ -122,7 +122,7 @@ first entry up to, not including, its second. An empty range means the factor de
 record bits only. The law `head_ignores` says each head factor ignores the lane bits outside its
 range. Rust declares this scope and its kernel checks the declaration against the full table.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:488` (`Builder::head_scope`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::head_scope` -/
 structure PortedScopes (descriptor : PortedDescriptor O S) where
   /-- The lane range of each factor of each product of the head $H_\pi$. -/
   headLanes : (π : Fin descriptor.ports) → (term : Fin (descriptor.headTerms π)) →
@@ -139,7 +139,7 @@ variable {descriptor : PortedDescriptor O S} (scopes : PortedScopes descriptor)
 /-- **The scope of a grid column**: a selector and a cycle digit depend on the record bits only, a
 word form on every bit, and a head factor on its lane range and the record bits.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:467` (in `Builder::push_column`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::push_column` -/
 def gridScope : descriptor.GridRead → ColumnScope
   | .selector _ => .call
   | .word _ _ => .record descriptor.laneBits
@@ -155,7 +155,7 @@ def headScopes (π : Fin descriptor.ports) (term : Fin (descriptor.headTerms π)
 /-- **The factors' scopes of one access term**: the pushed weight $\omega_{{\rm In},\pi}$, the
 mask when Rust keeps it, the selector, the cycle digits at $r_4$ and one head product.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:131` (`plan_access`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_access` -/
 def accessTerm (f : Fin descriptor.flavours) (π : Fin descriptor.ports)
     (term : Fin (descriptor.headTerms π)) : List ColumnScope :=
   [.record descriptor.laneBits] ++
@@ -164,7 +164,7 @@ def accessTerm (f : Fin descriptor.flavours) (π : Fin descriptor.ports)
 
 /-- **The terms of the access member**: one per head product of each used port of each flavour.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:131` (`plan_access`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_access` -/
 def accessTerms : List (List ColumnScope) :=
   (List.finRange descriptor.flavours).flatMap fun f =>
     (List.finRange descriptor.ports).flatMap fun π =>
@@ -175,7 +175,7 @@ def accessTerms : List (List ColumnScope) :=
 /-- **The factors' scopes of one write term**: the selector, the word form, the cycle digits at
 one endpoint and one head product. Both endpoints give the same scopes.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 def writeTerm (π : Fin descriptor.ports) (term : Fin (descriptor.headTerms π)) :
     List ColumnScope :=
   [.call, .record descriptor.laneBits] ++ List.replicate descriptor.cycleChunks .call ++
@@ -188,7 +188,7 @@ and the residual term $s_f W_{f,\pi}\, \omega_{{\rm Out},\pi}$.
 How to read it. Rust charges the residual term to the write member, though this library proves its
 summand separately (`incrementSummand`). Every ported family has the residual.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 def writeTerms : List (List ColumnScope) :=
   (List.finRange descriptor.flavours).flatMap fun f =>
     (List.finRange descriptor.ports).flatMap fun π =>
@@ -215,7 +215,7 @@ variable (descriptor : PortedDescriptor O S)
 /-- **The terms of the bounds member**: per carry product of each used port of each flavour, the
 equality factor, the selector and the carry factors. Every column depends on the record bits only.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:236` (`plan_bounds`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_bounds` -/
 def boundsTerms : List (List ColumnScope) :=
   (List.finRange descriptor.flavours).flatMap fun f =>
     (List.finRange descriptor.ports).flatMap fun π =>
@@ -227,7 +227,7 @@ def boundsTerms : List (List ColumnScope) :=
 /-- **The terms of the one-hot member**, per port: $E_g A_u \bar A_u$ for each certified digit,
 the constant term $E_g$, then $E_g G$ and $E_g G s_f$ when the base has a padding block.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:348` (`mirror_summand`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirror_summand` -/
 def oneHotTerms : List (List ColumnScope) :=
   (List.finRange descriptor.ports).flatMap fun π =>
     ((List.finRange (descriptor.baseChunks π)).filter (descriptor.baseMirrored π)).map
@@ -253,7 +253,7 @@ variable {descriptor : PortedDescriptor O S} (scopes : PortedScopes descriptor)
 
 /-- **The descriptor's degrees are the scoped ones**, as Rust computes them for its four members.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:745` (in `Builder::finish`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` -/
 structure DegreesAgree : Prop where
   /-- The access degrees. -/
   access : descriptor.accessDegrees = scopes.accessDegrees
@@ -267,7 +267,7 @@ structure DegreesAgree : Prop where
 /-- **The member degrees that Rust sends to the ledger**, in key order: access, write, bounds,
 one-hot, each listing its rounds.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:98` (`member_relations`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::member_relations` -/
 def memberDegrees : List (List ℕ) :=
   [List.ofFn scopes.accessDegrees, List.ofFn scopes.writeDegrees,
     List.ofFn descriptor.scopedBoundsDegrees, List.ofFn descriptor.scopedOneHotDegrees]

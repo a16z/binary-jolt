@@ -69,9 +69,9 @@ The member form has three steps around the batched rounds.
    term is the summand at `r`.
 3. `closing` reduces the claim that the report is honest to the claim on the next layer.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:258` (`verify_layer`),
-`crates/binary-jolt-keccak-gkr/src/verify.rs:344` (`verify_layer`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_layer`,
+`crates/binary-jolt-keccak-gkr/src/verify.rs::verify_layer` -/
 structure Layer (O : OracleBundle) (Stmt : Type) where
   /-- The messages and challenges of the lone form. -/
   aloneSpec : OracleProtocolSpec
@@ -132,7 +132,7 @@ point and the data.
 A report with the right term need not be honest. BitZ children $(1,0,0,0)$ and $(0,0,0,0)$
 have the same product. The child selector $(0,0)$ then gives different next claims. So the
 closing starts from honest reports, and it must catch a dishonest report itself.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:526` (`absorb_children`, `draw_child`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::absorb_children` (`draw_child`) -/
 def Layer.reportLanguage (u : Layer O X) : Set (u.Ending × O.Data) :=
   {z | z.1.2.2 = u.report z.1.1 z.1.2.1 z.2}
 
@@ -172,7 +172,7 @@ structure Layer.Sound (u : Layer O X) (input output : Set (X × O.Data)) : Prop 
 /-- **A stream of layer sum-checks**: its layers in protocol order and a language before every
 layer. `language i` holds before layer `i`, and `language layers.length` after the last layer.
 Every layer is sound between its two languages (`Layer.Sound`).
-`crates/binary-jolt-verifier/src/chains.rs:23` (`Chains`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains` -/
 structure LayerStream (O : OracleBundle) (Stmt : Type) where
   /-- The layers in protocol order. -/
   layers : List (Layer O Stmt)
@@ -211,7 +211,7 @@ def aloneErrorRev :
       (fun _ => u.aloneSpec) (aloneErrorRev us) fun _ => u.aloneError
 
 /-- **A stream run alone**: the lone form of every layer, in protocol order.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:212` (`verify_isolated_forest`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_isolated_forest` -/
 def LayerStream.alone (a : LayerStream O X) : Step O X X (aloneSpecRev a.layers.reverse) :=
   aloneRev a.layers.reverse
 

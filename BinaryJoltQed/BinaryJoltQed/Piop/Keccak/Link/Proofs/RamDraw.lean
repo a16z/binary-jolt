@@ -58,7 +58,7 @@ that every endpoint closes. The error at the draw is `1/q`.
 How to read it: if some endpoint does not close, the router's sum closes with probability at
 most `1/q` (`ramMergedGathers_batch`). The premise `price` names that error at the draw.
 `children` is the certificate of the rest, which must test the router's sum.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:151`, `KeccakChain::register_ram`;
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::register_ram`;
 `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`, `register_port_gathers_with` -/
 theorem ramGathers_checked (logT : ℕ) (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable) (low : Fin keccak.low → F128)

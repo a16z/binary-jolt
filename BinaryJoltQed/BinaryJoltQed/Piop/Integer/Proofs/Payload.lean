@@ -152,7 +152,7 @@ private theorem weight_split {R : Type} [CommRing R] {n lo hi : ℕ}
     rfl
 
 /-- Low-first interpolation over partial evaluations is the full multilinear extension. -/
-private theorem interpolate_partials {R : Type} [CommRing R] {n lo hi : ℕ}
+theorem interpolate_partials {R : Type} [CommRing R] {n lo hi : ℕ}
     (size : n = lo + hi) (point : Fin n → R) (table : ℕ → R) :
     multilinearAt (subPoint point 0 lo) (fun low =>
       multilinearAt (subPoint point lo hi) fun high => table (low.val + 2 ^ lo * high.val)) =
@@ -346,7 +346,7 @@ private theorem catalogue_block (stage : IntegerStage) (source : Fin stage.sourc
     obtain ⟨column, hc, ht⟩ := List.mem_flatten.mp ht
     have col := List.mem_of_mem_drop (List.mem_of_mem_take hc)
     exact ⟨(decoder_read _ _ col _ ht decoder).1, List.mem_map.mp
-      ((LayoutProof.class_opcodes stage.plan.admitted _).mp (List.mem_map_of_mem mem))⟩
+      ((LayoutProof.class_opcodes stage.plan.admitted.placed _).mp (List.mem_map_of_mem mem))⟩
   simp only [sourceOrder, List.mem_reverse, List.mem_dedup] at member
   split at member
   · obtain ⟨b, mem, reads⟩ := List.mem_flatMap.mp member

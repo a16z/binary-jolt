@@ -60,7 +60,7 @@ pointers replaced by the cycles that the stored digits decode to. The conclusion
 Why the premises: those shared with `checked_canonicalZbcSegment` are listed in its module.
 `hSplit`, `hPlaced` and `hRounds` are those of `done_iff_readClaimsHold`, and the module
 docstring says why each remains.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_storedZbcSegment (hKind : base.kind = .carryless)
     (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
     {preSpec afterSpec : OracleProtocolSpec}
@@ -133,7 +133,7 @@ pointers replaced by the cycles that the stored digits decode to. The conclusion
 Why the premises: those shared with `checked_canonicalGfSegment` are listed in its module.
 `hSplit`, `hPlaced` and `hRounds` are those of `done_iff_readClaimsHold`, and the module
 docstring says why each remains.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_storedGfSegment (hKind : base.kind = .gf128)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)
     {preSpec afterSpec : OracleProtocolSpec}

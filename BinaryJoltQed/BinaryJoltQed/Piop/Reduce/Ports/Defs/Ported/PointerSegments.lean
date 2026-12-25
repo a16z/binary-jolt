@@ -38,7 +38,7 @@ namespace BinaryJoltQed.Piop.Reduce.Ports.Ported
 /-- **A half-open range of committed columns** $[\mathit{start}, \mathit{stop})$, as Rust's
 `Range<usize>`. A range with `stop ≤ start` is empty.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:213` (`PointerSegment`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PointerSegment` -/
 structure ColumnRange where
   /-- The first column. -/
   start : ℕ
@@ -62,7 +62,7 @@ end ColumnRange
 /-- **One segment's block of a pointer's committed indicators.** `segment` is the committed
 segment's number and `columns` the block's columns in the pointer's committed coordinates.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:213` (`PointerSegment`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PointerSegment` -/
 structure PointerSegment where
   /-- The number of the committed segment. -/
   segment : ℕ
@@ -73,7 +73,7 @@ structure PointerSegment where
 /-- **A committed pointer in its descriptor's coordinates.** `chunks` gives each digit's
 committed columns, lowest digit first, and `blocks` the segment blocks over them.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:223` (`PointerSegments`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PointerSegments` -/
 structure PointerSegments where
   /-- The committed columns of each digit, lowest digit first. -/
   chunks : List ColumnRange
@@ -85,8 +85,8 @@ structure PointerSegments where
 zero is implicit. `chunkColumns` gives the column count of each digit, and `auxColumns` the
 padded column count.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:145` (`is_affine`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:197` (`aux_columns`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::is_affine`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::aux_columns` -/
 structure BaseLayout where
   /-- Whether digit value zero is implicit. -/
   affine : Bool
@@ -98,8 +98,7 @@ structure BaseLayout where
 /-- **The affine layout of digit widths.** A digit of width $w$ has $2^w - 1$ columns after the
 three flag columns. The column count is padded to a power of two.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:111`
-(`PointerLayout::affine_digits`) -/
+`binary/descriptor.rs::PointerLayout::affine_digits` -/
 def BaseLayout.ofAffineWidths (widths : List ℕ) : BaseLayout where
   affine := true
   chunkColumns := widths.map fun w => 2 ^ w - 1
@@ -107,8 +106,8 @@ def BaseLayout.ofAffineWidths (widths : List ℕ) : BaseLayout where
 
 /-- **The layout of base `π` of a ported family**: the affine layout of its digit widths.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:103` (`PackedPointer::new`),
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:403` (in the Xbigint family) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::PackedPointer::new`,
+`statement/bigint/ports.rs::port_family`, `:403` (in the Xbigint family) -/
 def PortedLayouts.baseLayout {ports : ℕ} (layouts : PortedLayouts ports) (π : Fin ports) :
     BaseLayout :=
   BaseLayout.ofAffineWidths (layouts.baseWidths π)
@@ -136,7 +135,7 @@ def blocksEnd : ℕ → List PointerSegment → Option ℕ
 are consecutive ranges of their widths, and the blocks are consecutive nonempty ranges over the
 same interval, inside the padded columns.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:344` (`packed_start`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::packed_start` -/
 def packedStart (layout : BaseLayout) (g : PointerSegments) : Option ℕ :=
   if layout.affine = false then none else
   match g.chunks with
@@ -175,7 +174,7 @@ disjoint, and the sorted blocks leave no gap or overlap on a digit.
 
 How to read it. Rust sorts with an unstable sort; Lean sorts with the stable `mergeSort`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:373` (`covers`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::covers` -/
 def covers (layout : BaseLayout) (g : PointerSegments) : Bool :=
   (packedStart layout g).isSome ||
     (g.chunks.map ColumnRange.width == layout.chunkColumns &&
@@ -194,7 +193,7 @@ def covers (layout : BaseLayout) (g : PointerSegments) : Bool :=
 indicator of a digit is a padding indicator, so the block need only meet a nonempty digit. On
 a stored base, only a digit's zero indicator, its first column, is.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:606` (`base_padding_blocks`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::base_padding_blocks` -/
 def padsBlock (affine : Bool) (g : PointerSegments) (b : PointerSegment) : Bool :=
   g.chunks.any fun c =>
     if affine then
@@ -204,15 +203,16 @@ def padsBlock (affine : Bool) (g : PointerSegments) (b : PointerSegment) : Bool 
 
 /-- **The padding blocks of a base**, in block order, as the family lists them.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:606` (`base_padding_blocks`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::base_padding_blocks` -/
 def paddingBlocks (affine : Bool) (g : PointerSegments) : List PointerSegment :=
   g.blocks.filter (padsBlock affine g)
 
 /-- **Whether a base has a padding block**, by the family's test. The member planner reads
 $G_\pi$ exactly when this holds.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:325` (in the base reads),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:606` (`base_padding_blocks`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_one_hot`, `:325`
+(in the base reads),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::base_padding_blocks` -/
 def padded (affine : Bool) (g : PointerSegments) : Bool :=
   g.blocks.any (padsBlock affine g)
 
@@ -222,7 +222,7 @@ end PointerSegments
 
 /-- **How the endpoint walks a base's blocks.**
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:733` (`Padding`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::Padding` -/
 inductive BaseKind where
   /-- The digits and blocks tile one interval. -/
   | packed
@@ -247,7 +247,7 @@ def columnOrdered : List PointerSegment → Bool
 /-- **The kind of a base.** Blocks out of segment order are sorted, and then read by segment. In
 segment order, a packed base is packed. Otherwise blocks in column order are selected.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:750` (`BlockRuns::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::BlockRuns::new` -/
 def kind (layout : BaseLayout) (g : PointerSegments) : BaseKind :=
   if segmentOrdered g.blocks = false then .bySegment
   else if (packedStart layout g).isSome then .packed
@@ -262,7 +262,7 @@ How to read it. Rust's scan skips blocks that end before the digit and stops at 
 that starts after it. With nonempty blocks in column order, which `covers` gives, every skipped
 block misses the digit. This existential form drops the skips.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:807` (in `BlockRuns::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::BlockRuns::new` -/
 def selectsBlock (layout : BaseLayout) (g : PointerSegments) (b : PointerSegment) : Bool :=
   (g.chunks.zip layout.chunkColumns).any fun p =>
     decide (max p.1.start b.columns.start < min p.1.stop b.columns.stop) &&
@@ -274,8 +274,8 @@ segment that the family test lists.
 
 How to read it. Rust walks the blocks sorted by segment; `any` does not depend on the order.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:444` (in `grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:664` (`padding_blocks`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::padding_blocks` -/
 def endpointPadded (layout : BaseLayout) (g : PointerSegments) : Bool :=
   match kind layout g with
   | .packed => !g.blocks.isEmpty

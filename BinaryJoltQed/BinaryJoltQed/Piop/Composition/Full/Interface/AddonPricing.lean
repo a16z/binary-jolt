@@ -114,16 +114,16 @@ field element. The verifier then draws one coefficient per column read, `reads` 
 Read it as a message of `F128`, then a challenge of a vector of `reads` field elements. Rust draws
 the coefficients one at a time, with nothing between them. `runDuplexFrom_drawScalars_bind` shows
 that this is one vector draw on the wire when `reads` fits one draw (`drawFits`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:475` (`RouterSession::read_cycles`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:108` (`RegisteredProduct::residual`),
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:155` (`ReadPlan::column_claim`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::residual`,
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` -/
 abbrev productReadsProtocolSpec (reads : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.message F128 fun _ =>
     OracleProtocolSpec.challenge (Fin reads → F128) OracleProtocolSpec.done
 
 /-- **The ledger rows of the product's exchange.** The absorb of the count, the advice check, then
 one plain draw of `reads` coefficients. These are the rows of one product in the cycle stage.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:474` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def productReadsEvents (product : Ledger.Epoch1.Product) (reads : ℕ) : List Ledger.Full.Event :=
   Ledger.Full.lift ([.absorb (.productCount product), .check (.productAdvice product)] ++
     Ledger.Epoch1.plainLinear (.productReads product) reads)
@@ -131,7 +131,7 @@ def productReadsEvents (product : Ledger.Epoch1.Product) (reads : ℕ) : List Le
 /-- **The product reads are exactly priced by their rows.** The count is a prover message, so it
 needs no row. The absorb and the advice check have no node. The plain draw prices the vector of
 read coefficients, or is left out with it when there is no read.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:474` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem productReads_exactlyPricedBy (product : Ledger.Epoch1.Product) (reads : ℕ) :
     ExactlyPricedBy (productReadsEvents product reads) (productReadsProtocolSpec reads) := by
   have draw := exactlyPricedBy_plainLinear (.productReads product) reads exactlyPricedBy_done
@@ -144,7 +144,7 @@ theorem productReads_exactlyPricedBy (product : Ledger.Epoch1.Product) (reads : 
 
 /-- **The class points of the Xbigint registration.** Each occupied class draws a point of its
 `logRecords` coordinates, in its own relation. These are the groups of the registration phase.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def bigintPointGroups (records : Ledger.Full.BigintRecords) : List ChallengeGroup :=
   records.classes.zipIdx.flatMap fun (bigint, relation) =>
     group (.point bigint.logRecords) relation
@@ -166,7 +166,7 @@ abbrev bigintRegistrationProtocolSpec (points gathers : ℕ) : OracleProtocolSpe
 /-- **The Xbigint registration is exactly priced by its rows.** The rows are the registration
 phase over the class points, then one plain draw of the gather coefficients. Each prices one
 vector challenge, or is left out with it when the vector is empty.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem bigintRegistration_exactlyPricedBy (records : Ledger.Full.BigintRecords) :
     ExactlyPricedBy records.registrationEvents
       (bigintRegistrationProtocolSpec (coordinates (bigintPointGroups records))
@@ -186,11 +186,11 @@ Read it as two vector challenges and no prover message; the second has one coord
 that coefficient as one scalar (`FieldTranscript::challenge`), which is the configured join's
 `Integer.Bridge.bigintSpec`; this spec draws a vector of one coordinate in its place, and the
 ledger's rows price both (`bigintRecords_exactlyPricedBy`, `bigintSpec_exactlyPricedBy`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RouterSession::read_cycles`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:534` (`increment_claim`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim`,
 `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:155`,
-`crates/binary-jolt-verifier/src/bitz/bridge/mod.rs:61` (`draw`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/mod.rs::draw` -/
 abbrev bigintRecordsProtocolSpec (coefficients : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin coefficients → F128)
     (OracleProtocolSpec.challenge (Fin 1 → F128) OracleProtocolSpec.done)
@@ -198,7 +198,7 @@ abbrev bigintRecordsProtocolSpec (coefficients : ℕ) : OracleProtocolSpec :=
 /-- **The Xbigint records are exactly priced by their rows.** The rows are the record phase,
 then the increment's plain draw of one coefficient. Each prices one vector challenge; the record
 phase is left out with its vector when that vector is empty.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem bigintRecords_exactlyPricedBy (records : Ledger.Full.BigintRecords) :
     ExactlyPricedBy records.recordEvents
       (bigintRecordsProtocolSpec (coordinates records.recordGroups)) := by

@@ -19,7 +19,7 @@ split openings. The bound is the same, since a merged tick costs at most what a 
 * `keccakMergedChain_pathError_le_tickSchedule`: the full configuration's chain, with the BitZ
   stream `Integer.taggedBitzStream` and the Keccak stream `fullKeccakSplitStream`.
 
-The tick is `Tick::verify` at `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341`.
+The tick is `Tick::verify` at `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify`.
 -/
 
 noncomputable section
@@ -42,8 +42,8 @@ those of `keccakPaired_pathError_le_tickSchedule`. The Keccak stream is the spli
 `widenedKeccakSplitStream`, on the bundle `J` of the BitZ stream `first`.
 
 Then along every execution the chain's errors sum to at most `eventsError (tickSchedule ..)`.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 theorem keccakMergedPaired_pathError_le_tickSchedule {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
     {shape : BinaryJoltQed.Piop.Keccak.Shape} (params : Params F128)
@@ -104,8 +104,8 @@ theorem keccakMergedPaired_pathError_le_tickSchedule {bits : ℕ}
 /-- **The Keccak chain with merged ticks against the ledger, for any BitZ stream with the needed
 costs.** The premises are those of `keccakChain_pathError_le_tickSchedule_of_costs`. The Keccak
 stream is the split stream `widenedKeccakSplitStream` at shape `gkrShape keccak`.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::work_shape` -/
 theorem keccakMergedChain_pathError_le_tickSchedule_of_costs {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
     (params : Params F128) [SampleableType params.productPoints] (hcorrect : params.rmfe.Correct)
@@ -134,8 +134,8 @@ theorem keccakMergedChain_pathError_le_tickSchedule_of_costs {bits : ℕ}
 schedule.** The chain runs the BitZ stream `Integer.taggedBitzStream s a p` beside
 `fullKeccakSplitStream s a keccak`, both on the joint oracles. The inputs are those of
 `keccakChain_pathError_le_tickSchedule`.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 theorem keccakMergedChain_pathError_le_tickSchedule (s : Integer.LeafSources)
     (a : Integer.ExponentSchedule s.system.logBits) {q : ℕ} (p : Fin s.system.logBits → ZMod q)
     (keccak : KeccakShape)

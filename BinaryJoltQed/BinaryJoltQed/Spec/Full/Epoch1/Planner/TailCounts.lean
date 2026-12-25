@@ -29,7 +29,7 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 /-- **Verifier operation counts.** They count elements, input claims, `H` products, `F_q`
 products, exponentiations and Keccak permutations.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:46` (`Counts`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Counts` -/
 structure LevelCounts where
   /-- The proof elements. -/
   elements : ℕ := 0
@@ -46,7 +46,7 @@ structure LevelCounts where
 
 /-- **The scaled work of some counts.** Each count is weighted by Rust's scaled weight.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:57` (`Counts::work`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Counts::work` -/
 def LevelCounts.work (c : LevelCounts) : ℕ :=
   hWeight * c.h + fqWeight * c.fq + expWeight * c.exps + permWeight * c.rounds
 
@@ -58,9 +58,9 @@ are scaled by `2^r` products, plus 128 for the right leaf of a nonterminal level
 level pays its rows in `F_q`. A later level of at least `2^7` rows pays one `F_q` seed per
 `2^7` rows. A terminal level pays its columns, and a nonterminal one its partial rows.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:139` (`counts`),
-`crates/binary-jolt-verifier/src/bitz/exponent/claims.rs:65` (`planned_equation_count`),
-`crates/binary-jolt-verifier/src/bitz/exponent/claims.rs:75` (`planned_row_scalings`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::counts`,
+`crates/binary-jolt-verifier/src/bitz/exponent/claims.rs::planned_equation_count`,
+`crates/binary-jolt-verifier/src/bitz/exponent/claims.rs::planned_row_scalings` -/
 def levelCounts (n r : ℕ) (terminal first : Bool) : LevelCounts :=
   let rows := 2 ^ r
   let claims := if terminal then 2 else 3
@@ -78,7 +78,7 @@ def levelCounts (n r : ℕ) (terminal first : Bool) : LevelCounts :=
 /-- **The row exponent of the exponent batch.** It is the largest row exponent, at least 7 when
 there are several levels, rounded up to an even number.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs:42` (`BatchGeometry::new`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::BatchGeometry::new` -/
 def batchRowLog (maxR levels : ℕ) : ℕ :=
   let rows := if 1 < levels then max maxR 7 else maxR
   rows + rows % 2
@@ -86,7 +86,7 @@ def batchRowLog (maxR levels : ℕ) : ℕ :=
 /-- **The slot exponent of the exponent batch.** It is the bit width of `F - 1`, for the
 `F = 2L - 1` forests of `L` levels.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs:42` (`BatchGeometry::new`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::BatchGeometry::new` -/
 def batchSlotLog (levels : ℕ) : ℕ := Nat.size (levels + (levels - 1) - 1)
 
 /-- **The counts of the exponent batch.** Layer `i` of the `D/2` layers has parents of
@@ -97,10 +97,10 @@ value per root and one per forest. A layer with parent variables has one input c
 Read `batchCounts maxR columnLog levels`. `C` is `columnLog`, `D` is `batchRowLog` and `s` is
 `batchSlotLog`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:167` (`batch_counts`),
-`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs:72` (`BatchGeometry::layers`),
-`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs:79` (`BatchGeometry::sent_values`),
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:192` (`BitzVersion::DEFAULT`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::batch_counts`,
+`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::BatchGeometry::layers`,
+`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::BatchGeometry::sent_values`,
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::DEFAULT` -/
 def batchCounts (maxR columnLog levels : ℕ) : LevelCounts :=
   let layers := batchRowLog maxR levels / 2
   let parentVars := fun i => columnLog + batchSlotLog levels + 2 * i
@@ -118,8 +118,8 @@ are the batch's.
 Read `tailCosts n rows`. The chain starts at `2^n` bits; `chainOf` gives its levels. The first
 level is the head of the list.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:84` (`Suffix::of_rows`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:127` (`Suffix::price`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::Suffix::of_rows`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::Suffix::price` -/
 def tailCosts (n : ℕ) (rows : List ℕ) : TailCosts :=
   let levels := chainOf n rows
   let counts := levels.zipIdx.map fun (level, i) =>

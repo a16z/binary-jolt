@@ -75,8 +75,8 @@ structure JointTickOutput : Type where
 
 /-- **Whether the joint tick output is exposed**: Xkeccak or Xbigint is on. The M front alone
 stays inside the host's own stages.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:106` (`has_shared_ticks`),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`xbigint`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:132`
+(`has_shared_ticks`) and `:135` (`xbigint`) -/
 def jointTickLive (s : Shape) : Bool :=
   Addon.xkeccak.enabled s.configuration || Addon.xbigint.enabled s.configuration
 
@@ -87,7 +87,7 @@ the child point of the last layer, and the one value is the leaf claim.
 
 How to read the Lean: `Integer.LayerState a l` is the claim before BitZ layer `l`. The stream has
 `a.layerCount` layers, so its end is the state tagged `a.layerCount`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:34` (`ForestClaim`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::ForestClaim` -/
 def exponentEnd {n : ℕ} {a : Integer.ExponentSchedule n}
     (leaf : Integer.LayerState a a.layerCount) : StreamEnd :=
   ⟨List.ofFn leaf.point, [leaf.claim]⟩
@@ -97,7 +97,7 @@ point, and the claimed weighted sum.
 
 How to read the Lean: the claim's instance weights and position weights are functions of the
 layer challenges. The end does not repeat them.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:255` (`VerificationClaim`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs::VerificationClaim` -/
 def keccakEnd {shape : Keccak.Shape} (claim : Keccak.Claim shape F128) : StreamEnd :=
   ⟨List.ofFn claim.point, [claim.value]⟩
 

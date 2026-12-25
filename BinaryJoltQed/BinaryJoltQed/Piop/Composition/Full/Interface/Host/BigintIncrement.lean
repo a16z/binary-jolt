@@ -4,13 +4,14 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.GapPricing
 # The Xbigint increment draw
 
 After the cycle stage, the verifier prepares Xbigint's records and then draws the column
-coefficient of the increment read (`crates/binary-jolt-verifier/src/verifier/lanes.rs:461-472`).
+coefficient of the increment read
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:452-462`).
 Rust always draws it when Xbigint has records: the cycle values decode the increment
 unconditionally (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:108`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:114`), `increment_claim` reads it through
 the one `Inc` read of `RamPost` (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:540`,
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:171`), and `ReadPlan::column_claim` draws
-one scalar per read (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:155`).
+one scalar per read (`bitz/bridge/reads.rs::ReadPlan::column_claim`).
 
 The configured join draws it always (`Integer.Bridge.bigintSpec`), and so does the ledger
 (`BigintRecords.recordEvents`). So the ledger's rows price the configured join's Xbigint protocol
@@ -53,7 +54,7 @@ theorem drawSpec_exactlyPricedBy (site : Ledger.Full.Site) {guard : Ledger.Epoch
     exact draw
 
 /-- **A plain draw of one coefficient prices one scalar challenge**, as `column_claim` draws for
-one read (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:155`). -/
+one read (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`). -/
 theorem exactlyPricedBy_scalarDraw (site : Ledger.Full.Site) :
     ExactlyPricedBy (Ledger.Full.plainLinear site 1)
       (OracleProtocolSpec.challenge F128 OracleProtocolSpec.done) := by
@@ -70,8 +71,8 @@ phase and the plain draw of the increment's coefficient. The configured join dra
 coefficients as one vector, then the increment's coefficient as one scalar
 (`Integer.Bridge.bigintSpec`), as Rust does: the increment is always decoded
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:114`) and its coefficient drawn
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:469`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:461` (`RouterSession::read_cycles`) -/
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:460`, inside the
+record phase at `:452`) -/
 theorem bigintSpec_exactlyPricedBy (records : Ledger.Full.BigintRecords) :
     ExactlyPricedBy records.recordEvents
       (Integer.Bridge.bigintSpec (some (coordinates records.recordGroups))) :=
@@ -80,7 +81,7 @@ theorem bigintSpec_exactlyPricedBy (records : Ledger.Full.BigintRecords) :
 
 /-- **The Xbigint stage's rows price the configured join's Xbigint protocol.** Without Xbigint
 records, both are empty.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:461` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem bigintStage_exactlyPricedBy (full : FullShape) :
     ExactlyPricedBy (FullShape.stageRows full .bigintRecords)
       (Integer.Bridge.bigintSpec (full.bigint.map fun records =>

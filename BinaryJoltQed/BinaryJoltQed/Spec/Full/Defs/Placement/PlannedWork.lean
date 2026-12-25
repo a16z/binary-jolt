@@ -40,8 +40,8 @@ open Spec.Full.Epoch1 (FrontendFacts ScheduleRequest requestPrime requestSampler
 /-- **The total work of a joint plan**, in weight units, under the schedule request `req` and
 the frontend facts `facts`: the scaled work of the plan's chain, the request's fixed work, the
 plan's sampler charge and the transcript's permutations, rounded up.
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:559` (`ScheduleRequest::select`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:430` (`finish_schedule`, `work`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule` (`work`) -/
 def JointPlan.plannedWork (plan : JointPlan) (facts : FrontendFacts) (xbigint : Bool)
     (req : ScheduleRequest) : ℕ :=
   workUnits (scaledWorkOf plan.levels.length (facts.priceInputs.request xbigint req)
@@ -49,7 +49,7 @@ def JointPlan.plannedWork (plan : JointPlan) (facts : FrontendFacts) (xbigint : 
 
 /-- **The search prices the plan's sampler charge.** When the prime part of a request at row
 cap `rMax` chooses the plan's source, the sampler charge that the search adds is the plan's.
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:530` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 theorem requestSampler_eq_plannedSamplerWork {req : ScheduleRequest} {rMax : ℕ}
     {plan : JointPlan} (h : requestPrime req rMax = some (some plan.prime)) :
     requestSampler req rMax = plan.plannedSamplerWork := by
@@ -67,8 +67,8 @@ theorem requestSampler_eq_plannedSamplerWork {req : ScheduleRequest} {rMax : ℕ
 /-- **The total work of a priced candidate is the plan's.** Let the price of a candidate at row
 cap `rMax` with chain `plan.levels` be `score`, under a request whose prime part chooses the
 plan's source. Then the work that Rust records with the schedule is `JointPlan.plannedWork`.
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:583` (`ScheduleRequest::select`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:430` (`finish_schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule` -/
 theorem price_work_eq_plannedWork {facts : FrontendFacts} {xbigint : Bool}
     {req : ScheduleRequest} {rMax : ℕ} {plan : JointPlan} {score : Spec.Full.Epoch1.Score}
     (hPrime : requestPrime req rMax = some (some plan.prime))

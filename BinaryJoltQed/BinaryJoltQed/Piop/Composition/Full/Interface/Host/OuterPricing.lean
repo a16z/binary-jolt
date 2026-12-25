@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.SharedTickDraws
 
 The ledger rows of `spartan.outer` (`Ledger.Full.FullShape.outerEvents`) price the stage's
 protocol exactly: every priced draw has a row, and every path uses all of them. The stage runs,
-in Rust's order (`crates/binary-jolt-verifier/src/verifier/outer.rs:63`, `verify_batch`):
+in Rust's order (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`):
 
 1. with a BitZ front, the sparse prologue: one nonce, then the sparse and auxiliary coefficients.
    The protocol draws them as one vector (`Integer.Records.sparseDrawProtocolSpec`), and the
@@ -118,7 +118,7 @@ theorem hostBatch_pricedByNodeCount (shape : NativeShape) (shapes : List MemberS
 /-- **The rows of the outer batch after the front**: the F2 draw of `groups`, the batching draw of
 `count` coefficients, the hosted rounds of `members`, then the terminal check and the absorb of
 the outputs.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:170` (`verify_outer_in`) -/
+`crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` -/
 def outerBatchEvents (t : ℕ) (groups : List ChallengeGroup) (count : ℕ)
     (members : List (List ℕ)) (closure : Ledger.Epoch1.Closure) : List Ledger.Full.Event :=
   lift (Ledger.Epoch1.draw .f2 (.phase 1) [groups] ++
@@ -135,8 +135,8 @@ when it draws nothing. The batch takes one row for its coefficients and one per 
 
 The number of batching coefficients does not matter: the ledger's plain draw is one row for any
 positive count.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:181` (`draw_outer`),
-`crates/binary-jolt-verifier/src/verifier/outer.rs:221` (`reduce_derived`) -/
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 theorem outerBatch_exactlyPricedBy (t : ℕ) (groups : List ChallengeGroup) (count : ℕ)
     (members : List (List ℕ)) (closure : Ledger.Epoch1.Closure) (shapes : List MemberShape)
     (lengths : members.map List.length = shapes.map MemberShape.windowLength) :
@@ -195,7 +195,7 @@ auxiliary coefficients as one vector, and the ledger's nonce row prices it.
 * `count` says that the prologue draws a coefficient exactly when the groups of its nonce have a
   coordinate.
 
-`crates/binary-jolt-verifier/src/verifier/outer.rs:70` (`verify_batch`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify` -/
 theorem sparseEvents_exactlyPricedBy (front : FrontShape) (n : ℕ)
     (count : n = 0 ↔ coordinates front.prologueGroups = 0) :
@@ -230,7 +230,7 @@ prologue `prologue`, then the F2 draw and the hosted batch with the members `sha
   (`exactlyPricedBy_done`). With a BitZ front, `sparseEvents_exactlyPricedBy` gives it.
 * `lengths` says that the members' windows have the lengths of the ledger's outer members.
 
-`crates/binary-jolt-verifier/src/verifier/outer.rs:63` (`verify_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem outerEvents_exactlyPricedBy (full : FullShape) {prologue : OracleProtocolSpec}
     (front : ExactlyPricedBy (lift ((full.front.map FrontShape.sparseEvents).getD [])) prologue)
     (shapes : List MemberShape)
@@ -254,7 +254,7 @@ theorem coordinates_f2Groups (base : Ledger.Epoch1.ReplayShape) (products : base
 The F2 draw is $\tau$ alone, and the batch has no member. This is the protocol of the step that the
 full configuration runs at `spartanOuter` without an M reservation
 (`Schedule.Unreserved.outerStep`).
-`crates/binary-jolt-verifier/src/verifier/outer.rs:53` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 theorem outerEvents_exactlyPricedBy_indexed (full : FullShape) (front : full.front = none)
     (products : full.base.products = []) :
     ExactlyPricedBy full.outerEvents (Epoch1.IndexedOuter.wire full.base.logT) := by

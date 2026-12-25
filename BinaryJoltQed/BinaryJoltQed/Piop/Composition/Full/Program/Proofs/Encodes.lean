@@ -37,7 +37,7 @@ variable {I : BinaryJoltQed.Full.InstructionSet} {cfg : Configuration}
 /-- **A valid text row has Rust's PC.** On the text rows of extent `extent`, the PC column of
 `PublicRows` equals the grid PC `Full.pcAt`, which adds one in the odd tail of `ap`. So a
 valid row never has the odd PC that Rust gives a row past the extent.
-`crates/binary-jolt-arith/src/bytecode/grid.rs:121` (`Grid::pc_at`) -/
+`crates/binary-jolt-arith/src/bytecode/grid.rs::Grid::pc_at` -/
 theorem TextRows.pcAt_eq {a b extent : ℕ} {pub : PublicRows a b} (text : TextRows extent pub)
     (cfg : Configuration) {k : Fin (2 ^ b)} (valid : pub.valid k = true) :
     BinaryJoltQed.Full.pcAt cfg extent pub k = pub.pc k :=

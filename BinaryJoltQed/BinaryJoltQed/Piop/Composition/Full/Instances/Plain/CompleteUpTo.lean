@@ -48,8 +48,8 @@ sampler's abort error: the epoch-1 reduction at `cursor` is complete with error
 (`Epoch1.Completeness.policyComplete`), the plain parts are complete at the same error
 (`plainParts_complete`), and the full honest input is an epoch-1 input at the shape's capacity
 profile (`ShapeProjects.policyInput`).
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 def ProjectedPartsCompleteUpTo (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (abort : Spec.Epoch1.Shape → Integer.LaneCursor → ℝ≥0∞) : Prop :=
   FullCompleteUpTo (plainParts projectedMap) mirrors SupportFlags.plain
@@ -61,7 +61,7 @@ witness `w` with the full honest input `HonestRun`. Then today's honest sheets o
 after `w.1` steps are an input of the profile policy of the shape's capacities: the run halts
 (`haltingSailRun_of_honestRun`), the profile declares the projection's header
 (`profileHeader_of_honestRun`), and the sheets encode the run (`Epoch1.honestTable_of_run`).
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 theorem policyInput_of_honestRun {core : Spec.Epoch1.Shape}
     {placement : _root_.BinaryJoltQed.Full.Placement}
     {plan : Option _root_.BinaryJoltQed.Full.JointPlan}
@@ -125,7 +125,7 @@ policy under its uniform draws (`Epoch1.Completeness.policyComplete`), so with e
 `abort s.core cursor`. `plainParts_complete` carries that to the parts under any uniform draws,
 on the full inputs whose honest sheets are an epoch-1 input at the shape's capacity profile, and
 every full honest input is one (`ShapeProjects.policyInput_sheets`).
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 theorem projectedPartsCompleteUpTo
     {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     {abort : Spec.Epoch1.Shape → Integer.LaneCursor → ℝ≥0∞}
@@ -148,9 +148,8 @@ error at least the sampler's abort error (`dominates`), with no other premise. T
 today's placement (`selectionLaw_placementMirrors`, from the retained agreement
 `retainedSelection_placementMirrors`), and release admission gives the size law of the release
 rows (`releaseSizes_of_releaseAdmitted`).
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
-(`Certificate::covers`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove`,
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers` -/
 theorem placementMirrors_completeUpTo (outside : OutsidePlacement) (parts : TabledParts)
     {abort : Spec.Epoch1.Shape → Integer.LaneCursor → ℝ≥0∞}
     (dominates : ∀ core cursor, Epoch1.binaryJoltAbortError core cursor ≤ abort core cursor) :

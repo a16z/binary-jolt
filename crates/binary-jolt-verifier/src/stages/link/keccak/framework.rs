@@ -2,14 +2,17 @@
 
 use super::{Proof, RoutedClaims, Routing};
 use crate::bitz::bridge::ports::OffsetGather;
+use crate::domain::StageDomain;
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{StreamPhases, VectorChallenges};
 use crate::proof::stream::{Source, Stream};
-use crate::stages::hosted::{HostInput, HostedEndpoint};
+use crate::stages::engine::Endpoint;
 use crate::stages::link::keccak_port::link::{
-    EarlyLink, KeccakPortLinkDraw, KeccakPortProof, LinkCheck, LinkGeometry, LinkMember,
+    self as port, keccak_address_event, EarlyLink, KeccakPortLinkDraw, KeccakPortProof,
+    LinkGeometry, LinkMember, LinkOutput,
 };
 use crate::stages::link::keccak_port::KeccakPortShape;
+use crate::stages::memory::bytecode::verify as bytecode;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use crate::statement::KeccakPortFamily;
 use jolt_field::F128;
@@ -30,15 +33,47 @@ struct PartitionHost<'a> {
     endpoint: Option<Vec<TensorClaim>>,
 }
 
-pub(crate) struct EarlyMembers {
+pub struct EarlyMembers {
     pub addresses: Vec<F128>,
-    members: Vec<(LinkMember, Vec<usize>, F128)>,
+    partitions: Vec<Partition>,
 }
+
+/// One partition's sent output order and its early members with their degrees and inputs.
+type Partition = (Vec<LinkOutput>, Vec<(LinkMember, Vec<usize>, F128)>);
+
 impl EarlyMembers {
-    pub fn inputs(&self) -> impl Iterator<Item = HostInput<'_>> {
-        self.members
-            .iter()
-            .map(|(_, degrees, claim)| HostInput::derived(degrees, *claim))
+    /// Each partition's sent outputs and early members, as batch
+    /// `memory.bytecode` hosts them.
+    pub fn senders(&self) -> Vec<bytecode::Partition<'_>> {
+        (self.partitions.iter())
+            .map(|(wire, members)| {
+                let members = members.iter().map(|(m, d, c)| (m, &d[..], *c));
+                (&wire[..], members.collect())
+            })
+            .collect()
+    }
+
+    /// Builds the partition's early members and marks it prepared, after
+    /// checking a typed record's `outputs` count against the partition.
+    fn push(
+        &mut self,
+        partition: &mut PartitionHost<'_>,
+        link: &EarlyLink<'_>,
+        (address, outputs): (F128, Option<usize>),
+        draw: KeccakPortLinkDraw,
+    ) -> Result<(), BinaryJoltVerifierError> {
+        let early = partition.shape.early_members(link, address, &draw)?;
+        if outputs.is_some_and(|count| count != partition.shape.link_output_iter().count()) {
+            return Err(port::error("Keccak early link dimensions").into());
+        }
+        partition.prepared = Some((draw, early.len()));
+        let members = early.into_iter().map(|(m, c)| {
+            let degrees = m.check().degrees();
+            (m, degrees, c)
+        });
+        self.addresses.push(address);
+        (self.partitions).push((partition.shape.link_outputs(), members.collect()));
+        Ok(())
     }
 }
 
@@ -158,7 +193,8 @@ impl<'a> KeccakChain<'a> {
             .register_ram(transcript)
     }
 
-    /// Protects each record draw and binds the address shares before the host inputs.
+    /// Protects each record draw and binds the address shares before the
+    /// host inputs, and returns each partition's early members.
     pub fn prepare_host<T: FieldTranscript<F128>>(
         &mut self,
         links: &[EarlyLink<'_>],
@@ -166,14 +202,17 @@ impl<'a> KeccakChain<'a> {
         r_3: &[F128],
         transcript: &mut T,
         vectors: &mut impl VectorChallenges<T>,
-    ) -> Result<Vec<LinkCheck>, BinaryJoltVerifierError> {
+    ) -> Result<EarlyMembers, BinaryJoltVerifierError> {
         if self.partitions.len() != links.len() {
             return Err(error("Keccak early link inventory").into());
         }
-        let mut members = Vec::new();
         let proof = self
             .component
             .ok_or_else(|| error("missing Keccak component"))?;
+        let mut early = EarlyMembers {
+            addresses: Vec::new(),
+            partitions: Vec::new(),
+        };
         for ((partition, link), record) in self.partitions.iter_mut().zip(links).zip(&proof.records)
         {
             if partition.prepared.is_some() {
@@ -182,69 +221,43 @@ impl<'a> KeccakChain<'a> {
             if link.r_bit != r_bit || link.r_3 != r_3 {
                 return Err(error("Keccak early link at other points").into());
             }
-            let (draw, checks) = partition
-                .shape
-                .prepare_link(link, record, transcript, vectors)?;
-            partition.prepared = Some((draw, checks.len()));
-            members.extend(checks);
+            let draw = (partition.shape).open_link(record.address, transcript, vectors)?;
+            let outputs = Some(record.outputs.len());
+            early.push(partition, link, (record.address, outputs), draw)?;
         }
-        Ok(members)
+        Ok(early)
     }
 
-    pub(crate) fn draw_records<T: FieldTranscript<F128>>(
+    pub(crate) fn draw_records<T: FieldTranscript<F128>, D: StageDomain<Value = F128>>(
         &mut self,
         links: &[EarlyLink<'_>],
         transcript: &mut T,
         phases: &mut StreamPhases,
         stream: &mut Stream<'_>,
+        domain: &mut D,
     ) -> Result<EarlyMembers, BinaryJoltVerifierError> {
         if self.partitions.len() != links.len() {
             return Err(error("Keccak early link inventory").into());
         }
-        let mut addresses = Vec::new();
-        let mut members = Vec::new();
+        let mut early = EarlyMembers {
+            addresses: Vec::new(),
+            partitions: Vec::new(),
+        };
         for (partition, link) in self.partitions.iter_mut().zip(links) {
             let draw = phases.with(stream, transcript, |t, v| partition.shape.draw_link(t, v))?;
-            let [address] = stream.values()?;
-            transcript.append(&address);
-            addresses.push(address);
-            let early = partition.shape.early_members(link, address, &draw)?;
-            partition.prepared = Some((draw, early.len()));
-            members.extend(early.into_iter().map(|(m, c)| {
-                let degrees = m.check().degrees();
-                (m, degrees, c)
-            }));
+            let [sent] = stream.values()?;
+            domain.receive(&keccak_address_event(partition.shape.partition()));
+            let address = domain.private(sent)?;
+            transcript.append(&sent);
+            early.push(partition, link, (address, None), draw)?;
         }
-        Ok(EarlyMembers { addresses, members })
-    }
-
-    pub(crate) fn read_records(
-        &self,
-        early: EarlyMembers,
-        stream: &mut Stream<'_>,
-    ) -> Result<(Vec<LinkCheck>, Vec<Vec<F128>>), BinaryJoltVerifierError> {
-        let mut checks = Vec::new();
-        let mut outputs = Vec::new();
-        let mut members = early.members.into_iter();
-        for partition in &self.partitions {
-            let (_, n) = partition
-                .prepared
-                .as_ref()
-                .ok_or_else(|| error("Keccak record host not prepared"))?;
-            let wire = partition.shape.link_outputs();
-            let values = stream.vector(wire.len())?;
-            for (member, _, input) in members.by_ref().take(*n) {
-                checks.push(LinkCheck::new(member, input, &values, &wire)?);
-            }
-            outputs.push(values);
-        }
-        Ok((checks, outputs))
+        Ok(early)
     }
 
     pub fn finish_host(
         &mut self,
         r_3: &[F128],
-        endpoints: &[HostedEndpoint],
+        endpoints: &[Endpoint],
     ) -> Result<(), VerifierError> {
         let proof = self
             .component
@@ -259,7 +272,7 @@ impl<'a> KeccakChain<'a> {
     pub(crate) fn finish_records<'v>(
         &mut self,
         r_3: &[F128],
-        mut endpoints: &[HostedEndpoint],
+        mut endpoints: &[Endpoint],
         outputs: impl ExactSizeIterator<Item = &'v [F128]>,
     ) -> Result<(), VerifierError> {
         if outputs.len() != self.partitions.len() {

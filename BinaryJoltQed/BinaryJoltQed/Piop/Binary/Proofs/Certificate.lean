@@ -254,7 +254,7 @@ certificate, and $p = 1$. A round-by-round argument can carry $p$ through the ro
 the cycle point. Degree two fits the per-round degree of any Sum-check of degree two or more.
 
 No premise on the stored indicators is needed: every digit carries a mirror.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual` -/
 theorem exists_certificateResidual (data : O.Data) (logRecords live : ℕ)
     (hUndecoded : ¬ pointer.Decodes data logRecords live) :
     ∃ p : MvPolynomial (Fin logT) F128, (∀ i, p.degreeOf i ≤ 2) ∧ p ≠ 0 ∧
@@ -289,7 +289,7 @@ How to read it: the cycle point is the uniform point $r_3$ of the cycle join, dr
 digits are committed. `Decodes` is what the record reduction's trace language needs. The bound
 does not grow with the number of records: the residual of `exists_certificateResidual` is fixed
 before the point is drawn.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual` -/
 theorem card_certifiedUndecoded_le (data : O.Data) (logRecords live : ℕ) :
     (Finset.univ.filter fun point : Fin logT → F128 =>
       pointer.Certified data point logRecords live ∧

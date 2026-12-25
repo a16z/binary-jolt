@@ -35,7 +35,7 @@ open Interactive Verifier.Transcript
 
 /-- **A cycle endpoint of the endpoint plan**: $r_4$, $r_5$ or the class link cycle $r_3$.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:635` (`CyclePoint`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::CyclePoint` -/
 inductive CyclePlace where
   /-- $r_4$, the RAM read endpoint. -/
   | read
@@ -52,7 +52,7 @@ flavour `f`. `head π u cin cout` is a head entry of digit `u` of port `π`. `ca
 generate (`g`) or propagate read with addend digit `a`. `address π u δ` is a byte-address bit
 read, with an incoming carry when `δ` holds.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:653` (`Functional`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::Functional` -/
 inductive EndpointKey where
   /-- A committed word form. -/
   | word (form : ℕ)
@@ -79,7 +79,7 @@ inductive EndpointKey where
 How to read it. `weight v` is the read's value on a record whose digit is `v`. `radix` is the
 number of digit values. On an `affine` layout the zero value has no committed column.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:34` (`linear`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::linear` -/
 structure DigitRead where
   /-- The number of digit values, $2^w$ for a digit of `w` bits. -/
   radix : ℕ
@@ -93,7 +93,7 @@ namespace DigitRead
 /-- **The public constant of a read**: its weight on the zero digit on an affine layout, and
 zero otherwise. The verifier adds it to the sent linear part.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:536` (`PortReads::constant`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::PortReads::constant` -/
 def constant (read : DigitRead) : F128 :=
   if read.affine then read.weight 0 else 0
 
@@ -109,8 +109,7 @@ def linearPart (read : DigitRead) (indicator : ℕ → F128) : F128 :=
 
 /-- **The value of a read** on general committed indicators: its linear part plus its constant.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:548`
-(`endpoint_values_for_verifier`) -/
+`ports/endpoint.rs::endpoint_values_for_verifier` -/
 def value (read : DigitRead) (indicator : ℕ → F128) : F128 :=
   read.linearPart indicator + read.constant
 
@@ -138,8 +137,8 @@ end DigitRead
 How to read it. An Xbigint class has no flag field. Its selector is the public live prefix
 $[g < \mathrm{live}]$, a table over the records. The verifier evaluates it at the record point.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:46` (`Selector`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:297` (in `grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::Selector`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped` -/
 inductive SelectorSource (recordBits : ℕ) where
   /-- The selector is the committed flag of this flavour, sent as a field. -/
   | flag
@@ -148,7 +147,7 @@ inductive SelectorSource (recordBits : ℕ) where
 
 /-- **The reads of one base digit**, as Rust's read plan lists them.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:318` (in `grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped` -/
 structure ChunkShape where
   /-- The head entries of the digit, as (incoming, outgoing) carries, in compile order. -/
   heads : List (Bool × Bool)
@@ -171,8 +170,8 @@ family, which never reads the link endpoint. `padded π` says whether the paddin
 not part of the shape: the family's lowering, its plan and its layouts give them, and
 `candidates` takes them as arguments.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`writes`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::writes` -/
 structure EndpointShape (ports : ℕ) where
   /-- The reads of each digit of each base. -/
   chunks : Fin ports → List ChunkShape
@@ -213,10 +212,8 @@ straddle family.
 How to read it. `linked` is the batch's flag: some router link carries a class weight. Rust
 sets it once for the whole batch. `tiled` says the family's selector is a live tile.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:408` (in
-`PortFamily::grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:745`
-(`port_schedule_with_links_cached`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped`,
+`batch/geometry.rs::port_schedule_with_links_cached` -/
 def places (linked tiled : Bool) : List CyclePlace :=
   [CyclePlace.read] ++ (if shape.writes then [CyclePlace.value] else []) ++
     (if linked && tiled && !shape.straddle then [CyclePlace.link] else [])
@@ -229,7 +226,7 @@ How to read it. `places` lists the cycle endpoints read (`EndpointShape.places`)
 counts the distinct word forms, `flags` lists the flavours whose flag is sent, and
 `cycleChunks` counts the cycle digits.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 def candidates (places : List CyclePlace) (forms : ℕ) (flags : List ℕ) (cycleChunks : ℕ) :
     List (EndpointKey × Option (PointerOf × ℕ)) :=
   (List.range forms).map (fun w => (.word w, none)) ++
@@ -245,7 +242,7 @@ end EndpointShape
 
 /-- **One sent field**: the key that opened it, and the later keys that share its linear part.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:210` (`EndpointPlan::add`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::EndpointPlan::add` -/
 structure EndpointGroup where
   /-- The key that opened the field. -/
   first : EndpointKey
@@ -260,8 +257,8 @@ structure EndpointGroup where
 digit read is skipped when its linear part is constant, joins the group of its digit and alias
 class when there is one, and opens a new field otherwise.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:210` (`EndpointPlan::add`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:220` (`add_linear`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::EndpointPlan::add`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::add_linear` -/
 def addCandidate (constantRead : EndpointKey → Bool) (aliasClass : EndpointKey → Option ℕ)
     (groups : List EndpointGroup) (candidate : EndpointKey × Option (PointerOf × ℕ)) :
     List EndpointGroup :=
@@ -283,8 +280,8 @@ How to read it. `constantRead key` says the key's linear part has empty support.
 is its alias class within its digit. Both are Rust's symbolic tests (`Linear::support`,
 `Linear::alias_index`); the law `AliasesShareLinearParts` says what they must mean.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:220` (`add_linear`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:149` (`alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::add_linear`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::alias_index` -/
 def groupCandidates (constantRead : EndpointKey → Bool) (aliasClass : EndpointKey → Option ℕ)
     (candidates : List (EndpointKey × Option (PointerOf × ℕ))) : List EndpointGroup :=
   candidates.foldl (addCandidate constantRead aliasClass) []
@@ -301,8 +298,7 @@ it is: for a candidate the plan skips as a constant read, under the law
 `AliasesShareLinearParts`. The theorem `readerValue_of_listed` proves the read for every listed
 candidate.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:548`
-(`endpoint_values_for_verifier`) -/
+`ports/endpoint.rs::endpoint_values_for_verifier` -/
 def readerValue (groups : List EndpointGroup) (constant : EndpointKey → F128)
     (sent : List F128) (key : EndpointKey) : F128 :=
   (match fieldIndex groups key with
@@ -316,8 +312,8 @@ How to read it. `linear key` is the linear part of read `key`, as a function of 
 depends on: the committed data, the draws, the lane and the record. This is the meaning of
 Rust's symbolic tests `Linear::support` and `Linear::alias_index`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:82` (`Linear::support`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:149` (`Linear::alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::support`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::alias_index` -/
 def AliasesShareLinearParts {α : Type} [Zero α]
     (constantRead : EndpointKey → Bool) (aliasClass : EndpointKey → Option ℕ)
     (candidates : List (EndpointKey × Option (PointerOf × ℕ))) (linear : EndpointKey → α) :

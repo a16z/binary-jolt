@@ -37,8 +37,7 @@ namespace BinaryJoltQed.Full.Epoch1
 
 /-- **No word cell from bit 64 on.** The word group of a binary family has 64 columns, so a
 column at or past 64 has no cell.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:448`
-(`BinaryRecordShape::word_layouts`) -/
+`binary/descriptor.rs::BinaryRecordShape::word_layouts` -/
 theorem BinaryFamily.cell_word_eq_none (family : BinaryFamily) (aux : ℕ) (rects : List Rect)
     {column : ℕ} (h : 64 ≤ column) (rank : ℕ) :
     family.cell aux rects 0 column rank = none := by
@@ -119,8 +118,7 @@ theorem placedWord_of_le (data : O.Data) (record : ℕ) {bit : ℕ} (h : 64 ≤ 
 
 /-- **A placed committed column holds a 64-bit word.** Each bit is a committed Boolean cell,
 and the word group stops at bit 64.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:448`
-(`BinaryRecordShape::word_layouts`) -/
+`binary/descriptor.rs::BinaryRecordShape::word_layouts` -/
 theorem placedWord_isWordColumn (data : O.Data) (record : ℕ) :
     IsWordColumn (pointer.placedWord data record) :=
   isWordColumn_of_bits (pointer.placedWord_bit data record)
@@ -289,7 +287,7 @@ table. The source parts come from `hTrace`.
 
 Why the premise: `hTrace` says the base view's trace columns hold Boolean words. Nothing in the
 placement gives it; it is a fact about the trace (`BinaryView.SourcesBoolean`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:77` (`RegisteredProduct::register`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`
 -/
 theorem carrylessColumns (base : BinaryView O)
     (family : PlacedBinaryFamily O table base.logT gf) (digits : DigitPointer O base.logT)
@@ -311,7 +309,7 @@ family's view.
 How to read it: pass `fun record => view.gfRecordAt data record` as `records` and
 `fun record => view.gfSourcesAt data record` as `sources`, with `digits` the family's digit
 pointer. The parts come from the census, the committed table and `hTrace`, as for Zbc.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:77` (`RegisteredProduct::register`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`
 -/
 theorem gfColumns (base : BinaryView O)
     (family : PlacedBinaryFamily O table base.logT gf) (digits : DigitPointer O base.logT)

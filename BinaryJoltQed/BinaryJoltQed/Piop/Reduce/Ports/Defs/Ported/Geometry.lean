@@ -31,8 +31,8 @@ derives from the pointer layouts, the RAM layout and the earlier stages.
 How to read it. The dimensions `laneBits`, `recordBits`, `flavours` and `ports` are those of the
 family's lowering. Each field has the meaning of the `PortedDescriptor` field of the same name.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:27` (`port_family`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:94` (`PortFamily::members`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::members` -/
 structure PortedGeometry (O : OracleBundle) (S : Type) (laneBits recordBits flavours ports : ℕ)
     where
   /-- Whether the family is a protected writer, so draws $\mu$. -/
@@ -125,7 +125,7 @@ structure PortedGeometry (O : OracleBundle) (S : Type) (laneBits recordBits flav
 counts, the routes, the selectors, the increments and the pushed weights. The geometry gives
 every other field.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:150` (`FamilyLowering`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering` -/
 def PortedDescriptor.ofGeometry {O : OracleBundle} {S : Type}
     (laneBits recordBits flavours ports : ℕ) (words : Fin flavours → Fin ports → ℕ)
     (routes : Fin flavours → Fin ports → Bool)

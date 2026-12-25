@@ -51,8 +51,7 @@ Every other route proves one whole execution. The premise names the committed mo
 a committed registration reaches that route. A public program on such a registration is never
 admitted.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/route.rs:40`
-(`DescriptorFields::classify_route`) -/
+`descriptor/route.rs::DescriptorFields::classify_route` -/
 structure Shape where
   /-- The registration row, including the configuration and the domain bounds. -/
   registration : Full.Epoch1.Registration
@@ -101,7 +100,7 @@ def baseRect (rect : _root_.BinaryJoltQed.Full.Rect) : Spec.Rect :=
 The projection forgets the searched layout, the binary pointer and the Xbigint rectangles. Read
 `basePlacement placement`.
 
-`crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`) -/
+`crates/binary-jolt-arith/src/integer/advice.rs::AdviceLayout::padded` -/
 def basePlacement (placement : _root_.BinaryJoltQed.Full.Placement) : Spec.Placement :=
   { bytecodeChunks := placement.native.bytecodeChunks
     ramChunks := placement.native.ramChunks

@@ -12,18 +12,17 @@ come first. This module finds where they start and reads the crossing tables fro
 
 Rust lays out the retained segments in the order of its family catalogue. It walks the catalogue
 rows that are retained binary families or Keccak: Xgf128, then Keccak, then Zbc
-(`crates/binary-jolt-arith/src/family/catalogue.rs:121`, `FAMILIES`). An Xgf128 or Zbc family
+(`crates/binary-jolt-arith/src/family/catalogue.rs::FAMILIES`). An Xgf128 or Zbc family
 adds its segments when it has a capacity. Keccak adds the segments of each present partition,
 short before sponge. The crossing segments come last, loads before stores
-(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:550`,
-`RetainedShape::with_precomputed`). The placement then has one rectangle per segment, in that order.
+(`binary/descriptor.rs::RetainedShape::with_precomputed`). The placement then has one rectangle per
+segment, in that order.
 
 The verifier reads the crossing rectangles after skipping all Keccak and binary rectangles. It
 adds the rectangle counts of the Keccak partitions and of the binary families, and slices the
-placement from that offset (`crates/binary-jolt-verifier/src/statement/straddle.rs:58`,
-`FamilyDescriptor::straddle_rectangles`). It then gives each present crossing family, loads first,
-its segment count times its piece count of rectangles
-(`crates/binary-jolt-verifier/src/statement/straddle.rs:109`, `placed_straddles`).
+placement from that offset (`statement/straddle.rs::FamilyDescriptor::straddle_rectangles`). It then
+gives each present crossing family, loads first, its segment count times its piece count of
+rectangles (`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`).
 
 ## The same order in Lean
 
@@ -84,8 +83,7 @@ fails, as in `Full.Epoch1.retainedSegmentsOf`.
 Read `crossingStart placement logT logKRam logKBytecode entries`. The Keccak segments use the
 chunk widths of the selected native layout.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`) -/
+`statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 def crossingStart (placement : BinaryJoltQed.Full.Placement) (logT logKRam logKBytecode : ℕ)
     (entries : RecordEntries) : Option ℕ := do
   let keccak ← keccakSegmentsOn logT (placement.widths logKBytecode logKRam) entries
@@ -100,8 +98,7 @@ segments leaves `Full.Epoch1.straddleSegments`, loads before stores.
 Why the premise is there:
 * `retained`: the retained segments exist, so every Keccak partition has a shape.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:604`
-(`RetainedShape::with_precomputed`) -/
+`binary/descriptor.rs::RetainedShape::with_precomputed` -/
 theorem retained_drop_crossingStart {placement : BinaryJoltQed.Full.Placement}
     {logT logKRam logKBytecode : ℕ} {entries : RecordEntries} {segments : List ℕ}
     (retained : retainedSegmentsOf placement logT logKRam logKBytecode entries = some segments) :
@@ -125,7 +122,7 @@ theorem retained_drop_crossingStart {placement : BinaryJoltQed.Full.Placement}
 the cells of `Spec.Epoch1.crossingCells` for the trace and RAM exponents and the physical ranks of
 `geometry`. An absent family, with no ranks, has no rectangle.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:109` (`placed_straddles`) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles` -/
 def crossingBlocks (geometry : Geometry) : List (List CrossingCell) :=
   Piop.Straddle.Family.all.flatMap fun family =>
     crossingCells geometry.ports.logCycles geometry.ports.logRamWords
@@ -138,9 +135,8 @@ cell per local index.
 Read `crossingAddresses geometry rects start`. Each entry pairs a `(column, row)` address with the
 cell stored there. With `start = crossingStart ...` this is Rust's slice of the placement.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`),
-`crates/binary-jolt-arith/src/family/segments.rs:69` (`Rect::cell`) -/
+`statement/straddle.rs::FamilyDescriptor::straddle_rectangles`,
+`crates/binary-jolt-arith/src/family/segments.rs::Rect::cell` -/
 def crossingAddresses (geometry : Geometry) (rects : List BinaryJoltQed.Full.Rect) (start : ℕ) :
     List ((ℕ × ℕ) × CrossingCell) :=
   ((rects.drop start).zip (crossingBlocks geometry)).flatMap fun (rect, cells) =>
@@ -150,8 +146,7 @@ def crossingAddresses (geometry : Geometry) (rects : List BinaryJoltQed.Full.Rec
 index `index` of crossing block `k` has the address of local index `index` in rectangle
 `start + k` of the full placement. Nothing else has an address.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`) -/
+`statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 theorem mem_crossingAddresses {geometry : Geometry} {rects : List BinaryJoltQed.Full.Rect}
     {start : ℕ} {address : ℕ × ℕ} {cell : CrossingCell} :
     (address, cell) ∈ crossingAddresses geometry rects start ↔
@@ -177,8 +172,7 @@ Why each premise is there:
 * `cycles`, `ram`: the geometry has the trace and RAM exponents of the placement.
 * `capacity`: each family has the physical ranks the record entries reserve for it.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:62`
-(`build_straddles`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs::build_straddles` -/
 theorem crossingBlocks_lengths (geometry : Geometry) {logT logKRam : ℕ} {entries : RecordEntries}
     (cycles : geometry.ports.logCycles = logT) (ram : geometry.ports.logRamWords = logKRam)
     (capacity : ∀ family : StraddleFamily, geometry.ports.recordCapacity family =
@@ -201,8 +195,7 @@ Why each premise is there:
 * `cycles`, `ram`, `capacity`: the geometry has the exponents and ranks of the placement.
 * `sizes`: the clause `Full.Epoch1.PlacementAdmitted.rects` of the admitted placement.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`) -/
+`statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 theorem crossingBlocks_fill (geometry : Geometry) {placement : BinaryJoltQed.Full.Placement}
     {logT logKRam logKBytecode : ℕ} {entries : RecordEntries}
     (cycles : geometry.ports.logCycles = logT) (ram : geometry.ports.logRamWords = logKRam)
@@ -235,7 +228,7 @@ a column. A cell with no address, or one outside the sheets, reads as zero.
 Read `readCrossing geometry logSheets rects start bits cell`. Row `row` of the address is cycle
 `row % 2 ^ t` of sheet `row / 2 ^ t`, where `t` is the trace exponent.
 
-`crates/binary-jolt-arith/src/family/segments.rs:69` (`Rect::cell`) -/
+`crates/binary-jolt-arith/src/family/segments.rs::Rect::cell` -/
 def readCrossing (geometry : Geometry) (logSheets : ℕ) (rects : List BinaryJoltQed.Full.Rect)
     (start : ℕ) (bits : SheetBits geometry.ports.logCycles logSheets) (cell : CrossingCell) :
     Bool :=
@@ -251,8 +244,7 @@ def readCrossing (geometry : Geometry) (logSheets : ℕ) (rects : List BinaryJol
 indicators and, for a store, its increment from the crossing rectangles. They start at index
 `start` of the full placement. Nothing is decoded, so a malformed pointer reads as it is.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`) -/
+`statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 def crossingRows (geometry : Geometry) (logSheets : ℕ) (rects : List BinaryJoltQed.Full.Rect)
     (start : ℕ) (bits : SheetBits geometry.ports.logCycles logSheets) : Tables geometry :=
   fun family g =>
@@ -327,8 +319,7 @@ theorem not_mem_crossingBlocks {geometry : Geometry} {family : StraddleFamily} {
 ranks have no cells in the crossing blocks, so their rows read as blank on any committed table.
 The offset `start` plays no part: the law holds for every slice of the placement.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`
-(`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem crossingRows_unused (geometry : Geometry) (logSheets : ℕ)
     (rects : List BinaryJoltQed.Full.Rect) (start : ℕ)
     (bits : SheetBits geometry.ports.logCycles logSheets) (family : StraddleFamily) :
@@ -354,8 +345,7 @@ placement `start` is `crossingStart`, where Rust slices the placement.
 
 Read `bits data` as the committed Boolean table of the datum `data`.
 
-`crates/binary-jolt-verifier/src/statement/straddle.rs:58`
-(`FamilyDescriptor::straddle_rectangles`) -/
+`statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 def fullCrossingView {Data : Type} (geometry : Geometry) (placement : BinaryJoltQed.Full.Placement)
     (start : ℕ) (bits : Data → SheetBits geometry.ports.logCycles placement.logSheets) :
     Data → Tables geometry :=
@@ -364,8 +354,7 @@ def fullCrossingView {Data : Type} (geometry : Geometry) (placement : BinaryJolt
 /-- **The full crossing view leaves every rank past the capacity unused, at every datum.** This is
 the table law `PastCapacityUnused` that the crossing terminals take as a premise.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`
-(`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem fullCrossingView_unused {Data : Type} (geometry : Geometry)
     (placement : BinaryJoltQed.Full.Placement) (start : ℕ)
     (bits : Data → SheetBits geometry.ports.logCycles placement.logSheets) :

@@ -24,8 +24,9 @@ the two facts with the routing. For the routing of the epoch-1 trace they are pr
   then the 17 rounds at two losses each (`routerSlotsRows_split_of_open`). The mix row draws
   $1 + [\text{gathers}]$ coefficients as one linear group, so it charges one loss, as Rust's
   mix draws the slot coefficient and one multiplier $\alpha$ for every gather
-  (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:47-57`, `draw_mix`). The batch's
-  bounds at the two draws are one loss each (`SlotHandoff.BatchSound`), the rows' charges.
+  (`crates/binary-jolt-verifier/src/stages/engine.rs::verify` and
+  `crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`). The batch's bounds at the two
+  draws are one loss each (`SlotHandoff.BatchSound`), the rows' charges.
 
 ## Main definitions
 
@@ -75,9 +76,9 @@ theorem nodeError_two_le_of_errors {rows : List Ledger.Full.Event}
 rounds.** The lane row and the mix row charge one loss each: each is one linear group, of the two
 lane coefficients and of the $1 + [\text{gathers}]$ mix coefficients. The rounds that follow
 charge two losses each.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165` (`draw_challenges`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:47-57` (`draw_mix`: the coefficient, then
-one $\alpha$ copied to every gather) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (the coefficient), then
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` (one $\alpha$ for every gather) -/
 theorem routerSlotsRows_split_of_open (full : FullShape)
     (noClosing : full.base.gathered = false) :
     ∃ rounds, FullShape.routerSlotsRows full =
@@ -139,7 +140,7 @@ variable {h : SlotHandoff d} {data : B.Data}
 /-- **The slot batch's split soundness with the epoch-1 rounds, at rows that charge each round
 two losses.** `BatchSound.ofPrefixRounds` at any such rows: the prefix charges each round at most
 two losses (`prefixRoundError_le`). The premises are those of `prefixRounds_tail`.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def BatchSound.ofPrefixRoundsAt {rows : List Ledger.Full.Event}
     (errors : (ledgerNodes rows).map (·.charge.error) = List.replicate 17 (Ledger.nodeError 2))
     (rounds_eq : h.rounds = prefixRounds h.routing h.inputOf h.exit gathersOf toPre)
@@ -166,7 +167,7 @@ batch's output; the lane pair and the mix that the value carries; and the routin
   the routing of the epoch-1 trace (`placed_initial`, `placed_terminal`); the handoff carries
   them because no other component of the full configuration fixes the routing.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 structure PrefixHandoff (d : CycleJoinStage I B σ) where
   /-- The exit shape of the slot batch. -/
   exit : ExitShape
@@ -232,7 +233,7 @@ def batchSound {rows : List Ledger.Full.Event}
 
 /-- **With a closing gather the slot batch of the handoff is sound at the rows of
 `router.slots`.** No premise remains beyond the closing gather.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def batchSound_closing (full : FullShape) (closing : full.base.gathered = true) (data : B.Data) :
     p.handoff.BatchSound data (p.Gathered data) (fun y _ _ => p.handoff.NativeClaimsHold data y)
       p.BatchOutputHolds (ledgerError (FullShape.routerSlotsRows full) (slotRoundsSpec p.exit)) :=
@@ -243,7 +244,7 @@ def batchSound_closing (full : FullShape) (closing : full.base.gathered = true) 
 rows of the rounds (`routerSlotsRows_split_of_open`). The batch's bounds at the lane pair and the
 mix are one loss each (`SlotHandoff.BatchSound`), and its rounds are sound at the rows of the
 rounds.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem batchSound_open (full : FullShape) (noClosing : full.base.gathered = false)
     (data : B.Data) :
     ∃ rounds, FullShape.routerSlotsRows full =

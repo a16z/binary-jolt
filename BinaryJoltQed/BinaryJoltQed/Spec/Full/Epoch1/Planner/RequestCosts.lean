@@ -34,28 +34,28 @@ def classRecordType (c : Fin 23) : Full.Epoch1.RecordType :=
 /-- **The present classes of a header.** They are the classes of positive capacity, the 13 M
 classes first.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:223` (`present_classes`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::present_classes` -/
 def requestClasses (entries : Full.Epoch1.RecordEntries) : List (Fin 23) :=
   (List.finRange 23).filter fun c => 0 < entries.capacityOf (classRecordType c)
 
 /-- **The defect bound of a request.** It is the largest defect `D_c` over the present classes,
 and zero when none is present.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:396` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 def requestDefectBits (entries : Full.Epoch1.RecordEntries) : ℕ :=
   (requestClasses entries).foldl
     (fun acc c => max acc (_root_.BinaryJoltQed.Full.classDescriptor c).defectBits) 0
 
 /-- **The `F_q` rows of a request.** It is the sum of the rows of the present classes.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:386` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 def requestFqRows (entries : Full.Epoch1.RecordEntries) : ℕ :=
   ((requestClasses entries).map
     fun c => (_root_.BinaryJoltQed.Full.classDescriptor c).fqRows).sum
 
 /-- **The joint draw carries guards.** It does when the `F_q` rows outnumber the present classes.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:390` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 def requestGuards (entries : Full.Epoch1.RecordEntries) : Bool :=
   decide ((requestClasses entries).length < requestFqRows entries)
 
@@ -64,7 +64,7 @@ def requestGuards (entries : Full.Epoch1.RecordEntries) : Bool :=
 /-- **The dimensions of one kind of sparse check.** `logRecords` is the largest record exponent
 of its classes, and `bitRounds` the bit rounds of its coordinates.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:17` (`SparseDims`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::SparseDims` -/
 structure SparseDims where
   /-- The largest record exponent of the classes. -/
   logRecords : ℕ
@@ -75,7 +75,7 @@ structure SparseDims where
 /-- **Where the sparse checks run.** The decoder runs joined by the comparisons when both are
 present. Otherwise the comparisons run alone.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:50` (`Placement`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::Placement` -/
 inductive LatePlacement
   /-- The packed-REM decoder, with the comparisons if present. -/
   | jointLate (comparison : Option SparseDims) (decoder : SparseDims)
@@ -85,7 +85,7 @@ inductive LatePlacement
 
 /-- **The late batch of the comparison and decoder dimensions.** `none` has no sparse check.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:73` (`Placement::new`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::Placement::new` -/
 def latePlacementOf : Option SparseDims → Option SparseDims → Option LatePlacement
   | comparison, some decoder => some (.jointLate comparison decoder)
   | some comparison, none => some (.comparisonOnly comparison)
@@ -94,7 +94,7 @@ def latePlacementOf : Option SparseDims → Option SparseDims → Option LatePla
 /-- **The sumcheck rounds of the late batch.** They are the larger bit rounds, six position
 rounds, and the larger record exponent.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:86` (`Placement::rounds`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::Placement::rounds` -/
 def LatePlacement.rounds : LatePlacement → ℕ
   | .jointLate none decoder => decoder.bitRounds + 6 + decoder.logRecords
   | .jointLate (some c) decoder =>
@@ -105,7 +105,7 @@ def LatePlacement.rounds : LatePlacement → ℕ
 and two without. A position round sends two. A comparison record round sends five, and a decoder
 record round alone sends four.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:108` (`Placement::elements`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::Placement::elements` -/
 def LatePlacement.elements : LatePlacement → ℕ
   | .jointLate none decoder => 2 * decoder.bitRounds + 12 + 4 * decoder.logRecords
   | .jointLate (some c) decoder =>
@@ -123,7 +123,7 @@ for each nonzero exponent among `m` and `n`.
 Read `requestCostsOf m n fqRows fqMultiplications late`. `m` is the record exponent and `n` the
 bit exponent.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:436` (`ScheduleRequest::fixed_costs`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::fixed_costs` -/
 def requestCostsOf (logRecords logN fqRows fqMultiplications : ℕ) (late : Option LatePlacement) :
     RequestCosts :=
   let lateElements := (late.map LatePlacement.elements).getD 0

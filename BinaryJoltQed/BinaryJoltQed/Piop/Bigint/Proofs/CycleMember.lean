@@ -69,7 +69,7 @@ equality weight of its cycle at the cycle point.
 
 Why the premise: `hValid` says every live record points inside the trace. Rust enforces it: the
 record shape requires the pointer digits to cover exactly the $\log T$ cycle coordinates.
-`crates/binary-jolt-verifier/src/bitz/bridge/records.rs:119` (`RecordShape::new`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordShape::new` -/
 theorem pushedAt_eq {logT : ℕ} (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128)
     (weight : Weight F128) (hValid : ∀ record < k.reduction.live, k.pointer record < 2 ^ logT) :
     k.pushedAt logT bitPoint cyclePoint weight =
@@ -106,8 +106,7 @@ $\gamma_I \omega_I$, is the registered weight $\mu_A \gamma_A \omega_A + \mu_I \
 summed against the record cycles.
 
 Why the premise: `hValid` is the trace bound of `pushedAt_eq`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:511` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:516` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem membershipAt_eq_pushed {logT : ℕ} (draws : ClassDraws k.reduction)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128)
     (hValid : ∀ record < k.reduction.live, k.pointer record < 2 ^ logT) :
@@ -127,7 +126,7 @@ How to read it: the pushed weights are the ones the cycle member sums for this c
 input of the record member reads the registered weight at the draws of `k.gather`.
 
 Why the premise: `hValid` is the trace bound of `pushedAt_eq`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:511` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem inputClaim_honest {logT : ℕ} (draws : ClassDraws k.reduction)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128) (count : F128)
     (hValid : ∀ record < k.reduction.live, k.pointer record < 2 ^ logT) :
@@ -160,16 +159,16 @@ theorem traceProducts_immGather (classes : List (MemberClass O)) (imm : O.Data �
 /-- **The honest pushed list in Rust's layout**: the `Advice` group, one weight per class, then
 the `Imm` group.
 
-How to read it: `cycle_member` splits this list by gather, one entry per gather weight. The
+How to read it: `cycle_pairs` splits this list by gather, one entry per gather weight. The
 `Advice` and `Imm` gathers hold one weight per class.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:448` (`RegisteredBigint::cycle_member`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def honestPushed (classes : List (MemberClass O)) (logT : ℕ) (bitPoint : Fin wordBits → F128)
     (cyclePoint : Fin logT → F128) : List F128 :=
   classes.map (fun k => k.pushedAt logT bitPoint cyclePoint k.adviceWeight) ++
     classes.map fun k => k.pushedAt logT bitPoint cyclePoint k.immWeight
 
 /-- **Slot $j$ of the honest pushed list** is class $j$'s `Advice` push.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:500` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem honestPushed_advice (classes : List (MemberClass O)) (logT : ℕ)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128) (j : Fin classes.length) :
     (honestPushed classes logT bitPoint cyclePoint).getD j 0 =
@@ -177,7 +176,7 @@ theorem honestPushed_advice (classes : List (MemberClass O)) (logT : ℕ)
   simp [honestPushed, List.getD_eq_getElem?_getD, List.getElem?_append_left]
 
 /-- **Slot $j + n$ of the honest pushed list** is class $j$'s `Imm` push, for $n$ classes.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:500` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem honestPushed_imm (classes : List (MemberClass O)) (logT : ℕ)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128) (j : Fin classes.length) :
     (honestPushed classes logT bitPoint cyclePoint).getD (j + classes.length) 0 =
@@ -186,7 +185,7 @@ theorem honestPushed_imm (classes : List (MemberClass O)) (logT : ℕ)
 
 /-- **The cycle member's `Advice` group is the record members' `Advice` pushes**: the first
 $n$ entries of the honest pushed list.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:448` (`RegisteredBigint::cycle_member`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 theorem honestPushed_take (classes : List (MemberClass O)) (logT : ℕ)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128) :
     (honestPushed classes logT bitPoint cyclePoint).take classes.length =
@@ -195,7 +194,7 @@ theorem honestPushed_take (classes : List (MemberClass O)) (logT : ℕ)
 
 /-- **The cycle member's `Imm` group is the record members' `Imm` pushes**: the entries after
 the first $n$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:448` (`RegisteredBigint::cycle_member`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 theorem honestPushed_drop (classes : List (MemberClass O)) (logT : ℕ)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128) :
     (honestPushed classes logT bitPoint cyclePoint).drop classes.length =
@@ -210,7 +209,7 @@ How to read it: the cycle member sums the same list by gather (`honestPushed_tak
 `honestPushed_drop`). So both members read the registered weight at the draws of the class.
 
 Why the premise: `hValid` says every live record of every class points inside the trace.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:511` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem inputClaim_honestPushed (classes : List (MemberClass O)) (logT : ℕ)
     (bitPoint : Fin wordBits → F128) (cyclePoint : Fin logT → F128) (j : Fin classes.length)
     (draws : ClassDraws classes[j].reduction) (count : F128)

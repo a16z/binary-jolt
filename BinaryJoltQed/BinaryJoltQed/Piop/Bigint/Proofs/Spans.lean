@@ -43,7 +43,7 @@ private theorem blockLog_pow_le {start stop : ℕ} (lt : start < stop) :
 
 /-- **The aligned blocks cover their range once**: summing a function over the cells of each
 block sums it over the offsets from `start` to `stop`.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:324` (`aligned_blocks`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::aligned_blocks` -/
 theorem sum_alignedBlocks (f : ℕ → F128) (start stop : ℕ) :
     ((alignedBlocks start stop).map fun block =>
       ∑ j ∈ Finset.range (2 ^ block.2), f (block.1 + j)).sum =
@@ -65,7 +65,7 @@ decreasing_by
 
 /-- **Each aligned block starts at a multiple of its size**. So the table window and the
 fixed-bit selector of a read pick exactly the block's cells.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:334` (`block_log`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::block_log` -/
 theorem alignedBlocks_aligned (start stop : ℕ) :
     ∀ block ∈ alignedBlocks start stop, 2 ^ block.2 ∣ block.1 := by
   rw [alignedBlocks]
@@ -166,7 +166,7 @@ private theorem stored_eq_cellValue (data : O.Data) (record : Fin (2 ^ R.logReco
 
 /-- **A stored indicator is the sum of the rectangles' cells** at its rank and offset, since
 the rectangles are disjoint.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:207` (`RecordRects::locate`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::locate` -/
 theorem stored_eq_flat (facts : R.PackedSpans) (data : O.Data) (record : Fin (2 ^ R.logRecords))
     (index : Fin R.digitCount) (entry : Fin (2 ^ R.pointer.width index - 1)) :
     R.pointer.stored data record index entry =
@@ -177,7 +177,7 @@ theorem stored_eq_flat (facts : R.PackedSpans) (data : O.Data) (record : Fin (2 
     R.pointer.spans (facts.disjoint.imp fun h => h record (R.pointer.offset index + entry.val))
 
 /-- **A digit's stored indicators end within the indicator count**.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:58` (`Pointer::packed_chunks`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::Pointer::packed_chunks` -/
 theorem offset_add_le (index : Fin R.digitCount) :
     R.pointer.offset index + (2 ^ R.pointer.width index - 1) ≤ R.indicatorCount := by
   have key : ∑ earlier ∈ insert index (Finset.Iio index), (2 ^ R.pointer.width earlier - 1) ≤
@@ -211,7 +211,7 @@ private theorem offsetRead_eq_zero (data : O.Data) (point : Fin R.logRecords →
 
 /-- **The read of one offset in one rectangle** weighs each rank by its equality weight at
 $\rho$. The scale and the low equality weight multiply to it, since the rank span is aligned.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:215` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 theorem offsetRead_eq (facts : R.PackedSpans) (data : O.Data) (point : Fin R.logRecords → F128)
     (table : ℕ → F128) (first : ℕ) (k : Fin R.pointer.spans.length) (offset : ℕ) :
     R.offsetRead data point table first k offset =
@@ -241,7 +241,7 @@ theorem offsetRead_eq (facts : R.PackedSpans) (data : O.Data) (point : Fin R.log
 
 /-- **The reads of one rectangle** sum, over the read's offsets and the records, the equality
 weight times the weight times the rectangle's cell.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:234` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 theorem spanRead_eq (facts : R.PackedSpans) (data : O.Data) (point : Fin R.logRecords → F128)
     (first len : ℕ) (table : ℕ → F128) (k : Fin R.pointer.spans.length) :
     ((alignedBlocks (max first R.pointer.spans[k.1].offset - R.pointer.spans[k.1].offset)
@@ -270,7 +270,7 @@ equality weight at $\rho$ times the weighted stored indicators in the read's ran
 
 Why the premise: `PackedSpans` gives each stored indicator at most one rectangle, and each rank
 one equality weight. An indicator outside every rectangle reads zero on both sides.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:198` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 theorem packedRead_eq (facts : R.PackedSpans) (data : O.Data) (point : Fin R.logRecords → F128)
     (first len : ℕ) (table : ℕ → F128) :
     R.packedRead data point first len table =
@@ -326,8 +326,7 @@ private theorem readWeight_digit_ne (cycle : Fin R.logT → F128)
   simp only [readWeight, vanish, add_zero]
 
 /-- **A digit's packed claim reads the digit's logical claim**.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:148`
-(`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 theorem packedRead_digit (facts : R.PackedSpans) (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : Fin R.mirrorCount → F128) (point : Fin R.logRecords → F128)
     (index : Fin R.digitCount) :
@@ -346,8 +345,7 @@ theorem packedRead_digit (facts : R.PackedSpans) (data : O.Data) (cycle : Fin R.
 
 /-- **The combined packed claim reads the logical claim** of any digit-indexed weight, laid
 out as one array.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:157`
-(`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 theorem packedRead_flat (facts : R.PackedSpans) (data : O.Data) (point : Fin R.logRecords → F128)
     (weight : ∀ index : Fin R.digitCount, Fin (2 ^ R.pointer.width index - 1) → F128) :
     R.packedRead data point 0 R.indicatorCount (R.flatWeight weight) =
@@ -377,8 +375,7 @@ How to read it: `PackedReadClaimsHold` is what Rust's verifier forms. `ReadClaim
 form of `Records.lean`.
 
 Why the premise: `PackedSpans` holds for the rectangles that `RecordRects::new` builds.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:106`
-(`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 theorem packedReadClaimsHold_iff (facts : R.PackedSpans) (data : O.Data)
     (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128) :
@@ -389,7 +386,7 @@ theorem packedReadClaimsHold_iff (facts : R.PackedSpans) (data : O.Data)
 
 /-- **The packed claims hold exactly on the honest reads**: each opened digit is its direct
 read's extension, and the combined value is the folded residual plus the mirror constant.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:76` (`bigint_outputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_outputs` -/
 theorem packedReadClaimsHold_iff_readsHold (facts : R.PackedSpans) (data : O.Data)
     (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128) :

@@ -11,9 +11,10 @@ All Rust paths are under `crates/`. Verifier paths omit `crates/binary-jolt-veri
 
 **Front, before `spartan.outer`** (`verifier/commitments/stream.rs:174`, in `read_body`).
 Without shared ticks, `KeccakChain::verify_native_stream` runs stages 1 to 4
-(`stages/link/keccak/framework.rs:137`). Then `KeccakChain::register_ram` runs stage 5
-(`stages/link/keccak/framework.rs:151`). With shared ticks, stages 1 to 4 run inside the
-integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
+(`stages/link/keccak/framework.rs::KeccakChain::verify_native_stream`). Then
+`KeccakChain::register_ram` runs stage 5
+(`stages/link/keccak/framework.rs::KeccakChain::register_ram`). With shared ticks, stages 1 to 4 run
+inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
 `verify_exponent`, routing at `bitz/front.rs:505`, head at `bitz/front.rs:514`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
@@ -28,8 +29,9 @@ integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
    rounds, checks the middle word and the slices, and draws the slice vector.
    `stages/link/keccak/stream.rs:100` (`verify_reduction_stream`),
    `binary-jolt-keccak/src/wrapper.rs:376` (`verify_stream`),
-   `binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`), `:378` (`layer_prologue`),
-   `:404` (`layer_term`), `:459` (`verify_tail`).
+   `binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`), `:378`
+   (`VerificationClaim::layer_prologue`), `:404` (`VerificationClaim::layer_term`), `:459`
+   (`VerificationClaim::verify_tail`).
 4. **Finish.** The prover sends the middle and input boundary targets and, with a short
    partition, the input short flags. The verifier absorbs them and checks each boundary split.
    It makes no draw. `stages/link/keccak/stream.rs:158` (`NativeStatement::finish`),
@@ -42,28 +44,28 @@ integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
 
 6. **Slot stage.** The plain mix draws its multiplier, the gather prefix runs, and the memory
    exit reads the providers. The router's gather sum must close, which tests stage 5.
-   `bitz/bridge/slots.rs:41` (`draw_mix`).
+   `stages/engine.rs::verify`, `stages/engine/prefix.rs::reduce`.
 7. **Cycle stage.** The link phase draws, per Keccak flag family, its port coefficients and
    then its record point `r_link` (`stages/router/cycles/ports.rs:161`,
    `PortLinks::push_groups`; `r_link` at `:202`). The port inputs are absorbed, and the cycle
-   batch runs. `verifier/lanes.rs:430` (`RouterSession::read_cycles`).
+   batch runs. `verifier/lanes.rs:664` (`RouterSession::read_cycles`).
 
 **Memory.**
 
 8. **Read stage.** A port family puts the protection coefficient in the `RamProtect` phase.
-   `stages/memory/read/verify.rs:116` (`finish_read`), draw at `:142`.
+   `stages/memory/read/verify.rs:123` (`finish_read`), draw at `:200` (`RamProtection::draw`).
 9. **Bytecode record phases.** After the native bytecode challenges, each occupied partition
    draws its link block `[ρ_0, ρ_1, prefix, mirror coefficients]` in one phase, and the prover
    sends its address, which is absorbed. The block feeds the early link members, among them
-   `GroupFlags`. `stages/link/keccak_port/link.rs:333` (`draw_link`).
-   `verifier/memory/stream.rs:102` (`keccak_port_link`), `:104` (`KeccakChain::draw_records`),
-   `stages/link/keccak/framework.rs:194` (`draw_records`).
+   `GroupFlags`. `stages/link/keccak_port/link.rs::KeccakPortShape::draw_link`.
+   `verifier/memory/stream.rs::verify`, `:115` (`keccak_port_link`), `:120`,
+   `stages/link/keccak/framework.rs::KeccakChain::draw_records`.
 10. **Port reduction.** The ports phase draws the port parameters. Then the bytecode reduction
     runs with the early members first among its hosted inputs, then the integer, product and
     Xbigint records and the port families. It checks the Keccak residual against the increments
-    and the early members' sums. The early members' values are read after the batch.
-    `verifier/memory/stream.rs:162` (`prepare_ports_stream`), `:172` (the early inputs), `:193`
-    (`reduce_stream`), `:199` (`read_records`).
+    and the early members' sums. The batch reads the early members' values after its rounds.
+    `verifier/memory/stream.rs::verify`, `:176` (`prepare_ports_stream`), `:184-196` (the hosted
+    inputs, early members first), `:201` (the batch).
 
 **Cycle reduction and openings.**
 

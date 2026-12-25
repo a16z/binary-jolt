@@ -27,9 +27,8 @@ The keyed closing gathers built from these (`KeyedClosing.ofCrossingSplit`,
 `KeyedClosing.ofProductSplit`) carry the bound as a proved field, so
 `KeyedClosing.step_checkedAt` needs no bound of its own there. The state type is the value type:
 the state after registration at coefficients `c` is a value `stateOf v c`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204-237` (`read_body`, the
-registrations), `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:53-63` (`draw_mix`, the
-gathers' sum)
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
+registrations), `crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` (the gathers' sum)
 
 ## Main results
 
@@ -40,7 +39,8 @@ gathers' sum)
   (`RegisteredSplit.ClosingDraw.ofLaterProduct`), for a closing crossing family
   $\lambda e_0 + \ell e_1 + h e_2$ (`RegisteredSplit.ClosingDraw.ofCrossing`).
 * `RegisteredSplit.ProductDraw`: the certified product's own draw, which sets the router's
-  $(\sigma, \lambda)$ with no gather after it.
+  $(\sigma, \lambda)$ with no gather after it; `RegisteredSplit.ProductDraw.ofStore` builds it
+  from the laws of how the value stores the draw (`CycleJoinStage.DrawStore`).
 * `RegisteredSplit.crossing_coefficients`, `RegisteredSplit.laterProduct_coefficients`,
   `RegisteredSplit.product_coefficients`: the closing gather's bound from the split.
 * `SlotHandoff.KeyedClosing.ofCrossingSplit`, `SlotHandoff.KeyedClosing.ofProductSplit`: the
@@ -88,7 +88,7 @@ coefficients: the outer output and the certified product's gather draw stay as t
 product's coefficients are `earlier v`, fixed before the draw, then the closing provider's own
 gathers `own v c` (`after_state`), and the residual sum of its own gathers is its share
 `share v c` (`own_residual`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204-237` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations in order) -/
 structure RegisteredSplit.ClosingDraw (split : d.RegisteredSplit i data encoded gathersOf)
     {n : ℕ} (stateOf : σ → (Fin n → F128) → σ) (share : σ → (Fin n → F128) → F128) where
@@ -133,7 +133,7 @@ theorem after_residual (draw : split.ClosingDraw stateOf share) (v : σ) (c : Fi
 are the binary gathers of its view at its record point and coefficients
 (`BinaryView.binaryGathers`), whose residual sum is its gather residual by definition
 (`BinaryView.gatherResidual`). Both products read the same trace (`sameT`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def ofLaterProduct (view : BinaryView B) (sameT : view.logT = d.view.logT)
     {stateOf : σ → (Fin (view.logRecords + 5) → F128) → σ}
     (earlier : σ → List (RoutedGather B))
@@ -162,8 +162,8 @@ weights are fixed at the value `v` before its gather draw (`base v`); its own ga
 trace gather and its RAM gather at the drawn coefficients $(\lambda, \ell, h)$, trace first, and
 their residual sum is $\lambda e_0 + \ell e_1 + h e_2$ over the errors of its three values
 (`CrossingGather.share_withCoefficients`), so the share needs no premise.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-207` (`ValuePoint::register`),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:235-236` (`read_body`, the trace
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the trace
 and RAM gathers of the last crossing family) -/
 def ofCrossing (base : σ → Router.Cycles.Join.CrossingGather B)
     {stateOf : σ → (Fin 3 → F128) → σ} (earlier : σ → List (RoutedGather B))
@@ -189,8 +189,7 @@ registers after it (`none_after`), and the state carries the same outer output w
 vector as the router's $(\sigma, \lambda)$ (`outer_state`, `sigma_state`, `lambdas_state`).
 Unlike a `ClosingDraw`, this draw changes the record point and coefficients that the residual
 through the product reads, so its share is that residual itself (`through_state`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`
-(`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 structure RegisteredSplit.ProductDraw (split : d.RegisteredSplit i data encoded gathersOf)
     (stateOf : σ → (Fin (d.view.logRecords + 5) → F128) → σ) : Prop where
   /-- No gather registers after the product's coefficients. -/
@@ -214,6 +213,39 @@ theorem RegisteredSplit.ProductDraw.through_state
           (d.host.values (d.outerOf i v)) (productLambdas d.view c) data := by
   unfold residualThrough
   rw [draw.outer_state, draw.sigma_state, draw.lambdas_state]
+
+/-- **How the host's value stores the router's gather draw.** `set v sigma lambdas` is the value
+`v` with the record point `sigma` and the five coefficients `lambdas` stored where the router
+reads them. Storing the draw keeps the outer output (`outer_set`), and reading the stored record
+point and coefficients gives them back (`sigma_set`, `lambdas_set`).
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`
+(the drawn record point and coefficients) -/
+structure DrawStore (d : CycleJoinStage I B σ) (i : I) where
+  /-- The value with the router's gather draw stored. -/
+  set : σ → (Fin d.view.logRecords → F128) → (Fin 5 → F128) → σ
+  /-- Storing the draw keeps the outer output. -/
+  outer_set : ∀ v sigma lambdas, d.outerOf i (set v sigma lambdas) = d.outerOf i v
+  /-- Reading the stored record point gives it back. -/
+  sigma_set : ∀ v sigma lambdas, d.sigmaOf i (set v sigma lambdas) = sigma
+  /-- Reading the stored coefficients gives them back. -/
+  lambdas_set : ∀ v sigma lambdas, d.lambdasOf i (set v sigma lambdas) = lambdas
+
+/-- The state after the certified product's draw of the vector `c`: its first $m$ coordinates
+stored as the record point and its last five as the coefficients. -/
+def DrawStore.stateOf (store : d.DrawStore i) (v : σ) (c : Fin (d.view.logRecords + 5) → F128) :
+    σ :=
+  store.set v (productSigma d.view c) (productLambdas d.view c)
+
+/-- **The certified product's draw from the laws of the value.** If the value stores the draw
+as `store` says, and the split has no gather after the certified product (it registers last, so
+`split.after` is empty at every value), then storing the drawn vector is a `ProductDraw`. -/
+theorem RegisteredSplit.ProductDraw.ofStore (split : d.RegisteredSplit i data encoded gathersOf)
+    (store : d.DrawStore i) (none_after : ∀ v, split.after v = []) :
+    split.ProductDraw store.stateOf where
+  none_after _ _ := none_after _
+  outer_state v _ := store.outer_set v _ _
+  sigma_state v _ := store.sigma_set v _ _
+  lambdas_state v _ := store.lambdas_set v _ _
 
 /-- **A closing crossing family's bound from the split.** Let `stateOf v c` be the state after
 the family's gather draws the coefficients `c` from the value `v`. The draw keeps the residual
@@ -251,8 +283,7 @@ and adds the later product's gather residual at the drawn record point and coeff
 start, the encoding holding while the residual before the later product is not zero or its
 claims fail, the registered sum holds at the state with chance at most $m + 1$ losses
 (`productPeel_bound`, with `membership` its record point's bound, `productMembership`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`
-(`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem RegisteredSplit.laterProduct_coefficients
     (split : d.RegisteredSplit i data encoded gathersOf) (view : BinaryView B)
     (stateOf : σ → (Fin (view.logRecords + 5) → F128) → σ)
@@ -281,8 +312,7 @@ which become the router's $(\sigma, \lambda)$ with no gather after them (`draw`)
 start, the encoding holding (`encodes`) and the packed claim holding while the endpoint claim or
 the membership relation fails, the registered sum holds at the state with chance at most
 $m + 1$ losses (`SlotHandoff.product_coefficients`). The prior term may depend on $\sigma$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`
-(`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem RegisteredSplit.product_coefficients (split : d.RegisteredSplit i data encoded gathersOf)
     (digits : DigitPointer B d.view.logT)
     (encodes : encoded → digits.Encodes data d.view.logRecords (d.view.pointer data))
@@ -396,7 +426,7 @@ theorem KeyedClosing.step_cast {n n' loss loss' : ℕ}
 
 /-- **The width of a closing product gather's first vector** is the record bits plus its five
 coefficients: the ledger's record point group draws the record bits.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather` -/
 theorem productClosing_width (bits : ℕ) :
     Ledger.Epoch1.coordinates (Ledger.group (.point bits) 0) + 5 = bits + 5 := by
   rw [coordinates_group]
@@ -411,7 +441,7 @@ certified as one block at the slot section's rows.** This is `closingBlock_check
 closing product whose record bits are the view's (`phase`), with the closing gather at width
 $m + 5$ and loss $m + 1$, as `KeyedClosing.ofProductSplit` builds it; the ledger's width and loss
 are those (`productClosing_width`, `product_phaseLoss`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations, and line 245, the slot batch) -/
 theorem productClosingBlock_checkedAt (full : FullShape) (keyOf : I → σ → τ)
     (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}

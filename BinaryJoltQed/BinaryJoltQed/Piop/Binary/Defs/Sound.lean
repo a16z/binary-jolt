@@ -50,8 +50,8 @@ coordinates and $q$ field elements.
 It is the sum of five parts: $m/q$ for the zero-check point, $3m/q$ for the product rounds,
 $m/q$ for the membership point, $1/q$ for the gather coefficients and $(m + 1)/q$ for the
 record draw. It leaves out the record member's rounds and the openings.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:27` (`degrees`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::degrees`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def binaryError (logRecords : ℕ) : ℚ :=
   (6 * logRecords + 2 : ℚ) / Fintype.card F128
 

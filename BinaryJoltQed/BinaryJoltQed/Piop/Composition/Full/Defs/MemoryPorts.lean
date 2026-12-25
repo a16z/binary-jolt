@@ -8,12 +8,12 @@ With occupied port families, Rust's memory read batch reads and writes RAM besid
 accesses. It takes two inputs from the families.
 
 * The port plan: the occupied families in key order, each with whether it reads RAM virtually
-  and whether it writes (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:32`,
-  `RamPortPlan`). The occupied families are public (`occupied`).
+  and whether it writes (`stages/memory/read/ports.rs::RamPortPlan`). The occupied families are
+  public (`occupied`).
 * The port tables: a read-address share for each virtual reader and a write-address share for
-  each writer (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:194`,
-  `RamPortPlan::accessors`; `:199`, `RamPortPlan::writers`). Epoch 1 has no comparison, so the
-  old-word and compared-read tables are zero.
+  each writer (`stages/memory/read/ports.rs::RamPortPlan::accessors`;
+  `stages/memory/read/ports.rs::RamPortPlan::writers`). Epoch 1 has no comparison, so the old-word
+  and compared-read tables are zero.
 
 This file builds both over the committed data of a full shape, `committedBundle s`. The tables
 read the run's committed records, the same records that the port exit reads.
@@ -50,8 +50,8 @@ writes. A Keccak partition and an Xbigint class read virtually and write.
 
 How to read it: it is the plan of an inventory whose occupied families are `occupied s`. The
 plan does not depend on the records or the RAM history.
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:32` (`RamPortPlan`),
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:123` (`RamPortPlan::occupied`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan`,
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::occupied` -/
 def portPlan (s : Shape) : ReadPlan :=
   PortInventory.plan (O := committedBundle s) ⟨fun _ _ => 0, occupied s, fun _ _ => []⟩
 
@@ -77,9 +77,8 @@ router's draws, which fix the read weights before the read batch runs.
 
 Why each argument: the inventory's RAM history does not enter the tables, so any history gives
 the same hooks. Here it is zero.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:131` (`PortFamily::plan_access`),
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:213`
-(`RamValEvaluationSymbolic::with_port_writes`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_access`,
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::with_port_writes` -/
 def committedHooks (config : ReadConfig) (router : RouterPrefix) :
     PortHooks config (committedBundle s) (portPlan s).toPortPlan :=
   (recordInventory admitted hlogs mirrors (fun _ _ => 0)).hooks router

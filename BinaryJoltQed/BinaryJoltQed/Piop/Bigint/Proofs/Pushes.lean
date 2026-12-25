@@ -15,9 +15,10 @@ record's cycle: the digit product of a live record is then the equality weight o
 the registered weights vanish on the dead records.
 
 Rust compares the two through one value: the cycle stage sends the pushed weights
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:445`, `RegisteredBigint::cycle_member`),
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::outputs`), its gather reads them
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`),
 and the record phase takes the same values as the pushes of each record member's input
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:511`, `RegisteredBigint::prepare`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`).
 
 ## Main definitions
 
@@ -71,7 +72,7 @@ of the cycle. Rust commits these indicators for each record of the class
 (`crates/binary-jolt-arith/src/family/pointer/packed.rs::Pointer::packed_cell`) and checks them
 through the pointer certificate. `PointerLayout.certified_iff_oneHot` gives the one-hot part
 from the certificate; that the selected cycle is the call's cycle is the prover's trace fact.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:194` (`AuxRead::evaluate`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::evaluate` -/
 def PointerNames (data : O.Data) : Prop :=
   ∀ record : Fin (2 ^ k.reduction.logRecords), record.val < k.reduction.live →
     ∀ cycle : Fin (2 ^ k.reduction.logT),
@@ -133,10 +134,10 @@ true value $\gamma_A \sum_i \omega_A(i, r_{\mathrm{bit}}) \prod_u D_u(i)$ is
 `MemberClass.pushedAt` of the class's `Advice` weight $\gamma_A \omega_A$ at the cycle point.
 
 Why each premise: `hValid` says every live record points inside the trace, as Rust's record
-shape asks (`crates/binary-jolt-verifier/src/bitz/bridge/records.rs:119`, `RecordShape::new`).
+shape asks (`crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordShape::new`).
 `hNames` says the committed pointer is one-hot and names each live record's cycle.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:445` (`RegisteredBigint::cycle_member`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:511` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem trueAdvice_eq_pushedAt (data : O.Data) (cycle : Fin k.reduction.logT → F128)
     (bitPoint : Fin wordBits → F128)
     (hValid : ∀ record < k.reduction.live, k.pointer record < 2 ^ k.reduction.logT)
@@ -155,8 +156,8 @@ theorem trueAdvice_eq_pushedAt (data : O.Data) (cycle : Fin k.reduction.logT →
 
 /-- **The true `Imm` push is the cycle side's `Imm` pushed weight**, under the premises of
 `trueAdvice_eq_pushedAt`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:445` (`RegisteredBigint::cycle_member`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:511` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem trueImm_eq_pushedAt (data : O.Data) (cycle : Fin k.reduction.logT → F128)
     (bitPoint : Fin wordBits → F128)
     (hValid : ∀ record < k.reduction.live, k.pointer record < 2 ^ k.reduction.logT)
@@ -177,7 +178,7 @@ theorem trueImm_eq_pushedAt (data : O.Data) (cycle : Fin k.reduction.logT → F1
 that names each live record's cycle, the count at the cycle point $r$ is
 $\sum_{i < \ell} \mathrm{eq}(r, c_i)$, which at a Boolean point counts the live records whose
 call is at that cycle.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:523` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 theorem trueCount_eq (data : O.Data) (cycle : Fin k.reduction.logT → F128)
     (hValid : ∀ record < k.reduction.live, k.pointer record < 2 ^ k.reduction.logT)
     (hNames : k.PointerNames data) :

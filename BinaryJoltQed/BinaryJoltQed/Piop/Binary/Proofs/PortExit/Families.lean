@@ -196,7 +196,7 @@ router, `claims.router.point`. The Keccak descriptor lowers the flavours of a ke
 a linked family over its layouts at its scoped degrees (`LinkedKeccak.onScopedLayouts`,
 `LinkedBigint.onScopedLayouts`): each member's round degrees are the ones Rust computes from the
 scopes of its columns, so the degree laws hold with no premise
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713`, `Builder::finish`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish`).
 
 Why each premise is there, and what would discharge each one that remains.
 * `frame` to `crossing`: every family other than the two ported ones is a straddle family over
@@ -223,8 +223,7 @@ Why each premise is there, and what would discharge each one that remains.
   member targets read. The residual is not among them. Each layout geometry takes as its
   residual the increment claim that the port exit sends for the family
   (`PortInventory.layoutClaims`). Rust reads it from the port prefix's delta
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:104`, in
-  `PortBatchInputs::new`). So each residual is its slot's increment claim
+  (`batch/pipeline.rs::PortBatchInputs::new`). So each residual is its slot's increment claim
   (`PortInventory.layoutClaims_residual`).
 * `keccakCommitted`, `bigintCommitted`: the inventory commits each family's records. For
   Xbigint these are the first `live` rows of the table. The record check would prove them.
@@ -251,14 +250,13 @@ Why each premise is there, and what would discharge each one that remains.
   outputs are its true outputs at its point, and the residual is the deferred member's term
   (`Hosted.hostOutputLanguage`). It holds trivially when `portPost` is that language. In Rust
   the host's output claims pass to `reduce.cycles` and then to the opening
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs:39`, in `verify_stream`). Their
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`). Their
   soundness would give it. No theorem on this head composes the bytecode host's output with
   those stages; `Reduce.Cycles.output_iff` covers only the cycle reduction's own host.
 
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem portChecked_of_keccak_bigint (inventory : PortInventory O)
     (claims : PortedClaims inventory.providerCount) (data : O.Data) (statement : S)
     {admitted : Verifier.Admitted} (trace : O.Data → BitTable admitted)

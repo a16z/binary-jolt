@@ -45,8 +45,8 @@ use jolt_sumcheck::{ProveRounds, RoundGroupKey, SumcheckError};
 use super::compact::{COMPACT_HOT_SLOTS, COMPACT_MAX_SLOTS};
 use super::lower;
 use super::{
-    expected_port_relations, CompactPortFamilyImage, PortProjectionCapacities, PortProjectionPlan,
-    PortSourceBinding, PORT_MAX_DEGREE,
+    CompactPortFamilyImage, PortProjectionCapacities, PortProjectionPlan, PortSourceBinding,
+    PORT_MAX_DEGREE,
 };
 use crate::device::schedule::bytecode::projection::{Family, Group};
 use crate::device::schedule::hosted_records::{HostedRecordError, RecordImage, MAX_WIDTH};
@@ -417,13 +417,11 @@ fn fixture_group(fixture: &FamilyFixture) -> Group {
         .iter()
         .map(|m| m.check().degrees())
         .collect();
+    let id = fixture.geometry.id;
+    let relations = fixture.members.iter().map(|m| Some(m.check().relation()));
     Group {
-        family: Family::Port {
-            id: fixture.geometry.id,
-        },
-        degrees,
-        sender: 0,
-        fields,
+        relations: relations.collect(),
+        ..Group::sending(Family::Port { id }, degrees, fields)
     }
 }
 
@@ -476,7 +474,6 @@ fn stride32_rejections_and_factored_mismatch_preserve_generic_16_path() {
     ));
     let mul = build_bigint_fixture(0, 8, 2, 3, 0x6006);
     let grp = fixture_group(&mul);
-    let relations = expected_port_relations(&mul.geometry, grp.degrees.len()).unwrap();
     let carriers = prepare_fixture_carriers(&[mul]);
     let sender = &carriers[0];
 
@@ -493,7 +490,6 @@ fn stride32_rejections_and_factored_mismatch_preserve_generic_16_path() {
     let good = CompactPortFamilyImage::lower(
         &boxed,
         &grp,
-        &relations,
         &build_bigint_fixture(0, 8, 2, 3, 0x6006).geometry.family,
         3,
     )
@@ -507,7 +503,6 @@ fn stride32_rejections_and_factored_mismatch_preserve_generic_16_path() {
     assert!(CompactPortFamilyImage::lower(
         &boxed,
         &bad_grp,
-        &relations,
         &build_bigint_fixture(0, 8, 2, 3, 0x6006).geometry.family,
         3,
     )
@@ -534,15 +529,13 @@ fn stride32_rejections_and_factored_mismatch_preserve_generic_16_path() {
 fn factored_pushed_weights_stay_sublinear_at_log_records_20() {
     let mul = build_bigint_fixture(0, 8, 20, 3, 0x7777);
     let grp = fixture_group(&mul);
-    let relations = expected_port_relations(&mul.geometry, grp.degrees.len()).unwrap();
     let caps = PortProjectionCapacities::for_family(&mul.geometry, &grp, 26).unwrap();
     let expected_family = mul.geometry.family.clone();
     let carriers: Vec<Box<dyn HostedProver>> = prepare_fixture_carriers(&[mul])
         .into_iter()
         .map(|c| Box::new(c) as Box<dyn HostedProver>)
         .collect();
-    let lowered =
-        CompactPortFamilyImage::lower(&carriers, &grp, &relations, &expected_family, 3).unwrap();
+    let lowered = CompactPortFamilyImage::lower(&carriers, &grp, &expected_family, 3).unwrap();
     assert!(lowered.peak_slots <= COMPACT_MAX_SLOTS);
     assert!(
         lowered.pub_tables.len() <= caps.pub_tables && lowered.pub_tables.len() < 32_768,
@@ -781,10 +774,10 @@ fn compact_port_enqueue_host_mirror_matches_cpu_for_m_0_to_4_and_multi_block() {
             .family_symbolic(&member_refs, fixture.records.len())
             .unwrap();
         let grp = fixture_group(&fixture);
-        let rels = expected_port_relations(&fixture.geometry, grp.degrees.len()).unwrap();
-        let carriers: Vec<Box<dyn HostedProver>> = rels
+        let carriers: Vec<Box<dyn HostedProver>> = fixture
+            .members
             .iter()
-            .copied()
+            .map(|m| m.check().relation())
             .enumerate()
             .map(|(i, relation)| {
                 Box::new(TestCarrier {
@@ -944,12 +937,7 @@ fn assert_descriptor_port_capacities(
             .map(|degrees| degrees.to_vec())
             .collect();
         assert_eq!(degrees.len(), count, "family {id}: schedule degree count");
-        let grp = Group {
-            family: Family::Port { id },
-            degrees,
-            sender: 0,
-            fields,
-        };
+        let mut grp = Group::sending(Family::Port { id }, degrees, fields);
         let caps = PortProjectionCapacities::for_family(geometry, &grp, log_t).unwrap();
         let _plan =
             PortProjectionPlan::declare(&mut shape, geometry, &grp, MEMORY_BYTECODE, slot).unwrap();
@@ -1071,6 +1059,7 @@ fn assert_descriptor_port_capacities(
             grp.degrees.len(),
             "family {id}: member count"
         );
+        grp.relations = members.iter().map(|m| Some(m.check().relation())).collect();
         let live = match &family.selector {
             Selector::Tiles(tiles) => tiles.live() as usize,
             Selector::Flags => 1.min(caps.capacity),
@@ -1084,7 +1073,6 @@ fn assert_descriptor_port_capacities(
         };
         let member_refs: Vec<_> = members.iter().collect();
         let sym = witness.family_symbolic(&member_refs, live).unwrap();
-        let relations = expected_port_relations(geometry, grp.degrees.len()).unwrap();
         let mut send = Some(TestSend {
             family: family.clone(),
             points: points.clone(),
@@ -1105,7 +1093,7 @@ fn assert_descriptor_port_capacities(
                 }) as Box<dyn HostedProver>
             })
             .collect();
-        let lower = |n| CompactPortFamilyImage::lower(&carriers, &grp, &relations, family, n);
+        let lower = |n| CompactPortFamilyImage::lower(&carriers, &grp, family, n);
         let image = lower(live).unwrap();
         #[cfg(feature = "test-utils")]
         {
@@ -1162,8 +1150,8 @@ fn assert_descriptor_port_capacities(
             "family {id}: peak_slots={} > {COMPACT_HOT_SLOTS}",
             image.peak_slots
         );
-        for (member_img, &rel) in image.members.iter().zip(&relations) {
-            if rel == RecordRelation::PortWrite {
+        for (member_img, &rel) in image.members.iter().zip(&grp.relations) {
+            if rel == Some(RecordRelation::PortWrite) {
                 assert!(
                     member_img.schedule.num_ops <= 80
                         && member_img.schedule.peak_slots <= COMPACT_HOT_SLOTS,

@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Native
 import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakNative
-import BinaryJoltQed.Piop.Keccak.Proofs.InstanceSplit
+import BinaryJoltQed.Piop.Keccak.Link.Proofs.TopDraw
 
 /-!
 # The routing and the statement of the native Keccak chain, certified at their ledger rows
@@ -14,11 +14,15 @@ output lanes and flags, and the verifier draws the partition coordinate
 `Routing::native_statement`, `crates/binary-jolt-verifier/src/stages/link/keccak.rs:170`). The
 GKR then starts from the native statement at the instance point `(low, top)`.
 
-The certificate starts from "the viewed tables are a correct Keccak trace" (`ChainHolds`). If they
-are not, the native statement is false whatever outputs the prover sends, except after a bad
-`low` (a share $L/q$, `lowAgrees_prob`) or a bad `top` (a share $T/q$,
-`holds_prob_of_not_lowAgrees`). The ledger charges the low draw $2L/q$ and the top draw $2T/q$
-(`GroupKind.doublePoint`: the point also enters a second error event), so the bounds fit the rows.
+The certificate starts from "the viewed tables are a Keccak trace on the written lanes"
+(`WrittenChainHolds`): the segments link, and the last segment's end agrees with the output
+table on the lanes each partition writes, the only lanes the RAM reads. If they are not, every
+corner agrees at `low` only after a bad `low` (a share $L/q$, `cornersAgree_prob`). After a good
+`low`, the native statement's segment part with true written lanes holds only after a bad `top`
+(a share $T/q$, `segmentsHold_prob`): the prover fixes every partition's lanes before the draw,
+so it cannot offset one partition's error by another's. The ledger charges the low draw $2L/q$
+and the top draw $2T/q$ (`GroupKind.doublePoint`: the point also enters a second error event), so
+the bounds fit the rows.
 
 ## Main definitions
 
@@ -37,9 +41,9 @@ namespace BinaryJoltQed.Piop.Composition.Full.Spine
 open Interactive Interaction
 open Router.Slots (Checked)
 open Verifier.Transcript (F128)
-open Piop.Keccak (Params ChainHolds LowAgrees keccakTables uniformProb lowAgrees_prob
-  holds_prob_of_not_lowAgrees prob_uniform uniformProb_mono)
-open Piop.Keccak.Link (NativeOutputs gkrShape nativeStatement low_add_top)
+open Piop.Keccak (Params LanesHold keccakTables uniformProb prob_uniform uniformProb_mono)
+open Piop.Keccak.Link (NativeOutputs gkrShape nativeStatement low_add_top CornersAgree
+  WrittenChainHolds cornerWidth writtenActual cornersAgree_prob segmentsHold_prob)
 open Ledger.Full (KeccakShape)
 open scoped ENNReal
 
@@ -111,58 +115,57 @@ theorem statement_topError_le (outputs : NativeOutputs keccak) :
     rw [zero, ENNReal.zero_div]
     exact zero_le
 
-/-- **The state after the low draw**: the viewed tables are a correct Keccak trace, or every
-pair of lane tables that the output claim compares has equal partial evaluations at `low`. -/
-def AfterLow (params : Params F128) (view : OracleMap O (keccakTables (gkrShape keccak) F128))
-    (low : Fin keccak.low → F128) (d : O.Data) : Prop :=
-  ChainHolds (gkrShape keccak) (view.f d).start (view.f d).outputs ∨
-    LowAgrees params.wordBasis (gkrShape keccak) (view.f d).start (view.f d).outputs
-      keccak.top.toNat low
-
 /-- **The low draw is certified at the routing row.** If the tables viewed from `d` are not a
-correct Keccak trace, the low draw keeps every compared pair's partial evaluations equal for at
-most a share $L/q$ of draws, within the row's $2L/q$. Distinct words must have distinct packed
-values (`Params.WordsInjective`).
+Keccak trace on the written lanes (`WrittenChainHolds`), every corner agrees at the low draw for
+at most a share $L/q$ of draws, within the row's $2L/q$ (`cornersAgree_prob`). Distinct words
+must have distinct packed values (`Params.WordsInjective`).
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:490` (`Routing::joint`) -/
 theorem routingStep_checked (params : Params F128) (hwords : params.WordsInjective)
     (view : OracleMap O (keccakTables (gkrShape keccak) F128)) (d : O.Data) :
-    Checked (routingStep (O := O) keccak) d
-      (ChainHolds (gkrShape keccak) (view.f d).start (view.f d).outputs)
-      (fun low d' => AfterLow keccak params view low d')
+    Checked (routingStep (O := O) keccak) d (WrittenChainHolds keccak (view.f d))
+      (fun low d' => CornersAgree params keccak (view.f d') low)
       (ledgerError keccak.routingEvents (keccakRoutingProtocolSpec keccak)) := by
-  refine Checked.draw (fun low => AfterLow keccak params view low d) (fun broken => ?_)
+  refine Checked.draw (fun low => CornersAgree params keccak (view.f d) low) (fun broken => ?_)
     fun low => ?_
   · rw [prob_uniform, routingEvents_rootError]
-    refine le_trans (uniformProb_mono fun _ h => h.resolve_left broken) ?_
-    refine le_trans (lowAgrees_prob params hwords _ broken (low_add_top keccak)) ?_
+    refine le_trans (cornersAgree_prob params hwords _ broken) ?_
     gcongr
     omega
-  · by_cases h : AfterLow keccak params view low d
+  · by_cases h : CornersAgree params keccak (view.f d) low
     · exact Checked.of_holds h
     · exact Checked.impossible fun _ post => h post
 
-/-- **The outputs and the top draw are certified at the statement rows.** After a low draw that
-left some compared pair's partial evaluations different, the native statement at `(low, top)`
-is true on the viewed tables for at most a share $T/q$ of top draws, whatever outputs the prover
-sent.
+/-- **The outputs and the top draw are certified at the statement row.** After a low draw at
+which some corner disagrees, whatever outputs the prover sent, the native statement's segment
+part at `(low, top)` holds with every claimed written lane equal to the output table's at `low`
+for at most a share $T/q$ of top draws (`segmentsHold_prob`), within the row's $2T/q$. The
+prover's outputs are fixed before the draw, so an error in one partition's lane cannot be offset
+by an error in another's. With one partition there is no draw and the bound is zero.
 `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:132` (`Routing::read_statement`),
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:170` (`Routing::native_statement`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:182-191` (`Routing::native_statement`) -/
 theorem statementStep_checked (params : Params F128)
     (view : OracleMap O (keccakTables (gkrShape keccak) F128)) (low : Fin keccak.low → F128)
     (honestOutputs : (Fin keccak.low → F128) → O.Data → NativeOutputs keccak) (d : O.Data) :
-    Checked (statementStep keccak low honestOutputs) d (AfterLow keccak params view low d)
-      (fun r d' => (nativeStatement keccak low r.2 r.1).Holds params (view.f d').start
-        (view.f d').outputs)
+    Checked (statementStep keccak low honestOutputs) d (CornersAgree params keccak (view.f d) low)
+      (fun r d' => (nativeStatement keccak low r.2 r.1).SegmentsHold params (view.f d').start ∧
+        LanesHold (cornerWidth keccak) r.1.lanes (writtenActual params keccak low) (view.f d'))
       (ledgerError keccak.statementEvents (keccakStatementProtocolSpec keccak)) := by
   refine Checked.message fun outputs => ?_
-  refine Checked.draw (fun top => (nativeStatement keccak low top outputs).Holds params
-    (view.f d).start (view.f d).outputs) (fun broken => ?_) fun top => ?_
+  refine Checked.draw (fun top => (nativeStatement keccak low top outputs).SegmentsHold params
+      (view.f d).start ∧
+    LanesHold (cornerWidth keccak) outputs.lanes (writtenActual params keccak low) (view.f d))
+    (fun broken => ?_) fun top => ?_
   · rw [prob_uniform]
-    exact le_trans (holds_prob_of_not_lowAgrees params _ (low_add_top keccak)
-      (fun agree => broken (.inr agree)) fun top => Piop.Keccak.Link.jointLanes top outputs)
-      (statement_topError_le keccak outputs)
-  · by_cases h : (nativeStatement keccak low top outputs).Holds params (view.f d).start
-        (view.f d).outputs
+    refine le_trans ?_ (statement_topError_le keccak outputs)
+    by_cases written :
+        LanesHold (cornerWidth keccak) outputs.lanes (writtenActual params keccak low) (view.f d)
+    · exact le_trans (uniformProb_mono fun _ h => h.1)
+        (segmentsHold_prob params (view.f d) low outputs broken written)
+    · refine le_trans (uniformProb_mono (Q := fun _ : Fin keccak.top.toNat → F128 => False)
+        fun _ h => (written h.2).elim) ?_
+      simp [uniformProb]
+  · by_cases h : (nativeStatement keccak low top outputs).SegmentsHold params (view.f d).start ∧
+        LanesHold (cornerWidth keccak) outputs.lanes (writtenActual params keccak low) (view.f d)
     · exact Checked.of_holds h
     · exact Checked.impossible fun _ post => h post
 

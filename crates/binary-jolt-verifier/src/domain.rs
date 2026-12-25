@@ -5,10 +5,12 @@ use crate::field::add_product;
 use crate::ids::{ChallengeId, DerivedId, FamilyExpr, OpeningId};
 use binary_jolt_transcript::event::EventId;
 use jolt_field::F128;
-use jolt_protocol_traits::{claims::SumcheckChallenges, expr::Source};
+use jolt_protocol_traits::claims::{MapCells, SumcheckChallenges};
+use jolt_protocol_traits::expr::Source;
 use jolt_transcript::{ClaimDomain, ClearDomain};
 use jolt_verifier::VerifierError;
 use std::borrow::Cow;
+use std::convert::Infallible;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -85,6 +87,7 @@ pub trait StageDomain: ClaimDomain<F128> {
 
     fn record_scalar(&self, _label: &'static str, _value: &Self::Value) {}
     fn record_reduction(&self, _value: &Self::Value, _point: &[F128]) {}
+    fn record_image(&self, _value: &Self::Value, _point: &[F128]) {}
 }
 
 impl StageDomain for ClearDomain {
@@ -138,6 +141,10 @@ impl StageDomain for ClearDomain {
     #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
     fn record_reduction(&self, value: &F128, point: &[F128]) {
         record!(reduction(*value, point));
+    }
+    #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
+    fn record_image(&self, value: &F128, point: &[F128]) {
+        record!(image(*value, point));
     }
 }
 
@@ -204,6 +211,9 @@ impl<V: Clone> Sum<V> {
     }
 }
 
+/// Product pairs whose sum is a member's terminal.
+pub type Pairs<V> = Vec<(V, V)>;
+
 /// A derived leaf may include a private claim from an earlier stage.
 pub(crate) enum Factor<V> {
     Public(F128),
@@ -259,6 +269,85 @@ pub(crate) fn affine_with<D: StageDomain>(
         }
         let value = private.map_or_else(|| domain.constant(weight), |v| domain.scale(&v, weight));
         sum = domain.add(&sum, &value);
+    }
+    Ok(sum)
+}
+
+/// The cell `id` names in a cell-generic claims carrier.
+pub(crate) fn cell<V: Clone>(
+    claims: &impl MapCells<V, (), OpeningId>,
+    id: &OpeningId,
+) -> Option<V> {
+    let mut found = None;
+    let _ = claims.try_map_cells(&mut |cell, value: &V| {
+        if cell == id {
+            found = Some(value.clone());
+        }
+        Ok::<_, Infallible>(())
+    });
+    found
+}
+
+/// The final claim of `expression`, whose terms may multiply several private
+/// openings: all but the last fold through `ClaimDomain::product`, and the
+/// last pair stays pending in the sum. Each derived leaf is computed once.
+pub(crate) fn terminal<D: StageDomain>(
+    domain: &mut D,
+    expression: &FamilyExpr<F128>,
+    opening: impl Fn(&OpeningId) -> Option<D::Value>,
+    challenges: &impl SumcheckChallenges<F128, ChallengeId>,
+    mut derive: impl FnMut(&DerivedId) -> Result<F128, VerifierError>,
+) -> Read<Sum<D::Value>> {
+    let mut derived: Vec<(DerivedId, F128)> = Vec::new();
+    let mut sum = Sum::new(domain.constant(F128::default()));
+    for term in &expression.terms {
+        let mut weight = term.coefficient;
+        let mut private = Vec::new();
+        for source in &term.factors {
+            match source {
+                Source::Opening(id) => private.push(
+                    opening(id).ok_or(VerifierError::MissingOpeningClaim { id: (*id).into() })?,
+                ),
+                Source::Challenge(id) => {
+                    weight *= challenges
+                        .resolve_challenge(id)
+                        .ok_or(VerifierError::MissingStageClaimChallenge { id: (*id).into() })?;
+                }
+                Source::Derived(id) => {
+                    weight *= if let Some(&(_, value)) = derived.iter().find(|(leaf, _)| leaf == id)
+                    {
+                        value
+                    } else {
+                        let value = derive(id)?;
+                        derived.push((*id, value));
+                        value
+                    };
+                }
+            }
+        }
+        let Some(last) = private.pop() else {
+            sum.affine = domain.add(&sum.affine, &domain.constant(weight));
+            continue;
+        };
+        let mut factors = private.into_iter();
+        match factors.next() {
+            None => sum.add_scaled(domain, &last, weight),
+            Some(mut left) => {
+                for factor in factors {
+                    left = domain.product(left, factor).map_err(|error| {
+                        D::error(error, || {
+                            VerifierError::StageClaimSumcheckFailed {
+                                stage: "terminal".to_owned(),
+                                reason: "invalid intermediate product".to_owned(),
+                            }
+                            .into()
+                        })
+                    })?;
+                }
+                let right = domain.scale(&last, weight);
+                sum.add_product(domain, left, right)?;
+            }
+        }
     }
     Ok(sum)
 }

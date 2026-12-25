@@ -487,7 +487,7 @@ public bytecode sheet `packedSheet` of the public rows on $b$ variables, whose e
 bc}$ is the evaluation Rust computes in `packed_bytecode_columns`
 (`public/bytecode.rs::packed_bytecode_columns`, the sum $\sum_k\mathrm{eq}(a_{\rm bc},k)$ over the
 rows with bit $i$ set in `packed_columns`, `public/bytecode.rs::packed_columns`, called at
-`stages/memory/bytecode/verify.rs::Inputs::reduce_stream`); `none` for $i\ge256$.
+`stages/memory/bytecode/verify.rs::verify`); `none` for $i\ge256$.
 `imageColumn` is committed-program mode only and maps to `none`. -/
 def StaticPolynomial.table : StaticPolynomial → Option (BooleanTable F)
   | .bytecodeColumn i =>
@@ -711,7 +711,7 @@ $(a_{\rm ram},p)$ (Rust `RamValEvaluation`,
 with the input evaluator called at
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`). The
 verifier's evaluator reads the canonical input words `CheckedInputs::input_words`
-(`verify.rs::verify_with_advice`), and `ram_init::evaluate_words` sums each word's lift at
+(`verify.rs::prepared_inputs`), and `ram_init::evaluate_words` sums each word's lift at
 $p$ times its split address weight at $a_{\rm ram}$
 (`crates/binary-jolt-verifier/src/public/ram_init.rs::evaluate`,
 `crates/binary-jolt-verifier/src/public/ram_init.rs::evaluate_words`,

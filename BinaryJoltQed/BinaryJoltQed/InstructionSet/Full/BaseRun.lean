@@ -38,7 +38,7 @@ variable {cfg : Configuration}
 
 /-- The halts of `fullSet cfg`: those of the base member, `EBREAK` on a panic and `jolt.success`
 otherwise. It is the lift of `Rv64im.haltSelector`.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:22` (`HaltSuccessor::variant`) -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::variant` -/
 def fullHaltSelector (cfg : Configuration) : HaltSelector (fullSet cfg) :=
   HaltSelector.lift (sets := fun m : PresentMember cfg => m.1.set) ⟨.base, rfl⟩
     Rv64im.haltSelector
@@ -83,7 +83,7 @@ then the field of `rv64im`.
 Why `base` is a premise: with any of Zbc, Xgf128, Xkeccak or Xbigint on, `fullSet cfg` has
 instructions with no base name. Xgf128, Xkeccak and Xbigint also have execute clauses of their
 own, which `MatchesBaseSet.sail_eq` rules out.
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 def matchesBaseSet (base : BaseConfiguration cfg) : MatchesBaseSet (fullSet cfg) where
   toBase :=
     { toFun := base.toBase
@@ -140,7 +140,7 @@ Why each premise is there:
 * `base` makes `fullSet cfg` a renaming of `rv64im` (`BaseConfiguration.matchesBaseSet`).
 * `aligned` and `covered` are the premises of `rv64im_admissibleRun_iff_admissibleSailRun`.
   Only the step from today's run back to a run of `rv64im` uses them.
-`crates/binary-jolt-tracer/src/source_trace.rs:403` (`SourceTracerBackend::trace`) -/
+`crates/binary-jolt-tracer/src/source_trace.rs::SourceTracerBackend::trace` -/
 theorem admissibleRun_iff_admissibleSailRun_of_base {a b : ℕ} (base : BaseConfiguration cfg)
     {prog : (fullSet cfg).Program} {image : Bytes} {w : Window (2 ^ a)} {pub : PublicRows a b}
     {panic : Bool} {isProtected : Fin (2 ^ a) → Prop} {n : ℕ} {s : Fin (n + 1) → SailState}

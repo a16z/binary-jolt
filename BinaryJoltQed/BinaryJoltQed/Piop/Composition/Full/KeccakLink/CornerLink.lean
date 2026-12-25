@@ -12,7 +12,7 @@ only the premise that the view reads the flag cells.
 
 `finish_link` assembles the link from the shape's outputs, the aux reads at the cycle point and
 the blocks of the cycle segment
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391`, `finish_link`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`).
 
 ## What stays an input
 
@@ -53,7 +53,7 @@ Why each argument is there. `point` is the cycle point $r_3$. `draws` is the par
 the link's parameter block; the aux reads take its padding and mirror coefficients. `values` holds
 the sent values and the record point.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::finish_link` -/
 def cornerLinkInputs (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partitions.length)
     (view : Cycles.SizedTable logT (committedBundle s)) (point : Fin logT → F128)
     (draws : KeccakEarlyDraws (keccakCycleShape logT))

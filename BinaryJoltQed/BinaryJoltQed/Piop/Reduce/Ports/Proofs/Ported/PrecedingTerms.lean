@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Bigint.Proofs.Terminal
 # The record members before the port families agree
 
 The port members close the host of `memory.bytecode`. Rust lists the host's members in this
-order (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:169`):
+order (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`):
 1. the early Keccak link members, when the program calls Keccak;
 2. the integer record member, at most one;
 3. one binary record member per binary product group;
@@ -74,7 +74,7 @@ claim is an early Keccak link member; otherwise use `precedingTermsAgree_of_earl
 Why the premise is there: `laws` gives each earlier claim's law, from its member's terminal
 theorem.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:169` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem precedingTermsAgree_of_own (contracts : PortId → PortFamilyContract O S)
     (ids : List PortId) {shape : Hosted.NativeShape} (native : Hosted.NativePart O shape)
     (preceding : List (HostedClaim O)) (statement : S)
@@ -85,8 +85,7 @@ theorem precedingTermsAgree_of_own (contracts : PortId → PortFamilyContract O 
 /-- **The integer record member reads only its own outputs.** Its terminal is its summand at its
 point when its opened reads are honest.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:315`
-(`RecordCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordCheck::expected_final_claim` -/
 theorem integerRecord_ownTerminalLaw {view : Integer.Bridge.BridgeView O}
     (certificate : Integer.Bridge.PointerCertificateView view)
     (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) →
@@ -102,8 +101,7 @@ theorem integerRecord_ownTerminalLaw {view : Integer.Bridge.BridgeView O}
 /-- **A binary record member reads only its own outputs.** Its terminal is its summand at its
 point when its opened reads are honest.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:305`
-(`RecordCheck::expected_final_claim`) -/
+`binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordCheck::expected_final_claim` -/
 theorem binaryRecord_ownTerminalLaw (R : Binary.RecordReduction O)
     (bitPoint : Fin Integer.Bridge.wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (draws : Fin R.drawCount → F128) (target : F128) :
@@ -116,8 +114,7 @@ theorem binaryRecord_ownTerminalLaw (R : Binary.RecordReduction O)
 Its summand meets the member's degree bound (`Bigint.RecordReduction.member_summand`), so the
 member's degree cap never cuts it.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
-(`BigintRecordCheck::expected_final_claim`) -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
 theorem bigintRecord_ownTerminalLaw (R : Bigint.RecordReduction O) (cycle : Fin R.logT → F128)
     (draws : Bigint.ClassDraws R) (membership : List (Bigint.MembershipTensor R.logRecords))
     (target : F128) :

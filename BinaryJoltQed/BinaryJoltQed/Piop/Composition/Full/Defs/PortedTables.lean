@@ -17,23 +17,21 @@ the committed data whatever the Lean bundle can name. It takes the RAM history a
 ## Where Rust commits each input
 
 Rust writes every family's records into rectangles of the committed trace sheets. One
-commitment binds them all (`crates/binary-jolt-verifier/src/verifier/commitments.rs:79`,
-`bind_trace`).
+commitment binds them all (`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace`).
 
 * Keccak corner records. Each occupied partition's padded records go into the partition's
-  rectangles (`crates/binary-jolt-prover/src/family.rs:984`, `prepare_keccak_jobs`;
-  `crates/binary-jolt-prover/src/family/keccak_port.rs:51`, `collect_jobs`).
+  rectangles (`crates/binary-jolt-prover/src/family.rs::prepare_keccak_jobs`;
+  `crates/binary-jolt-prover/src/family/keccak_port.rs::collect_jobs`).
 * Xbigint class tables. Each class's records go into the class's rectangles
-  (`crates/binary-jolt-prover/src/prover/bigint.rs:694`, `collect_jobs`). The live count is
+  (`crates/binary-jolt-prover/src/prover/bigint.rs::collect_jobs`). The live count is
   public: it is the header entry's count
-  (`crates/binary-jolt-arith/src/family/capacity/entries.rs:103`, `RecordType::has_count`).
+  (`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::has_count`).
 * Crossing records. Each crossing family's rows go into its rectangles
-  (`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:500`,
-  `write_straddle_records`).
+  (`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records`).
 * RAM history. Rust commits no RAM history. The memory batches certify the words that the
   readers read.
 * The occupied families. Public: Rust reads them from the family exponents of the descriptor
-  (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:123`, `RamPortPlan::occupied`).
+  (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::occupied`).
 
 ## What the Lean bundle names
 
@@ -93,7 +91,7 @@ from the admitted shape's record entries, and its records from `keccakRecords`.
 
 Why each premise: `admitted` makes every capacity positive. `hlogs` ties the Keccak shape's
 local exponents to the same entries.
-`crates/binary-jolt-prover/src/family.rs:984` (`prepare_keccak_jobs`) -/
+`crates/binary-jolt-prover/src/family.rs::prepare_keccak_jobs` -/
 def committedCorners (admitted : s.IndexCompatible) {keccak : KeccakShape}
     (hlogs : LocalLogsOf keccak s.records)
     (keccakRecords : (committedBundle s).Data → Fin keccak.partitions.length → ℕ →
@@ -102,7 +100,7 @@ def committedCorners (admitted : s.IndexCompatible) {keccak : KeccakShape}
 
 /-- **The live count of Xbigint class `flavour`**: the count of the class's header entry, or zero
 when the header has none. It is public.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:103` (`RecordType::has_count`) -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::has_count` -/
 def classLive (s : Shape) (flavour : Fin 10) : ℕ :=
   s.records.liveCount (.bigint flavour)
 
@@ -117,11 +115,11 @@ exactly when the family's record exponent is nonzero. That holds in three cases.
   positive. Rust builds no record table for a zero capacity.
 
 How to read it: `s.records` is the header's record entries.
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:123` (`RamPortPlan::occupied`),
-`crates/binary-jolt-verifier/src/statement/ports.rs:50` (`FamilyDescriptor::key_port_plan`),
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:276` (`class_exponents`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:256` (`FamilyDescriptor::bigint_capacities`),
-`crates/binary-jolt-verifier/src/statement/straddle.rs:53` (`straddle_records`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::occupied`,
+`crates/binary-jolt-verifier/src/statement/ports.rs::FamilyDescriptor::key_port_plan`,
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::class_exponents`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::bigint_capacities`,
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_records` -/
 def occupied (s : Shape) : PortId → Bool
   | .keccak sponge => (s.records.get (.keccak sponge)).isSome
   | .bigint flavour => decide (s.records.capacityOf (.bigint flavour) ≠ 0)
@@ -139,7 +137,7 @@ variable (admitted : s.IndexCompatible) {keccak : KeccakShape}
 /-- **The base inventory of a run.** It holds the RAM history `ram`, the occupied families and the
 crossing records read from the sheets. Its Keccak and Xbigint records are empty here:
 `recordInventory` replaces them with the run's tables.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:148` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 def baseInventory : PortInventory (committedBundle s) where
   ram := ram
   present := occupied s
@@ -169,7 +167,7 @@ def committedTables : PortedTables (committedBundle s) :=
 /-- **The port inventory of a run over the RAM history `ram`**: the base inventory, with every
 Keccak partition and Xbigint class reading its records from `committedTables`. The run's own
 history is the memory read batch's (`committedInventory`).
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:148` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 def recordInventory : PortInventory (committedBundle s) :=
   PortedTables.runInventory
     (committedCorners admitted hlogs (committedKeccakRecords (keccak := keccak)))

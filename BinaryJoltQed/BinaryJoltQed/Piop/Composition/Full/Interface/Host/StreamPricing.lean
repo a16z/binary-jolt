@@ -10,7 +10,7 @@ import BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Plan
 
 After the cycle stage, Rust runs the memory stream as one step at `memory.read`
 (`crates/binary-jolt-verifier/src/verifier.rs:94-95`). It runs four batches in this order
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39`, `:48`, `:56`, `:69`):
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:44`, `:56`, `:66`, `:80`):
 
 1. the read batch, with the register pair reads (`Memory.Read.pairReadProtocolSpec`);
 2. the image reduction of a committed program (`MemoryStream.imageSpec`);
@@ -148,7 +148,7 @@ theorem length_ledgerNodes_readEvents (full : FullShape) (ram : 5 ≤ full.base.
 runs over the port plan of an epoch-1 read plan, in which no family compares
 (`Memory.Read.Epoch1.portComparisons_toPortPlan`). The ledger's rows of `memory.read` price it
 exactly when the ledger's RAM and trace exponents are the batch's.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`verify`, the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the call of
 `memory_read::verify::verify_stream`) -/
 theorem readEvents_exactlyPricedBy (full : FullShape) (plan : Memory.Read.Epoch1.ReadPlan)
     (config : ReadConfig) (ram : full.base.logKRam = config.logKRam)
@@ -189,7 +189,7 @@ variable (full : FullShape) (s : MemoryStream.StreamConfig) (config : ReadConfig
 
 /-- **The rows and protocol of each batch of the memory stream, in Rust's order**: the read
 batch, the image batch, the advice batch and `memory.value`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def streamSegments : List (List Ledger.Full.Event × OracleProtocolSpec) :=
   [(full.readEvents, pairReadProtocolSpec plan.toPortPlan config.logKRam config.logT),
     (lift full.base.imageEvents, MemoryStream.imageSpec s hasImage),
@@ -207,7 +207,7 @@ variable {full s config hasImage hasAdvice}
 
 /-- **The rows of the memory stream price its four batches run one after another**, when the
 ledger's dimensions are the batches'.
-`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the call of
 `memory::stream::verify`) -/
 theorem memoryStreamRows_exactlyPricedBy
     (same : StreamShapeMatches full s config hasImage hasAdvice) :
@@ -226,7 +226,7 @@ theorem memoryStreamRows_exactlyPricedBy
 /-- **The rows of the memory stream price the full configuration's step after the join**: the
 pair read batch, then the memory stream of image, advice and value batches
 (`Binary.streamAfterSpec`), when the ledger's dimensions are the batches'.
-`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the call of
 `memory::stream::verify`) -/
 theorem memoryStreamRows_exactlyPricedBy_streamAfter
     (same : StreamShapeMatches full s config hasImage hasAdvice) :

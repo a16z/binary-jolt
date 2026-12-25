@@ -50,7 +50,7 @@ private theorem eventsError_absorbsAndCheck :
 
 /-- **The ledger charges the column point $1/q$.** It is a plain draw of one column-point group
 of eight coordinates, at loss one.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:264` (`finish`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 theorem eventsError_adviceColumns :
     eventsError (draw .adviceColumns .plain (group (.columnPoint 8) 0)) = 1 / fieldSize := by
   have loss : phaseLoss (group (.columnPoint 8) 0) = 1 := by decide
@@ -62,7 +62,7 @@ theorem eventsError_adviceColumns :
 
 /-- **The ledger's charge for the advice batch is its total error.** For $w$ word variables the
 ledger charges $2/q$ for each round and $1/q$ for the column point, $(1 + 2w)/2^{128}$ in all.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem eventsError_adviceReduction (advice : AdviceShape) :
     eventsError advice.reductionEvents = adviceBatchTotalError advice.logWords := by
   have rounds := eventsError_sumcheck .advice (List.replicate advice.logWords 2) fun _ => rfl
@@ -77,7 +77,7 @@ theorem eventsError_adviceReduction (advice : AdviceShape) :
 
 /-- **The advice stage's error is at most the ledger's charge for the batch.** The ledger's
 advice shape must have the batch's number of word variables.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem advice_path_error_le_reductionEvents (checked : CheckedConfig) (advice : AdviceShape)
     (words : advice.logWords = checked.shape.logWords)
     (path : Path (adviceProtocolSpec checked.toConfig.region.logWords)) :
@@ -91,7 +91,7 @@ theorem advice_path_error_le_reductionEvents (checked : CheckedConfig) (advice :
 
 /-- **The advice batch's charge is part of the full ledger.** The full schedule lists the advice
 events between the image and value batches. So their charge is at most the ledger's error.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem eventsError_adviceEvents_le_ledgerError (full : FullShape) :
     eventsError full.adviceEvents ≤ full.ledgerError := by
   refine eventsError_le_ledgerError_of_infix full ?_
@@ -102,7 +102,7 @@ theorem eventsError_adviceEvents_le_ledgerError (full : FullShape) :
 
 /-- **The advice stage's error is at most the full ledger's error.** The full shape has advice,
 with the batch's number of word variables.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem advice_path_error_le_ledgerError (checked : CheckedConfig) (full : FullShape)
     (advice : AdviceShape) (present : full.advice = some advice)
     (words : advice.logWords = checked.shape.logWords)

@@ -39,8 +39,7 @@ theorem ofMem_ramView (window : Window K) (ram : Fin K → Word) {k : ℕ} (hk :
 Xkeccak instruction and `σ'` the state after it. The record matches the call on the registers of
 `σ` and the memory view of its RAM. Then RAM word `k` of `σ'` is RAM word `k` of `σ`, XOR the
 record's addressed increment at `k`.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:213`,
-`RamValEvaluationSymbolic::with_port_writes` -/
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::with_port_writes` -/
 theorem KeccakPortRecord.Matches.exec_ram {window : Window K} {call : Keccak.Call} {cycle : ℕ}
     {σ σ' : State K} {record : KeccakPortRecord}
     (h : record.Matches window call cycle σ.read (ramView window σ.ram))

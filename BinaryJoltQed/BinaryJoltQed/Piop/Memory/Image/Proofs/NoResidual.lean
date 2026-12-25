@@ -35,7 +35,7 @@ variable {O : OracleBundle} {shape : ImageShape}
 
 /-- **The column draw without the check "no residual"**, as Rust runs it: the verifier draws the
 column point and outputs the statement of `columnStep`.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:211` (`finish`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::finish` -/
 def columnStepUnchecked {O : OracleBundle} (shape : ImageShape)
     (input : ImagePoint shape × F128) :
     Choreo.OracleScript (HostOutput (imageNativeShape shape) []) O (ImageOutput shape) O
@@ -49,7 +49,7 @@ def columnStepUnchecked {O : OracleBundle} (shape : ImageShape)
 
 /-- **The image reduction without the check "no residual"**: the host batch, then
 `columnStepUnchecked`. Its messages, challenges and other checks are those of `imageReduction`.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def imageReductionUnchecked {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape) :
     Choreo.OracleScript (ImagePoint shape × F128) O (ImageOutput shape) O
       (imageProtocolSpec shape) Unit Unit :=

@@ -15,7 +15,7 @@ No module makes that instantiation yet: both theorems take free plans `keccakRea
 as Rust takes them from `family.segments.bases`. Only then are the exit's padding reads those of
 the committed geometry. The soundness of the exit does not depend on it: the theorems hold for
 every plan, so they hold at Rust's.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`)
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new`
 
 * Rust builds a family's read plan from the family and the batch's class-link flag
   `!links.classes.is_empty()`. The family is a straddle family exactly when its lowering is
@@ -53,12 +53,10 @@ base for the padding flags to be Rust's. The plan is a straddle plan
 when `id` is a straddle family. The class-link flag is `batchLinksClasses links`, which is
 Rust's `!links.classes.is_empty()`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:186` (in
-`PortContribution::project`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs:131` (in `StraddleReads::bind`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction/straddle.rs:54`
-(`FamilyLowering::straddle_family`) -/
+`batch/geometry.rs::PortContribution::project`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs::StraddleReads::bind`,
+`direction/straddle.rs::FamilyLowering::straddle_family` -/
 def FamilyReadPlan.ofBatch {ports : ℕ} (id : PortId) (lowest : ℕ)
     (segments : Fin ports → PointerSegments) (links : List (Option RouterLink)) :
     FamilyReadPlan ports where
@@ -87,8 +85,7 @@ theorem linked_ofBatch_of_classLink {ports : ℕ} (id : PortId) (lowest : ℕ)
 /-- **A Keccak read plan is not a straddle plan.** This is the premise `keccakUnstraddled` of the
 port exit.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:206` (in
-`FamilyLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::new` -/
 theorem straddle_ofBatch_keccak {ports : ℕ} (sponge : Bool) (lowest : ℕ)
     (segments : Fin ports → PointerSegments) (links : List (Option RouterLink)) :
     (FamilyReadPlan.ofBatch (.keccak sponge) lowest segments links).straddle = false :=
@@ -97,8 +94,7 @@ theorem straddle_ofBatch_keccak {ports : ℕ} (sponge : Bool) (lowest : ℕ)
 /-- **An Xbigint read plan is not a straddle plan.** This is the premise `bigintUnstraddled` of
 the port exit.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:206` (in
-`FamilyLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::new` -/
 theorem straddle_ofBatch_bigint {ports : ℕ} (flavour : Fin 10) (lowest : ℕ)
     (segments : Fin ports → PointerSegments) (links : List (Option RouterLink)) :
     (FamilyReadPlan.ofBatch (.bigint flavour) lowest segments links).straddle = false :=
@@ -111,10 +107,9 @@ be `router.endpoints id` at every port statement. Then the premises `keccakRegis
 Why this is Rust's choice. Rust weighs the family's RAM reads with the router session's port
 prefix. It builds that prefix from the router's gathers, coefficients and word-bit point only.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:173` (in `port_prefix`, Keccak),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:412` (in `port_prefix`, Xbigint),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:258`
-(`PortWeights::evaluate`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::port_prefix` (Keccak),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::port_prefix` (Xbigint),
+`batch/pipeline.rs::PortWeights::evaluate` -/
 theorem RouterPrefix.registered_const {S A : Type} (router : RouterPrefix) (id : PortId)
     (statement : A → S) (a : A) :
     (fun _ : S => router.endpoints id) (statement a) = router.endpoints id :=

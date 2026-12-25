@@ -186,7 +186,7 @@ theorem nodeCount_exponentArgument {bits : ℕ} (schedule : ExponentSchedule bit
 challenge, a fixed prime neither.
 
 `agrees` says that the plan and the spec's prime source agree on whether the prime is sampled.
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:158` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_stream` -/
 theorem prime_exactlyPricedBy (arithmetic : ArithmeticFront) (source : PrimeSource)
     (agrees : primeDraws arithmetic.front.plan.prime = sourceDraws source) :
     ExactlyPricedBy (lift arithmetic.primeEvents) (Integer.primeProtocolSpec source) :=
@@ -197,7 +197,7 @@ the coefficients $\lambda$ and the inner rounds each take their node.
 
 The premises say that the spec's system has the ledger's dimensions: $m$ record slots in log,
 $n$ bits in log and $E$ equation slots.
-`crates/binary-jolt-verifier/src/bitz/piop/verify.rs:197` (`run`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run` -/
 theorem integerArgument_exactlyPricedBy (arithmetic : ArithmeticFront) (system : IntegerSystem)
     (logRecords : system.logRecords = arithmetic.front.plan.logSlots)
     (logBits : system.logBits = arithmetic.front.plan.logBits)
@@ -210,7 +210,7 @@ theorem integerArgument_exactlyPricedBy (arithmetic : ArithmeticFront) (system :
 
 /-- **The auxiliary commitment is exactly priced by its rows.** Neither has a priced draw: the
 spec sends an oracle, and the ledger prices the sample draw with the opening.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:199` (`commit_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::commit_stream` -/
 theorem auxiliaryCommit_exactlyPricedBy (front : FrontShape) {bits : ℕ}
     (schedule : ExponentSchedule bits) (present : Bool) :
     ExactlyPricedBy (lift front.auxiliaryCommitEvents)
@@ -221,7 +221,7 @@ theorem auxiliaryCommit_exactlyPricedBy (front : FrontShape) {bits : ℕ}
 the combination take their node.
 
 `forest` says that the plan has a forest and that it has the spec's counts.
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 theorem forest_exactlyPricedBy (front : FrontShape) {bits : ℕ} (schedule : ExponentSchedule bits)
     (sources : LeafSources)
     (forest : front.plan.toExponentSchedule.map forestDraws = some (forestDraws schedule)) :
@@ -250,7 +250,7 @@ structure ModularAgrees (arithmetic : ArithmeticFront) (source : PrimeSource)
 ledger's dimensions (`ModularAgrees`), and the exponent schedule is the plan's forest, not only
 one with the same draw count. Exact pricing reads only counts; this field ties the spec's forest
 to the forest whose rows the ledger lists.
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 structure FrontAgrees (arithmetic : ArithmeticFront) (source : PrimeSource)
     (system : IntegerSystem) (schedule : ExponentSchedule system.logBits) : Prop
     extends ModularAgrees arithmetic source system where
@@ -271,8 +271,8 @@ phases are priced in order, and the spec runs the same four parts in that order.
   rows hold Keccak rows that the spec does not have.
 * `agrees` says that the spec's inputs are the plan's.
 
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem frontEvents_exactlyPricedBy (full : FullShape) (arithmetic : ArithmeticFront)
     (xbigint : full.xbigint = true) (occupied : full.arithmetic = some arithmetic)
     (lone : full.keccak = none ∨ Ledger.Full.forestLayers arithmetic.front = 0)

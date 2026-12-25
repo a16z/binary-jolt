@@ -75,7 +75,7 @@ Why each premise is there:
 * `exact`: the rest's challenges start right after the script's rows (`ledgerError_append`).
 * `mid_of_post`: the rest's start condition on the merged value and the new data implies the
   script's end condition. So a false `mid` gives a false `post`, which the rest catches.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem checkedAt_ofScript (p : OracleProtocolSpec) [Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B' Unit Unit Y p) (merge : σ → Y → σ)
     (rows : List Ledger.Full.Event) (i : I) (d : B.Data) {pre : σ → Prop}
@@ -125,7 +125,7 @@ end Handoff
 (`wire`), and against a rest over `B'` priced at any span map and sound at every data of `B'`,
 the handoff followed by the rest is sound at the span map of `segs` then the rest's (`sound`).
 `crates/binary-jolt-verifier/src/bitz/front.rs:389` (the auxiliary commitment),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 structure Handoff.SpanCheckedAt (h : Handoff I B B' σ) (rows : List Ledger.Full.Event)
     (segs : List (Σ p : OracleProtocolSpec, SpanMap p)) (i : I) (d : B.Data)
     (pre : σ → Prop) (post : σ → B'.Data → Prop) : Prop where
@@ -153,7 +153,7 @@ Premises:
 
 Conclusion: at the instance `i` and the data `d`, the full verifier with the handoff is sound
 from `pre` at the host's start value, at the errors of `frontRows ++ bodyRows ++ closeRows`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemainingWith_checked (facts : DerivedFacts) (s : Shape)
     (front : Handoff (R × J) B B' σ) (host : HostBatches (R × J) B' σ)
     (other : Extensions (R × J) B' σ) (hostRows : Stage → List Ledger.Full.Event)
@@ -183,7 +183,7 @@ the segments `frontSegs`, and the span map `w` of the full wire is the handoff's
 body's pieces' span maps in order, then `closeSpan` (`span_eq`). The other premises are those of
 `fullRemaining_spanChecked`, at every data of `B'`. The new oracles have some data, which
 fixes the body's wire as its pieces' segments.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemainingWith_spanChecked (facts : DerivedFacts) (s : Shape)
     (front : Handoff (R × J) B B' σ) (host : HostBatches (R × J) B' σ)
     (other : Extensions (R × J) B' σ) (hostRows : Stage → List Ledger.Full.Event)
@@ -236,7 +236,7 @@ post-front oracles `P s`. Suppose its ledger at the shape `s` is the handoff's r
 body's rows, then the closing rows. Suppose the handoff, every piece of the body and the closing
 script are certified as in `fullRemainingWith_checked`. Then the verifier of the host at the
 route `r` and the instance `i` is sound at its error `Host.error`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem scheduledWithFront_checked (H : Host) (P : Shape → OracleBundle) (σ : Shape → Type)
     (facts : Shape → DerivedFacts)
     (front : ∀ s, Handoff (H.Route s × H.Instance s) (H.Bundle s) (P s) (σ s))

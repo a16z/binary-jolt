@@ -49,7 +49,7 @@ Read `searchedLayout core`. Today's search places the crossing prefix on every c
 and keeps the least one. The M placement may then select another layout. The full placement
 records the first choice as its searched layout.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 def searchedLayout (core : Spec.Epoch1.Shape) : _root_.BinaryJoltQed.Full.NativeLayout :=
   let candidates := (chunkCandidates core.logKBytecode core.logKRam.toNat).filterMap fun choice =>
     Spec.Epoch1.placeCandidate core.logT (core.header 0).prefix choice none
@@ -67,8 +67,7 @@ Read `fullInteger core`. The reservation takes the M capacities of the records. 
 is today's, and it is padded when today's placement has more ranks than reserved records. The
 pointer has today's chunk count, balanced over the trace bits.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 def fullInteger (core : Spec.Epoch1.Shape) :
     Option (_root_.BinaryJoltQed.Full.IntegerReservation × List ℕ) :=
   core.placement.integer.bind fun integer =>
@@ -79,8 +78,7 @@ def fullInteger (core : Spec.Epoch1.Shape) :
 /-- The M segments of a full reservation and pointer: the advice segments, then the pointer cells
 over the physical ranks. Without M capacities there are none.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 def fullIntegerSegments :
     Option (_root_.BinaryJoltQed.Full.IntegerReservation × List ℕ) → List ℕ
   | some (reservation, widths) =>
@@ -100,9 +98,8 @@ def fullIntegerSegments :
 Read `fullPlacement core`. `basePlacement` maps it back to today's placement when today's M ranks
 are not padded.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 def fullPlacement (core : Spec.Epoch1.Shape) : _root_.BinaryJoltQed.Full.Placement :=
   let prefixCount := (core.header 0).prefix.segments.length
   { native :=
@@ -127,8 +124,7 @@ def fullPlacement (core : Spec.Epoch1.Shape) : _root_.BinaryJoltQed.Full.Placeme
 Read `enabled_of_instance i`. The capacity check admits only types of the registered keys. The
 keys of a registration are those of its enabled families.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/capacity.rs:65`
-(`RegistrationDescriptor::check_capacities`) -/
+`descriptor/capacity.rs::RegistrationDescriptor::check_capacities` -/
 theorem enabled_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     core.records.enabled core.configuration = true :=
   Full.Epoch1.enabled_of_admitted i.domain.capacities
@@ -163,7 +159,7 @@ has an enabled family, and scope disables both binary families.
 Read `binaryFamilies_eq_nil scope enabled`. `scope` says the configuration has only M and
 Zicclsm. `enabled` says the configuration enables the family of every entry.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:539` (`RetainedShape::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::new` -/
 theorem binaryFamilies_eq_nil {cfg : Configuration} {entries : Full.Epoch1.RecordEntries}
     (scope : cfg.InScope = true) (enabled : entries.enabled cfg = true) :
     Full.Epoch1.binaryFamilies entries = [] := by
@@ -218,7 +214,7 @@ pointer, the M pointer and the Keccak ports. In scope only the M pointer is pres
 has today's digit widths. The full M pointer is absent when no M capacity is positive, so the
 two counts agree up to that case.
 
-`crates/binary-jolt-verifier/src/admission/bounds.rs:147` (`CompilationBound::staged`) -/
+`crates/binary-jolt-verifier/src/admission/bounds.rs::CompilationBound::staged` -/
 theorem boundOf_fullPlacement {core : Spec.Epoch1.Shape}
     (scope : core.configuration.InScope = true)
     (enabled : core.records.enabled core.configuration = true) :
@@ -261,8 +257,7 @@ sheets, digits, committed rows and resources are today's, which `PublicDomain` c
 Read `geometry_of_instance i`. The global caps follow from the registration's caps, which
 `RegistrationDescriptor::new` bounds by them.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:390`
-(`RegistrationDescriptor::check_compiled_geometry`) -/
+`descriptor/domain.rs::RegistrationDescriptor::check_compiled_geometry` -/
 theorem geometry_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     geometryAdmitted core.registration core.logT core.logKRam.toNat core.logKBytecode
       core.records (fullPlacement core) = true := by
@@ -290,7 +285,7 @@ theorem geometry_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instanc
 /-- **Today's dyadic spans are the full capacity spans.** Both list the set bits of `n`, largest
 first. Today's list runs over `Nat.size n` bits, the full one over `bitWidth n`, which agree.
 
-`crates/binary-jolt-arith/src/family/capacity.rs:86` (`spans`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs::spans` -/
 theorem dyadicSpans_eq_capacitySpans (n : ℕ) : Spec.dyadicSpans n = Full.capacitySpans n := by
   simp [Spec.dyadicSpans, Full.capacitySpans, Full.bitWidth_eq_size]
 
@@ -299,8 +294,7 @@ the stores. Each segment offset expands over the spans of the family's capacity.
 
 Read `prefix_segments_eq_straddleSegments core pc`. The prefix does not depend on the final PC.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:62`
-(`build_straddles`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs::build_straddles` -/
 theorem prefix_segments_eq_straddleSegments (core : Spec.Epoch1.Shape) (pc : UInt64) :
     (core.header pc).prefix.segments =
       Full.Epoch1.straddleSegments core.logT core.logKRam.toNat core.records := by

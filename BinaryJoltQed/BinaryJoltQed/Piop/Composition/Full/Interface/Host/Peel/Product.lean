@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Peel.Draw
 
 A binary product registers in one grinding phase that draws its record point $\sigma$ and its
 five coefficients $\lambda$ in one vector
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`, `RegisteredProduct::register`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`).
 When a later provider registers after it (Zbc before a crossing family, or Zbc after Xgf128 when
 Xgf128 is the product being certified), the product does not close the slot inputs, and its
 gather residual is one more share of the sum that the slot batch tests.
@@ -27,6 +27,7 @@ encoding and the packed claim (`productMembership`).
 * `gatherResidual_eq_dotProduct`: the product's residual is linear in its coefficients.
 * `productPeel_bound`: the vector peels the product off the residual at $m + 1$ losses.
 * `productMembership`: the record point's bound from the encoding and the packed claim.
+* `productMembership_encoded`: the same, with the encoding inside the claims.
 * `Schedule.productPeel_checkedAt`: the product's gather step, certified at its `BinaryGather`
   row.
 -/
@@ -65,7 +66,7 @@ theorem productClaimErrors_eq_zero_iff (rho sigma : Fin view.logRecords → F128
 
 /-- **A binary product's residual is linear in its coefficients**: it is
 $\sum_c \lambda_c e_c(\sigma)$.
-`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:43` (`register_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs::register_claim` -/
 theorem gatherResidual_eq_dotProduct (rho sigma : Fin view.logRecords → F128)
     (values : Fin 4 → F128) (lambdas : Fin 5 → F128) (data : O.Data) :
     view.gatherResidual rho sigma values lambdas data =
@@ -80,8 +81,7 @@ with chance at most $m$ losses (`membership`). Then from "`rest` is zero and the
 true" false, the residual through the product, `rest` plus the product's gather residual at the
 drawn $(\sigma, \lambda)$, vanishes with chance at most $m + 1$ losses: $m$ for the record point,
 one for the coefficients (`prEvent_affine_eq_zero_le`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`
-(`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem productPeel_bound (data : O.Data) (rest : F128) (rho : Fin view.logRecords → F128)
     (values : Fin 4 → F128) {claims : Prop}
     (membership : ¬ claims → Pr{let sigma ← $ᵗ (Fin view.logRecords → F128)}[
@@ -126,9 +126,25 @@ theorem productMembership (digits : DigitPointer O view.logT) (data : O.Data)
     ((view.prob_membershipBad_le digits data rho values encodes false_pair).trans_eq ?_)
   rw [Ledger.nodeError, Ledger.fieldSize]
 
+/-- **The record point's bound, with the encoding inside the claims.** With the claims "if the
+digits encode the view's pointers, the packed claim gives the endpoint claim and the membership
+relation", a false claim bounds the five claims at a uniform record point by $m$ losses
+(`productMembership`). So a closing product whose claims are these needs no premise
+`membership`.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
+theorem productMembership_encoded (digits : DigitPointer O view.logT) (data : O.Data)
+    (rho : Fin view.logRecords → F128) (values : Fin 4 → F128)
+    (false_claims : ¬ (digits.Encodes data view.logRecords (view.pointer data) →
+      view.PackedClaim rho values data →
+        view.EndpointClaim rho values data ∧ view.MembershipHolds data)) :
+    Pr{let sigma ← $ᵗ (Fin view.logRecords → F128)}[view.GatherClaims rho sigma values data] ≤
+      Ledger.nodeError view.logRecords :=
+  productMembership view digits data rho values (not_imp.mp false_claims).1
+    (not_imp.mp false_claims).2
+
 /-- **The loss of a product's gather phase that does not close is the record bits plus one**:
 the record point and the five coefficients enter one relation.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather` -/
 theorem productPeel_phaseLoss (bits : ℕ) :
     Ledger.phaseLoss (group (.point bits) 0 ++ group (.linear 5) 0) = bits + 1 := by
   rcases bits with _ | bits
@@ -150,8 +166,8 @@ $(\sigma, \lambda)$ (`through_store`). From "the residual before is zero and the
 are true" the step is certified to "the residual through the product is zero" at the product's
 `BinaryGather` row, $m + 1$ losses. The one fact of the product it needs is the record point's
 bound (`membership`, given by `productMembership`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather` -/
 theorem productPeel_checkedAt (product : Ledger.Epoch1.Product)
     (store : σ → (Fin (view.logRecords + 5) → F128) → σ) (i : I) (data : B.Data)
     (before through : σ → F128) (rhoOf : σ → Fin view.logRecords → F128)

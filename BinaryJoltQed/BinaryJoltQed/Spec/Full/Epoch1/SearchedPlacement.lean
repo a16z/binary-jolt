@@ -42,8 +42,8 @@ that count rounded up to a power of two.
 Read `SearchedIntegerLayout logT capacities layout`. The padded form changes only the ranks, as
 Rust's `AdviceLayout::padded` does.
 
-`crates/binary-jolt-arith/src/integer/advice.rs:123` (`AdviceLayout::padded`),
-`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/advice.rs::AdviceLayout::padded`,
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place` -/
 def SearchedIntegerLayout (logT : ℕ) (capacities : Fin mClassCount → ℕ)
     (layout : Spec.IntegerPlacement) : Prop :=
   ∃ interleave, ∃ chunks ∈ Spec.pointerFrontier logT,
@@ -61,7 +61,7 @@ private theorem mem_of_head? {l : List Spec.Candidate} {c : Spec.Candidate}
 Read `placeCandidate_placement placed`. The candidate has the chunk counts of `choice` and the M
 layout `integer` it was given.
 
-`crates/binary-jolt-arith/src/family/unified_layout.rs:677` (`UnifiedPlan::select_with`) -/
+`crates/binary-jolt-arith/src/family/unified_layout.rs::UnifiedPlan::select_with` -/
 theorem placeCandidate_placement {logT : ℕ} {pre : Spec.Epoch1.Prefix}
     {choice : Spec.AddressChoice} {integer : Option Spec.IntegerPlacement}
     {candidate : Spec.Candidate}
@@ -109,8 +109,8 @@ Read `selectInteger_searched selected`. The candidate has the chunk counts of an
 of `addresses`. Its M layout is today's advice layout at the advice choice `interleave` and a
 pointer of the frontier.
 
-`crates/binary-jolt-arith/src/family/unified_layout.rs:677` (`UnifiedPlan::select_with`),
-`crates/binary-jolt-arith/src/family/unified_layout.rs:540` (`Baseline::upgrade`) -/
+`crates/binary-jolt-arith/src/family/unified_layout.rs::UnifiedPlan::select_with`,
+`crates/binary-jolt-arith/src/family/unified_layout.rs::Baseline::upgrade` -/
 theorem selectInteger_searched {logT : ℕ} {pre : Spec.Epoch1.Prefix}
     {capacities : Fin mClassCount → ℕ} {addresses : List Spec.AddressChoice} {interleave : Bool}
     {candidate : Spec.Candidate}
@@ -147,8 +147,8 @@ today's advice layout at a frontier pointer, with the reserved or the padded ran
 
 Read `selectPlacement_searched h`.
 
-`crates/binary-jolt-arith/src/integer/placement.rs:313` (`RecordPlacement::with_native_entries`),
-`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`) -/
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::with_native_entries`,
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place` -/
 theorem selectPlacement_searched {logT logKRam logKBytecode : ℕ} {pre : Spec.Epoch1.Prefix}
     {capacities : Fin mClassCount → ℕ} {placement : Spec.Placement}
     (h : Spec.Epoch1.selectPlacement logT pre capacities logKBytecode logKRam = some placement) :
@@ -232,7 +232,7 @@ its digit count over a trace exponent of at most `logTMax`.
 Read `balancedPointer_of_mem_pointerFrontier trace mem`. `trace` is the registration's bound on
 the trace exponent.
 
-`crates/binary-jolt-arith/src/family/pointer.rs:39` (`Pointer::balanced`) -/
+`crates/binary-jolt-arith/src/family/pointer.rs::Pointer::balanced` -/
 theorem balancedPointer_of_mem_pointerFrontier {logT chunks : ℕ}
     (trace : logT ≤ _root_.BinaryJoltQed.Full.logTMax)
     (mem : chunks ∈ Spec.pointerFrontier logT) :

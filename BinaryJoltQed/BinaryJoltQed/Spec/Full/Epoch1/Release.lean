@@ -41,7 +41,7 @@ open Bytecode
 
 /-- One record bound: the largest capacity and record exponent, whether absence is allowed, and
 the bit width of the largest capacity within the trace.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:26` (`RecordBound`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::RecordBound` -/
 structure RecordBound where
   /-- The largest capacity. -/
   capacity : ℕ
@@ -55,14 +55,14 @@ structure RecordBound where
 
 /-- The certificate's bound `bound` covers the offered bound: each number is at most the
 certificate's, and absence needs a certificate bound that allows it.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:34` (`RecordBound::covers`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::RecordBound::covers` -/
 def RecordBound.covers (bound offered : RecordBound) : Bool :=
   offered.capacity ≤ bound.capacity && offered.exponent ≤ bound.exponent &&
     (!offered.absent || bound.absent) && offered.tiles ≤ bound.tiles
 
 /-- One domain of the certificate: size masks, statement caps, the record bounds in descriptor
 order and the two M bounds.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:17` (`Domain`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Domain` -/
 structure CertifiedDomain where
   /-- The largest size masks. -/
   sizes : Full.SizeMasks
@@ -79,15 +79,13 @@ structure CertifiedDomain where
 /-! ### The bounds a registration offers -/
 
 /-- The largest trace of a registration, `2^⌊log₂ traceBits⌋` cycles, and one for an empty mask.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:43`
-(`DescriptorFields::max_cycles`) -/
+`descriptor/soundness.rs::DescriptorFields::max_cycles` -/
 def maxCycles (r : Full.Epoch1.Registration) : ℕ :=
   2 ^ Nat.log2 r.sizes.traceBits
 
 /-- The record bounds of a registration: one per record partition of each domain key, in
 descriptor order. The two Keccak partitions repeat the Keccak domain's bound.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:47`
-(`DescriptorFields::bounds`) -/
+`descriptor/soundness.rs::DescriptorFields::bounds` -/
 def recordBounds (r : Full.Epoch1.Registration) : List RecordBound :=
   (Full.Epoch1.domainKeys r.configuration).flatMap fun key =>
     let domain := r.domain key
@@ -101,8 +99,7 @@ def recordBounds (r : Full.Epoch1.Registration) : List RecordBound :=
 within the trace, rounded up to a power of two. The second is the sum of the capacities of the
 wide M classes within the trace. A class is wide when its advice width exceeds the narrowest
 width, 32 bits.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:61`
-(`DescriptorFields::m_bounds`) -/
+`descriptor/soundness.rs::DescriptorFields::m_bounds` -/
 def mBounds (r : Full.Epoch1.Registration) : ℕ × ℕ :=
   if !r.configuration.m then (0, 0)
   else
@@ -123,9 +120,8 @@ def maskSubset (mask allowed : ℕ) : Bool :=
 /-- The domain contains the registration: each size mask is a subset of the domain's, each cap is
 at most the domain's, the record bounds pair up and are covered, and the M bounds are within the
 domain's.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:126` (`Domain::contains`),
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:142`
-(`Domain::covers_records`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Domain::contains`,
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Domain::covers_records` -/
 def CertifiedDomain.contains (domain : CertifiedDomain) (r : Full.Epoch1.Registration) : Bool :=
   let sizes := r.sizes
   let caps := r.statementCaps
@@ -202,7 +198,7 @@ def singleAdviceKeys : List CertificateKey :=
 
 /-- The arms of the certificate: the masks, the keys and the domains. Every mask under every key
 of an arm has the domains of the arm.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs:12` (`domains`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs::domains` -/
 def certificateArms : List (List ℕ × List CertificateKey × List CertifiedDomain) := [
   ([63], [(1, 2, .advisedSingle)], [nodeDomain, standardDomain 68 268435456]),
   ([63], singleKeys ++ chunkKeys ++ [(2, 2, .advisedSingle)], [standardDomain 68 268435456]),
@@ -257,7 +253,7 @@ def certificateArms : List (List ℕ × List CertificateKey × List CertifiedDom
 ]
 
 /-- The domains of a key, empty outside the certificate.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs:12` (`domains`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs::domains` -/
 def certifiedDomains (mask : ℕ) (key : CertificateKey) : List CertifiedDomain :=
   ((certificateArms.find? fun arm => decide (mask ∈ arm.1 ∧ key ∈ arm.2.1)).map
     (·.2.2)).getD []
@@ -271,12 +267,11 @@ example : (certificateArms.map fun arm => arm.1.length * arm.2.1.length).sum = 4
 /-! ### Release admission -/
 
 /-- `PLACEMENT_RULE_VERSION`, the placement rule of epoch 1.
-`crates/binary-jolt-arith/src/family/planner.rs:4` (`PLACEMENT_RULE_VERSION`) -/
+`crates/binary-jolt-arith/src/family/planner.rs::PLACEMENT_RULE_VERSION` -/
 def placementRuleVersion : ℕ := 1
 
 /-- The placement rule version the certificate was generated for.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs:7`
-(`SOUNDNESS_CERTIFICATE`) -/
+`soundness_generated.rs::SOUNDNESS_CERTIFICATE` -/
 def certificatePlacementRuleVersion : ℕ := 1
 
 /-- The suite number of a hash suite: 1 for SHA3-256, 2 for Keccak-256. -/
@@ -292,7 +287,7 @@ def modeCode : Full.ProgramMode → ℕ
 /-- The certificate covers the registration on `route`. The backend is WHIR, the parameter set is
 the registered set 5, the certificate is for this placement rule, and some domain of the key
 contains the registration.
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110` (`Certificate::covers`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers` -/
 def covered (r : Full.Epoch1.Registration) (route : Full.Route) : Bool :=
   r.commitmentBackend == 1 && r.parameterSet == Full.registeredSet &&
     certificatePlacementRuleVersion == placementRuleVersion &&
@@ -305,8 +300,7 @@ continuation profile, which this model omits because it has no continuations.
 
 Read `releaseAdmitted r`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:118`
-(`DescriptorPolicy::admit_row`) -/
+`descriptor/policy.rs::DescriptorPolicy::admit_row` -/
 def releaseAdmitted (r : Full.Epoch1.Registration) : Bool :=
   r.valid &&
     match r.route with

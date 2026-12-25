@@ -61,7 +61,7 @@ How to read it: the left side is the claim that the cycle reduction checks again
 commitment. The right side says that the prover reported the read over the logical cube, with
 the public suffix past the capacity. The proof combines `logicalRead_eq_committedRead_add` with
 `readClaimValue_eq`.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:90` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 theorem readClaimHolds_iff (hcapacity : 0 < pointer.family.capacity) (data : O.Data)
     (read : PointerRead) (output : F128)
     (point : Fin (Full.clog2 pointer.family.capacity) → F128) :

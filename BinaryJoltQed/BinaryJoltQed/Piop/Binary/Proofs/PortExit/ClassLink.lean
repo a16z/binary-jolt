@@ -45,7 +45,7 @@ open _root_.BinaryJoltQed.Full.Epoch1 (Mirrors PlacementAdmitted classRectCount
 Why all ports: Rust takes the base register of every port of the class's call. A class whose
 port lacks one gets no links at all.
 
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:31` (`ClassLink::new`) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::ClassLink::new` -/
 def bigintClassLink (flavour : Fin 10) : RouterLink :=
   .classLink (bigintPortCount flavour)
 
@@ -59,9 +59,8 @@ theorem batchLinksClasses_of_mem {links : List (Option RouterLink)} {registers :
 with the flag `!links.classes.is_empty()`. Lean takes the read plan as an input, so this
 statement records the agreement.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:186` (in
-`PortContribution::project`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`) -/
+`batch/geometry.rs::PortContribution::project`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new` -/
 def ReadPlanFollowsBatch {ports : ℕ} (reads : FamilyReadPlan ports)
     (links : List (Option RouterLink)) : Prop :=
   reads.linked = batchLinksClasses links
@@ -110,7 +109,7 @@ Why each premise is there:
 * `admitted`: the placement's class rectangles are the classes' segments, in class order.
 * `capacity`: a class without capacity has no cells.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`FamilyDescriptor::place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes` -/
 theorem classCells_isSome {shape : Shape} {mirrors : Mirrors} {flavour : Fin 10}
     (admitted : PlacementAdmitted mirrors shape.logT shape.logKRam.toNat shape.logKBytecode
       shape.records shape.placement)

@@ -217,8 +217,7 @@ def PortMembersPositiveDegrees : Prop :=
       ∀ round, 0 < member.degrees round
 
 /-- **No port member defers its final claim.**
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:346`
-(`family_checks_with_degrees`) -/
+`reduce/ports/batch/carrier.rs::family_checks_with_degrees` -/
 def PortMembersNoDeferral : Prop :=
   ∀ {O : OracleBundle} (geometry : PortGeometry)
     (reads : (family : StraddleFamily) → PointerReads geometry family)
@@ -318,7 +317,7 @@ def LinkTableSumEq : Prop :=
 
 /-- On the same decoded slots, LinkWeights evaluates the router's record weights at the
 link point, and LinkTable sums its record keys with this family's coefficient triple.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def RouterSumsEq : Prop :=
   ∀ {O : OracleBundle} (geometry : PortGeometry) (family : StraddleFamily)
     (view : O.Data → PortTables geometry) (data : O.Data) (input : PortInput geometry)

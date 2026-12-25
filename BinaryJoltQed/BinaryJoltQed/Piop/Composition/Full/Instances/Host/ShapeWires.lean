@@ -7,9 +7,9 @@ import BinaryJoltQed.Piop.Composition.Full.Instances.Host.PinnedFront
 
 The layout reads the BitZ front's and the outer batch's dimensions from `StageWires`. Rust
 computes both from the shape: the front from the pinned arithmetic
-(`PinnedArithmetic::from_layout`, `crates/binary-jolt-verifier/src/bitz/prepared.rs:63-72`) and
+(`PinnedArithmetic::from_layout`, `bitz/prepared.rs::PinnedArithmetic::from_layout`) and
 the outer members from the degree lists of the sparse geometry and the product records
-(`outer_plan`, `crates/binary-jolt-verifier/src/verifier/outer.rs:180-206`). This file builds
+(`crates/binary-jolt-verifier/src/verifier/outer.rs::outer_plan`). This file builds
 them the same way (`pinnedInputs`, `OuterInputs.ofShape`), so that their agreement with the
 ledger follows from `pinnedInputs_agrees` and `OuterInputs.ofShape_agrees`.
 
@@ -74,7 +74,7 @@ variable {s : Shape} (w : ShapeWireInputs s) (full : FullShape)
 shape's front (`pinnedInputs`). Without a front the front's wire is empty and reads nothing, and
 when `from_layout` rejects Rust rejects the proof; the inputs are then the layout's with the
 fixed prime at rank 0 and no schedule, which no statement reads.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109-149` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def front : FrontInputs :=
   (pinnedInputs full w.system w.work w.shared w.sources w.splits).getD
     ⟨w.shared, fixedSource 0, w.system, w.sources, w.splits, none⟩

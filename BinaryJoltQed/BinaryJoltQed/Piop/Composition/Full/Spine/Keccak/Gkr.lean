@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.Reduction
+import BinaryJoltQed.Piop.Keccak.ArkLib.Sound.WrittenLanes
 import BinaryJoltQed.Piop.Composition.Full.Sound.Transport
 import BinaryJoltQed.Piop.Keccak.Link.Finish
 
@@ -15,9 +15,8 @@ are the tables. The second is for a host script that keeps the host's data: it n
 the script's checks and output claims are the GKR's on the viewed tables, and that its output
 data views as the GKR's output tables (`RunsGkr`). The native Keccak exchange runs the GKR in
 this second form, between the statement and the finish.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:137`
-(`KeccakChain::verify_native_stream`), `crates/binary-jolt-keccak-gkr/src/verify.rs:241`
-(`verify`)
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
+`crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`)
 
 ## Main definitions
 
@@ -27,6 +26,9 @@ this second form, between the statement and the finish.
 
 * `keccakGkr_checked_mapBundle`: the GKR through the map is certified from a true output claim.
 * `RunsGkr.checked`: a host script that runs the GKR has the same certificate.
+* `RunsGkr.segments_checked`: the same for the segment part alone, with no output table.
+* `RunsGkr.lanes_checked`: the same for the segment part and each partition's written lanes,
+  with the written-lane side on the output opening.
 * `RunsGkr.finish_checked`: the GKR, then the finish stage `finishScript`, then any rest, is
   certified from the rest's certificate at every `CheckedSplit`. The finish adds no error.
 
@@ -35,13 +37,13 @@ this second form, between the statement and the finish.
 The native exchange is `KeccakParts.native` (`Slots.lean`), the chain `nativeChain`
 (`Chain.lean`) on the host's data. Rust's native chain is
 `KeccakChain::verify_native_stream`
-(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:137-149`, called at
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178`), then `register_ram`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178`). Its GKR segment is
-`gkrOnHost` (`Native.lean`), which satisfies `RunsGkr` (`gkrOnHost_runs`), so
-`gkrOnHost_finish_checked` certifies it with the finish. `nativeChain` (`Chain.lean`) is the
-whole chain as one script, with the RAM openings of the routing pass (`routingOpenings`). The
-host's transcript after the chain is the field `KeccakParts.afterNative`.
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
+called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178`), then
+`register_ram` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178`). Its GKR
+segment is `gkrOnHost` (`Native.lean`), which satisfies `RunsGkr` (`gkrOnHost_runs`), so
+`gkrOnHost_finish_checked` certifies it with the finish. `nativeChain` (`Chain.lean`) is the whole
+chain as one script, with the RAM openings of the routing pass (`routingOpenings`). The host's
+transcript after the chain is the field `KeccakParts.afterNative`.
 -/
 
 noncomputable section
@@ -106,6 +108,58 @@ theorem RunsGkr.checked (hcorrect : params.rmfe.Correct) (htail : params.WordTai
   obtain ⟨tree⟩ := Checked.of_sound (a := claim) (d := tables.f d)
     (post := fun out t => out.Holds t.start t.outputs)
     (Piop.Keccak.keccakGkr_rbrSound params hcorrect htail) id fun _ h => h
+  refine ⟨tree.weaken id fun tr h => ?_⟩
+  obtain ⟨checks, out, data⟩ := runs d tr
+  rw [← checks, ← out, ← data]
+  exact h
+
+/-- **A host script that runs the Keccak GKR is certified for the segment part alone.** If the
+segment part of the output claim fails on the viewed starts (`OutputClaim.SegmentsHold`), a run
+passes every check and ends with boundary openings true on the viewed starts only after a bad
+challenge, at the errors `keccakGkrRoundError`, whatever the output table holds
+(`Piop.Keccak.keccakGkr_segments_rbrSound`).
+`crates/binary-jolt-keccak-gkr/src/claims.rs:20-27` (`Claims`) -/
+theorem RunsGkr.segments_checked (hcorrect : params.rmfe.Correct)
+    (htail : params.WordTailDefined) {claim : OutputClaim shape F128} {M : OracleBundle}
+    {view : OracleMap M (keccakTables shape F128)}
+    {g : Choreo .oracle (.base O) M Unit Unit (Claims shape F128)
+      (keccakGkrProtocolSpec params shape)}
+    (runs : RunsGkr params shape tables claim view g) (d : O.Data) :
+    Checked g d (claim.SegmentsHold params (tables.f d).start)
+      (fun out m => out.BoundaryHolds (view.f m).start)
+      (keccakGkrRoundError params shape) := by
+  obtain ⟨tree⟩ := Checked.of_sound (a := claim) (d := tables.f d)
+    (post := fun out t => out.BoundaryHolds t.start)
+    (Piop.Keccak.keccakGkr_segments_rbrSound params hcorrect htail) id fun _ h => ⟨h, trivial⟩
+  refine ⟨tree.weaken id fun tr h => ?_⟩
+  obtain ⟨checks, out, data⟩ := runs d tr
+  rw [← checks, ← out, ← data]
+  exact h
+
+/-- **A host script that runs the Keccak GKR is certified for the segment part and the written
+lanes.** Fix per index `c` the claimed lanes `claimed c`, the true lanes `actual c` read from the
+tables and the written width `width c`. If the segment part of the output claim fails on the
+viewed starts, or some claimed lane below its width is not the true one, a run passes every check
+and ends with true boundary openings and an output opening that meets `lanesSide` only after a
+bad challenge, at the errors `keccakGkrRoundError` (`Piop.Keccak.keccakGkr_lanes_rbrSound`).
+`crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`) -/
+theorem RunsGkr.lanes_checked (hcorrect : params.rmfe.Correct)
+    (htail : params.WordTailDefined) {ι : Type} (width : ι → ℕ) (claimed : ι → Fin 25 → F128)
+    (actual : ι → Piop.Keccak.KeccakTables → Fin 25 → F128) {claim : OutputClaim shape F128}
+    {M : OracleBundle} {view : OracleMap M (keccakTables shape F128)}
+    {g : Choreo .oracle (.base O) M Unit Unit (Claims shape F128)
+      (keccakGkrProtocolSpec params shape)}
+    (runs : RunsGkr params shape tables claim view g) (d : O.Data) :
+    Checked g d (claim.SegmentsHold params (tables.f d).start ∧
+        Piop.Keccak.LanesHold width claimed actual (tables.f d))
+      (fun out m => out.BoundaryHolds (view.f m).start ∧
+        Piop.Keccak.lanesSide width claimed actual out.output (view.f m))
+      (keccakGkrRoundError params shape) := by
+  obtain ⟨tree⟩ := Checked.of_sound (a := claim) (d := tables.f d)
+    (post := fun out t => out.BoundaryHolds t.start ∧
+      Piop.Keccak.lanesSide width claimed actual out.output t)
+    (Piop.Keccak.keccakGkr_lanes_rbrSound params hcorrect htail width claimed actual) id
+    fun _ h => h
   refine ⟨tree.weaken id fun tr h => ?_⟩
   obtain ⟨checks, out, data⟩ := runs d tr
   rw [← checks, ← out, ← data]

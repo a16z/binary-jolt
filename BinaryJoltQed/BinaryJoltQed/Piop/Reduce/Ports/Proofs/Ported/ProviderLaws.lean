@@ -112,8 +112,8 @@ Why each premise is there:
 * `oneFlag`: every active record sets exactly one flag. Rust's record admission checks it. The
   key's plan activates both flavours, so no other condition on the flavour is needed.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:27` (`port_family`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 theorem keccakProvider_incrementLaws (data : O.Data) (statement : S)
     (named : inventory.providerId k = .keccak sponge)
     (committed : inventory.records (.keccak sponge) data =
@@ -172,8 +172,8 @@ Why each premise is there:
   `live` rows of the class's table, and the descriptor's endpoints are the router's.
 * `fits`, `table`: the capacity holds the live records, and the table has a row for each.
 
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:383` (`port_family`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::port_family`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 theorem bigintProvider_incrementLaws (data : O.Data) (statement : S)
     (named : inventory.providerId k = .bigint flavour)
     (committed : inventory.records (.bigint flavour) data =
@@ -353,7 +353,7 @@ How the three facts about one provider come out:
 
 The other premises are those of `family_incrementLaws`.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix` -/
 theorem provider_incrementLaws (inventory : PortInventory O)
     (committedBy : tables.CommittedBy inventory) (data : O.Data) (statement : S)
     (fits : ∀ sponge, (tables.keccak sponge data).length ≤ capacity (.keccak sponge))

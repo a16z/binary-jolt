@@ -44,9 +44,8 @@ Why each premise is there:
 * `finish`: the host's final output check, as in `portProtocol_checked_of_lawful`.
 * `fits`, `table`: the capacity holds the live records, and the table has a row for each.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem bigint_checked_residual_of_readers {flavour : Fin 10} (port : LinkedBigint O S flavour)
     (readers : port.ReaderLaws) (statement : S) (data : O.Data)
     (listed : PortId.bigint flavour ∈ ids) (named : contracts (.bigint flavour) = port.contract)

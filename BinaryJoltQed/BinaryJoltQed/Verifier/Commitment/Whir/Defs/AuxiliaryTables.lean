@@ -168,9 +168,9 @@ private def auxRows10 : Vector (Option Schedule) 32 := #v[
 the schedule of set `set` at row exponent `logRows`, or `none` where Rust has no record. Sets
 run from 7 to 10 and exponents from 1 to 32.
 
-`crates/binary-jolt-verifier/src/whir/params.rs:118` (`PARAMETER_SETS`),
-`crates/binary-jolt-verifier/src/whir/trace_johnson.rs:5` (`JOHNSON_ROWS`),
-`crates/binary-jolt-verifier/src/whir/johnson.rs:72` (`Schedule::public_trace`) -/
+`crates/binary-jolt-verifier/src/whir/params.rs::PARAMETER_SETS`,
+`crates/binary-jolt-verifier/src/whir/trace_johnson.rs::JOHNSON_ROWS`,
+`crates/binary-jolt-verifier/src/whir/johnson.rs::Schedule::public_trace` -/
 def auxiliaryRows : Vector (Vector (Option Schedule) 32) 4 :=
   #v[auxRows7, auxRows8, auxRows9, auxRows10]
 
@@ -180,8 +180,8 @@ to 6 read `traceRows` through `publicTrace`. Sets 7 to 10 read `auxiliaryRows`. 
 
 Read `publicSchedule set geometry`. It agrees with `publicTrace` on sets 1 to 6.
 
-`crates/binary-jolt-verifier/src/whir/params.rs:151` (`ParameterSet::new`),
-`crates/binary-jolt-verifier/src/whir/johnson.rs:72` (`Schedule::public_trace`) -/
+`crates/binary-jolt-verifier/src/whir/params.rs::ParameterSet::new`,
+`crates/binary-jolt-verifier/src/whir/johnson.rs::Schedule::public_trace` -/
 def publicSchedule (parameterSet : UInt8) (geometry : BitsGeometry) : Option Schedule :=
   if parameterSet.toNat ≤ 6 then publicTrace parameterSet geometry
   else if hBounds : parameterSet.toNat ≤ 10 ∧ 1 ≤ geometry.logRows ∧ geometry.logRows ≤ 32 then

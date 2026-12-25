@@ -121,7 +121,7 @@ private theorem foldr_prefixMassStep : ∀ (d : ℕ) (point : Fin d → F128) (L
 
 Why the premise: Rust rejects a live count above $2^m$, so the loop runs only on counts that
 fit. Above $2^m$ the loop would drop the high bits of the count.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:943` (`prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::prefix_mass` -/
 theorem prefixMassLoop_eq {count : ℕ} (point : Fin count → F128) {live : ℕ}
     (h : live ≤ 2 ^ count) : prefixMassLoop point live = liveMass point live := by
   unfold prefixMassLoop liveMass
@@ -218,7 +218,7 @@ $\sum_{i < \mathit{live}} \mathrm{eq}(\tau, i)\, \mathrm{eq}(\rho, i)$.
 
 Why the premise: Rust rejects a live count above $2^m$, so the loop runs only on counts that
 fit.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs:90` (`weighted_prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs::weighted_prefix_mass` -/
 theorem weightedPrefixMassLoop_eq {count : ℕ} (tau rho : Fin count → F128) {live : ℕ}
     (h : live ≤ 2 ^ count) :
     weightedPrefixMassLoop tau rho live =
@@ -232,14 +232,14 @@ theorem weightedPrefixMassLoop_eq {count : ℕ} (tau rho : Fin count → F128) {
     rw [List.foldl_reverse, hLoop, Nat.mod_eq_of_lt (lt_of_le_of_ne h hFull)]
 
 /-- **A reduction's weighted live mass is Rust's loop**, at any two record points.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs:90` (`weighted_prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights/tiles.rs::weighted_prefix_mass` -/
 theorem RecordReduction.weightedPrefixMass_eq_loop {O : OracleBundle} (R : RecordReduction O)
     (a b : Fin R.logRecords → F128) :
     R.weightedPrefixMass a b = weightedPrefixMassLoop a b R.live :=
   (weightedPrefixMassLoop_eq a b (R.live_le.trans (Full.le_two_pow_clog2 _))).symm
 
 /-- **A reduction's live mass is Rust's loop**, at any record point.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:943` (`prefix_mass`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::prefix_mass` -/
 theorem RecordReduction.liveMass_eq_loop {O : OracleBundle} (R : RecordReduction O)
     (point : Fin R.logRecords → F128) :
     liveMass point R.live = prefixMassLoop point R.live :=
@@ -250,7 +250,7 @@ the live-mass loop, plus each tensor's scalar times the weighted-mass loop.
 
 How to read it: this is `membershipWeight` with each mass replaced by the loop Rust runs. Rust's
 full-domain check on each tensor is the type of `membership`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:62` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 theorem RecordReduction.membershipWeight_eq_loops {O : OracleBundle} (R : RecordReduction O)
     (draws : ClassDraws R) (membership : List (MembershipTensor R.logRecords))
     (point : Fin R.logRecords → F128) :
@@ -264,7 +264,7 @@ live count. Rust pushes this value for the `Advice` source, and the class code t
 the `Imm` source.
 
 Why the premises: they are those of `RegisteredClass.recordReduction`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:347` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem RegisteredClass.recordReduction_registrationMass_eq_loop {O : OracleBundle}
     (c : RegisteredClass) (lives : Fin 10 → ℕ) (hPos : 0 < c.capacity)
     (hLive : c.live lives ≤ c.capacity) {logT : ℕ}

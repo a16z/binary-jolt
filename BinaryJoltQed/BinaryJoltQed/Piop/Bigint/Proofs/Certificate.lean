@@ -29,8 +29,7 @@ variable {O : OracleBundle} (R : RecordReduction O)
 
 /-- **The class certificate is the shared pointer certificate** at the class's pointer and live
 count. Both name the same residual, so this holds by definition.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:14`
-(`PointerCertificate::bigint`) -/
+`bigint_record/terminal.rs::PointerCertificate::bigint` -/
 theorem pointerCertified_iff (data : O.Data) (cycle : Fin R.logT → F128) :
     R.PointerCertified data cycle ↔ R.pointer.Certified R.live data cycle :=
   Iff.rfl

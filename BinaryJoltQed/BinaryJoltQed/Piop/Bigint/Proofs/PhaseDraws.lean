@@ -8,12 +8,11 @@ import BinaryJoltQed.Spec.Full.Epoch1.ListFacts
 Rust's `RegisteredBigint::register` makes two draws for the membership gathers.
 
 * The `BigintRegistration` phase draws, in one phase, $m_j$ scalars per class, in class order.
-  Rust makes one scalar call per coordinate (`PhaseDraws::point_scalars`,
-  `crates/binary-jolt-verifier/src/grinding/vector.rs:209`) and prices the phase
-  once. Here the phase is one vector draw of all the coordinates. The values agree by
+  Rust makes one scalar call per coordinate
+  (`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::point_scalars`) and prices the
+  phase once. Here the phase is one vector draw of all the coordinates. The values agree by
   `Verifier.Transcript.FS.runReplay_scalarDraws_bind` on the replay, and by
-  `Verifier.Transcript.scalarDrawsMatchVector` on the duplex. Each point enters its own
-  relation.
+  `Verifier.Transcript.scalarDrawsMatchVector` on the duplex. Each point enters its own relation.
 * Then Rust draws one plain coefficient per native endpoint, and then $\gamma_A$, $\gamma_I$ per
   class, in class order. These draws are back to back. The ledger and the spec read them as one
   vector of $E + 2n$ coefficients.
@@ -36,7 +35,7 @@ closes on at most a $1/q$ share of the vectors. The ledger charges loss 1 for th
 
 The endpoint residuals `residuals` are a parameter of `GathersClose` and of
 `gatherCoefficients_checked`. No definition here builds them from Rust's native endpoints
-(`crates/binary-jolt-verifier/src/bitz/leaves.rs:419`, `BigintNativeEndpoint`). So a caller
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs::BigintNativeEndpoint`). So a caller
 that passes zero residuals meets the endpoint conjunct of the start state trivially. The
 definition that builds them should reuse `Keccak.Link.Endpoint` and `Endpoint.residual`, as
 `Keccak.Link.ramEndpoints` does for the Keccak endpoints.
@@ -76,7 +75,7 @@ after those of the classes before it.
 
 How to read it: `finSigmaFinEquiv_apply` gives the offset of class $j$ as the sum of the earlier
 lengths. Rust draws each point with `point_scalars` in class order.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def splitPoints (classes : Fin n → ClassRecords O) :
     (Fin (pointCoordinates classes) → F128) ≃
       ((j : Fin n) → Fin (classes j).reduction.logRecords → F128) :=
@@ -142,7 +141,7 @@ How to read it: `price` names that error. `children` is the certificate of the r
 points are `splitPoints classes v`.
 
 Why the premise: `hValid` says every live record of every class points inside the trace.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem registrationPoints_checked (logT : ℕ) (classes : Fin n → ClassRecords O)
     (advice imm : Weight F128)
     (hValid : ∀ j, ∀ record < (classes j).reduction.live, (classes j).pointer record < 2 ^ logT)
@@ -165,8 +164,7 @@ theorem registrationPoints_checked (logT : ℕ) (classes : Fin n → ClassRecord
 coefficients, then $\gamma_A$ and $\gamma_I$ of each class in class order.
 
 How to read it: `splitGammas_snd_apply` places $\gamma_j(s)$ at index $E + 2j + s$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:371` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:388` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def splitGammas (endpoints n : ℕ) :
     (Fin (endpoints + 2 * n) → F128) ≃ (Fin endpoints → F128) × (Fin n → Fin 2 → F128) :=
   (Fin.appendEquiv endpoints (2 * n)).symm.trans
@@ -200,9 +198,9 @@ to the `RamPre` or `RamPost` gather. `other` is the residual of the rest of the 
 are fixed before the draw.
 
 `residuals` is a parameter: no definition here builds it from Rust's native endpoints
-(`crates/binary-jolt-verifier/src/bitz/leaves.rs:419`, `BigintNativeEndpoint`). A caller that
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs::BigintNativeEndpoint`). A caller that
 passes zero residuals meets the endpoint part trivially.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:366` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def GathersClose (logT : ℕ) (classes : Fin n → ClassRecords O)
     (taus : ∀ j, Fin (classes j).reduction.logRecords → F128) (advice imm : O.Data → Weight F128)
     (data : O.Data) {endpoints : ℕ} (residuals : Fin endpoints → F128) (other : F128)
@@ -278,10 +276,9 @@ draw, so the state names both the endpoints and the classes. `other` is the resi
 rest of the router.
 
 `residuals` is a parameter of the theorem: no definition here builds it from Rust's native
-endpoints (`crates/binary-jolt-verifier/src/bitz/leaves.rs:419`, `BigintNativeEndpoint`). So a
+endpoints (`crates/binary-jolt-verifier/src/bitz/leaves.rs::BigintNativeEndpoint`). So a
 caller that passes zero residuals meets the closing conjunct `∀ e, residuals e = 0` trivially.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:366` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:386` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem gatherCoefficients_checked (logT : ℕ) (classes : Fin n → ClassRecords O)
     (taus : ∀ j, Fin (classes j).reduction.logRecords → F128) (advice imm : O.Data → Weight F128)
     (data : O.Data) {endpoints : ℕ} (residuals : Fin endpoints → F128) (other : F128)
@@ -320,7 +317,7 @@ theorem loss_le_phaseLoss {groups : List Ledger.ChallengeGroup} {g : Ledger.Chal
 
 /-- **The ledger covers each class point.** The registration phase of the ledger charges at least
 $m$ for every occupied class with point length $m$. So it charges at least $\max_j m_j$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem logRecords_le_registrationLoss (records : Ledger.Full.BigintRecords)
     {bigint : Ledger.Full.BigintClass} (hMem : bigint ∈ records.classes) :
     bigint.logRecords ≤ Ledger.phaseLoss (records.classes.zipIdx.flatMap fun (bigint, relation) =>

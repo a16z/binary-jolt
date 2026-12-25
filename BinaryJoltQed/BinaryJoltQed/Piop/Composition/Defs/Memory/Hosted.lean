@@ -66,7 +66,7 @@ abbrev AddressCoefficients :=
   Fin (17 + addedDraws source.native (bytecodeOccupancy placement.frame)) → F128
 
 /-- The configured native polynomial uses the trace of the same commitment as the ports.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 def addressPart (coefficients : source.AddressCoefficients) :
     NativePart oracles.bundle (addressShape admitted) :=
   bytecodeNative (bundle := oracles.bundle) source.trace source.native

@@ -74,7 +74,7 @@ structure ExtendedProgramTableBatch (configuration : Configuration) {logT : Nat}
   /-- One address and output group per occupied Keccak partition, short before sponge.
   `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`
   reads each address, and
-  `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::read_records`
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs`
   later reads the output groups. -/
   keccakRecords : When exponents.keccakOccupied
     (Vector KeccakRecord

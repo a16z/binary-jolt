@@ -61,7 +61,7 @@ providers are the class and then the partition.
 Why the premise is there. `occupied` says which families other than the crossing families the
 run has. Crossing families are never providers, so the premise does not mention them.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:30` (`PortExit::deltas`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit` (its `deltas` field) -/
 theorem providerIds_of_two (sponge : Bool) (flavour : Fin 10)
     (occupied : ∀ id : PortId, id.straddle? = none →
       (inventory.present id = true ↔ id = .bigint flavour ∨ id = .keccak sponge)) :
@@ -105,7 +105,7 @@ output port, so Rust gives it the delta zero too.
 How to read it. `idxOf` finds the family's slot in `providerIds`, which is Rust's provider
 order.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:354` (`PortPrefix::new`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortPrefix::new` -/
 def prefixDelta (claims : PortedClaims inventory.providerCount) (id : PortId) : F128 :=
   if mem : id ∈ inventory.providerIds then
     claims.increments ⟨inventory.providerIds.idxOf id, List.idxOf_lt_length_of_mem mem⟩
@@ -131,8 +131,7 @@ claims are those of `members`, the earlier stages' claims that the members' targ
 Why it is built this way. Rust sets a family's residual to the delta of its port weights. The
 port prefix takes the deltas, in provider order, from the port exit's fields.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:104`
-(`PortBatchInputs::new`) -/
+`batch/pipeline.rs::PortBatchInputs::new` -/
 def layoutClaims {S : Type} (claims : PortedClaims inventory.providerCount) (id : PortId)
     (members : Reduce.Ports.Ported.PortedClaims S) : Reduce.Ports.Ported.PortedClaims S :=
   { members with residualClaim := fun _ => inventory.prefixDelta claims id }

@@ -165,7 +165,7 @@ def pairMemberSummand (config : ValueConfig) (high : HighIncrementTable config) 
 
 /-- **The batched summand of the pair value evaluation**: `Summand.sumOf pairMemberSummand`, with
 both members reading one shared copy of the oracle data, as in `valueSummand`.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Prepared::native_terminal` -/
 def pairValueSummand (config : ValueConfig) (high : HighIncrementTable config) :
     Summand F128 4 where
   Stmt remaining := (Summand.sumOf (pairMemberSummand config high)).Stmt remaining
@@ -181,7 +181,7 @@ def pairValueSummand (config : ValueConfig) (high : HighIncrementTable config) :
 
 /-- **The two extra values of the pair batch**, in wire order: `RdWa` at
 $(\bar a_{\rm reg}, r_5)$ and `IncHi` at $(p, r_5)$.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::ValueClaims::cells` -/
 structure PairValues where
   /-- The value of `RdWa` at the reflected register point. -/
   rdReflected : F128
@@ -209,7 +209,7 @@ def pairTerminalValue (config : ValueConfig) (input : ValueInput config) (γ β 
 
 /-- The prover's messages after the last round of the pair batch, in wire order: `rd_wa`,
 `store`, `inc`, then `rd_reflected` and `inc_hi`, then `ram_ra` and the port write values.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Prepared::parts` -/
 abbrev pairValuesProtocolSpec (portCount : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.message F128 fun _ => OracleProtocolSpec.message F128 fun _ =>
     OracleProtocolSpec.message F128 fun _ => OracleProtocolSpec.message F128 fun _ =>
@@ -219,7 +219,7 @@ abbrev pairValuesProtocolSpec (portCount : ℕ) : OracleProtocolSpec :=
 /-- **The messages and challenges of the pair batch.** They are those of
 `valueEvaluationProtocolSpec`, with the two extra values after `inc`. The draws and the rounds
 are unchanged.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 abbrev pairValueEvaluationProtocolSpec (logCycles portCount : ℕ) : OracleProtocolSpec :=
   FreeM.append coefficientPairProtocolSpec fun _ =>
     FreeM.append coefficientPairProtocolSpec fun _ =>
@@ -268,7 +268,7 @@ def pairValueRoundError (logCycles portCount : ℕ) :
 with two changes. The register member carries the pair term (`pairValueSummand`). The prover
 sends the two extra values after `inc` (`pairValuesAt`), and the check uses `pairTerminalValue`.
 The output adds the two extra values to the native output.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def pairProtocol (config : ValueConfig) (high : HighIncrementTable config) :
     Choreo.OracleScript (ValueInput config) config.Oracle (ValueOutput config × PairValues)
       config.Oracle (pairValueEvaluationProtocolSpec config.logT config.portCount) Unit Unit :=
@@ -398,7 +398,7 @@ theorem valueOutputLanguage_false (config : ValueConfig) (high : HighIncrementTa
 configuration and high increment table, the honest prover passes from true input claims to true
 output claims with error zero. Read `valueInputLanguage` and `valueOutputLanguage` for the claims.
 No premise is needed: the high increment is any table, and the honest prover opens it.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def PairValueComplete : Prop :=
   ∀ (pair : Bool) (config : ValueConfig) (high : HighIncrementTable config)
     (oracle : StatefulOracle unifSpec
@@ -411,7 +411,7 @@ def PairValueComplete : Prop :=
 verifier with uniform challenges is round-by-round sound from `valueInputLanguage` to
 `valueOutputLanguage`. The error of each challenge is `valueRoundError`: $1/q$ for each
 coefficient pair and $4/q$ for each round. The pair term keeps the round degree at four.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_with_advice` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def PairValueRoundByRoundSound : Prop :=
   ∀ (pair : Bool) (config : ValueConfig) (high : HighIncrementTable config),
     (Choreo.oracleVerifier (valueProtocol pair config high)).rbrSoundness

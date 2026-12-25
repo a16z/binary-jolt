@@ -41,8 +41,7 @@ theorem PlacedBinaryFamily.binaryRectsOf_pointer {logT : ℕ}
 
 /-- **The family's digit columns fit its auxiliary width**: the $2^{w_u}$ columns of the digits
 add up to at most the auxiliary width. Rust rounds their sum up to a power of two.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:169`
-(`PointerLayout::without_flags`) -/
+`binary/descriptor.rs::PointerLayout::without_flags` -/
 theorem PlacedBinaryFamily.layout_fits {logT : ℕ}
     (family : PlacedBinaryFamily O table logT gf) :
     ∑ digit, 2 ^ family.layout.width digit ≤ family.pointer.aux := by
@@ -62,8 +61,7 @@ theorem PlacedBinaryFamily.layout_fits {logT : ℕ}
 
 /-- **At each cell the pointer locates, it reads the committed table.** The cell is that of
 column `column` of group `group` at family rank `rank`.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:470`
-(`BinaryRecordShape::encode_record_into`) -/
+`binary/descriptor.rs::BinaryRecordShape::encode_record_into` -/
 theorem PlacedBinaryFamily.pointer_cell_eq {logT : ℕ}
     (family : PlacedBinaryFamily O table logT gf)
     {group column rank : ℕ} {c : ℕ × ℕ}

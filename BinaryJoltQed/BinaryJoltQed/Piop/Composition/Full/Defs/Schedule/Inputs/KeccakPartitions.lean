@@ -28,15 +28,15 @@ open Piop.Ledger.Full (KeccakPartition PortFamily)
 /-- **The declared capacity of a Keccak partition**, zero when the header does not list it. The
 short partition is `sponge = false` and the sponge partition `sponge = true`.
 
-`crates/binary-jolt-arith/src/keccak.rs:71` (`KeccakNative::new`) -/
+`crates/binary-jolt-arith/src/keccak.rs::KeccakNative::new` -/
 def Shape.keccakCapacity (s : Shape) (sponge : Bool) : ℕ :=
   s.records.capacityOf (.keccak sponge)
 
 /-- **The local record exponent of a Keccak partition**: the bit width of its capacity minus
 one, the base-2 logarithm of the capacity rounded up.
 
-`crates/binary-jolt-arith/src/keccak.rs:71` (`KeccakNative::new`),
-`crates/binary-jolt-arith/src/keccak.rs:82` (`KeccakNative::from_local_logs`) -/
+`crates/binary-jolt-arith/src/keccak.rs::KeccakNative::new`,
+`crates/binary-jolt-arith/src/keccak.rs::KeccakNative::from_local_logs` -/
 def Shape.keccakLocalLog (s : Shape) (sponge : Bool) : ℕ :=
   _root_.BinaryJoltQed.Full.clog2 (s.keccakCapacity sponge)
 
@@ -49,8 +49,7 @@ the partition.
 * `port`: the RAM port family, from the port plan. -/
 structure KeccakPartitionParts where
   /-- The mirror coefficients of the partition's cycle pointer.
-  `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:173`
-  (`KeccakPortShape::link_group_lengths`) -/
+  `stages/link/keccak_port/link.rs::KeccakPortShape::link_group_lengths` -/
   recordMirrors : Bool → ℕ
   /-- The partition's early bytecode members. -/
   earlyMembers : Bool → List (List ℕ)
@@ -63,7 +62,7 @@ The parts give the rest.
 Read `s.keccakLedgerPartition parts sponge`. The ledger reads it only when the header lists the
 partition.
 
-`crates/binary-jolt-arith/src/keccak.rs:71` (`KeccakNative::new`) -/
+`crates/binary-jolt-arith/src/keccak.rs::KeccakNative::new` -/
 def Shape.keccakLedgerPartition (s : Shape) (parts : KeccakPartitionParts) (sponge : Bool) :
     KeccakPartition where
   localLog := s.keccakLocalLog sponge

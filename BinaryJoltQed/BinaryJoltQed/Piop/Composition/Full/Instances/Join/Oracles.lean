@@ -38,9 +38,9 @@ open Spec.Full.Epoch1 (Shape)
 /-- **The cycle join's oracles in the full configuration.** The bundle is the committed bundle
 of the shape. The trace table is sheet zero of the committed trace sheets, read at the admitted
 trace exponent, which must be the shape's.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`, the sheets in the
-witness message), `crates/binary-jolt-verifier/src/verifier/lanes.rs:430`
-(`RouterSession::read_cycles`, the base routers on the trace) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace` (the sheets in the
+witness message), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
+(the base routers on the trace) -/
 def committedOracles (s : Shape) (admitted : Verifier.Admitted) (logT : admitted.logT = s.logT) :
     Router.Cycles.ConfiguredOracles admitted where
   bundle := committedBundle s

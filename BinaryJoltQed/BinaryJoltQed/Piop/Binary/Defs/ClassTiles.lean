@@ -25,13 +25,13 @@ open Records.PublicTiles (Census)
 
 /-- **The family kind of a binary family**, from its GF flag: Xgf128 when it is set, else Zbc.
 `binaryFamilies` and `BinaryFamily.kind` read the flag the same way.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 def binaryKind (gf : Bool) : FamilyKind :=
   if gf then .gfMultiply else .carrylessMultiply
 
 /-- **The record type of class `op` of a binary family**: `GfMultiply(op)` or
 `CarrylessMultiply(op)`. The class index is the one the product roles use.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46` (`roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles` -/
 def binaryClass (gf : Bool) : Fin 3 → RecordType :=
   if gf then RecordType.gfMultiply else RecordType.carrylessMultiply
 
@@ -40,8 +40,8 @@ catalogue order, read from the statement's record entries.
 
 How to read it: `Census.tiles` turns these counts into the dyadic class tiles, and
 `Census.live` is their sum. An absent class counts zero. So it adds no tile, as Rust omits it.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:247` (`RecordEntries::class_tiles`),
-`crates/binary-jolt-arith/src/family/dyadic_tiles.rs:49` (`DyadicTiledTable::from_counts`) -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntries::class_tiles`,
+`crates/binary-jolt-arith/src/family/dyadic_tiles.rs::DyadicTiledTable::from_counts` -/
 def binaryCensus (entries : RecordEntries) (gf : Bool) : Census (Fin 3) where
   order := List.finRange 3
   distinct := List.nodup_finRange 3

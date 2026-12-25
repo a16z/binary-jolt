@@ -39,8 +39,8 @@ Read `RetainedPlacementLaw mirrors`. For each admitted instance, `placeRetained`
 base. When the configuration has no M, the base is `fullPlacement core`. The step runs the
 allocator mirror, through the retained search or the empty placement.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement.rs:350` (`FamilyDescriptor::with_binary`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_binary` -/
 def RetainedPlacementLaw (mirrors : Full.Epoch1.Mirrors) : Prop :=
   ∀ core : Spec.Epoch1.Shape, Spec.Epoch1.Instance core →
     ∃ base, mirrors.placeRetained core.configuration core.logT core.logKRam.toNat
@@ -53,8 +53,7 @@ result of the retained step.
 Read `IntegerPlacementLaw mirrors`. For each admitted instance whose configuration has M, and
 the base that `placeRetained` returns, `placeIntegers` returns `fullPlacement core`.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 def IntegerPlacementLaw (mirrors : Full.Epoch1.Mirrors) : Prop :=
   ∀ core : Spec.Epoch1.Shape, Spec.Epoch1.Instance core → core.configuration.m = true →
     ∀ base, mirrors.placeRetained core.configuration core.logT core.logKRam.toNat
@@ -75,9 +74,8 @@ placement. With M the integer step turns it into the full placement.
 
 Read `placementChosen_of_laws retained integer i`.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem placementChosen_of_laws {mirrors : Full.Epoch1.Mirrors} {core : Spec.Epoch1.Shape}
     (retained : RetainedPlacementLaw mirrors) (integer : IntegerPlacementLaw mirrors)
     (i : Spec.Epoch1.Instance core) :
@@ -102,8 +100,8 @@ Read `planHeaderAdmitted_of_laws levels retained integer presence i`.
 * `retained` and `integer` say the placement mirror chooses the full placement.
 * `presence` says the planner returns a plan when an M record is reserved.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 theorem planHeaderAdmitted_of_laws {mirrors : Full.Epoch1.Mirrors} {core : Spec.Epoch1.Shape}
     (levels : PlannerLevelsLaw mirrors) (retained : RetainedPlacementLaw mirrors)
     (integer : IntegerPlacementLaw mirrors) (presence : PlannerPresenceLaw mirrors)

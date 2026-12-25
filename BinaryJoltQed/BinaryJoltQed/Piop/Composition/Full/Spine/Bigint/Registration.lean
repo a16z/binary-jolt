@@ -7,17 +7,16 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
 
 With Xbigint records in the proof, the verifier runs two parts of the Xbigint add-on right after
 the arithmetic front, in the host stage of the Xbigint registration
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:153`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:162-182`).
 
 1. **Advice claims.** The verifier derives one tensor claim per Xbigint advice endpoint of the
    front, from the front's normalized values and the committed placement
-   (`crates/binary-jolt-verifier/src/bitz/bigint/reads.rs:97`, `advice_claims_with_plan`). It
+   (`crates/binary-jolt-verifier/src/bitz/bigint/reads.rs::advice_claims_with_plan`). It
    draws nothing and receives nothing. A derivation that fails rejects the proof.
 2. **Registration.** The verifier draws one record point per class in the `BigintRegistration`
    phase, checks that every class has port tiles and that every native endpoint names a
    registered class, and draws the gather coefficients: one per native endpoint, then two per
-   class (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319`,
-   `RegisteredBigint::register`).
+   class (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`).
 
 This file writes both parts as stage exchanges and certifies them. The advice claims have no
 ledger row, and their certificate holds at every error: a run that passes the derivation's check
@@ -31,10 +30,9 @@ $1/q$.
 * The derivation of the advice claims: the exchange takes its result, an `Option`, as an
   argument. No Lean definition computes `advice_claims_with_plan`: its inputs, the front's
   normalized advice endpoints with their weight tensors
-  (`crates/binary-jolt-verifier/src/bitz/leaves.rs:411`, `AdviceEndpoint`;
-  `crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:198`, `OmegaTensor`) and the committed
-  placement's rectangles (`crates/binary-jolt-verifier/src/bitz/bigint.rs:20`,
-  `BigintPlacement`), have no Lean type yet.
+  (`crates/binary-jolt-verifier/src/bitz/leaves.rs::AdviceEndpoint`;
+  `crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor`) and the committed
+  placement's rectangles (`bitz/bigint.rs::BigintPlacement`), have no Lean type yet.
 * The Boolean `classesOk` of the registration's shape checks between the two draws.
 * The residuals of the native endpoints, as in `Bigint.gatherCoefficients_checked`.
 
@@ -77,8 +75,8 @@ variable {O : OracleBundle} {R : Type}
 derivation succeeded and passes its claims on. `claims` is the result of the derivation:
 `none` when Rust's `advice_claims_with_plan` returns an error. `fallback` is the output after a
 failed check, which no accepting run reaches.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:156`,
-`crates/binary-jolt-verifier/src/bitz/bigint/reads.rs:97` (`advice_claims_with_plan`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:165`,
+`crates/binary-jolt-verifier/src/bitz/bigint/reads.rs::advice_claims_with_plan` -/
 def adviceClaimsExchange {Out : Type} (claims : Option Out) (fallback : Out) :
     StageExchange O R Out OracleProtocolSpec.done where
   uniform := inferInstance
@@ -152,7 +150,7 @@ at most $1/q$ (`Bigint.prob_gatherCoefficients_le`).
 Why `hValid`: every live record of every class points inside the trace, as
 `Bigint.registrationPoints_checked` asks. `Bigint.decodedClasses_valid` gives it for decoded
 pointers.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem registration_checked (logT : ℕ) (classes : Fin n → ClassRecords O)
     (hValid : ∀ j, ∀ record < (classes j).reduction.live, (classes j).pointer record < 2 ^ logT)
     (advice imm : O.Data → Weight F128) (data : O.Data) {endpoints : ℕ}
@@ -277,7 +275,7 @@ Why each premise:
 * `hPos`: the coefficient vector is not empty. Every registered class adds two coefficients.
 * `hLog`: each class's record exponent is that of some class of the ledger. The phase loss
   covers every such exponent (`Bigint.logRecords_le_registrationLoss`).
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem registration_checkedAt_rows (records : Ledger.Full.BigintRecords) (logT : ℕ)
     (classes : Fin n → ClassRecords O)
     (hValid : ∀ j, ∀ record < (classes j).reduction.live, (classes j).pointer record < 2 ^ logT)
@@ -321,8 +319,8 @@ premises discharged.
 Why `hRegistered`: the shape registers some class. With no class, Rust places no Xbigint record
 and runs no registration (`Bigint.Skipped`); every registered class adds two coefficients, so the
 coefficient vector is then not empty.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes` -/
 theorem registration_checkedAt_shape (s : Spec.Full.Epoch1.Shape)
     (parts : Spec.Full.Epoch1.BigintRecordParts) (lives : Fin 10 → ℕ)
     (hPos : ∀ j : Fin (shapeRegistration s).length, 0 < ((shapeRegistration s)[j.1]).capacity)

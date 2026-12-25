@@ -48,8 +48,9 @@ the pair identity.
 
 Why it is a named statement: Rust passes the value stage's `IncHi` opening on unchanged. The
 statement that this opening is the extension of `high` belongs to `memory.value`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:133` (`verify`),
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:162` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`stages/memory/value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points`,
+`:162` -/
 def BinaryHost.HighHandOver {drawCount : ℕ}
     (host : BinaryHost view drawCount outerSpec joinSpec bytecodeSpec)
     (high : Fin 64 → Fin (2 ^ view.logT) → F128) (z : host.Joined) : Prop :=
@@ -69,8 +70,8 @@ test read through the write term. The error table is that of `checked_recordPhas
 Why each premise is there: `hKind` turns the write term on. `hHand` says the write term's claim
 is the extension of `high`. `hBytecode` is the bytecode batch's certificate, as in
 `checked_recordPhase`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:154` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:220` (`RecordReduction::new`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new` -/
 theorem checked_recordPhase_highCertified (hKind : view.kind = .gf128)
     (host : BinaryHost view (view.recordDrawCount digits view.kind.writes) outerSpec joinSpec
       bytecodeSpec)

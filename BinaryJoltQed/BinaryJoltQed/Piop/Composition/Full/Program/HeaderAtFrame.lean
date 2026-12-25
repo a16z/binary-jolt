@@ -36,12 +36,15 @@ each pointer group. `basePlacement` keeps them in its rectangles. The epoch-1 se
 empty crossing prefix and selects none of them. So the rectangle clause of `s.core.Placed`
 fails, although the shape is admitted. This was argued from the definitions, not computed.
 Rust builds the retained segments in `RetainedShape::new`
-(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:595`), one per group width
-and capacity span (`BinaryRecordShape::segment_exponents`, `descriptor.rs:456`). Its test
-`retained_entries_place_only_present_record_pieces` (`descriptor/tests.rs:413`) counts three
-rectangles per group width for a Zbc entry of capacity 20. `FamilyDescriptor::with_binary`
-(`crates/binary-jolt-verifier/src/statement.rs:350`) admits that placement. `Shape.Admitted`
-never compares the placement with any selection, so other admitted shapes fail it too.
+(`stages/link/binary/descriptor.rs::RetainedShape::with_precomputed`), one per group
+width and capacity span (`BinaryRecordShape::segment_exponents`,
+`descriptor.rs::BinaryRecordShape::segment_exponents`). Its test
+`retained_entries_place_only_present_record_pieces`
+(`descriptor/tests.rs::retained_entries_place_only_present_record_pieces`) counts three rectangles
+per group width for a Zbc entry of capacity 20. `FamilyDescriptor::with_binary`
+(`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_binary`) admits that
+placement. `Shape.Admitted` never compares the placement with any selection, so other admitted
+shapes fail it too.
 
 `HeaderAtFrame.of_placed` shows that the projection's header is one case, when it is placed.
 
@@ -82,8 +85,8 @@ Read `HeaderAtFrame s frame f`. Each field ties one value the replay reads to th
 The header's own admission (`PlacedHeader.records`, `PlacedHeader.admitted`) gives the rest.
 Rust admits the placement of the full header (`with_retained_layout`). The epoch-1 header the
 replay reads is the one acceptance supplies.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement.rs:603` (`check_header_geometry`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_header_geometry` -/
 structure HeaderAtFrame (s : Shape) (frame : Frame) (f : PlacedHeader) : Prop where
   /-- The header's registration is the shape's. -/
   registration : f.registration = s.registration
@@ -98,7 +101,7 @@ structure HeaderAtFrame (s : Shape) (frame : Frame) (f : PlacedHeader) : Prop wh
 
 /-- **The projection's header, when it is placed.** If the projection `s.core` passes the
 epoch-1 placement check, its header at the frame's final PC is a header at the frame.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem HeaderAtFrame.of_placed (placed : s.core.Placed) (frame : Frame) :
     HeaderAtFrame s frame (s.core.frame placed frame.finalPc) :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -111,7 +114,7 @@ variable {frame : Frame} {f : PlacedHeader}
 layout check, and they sum to the shape's RAM and program-table exponents.
 
 The header's admission gives the facts at its own exponents. The tie moves them to the shape's.
-`crates/binary-jolt-verifier/src/statement.rs:603` (`check_header_geometry`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_header_geometry` -/
 theorem layoutFacts (atFrame : HeaderAtFrame s frame f) :
     Verifier.LayoutFacts s.logKBytecode s.logKRam.toNat f.widths := by
   obtain ⟨checked, admissible, ram, bytecode⟩ :
@@ -121,7 +124,7 @@ theorem layoutFacts (atFrame : HeaderAtFrame s frame f) :
 
 /-- **The frame's RAM exponent is the sum of the header's widths.** The instance fixes the
 frame's RAM exponent to the shape's, and the header's widths sum to the shape's.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem frame_logKRam {I : InstructionSet} {oracle : CommittedOracle I}
     (inst : Instance I oracle s) (atFrame : HeaderAtFrame s inst.frame f) :
     inst.frame.logKRam = Protocol.Tables.logKRam f.widths :=
@@ -129,7 +132,7 @@ theorem frame_logKRam {I : InstructionSet} {oracle : CommittedOracle I}
 
 /-- **The frame's program-table exponent is the sum of the header's widths.** The instance
 fixes it to the shape's, and the header's widths sum to the shape's.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem frame_logKBytecode {I : InstructionSet} {oracle : CommittedOracle I}
     (inst : Instance I oracle s) (atFrame : HeaderAtFrame s inst.frame f) :
     inst.frame.logKBytecode = Protocol.Tables.logKBytecode f.widths :=
@@ -139,8 +142,7 @@ end HeaderAtFrame
 
 /-- **An admitted shape has a trace exponent from 1 to 31.** The registration admits the trace
 exponent. A valid registration's trace mask lies within the exponents from 1 to 31.
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:140`
-(`RegistrationDescriptor::validate_dimensions`) -/
+`admission/descriptor/domain.rs::RegistrationDescriptor::validate_dimensions` -/
 theorem admitted_trace (admitted : s.Admitted) :
     1 ≤ s.logT ∧ s.logT ≤ _root_.BinaryJoltQed.Full.logTMax := by
   have trace := admitted.dimensions.1
@@ -170,7 +172,7 @@ RAM exponent from 5 to 32, and the program-table exponent from 1 to 28.
 
 The trace bound is `admitted_trace`. The other two read the shape's exponents, which the
 header's widths sum to (`HeaderAtFrame.layoutFacts`).
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem HeaderAtFrame.exponentRange {frame : Frame} {f : PlacedHeader} (admitted : s.Admitted)
     (atFrame : HeaderAtFrame s frame f) : Protocol.ExponentRange f.logT f.widths := by
   obtain ⟨-, -, ram, bytecode⟩ := atFrame.layoutFacts
@@ -202,8 +204,8 @@ Whether the full verifier performs it: no. The full verifier is indexed by the s
 instance carries only `Shape.Admitted` (`Instance.admitted`), and no stage compares the
 placement with `mirrors.choosePlacement`. So acceptance does not give this fact. Only release
 admission gives it (`Shape.ReleaseAdmitted.header`), before the protocol runs.
-`crates/binary-jolt-verifier/src/statement.rs:603` (`CheckedInputs::check_header_geometry`),
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_header_geometry`,
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 def HeaderGeometryChecked (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (s : Shape) :
     Prop :=
   _root_.BinaryJoltQed.Full.Epoch1.PlacementAdmitted mirrors s.logT s.logKRam.toNat
@@ -215,7 +217,7 @@ def HeaderGeometryChecked (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (
 
 /-- **Header admission is shape admission plus the header geometry check.** So a verifier that
 checks `Shape.Admitted` and `HeaderGeometryChecked` gives `Shape.HeaderAdmitted`.
-`crates/binary-jolt-verifier/src/statement.rs:603` (`CheckedInputs::check_header_geometry`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_header_geometry` -/
 theorem headerAdmitted_iff {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} :
     s.HeaderAdmitted mirrors ↔ s.Admitted ∧ HeaderGeometryChecked mirrors s :=
   ⟨fun h => ⟨h.toIndexCompatible, h.placementValid, h.placementChosen, h.planChosen⟩,

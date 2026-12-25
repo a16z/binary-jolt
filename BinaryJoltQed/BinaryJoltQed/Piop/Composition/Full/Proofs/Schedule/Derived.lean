@@ -126,7 +126,7 @@ stand-in records list a class whenever Xbigint has records.
 The premise holds in Rust: the classes are the present Xbigint classes, and a listed Xbigint
 record type is a present class. A registration with a class draws its gather coefficients, so
 the section is not empty.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:137` (`FamilyDescriptor::with_bigint_counts`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::with_bigint_counts` -/
 theorem registration_events_eq_nil
     (classes : familyOccupied s .bigint = true → inputs.bigint.classes ≠ []) :
     LedgerSection.registration.events (s.ledgerShape inputs) = [] ↔

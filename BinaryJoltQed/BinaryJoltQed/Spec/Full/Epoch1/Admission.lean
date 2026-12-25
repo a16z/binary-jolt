@@ -51,8 +51,7 @@ Read `geometryAdmitted r logT logKRam logKBytecode entries placement`. It is the
 `Full.Registration.geometryAdmitted` over epoch-1 entries and the epoch-1 resources
 `Full.Epoch1.boundOf`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:390`
-(`RegistrationDescriptor::check_compiled_geometry`) -/
+`descriptor/domain.rs::RegistrationDescriptor::check_compiled_geometry` -/
 def geometryAdmitted (r : Full.Epoch1.Registration) (logT logKRam logKBytecode : ℕ)
     (entries : Full.Epoch1.RecordEntries) (placement : _root_.BinaryJoltQed.Full.Placement) :
     Bool :=
@@ -96,13 +95,11 @@ instance (logKRam : ℕ) : (advice : Option AdviceShape) → Decidable (adviceIn
 Read `s.IndexCompatible`. The checks that read the statement, such as public I/O and the image
 of a public program, are the instance's.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs:371` (`RegistrationDescriptor::new`),
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:140`
-(`RegistrationDescriptor::validate_dimensions`),
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-verifier/src/proof/execution_header.rs:308` (`admit_fields`),
-`crates/binary-jolt-verifier/src/preprocessing.rs:143`
-(`VerifierPreprocessing::check_bigint_single`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::RegistrationDescriptor::new`,
+`descriptor/domain.rs::RegistrationDescriptor::validate_dimensions`,
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-verifier/src/proof/execution_header.rs::admit_fields`,
+`preprocessing.rs::VerifierPreprocessing::check_bigint_single` -/
 structure Shape.IndexCompatible (s : Shape) : Prop where
   /-- The registration is valid. -/
   registration : s.registration.Valid
@@ -164,8 +161,8 @@ Xbigint record adds its advice bits and the indicator columns of the Xbigint cal
 
 It is `Full.committedBitsOf` over epoch-1 entries.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:183` (`BitzPlan::with_admitted_pointer`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:588` (`charge_records`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::BitzPlan::with_admitted_pointer`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::charge_records` -/
 def committedBitsOf (mirrors : Full.Epoch1.Mirrors) (logT : ℕ)
     (entries : Full.Epoch1.RecordEntries) (widths : List ℕ) : ℕ :=
   ((List.finRange 13).map fun opcode =>
@@ -181,7 +178,7 @@ digit count, and the committed bits are recomputed over the reserved records.
 
 It is `Full.JointPlan.rebind` over epoch-1 entries.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:183` (`BitzPlan::with_admitted_pointer`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::BitzPlan::with_admitted_pointer` -/
 def rebindPlan (mirrors : Full.Epoch1.Mirrors) (logT : ℕ) (entries : Full.Epoch1.RecordEntries)
     (widths : List ℕ) (plan : _root_.BinaryJoltQed.Full.JointPlan) :
     _root_.BinaryJoltQed.Full.JointPlan :=
@@ -200,8 +197,8 @@ outer `none` is a rejection, and `some none` is the absence of a plan. Rust's pl
 plan exactly when no class is present, and a plan or an error otherwise. The mirror is consulted
 only when some class is present, and a mirror that then returns no plan is a rejection.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:180` (`FamilyDescriptor::bigint_shape`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::bigint_shape` -/
 def jointPlanOf (mirrors : Full.Epoch1.Mirrors) (cfg : Configuration) (logT : ℕ)
     (entries : Full.Epoch1.RecordEntries) (placement : _root_.BinaryJoltQed.Full.Placement) :
     Option (Option _root_.BinaryJoltQed.Full.JointPlan) :=
@@ -228,12 +225,10 @@ header `s.records.reserved` raises each M and Xbigint count to its capacity, sin
 and the plan read only capacities. Rust's joint dimensions are the shape's trace, RAM and
 program-table exponents, which `Shape.IndexCompatible` checks.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/admission/descriptor/joint.rs:190`
-(`RegistrationDescriptor::joint_shape`),
-`crates/binary-jolt-verifier/src/admission/descriptor/joint.rs:425`
-(`RegistrationDescriptor::joint_dimensions`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:180` (`FamilyDescriptor::bigint_shape`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`descriptor/joint.rs::RegistrationDescriptor::joint_shape`,
+`descriptor/joint.rs::RegistrationDescriptor::joint_dimensions`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::bigint_shape` -/
 structure Shape.HeaderAdmitted (mirrors : Full.Epoch1.Mirrors) (s : Shape) : Prop
     extends s.IndexCompatible where
   /-- The placement is a valid placement of the capacities. -/
@@ -263,11 +258,10 @@ here and admitted by `Shape.HeaderAdmitted`.
 
 Rust makes the check for proofs with integer arithmetic, and every Node proof has it.
 
-`crates/binary-jolt-verifier/src/preprocessing.rs:134`
-(`VerifierPreprocessing::with_required_scoped_node_counts`),
-`crates/binary-jolt-verifier/src/preprocessing.rs:143` (`VerifierPreprocessing::check_bigint_single`),
-`crates/binary-jolt-verifier/src/proof/execution_header.rs:346` (`admit_fields`),
-`crates/binary-jolt-recursion/src/guest/frame.rs:19` (`ScopedFrameInput::preprocessing`) -/
+`crates/binary-jolt-verifier/src/preprocessing.rs::with_required_scoped_node_counts`,
+`preprocessing.rs::VerifierPreprocessing::check_bigint_single`,
+`crates/binary-jolt-verifier/src/proof/execution_header.rs::admit_fields`,
+`crates/binary-jolt-recursion/src/guest/frame.rs::ScopedFrameInput::preprocessing` -/
 structure Shape.ReplayBoundAdmitted (mirrors : Full.Epoch1.Mirrors)
     (required : Full.RequiredCounts) (s : Shape) : Prop extends s.HeaderAdmitted mirrors where
   /-- On the Node route, the live M counts are the replayed counts. -/
@@ -327,8 +321,8 @@ Rust rejects a larger exponent when it builds the Keccak geometry. Admission alr
 capacity below `2^32`, so the check never fails on an admitted shape. This is why the bound is a
 theorem here and not a field of `Shape.IndexCompatible`.
 
-`crates/binary-jolt-arith/src/keccak.rs:84` (`KeccakNative::from_local_logs`),
-`crates/binary-jolt-arith/src/keccak.rs:71` (`KeccakNative::new`) -/
+`crates/binary-jolt-arith/src/keccak.rs::KeccakNative::from_local_logs`,
+`crates/binary-jolt-arith/src/keccak.rs::KeccakNative::new` -/
 theorem Shape.IndexCompatible.keccakLocal_le {s : Shape} (h : s.IndexCompatible) {sponge : Bool}
     {entry : Full.Epoch1.RecordEntry} (hentry : s.records.get (.keccak sponge) = some entry) :
     Full.clog2 entry.capacity ≤ 32 := by
@@ -504,8 +498,7 @@ The witnesses have no records, so this says nothing about large capacities. It s
 header rules reject no configuration. The placement and the plan of `Shape.HeaderAdmitted` come
 from the mirrors, which are parameters, so the witnesses do not cover them.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs:411`
-(`RegistrationDescriptor::check_parameters`) -/
+`descriptor/mod.rs::RegistrationDescriptor::check_parameters` -/
 theorem exists_admitted (cfg : Configuration) (mode : Full.ProgramMode) (advised : Bool)
     (h : advised = true → mode = .committed) :
     ∃ s : Shape, s.configuration = cfg ∧ s.program.mode = mode ∧ s.advice.isSome = advised ∧
@@ -535,7 +528,7 @@ private theorem mask_configurationOfMask : ∀ n < 64, (configurationOfMask n).m
   decide
 
 /-- Every add-on mask below 64 is the configuration of admitted shapes, as in `exists_admitted`.
-`crates/binary-jolt-arith/src/configuration.rs:47` (`Configuration::from_mask`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Configuration::from_mask` -/
 theorem exists_admitted_of_mask {n : ℕ} (hn : n < 64) (mode : Full.ProgramMode) (advised : Bool)
     (h : advised = true → mode = .committed) :
     ∃ s : Shape, s.configuration.mask = n ∧ s.program.mode = mode ∧ s.advice.isSome = advised ∧

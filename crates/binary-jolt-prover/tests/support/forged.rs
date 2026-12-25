@@ -51,10 +51,11 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::proof::BitsColumns;
 use binary_jolt_verifier::public::bytecode::{packed_bytecode_columns, HaltSuccessor};
+use binary_jolt_verifier::stages::memory::bytecode::verify::Group;
 use binary_jolt_verifier::stages::memory::bytecode::Output as MemoryBytecodeBatchOutput;
 use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
 use binary_jolt_verifier::stages::memory::value::{
-    MemoryValueBatchOutputClaims, Output as MemoryValueBatchOutput,
+    MemoryValueBatchOutputClaims, Output as MemoryValueBatchOutput, ValueClaims,
 };
 use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::stages::reduce::cycles::{
@@ -446,15 +447,20 @@ fn emit_forged_memory_value<S: BitsCommitmentProver, T: PreparedTranscript, D: D
         memory::value::evaluate_words,
     )
     .map_err(BinaryJoltVerifierError::from)?;
-    let batch = prepared.batch;
+    let batch = &prepared.batch;
     let challenges = batch
         .draw_ordered_challenges(transcript)
         .map_err(BinaryJoltVerifierError::from)?;
-    let mut steps = Steps::skip_inputs("memory.value", 2);
+    let mut steps = memory::value::steps(&prepared, &challenges, inputs.snapshots, inputs.advice)?;
     let mut sends = ClearSends;
     let mut recorder = StreamRecorder::new(wire, &mut steps, &mut sends);
     let (prelude, _) = batch
-        .begin_batch(&prepared.claims, &challenges, &mut recorder, transcript)
+        .begin_batch(
+            &prepared.claims.concrete(),
+            &challenges,
+            &mut recorder,
+            transcript,
+        )
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
     let mut regs = kernels
         .apply_state(WithState(|session: &mut BinaryProofState<D>| {
@@ -509,18 +515,13 @@ fn emit_forged_memory_value<S: BitsCommitmentProver, T: PreparedTranscript, D: D
     let ram_out = ram
         .output_claims(&prepared.claims.ram_val_evaluation)
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
-    let port_wa = ram_out.port_wa.clone();
     let claims = MemoryValueBatchOutputClaims {
         registers_val_evaluation: reg_out,
         ram_val_evaluation: ram_out,
     };
     let _ = recorder
-        .finish(&claims.native_values(), transcript)
+        .finish(&ValueClaims::from(claims).cells(), transcript)
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
-    for value in &port_wa {
-        wire.append("memory.value.wa", "output", &value.to_raw().to_le_bytes());
-        transcript.append(value);
-    }
     Ok(())
 }
 
@@ -533,7 +534,12 @@ pub(crate) fn emit_forged_memory_bytecode<
     kernels: &mut CpuKernels<'_, D>,
     (transcript, wire): (&mut T, &mut Wire),
     inputs: MemoryBytecodeInputs<'_>,
-    host: impl FnOnce(&mut T, &mut CpuKernels<'_, D>, &mut Wire) -> Result<(), BinaryJoltProverError>,
+    host: impl FnOnce(
+        &mut T,
+        &mut CpuKernels<'_, D>,
+        &mut Wire,
+        &mut ClearSends,
+    ) -> Result<(), BinaryJoltProverError>,
 ) -> Result<(), BinaryJoltProverError> {
     let committed = checked.preprocessing().key().is_some();
     if !committed
@@ -555,17 +561,18 @@ pub(crate) fn emit_forged_memory_bytecode<
         inputs.memory_value,
         inputs.bigint_lanes,
     )?;
-    let batch = prepared.batch;
+    let batch = &prepared.batch;
     let challenges = batch
         .draw_challenges(transcript)
         .map_err(BinaryJoltVerifierError::from)?;
-    host(transcript, kernels, wire)?;
+    host(transcript, kernels, wire, &mut ClearSends)?;
     let hosted = wrap_hosted(
         kernels
             .apply_state(TakeHosted(Host::Bytecode))
             .map_err(|error| BinaryJoltProverError::Prover(error.into()))?,
     );
-    let mut steps = memory::bytecode::steps(committed);
+    let groups = Group::for_checked(checked).map_err(BinaryJoltVerifierError::from)?;
+    let mut steps = memory::bytecode::steps(checked, &prepared, &challenges, &groups)?;
     let mut sends = ClearSends;
     let inner = StreamRecorder::new(wire, &mut steps, &mut sends);
     let mut recorder = HostedRecorder::new(inner, hosted);
@@ -892,6 +899,7 @@ impl ProvingBackend for ForgedBackend {
             &mut T,
             &mut CpuKernels<'_, D>,
             &mut Wire,
+            &mut Self::Sink,
         ) -> Result<(), BinaryJoltProverError>,
         sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {

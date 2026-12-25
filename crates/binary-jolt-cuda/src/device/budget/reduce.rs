@@ -15,7 +15,7 @@ use binary_jolt_verifier::bitz::front::advice_claims as front_advice_claims;
 use binary_jolt_verifier::bitz::prepared::PreparedInteger;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::{PhaseTable, VectorProver};
-use binary_jolt_verifier::stages::hosted::HostedEndpoint;
+use binary_jolt_verifier::stages::engine::Endpoint;
 use binary_jolt_verifier::stages::link::binary::gf::{packed_claim, RecordReduction};
 use binary_jolt_verifier::stages::link::binary::shapes as binary_shapes;
 use binary_jolt_verifier::stages::link::keccak::{BoundaryTargets, Routing, SplitTargets};
@@ -222,15 +222,12 @@ pub(crate) fn placed_reduce_program(
                 certificate: nonzero_mirror(shape.cycle_layout(), &mut cursor),
             };
             let g_star = cursor.point(shape.record_bits());
-            let endpoints = vec![
-                HostedEndpoint {
-                    point: g_star,
-                    coefficient: F128::one(),
-                    scale: F128::one(),
-                    residual: None,
-                };
-                LINK_MEMBER_COUNT
-            ];
+            let endpoints: Vec<_> = (0..LINK_MEMBER_COUNT)
+                .map(|_| Endpoint {
+                    point: g_star.clone(),
+                    weight: F128::one(),
+                })
+                .collect();
             let segments = shape.cycle_segments();
             let reads = shape
                 .link_reads(&draw, &cycle)

@@ -135,7 +135,7 @@ variable {I σ : Type}
 wire `p`, priced exactly by `rows`, that keeps the committed data. Suppose that at each incoming
 value `x` it is sound from `pre x`, ending in a value whose merge satisfies `post`. Then its step
 is certified against a rest at any span map, with its own draws at the unit span.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Step.spanCheckedAt_ofScript {Y : Type} (p : OracleProtocolSpec)
     [Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B Unit Unit Y p) (merge : σ → Y → σ)
@@ -159,7 +159,7 @@ script on the wire `p`, priced exactly by `rows`, that keeps the committed data.
 certified against every rest priced one row per challenge, it is certified against a rest at any
 span map, with its own draws at the unit span. The unit certificate, run against the empty rest
 that checks `post`, gives the script's own certificate (`checked_of_bind_claimCheck`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Step.spanCheckedAt_ofScript_of_checkedAt {Y : Type} (p : OracleProtocolSpec)
     [u : Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B Unit Unit Y p) (merge : σ → Y → σ)

@@ -351,7 +351,7 @@ a nonzero product. Its product is that equality weight, which may itself be zero
 The lane premise matches the lane bits that the head reads. The width premise rules out a final
 carry, since no carry path carries out of the last digit.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95` (`PointerFactorPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new` -/
 theorem headProductsHonest (address : ℕ → F128) : layouts.HeadProductsHonest address := by
   intro π base lane hlane hwidth
   have hentry : ∀ (path : List Bool), layouts.headProduct address π base lane path =
@@ -377,8 +377,8 @@ is one: the highest generating digit whose later digits all propagate.
 
 The premises make the addend digits those of $n - 1$, and the base digits those of $A$.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:47` (`ScalarPlan::bounds`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:208` (`carry_factors`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::bounds`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::carry_factors` -/
 theorem carryProductsHonest : layouts.CarryProductsHonest := by
   intro π words base _ hwords hbase
   have hzero : ∀ u ∈ List.range (layouts.baseWidths π).length,

@@ -13,8 +13,7 @@ The two-family exit lists the Keccak family and one Xbigint family
 none of them is listed. So `CrossingMembersFromTensors` holds there:
 `crossingMembersFromTensors_of_listed`. In Rust a family that is not occupied sends no
 endpoint, so the cycle reduction receives no claim for it
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:147`,
-`PortClaims::build`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::build`).
 
 ## Main results
 
@@ -49,7 +48,7 @@ variable {S : Type} (contracts : PortId → PortFamilyContract O S)
 How to read it. `portOwner` walks the listed families' blocks in order. It can only return a
 family it walks past.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470` (`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem portOwner_mem (ids : List PortId) (k : ℕ) (id : PortId)
     (owner : portOwner contracts ids k = some id) : id ∈ ids := by
   induction ids generalizing k with
@@ -87,7 +86,7 @@ member. So `CrossingMembersFromTensors` holds.
 Why the premise is there. `listed` says the batch lists the Keccak and the Xbigint family only,
 as the two-family exit does.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:147` (`PortClaims::build`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::build` -/
 theorem crossingMembersFromTensors_of_listed (sponge : Bool) (flavour : Fin 10)
     (listed : ∀ id ∈ ids, id = .keccak sponge ∨ id = .bigint flavour) :
     CrossingMembersFromTensors contracts ids preceding project host members data sponge
@@ -106,7 +105,7 @@ the Keccak and the Xbigint family, the record, Keccak and Xbigint facts give
 Why each premise is there. `listed` makes the crossing fact hold. `records`, `keccak` and
 `bigint` are the named facts that remain.
 
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:72` (`family_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` -/
 theorem membersFromTensors_of_keccak_bigint (sponge : Bool) (flavour : Fin 10)
     (listed : ∀ id ∈ ids, id = .keccak sponge ∨ id = .bigint flavour)
     (records : RecordMembersFromTensors contracts ids preceding project host members data)

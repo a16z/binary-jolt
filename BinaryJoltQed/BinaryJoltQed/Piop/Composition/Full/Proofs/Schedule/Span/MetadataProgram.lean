@@ -10,7 +10,7 @@ context: a FENCE at each valid row, with the program's metadata, image and exten
 reduction reads only the trace exponent and the widths of its context, and admission reads the
 metadata, the image and the extent, so the view gives the same context. The configured rows
 enter only the bytecode argument, through `Memory.Bytecode.NativeConfiguration`.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:71` (`from_upstream`),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`,
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`
 
 This module builds that view for a public source of any configuration, with no premise on the
@@ -259,7 +259,7 @@ def PublicSource.metadataProgram (source : PublicSource I configuration frame) :
 /-- **The RV64I view of a public source is at the frame.** Its metadata is the frame's, its
 FENCE rows have the source's extent, which is the frame's, and the source's image check
 (`ImageOutsideRam`) is the image bound.
-`crates/binary-jolt-verifier/src/statement.rs:702` (`CheckedInputs::check_finish`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 theorem PublicSource.metadataProgram_atFrame (source : PublicSource I configuration frame) :
     ProgramAtFrame frame source.metadataProgram :=
   ⟨rfl, rfl, rfl,
@@ -278,8 +278,8 @@ configuration, with M, Zbc, Xgf128, Xkeccak or Xbigint, and asks nothing of the 
 remaining premise is that the placement's widths pass the layout facts (`placed`), and the
 commitment bytes are an argument. Its widths and trace exponent are the shape's
 (`placedContext_widths`, `placedContext_logT`), the only fields the cycle reduction reads.
-`crates/binary-jolt-verifier/src/statement.rs:773` (`CheckedInputs::pack_io`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:71` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::pack_io`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 def publicContext (source : PublicSource I s.configuration x.frame)
     (placed : PlacementLayoutFacts s) (commitment : ByteArray) : Verifier.Admitted :=
   x.placedContext source.metadataProgram source.metadataProgram_atFrame placed commitment

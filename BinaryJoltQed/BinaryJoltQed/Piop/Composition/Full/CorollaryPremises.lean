@@ -41,7 +41,7 @@ The full honest input at today's statements contains every epoch-1 honest input
   `native, γ_M, γ_cross, batching, round 1, ...`. The compressed epoch-1 ledger drops both
   family rows: `native, batching, round 1, ...`. Epoch-1 draws one joint challenge, priced
   `e(native)`. Rust draws the native challenges, then one scalar per family claim
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:194`, `draw_family`). On a
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::draw_family`). On a
   path that draws every row, the path sums are
   `Σ_path epoch-1 = total - e(γ_M) - e(γ_cross)` and `Σ_path full = total`.
   Both are at most the same total (`TodayShape.total_eq`). Neither knowledge-soundness bound
@@ -63,7 +63,7 @@ variable {P : FullProtocolParts} {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mir
 /-- **`CompleteIsEpoch1` is full completeness at today's shapes.** The epoch-1 side is the
 theorem `Configured.Epoch1.binaryJolt_complete`, since each `TodayShape` is in scope. So the
 equivalence at each shape holds exactly when its full side does.
-`crates/binary-jolt-prover/src/prover.rs:527` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 theorem completeIsEpoch1_iff :
     P.CompleteIsEpoch1 mirrors ↔
       ∀ core, TodayShape mirrors core → P.CompleteAt (todayFullShape mirrors core) :=
@@ -75,7 +75,7 @@ theorem completeIsEpoch1_iff :
 /-- **Under the prime-count bound, `RbrKnowledgeSoundIsEpoch1` is full knowledge soundness at
 today's shapes.** The epoch-1 side is the theorem `Configured.Epoch1.binaryJolt_rbrKnowledgeSound`.
 Why `primeCount`: that theorem assumes the published lower bounds on prime counts.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem rbrKnowledgeSoundIsEpoch1_iff (primeCount : Integer.PublishedPrimeCountBound) :
     P.RbrKnowledgeSoundIsEpoch1 mirrors ↔
       ∀ core, TodayShape mirrors core → P.RbrKnowledgeSoundAt (todayFullShape mirrors core) :=

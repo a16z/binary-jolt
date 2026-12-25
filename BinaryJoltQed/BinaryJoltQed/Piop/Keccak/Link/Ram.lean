@@ -276,8 +276,7 @@ theorem ramEndpoints_length (keccak : KeccakShape)
 
 /-- **The ledger's RAM row draws one coefficient per endpoint**: one linear group of two plus
 one per partition, as `register_port_gathers` draws them.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:151`,
-`KeccakChain::register_ram` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::register_ram` -/
 theorem ramEvents_eq_endpoints (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (r : RamOpenings keccak) :

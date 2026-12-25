@@ -16,10 +16,10 @@ file reads them from the sheets of a full shape.
 
 ## Ranks at or above the capacity
 
-Rust gives these ranks no cells (`crates/binary-jolt-arith/src/family/pointer/packed.rs:153`,
-`RecordRects`), so no committed bit backs them. The readings here give them no cells either, and
-read them as zeros. No port table reads them: a Keccak corner's table stops at the capacity, and
-an Xbigint class table stops at the live count, which is at most the capacity.
+Rust gives these ranks no cells (`family/pointer/packed.rs::RecordRects`), so no committed bit backs
+them. The readings here give them no cells either, and read them as zeros. No port table reads them:
+a Keccak corner's table stops at the capacity, and an Xbigint class table stops at the live count,
+which is at most the capacity.
 
 ## Main definitions
 
@@ -48,7 +48,7 @@ def keccakCells (s : Shape) (sponge : Bool) :
 Why `mirrors`: the digit widths of the Xbigint cycle pointer are a mirror of Rust's record
 layout, as in the placement's admission. They depend on the trace exponent only, not on the
 placement. The admission asks only that they form a balanced pointer.
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:53` (`BigintPointer::geometry`) -/
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::geometry` -/
 def classCells (s : Shape) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (flavour : Fin 10) : Option _root_.BinaryJoltQed.Full.Epoch1.BigintClassCells :=
   _root_.BinaryJoltQed.Full.Epoch1.bigintClassCells s.placement mirrors s.logT s.logKRam.toNat
@@ -58,7 +58,7 @@ def classCells (s : Shape) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
 partition has no cells reads the dead record.
 
 How to read it: corner `c` is a partition of the Keccak shape `keccak`.
-`crates/binary-jolt-prover/src/family.rs:985` (`prepare_keccak_jobs`) -/
+`crates/binary-jolt-prover/src/family.rs::FamilyWitness::prepare_keccak_jobs` -/
 def sheetKeccakRecords {s : Shape} (keccak : KeccakShape) (sheets : TraceSheets s)
     (c : Fin keccak.partitions.length) (rank : ℕ) : KeccakPortRecord :=
   match keccakCells s (cornerPartition keccak c == .sponge) with
@@ -67,8 +67,8 @@ def sheetKeccakRecords {s : Shape} (keccak : KeccakShape) (sheets : TraceSheets 
 
 /-- **The table of Xbigint class `flavour`**, read from the sheets: the port records at the
 ranks below the class's live count. A class without cells has an empty table.
-`crates/binary-jolt-prover/src/prover/bigint.rs:694` (`collect_jobs`),
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:103` (`RecordType::has_count`) -/
+`crates/binary-jolt-prover/src/prover/bigint.rs::collect_jobs`,
+`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::has_count` -/
 def sheetClassTable {s : Shape} (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (flavour : Fin 10) (sheets : TraceSheets s) : List (BigintPortRecord flavour) :=
   match classCells s mirrors flavour with

@@ -455,8 +455,8 @@ record exponent covers the reserved M and Xbigint records.
 Read `plannerLayoutLaw_withPlanner mirrors parts`. It holds for every choice of the abstract
 parts.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:374` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:441` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 theorem plannerLayoutLaw_withPlanner (mirrors : Full.Epoch1.Mirrors) (parts : PlannerParts) :
     PlannerLayoutLaw (withPlanner mirrors parts) slotSpanLogBits := by
   intro cfg logT entries plan h
@@ -478,7 +478,7 @@ row cap.
 Read `plannerLevelsLaw_withPlanner mirrors parts bounded`. `bounded` says that the frontier
 table's buckets respect their row caps.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:406` (`finish_schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule` -/
 theorem plannerLevelsLaw_withPlanner (mirrors : Full.Epoch1.Mirrors) (parts : PlannerParts)
     (bounded : FrontierRowsBounded parts) : PlannerLevelsLaw (withPlanner mirrors parts) := by
   intro cfg logT entries plan h
@@ -496,7 +496,7 @@ exponent.** This is `logN_of_plannerLayoutLaw` without the layout premise.
 Read `logN_of_planner valid planned perClass`. `valid` is Rust's entry check. `planned` says the
 planner selects `plan`. `perClass` says the plan has no shared width.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:374` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 theorem logN_of_planner {mirrors : Full.Epoch1.Mirrors} {parts : PlannerParts}
     {cfg : Configuration} {logT : ℕ} {entries : Full.Epoch1.RecordEntries}
     {plan : _root_.BinaryJoltQed.Full.JointPlan} (valid : entries.valid = true)

@@ -58,8 +58,9 @@ How to read the Lean: `fits` says that the image lies inside the RAM.
 Why the premise: Rust's statement check 6 bounds the image region, so `start + j` never wraps.
 Each row holds four words, so $m \ge 2$. The fit bounds $m$ by `logKRam`
 (`ImageShape.image_le_ram`). Admission also caps $m$ at $26$; `ImageShape.Admitted` states it.
-`crates/binary-jolt-verifier/src/statement.rs:702` (`ImageOutsideRam` check),
-`crates/binary-jolt-verifier/src/stages/memory/image/mod.rs:33` (`ImageInitEval::new`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish`
+(`ImageOutsideRam` check),
+`crates/binary-jolt-verifier/src/stages/memory/image/mod.rs::ImageInitEval::new` -/
 structure ImageShape where
   /-- The number of RAM address bits, Rust `log_K_ram`. -/
   logKRam : ℕ
@@ -75,14 +76,14 @@ Cell `cells data row lane` is bit `lane % 64` of word `lane / 64` of row `row`.
 
 How to read the Lean: `O` is the bundle of oracles attached to the batch. The view says how the
 image table sits in its data. A later stage instantiates it with the program bundle.
-`crates/binary-jolt-verifier/src/claims/image_init.rs:101` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/image_init.rs::output_expression` -/
 structure ImageView (O : OracleBundle) (shape : ImageShape) where
   /-- The image table: one field element per row and lane. -/
   cells : O.Data → Fin (2 ^ shape.rowBits) → Fin 256 → F128
 
 /-- **The input point of the image batch**: the RAM address point $a$ and the word-bit point $r$.
 Both come from the final point of `memory.read`.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:64` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::from_upstream` -/
 structure ImagePoint (shape : ImageShape) where
   /-- The RAM address point $a$, Rust `a_ram`. -/
   addressPoint : Fin shape.logKRam → F128
@@ -93,7 +94,7 @@ structure ImagePoint (shape : ImageShape) where
 claimed column values there, and the column point of the static opening.
 
 How to read the Lean: the fields mirror the Rust `Output` of the batch.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:30` (`Output`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::Output` -/
 structure ImageOutput (shape : ImageShape) where
   /-- The RAM address point $a$. -/
   addressPoint : Fin shape.logKRam → F128
@@ -120,12 +121,12 @@ def bitIndex (lane : Fin 256) : Fin (2 ^ 6) :=
 
 /-- **The word point** $u_{0..2}$: the first two coordinates of a point of the batch. They select
 the word inside a row.
-`crates/binary-jolt-verifier/src/stages/memory/image/mod.rs:139` (`expected_output`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/mod.rs::expected_output` -/
 def wordPoint {rowBits : ℕ} (point : Fin (2 + rowBits) → F128) : Fin 2 → F128 :=
   fun coordinate => point (Fin.castAdd rowBits coordinate)
 
 /-- **The row point** $u_{2..}$: the last `rowBits` coordinates of a point of the batch.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:211` (`finish`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::finish` -/
 def rowPoint {rowBits : ℕ} (point : Fin (2 + rowBits) → F128) : Fin rowBits → F128 :=
   fun coordinate => point (Fin.natAdd 2 coordinate)
 
@@ -142,7 +143,7 @@ def shiftTable (shape : ImageShape) (addressPoint : Fin shape.logKRam → F128)
 
 /-- **The shift polynomial** $\mathrm{ShiftEq}(a, \mathrm{start}, u)$: the multilinear extension
 of `shiftTable` in the $m$ offset variables, low bit first.
-`crates/binary-jolt-verifier/src/public/image_init.rs:9` (`shift_eq`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::shift_eq` -/
 def shiftPolynomial (shape : ImageShape) (addressPoint : Fin shape.logKRam → F128) :
     MvPolynomial (Fin (2 + shape.rowBits)) F128 :=
   MLE' (shiftTable shape addressPoint)
@@ -150,7 +151,7 @@ def shiftPolynomial (shape : ImageShape) (addressPoint : Fin shape.logKRam → F
 /-- **The word weight** of lane `lane`: $\mathrm{eq}(u_{0..2}, \ell / 64) \cdot
 \mathrm{eq}(r, \ell \bmod 64)$. ArkLib's `eqTilde` is the Rust `points::eq` in characteristic two
 (`Protocol.eq_eq_eqTilde`).
-`crates/binary-jolt-verifier/src/public/image_init.rs:44` (`word_weights`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::word_weights` -/
 def wordWeight (bitPoint : Fin 6 → F128) (word : Fin 2 → F128) (lane : Fin 256) : F128 :=
   eqTilde (Protocol.bits (wordIndex lane)) word * eqTilde (Protocol.bits (bitIndex lane)) bitPoint
 
@@ -171,7 +172,7 @@ $$\mathrm{ShiftEq}(a, \mathrm{start}, u) \cdot \sum_{\ell} \mathrm{eq}(u_{0..2},
 How to read the Lean: `rename (Fin.castAdd _)` puts a polynomial in the two word variables,
 `rename (Fin.natAdd 2)` one in the row variables. Every variable has degree at most two
 (`imageSummand_degreeOf_le`).
-`crates/binary-jolt-verifier/src/claims/image_init.rs:101` (`output_expression`) -/
+`crates/binary-jolt-verifier/src/claims/image_init.rs::output_expression` -/
 def imageSummand {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape)
     (point : ImagePoint shape) (data : O.Data) : MvPolynomial (Fin (2 + shape.rowBits)) F128 :=
   shiftPolynomial shape point.addressPoint *
@@ -183,7 +184,7 @@ def imageSummand {O : OracleBundle} {shape : ImageShape} (view : ImageView O sha
 /-- **The terminal value** that the verifier computes at the final point `point` from the
 reported column values `columns`: $\mathrm{ShiftEq}(a, \mathrm{start}, u) \cdot \sum_\ell
 \mathrm{WordWeight}_\ell \cdot C_\ell$.
-`crates/binary-jolt-verifier/src/stages/memory/image/mod.rs:139` (`expected_output`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/mod.rs::expected_output` -/
 def imageTerm (shape : ImageShape) (input : ImagePoint shape)
     (point : Fin (2 + shape.rowBits) → F128) (columns : Fin 256 → F128) : F128 :=
   eval point (shiftPolynomial shape input.addressPoint) *
@@ -251,7 +252,7 @@ theorem imageSummand_degreeOf_le {O : OracleBundle} {shape : ImageShape}
 
 /-- **The native shape of the image batch**: one claim, $m$ rounds of degree $2$, and $256$
 reported values, the column values.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:128` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def imageNativeShape (shape : ImageShape) : NativeShape where
   claimCount := 1
   rounds := 2 + shape.rowBits
@@ -280,7 +281,7 @@ abbrev columnProtocolSpec : OracleProtocolSpec :=
 1. the host batch of one native claim (`Hosted.hostProtocolSpec`): one batching coefficient,
    $m$ rounds of degree $2$, the $256$ column values, and no member outputs;
 2. the column point of the static opening.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 abbrev imageProtocolSpec (shape : ImageShape) : OracleProtocolSpec :=
   FreeM.append (hostProtocolSpec (imageNativeShape shape) []) fun _ => columnProtocolSpec
 
@@ -294,7 +295,7 @@ abbrev imageBatchProtocolSpec (shape : ImageShape) : OracleProtocolSpec :=
 2. The verifier checks that the host left no residual. A host without members never leaves one,
    so this check never fails. It only lets the output forget the residual.
 The output carries the input `input`, the row point and the reported column values.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:211` (`finish`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::finish` -/
 def columnStep {O : OracleBundle} (shape : ImageShape) (input : ImagePoint shape × F128) :
     Choreo.OracleScript (HostOutput (imageNativeShape shape) []) O (ImageOutput shape) O
       columnProtocolSpec Unit Unit :=
@@ -317,7 +318,7 @@ claim $v$; the table is attached as an oracle.
 5. The column draw runs (`columnStep`).
 
 Rust draws no batch challenge before the claim. The batching coefficient follows the claim.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def imageReduction {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape) :
     Choreo.OracleScript (ImagePoint shape × F128) O (ImageOutput shape) O
       (imageProtocolSpec shape) Unit Unit :=
@@ -338,7 +339,7 @@ $(a, r)$.
 
 Its soundness is that of `imageReduction`: the claim is the prover's, so a later stage relies on
 the output field `claim`.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def imageBatch {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape) :
     Choreo.OracleScript (ImagePoint shape) O (ImageOutput shape) O
       (imageBatchProtocolSpec shape) Unit Unit :=
@@ -363,7 +364,7 @@ def imageHonestOutput {O : OracleBundle} {shape : ImageShape} (view : ImageView 
 /-- **The checked output claims**: the 128 partial claims of the reported column values equal
 those of the true column values. The fold uses the last coordinate $\rho_7$ of the column point
 (`Fold.columnPartials`). The static opening proves exactly these partials.
-`crates/binary-jolt-verifier/src/whir/bridge.rs:12` (`slice_claims`) -/
+`crates/binary-jolt-verifier/src/whir/bridge.rs::slice_claims` -/
 def imagePartialOutput {O : OracleBundle} {shape : ImageShape} (view : ImageView O shape) :
     Set (ImageOutput shape × O.Data) :=
   {output | Fold.columnPartials output.1.columns (output.1.columnPoint 7) =

@@ -124,10 +124,8 @@ Why each premise is there:
 * `unused`: at every oracle datum the family's ranks past its capacity are unused rows. The
   fields sum over the allocated ranks only, so the terminals need it.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200`
-(`expected_final_claim`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::expected_final_claim`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem crossing_familyTermsAgree (geometry : Geometry) (family : StraddleFamily)
     (view : O.Data → Tables geometry) (input : S → Input geometry) {id : PortId}
     (listed : id ∈ ids) (named : contracts id = crossingContract geometry family view input)
@@ -157,8 +155,7 @@ Why each premise is there:
 * `opens`: the readers find each column's value in the family's honest fields.
 * `reads`: each link member's terminal agrees on those honest fields.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem ported_familyTermsAgree {descriptor : PortedDescriptor O S}
     (laws : descriptor.DegreeLaws) (opens : descriptor.FieldsOpenColumns)
     {links : List (LinkMember O S)} (reads : descriptor.LinksReadFields links) {id : PortId}
@@ -189,8 +186,7 @@ Why each premise is there:
 * `crossing`: every listed family other than `skip` is a straddle family.
 * `unused`: the tables leave every family's ranks past its capacity unused.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem othersTermsAgree_of_crossing (geometry : Geometry) (view : O.Data → Tables geometry)
     (input : S → Input geometry) (skip : PortId)
     (nativeAgree : Hosted.NativeTermsAgree native)

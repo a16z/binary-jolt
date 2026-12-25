@@ -8,20 +8,23 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.Slot.Pricing
 The slot section of the ledger (`FullShape.slotEvents`) holds the gather registrations
 (`FullShape.slotRegistrationRows`), then the rows of `router.slots`
 (`FullShape.routerSlotsRows`). Rust runs the registrations in `read_body` before the slot batch:
-M's gathers (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200`), the binary
-products (line 208), then per occupied crossing family its value point (line 229), its values
-(line 231) and its gather (line 233). It runs the slot batch at line 245.
+M's gathers (`verifier/commitments/stream.rs::read_body`), the binary
+products (`RegisteredProduct::register`), then per occupied crossing family its value point
+(`ValuePoint::draw`), its values and its gather (`register`). It then runs the slot batch
+(`slots::verify_stream`).
 
 ## Where the lane pair and the mix sit
 
 The slot batch draws the lane pair
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165`) and then the mix (line 176)
-before its 17 rounds. With a closing gather, Rust's grinding phase of
-that gather accounts for both draws: the phase's groups are the gather's coefficients widened by
-the two lane coordinates, then a group of the two mix coordinates
-(`crates/binary-jolt-verifier/src/grinding/phase.rs:138`, `PhaseGroups::gather`). The gather
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`) and then the mix
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`) before its 17 rounds. With a
+closing gather, Rust's grinding phase of that gather accounts for both draws: the phase's groups
+are the gather's coefficients widened by the two lane coordinates, then a group of the two mix
+coordinates
+(`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`). The gather
 itself squeezes only its own coefficients, and leaves the lane pair and the mix to the slot
-reader (`crates/binary-jolt-verifier/src/grinding/vector.rs:252`, `gather_lambdas`).
+reader (`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas`).
 
 The ledger lists the closing gather as one squeeze with two parts
 (`Ledger.Epoch1.gatherParts`), so two nodes: the first prices the gather's coefficients together
@@ -94,7 +97,7 @@ theorem coordinates_crossingGatherParts (closing : Bool) :
 /-! ### The registrations -/
 
 /-- **The wire of M's registration**: the membership point, then the gather coefficients.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:271` (`register_integer`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
 def mRegistrationSpec (bridge : BridgePlan) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin bridge.logRecords → F128)
     (OracleProtocolSpec.challenge (Fin (bridge.endpointCount + 2) → F128)
@@ -102,7 +105,7 @@ def mRegistrationSpec (bridge : BridgePlan) : OracleProtocolSpec :=
 
 /-- **The number of values a crossing family sends**: the trace value and the two old words,
 and for stores the increment.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:231` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def crossingValueFields : Spec.StraddleFamily → ℕ
   | .load => 3
   | .store => 4
@@ -110,8 +113,8 @@ def crossingValueFields : Spec.StraddleFamily → ℕ
 /-- **The wire of one crossing family's registration**: the value point, the values the prover
 sends, then one vector per part of the gather phase. The closing family's gather phase has a
 second part, the mix, and its first part takes the lane pair after the three coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:133` (`ValuePoint::draw`),
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:188` (`ValuePoint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::draw`,
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
 def crossingRegistrationSpec (family : Spec.StraddleFamily) (records : ℕ)
     (closing : Bool) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin (Ledger.Epoch1.straddleValueWidth family records) → F128)
@@ -135,7 +138,7 @@ theorem mRegistration_exactlyPricedBy (bridge : BridgePlan) :
 
 /-- **A crossing family's registration rows price its wire exactly.** The identity check and the
 absorbed terms take no node, and the prover's values take no draw.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:229` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem crossingRegistration_exactlyPricedBy (family : Spec.StraddleFamily)
     (records : ℕ) (closing : Bool) :
     ExactlyPricedBy
@@ -188,9 +191,10 @@ def slotRegistrationSegments : List (List Ledger.Full.Event × OracleProtocolSpe
 /-- **The wire of the gather registrations at the ledger's cut.** The registrations run one
 after another. With a closing gather, its last vectors are the lane pair, drawn with its
 coefficients, and the mix: the two draws that Rust's slot batch makes first
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165`, `draw_challenges`, and
-line 176, `draw_mix`) and that the gather's phase accounts for
-(`crates/binary-jolt-verifier/src/grinding/phase.rs:138`). -/
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, the lane pair;
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` and
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`, the mix) and that the gather's
+phase accounts for (`crates/binary-jolt-verifier/src/grinding/phase.rs:138`). -/
 def slotRegistrationSpec : OracleProtocolSpec :=
   appendAll ((slotRegistrationSegments full).map Prod.snd) OracleProtocolSpec.done
 
@@ -206,7 +210,7 @@ end FullShape
 membership point and coefficients, each product's gather phase and each crossing family's value
 point and gather phase take one node per vector; the identity check, the absorbed terms and the
 prover's values take none.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, from
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (from
 `register_integer` to the last crossing gather at line 233) -/
 theorem slotRegistration_exactlyPricedBy (full : FullShape) :
     ExactlyPricedBy (FullShape.slotRegistrationRows full)
@@ -230,9 +234,8 @@ variable {I : Type} {B : OracleBundle} {σ : Type} (full : FullShape)
 /-- **Without a closing gather the slot section prices the registrations, then the slot batch,
 exactly.** No gather phase accounts for the lane pair or the mix, so the registrations end with
 the last gather's own coefficients and the slot batch makes its 19 draws.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
-registrations), `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:245` (the call of
-`slots::verify_stream_with`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the registrations
+and the call of `slots::verify_stream`) -/
 theorem slotEvents_exactlyPricedBy_open (h : SlotBatchHasShape d)
     (noClosing : full.base.gathered = false) :
     ExactlyPricedBy full.slotEvents
@@ -245,8 +248,8 @@ theorem slotEvents_exactlyPricedBy_open (h : SlotBatchHasShape d)
 and the mix, then the slot rounds, exactly.** The closing gather's phase accounts for the lane
 pair with its coefficients and for the mix, so these two draws end the registrations, and the
 slot batch after them is its 17 rounds.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:185` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 theorem slotEvents_exactlyPricedBy_closing (closing : full.base.gathered = true)
     (exit : ExitShape) :
     ExactlyPricedBy full.slotEvents

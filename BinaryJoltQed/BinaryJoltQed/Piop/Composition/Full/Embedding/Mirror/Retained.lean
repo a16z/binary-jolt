@@ -224,7 +224,7 @@ theorem mem_defaultCandidates {logKBytecode logKRam : ℕ} {entry : List ℕ × 
 
 /-- **The default layout is the least one-sheet layout by native key.**
 
-`crates/binary-jolt-arith/src/layout.rs:106-126` (`chunk_count_candidates`) -/
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates` -/
 theorem nativeDefault_least {logKBytecode logKRam : ℕ} {best : NativeLayout}
     (chosen : _root_.BinaryJoltQed.Full.NativeLayout.default logKBytecode logKRam = some best) :
     OneSheet logKBytecode logKRam best ∧
@@ -310,8 +310,7 @@ native key. The digit count is the last entry of every key, so it does not chang
 
 Read `selectRetained_least scope enabled chosen`.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:707-830`
-(`RetainedChoices::choose`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose` -/
 theorem selectRetained_least {cfg : Configuration} {logT logKRam logKBytecode : ℕ}
     {entries : Full.Epoch1.RecordEntries} {base : _root_.BinaryJoltQed.Full.Placement}
     (scope : cfg.InScope = true) (enabled : entries.enabled cfg = true)
@@ -378,8 +377,7 @@ theorem selectRetained_least {cfg : Configuration} {logT logKRam logKBytecode : 
 default layout is the least one-sheet layout by native key, and the allocator places the empty
 segment list on every one-sheet layout in no extra sheet.
 
-`crates/binary-jolt-verifier/src/statement.rs:292-296`
-(`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem placeEmpty_least {cfg : Configuration} {logT logKRam logKBytecode : ℕ}
     {base : _root_.BinaryJoltQed.Full.Placement}
     (chosen : (placementMirrors outside parts).placeEmpty cfg logT logKRam logKBytecode =
@@ -410,9 +408,8 @@ the same allocation.
 
 Read `retainedSelection_placementMirrors`. It needs no premise.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:707-830`
-(`RetainedChoices::choose`), `crates/binary-jolt-verifier/src/statement.rs:292-296`
-(`FamilyDescriptor::with_retained_layout`) -/
+`stages/link/binary/descriptor.rs::RetainedChoices::choose`,
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem retainedSelection_placementMirrors :
     RetainedSelection (placementMirrors outside parts) := by
   intro cfg logT logKBytecode header base scope enabled noM placed
@@ -446,9 +443,8 @@ the mirror's M step lifts today's selection, and without M the retained agreemen
 
 Read `selectionLaw_placementMirrors`. It needs no premise.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:52-86`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem selectionLaw_placementMirrors : TodaySelectionLaw (placementMirrors outside parts) :=
   todaySelectionLaw_placementMirrors retainedSelection_placementMirrors
 
@@ -458,7 +454,7 @@ the size law of the release rows (`ReleaseSizes`), the premise of `TodayPlacemen
 
 Read `placementLaw_placementMirrors`. It needs no premise beyond those of the law.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:42-48` (`general_sizes`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::general_sizes` -/
 theorem placementLaw_placementMirrors : TodayPlacementLaw (placementMirrors outside parts) :=
   todayPlacementLaw_of_selectionLaw selectionLaw_placementMirrors
 

@@ -13,8 +13,8 @@ the configuration's table for `n` whose largest row exponent is `rMax`, in table
 Rust indexes the bucket through `START` and `INDICES`. Each Rust bucket holds exactly the chains of
 largest row exponent `rMax`, and the Lean tables list the buckets for `n` one after another, from
 `rMax = 1` to 12. So filtering the table on the largest row gives Rust's bucket, in Rust's order.
-A script checked this for every bucket of both tables against `schedule/frontier.rs:5` (`START`),
-`:64` (`INDICES`) and `:250` (`ROWS`).
+A script checked this for every bucket of both tables against `schedule/frontier.rs::START`,
+`schedule/frontier.rs::INDICES` and `schedule/frontier.rs::ROWS`.
 
 Rust fails with `ScheduleGeometry` for a bucket outside `1 ≤ n ≤ 36` and `1 ≤ rMax ≤ 12`. The model
 gives an empty bucket there. The search never asks for one: the planner fails first when
@@ -23,9 +23,9 @@ gives an empty bucket there. The search never asks for one: the planner fails fi
 ## The cut frontier selects as `select` does
 
 The paths are under `crates/binary-jolt-verifier/src/bitz/plan/` unless they name another
-directory. Rust's `plan` (`mod.rs:150`) runs `ScheduleRequest::select` (`schedule.rs:498`) on
-these buckets (`schedule.rs:492`). A continuation cut (`JointCut`,
-`admission/descriptor/joint.rs:58`) runs `BigintFrontier::schedule_for` (`schedule/cut.rs:182`)
+directory. Rust's `mod.rs::plan` runs `schedule.rs::ScheduleRequest::select` on
+these buckets (`schedule.rs::ScheduleRequest::plan`). A continuation cut
+(`admission/descriptor/joint.rs::JointCut`) runs `schedule/cut.rs::BigintFrontier::schedule_for`
 instead (`mod.rs:408`). It reads the same Xbigint buckets (`cut.rs:104`). The two pick the same
 schedule, so `PlannerParts` needs no separate Xbigint selection.
 
@@ -34,13 +34,14 @@ schedule, so `PlannerParts` needs no separate Xbigint selection.
 * Both skip a chain without a rate, then a chain past the terminal bound (`schedule.rs:545`,
   `schedule.rs:556`, `cut.rs:116`, `cut.rs:127`).
 * Both keep the first candidate of least score (`schedule.rs:595`, `cut.rs:250`).
-* The first key of the score is `cost` in `select` (`schedule.rs:588`) and the bytes in
-  `schedule_for` (`cut.rs:243`). For Xbigint, `cost` returns the bytes (`schedule.rs:339`).
+* The first key of the score is `cost` in `schedule.rs::select` and the bytes in
+  `cut.rs::schedule_for`. For Xbigint, `cost` returns the bytes (`schedule.rs::cost`).
 * `select` skips when the scaled work exceeds the scaled budget (`schedule.rs:580`).
   `schedule_for` skips when the work, rounded up, exceeds the budget (`cut.rs:238`). These agree,
-  since `⌈s / d⌉ > B` exactly when `s > d * B` (`version.rs:378`, `units`).
+  since `⌈s / d⌉ > B` exactly when `s > d * B` (`version.rs::units`).
 * `schedule_for` charges the two permutation counts apart (`cut.rs:132`, `cut.rs:234`), and
-  `select` together (`schedule.rs:571`). `weigh` is a product (`schedule.rs:91`), so the sums agree.
+  `select` together (`schedule.rs:571`). `weigh` is a product (`schedule.rs::weigh`), so the sums
+  agree.
 
 They differ only on an error. `schedule_for` rounds the work before its budget test
 (`cut.rs:237`). If the rounded work overflows a `u64`, it fails where `select` skips the chain.
@@ -70,7 +71,7 @@ that `Spec/Defs/Plan.lean` holds. The Xbigint table is `xbigintFrontierChains`.
 
 Read `frontierTable xbigint n`. `xbigint` selects the Xbigint table.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:435` (`bucket_indices`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::bucket_indices` -/
 def frontierTable (xbigint : Bool) (logBits : ℕ) : List (List ℕ) :=
   if xbigint then xbigintFrontierChains logBits else frontierChains logBits
 
@@ -83,9 +84,9 @@ whose largest row exponent is `rMax`, in table order.
 
 Read `tabledBucket xbigint n rMax`. It is the value of `PlannerParts.bucket` that Rust uses.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:408` (`tabled_bucket`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:5` (`START`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:64` (`INDICES`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::tabled_bucket`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs::START`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs::INDICES` -/
 def tabledBucket (xbigint : Bool) (logBits rMax : ℕ) : List (List ℕ) :=
   (frontierTable xbigint logBits).filter fun rows => chainMaxRow rows == rMax
 
@@ -123,7 +124,7 @@ theorem rows_le_of_mem_tabledBucket {xbigint : Bool} {logBits rMax : ℕ} {rows 
 
 Read `frontierRowsBounded_of_tabled tabled`. `tabled` says that the parts use `tabledBucket`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:408` (`tabled_bucket`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::tabled_bucket` -/
 theorem frontierRowsBounded_of_tabled {parts : PlannerParts}
     (tabled : parts.bucket = tabledBucket) : FrontierRowsBounded parts := by
   intro xbigint logBits rMax rows chain r row
@@ -139,8 +140,8 @@ gate holds when each table has at most 2048 fields.
 Read `sharedTablesFitOf entries lowRows`. A class is present when its capacity is positive, as in
 `sharedWidthOf`. The width 64 is `TableBits::Word.width()`, with `WORD_BITS = 6`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:478` (`plan_shared`),
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:119` (`TableBits::width`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared`,
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::TableBits::width` -/
 def sharedTablesFitOf (entries : Full.Epoch1.RecordEntries) (lowRows : ℕ) : Bool :=
   (List.finRange 13).all fun opcode =>
     entries.capacityOf (.m opcode) == 0 ||
@@ -152,7 +153,7 @@ low rows are at most 5. Then each table has at most `64 * 2^5 = 2048` fields.
 Read `sharedTablesFitOf_of_le_five entries low`. `low` is the low-row check that `plan_shared`
 makes first.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:478` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 theorem sharedTablesFitOf_of_le_five (entries : Full.Epoch1.RecordEntries) {lowRows : ℕ}
     (low : lowRows ≤ 5) : sharedTablesFitOf entries lowRows = true := by
   simp only [sharedTablesFitOf, List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq]
@@ -172,7 +173,7 @@ Read a value `parts`. The fields mean what they mean in `PlannerParts`.
 * `price` passes the terminal bound and the work budget and gives the score.
 * `extras` gives the plan fields that the laws do not read.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:498` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 structure TabledParts where
   /-- The prime choice for a row cap. -/
   prime : Bool → ScheduleRequest → ℕ →
@@ -185,10 +186,10 @@ structure TabledParts where
 /-- **The planner parts with Rust's buckets, table-width gate, checks before planning and
 closing cost.**
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:408` (`tabled_bucket`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:478` (`plan_shared`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:150` (`plan`),
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:118` (`closing`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::tabled_bucket`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan`,
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::closing` -/
 def TabledParts.toParts (parts : TabledParts) : PlannerParts where
   admits := plannerAdmits
   bucket := tabledBucket
@@ -210,7 +211,7 @@ theorem frontierRowsBounded_toParts (parts : TabledParts) : FrontierRowsBounded 
 Read `plannerLevelsLaw_withTabledPlanner mirrors parts`. It holds for every choice of the parts
 that stay abstract.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:406` (`finish_schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule` -/
 theorem plannerLevelsLaw_withTabledPlanner (mirrors : Full.Epoch1.Mirrors) (parts : TabledParts) :
     PlannerLevelsLaw (withPlanner mirrors parts.toParts) :=
   plannerLevelsLaw_withPlanner mirrors parts.toParts (frontierRowsBounded_toParts parts)

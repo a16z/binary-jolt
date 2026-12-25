@@ -42,8 +42,7 @@ variable {recordBits flavours ports : ℕ} (plan : PortedPlan recordBits flavour
 /-- **A family reads the link cycle** when the batch has a class link, its selector is a live
 tile, and it is not a straddle family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:408` (in
-`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 theorem link_mem_cyclePlaces
     (linkable : (plan.linked && plan.tiled && !plan.shape.straddle) = true) :
     CyclePlace.link ∈ plan.cyclePlaces := by
@@ -53,8 +52,7 @@ theorem link_mem_cyclePlaces
 
 /-- **The plan lists every link cycle digit**, under the conditions of `link_mem_cyclePlaces`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:418` (in
-`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 theorem linkCycle_mem (linkable : (plan.linked && plan.tiled && !plan.shape.straddle) = true)
     (u : ℕ) (hu : u < layouts.cycleWidths.length) :
     (EndpointKey.cycle .link u, some (PointerOf.cycle, u)) ∈
@@ -73,8 +71,8 @@ at the endpoint is the plan's reader of the same key.
 How to read it. `linkPoint`, `tile` and `weight` are the class link's record point, the class's
 live tile and the sent weight $w_c$. The router and the tiles give them, not the layouts.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:137` (`plan_link_weights`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:471` (in `PortReads::read`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_weights`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::PortReads::read` -/
 def PortedLayouts.classLinkReads {O : OracleBundle} {S : Type}
     {laneBits recordBits flavours ports : ℕ} (layouts : PortedLayouts ports)
     (points : PortedPoints) (indicator : O.Data → PointerOf → ℕ → Vertex recordBits → ℕ → F128)
@@ -115,8 +113,7 @@ Why each premise is there:
   meets all three.
 * `aliases`: the plan's alias law, the same premise as for the record members.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:548`
-(`endpoint_values_for_verifier`) -/
+`ports/endpoint.rs::endpoint_values_for_verifier` -/
 theorem classLinkReads_opensLinkCycle
     (linkable : (plan.linked && plan.tiled && !plan.shape.straddle) = true)
     (aliases : ∀ data draws, AliasesShareLinearParts plan.constantRead plan.aliasClass

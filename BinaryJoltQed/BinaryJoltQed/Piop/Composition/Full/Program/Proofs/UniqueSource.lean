@@ -176,7 +176,7 @@ theorem EncodesSource.eq (lawful : I.Lawful) (hp : EncodesSource key table p)
 
 /-- **A committed table of the instruction set of a configuration encodes at most one source
 program.** The decoder of `fullSet` is unique (`fullSet_lawful`).
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 theorem committedOracle_encodes_eq (setCfg : Configuration)
     {table : (committedOracle (fullSet setCfg)).Table key} {p q : CommittedSource (fullSet setCfg)}
     (hp : (committedOracle (fullSet setCfg)).Encodes key table p)

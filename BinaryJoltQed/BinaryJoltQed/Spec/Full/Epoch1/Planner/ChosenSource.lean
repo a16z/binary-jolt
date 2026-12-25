@@ -27,7 +27,7 @@ open Piop.Integer (intervalEighths modulusHighAt modulusLowAt projectionGrindBit
 
 /-- The sampled source of interval `choice` at row `rank` under the defect bound `D`, as
 `PrimeSource::choose` builds it.
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:234` (`PrimeSource::choose`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose` -/
 def intervalSource (D : ℕ) (rank : Fin 12) (choice : Fin 5) :
     _root_.BinaryJoltQed.Full.PrimeSource :=
   .sampled (rank.val + 1) (intervalEighths choice) (modulusLowAt rank choice) (modulusHighAt rank)
@@ -62,7 +62,7 @@ private theorem foldlM_some_invariant {α β : Type} (P : β → Prop)
 
 /-- **A sampled choice is a published interval of its row.** Each kept candidate of the loop over
 the five intervals is the interval source at the defect bound, so the kept one is.
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:234` (`PrimeSource::choose`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose` -/
 theorem sampledChoice_shape {D : ℕ} {rank : Fin 12} {joint outer inner : ℕ}
     {source : _root_.BinaryJoltQed.Full.PrimeSource} {work : ℚ≥0}
     (h : sampledChoice D rank joint outer inner = some (source, work)) :
@@ -93,7 +93,7 @@ theorem sampledChoice_shape {D : ℕ} {rank : Fin 12} {joint outer inner : ℕ}
 
 /-- **The chosen source passes admission's shape check at the row cap**: the fixed prime of the
 row when `D` is below its bit length, and otherwise a published interval of the row.
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:213` (`PrimeSource::choose`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose` -/
 theorem chooseSource_admitted {D rMax joint outer inner : ℕ}
     {source : _root_.BinaryJoltQed.Full.PrimeSource} {work : ℚ≥0}
     (h : chooseSource D rMax joint outer inner = some (source, work)) :

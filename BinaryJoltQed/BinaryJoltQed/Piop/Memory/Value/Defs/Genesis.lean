@@ -35,9 +35,9 @@ The relations to the bit tables of the advice and the image are in
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:149`, `verify`.
-* `crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:285`, `with_advice_eval`.
-* `crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251`, `input_expression`.
+* `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`.
+* `value/val_evaluation.rs::RamValEvaluation::with_advice_eval`, `with_advice_eval`.
+* `claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression`, `input_expression`.
 -/
 
 noncomputable section
@@ -55,8 +55,8 @@ program mode.
 * `checkedClaim claim`: a committed program. The value is the claim of the image batch, which
   Rust uses only after checking that its point is the point of the value batch.
 
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:154`, `verify`;
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`, `checked_ram_initial_image` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`;
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::checked_ram_initial_image` -/
 inductive ImageSource (logKRam : ℕ) where
   /-- A public program, with its image words. -/
   | publicImage (words : Fin (2 ^ logKRam) → BitVec 64)
@@ -65,7 +65,7 @@ inductive ImageSource (logKRam : ℕ) where
 
 /-- **The image evaluation** at the RAM point $(a_{\rm ram}, p)$: the evaluation of the public
 image words, or the checked claim of the image batch.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:154`, `verify` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators` -/
 def ImageSource.valueAt {logKRam : ℕ} : ImageSource logKRam → (Fin logKRam → F128) →
     (Fin 6 → F128) → F128
   | .publicImage words, aRam, p => mleAt aRam fun k => lift (words k) p
@@ -75,14 +75,14 @@ def ImageSource.valueAt {logKRam : ℕ} : ImageSource logKRam → (Fin logKRam �
 advice, plus the image evaluation. Rust adds the advice to the input evaluation
 (`with_advice_eval`), and the relation adds the image opening to that sum (`input_expression`).
 `advice` is `none` without advice and `some e` with it.
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:285`, `with_advice_eval`;
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251`, `input_expression` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs::with_advice_eval`;
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression` -/
 def genesisTerm (input : F128) (advice : Option F128) (image : F128) : F128 :=
   input + advice.getD 0 + image
 
 /-- **The genesis term at the RAM point** $(a_{\rm ram}, p)$ of the value batch: the evaluation
 of the public input words, the optional advice evaluation, and the image evaluation of `image`.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:149`, `verify` -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators` -/
 def genesisAt {logKRam : ℕ} (inputWords : Fin (2 ^ logKRam) → BitVec 64) (advice : Option F128)
     (image : ImageSource logKRam) (aRam : Fin logKRam → F128) (p : Fin 6 → F128) : F128 :=
   genesisTerm (mleAt aRam fun k => lift (inputWords k) p) advice (image.valueAt aRam p)

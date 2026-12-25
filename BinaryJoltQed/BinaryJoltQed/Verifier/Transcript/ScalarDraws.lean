@@ -38,7 +38,7 @@ namespace FS
 variable {ε α : Type}
 
 /-- **`n` challenges, one call each.** The list holds them in draw order.
-`crates/binary-jolt-verifier/src/grinding/vector.rs:208` (`PhaseDraws::point_scalars`) -/
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::point_scalars` -/
 def scalarDraws : ℕ → FS ε (List F128)
   | 0 => .pure []
   | n + 1 => .draw 1 fun v => (scalarDraws n).bind fun rest => .pure (v[0] :: rest)
@@ -73,8 +73,8 @@ list, then `k`.
 
 Why `fits`: one draw of `n` elements must fit the transcript's message cap. Scalar draws always
 fit it.
-`crates/binary-jolt-verifier/src/grinding/vector.rs:208` (`PhaseDraws::point_scalars`),
-`crates/binary-jolt-verifier/src/grinding/vector.rs:251` (`PhaseDraws::gather_lambdas`) -/
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::point_scalars`,
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas` -/
 theorem runReplay_scalarDraws_bind {β : Type} {n : ℕ} (fits : drawFits n)
     (k : List F128 → FS ε β) (cs : List F128) :
     (scalarDraws n >>= k).runReplay cs =
@@ -95,8 +95,8 @@ This is what Rust's scalar calls need to match the Lean vector draws on the real
 `scalarDrawsMatchVector` (`ScalarDrawsSplit.lean`) proves it: the duplex squeeze of
 `16 (m + n)` bytes splits into a squeeze of `16 m` bytes, then one of `16 n` bytes, and the byte
 decoding splits with it.
-`crates/binary-jolt-verifier/src/grinding/vector.rs:293` (`PhaseDraws::squeeze_scalar`),
-`crates/binary-jolt-verifier/src/grinding/vector.rs:283` (`PhaseDraws::squeeze`) -/
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::squeeze_scalar`,
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::squeeze` -/
 def ScalarDrawsMatchVector : Prop :=
   ∀ {ε β : Type} (n : ℕ), drawFits n →
     ∀ (k : List F128 → FS ε β) (d : Duplex) (acc : Array F128),

@@ -34,7 +34,7 @@ open Interactive Interaction Sumcheck Verifier.Transcript
 /-- The verifier draws one link vector. The honest prover reports each family's weighted
 record sum. The verifier retains the reported targets for both the cycle router and the
 record reduction. The host absorbs the targets with the other member inputs before batching.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members`,
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`,
 `crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
 def straddleLinkDraw (config : PortConfig) :
     Choreo.OracleScript (Fin 6 → F128) config.Oracle (LinkInput config) config.Oracle
@@ -60,7 +60,7 @@ $\sum_g E(g)U_P(g)$) with no coordinate fixed, and the link columns are attached
 The output claims are that the values are the columns' values at $r$. Rust reports the shared
 cells once for both families and takes $\mathrm{RdPre}$ and $\mathrm{Inc}$ from other members;
 `straddleMembers` projects its wire onto each family's member.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def straddleLink (logT : ℕ) (family : Family) (α : LinkCoefficients) :
     Choreo.OracleScript (F128 × (linkSummand logT family α).Stmt logT)
       (columnOracle LinkColumn logT) (FixedPoint logT 0 × LinkWire family)

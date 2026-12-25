@@ -32,7 +32,7 @@ one node assumes.
 Rust draws the Xbigint gather coefficients one call at a time, with nothing between the calls.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:371` (`RegisteredBigint::register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:388` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/mod.rs:61` (`draw`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/mod.rs::draw` -/
 theorem runDuplexFrom_drawScalars_bind {β : Type} :
     ∀ (n : Nat) (k : (Fin n → F128) → FS String β) (d : Duplex) (acc : Array F128),
       drawFits n →

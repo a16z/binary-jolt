@@ -7,10 +7,10 @@ import BinaryJoltQed.Piop.Keccak.Stages.GroupFlagsChain
 
 The Keccak link checks its `OneHot` and `GroupFlags` members inside the bytecode reduction. Rust
 hosts them as early inputs of the port batch, before the add-on and port claims
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:183-185`), each with target zero.
-The scheduled port batch `portBatchScript` is round-by-round sound from inputs whose hosted
-claims are all true (`portBatchScript_checked`). So it tests each claim it hosts: its run is
-sound from the claim that the claim's target is the sum of its summand.
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:184-196`), each with target
+zero. The scheduled port batch `portBatchScript` is round-by-round sound from inputs whose hosted
+claims are all true (`portBatchScript_checked`). So it tests each claim it hosts: its run is sound
+from the claim that the claim's target is the sum of its summand.
 
 This file proves that test for every earlier claim of the batch, and reduces the two named
 premises of the Keccak link, `PortBatchTestsOneHot` and `Stages.PortBatchTestsGroupFlags`, to
@@ -32,8 +32,8 @@ it.
 partitions' early members
 (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-207`), and the run
 after the block to be the address, steps that keep the data, then `portBatchScript`
-(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:207-209`). There
-`afterBlock_testsOneHot` and `afterBlock_testsGroupFlags` give both premises.
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
+`:248-251`). There `afterBlock_testsOneHot` and `afterBlock_testsGroupFlags` give both premises.
 -/
 
 noncomputable section

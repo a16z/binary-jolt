@@ -246,7 +246,7 @@ the gather weight of `source`, read at the word-bit point, is what Rust's `Omega
 computes for that gather.
 
 The premise `hTiles` says that the view's classes come from the public census.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:879` (`Omega::evaluate`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::Omega::evaluate` -/
 theorem multilinearAt_gatherWeight (census : Census (Fin 3)) (hTiles : view.TiledBy census)
     (rho tau : Fin view.logRecords → F128) (lambdas : Fin 5 → F128) (source : SourceId)
     (bitPoint : Fin wordBits → F128) (point : Fin view.logRecords → F128) :
@@ -275,8 +275,8 @@ Then the extension of the mixed weight $\Omega_\mu$ is $\sum_s \mu_s$ times `ome
 
 With `BinaryView.multilinearAt_gatherWeight` as `hOmega`, this is the terminal's weight as Rust
 evaluates it: the mixed tensors of all gathers.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:160` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:307` (`RecordCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordCheck::expected_final_claim` -/
 theorem multilinearAt_mixedWeight (draws : Fin R.drawCount → F128)
     (bitPoint : Fin wordBits → F128) (omegaAt : SourceId → (Fin R.logRecords → F128) → F128)
     (hOmega : ∀ source point, multilinearAt point (fun record : Fin (2 ^ R.logRecords) =>

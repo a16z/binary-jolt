@@ -63,8 +63,7 @@ theorem basePlacement_nativeLogSheets (placement : _root_.BinaryJoltQed.Full.Pla
 
 /-- **The clauses of the compiled geometry check.** The native sheets and digits fit the native
 policy, the committed row exponent is registered, and the resources exist and fit the caps.
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:390`
-(`RegistrationDescriptor::check_compiled_geometry`) -/
+`admission/descriptor/domain.rs::RegistrationDescriptor::check_compiled_geometry` -/
 theorem geometryAdmitted_parts {r : Full.Epoch1.Registration} {logT logKRam logKBytecode : ℕ}
     {entries : Full.Epoch1.RecordEntries} {placement : _root_.BinaryJoltQed.Full.Placement}
     (geometry : geometryAdmitted r logT logKRam logKBytecode entries placement = true) :
@@ -104,7 +103,7 @@ theorem balancedWidths_length {logT count : ℕ} {widths : List ℕ}
 retained, Xbigint and M rectangles. With no Zbc, Xgf128 or Keccak family the only pointer charge
 is the M pointer's, whose digits are the balanced widths of the projected pointer chunk count. So
 the expanded coefficients and pointer reads are today's counts at the projected placement.
-`crates/binary-jolt-verifier/src/admission/bounds.rs:147` (`CompilationBound::staged`) -/
+`crates/binary-jolt-verifier/src/admission/bounds.rs::CompilationBound::staged` -/
 theorem boundOf_inScope {cfg : Configuration} {logT logKRam logKBytecode : ℕ}
     {entries : Full.Epoch1.RecordEntries} {placement : _root_.BinaryJoltQed.Full.Placement}
     {bound : Full.CompilationBound} (scope : cfg.InScope = true)
@@ -154,9 +153,10 @@ implementation ranges (traces up to `logTMax`, RAM up to 32). So the law is a pr
 registration. Release admission gives it (`releaseSizes_of_releaseAdmitted`), since every domain of
 the soundness certificate follows it, and the Node row follows it (`releaseSizes_nodeFields`).
 
-`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:34-54` (`TRACE_MAX`,
-`general_sizes`), `crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:164-174`
-(`node_fields`), `crates/binary-jolt-verifier/src/continuation.rs:18` (`CHUNK_LOG_RAM_MAX`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::TRACE_MAX`,
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::general_sizes`,
+`admission/descriptor/rows.rs::node_fields`,
+`crates/binary-jolt-verifier/src/continuation.rs::CHUNK_LOG_RAM_MAX` -/
 def ReleaseSizes (r : Full.Epoch1.Registration) : Prop :=
   r.sizes.traceBits &&& _root_.BinaryJoltQed.Full.exponentMask 1 28 = r.sizes.traceBits ∧
     r.sizes.ramBits &&& _root_.BinaryJoltQed.Full.exponentMask 0 31 = r.sizes.ramBits
@@ -177,8 +177,7 @@ private theorem maskContains_of_submask {mask allowed bits : ℕ}
 
 Read `sizeBounds_of_headerAdmitted release header`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:140`
-(`RegistrationDescriptor::validate_dimensions`) -/
+`admission/descriptor/domain.rs::RegistrationDescriptor::validate_dimensions` -/
 theorem sizeBounds_of_headerAdmitted {mirrors : Full.Epoch1.Mirrors}
     (release : ReleaseSizes core.registration)
     (header : (shapeOf core placement plan).HeaderAdmitted mirrors) :
@@ -204,15 +203,14 @@ same allocation, returns the projected placement: this is `TodaySelectionLaw`. S
 rectangle avoids the native columns or lies above the trace rows, where the full check asks this
 only on a native layout of one sheet. Rust's allocator meets the stronger form whenever the native
 layout has one sheet, since the spare rectangles of the trace rows start at the used columns
-(`crates/binary-jolt-arith/src/family/segments.rs:585-590`, `Placement::spare`), and every
+(`crates/binary-jolt-arith/src/family/segments.rs::Placement::spare`), and every
 in-scope layout has one sheet (`nativeLogSheets_eq_zero`). Admission and the size law bound the
 trace exponent by 28 and the RAM exponent by 31 (`sizeBounds_of_headerAdmitted`), the range that
 the proof of today's allocator covers.
 
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`),
-`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:42-48` (`general_sizes`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::general_sizes` -/
 def TodayPlacementLaw (mirrors : Full.Epoch1.Mirrors) : Prop :=
   ∀ (core : Spec.Epoch1.Shape) (placement : _root_.BinaryJoltQed.Full.Placement)
     (plan : Option _root_.BinaryJoltQed.Full.JointPlan),
@@ -239,7 +237,7 @@ searches only one-sheet layouts here: the default layout and the M search filter
 
 Read `nativeLogSheets_eq_zero selection scope header trace ram`.
 
-`crates/binary-jolt-arith/src/layout.rs:106-126` (`chunk_count_candidates`),
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates`,
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose` -/
 theorem nativeLogSheets_eq_zero {mirrors : Full.Epoch1.Mirrors}
     (selection : TodaySelectionLaw mirrors) (scope : core.configuration.InScope = true)
@@ -288,7 +286,7 @@ theorem storesRow_rows {k : Fin (2 ^ x.frame.logKBytecode)} {row : BytecodeRow}
 /-- **The public rows are the lowering of the public source.** Each valid row stores the lowered
 row of the instruction at its PC, and each instruction has a row at its PC that stores its
 lowered row. The PC range makes the row at a PC unique.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:383` (`Bytecode::place_sorted`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::place_sorted` -/
 theorem lowersTo_rows :
     LowersTo (fullSet core.configuration) core.configuration
       x.frame.lowestAddress.toBitVec x.publicProgram.source x.rows where
@@ -307,7 +305,7 @@ theorem lowersTo_rows :
 program records. Every valid row stores the lowered row of a `fullSet` instruction, and those
 rows pass the codec checks. The window clause needs at most $2^{28}$ rows, which the layout
 exponent check gives.
-`crates/binary-jolt-arith/src/codec.rs:134` (`Codec::encode`),
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode`,
 `crates/binary-jolt-verifier/src/program.rs::PublicProgram::new` -/
 theorem rowsEncoded :
     Protocol.Configured.RowsEncoded core.configuration x.frame.lowestAddress.toBitVec x.rows := by
@@ -329,7 +327,7 @@ theorem rowsEncoded :
 instruction is an RV64IM instruction. Its row is the configured lowering at the row's PC, and its
 offset is even, since its bytes at that PC decode to it.
 `crates/binary-jolt-arith/src/bytecode/lower.rs::family_row`,
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 theorem configuredSourceRows (base : BaseConfiguration core.configuration) :
     ConfiguredSourceRows core.configuration x.frame.lowestAddress.toBitVec x.rows := by
   have lifted := x.publicProgram.sourceProgram
@@ -355,10 +353,9 @@ one premise about the placement mirror. Everything else is derived:
   which in scope are today's counts at the projected placement (`boundOf_inScope`);
 * the codec fields from the public source (`rowsEncoded`, `configuredSourceRows`).
 
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:390`
-(`RegistrationDescriptor::check_compiled_geometry`),
+`admission/descriptor/domain.rs::RegistrationDescriptor::check_compiled_geometry`,
 `crates/binary-jolt-verifier/src/program.rs::PublicProgram::new`,
-`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:42-54` (`general_sizes`) -/
+`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs::general_sizes` -/
 theorem projects_of_headerAdmitted {mirrors : Full.Epoch1.Mirrors}
     (header : (shapeOf core placement plan).HeaderAdmitted mirrors)
     (selection : TodaySelectionLaw mirrors) (scope : core.configuration.InScope = true)

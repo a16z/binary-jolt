@@ -47,7 +47,7 @@ How to read it: `RegisteredClass.recordReduction` builds each reduction from its
 class $j$'s capacity, live count and code come from `registered j` alone. `lives` are the live
 counts by flavour. `hPos` and `hLive` are the premises of `RegisteredClass.recordReduction`.
 All classes read a trace of $2^{\log T}$ cycles.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:348` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def decodedClasses (registered : Fin n → RegisteredClass) (lives : Fin 10 → ℕ)
     (hPos : ∀ j, 0 < (registered j).capacity)
     (hLive : ∀ j, (registered j).live lives ≤ (registered j).capacity) {logT : ℕ}
@@ -73,7 +73,7 @@ holds". The error is $\max_j m_j/q$.
 How to read it: this is `registrationPoints_checked` for `decodedClasses`. Its premise that
 pointers lie inside the trace is discharged.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem decodedRegistrationPoints_checked {logT : ℕ} (registered : Fin n → RegisteredClass)
     (lives : Fin 10 → ℕ) (hPos : ∀ j, 0 < (registered j).capacity)
     (hLive : ∀ j, (registered j).live lives ≤ (registered j).capacity)
@@ -106,8 +106,7 @@ class's membership sums close". The error is $1/q$.
 
 How to read it: this is `gatherCoefficients_checked` for `decodedClasses`. It has no pointer
 premise. `residuals` are the residuals of the native RAM endpoints (`GathersClose`).
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:366` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:386` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem decodedGatherCoefficients_checked {logT : ℕ} (registered : Fin n → RegisteredClass)
     (lives : Fin 10 → ℕ) (hPos : ∀ j, 0 < (registered j).capacity)
     (hLive : ∀ j, (registered j).live lives ≤ (registered j).capacity)

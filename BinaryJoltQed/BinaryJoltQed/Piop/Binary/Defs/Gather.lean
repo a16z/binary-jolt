@@ -58,7 +58,7 @@ variable {O : OracleBundle}
 
 /-- **The provider kind of a binary product** in the cycle join: Zbc is `clmul` and Xgf128 is
 `gf`. The kind fixes the read plan, one increment read, and Xgf128's three reflected values.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def BinaryKind.providerKind : BinaryKind → ProviderKind
   | .carryless => .clmul
   | .gf128 => .gf
@@ -66,8 +66,7 @@ def BinaryKind.providerKind : BinaryKind → ProviderKind
 /-- **A gather source as the join's terminal computes it.** A bridge source reads the native
 openings. `RdOut` adds the increment read. The three reflected high words are trailing values.
 A source outside the binary lists maps to `Advice`; no binary product registers one.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:304`
-(`SourceId::native_claim_with_high`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 def BinaryKind.cycleSource : SourceId → CycleSource
   | .rs1Value => .native .rs1
   | .rs2Value => .native .rs2
@@ -87,7 +86,7 @@ def productRole : Fin 3 → ProductRoles → List RoleTerm :=
 
 /-- **The first source of each registered claim**, which receives the claim's scaled value.
 The factor claim $A$ lists every source first, so its first source is `Rs1Value`.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:118` (`register_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register_with` -/
 def claimSource : Fin 5 → SourceId :=
   ![.rs1Value, .rs2Value, .rdOut, .advice, .imm]
 
@@ -101,7 +100,7 @@ $b < 64$, the sum of $\mathrm{eq}(\rho, i) X^{k} X^{b}$ over the terms $(s, k)$ 
 
 Rust builds it tile by tile: the high equality weight of the tile, times the packed word window
 on the low coordinates, times $X^{k}$. The product is $\mathrm{eq}(\rho, i) X^{b} X^{k}$.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:125` (`register_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register_with` -/
 def roleWeight (rho : Fin view.logRecords → F128) (pick : ProductRoles → List RoleTerm)
     (source : SourceId) : Weight F128 :=
   fun record bit =>
@@ -116,13 +115,13 @@ def roleWeight (rho : Fin view.logRecords → F128) (pick : ProductRoles → Lis
 
 /-- **The weight of the `Advice` membership claim**: $\mathrm{eq}(\tau, i)$ at bit 0 of every
 live record.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:136` (`membership_weights`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership_weights` -/
 def adviceWeight (tau : Fin view.logRecords → F128) : Weight F128 :=
   fun record bit => if record < view.live ∧ bit = 0 then cubeWeight tau record else 0
 
 /-- **The weight of the `Imm` membership claim**: $\mathrm{eq}(\tau, i) X^b$ at word bit
 $b < 64$ of every live record.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:136` (`membership_weights`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership_weights` -/
 def immWeight (tau : Fin view.logRecords → F128) : Weight F128 :=
   fun record bit =>
     if record < view.live ∧ bit < 64 then cubeWeight tau record * rawField (2 ^ bit) else 0
@@ -132,7 +131,7 @@ c_i$, with $c_i$ the code of record $i$'s class as a field element.
 
 Rust sums one term per tile: the tile's code times its high equality weight. That is the same
 sum, since the low equality weights of a tile sum to one.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:93` (`membership`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership` -/
 def immValue (tau : Fin view.logRecords → F128) : F128 :=
   ∑ record ∈ Finset.range view.live,
     cubeWeight tau record *
@@ -140,7 +139,7 @@ def immValue (tau : Fin view.logRecords → F128) : F128 :=
 
 /-- **The weight of registered claim `claim` on source `source`**: claims 0 to 2 are the product
 claims $A$, $B$, $V$, claim 3 is `Advice` membership and claim 4 is `Imm` membership.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:140` (`register_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register_with` -/
 def claimWeight (rho tau : Fin view.logRecords → F128) (claim : Fin 5) (source : SourceId) :
     Weight F128 :=
   if h : claim.val < 3 then view.roleWeight rho (productRole ⟨claim.val, h⟩) source
@@ -149,20 +148,20 @@ def claimWeight (rho tau : Fin view.logRecords → F128) (claim : Fin 5) (source
 
 /-- **The claimed value of each registered claim**: the three product outputs $a, b, v$, then
 the live mass at $\tau$ and the code mass at $\tau$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:123` (`membership`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership` -/
 def claimValue (tau : Fin view.logRecords → F128) (values : Fin 3 → F128) : Fin 5 → F128 :=
   ![values 0, values 1, values 2, liveMass tau view.live, view.immValue tau]
 
 /-- **The gather weight of a source**: $\sum_c \lambda_c \omega_c$ over the five claims.
-`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:43` (`register_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs::register_claim` -/
 def gatherWeight (rho tau : Fin view.logRecords → F128) (lambdas : Fin 5 → F128)
     (source : SourceId) : Weight F128 :=
   fun record bit => ∑ claim, lambdas claim * view.claimWeight rho tau claim source record bit
 
 /-- **The gather value of a source**: $\lambda_c$ times the value of each claim whose first
 source it is.
-`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:43` (`register_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs::register_claim` -/
 def gatherValue (tau : Fin view.logRecords → F128) (values : Fin 3 → F128)
     (lambdas : Fin 5 → F128) (source : SourceId) : F128 :=
   ∑ claim, if claimSource claim = source then lambdas claim * view.claimValue tau values claim
@@ -172,7 +171,7 @@ def gatherValue (tau : Fin view.logRecords → F128) (values : Fin 3 → F128)
 weight on that source pushed to the cycles through `pointer` and paired with the source's trace
 table. The verifier never computes it; the gather argument shows that it equals the claim's
 value.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:81` (`MixedClaim::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::MixedClaim::register` -/
 def claimTrace (rho tau : Fin view.logRecords → F128) (pointer : ℕ → ℕ) (data : O.Data)
     (claim : Fin 5) : F128 :=
   (view.kind.sources.map fun source =>
@@ -193,7 +192,7 @@ How to read it: the `Advice` table holds the selector as a scalar that is consta
 word bits; it is not a word with the selector at bit 0. The membership weight reads it at bit 0
 only, which selects that scalar once. The immediate is a word, read as a field element by
 `sourceWord`.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:93` (`membership`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership` -/
 def MembershipHolds (data : O.Data) : Prop :=
   ∀ record < view.live, view.source data .advice (view.pointer data record) 0 = 1 ∧
     view.sourceWord data .imm record =
@@ -203,14 +202,14 @@ def MembershipHolds (data : O.Data) : Prop :=
 
 /-- **The record table of the product** with the registered cycle of each record. The pointer
 here is the table's fixed pointer. `Proofs/Gather.lean` relates it to the committed pointer.
-`crates/binary-jolt-verifier/src/bitz/bridge/records.rs:101` (`RecordShape`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordShape` -/
 def binaryTable (pointer : ℕ → ℕ) : RecordTable :=
   ⟨view.logRecords, view.live, pointer⟩
 
 /-- **The registered gathers**, one per source of the kind in wire order: the gather value as
 the share, and one trace product that pushes the gather weight to the cycles against the
 source's trace table.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def binaryGathers (rho tau : Fin view.logRecords → F128) (values : Fin 3 → F128)
     (lambdas : Fin 5 → F128) (pointer : ℕ → ℕ) : List (RoutedGather O) :=
   view.kind.sources.map fun source =>
@@ -229,7 +228,7 @@ read, then for Xgf128 the three reflected high words.
 The increment read opens the committed increment columns of the destination. On the trace,
 `RdOut` is `RdPreValue` plus that increment, so its true value is the difference of the two
 sources. Characteristic two makes the difference a sum.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:168` (`CycleGather::with_reflected`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 def binaryReads (data : O.Data) (bitPoint : Fin wordBits → F128)
     (cyclePoint : Fin view.logT → F128) : List F128 :=
   let at_ := view.traceAt data bitPoint cyclePoint
@@ -248,7 +247,7 @@ def termSources : List CycleSource :=
 Its source values are the fixed sources of its kind (`Provider.Fixed`): a bridge source from
 the native openings, `RdOut` with the increment read, and the reflected values from the trailing
 values.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:168` (`CycleGather::with_reflected`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 def binaryProvider (load store : Bool) (rho tau : Fin view.logRecords → F128)
     (values : Fin 3 → F128) (lambdas : Fin 5 → F128) (pointer : ℕ → ℕ) : Provider O view.logT where
   kind := view.kind.providerKind

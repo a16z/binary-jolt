@@ -258,7 +258,7 @@ the cube sum of $\sum_{(f,\pi)} s_f\,[\ell < n_{f,\pi}]\,\Delta_\pi\,\omega_{{\r
 This gives the premise `trueIncrement` of `PortInventory.holds_checked_of_ports` for a family
 built by `PortedFamily.ofDescriptor`, through `PortInventory.trueIncrement_of_descriptors`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:199` (in `plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 theorem cubeSum_incrementSummand
     (laws : descriptor.IncrementLaws statement data reads p flavourOf) :
     Hosted.cubeSum (descriptor.incrementSummand statement data) = reads.incrementPart p := by

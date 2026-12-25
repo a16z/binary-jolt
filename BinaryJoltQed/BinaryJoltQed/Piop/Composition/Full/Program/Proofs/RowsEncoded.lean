@@ -195,7 +195,7 @@ lowering of `code` and let every row that `I` lowers to pass the codec checks. T
 selects one variant `v`; its kind, branch and store fields are the digits of `v`; its immediate is
 in the access window of `v` or sign-extended; and it names one register each for `rs1`, `rs2` and
 `rd`. These are the `kinds` and `registers` clauses of `Protocol.Configured.RowsEncoded`.
-`crates/binary-jolt-arith/src/codec.rs:134` (`Codec::encode`) -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode` -/
 theorem kinds_registers {I : InstructionSet} {cfg : Configuration}
     (passes : LowersCodecRows I cfg) {lowestAddress : Word} {code : I.Program}
     {pub : PublicRows a b} (lowers : LowersTo I cfg lowestAddress code pub) {k : Fin (2 ^ b)}
@@ -238,7 +238,7 @@ a table of at most $2^{28}$ rows, and let every row that `I` lowers to pass the 
 Then `PCImm` of a valid row is the PC plus the immediate when its variant reads the target, and
 the PC otherwise, and its high word is one of the four words of the codec window. These are the
 `target` and `window` clauses of `Protocol.Configured.RowsEncoded`.
-`crates/binary-jolt-arith/src/codec.rs:97` (`Codec::pc_plus_imm_high_words`) -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::pc_plus_imm_high_words` -/
 theorem target_window {I : InstructionSet} {cfg : Configuration}
     (passes : LowersCodecRows I cfg) {lowestAddress : Word} {code : I.Program}
     {pub : PublicRows a b} (lowers : LowersTo I cfg lowestAddress code pub)
@@ -272,8 +272,8 @@ theorem target_window {I : InstructionSet} {cfg : Configuration}
 We read the table's rows and zero their invalid rows. The premise gives the immediate and target
 clauses. Storing the rows gives the selector, digit and register clauses. The key's bounds give
 the window clause.
-`crates/binary-jolt-arith/src/codec.rs:134` (`Codec::encode`),
-`crates/binary-jolt-arith/src/bytecode/lower.rs:383` (`Bytecode::place_sorted`) -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode`,
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::place_sorted` -/
 theorem committedRowsEncoded_of_lowersCodecRows {I : InstructionSet} {cfg : Configuration}
     (passes : LowersCodecRows I cfg) : CommittedRowsEncoded I cfg := by
   intro key table source enc
@@ -294,7 +294,7 @@ theorem committedRowsEncoded_of_lowersCodecRows {I : InstructionSet} {cfg : Conf
 /-- **The rows of a committed `fullSet` table are encoded rows.** Let a committed table encode a
 source of `fullSet cfg` under a key. Then some public rows give the reading facts and satisfy
 `Protocol.Configured.RowsEncoded` at the key's lowest address. This holds in every configuration.
-`crates/binary-jolt-arith/src/codec.rs:134` (`Codec::encode`) -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode` -/
 theorem fullSet_committedRowsEncoded (cfg : Configuration) :
     CommittedRowsEncoded (fullSet cfg) cfg :=
   committedRowsEncoded_of_lowersCodecRows (fullSet_lowersCodecRows cfg)

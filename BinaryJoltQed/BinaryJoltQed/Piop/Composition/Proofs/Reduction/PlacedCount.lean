@@ -101,7 +101,7 @@ theorem countTable_eq_familyCount (f : StraddleFamily) :
 
 /-- Both count fields of the reported native opening, in load then store order.
 A missing field has empty domain.
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleInputs::read_native` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links` -/
 def CountsAtNativePoint : Prop :=
   let out := (keyBatch plan.host plan.source.links).joinOutput y.result
   let cells := plan.host.cells out

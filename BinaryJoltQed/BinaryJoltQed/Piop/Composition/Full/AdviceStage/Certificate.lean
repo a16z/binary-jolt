@@ -19,7 +19,7 @@ $e = \tilde A(a, p)$, the genesis term is the evaluation of the RAM that holds a
 
 How the value batch reads $e$. The value batch must read $e$ and the same point from this
 stage's output. Rust passes them directly
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:77`). `ValueReadsAdvice` names that
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). `ValueReadsAdvice` names that
 wiring. The memory stream proves it for its advice step (`MemoryStream.adviceStep_valueReadsAdvice`)
 and uses it for the genesis term (`MemoryStream.genesisTerm_eq_of_streamRight`).
 
@@ -27,17 +27,17 @@ and uses it for the genesis term (`MemoryStream.genesisTerm_eq_of_streamRight`).
 
 The advice batch and the image batch enter the host as host stages beside the add-ons, not as
 `Addon`-like values. The reason is the Rust control flow. Both batches run inside the memory
-stream, between `memory.read` and `memory.value` (`stream.rs:47`, `stream.rs:53`). None of the
+stream, between `memory.read` and `memory.value` (`stream.rs::verify`, `:54`, `:62`). None of the
 four add-on exchanges sits there: `beforeOuter`, `beforeSlots`, `afterCycles` and
 `beforeBytecode` (`ExtensionSlots`). The two batches put no members, gathers, providers or claims
 into a shared batch. The advice batch runs its own Sum-check with no batching coefficient
-(`crates/binary-jolt-verifier/src/advice/reduction.rs:278`, `verify_stream`). The image batch runs
+(`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream`). The image batch runs
 Rust's hosted batch with its one member
-(`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110`, `verify_stream`), and the
+(`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream`), and the
 hosted batch draws one batching coefficient for each member
-(`crates/binary-jolt-verifier/src/stages/hosted.rs:373`, `reduce_stream`). The ledger charges that
+(`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`). The ledger charges that
 draw as the image batch's batching row. Their outputs go to the host's own value batch, as parts
-of the genesis term (`stream.rs:74`, `stream.rs:77`). No add-on reads them.
+of the genesis term (`stream.rs::verify`, `:85`, `:88`). No add-on reads them.
 
 Their gates also differ from an add-on's. An add-on is on when the configuration enables it. The
 image batch runs when the key has a static geometry and the role has no input. The advice batch
@@ -81,7 +81,7 @@ The partials of `output` are the table's true partials, so the advice opening ac
 the evaluation $e$ is not $\tilde A(a, p)$ at the batch's input point.
 
 This is the event that `adviceStage_checked` bounds.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218` (`finish`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def InitialAdviceWrong (advice : ℕ → BitVec 64) (output : OutputStatement checked.toConfig R)
     (data : checked.toConfig.Oracle.Data) : Prop :=
   checked.toConfig.Encodes data advice ∧
@@ -113,7 +113,7 @@ for the verifier's checks and `post`. Host certificates compose with `Router.Slo
 
 Why it holds: `adviceBatch_evaluationForged_round_by_round_sound` bounds the forged event, and a
 wrong initial evaluation is forged (`InitialAdviceWrong.evaluationForged`).
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem adviceStage_checked (advice : ℕ → BitVec 64) (x : InputStatement checked.toConfig R)
     (d : checked.toConfig.Oracle.Data) :
     Router.Slots.Checked («protocol» checked.toConfig R x) d False
@@ -131,7 +131,7 @@ advice evaluation only after a bad challenge. A challenge of `earlier` costs 0, 
 
 What it gives the value batch: outside this event, $e$ is the advice RAM's evaluation at the
 read point. `genesisTerm_eq_of_initialAdviceRight` turns that into the starting RAM.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem stagesThenAdvice_initialAdvice_round_by_round_sound (advice : ℕ → BitVec 64)
     {StmtIn : Type} {In : OracleBundle} {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
     (earlier : Choreo.OracleScript StmtIn In (InputStatement checked.toConfig R)
@@ -152,8 +152,7 @@ the value batch is the advice batch's input point. The advice part of its genesi
 
 Rust passes the point and $e$ directly. The memory stream's advice step satisfies it
 (`MemoryStream.adviceStep_valueReadsAdvice`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:77` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:66`, `:88` -/
 def ValueReadsAdvice (output : OutputStatement checked.toConfig R)
     (valuePoint : (Fin checked.toConfig.logKRam → F128) × (Fin 6 → F128))
     (genesisAdvice : Option F128) : Prop :=
@@ -169,7 +168,7 @@ Why each premise is there:
 * `right` is what `adviceStage_checked` gives, up to `adviceRoundError`.
 * `reads` is the wiring `ValueReadsAdvice`.
 * `hImage` is what the image stage gives.
-`crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:285` (`with_advice_eval`) -/
+`stages/memory/value/val_evaluation.rs::RamValEvaluation::with_advice_eval` -/
 theorem genesisTerm_eq_of_initialAdviceRight {advice : ℕ → BitVec 64}
     {output : OutputStatement checked.toConfig R} {data : checked.toConfig.Oracle.Data}
     (encodes : checked.toConfig.Encodes data advice)

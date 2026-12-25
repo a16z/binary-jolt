@@ -75,17 +75,17 @@ open Schedule
 /-- **The layout of the host's stages at each shape.** The cycle reduction reads the table view
 `view s` at the batch shape `shape s`. Every other body stage `st` runs the segments `segs s st`,
 each with its ledger rows, and the rows `tail s` price the closing script.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 structure HostLayout where
   /-- The admitted descriptor that the cycle reduction reads at each shape. -/
   admitted : Shape → Verifier.Admitted
   /-- The descriptor has the shape's trace exponent, as the context that the verifier admits
   from an instance's header does.
-  `crates/binary-jolt-verifier/src/statement.rs:603` (`check_header_geometry`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_header_geometry` -/
   logT_eq : ∀ s, (admitted s).logT = s.logT
   /-- The descriptor has the chunk widths of the shape's placement, as the admitted context
-  does. `crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+  does. `crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
   widths_eq : ∀ s, (admitted s).widths = s.core.widths
   /-- The committed oracles that the cycle reduction reads. -/
   O : Shape → OracleBundle
@@ -129,7 +129,7 @@ variable (P : FullProtocolParts) (L : HostLayout)
 
 /-- **The parts run the layout `L` at the shape `s`.** The fields are the premises of
 `fullPathErrorLe_of_reduction` at `s`; the module docstring reads them.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the joint draw) -/
 structure HostedAt (s : Shape) : Prop where
   /-- The stage `reduce.cycles` is the cycle reduction at the layout's dimensions. -/
@@ -165,20 +165,20 @@ variable (L : HostLayout) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
 /-- **Completeness for hosted parts.** All parts that run the layout `L` satisfy
 `FullComplete`. This is not proved. The condition does not fix what the stages check. An
 honest input is in the relation, also for a committed table (`Degenerate.honestRunInRelation`).
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 def FullHostedComplete : Prop :=
   ∀ P : FullProtocolParts, P.Hosted L support → FullComplete P mirrors support
 
 /-- **Knowledge soundness for hosted parts.** All parts that run the layout `L` satisfy
 `FullRbrKnowledgeSound`. This is not proved: the condition does not fix what the stages check.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def FullHostedRbrKnowledgeSound : Prop :=
   ∀ P : FullProtocolParts, P.Hosted L support → FullRbrKnowledgeSound P mirrors support
 
 /-- **The path bound for hosted parts.** On every path the challenge errors at the parts' span
 map sum to at most the ledger total. It is `fullPathErrorLe_of_reduction` with the fields of
 the condition.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem fullHostedPathErrorLe (P : FullProtocolParts) (hosted : P.Hosted L support) :
     FullPathErrorLe P mirrors support :=
   FullProtocolParts.fullPathErrorLe_of_reduction L.view L.shape L.segs L.tail

@@ -15,10 +15,9 @@ This file builds them from a Keccak corner's committed cells, as `tensor_claims`
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`, `RecordPieces::new`).
 * It adds a correction only for public zero records that store indicators. Only a pointer that
   is not affine stores any
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:75`,
-  in `stored_zero_columns`). Every pointer of a Keccak partition is affine. So the list of zero
-  columns is empty, and no correction is added
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:54`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::stored_zero_columns`,
+  `:76`). Every pointer of a Keccak partition is affine. So the list of zero columns is empty, and
+  no correction is added (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:54`).
 
 ## Main definitions
 
@@ -112,7 +111,7 @@ def cycleBlockPlace (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partition
 
 /-- **The blocks of corner `c`'s cycle segment**, in block order, widest first.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:242` (`cycle_segments`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::cycle_segments` -/
 def cornerCycleBlocks (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partitions.length)
     (recordBits logT logSheets : ℕ) :
     List (RecordBlockPlace recordBits (2 ^ logT) (256 * 2 ^ logSheets)) :=

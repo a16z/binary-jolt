@@ -41,10 +41,9 @@ draw. They stay as they are, since the epoch-1 theorems read them.
 * `ProductShape.storedOutputs`: the output claims of the record family.
 * `ProductShape.storedRecordGroups`: the groups of the record draw.
 
-Rust: `crates/binary-jolt-verifier/src/stages/link/pointer.rs:243`
-(`MirrorCoefficients::draws`), `crates/binary-jolt-arith/src/mirror.rs:34`
-(`DigitZero::needs_mirror`), `crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:505`
-(`BinaryRecordShape::record_outputs`).
+Rust: `crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::draws`,
+`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror`,
+`binary/descriptor.rs::BinaryRecordShape::record_outputs`.
 -/
 
 namespace BinaryJoltQed.Piop.Ledger.Epoch1
@@ -58,7 +57,7 @@ padding coefficient.
 
 How to read it: `dims.digits` is the digit count $d$ of the product's record pointer. Every
 stored digit carries a mirror, so no digit width enters the count.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:243` (`MirrorCoefficients::draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::draws` -/
 def storedMirrors : ℕ := 2 * dims.digits
 
 /-- **The output claims of a product's record with a stored pointer**: the direct digit reads
@@ -68,8 +67,7 @@ Xgf128 word read, and the count.
 How to read it: `gf` is 1 for the Xgf128 product and 0 for Zbc. The Xgf128 write term adds the
 second set of direct reads and the word read, Rust's increment output. The total is $2d + 2$
 for Zbc and $3d + 3$ for Xgf128.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:509`
-(`BinaryRecordShape::output_count`) -/
+`binary/descriptor.rs::BinaryRecordShape::output_count` -/
 def storedOutputs (product : Product) : ℕ :=
   let gf := (decide (product = .gf)).toNat
   dims.digits * (1 + gf) + (dims.digits + 1) + gf + 1
@@ -80,7 +78,7 @@ relation.
 
 How to read it: `product.recordCoefficients` counts the source coefficients, $\beta$ and the
 Xgf128 write coefficient $\omega$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def storedRecordGroups (product : Product) : List ChallengeGroup :=
   group (.linear product.recordCoefficients) 0 ++ group (.point dims.recordBits) 0 ++
     group (.linear dims.storedMirrors) 0

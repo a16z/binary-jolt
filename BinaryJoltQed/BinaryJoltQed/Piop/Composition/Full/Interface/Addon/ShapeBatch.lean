@@ -62,7 +62,7 @@ theorem cl_enabled (admitted : s.HeaderAdmitted mirrors) :
 /-- **The add-on claims of an admitted shape**: the M table's record member, the CL product's own
 record member when both products are listed, the early members of the Keccak partitions `k`
 when Xkeccak is on (none by default), and the record slot of the listed products.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def shapeAddons (admitted : s.HeaderAdmitted mirrors)
     (binary : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec spec)
     (m : MTableMember B (BytecodeStatement binary) s.ledgerBase.reserved)
@@ -162,24 +162,23 @@ dimension and pointer come from the shape's placement and entries, so they are t
 product's (`recordSlotView_dimensions`). The parameters are what no definition of the shape
 fixes, and each is a Rust verifier input.
 * `base`, `table`: the trace sources, and the committed Boolean table that holds the records and
-  the pointer (`crates/binary-jolt-verifier/src/stages/link/binary.rs:155`, `shapes`).
+  the pointer (`crates/binary-jolt-verifier/src/stages/link/binary.rs::shapes`).
 * `outerSpec`, `joinSpec`, `spec`, `writes`, `binary`: the binary segment that hands the batch
   its statement, over that view and pointer.
 * `m`: the M record check of a reserved table, `cycles.integer`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:177`).
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:189`).
   `ReservedBridge.tableMember` builds it from a bridge registered on the shape's M reservation.
 * `p`: the CL product's record check when both products are listed, one of `products`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:181`).
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:190-194`).
 * `tables`, `input`: the crossing families' committed rows and the points and weights handed to
-  their contracts, the port hosts `ports`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192`,
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:254`, `FamilyInput`).
+  their contracts, the port families `held`
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:196`,
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyInput`).
 * `bytecode`: the program table has at least two rows.
 * `native`, `nativeTargets`: the bytecode batch's own claim and its target
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:501`, `reduce_in`).
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::new`).
 * `stmtOf`, `merge`: the batch's statement from the earlier stages' value, and the value passed
-  on after it (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`,
-  `prepare_ports_stream`). -/
+  on after it (`stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`). -/
 def shapePortBatch : FullPortBatch (s.ledgerShape (s.ledgerInputs parts)) I B σ :=
   shapePortBatchAt parts admitted keccak bigint binary
     (recordSlotView_dimensions base table admitted listed) m p tables input bytecode native

@@ -44,8 +44,8 @@ and record as one squeeze of `16 n` bytes. The elements are those decoded from t
 
 Read the right side as the vector draw of `n` elements without its length check. No premise is
 needed: each single draw takes one element, which always fits.
-`crates/binary-jolt-verifier/src/bitz/bridge/mod.rs:61` (`draw`),
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:155` (`ReadPlan::column_claim`),
+`crates/binary-jolt-verifier/src/bitz/bridge/mod.rs::draw`,
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:371` (`RegisteredBigint::register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:388` (`RegisteredBigint::register`) -/
 theorem runDuplexFrom_drawScalars_bind_squeeze {β : Type} :
@@ -84,7 +84,7 @@ theorem runDuplexFrom_drawScalars_bind_squeeze {β : Type} :
 /-- **The product read coefficients fit one draw.** Each product reads one column after the cycle
 stage, so its vector of read coefficients has one element. So the vector draw and the single
 draw agree on it (`runDuplexFrom_drawScalars_bind`), with no further premise.
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:42` (`SourceId::reads`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::SourceId::reads` -/
 theorem drawFits_productReads (dims : Piop.Ledger.Epoch1.ProductShape) : drawFits dims.reads := by
   unfold drawFits maxChallengeBytes Piop.Ledger.Epoch1.ProductShape.reads
   omega

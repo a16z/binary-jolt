@@ -12,16 +12,15 @@ $(m + 1)/|F|$.
 
 In Rust's order these are:
 * the rest of the router's link phase: the other flag links and the class links, then the
-  straddle draws (`stages/router/cycles/verify.rs:374`);
-* the router's cycle batch (`stages/router/cycles/verify.rs:385`, `verifier.rs:71`);
+  straddle draws (`stages/router/cycles/verify.rs::draw_links`, `:141`);
+* the router's cycle batch (`stages/router/cycles/verify.rs::draw_links`, `:152`;
+  `verifier.rs::verify_body`, `:94`);
 * `memory.read`, then `memory.image` when the geometry is static and the role has no input
-  (`verifier/memory/stream.rs:37`, `verifier/memory/stream.rs:46`);
-* the advice reduction when advice is bound, and the continuation requests
-  (`verifier/memory/stream.rs:54`, `verifier/memory/stream.rs:58`);
-* `memory.value`, then the bytecode host's challenges (`verifier/memory/stream.rs:67`,
-  `verifier/memory/stream.rs:97`).
+  (`verifier/memory/stream.rs::verify`, `:44`, `:54-56`);
+* the advice reduction when advice is bound, and the continuation requests (`:62-68`, `:69-70`);
+* `memory.value`, then the bytecode host's challenges (`:80`, `:110-112`).
 
-Then `draw_records` draws the Keccak link's block (`verifier/memory/stream.rs:106`).
+Then `draw_records` draws the Keccak link's block (`verifier/memory/stream.rs::verify`, `:120`).
 
 ## Why the stages keep the state
 
@@ -84,8 +83,8 @@ Why each premise is there:
 
 The stages need nothing. They keep the state of the point (`Checked.keeps`).
 
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:202` (in `draw_flag`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:339` (`draw_link`) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::draw_flag`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::draw_link` -/
 theorem groupFlagsDraws_checked (records : List KeccakPortRecord) (m : ℕ) {n : ℕ} (i : Fin n)
     {stages : (Fin m → F128) → Choreo .oracle (.base O) M Unit Unit A p}
     {k : (Fin m → F128) → A → (Fin n → F128) → Choreo .oracle (.base M) N Unit Unit B q}

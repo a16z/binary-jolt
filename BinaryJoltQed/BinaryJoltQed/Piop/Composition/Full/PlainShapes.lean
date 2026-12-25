@@ -36,14 +36,14 @@ open Schedule (PlainShape)
 
 /-- **No feature beyond today's epoch-1 proofs.** Public programs only, no advice and no
 add-on. The shapes these flags support are the shapes today's verifier covers.
-`crates/binary-jolt-arith/src/configuration.rs:13` (`Addon`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 def SupportFlags.plain : SupportFlags :=
   ⟨false, false, false, false, false, false⟩
 
 /-- **A supported shape with no add-on is plain.** At the plain flags the shape has a public
 program, no advice and no add-on. Admission adds that every record entry belongs to an enabled
 family, as Rust's header reader requires.
-`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:353` (`read_header`) -/
+`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs::read_header` -/
 theorem plainShape_of_supported {s : Shape} (supported : SupportedShape SupportFlags.plain s)
     (admitted : s.Admitted) : PlainShape s := by
   obtain ⟨committed, advice, zbc, xgf128, xkeccak, xbigint⟩ := supported
@@ -84,7 +84,7 @@ theorem eq_shapeOf (plain : PlainShape s) : s = shapeOf s.core s.placement s.pla
 
 /-- **Header admission fixes the placement to the mirror's choice.** When the mirror selects the
 full placement of the projection, the shape's placement is that placement.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem placement_eq_fullPlacement {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     (header : s.HeaderAdmitted mirrors)
     (chosen : mirrors.choosePlacement s.configuration s.logT s.logKRam.toNat s.logKBytecode
@@ -95,8 +95,8 @@ theorem placement_eq_fullPlacement {mirrors : _root_.BinaryJoltQed.Full.Epoch1.M
 /-- **With header admission a plain shape is the full shape of its projection**, when the
 placement mirror selects the full placement of the projection. The plan is then the planner's
 plan at that placement, `fullPlan`.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 theorem eq_todayFullShape {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     (plain : PlainShape s) (header : s.HeaderAdmitted mirrors)
     (chosen : mirrors.choosePlacement s.configuration s.logT s.logKRam.toNat s.logKBytecode
@@ -113,9 +113,8 @@ theorem eq_todayFullShape {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
 /-- **Under the placement laws a plain admitted shape is the full shape of its projection.** The
 laws choose the full placement for a shape with an admitted epoch-1 instance
 (`Spec.Full.Epoch1.placementChosen_of_laws`).
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:52`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem eq_todayFullShape_of_laws {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     (plain : PlainShape s) (header : s.HeaderAdmitted mirrors)
     (retained : Spec.Full.Epoch1.RetainedPlacementLaw mirrors)

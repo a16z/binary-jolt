@@ -36,13 +36,13 @@ the points of `a`. The lemmas here say the spec would not move.
 
 * The earlier claims (`preceding`). Rust hosts the early Keccak link, the integer records, the
   binary record products and the Xbigint records before the port members
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:169`, in `verify`). The
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). The
   binary record products read $\mathrm{inc}_{\rm hi}$ and $r_5$ of the memory value output
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:121`). So `preceding` depends on
-  `a` as well. The other three read only earlier stages.
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:148-150`). So `preceding`
+  depends on `a` as well. The other three read only earlier stages.
 * The BitZ bridge's record checks. The port prefix reads the bridge's deltas and the cycle
-  stage's draws (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:147`). It reads
-  nothing of the memory output.
+  stage's draws (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+  `:162-172`). It reads nothing of the memory output.
 
 ## Main results
 
@@ -51,8 +51,7 @@ the points of `a`. The lemmas here say the spec would not move.
 * `portOutputEquiv`: their port outputs correspond one to one.
 * `ofLayouts_sameShape`: layout families that differ only in points have the same shape.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:52`
-(`PortBatchInputs::new`)
+`batch/pipeline.rs::PortBatchInputs::new`
 -/
 
 namespace BinaryJoltQed.Piop.Reduce.Ports

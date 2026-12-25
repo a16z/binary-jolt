@@ -16,8 +16,7 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
 * The front belongs to `bigint.front` under Xbigint and to `m.front` otherwise. When the exponent
   forest and the Keccak chain share ticks, the chain runs inside the front, and `keccak.native`
   draws nothing.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:130`,
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:142`.
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:139`, `:151`.
 * The slot section splits into the M registration, the product registrations, the crossing values
   and `router.slots` (`FullShape.slotEvents_eq`).
 * The cycle section splits into `router.cycles`, the crossing weights, the Xbigint records, the
@@ -28,7 +27,7 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
   Keccak's record phase (`draw_records`), the product preparations, the port parameters
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`),
   then the batch itself with its exit and, for a committed program, the static column point
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:315`). Keccak's finish
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941`). Keccak's finish
   draws nothing.
 * The opening section splits into the column opening or the sheet fold, the auxiliary opening
   and the advice opening. The ledger lists no row for the trace opening.
@@ -73,7 +72,7 @@ def mRegistrationRows : List Ledger.Epoch1.Event :=
       Ledger.Epoch1.plainLinear .gather (bridge.endpointCount + 2)
 
 /-- **The registration of each occupied binary product**: its gather point and coefficients.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:208`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:218`
 (`RegisteredProduct::register`) -/
 def productRegistrationRows : List Ledger.Epoch1.Event :=
   full.base.products.flatMap fun (product, dims) =>
@@ -83,7 +82,8 @@ def productRegistrationRows : List Ledger.Epoch1.Event :=
 
 /-- **The crossing values**: for each occupied crossing family, the value point, the identity
 check, the absorbed terms and the gather.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:229` (`ValuePoint::draw`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:239`
+(`ValuePoint::draw`) -/
 def crossingValuesRows : List Ledger.Epoch1.Event :=
   full.base.crossings.flatMap fun (family, records) =>
     Ledger.Epoch1.draw (.straddleValue family) (.phase 1)
@@ -94,7 +94,8 @@ def crossingValuesRows : List Ledger.Epoch1.Event :=
 
 /-- **M's pointer certificate**: for a reserved M table, the absorbed coverage, the record
 coefficients and the column reads.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:493` (`prepare`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:484` (`prepare`)
+-/
 def pointerCertificateRows : List Ledger.Epoch1.Event :=
   full.base.reserved.toList.flatMap fun bridge =>
     .absorb .coverage :: Ledger.Epoch1.draw .pointerCertificate (.phase 1) [bridge.sharedGroups]
@@ -111,14 +112,15 @@ def bytecodeChallengesRows : List Ledger.Epoch1.Event :=
     Ledger.Epoch1.plainLinear (.challenges .bytecode) full.bytecodeChallenges
 
 /-- **The record preparation of each occupied product.**
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:140` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
+(`RegisteredProduct::prepare`) -/
 def productPreparationRows : List Ledger.Epoch1.Event :=
   full.base.products.flatMap fun (product, dims) =>
     Ledger.Epoch1.draw (.binaryRecords product) (.phase 1) [dims.storedRecordGroups product]
 
 /-- **The bytecode batch**: its batching, its Sum-check over the bytecode address, its exit and,
 for a committed program, the static column point.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:315` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
 def memoryBytecodeRows : List Ledger.Epoch1.Event :=
   Ledger.Epoch1.draw (.batching .bytecode)
       (if full.ports.isEmpty && full.base.crossings.isEmpty then .plain else .phase 1)
@@ -274,7 +276,7 @@ theorem body_flatMap {β : Type*} (f : Stage → List β) :
 belongs to exactly one stage, the one at which Rust draws it, and the stages draw in the order
 `verify_body` runs them. `finish` draws nothing (`stageRows_finish`).
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 theorem schedule_eq_stageRows : full.schedule = Stage.body.flatMap (stageRows full) := by
   rw [body_flatMap, Ledger.Full.FullShape.schedule, frontEvents_eq_stageRows,
     keccakEvents_eq_stageRows, slotEvents_eq_stageRows, cycleEvents_eq_stageRows,
@@ -340,7 +342,7 @@ read batch, the image of a committed program, the advice reduction and `memory.v
 under the stage mark `memory.read`. So `memory.read` takes the rows of all four, in that order,
 and `memory.image`, the advice reduction and `memory.value` take none. Every other stage keeps
 the rows of `rowsOf`.
-`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the call of
 `memory::stream::verify`) -/
 def streamAtRead {α : Type*} (rowsOf : Stage → List α) (st : Stage) : List α :=
   if st = .memoryRead then

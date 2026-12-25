@@ -15,11 +15,11 @@ $\sigma$ and the five gather coefficients $\lambda$
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58`), and prepares it in one phase
 `BinaryRecords` (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:140`). It does both
 only for a product endpoint in the proof, so only where the carry-less family has records
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204`), and it reads the
-product's cycles only for a registered product
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:474`). The slots run exactly there
-(`CarrylessParts.runs`). The ledger rows of these phases are `productRegistrationRows` and
-`productPreparationRows` for the product `cl`.
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:214-221`), and it
+reads the product's cycles only for a registered product
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:465`). The slots
+run exactly there (`CarrylessParts.runs`). The ledger rows of these phases are
+`productRegistrationRows` and `productPreparationRows` for the product `cl`.
 
 Exact pricing reads only the number of ledger nodes. The gather phase has one node, or two when
 the carry-less gather closes the slot inputs (`Ledger.Epoch1.ReplayShape.finalProduct`). The
@@ -63,7 +63,7 @@ theorem recordSpec_eq (drawCount : ℕ) :
 
 /-- **A product's gather phase has two nodes when it closes the slot inputs, one otherwise.**
 The closing gather draws the slot multipliers as a second part.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather` -/
 theorem length_ledgerNodes_registration (product : Product) (dims : ProductShape)
     (final : Option Product) :
     (ledgerNodes (productRegistrationRows [(product, dims)] final)).length =
@@ -115,7 +115,7 @@ theorem zbc_hostedAt (p : ExchangePosition) : Addon.zbc.hostedAt p = false := by
 
 /-- **The carry-less exchange after `spartan.outer` runs where Zbc is on and the carry-less
 family has records.** Before `spartan.outer` it has no exchange.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 theorem zbc_runsAt {s : Shape} {p : ExchangePosition} (hp : p ≠ .beforeOuter) :
     Addon.zbc.runsAt s.derivedFacts s p =
       (Addon.zbc.enabled s.configuration && familyOccupied s .carrylessMultiply) := by
@@ -164,8 +164,8 @@ gather phase, which closes the slot inputs when the shape's ledger says so. Befo
 
 This is unproved: `gatherEvents` and `recordEvents` are parameters of `CarrylessParts`, and no
 module builds them from the shape's ledger yet.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:140` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def LedgerRowsAt (s : Shape) : Prop :=
   ∃ dims, s.product .carrylessMultiply = some dims ∧
     C.gatherEvents s = productRegistrationRows [(.cl, dims)] s.ledgerBase.finalProduct ∧
@@ -191,7 +191,7 @@ product's ledger rows wherever the slots run. Where the slots do not run, they a
 they run, each exchange runs and is priced by its rows: the gather by its phase, whether or not
 it closes the slot inputs (`registration_exactlyPricedBy`), the reads by their rows
 (`productReads_exactlyPricedBy`), and the record preparation by its one node.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather` -/
 theorem pricesMatch_of_rows {s : Shape} (rows : runs s = true → C.LedgerRowsAt s) :
     AddonPricesMatch H .zbc (C.slots replay).contents s := by
   cases on : runs s

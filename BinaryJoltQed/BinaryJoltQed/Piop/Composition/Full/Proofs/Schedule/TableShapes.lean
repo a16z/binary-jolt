@@ -40,7 +40,7 @@ variable (s : Shape) (inputs : LedgerInputs)
 
 /-- **The ledger's trace exponent is the full table's.** The full table is indexed by
 `s.core.logT`, and the ledger base takes `s.logT`, the same number.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:247` (`read_cycles` through `cycle_batch`:
+`verifier/lanes.rs::RouterSession::cycle_batch` (`read_cycles` through `cycle_batch`:
 one round per bit of `checked.log_T()`) -/
 theorem ledgerShape_logT : (s.ledgerShape inputs).base.logT = s.core.logT :=
   rfl
@@ -50,8 +50,9 @@ premise `admitted.logT = full.base.logT` of the cycle pricing at `full := s.ledg
 The premise `logT` is the weakest that gives it, and it is also the condition under which the
 full table, indexed by `s.core.logT`, is a table view at `admitted`. For a cycle stage, take
 `admitted := stage.admitted`.
-`crates/binary-jolt-verifier/src/statement.rs:929` (`CheckedInputs::log_T`, the header's
-exponent), `crates/binary-jolt-verifier/src/verifier/lanes.rs:247` (the cycle rounds) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::log_T` (the header's
+exponent), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`, `:235`
+(the cycle rounds) -/
 theorem admitted_logT_eq {admitted : Verifier.Admitted} (logT : admitted.logT = s.logT) :
     admitted.logT = (s.ledgerShape inputs).base.logT :=
   logT
@@ -68,8 +69,7 @@ theorem ledgerShape_logCommittedSheets :
 /-- **The ledger grows exactly when the full table does**, given a family member. This holds at
 every shape: the ledger compares the native sheets with the committed ones, and so does the
 table's growth test (`Spine.fullTable_grows`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:217`
-(`FamilyMember::grows`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::grows` -/
 theorem ledgerShape_grows :
     (s.ledgerShape inputs).grows =
       ((s.ledgerShape inputs).familyReduction && (fullTable s).grows) := by
@@ -79,8 +79,8 @@ theorem ledgerShape_grows :
 /-- **The full table's trace sheets are the native sheets exactly when these fit** in the
 committed sheets. Otherwise the table caps them at the committed sheets, and the ledger, which
 takes the native sheets, differs from the table.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:127`
-(`FamilyMember::draw_admitted`, the rejection) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::draw_admitted`
+(the rejection) -/
 theorem fullTable_logTraceSheets_eq_iff :
     (fullTable s).logTraceSheets =
         s.core.placement.nativeLogSheets s.logKBytecode s.logKRam.toNat ↔

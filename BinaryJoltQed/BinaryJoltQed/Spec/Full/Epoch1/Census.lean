@@ -77,8 +77,8 @@ def censusCount {n : ℕ} (typing : RecordTyping I) (prog : I.Program)
 A type with a count may use its declared live count. A Keccak partition has no count. Each of
 its records carries a committed operation bit, so a run may use every reserved record. An
 absent type allows no record.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:103` (`RecordType::has_count`),
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:172` (`RecordEntry::new`) -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::has_count`,
+`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntry::new` -/
 def recordBound (entries : Full.Epoch1.RecordEntries) (type : Full.Epoch1.RecordType) : ℕ :=
   if type.hasCount then entries.liveCount type else entries.capacityOf type
 
@@ -163,8 +163,8 @@ Rust's joint planner sums the M and Xbigint capacities and rounds the sum up to 
 two. That power is the number of records of the plan, `2^log_records`. Read the bound as: the
 run's M and Xbigint steps are at most `2^⌈log₂ R⌉`, where `R` is the summed capacities.
 `valid` bounds each live count by its capacity.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:381` (`plan_present`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:242` (`plan_bigint_with_frontier`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_bigint_with_frontier` -/
 theorem CensusFits.jointSteps_le (fits : CensusFits header typing prog states)
     (valid : header.records.valid = true) :
     ∑ mClass, censusCount typing prog states (.m mClass) +

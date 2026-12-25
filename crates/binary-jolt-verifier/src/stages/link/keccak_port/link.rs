@@ -11,14 +11,17 @@ use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{GroupKind, PhaseGroups, PhaseSite, VectorChallenges};
 use crate::points::EqualityWindows;
 use crate::program::ProgramShape;
-use crate::stages::hosted::HostedEndpoint;
+use crate::stages::engine::Endpoint;
 use crate::stages::link::keccak::{PartitionGeometry, Proof, Routing};
 use crate::stages::link::pointer::{AuxRead, MirrorCertificate, MirrorCoefficients, PointerFactor};
+use crate::stages::link::record::RecordRelation;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use crate::stages::reduce::ports::{
     LinkSelector, LinkTerm, PointerSegments, PortFamily, PortGeometry, PortLink,
 };
 use crate::stages::router::cycles::ports::FlagLinkDraw;
+use binary_jolt_arith::keccak::KeccakPartition;
+use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use jolt_field::{Zero, F128};
 use jolt_transcript::FieldTranscript;
 use jolt_verifier::VerifierError;
@@ -188,8 +191,8 @@ impl KeccakPortShape {
         Ok(self.link_group_lengths().into_iter().sum())
     }
 
-    /// The early members' degrees in host order.
-    pub fn link_degrees(&self) -> Result<Vec<Vec<usize>>, VerifierError> {
+    /// The early members' relations and degrees in host order.
+    pub fn link_checks(&self) -> Result<Vec<(RecordRelation, Vec<usize>)>, VerifierError> {
         let zero = F128::zero();
         let draw = KeccakPortLinkDraw {
             rho: [zero; 2],
@@ -199,7 +202,7 @@ impl KeccakPortShape {
         let members = self.link_template(&draw, zero, zero)?;
         Ok(members
             .iter()
-            .map(|member| member.check().degrees())
+            .map(|member| (member.check().relation(), member.check().degrees()))
             .collect())
     }
 
@@ -393,7 +396,7 @@ impl KeccakPortShape {
         geometry: &LinkGeometry,
         r_3: &[F128],
         draw: &KeccakPortLinkDraw,
-        endpoints: &[HostedEndpoint],
+        endpoints: &[Endpoint],
         outputs: &[F128],
     ) -> Result<Vec<TensorClaim>, VerifierError> {
         let point = &endpoints
@@ -404,10 +407,7 @@ impl KeccakPortShape {
         if point.len() != self.record_bits() {
             return Err(error("Keccak early endpoint dimensions"));
         }
-        if endpoints
-            .iter()
-            .any(|endpoint| endpoint.point != *point || endpoint.residual.is_some())
-        {
+        if endpoints.iter().any(|endpoint| endpoint.point != *point) {
             return Err(error("Keccak early endpoints end at one point"));
         }
         self.link_claims(geometry, draw, r_3, point, outputs)
@@ -420,6 +420,18 @@ impl KeccakPortShape {
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<Routing, BinaryJoltVerifierError> {
         Routing::joint([geometry.routing(self)?], (transcript, vectors))
+    }
+}
+
+/// The identity of partition `partition`'s sent address `z_{addr,P}`.
+pub fn keccak_address_event(partition: KeccakPartition) -> EventId<'static> {
+    EventId {
+        stage: "bytecode.keccak_address",
+        message: Message::Input,
+        member: 0,
+        occurrence: partition.index(),
+        encoding: Encoding::Claims,
+        width: 1,
     }
 }
 

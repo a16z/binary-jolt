@@ -51,12 +51,13 @@ errors `P.nodeError s`.
 
 `coreAddons` is a fact about the core stages that no module proves yet (`CoreChecksAddon`).
 Rust checks M in the integer front
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:142` (`verify_prepared_stream`)
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_prepared_stream`
 and its registration
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`register_integer`), and
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`, and
 Zicclsm's crossing values
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:229` (`ValuePoint::draw`), all
-inside `read_body` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:81`). -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:239`
+(`ValuePoint::draw`), all inside `read_body`
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`). -/
 theorem fullHost_rbrKnowledgeSound_of_coreBlocks {support : SupportFlags}
     (bound : Integer.PublishedPrimeCountBound) {s : Shape} (hs : SupportedShape support s)
     (base : List ((H).Block s)) (hbase : BlockChain base)
@@ -84,7 +85,7 @@ them, the add-ons cover every enabled add-on other than M and Zicclsm, and the c
 Zicclsm. Then the full protocol is round-by-round knowledge sound for `FullRelation` at the node
 errors `P.nodeError`. The premise `bound` is the published lower bound on the number of primes
 in each sampling interval, which the Xbigint blocks use.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem fullRbrKnowledgeSound_of_coreBlocks {support : SupportFlags}
     (bound : Integer.PublishedPrimeCountBound)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)

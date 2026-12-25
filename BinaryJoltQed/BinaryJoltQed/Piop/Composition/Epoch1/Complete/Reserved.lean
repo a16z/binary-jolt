@@ -199,7 +199,7 @@ cursor does.
 
 Read `decisionOn` as the verdict together with the output. The equation holds on every
 transcript, including rejected ones. It compares verifiers, not provers.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 def ReservedDecisionTransport : Prop :=
   ∀ s : Shape, s.placement.integer ≠ none →
     ∀ (cursor : LaneCursor) (π : ℕ → ℕ) (ρ : Route) (i : Instance s)

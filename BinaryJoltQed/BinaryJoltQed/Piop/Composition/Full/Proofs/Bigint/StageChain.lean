@@ -13,48 +13,57 @@ All paths are under `crates/binary-jolt-verifier/src/`.
 1. **Arithmetic front** (host: the front). With Xbigint on, the BitZ front runs at
    `BitzVersion::XBIGINT` over the M and Xbigint classes. It draws the prime and the front's
    challenges. Keccak's shared ticks may interleave with its draws.
-   `verifier/commitments/stream.rs:109` (`read_body`), `bitz/front.rs:372`
-   (`verify_arithmetic_stream`).
+   `verifier/commitments/stream.rs::read_body`, `:135-147`,
+   `bitz/front.rs::verify_arithmetic_stream`.
 2. **Advice claims** (host: the Xbigint registration). The verifier derives the advice claims of
    the Xbigint classes from the front's normalized values. It draws nothing.
-   `verifier/commitments/stream.rs:139` (`advice_claims_with_plan`).
+   `verifier/commitments/stream.rs::read_body`, `:165` (`advice_claims_with_plan`).
 3. **Registration** (host: the Xbigint registration). The `BigintRegistration` phase draws one
    record point per class. Then one coefficient per native endpoint, then two per class for
    the membership gathers. It checks that every class has port tiles.
-   `verifier/commitments/stream.rs:148`, `bitz/bridge/bigint.rs:319`
+   `verifier/commitments/stream.rs::read_body`, `:176`, `bitz/bridge/bigint.rs:319`
    (`RegisteredBigint::register`), draws at `bitz/bridge/bigint.rs:324`, `:371` and `:388`.
 4. **Sparse prologue** (host: `spartan.outer`). The outer batch hosts the front's sparse
    prologue. Its draws are the outer batch's.
-   `verifier/commitments/stream.rs:166` (`verify_outer_with_products`).
+   `verifier/commitments/stream.rs::outer_stream`.
 5. **Slot gathers** (host: `router.slots`). The registration's gathers join the slot batch's
    gathers. The slot batch checks them with its shared draws.
-   `verifier/commitments/stream.rs:202` (`prefix_claims`).
-6. **Cycle member** (host: `router.cycles`). The pending claim's coefficients split, and the
-   Xbigint part forms one cycle member. The port links of the classes enter here too.
-   `verifier/lanes.rs:77`, `bitz/bridge/bigint.rs:431` (`cycle_member`).
+   `verifier/commitments/stream.rs::read_body`, `:226` (`prefix_claims`).
+6. **Cycle member** (host: `router.cycles`). The pending claim gives each part, Xbigint's among
+   them, the prefix's one coefficient repeated once per gather of the part, with a zero residual
+   (`verifier/lanes.rs::PrefixContinuation::new`, `:81-87`). Then
+   `verifier/lanes.rs::PrefixContinuation::traced`, `:110-117`, adds the trace share of the
+   residual to one part: to Xbigint's whenever Xbigint is present. The Xbigint part forms one
+   cycle member. The port links of the classes enter here too.
+   `bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`, `verifier/lanes.rs::Gather::pairs`.
 7. **Record phase** (host: the Xbigint records). The verifier checks the coverage count and that
    the obsolete lane values are zero. The `BigintRecord` phase draws the pushed-weight
    coefficients, then per class one coefficient and the record reduction's draws.
-   `verifier/lanes.rs:461`, `bitz/bridge/bigint.rs:469` (`RegisteredBigint::prepare`).
+   `verifier/lanes.rs::RouterSession::read_cycles`, `:698`,
+   `bitz/bridge/bigint.rs::RegisteredBigint::prepare`.
 8. **Increment read** (host: the Xbigint records). When the cycle stage sends the increment, one
    coefficient reads it as a `RamPost` column claim.
-   `verifier/lanes.rs:467`, `bitz/bridge/bigint.rs:534` (`increment_claim`).
+   `verifier/lanes.rs::RouterSession::read_cycles`, `:706`,
+   `bitz/bridge/bigint.rs::increment_claim`.
 9. **Advice coverage** (host: the coverage stage). The coverage equation has one term per
-   Xbigint class. `verifier/lanes.rs:488` (`read_coverage`).
+   Xbigint class. `verifier/lanes.rs::RouterSession::read_cycles`, `:728`
+   (`read_coverage`).
 10. **Port reads** (host: `memory.read`). Every Xbigint class is its own RAM port family. The
     read batch draws the port families' protection challenges.
-    `stages/memory/read/ports.rs:86` (`of_configuration`), `verifier/memory/stream.rs:37`.
+    `stages/memory/read/ports.rs::RamPortPlan::of_configuration`,
+    `verifier/memory/stream.rs::verify`, `:44`.
 11. **Port parameters** (host: the port parameters). The verifier builds the Xbigint port prefix
     from the registration's gathers. It then draws the port families' parameters.
-    `verifier/memory/stream.rs:151` (`port_prefix`),
-    `stages/reduce/ports/batch/pipeline.rs:215` (`draw_parameters`).
+    `verifier/memory/stream.rs::verify`, `:166` (`port_prefix`),
+    `stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`, `:205`
+    (`draw_parameters`).
 12. **Bytecode members** (host: `memory.bytecode`). The batch hosts the Xbigint record members and
     the Xbigint port families. Each record member's endpoint gives its tensor claims.
-    `verifier/memory/stream.rs:184`, `verifier/memory/stream.rs:241` (`verifier_claims`).
+    `verifier/memory/stream.rs::verify`, `:195-196`, `:228` (`verifier_claims`).
 13. **Family claims** (host: `reduce.cycles`). The Xbigint tensor claims join the family group
     with family code 6. The port claims join the Xbigint claims.
-    `verifier/reduce.rs:47` (`family_claims`), `verifier/reduce.rs:114` (`PortClaims::join`),
-    `stages/reduce/cycles/family/claims.rs:86` (`extend_bigint`).
+    `verifier/reduce.rs::family_claims`, `stages/reduce/ports/batch/claims.rs::PortClaims::join`,
+    `stages/reduce/cycles/family/claims.rs::FamilyClaims::extend_bigint`.
 
 The trace opening then opens the columns these claims reduce to. Xbigint adds no draw of its own
 there.
@@ -233,7 +242,7 @@ inductive BigintPart
 namespace BigintPart
 
 /-- **The parts in Rust's order.**
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def all : List BigintPart :=
   [front, adviceClaims, registration, sparsePrologue, slotGathers, cycleMember, recordPhase,
     incrementRead, adviceCoverage, portReads, portParameters, bytecodeMembers, familyClaims]
@@ -263,22 +272,32 @@ def host : BigintPart → Stage
   | bytecodeMembers => .memoryBytecode
   | familyClaims => .reduceCycles
 
-/-- **Where Rust runs the part**, as a file and line. The module docstring gives the function
-names and the draws. -/
+/-- **Where Rust runs the part**, as a file, the item that holds the line, and the line. The
+module docstring gives the function names and the draws. -/
 def rust : BigintPart → String
-  | front => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109"
-  | adviceClaims => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:139"
-  | registration => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319"
-  | sparsePrologue => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:166"
-  | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:202"
-  | cycleMember => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:431"
-  | recordPhase => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:469"
-  | incrementRead => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:534"
-  | adviceCoverage => "crates/binary-jolt-verifier/src/verifier/lanes.rs:488"
-  | portReads => "crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:86"
-  | portParameters => "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:215"
-  | bytecodeMembers => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:184"
-  | familyClaims => "crates/binary-jolt-verifier/src/verifier/reduce.rs:47"
+  | front => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :139"
+  | adviceClaims =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :165"
+  | registration =>
+    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register, :319"
+  | sparsePrologue =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :192"
+  | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :226"
+  | cycleMember =>
+    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs, :432"
+  | recordPhase =>
+    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare, :473"
+  | incrementRead => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim, :538"
+  | adviceCoverage =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :728"
+  | portReads =>
+    "crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::" ++
+      "RamPortPlan::of_configuration, :86"
+  | portParameters =>
+    "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::" ++
+      "prepare_ports_stream, :205"
+  | bytecodeMembers => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :195"
+  | familyClaims => "crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream, :47"
 
 /-- **The hosts of the parts appear in the schedule's order.** Read along `BigintPart.all`, the
 position of each part's host in `Stage.all` never decreases. So the list of parts follows the

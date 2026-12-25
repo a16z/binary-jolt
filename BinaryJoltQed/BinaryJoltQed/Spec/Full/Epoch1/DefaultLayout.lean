@@ -62,8 +62,8 @@ Read `NativeLayout.default_isSome admitted`. `admitted` says the program-table e
 `[1, 28]` and the RAM exponent in `[1, 32]`. At most twelve chunks per address then need at most
 68 indicator columns each. Beside the 81 fixed columns they fit the 256 columns of one sheet.
 
-`crates/binary-jolt-arith/src/layout.rs:98` (`chunk_counts`),
-`crates/binary-jolt-arith/src/layout.rs:436` (`Layout::new_with_configuration`) -/
+`crates/binary-jolt-arith/src/layout.rs::chunk_counts`,
+`crates/binary-jolt-arith/src/layout.rs::Layout::new_with_configuration` -/
 theorem NativeLayout.default_isSome {logKBytecode logKRam : ℕ}
     (admitted : layoutExponentsAdmitted logKBytecode logKRam = true) :
     (NativeLayout.default logKBytecode logKRam).isSome = true := by
@@ -106,8 +106,8 @@ admitted exponents have one.
 Read `defaultLayout_of_instance i`. This discharges the default-layout guard of
 `Mirrors.choosePlacement` for today's instance.
 
-`crates/binary-jolt-arith/src/layout.rs:450` (`Layout::check_domain`),
-`crates/binary-jolt-arith/src/layout.rs:98` (`chunk_counts`) -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::check_domain`,
+`crates/binary-jolt-arith/src/layout.rs::chunk_counts` -/
 theorem defaultLayout_of_instance {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     (Full.NativeLayout.default core.logKBytecode core.logKRam.toNat).isSome = true :=
   Full.NativeLayout.default_isSome (layout_of_instance i).2

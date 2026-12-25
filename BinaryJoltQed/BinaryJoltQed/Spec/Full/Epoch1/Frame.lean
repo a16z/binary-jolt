@@ -10,7 +10,7 @@ widths and the protected words. Its proof fields are the conditions an admitted 
 Rust checks most of them in preprocessing, before it reads the proof body. It checks the advice
 regions and builds the protected words again in the memory read stage, after it draws the
 register read coefficients. Public and committed programs share the frame.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:155` (`RamProtection::draw`)
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`
 
 Today's `BaseAdmitted` holds a `ConfiguredProgram`, whose rows must lower RV64IM instructions.
 A program with add-on instructions has other rows, so the frame keeps only the statement data.
@@ -76,7 +76,7 @@ Read `memoryBoundsChecked m lowest inputs outputs a`, where `lowest` is the prog
 address and `a` the RAM exponent. It is today's `Spec.checkMemoryBounds` with the statement
 fields as arguments, so that a committed key can use it too. `checkMemoryBounds_eq` proves the
 two agree.
-`crates/binary-jolt-verifier/src/statement.rs:547` (`CheckedInputs::check_public_memory_bounds`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_public_memory_bounds` -/
 def memoryBoundsChecked (m : Transcript.MemoryLayout) (lowestAddress : UInt64)
     (inputs outputs : ByteArray) (logKRam : ℕ) : Except AdmissionError Unit := do
   let canonical ← m.canonical.mapError .memoryLayout
@@ -130,16 +130,16 @@ structure Frame where
   ramFits : metadata.lowestAddress.toNat + 8 * 2 ^ Tables.logKRam widths ≤ 2 ^ 64
   /-- The bytecode chunk widths sum to the program's bytecode exponent. Rust builds both width
   lists from the two exponents, so this holds by construction.
-  `crates/binary-jolt-arith/src/layout.rs:428` (`Layout::new_with_configuration`) -/
+  `crates/binary-jolt-arith/src/layout.rs::Layout::new_with_configuration` -/
   bytecodeAgree : Tables.logKBytecode widths = metadata.logKBytecode
   /-- `check_layout` passed, and the widths are the layout it builds. Rust builds the native
   layout from the two exponents alone: `chunk_counts` picks the chunk counts and
   `balanced_widths` splits each exponent, the same for every configuration (`layoutOf`). Its
   `from_widths` then checks each width and the one-sheet bound (`LayoutFacts`). The layout that
   a record placement later selects for the committed table is the placement's, not these widths.
-  `crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-  `crates/binary-jolt-arith/src/layout.rs:428` (`Layout::new_with_configuration`),
-  `crates/binary-jolt-arith/src/layout.rs:533` (`Layout::from_widths`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+  `crates/binary-jolt-arith/src/layout.rs::Layout::new_with_configuration`,
+  `crates/binary-jolt-arith/src/layout.rs::Layout::from_widths` -/
   nativeLayout : layoutOf metadata.logKBytecode (Tables.logKRam widths) = some widths ∧
     LayoutFacts metadata.logKBytecode (Tables.logKRam widths) widths
   /-- `check_final_pc` passed. -/
@@ -151,26 +151,26 @@ structure Frame where
     (2 ^ Tables.logKRam widths) = .ok protectedWords
   /-- The public memory bounds passed: a canonical layout at the program's lowest address, RAM
   within the layout's bound, and inputs and outputs within their maxima.
-  `crates/binary-jolt-verifier/src/statement.rs:547` (`check_public_memory_bounds`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::check_public_memory_bounds` -/
   bounds : memoryBoundsChecked memoryLayout metadata.lowestAddress inputs outputs
     (Tables.logKRam widths) = .ok ()
   /-- The I/O mask ends inside RAM. Rust's `IoRangeTooLarge` check passes.
-  `crates/binary-jolt-verifier/src/statement.rs:695` (`CheckedInputs::check_finish`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
   maskFits : io.maskEnd ≤ 2 ^ Tables.logKRam widths
   /-- The code starts at or above the lowest address and ends inside RAM. Rust's
   `CodeOutsideRam` check passes.
-  `crates/binary-jolt-verifier/src/statement.rs:708` (`CheckedInputs::check_finish`) -/
+  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
   codeEnd : (codeRamEnd memoryLayout.lowestAddress metadata.pcBase.toNat extent).any
     (· ≤ 2 ^ Tables.logKRam widths) = true
   /-- Both advice regions of the layout are aligned and end inside RAM. Rust checks them even
   when no advice is supplied.
-  `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:165` (`RamProtection::draw`) -/
+  `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` -/
   adviceRegions : adviceRegionsCheck memoryLayout (2 ^ Tables.logKRam widths) = none
 
 /-- The checks of today's `admitBase` that `BaseAdmitted` does not record: the native layout,
 the memory bounds, the I/O mask, the code range and the advice regions. `admitBase` makes each
 one, so every admitted `base` passes them.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 structure BaseChecks {configuration : Configuration} (base : BaseAdmitted configuration) :
     Prop where

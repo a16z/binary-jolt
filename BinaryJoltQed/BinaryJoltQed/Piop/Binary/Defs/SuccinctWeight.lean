@@ -47,14 +47,14 @@ variable {O : OracleBundle}
 X^b$. It is the bit factor of every packed word window.
 
 Rust contracts the row of `F128::from_raw(1 << b)` against the equality table of $r_{\mathrm{bit}}$.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:423` (`OmegaTensor::fold_bits`),
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:237` (`OmegaTensor::packing`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::fold_bits`,
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::packing` -/
 def packingAt (bitPoint : Fin wordBits → F128) : F128 :=
   ∑ bit : Fin (2 ^ wordBits), cubeWeight bitPoint bit.val * rawField (2 ^ bit.val)
 
 /-- **The bit-zero selector** $\prod_j (1 - r_{\mathrm{bit}, j})$: the bit factor of a scalar
 window, which reads bit 0 of the word.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:907` (`bit_zero`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::bit_zero` -/
 def bitZeroAt (bitPoint : Fin wordBits → F128) : F128 :=
   ∏ coordinate, (1 - bitPoint coordinate)
 
@@ -62,7 +62,7 @@ def bitZeroAt (bitPoint : Fin wordBits → F128) : F128 :=
 window of bit $j$ starts at the larger bits of `live` and holds $2^j$ records.
 
 How to read it: each window is a `Tile` with no class, so that it has a two-point mass.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:110` (`membership`),
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership`,
 `crates/binary-jolt-arith/src/family/capacity.rs::ranges` -/
 def liveWindows (live : ℕ) : List (Tile Unit) :=
   (dyadicExponents live).map fun j => ⟨(), dyadicStart live j, j, dyadicStart live j⟩
@@ -75,13 +75,13 @@ variable (view : BinaryView O)
 `census` assigns to its rank, and no class from the live count on.
 
 This is how the verifier knows the classes: it builds the class tiles from the public counts.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:107` (`register_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register_with` -/
 def TiledBy (census : Census (Fin 3)) : Prop :=
   ∀ record, view.classOf record = (census.unrank record).map Prod.fst
 
 /-- **The coefficient of a role on a source for one class**: $\sum X^k$ over the terms $(s, k)$
 of role `pick` of class `c` with $s$ = `source`.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:134` (`register_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register_with` -/
 def roleCoefficient (pick : ProductRoles → List RoleTerm) (c : Fin 3) (source : SourceId) :
     F128 :=
   (((pick (view.kind.roles c)).filter (·.source == source)).map
@@ -90,8 +90,8 @@ def roleCoefficient (pick : ProductRoles → List RoleTerm) (c : Fin 3) (source 
 /-- **The closed form of a role weight** at the record point `point`: one tensor per class tile
 and role term, each its coefficient times the tile's two-point mass at `point` and $\rho$ times
 the packed word row.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:125` (`register_with`),
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:435` (`OmegaTensor::evaluate`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register_with`,
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::evaluate` -/
 def roleWeightAt (census : Census (Fin 3)) (rho : Fin view.logRecords → F128)
     (pick : ProductRoles → List RoleTerm) (source : SourceId) (bitPoint : Fin wordBits → F128)
     (point : Fin view.logRecords → F128) : F128 :=
@@ -100,14 +100,14 @@ def roleWeightAt (census : Census (Fin 3)) (rho : Fin view.logRecords → F128)
 
 /-- **The live windows' mass** at the record point `point` and the membership point $\tau$: the
 sum of the windows' two-point masses.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:136` (`membership_weights`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership_weights` -/
 def windowMass (tau point : Fin view.logRecords → F128) : F128 :=
   ((liveWindows view.live).map fun w => w.pairMass point tau).sum
 
 /-- **The closed form of claim `claim`'s weight on `source`**: the role weights of the three
 product claims, the windows' mass times the bit-zero selector for `Advice`, and the windows'
 mass times the packed word row for `Imm`.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:136` (`membership_weights`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership_weights` -/
 def claimWeightAt (census : Census (Fin 3)) (rho tau : Fin view.logRecords → F128)
     (claim : Fin 5) (source : SourceId) (bitPoint : Fin wordBits → F128)
     (point : Fin view.logRecords → F128) : F128 :=
@@ -119,7 +119,7 @@ def claimWeightAt (census : Census (Fin 3)) (rho tau : Fin view.logRecords → F
 
 /-- **The closed form of a gather weight**: $\sum_c \lambda_c$ times the closed form of claim
 $c$'s weight on the source. This is what `Omega::evaluate` computes for the source's gather.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:879` (`Omega::evaluate`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::Omega::evaluate` -/
 def gatherWeightAt (census : Census (Fin 3)) (rho tau : Fin view.logRecords → F128)
     (lambdas : Fin 5 → F128) (source : SourceId) (bitPoint : Fin wordBits → F128)
     (point : Fin view.logRecords → F128) : F128 :=

@@ -55,7 +55,7 @@ smaller start of the two advice segments. Both start inside the I/O region, at o
 `RAM_START_ADDRESS` minus the region's size. That size is a power of two below `2^31`.
 
 Why it matters: the RAM window then starts above the platform's low addresses.
-`crates/binary-jolt-verifier/src/statement.rs:547` (`check_public_memory_bounds`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_public_memory_bounds` -/
 theorem Transcript.MemoryLayout.canonical_lowestAddress_ge {m layout : MemoryLayout}
     (hc : m.canonical = .ok layout) : 2 ^ 30 ≤ layout.lowestAddress := by
   unfold MemoryLayout.canonical at hc
@@ -74,7 +74,7 @@ theorem Transcript.MemoryLayout.canonical_lowestAddress_ge {m layout : MemoryLay
 and carry the valid flag, bit 2 of its flags. Then `k` is below the table's extent.
 
 Why it matters: the extent bounds the code range, so a valid row's bytes are code bytes.
-`crates/binary-jolt-arith/src/bytecode/table.rs:154` (`Bytecode::extent`) -/
+`crates/binary-jolt-arith/src/bytecode/table.rs::Bytecode::extent` -/
 theorem BytecodeRows.lt_extent_of_valid (rows : BytecodeRows) (k : ℕ)
     (hk : k < rows.flags.size) (hv : (rows.flags.getD k 0).toBitVec.getLsbD 2 = true) :
     k < rows.extent := by
@@ -95,7 +95,7 @@ Then the RAM word `k` that holds `a` is a protected word.
 
 How to read the Lean: `hword` says word `k` holds `a`, at eight bytes per word from the lowest
 address. The code range is one of the merged protected ranges.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:185` (`RamProtection::draw`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` -/
 theorem protectedWordsOf_covers_code {n : ℕ} (m : Transcript.MemoryLayout) (pc extent : ℕ)
     (ws : List (ℕ × ℕ)) (hp : protectedWordsOf m pc extent (2 ^ n) = .ok ws)
     (k : Fin (2 ^ n)) (a : ℕ) (hlo : pc ≤ a) (hhi : a < pc + 4 * extent)

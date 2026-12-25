@@ -56,7 +56,7 @@ theorem wordAddress_inj (window : Window K) {i j : ℕ} (hi : i < K) (hj : j < K
 
 /-- **The RAM word index of the address of RAM word `k` is `k`.** The premise `k < K` keeps the
 word inside the window. So the honest record's bases name the ports' first RAM words.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:71`, `KeccakPortRecord::place` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs::KeccakPortRecord::place` -/
 theorem ramWordIndex_wordAddress (window : Window K) {k : ℕ} (hk : k < K) :
     ramWordIndex window (wordAddress window.lowestAddress k) = k := by
   have fits := window.fits
@@ -163,7 +163,7 @@ private theorem KeccakPortRecord.Matches.base_lt {window : Window K} {call : Kec
 
 /-- **The inactive record holds the checkpoint of the zero input.** Rust pads a Keccak table with
 this record.
-`crates/binary-jolt-arith/src/records.rs:95`, `KeccakRecord::DEAD` -/
+`crates/binary-jolt-arith/src/records.rs::KeccakRecord::DEAD` -/
 theorem keccakCheckpoint_zero : keccakCheckpoint (Vector.replicate 25 0) = deadCheckpoint := by
   have h : Keccak.State.toLanes (Vector.replicate 25 0) = Array.replicate 25 0 := by
     unfold Keccak.State.toLanes
@@ -174,7 +174,7 @@ theorem keccakCheckpoint_zero : keccakCheckpoint (Vector.replicate 25 0) = deadC
 
 /-- **The flags select a call exactly when they are the call's flags.** Read it as: the record
 belongs to the call's partition with the call's flavour if and only if `flags = keccakFlags call`.
-`crates/binary-jolt-arith/src/records.rs:103`, `KeccakRecord::flavour` -/
+`crates/binary-jolt-arith/src/records.rs::KeccakRecord::flavour` -/
 theorem KeccakPortRecord.flavour?_eq_some_iff {record : KeccakPortRecord} {call : Keccak.Call} :
     record.flavour? (keccakSponge call) = some call ↔ record.flags = keccakFlags call := by
   obtain ⟨s12, flags, cycle, bases, increment⟩ := record
@@ -189,7 +189,7 @@ theorem KeccakPortRecord.flavour?_eq_some_iff {record : KeccakPortRecord} {call 
 
 /-- **A call whose ports lie in RAM has a step.** The window starts on a word boundary and ends
 at or below `2^64`, so every port is addressable.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:300`, `InstructionTable::check_port` -/
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::InstructionTable::check_port` -/
 theorem keccak_step_isSome_of_portsInWindow {window : Window K} {call : Keccak.Call}
     {regs : Reg → Word} (h : PortsInWindow window regs call.ports) (mem : Mem) :
     (Keccak.step call regs mem).isSome :=
@@ -198,7 +198,7 @@ theorem keccak_step_isSome_of_portsInWindow {window : Window K} {call : Keccak.C
 /-- **The honest record matches its call.** The premise says every port of the call lies in RAM.
 The tracer checks this before it records the call, and the prover checks it again when it places
 the record.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:51`, `KeccakPortRecord::place` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs::KeccakPortRecord::place` -/
 theorem KeccakPortRecord.ofStep_matches {window : Window K} {call : Keccak.Call} (cycle : ℕ)
     {regs : Reg → Word} (mem : Mem) (h : PortsInWindow window regs call.ports) :
     (KeccakPortRecord.ofStep window call cycle regs mem).Matches window call cycle regs mem := by
@@ -232,7 +232,7 @@ variable {window : Window K} {call : Keccak.Call} {cycle : ℕ} {regs : Reg → 
 
 /-- **A matching record places every port of the call in RAM.** So the call has a step, by
 `keccak_step_isSome_of_portsInWindow`.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:75`, `KeccakPortRecord::place` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs::KeccakPortRecord::place` -/
 theorem portsInWindow (h : record.Matches window call cycle regs mem) :
     PortsInWindow window regs call.ports := by
   intro p hp
@@ -243,7 +243,7 @@ theorem portsInWindow (h : record.Matches window call cycle regs mem) :
 
 /-- **A matching record passes the verifier's RAM bound.** Every port of the record ends at or
 before the last of the `K` RAM words.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:236`, `PortFamily::plan_bounds` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_bounds` -/
 theorem inRam_record (h : record.Matches window call cycle regs mem) :
     (PortRecord.keccak (keccakSponge call) record).InRam K := by
   intro access hmem
@@ -260,7 +260,7 @@ theorem inRam_record (h : record.Matches window call cycle regs mem) :
 /-- **A port word of the call is the RAM word at the record's base.** Lane `lane` of port `port`
 is RAM word `bases[port] + lane`. The RAM views of the record therefore read the words the call
 reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:167`, `register_port_gathers` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers` -/
 theorem ram_portWord (h : record.Matches window call cycle regs mem) (port : Fin 3)
     (hport : port.val < call.ports.length) (lane : ℕ) :
     Ram.ofMem window mem (record.bases[port] + lane) =
@@ -270,7 +270,7 @@ theorem ram_portWord (h : record.Matches window call cycle regs mem) (port : Fin
 
 /-- **The new words of the written port are old word XOR increment.** `mem` and `mem'` are memory
 before and after the call. The premise `lane < words` keeps the lane inside the written port.
-`crates/binary-jolt-arith/src/records.rs:178`, `KeccakRecord::from_ports_with_output` -/
+`crates/binary-jolt-arith/src/records.rs::KeccakRecord::from_ports_with_output` -/
 theorem writtenLane (h : record.Matches window call cycle regs mem)
     (hstep : Keccak.step call regs mem = some mem') {lane : ℕ}
     (hlane : lane < (keccakWrittenPort call).words) :
@@ -286,7 +286,7 @@ theorem writtenLane (h : record.Matches window call cycle regs mem)
 /-- **The new words of the written port complete the checkpoint.** Lane `lane` of the written
 port after the call is lane `lane` of the last twelve rounds applied to the checkpoint. The GKR
 reduction proves this relation between the checkpoint and the output lanes.
-`crates/binary-jolt-arith/src/records.rs:203`, `KeccakRecord::complete` -/
+`crates/binary-jolt-arith/src/records.rs::KeccakRecord::complete` -/
 theorem writtenLane_complete (h : record.Matches window call cycle regs mem)
     (hstep : Keccak.step call regs mem = some mem') {lane : ℕ}
     (hlane : lane < (keccakWrittenPort call).words) :
@@ -300,7 +300,7 @@ theorem writtenLane_complete (h : record.Matches window call cycle regs mem)
 `k` before it, XOR the record's addressed increment at `k`. This is how the RAM history of the
 port identities adds a port write. `mem` and `mem'` are memory before and after the call. The
 premise `k < K` keeps `k` inside RAM.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:213`, `RamValEvaluationSymbolic::with_port_writes` -/
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::with_port_writes` -/
 theorem ram_step (h : record.Matches window call cycle regs mem)
     (hstep : Keccak.step call regs mem = some mem') {k : ℕ} (hk : k < K) :
     Ram.ofMem window mem' k =
@@ -332,7 +332,7 @@ theorem ram_step (h : record.Matches window call cycle regs mem)
     omega
 
 /-- **One call has only one matching record.** Two records that match the same call are equal.
-`crates/binary-jolt-arith/src/records.rs:110`, `KeccakRecord::from_cycle` -/
+`crates/binary-jolt-arith/src/records.rs::KeccakRecord::from_cycle` -/
 theorem unique {other : KeccakPortRecord} (h : record.Matches window call cycle regs mem)
     (h' : other.Matches window call cycle regs mem) : record = other := by
   obtain ⟨s12, flags, cyc, bases, inc⟩ := record
@@ -353,7 +353,7 @@ end KeccakPortRecord.Matches
 
 /-- **The honest records of a partition satisfy its placement relation.** The premise says every
 Keccak call of the trace has its ports in RAM. The tracer checks this before it records a call.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:119`, `KeccakPortShape::records` -/
+`keccak_port/record.rs::KeccakPortShape::records` -/
 theorem honestKeccakRecords_hold {T : ℕ} (ramBits : ℕ) (window : Window (2 ^ ramBits))
     (sponge : Bool) (callAt : Fin T → Option KeccakCallState)
     (h : ∀ j st, callAt j = some st → PortsInWindow window st.regs st.call.ports) :

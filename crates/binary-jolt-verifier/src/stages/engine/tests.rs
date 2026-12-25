@@ -265,3 +265,24 @@ fn structured_replay_failure_is_the_reduction_error() {
         })) if stage == "memory.image" && reason == "round 0: proof of work rejected"
     ));
 }
+
+// keep: (e) a standalone check rejects a bad schedule before it absorbs a claim
+#[test]
+fn standalone_rejects_bad_schedules_before_absorbing_claims() {
+    let ran = Cell::new(false);
+    let member = Member(&ran, &[2]);
+    let mut transcript = recorded_fixture(b"standalone");
+    let proof = CompressedSumcheckProof::default();
+    let verify = |degree, transcript: &mut _| {
+        let rounds = DegreeSchedule::binary_uniform(1, degree);
+        let batch = HostedOnly::new("test", &rounds, vec![(&member as _, F128::zero(), 0)]);
+        batch.verify(transcript, &proof, Vec::new())
+    };
+    assert!(matches!(
+        verify(1, &mut transcript),
+        Err(BinaryJoltVerifierError::Verifier(VerifierError::StageClaimSumcheckFailed { reason, .. }))
+            if reason == "the round schedule does not match the members"
+    ));
+    assert!(verify(2, &mut transcript).is_err());
+    assert_eq!(transcript.events(), []);
+}

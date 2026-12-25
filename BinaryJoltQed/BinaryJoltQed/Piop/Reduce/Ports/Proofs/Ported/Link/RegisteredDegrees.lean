@@ -14,17 +14,16 @@ bits. It also gives `OneHot`'s degree in closed form.
 
 The model's cycle paths are a field of `KeccakEarlyShape`, so they take no point. In Rust they
 are `pointer.factor.products()`
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:138`, in `members`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::members`).
 That method reads the factor's plan only
-(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:476`, `PointerFactor::products`;
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:387`,
-`PointerFactorPlan::products`). The plan is built from the cycle layout alone
-(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95`, `PointerFactorPlan::new`).
+(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactor::products`;
+`shifted.rs::PointerFactorPlan::products`). The plan is built from the cycle layout alone
+(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new`).
 Binding it at $r_3$ copies it unchanged
-(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:321`, in `bind_with_tables`).
+(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::bind_with_tables`).
 The point only sets the reads' weights. `OneHot`'s columns come from the layout's certified
 chunks and the block count. Rust's call degree counts factors and ignores coefficients
-(`crates/binary-jolt-verifier/src/stages/link/record.rs:444`, `RecordCheck::degrees`).
+(`crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::degrees`).
 
 ## Main statements
 
@@ -49,7 +48,7 @@ coefficients differ.
 
 So the template Rust builds with zero draws and a zero lane has the factors of the real members.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:116` (`link_template`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::link_template` -/
 theorem memberBuilds_factors (shape : KeccakEarlyShape) (draws draws' : KeccakEarlyDraws shape)
     {rows cols rows' cols' : ℕ} (link : KeccakEarlyLink O shape.wire rows cols)
     (link' : KeccakEarlyLink O shape.wire rows' cols') (columns : List (EarlyColumn shape.wire)) :
@@ -78,8 +77,8 @@ the same shape and the same record bits register the same round degrees.
 Rust registers the degrees of the members built with zero draws, a zero lane and a zero cycle
 point. This theorem says those are the degrees of the members built with the real draws.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:192` (`link_degrees`),
-`crates/binary-jolt-verifier/src/hosting.rs:300` (`place_keccak_members`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_checks`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Group::records` -/
 theorem registeredDegrees_keccakEarlyPartition (shape : KeccakEarlyShape)
     (draws draws' : KeccakEarlyDraws shape) {rows cols rows' cols' : ℕ}
     (link : KeccakEarlyLink O shape.wire rows cols)
@@ -135,7 +134,7 @@ pieces. A certified chunk gives $\beta_i \cdot \mathrm{eq} \cdot A_i \cdot \bar 
 padding piece gives $\mathrm{eq} \cdot G_b \cdot Fl_f$. With neither, only the constant
 $c \cdot \mathrm{eq}$ is left.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:407` (`mirror_terms`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirror_terms` -/
 theorem earlyDegree_oneHotTerms (shape : KeccakEarlyShape)
     (mirror : Fin shape.cycleChunks → F128) (constant : F128) :
     earlyDegree (shape.oneHotTerms mirror constant) =
@@ -150,7 +149,7 @@ theorem earlyDegree_oneHotTerms (shape : KeccakEarlyShape)
 /-- **The degree Rust registers for `OneHot`** is three, or one when nothing is certified and
 there are no padding pieces, on every record round.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:192` (`link_degrees`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_checks` -/
 theorem recordCallDegree_oneHot (shape : KeccakEarlyShape)
     (mirror : Fin shape.cycleChunks → F128) (constant : F128)
     (columns : List (EarlyColumn shape.wire)) :

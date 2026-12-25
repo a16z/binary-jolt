@@ -55,22 +55,19 @@ open Schedule (Stage)
 structure LedgerPartsParams where
   /-- The per-round degrees of each family's link-address member. They depend on the lowest RAM
   address of the program key, which the shape does not carry.
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:189-240`
-  (`plan_link_addr`) -/
+  `stages/reduce/ports/batch/links.rs::PortFamily::plan_link_addr` -/
   linkAddress : Shape → Bool ⊕ Call → List ℕ
   /-- The tensor claims and deferred claim values of the Keccak port families. They depend on
   how the port plan groups the endpoints, which no Lean layer computes.
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:238-243`,
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205-221`
-  (`PortClaims::join`) -/
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:222-231`,
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join` -/
   keccakPortClaims : Shape → ℕ
   /-- The number of native Xbigint endpoints. It depends on the levels of the joint BitZ plan.
-  `crates/binary-jolt-verifier/src/bitz/leaves.rs:499-514` (`planned_classes`) -/
+  `crates/binary-jolt-verifier/src/bitz/leaves.rs::planned_classes` -/
   endpoints : Shape → ℕ
   /-- The claims of the Xbigint family group: the advice claims, each class's record claims and
   the port claims. They depend on the BitZ advice endpoints and the port plan's grouping.
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205-221`
-  (`PortClaims::join`) -/
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join` -/
   familyClaims : Shape → ℕ
 
 section Dimensions
@@ -83,15 +80,14 @@ def hostRamWidths : List ℕ :=
   (s.placement.native.widths s.logKBytecode s.logKRam.toNat).ram
 
 /-- The digit widths of the Xbigint call pointer, at 64 advice bits and the record budget 128.
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:53-58` (`BigintPointer::geometry`) -/
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::geometry` -/
 def bigintCallWidths : List ℕ :=
   (Spec.Full.Epoch1.p7Pointer 64 s.logT 128).getD []
 
 /-- **The five port parameter groups of a family** with `ports` ports and record exponent
 `bits`: no straddle coefficient, the protection and residual weights, the record point, one bound
 weight per port and the mirror weights of every port's RAM address.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:105-122`
-(`family_parameter_groups`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::family_parameter_groups` -/
 def portParameterGroups (ports bits : ℕ) : List GroupKind :=
   [.linear 0, .linear 2, .point bits, .linear ports,
     .linear (ports * Ledger.mirrorDraws (hostRamWidths s))]
@@ -100,7 +96,7 @@ def portParameterGroups (ports bits : ℕ) : List GroupKind :=
 over the cycle pointer and the RAM address. A lane round's degree is one more than the largest,
 over the active words of a port, of the mask factor (a port narrower than the lanes) and the lane
 factor (a lane bit inside the port's width).
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:131-156` (`plan_access`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_access` -/
 def keccakAccessDegrees (sponge : Bool) : List ℕ :=
   let L := keccakLaneBits sponge keccakKeyCalls
   let lane (ℓ : ℕ) : ℕ := 1 + Finset.univ.sup fun x : Fin 2 × Fin (keccakPortCount sponge) =>
@@ -116,9 +112,9 @@ digit of $n - 1$) adds one term per generator: the equality column, the flavour'
 generate read of $g$ and the propagate read of each later digit. The term has $2 + k - g$
 factors over $k$ digits. Without lane slots Rust bounds every record round by the largest factor
 count, and by 1 without a term. The first generator gives the most factors.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:236-272` (`plan_bounds`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:207-219` (`carry_factors`),
-`crates/binary-jolt-verifier/src/stages/link/record.rs:488-499` (`scoped_degrees`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_bounds`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::carry_factors`,
+`crates/binary-jolt-verifier/src/stages/link/record.rs::RecordCheck::scoped_degrees` -/
 def boundsDegree (widths words : List ℕ) : ℕ :=
   words.foldr (fun n degree => match boundGenerators widths n with
     | [] => degree
@@ -127,7 +123,7 @@ def boundsDegree (widths words : List ℕ) : ℕ :=
 /-- **A Keccak partition's bounds member**: one round per record bit, each of `boundsDegree` over
 the RAM address digits and the words of every port of both flavours. A flavour that is not called
 has no words and adds no term.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713-755` (`Builder::finish`, no
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` (no
 lane slots) -/
 def keccakBoundsDegrees (sponge : Bool) : List ℕ :=
   List.replicate (s.keccakLocalLog sponge) (boundsDegree (hostRamWidths s)
@@ -136,7 +132,7 @@ def keccakBoundsDegrees (sponge : Bool) : List ℕ :=
 
 /-- **An Xbigint class's bounds member**: one round per record bit, each of `boundsDegree` over
 the RAM address digits and the class's four-word ports.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:713-755` (`Builder::finish`, no
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::Builder::finish` (no
 lane slots) -/
 def bigintBoundsDegrees (call : Call) : List ℕ :=
   let flavour := Piop.Ports.bigintFlavour call
@@ -149,8 +145,8 @@ end Dimensions
 /-- **Each Keccak partition's early members**: five members of `m_K` rounds each, the link
 weights, link count, link table, one-hot and group flag relations, of degrees `2 + d_K`, `1 + d_K`,
 2, 3 and 3. Here `m_K` is the local exponent and `d_K` the cycle pointer's chunk count.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:192-204` (`link_degrees`),
-`crates/binary-jolt-verifier/src/hosting.rs:300-313` (`place_keccak_members`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_checks`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Group::records` -/
 def keccakEarlyDegrees (s : Shape) (sponge : Bool) : List (List ℕ) :=
   let d := (keccakCycleWidths s.logT).length
   [2 + d, 1 + d, 2, 3, 3].map (List.replicate (s.keccakLocalLog sponge))
@@ -158,11 +154,11 @@ def keccakEarlyDegrees (s : Shape) (sponge : Bool) : List (List ℕ) :=
 /-- **A Keccak partition's RAM port family.** Its link draws one coefficient per port plus three.
 Its members are access, write (two per lane bit, then the access record rounds), bounds, one-hot
 (degree 3) and link address.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:161-172` (`push_groups`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:98-105` (`member_relations`),
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::PortLinks::push_groups`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::member_relations`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183-214` (the write member),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:77-91` (the written port),
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:218-222` (`reads_virtually`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortFamily::reads_virtually` -/
 def keccakPortFamily (p : LedgerPartsParams) (s : Shape) (sponge : Bool) : PortFamily where
   linkCoefficients := keccakPortCount sponge + 3
   recordBits := s.keccakLocalLog sponge
@@ -181,8 +177,8 @@ def keccakPortFamily (p : LedgerPartsParams) (s : Shape) (sponge : Bool) : PortF
 per register plus one. It has four words per port, so two lane bits. Its members are access and
 write (each two lane rounds, then the record rounds over the call pointer and the RAM address),
 bounds, one-hot, link address, then the link weights over the call pointer.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:173-183` (`push_groups`),
-`crates/binary-jolt-verifier/src/statement/bigint/ports.rs:174` (`place_bigint_ports`),
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs::PortLinks::push_groups`,
+`crates/binary-jolt-verifier/src/statement/bigint/ports.rs::FamilyDescriptor::place_bigint_ports`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:137-157` (the link weights) -/
 def bigintPortFamily (p : LedgerPartsParams) (s : Shape) (call : Call) : PortFamily :=
   let ports := bigintPortCount (Piop.Ports.bigintFlavour call)
@@ -202,7 +198,7 @@ def bigintPortFamily (p : LedgerPartsParams) (s : Shape) (call : Call) : PortFam
 * The Keccak early members and port families: `keccakEarlyDegrees`, `keccakPortFamily`.
 * Each Xbigint class's record member: `m_c` rounds of degree `max (d_B + 1) 3`, over the call
   pointer's `d_B` chunks.
-  `crates/binary-jolt-verifier/src/hosting.rs:339-353` (`place_bigint_records`)
+  `crates/binary-jolt-verifier/src/hosting.rs::Hosting::place_bigint_records`
 * The Keccak port claims, the Xbigint endpoints and the Xbigint family claims: the parameters. -/
 def rustLedgerParts (p : LedgerPartsParams) (s : Shape) : LedgerInputParts where
   keccakEarlyMembers := keccakEarlyDegrees s
@@ -219,7 +215,7 @@ def rustLedgerParts (p : LedgerPartsParams) (s : Shape) : LedgerInputParts where
 /-- **The host layout lists the ledger's rows at Rust's parts**, at a shape that passes header
 admission and whose joint plan's levels are admitted. Header admission gives the valid record
 entries and the M placement (`mPlacedWithM_of_headerAdmitted`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem hostedLayout_rustLedgerParts_ledger_eq (p : LedgerPartsParams) (red : ReductionInputs)
     (wires : ∀ s, StageWires s) {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} (s : Shape)
     (admitted : s.HeaderAdmitted mirrors) (shaped : s.PlanShaped) :

@@ -73,8 +73,7 @@ namespace BinaryJoltInputs
 variable (inp : BinaryJoltInputs)
 
 /-- **The ledger rows the add-ons reserve at each exchange position**, in Rust's order
-(`ExchangePosition.addons`). `crates/binary-jolt-verifier/src/grinding.rs:379`
-(`PhaseTable::from_statement_schedule`) -/
+(`ExchangePosition.addons`). `grinding.rs::PhaseTable::from_statement_schedule` -/
 def addonRows (s : Shape) (p : ExchangePosition) : List Ledger.Full.Event :=
   p.addons.flatMap fun a => (inp.addons.contents a).events s p
 
@@ -82,10 +81,10 @@ def addonRows (s : Shape) (p : ExchangePosition) : List Ledger.Full.Event :=
 scripts' fields, the image and advice stages and the ledger rows of the add-ons are inputs. The
 batches are route-free once the scripts' fields are (`HostedInputs.batches_routeFree`); each
 law becomes provable once the input is Rust's stage function.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure HostLaws : Prop where
   /-- The add-ons' rows sit inside the shape's ledger.
-  `crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+  `crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
   rows_infix : ∀ s p, inp.addonRows s p <:+: (inp.hostedParts.ledger s).schedule
   /-- The host scripts' readers read only the statement, and their input scripts ignore the
   route (`HostScripts.RouteFree`). -/
@@ -113,7 +112,7 @@ theorem addonStages_routeFree (h : ∀ s st, (inp.imageAdvice s st).RouteFree) (
 
 /-- **The host of the hosted half**: `Spine.fullHost` at the hosted half, the inputs' host parts
 and readers, and the add-ons' rows.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def fullHost (laws : inp.HostLaws) : Host :=
   Spine.fullHost inp.hostedParts inp.hosted.host inp.addonRows laws.rows_infix inp.hosted.decode
     inp.hosted.expose laws.batches_routeFree (addonStages_routeFree laws.imageAdvice_routeFree)
@@ -162,7 +161,7 @@ Unproved: the core identities are an input (`Spine.HostParts.CoreIdentities`).
 * `sound`: the verifier after the commitments certifies the core identities.
 * `checks`: the core identities make the steps of M and Zicclsm valid (`CoreChecksAddon`).
 
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:81` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 structure CoreFacts (laws : inp.HostLaws) : Prop where
   /-- The verifier after the commitments certifies the core identities. -/
   sound : ∀ s, s.PlanLayoutAdmitted inp.mirrors slotSpanLogBits → ¬ PlainShape s →
@@ -244,7 +243,7 @@ Xkeccak, Xgf128 and the carry-less product (`AddonSoundFacts.certify`). Those id
 the core's check of M and Zicclsm, make the decoded witness a witness of the relation
 (`extracts_of_core_addons`), and `fullHost_rbrKnowledgeSound` gives knowledge soundness.
 `primeCount` is the published bound on the number of primes in each sampling interval.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem hostedSound_of_facts (primeCount : PublishedPrimeCountBound) (laws : inp.HostLaws)
     (addons : inp.AddonSoundFacts laws) (core : inp.CoreFacts laws) : inp.HostedSound :=
   fun s admitted _ plain =>

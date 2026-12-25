@@ -45,7 +45,7 @@ outcome reads `t`, which `reached` contradicts.
 
 The reading is `scheduledReading` at the cuts `scheduledCut`. The run is the honest prover's run
 of `fullRemaining` on the honest commitment.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem scheduledRunView_iff_of_reached (s : Shape) (x : FullInput s)
     (w : Spec.Full.Epoch1.Witness s) (p : HostPosition) (t : H.Transcript s)
     (reached : ∃ obs ∈ support (Choreo.jointRun
@@ -80,7 +80,7 @@ Two outcomes may agree before the step and draw different challenges at it.
 
 Read the run as the joint run of the host's verifier at its honest route, on its honest
 commitment. The reading is `scheduledRunReading`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Host.scheduledWithRunView_honestView_iff (s : Shape) (x : FullInput s)
     (w : Spec.Full.Epoch1.Witness s) (p : HostPosition)
     (obs) (mem : obs ∈ support (Choreo.jointRun (fun (_ : Unit) =>

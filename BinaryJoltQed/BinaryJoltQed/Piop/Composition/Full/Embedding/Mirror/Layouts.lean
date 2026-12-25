@@ -33,7 +33,7 @@ balanced chunks, and the indicator columns of all chunks fit one sheet of 256 co
 81 fixed columns. Rust's `chunk_count_candidates` lists these layouts, and the retained search
 tries them. Read `OneSheet logKBytecode logKRam native`.
 
-`crates/binary-jolt-arith/src/layout.rs:106-126` (`chunk_count_candidates`) -/
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates` -/
 def OneSheet (logKBytecode logKRam : ℕ) (native : NativeLayout) : Prop :=
   1 ≤ native.bytecodeChunks ∧ native.bytecodeChunks ≤ min 12 logKBytecode ∧
     logKBytecode ≤ 5 * native.bytecodeChunks ∧
@@ -70,7 +70,7 @@ theorem chunksFit_eq_true {bits count : ℕ} (positive : 0 < count) :
 
 Read `mem_chunkCandidates`.
 
-`crates/binary-jolt-arith/src/layout.rs:106-126` (`chunk_count_candidates`) -/
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates` -/
 theorem mem_chunkCandidates {logKBytecode logKRam : ℕ} {choice : (ℕ × ℕ × ℕ × ℕ) × ℕ × ℕ} :
     choice ∈ chunkCandidates logKBytecode logKRam ↔
       ∃ native : NativeLayout, OneSheet logKBytecode logKRam native ∧
@@ -186,8 +186,7 @@ theorem searched_iff (bits count : ℕ) :
 /-- **The mirror's searched layouts of one sheet are the one-sheet layouts.** The retained search
 takes each count from `searchedCounts`, checks `chunkCountAdmitted` and keeps one sheet.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:733-746`
-(`RetainedChoices::choose`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose` -/
 theorem oneSheet_iff_searched (logKBytecode logKRam : ℕ) (native : NativeLayout) :
     (native.bytecodeChunks ∈ _root_.BinaryJoltQed.Full.searchedCounts logKBytecode ∧
       native.ramChunks ∈ _root_.BinaryJoltQed.Full.searchedCounts logKRam ∧
@@ -309,8 +308,7 @@ and no placed one-sheet layout has a smaller key of committed sheets and native 
 
 Read `selectedPlacement_least zero one placed`. `zero` says that the header reserves no M record.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52-86`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem selectedPlacement_least {cfg : Configuration} {logT logKBytecode : ℕ}
     {header : Spec.Epoch1.Header cfg logT} (zero : ∑ i, header.integerCapacity i = 0)
     {native : NativeLayout} {sheets : ℕ} {rects : List Spec.Rect}

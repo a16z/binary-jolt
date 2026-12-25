@@ -48,7 +48,7 @@ open Verifier.Whir (Schedule publicSchedule)
 have twelve rows, for `rMax` from 1 to 12. Admission keeps `rMax` in that range, so the bound
 never binds on an admitted plan (`JointPlan.mFormRecovers_of_levelsAdmitted`).
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:37` (`PrimeSource`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource` -/
 def primeRank (rMax : ℕ) : Fin 12 :=
   ⟨min (rMax - 1) 11, by omega⟩
 
@@ -57,14 +57,14 @@ is `eighths / 8` of the high end, and `eighths` runs from 2 to 6. Column `k` hol
 eighths (`Integer.intervalEighths`). Admission keeps `eighths` in range, so the bound never
 binds on an admitted plan.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:41` (`PrimeSource::Sampled`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::Sampled` -/
 def intervalChoice (eighths : ℕ) : Fin 5 :=
   ⟨min (eighths - 2) 4, by omega⟩
 
 /-- **The prime source of a joint plan in the M version's form**: fixed stays fixed, and a
 sampled interval becomes its column of the prime table.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:37` (`PrimeSource`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource` -/
 def _root_.BinaryJoltQed.Full.PrimeSource.toBitzPrime :
     _root_.BinaryJoltQed.Full.PrimeSource → Spec.BitzPrime
   | .fixed .. => .fixed
@@ -83,9 +83,9 @@ Read `plan.toBitzPlan`. Rust has one plan type, so there is no Rust map. The fie
 `IntegerLayout::from_bigint_plan`, whose slot exponent is the bit width of the total capacity
 minus one, the planner's `log_records`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:123` (`BitzPlan`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:391` (`plan_present_with`, `log_records`),
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::BitzPlan`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` (`log_records`),
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan` -/
 def _root_.BinaryJoltQed.Full.JointPlan.toBitzPlan (plan : _root_.BinaryJoltQed.Full.JointPlan) :
     Spec.BitzPlan where
   layout := (plan.sharedWidth.map Spec.BitzLayout.shared).getD .primary
@@ -105,8 +105,8 @@ def auxiliarySheetColumnLog : ℕ := 8
 that rate. Rates 1 to 4 are sets 1 to 4. Rates 5 to 8 are the auxiliary sets 7 to 10. No set has
 shrink one at another rate, and Rust rejects it, so the result is `none` there.
 
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:156` (`parameter_set`),
-`crates/binary-jolt-verifier/src/whir/params.rs:118` (`PARAMETER_SETS`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::parameter_set`,
+`crates/binary-jolt-verifier/src/whir/params.rs::PARAMETER_SETS` -/
 def auxiliaryParameterSet (rate : ℕ) : Option UInt8 :=
   if 1 ≤ rate ∧ rate ≤ 4 then some (UInt8.ofNat rate)
   else if 5 ≤ rate ∧ rate ≤ 8 then some (UInt8.ofNat (rate + 2))
@@ -121,8 +121,8 @@ Read `plan.auxiliarySchedule`. It is `none` for one level. It is also `none` whe
 set for the rate or no record for the set and row exponent, which Rust rejects. On an admitted
 joint plan of several levels it is present (`Full.JointPlan.auxiliarySchedule_isSome`).
 
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:99` (`AuxSource::new`, the geometry),
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:143` (`AuxSource::schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::AuxSource::new` (the geometry),
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::AuxSource::schedule` -/
 def _root_.BinaryJoltQed.Spec.BitzPlan.auxiliarySchedule (plan : Spec.BitzPlan) :
     Option Schedule := do
   let width ← Piop.Ledger.auxiliaryVariables plan
@@ -136,9 +136,9 @@ def _root_.BinaryJoltQed.Spec.BitzPlan.auxiliarySchedule (plan : Spec.BitzPlan) 
 * The sampler run is zero. Rust reads it from the transcript, so the shape does not fix it.
 * The commit samples and the opening draws come from the auxiliary schedule, none without one.
 
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`),
-`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:123` (`sample`),
-`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:143` (`AuxSource::schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan`,
+`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`,
+`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::AuxSource::schedule` -/
 def _root_.BinaryJoltQed.Full.JointPlan.toFrontShape (plan : _root_.BinaryJoltQed.Full.JointPlan)
     (capacities : Fin Verifier.mClassCount → ℕ) : FrontShape where
   plan := plan.toBitzPlan
@@ -157,8 +157,8 @@ declared M capacities, or `emptyFront` without a joint plan.
 
 Read `s.arithmeticInput`. Pass it as the `arithmetic` field of `LedgerInputs`.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:137` (`FamilyDescriptor::with_bigint_counts`),
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::with_bigint_counts`,
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan` -/
 def Shape.arithmeticInput (s : Shape) : FrontShape :=
   (s.plan.map (·.toFrontShape s.core.integerCapacity)).getD (emptyFront s.core.integerCapacity)
 

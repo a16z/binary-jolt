@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.MFormSchedule
 # The sparse prologue under Xbigint
 
 With Xbigint on, the outer stage starts with the sparse prologue of the Xbigint version of the
-BitZ front (`crates/binary-jolt-verifier/src/verifier/outer.rs:70`, `verify_batch`). The
+BitZ front (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`). The
 prologue has no Xbigint member and draws nothing for an Xbigint class:
 
 * it walks the M blocks of the integer layout only, and draws a comparison, the decoder
@@ -67,9 +67,8 @@ open Spec.Full.Epoch1 (Shape LedgerInputParts)
 /-- **Under Xbigint the ledger's BitZ front is the front of the joint plan**, at the declared
 M capacities. Without the joint plan the shape has no Xbigint front and the outer stage runs no
 prologue.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126` (`read_body`, the Xbigint
-front), `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426`
-(`IntegerLayout::from_bigint_plan`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the Xbigint
+front), `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan` -/
 theorem ledgerShape_front_xbigint (s : Shape) (parts : LedgerInputParts)
     (on : s.configuration.xbigint = true) {jp : _root_.BinaryJoltQed.Full.JointPlan}
     (hplan : s.plan = some jp) :
@@ -102,7 +101,7 @@ theorem usesPlan_of_arithmeticPlan {caps live : Fin Verifier.mClassCount → ℕ
 admission and every live M count is at most its declared capacity, binding the live counts to the
 joint plan's M form succeeds. Rust builds the integer layout from the joint plan and binds the
 live counts of the M and Xbigint classes to it.
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`),
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan`,
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::bind_bigint_counts` -/
 theorem arithmeticPlan_jointPlan_isSome {jp : _root_.BinaryJoltQed.Full.JointPlan} {xbigint : Bool}
     (admitted : jp.levelsAdmitted xbigint = true) {caps live : Fin Verifier.mClassCount → ℕ}
@@ -140,7 +139,7 @@ the decoder inventory reads (`LeafProof.parts_of_placed`).
 Rust plans the two decoder sources of every reserved remainder class
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparseGeometry::new`), and the prologue
 draws one coefficient per decoder input of a class
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs:811`, `SparsePrologue::draw_in`). -/
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::draw_in`). -/
 def DecodersPlanned (sp : SparsePlan) : Prop :=
   ∀ b ∈ sp.layout.classBlocks, SparseShape.hasDecoder b.opcode = true →
     sp.shape.piecesOf b.opcode ≠ []
@@ -200,7 +199,7 @@ plan that uses the front's plan at the front's capacities and some live counts, 
 remainder classes have their decoder pieces. Unlike `Full.drawCount_eq_zero_iff`, sparse
 admission is not assumed, since it fails for the sparse plan recovered from the joint plan.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify`,
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:158` (`AuxDraw::new`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new` -/
 theorem drawCount_eq_zero_iff_of_uses (sp : SparsePlan) (f : FrontShape)
     {live : Fin Verifier.mClassCount → ℕ} (uses : sp.UsesPlan f.plan f.capacities live)
     (decoders : DecodersPlanned sp) :
@@ -239,8 +238,8 @@ Xbigint (`not_admitted_of_unreserved`), and the pricing needs only
 every recovered plan, and `ledgerShape_outerEvents_exactlyPricedBy_jointPlan` is this statement
 without it. `lengths` says that the members' windows have the lengths of the ledger's outer
 members.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:63` (`verify_batch`),
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:713` (`SparsePrologue::verify_in`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
+`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify_in` -/
 theorem ledgerShape_outerEvents_exactlyPricedBy_xbigint (s : Shape) (parts : LedgerInputParts)
     (on : s.configuration.xbigint = true) {jp : _root_.BinaryJoltQed.Full.JointPlan}
     (hplan : s.plan = some jp) (sp : SparsePlan) {live : Fin Verifier.mClassCount → ℕ}

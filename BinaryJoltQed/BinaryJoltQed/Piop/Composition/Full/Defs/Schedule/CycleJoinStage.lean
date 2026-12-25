@@ -50,8 +50,9 @@ of type `I`, reads the committed oracles `B` and passes values of type `σ` betw
 * `merge v z` is the value passed on after the router steps output `z`.
 * `exit` is the port exit: the claims sent after the gather residual, checked later.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:83` (the port exit's `trace` call) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, `:106`
+(the port exit's `trace` call) -/
 structure CycleJoinStage (I : Type) (B : OracleBundle) (σ : Type) : Type 1 where
   /-- The binary view of the committed oracles. -/
   view : BinaryView B
@@ -95,7 +96,7 @@ namespace CycleJoinStage
 /-- **The router steps as a step of the schedule.** At the instance `i` and the earlier value
 `v` the step runs `BinaryHost.join` at the outer output and gather draw read from `v`. It
 merges the output with `merge`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 def toStep (d : CycleJoinStage I B σ) : Step I B σ :=
   Step.ofScript (d.stage.joinSpec d.preSpec d.afterSpec)
     (fun i v => d.host.join (d.outerOf i v) (d.sigmaOf i v) (d.lambdasOf i v)) d.merge

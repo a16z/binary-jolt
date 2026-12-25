@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Defs.SplitSources
 
 A layout with both M-extension and Xbigint records has one configured table and one logical
 vector, and its source classes come in two groups: the M classes first, then the Xbigint classes
-of each block (`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-87`,
+of each block (`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-86`,
 `original_sizes`). Each group reads its own region of the logical vector. This file states a
 group of classes over a shared base, its identity on its region, the join of two groups, and the
 split sources of a group whose remaining logical bits are public padding.

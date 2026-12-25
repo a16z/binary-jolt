@@ -43,7 +43,7 @@ $v$ of digit `digit`, and zero on every other auxiliary column.
 
 How to read it: the sum over the digit's values picks the one value whose column is `c`, if
 any. Distinct values of distinct digits have distinct columns, so at most one term is nonzero.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit` -/
 def digitWeight (digit : Fin pointer.layout.digitCount) (coefficient : ℕ → F128) : ℕ → F128 :=
   fun c => ∑ entry : Fin (2 ^ pointer.layout.width digit),
     if pointer.column digit entry = c then coefficient entry.val else 0
@@ -53,8 +53,8 @@ of value $v$ of digit $u$, at the cycle point $r$, and constant zero.
 
 How to read it: this is `DigitPointer.directRead` with its weights placed on the auxiliary
 columns. The stored pointer has no zero digit to eliminate, so the constant is zero.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:142` (`reads`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:66` (`AuxRead::digit`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit` -/
 def directPointerRead (point : Fin logT → F128) (digit : Fin pointer.layout.digitCount) :
     PointerRead where
   weight := pointer.digitWeight digit (Integer.cubeWeight (pointer.layout.chunkPoint point digit))
@@ -66,8 +66,7 @@ zero.
 
 How to read it: this is `DigitPointer.mirroredRead` with its weights placed on the auxiliary
 columns.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:519`
-(`MirrorCertificate::new_with_tables`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::new_with_tables` -/
 def mirroredPointerRead (point : Fin logT → F128) (digit : Fin pointer.layout.digitCount) :
     PointerRead where
   weight := pointer.digitWeight digit fun value =>
@@ -81,9 +80,8 @@ each digit $u$, and constant $\sum_u \beta''_u$.
 How to read it: `padding u` is $\beta''_u$. The read is $\sum_u \beta''_u (1 + s_{u,0})$, as
 `DigitPointer.paddingRead` writes it. Rust starts from the zero read and, for each digit, adds
 $\beta''_u$ to the constant and to the weight of the digit's first column.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:511`
-(`MirrorCertificate::new_with_tables`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:151` (`AuxRead::add_padding`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::new_with_tables`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::add_padding` -/
 def paddingPointerRead (padding : Fin pointer.layout.digitCount → F128) : PointerRead where
   weight c := ∑ digit, pointer.digitWeight digit (fun value => if value = 0 then padding digit
     else 0) c
@@ -100,7 +98,7 @@ $2u + 1$, and zero past the end.
 
 How to read it: this is `DigitLayout.paddingOf` of the mirror draws, indexed by a plain number.
 So it applies to any layout with the same digit count.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::split` -/
 def paddingCoefficient (draws : Fin R.drawCount → F128) (digit : ℕ) : F128 :=
   DigitLayout.drawAt (mirrorDraws draws) (2 * digit + 1)
 
@@ -124,8 +122,8 @@ Nothing here ties them to the committed word group or to the Xgf128 family.
 
 How to read it: `cyclePoint` is $r_3$, `writePoint` is $r_5$ and `point` is the member's final
 point $\rho$. `values` are the reported reads.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:149` (`reads`),
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:90` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads`,
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 def ReadClaimsHold (pointer : CommittedPointer O R.logT) (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (draws : Fin R.drawCount → F128) (point : Fin R.logRecords → F128)

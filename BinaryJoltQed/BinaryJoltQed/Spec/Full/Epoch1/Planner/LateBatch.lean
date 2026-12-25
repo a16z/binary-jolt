@@ -39,25 +39,25 @@ theorem classDescriptor_decoder_iff (c : Fin 23) :
 /-- **The bit rounds of a comparison.** Every comparison key is zero-extended to 64 bits, so it
 has six bit rounds.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:12` (`COMPARISON_BIT_ROUNDS`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::COMPARISON_BIT_ROUNDS` -/
 def comparisonBitRounds : ℕ := 6
 
 /-- **The bit rounds of a decoder.** A decoder reads the `w` source bits of its packed word, so
 it has `log₂ w` bit rounds.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:68` (`Placement::of`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::Placement::of` -/
 def decoderBitRounds (flags : ClassDescriptor) : ℕ := Nat.log2 flags.wordBits
 
 /-- **The union of two sparse dimensions.** It takes the larger value of each field.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:40` (`SparseDims::union`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::SparseDims::union` -/
 def SparseDims.union (a b : SparseDims) : SparseDims :=
   ⟨max a.logRecords b.logRecords, max a.bitRounds b.bitRounds⟩
 
 /-- **The union of a list of sparse dimensions.** It is `none` for the empty list. Otherwise it
 folds `SparseDims.union` from the first entry, as Rust's `reduce` does.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:37` (`SparseDims::of`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::SparseDims::of` -/
 def SparseDims.unionAll : List SparseDims → Option SparseDims
   | [] => none
   | d :: ds => some (ds.foldl SparseDims.union d)
@@ -68,7 +68,7 @@ writes `(cap - 1).bit_width()`. The bit rounds come from the class's catalogue v
 Read `classSparseDims entries bitRounds c`. `bitRounds` gives the bit rounds of a class from its
 catalogue values.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:33` (`SparseDims::of`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::SparseDims::of` -/
 def classSparseDims (entries : Full.Epoch1.RecordEntries) (bitRounds : ClassDescriptor → ℕ)
     (c : Fin 23) : SparseDims :=
   { logRecords := _root_.BinaryJoltQed.Full.clog2 (entries.capacityOf (classRecordType c))
@@ -80,7 +80,7 @@ that `select` picks, or `none` when it picks none.
 Read `sparseDimsOf entries select bitRounds`. `select` picks the classes of one kind by their
 catalogue values. `bitRounds` gives their bit rounds.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:24` (`SparseDims::of`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::SparseDims::of` -/
 def sparseDimsOf (entries : Full.Epoch1.RecordEntries) (select : ClassDescriptor → Bool)
     (bitRounds : ClassDescriptor → ℕ) : Option SparseDims :=
   SparseDims.unionAll <|
@@ -90,7 +90,7 @@ def sparseDimsOf (entries : Full.Epoch1.RecordEntries) (select : ClassDescriptor
 /-- **The late batch of a capacity header.** The comparisons have six bit rounds. The decoder has
 `log₂ w` bit rounds. `latePlacementOf` then places the two kinds.
 
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:65` (`Placement::of`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::Placement::of` -/
 def lateOfEntries (entries : Full.Epoch1.RecordEntries) : Option LatePlacement :=
   latePlacementOf (sparseDimsOf entries ClassDescriptor.comparison fun _ => comparisonBitRounds)
     (sparseDimsOf entries ClassDescriptor.decoder decoderBitRounds)
@@ -99,8 +99,8 @@ def lateOfEntries (entries : Full.Epoch1.RecordEntries) : Option LatePlacement :
 callers, `plan_present_with` and `plan_shared`, pass the present classes of the header. So the
 late batch does not depend on the Xbigint flag. This is a value for `FrontendFacts.late`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:404` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:501` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def requestLate (_xbigint : Bool) (req : ScheduleRequest) : Option LatePlacement :=
   lateOfEntries req.entries
 

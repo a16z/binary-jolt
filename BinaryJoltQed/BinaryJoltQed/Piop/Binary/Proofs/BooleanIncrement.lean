@@ -39,7 +39,7 @@ variable {O : OracleBundle} (view : BinaryView O) (digits : DigitPointer O view.
 and each cycle $j$, the high increment is the committed high words read through the pointer.
 
 How to read it: `Protocol.bits i` is the Boolean point of index `i`, low bit first.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:154` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def HighCertifiedOnCube (data : O.Data) (high : Fin 64 → Fin (2 ^ view.logT) → F128) : Prop :=
   ∀ (i : Fin 64) (j : Fin (2 ^ view.logT)),
     view.HighCertified digits data high (Protocol.bits (n := wordBits) i) (Protocol.bits j)
@@ -52,7 +52,7 @@ reads it.
 
 Why each premise is there: `hCube` is the record stage's claim on the cube. `hEncodes` and
 `hWords` are as in `highBoolean_of_certified`.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:220` (`RecordReduction::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new` -/
 theorem highBoolean_of_certifiedOnCube {data : O.Data}
     {high : Fin 64 → Fin (2 ^ view.logT) → F128} {cycle : ℕ → ℕ}
     (hCube : view.HighCertifiedOnCube digits data high)

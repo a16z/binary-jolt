@@ -48,7 +48,7 @@ committed table `data`. Yet the evaluation $e$ is not `adviceEvalAt` at the batc
 
 This is the bad event of the advice stage. The advice opening does not catch it, since it checks
 only the partials.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 def EvaluationForged (config : AdviceConfig) {R : Type} (output : OutputStatement config R)
     (data : config.Oracle.Data) : Prop :=
   output.evaluation ≠ adviceEvalAt config output.input.aRam output.input.p data ∧
@@ -78,7 +78,7 @@ Why it holds: at a fixed input, read the record as "the value is not the advice 
 this input's point". Then the input is outside the input language of
 `advice_round_by_round_sound`. A forged output lies in its output language, since the batch
 keeps its input (`protocol_eval_input`). The configuration is checked, so the rounds are Rust's.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem adviceBatch_evaluationForged_round_by_round_sound (checked : CheckedConfig) {R : Type} :
     (Choreo.oracleVerifier («protocol» checked.toConfig R)).rbrSoundness ∅
       {output | EvaluationForged checked.toConfig output.1 output.2}
@@ -106,8 +106,8 @@ Why it holds: the batch's bound holds from every input
 (`adviceBatch_evaluationForged_round_by_round_sound`). So `earlier` needs only the trivial bound
 into the empty language (`oracleVerifier_rbrSoundnessUsing_empty`).
 `Choreo.rbrSoundnessUsing_bind` composes the two.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`),
-`crates/binary-jolt-verifier/src/advice/reduction.rs:278` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`crates/binary-jolt-verifier/src/advice/reduction.rs::verify_stream` -/
 theorem stagesThenAdvice_evaluationForged_round_by_round_sound (checked : CheckedConfig)
     {R StmtIn : Type} {In : OracleBundle} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p]

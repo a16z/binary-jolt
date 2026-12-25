@@ -11,15 +11,16 @@ its rounds at the degree of the shape's placement widths (`Shape.ledgerBase`). R
 reads the placement's layout too: every placement step stores the layout it selects in
 `CheckedInputs`, and `from_upstream` reads it there. So at the admitted context
 `Instance.placedContext` the reduction is priced by the ledger with no width premise.
-`crates/binary-jolt-verifier/src/statement.rs:773` (`CheckedInputs::pack_io`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:71` (`from_upstream`)
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::pack_io`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 
 The placement's widths pass the layout facts that the context needs when the placement keeps the
 native layout of `check_layout`. Rust keeps it when no record placement replaces it:
 `FamilyDescriptor::with_retained_layout` clones the native layout when no retained, straddle or
-Keccak family is live (`crates/binary-jolt-verifier/src/statement.rs:295`), and the M placement
-runs only under M without Xbigint (`crates/binary-jolt-verifier/src/statement/integer.rs:57`).
-Otherwise the retained search
+Keccak family is live
+(`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`), and the M
+placement runs only under M without Xbigint
+(`crates/binary-jolt-verifier/src/statement/integer.rs:57`). Otherwise the retained search
 (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:741`) or the M placement
 (`crates/binary-jolt-verifier/src/statement/integer.rs:65`) may select other chunk counts. The
 placement's widths still pass the layout facts for every admitted header whose M and Xbigint
@@ -59,9 +60,8 @@ placement replaces the native layout: no retained, straddle or Keccak family and
 (`Shape.HeaderAdmitted.keepsNativeLayout`). There `Mirrors.placeEmpty` takes
 `NativeLayout.default`, which has the widths of `layoutOf`. It fails in general: the retained
 search and the M placement may select other chunk counts.
-`crates/binary-jolt-verifier/src/statement.rs:295` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:81`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 def PlacementKeepsNativeLayout (s : Shape) : Prop :=
   Verifier.layoutOf s.logKBytecode s.logKRam.toNat = some s.core.widths
 
@@ -81,8 +81,7 @@ placement or the retained search may select other chunk counts, and this stateme
 nothing.
 `crates/binary-jolt-verifier/src/statement.rs:281` (the retained families),
 `crates/binary-jolt-verifier/src/statement.rs:295` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:57`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem Shape.HeaderAdmitted.keepsNativeLayout {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors}
     {s : Shape} (admitted : s.HeaderAdmitted mirrors)
     (noRetained : _root_.BinaryJoltQed.Full.Epoch1.retained s.records.reserved = false)
@@ -104,7 +103,7 @@ variable {I : InstructionSet} {oracle : CommittedOracle I} {s : Shape} (x : Inst
 /-- **The host batch's draws cost at most their ledger rows** at the placed context of a full
 statement. The context's widths are the ledger's, so its round degree is the ledger's. This is
 `reductionHostRowsPriced` with its degree premise discharged.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` -/
 theorem reductionHostRowsPriced_placed (placed : PlacementLayoutFacts s) {B : OracleBundle}
     (view : TableView (x.placedContext program at_ placed commitment) B)
     (shape : BatchShape (x.placedContext program at_ placed commitment)) (inputs : LedgerInputs) :
@@ -150,7 +149,7 @@ theorem HostBatches.reduceCycles_spanCheckedAt_placed (placed : PlacementLayoutF
 /-- **The host's stage `reduce.cycles` is certified at its joint draw** when the placement keeps
 the native layout: `HostBatches.reduceCycles_spanCheckedAt_placed` with the layout facts of
 `check_layout`.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem HostBatches.reduceCycles_spanCheckedAt_of_nativeLayout
     (keeps : PlacementKeepsNativeLayout s)
     (view : TableView (x.placedContext program at_ (x.placementLayoutFacts_of_keeps keeps)

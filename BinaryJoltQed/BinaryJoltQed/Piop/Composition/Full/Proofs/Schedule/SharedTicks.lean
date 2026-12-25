@@ -39,7 +39,7 @@ Read the premises as follows.
 * `hbitz` gives the BitZ costs the chain needs (`BitzChainCosts`), for the schedule `a`.
 * `get` and `put` read and store the two chains' statements, as in `sharedTicksStep`.
 
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks` -/
 theorem sharedTicksStep_fullKeccak_pathError_le {I σ X : Type} (s : Integer.LeafSources)
     (a : Integer.ExponentSchedule s.system.logBits) (keccak : KeccakShape)
     (first : LayerStream (Integer.jointOracles s a (gkrShape keccak)) X)

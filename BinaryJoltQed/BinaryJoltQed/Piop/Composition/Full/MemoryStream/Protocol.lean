@@ -6,32 +6,36 @@ import BinaryJoltQed.Piop.Memory.Value.Defs.Pair
 /-!
 # The memory stream as one composed protocol
 
-Rust's `verify` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23`) runs three
-batches after `memory.read`, in this order. The Lean stream covers them, `stream.rs:47-85`.
+Rust's `verify` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`) runs three
+batches after `memory.read`, in this order. The Lean stream covers them, `stream.rs::verify`,
+`:54-97`.
 
-1. `memory.image`, when the key has a static geometry and the role has no input (`stream.rs:47`).
-2. The advice batch, when the proof has advice and starts from genesis (`stream.rs:53`).
-3. `memory.value`, which reads the image claim and the advice evaluation (`stream.rs:69`).
+1. `memory.image`, when the key has a static geometry and the role has no input
+   (`stream.rs::verify`, `:54`).
+2. The advice batch, when the proof has advice and starts from genesis (`stream.rs::verify`, `:62`).
+3. `memory.value`, which reads the image claim and the advice evaluation (`stream.rs::verify`,
+   `:80`).
 
-`memory.bytecode` follows in the same Rust function, from `stream.rs:87`. It is not part of this
-stream.
+`memory.bytecode` follows in the same Rust function, from `stream.rs::verify`, `:99`. It is not
+part of this stream.
 
 The two gates are facts of the shape. This module takes them as two Booleans, `hasImage` and
 `hasAdvice`, and defines the stream for all four cases. A batch that is off is an empty step.
 
 A third Boolean, `pair`, says whether the registers have pair writes. Rust sets it from the
 GF(2^128) family's link presence
-(`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:155`). With pair writes the value
-batch reads two more values after `inc`, `rd_reflected` and `inc_hi`
-(`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298`). The value step is then
-the pair batch `Memory.Value.valueProtocol true`, and the record keeps the two values.
+(`stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`, `:155`). With pair writes
+the value batch reads two more values after `inc`, `rd_reflected` and `inc_hi`
+(`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Prepared::claims`,
+`:391`). The value step is then the pair batch `Memory.Value.valueProtocol true`, and the record
+keeps the two values.
 
 Two links to the binary product are open: no theorem states them. A host must set `pair` from
 the presence of the Xgf128 family, and must take `StreamConfig.high` and the record's
 `pairValues.incHi` to be the binary product's high increment. Rust's product preparation reads
 the value stage's own `inc_hi`
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129`, the `prepare` call), while
-the Lean product reads it from the bytecode draws (`Spine.gfHighIncrement`). A stream with
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:142`, the `prepare` call),
+while the Lean product reads it from the bytecode draws (`Spine.gfHighIncrement`). A stream with
 `pair = false` at an Xgf128 shape, or with another `high` table, still meets
 `memoryStreamChecked`, but it certifies a message stream that differs from Rust's. The binary
 port exit's `Binary.readThenValue` is a second model of the read and value batches, without the
@@ -40,11 +44,11 @@ genesis term, and no theorem relates it to this stream.
 All three batches read one oracle bundle, the value stage's. The image view and the advice table
 are views of it. The stream carries one record, `StreamRecord`: the read record, the image
 batch's output and the advice batch's output. The value stage reads its genesis term from that
-record (`streamSource`). So the wiring of Rust's `stream.rs:69` to `stream.rs:77` is part of the
-definition here.
+record (`streamSource`). So the wiring of Rust's `stream.rs::verify` from `:80` to `:88` is part of
+the definition here.
 
-Continuation requests run between the advice and value batches in Rust (`stream.rs:60`). The
-full configuration runs from genesis, so they are out of scope here.
+Continuation requests run between the advice and value batches in Rust (`stream.rs::verify`,
+`:69-78`). The full configuration runs from genesis, so they are out of scope here.
 
 ## Main definitions
 
@@ -81,7 +85,7 @@ image table and the advice table as views of the same committed data.
 * `publicImage`: the public image words, read when the image batch is off.
 * `high`: the high-increment table, read when the registers have pair writes.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 structure StreamConfig where
   /-- The value stage's configuration. -/
   value : ValueConfig
@@ -142,9 +146,8 @@ variable (s : StreamConfig) {R : Type}
 /-- **The record that the stream carries.** The read record of `memory.read`, the image batch's
 output when it runs, the advice batch's output when it runs, and the two extra values of the
 value batch when the registers have pair writes.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`);
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:54`, `:62`;
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 structure StreamRecord (R : Type) where
   /-- The read record of `memory.read`. -/
   read : R
@@ -159,13 +162,12 @@ variable {s}
 
 /-- **The read point of a record**: the RAM address point $a$ and the bit point $p$ that the
 value stage reads. The image and advice batches start at this point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:30`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:35`, `:60` -/
 def readPoint (view : UpstreamView s.value R) (record : R) : ImagePoint s.imageShape :=
   ⟨(projectInput view record).aRam, (projectInput view record).p⟩
 
 /-- **The advice batch's input on a record**: the read point, with no carried record.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def adviceInput (view : UpstreamView s.value R) (record : R) :
     InputStatement s.checked.toConfig Unit :=
   ⟨(), (projectInput view record).aRam, (projectInput view record).p⟩
@@ -215,7 +217,7 @@ variable {s}
 
 /-- **The image step.** With `hasImage`, the image batch runs at the read point and its output
 goes into the record. Without it, the step is empty and the record has no image output.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def imageStep (view : UpstreamView s.value R) : (hasImage : Bool) →
     Choreo.OracleScript R s.value.Oracle (StreamRecord s R) s.value.Oracle (imageSpec s hasImage)
       Unit Unit
@@ -225,7 +227,7 @@ def imageStep (view : UpstreamView s.value R) : (hasImage : Bool) →
 
 /-- **The advice step.** With `hasAdvice`, the advice batch runs at the read point and its output
 goes into the record. Without it, the step is empty and keeps the record.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:53` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def adviceStep (view : UpstreamView s.value R) : (hasAdvice : Bool) →
     Choreo.OracleScript (StreamRecord s R) s.value.Oracle (StreamRecord s R) s.value.Oracle
       (adviceSpec s hasAdvice) Unit Unit
@@ -235,7 +237,7 @@ def adviceStep (view : UpstreamView s.value R) : (hasAdvice : Bool) →
   | false => fun record => Choreo.done record (OracleMap.id _)
 
 /-- **How the value stage reads the stream's record**: as `view` reads its read record.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def streamView (view : UpstreamView s.value R) : UpstreamView s.value (StreamRecord s R) where
   registersVal record := view.registersVal record.read
   ramVal record := view.ramVal record.read
@@ -248,8 +250,7 @@ def streamView (view : UpstreamView s.value R) : UpstreamView s.value (StreamRec
 claim when it ran, else the public image. The advice part is the advice batch's evaluation when
 it ran, else none. This is Rust's wiring: `image.as_ref()` and `advice_eval` go straight into
 `memory.value`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:74`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:77` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:85`, `:88` -/
 def streamSource : GenesisSource s.value (StreamRecord s R) where
   inputWords := s.inputWords
   image record := match record.image with
@@ -266,8 +267,8 @@ def valueView (view : UpstreamView s.value R) : UpstreamView s.value (StreamReco
 record. Without pair writes it is the native batch on records (`genesisProtocol`). With them it
 is the pair batch `valueProtocol true` on the record's input. The record then keeps the pair
 batch's two extra values, `rd_reflected` and `inc_hi`.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`);
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`;
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 def valueStep (view : UpstreamView s.value R) : (pair : Bool) →
     Choreo.OracleScript (StreamRecord s R) s.value.Oracle
       (StreamRecord s R × ValueClaims s.value) s.value.Oracle (valueSpec s pair) Unit Unit
@@ -283,7 +284,7 @@ pair writes.
 
 How to read the Lean: the input is the read record of `memory.read`. The output is the stream's
 record and the value stage's claims. The oracle data is the value stage's throughout.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def memoryStream (view : UpstreamView s.value R) (hasImage hasAdvice pair : Bool) :
     Choreo.OracleScript R s.value.Oracle (StreamRecord s R × ValueClaims s.value) s.value.Oracle
       (streamSpec s hasImage hasAdvice pair) Unit Unit :=

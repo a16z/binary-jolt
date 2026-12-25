@@ -76,7 +76,7 @@ private theorem alphas (b : BridgeView B) (cov : Coverage b) (π : ℕ → ℕ) 
 
 /-- The same terminal on every reported vector, including short vectors.
 The read offset is the number of sources, regardless of the number of live rows.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::expected_final_claim` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
 theorem provider_fields (b : BridgeView B) (cov : Coverage b) (π π' : ℕ → ℕ) :
     let l := provider b cov π
     let r := provider b cov π'

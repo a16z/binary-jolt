@@ -112,7 +112,7 @@ class VerifierStageTest(unittest.TestCase):
 
     # keep: (b) bytecode round evidence previously counted toward memory.value
     def test_bytecode_rounds_inside_memory_bytecode(self):
-        for source in ("let reduced = prepared.reduce_stream(checked, &challenges, &hosts, channel)?;",
+        for source in ("let (output, spans, endpoints) = memory_bytecode::verify::verify(",
                        "let prepared = memory_bytecode::verify::from_upstream("):
             frame = self.frame("verifier/memory/stream.rs", source)
             with self.subTest(source=source):

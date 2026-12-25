@@ -7,11 +7,11 @@ import BinaryJoltQed.Piop.Router.Slots.Proofs.Virtual.Security
 # The slot batch after its lane pair, from the epoch-1 prefix
 
 The slot batch with gathers draws the lane pair, then the mix $(a_0, \alpha)$, then runs its 17
-rounds (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189`). The mix is one
-draw of two coefficients: $a_0$ for the native input claim and a single $\alpha$ that every
-gather's share takes (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:41-67`, `draw_mix`:
-`vec![draw()?; gathers.len()]` draws $\alpha$ once). The rounds start from
-$a_0 \cdot \mathrm{input} + \alpha \sum_g v_g$.
+rounds (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`). The mix is
+one draw of two coefficients: $a_0$ for the native input claim and a single $\alpha$ that every
+gather's share takes (`crates/binary-jolt-verifier/src/stages/engine.rs::verify` draws $a_0$, and
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` draws $\alpha$ once). The rounds
+start from $a_0 \cdot \mathrm{input} + \alpha \sum_g v_g$.
 
 Epoch 1 models the mix and the rounds as one script, the prefix
 (`Router.Slots.Virtual.prefixProtocol`): it batches the native claim and the gathers' joint value
@@ -75,7 +75,7 @@ $a_0 v + \alpha \sum_g v_g$ and the weights $(a_0, \alpha)$. The verifier checks
 shape, runs the six word-bit rounds with the joint gather from the target, and then the exit,
 port and native rounds (`Router.Slots.Virtual.prefixProtocol` after its batching draw,
 `prefixProtocol_eq_bind`).
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:180-189` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def prefixAfterMix {B : OracleBundle} (native : Hosted.NativePart B slotsShape) (logT : ℕ)
     (gathers : List (RoutedGather B)) (exit : ExitShape)
     (c : Hosted.Combined slotsShape [jointShape]) :
@@ -200,8 +200,9 @@ step before the join by `toPre`.
 * `routing`, `inputOf` and `exit` are the batch's routing, native input and exit shape.
 * `gathersOf y sigma lambdas` are the gathers that close the slot inputs, at the gather draw.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:41-67` (`draw_mix`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:180-189` (`reduce_prefix_in`) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`,
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_prefix_in` -/
 def prefixRounds (routing : Router.Slots.NativeRouting ⟨d.view.logT⟩ B)
     (inputOf : d.host.Outer → Router.Slots.Input ⟨d.view.logT⟩) (exit : ExitShape)
     (gathersOf : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) →
@@ -238,7 +239,8 @@ Why each premise is there:
   folds are true and the gather residual is $\alpha$ times the joint polynomial at
   $r_{\mathrm{bit}}$.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:176-189` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 theorem prefixRounds_tail
     (rounds_eq : h.rounds = prefixRounds h.routing h.inputOf h.exit gathersOf toPre)
     (sums : h.routing.SumsToClaim) (terminal : h.routing.FinalValueMatches)
@@ -280,7 +282,8 @@ theorem prefixRounds_tail
 
 /-- **The prefix's errors charge the mix one loss**: its batching draw of $(a_0, \alpha)$ errs at
 $1/|\mathbb{F}_{2^{128}}|$, the independent generator's error.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:41-67` (`draw_mix`) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 theorem prefixRoundError_mix (exit : ExitShape) :
     (Router.Slots.Virtual.prefixRoundError exit :
         Errors (OracleProtocolSpec.challenge Weights (slotRoundsSpec exit))) ⟨.inl ⟨⟩, rfl⟩ ≤
@@ -293,7 +296,7 @@ theorem prefixRoundError_mix (exit : ExitShape) :
 by `prefixRounds_tail`. The prefix charges the mix one loss (`prefixRoundError_mix`) and each
 round at most two losses, which its row charges (`prefixRoundError_le`,
 `nodeError_two_le_routerSlotsRows`). The premises are those of `prefixRounds_tail`.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:165-189` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 def BatchSound.ofPrefixRounds (full : FullShape) (closing : full.base.gathered = true)
     (rounds_eq : h.rounds = prefixRounds h.routing h.inputOf h.exit gathersOf toPre)
     (sums : h.routing.SumsToClaim) (terminal : h.routing.FinalValueMatches)

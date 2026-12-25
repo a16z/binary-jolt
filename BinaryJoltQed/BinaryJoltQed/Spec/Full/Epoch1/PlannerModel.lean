@@ -46,8 +46,8 @@ partial table of the one before, of `2^(n - r + 7)` bits. Only the last level is
 
 Read `chainOf n rows`. `rows` lists the row exponents, first level first.
 
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:376` (`checked_levels`),
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:107` (`Level::partial_log`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::checked_levels`,
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::Level::partial_log` -/
 def chainOf : ℕ → List ℕ → List _root_.BinaryJoltQed.Full.JointLevel
   | _, [] => []
   | n, r :: rest => ⟨n, r, rest.isEmpty⟩ :: chainOf (n - r + 7) rest
@@ -58,8 +58,8 @@ are at most `maxLevels n` rows, and every level is admitted under the row cap 12
 Read `checkedLevels n rows`. It is `none` where Rust's `Levels::chain` returns an error. Past a
 failed level Rust stops, so the later bit exponents do not matter.
 
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:301` (`Levels::chain`),
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:376` (`checked_levels`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::Levels::chain`,
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::checked_levels` -/
 def checkedLevels (n : ℕ) (rows : List ℕ) : Option (List _root_.BinaryJoltQed.Full.JointLevel) :=
   if n ≤ _root_.BinaryJoltQed.Full.bitzLogNMax ∧
       rows.length ≤ _root_.BinaryJoltQed.Full.maxLevels n ∧
@@ -71,7 +71,7 @@ def checkedLevels (n : ℕ) (rows : List ℕ) : Option (List _root_.BinaryJoltQe
 for a nonterminal level without a continuation, and for a last row above the bits. Rust aborts the
 plan in those cases.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:279` (`Tail::terminal_column_log`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Tail::terminal_column_log` -/
 def terminalColumnLog : ℕ → List ℕ → Option ℕ
   | _, [] => none
   | n, [r] => if r ≤ n then some (n - r) else none
@@ -83,16 +83,16 @@ def terminalColumnLog : ℕ → List ℕ → Option ℕ
 partial table of its first level, of `2^(n - r + 7)` bits. A chain of three or more levels adds
 one to the exponent.
 
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:471` (`aux_log_capacity`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:105` (`Suffix::prepend`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::aux_log_capacity`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::Suffix::prepend` -/
 def auxCapacityOf (n r : ℕ) (more : List ℕ) : ℕ :=
   if more.isEmpty then n - r + 7 else n - r + 7 + 1
 
 /-- **The largest rate exponent that `choose_rate` tries.** It fills the symbol target of `2^24`
 bytes, clamped to the floor 4 and the maximum 8.
 
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:145` (`choose_rate`),
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:179` (`BitzVersion::DEFAULT`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::choose_rate`,
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::DEFAULT` -/
 def auxRateTop (logCapacity : ℕ) : ℕ :=
   min (max (if logCapacity ≤ 27 then 27 - logCapacity else 0) 4) 8
 
@@ -109,7 +109,7 @@ to `auxRateTop`. It keeps those whose symbols fit `2^30` bytes, and picks the le
 Read `chooseRate closing logCapacity`. `closing` is the order key of Rust's closing cost. It is
 `none` when no rate fits.
 
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:138` (`choose_rate`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::choose_rate` -/
 def chooseRate (closing : ℕ → ℕ → ℕ) (logCapacity : ℕ) : Option ℕ :=
   firstLeast (closing logCapacity)
     (((List.range (auxRateTop logCapacity)).map (· + 1)).filter fun rate =>
@@ -118,21 +118,21 @@ def chooseRate (closing : ℕ → ℕ → ℕ) (logCapacity : ℕ) : Option ℕ 
 /-- **The auxiliary rate of a row chain.** A chain of one level has none. A longer chain has the
 rate of `chooseRate` for its auxiliary capacity.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:537` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def candidateRate (closing : ℕ → ℕ → ℕ) (n : ℕ) : List ℕ → Option ℕ
   | r :: _ :: more => chooseRate closing (auxCapacityOf n r more)
   | _ => none
 
 /-- **The chain has a rate, or needs none.** Rust skips a chain of several levels without a rate.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:545` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def rateAvailable (closing : ℕ → ℕ → ℕ) (n : ℕ) : List ℕ → Bool
   | r :: _ :: more => (chooseRate closing (auxCapacityOf n r more)).isSome
   | _ => true
 
 /-- **The auxiliary capacity exceeds the bit cube.** Rust aborts the plan in that case.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:541` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def auxAborts (n : ℕ) : List ℕ → Bool
   | r :: _ :: more => decide (n < auxCapacityOf n r more)
   | _ => false
@@ -141,7 +141,7 @@ def auxAborts (n : ℕ) : List ℕ → Bool
 
 /-- **The inputs of one schedule search.** They fix Rust's `ScheduleRequest`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:297` (`ScheduleRequest`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest` -/
 structure ScheduleRequest where
   /-- The bit exponent of the first level. -/
   logN : ℕ
@@ -154,7 +154,7 @@ structure ScheduleRequest where
 
 /-- **The fields of a plan that the layout and levels laws do not read.**
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:123` (`BitzPlan`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::BitzPlan` -/
 structure PlanExtras where
   /-- The rectangles of the per-class layout. -/
   rectangles : List _root_.BinaryJoltQed.Full.JointRectangle
@@ -184,9 +184,9 @@ Read a value `parts`.
 * `sharedTablesFit` is the table-width gate of a shared plan, given the low rows.
 * `extras` gives the plan fields that the laws do not read.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:408` (`tabled_bucket`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:498` (`ScheduleRequest::select`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:441` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::tabled_bucket`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 structure PlannerParts where
   /-- Rust's checks before planning. -/
   admits : Configuration → ℕ → Full.Epoch1.RecordEntries → Bool
@@ -211,15 +211,15 @@ with `rMax`.
 
 Read `FrontierRowsBounded parts`. It is a fact about the generated table, not about the code.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:498` (`ScheduleRequest::select`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:408` (`tabled_bucket`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:250` (`ROWS`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::tabled_bucket`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs::ROWS` -/
 def FrontierRowsBounded (parts : PlannerParts) : Prop :=
   ∀ xbigint n rMax rows, rows ∈ parts.bucket xbigint n rMax → ∀ r ∈ rows, r ≤ rMax
 
 /-- **The schedule that the search selects.** It records the row cap, the row chain and the prime.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:357` (`Choice`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Choice` -/
 structure ScheduleChoice where
   /-- The row cap of the bucket. -/
   rMax : ℕ
@@ -230,7 +230,7 @@ structure ScheduleChoice where
 
 /-- **The row cap of the search.** It is the version's cap for the bit cube, at most the bits.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:469` (`ScheduleRequest::fixed_costs`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::fixed_costs` -/
 def rowCap (xbigint : Bool) (n : ℕ) : ℕ :=
   min (_root_.BinaryJoltQed.Full.rLogCapFor xbigint n) n
 
@@ -241,7 +241,7 @@ def rowExponents (top : ℕ) : List ℕ :=
 /-- **One candidate of the select loop.** `none` aborts the plan. `some none` skips the candidate.
 `some (some score)` gives its score.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:535` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def candidateScore (parts : PlannerParts) (xbigint : Bool) (req : ScheduleRequest) (rMax : ℕ)
     (rows : List ℕ) : Option (Option ℕ) :=
   if (terminalColumnLog req.logN rows).isNone || auxAborts req.logN rows then none
@@ -280,8 +280,8 @@ of each bucket. It keeps the first candidate of least score.
 Read `selectSchedule parts xbigint req`. The outer `none` aborts the plan. `some none` means that
 no schedule meets the caps.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:498` (`ScheduleRequest::select`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/cut.rs:182` (`BigintFrontier::schedule_for`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/cut.rs::BigintFrontier::schedule_for` -/
 def selectSchedule (parts : PlannerParts) (xbigint : Bool) (req : ScheduleRequest) :
     Option (Option ScheduleChoice) :=
   ((rowExponents (rowCap xbigint req.logN)).foldlM (bucketStep parts xbigint req) none).map
@@ -292,7 +292,7 @@ def selectSchedule (parts : PlannerParts) (xbigint : Bool) (req : ScheduleReques
 /-- **The plan built from a selected schedule.** The levels pass Rust's check, and the rate comes
 from `choose_rate`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:406` (`finish_schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule` -/
 def finishPlan (parts : PlannerParts) (cfg : Configuration) (logT : ℕ)
     (entries : Full.Epoch1.RecordEntries) (logN logRecords : ℕ) (sharedWidth : Option ℕ)
     (choice : ScheduleChoice) : Option _root_.BinaryJoltQed.Full.JointPlan :=
@@ -314,7 +314,7 @@ def finishPlan (parts : PlannerParts) (cfg : Configuration) (logT : ℕ)
 /-- **The search inputs of a per-class plan.** The bit exponent is that of the slot spans. The
 record exponent covers the reserved M and Xbigint records.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:374` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 def perClassRequest (entries : Full.Epoch1.RecordEntries) : ScheduleRequest :=
   { logN := slotSpanLogBits entries
     logRecords :=
@@ -335,7 +335,7 @@ inductive PlannerOutcome
 /-- **Rust's per-class planner.** No present class gives no plan. A bit exponent above 36 fails.
 Otherwise the schedule search runs on the slot spans.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 def perClassOutcome (parts : PlannerParts) (cfg : Configuration) (logT : ℕ)
     (entries : Full.Epoch1.RecordEntries) : PlannerOutcome :=
   if Full.Epoch1.integerReserved entries + Full.Epoch1.bigintReserved entries = 0 then
@@ -353,7 +353,7 @@ def perClassOutcome (parts : PlannerParts) (cfg : Configuration) (logT : ℕ)
 
 /-- **The shared width.** It is the ceiling logarithm of the widest present M class.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:462` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def sharedWidthOf (entries : Full.Epoch1.RecordEntries) : ℕ :=
   Full.clog2 ((((List.finRange 13).filter fun opcode =>
     0 < entries.capacityOf (.m opcode)).map fun opcode =>
@@ -362,7 +362,7 @@ def sharedWidthOf (entries : Full.Epoch1.RecordEntries) : ℕ :=
 /-- **The search inputs of a shared plan.** The bit exponent adds the shared width to the record
 exponent of the M reservation.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:441` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def sharedRequest (entries : Full.Epoch1.RecordEntries) : ScheduleRequest :=
   { logN := Full.clog2 (Full.Epoch1.integerReserved entries) + sharedWidthOf entries
     logRecords := Full.clog2 (Full.Epoch1.integerReserved entries)
@@ -372,7 +372,7 @@ def sharedRequest (entries : Full.Epoch1.RecordEntries) : ScheduleRequest :=
 /-- **Rust's shared-record plan.** It needs only M classes, a reservation within the trace, a
 record exponent at most 28, at most 5 low rows, and tables that fit.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:441` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def sharedRecordPlan (parts : PlannerParts) (cfg : Configuration) (logT : ℕ)
     (entries : Full.Epoch1.RecordEntries) : Option _root_.BinaryJoltQed.Full.JointPlan :=
   if Full.Epoch1.bigintReserved entries ≠ 0 ∨ Full.Epoch1.integerReserved entries = 0 ∨
@@ -395,8 +395,8 @@ back to the shared plan.
 Read `plannerPlan parts cfg logT entries`. The outer `none` is a planner error. The inner `none`
 means that no class is present.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:271` (`plan_selected`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:242` (`plan_bigint_with_frontier`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_bigint_with_frontier` -/
 def plannerPlan (parts : PlannerParts) (cfg : Configuration) (logT : ℕ)
     (entries : Full.Epoch1.RecordEntries) : Option (Option _root_.BinaryJoltQed.Full.JointPlan) :=
   match parts.admits cfg logT entries with
@@ -412,8 +412,7 @@ def plannerPlan (parts : PlannerParts) (cfg : Configuration) (logT : ℕ)
 
 /-- **Mirrors whose planner is Rust's.** The other mirrors are those of `mirrors`.
 
-`crates/binary-jolt-verifier/src/admission/descriptor/joint.rs:190`
-(`RegistrationDescriptor::joint_shape`) -/
+`descriptor/joint.rs::RegistrationDescriptor::joint_shape` -/
 def withPlanner (mirrors : Full.Epoch1.Mirrors) (parts : PlannerParts) : Full.Epoch1.Mirrors :=
   { mirrors with plan := plannerPlan parts }
 

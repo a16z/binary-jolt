@@ -46,7 +46,7 @@ open Router.Cycles.Join.Registered (BigintCycle)
 
 /-- **The record exponent of a product family**: the bit width of its capacity minus one. It is
 the number of rounds of the product's zero-check in `spartan.outer`.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 abbrev productLogRecords (s : Shape) (kind : _root_.BinaryJoltQed.Full.FamilyKind) : ℕ :=
   _root_.BinaryJoltQed.Full.clog2 (_root_.BinaryJoltQed.Full.Epoch1.familyCapacity s.records kind)
 
@@ -55,9 +55,8 @@ endpoints with their coefficients.
 
 Why the Keccak part is an `Option` inside its gate: Rust runs the Keccak chain only when the
 shape has Keccak partitions. With Xkeccak on and no partition, the part is `none`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:98` (the chain exists),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:157` (`verify_native_stream`,
-`register_ram`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:124-128` (the chain
+exists) and `:183-190` (`verify_native_stream`, `register_ram`) -/
 structure FrontDraws (s : Shape) : Type where
   /-- The output of the exponent and Keccak ticks. -/
   tick : Gate (jointTickLive s) JointTickOutput
@@ -68,7 +67,7 @@ structure FrontDraws (s : Shape) : Type where
 
 Why $6 + \log T$ coordinates: the lane has 64 rows, six row variables, then the cycle variables.
 Rust draws the Xgf128 point before the carry-less point.
-`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs:71` (`draw_outer`) -/
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` -/
 structure OuterDraws (s : Shape) : Type where
   /-- The lane point $\tau$: six row coordinates, then the cycle coordinates. -/
   tau : Fin (6 + s.core.logT) → F128
@@ -79,8 +78,8 @@ structure OuterDraws (s : Shape) : Type where
 
 /-- **The host values before `router.slots`**: the outer endpoint $\rho_1 \mathbin{+\!\!+} r_1$,
 the lane values $a_z, b_z, c_z$, then each product's outer report.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:142` (`verify_batch`, the lane values),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:12` (`ProductEndpoint`) -/
+`crates/binary-jolt-verifier/src/verifier/outer.rs::Outer::outputs` (the lane values),
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductEndpoint` -/
 structure SlotsDraws (s : Shape) : Type where
   /-- The outer endpoint $\rho_1 \mathbin{+\!\!+} r_1$. -/
   point : Fin (6 + s.core.logT) → F128
@@ -96,8 +95,9 @@ six coordinates of the slot point, the cycle point $r_3$, then Xbigint's cycle v
 
 Why Xbigint's values are an `Option` inside its gate: Rust decodes them only when the shape has
 Xbigint records.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:452` (`r_bit`, `r_3`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:295` (`bigint_values`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:443-444`
+(`r_bit`, `r_3`), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
+`:283-292` (`bigint_values`) -/
 structure CycleDraws (s : Shape) : Type where
   /-- The word-bit point $r_{\mathrm{bit}}$. -/
   bitPoint : Fin wordBits → F128
@@ -111,8 +111,8 @@ each product's record input, then each Keccak partition's link. A record input i
 weights, the count and the high increment: five weights for the carry-less product, nine for
 Xgf128. A Keccak link is the partition's record link draw and the address the prover sends.
 The Keccak list follows the partitions, so it is empty when the shape has none.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:87` (`from_upstream`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106` (`draw_records`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:101` (`from_upstream`) and
+`:120` (`draw_records`) -/
 structure BytecodeDraws (s : Shape) : Type where
   /-- The word-bit point $r_{\mathrm{bit}}$. -/
   bitPoint : Fin wordBits → F128
@@ -129,8 +129,8 @@ structure BytecodeDraws (s : Shape) : Type where
 
 /-- **The host values at `reduce.cycles`**: the cycle point $r_3$ of the cycle output, then
 Xbigint's record endpoints of `memory.bytecode`, one per record reduction.
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:29` (`verify_stream`),
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:47` (`bigint_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`
+(the read of `router.bigint_claims`) -/
 structure ReduceDraws (s : Shape) : Type where
   /-- The cycle point $r_3$. -/
   cyclePoint : Fin s.core.logT → F128

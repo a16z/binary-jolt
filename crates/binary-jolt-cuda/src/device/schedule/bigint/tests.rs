@@ -81,7 +81,7 @@ use super::{
 };
 use crate::device::schedule::bytecode::projection::{Family, Group, ResidentProjection};
 use crate::device::schedule::hosted_records::ports::{
-    expected_port_relations, CompactPortFamilyImage, PortProjectionPlan, PortSourceBinding,
+    CompactPortFamilyImage, PortProjectionPlan, PortSourceBinding,
 };
 use crate::device::schedule::ram::ports::history::HistoryIdentity;
 use crate::device::schedule::ram::ports::indexed::FamilyHistory;

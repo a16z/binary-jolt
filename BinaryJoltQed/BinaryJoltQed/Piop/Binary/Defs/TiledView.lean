@@ -55,10 +55,9 @@ Why the proof fields: `valid` is the header reader's check on the entries. `pres
 placement holds the family. `pointerDigits` and `digitsSearched` say the placement has a binary
 pointer of `digits` digits, a count the retained search tries. Admission gives the last three
 for every binary family with a positive capacity (`PlacedBinaryFamily.ofAdmitted`).
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:211` (`RecordEntries::new`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:617` (`RetainedShape::place`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:54`
-(`PointerLayout::balanced_for_trace`)
+`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntries::new`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::place`,
+`binary/descriptor.rs::PointerLayout::balanced_for_trace`
 -/
 structure PlacedBinaryFamily (O : OracleBundle) (table : O.Data → ℕ × ℕ → Bool) (logT : ℕ)
     (gf : Bool) where
@@ -87,15 +86,13 @@ variable {O : OracleBundle} {table : O.Data → ℕ × ℕ → Bool} {logT : ℕ
   (family : PlacedBinaryFamily O table logT gf)
 
 /-- **The digit layout of the family**: the balanced layout of the placement's digit count.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:169`
-(`PointerLayout::without_flags`) -/
+`binary/descriptor.rs::PointerLayout::without_flags` -/
 def layout : DigitLayout logT :=
   DigitLayout.ofCount logT family.digits family.digitsSearched
 
 /-- **A cell that the placement gives the family**: the cell of some column of the word group
 or the auxiliary group at some family rank.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:470`
-(`BinaryRecordShape::encode_record_into`) -/
+`binary/descriptor.rs::BinaryRecordShape::encode_record_into` -/
 def NamesCell (c : ℕ × ℕ) : Prop :=
   ∃ group column rank, Full.Epoch1.binaryCellOf family.placement logT family.logKRam
     family.logKBytecode family.entries gf group column rank = some c
@@ -127,7 +124,7 @@ placement's binary pointer (`Full.Epoch1.pointerDigits_of_admitted`).
 
 Why the premises: `valid` is the header reader's check on the entries. `admitted` is admission
 of the placement. `present` says the placement holds the family.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:617` (`RetainedShape::place`)
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::place`
 -/
 def ofAdmitted {mirrors : Full.Epoch1.Mirrors} {placement : Full.Placement}
     {logKRam logKBytecode : ℕ} {entries : Full.Epoch1.RecordEntries}
@@ -163,9 +160,9 @@ variable {O : OracleBundle} {table : O.Data → ℕ × ℕ → Bool} {gf : Bool}
 How to read it: `base` gives only the trace exponent, the trace sources and the cycle of each
 record. It needs no premise: the live records fit the record cube by
 `PlacedBinaryFamily.live_le`.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:77` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:107` (`register_with`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register_with` -/
 def onPlacedFamily (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT gf) :
     BinaryView O where
   kind := BinaryKind.ofGf family.pointer.family.gf

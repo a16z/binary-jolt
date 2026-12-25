@@ -432,7 +432,7 @@ M preparation and of the later reduction is separate.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Inputs::finish_stream` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 theorem transported_ports (p : Placement v) (prog : Memory.Bytecode.NativeConfiguration a)
     (e : Earlier p.frame o.bundle a.logT) (xs : Selections p.frame)
     (ρ σ : Straddle.Family → ℕ → ℕ)

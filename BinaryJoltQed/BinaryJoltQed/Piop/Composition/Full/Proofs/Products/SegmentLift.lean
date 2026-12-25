@@ -66,8 +66,8 @@ Read the fields in four groups.
   the steps around the join.
 
 Why the specs come with uniformity: a certificate is only defined for uniform draws.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 structure ProductSegment {O : OracleBundle} (view : BinaryView O)
     (digits : DigitPointer O view.logT) (writes : Bool) where
   /-- The outer batch's spec. -/
@@ -158,7 +158,7 @@ This is `Binary.checked_segment_checkingPorts` at the fields of `seg`. Why each 
 `hOuter` is the outer batch's soundness, `hDecoded` the decoded pointers, `hPre` the soundness of
 the steps before the join, and `hRead` and `hHosts` the checks of the port exit. Each is the
 premise of the same name there.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem checked (seg : ProductSegment view digits writes) (data : O.Data) (start : Prop)
     (hOuter : seg.host.OuterSound seg.input data start seg.outerOk seg.outerErr)
     (hDecoded : view.PointerDecoded digits)
@@ -186,10 +186,9 @@ How to read it: the premise is the segment's certificate. So the statement holds
 whole verifier certifies the claim, and it cannot be proved by running the segment as one block:
 the verifier does not run it as one block. Rust runs five cycle stages that the segment does not
 contain between the cycle join and the step after it
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` to
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:501`, inside `read_cycles`, before
-`memory::stream::verify` at `crates/binary-jolt-verifier/src/verifier.rs:95`). A proof composes
-the segment's parts with those stages instead.
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:446` to `:492`,
+before `memory::stream::verify` at `crates/binary-jolt-verifier/src/verifier.rs:95`). A proof
+composes the segment's parts with those stages instead.
 
 Nothing proves this yet: `Host.remaining` is a field, not a run of concrete stages. Five facts
 would prove it.
@@ -206,7 +205,7 @@ would prove it.
    in `Done`: `memory.read` and the bytecode batch check them inside the segment, which
    `ReadsMemory` and `HostsPorts` assume (compare `Binary.checked_through_opening` for the port
    exit on its own).
-   `crates/binary-jolt-verifier/src/verifier/openings.rs:31` (`verify_stream`)
+   `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`
 4. Per challenge, the errors of the segment and of the five cycle stages are at most the
    ledger's error `H.error s`.
 5. The five cycle stages keep the data and carry the join's output claims and the port exit
@@ -218,7 +217,8 @@ The stages after the join (`Proofs/Products/StageOrder.lean`, stages 5 to 8):
   step after the join, with no Lean certificate. None is needed for this claim beyond fact 5:
   the count $C$ enters the record member's input, which the record draw checks. With M records,
   M's pointer certificate also draws among them
-  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:493`, `prepare`).
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:484`,
+  `prepare`).
 * 7, `memory.read`, and 8, `memory.value`: the step after the join (`CycleJoin.after`) is the
   memory stream, which runs the read batch, the image, the advice reduction and `memory.value`
   as one call (`crates/binary-jolt-verifier/src/verifier.rs:95`), priced by the rows of all four
@@ -239,7 +239,7 @@ error.
 How to read the premises: `hOuter`, `hDecoded`, `hPre`, `hRead` and `hHosts` are those of
 `ProductSegment.checked`. `hRead`, `hHosts` and `lifts` are unproved: the port exit's checks
 inside the segment, and the step from the segment to the whole verifier.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem checked_remaining (seg : ProductSegment view digits writes) (i : H.Instance s)
     (start : (H.Bundle s).Data → Prop)
     (hOuter : ∀ data, seg.host.OuterSound seg.input data (start data) seg.outerOk seg.outerErr)
@@ -260,7 +260,7 @@ How to read it: this is `checked_remaining` with the relation read through
 Xgf128 slots exist (`Spine.GfParts.slots`, `Spine/Gf/Slots.lean`). Their identities are the
 relation and this typed relation at every typed reading (`Spine.GfParts.ProductsHold`), and
 `Spine/Gf/Sound.lean` proves their `sound` field from `checked_remaining`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:150` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_remaining_gf (hKind : view.kind = .gf128) (records : ℕ → GfRecord)
     (sources : ℕ → GfSources) (seg : ProductSegment view digits writes) (i : H.Instance s)
     (start : (H.Bundle s).Data → Prop)
@@ -290,7 +290,7 @@ How to read the premises: one product segment per instance, on the carry-less vi
 without a write term. `hOuter`, `hDecoded` and `hPre` are the host's facts. `hRead` and `hHosts`
 are the unproved checks of the port exit inside the segment, and `lifts` the unproved step to
 the whole verifier (`ProductSegment.Lifts`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem carryless_sound_of_segment {H : Host} (C : CarrylessParts H.toHostObjects)
     (replay : ∀ s, Schedule.Addon.zbc.enabled s.configuration = true → ∀ i d,
       H.CoreIdentities s i d → (C.view s).Relation (C.digits s) d →

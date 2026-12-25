@@ -145,8 +145,8 @@ The allowance premise of `BinaryJoltAbortErrorLe` holds for every shape that has
 error is the supremum over the instances of the shape, and it is zero when there are none: a shape
 whose capacities admission rejects has no instance, and its plan may violate the allowance.
 Admission of each instance bounds the sum of the thirteen M capacities by $2^{27}$
-(`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs:260`, reached from
-`RegistrationDescriptor::check_capacities`). The shape's plan is the planner's selection for
+(`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs::check_m_capacity_total`, reached
+from `RegistrationDescriptor::check_capacities`). The shape's plan is the planner's selection for
 those capacities. For such capacities the P1 layout prices at most
 `Spec.frontierProductLimit` prime-field products (`Integer.primaryProductsWithin`), and every
 selected plan that samples its prime then leaves room for one sampler attempt

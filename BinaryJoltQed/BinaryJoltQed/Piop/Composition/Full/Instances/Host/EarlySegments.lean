@@ -49,7 +49,7 @@ open Integer (PrimeSource IntegerSystem ExponentSchedule LeafSources)
 open Integer.Records (sparseDrawProtocolSpec)
 
 /-- **The inputs of the BitZ front that the shape does not list.**
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 structure FrontInputs where
   /-- The protocol of each shared tick of the forest and the Keccak GKR. -/
   shared : ℕ → ℕ → OracleProtocolSpec
@@ -68,8 +68,8 @@ structure FrontInputs where
 phase, the argument modulo $q$, then the auxiliary payload and the forest, the forest in shared
 ticks with the Keccak GKR when both exist (`wholeFrontProtocolSpec`), or the split values when
 the plan has no forest (`optionalForestFrontProtocolSpec`). Without a front, nothing.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126-149` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 def frontWire (full : FullShape) (front : FrontInputs) : OracleProtocolSpec :=
   if full.front.isSome then
     match front.schedule with
@@ -81,7 +81,7 @@ def frontWire (full : FullShape) (front : FrontInputs) : OracleProtocolSpec :=
 
 /-- **The wire of `bigint.registration`**: the class points, then the gather coefficients, when
 an Xbigint class is occupied.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:153-173` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def registrationWire (full : FullShape) : OracleProtocolSpec :=
   match full.bigint with
   | some records => bigintRegistrationProtocolSpec (coordinates (bigintPointGroups records))
@@ -90,7 +90,7 @@ def registrationWire (full : FullShape) : OracleProtocolSpec :=
 
 /-- **The wire of `keccak.native`**: the native Keccak GKR exchange, when Keccak is occupied and
 the GKR does not run in the front's shared ticks.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-177` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def keccakNativeWire (full : FullShape) : OracleProtocolSpec :=
   match full.keccak with
   | some keccak => if full.sharedTicks then OracleProtocolSpec.done
@@ -98,14 +98,14 @@ def keccakNativeWire (full : FullShape) : OracleProtocolSpec :=
   | none => OracleProtocolSpec.done
 
 /-- **The wire of `keccak.ram`**: the RAM gather coefficients, when Keccak is occupied.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def keccakRamWire (full : FullShape) : OracleProtocolSpec :=
   match full.keccak with
   | some keccak => keccakRamProtocolSpec (2 + keccak.partitions.length)
   | none => OracleProtocolSpec.done
 
 /-- **The inputs of Spartan's outer stage that the shape does not list.**
-`crates/binary-jolt-verifier/src/verifier/outer.rs:63` (`verify_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 structure OuterInputs where
   /-- The coefficients of the front's sparse prologue. -/
   sparseDraws : ℕ
@@ -114,7 +114,7 @@ structure OuterInputs where
 
 /-- **The wire of `spartan.outer`**: the front's sparse prologue when a front exists, the F2
 point, then the hosted outer batch.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:53` (`verify_outer_with_products`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def outerWire (full : FullShape) (outer : OuterInputs) : OracleProtocolSpec :=
   (if full.front.isSome then sparseDrawProtocolSpec outer.sparseDraws
     else OracleProtocolSpec.done).append fun _ =>

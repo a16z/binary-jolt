@@ -48,7 +48,7 @@ theorem _root_.BinaryJoltQed.Full.PrimeSource.toBitzPrime_sampled (r eighths low
 /-- **A plan's largest row exponent is its prime's row cap.** The search draws the chain from the
 bucket of the prime's row cap, and Rust's bucket of a cap holds the chains whose largest row is
 that cap.
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:408` (`tabled_bucket`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::tabled_bucket` -/
 theorem plannerPlan_rMax {facts : FrontendFacts}
     {extras : Configuration → ℕ → Full.Epoch1.RecordEntries → Option ℕ → PlanExtras}
     {cfg : Configuration} {logT : ℕ} {entries : Full.Epoch1.RecordEntries}

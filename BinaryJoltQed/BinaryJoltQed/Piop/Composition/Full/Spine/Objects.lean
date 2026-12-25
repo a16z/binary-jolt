@@ -60,7 +60,7 @@ Read the fields in three groups.
 
 Why the laws are fields: `HostObjects` asks for them, and no module proves them yet. They are
 named after the laws of `HostObjects`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 structure HostParts where
   /-- The public transcript so far. The spine must supply it. -/
   Transcript : Shape → Type
@@ -117,7 +117,7 @@ the honest sheets. The parts `Q` give the fields that no module defines yet. The
 * The decoded witness is `extractWith`, the decoded run `hostDecodeRun`.
 * The table of `reduce.cycles` is `fullTable s`.
 
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace` -/
 def fullHostObjects (P : FullProtocolParts) (Q : HostParts) : HostObjects where
   typing := fullTyping
   Bundle := committedBundle

@@ -20,7 +20,7 @@ record type only when the configuration enables its family, so a listed product 
 (`enabled_of_product`). The placement reserves an M table only for a positive M capacity, so a
 reserved M table has M enabled (`m_enabled_of_reserved`).
 `crates/binary-jolt-verifier/src/proof/execution_header.rs:112` (the family filter of
-`read_checked`), `crates/binary-jolt-arith/src/configuration.rs:208` (`Configuration::families`)
+`read_checked`), `crates/binary-jolt-arith/src/configuration.rs::Configuration::families`
 
 The record member's dimensions are those of the binary view and its pointer. For the view of a
 placed binary family they are the ledger product's (`onPlacedFamily_dimensions`).
@@ -126,7 +126,7 @@ theorem m_enabled_of_reserved {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirror
 /-- **The CL product's own record member when both binary products are listed**, and nothing
 otherwise. With both listed, the GF product holds the record slot and the CL product hosts its
 own member.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:181` (one host input per product) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (one host input per product) -/
 def SecondProductMember (O : OracleBundle) (S : Type) :
     Option ProductShape → Option ProductShape → Type
   | some _, some c => ProductRecordMember O S c
@@ -142,8 +142,9 @@ def SecondProductMember.part : {gf cl : Option ProductShape} →
 /-- **The Xkeccak add-on's part**: the early members of the Keccak partitions at each statement,
 five per occupied partition in Rust's order (`earlyClaims`). Their shapes are fixed before any
 draw.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-207` (`members`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the early members come first) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::KeccakPortShape::members`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
+(the early members come first) -/
 structure XkeccakPart (O : OracleBundle) (S : Type) where
   /-- The occupied Keccak partitions at each statement. -/
   partitions : S → List (EarlyPartition O)
@@ -182,7 +183,7 @@ end XkeccakPart
 /-- **The add-on parts of a shape**: the M table's record member for M, the CL product's own
 record member for Zbc, the Keccak partitions' early members for Xkeccak, and no claim for the
 other add-ons. The record slot's product hosts its record member through the slot, not its part.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def addonParts {reserved : Option Ledger.BridgePlan} {gf cl : Option ProductShape}
     (m : MTableMember O S reserved) (p : SecondProductMember O S gf cl) (k : XkeccakPart O S) :
     Addon → AddonPart O S
@@ -217,7 +218,7 @@ theorem addonParts_off {cfg : Bytecode.Configuration} {reserved : Option Ledger.
 
 /-- **The record slot of a shape's products**: the GF product's when it is listed, else the CL
 product's, and none without a product.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` -/
 def productSlot {cfg : Bytecode.Configuration} :
     (gf cl : Option ProductShape) → (gf.isSome → Addon.xgf128.enabled cfg = true) →
       (cl.isSome → Addon.zbc.enabled cfg = true) → Option (RecordSlot (O := O) cfg S)
@@ -292,8 +293,8 @@ end Law
 /-- **The view of a placed binary family has the ledger product's dimensions**: its record
 dimension is the bit width of the family capacity minus one, and its pointer has the digits of
 the placement's binary pointer. The family must sit on the shape's placement and entries.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:593` (`RetainedShape::new`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
+`stages/link/binary/descriptor.rs::RetainedShape::with_precomputed` -/
 theorem onPlacedFamily_dimensions {table : O.Data → ℕ × ℕ → Bool} {gf : Bool} {s : Shape}
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT gf)
     (placement : family.placement = s.placement) (entries : family.entries = s.records)

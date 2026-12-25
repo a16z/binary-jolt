@@ -9,6 +9,7 @@ use crate::stages::hosted::device::{
 use crate::stages::hosted::HostedProver;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
+use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member};
 use jolt_field::F128;
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{ProveRounds, SumcheckError};
@@ -84,6 +85,15 @@ impl BigintRecordSource for BigintRecordMember {
 impl HostedProver for BigintRecordMember {
     fn absorbs_input(&self) -> bool {
         false
+    }
+
+    fn bytecode_member(&self) -> Option<Member> {
+        let class = self.reduction.as_ref()?.class();
+        Some(Member {
+            family: Family::BigintRecord { class },
+            relation: None,
+            degrees: self.degrees().to_vec(),
+        })
     }
 
     fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {

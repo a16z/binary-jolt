@@ -46,10 +46,10 @@ namespace Stage
 /-- **The slot entry that a host stage runs**, as the add-on and its position. M's registration
 and pointer certificate, and Zicclsm's crossing values and weights, run in host stages. Every
 other stage runs no M or Zicclsm entry.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183` (`register_integer`),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:212` (`ValuePoint::draw`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`Straddles::bind`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:490` (`prepare`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`,
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::draw`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (the calls of
+`Straddles::bind` and `prepare`) -/
 def hostedEntry : Stage → Option (Addon × ExchangePosition)
   | mRegistration => some (.m, .beforeSlots)
   | crossingValues => some (.zicclsm, .beforeSlots)

@@ -39,7 +39,7 @@ records are not constrained.
 
 Why each premise is there. `hKind` selects the Zbc roles. `hColumns` says the columns are Boolean
 columns of the typed words, which `residual_eq_zero_iff_productHolds` needs.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem zbcHolds_of_relation (hKind : view.kind = .carryless) (digits : DigitPointer O view.logT)
     (data : O.Data) (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
     (hColumns : ∀ record < view.live,
@@ -53,7 +53,7 @@ theorem zbcHolds_of_relation (hKind : view.kind = .carryless) (digits : DigitPoi
 one coverage coefficient, the $m$ coordinates of the record point, and the mirror draws.
 
 Why `writes` is `false`: only Xgf128 draws a write coefficient.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem zbc_recordDrawCount (hKind : view.kind = .carryless) (digits : DigitPointer O view.logT) :
     view.recordDrawCount digits false = 6 + view.logRecords + digits.layout.mirrorDrawCount := by
   simp only [BinaryView.recordDrawCount, hKind, BinaryKind.sources, List.length_cons,
@@ -92,7 +92,7 @@ draw. Those claims are its output claims and the claims it hands to the openings
 How to read it: the premises are those of `checked_segment_checkingPorts` with `writes = false`.
 `hKind` and `hColumns` turn the component's relation into the typed relation
 (`zbcHolds_of_relation`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_zbcSegment (hKind : view.kind = .carryless)
     (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
     {preSpec afterSpec : OracleProtocolSpec}

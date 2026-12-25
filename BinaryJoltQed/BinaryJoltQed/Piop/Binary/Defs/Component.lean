@@ -76,7 +76,7 @@ How to read it: the records, the live count and the committed words are the view
 are the kind's, and the weight of a source is its gather weight at $(\rho, \sigma, \lambda)$.
 `writes` adds the Xgf128 write term; Zbc has none. Only the languages read the weights, so the
 draw script and the draw count do not depend on $(\rho, \sigma, \lambda)$.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:173` (`RecordReduction`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction` -/
 def records (digits : DigitPointer O view.logT) (writes : Bool)
     (rho sigma : Fin view.logRecords → F128) (lambdas : Fin 5 → F128) : RecordReduction O where
   logT := view.logT
@@ -132,7 +132,7 @@ def GatherClaims (rho sigma : Fin view.logRecords → F128) (values : Fin 4 → 
 /-- **The binary share of the join's input residual**: for each source's gather, the pairing of
 its trace product minus its value. It is zero when the five claims are true. The join's input
 claim adds it to the shares of the other providers.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def gatherResidual (rho sigma : Fin view.logRecords → F128) (values : Fin 4 → F128)
     (lambdas : Fin 5 → F128) (data : O.Data) : F128 :=
   ((view.binaryGathers rho sigma (gatheredValues values) lambdas (view.pointer data)).map
@@ -161,10 +161,10 @@ How to read the fields:
   must start from it.
 
 The protocol specs are parameters, so the segment's spec is fixed before any draw.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call),
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:36` (`Output::r_5`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare` call),
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Output::r_5` -/
 structure BinaryHost (view : BinaryView O) (drawCount : ℕ)
     (outerSpec joinSpec bytecodeSpec : OracleProtocolSpec) : Type 1 where
   /-- The host statement at the start of the segment. -/
@@ -212,8 +212,8 @@ binary gathers are among the hosted members.
 
 How to read it: the oracles of the join are `O` itself, with the trace table `trace`. So the
 join reads the same committed data as the component.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:333` (`RouterSession::cycle_batch`, the binary
-gathers), `crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (the binary
+gathers), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 structure CycleStage (O : OracleBundle) : Type 1 where
   /-- The admitted configuration. -/
   admitted : Verifier.Admitted
@@ -276,9 +276,9 @@ Why each field is there.
 * `pre_keeps` and `after_keeps` say that the steps around the join keep the oracle data.
 * `cycleOutput` and `after_output` let the component read the join's output after `after`.
 * `logT_eq` and `cyclePoint_eq` say that the component's $r_3$ is the join's.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:363` (`JoinedCycle::new`, the binary
-gathers as hosted members), `crates/binary-jolt-verifier/src/verifier/lanes.rs:453`
-(`read_cycles`, `r_3`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
+(the binary gathers are sources of the joined gather, `lanes.rs::Gather`),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles` (`r_3`) -/
 structure BinaryHost.CycleJoin {view : BinaryView O} {drawCount : ℕ}
     {outerSpec preSpec afterSpec bytecodeSpec : OracleProtocolSpec} (stage : CycleStage O)
     (host : BinaryHost view drawCount outerSpec (stage.joinSpec preSpec afterSpec)
@@ -347,7 +347,7 @@ the join `z`: draw the record vector from the join's reduced claims, then run th
 with the record member of that draw. The draw itself does not read the gather draw; the record
 member and the languages do, through the weights at $(\rho, \sigma, \lambda)$ with $\rho$ the
 endpoint of `y`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def recordPhase
     (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec bytecodeSpec)
     (y : host.Outer) (sigma : Fin view.logRecords → F128) (lambdas : Fin 5 → F128)
@@ -361,7 +361,7 @@ def recordPhase
 /-- **The gather phase** after the outer batch's output `y`: draw the membership point
 $\sigma$, then the gather coefficients $\lambda$, then run the router's gather and cycle join,
 then the record phase.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def gatherPhase
     (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec bytecodeSpec)
     (y : host.Outer) :
@@ -385,8 +385,8 @@ def gatherPhase
 4. run the bytecode batch with the record member of that draw.
 
 The checks are the host's: the binary draws add none.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def segment
     (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec bytecodeSpec)
     (x : host.Input) :
@@ -445,7 +445,7 @@ and $m \max(d + 1, 3)/q$ for the $m$ rounds of the record member with $d$ pointe
 
 The last term is charged inside the bytecode batch. The certificate at the cycle point adds
 nothing: the cycle join's own round error covers it (`configured_certifies_pointer`).
-`crates/binary-jolt-verifier/src/bitz/bridge/records.rs:59` (`RecordRelation::masked_degree`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordRelation::masked_degree` -/
 def binaryComponentError (logRecords digitCount : ℕ) : ℚ :=
   binaryError logRecords +
     (logRecords * max (digitCount + 1) 3 : ℚ) / Fintype.card F128

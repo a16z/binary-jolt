@@ -443,9 +443,9 @@ The Keccak observation uses the weights of
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::native_statement`
 at `crates/binary-jolt-keccak/src/wrapper.rs::Adapter::observe`. For cycle
 aliases use
-`crates/binary-jolt-verifier/src/stages/router/cycles/mod.rs::RouterCyclesBatchSumchecks::opening_values`,
-`crates/binary-jolt-prover/src/stages/router/cycles.rs::cycle_layout` and
-`crates/binary-jolt-verifier/src/proof/router_cycle/stream.rs::CycleOutputs::read_ports`.
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::sent`,
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::plan` and
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::read_links`.
 For the RAM pair use
 `crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs::RamValEvaluation::aliased_output_openings`.
 

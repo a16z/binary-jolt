@@ -69,7 +69,7 @@ every instance of type `I` over the committed oracles `B`. It passes a value of 
 * `run i x q k` runs the stage at the instance `i` with incoming value `x`, then the rest `k`.
 
 A `Step` adds the law that `run` hands over to `k` on every branch.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure RawStep (I : Type) (B : OracleBundle) (σ : Type) where
   /-- The wire of the stage followed by a rest with wire `q`. -/
   wire : OracleProtocolSpec → OracleProtocolSpec
@@ -90,7 +90,7 @@ def pass : RawStep I B σ where
 
 /-- **A fixed script, then the rest.** The script runs on the wire `p` and returns a value of
 type `Y`. The stage merges that value into the value it passes on, and calls the rest.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` -/
 def ofScript (p : OracleProtocolSpec) [u : Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B Unit Unit Y p) (merge : σ → Y → σ) :
     RawStep I B σ where
@@ -136,7 +136,7 @@ forms of `RawStep.Continues`, so it calls the rest on every branch.
 * `run i x q k` runs the stage at the instance `i` with incoming value `x`, then the rest `k`.
 * `continues` is the law that the run never drops `k`.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure Step (I : Type) (B : OracleBundle) (σ : Type) extends RawStep I B σ where
   /-- The stage hands over to the rest on every branch. -/
   continues : toRawStep.Continues
@@ -152,7 +152,7 @@ def pass : Step I B σ :=
 
 /-- **A script that keeps the committed oracles, as a step.** The script runs on the wire `p`
 and returns a value of type `Y`. The step merges that value into the value it passes on.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` -/
 def ofScript (p : OracleProtocolSpec) [u : Choreo.HasUniformChallenges p]
     (script : I → σ → Choreo .oracle (.base B) B Unit Unit Y p) (merge : σ → Y → σ) :
     Step I B σ :=
@@ -169,7 +169,7 @@ def andThen (a b : Step I B σ) : Step I B σ :=
 
 /-- **A stage that runs only when the condition `b` holds.** When `b` is false the stage is
 the empty stage, so it adds no move.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def when : Bool → Step I B σ → Step I B σ
   | true, a => a
   | false, _ => pass

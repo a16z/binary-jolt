@@ -70,7 +70,7 @@ How to read the fields:
 * `sources` lists the gather sources in wire order, and `weight s` is the gather weight of
   source $s$ on records and word bits. The gather fixes both before the reduction.
 * `writes` adds the Xgf128 write term. Zbc has none.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:173` (`RecordReduction`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction` -/
 structure RecordReduction (O : OracleBundle) where
   /-- The trace exponent $\log T$. -/
   logT : ℕ
@@ -117,7 +117,7 @@ def writeCount : ℕ := if R.writes then 1 else 0
 
 /-- **The length of the record draw**: $k$ source coefficients, $\beta$, the write coefficient
 if any, the $m$ coordinates of $\tau$ and the mirror coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def drawCount : ℕ :=
   R.sources.length + (1 + (R.writeCount + (R.logRecords + R.pointer.layout.mirrorDrawCount)))
 
@@ -150,13 +150,14 @@ variable (R)
 
 /-- **A weight read at the word-bit point**: $\sum_b \mathrm{eq}(r_{\mathrm{bit}}, b) W(i, b)$
 over the 64 word bits.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:230` (`Omega::evaluate`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::Omega::evaluate` -/
 def bitWeight (weight : Weight F128) (bitPoint : Fin wordBits → F128) (record : ℕ) : F128 :=
   ∑ bit : Fin (2 ^ wordBits), cubeWeight bitPoint bit.val * weight record bit
 
 /-- **The mixed record weight** $\Omega_\mu(i)$: the gather weights at the word-bit point, mixed
 by the source coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:160` (`Omega::add_scaled`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
+(`Omega::add_scaled`) -/
 def mixedWeight (draws : Fin R.drawCount → F128) (bitPoint : Fin wordBits → F128)
     (record : ℕ) : F128 :=
   ∑ source : Fin R.sources.length,
@@ -167,7 +168,7 @@ def liveIndicator (record : ℕ) : F128 :=
   if record < R.live then 1 else 0
 
 /-- **The input claim of the record member**: $\sum_s \mu_s P_s + \beta C + \omega I$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:150` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def inputClaim (draws : Fin R.drawCount → F128) (input : RecordInput R.sources.length) : F128 :=
   ∑ source, mixAt draws source * input.pushed source + countCoefficient draws * input.count +
     writeCoefficient draws * input.highIncrement
@@ -176,7 +177,7 @@ def inputClaim (draws : Fin R.drawCount → F128) (input : RecordInput R.sources
 
 /-- **The number of reads**: the direct digits at $r_3$, the mirrored digits, the padding read,
 then with the write term the direct digits at $r_5$ and the word read.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:133` (`reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads` -/
 def readCount : ℕ :=
   R.digitCount + R.mirrorCount + 1 + if R.writes then R.digitCount + 1 else 0
 
@@ -187,7 +188,7 @@ and the padding read. With the write term, the direct digits at $r_5$ and the wo
 How to read the arguments: `cyclePoint` is $r_3$ and `writePoint` is $r_5$. The padding read
 uses the mirror draws. Positions from `readCount` on are not specified. Without the write term,
 the summand still names the write positions, but the write coefficient is then zero.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:133` (`reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads` -/
 def readTable (data : O.Data) (bitPoint : Fin wordBits → F128)
     (cyclePoint writePoint : Fin R.logT → F128) (draws : Fin R.drawCount → F128)
     (position record : ℕ) : F128 :=
@@ -215,7 +216,7 @@ def extension (f : ℕ → F128) : MvPolynomial (Fin R.logRecords) F128 :=
 
 /-- **The summand of the record member**, in the order of the Rust terms: the certificate times
 $\mathrm{eq}(\tau, X)$, the weighted pointer factor, and the write term.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:211` (`RecordReduction::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new` -/
 def summand (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (draws : Fin R.drawCount → F128) (data : O.Data) : MvPolynomial (Fin R.logRecords) F128 :=
   let read := fun position => R.extension (R.readTable data bitPoint cyclePoint writePoint draws
@@ -237,12 +238,12 @@ def summand (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.lo
         read (R.digitCount + R.mirrorCount + 1 + R.digitCount))
 
 /-- **The degree of the record member** in every round: $\max(d + 1, 3)$ for $d$ digits.
-`crates/binary-jolt-verifier/src/bitz/bridge/records.rs:59` (`RecordRelation::masked_degree`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordRelation::masked_degree` -/
 def degree : ℕ := max (R.digitCount + 1) 3
 
 /-- **The shape of the record member**: $m$ rounds of degree $\max(d + 1, 3)$, one output per
 read, and no deferral.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:209` (`RecordReduction::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new` -/
 def shape : MemberShape where
   windowLength := R.logRecords
   degrees := fun _ => R.degree
@@ -253,8 +254,8 @@ def shape : MemberShape where
 /-- **The terminal value of the record member**, as Rust computes it from the reported reads:
 the public values $\mathrm{eq}(\rho, \tau)$, $\ell(\rho)$ and $\Omega_\mu(\rho) + \beta \ell(\rho)$,
 then the product terms in certificate order.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:305` (`RecordCheck::expected_final_claim`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:603` (`MirrorCertificate::terms`) -/
+`binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordCheck::expected_final_claim`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::terms` -/
 def terminal (bitPoint : Fin wordBits → F128) (cyclePoint : Fin R.logT → F128)
     (draws : Fin R.drawCount → F128) (point : Fin R.logRecords → F128)
     (values : Fin R.readCount → F128) : F128 :=
@@ -279,8 +280,8 @@ def terminal (bitPoint : Fin wordBits → F128) (cyclePoint : Fin R.logT → F12
 
 /-- **The record member of `memory.bytecode`**: $m$ rounds over `summand`, one output per read,
 and the Rust terminal. Its input claim is not absorbed into the transcript.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:292` (`RecordCheck`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179` (`prepare_ports_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordCheck`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`prepare_ports_stream`) -/
 def member (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (draws : Fin R.drawCount → F128) : HostedMember O R.shape where
   summand data := boundedPolynomial R.degree
@@ -303,8 +304,8 @@ the input and the draw; the record member's input claim is `inputClaim`.
 
 The prover sends nothing here: the count is bound to the transcript in the cycle stage, and the
 reads follow the member's rounds.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:103` (`RegisteredProduct::residual`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::residual` -/
 def reduce :
     Choreo.OracleScript (RecordInput R.sources.length) O
       (RecordInput R.sources.length × (Fin R.drawCount → F128)) O R.protocolSpec :=
@@ -364,8 +365,8 @@ honest output of its producer for those cycles.
 
 This is what a caller needs: the records the reduction speaks about are the committed ones, at
 cycles inside the trace.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:298` (`inc_hi`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`RegisteredProduct::prepare`),
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (`inc_hi`) -/
 def traceLanguage (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (cycle : O.Data → ℕ → ℕ) : Set (RecordInput R.sources.length × O.Data) :=
   {input |
@@ -389,14 +390,14 @@ def outputLanguage (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : F
 /-- **The error of the record draw**: $(m + 1)/q$. A false input leaves a nonzero polynomial in
 the draw of total degree at most $m + 1$: the equality weight in $\tau$ has degree $m$, and it
 multiplies a residual linear in the mirror coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def rbrError : ChallengeNode oracleRoles R.protocolSpec → ℝ≥0∞ :=
   fun _ => ((R.logRecords + 1 : ℕ) : ℝ≥0∞) / (Fintype.card F128 : ℝ≥0∞)
 
 /-- **The packed claims of the record reduction**: at the member's final point $\rho$, each
 reported read is the read table's extension at $\rho$. The opening checks these claims against
 the commitment.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:277` (`RecordReduction::claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::claims` -/
 def ReadsHold (data : O.Data) (bitPoint : Fin wordBits → F128)
     (cyclePoint writePoint : Fin R.logT → F128) (draws : Fin R.drawCount → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.readCount → F128) : Prop :=

@@ -39,7 +39,7 @@ entry PC and the final PC from the arguments. The RAM exponent may change, from 
 
 Why: a committed key fixes only the bytecode columns. The statement and the image fix the RAM
 side. The verifier reads the two from different places.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:185` (`batch_from_points`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points` -/
 def _root_.BinaryJoltQed.Protocol.Tables.PublicRows.withRamColumns {a b c : ℕ}
     (pub : PublicRows a b) (initialRam : Fin (2 ^ c) → BitVec 64) (ioMask : Fin (2 ^ c) → Bool)
     (valIo : Fin (2 ^ c) → BitVec 64) (entry final : BitVec 64) : PublicRows c b where
@@ -68,8 +68,8 @@ its I/O mask and words, its entry PC and its final PC.
 
 These are the rows the epoch-1 replay reads for a committed key. `frameRows_ramSide` shows their
 RAM side is that of `frame.pub noRows memory`, the rows of the full relation.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:185` (`batch_from_points`),
-`crates/binary-jolt-verifier/src/statement.rs:867` (`CheckedInputs::entry_pc`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`,
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::entry_pc` -/
 def frameRows (frame : Frame) {a : ℕ} (pub : PublicRows a frame.logKBytecode)
     (memory : ℕ → BitVec 64) : PublicRows frame.logKRam frame.logKBytecode :=
   pub.withRamColumns (frame.initialRam memory) frame.ioMask frame.valIo
@@ -98,7 +98,7 @@ of `code`, so are the same rows with any RAM columns and PCs.
 
 Read it as: the lowering, the codec identities and the PC range never look at the RAM side.
 Each field of the result is the matching field of `rows`, unchanged.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:231` (`Bytecode::source_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row` -/
 theorem ReadRowsLower.withRamColumns
     (rows : ReadRowsLower I cfg lowestAddress pub image code)
     (initialRam : Fin (2 ^ c) → BitVec 64) (ioMask : Fin (2 ^ c) → Bool)
@@ -115,7 +115,7 @@ theorem ReadRowsLower.withRamColumns
 row 0 is valid, the row just below `extent` is valid, and no valid row lies at or past `extent`.
 Rows in between may be holes. The same three facts hold for the same rows with any RAM columns
 and PCs.
-`crates/binary-jolt-arith/src/bytecode/table.rs:96` (`Bytecode::check_aperture`) -/
+`crates/binary-jolt-arith/src/bytecode/table.rs::Bytecode::check_aperture` -/
 theorem TextRows.withRamColumns {extent : ℕ} (text : TextRows extent pub)
     (initialRam : Fin (2 ^ c) → BitVec 64) (ioMask : Fin (2 ^ c) → Bool)
     (valIo : Fin (2 ^ c) → BitVec 64) (entry final : BitVec 64) :
@@ -127,7 +127,7 @@ state, the final PC, the I/O mask and the I/O words of `frameRows` are those of
 `frame.pub noRows memory`. The full relation states its run over the latter rows.
 
 The initial state reads only the entry PC and the initial RAM, so both rows start the same run.
-`crates/binary-jolt-verifier/src/statement.rs:867` (`CheckedInputs::entry_pc`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::entry_pc` -/
 theorem frameRows_ramSide (frame : Frame) (pub : PublicRows a frame.logKBytecode)
     (memory : ℕ → BitVec 64) :
     BinaryJoltQed.Run.initialState (frameRows frame pub memory) =

@@ -77,8 +77,8 @@ last instruction. Rows in between may be empty.
 Why this matters: under `ap`, Rust gives row $k$ at or past the extent the odd PC
 $\mathrm{pc}_{\rm base} + 4k + 1$. That PC lies outside the text. `PublicRows.pc` gives every row
 $\mathrm{pc}_{\rm base} + 4k$. The two agree on the rows below the extent.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:391` (`Bytecode::place_sorted`),
-`crates/binary-jolt-arith/src/bytecode/grid.rs:121` (`Grid::pc_at`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::place_sorted`,
+`crates/binary-jolt-arith/src/bytecode/grid.rs::Grid::pc_at` -/
 structure TextRows {a b : ℕ} (extent : ℕ) (pub : PublicRows a b) : Prop where
   /-- Row 0 holds an instruction. -/
   first : pub.valid ⟨0, Nat.two_pow_pos b⟩ = true

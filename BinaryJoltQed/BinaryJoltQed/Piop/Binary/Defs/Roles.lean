@@ -51,7 +51,7 @@ open VirtualOperands (SourceId Weight)
 
 Each kind has three classes, numbered 0 to 2. The kind fixes the gather sources, the role
 tables and the packing of the committed word.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 inductive BinaryKind where
   /-- The Zbc product: `CLMUL`, `CLMULH` and `CLMULR`. -/
   | carryless
@@ -63,20 +63,20 @@ inductive BinaryKind where
 
 Both lists are in source-code order. The verifier rejects a registration in any other order.
 The last three Xgf128 sources are the reflected high words of the register pairs.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:15` (`SOURCES`),
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:27` (`ZBC_SOURCES`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::SOURCES`,
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::ZBC_SOURCES` -/
 def BinaryKind.sources : BinaryKind → List SourceId
   | .carryless => [.rs1Value, .rs2Value, .rdOut, .advice, .imm]
   | .gf128 => [.rs1Value, .rs2Value, .rdPreValue, .rdOut, .advice, .imm, .rs1Hi, .rs2Hi,
       .rdPreHi]
 
 /-- **The Zbc operation of each class index**: `CLMUL`, `CLMULH`, then `CLMULR`.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46` (`roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles` -/
 def carrylessOp : Fin 3 → Full.Zbc.Op :=
   ![.clmul, .clmulh, .clmulr]
 
 /-- **The Xgf128 operation of each class index**: multiply, multiply-accumulate, then Horner.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46` (`roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles` -/
 def gfOp : Fin 3 → Ext.Gf128.Op :=
   ![.mul, .macc, .horner]
 
@@ -85,7 +85,7 @@ def gfOp : Fin 3 → Ext.Gf128.Op :=
 The membership claim checks that each record's row carries this code. It is the advice code
 of the class's operation, as the lowering writes it: Zbc class `c` has code `13 + c`, and
 Xgf128 class `c` has code `256 + 8c + 7`.
-`crates/binary-jolt-arith/src/bytecode/mode.rs:46` (`Mode::code`) -/
+`crates/binary-jolt-arith/src/bytecode/mode.rs::Mode::code` -/
 def BinaryKind.modeCode : BinaryKind → Fin 3 → ℕ
   | .carryless, c => (carrylessOp c).adviceCode.toNat
   | .gf128, c => (Full.Gf128Set.adviceCode (gfOp c)).toNat
@@ -94,7 +94,7 @@ def BinaryKind.modeCode : BinaryKind → Fin 3 → ℕ
 
 The term contributes $X^{s} \cdot w$, where $w$ is the source word at the record's cycle and
 $s$ is `shift`.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:44` (`Roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::Roles` -/
 structure RoleTerm where
   /-- The source that the term reads. -/
   source : SourceId
@@ -107,7 +107,7 @@ product.
 
 The product equation of a record is `left * right + virtualPart + high = 0`. The committed part
 `high` is not a role, since no gather reads it.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:44` (`Roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::Roles` -/
 structure ProductRoles where
   /-- The terms of the first factor $A$. -/
   left : List RoleTerm
@@ -126,7 +126,7 @@ For Xgf128, a field element is a register pair: the low word at shift 0 and the 
 shift 64. Class 0 multiplies the two source pairs, and the old high word of the destination
 joins the trace part. Class 1 does the same with the old low word. Class 2 is the Horner step:
 it multiplies the old destination pair by the first source pair, and adds the second source pair.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46` (`roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles` -/
 def BinaryKind.roles : BinaryKind → Fin 3 → ProductRoles
   | .carryless => ![
       ⟨[⟨.rs1Value, 0⟩], [⟨.rs2Value, 0⟩], [⟨.rdOut, 0⟩]⟩,
@@ -149,8 +149,8 @@ A record outside the tiles has no class, and its word has weight zero.
 
 For Xgf128, the committed word is the high increment of the destination pair. It sits at bits
 64 to 127 for every record, since the packed claim reads it over the whole record domain.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:33` (`pack_h`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:24` (`packed_read`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::pack_h`,
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_read` -/
 def BinaryKind.packWeight : BinaryKind → Option (Fin 3) → ℕ → F128
   | .gf128, _, bit => rawField (2 ^ (64 + bit))
   | .carryless, none, _ => 0
@@ -162,13 +162,13 @@ def BinaryKind.packWeight : BinaryKind → Option (Fin 3) → ℕ → F128
 $w_b$ given as field elements.
 
 The verifier's packed word window weighs bit `b` by `F128::from_raw(1 << b)`, which is $X^b$.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:230` (`OmegaTensor::packed_word_window`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::packed_word_window` -/
 def wordValue (bits : ℕ → F128) : F128 :=
   ∑ bit ∈ Finset.range 64, rawField (2 ^ bit) * bits bit
 
 /-- **The value of a role term**: $X^{s} \cdot w$, where `word` gives the word of each source
 as a field element.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:135` (`register_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register_with` -/
 def RoleTerm.value (term : RoleTerm) (word : SourceId → F128) : F128 :=
   rawField (2 ^ term.shift) * word term.source
 
@@ -195,8 +195,8 @@ protocol of the component runs over the oracles of the batch that hosts it.
 * `committed data i b` is bit `b` of the committed word of record `i`.
 
 The class census is public. The pointer and the committed words are committed by the prover.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:19` (`RegisteredProduct`),
-`crates/binary-jolt-arith/src/family/binary.rs:19` (`CarrylessRecord`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct`,
+`crates/binary-jolt-arith/src/family/binary.rs::CarrylessRecord` -/
 structure BinaryView (O : OracleBundle) where
   /-- The product kind. -/
   kind : BinaryKind
@@ -249,14 +249,14 @@ def virtualPart (data : O.Data) (record : ℕ) : F128 :=
 
 /-- **The committed part $H_i$** of the product of record `i`: its committed word, packed by
 the weights of its class.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_claim` -/
 def high (data : O.Data) (record : ℕ) : F128 :=
   ∑ bit ∈ Finset.range 64, view.kind.packWeight (view.classOf record) bit *
     view.committed data record bit
 
 /-- **The product residual** of record `i`: $A_i B_i + V_i + H_i$, which the product relation
 requires to vanish.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def residual (data : O.Data) (record : ℕ) : F128 :=
   view.left data record * view.right data record + view.virtualPart data record +
     view.high data record
@@ -265,7 +265,7 @@ def residual (data : O.Data) (record : ℕ) : F128 :=
 
 How to read it: the quantifier runs over all $2^m$ slots. A slot outside the tiles has no role,
 so its equation says that its committed part is zero.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def RolesHold (data : O.Data) : Prop :=
   ∀ record < 2 ^ view.logRecords, view.residual data record = 0
 

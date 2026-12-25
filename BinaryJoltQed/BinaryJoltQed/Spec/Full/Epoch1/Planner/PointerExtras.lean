@@ -36,8 +36,8 @@ open _root_.BinaryJoltQed.Full (balancedPointer pointerCommittedBits maxChunks l
 Read `p7Pointer advice logT recordBits`. `recordBits` is the version's record budget, 128 in the
 default version.
 
-`crates/binary-jolt-arith/src/integer/record.rs:39` (`RecordLayout::new`),
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:182` (`BitzVersion::DEFAULT`) -/
+`crates/binary-jolt-arith/src/integer/record.rs::RecordLayout::new`,
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::DEFAULT` -/
 def p7Pointer (adviceBits logT recordBits : ℕ) : Option (List ℕ) :=
   ((List.range (min maxChunks logT)).map (· + 1)).findSome? fun chunks =>
     (balancedPointer logT chunks).filter fun widths =>
@@ -46,8 +46,8 @@ def p7Pointer (adviceBits logT recordBits : ℕ) : Option (List ℕ) :=
 /-- **The shared M pointer estimate.** It is P7 at the widest advice word of a present M class.
 The outer `none` is Rust's `PointerError`. The inner `none` means no M class is present.
 
-`crates/binary-jolt-arith/src/integer/record.rs:21` (`RecordLayout::shared`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:535` (`pointers`) -/
+`crates/binary-jolt-arith/src/integer/record.rs::RecordLayout::shared`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::pointers` -/
 def mPointerEstimate (entries : Full.Epoch1.RecordEntries) (logT recordBits : ℕ) :
     Option (Option (List ℕ)) :=
   if logTMax < logT then none
@@ -62,8 +62,8 @@ includes Xbigint and some Xbigint class is present. The outer `none` is Rust's `
 
 The model takes no prepared pointer. Rust's `pointers` may receive one from its caller.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:557` (`pointers_from_m`),
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:166` (`bigint_record_layout`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::pointers_from_m`,
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::bigint_record_layout` -/
 def bigintPointerEstimate (xbigint : Bool) (entries : Full.Epoch1.RecordEntries)
     (logT recordBits : ℕ) : Option (Option (List ℕ)) :=
   if !xbigint || !headerHasBigint entries then some none
@@ -79,8 +79,8 @@ Rust checks each partial sum. The terms are natural numbers, so the final check 
 Read `pointerExtrasOf xbigint entries logT recordBits`. The result is the chunk count and the
 committed bits.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:557` (`pointers_from_m`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:588` (`charge_records`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::pointers_from_m`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::charge_records` -/
 def pointerExtrasOf (xbigint : Bool) (entries : Full.Epoch1.RecordEntries) (logT recordBits : ℕ) :
     Option (Option ℕ × ℕ) := do
   let m ← mPointerEstimate entries logT recordBits
@@ -105,8 +105,8 @@ rectangle list of Rust's per-class layout.
 The Xbigint version with a priced frontier takes the M pointer from the frontier's cache
 (`BigintFrontier::m_pointer`). The model computes it by P7 directly.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:414` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:507` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def planExtrasWith (rectangles : Full.Epoch1.RecordEntries →
       List _root_.BinaryJoltQed.Full.JointRectangle)
     (xbigint : Bool) (recordBits logT : ℕ) (entries : Full.Epoch1.RecordEntries) : PlanExtras :=

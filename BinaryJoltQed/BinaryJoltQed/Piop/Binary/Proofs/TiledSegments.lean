@@ -68,7 +68,7 @@ cube (`PlacedBinaryFamily.live_le`). What remains:
   Neither premise is proved for the host's steps.
 * `hSplit`: the bytecode batch's output claims split into the record member's reads and the
   rest. `BinaryHost.BytecodeBatch` leaves its output language abstract.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 theorem checked_tiledZbcSegment
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT false)
@@ -166,7 +166,7 @@ cube (`PlacedBinaryFamily.live_le`). What remains:
   Neither premise is proved for the host's steps.
 * `hSplit`: the bytecode batch's output claims split into the record member's reads and the
   rest. `BinaryHost.BytecodeBatch` leaves its output language abstract.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 theorem checked_tiledGfSegment
     (base : BinaryView O) (family : PlacedBinaryFamily O table base.logT true)

@@ -14,19 +14,23 @@ The full shape fixes four things, as the Rust verifier computes them.
 
 * The native claim: one claim over the bytecode address, quadratic in each round, with one
   reported value, the address claim (`bytecodeNativeShape`).
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:501` (`reduce_in`: the one
-  input, then `hosted::reduce_derived` at line 507, then the address claim at line 516).
+  `stages/memory/bytecode/verify.rs::Bytecode::new`, `:715` (the one input), then
+  `crates/binary-jolt-verifier/src/stages/engine.rs::verify`, `:713` and `:722` (the coefficients
+  and the rounds), then `stages/memory/bytecode/verify.rs::Bytecode::outputs`, `:826` (the
+  address claim).
 * Whether the stage draws the static column point: exactly for a committed program.
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`static_columns` when
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns` when
   the program has a key).
 * The members before the ports: the Keccak early members, the M record member, the product
   members and the Xbigint record members, in host order (`addonMembers`).
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports).
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:187-195` (the senders
+  before the ports).
 * Per port family, in key order: its parameter draws and its members (`portFamilyRows`): the
   Keccak partitions and the Xbigint classes, then the crossing families.
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219`
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205`
   (`draw_parameters`, one slice per family),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:192` (the port hosts last).
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:196` (the port families
+  last).
 
 A port batch of the full shape (`FullPortBatch`) carries the claims of `Schedule.PortBatchStage`
 with the native shape and the committed flag read from the full shape, and two laws that tie its
@@ -74,8 +78,8 @@ open Schedule (AddonClaims BytecodeStatement ScheduledPortBatchOutput)
 /-- **The native claim of the bytecode batch.** One claim over the $\log K_{\mathrm{bc}}$ address
 variables, of degree two in each, and one reported value, the address claim. The address window
 is nonempty: the program table has at least two rows.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:501` (`reduce_in`: one input),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:516` (the address claim) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:715` (`Bytecode::new`: one input),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:826` (the address claim) -/
 def bytecodeNativeShape (full : FullShape) (bytecode : 0 < full.base.logKBytecode) :
     Hosted.NativeShape where
   claimCount := 1
@@ -87,7 +91,7 @@ def bytecodeNativeShape (full : FullShape) (bytecode : 0 < full.base.logKBytecod
 
 /-- **The ledger's bytecode members before the ports**: the Keccak early members, the M record
 member, the product members and the Xbigint record members, in host order.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def addonMembers (full : FullShape) : List (List ℕ) :=
   full.keccakPartitions.flatMap (·.2.earlyMembers) ++
     full.base.reserved.toList.map Ledger.BridgePlan.degrees ++
@@ -130,7 +134,7 @@ shape's Keccak early, M record, product and Xbigint record degree lists.
 Proved for the add-on claims of a shape with no Keccak and no Xbigint record
 (`addonMembersOf_products`, used by `shapePortBatch`). Unproved with a Keccak or Xbigint record:
 Lean has no Keccak early or Xbigint record claims yet.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def AddonMembersOf (full : FullShape) (A : AddonClaims (O := O) cfg (BytecodeStatement host)) :
     Prop :=
   memberDegrees A.precedingShapes = addonMembers full
@@ -214,11 +218,10 @@ the native claim of the bytecode batch (`bytecodeNativeShape`) and, for the colu
 the shape's program is committed. The two laws tie the add-on claims and the port contracts to
 the shape's members and parameter draws.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
 `prepare_ports_stream` call),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 structure FullPortBatch (full : FullShape) (I : Type) (B : OracleBundle) (σ : Type) where
   /-- The binary view of the committed oracles. -/
   view : BinaryView B
@@ -303,8 +306,8 @@ theorem portBatchHasShape : PortBatchHasShape full d.toStage where
 
 /-- **The scheduled port batch of a full shape is exactly priced** by the rows of the port
 parameters and the batch, for both kinds of program, with no shape premise.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
 theorem scheduledPortBatch_exactlyPricedBy :
     ExactlyPricedBy (FullShape.stageRows full .portParameters ++
         FullShape.stageRows full .memoryBytecode)
@@ -314,7 +317,7 @@ theorem scheduledPortBatch_exactlyPricedBy :
 
 /-- **With no record member, the shape's members before the ports are the add-ons' own claims**,
 in Rust's order: the batch hosts no product member.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` -/
 theorem addonMembers_of_none (none : d.addons.record = none) :
     memberDegrees (Schedule.bytecodeAddons.flatMap d.addons.shapes) = addonMembers full :=
   (addonMembersOf_iff_of_none full d.addons none).1 d.addon_members

@@ -42,7 +42,7 @@ variable {O : OracleBundle} {S : Type}
 /-- **The number of ports of a Keccak partition**: those of its second flavour, which uses every
 port. It is three for the short partition and two for the sponge partition.
 
-`crates/binary-jolt-arith/src/keccak.rs:38` (`KeccakPartition::full_flavour`) -/
+`crates/binary-jolt-arith/src/keccak.rs::KeccakPartition::full_flavour` -/
 def keccakPortCount (sponge : Bool) : ℕ :=
   (keccakFlavour sponge 1).ports.length
 
@@ -53,8 +53,8 @@ activates every Keccak flavour, and each partition in the header is occupied. So
 calls only `KECCAKF` still lowers the message port of `KECCAKF_XOR`. A plan from bytecode serves
 only the port fixture.
 
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:77` (`RamPortPlan::of_configuration`),
-`crates/binary-jolt-verifier/src/statement/ports.rs:50` (`FamilyDescriptor::key_port_plan`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::of_configuration`,
+`crates/binary-jolt-verifier/src/statement/ports.rs::FamilyDescriptor::key_port_plan` -/
 def keccakKeyCalls : Fin 2 → Bool :=
   fun _ => true
 
@@ -64,7 +64,7 @@ activates the flavour, and zero otherwise. A port that the flavour lacks has zer
 Read `called f` as: the port plan activates flavour `f`. A key's plan activates both flavours
 (`keccakKeyCalls`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:174` (`FamilyLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::FamilyLowering::new` -/
 def keccakWords (sponge : Bool) (called : Fin 2 → Bool) (f : Fin 2)
     (π : Fin (keccakPortCount sponge)) : ℕ :=
   if called f then (((keccakFlavour sponge f).ports[(π : ℕ)]?).map fun port => port.words).getD 0
@@ -73,7 +73,7 @@ def keccakWords (sponge : Bool) (called : Fin 2 → Bool) (f : Fin 2)
 /-- **Whether port `π` of flavour `f` has an output view**: the port plan activates the flavour,
 and the port is written. Only the written port of a Keccak flavour has an increment.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:77` (`PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 def keccakRoutes (sponge : Bool) (called : Fin 2 → Bool) (f : Fin 2)
     (π : Fin (keccakPortCount sponge)) : Bool :=
   called f &&
@@ -85,7 +85,7 @@ of two that covers every active word count of port `π`.
 How to read it. `Nat.clog 2 n` is $\lceil \log_2 n \rceil$, so $2^{\lceil \log_2 n \rceil}$ is
 Rust's `next_power_of_two`. A port with no active word count has capacity one.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:235` (`FamilyLowering::lane_bits`) -/
+`direction.rs::FamilyLowering::lane_bits` -/
 def keccakLaneBits (sponge : Bool) (called : Fin 2 → Bool) : ℕ :=
   Finset.univ.sup fun π : Fin (keccakPortCount sponge) =>
     Nat.clog 2 (Finset.univ.sup fun f => keccakWords sponge called f π)
@@ -93,7 +93,7 @@ def keccakLaneBits (sponge : Bool) (called : Fin 2 → Bool) : ℕ :=
 /-- **The number $m_K$ of record bits** of a partition with `capacity` records: the bit width of
 `capacity - 1`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:408` (`KeccakPortShape::record_bits`) -/
+`keccak_port/shape.rs::KeccakPortShape::record_bits` -/
 def keccakRecordBits (capacity : ℕ) : ℕ :=
   Nat.size (capacity - 1)
 
@@ -103,15 +103,15 @@ active records hold the inactive record, whose flags and increments are zero.
 Rows past the admitted capacity are not committed. Rust treats them as a public suffix of the
 local cube, and Lean reads them as this dead record.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:25` (`KeccakPortRecord::dead`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:187`
-(`KeccakPortShape::with_capacity`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs::KeccakPortRecord::dead`,
+`keccak_port/shape.rs::KeccakPortShape::with_capacity` -/
 def keccakRow (records : List KeccakPortRecord) (row : ℕ) : KeccakPortRecord :=
   records.getD row .dead
 
 /-- **The selector $s_f$ of flavour `f`** on a record row: the record's flag of `f`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:55` (`Selector::Flags`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family`, `:55`
+(`Selector::Flags`) -/
 def keccakSelector {recordBits : ℕ} (records : List KeccakPortRecord) (f : Fin 2)
     (record : Vertex recordBits) : F128 :=
   if (keccakRow records (vertexIndex record)).flags[f] then 1 else 0
@@ -128,8 +128,7 @@ Otherwise it is zero. It reads no flag, so a record with no flag set keeps its w
 How to read it. Both flavours of a partition write the same port with the same word count. So
 the port is read from the second flavour, which has every port of the partition.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:123`
-(`PortLowering::increment_forms`) -/
+`direction.rs::PortLowering::increment_forms` -/
 def keccakRawWord (sponge : Bool) (record : KeccakPortRecord) (π lane : ℕ) : Rv64i.Word :=
   match (keccakFlavour sponge 1).ports[π]? with
   | some port => laneIncrement port.direction port.words record.increment lane
@@ -143,8 +142,8 @@ whole table. It does not read the flags. The selector $s_f$ multiplies it as a s
 the summand, so a row with no flag set adds zero to the cube sum. Its words still enter the
 column's extension at a random point. A padding row holds the dead record, whose words are zero.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:575` (`word_reads`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::word_reads`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 def keccakIncrement {laneBits recordBits : ℕ} (sponge : Bool) (p : Fin 6 → F128)
     (records : List KeccakPortRecord) (π : Fin (keccakPortCount sponge))
     (lane : Vertex laneBits) (record : Vertex recordBits) : F128 :=
@@ -172,8 +171,8 @@ registers, each with its coefficient. Both are drawn before the port reduction, 
 parameters. The pushed input weight $\omega_{\rm In}$ sums every endpoint, and the output weight
 $\omega_{\rm Out}$ only the `RamPost` endpoints. The geometry gives the remaining fields.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:27` (`port_family`),
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:227` (`PortView::includes`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::PortView::includes` -/
 def keccakDescriptor (sponge : Bool) (called : Fin 2 → Bool) (capacity : ℕ)
     (records : O.Data → List KeccakPortRecord) (p : Fin 6 → F128)
     (endpoints : S → List Endpoint)

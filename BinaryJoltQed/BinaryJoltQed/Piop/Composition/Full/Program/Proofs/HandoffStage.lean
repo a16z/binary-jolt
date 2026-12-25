@@ -62,7 +62,7 @@ point and the reported claim, so it fixes the whole hand-off.
 * The read point and the value point are the output's point.
 * The scalar is the output's claim.
 
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:211` (`finish`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::finish` -/
 def ImageHandoff.ofOutput (output : ImageOutput (committedImageShape key logKRam fits)) :
     ImageHandoff key logKRam fits where
   readPoint := output.point
@@ -104,8 +104,8 @@ How to read the Lean: `consumer` is any reduction that reads a hand-off, with pr
 statement `Z` and output oracles `Out`. In the committed program it is everything after the
 image batch: the advice reduction when the run has advice, the continuation requests, then
 `memory.value` and the stages after it. Continuations are out of scope here.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:21` (`verify`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 def imageBatchThen
     (consumer : Choreo.OracleScript (ImageHandoff key logKRam fits)
       (programSlot (StaticShape.ofKey key)).bundle Z Out q) :
@@ -136,7 +136,7 @@ errors add up along a run: `imageBatchError`, then `consumerError`.
 
 Why the premise is on outputs, not hand-offs: the consumer reads `ImageHandoff.ofOutput output`.
 That hand-off is the run's (`imageHandoffOfRun_eq_ofOutput`).
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem imageBatchThen_round_by_round_sound
     (consumer : Choreo.OracleScript (ImageHandoff key logKRam fits)
       (programSlot (StaticShape.ofKey key)).bundle Z Out q)
@@ -167,7 +167,7 @@ read point, the image batch followed by the consumer reaches `checked` only afte
 How to read the Lean: the input language is empty, so the bound holds at every read point. This
 is the composed form of `committedImageBatch_forgery_round_by_round_sound`. It bounds the
 image batch's part of the error by `imageBatchError`.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:110` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream` -/
 theorem imageBatchThen_forgery_round_by_round_sound
     (consumer : Choreo.OracleScript (ImageHandoff key logKRam fits)
       (programSlot (StaticShape.ofKey key)).bundle Z Out q)

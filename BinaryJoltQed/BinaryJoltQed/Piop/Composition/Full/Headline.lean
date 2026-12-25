@@ -89,7 +89,7 @@ Read the fields in four groups.
 
 The laws that tie the parts together are not fields. They are proof obligations: the route
 changes no public step, and the ledger prices every challenge of the wire.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure FullProtocolParts where
   /-- The prover's choices that the verifier does not see, such as record pointers. The spine
   supplies them. -/
@@ -124,16 +124,16 @@ structure FullProtocolParts where
   exponents and mirror counts, the routed Keccak claims, the Xbigint classes and their
   exponents, and the advice opening. The parts must be the values that Rust computes:
   * each Keccak partition's early members and port family:
-    `crates/binary-jolt-verifier/src/statement/keccak.rs:60` (`KeccakPortFamily::place_selected`);
+    `crates/binary-jolt-verifier/src/statement/keccak.rs::KeccakPortFamily::place_selected`;
   * the Keccak port families' claims:
-    `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205` (`PortClaims::join`);
+    `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join`;
   * each Xbigint class's certificate groups, members and port family:
-    `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:240` (`append_record_geometry`),
-    `crates/binary-jolt-verifier/src/statement/bigint/ports.rs:174` (`place_bigint_ports`);
+    `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::append_record_geometry`,
+    `statement/bigint/ports.rs::FamilyDescriptor::place_bigint_ports`;
   * the native Xbigint endpoints:
-    `crates/binary-jolt-verifier/src/bitz/sparse.rs:925` (`planned_native_sources`);
+    `crates/binary-jolt-verifier/src/bitz/sparse.rs::planned_native_sources`;
   * the Xbigint increment and family claims, which the cycle reduction appends:
-    `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205` (`PortClaims::join`).
+    `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join`.
   -/
   ledgerParts : Shape → LedgerInputParts
 
@@ -160,7 +160,7 @@ The verifier then runs the stage table at the default route.
 
 Read the script's input as the public statement with the program's input oracle. A committed
 table is that oracle's data. The script's witness is the message.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def verifier :
     Choreo.OracleScript (PublicStatement s) (programBundle s) Unit .empty (P.spec s)
       (WitnessMessage s) Unit :=
@@ -169,7 +169,7 @@ def verifier :
 /-- **The honest full prover.** On the statement `i`, the input oracle data `d` and the witness
 `w`, it sends the honest sheets and the advice table of the bytes `w.2`. It then follows the
 honest strategy of the verifier at the honest route.
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove` -/
 def prover :
     OracleProver (P.spec s) (PublicStatement s) (programBundle s)
       (Spec.Full.Epoch1.Witness s) Unit .empty Unit :=
@@ -179,7 +179,7 @@ def prover :
 
 /-- **The full oracle reduction.** It pairs the honest prover with the oracle verifier of the
 full verifier. The verifier sees no witness.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def reduction :
     OracleReduction (P.spec s) (PublicStatement s) (programBundle s)
       (Spec.Full.Epoch1.Witness s) Unit .empty Unit where
@@ -188,20 +188,20 @@ def reduction :
 
 /-- **The full ledger of the shape**, in transcript order, at the ledger inputs that the shape
 and the parts fix (`Shape.ledgerInputs`).
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 abbrev ledger : Ledger.Full.FullShape :=
   s.ledgerShape (s.ledgerInputs (P.ledgerParts s))
 
 /-- **The error of each challenge of the full protocol at a span map of the wire.** The witness
 message draws nothing. A later challenge takes the errors of its run of ledger nodes.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def spanNodeError (w : SpanMap (P.wire s)) : ChallengeNode oracleRoles (P.spec s) → ENNReal :=
   withMessageError s (spanLedgerError (P.ledger s).schedule (P.wire s) w)
 
 /-- **The error of each challenge of the full protocol.** The witness message draws nothing. A
 later challenge takes the errors of its run of ledger nodes at the parts' span map: one node,
 except at a joint draw such as the member coefficients of the cycle reduction.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`),
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the joint draw) -/
 def nodeError : ChallengeNode oracleRoles (P.spec s) → ENNReal :=
   P.spanNodeError s (P.wireSpan s)
@@ -211,7 +211,7 @@ mathematical budget of a path through the protocol.
 
 Rust does not set grinding from this sum. It computes a loss and a grinding for each phase of
 the ledger. The total is what those phases bound together on one path.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def total : ENNReal :=
   (P.ledger s).ledgerError
 
@@ -258,14 +258,12 @@ Not yet true as stated: where the Xbigint front samples its prime with the verif
 the honest run aborts with probability `Integer.primeAbortProbability` of that source
 (`planFront_complete_of_traced`), and error zero can fail. The joint plan does not yet carry
 the sampler's work reservation, so that error cannot be computed from the shape.
-`crates/binary-jolt-prover/src/prover.rs:531` (`prove`),
-`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:113-139`
-(`DescriptorPolicy::admit`),
-`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:110-123`
-(`Certificate::covers`),
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`),
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`),
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:376` (`checked_levels`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove`,
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit`,
+`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs::Certificate::covers`,
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with`,
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout`,
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::checked_levels` -/
 def FullComplete (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (support : SupportFlags) : Prop :=
   ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
@@ -288,10 +286,9 @@ assume `Integer.PublishedPrimeCountBound`, as the epoch-1 theorem does.
 
 Why `PlanLayoutAdmitted` and `ReleaseAdmitted`: as for `FullComplete`, Rust's production
 verifier runs only on such shapes.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`),
-`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs:113-139`
-(`DescriptorPolicy::admit`),
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify`,
+`crates/binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit`,
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 def FullRbrKnowledgeSound (P : FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags) : Prop :=
   ∀ s : Shape, SupportedShape support s → s.PlanLayoutAdmitted mirrors slotSpanLogBits →
@@ -306,7 +303,7 @@ protocol, the challenge errors `P.spanNodeError s (w s)` sum to at most the ledg
 Read `path` as one path through the protocol tree, with every prover message chosen
 adaptively. The sum runs over the challenge nodes on that path. The admission premise is that of
 `FullComplete`: Rust runs the verifier only on such shapes.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def FullProtocolParts.FullSpanPathErrorLe (P : FullProtocolParts)
     (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) (support : SupportFlags)
     (w : ∀ s, SpanMap (P.wire s)) : Prop :=
@@ -320,7 +317,7 @@ def FullProtocolParts.FullSpanPathErrorLe (P : FullProtocolParts)
 admission, the plan checks and release admission, on every path through the protocol, the
 challenge errors `P.nodeError s` sum to at most the ledger total. It is `FullSpanPathErrorLe` at
 the parts' span map `P.wireSpan`, so a joint draw counts the errors of all its rows once.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def FullPathErrorLe (P : FullProtocolParts) (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors)
     (support : SupportFlags) : Prop :=
   P.FullSpanPathErrorLe mirrors support P.wireSpan
@@ -341,7 +338,7 @@ an admitted epoch-1 instance. Then the total is `Epoch1.binaryJoltError s.core`,
 
 Why the instance: today's ledger shape reads the M table of an admitted instance. Without one
 it falls back to a shape with no M table.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem total_of_plain (P : FullProtocolParts) {s : Shape} (plain : Schedule.PlainShape s)
     (admitted : Nonempty (Spec.Epoch1.Instance s.core)) :
     P.total s = Epoch1.binaryJoltError s.core := by
@@ -373,7 +370,7 @@ an admitted epoch-1 instance `i`. Then, for any parts:
 * the ledger total is `Epoch1.binaryJoltError` of the shape's core.
 
 The core is `core` itself when the full placement projects to today's (`shapeOf_core`).
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem relation_and_total_shapeOf (P : FullProtocolParts)
     (plain : Schedule.PlainShape (shapeOf core placement plan))
     (i : Spec.Epoch1.Instance (shapeOf core placement plan).core)

@@ -34,9 +34,9 @@ the library's certificate to the host's data at the same errors. Of the four par
      record word, a flag or a decoded part (`Integer.PieceClass`, `Integer.LeafSources`). The
      verifier's Xbigint front also binds `PieceClass::BigintAdvice` and
      `PieceClass::BigintNative` pieces
-     (`crates/binary-jolt-verifier/src/bitz/leaves.rs:89` to `:97`), and turns each
-     `BigintNative` piece into one native endpoint
-     (`crates/binary-jolt-verifier/src/bitz/leaves.rs:292`, in `normalize_endpoints`). So no
+     (`bitz/leaves.rs::PieceClass::BigintAdvice` to `bitz/leaves.rs::PieceClass::BigintNative`), and
+     turns each `BigintNative` piece into one native endpoint
+     (`bitz/leaves.rs::BoundLeaves::normalize_endpoints`, in `normalize_endpoints`). So no
      library claim is a native Xbigint endpoint, and `Fronted` cannot be
      `Integer.ExponentClaims` with `endpoints` their native endpoints. The library's leaf sources
      need the two Xbigint classes, with offset weights, before `FrontTail.loneExchange` runs the
@@ -69,7 +69,7 @@ the library's certificate to the host's data at the same errors. Of the four par
    (`Integer.bitzLayer` on the steps `FrontTail.steps`) with Keccak layer `FrontTail.index l`
    (`Piop.Keccak.chainLayer`, opened by `Piop.Keccak.layerSplitOpening`, through
    `FrontTail.route`), then the leaf step
-   (`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341`, `Tick::verify`). Its
+   (`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify`). Its
    certificate would come from `Chains.mergedChains_round_by_round_sound` for the merged layers,
    `Integer.taggedLayer_sound` for each BitZ layer, and the library's leaf-step soundness, joined
    by `Router.Slots.Checked.bind`; the Keccak half's end claim is the GKR's, which the Keccak
@@ -79,7 +79,7 @@ the library's certificate to the host's data at the same errors. Of the four par
 
 The tail reduces the bit query to its leaves: the primitive and advice endpoints, the auxiliary
 endpoints and the native Xbigint endpoints
-(`crates/binary-jolt-verifier/src/bitz/leaves.rs:433`, `NormalizedLeaves`). A false query
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs::NormalizedLeaves`). A false query
 leaves some leaf false, but not always a native Xbigint endpoint: with no native endpoint, their
 truth holds on every run. So the tail's end claim is the native endpoints' truth
 (`BigintParts.EndpointsTrue`) together with the claim `deferred` of the other leaves, which
@@ -118,8 +118,8 @@ variable {H : HostObjects} (C : BigintParts H)
 front's result claims a value for a weighted sum of RAM words; it is true when its residual,
 the RAM pairing of its weights minus its value, vanishes. The registration adds each endpoint,
 at its own coefficient, to the `RamPre` or `RamPost` gather.
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:419` (`BigintNativeEndpoint`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:366` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/leaves.rs::BigintNativeEndpoint`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def EndpointsTrue (s : Shape) (i : H.Instance s) (f : C.Fronted s) (d : (H.Bundle s).Data) :
     Prop :=
   ∀ e ∈ C.endpoints s i f, e.residual (C.sources s) d = 0
@@ -154,7 +154,7 @@ advice and auxiliary endpoints. Without it the statement is false: at a front wi
 endpoint, `EndpointsTrue` holds on every run, and the tail would have to reject a false query on
 its own.
 `crates/binary-jolt-verifier/src/bitz/front.rs:389` (`auxiliary::commit_stream`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:397` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 def TailChecked
     (deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop) : Prop :=
   ∀ s, frontRuns s = true → ∀ (i : H.Instance s) (q : Integer.BitQuery (C.system s))
@@ -167,7 +167,7 @@ def TailChecked
 front, if the integer equations fail on the committed bits, the front accepts with a result
 that meets `tailPost` only after a bad draw: the head's (`bitzFrontHead_checked`), then the tail's
 (`TailChecked`). `large` asks that a fixed prime is at least $2^D$, as the head's soundness does.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem front_checked
     {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
     (tail : C.TailChecked deferred) {s : Shape} (runs : frontRuns s = true)

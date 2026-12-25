@@ -42,16 +42,16 @@ gives each M class the same width, in `MOpcode::ALL` order.
 
 The Xbigint widths are 1281 bits for a modular product and 1024 for an inverse.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:43` (`class_bits`),
-`crates/binary-jolt-arith/src/integer/class.rs:184` (`IntegerClass::logical_bits`),
-`crates/binary-jolt-arith/src/integer/view.rs:119` (`ViewKind::width`),
-`crates/binary-jolt-arith/src/integer/rv64m.rs:113` (`Shape::class`, the four words),
-`crates/binary-jolt-arith/src/integer/rv64m.rs:161` (`Shape::class`, the DIVU flag),
-`crates/binary-jolt-arith/src/integer/rv64m.rs:188` (`Shape::class`, the DIV flags),
-`crates/binary-jolt-arith/src/integer/rv64m.rs:220` (`Shape::class`, the REM views),
-`crates/binary-jolt-arith/src/integer/rv64m.rs:262` (`MOpcode::ALL`),
-`crates/binary-jolt-arith/src/integer/rv64m.rs:292` (`MOpcode::width`),
-`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs:192` (`IntegerClass::descriptor`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::class_bits`,
+`crates/binary-jolt-arith/src/integer/class.rs::IntegerClass::logical_bits`,
+`crates/binary-jolt-arith/src/integer/view.rs::ViewKind::width`,
+`crates/binary-jolt-arith/src/integer/rv64m.rs::Shape::class` (the four words),
+`crates/binary-jolt-arith/src/integer/rv64m.rs::Shape::class` (the DIVU flag),
+`crates/binary-jolt-arith/src/integer/rv64m.rs::Shape::class` (the DIV flags),
+`crates/binary-jolt-arith/src/integer/rv64m.rs::Shape::class` (the REM views),
+`crates/binary-jolt-arith/src/integer/rv64m.rs::MOpcode::ALL`,
+`crates/binary-jolt-arith/src/integer/rv64m.rs::MOpcode::width`,
+`crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::IntegerClass::descriptor` -/
 def classLogicalBits : Full.Epoch1.RecordType → Option ℕ
   | .m opcode => some (Full.mDescriptor opcode).logicalBits
   | .bigint flavour => some (Full.bigintDescriptor flavour).logicalBits
@@ -60,20 +60,21 @@ def classLogicalBits : Full.Epoch1.RecordType → Option ℕ
 /-- **The logical bits of the integer records of a header.** Each M or Xbigint entry adds its
 class width times its capacity.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:58` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def logicalBitsOf (entries : Full.Epoch1.RecordEntries) : ℕ :=
   (entries.map fun entry => ((classLogicalBits entry.type).map (· * entry.capacity)).getD 0).sum
 
 /-- **The bits that widening a class adds.** A width of `bits` grows to the next power of two,
 for each of `capacity` records.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:82` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def widenCost (bits capacity : ℕ) : ℕ :=
   (2 ^ Full.clog2 bits - bits) * capacity
 
 /-- **The number of set bits of `n`.** It is the number of dyadic spans of `n`.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:86` (`u32::count_ones`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask`, `:86`
+(`u32::count_ones`) -/
 def onesCount (n : ℕ) : ℕ :=
   (Full.capacitySpans n).length
 
@@ -81,7 +82,7 @@ def onesCount (n : ℕ) : ℕ :=
 record type, the widening cost, and the pieces saved. An entry is no candidate when it has no
 class width, when its width is a power of two, or when its cost exceeds the spare bits.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:74` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def widenCandidateOf (spare : ℕ) (entry : Full.Epoch1.RecordEntry) : Option (ℕ × ℕ × ℕ) :=
   match classLogicalBits entry.type with
   | none => none
@@ -93,25 +94,25 @@ def widenCandidateOf (spare : ℕ) (entry : Full.Epoch1.RecordEntry) : Option (�
 
 /-- **The widening candidates of a header, in entry order.**
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:74` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def widenCandidates (spare : ℕ) (entries : Full.Epoch1.RecordEntries) : List (ℕ × ℕ × ℕ) :=
   entries.filterMap (widenCandidateOf spare)
 
 /-- **The search table.** Entry `s` is the least `(cost, mask)` that saves exactly `s` pieces, or
 `none` when no candidate set does so far.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:94` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 abbrev WidenTable := ℕ → Option (ℕ × ℕ)
 
 /-- **Rust's tuple order on `(cost, mask)`.** Compare costs first, then masks.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:109` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def lexLess (left right : ℕ × ℕ) : Bool :=
   decide (left.1 < right.1) || (decide (left.1 = right.1) && decide (left.2 < right.2))
 
 /-- **Keep the lesser of a table entry and a new pair.** An empty entry takes the pair.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:109` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def keepLess (best : Option (ℕ × ℕ)) (candidate : ℕ × ℕ) : Option (ℕ × ℕ) :=
   match best with
   | none => some candidate
@@ -121,7 +122,7 @@ def keepLess (best : Option (ℕ × ℕ)) (candidate : ℕ × ℕ) : Option (ℕ
 below. When it exists and its cost plus `cost` fits the spare bits, the new pair adds the
 candidate. The entry keeps the lesser of itself and that pair.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:102` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def widenSlot (spare cost bit : ℕ) (current previous : Option (ℕ × ℕ)) : Option (ℕ × ℕ) :=
   match previous with
   | none => current
@@ -133,7 +134,7 @@ saved pieces of all candidates so far. Rust updates the entries from `saved` to 
 decreasing order, in place. Each entry reads one below it that the pass has not yet written, so
 this pure update is the same.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:99` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def widenStep (spare : ℕ) (state : WidenTable × ℕ) (candidate : ℕ × ℕ × ℕ) : WidenTable × ℕ :=
   (fun s =>
       if candidate.2.2 ≤ s ∧ s ≤ state.2 + candidate.2.2 then
@@ -143,26 +144,26 @@ def widenStep (spare : ℕ) (state : WidenTable × ℕ) (candidate : ℕ × ℕ 
 
 /-- **The table before any candidate.** Only the empty set is reached, at cost and mask zero.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:95` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def initialWidenTable : WidenTable :=
   fun s => if s = 0 then some (0, 0) else none
 
 /-- **The table after every candidate.**
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:99` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def widenTable (spare : ℕ) (candidates : List (ℕ × ℕ × ℕ)) : WidenTable :=
   (candidates.foldl (widenStep spare) (initialWidenTable, 0)).1
 
 /-- **The mask of the most saved pieces.** Rust scans the table from `maxSaved` down and takes
 the first mask, or zero.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:117` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def bestWidenMask (table : WidenTable) (maxSaved : ℕ) : ℕ :=
   (((List.range (maxSaved + 1)).reverse.findSome? table).map Prod.snd).getD 0
 
 /-- **The spare bits below the next power of two of the logical bits.**
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:68` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def widenSpare (entries : Full.Epoch1.RecordEntries) : ℕ :=
   2 ^ Full.clog2 (logicalBitsOf entries) - logicalBitsOf entries
 
@@ -172,7 +173,7 @@ bits, it takes the most saved pieces, then the least cost, then the least mask.
 Read `optimalWidenMask entries`. A mask bit `2 ^ id` widens the class of record type ID `id`.
 The mask is zero without logical bits, without spare bits, or without candidates.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:58` (`optimal_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::optimal_widen_mask` -/
 def optimalWidenMask (entries : Full.Epoch1.RecordEntries) : ℕ :=
   if logicalBitsOf entries = 0 ∨ widenSpare entries = 0 then 0
   else if widenCandidates (widenSpare entries) entries = [] then 0

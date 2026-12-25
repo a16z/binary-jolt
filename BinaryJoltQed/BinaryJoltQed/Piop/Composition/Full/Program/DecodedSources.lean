@@ -70,7 +70,7 @@ Why the run is given: the extraction statement reads one decoded run for every s
 Why the encoding is the evidence, not facts derived from it: FENCE and `LUI x0, 0` lower to the
 same row. Rows alone cannot fix which of the two a fetched PC lists. The encoding does. The row,
 alignment, halt and image facts follow from it (`EncodesSource.sourceFacts`).
-`crates/binary-jolt-trace/src/adapt.rs:72` (`Execution`) -/
+`crates/binary-jolt-trace/src/adapt.rs::Execution` -/
 def ReplaysCommittedSourceAlong (typing : RecordTyping (fullSet s.configuration)) (panic : Bool)
     {t : ℕ} (header : Spec.Epoch1.Header s.configuration t) (frame : Frame)
     (bytes : AdviceBytes s.adviceRegion) (run : RunView s) (key : ValidMetadata s.configuration)
@@ -103,7 +103,7 @@ Why each premise is there:
 * `accepts` is the accepting run.
 
 `SourcesFollowed` supplies the encoding of each source. No image claim at a drawn point enters.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem fullSet_committed_sourcesFollowed
     (along : ReplaysCommittedSourceAlong typing panic header frame bytes run key table Accepts)
     (accepts : Accepts) :
@@ -168,7 +168,7 @@ hold.
 Why the identities are acceptance here: they are what the verifier certifies on an accepting
 run. No premise reads a challenge point: the identities and the committed table are
 transcript-free.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def ExtractionPremises (typing : ∀ configuration, RecordTyping (fullSet configuration))
     (decodeRun : BitTableInstance s → (committedBundle s).Data → RunView s)
     (Identities : PublicStatement s × (programBundle s).Data → WitnessMessage s → Prop)
@@ -209,7 +209,7 @@ def replayOfSourcePremises
 
 /-- **The decoded run agrees with the replay that the premises build.** This is
 `DecodeRunAgrees` for `replayOfSourcePremises`.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem decodeRunAgrees_of_sourcePremises
     (premises : ExtractionPremises typing decodeRun Identities steps) :
     DecodeRunAgrees (replayOfSourcePremises premises) decodeRun := fun x message identities =>

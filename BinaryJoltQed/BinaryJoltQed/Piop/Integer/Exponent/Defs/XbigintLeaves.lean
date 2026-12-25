@@ -48,7 +48,7 @@ inductive XbigintTableBits
   deriving DecidableEq
 
 /-- The number of bits a table reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:118-125` (`TableBits::width`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:119-124` (`TableBits::width`) -/
 def XbigintTableBits.width : XbigintTableBits → ℕ
   | .word => 64
   | .scalar => 1
@@ -66,8 +66,8 @@ inductive XbigintRamSide
 /-- **The two Xbigint leaf classes.** `advice ordinal firstBit bits` is the advice chunk of the
 class with that ordinal, from logical bit `firstBit`; `native ordinal side` gathers the class's
 RAM word chunks of one side.
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:89-97` (`PieceClass::BigintAdvice`,
-`PieceClass::BigintNative`),
+`crates/binary-jolt-verifier/src/bitz/leaves.rs::PieceClass::BigintAdvice`,
+`PieceClass::BigintNative`,
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:165-174` (`BigintChunk::class`) -/
 inductive XbigintLeafClass
   /-- An advice chunk. -/
@@ -83,8 +83,8 @@ abbrev XbigintWeight : Type := ℕ → ℕ → ConcreteBF128Ghash
 
 /-- **The weight of a piece**: one weight on the chunk's bits for an advice piece, and one per
 word offset for a RAM piece.
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:101-105` (`PieceWeight::Original`,
-`PieceWeight::Offsets`) -/
+`crates/binary-jolt-verifier/src/bitz/leaves.rs::PieceWeight::Original`,
+`PieceWeight::Offsets` -/
 inductive XbigintLeafWeight
   /-- A weight on the chunk's bits. -/
   | original (weight : XbigintWeight)
@@ -108,8 +108,9 @@ structure XbigintBoundLeaf where
   value : ConcreteBF128Ghash
 
 /-- **An Xbigint endpoint.** An advice endpoint keeps the chunk, its weight and its value
-(`crates/binary-jolt-verifier/src/bitz/leaves.rs:401-415`, `AdviceKind::Bigint`,
-`AdviceEndpoint`); a native endpoint keeps the class, its side, one weight per word offset and
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs::AdviceKind::Bigint`,
+`crates/binary-jolt-verifier/src/bitz/leaves.rs::AdviceEndpoint`);
+a native endpoint keeps the class, its side, one weight per word offset and
 its value (`crates/binary-jolt-verifier/src/bitz/leaves.rs:419-424`, `BigintNativeEndpoint`). -/
 inductive XbigintEndpoint
   /-- An advice endpoint. -/

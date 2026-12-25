@@ -54,8 +54,8 @@ lower to a row whose variant is `haltVariant panic`. Then `i` is `EBREAK` for a 
 
 The lowered row is `rowOf` with an operation added in its mode field. So its variant is the
 variant of `rowOf`, and `Run.Sound.eq_haltInstr_of_variant` applies.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:23` (`HaltSuccessor::variant`),
-`crates/binary-jolt-arith/src/bytecode/lower.rs:231` (`Bytecode::source_row`) -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::variant`,
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row` -/
 theorem rv64im_eq_haltInstr_of_lower {cfg : Configuration} {lowestAddress pc : Word}
     {i : Rv64i.Instr} {row : BytecodeRow} {panic : Bool}
     (lower : rv64im.lower cfg lowestAddress pc i = some row)
@@ -71,7 +71,7 @@ theorem rv64im_eq_haltInstr_of_lower {cfg : Configuration} {lowestAddress pc : W
 
 /-- **An M instruction never lowers to a halt row.** A multiplication, division or remainder
 lowers to an `ADVICE` row, or to a `NOOP` row with destination `x0`. Neither is a halt variant.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:305` (`Bytecode::family_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::family_row` -/
 theorem rv64im_lower_variant_ne_halt_of_inM {cfg : Configuration} {lowestAddress pc : Word}
     {i : Rv64i.Instr} {row : BytecodeRow} (inM : i.inM = true)
     (lower : rv64im.lower cfg lowestAddress pc i = some row) (panic : Bool) :
@@ -85,7 +85,7 @@ theorem rv64im_lower_variant_ne_halt_of_inM {cfg : Configuration} {lowestAddress
 
 /-- **A Zbc instruction never lowers to a halt row.** Its row is an `ADVICE` row, or a `NOOP`
 row for destination `x0`. Neither is a halt variant.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:305` (`Bytecode::family_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::family_row` -/
 theorem zbcSet_lower_variant_ne_halt {cfg : Configuration} {lowestAddress pc : Word}
     {i : BinaryJoltQed.Full.Zbc.Instr} {row : BytecodeRow}
     (lower : zbcSet.lower cfg lowestAddress pc i = some row) (panic : Bool) :
@@ -102,7 +102,7 @@ theorem zbcSet_lower_variant_ne_halt {cfg : Configuration} {lowestAddress pc : W
   · cases lower
 
 /-- **An Xgf128 instruction never lowers to a halt row.** Its row is an `ADVICE` row.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:305` (`Bytecode::family_row`) -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::family_row` -/
 theorem gf128Set_lower_variant_ne_halt {cfg : Configuration} {lowestAddress pc : Word}
     {i : gf128Set.Instr} {row : BytecodeRow}
     (lower : gf128Set.lower cfg lowestAddress pc i = some row) (panic : Bool) :
@@ -116,7 +116,7 @@ theorem gf128Set_lower_variant_ne_halt {cfg : Configuration} {lowestAddress pc :
   · cases lower
 
 /-- **An Xkeccak instruction never lowers to a halt row.** Its row is an `ADVICE` row.
-`crates/binary-jolt-arith/src/bytecode/ports.rs:132` (`MemoryCall::lower_port_call`) -/
+`crates/binary-jolt-arith/src/bytecode/ports.rs::MemoryCall::lower_port_call` -/
 theorem keccakSet_lower_variant_ne_halt {cfg : Configuration} {lowestAddress pc : Word}
     {i : keccakSet.Instr} {row : BytecodeRow}
     (lower : keccakSet.lower cfg lowestAddress pc i = some row) (panic : Bool) :
@@ -130,7 +130,7 @@ theorem keccakSet_lower_variant_ne_halt {cfg : Configuration} {lowestAddress pc 
   · cases lower
 
 /-- **An Xbigint instruction never lowers to a halt row.** Its row is an `ADVICE` row.
-`crates/binary-jolt-arith/src/bytecode/ports.rs:132` (`MemoryCall::lower_port_call`) -/
+`crates/binary-jolt-arith/src/bytecode/ports.rs::MemoryCall::lower_port_call` -/
 theorem bigintSet_lower_variant_ne_halt {cfg : Configuration} {lowestAddress pc : Word}
     {i : bigintSet.Instr} {row : BytecodeRow}
     (lower : bigintSet.lower cfg lowestAddress pc i = some row) (panic : Bool) :
@@ -153,8 +153,8 @@ Read the instruction as a pair of a present member and an instruction of that me
 instruction is the selected halt by `rv64im_eq_haltInstr_of_lower`. An instruction of any other
 member has no halt row, by the lemma of that member. The variant alone decides: the immediate
 and register facts of `LowersHaltsOnly` are not used.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:23` (`HaltSuccessor::variant`),
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:93` (`HaltSuccessor::matches_encoded`) -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::variant`,
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::matches_encoded` -/
 theorem fullSet_lowersHaltsOnly (cfg : Configuration) :
     LowersHaltsOnly (fullSet cfg) cfg (fullHaltSelector cfg) := by
   rintro lowestAddress pc ⟨⟨m, present⟩, i⟩ row panic lower variant - -
@@ -182,8 +182,8 @@ the halt that `fullHaltSelector cfg` selects for the panic bit.
 
 This is `FinalPcHalts` with no premise beyond the encoding. It follows from
 `finalPcHalts_of_lowersHaltsOnly` and `fullSet_lowersHaltsOnly`.
-`crates/binary-jolt-verifier/src/statement.rs:462` (`check_final_pc`),
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:93` (`HaltSuccessor::matches_encoded`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_final_pc`,
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::matches_encoded` -/
 theorem fullSet_finalPcHalts (cfg : Configuration) :
     FinalPcHalts (fullSet cfg) cfg (fullHaltSelector cfg) :=
   finalPcHalts_of_lowersHaltsOnly (fullSet_lowersHaltsOnly cfg)

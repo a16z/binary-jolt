@@ -34,7 +34,7 @@ open Spec.Full.Epoch1 (Shape LedgerInputParts)
 rank spans and rectangles of the declared capacities under the default widen mask, and the shared
 layout keeps one block per reserved class, whatever the plan's slot and bit exponents.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::bind_bigint_counts`,
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan` -/
 theorem boundLayout_blocksPlaced (plan : Spec.BitzPlan)
     (caps live : Fin Verifier.mClassCount → ℕ) :
     (plan.boundLayout caps live).BlocksPlaced := by
@@ -77,8 +77,8 @@ live counts `live`. This is `ledgerShape_outerEvents_exactlyPricedBy_xbigint` wi
 premise discharged by `decodersPlanned_of_arithmeticPlan`, so it holds with and without an M
 reservation. `lengths` says that the members' windows have the lengths of the ledger's outer
 members.
-`crates/binary-jolt-verifier/src/verifier/outer.rs:63` (`verify_batch`),
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:713` (`SparsePrologue::verify_in`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`,
+`crates/binary-jolt-verifier/src/bitz/sparse.rs::SparsePrologue::verify_in` -/
 theorem ledgerShape_outerEvents_exactlyPricedBy_jointPlan (s : Shape) (parts : LedgerInputParts)
     (on : s.configuration.xbigint = true) {jp : _root_.BinaryJoltQed.Full.JointPlan}
     (hplan : s.plan = some jp) (sp : SparsePlan) {live : Fin Verifier.mClassCount → ℕ}

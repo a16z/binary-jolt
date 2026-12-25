@@ -61,8 +61,7 @@ open Binary (bitZeroAt)
 How to read the fields: `tau` is the class's point from the `BigintRegistration` phase. Its
 length is the class's record exponent. `advice` and `imm` are the class's two gather
 coefficients $\gamma_A$ and $\gamma_I$, drawn in this order after the endpoint coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:388` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 structure GatherDraws {O : OracleBundle} (R : RecordReduction O) where
   /-- The registration point $\tau$ of the class. -/
   tau : Fin R.logRecords → F128
@@ -76,7 +75,7 @@ six coordinates of the word-bit point.
 
 How to read it: `rawField (2 ^ 2 ^ j)` is the field element $X^{2^j}$. Over a field of
 characteristic two this product is $\sum_b \mathrm{eq}(r, b) X^b$ (`packingProduct_eq`).
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:266` (`OmegaTensor::membership_factor`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::membership_factor` -/
 def packingProduct (bitPoint : Fin wordBits → F128) : F128 :=
   ∏ coordinate : Fin wordBits,
     (1 + bitPoint coordinate * (1 + rawField (2 ^ 2 ^ coordinate.val)))
@@ -90,8 +89,8 @@ $i$, and zero elsewhere.
 
 Why the live cut: Rust's tensor covers the whole record space. The record member reads it only
 through the live mass, so the dead records never count.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:136` (`membership_weights`),
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:281` (`OmegaTensor::scalar_window`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership_weights`,
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::scalar_window` -/
 def adviceGatherWeight (tau : Fin R.logRecords → F128) : Weight F128 :=
   fun record bit => if record < R.live ∧ bit = 0 then cubeWeight tau record else 0
 
@@ -99,8 +98,8 @@ def adviceGatherWeight (tau : Fin R.logRecords → F128) : Weight F128 :=
 live record $i$, and zero elsewhere.
 
 Why the live cut: as for `adviceGatherWeight`, the member reads only the live records.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:136` (`membership_weights`),
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:230` (`OmegaTensor::packed_word_window`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership_weights`,
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::packed_word_window` -/
 def immGatherWeight (tau : Fin R.logRecords → F128) : Weight F128 :=
   fun record bit =>
     if record < R.live ∧ bit < 64 then cubeWeight tau record * rawField (2 ^ bit) else 0
@@ -110,8 +109,8 @@ the two registered weights mixed by the gather and pushed coefficients.
 
 How to read it: `gather` holds $\tau$, $\gamma_A$ and $\gamma_I$. `draws.advice` and
 `draws.imm` are the pushed coefficients $\mu_A$ and $\mu_I$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:393` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:516` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def registeredWeight (gather : GatherDraws R) (draws : ClassDraws R) : Weight F128 :=
   fun record bit =>
     draws.advice * gather.advice * R.adviceGatherWeight gather.tau record bit +
@@ -123,9 +122,9 @@ def registeredWeight (gather : GatherDraws R) (draws : ClassDraws R) : Weight F1
 How to read it: each scalar is the pushed coefficient times the gather coefficient times the
 bit factor at the word-bit point. The `Advice` factor is the bit-zero selector. The `Imm`
 factor is Rust's product form of the packed word row.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:516` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:248` (`OmegaTensor::membership_factor`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:67` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`,
+`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor::membership_factor`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 def registeredMembership (gather : GatherDraws R) (draws : ClassDraws R)
     (bitPoint : Fin wordBits → F128) : List (MembershipTensor R.logRecords) :=
   [⟨draws.advice * gather.advice * bitZeroAt bitPoint, gather.tau⟩,
@@ -136,7 +135,7 @@ registered weight read at the word-bit point.
 
 How to read it: `Binary.RecordReduction.bitWeight` reads a weight over records and word bits
 at the word-bit point, as $\sum_b \mathrm{eq}(r, b) W(i, b)$. `draws.coverage` is $\beta$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:62` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 def registeredRecordWeight (gather : GatherDraws R) (draws : ClassDraws R)
     (bitPoint : Fin wordBits → F128) (record : Fin (2 ^ R.logRecords)) : F128 :=
   (if record.val < R.live then draws.coverage else 0) +

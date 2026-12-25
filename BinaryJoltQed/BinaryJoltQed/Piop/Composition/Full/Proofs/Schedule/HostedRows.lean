@@ -39,8 +39,9 @@ namespace Schedule
 
 /-- **The place of the host stage that runs the entry of `a` at `p`.** It is the stage's index in
 the decomposition `hostSegments`, or `none` if the entry runs at the anchor.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183` (`register_integer`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`Straddles::bind`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (the call of
+`Straddles::bind`) -/
 def Addon.hostedIndex? : Addon → ExchangePosition → Option ℕ
   | .m, .beforeSlots => some 7
   | .zicclsm, .beforeSlots => some 9
@@ -103,7 +104,7 @@ entry's rows.
 
 This is the hosted counterpart of `ReservedRowsAssemble`. Nothing in the layout proves it: the
 layout fixes no rows of a host stage.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 def HostedRowsAssemble {H : Host} {s : Shape} (L : LedgerLayout H s) (a : Addon)
     (events : ExchangePosition → List Ledger.Full.Event) : Prop :=
   ∀ st p, st.hostedEntry = some (a, p) → L.rows st = events p
@@ -155,7 +156,7 @@ of the add-on's hosted entries has that entry's rows. Then each hosted entry's r
 host stage's place in that host's ledger, apart from the rows reserved at the anchor.
 
 The host's interface has no rows per stage, so the layout `L` supplies them.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 theorem scheduledWithRunView_hostedRows (H : Host) (σ : Shape → Type)
     (facts : Shape → DerivedFacts)
     (batches : ∀ s, HostBatches (H.Route s × H.Instance s) (H.Bundle s) (σ s))

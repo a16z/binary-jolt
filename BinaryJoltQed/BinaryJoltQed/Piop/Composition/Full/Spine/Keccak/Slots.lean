@@ -20,11 +20,11 @@ Xkeccak has two exchanges, and the slots place its parts around them.
   `register_ram`). So Xkeccak has no provider, and source agreement holds with no premise.
 * Before `memory.bytecode` (stage `keccakRecords`): each occupied partition's record link draw
   and the address the prover sends after it
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:119`, `draw_records`).
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:120`, `draw_records`).
 * `memory.bytecode` and `reduce.cycles`: the partitions' early members and their tensor claims.
   The tensor claims of `reduce.cycles` are the record endpoint claims, then the routed claims of
   the native chain (`KeccakChain::finish`,
-  `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:290-303`).
+  `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::finish`).
 * Nothing runs at the other two positions, and Xkeccak exports no value after `router.cycles`.
 
 `gatedContents` empties all of it where the Xkeccak flag is off or the Keccak family has no
@@ -138,17 +138,17 @@ structure KeccakParts (H : HostObjects) where
   linkUniform : ∀ s, Choreo.HasUniformChallenges (linkSpec s)
   /-- **The exchange before `memory.bytecode`**: each partition's record link draw, then its
   address.
-  `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:194` (`draw_records`) -/
+  `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records` -/
   links : (s : Shape) → H.Instance s → H.Transcript s → H.Draws s .bytecode →
     StageExchange (H.Bundle s) (H.Route s) (Recorded s × H.Transcript s) (linkSpec s)
   /-- The early port addresses, one per partition, from the record link exchange. -/
   portAddresses : (s : Shape) → Recorded s → List (H.PortAddress s)
   /-- **The partitions' early members of `memory.bytecode`.**
-  `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:368` (`early_members`) -/
+  `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::early_members` -/
   earlyMembers : (s : Shape) → H.Instance s → Option (NativeRouted (keccak s)) → Recorded s →
     H.Draws s .bytecode → List (HostedClaim (H.Bundle s))
   /-- The partitions' record endpoint claims over the table of `reduce.cycles`.
-  `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:290-297` (`finish`) -/
+  `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::finish`, `:304-310` -/
   recordClaims : (s : Shape) → H.Instance s → Recorded s → H.Draws s .reduce →
     List (Reduce.Cycles.TensorClaim (H.table s))
   /-- **A routed claim of the native chain as a tensor claim** over the table of `reduce.cycles`:
@@ -177,7 +177,8 @@ variable {H : HostObjects} (C : KeccakParts H)
 /-- **The Keccak tensor claims of `reduce.cycles`**: the record endpoint claims, then the routed
 claims of the native chain in Rust's order. Without a draw Rust has failed already, and there is
 no routed claim.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:301` (`prepend_record_claims`),
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::finish`, `:314`
+(`prepend_record_claims`),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:106` (`extend_keccak`) -/
 def cycleClaims (s : Shape) (i : H.Instance s) (e : Option (NativeRouted (C.keccak s)))
     (r : C.Recorded s) (v : H.Draws s .reduce) : List (Reduce.Cycles.TensorClaim (H.table s)) :=

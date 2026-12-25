@@ -25,7 +25,7 @@ of that batch at its degree. The five binary draws do not charge it. The failing
 before $r_3$ is drawn, so its residual has degree at most two in each round's coordinate
 (`exists_certificateResidual`). The join carries it at its own round error
 (`configured_certifies_pointer`), so no ledger row is added.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`
 -/
 
 namespace BinaryJoltQed.Piop.Binary
@@ -67,7 +67,7 @@ theorem mem_draw {site : Ledger.Epoch1.Site} {guard : Ledger.Epoch1.Guard}
 ledger charges $(m + 1)/q$, which covers the membership point and the gather coefficients. Read
 `(product, dims) ∈ full.base.products` as: the configuration enables this product, with record
 dimension `dims.recordBits`. The closing gather adds a second node for its slot draws.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`
 -/
 theorem binaryGather_mem_nodes (full : FullShape) {product : Ledger.Epoch1.Product}
     {dims : Ledger.Epoch1.ProductShape} (hMem : (product, dims) ∈ full.base.products) :
@@ -124,7 +124,7 @@ theorem storedRecordGroups_phaseLoss (product : Ledger.Epoch1.Product)
 stored pointer's record groups. Read `(product, dims) ∈ full.base.products` as: the
 configuration enables this product, with record dimension `dims.recordBits` and `dims.digits`
 pointer digits.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 theorem binaryRecords_mem_bytecodeEvents (full : FullShape) {product : Ledger.Epoch1.Product}
     {dims : Ledger.Epoch1.ProductShape} (hMem : (product, dims) ∈ full.base.products) :
@@ -149,7 +149,7 @@ theorem binaryRecords_mem_bytecodeEvents (full : FullShape) {product : Ledger.Ep
 /-- **Each binary product's record phase is a node of the full ledger priced at least $m + 1$.**
 The record draw's Lean bound is $(m + 1)/q$ (`RecordReduction.reduce_round_by_round_sound`).
 With at least one digit the ledger charges $m + 2$ (`storedRecordGroups_phaseLoss`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 theorem binaryRecords_mem_nodes (full : FullShape) {product : Ledger.Epoch1.Product}
     {dims : Ledger.Epoch1.ProductShape} (hMem : (product, dims) ∈ full.base.products) :

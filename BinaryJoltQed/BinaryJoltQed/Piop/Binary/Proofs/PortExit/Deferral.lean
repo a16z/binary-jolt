@@ -11,43 +11,45 @@ them is a hosted residual. This file records both, and what the Lean port reduct
 A hosted member may defer its final claim (`HostedMember::defers`, default `false`). The host's
 terminal check then skips that member and returns the residual $s - e$ as an output claim.
 Without a deferring member it checks $s = e$ and returns no residual.
-* `crates/binary-jolt-verifier/src/stages/hosted.rs:64` (`HostedMember::defers`).
-* `crates/binary-jolt-verifier/src/stages/hosted.rs:519` (`HostedRounds::check_terminal`): at
-  most one member defers, and lines 580 to 583 set the residual or check the claim.
+* `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember::defers`.
+* `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`: at
+  most one member defers, and lines 626 to 630 set the residual or check the claim.
 
 Only the cycle reduction's family members override `defers`. Their growth closes the residual
-in `open.columns` (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:79`).
-The port members `FamilyCheck` (`stages/reduce/ports/batch/carrier.rs:179`) and `PortCheck`
-(`stages/reduce/ports/check.rs:160`) keep the default. So no port family defers in this sense.
-The Bytecode host that runs the port members has no deferring member either. Its other members
-are the early link, integer, product and Xbigint members (`verifier/memory/stream.rs:161`).
-None of their types overrides `defers`.
+in `open.columns` (`family/hosted.rs::HostedFamily::defers`).
+The port members `stages/reduce/ports/batch/carrier.rs::FamilyCheck` keep the default. So no port
+family defers in this sense. The Bytecode host that runs the port members has no deferring member
+either. It runs on the batch engine, whose terminal check adds every hosted member's term
+(`stages/engine.rs::verify`), and it carries each port family's checks through
+`carrier.rs::Held`, whose terminal is the check's expected final claim. Its other members are
+the early link, integer, product and Xbigint members (`verifier/memory/stream.rs::verify`). None of
+their types defers.
 
 ## A deferred port endpoint
 
-A port endpoint field may hold a `DeferredEnd` (`EndpointField::deferred`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:100`). It is not a residual.
-It holds the field's segment reads unevaluated, next to the sent values plus their constants
-(`endpoint_values_for_verifier`, `endpoint.rs:548`).
-* When it is set. `with_port_members` (`stages/reduce/ports/batch/carrier.rs:470`) takes a flag
+A port endpoint field may hold a `DeferredEnd` (the field `deferred` of
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::EndpointField`). It is not a
+residual. It holds the field's segment reads unevaluated, next to the sent values plus their
+constants (`endpoint.rs::endpoint_values_for_verifier`).
+* When it is set. `stages/reduce/ports/batch/carrier.rs::with_port_members` takes a flag
   `keep_functionals`. When the flag is false, `FamilyEnd` builds every family's end as deferred
-  (`carrier.rs:131` and `carrier.rs:150`), and `carrier.rs:517` returns one deferred field.
-  Both `prepare_ports` (`stages/reduce/ports/batch/pipeline.rs:125`, flag at line 172) and the
-  verifier's `prepare_ports_stream` (`pipeline.rs:184`, flag at line 250) pass `false`. So in
-  the verifier every family's end is deferred, for every family and every shape.
-* What `PortBatchInputs::new` (`pipeline.rs:38`) does with it. Nothing: it builds the fields,
+  (`carrier.rs:141` and `carrier.rs:160`), and `carrier.rs:497` returns one deferred field.
+  Both `prepare_ports` (`stages/reduce/ports/batch/pipeline.rs::prepare_ports`, flag at line 172)
+  and the verifier's `prepare_ports_stream` (`pipeline.rs::prepare_ports_stream`, flag at line 229)
+  pass `false`. So in the verifier every family's end is deferred, for every family and every shape.
+* What `pipeline.rs::PortBatchInputs::new` does with it. Nothing: it builds the fields,
   points and bounds before the members run.
-* Where it goes. `PortClaims::new_fused` (`stages/reduce/ports/batch/claims.rs:140`, called at
-  `verifier/reduce.rs:104`) turns a deferred end into a `DeferredPortFamily`
-  (`claims.rs:163`). A Keccak family's goes to `deferred_keccak` (`claims.rs:170`). An Xbigint
-  or straddle family's becomes a sentinel tensor claim (`RecordWindows::deferred_sentinel`,
-  `stages/reduce/cycles/family.rs:195`).
+* Where it goes. `PortClaims::new_fused`
+  (`stages/reduce/ports/batch/claims.rs::PortClaims::new_fused`, called at `verifier/reduce.rs:104`)
+  turns a deferred end into a `DeferredPortFamily` (`claims.rs:163`). A Keccak family's goes to
+  `deferred_keccak` (`claims.rs:170`). An Xbigint or straddle family's becomes a sentinel tensor
+  claim (`stages/reduce/cycles/family.rs::RecordWindows::deferred_sentinel`).
 * What the cycle reduction's terminal adds. Its family terminal adds
   $\sum_i \gamma_i\, w_i(r)$ over the deferred families' claims (`evaluate_deferred_ports`,
   `stages/reduce/cycles/family/terminal/evaluate.rs:64`). Here $w_i(r)$ is the weight of claim
   $i$ at the cycle point $r$, read from the deferred segment reads. The claims' values are the
   sent values plus constants, the same as the materialized claims' values. Rust's tests compare
-  the two forms (`stages/reduce/ports/batch/tests.rs:566` and `tests.rs:821`).
+  the two forms (`stages/reduce/ports/batch/tests.rs:568` and `tests.rs:823`).
 
 So a deferred end changes how the cycle reduction evaluates a tensor claim's weight, not which
 claims it proves. In the Lean model the tensor claims are the input `family` of
@@ -109,7 +111,7 @@ host has no member whose final claim it leaves as a residual.
 Why the premise is there. `undeferred` is the Rust fact that a port member keeps the default
 `defers = false`.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs:64` (`HostedMember::defers`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember::defers` -/
 theorem deferredMember_eq_none_of_undeferred {shapes : List MemberShape}
     (undeferred : ∀ s ∈ shapes, s.defers = false) : deferredMember shapes = none := by
   unfold deferredMember
@@ -123,7 +125,7 @@ output's residual is absent if and only if no member shape defers.
 How to read it. `r.2.1` is the run's output, and `r.2.1.2.2.2.2` its residual. The host builds
 the residual as `(deferredMember shapes).map _`, so only the shapes decide whether it is absent.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs:580` (`HostedRounds::check_terminal`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
 theorem hostProtocol_residual_isNone {shape : NativeShape} {shapes : List MemberShape}
     (native : NativePart O shape) (members : HostedMembers O shapes)
     (claims : Fin (shape.claimCount + shapes.length) → F128) (d : O.Data)
@@ -160,8 +162,7 @@ batch defers.
 How to read it. `r.2.1.2` is the host output of the run `r`, and `r.2.1.2.2.2.2.2` its
 residual. The shapes are the earlier claims' shapes, then the listed families' shapes.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`) -/
+`batch/pipeline.rs::prepare_ports_stream` -/
 theorem portProtocol_residual_isNone {shape : NativeShape} (native : NativePart O shape)
     (preceding : List (HostedClaim O)) (nativeTargets : Fin shape.claimCount → F128)
     (statement : S) (d : O.Data) (tr : OracleTranscript
@@ -201,8 +202,8 @@ that Rust accepts, as long as no port member defers. No port member does in Rust
 Why the premise is there. `undeferred` says no shape defers, as `HostedMember::defers` is
 `false` for every port member type.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:179` (`FamilyCheck`),
-`crates/binary-jolt-verifier/src/stages/hosted.rs:64` (`HostedMember::defers`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyCheck`,
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember::defers` -/
 theorem portProtocol_check_never_fails {shape : NativeShape} (native : NativePart O shape)
     (preceding : List (HostedClaim O)) (nativeTargets : Fin shape.claimCount → F128)
     (statement : S)
@@ -249,8 +250,8 @@ Why each premise is there. The premises are those of `checked_ported_through_ope
 `noDeferral`. A run whose port reduction would hold a residual fails its last check. In Rust no
 port member defers, and `portProtocol_check_never_fails` shows the check then never fails.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 theorem checked_ported_through_opening_of_passing {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p]
     {s : Choreo .oracle (.base O) O Unit Unit A p} {data : O.Data} {state : Prop}

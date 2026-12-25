@@ -60,8 +60,8 @@ Why each premise is there:
 * `exclusive`: at most one flag per row, which the link's `GroupFlags` member checks. Idle rows
   are allowed.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183` (`plan_write`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_write` -/
 theorem keccakCorner_checked_residual_linked {keccak : KeccakShape} {entries : RecordEntries}
     (corner : O.Data → CornerRecords keccak entries) (c : Fin keccak.partitions.length)
     (p : Fin 6 → F128) (endpoints : S → List Endpoint)
@@ -125,9 +125,8 @@ Why each new premise is there:
 
 The other premises are those of `keccakCorner_checked_residual_linked`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:125` (`prepare_ports`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:470`
-(`with_port_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 theorem keccakCorner_checked_residual_of_readers {keccak : KeccakShape}
     {entries : RecordEntries} (corner : O.Data → CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) (p : Fin 6 → F128) (endpoints : S → List Endpoint)

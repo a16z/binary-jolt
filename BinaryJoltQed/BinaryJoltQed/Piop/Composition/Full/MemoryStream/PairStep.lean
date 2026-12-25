@@ -37,7 +37,7 @@ variable (config : ValueConfig) (high : HighIncrementTable config)
 transcript, the output's address point and bit point are the input's, and the returned data is
 the data the batch started from, even on a run that fails its check. This is
 `Memory.Value.pairProtocol_eval_keeps` at the flag `pair = true`.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem pairBatch_eval_keeps (input : ValueInput config) (witness : config.Oracle.Data)
     (transcript : OracleTranscript (valueProtocolSpec true config.logT config.portCount)) :
     ((valueProtocol true config high input).eval witness transcript).2.1.1.aRam = input.aRam ∧
@@ -56,7 +56,7 @@ variable {s : StreamConfig} {R : Type}
 /-- **The value RAM identity on the value view** is the identity with the stream's genesis term
 on `streamView`. The value view adds $g + \iota$ to the RAM value claim, and the identity adds
 $\iota$ once more, with $\iota$ the public initial-memory evaluation.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251` (`input_expression`) -/
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression` -/
 theorem ramValue_valueView (view : UpstreamView s.value R) (record : StreamRecord s R)
     (d : s.value.Oracle.Data) :
     RamValueIdentity s.value (projectInput (valueView view) record) d ↔
@@ -68,7 +68,7 @@ theorem ramValue_valueView (view : UpstreamView s.value R) (record : StreamRecor
 
 /-- **The final RAM identity on the value view** is the identity with the stream's genesis term
 on `streamView`, as in `ramValue_valueView`.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251` (`input_expression`) -/
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression` -/
 theorem ramFinal_valueView (view : UpstreamView s.value R) (record : StreamRecord s R)
     (d : s.value.Oracle.Data) :
     RamFinalIdentity s.value (projectInput (valueView view) record) d ↔

@@ -13,23 +13,22 @@ early link modules and a checked early link.
 
 * The cycle point $r_3$: `BytecodeDraws.cyclePoint`. Rust passes the router cycle stage's $r_3$
   to the early link inside `memory.bytecode`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:101`, `keccak_port_link`).
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:115`, `keccak_port_link`).
 * The link draw `KeccakEarlyDraws`: $\rho$, the prefix coefficient and each chunk's
   `MirrorCoefficients`, which the link draws in its own parameter block
-  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:333`, `draw_link`;
-  `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207`, `parse_link_draws`).
-  `Spine.KeccakReduceEnd.hostLinkDraws` reads it from the host's `Spine.KeccakLinkDraw`. The
-  aux reads take its padding coefficients $\beta''_u$, and the mirror certificate's constant
-  takes its mirror coefficients $\beta_u$ at $r_3$ (`keccakMirrorConstant`).
+  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::draw_link`;
+  `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws`).
+  `Spine.KeccakReduceEnd.hostLinkDraws` reads it from the host's `Spine.KeccakLinkDraw`. The aux
+  reads take its padding coefficients $\beta''_u$, and the mirror certificate's constant takes its
+  mirror coefficients $\beta_u$ at $r_3$ (`keccakMirrorConstant`).
 * `KeccakLinkValues.linkPoint`, `lane`, `weightInputs`, `count` and `linkValue`: the fields of
   the partition's `Spine.KeccakFlagLink`, the router cycle stage's flag link draws `r_link` and
   `lane` and its values `weights`, `count` and `z_link`
-  (`crates/binary-jolt-verifier/src/claims/router_cycle/ports.rs:395`, `FlagLinkDraw`;
-  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/values.rs:14`, `FlagLinkValues`).
+  (`crates/binary-jolt-verifier/src/claims/router_cycle/ports.rs::FlagLinkDraw`;
+  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/values.rs::FlagLinkValues`).
 * `KeccakLinkValues.address`: `Spine.KeccakPartitionLink.address`, which the prover sends with the
   early record proof
-  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:142`,
-  `KeccakPortRecordProof`).
+  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortRecordProof`).
 
 `Spine.KeccakReduceEnd.hostLinkValues` assembles `KeccakLinkValues` from these records, and
 `Spine.KeccakReduceEnd.hostEarlyEndpoint` builds the partition's early endpoint.

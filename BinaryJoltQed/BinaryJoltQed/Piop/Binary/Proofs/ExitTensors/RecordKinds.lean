@@ -11,7 +11,7 @@ member, so each kind proves the clauses of its own members.
 It then proves the part of the binary clause that the binary record's reads fix. Each pointer
 read of the binary record has a tensor claim on the committed cells below the capacity. Its
 value is the reported read plus the read's constant plus Rust's suffix correction
-(`crates/binary-jolt-verifier/src/stages/link/binary.rs:90`, `read_claims`). So the committed
+(`crates/binary-jolt-verifier/src/stages/link/binary.rs::read_claims`). So the committed
 read is the member's true output plus a public term. That public term is the clause's offset.
 
 ## Main definitions
@@ -87,8 +87,8 @@ Why each premise is there. `hCapacity` and `hRounds` are the checks of Rust's
 `RecordPieces::new`: a positive capacity, and a record point of $\lceil \log_2 B \rceil$
 coordinates.
 
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:90` (`BinaryRecordShape::read_claims`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:186` (`finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::finish` -/
 theorem committedRead_eq_output (pointer : CommittedPointer O R.logT)
     (hCapacity : 0 < pointer.family.capacity)
     (hRounds : R.logRecords = Full.clog2 pointer.family.capacity)

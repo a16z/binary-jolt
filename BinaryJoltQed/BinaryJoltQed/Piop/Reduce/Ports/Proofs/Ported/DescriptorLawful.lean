@@ -300,8 +300,7 @@ theorem ofDescriptor_partsLawful (laws : descriptor.DegreeLaws) :
 /-- **The contract of a descriptor's family is lawful**, with no premise beyond the degree laws
 that build the family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:105`
-(`family_parameter_groups`) -/
+`batch/draws.rs::family_parameter_groups` -/
 theorem ofDescriptor_contract_lawful (laws : descriptor.DegreeLaws) :
     (PortedFamily.ofDescriptor descriptor laws).contract.Lawful :=
   (PortedFamily.ofDescriptor descriptor laws).contract_lawful

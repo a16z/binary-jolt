@@ -134,7 +134,7 @@ input oracle data.
 Why `header`: `HonestRun` asks each declared live count to be the run's count. The ladder header
 of `n` carries the run's counts. Its match with the admitted header puts them in the shape.
 Why `admitted`: the full instance needs the full shape's admission, which `i` does not supply.
-`crates/binary-jolt-prover/src/prover/admission.rs:867` (`admit_typed_with_records`) -/
+`crates/binary-jolt-prover/src/prover/admission.rs::admit_typed_with_records` -/
 theorem honestRun_ofEpoch1 (baseCfg : BaseConfiguration core.configuration)
     (admitted : (shapeOf core placement plan).Admitted)
     (i : Spec.Epoch1.Instance (shapeOf core placement plan).core)

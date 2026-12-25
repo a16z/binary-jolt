@@ -79,9 +79,8 @@ Why each premise is there.
   in its order and with its reasons.
 * `finish`: the host's final output check at each output, read on the reference's types.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:149` (`CycleSession::port_prefix`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:52`
-(`PortBatchInputs::new`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::CycleSession::port_prefix`,
+`batch/pipeline.rs::PortBatchInputs::new` -/
 theorem holds_checked_of_committed_tables (link : host.CycleJoin stage)
     (sent : link.Pre → PortedClaims
       (PortInventory.providerCount

@@ -7,9 +7,9 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.WireChain
 The ledger lists the port parameter draw at its own stage, `port.parameters`, just before the
 bytecode batch at `memory.bytecode`. The scheduled port batch (`Schedule.PortBatchStage.toStep`)
 runs at `memory.bytecode` and draws the parameters itself, before its host batch
-(`portBatchSpec_eq`), as Rust does inside one call: `draw_parameters`, then `reduce`
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:237`). So the parameters
+(`portBatchSpec_eq`), as Rust does inside one call: `draw_parameters`, then `run`, which runs
+the batch (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:230`). So the parameters
 must not be drawn again at `port.parameters`: a host that runs the port batch leaves its step
 there empty. The schedule's `HostBatches` does not fix that step; the guarded step there is the
 host's step when the port families have records and the empty step otherwise
@@ -24,7 +24,7 @@ two stages.
 The segment is exactly priced for both kinds of program (`portBatchSegment_exactlyPricedBy`). For
 a committed program the batch rows end with the static column point, and the scheduled port batch
 ends with that draw (`Schedule.scheduledPortBatchSpec`), as Rust draws it after the host batch
-(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608`).
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941`).
 
 ## Main definitions
 
@@ -62,8 +62,8 @@ variable {I : Type} {B : OracleBundle} {σ : Type}
 
 /-- **The port batch draws the port parameters first**, then runs the host batch over the
 add-ons' and the ports' members.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:237` (`reduce`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`),
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:230` (`run`) -/
 theorem portBatchSpec_eq (d : PortBatchStage I B σ) :
     portBatchSpec d.addons d.contracts d.ids (shape := d.shape) =
       FreeM.append (FreeM.append (drawSpec d.contracts d.ids) fun _ =>
@@ -75,7 +75,7 @@ theorem portBatchSpec_eq (d : PortBatchStage I B σ) :
 /-- **The guarded step at `port.parameters` is the host's step there**, when the port families
 have records, and the empty step otherwise. So its wire is the host step's segments `ps` when the
 stage runs, and empty otherwise.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:215` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:201` -/
 theorem guardedStep_portParameters_wireIs_of (facts : DerivedFacts) (s : Shape)
     (host : HostBatches I B σ) (ext : Extensions I B σ) {ps : List OracleProtocolSpec}
     (wire : (host.step .portParameters).toRawStep.WireIs ps) :
@@ -100,7 +100,7 @@ theorem guardedStep_portParameters_wireIs (facts : DerivedFacts) (s : Shape)
 
 /-- **At `memory.bytecode` a host that runs the port batch `d` has the scheduled port batch's
 wire**: the port batch, then the column draw of a committed program. The stage always runs.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160` (the `prepare_ports_stream`
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare_ports_stream`
 call) -/
 theorem guardedStep_memoryBytecode_wireIs (facts : DerivedFacts) (s : Shape)
     (host : HostBatches I B σ) (ext : Extensions I B σ) (d : PortBatchStage I B σ)
@@ -183,8 +183,8 @@ theorem map_snd_portBatchSegment :
 /-- **The rows of the port parameters and the batch price the scheduled port batch exactly, for
 both kinds of program.** For a public program the wire is the port batch. For a committed one it
 is the port batch, then the column draw, which takes the ledger's static column node.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
 theorem scheduledPortBatch_exactlyPricedBy (h : PortBatchHasShape full d) :
     ExactlyPricedBy (FullShape.stageRows full .portParameters ++
         FullShape.stageRows full .memoryBytecode)
@@ -209,8 +209,8 @@ theorem portBatchSegment_exactlyPricedBy (h : PortBatchHasShape full d) :
 earlier members are every add-on's claims in Rust's order, then the column draw of a committed
 program. Rust hosts no product member when no binary product family has records, for example in
 plain RV64IM or with only Xkeccak or Xbigint on.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 abbrev noRecordPortBatchSpec : OracleProtocolSpec :=
   Schedule.withColumnDrawSpec
     (FreeM.append (Reduce.Ports.General.portProtocolSpec d.contracts d.ids d.shape

@@ -44,7 +44,7 @@ It is stated for any instruction set `I`. `fullSet_committedRowsEncoded` proves 
 `fullSet cfg` in every configuration. That proof shows every lowered row passes Rust's codec
 checks. It also chooses the rows zero outside the valid rows.
 `crates/binary-jolt-arith/src/codec.rs::Codec::encode`,
-`crates/binary-jolt-verifier/src/key.rs:343` (`ProgramKey`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramKey` -/
 def CommittedRowsEncoded (I : InstructionSet) (cfg : Configuration) : Prop :=
   ∀ (key : ValidMetadata cfg) (table : CommittedTable (StaticShape.ofKey key))
     (source : CommittedSource I), EncodesSource key table source →
@@ -59,8 +59,8 @@ This is `ValidInstance.programAligned` of a public program. The PC part comes fr
 aligned PC base (`ReadsCommittedRows.aligned`). The offset part comes from decoding: the image
 bytes at each listed PC decode to the instruction, and Jolt's decoder gives only even offsets
 (`Run.evenOffset_of_sourceDecodes`).
-`crates/binary-jolt-arith/src/bytecode/table.rs:96` (`Bytecode::check_aperture`),
-`crates/binary-jolt-isa/src/decode.rs:10` (`decode_instruction`) -/
+`crates/binary-jolt-arith/src/bytecode/table.rs::Bytecode::check_aperture`,
+`crates/binary-jolt-isa/src/decode.rs::decode_instruction` -/
 theorem EncodesSource.baseProgram_aligned {cfg : Configuration} {key : ValidMetadata cfg}
     {table : CommittedTable (StaticShape.ofKey key)} {source : CommittedSource (fullSet cfg)}
     (enc : EncodesSource key table source) : Rv64i.Program.Aligned (baseProgram source.code) := by

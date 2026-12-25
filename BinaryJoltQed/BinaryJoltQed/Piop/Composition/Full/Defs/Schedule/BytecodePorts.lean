@@ -48,7 +48,7 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
 output, the gather draw $(\sigma, \lambda)$, the join's output and the record draw.
 
 The host `host` names the types of the outer output and the join's output.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare` call) -/
 structure BytecodeStatement
     (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec spec) where
   /-- The outer batch's output. -/
@@ -75,8 +75,8 @@ the record draw. Its target is the record reduction's input claim from the join'
 claims.
 
 Rust registers the member with `HostInput::derived` of the record's input claim.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179` (the record inputs),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:292` (`RecordCheck`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the record inputs),
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordCheck` -/
 def recordClaim (st : BytecodeStatement host) : HostedClaim O where
   shape := st.records.shape
   member := st.records.member (host.bitPoint st.joined) (host.cyclePoint st.joined)
@@ -129,8 +129,8 @@ Rust hosts one product member per binary product family whose declared record ca
 positive, the GF product (Xgf128) before the CL product (Zbc). The slot names the product whose
 member checks the binary segment's record reduction. With both add-ons on, the other product's
 member is among its add-on's claims.
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 structure RecordSlot (cfg : Bytecode.Configuration) (S : Type) where
   /-- The add-on whose claims hold the record member. -/
   product : Addon
@@ -165,8 +165,8 @@ Why each field is there.
   positive record capacity. With no such family, for example in plain RV64IM or with only
   Xkeccak or Xbigint on, the batch hosts the add-on claims in order with no record member.
 
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 structure AddonClaims (cfg : Bytecode.Configuration) (S : Type) where
   /-- The shapes of each add-on's claims. -/
   shapes : Addon → List MemberShape
@@ -229,7 +229,7 @@ theorem addonShapes_of_none (h : A.record = none) (a : Addon) : A.addonShapes a 
   rw [addonShapes, h]
 
 /-- **The earlier claims of the port reduction**: every add-on's claims in Rust's order.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the hosts before the ports) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the hosts before the ports) -/
 def preceding (st : BytecodeStatement host) : List (HostedClaim O) :=
   bytecodeAddons.flatMap (A.memberOf st)
 
@@ -303,10 +303,9 @@ claims. It outputs its statement, the port output and the host output.
 
 How to read it: `A.preceding_shapes st` says the earlier claims have the fixed shapes. The
 script casts the port reduction along it. The cast changes no move or check.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the call of
 `prepare_ports_stream`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream` -/
 def portBatchScript (native : BytecodeStatement host → NativePart O shape)
     (nativeTargets : BytecodeStatement host → Fin shape.claimCount → F128) :
     Choreo.OracleScript (BytecodeStatement host) O

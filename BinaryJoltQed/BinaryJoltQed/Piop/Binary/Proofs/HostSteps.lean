@@ -44,19 +44,17 @@ follows only if the memory and increment claims are true too.
 
 The binary stage checks none of these claims. Each is checked by a later stage.
 * The join's output claims: the openings of the final stage.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`).
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`.
 * The packed claim at the product endpoint: the packed opening.
-  `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`).
+  `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_claim`.
 * The memory claim $c_{\mathrm{mem}}$: `memory.read` takes it as one more read target of the
   RAM read check.
-  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:136` (`verify_inputs`),
-  `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352`
-  (`RamReadPorts::read_memory`).
+  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::clear`,
+  `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`.
 * The increment claims $c_{\Delta,P}$: `reduce.ports`, in the `memory.bytecode` stream, takes
   each as the residual of its provider's family.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:151` (`verify`, the
-  `port_prefix` call), `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
-  (`PortBatchInputs::new`).
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
+  `port_prefix` call), `batch/pipeline.rs::PortBatchInputs::new`.
 
 The reduced claims of the record reduction are not host obligations. The pushed weights, the
 advice count and the high increment are the record member's input claim. The record draw and
@@ -137,9 +135,8 @@ Why each field is there.
 * `MemoryHolds`: `memory.read` checks $c_{\mathrm{mem}}$ as one more RAM read target.
 * `IncrementsHold`: `reduce.ports` checks each $c_{\Delta,P}$ as its family's residual.
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
-`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352` (`RamReadPorts::read_memory`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
-(`PortBatchInputs::new`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`,
+`batch/pipeline.rs::PortBatchInputs::new` -/
 structure BinaryHost.CycleJoin.PortExit (link : host.CycleJoin stage) : Type 1 where
   /-- The fields sent after the gather residual: the memory claim and the increment claims. -/
   Claims : Type
@@ -162,7 +159,7 @@ def BinaryHost.CycleJoin.PortExit.Holds {link : host.CycleJoin stage} (ports : l
 
 /-- **The empty port exit.** Without ported providers the bridge sends no field after the gather
 residual. So there is nothing to check, and the join takes the gather residual itself.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs:34` (`field_count`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::field_count` -/
 def BinaryHost.CycleJoin.noPorts (link : host.CycleJoin stage) : link.PortExit where
   Claims := Unit
   sent _ := ()
@@ -237,7 +234,7 @@ Why the implication: digits that do not encode the pointers are caught elsewhere
 certificate (`checked_certified`) or by `PointerDecoded`.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`,
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::PortExit::trace`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def BinaryHost.CycleJoin.PreSound (link : host.CycleJoin stage) (ports : link.PortExit)
     (digits : DigitPointer O view.logT) (data : O.Data) (outerOk : host.Outer → Prop)
     (preErr : Errors preSpec) : Prop :=
@@ -254,7 +251,7 @@ omit [Choreo.HasUniformChallenges preSpec] in
 /-- **The join and the step after it are sound.** If the join's input claims are false, the join
 and the step after it accept with true join output claims only after a bad draw inside the
 join. The step after the join adds no error: it reports the join's output and keeps the data.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 theorem BinaryHost.CycleJoin.checked_joinAfter (link : host.CycleJoin stage) (linkError : ℝ≥0∞)
     (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
     (linkSound : Router.Cycles.LinkPhaseSound linkError stage.phase stage.native stage.hosted)
@@ -285,7 +282,7 @@ false port exit (`PreSound`). The configured join is sound (`configured_round_by
 step after the join reports the join's output and the port exit, and keeps the data
 (`BinaryHost.CycleJoin`, `PortExit.checked_carried`). The port exit is read at the data `data`
 the steps start from.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 theorem BinaryHost.CycleJoin.checked_outputs (link : host.CycleJoin stage) (ports : link.PortExit)
     (linkError : ℝ≥0∞)
     (agree : stage.batch.TerminalAgrees) (contract : stage.native.OutputContract)
@@ -321,7 +318,7 @@ variable {view : BinaryView O} {outerSpec joinSpec bytecodeSpec : OracleProtocol
 statement's own claim `start` is false, the outer batch accepts with a true endpoint claim and
 true outer facts `outerOk` only after a bad draw inside it. It keeps the data, and it carries
 any proposition `keep` through its run.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost` -/
 def BinaryHost.OuterSound [Choreo.HasUniformChallenges outerSpec] {drawCount : ℕ}
     (host : BinaryHost view drawCount outerSpec joinSpec bytecodeSpec) (x : host.Input)
     (data : O.Data) (start : Prop) (outerOk : host.Outer → Prop) (outerErr : Errors outerSpec) :
@@ -344,8 +341,8 @@ Why each field is there.
 * `inputLanguage`, `outputLanguage`, `err`, `sound`: the batch is round-by-round sound.
 * `claim_of_input`: a true input of the batch makes the record member's claim true. For a
   batch with one member, the input language is that member's sum, so this holds.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare` call) -/
 structure BinaryHost.BytecodeBatch (digits : DigitPointer O view.logT) (writes : Bool)
     (host : BinaryHost view (view.recordDrawCount digits writes) outerSpec joinSpec bytecodeSpec) :
     Type 1 where

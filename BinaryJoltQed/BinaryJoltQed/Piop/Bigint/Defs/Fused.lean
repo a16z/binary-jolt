@@ -53,7 +53,7 @@ open Integer (cubeWeight)
 open Integer.Records (subPoint dyadicRanges dyadicExponents)
 
 /-- **The most variables of a table window**: a table has at most $2^{12}$ entries.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:38` (`MAX_TABLE_VARIABLES`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::MAX_TABLE_VARIABLES` -/
 def maxTableVariables : ℕ := 12
 
 /-- **A claim's weights padded to a whole offset span**. Entry `index` of the window weighs
@@ -62,8 +62,8 @@ to `stop`, and zero otherwise.
 
 How to read it: `table` is indexed from the claim's first offset `first`, as in `Spans.lean`.
 Rust keeps the slice of the weights from `start` to `stop` and pads it on both sides.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:83` (`SharedTable::padded`),
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:305` (`fused_claims`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::SharedTable::padded`,
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims` -/
 def paddedTable (table : ℕ → F128) (first start stop base index : ℕ) : F128 :=
   if start ≤ base + index ∧ base + index < stop then table (base + index - first) else 0
 
@@ -74,7 +74,7 @@ coordinate already consumed, and `pre` the equality weight of the consumed coord
 next span's position. A span of size $2^l$ multiplies in $1 + x_j$ for the coordinates $j$
 strictly between $l$ and `top`. Its scale then takes $1 + x_l$, and the next span takes $x_l$.
 Over $\mathbb{F}_{2^{128}}$, $1 + x$ is $1 - x$, the equality weight at a zero bit.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:51` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 def scaleSweep (x : ℕ → F128) : ℕ → F128 → List ℕ → List F128
   | _, _, [] => []
   | top, pre, log :: logs =>
@@ -86,12 +86,12 @@ namespace RecordReduction
 variable {O : OracleBundle} (R : RecordReduction O)
 
 /-- **The number of rank spans** of the capacity, one per set bit.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:36` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 def spanCount : ℕ := (dyadicRanges R.capacity).length
 
 /-- **Rust takes the fused path**: every rectangle's offset span fits one table window.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:204` (`linear_claims`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:294` (`verifier_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::verifier_claims` -/
 def FusedPath : Prop := ∀ span ∈ R.pointer.spans, span.logWidth ≤ maxTableVariables
 
 instance : Decidable R.FusedPath := by
@@ -101,15 +101,15 @@ instance : Decidable R.FusedPath := by
 /-- **The scales of the rank spans**, widest span first. A single rank span has scale one.
 
 How to read it: the sweep reads the record point as a list, low coordinate first.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:44` (`RecordPieces::new`),
-`crates/binary-jolt-arith/src/family/capacity.rs:86` (`spans`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new`,
+`crates/binary-jolt-arith/src/family/capacity.rs::spans` -/
 def fusedScales (point : Fin R.logRecords → F128) : List F128 :=
   if R.spanCount = 1 then [1]
   else scaleSweep (fun j => if h : j < R.logRecords then point ⟨j, h⟩ else 0) R.logRecords 1
     (dyadicExponents R.capacity)
 
 /-- **The scale of rank span `k`**, one past the last span.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:347` (`PlacedEq::span_scale`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::PlacedEq::span_scale` -/
 def fusedScale (point : Fin R.logRecords → F128) (k : ℕ) : F128 :=
   (R.fusedScales point).getD k 1
 
@@ -120,11 +120,10 @@ cells of rank $i$.
 How to read it: segment `segment` holds the rectangles from `segment * spanCount`, one per rank
 span. Its first rectangle gives the offset span: `base` and $2^w$ cells. The covered offsets run
 from `start` to `stop`. Rust skips a segment that covers none.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:295` (`fused_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:206`
-(`RecordPieces::append_fused`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:359` (`PlacedEq::span_at`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/terminal/plan.rs:799` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims`,
+`pieces.rs::RecordPieces::append_fused`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::PlacedEq::span_at`,
+`stages/reduce/cycles/family/terminal/plan.rs::TerminalPlan::compile` -/
 def fusedRead (data : O.Data) (point : Fin R.logRecords → F128) (first len : ℕ)
     (table : ℕ → F128) (segment : ℕ) : F128 :=
   if head : segment * R.spanCount < R.pointer.spans.length then
@@ -148,7 +147,7 @@ def fusedRead (data : O.Data) (point : Fin R.logRecords → F128) (first len : �
 /-- **A fused claim holds**: the sum of its segment reads is the claimed value.
 
 How to read it: `first` and `len` place the weights `table` as in `PackedClaimHolds`.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:281` (`fused_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::fused_claims` -/
 def FusedClaimHolds (data : O.Data) (point : Fin R.logRecords → F128) (first len : ℕ)
     (table : ℕ → F128) (value : F128) : Prop :=
   ∑ segment ∈ Finset.range (R.pointer.spans.length / R.spanCount),
@@ -156,8 +155,7 @@ def FusedClaimHolds (data : O.Data) (point : Fin R.logRecords → F128) (first l
 
 /-- **The claims that the verifier forms on the fused path**: the claims of
 `PackedReadClaimsHold`, each read segment by segment.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:106`
-(`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 def FusedReadClaimsHold (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : Fin R.mirrorCount → F128) (point : Fin R.logRecords → F128)
     (values : Fin R.outputCount → F128) : Prop :=
@@ -170,7 +168,7 @@ def FusedReadClaimsHold (data : O.Data) (cycle : Fin R.logT → F128)
 
 /-- **The claims of the path that the verifier takes**: the fused claims when every offset span
 fits one table window, the aligned-block claims of `Spans.lean` otherwise.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:204` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 def VerifierReadClaimsHold (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : Fin R.mirrorCount → F128) (point : Fin R.logRecords → F128)
     (values : Fin R.outputCount → F128) : Prop :=
@@ -182,8 +180,8 @@ def VerifierReadClaimsHold (data : O.Data) (cycle : Fin R.logT → F128)
 Why each fact: `segments` says the rectangles split into whole segments. Rust's
 `RecordPieces::new` rejects any other count. `sameSegment` says the rectangles of one segment
 share their offset span. `RecordRects::new` builds the rectangles this way.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35` (`RecordPieces::new`),
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:166` (`RecordRects::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new`,
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::new` -/
 structure FusedSpans : Prop where
   /-- The rectangles split into whole segments. -/
   segments : R.spanCount ∣ R.pointer.spans.length

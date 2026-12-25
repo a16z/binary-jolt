@@ -65,7 +65,7 @@ open Classical in
 
 How to read it: a polynomial in the $\log T$ cycle coordinates, fixed by the data alone. The
 cycle join's rounds bind it at $r_3$.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual` -/
 def certificateResidual (data : O.Data) (logRecords live : ℕ) : MvPolynomial (Fin logT) F128 :=
   if h : pointer.Decodes data logRecords live then 0
   else Classical.choose (pointer.exists_certificateResidual data logRecords live h)
@@ -151,8 +151,8 @@ Why each premise is there.
 
 The residual has degree at most two in each cycle coordinate, and the rounds have degree five.
 It has no link variable, so the link draws pay nothing for it.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual` -/
 theorem configured_certifies_pointer (native : NativeConfiguration admitted oracles Stmt phase)
     (hosted : Option native.batch.Hosted) (linkError : ℝ≥0∞)
     (pointer : DigitPointer oracles.bundle admitted.logT) (logRecords live : ℕ)
@@ -253,8 +253,8 @@ Why each premise is there.
 * `agree`, `contract`, `linkSound`: the join's own soundness, as in
   `configured_certifies_pointer`.
 * `link`: the host's join is that join, and the component's $r_3$ is the join's.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual` -/
 theorem BinaryHost.CycleJoin.checked_certified {view : BinaryView O} {drawCount : ℕ}
     {outerSpec preSpec afterSpec bytecodeSpec : OracleProtocolSpec}
     [Choreo.HasUniformChallenges preSpec] [Choreo.HasUniformChallenges afterSpec]

@@ -10,7 +10,7 @@ crossing-only registration. This file states the same step for any registration
 (`Join.Registered`): M's coverage gathers, the binary products' gathers, Xbigint's prefix claims,
 Keccak's RAM gathers, then the trace and RAM gather of each occupied crossing family, the order in
 which Rust appends them
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236`, `read_body`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`).
 
 The epoch-1 proof has four steps: the native member sums give the five folds; the configured
 output projects to the prefix output; every registered gather fits the exit shape; and the
@@ -102,7 +102,7 @@ theorem registered_crossings_fit (r : Join.Registered bundle logT families) :
 
 /-- **The registered gathers in Rust's order**: M's coverage gathers, the binary products'
 gathers, then Xbigint's, Keccak's and the crossings'.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem registered_gathers_eq (r : Join.Registered bundle logT families) :
     r.gathers = r.integer.toList.flatMap Join.Provider.gathers ++
       r.products.flatMap Join.Provider.gathers ++

@@ -56,7 +56,7 @@ def trailingZeros (n : ℕ) : ℕ := if n = 0 then 64 else multiplicity 2 n
 /-- The number $d$ of low word variables that the capacity and the table share:
 $\min(w, \mathrm{tz}(\mathrm{capacity}/8))$. On an admitted region the capacity is $2^c$ words,
 so $d = \min(w, c)$.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:163`, `aligned_variables` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::aligned_variables` -/
 def alignedVariables (region : Region) (capacityBytes : ℕ) : ℕ :=
   min region.logWords (trailingZeros (capacityBytes / 8))
 
@@ -66,7 +66,7 @@ $n < 64$ coordinates. Rust's index is a `u64` and its dimension a `usize`, so th
 64-bit host. At 64 coordinates Rust accepts every `u64` index; the model accepts every natural
 number, so it matches Rust only on indices below $2^{64}$. The callers here use at most 61
 coordinates.
-`crates/binary-jolt-verifier/src/points.rs:97`, `eq_index` -/
+`crates/binary-jolt-verifier/src/points.rs::eq_index` -/
 def eqIndex {n : ℕ} (point : Fin n → F128) (index : ℕ) : Option F128 :=
   if 64 < n ∨ (n < 64 ∧ 2 ^ n ≤ index) then none
   else some (∏ i : Fin n, if index.testBit i.val then point i else 1 - point i)
@@ -74,7 +74,7 @@ def eqIndex {n : ℕ} (point : Fin n → F128) (index : ℕ) : Option F128 :=
 /-- One step of the loop of `weighted_prefix`, at bit `position` of the prefix $q$. The state is
 the pair (`equal`, `less`). Coordinate $i$ contributes `zero` $= (1 + u_i)(1 + a_i)$ for bit 0
 and `one` $= u_i a_i$ for bit 1. Rust updates `less` before `equal`, so both read the old `equal`.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:197`, `weighted_prefix` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::weighted_prefix` -/
 def prefixStep {d : ℕ} (fullWords : ℕ) (address point : Fin d → F128) (state : F128 × F128)
     (position : Fin d) : F128 × F128 :=
   let zero := (1 + point position) * (1 + address position)
@@ -88,7 +88,7 @@ $d$ low coordinates, for $q \le 2^d$. When $q = 2^d$ every index counts, and the
 of per-coordinate sums. Otherwise a loop runs over the bits of $q$ from the top. At each bit it
 extends `equal`, the weight of the indices that agree with $q$ so far, and `less`, the weight of
 those already below $q$.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:197`, `weighted_prefix` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::weighted_prefix` -/
 def weightedPrefix {d : ℕ} (address point : Fin d → F128) (fullWords domain : ℕ) : F128 :=
   if fullWords = domain then ∏ i, ((1 + point i) * (1 + address i) + point i * address i)
   else ((List.finRange d).reverse.foldl (prefixStep fullWords address point) (1, 0)).2
@@ -105,7 +105,7 @@ that is not a multiple of $2^d$. It returns the product of three factors.
 
 The point $u$ has the type of $w$ coordinates, which is Rust's check `point.len() == variables`.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:168`, `full_weight` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight` -/
 def fullWeight (region : Region) (capacityBytes : ℕ) {A : ℕ} (address : Fin A → F128)
     (point : Fin region.logWords → F128) : Option F128 :=
   let d := alignedVariables region capacityBytes
@@ -367,8 +367,8 @@ Each premise is a check that Rust makes before it uses the value.
   (`fullWeight_eq_none_of_startWord_ge`). The model reads the index $s + j$ modulo
   $2^{\mathrm{logKRam}}$, so without this premise the two can differ.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:168`, `full_weight`;
-`crates/binary-jolt-verifier/src/advice/reduction.rs:141`, `validate_points` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight`;
+`crates/binary-jolt-verifier/src/advice/reduction.rs::validate_points` -/
 theorem fullWeight_eq (capacityBytes : ℕ) (hAdmitted : config.region.Admitted capacityBytes)
     (hVariables : config.region.logWords ≤ config.logKRam) (hAddress : config.logKRam ≤ 61)
     (hStart : config.region.startWord < 2 ^ config.logKRam)
@@ -401,8 +401,8 @@ of `validate_points`, `fullWeight` fails when the start word is at least
 $2^{\mathrm{logKRam}}$: `eq_index` rejects $s / 2^d$. So the premise `hStart` of `fullWeight_eq`
 is a check that Rust makes.
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:168`, `full_weight`;
-`crates/binary-jolt-verifier/src/points.rs:97`, `eq_index` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight`;
+`crates/binary-jolt-verifier/src/points.rs::eq_index` -/
 theorem fullWeight_eq_none_of_startWord_ge (capacityBytes : ℕ)
     (hAdmitted : config.region.Admitted capacityBytes)
     (hVariables : config.region.logWords ≤ config.logKRam) (hAddress : config.logKRam ≤ 61)
@@ -427,7 +427,7 @@ theorem fullWeight_eq_none_of_startWord_ge (capacityBytes : ℕ)
 
 /-- **`eq_index` is the equality weight** at an index that fits: for a point of at most 64
 coordinates and an index below $2^n$, Rust's `eq_index` returns $\mathrm{eq}(x, k)$.
-`crates/binary-jolt-verifier/src/points.rs:97`, `eq_index` -/
+`crates/binary-jolt-verifier/src/points.rs::eq_index` -/
 theorem eqIndex_eq_some {n : ℕ} (x : Fin n → F128) {k : ℕ} (hn : n ≤ 64) (hk : k < 2 ^ n) :
     eqIndex x k = some (eqAt x k) := by
   rw [eqIndex, ite_eq_right (not_or.mpr ⟨by omega, fun h => absurd h.2 (not_le.mpr hk)⟩),
@@ -443,7 +443,7 @@ theorem eqIndex_eq_some {n : ℕ} (x : Fin n → F128) {k : ℕ} (hn : n ≤ 64)
 word is partial, it is $\mathrm{eq}(u, q)\,\mathrm{eq}(a, s + q)$, with `eq_index` on both
 points. Otherwise it is zero. Rust's conversions of $q$ to `usize` and of $s + q$ to `u64` cannot
 fail on admitted regions, so the model leaves them out.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def tailWeight (region : Region) {A : ℕ} (address : Fin A → F128)
     (point : Fin region.logWords → F128) : Option F128 :=
   if region.tailBits = 0 then some 0
@@ -458,7 +458,7 @@ inside the RAM, `tailWeight` returns `mleAt u (tailMask config aRam)`.
 * `hEnd`: the words that hold advice bytes end inside the RAM. Batch `memory.read` checks that
   the whole capacity does (`CheckedConfig.usedEnd_le`).
 
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 theorem tailWeight_eq (capacityBytes : ℕ) (hAdmitted : config.region.Admitted capacityBytes)
     (hAddress : config.logKRam ≤ 61)
     (hEnd : config.region.startWord + (config.region.byteLength + 7) / 8 ≤ 2 ^ config.logKRam)
@@ -487,7 +487,7 @@ theorem tailWeight_eq (capacityBytes : ℕ) (hAdmitted : config.region.Admitted 
 
 /-- **The full-word weight of a checked configuration is Rust's.** Every premise of
 `fullWeight_eq` is a field of `CheckedConfig`.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:168`, `full_weight` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight` -/
 theorem CheckedConfig.fullWeight_eq (checked : CheckedConfig)
     (aRam : Fin checked.toConfig.logKRam → F128)
     (u : Fin checked.toConfig.region.logWords → F128) :
@@ -498,7 +498,7 @@ theorem CheckedConfig.fullWeight_eq (checked : CheckedConfig)
 
 /-- **The partial-word weight of a checked configuration is Rust's.** Every premise of
 `tailWeight_eq` is a field of `CheckedConfig`.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 theorem CheckedConfig.tailWeight_eq (checked : CheckedConfig)
     (aRam : Fin checked.toConfig.logKRam → F128)
     (u : Fin checked.toConfig.region.logWords → F128) :

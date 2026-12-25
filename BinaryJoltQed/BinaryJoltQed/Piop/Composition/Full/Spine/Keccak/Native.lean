@@ -104,7 +104,8 @@ variable (params : Params F128) [SampleableType params.productPoints] (shape : P
 /-- **The Keccak GKR on the host's data.** It runs `keccakGkr` from the claim `claim` on the
 tables that `tables` views, and ends with the host's data beside the GKR's output tables.
 `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:128`
-(`verify_reduction_stream`), `crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`) -/
+(`Routing::verify_stream`, which calls `verify_reduction_stream`),
+`crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`) -/
 def gkrOnHost (tables : OracleMap O (keccakTables shape F128)) (claim : OutputClaim shape F128) :
     Choreo .oracle (.base O) (O.sum (keccakTables shape F128)) Unit Unit (Claims shape F128)
       (keccakGkrProtocolSpec params shape) :=

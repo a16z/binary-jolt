@@ -57,8 +57,8 @@ variable {H : Host}
 slots' replay law.
 The premise must follow from the core identities, since Xbigint comes first in Rust's order
 (`ExchangePosition.addons`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:134` (the Xbigint front),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:161` (the registration) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`:135` (the Xbigint front) and `:162` (the registration) -/
 structure Spine.BigintParts.SoundFacts (C : BigintParts H.toHostObjects) where
   /-- The core and the Xbigint identities make the Xbigint steps valid on the decoded run. -/
   replay : C.Replay
@@ -121,7 +121,8 @@ def Spine.BigintParts.ProofFacts.proved {C : BigintParts H.toHostObjects} (h : C
 /-- **What Xkeccak's soundness reads at the host `H`**: the replay law and the certificate of
 the Keccak relation, those of `KeccakParts.provedExtension`. Unproved: each is a fact about the
 Keccak component at the host's verifier.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:114` (the Keccak chain) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:124`
+(the Keccak chain) -/
 structure Spine.KeccakParts.SoundFacts (C : KeccakParts H.toHostObjects) : Prop where
   /-- The core and the Keccak relation make the Xkeccak steps valid on the decoded run. -/
   replay : C.Replay
@@ -171,7 +172,7 @@ def Spine.KeccakParts.ProofFacts.proved {C : KeccakParts H.toHostObjects} (h : C
 Unproved: `law` and `core` are facts about the core's model of the trace (`GfParts.DecodesRun`,
 `CoreRetiresGf`), and `route` is the product segment with its unproved lift to the whole
 verifier.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 structure Spine.GfParts.SoundFacts (C : GfParts H.toHostObjects) where
   /-- The view reads the decoded run at each Xgf128 step. -/
   law : C.DecodesRun
@@ -228,7 +229,8 @@ def Spine.GfParts.ProofFacts.proved {C : GfParts H.toHostObjects} (h : C.ProofFa
 
 /-- **What the carry-less product's soundness reads at the host `H`**, those of
 `CarrylessParts.proofOfDecodesRun`. Unproved, as for `GfParts.SoundFacts`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204` (the products) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:214`
+(the products) -/
 structure Spine.CarrylessParts.SoundFacts (C : CarrylessParts H.toHostObjects) where
   /-- The view reads the decoded run at each carry-less step. -/
   law : C.DecodesRun

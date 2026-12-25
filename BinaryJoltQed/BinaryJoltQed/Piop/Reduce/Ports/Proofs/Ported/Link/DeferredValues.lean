@@ -14,14 +14,14 @@ order. No premise is needed.
 * `FamilyClaims::split_ordered` sorts the groups by code. It keeps each group's claims, moves its
   deferred families aside, and records the pair of counts $(t, d)$: the group's claims, and the
   total `claim_count` of its deferred families
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:186`).
+  (`family/claims.rs::FamilyClaims::split_ordered`).
 * `claim_count` is the length of the family's `values`
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:223`).
+  (`stages/reduce/ports/batch/deferred.rs::DeferredPortFamily::claim_count`).
 * The family member draws, for each group in order, $t$ coefficients and then $d$ coefficients
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:156`, `bind`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::bind`).
 * Its input claim pairs the regular coefficients with the claims' values, and the deferred
   coefficients with the families' `values`, in order
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:232`, `input_claim`).
+  (`family/hosted.rs::FamilyMember::input_claim`).
 
 So the $k$-th coefficient drawn multiplies the $k$-th entry of `splitOrderedValues`.
 
@@ -67,16 +67,15 @@ variable {logT : ℕ} {O : OracleBundle} {view : Cycles.SizedTable logT O}
 
 /-- **The groups in code order**, a stable sort, as `split_ordered` and `ordered` both sort them.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:193` (in
-`split_ordered`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::split_ordered` -/
 def sortedGroups (groups : List (RegisteredGroup view)) : List (RegisteredGroup view) :=
   groups.mergeSort fun first second => decide (first.code ≤ second.code)
 
 /-- **The values production pairs with the family coefficients**, in draw order: for each group in
 code order, its claims' values, then each deferred family's `values`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:186` (`split_ordered`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:232` (`input_claim`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::split_ordered`,
+`family/hosted.rs::FamilyMember::input_claim` -/
 def splitOrderedValues (groups : List (RegisteredGroup view)) : List F128 :=
   (sortedGroups groups).flatMap fun group =>
     group.claims.map (·.value) ++ group.familyValues.flatten
@@ -84,8 +83,7 @@ def splitOrderedValues (groups : List (RegisteredGroup view)) : List F128 :=
 /-- **Production's draw schedule**: for each group in code order, the number of its claims and the
 total number of its deferred families' values.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:206` (in
-`split_ordered`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::split_ordered` -/
 def splitOrderedSchedule (groups : List (RegisteredGroup view)) : List (ℕ × ℕ) :=
   (sortedGroups groups).map fun group =>
     (group.claims.length, (group.familyValues.map List.length).sum)
@@ -142,7 +140,7 @@ theorem familyOfGroups_value {n : ℕ} (groups : List (RegisteredGroup view))
 /-- **The Keccak group's values**: the early claims' values, the GKR claims' values and the port
 claims' values, then the values of the deferred Keccak port families.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:106` (`extend_keccak`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak` -/
 theorem KeccakRoutedGroups.registered_values (routed : KeccakRoutedGroups view)
     (families : List (DeferredFamily view)) :
     (routed.registered families).claims.map (·.value) ++

@@ -382,8 +382,8 @@ mod tests {
     // keep: (e) Moving H into the virtual term preserves the product but fails reduction on its own.
     #[test]
     fn balanced_zbc_split_fails_the_committed_reduction() {
-        use crate::stages::engine::HostedOnly;
-        use crate::stages::hosted::{gf::ProductHost, verify_merged, HostSchedule};
+        use crate::stages::engine::{verify_clear, HostedOnly};
+        use crate::stages::hosted::{gf::ProductHost, HostSchedule};
         use crate::stages::reduce::cycles::family::FamilyMember;
         use crate::transcript::recorded_fixture;
         use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry, RecordType};
@@ -423,9 +423,11 @@ mod tests {
                 let _ = batch.verify(&mut transcript, &proof, fields).unwrap();
                 let claim = gf::packed_claim(&shape, &rects, &[], high, &records).unwrap();
                 let member = FamilyMember::draw(vec![claim], 0, 0, 0, &mut transcript).unwrap();
-                let result = verify_merged(
+                let hosted = member.hosted(&columns);
+                let result = verify_clear(
                     "reduce.cycles",
-                    &[&member.hosted(&columns)],
+                    &[&hosted],
+                    &rounds,
                     &proof,
                     &mut transcript,
                 );

@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host
 # A segment's certificate, lifted to the whole verifier
 
 The verifier after the commitments runs its stages in order
-(`crates/binary-jolt-verifier/src/verifier.rs:78`, `verify_body`). An add-on certifies one
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). An add-on certifies one
 segment of it: a script that, from a false claim `S` on the committed data, passes its checks
 with a true end claim only after a bad draw. This file lifts such a certificate to the whole
 verifier, with the trivial end claim that soundness asks for (`ExtensionProof.sound_of_checked`).
@@ -130,7 +130,7 @@ Why each premise: `exact` and `keeps` let the script's certificate compose with 
 (`Schedule.Step.spanCheckedAt_ofScript`); `hBefore` that the stages before draw nothing that
 `S` depends on; `hAfter` and `hClose` that later stages check what the segment hands on, without
 which the lift is false (see the module docstring).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem Host.checked_of_segment (H : Host) {s : Spec.Full.Epoch1.Shape} {r : H.Route s}
     {i : H.Instance s} {I σ Y : Type} (inst : I) {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p]

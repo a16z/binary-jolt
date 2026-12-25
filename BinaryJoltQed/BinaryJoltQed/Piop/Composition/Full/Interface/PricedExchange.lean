@@ -109,7 +109,7 @@ many field elements. When there is no coordinate, the ledger has no row and the 
 one value, so both sides are empty.
 
 `guard` must be priced: an unpriced draw, such as a WHIR query, has no ledger node.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` -/
 theorem exactlyPricedBy_vectorDraw (site : Ledger.Full.Site) {guard : Ledger.Epoch1.Guard}
     (groups : List ChallengeGroup) (priced : guard.priced = true) {es : List Ledger.Full.Event}
     {rest : OracleProtocolSpec} (h : ExactlyPricedBy es rest) :
@@ -131,7 +131,7 @@ membership claim.
 * `priced` says that the membership guard is priced. With no coordinate, the ledger has no
   membership row, and the challenge has one value.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:68` (`RegisteredCoverage::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register` -/
 theorem coverage_exactlyPricedBy (logRecords endpointCount : ℕ)
     (membership gathers : Ledger.Full.Site)
     {guard : Ledger.Epoch1.Guard} (groups : List ChallengeGroup) (priced : guard.priced = true)

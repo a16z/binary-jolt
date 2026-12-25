@@ -33,7 +33,7 @@ open BinaryJoltQed.Piop.Memory.Value (ImageEncodes UpstreamView valueProtocol
 variable {s : StreamConfig} {R : Type}
 
 /-- **The value stage keeps the oracle data**, with or without pair writes, on every run.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:269` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem valueStep_keeps (view : UpstreamView s.value R) (pair : Bool) (record : StreamRecord s R)
     (d : s.value.Oracle.Data) (tr : OracleTranscript (valueSpec s pair)) :
     ((valueStep view pair record).eval d tr).2.2 = d := by
@@ -56,8 +56,7 @@ theorem valueStep_keeps (view : UpstreamView s.value R) (pair : Bool) (record : 
 
 /-- **The memory stream keeps the oracle data.** The image and advice steps keep it
 (`prefix_eval_facts`), and so does the value stage (`valueStep_keeps`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:47`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:54`, `:80` -/
 theorem memoryStream_keeps (view : UpstreamView s.value R) (hasImage hasAdvice pair : Bool)
     (record : R) (d : s.value.Oracle.Data)
     (tr : OracleTranscript (streamSpec s hasImage hasAdvice pair)) :
@@ -81,8 +80,8 @@ the stream returns (`memoryStream_keeps`).
 
 Why each premise is there: `encodesAdvice` and `encodesImage` are those of
 `MemoryStreamChecked`: the committed tables encode the advice and image RAMs.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`memory_read::verify`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`memory_value::verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:44` (`memory_read::verify`)
+and `:80` (`memory_value::verify`) -/
 theorem memoryStream_checked_carrying (view : UpstreamView s.value R)
     (hasImage hasAdvice pair : Bool) (advice imageWords : ℕ → BitVec 64) (record : R)
     (d : s.value.Oracle.Data) (readOk : Prop)

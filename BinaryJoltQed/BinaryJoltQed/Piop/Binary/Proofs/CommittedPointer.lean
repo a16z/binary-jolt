@@ -40,7 +40,7 @@ rectangle's cell count. Lookup success alone does not give the bound.
 
 Why the premises: `shape` gives each rectangle the size of its segment. `hgroup` and `hcolumn`
 put the column inside its group. `hrank` puts the rank below the capacity.
-`crates/binary-jolt-arith/src/family/segments.rs:69` (`Rect::cell`) -/
+`crates/binary-jolt-arith/src/family/segments.rs::Rect::cell` -/
 theorem BinaryFamily.exists_cell_inside (family : BinaryFamily) {k : ℕ} {rects : List Rect}
     (shape : rects.map Rect.logCells = family.segments (2 ^ k)) {group column rank width : ℕ}
     (hgroup : (family.groupWidths (2 ^ k))[group]? = some width) (hcolumn : column < width)
@@ -91,8 +91,7 @@ below the rectangle's cell count. So the cell lies inside that rectangle.
 Why the premises: `hAux` and `hShape` say the rectangles have the sizes of the family's
 segments, as admission requires. `hcolumn` bounds the column by the auxiliary width, as every
 digit column is. Group 1 is the auxiliary group for both kinds, so no premise names it.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:456`
-(`BinaryRecordShape::segment_exponents`) -/
+`binary/descriptor.rs::BinaryRecordShape::segment_exponents` -/
 theorem exists_cell_inside_of_lt_capacity {k column record : ℕ} (hAux : pointer.aux = 2 ^ k)
     (hShape : pointer.rects.map Full.Rect.logCells = pointer.family.segments pointer.aux)
     (hcolumn : column < pointer.aux) (hrecord : record < pointer.family.capacity) :
@@ -146,7 +145,7 @@ theorem recordRead_of_inSuffix (data : O.Data) (weight : ℕ → F128) {record :
 How to read it: the record check claims the logical read over all $2^n$ ranks. Rust adds
 $S \cdot W$ to that claim and hands the sum to the cycle reduction as a read of committed cells
 only. In characteristic two, adding is subtracting, so the two sides agree.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:96` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 theorem logicalRead_eq_committedRead_add (data : O.Data) (weight : ℕ → F128) {n : ℕ}
     (point : Fin n → F128) :
     pointer.logicalRead data weight point =
@@ -166,8 +165,7 @@ theorem logicalRead_eq_committedRead_add (data : O.Data) (weight : ℕ → F128)
 How to read it: the record point has $n = \lceil \log_2 B \rceil$ coordinates. The equality
 weights of the whole cube sum to one, and in characteristic two one minus a mass is one plus it.
 Rust sums the mass below the capacity span by span (`RecordPieces::new`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:119`
-(`RecordPieces::suffix_mass`) -/
+`pieces.rs::RecordPieces::suffix_mass` -/
 theorem suffixMass_eq_one_add (point : Fin (Full.clog2 pointer.family.capacity) → F128) :
     pointer.suffixMass point =
       1 + ∑ record ∈ Finset.range pointer.family.capacity, cubeWeight point record := by

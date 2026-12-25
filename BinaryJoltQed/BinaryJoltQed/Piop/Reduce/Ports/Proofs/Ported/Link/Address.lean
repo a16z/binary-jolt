@@ -62,8 +62,7 @@ member's point.
 How to read it. The member's point is the last `recordBits` coordinates of the host's point.
 `fits` says the host's point covers the family's window.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:442` (in
-`FamilyPlan::index_openings`) -/
+`batch/geometry.rs::FamilyPlan::index_openings` -/
 def OpensLinkAddress : Prop :=
   ∀ (data : O.Data) (mirror : Fin descriptor.mirrorDraws → F128) {n : ℕ}
     (point : Fin n → F128), descriptor.laneBits + descriptor.recordBits ≤ n →
@@ -127,8 +126,7 @@ theorem linkAddress_termAgrees (opens : reads.OpensLinkAddress descriptor) (stat
 /-- **A Keccak partition's links read the honest fields**, when the readers give every read of
 its `LinkAddr` member.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:90` (in
-`LateInputs::links`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs::LateInputs::links` -/
 theorem keccakAddressLinks_readFields (opens : reads.OpensLinkAddress descriptor) :
     descriptor.LinksReadFields (keccakAddressLinks reads) := by
   intro statement first data mirror n point fits nativeValues blocks block link listed
@@ -144,7 +142,7 @@ Why each premise is there:
 * `opens`: the reader law of `LinkAddr`.
 * `cycle`: the reader law of `LinkWeights`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:111` (`link_members`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::link_members` -/
 theorem bigintAddressLinks_readFields {weights : ClassLinkReads O S recordBits}
     (opens : reads.OpensLinkAddress descriptor) (cycle : weights.OpensLinkCycle descriptor) :
     descriptor.LinksReadFields (bigintAddressLinks reads weights) :=

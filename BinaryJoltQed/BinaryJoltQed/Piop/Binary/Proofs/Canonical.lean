@@ -26,14 +26,13 @@ no choice. It then runs completeness and soundness through that reduction.
 * **The premises of the two canonical theorems**, and what discharges each.
   * `link`, `agree`, `contract`, `linkSound`: the host's router steps run the configured cycle
     join, which is sound (`configured_round_by_round_sound`). The join's openings check its
-    output claims later. `crates/binary-jolt-verifier/src/verifier/lanes.rs:430`
-    (`RouterSession::read_cycles`).
+    output claims later.
+    `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`.
   * `batch`: the `memory.bytecode` batch with the record member, sound by its own field. It
     meets the segment's bytecode premise (`BinaryHost.BytecodeBatch.checked_of_input`).
-    `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118`
-    (`RegisteredProduct::prepare`).
+    `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`.
   * `hOuter`: the outer batch's product zero-check (`BinaryHost.OuterSound`).
-    `crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`).
+    `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost`.
   * `ports`: the memory claim and the increment claims that the bridge sends after the gather
     residual (`BinaryHost.CycleJoin.PortExit`). Without ported providers there are none
     (`BinaryHost.CycleJoin.noPorts`).
@@ -52,15 +51,13 @@ no choice. It then runs completeness and soundness through that reduction.
     the bytecode batch check the increment claims (`BinaryHost.BytecodeBatch.HostsPorts`).
     `hosted` and `opened` are the claims that the step after the join hands to the batch and to
     the openings. Neither premise is proved for the host's steps.
-    `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:352`
-    (`RamReadPorts::read_memory`),
-    `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:38`
-    (`PortBatchInputs::new`).
+    `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`,
+    `batch/pipeline.rs::PortBatchInputs::new`.
   * The final claims hand three claims to the openings
     (`BinaryHost.CycleJoin.CheckedClaims`): the join's output claims, `opened` and the packed
     claim. The join's openings check its output claims, and the packed opening checks the
     packed claim.
-    `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`).
+    `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_claim`.
   The reduced claims of the join need no premise. The record draw checks them against the
   committed digits and words, wherever they come from.
 -/
@@ -108,13 +105,14 @@ variable (view : BinaryView O) (digits : DigitPointer O view.logT)
     (view.canonicalRecords digits rho sigma lambdas).word = view.committed := rfl
 
 /-- **The canonical sources are the kind's gather sources**, in wire order.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:35` (`sources`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::sources` -/
 @[simp] theorem canonicalRecords_sources :
     (view.canonicalRecords digits rho sigma lambdas).sources = view.kind.sources := rfl
 
 /-- **The canonical weight of each source is its gather weight** at $(\rho, \sigma, \lambda)$.
 Its product claims read the kind's role tables.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:161` (`Omega::add_scaled`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
+(`Omega::add_scaled`) -/
 @[simp] theorem canonicalRecords_weight :
     (view.canonicalRecords digits rho sigma lambdas).weight = view.gatherWeight rho sigma lambdas :=
   rfl
@@ -124,7 +122,7 @@ Its product claims read the kind's role tables.
     (view.canonicalRecords digits rho sigma lambdas).writes = view.kind.writes := rfl
 
 /-- **The canonical reduction has the write term exactly for Xgf128.**
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:151` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem canonicalRecords_writes_iff :
     (view.canonicalRecords digits rho sigma lambdas).writes = true ↔ view.kind = .gf128 := by
   show view.kind.writes = true ↔ view.kind = .gf128
@@ -137,7 +135,7 @@ theorem canonicalRecords_drawCount :
 
 /-- **The live indicator is the class tiles'**: record $i$ is live exactly when the public tiles
 give it a class.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:78` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem canonicalRecords_liveIndicator (record : ℕ) :
     (view.canonicalRecords digits rho sigma lambdas).liveIndicator record =
       if (view.classOf record).isSome then 1 else 0 :=
@@ -158,7 +156,7 @@ theorem canonicalRecords_digitProduct (data : O.Data)
 
 /-- **The canonical Zbc reduction**: it reads the five Zbc sources in wire order and has no
 write term.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:27` (`ZBC_SOURCES`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::ZBC_SOURCES` -/
 theorem canonicalRecords_carryless (hKind : view.kind = .carryless) :
     (view.canonicalRecords digits rho sigma lambdas).sources =
         [.rs1Value, .rs2Value, .rdOut, .advice, .imm] ∧
@@ -168,7 +166,7 @@ theorem canonicalRecords_carryless (hKind : view.kind = .carryless) :
 
 /-- **The canonical Xgf128 reduction**: it reads the nine record sources in wire order and has
 the write term.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:15` (`SOURCES`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::SOURCES` -/
 theorem canonicalRecords_gf128 (hKind : view.kind = .gf128) :
     (view.canonicalRecords digits rho sigma lambdas).sources = gfSourceOrder.map gfSourceId ∧
       (view.canonicalRecords digits rho sigma lambdas).writes = true := by
@@ -222,7 +220,7 @@ theorem honestClaims_mem_traceLanguage (data : O.Data) (hRelation : view.Relatio
 
 /-- **The packed read opens the committed part**: its true value is $\tilde H(\rho)$, the honest
 fourth output of the product zero-check.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:52` (`packed_claim`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_claim` -/
 theorem packedRead_eq_output (data : O.Data) :
     view.packedRead data rho = productOutputs view data rho 3 := by
   show _ = multilinearAt rho (view.recordTable (view.high data))
@@ -241,7 +239,7 @@ satisfies the component's relation, for every challenge:
 How to read it: Rust draws three points of $m$ coordinates. `zeroPoint` comes before the outer
 batch. The product endpoint `rho` comes from its rounds. The membership point `tau` comes from the
 gather phase. `bitPoint`, `cyclePoint` and `writePoint` are $r_{\mathrm{bit}}$, $r_3$ and $r_5$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem binary_complete (data : O.Data) (hRelation : view.Relation digits data)
     (zeroPoint tau : Fin view.logRecords → F128) (bitPoint : Fin wordBits → F128)
     (cyclePoint writePoint : Fin view.logT → F128)
@@ -298,7 +296,7 @@ holds, every live record satisfies the field product equation.
 Why each premise is there. `hKind` selects the Xgf128 roles. `hColumns` says the columns are
 the typed words, which `residual_eq_zero_iff_gfProductHolds` needs. `GfColumns.of_honest` shows
 that honest rows satisfy it.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem gfHolds_of_relation (hKind : view.kind = .gf128) (data : O.Data)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)
     (hColumns : ∀ record < view.live,
@@ -327,7 +325,7 @@ output claims and the claims it hands to the openings
 How to read it: the premises are listed in the module docstring, with what discharges each.
 `hKind` and `hColumns` turn the component's relation into the typed relation
 (`zbcHolds_of_relation`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem checked_canonicalZbcSegment (hKind : view.kind = .carryless)
     (records : ℕ → CarrylessRecord) (rows : ℕ → CarrylessRow)
     {preSpec afterSpec : OracleProtocolSpec}
@@ -372,9 +370,9 @@ How to read it: the premises are listed in the module docstring, with what disch
 The record draw binds the high increment to the committed word read at $r_5$
 (`highIncrement_of_inputLanguage`). So the theorem holds wherever the high increment and $r_5$
 come from. In Rust they come from `memory.value`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:133` (`verify`),
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:36` (`Output::r_5`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Output::r_5` -/
 theorem checked_canonicalGfSegment (hKind : view.kind = .gf128)
     (records : ℕ → GfRecord) (sources : ℕ → GfSources)
     {preSpec afterSpec : OracleProtocolSpec}

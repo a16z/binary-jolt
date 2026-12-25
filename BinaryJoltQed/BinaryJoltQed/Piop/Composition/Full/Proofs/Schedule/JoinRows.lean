@@ -12,16 +12,15 @@ This file names the ledger rows of each stage and places them in the full ledger
 * **The slot batch** (the step before the join). Rust runs it as `router.slots`, the last step
   of `read_body`, before `router.cycles` starts.
   `crates/binary-jolt-verifier/src/verifier.rs:89` (`verify_body`, the call of `read_body`),
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:243` (`read_body`, the stage
-  mark), `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (the call of
-  `slots::verify_stream_with`). Its rows are the tail of the ledger's slot section
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the stage mark and
+  the call of `slots::verify_stream`). Its rows are the tail of the ledger's slot section
   (`FullShape.slotEvents`): the lane and mix draws, the slot Sum-check and its exit
   (`FullShape.routerSlotsRows`). The head of that section holds the gather registrations, which
   Rust runs earlier in `read_body` (`FullShape.slotRegistrationRows`).
 * **The cycle join.** Rust runs it as `router.cycles`, right after `read_body`.
   `crates/binary-jolt-verifier/src/verifier.rs:90` (the stage mark),
   `crates/binary-jolt-verifier/src/verifier.rs:91` (the call of `read_cycles`),
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:449` (`read_cycles`, the call of
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (the call of
   `cycle_batch`). Its rows are the head of the ledger's cycle section
   (`FullShape.routerCyclesRows`): the link phase, the batching, the cycle Sum-check and its exit.
 * **The memory stream** (the step after the join). Rust runs it as one call,
@@ -29,10 +28,8 @@ This file names the ledger rows of each stage and places them in the full ledger
   committed program, the advice reduction, then `memory.value`.
   `crates/binary-jolt-verifier/src/verifier.rs:94` (the stage mark),
   `crates/binary-jolt-verifier/src/verifier.rs:95` (the call of `memory::stream::verify`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:39` (`memory.read`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48` (`memory.image`),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56` (the advice reduction),
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (the call of
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:44` (`memory.read`), `:56`
+  (`memory.image`), `:66` (the advice reduction) and `:80` (the call of
   `memory_value::verify::verify_stream`). Its rows are the ledger's read, image, advice and value
   sections (`FullShape.memoryStreamRows`).
 
@@ -74,7 +71,7 @@ variable (full : FullShape)
 
 /-- **The gather registrations of the slot section.** The M gathers, the binary product gathers
 and the crossing values and gathers. Rust draws them in `read_body` before the slot batch.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the call of
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
 `register_integer`) -/
 def slotRegistrationRows : List Ledger.Full.Event :=
   lift (full.base.reserved.toList.flatMap (fun bridge =>
@@ -94,8 +91,8 @@ def slotRegistrationRows : List Ledger.Full.Event :=
 /-- **The rows of the slot batch, `router.slots`.** Without a closing gather, the lane and mix
 draws. Then the slot Sum-check of 17 rounds, with the port prefix when some port family gathers,
 and its exit.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244` (`read_body`, the call of
-`slots::verify_stream_with`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the call of
+`slots::verify_stream`) -/
 def routerSlotsRows : List Ledger.Full.Event :=
   lift ((if full.base.gathered then [] else
         Ledger.Epoch1.plainLinear .slotLanes 2 ++
@@ -110,14 +107,14 @@ def routerSlotsRows : List Ledger.Full.Event :=
       full.base.exit .slots)
 
 /-- **The rows of `memory.value`**: its challenges, its batching, its Sum-check and its exit.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`verify`, the call of
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the call of
 `memory_value::verify::verify_stream`) -/
 def memoryValueRows : List Ledger.Full.Event :=
   lift full.base.valueEvents
 
 /-- **The rows of the memory stream**: those of `memory.read`, of the image of a committed
 program, of the advice reduction and of `memory.value`, in the ledger's order.
-`crates/binary-jolt-verifier/src/verifier.rs:95` (`verify_body`, the call of
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (the call of
 `memory::stream::verify`) -/
 def memoryStreamRows : List Ledger.Full.Event :=
   full.readEvents ++ lift full.base.imageEvents ++ full.adviceEvents ++ memoryValueRows full
@@ -125,7 +122,7 @@ def memoryStreamRows : List Ledger.Full.Event :=
 /-- **The rows between the join's and those of the memory stream.** The crossing weights, the
 Xbigint record rows, the product rows, the coverage check and M's pointer certificate, all of
 the cycle stage.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:455` (`read_cycles`, the call of
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (the call of
 `Straddles::bind`) -/
 def joinGapRows : List Ledger.Full.Event :=
   lift (Ledger.Epoch1.plainLinear .straddleWeights full.base.crossings.length) ++

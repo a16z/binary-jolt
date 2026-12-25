@@ -34,9 +34,10 @@ with the two slot multipliers. The first multiplier scales the registered gather
 native claim. The second scales every gather, so one draw serves them all.
 
 Why one record for every shape: the count is four whatever add-on closes the gather.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:136` (`PhaseGroups::gather`),
-`crates/binary-jolt-verifier/src/grinding/vector.rs:251` (`gather_lambdas`),
-`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:43` (`draw_mix`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather`,
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
 structure ClosingDraw : Type where
   /-- The native lane pair, squeezed with the last gather's coefficients. -/
   lanePair : Fin 2 → F128
@@ -50,17 +51,17 @@ the native sheets, which the native read addresses fix. A growing table commits 
 
 Why trace and not committed columns: a column claim weights the bits reduction's columns. Rust
 sizes that vector by the layout's sheets, which are the hosted member's trace sheets.
-`crates/binary-jolt-verifier/src/claims/bits_reduction.rs:87` (`BitsColumnClaim`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:481` (`dimensions`),
+`crates/binary-jolt-verifier/src/claims/bits_reduction.rs::BitsColumnClaim`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs::BitsReduction::dimensions`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:304` (the column vector),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:217` (`layout().log_sheets()`),
-`crates/binary-jolt-arith/src/layout.rs:756` (`Layout::columns`) -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::columns` -/
 abbrev traceWidth (s : Shape) : ℕ :=
   256 * 2 ^ s.core.placement.nativeLogSheets s.core.logKBytecode s.core.logKRam.toNat
 
 /-- **The Xbigint lane claims that `memory.bytecode` reads**: the lane value at the router's
 cycle point, and the tag when Xbigint owns the wire.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:68` (`BigintLaneClaims`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::BigintLaneClaims` -/
 structure BigintLaneClaims : Type where
   /-- The lane value at the router's cycle point. -/
   lane : F128
@@ -76,9 +77,9 @@ structure BigintLaneClaims : Type where
 
 How to read the column claim: Rust stores a sparse support of column weights. The Lean claim
 stores the weight of every trace column, zero off the support.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:467` (`merge_columns` calls),
-`crates/binary-jolt-verifier/src/verifier/bigint.rs:51` (`merge_columns`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:93` (`lane_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:458`, `:472`,
+`:486` (`merge_columns` calls), `crates/binary-jolt-verifier/src/verifier/bigint.rs::merge_columns`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`lane_claims`) -/
 inductive CycleExport (s : Shape) : Type
   /-- A product's count, bound into the advice residual. -/
   | adviceCount (c : F128)

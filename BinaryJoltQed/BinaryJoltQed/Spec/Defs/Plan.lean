@@ -562,7 +562,7 @@ level, first level first. Rust stores the same digits in the top nibbles of a `u
 
 Read `frontierWordRows word`. The digits `a`, `b` and `c` stand for 10, 11 and 12.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:256` (`Rows::exponents`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Rows::exponents` -/
 def frontierWordRows (word : String) : List ℕ :=
   word.toList.map fun digit =>
     if digit ≤ '9' then digit.toNat - '0'.toNat else digit.toNat - 'a'.toNat + 10
@@ -572,8 +572,8 @@ order: by largest row exponent, then in Rust's order within each bucket.
 
 Read `frontierChains logBits`. It parses every word of the table `BitzPlanner.frontier`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:250` (`ROWS`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs:5` (`START`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs::ROWS`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs::START` -/
 def frontierChains (logBits : ℕ) : List (List ℕ) :=
   ((frontier logBits).flatMap fun line => line.splitOn " ").map frontierWordRows
 

@@ -53,7 +53,7 @@ private theorem coordinates_flatMap_point :
 
 /-- **The point vector of the registration spec has $\sum_j m_j$ elements**: one point per
 occupied class, of the class's record exponent.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem coordinates_bigintPointGroups (records : Ledger.Full.BigintRecords) :
     coordinates (bigintPointGroups records) = (records.classes.map (·.logRecords)).sum := by
   rw [bigintPointGroups, coordinates_flatMap_point]
@@ -64,13 +64,13 @@ variable (s : Spec.Full.Epoch1.Shape)
 
 /-- **The classes that the shape registers**: the flavours with a positive declared capacity, in
 flavour order, each with that capacity.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::place_classes` -/
 abbrev shapeRegistration : List RegisteredClass :=
   registration fun flavour => s.records.capacityOf (.bigint flavour)
 
 /-- **The registered classes are the ledger's classes, one for one.** This is the second size
 of `bigintRegistrationProtocolSpec`: two coefficients per class.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:386` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem shapeRegistration_length (parts : Spec.Full.Epoch1.BigintRecordParts) :
     (shapeRegistration s).length = (s.bigintRecords parts).classes.length := by
   rw [s.bigintRecords_classes parts, List.length_map]
@@ -89,7 +89,7 @@ with their decoded records, `pointCoordinates` is `coordinates (bigintPointGroup
 How to read it: class $j$ is entry $j$ of `shapeRegistration s`. `decodedClasses` builds its
 record reduction from the class, so its record exponent is the class's. The equality holds for
 any live counts, pointer layouts and committed data.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem decoded_pointCoordinates {O : OracleBundle} (parts : Spec.Full.Epoch1.BigintRecordParts)
     (lives : Fin 10 → ℕ) (hPos : ∀ j : Fin (shapeRegistration s).length,
       0 < ((shapeRegistration s)[j.1]).capacity)

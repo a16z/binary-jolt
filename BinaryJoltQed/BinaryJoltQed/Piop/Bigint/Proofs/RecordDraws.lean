@@ -11,7 +11,7 @@ with coefficient $j$ and the `Imm` push with coefficient $n + j$
 draws its coverage coefficient $\beta$
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518`), its certificate point $\tau$ and
 its mirror coefficients
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:151-153`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare`).
 
 This file names that split, as `splitGammas` does for the registration's coefficients.
 
@@ -40,9 +40,8 @@ variable {O : OracleBundle} {n : ℕ}
 
 /-- **The length of one class's block** in the record phase: $\beta$, the $m$ coordinates of
 $\tau$, then the mirror coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:151-153`
-(`BigintRecordReduction::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`,
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare` -/
 abbrev RecordReduction.classCoordinates (R : RecordReduction O) : ℕ :=
   1 + R.logRecords + R.mirrorCount
 
@@ -56,7 +55,7 @@ coefficient $s$ of class $j$ at position $j + n s$, then each class's block in c
 
 How to read it: `finProdFinEquiv` puts $(s, j)$ at $j + n s$, so $s = 0$ is the `Advice` push and
 $s = 1$ the `Imm` push. `finSigmaFinEquiv` puts class $j$'s block after the blocks before it.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:487` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def splitRecordVector (classes : Fin n → RecordReduction O) :
     (Fin (recordCoordinates classes) → F128) ≃
       (Fin 2 → Fin n → F128) × ((j : Fin n) → Fin (classes j).classCoordinates → F128) :=
@@ -68,9 +67,8 @@ def splitRecordVector (classes : Fin n → RecordReduction O) :
 
 /-- **One class's draws** from its two pushed coefficients and its block: $\beta$ first, then
 $\tau$, then the mirror coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:518` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:151-153`
-(`BigintRecordReduction::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`,
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare` -/
 def ClassDraws.ofCoordinates {R : RecordReduction O} (advice imm : F128)
     (block : Fin R.classCoordinates → F128) : ClassDraws R where
   advice := advice
@@ -80,7 +78,7 @@ def ClassDraws.ofCoordinates {R : RecordReduction O} (advice imm : F128)
   mirror i := block (Fin.natAdd (1 + R.logRecords) i)
 
 /-- **Class $j$'s draws inside the record phase vector.**
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def recordDraws (classes : Fin n → RecordReduction O) (v : Fin (recordCoordinates classes) → F128)
     (j : Fin n) : ClassDraws (classes j) :=
   ClassDraws.ofCoordinates ((splitRecordVector classes v).1 0 j)

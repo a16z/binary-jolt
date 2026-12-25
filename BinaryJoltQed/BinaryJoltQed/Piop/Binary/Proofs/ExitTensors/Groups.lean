@@ -10,13 +10,14 @@ packet. This file builds that function as Rust does: from the registered groups,
 ## What Rust does
 
 * The port batch builds the port claims with `PortClaims::new_fused`
-  (`crates/binary-jolt-verifier/src/verifier/reduce.rs:104`, in `family_claims`).
+  (`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims`).
 * `PortClaims::join` appends the Keccak port claims to the routed Keccak claims, and the Xbigint
   port claims to the advice and bridge claims
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join`).
 * `extend_keccak` registers the routed claims as the Keccak group, and `extend_bigint` registers
   the Xbigint claims as the Xbigint group
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:106`, `:86`).
+  (`family/claims.rs::FamilyClaims::extend_keccak`,
+  `family/claims.rs::FamilyClaims::extend_bigint`).
 
 ## Main definitions
 
@@ -55,7 +56,7 @@ packet `out`, the claims are those of the groups `groups a out`, in Rust's order
 Why `size` is there. The cycle stage fixes how many coefficients the family member draws, `n`
 (`familySize` of its batch shape). Rust draws one per ordered claim.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:169` (`ordered`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::ordered` -/
 def exitFamily {n : ℕ} (groups : A → PortOutput contracts ids → List (FamilyGroup view))
     (size : ∀ a out, (orderedFamilyClaims (groups a out)).length = n) :
     A → PortOutput contracts ids → Fin n → TensorClaim view :=
@@ -83,7 +84,7 @@ section Keccak
 /-- **The Keccak routed claims with the port family's field claims as their port part.** The
 early and GKR claims and the deferred port claims come from the earlier output `a`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:213` (in `join`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::join` -/
 def keccakPortRouted (early : A → List (KeccakEarlyEndpoint view))
     (gkr deferred : A → List (TensorClaim view)) {sponge : Bool}
     (fields : FieldTensors contracts ids view (.keccak sponge)) (a : A)
@@ -100,7 +101,7 @@ Why each premise is there.
 * `registered`: the Keccak link registered its group (`extend_keccak`).
 * `family_eq`: the cycle reduction's input reads the exit's family claims.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:106` (`extend_keccak`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_keccak` -/
 theorem keccakMembersFromTensors_of_fields {shape : NativeShape} {preceding : List (HostedClaim O)}
     (nodup : ids.Nodup) {sponge : Bool}
     (restSilent : ∀ s ∈ (contracts (.keccak sponge)).shapes.tail, s.outputCount = 0)
@@ -128,8 +129,8 @@ section Bigint
 /-- **The Xbigint group with the port family's field claims at its tail.** The advice and bridge
 claims `before` and the deferred claims come from the earlier output `a`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:217` (in `join`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:86` (`extend_bigint`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::join`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_bigint` -/
 def bigintPortGroup (before deferred : A → List (TensorClaim view)) {flavour : Fin 10}
     (fields : FieldTensors contracts ids view (.bigint flavour)) (a : A)
     (out : PortOutput contracts ids) : FamilyGroup view :=
@@ -142,7 +143,7 @@ claims come from groups that hold the Xbigint group of `bigintPortGroup`. Then
 Why each premise is there. They are those of `keccakMembersFromTensors_of_fields`, with the
 Xbigint group in place of the Keccak group.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:86` (`extend_bigint`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs::extend_bigint` -/
 theorem bigintMembersFromTensors_of_fields {shape : NativeShape} {preceding : List (HostedClaim O)}
     (nodup : ids.Nodup) {flavour : Fin 10}
     (restSilent : ∀ s ∈ (contracts (.bigint flavour)).shapes.tail, s.outputCount = 0)

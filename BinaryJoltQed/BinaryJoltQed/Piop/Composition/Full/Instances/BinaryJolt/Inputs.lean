@@ -15,7 +15,7 @@ inputs of that value that no module makes concrete yet (`BinaryJoltInputs`), the
 that covers every shape that is not plain (`BinaryJoltInputs.hostedParts`), and the facts about
 the hosted half that the top statements read: the path facts `HostedPath`, knowledge soundness
 `HostedSound` and completeness `HostedCompleteUpTo`. Rust runs one verifier for every shape
-(`crates/binary-jolt-verifier/src/verifier.rs:78-100`, `verify_body`).
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`).
 
 ## Main definitions
 
@@ -104,7 +104,7 @@ theorem supportedShape_plain_of_plainShape {s : Shape} (plain : PlainShape s) :
 /-- **Hosted parts meet the path bound at the shape where they run the layout**: the fields of
 `HostedAt` are the premises of `spanPricedBy_of_reduction` at `s`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the joint draw),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem FullProtocolParts.HostedAt.pathErrorLeAt {P : FullProtocolParts} {L : HostLayout}
     {s : Shape} (h : P.HostedAt L s) : P.PathErrorLeAt s :=
   FullProtocolParts.pathErrorLeAt_of_pricedBy (spanPricedBy_of_reduction (L.view s) (L.shape s)
@@ -124,7 +124,7 @@ theorem Schedule.guardedStep_of_not_extension {I : Type} {B : OracleBundle} {σ 
 /-- **The inputs of the hosted half that fix its host objects**: the routes, the carried values,
 the sheets, the layout's inputs, the scripts of the host's stages, and the host objects and their
 readers that no module defines.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure HostedInputs where
   /-- The prover's hidden choices at a hosted shape, such as record pointers. Concrete once the
   host batches are Rust's stage functions, which fix what they read from the prover. -/
@@ -136,7 +136,7 @@ structure HostedInputs where
   /-- The value each hosted stage hands to the next. -/
   Carried : Shape → Type
   /-- The honest trace sheets at a hosted shape. Concrete once the hosted placement of the run's
-  records is modelled. `crates/binary-jolt-prover/src/prover.rs:532` (`prove`) -/
+  records is modelled. `crates/binary-jolt-prover/src/prover.rs::prove` -/
   sheets : (s : Shape) → FullInput s → Spec.Full.Epoch1.Witness s → TraceSheets s
   /-- The ledger dimensions with no closed form here (`LedgerPartsParams`): the link-address
   degrees, the Keccak port claims, the native Xbigint endpoints and the Xbigint family claims.
@@ -156,7 +156,7 @@ structure HostedInputs where
   `product.reads` and `open.columns`; every other stage's scripts are typed by its segments in the
   host layout, so they fix its wire and leave its checks free. Concrete once each of those stages
   is written as Rust's stage function.
-  `crates/binary-jolt-verifier/src/verifier.rs:78-100` (`verify_body`) -/
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
   scripts : ∀ s, HostScripts (Route s × PublicStatement s) (Carried s) s
     (s.ledgerShape (s.ledgerInputs (rustLedgerParts ledger s))) reduction
     ((wireInputs s).wires (s.ledgerShape (s.ledgerInputs (rustLedgerParts ledger s))))
@@ -165,7 +165,7 @@ structure HostedInputs where
   host : Spine.HostParts
   /-- The reader of the host's transcript from the moves of the stages run so far. Concrete once
   the host batches are Rust's stage functions, whose messages and draws fix the transcript.
-  `crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
   decode : (s : Shape) → PublicStatement s → List StageMoves → host.Transcript s
   /-- The reader of the values the host exposes to add-ons at each position, from the moves of
   the stages run so far. Concrete once the host batches are Rust's stage functions. -/
@@ -183,7 +183,7 @@ abbrev wires (s : Shape) : StageWires s :=
 
 /-- **The host batches of the hosted half**: the stage scripts of the inputs at each shape
 (`hostedBatches`). The closing script is the scripts' `finish`, which draws nothing.
-`crates/binary-jolt-verifier/src/verifier.rs:78-100` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def batches (s : Shape) :
     HostBatches (h.Route s × PublicStatement s) (committedBundle s) (h.Carried s) :=
   hostedBatches (h.scripts s)
@@ -211,16 +211,16 @@ end HostedInputs
 /-- **What the full protocol takes that no module makes concrete yet.** The plain half is
 concrete. These fields are the placement mirror, the hosted half's inputs, the add-ons' slots
 and where the carried value keeps them, and the image and advice stages.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure BinaryJoltInputs where
   /-- The M placement outside today's scope. Concrete once Lean models Rust's joint placement of
   the crossing prefix and of the Xbigint classes.
-  `crates/binary-jolt-verifier/src/statement/integer.rs:119-170` (`prefix_entries`),
-  `crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+  `crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::prefix_entries`,
+  `crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes` -/
   outside : OutsidePlacement
   /-- The planner callbacks of the mirror: the prime choice, the pricing and the plan fields.
   Concrete once Lean models the planner's tables.
-  `crates/binary-jolt-verifier/src/admission/descriptor/joint.rs:190` (`joint_shape`) -/
+  `admission/descriptor/joint.rs::RegistrationDescriptor::joint_shape` -/
   tabled : TabledParts
   /-- The hosted half's routes, batches, sheets, layout inputs and host objects. -/
   hosted : HostedInputs
@@ -231,7 +231,7 @@ structure BinaryJoltInputs where
   access : ∀ s a, SlotAccess hosted.objects (addons.contents a) s (hosted.Carried s)
   /-- The image of a committed program and the advice stages. Concrete once those stages are
   written as Rust's stage functions.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:100` (`draw_records`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`draw_records`) -/
   imageAdvice : (s : Shape) →
     Extensions (hosted.Route s × PublicStatement s) (committedBundle s) (hosted.Carried s)
 
@@ -253,7 +253,7 @@ abbrev ledgerAt : Ledger.Full.FullShape :=
 
 /-- **The add-on stages of the hosted half**: the add-ons' slots at the inputs' places in the
 carried value, with the inputs' image and advice stages (`AddonSlots.stages`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def addonStages : Extensions (inp.hosted.Route s × PublicStatement s) (committedBundle s)
     (inp.hosted.Carried s) :=
   inp.addons.stages s (inp.access s) (inp.imageAdvice s)
@@ -307,7 +307,7 @@ def hostedSpan :
 
 /-- **The hosted half**: the stage table at the inputs' batches and add-on stages, with Rust's
 ledger parts and the span map `hostedSpan`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def hostedParts : FullProtocolParts where
   Route := inp.hosted.Route
   defaultRoute := inp.hosted.defaultRoute
@@ -329,7 +329,7 @@ The port batch is one of the full shape (`FullPortBatch`), whose ledger shape is
 the port batch's wire stays (`port`). Unproved: the add-on stages, the integer layout, the
 prologue's count and the port wire are inputs. The host stages' wires and the closing script's
 price hold by construction (`StagesRun.wire`, `closePricedBy`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 structure HostedPathAt : Prop extends inp.StagesRun s where
   /-- The integer layout that the front reads has the plan's exponents and the ledger's
   equation slots, and the shared ticks are priced. -/
@@ -395,7 +395,7 @@ The host batches, the Xbigint slots and the image and advice stages are inputs, 
 `FullProtocolParts.HostedAt` fixes their wires and pricing but not their checks. So it is proved
 from facts about the core and the add-ons at the hosted half's host
 (`BinaryJoltInputs.hostedSound_of_facts`).
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 def HostedSound : Prop :=
   ∀ s, s.PlanLayoutAdmitted inp.mirrors slotSpanLogBits → s.ReleaseAdmitted inp.mirrors →
     ¬ PlainShape s → inp.hostedParts.RbrKnowledgeSoundAt s
@@ -405,8 +405,8 @@ not plain**, among the shapes whose registration passes release admission, as in
 statements. The error is `fullAbortError`, the abort probability of the prime source of the
 shape's joint plan at the cursor. It follows from the stages' honest facts
 (`HostedCompleteUpTo.of_stages`, `Instances/BinaryJolt/HostedComplete.lean`).
-`crates/binary-jolt-prover/src/prover.rs:532` (`prove`),
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`) -/
+`crates/binary-jolt-prover/src/prover.rs::prove`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch` -/
 def HostedCompleteUpTo (hCount : PublishedPrimeCountBound) (work : Shape → ℕ) : Prop :=
   ∀ s, s.PlanLayoutAdmitted inp.mirrors slotSpanLogBits → s.ReleaseAdmitted inp.mirrors →
     ¬ PlainShape s →

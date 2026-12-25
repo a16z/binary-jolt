@@ -149,7 +149,7 @@ source. The read facts keep the key's PC base, text extent and grid PCs.
 Why `codeBytes` is a premise: the byte image is the frame's initial RAM, which the key alone does
 not fix. `EncodesSource.codeAt_ramImage` proves it at the frame's image, under the instance's
 layout facts.
-`crates/binary-jolt-verifier/src/key.rs:343` (`ProgramKey`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramKey` -/
 theorem EncodesSource.readRowsLower {key : ValidMetadata cfg}
     {table : CommittedTable (StaticShape.ofKey key)} {source : CommittedSource (fullSet cfg)}
     (enc : EncodesSource key table source) {image : ℕ → Option (BitVec 8)}

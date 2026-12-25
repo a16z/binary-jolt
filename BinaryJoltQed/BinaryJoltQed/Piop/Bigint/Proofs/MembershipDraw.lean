@@ -134,7 +134,7 @@ points $\tau$.
 How to read it: the tables and pointers are fixed before $\tau$ is drawn, as in Rust.
 
 Why the premise: `hValid` says every live record points inside the trace.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem card_sumsClose_le (logT : ℕ) (advice imm : Weight F128)
     (hValid : ∀ record < c.reduction.live, c.pointer record < 2 ^ logT)
     (hFalse : ¬ c.MembershipHolds advice imm) :

@@ -62,7 +62,7 @@ Why each premise is there:
 * `noClosing`, `shape`: the step before the join is the whole epoch-1 batch.
 * `carry`: the gathers' registered sum gives the join's gathered part.
 * `reads`: a true join input and true port exit claims give a true batch output.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153-189` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem Schedule.SlotHandoff.PrefixHandoff.preSound_open (full : FullShape)
     (noClosing : full.base.gathered = false) (shape : p.OpenShape)
     (carry : p.GathersCarry digits data)
@@ -81,10 +81,10 @@ as the outer facts.
 
 Why each premise is there:
 * `gather`: the batch reads a gather. Without one Rust runs the native rounds, not the prefix
-  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:178-181`), and the wire is not
+  (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::mode`), and the wire is not
   that of the batch with gathers.
 * the others: those of `preSound_open`.
-`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:153` (`verify_inputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem Schedule.JoinSlots.slotsSound_prefixHandoff_open (full : FullShape)
     (noClosing : full.base.gathered = false) (shape : p.OpenShape)
     (gather : RoutedGather (committedBundle s)) (i : I)
@@ -104,7 +104,7 @@ epoch-1 handoff are certified as one block at the slot section's rows**, from th
 start condition to a true join input and true port exit claims. The registrations must end in
 `JoinStart` with the native slot claims as the outer facts; the step at `router.slots` is
 certified from there (`slotsSound_prefixHandoff_open`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200` (`read_body`, the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
 registrations, and line 245, the slot batch) -/
 theorem Schedule.HostBatches.withJoinSteps_openBlock_checkedAt_prefix (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ) (r : JoinSlots d)
@@ -140,12 +140,12 @@ the slot batch reads at the outer output `y` and the gather draw $(\sigma, \lamb
 gathers `before`, then the binary product's gathers at the view's pointers, then some gathers
 `after`, and the residuals of `before` and `after` add up to the prior term. Rust appends M's
 coverage gathers and the binary products' gathers, then Xbigint's, Keccak's and the crossings'
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-236`, `read_body`), so the
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`), so the
 binary gathers need not come last. `Schedule.SlotHandoff.PrefixHandoff.registered` builds a
 handoff at which this holds.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`,
-the binary gathers), `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:58-62` (`draw_mix`,
-the sum over every registered gather) -/
+`bitz/bridge/coverage/gf.rs::RegisteredProduct::register` (the binary gathers),
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` (the sum over every registered
+gather) -/
 def Schedule.SlotHandoff.PrefixHandoff.GathersSplit (p : Schedule.SlotHandoff.PrefixHandoff d) :
     Prop :=
   ∀ y sigma lambdas, digits.Encodes data d.view.logRecords (d.view.pointer data) ∧

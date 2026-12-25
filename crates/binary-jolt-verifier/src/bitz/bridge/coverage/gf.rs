@@ -99,13 +99,14 @@ impl RegisteredProduct {
         &self.gathers
     }
 
-    /// Bind this count before checking the remaining families against the residual.
+    /// Binds the `sent` count before checking the remaining families against
+    /// the residual of the clear `count`.
     pub fn residual(
         values: &RouterCycleValues,
-        count: F128,
+        (count, sent): (F128, &[F128]),
         transcript: &mut impl FieldTranscript<F128>,
     ) -> Result<RouterCycleValues, VerifierError> {
-        transcript.append(&Fields128::new(&[count], 1).map_err(|e| failure(e.to_string()))?);
+        transcript.append(&Fields128::new(sent, 1).map_err(|e| failure(e.to_string()))?);
         let mut residual = values.clone();
         let advice = residual
             .advice

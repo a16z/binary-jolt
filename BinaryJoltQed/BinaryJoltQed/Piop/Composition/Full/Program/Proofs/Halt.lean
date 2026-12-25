@@ -78,7 +78,7 @@ theorem getLsbD_haltFold (bits : Fin 256 → Bool) (l : List (ℕ × ℕ)) (acc 
 
 /-- **Bit `j` of the packed halt word.** For `j < 128` it is the XOR of `haltBit bits j` over
 the lanes of `haltLanes`.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:93` (`HaltSuccessor::matches_encoded`) -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::matches_encoded` -/
 theorem getLsbD_packedHaltWord (cfg : Configuration) (panic : Bool) (bits : Fin 256 → Bool)
     {j : ℕ} (hj : j < 128) :
     (packedHaltWord cfg panic bits).getLsbD j =
@@ -412,8 +412,8 @@ Read `packedHaltWord cfg panic (packedSheet cfg lowestAddress pub k)` as the wor
 with 1 on the final row of a committed program. Why the premise is there: `stores` makes the
 variant selector one-hot and each register field one-hot or empty. On arbitrary bits the test
 does not give these facts.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:93` (`HaltSuccessor::matches_encoded`),
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:59` (`HaltSuccessor::coefficient`) -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::matches_encoded`,
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::coefficient` -/
 theorem halt_of_packedHaltWord {cfg : Configuration} {lowestAddress : BitVec 64}
     {pub : PublicRows a b} {k : Fin (2 ^ b)} {row : BytecodeRow} {panic : Bool}
     (stores : StoresRow cfg pub k row)
@@ -480,7 +480,7 @@ claims, its low 32 immediate bits are zero, and its `rs1` and `rs2` names agree.
 
 Read `pub` as the public rows that `Encodes.rows` gives: their packed sheet is the bytecode
 face. The halt test reads only the bytecode face, so the image face plays no part here.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:93` (`HaltSuccessor::matches_encoded`),
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::matches_encoded`,
 `crates/binary-jolt-verifier/src/key.rs::ProgramKey` -/
 theorem Encodes.halt_fields_of_packedHaltWord {I : BinaryJoltQed.Full.InstructionSet}
     {cfg : Configuration} {key : Spec.Full.Epoch1.ValidMetadata cfg}

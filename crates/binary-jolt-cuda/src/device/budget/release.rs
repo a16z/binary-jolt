@@ -57,7 +57,7 @@ pub struct StrictReleaseCapacities {
 
 impl StrictReleaseCapacities {
     /// Derives verifier-owned router (`Host::Slots` prefix gathers and
-    /// `Host::Cycles` `PortLinks -> Gather -> Straddles` members) and
+    /// `router.cycles` members: port links, the gather, straddles) and
     /// `reduce_family` capacities from `families`, `bytecode_rows`, and `port_links`.
     pub fn from_descriptor(
         families: &FamilyDescriptor,
@@ -70,7 +70,7 @@ impl StrictReleaseCapacities {
         let bridge = IntegerBridgeCapacity::for_families(families)
             .map_err(|error| Rv64iPlanError::Bridge(error.to_string()))?;
 
-        // `Host::Cycles` order: `PortLinks` (flags then classes), `Gather`, `Straddles`.
+        // `router.cycles` hosting order: port links (flags then classes), the gather, straddles.
         let mut hosted_cycles = Vec::new();
         for flag in &port_links.flags {
             let bits = u32::try_from(flag.record_bits.min(log_t)).map_err(|_| Refusal::Overflow)?;
@@ -158,7 +158,7 @@ impl StrictReleaseCapacities {
     }
 
     /// Derives strict router and `reduce_family` capacities from `checked`.
-    /// Populates `Host::Cycles` (`PortLinks`, `Gather`, `Straddles`) and
+    /// Populates the `router.cycles` members (port links, the gather, straddles) and
     /// `Host::Slots` prefix capacities across M-only and mixed mask-63 panels.
     pub fn from_checked(checked: &CheckedInputs<'_, WhirBits>) -> Result<Self, Rv64iPlanError> {
         let rows = Self::bytecode_rows(checked.layout().log_K_bytecode())?;
@@ -438,12 +438,8 @@ impl Shape {
         shape.memory_value(layout)?;
         shape.memory_bytecode(layout.log_K_bytecode())?;
         let hosting = checked.hosting().map_err(|_| Rv64iPlanError::Geometry)?;
-        let bigint_bytecode = shape.hosted_bytecode_for_descriptor(
-            families,
-            &hosting,
-            checked.port_families(),
-            checked.port_links(),
-        )?;
+        let bigint_bytecode =
+            shape.hosted_bytecode_for_descriptor(families, &hosting, checked.port_families())?;
         if let Some(bytecode_plans) = bigint_bytecode {
             shape.declare_bigint_ports_for_descriptor(
                 families,
@@ -588,8 +584,7 @@ impl Shape {
         )?;
         self.memory_value(layout)?;
         self.memory_bytecode(layout.log_K_bytecode())?;
-        let bigint_bytecode =
-            self.hosted_bytecode_for_descriptor(families, &hosting, &ports, &links)?;
+        let bigint_bytecode = self.hosted_bytecode_for_descriptor(families, &hosting, &ports)?;
         if let Some(bytecode_plans) = bigint_bytecode {
             self.declare_bigint_ports_for_descriptor(
                 families,

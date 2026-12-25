@@ -59,8 +59,8 @@ only the RAM address claim and the register increment. The other claims are inpu
 composes the read batch directly with the port reduction, so no step of it checks them. The
 missing definition is the exit with `memory.value` between the read batch and the port reduction.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:37` (`memory.read`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69` (`memory.value`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:44` (`memory.read`)
+and `:80` (`memory.value`) -/
 def ReadOutputFromCycles {B : Type} (config : ReadConfig) (bitsOf : O.Data → ReadBits config)
     (plan : Memory.Read.PortPlan) (hooks : Memory.Read.PortHooks config O plan)
     (reads : PairReads config O) (project : PairReadOutput config plan × B → ConfiguredInput view sh)
@@ -114,8 +114,8 @@ Why each premise is there.
 * `members`: true tensor claims give the members' outputs. `membersFromTensors_two_family` gives
   it from one named fact per family.
 
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 theorem checked_ported_through_opening {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]
     {s : Choreo .oracle (.base O) O Unit Unit A p} {data : O.Data} {state : Prop}
     {checkedOut : A → O.Data → Prop} {admitted : Verifier.Admitted}

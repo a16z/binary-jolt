@@ -47,7 +47,7 @@ Admission checks the chain rule on the joint plan (`JointPlan.levelsAdmitted`), 
 version checks it again in `toExponentSchedule`. `JointPlan.mFormRecovers_of_levelsAdmitted`
 proves that the first check gives this fact.
 
-`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs:37` (`Level`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/geometry.rs::Level` -/
 structure _root_.BinaryJoltQed.Full.JointPlan.MFormRecovers
     (plan : _root_.BinaryJoltQed.Full.JointPlan) : Prop where
   /-- The M version's level check accepts the levels. -/

@@ -76,7 +76,7 @@ variable (config : AdviceConfig)
 /-- **The number of advice bits in word `j` of the region**: 64 for a full word $j < q$,
 $8 (L \bmod 8)$ for word $q$, and zero after it. The full-word mask and the partial-word mask of
 the summand select exactly these bits.
-`crates/binary-jolt-verifier/src/advice/reduction.rs:218`, `finish` -/
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
 def Region.bitCount (region : Region) (j : ℕ) : ℕ :=
   if j < region.fullWords then 64 else if j = region.fullWords then region.tailBits else 0
 

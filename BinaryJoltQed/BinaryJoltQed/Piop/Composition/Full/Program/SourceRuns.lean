@@ -63,7 +63,7 @@ admission, plus the image facts.
 * `image`: the source's image words have the image facts of the table.
 * `imageClaim`: the true image claim is the evaluation of the source's image words.
 
-`crates/binary-jolt-verifier/src/key.rs:343` (`ProgramKey`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramKey` -/
 structure CommittedSourceFacts (key : ValidMetadata cfg)
     (table : CommittedTable (StaticShape.ofKey key)) (source : CommittedSource (fullSet cfg)) :
     Prop where
@@ -92,7 +92,7 @@ Each fact comes from a proved result: `fullSet_committedRowsEncoded`,
 `EncodesSource.baseProgram_aligned`, `fullSet_finalPcHalts`, `EncodesSource.readsImage` and
 `ReadsCommittedImage.imageClaimValue_eq`. Why the encoding premise is there: the verifier never
 checks that the table encodes a program.
-`crates/binary-jolt-verifier/src/key.rs:343` (`ProgramKey`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramKey` -/
 theorem EncodesSource.sourceFacts {key : ValidMetadata cfg}
     {table : CommittedTable (StaticShape.ofKey key)} {source : CommittedSource (fullSet cfg)}
     (enc : EncodesSource key table source) : CommittedSourceFacts key table source where

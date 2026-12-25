@@ -27,7 +27,7 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 and the sponge partition `sponge = true`. Admission gives every listed partition a positive
 capacity, so a listed partition is occupied.
 
-`crates/binary-jolt-arith/src/keccak.rs:82` (`KeccakNative::from_local_logs`) -/
+`crates/binary-jolt-arith/src/keccak.rs::KeccakNative::from_local_logs` -/
 def Shape.keccakListed (s : Shape) (sponge : Bool) : Bool :=
   s.records.any fun entry => decide (entry.type = .keccak sponge)
 
@@ -35,14 +35,14 @@ def Shape.keccakListed (s : Shape) (sponge : Bool) : Bool :=
 partition. Both send a checkpoint claim at each of the two openings and two output flag claims.
 The short partition also sends two input flag claims.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:212` (`Routing::terminal_count`),
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::terminal_count`,
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:447` (the routed claims) -/
 def keccakRoutedCount (sponge : Bool) : ℕ :=
   if sponge then 4 else 6
 
 /-- **The routed claims of the Keccak link**, summed over the listed partitions.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:212` (`Routing::terminal_count`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::terminal_count` -/
 def Shape.keccakRoutedClaims (s : Shape) : ℕ :=
   (if s.keccakListed false then keccakRoutedCount false else 0) +
     if s.keccakListed true then keccakRoutedCount true else 0
@@ -55,9 +55,8 @@ tensor claims and deferred claim values. Rust appends them in `PortClaims::join`
 computes them from the shape yet.
 
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:119` (`extend_keccak`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:205` (`PortClaims::join`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:186`
-(`FamilyClaims::split_ordered`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join`,
+`stages/reduce/cycles/family/claims.rs::FamilyClaims::split_ordered` -/
 def Shape.keccakClaims (s : Shape) (portClaims : ℕ) : ℕ :=
   s.keccakRoutedClaims + portClaims
 

@@ -99,7 +99,7 @@ read table's extension at the endpoint's point.
 How to read the arguments: `data` is the committed table. `bitPoint`, `cyclePoint` and
 `writePoint` are $r_{\mathrm{bit}}, r_3, r_5$ of the bytecode draws. `draws` is the record draw
 of `memory.bytecode`. `HostReadsHold` reads these four from the host records.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:253` (`verify`, `product.finish`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`product.finish`) -/
 def ReadsHold (R : Piop.Binary.RecordReduction O) (hLog : R.logRecords = logRecords)
     (hReads : e.reads.length = R.readCount) (data : O.Data) (bitPoint : Fin wordBits → F128)
     (cyclePoint writePoint : Fin R.logT → F128) (draws : Fin R.drawCount → F128) : Prop :=
@@ -121,8 +121,8 @@ theorem reads_length_of_wellFormed {s : Shape} {kind : BinaryKind}
 How to read the premises: `hT` says the reduction's $\log T$ is the shape's. `hDraw` says the
 product's record draw has the reduction's draw count. `data` is the committed table. The
 verifier never holds it, so no host record carries it. The opening checks the claims.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`prepare`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:253` (`finish`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:142` (`prepare`) and `:223`
+(`finish`) -/
 def HostReadsHold {s : Shape} (R : Piop.Binary.RecordReduction O) (kind : BinaryKind)
     (b : AddonBytecodeDraws s) (hT : R.logT = s.core.logT) (hLog : R.logRecords = logRecords)
     (hReads : e.reads.length = R.readCount) (hDraw : (b.recordDraw kind).length = R.drawCount)
@@ -147,7 +147,7 @@ end ProductReduceEnd
 
 /-- **The number of early members of a Keccak partition**: `LinkWeights`, `LinkCount`,
 `LinkTable`, `OneHot` and `GroupFlags`. Each ends at the partition's common record endpoint.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:127` (`members`) -/
+`stages/link/keccak_port/link/members.rs::KeccakPortShape::members` -/
 def earlyMemberCount : ℕ := 5
 
 namespace KeccakReduceEnd
@@ -165,7 +165,7 @@ link.
 How to read the arguments: `link` is the partition's early link on the committed table.
 `hostEarlyEndpoint` builds it from the host records. The premise `h` says the members' point
 has one coordinate per record bit.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:259` (`finish_records`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::finish_records` -/
 def earlyEndpoint {logT : ℕ} (view : Piop.Reduce.Cycles.SizedTable logT O)
     (c : ℕ) (wire : ℕ)
     (link : Piop.Reduce.Ports.Ported.KeccakEarlyLink O wire (2 ^ logT)
@@ -189,8 +189,8 @@ theorem earlyEndpoint_sent {logT : ℕ}
 /-- **The link values of a partition from the host records**: $r_{\mathrm{link}}$,
 $\alpha_{\mathrm{lane}}$, the weights, the count and $z_{\mathrm{link}}$ of its flag link after
 `router.cycles`, then the address it sends at `memory.bytecode`.
-`crates/binary-jolt-verifier/src/statement/keccak.rs:131` (`keccak_port_link`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:368` (`early_members`) -/
+`crates/binary-jolt-verifier/src/statement/keccak.rs::CheckedInputs::keccak_port_link`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::early_members` -/
 def hostLinkValues {s : Shape} (flag : KeccakFlagLink) (link : KeccakPartitionLink s) {n : ℕ}
     (h : flag.linkPoint.length = n) : KeccakLinkValues n where
   linkPoint := listVector flag.linkPoint h
@@ -203,8 +203,8 @@ def hostLinkValues {s : Shape} (flag : KeccakFlagLink) (link : KeccakPartitionLi
 /-- **A partition's link draw over the cycle layout at $\log T$**: the host's draw, with one
 `MirrorCoefficients` per cycle chunk. The premise `h` says the draw has the layout's chunk
 count, as `MirrorCoefficients::split` checks.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:207` (`parse_link_draws`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
+`stages/link/keccak_port/link.rs::KeccakPortShape::parse_link_draws`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::split` -/
 def hostLinkDraws {s : Shape} (link : KeccakPartitionLink s)
     (h : link.draw.certificate.length = (keccakCycleWidths s.core.logT).length) :
     Piop.Reduce.Ports.Ported.KeccakEarlyDraws (keccakCycleShape s.core.logT) where
@@ -217,8 +217,8 @@ def hostLinkDraws {s : Shape} (link : KeccakPartitionLink s)
 How to read the premises: `hOn` opens the Keccak gate of `memory.bytecode`. `hFlag` and `hLink`
 say the host records list partition `c`. The three length premises say the flag link's point,
 the link draw's chunks and the members' point have the layout's lengths.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:101` (`keccak_port_link`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:391` (`finish_link`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`keccak_port_link`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::finish_link` -/
 def hostEarlyEndpoint (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partitions.length)
     (view : Piop.Reduce.Cycles.SizedTable s.core.logT (committedBundle s))
     (cycle : AddonCycleDraws s) (b : BytecodeDraws s)
@@ -237,7 +237,7 @@ def hostEarlyEndpoint (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partiti
         ((Gate.get _ hOn b.keccakLinks).get ⟨c, hLink⟩) hPoint)).link hEnd
 
 /-- **The output count of the host's early endpoint is that of the cycle layout at $\log T$.**
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:225` (`link_outputs`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortShape::link_outputs` -/
 theorem hostEarlyEndpoint_wire (s : Shape) (keccak : KeccakShape)
     (c : Fin keccak.partitions.length)
     (view : Piop.Reduce.Cycles.SizedTable s.core.logT (committedBundle s))
@@ -263,7 +263,7 @@ draws.
 
 How to read the premises: `hWell` gives two pushed coefficients per class. `hTau` and `hMirror`
 say the class's point and mirror coefficients have the reduction's lengths.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:483` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def BigintRecordDraws.classDraws (d : BigintRecordDraws) (hWell : d.WellFormed)
     (j : Fin d.classes.length) (R : Piop.Bigint.RecordReduction O)
     (hTau : (d.classes.get j).tau.length = R.logRecords)
@@ -281,7 +281,7 @@ def BigintRecordDraws.classDraws (d : BigintRecordDraws) (hWell : d.WellFormed)
   mirror := listVector _ hMirror
 
 /-- **Class `j`'s registration draws**: its point $\tau$ and its two membership coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def BigintRegistrationDraws.gatherDraws (d : BigintRegistrationDraws) (j : ℕ)
     (hPoint : j < d.points.length) (hMember : j < d.membership.length)
     (R : Piop.Bigint.RecordReduction O) (hTau : (d.points.get ⟨j, hPoint⟩).length = R.logRecords) :
@@ -308,9 +308,9 @@ def recordValues (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)
 
 How to read the arguments: `cycle` is $r_3$, `draws` the class draws of `router.cycles` and
 `membership` the class's membership tensors. `hostTerminal` reads them from the host records.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:325`
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:332`
 (`BigintRecordCheck::expected_final_claim`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:244` (`verify`, `verifier_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`verifier_claims`) -/
 def terminal (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)
     (hPoint : (e.records.get j).point.length = R.logRecords)
     (hValues : (e.records.get j).outputs.length = R.outputCount) (cycle : Fin R.logT → F128)
@@ -325,7 +325,7 @@ How to read it: $r_3$ comes from `reduce.cycles`. Class `j`'s draws come from th
 draws, its class draws and $r_{\mathrm{bit}}$. Record `j` is class `j`, as Rust zips them.
 
 Why the premises: each says a host list has the length the reduction expects.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:241` (the zip of records and
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the zip of records and
 classes), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:516` (the membership) -/
 def hostTerminal {s : Shape} (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)
     (hPoint : (e.records.get j).point.length = R.logRecords)

@@ -88,7 +88,7 @@ variable {B : OracleBundle} {s : Shape} {mirrors : _root_.BinaryJoltQed.Full.Epo
 
 /-- **The GF flag of the product in the record slot**: GF when the header lists GF records, else
 CL, as `productSlot` fills the slot.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:155` (`shapes`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::shapes` -/
 abbrev recordSlotGf (s : Shape) : Bool := familyOccupied s .gfMultiply
 
 /-- The product in the record slot is the listed product of the slot's family. -/
@@ -117,7 +117,7 @@ theorem recordSlot_present (admitted : s.HeaderAdmitted mirrors)
 /-- **The placed family of the record slot**: the product's family on the shape's admitted
 placement and record entries, with the digit count of the placement's binary pointer.
 `table` is the committed Boolean table.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:617` (`RetainedShape::place`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::place` -/
 def recordSlotFamily (table : B.Data → ℕ × ℕ → Bool) (admitted : s.HeaderAdmitted mirrors)
     (listed : (s.ledgerBase.gf.or s.ledgerBase.cl).isSome) :
     PlacedBinaryFamily B table s.logT (recordSlotGf s) :=
@@ -128,8 +128,8 @@ def recordSlotFamily (table : B.Data → ℕ × ℕ → Bool) (admitted : s.Head
 trace exponent, with the cycles that its committed pointer decodes. `base` gives the trace
 sources and the cycle of a record where the digits do not decode. Every other field comes from
 the shape.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:593` (`RetainedShape::new`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
+`stages/link/binary/descriptor.rs::RetainedShape::with_precomputed` -/
 def recordSlotView (base : BinaryView B) (table : B.Data → ℕ × ℕ → Bool)
     (admitted : s.HeaderAdmitted mirrors) (listed : (s.ledgerBase.gf.or s.ledgerBase.cl).isSome) :
     BinaryView B :=

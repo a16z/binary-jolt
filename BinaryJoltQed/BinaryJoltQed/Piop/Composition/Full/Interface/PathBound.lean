@@ -138,7 +138,7 @@ errors are read from the ledger by position, as in `ledgerError`.
 
 Why `PricedBy`: a priced draw past the end of the ledger has error `⊤`. With every priced draw
 inside the ledger, the path sum is a prefix sum of the ledger.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem sum_ledgerError_le {events : List Ledger.Full.Event} {p : OracleProtocolSpec}
     (priced : PricedBy events p) (path : Path p) :
     ∑ n ∈ challengeNodesOn oracleRoles p path, ledgerError events p n ≤

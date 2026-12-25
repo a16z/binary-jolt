@@ -15,26 +15,25 @@ point $r_3$ and the partition's draw.
 
 * `link_reads` builds the one-slot cycle factor and the mirror certificate at $r_3$. It rejects a
   cycle chunk without a direct read
-  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:247`, `cycle_certificate`).
+  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::cycle_certificate`).
 * A one-slot factor has one read per chunk, and that read is the chunk's direct read
-  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95`,
-  `PointerFactorPlan::new`). On an affine chunk it puts $\mathrm{eq}(r_u, d) + \mathrm{eq}(r_u, 0)$
-  on the column of digit $d$, with constant $\mathrm{eq}(r_u, 0)$
-  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:270`).
+  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new`). On an
+  affine chunk it puts $\mathrm{eq}(r_u, d) + \mathrm{eq}(r_u, 0)$ on the column of digit $d$, with
+  constant $\mathrm{eq}(r_u, 0)$
+  (`stages/link/pointer/shifted.rs::PointerFactorPlan::bind_with_tables`, `:270`).
 * The mirrored read of a certified chunk reads the equality table at the reflected digit
-  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:518`). Since no chunk lacks a direct
-  read, the certificate's mirrored reads come first, in chunk order
-  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:587`, `mirrored_read`).
+  (`stages/link/pointer.rs::MirrorCertificate::new_with_tables`, `:518`). Since no chunk lacks a
+  direct read, the certificate's mirrored reads come first, in chunk order
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirrored_read`).
 * The padding piece of a block adds $\beta''_u$ on each column of chunk $u$ whose committed
   indicator lies in the block. Its constant is zero, since the pointer is affine
-  (`crates/binary-jolt-verifier/src/stages/link/pointer/port.rs:99`, `padding_piece`;
-  `crates/binary-jolt-verifier/src/stages/link/pointer.rs:125`, `add_padding`).
+  (`crates/binary-jolt-verifier/src/stages/link/pointer/port.rs::padding_piece`;
+  `crates/binary-jolt-verifier/src/stages/link/pointer.rs::add_padding`).
 * The certificate's public constant is $\sum_u \beta_u \pi(r_u)$ over the chunks with a mirror
   coefficient, for the mirror target $\pi$
-  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:512`).
+  (`stages/link/pointer.rs::MirrorCertificate::new_with_tables`, `:512-516`).
 * The blocks are the aligned spans of the pointer's packed cells, widest first
-  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:141`,
-  `PackedPointer::segments`).
+  (`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::PackedPointer::segments`).
 
 ## Main definitions
 
@@ -76,8 +75,8 @@ theorem keccakCycleChunkPlaces_length (logT : ℕ) :
 /-- **The blocks of the cycle pointer**: each block's first packed cell and the log of its
 width. There is one block per set bit of the cell count, widest first.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:68` (`spans`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:141` (`PackedPointer::segments`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::spans`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::PackedPointer::segments` -/
 def keccakCycleBlocks (logT : ℕ) : List (ℕ × ℕ) :=
   _root_.BinaryJoltQed.Full.Epoch1.wideBlocks
     (_root_.BinaryJoltQed.Full.pointerCommittedBits (keccakCycleWidths logT))
@@ -85,17 +84,17 @@ def keccakCycleBlocks (logT : ℕ) : List (ℕ × ℕ) :=
 /-- **The certified chunks of the cycle pointer**: every chunk wider than one bit, in chunk
 order. An affine one-bit digit is one-hot for every committed bit, so it needs no mirror.
 
-`crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:153` (`certified`) -/
+`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::certified` -/
 def keccakCycleCertified (logT : ℕ) : List (Fin (keccakCycleWidths logT).length) :=
   (List.finRange _).filter fun u => (keccakCycleWidths logT)[u] ≠ 1
 
 /-- **The early shape of a Keccak partition**, fixed by $\log T$. The one-slot factor has a single
 product, which reads every chunk in order.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:229` (`link_output_iter`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:348` (`visit_products`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:137` (in `members`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_output_iter`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::visit_products`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::members` -/
 def keccakCycleShape (logT : ℕ) : KeccakEarlyShape where
   cycleChunks := (keccakCycleWidths logT).length
   certified := keccakCycleCertified logT
@@ -109,7 +108,7 @@ def keccakCycleChunk (logT : ℕ) (u : Fin (keccakCycleWidths logT).length) : Po
 /-- **The coordinates of chunk `u` in the cycle point**: the bits from the sum of the earlier
 widths on, low bit first.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:10` (`PointerChunk::point`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerChunk::point` -/
 def keccakCycleChunkPoint {logT : ℕ} (point : Fin logT → F128)
     (u : Fin (keccakCycleWidths logT).length) : Fin (keccakCycleWidths logT)[u] → F128 :=
   Integer.Records.subPoint point ((keccakCycleWidths logT).take u.val).sum
@@ -124,7 +123,7 @@ value `v`. The column of digit `d ≥ 1` weighs `coefficient d + coefficient 0`.
 Why digit zero moves. An affine chunk stores no indicator for digit zero. Its indicator is one
 plus the sum of the others. So its coefficient joins every stored column and the constant.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit` -/
 def affineDigitRead (chunk : PointerChunkPlace) (coefficient : ℕ → F128) : EarlyAuxRead where
   weights column :=
     if chunk.layoutStart ≤ column ∧ column < chunk.layoutStart + chunk.width then
@@ -135,7 +134,7 @@ def affineDigitRead (chunk : PointerChunkPlace) (coefficient : ℕ → F128) : E
 /-- **The direct read of cycle chunk `u`** at the cycle point: the equality weight of each digit
 value.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:270` (in `bind_with_tables`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::bind_with_tables` -/
 def cycleDirectRead {logT : ℕ} (point : Fin logT → F128)
     (u : Fin (keccakCycleWidths logT).length) : EarlyAuxRead :=
   affineDigitRead (keccakCycleChunk logT u) (cubeWeight (keccakCycleChunkPoint point u))
@@ -143,7 +142,7 @@ def cycleDirectRead {logT : ℕ} (point : Fin logT → F128)
 /-- **The mirrored read of cycle chunk `u`**: the equality weight of the reflected digit
 value, all bits flipped.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:518` (in `new_with_tables`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::new_with_tables` -/
 def cycleMirrorRead {logT : ℕ} (point : Fin logT → F128)
     (u : Fin (keccakCycleWidths logT).length) : EarlyAuxRead :=
   affineDigitRead (keccakCycleChunk logT u) fun digit =>
@@ -152,7 +151,7 @@ def cycleMirrorRead {logT : ℕ} (point : Fin logT → F128)
 /-- **The committed indicator of a layout column**: the first chunk whose layout columns hold
 it decides, and the column keeps its offset.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:239` (`committed_column`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::committed_column` -/
 def committedColumn? (chunks : List PointerChunkPlace) (column : ℕ) : Option ℕ :=
   (chunks.find? fun chunk =>
       decide (chunk.layoutStart ≤ column ∧ column < chunk.layoutStart + chunk.width)).map
@@ -161,7 +160,7 @@ def committedColumn? (chunks : List PointerChunkPlace) (column : ℕ) : Option �
 /-- **A block holds a layout column** when the column's committed indicator lies in the block's
 cells `start` to `start + width - 1`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:302` (`holds`, in `link_reads`) -/
+`keccak_port/link.rs::KeccakPortShape::link_reads` (`holds`, in `link_reads`) -/
 def blockHoldsColumn (chunks : List PointerChunkPlace) (start width column : ℕ) : Bool :=
   match committedColumn? chunks column with
   | some cell => decide (start ≤ cell ∧ cell < start + width)
@@ -172,8 +171,8 @@ the block holds, and constant zero.
 
 How to read it. `padding u` is the padding coefficient $\beta''_u$ of chunk `u`.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/port.rs:99` (`padding_piece`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`add_padding`, affine branch) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/port.rs::padding_piece`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::add_padding` (affine branch) -/
 def paddingPiece (chunks : List PointerChunkPlace) (padding : ℕ → F128) (start width : ℕ) :
     EarlyAuxRead where
   weights column :=
@@ -184,7 +183,7 @@ def paddingPiece (chunks : List PointerChunkPlace) (padding : ℕ → F128) (sta
 
 /-- **The padding piece of cycle block `b`**, with the padding coefficients `padding`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:301` (in `link_reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_reads` -/
 def cyclePaddingPiece (logT : ℕ) (padding : Fin (keccakCycleWidths logT).length → F128)
     (b : Fin (keccakCycleBlocks logT).length) : EarlyAuxRead :=
   let block := (keccakCycleBlocks logT)[b]
@@ -197,8 +196,8 @@ $c = \sum_u \beta_u \pi(r_u)$ over the chunks with a mirror coefficient, where $
 `u`'s coordinates in the cycle point and $\pi$ the mirror target. A chunk without a mirror
 coefficient reads $\beta_u = 0$.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:512` (in `new_with_tables`),
-`crates/binary-jolt-arith/src/mirror.rs:55` (`mirror_target`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::new_with_tables`,
+`crates/binary-jolt-arith/src/mirror.rs::mirror_target` -/
 def keccakMirrorConstant {logT : ℕ} (point : Fin logT → F128)
     (draws : KeccakEarlyDraws (keccakCycleShape logT)) : F128 :=
   ∑ u, draws.mirror u * Protocol.mirrorTarget (keccakCycleChunkPoint point u)
@@ -210,8 +209,8 @@ How to read it. `point` is the cycle point $r_3$. `draws` is the partition's dra
 parameter block: its padding coefficients weigh the padding pieces, and its mirror coefficients
 give the constant.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:275` (`link_reads`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:247` (`cycle_certificate`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::link_reads`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::cycle_certificate` -/
 def keccakCycleReads {logT : ℕ} (point : Fin logT → F128)
     (draws : KeccakEarlyDraws (keccakCycleShape logT)) :
     KeccakCycleReads (keccakCycleShape logT) where

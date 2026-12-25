@@ -12,7 +12,7 @@ divisions. Every weight and ratio is exact.
 
 ## Main definitions
 
-* `exactSamplerCharge`: the rational charge of `plan/sampler.rs:66` (`expected_charge`), with no
+* `exactSamplerCharge`: the rational charge of `plan/sampler.rs::expected_charge`, with no
   rounding.
 * `RawWithin`: a raw value approximates a rational from below within a few raw units.
 
@@ -44,8 +44,8 @@ One test costs `41/25` per product and `β` squeezes.
 Read `exactSamplerCharge r e cand base`. `r` is the row exponent, `e` the eighths, and `cand`
 and `base` the raw constants.
 
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:79` (`expected_charge_for_interval`),
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:53` (`composite_tests`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::expected_charge_for_interval`,
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::composite_tests` -/
 def exactSamplerCharge (r e cand base : ℕ) : ℚ :=
   let k : ℚ := cand / q64Denominator
   let survive : ℚ := trialSurviveQ64 / q64Denominator
@@ -410,7 +410,7 @@ theorem intervalConstants_bounds {r e cand base : ℕ}
 `samplerChargeAt_bounds h`: for the table's constants `cand` and `base`, the charge `c` satisfies
 `exact - 2^-48 ≤ c ≤ ⌈exact⌉`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:79` (`expected_charge_for_interval`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::expected_charge_for_interval` -/
 theorem samplerChargeAt_bounds {r e c : ℕ} (h : samplerChargeAt r e = some c) :
     ∃ cand base, intervalConstants r e = some (cand, base) ∧
       exactSamplerCharge r e cand base - 1 / 2 ^ 48 ≤ c ∧

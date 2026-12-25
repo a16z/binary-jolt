@@ -39,7 +39,7 @@ the family's classes.
 
 Why the premise: `valid` says each record type has at most one entry. Rust's
 `RecordEntries::new` checks it.
-`crates/binary-jolt-arith/src/family/dyadic_tiles.rs:90` (`DyadicTiledTable::live`) -/
+`crates/binary-jolt-arith/src/family/dyadic_tiles.rs::DyadicTiledTable::live` -/
 theorem binaryCensus_live {entries : RecordEntries} (valid : entries.valid = true) (gf : Bool) :
     (binaryCensus entries gf).live = familyLive entries (binaryKind gf) := by
   rw [familyLive_eq_sum valid, familyTypes_binaryKind, List.map_map]
@@ -50,14 +50,14 @@ capacities.
 
 Why the premise: `valid` says each count is at most its capacity. Rust's `RecordEntry::new`
 checks it through `check_capacity`.
-`crates/binary-jolt-arith/src/family/capacity.rs:43` (`check_capacity`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs::check_capacity` -/
 theorem binaryCensus_live_le {entries : RecordEntries} (valid : entries.valid = true)
     (gf : Bool) : (binaryCensus entries gf).live ≤ familyCapacity entries (binaryKind gf) :=
   (binaryCensus_live valid gf).trans_le (familyLive_le_familyCapacity valid _)
 
 /-- **A placed binary family's capacity is its reservation in the entries**: the sum of the
 class capacities of its kind.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:22` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 theorem capacity_of_binaryRectsOf {placement : Placement} {logT logKRam logKBytecode : ℕ}
     {entries : RecordEntries} {gf : Bool} {family : BinaryFamily} {rects : List Rect}
     (h : binaryRectsOf placement logT logKRam logKBytecode entries gf = some (family, rects)) :
@@ -75,7 +75,7 @@ theorem capacity_of_binaryRectsOf {placement : Placement} {logT logKRam logKByte
 
 Why the premises: `valid` is the header reader's check on the entries. `h` says that `family`
 is the family the placement holds for `gf`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:77` (`RegisteredProduct::register`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`
 -/
 theorem binaryCensus_live_le_capacity {placement : Placement} {logT logKRam logKBytecode : ℕ}
     {entries : RecordEntries} {gf : Bool} {family : BinaryFamily} {rects : List Rect}
@@ -89,7 +89,7 @@ theorem binaryCensus_live_le_capacity {placement : Placement} {logT logKRam logK
 most $2^m$ for $m = \lceil \log_2 B \rceil$.
 
 How to read it: Rust's record dimension is `bit_width(B - 1)`, which is `clog2 B`.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:23` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 theorem binaryCensus_live_le_two_pow {placement : Placement} {logT logKRam logKBytecode : ℕ}
     {entries : RecordEntries} {gf : Bool} {family : BinaryFamily} {rects : List Rect}
     (valid : entries.valid = true)
@@ -113,8 +113,8 @@ the bound that `BinaryView.onPlacement` takes as `hLive`, for the class tiles of
 statement.
 
 Why the premise: `valid` is the header reader's check on the entries.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:77` (`RegisteredProduct::register`)
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`
 -/
 theorem live_le_ofPlacement (valid : entries.valid = true) :
     (Full.Epoch1.binaryCensus entries gf).live ≤

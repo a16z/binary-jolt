@@ -135,9 +135,9 @@ of today's admission that it does not record.
   projected placement `basePlacement placement`. Rust places the capacities once on that layout.
 * `encoded`, `sourceRows`: the codec facts of the public rows and the configured source rows,
   which `PublicProgram::new` establishes when it encodes the rows.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-arith/src/layout.rs:428` (`Layout::new_with_configuration`),
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-arith/src/layout.rs::Layout::new_with_configuration`,
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
 `crates/binary-jolt-verifier/src/program.rs::PublicProgram::new` -/
 structure Instance.Projects
     (x : Instance (fullSet core.configuration) oracle (shapeOf core placement plan)) : Prop where
@@ -200,7 +200,7 @@ theorem checkFinalPc_ok {pcBase : UInt64} {logKBytecode : ℕ} {finalPc : UInt64
     Nat.not_le.2 below]
 
 /-- `admitLayout` accepts the widths of `layoutOf` when they pass its checks.
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem admitLayout_eq_ok {logT logKBytecode logKRam lowestAddress : ℕ} {w : ChunkWidths}
     (widths : layoutOf logKBytecode logKRam = some w)
     (facts : ExponentRange logT w ∧ LayoutFacts logKBytecode logKRam w)

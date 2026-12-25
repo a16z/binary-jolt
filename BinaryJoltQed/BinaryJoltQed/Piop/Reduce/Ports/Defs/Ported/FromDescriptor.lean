@@ -71,14 +71,15 @@ open PortedDescriptor
 is written.
 
 Rust gives such a port an output view and so an increment
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:89`, `PortLowering::new`).
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new`).
 Then `FamilyLowering::writes` and `FamilyLowering::increment_residual` both hold
-(`direction.rs:269`, `direction.rs:275`). So the family has the member `PortWrite`
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:103`) and draws $\mu'$
-(`members.rs:115`). A family has at least one called flavour (`direction.rs:174`,
-`FamilyLowering::new`).
+(`direction.rs::FamilyLowering::writes`, `direction.rs::FamilyLowering::increment_residual`). So the
+family has the member `PortWrite`
+(`stages/reduce/ports/members.rs::PortFamily::member_relations`, `:103`) and draws $\mu'$
+(`members.rs::PortFamily::parameters`, `:115`). A family has at least one called flavour
+(`direction.rs::FamilyLowering::new`).
 
-`crates/binary-jolt-isa/src/ports.rs:42` (`PortCall::ports`) -/
+`crates/binary-jolt-isa/src/ports.rs::PortCall::ports` -/
 theorem keccakCall_writes (call : Ext.Keccak.Call) :
     ∃ port ∈ call.ports, port.direction.writes = true ∧ 0 < port.words := by
   cases call <;> decide
@@ -86,8 +87,8 @@ theorem keccakCall_writes (call : Ext.Keccak.Call) :
 /-- **Every Xbigint instruction writes a port of at least one word**: its result port. The
 consequences for the family's members are those of `keccakCall_writes`.
 
-`crates/binary-jolt-xbigint/src/lib.rs:149` (`BigintFlavour::ports`),
-`crates/binary-jolt-isa/src/ports.rs:77` (in `PortCall::ports`) -/
+`crates/binary-jolt-xbigint/src/lib.rs::BigintFlavour::ports`,
+`crates/binary-jolt-isa/src/ports.rs::PortCall::ports` -/
 theorem bigintCall_writes (call : Ext.Bigint.Call) :
     ∃ port ∈ call.ports, port.direction.writes = true ∧ 0 < port.words := by
   cases call <;> simp [Ext.Bigint.Call.ports, Ext.Direction.writes]
@@ -99,8 +100,8 @@ How to read it. The draws are those of `portedGroups`, with $\tau_P$ over the re
 one $\eta_\pi$ per port. The access member sends the endpoint fields. Every terminal, the
 increment terminal included, reads the endpoint at `first`.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:94` (`PortFamily::members`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:157` (`member_target`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::members`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_target` -/
 def PortedFamily.ofDescriptor (descriptor : PortedDescriptor O S)
     (laws : descriptor.DegreeLaws) : PortedFamily O S where
   protects := descriptor.protects

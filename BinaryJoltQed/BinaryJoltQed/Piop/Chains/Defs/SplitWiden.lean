@@ -36,7 +36,7 @@ variable {O J : OracleBundle} {X C : Type}
 /-- **A split opening on a larger bundle.** The body of `w` runs through `widenStep route`, which
 answers its oracle queries through `route`. The point set, the finish and the errors are those
 of `w`.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks` -/
 def SplitOpening.widen (w : SplitOpening O X C) (route : OracleMap J O) : SplitOpening J X C where
   Mid := w.Mid
   bodySpec := w.bodySpec
@@ -92,7 +92,7 @@ theorem SplitLayer.Sound.widen {v : SplitLayer O X} (route : OracleMap J O) (kee
 /-- **A split stream on a larger bundle.** Its layers are the layers of `b` moved along `route`,
 and its language before layer `i` is the language of `b` pulled back along `route`. The premise
 `keeps` says that every step of every layer returns its input data.
-`crates/binary-jolt-verifier/src/chains.rs:23` (`Chains`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains` -/
 def SplitStream.widen (b : SplitStream O X) (route : OracleMap J O)
     (keeps : ∀ v ∈ b.layers, v.KeepsData) : SplitStream J X where
   layers := b.layers.map fun v => v.widen route

@@ -17,7 +17,7 @@ combination are all skipped.
 
 No admitted shape reaches this case. Rust builds every `ArithmeticShape` through
 `ArithmeticShape::from_schedule`, which rejects levels with no terminal level
-(`crates/binary-jolt-verifier/src/bitz/prepared.rs:250`). The case is stated here so that the
+(`bitz/prepared.rs::ArithmeticShape::from_schedule`). The case is stated here so that the
 front's spec covers every value of the optional schedule.
 
 ## Main definitions
@@ -46,8 +46,8 @@ then the `splits` split values that the prover sends.
 
 Read `splits` as Rust's `split_count` of the leaf schedule. Only the case without a forest
 reads it.
-`crates/binary-jolt-verifier/src/bitz/exponent/mod.rs:323` (`open_root`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/mod.rs::open_root`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 def optionalForestFrontProtocolSpec (source : PrimeSource) (system : IntegerSystem)
     (sources : LeafSources) (splits : ℕ) :
     Option (ExponentSchedule system.logBits) → OracleProtocolSpec
@@ -86,8 +86,8 @@ split values are a message.
 * `absent` says that the plan has no forest.
 * `agrees` says that the spec's inputs give the ledger's dimensions.
 
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 theorem noForestFront_exactlyPricedBy (full : FullShape) (arithmetic : ArithmeticFront)
     (xbigint : full.xbigint = true) (occupied : full.arithmetic = some arithmetic)
     (absent : arithmetic.front.plan.toExponentSchedule = none) (source : PrimeSource)

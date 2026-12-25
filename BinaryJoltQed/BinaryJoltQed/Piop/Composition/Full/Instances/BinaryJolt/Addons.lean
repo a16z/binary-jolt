@@ -45,9 +45,8 @@ open Spine (BigintParts KeccakParts GfParts CarrylessParts gatedContents)
 
 /-- **The slots of the add-ons with exchanges.** Each comes as its parts, whose slots the spine
 defines.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:134` (the Xbigint front),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:114` (the Keccak chain),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:204` (the products) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`:135` (the Xbigint front), `:124` (the Keccak chain) and `:214` (the products) -/
 structure AddonSlots (H : HostObjects) where
   /-- The Xbigint parts: the front, the registration and the record phase. -/
   bigint : BigintParts H
@@ -93,8 +92,8 @@ theorem contents_zbc (replay) : A.contents .zbc = (A.carryless.slots replay).con
 /-- **The extension stages at a shape.** Each add-on stage runs the exchanges of its add-ons, at
 the place `access a` where the value passed between stages keeps add-on `a`'s record. The image
 of a committed program and the advice stages are `other`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def stages (s : Shape) {σ : Type} (access : ∀ a, SlotAccess H (A.contents a) s σ)
     (other : Extensions (H.Route s × H.Instance s) (H.Bundle s) σ) :
     Extensions (H.Route s × H.Instance s) (H.Bundle s) σ :=

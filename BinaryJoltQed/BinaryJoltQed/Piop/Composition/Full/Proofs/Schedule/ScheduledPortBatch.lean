@@ -55,7 +55,8 @@ column draw when the program is committed (`committed`), with its output merged 
 How to read it: this is `RunsPortBatch` with its two maps hidden. They are the host's choice:
 how the earlier stages' value gives the batch its statement, and how the batch's output joins
 that value.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (the `prepare_ports_stream` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
+(the `prepare_ports_stream` call) -/
 def HostBatches.RunsPortBatchAt (committed : Bool) (hb : HostBatches I O σ) : Prop :=
   ∃ (stmtOf : I → σ → BytecodeStatement host)
     (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ),
@@ -72,7 +73,7 @@ theorem HostBatches.runsPortBatchAt_of_runs {committed : Bool} {hb : HostBatches
 /-- **The schedule runs the port batch at `memory.bytecode`.** The stage is not an extension,
 so `stageStep` reads the host's step there. For a host with `RunsPortBatchAt`, that step is the
 port batch at some statement map and merge, whatever the extensions `ext` are.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem HostBatches.RunsPortBatchAt.stageStep_eq {committed : Bool} {hb : HostBatches I O σ}
     (h : hb.RunsPortBatchAt A contracts ids native nativeTargets committed)
     (ext : Extensions I O σ) :
@@ -91,7 +92,7 @@ theorem HostBatches.RunsPortBatchAt.stageStep_eq {committed : Bool} {hb : HostBa
 /-- **A host built with the port batch runs it at `memory.bytecode`.** If the host's `bytecode`
 field is `BytecodeStage.ports d`, its stage there is the port batch of `d`, at the statement map
 and merge of `d`. This holds by construction.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
 `prepare_ports_stream` call) -/
 theorem HostBatches.runsPortBatch_of_ports {hb : HostBatches I O σ} {d : PortBatchStage I O σ}
     (h : hb.bytecode = .ports d) :
@@ -111,7 +112,7 @@ theorem HostBatches.runsPortBatchAt_of_ports {hb : HostBatches I O σ} {d : Port
 stage is `portBatchScript` at the statement `d.stmtOf i v`, then the column draw of a committed
 program, merged by `d.merge`, whatever the extensions `ext` are. No premise on the host's steps
 is needed.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem HostBatches.stageStep_eq_of_ports {hb : HostBatches I O σ} {d : PortBatchStage I O σ}
     (h : hb.bytecode = .ports d) (ext : Extensions I O σ) :
     stageStep hb ext .memoryBytecode =

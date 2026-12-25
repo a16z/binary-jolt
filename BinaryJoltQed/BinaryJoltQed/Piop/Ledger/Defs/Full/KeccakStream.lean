@@ -33,7 +33,7 @@ with Rust's parameters `ghashParams`. They run on the joint oracles `Integer.joi
 beside the BitZ layers of the sources `s` and the schedule `a`. They read the Keccak tables
 through `Integer.keccakRoute`. Each layer draws its product point uniformly outside the subfield
 (`uniformProductPoint`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::work_shape` -/
 def fullKeccakStream (s : Integer.LeafSources) (a : Integer.ExponentSchedule s.system.logBits)
     (keccak : KeccakShape) :
     LayerStream (Integer.jointOracles s a (gkrShape keccak))

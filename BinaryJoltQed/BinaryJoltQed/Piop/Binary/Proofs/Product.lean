@@ -44,7 +44,7 @@ theorem eval_equalityExtension {m : ℕ} (tau point : Fin m → F128) :
 /-- **The degree bound of the zero-check**: the summand has degree at most three in every
 record variable. The equality factor and the two factors are linear in each variable, and the
 trace and committed parts are linear too.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:27` (`degrees`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::degrees` -/
 theorem degreeOf_productPolynomial_le (view : BinaryView O) (tau : Fin view.logRecords → F128)
     (data : O.Data) (round : Fin view.logRecords) :
     (productPolynomial view tau data).degreeOf round ≤ 3 := by
@@ -83,7 +83,7 @@ point, the terminal check computes its summand at that point.
 
 How to read it: `host` is what the terminal check reads. The premise says that the member's
 own outputs are honest. The other host values do not matter.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost::terminal` -/
 theorem productMember_terminal (view : BinaryView O) (tau : Fin view.logRecords → F128)
     (data : O.Data) (host : HostView view.logRecords 4)
     (hHonest : host.ownOutputs = (productMember view tau).outputs data host.windowPoint) :
@@ -106,7 +106,7 @@ theorem cubeSum_productPolynomial (view : BinaryView O) (tau : Fin view.logRecor
 
 /-- **Zero sum when the roles hold**: if every record satisfies its product equation, the
 zero-check's input claim zero is the true sum, for every $\tau$.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:42` (`ProductCheck::input_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::ProductHost::input` -/
 theorem cubeSum_productPolynomial_eq_zero (view : BinaryView O)
     (tau : Fin view.logRecords → F128) (data : O.Data) (hRoles : view.RolesHold data) :
     cubeSum (productPolynomial view tau data) = 0 := by

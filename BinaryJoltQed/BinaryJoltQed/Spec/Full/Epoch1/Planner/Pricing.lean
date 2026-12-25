@@ -7,10 +7,11 @@ import Mathlib.Data.Nat.Log
 /-!
 # The score of one candidate schedule
 
-Rust's select loop scores each chain of a bucket (`plan/schedule.rs:535-604`). This module
-defines that arithmetic. It takes four inputs that other Rust code computes:
+Rust's select loop scores each chain of a bucket
+(`plan/schedule.rs::ScheduleRequest::select`, `:535-604`). This module defines that arithmetic. It
+takes four inputs that other Rust code computes:
 
-* the chain's own counts (`TailCosts`), from `schedule/generate.rs:127` (`Suffix::price`);
+* the chain's own counts (`TailCosts`), from `schedule/generate.rs::Suffix::price`;
 * the request's fixed counts (`RequestCosts`), from `ScheduleRequest::fixed_costs`;
 * the sampler charge of the prime choice, from `expected_charge`;
 * the expected grind of the prime choice, from `PrimeSource::choose`.
@@ -48,17 +49,17 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 /-- **Rust's work weights**, as (numerator, denominator): `h = 1`, `fq = 41/25`, `exp = 15`
 and `perm = 153/5`. Both versions use them.
 
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:185` (`BitzVersion::DEFAULT`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::DEFAULT` -/
 def workWeights : List (ℕ × ℕ) := [(1, 1), (41, 25), (15, 1), (153, 5)]
 
 /-- **The common scale of the weights.** It is the least common multiple of the denominators.
 
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:357` (`Pricing::new`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::Pricing::new` -/
 def pricingScale : ℕ := workWeights.foldl (fun acc w => Nat.lcm acc w.2) 1
 
 /-- **A weight on the common scale.** It is `scale / den * num`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:363` (`Pricing::new`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::Pricing::new` -/
 def scaledWeight (w : ℕ × ℕ) : ℕ := pricingScale / w.2 * w.1
 
 /-- **The scaled weight of one `H` product.** -/
@@ -80,18 +81,18 @@ theorem pricing_values :
 
 /-- **The work budget of a version**, in weight units. Xbigint halves it.
 
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:177` (`BitzVersion::DEFAULT`),
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:92` (`BitzConfiguration::parameters`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::DEFAULT`,
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzConfiguration::parameters` -/
 def workBudget (xbigint : Bool) : ℕ := if xbigint then 131072 else 262144
 
 /-- **The work budget on the common scale.**
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:522` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def scaledBudget (xbigint : Bool) : ℕ := pricingScale * workBudget xbigint
 
 /-- **Work in whole units, rounded up.** It is `⌈scaled / scale⌉`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/version.rs:378` (`Pricing::units`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/version.rs::Pricing::units` -/
 def workUnits (scaled : ℕ) : ℕ := (scaled + pricingScale - 1) / pricingScale
 
 /-! ### The terminal column bound -/
@@ -99,7 +100,7 @@ def workUnits (scaled : ℕ) : ℕ := (scaled + pricingScale - 1) / pricingScale
 /-- **The scaled work of one terminal column.** It is three `H` products, one `F_q` product and
 one exponentiation.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:109` (`TerminalColumnBound::from_budget`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::TerminalColumnBound::from_budget` -/
 def terminalColumnWork : ℕ := hWeight * 3 + fqWeight + expWeight
 
 /-- **The largest terminal column exponent the budget allows.** `none` allows no column.
@@ -108,7 +109,7 @@ Read `terminalMaxLog xbigint`. Rust takes the difference of the binary logarithm
 and the column work. It subtracts one when the column work, shifted by that much, exceeds the
 budget. The column work is never zero, so Rust's unbounded case does not arise.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:117` (`TerminalColumnBound::from_ratio`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::TerminalColumnBound::from_ratio` -/
 def terminalMaxLog (xbigint : Bool) : Option ℕ :=
   let budget := scaledBudget xbigint
   let work := terminalColumnWork
@@ -119,7 +120,7 @@ def terminalMaxLog (xbigint : Bool) : Option ℕ :=
 
 /-- **The terminal bound allows a column exponent.**
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:129` (`TerminalColumnBound::allows`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::TerminalColumnBound::allows` -/
 def terminalAllows (xbigint : Bool) (columnLog : ℕ) : Bool :=
   match terminalMaxLog xbigint with
   | none => false
@@ -152,7 +153,7 @@ theorem terminalMaxLog_xbigint : terminalMaxLog true = some 12 := by
 * `inputClaims` counts the batch's input claims.
 * `work` is the chain's scaled work, the batch's included.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:266` (`Tail`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Tail` -/
 structure TailCosts where
   /-- The proof elements of the chain and its batch. -/
   elements : ℕ
@@ -167,7 +168,7 @@ structure TailCosts where
 * `fqInputs` counts the derived input claims, one per nonzero exponent.
 * `fixedWork` is the scaled work of the `F_q` verifier and the late batch.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:398` (`RequestFixed`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::RequestFixed` -/
 structure RequestCosts where
   /-- The `F_q` and late-batch elements. -/
   baseElements : ℕ
@@ -179,13 +180,13 @@ structure RequestCosts where
 /-- **The exponent equations of a chain of `levels` levels.** Each level but the last has three,
 and the last has two.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/claims.rs:69` (`schedule_equation_count`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/claims.rs::schedule_equation_count` -/
 def equationCount (levels : ℕ) : ℕ :=
   (levels - 1) * 3 + if levels = 0 then 0 else 2
 
 /-- **The auxiliary capacity exponent of a chain.** A chain of one level has no auxiliary root.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:537` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def auxLogCapacity (n : ℕ) : List ℕ → Option ℕ
   | r :: _ :: more => some (auxCapacityOf n r more)
   | _ => none
@@ -197,8 +198,8 @@ of several levels without a rate before it prices it.
 Read `auxCharge n rows`. Its parts are the closing cost and `2^(c + ρ) / 8` symbol bytes, for
 the capacity exponent `c` and the rate exponent `ρ` that `chooseRate` picks.
 
-`crates/binary-jolt-verifier/src/bitz/plan/aux.rs:138` (`choose_rate`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:586` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/aux.rs::choose_rate`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def auxCharge (n : ℕ) (rows : List ℕ) : ℕ × ℕ :=
   match auxLogCapacity n rows with
   | none => (0, 0)
@@ -214,8 +215,8 @@ def ceilDiv (a b : ℕ) : ℕ := (a + b - 1) / b
 sampler charge and the permutations of the transcript. The transcript absorbs the plain and
 derived bytes, and squeezes 16 bytes per exponent equation, 128 bytes per permutation.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:559` (`ScheduleRequest::select`),
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:546` (`combination_transcript_bytes`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,
+`crates/binary-jolt-verifier/src/bitz/leaves.rs::combination_transcript_bytes` -/
 def scaledWorkOf (levels : ℕ) (fixed : RequestCosts) (sampler : ℕ) (tail : TailCosts) : ℕ :=
   let plain := (tail.elements + fixed.baseElements) * 16
   let derived := (tail.inputClaims + fixed.fqInputs) * 16
@@ -230,8 +231,8 @@ Read `scoreOfCosts xbigint n rows fixed sampler grind tail`. The bytes are the c
 16 bytes per plain element. The cost is the bytes for Xbigint. Otherwise it adds `work / 64`,
 512 per level and `symbols / 2^16` whole bytes.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:556` (`ScheduleRequest::select`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:332` (`cost`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::cost` -/
 def scoreOfCosts (xbigint : Bool) (n : ℕ) (rows : List ℕ) (fixed : RequestCosts) (sampler : ℕ)
     (grind : ℚ≥0) (tail : TailCosts) : Option Score :=
   match terminalColumnLog n rows with
@@ -261,10 +262,10 @@ Read a value `inputs`.
 * `sampler xbigint req rMax` gives the sampler charge of the prime at row cap `rMax`.
 * `grind xbigint req rMax` gives the expected grind of that prime.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs:127` (`Suffix::price`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:436` (`ScheduleRequest::fixed_costs`),
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:66` (`expected_charge`),
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:213` (`PrimeSource::choose`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::Suffix::price`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::fixed_costs`,
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::expected_charge`,
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose` -/
 structure PriceInputs where
   /-- The chain's counts. -/
   tail : Bool → ℕ → List ℕ → TailCosts

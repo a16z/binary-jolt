@@ -22,8 +22,7 @@ namespace Full.Epoch1
 
 /-- **A present binary family has a positive capacity**: `binaryFamilies` drops a family whose
 capacity sum is zero.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor/retained.rs:90`
-(`RetainedInput::capacity`) -/
+`stages/link/binary/descriptor/retained.rs::RecordEntries::capacity` -/
 theorem capacity_pos_of_mem_binaryFamilies {entries : RecordEntries} {family : BinaryFamily}
     (h : family ∈ binaryFamilies entries) : 0 < family.capacity := by
   obtain ⟨gf, -, hgf⟩ := List.mem_filterMap.mp h
@@ -55,7 +54,7 @@ theorem mem_binaryFamilies_of_binaryRectsOf {placement : Placement}
 
 How to read it: `binaryRectsOf` returns a family only when it finds a present one, and a present
 family has a positive capacity sum.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:617` (`RetainedShape::place`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::place` -/
 theorem capacity_pos_of_binaryRectsOf {placement : Placement} {logT logKRam logKBytecode : ℕ}
     {entries : RecordEntries} {gf : Bool} {family : BinaryFamily} {rects : List Rect}
     (h : binaryRectsOf placement logT logKRam logKBytecode entries gf = some (family, rects)) :
@@ -76,7 +75,7 @@ rectangles are those that the placement gives for the family `gf`.
 
 Why the premise: it says the pointer sits on a placed binary family, which admission requires
 for every occupied binary family.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:38` (`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem capacity_pos_of_binaryRectsOf {placement : Full.Placement}
     {logKRam logKBytecode : ℕ} {entries : Full.Epoch1.RecordEntries} {gf : Bool}
     (h : Full.Epoch1.binaryRectsOf placement logT logKRam logKBytecode entries gf =

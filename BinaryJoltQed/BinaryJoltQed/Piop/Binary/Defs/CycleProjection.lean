@@ -8,14 +8,14 @@ The port exit ends with the hosted `memory.bytecode` batch. Its output is a host
 point, the weights, the native value, the members' outputs and the residual. The cycle reduction
 `reduce.cycles` reads three things from it: the bytecode address point $a_{\rm bc}$, the address
 claim $z_{\rm bc}$ and the five public folds. Rust builds the cycle reduction's input in
-`from_upstream` (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58`).
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`.
 
 This file builds the same input from the exit's output.
 * The address point is the tail of the host point over the bytecode address rounds.
 * The address claim is the host's one native value.
 * The folds are the public fold tables at the address point (`Composition.bytecodeFolds`).
-  Rust computes them after the batch in `finish`
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:349`).
+  Rust computes them after the batch in
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish`.
 * The seven other native claims, the points, the added column claims and the tensor claims come
   from earlier stages, the port packet and the host members' outputs. They enter as parameters.
 
@@ -47,7 +47,7 @@ variable {admitted : Verifier.Admitted}
 How to read it. Each field is one claimed value at the point where its stage made it. The
 eighth native claim, the bytecode address claim, comes from the bytecode host output.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:126` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 structure UpstreamCycleClaims where
   /-- The RAM address claim of `memory.read` (`ram_read_checking.ram_ra`). -/
   ramRaRead : F128
@@ -71,7 +71,7 @@ How to read it. `out.1` is the host point and `out.2.2.1` the native values. The
 part reports one value, the address claim at the tail of the host point. `points` and
 `coefficients` are the bytecode batch's points and drawn coefficients.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:76` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 def hostedBytecodeOutput (native : NativeConfiguration admitted) (occupancy : Occupancy)
     (points : Points admitted) (coefficients : Fin (17 + addedDraws native occupancy) → F128)
     {shapes : List MemberShape} (out : HostOutput (bytecodeShape admitted) shapes) :
@@ -88,7 +88,7 @@ How to read it. The address claim, the address point and the folds come from the
 output. The folds are the public fold tables at the address point. The other claims and the
 points come from the earlier stages.
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 def hostedCycleRecord {native : NativeConfiguration admitted} {occupancy : Occupancy}
     (upstream : UpstreamCycleClaims) (output : ConfiguredOutput admitted native occupancy) :
     StageInput admitted where
@@ -116,10 +116,10 @@ Why each parameter is there.
 * `added`: the added column claims, from `router.cycles` and the integer bridge.
 * `family`: the tensor claims, in the order of `FamilyClaims::ordered`. They read the port packet
   and the host output. Rust builds the record claims from the host members' outputs at the host
-  endpoint (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:237`).
+  endpoint (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:58` (`from_upstream`),
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:19` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`,
+`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream` -/
 def exitCycleInput {O : OracleBundle} {A P : Type} {shapes : List MemberShape}
     (view : TableView admitted O) (sh : BatchShape admitted) (native : NativeConfiguration admitted)
     (occupancy : Occupancy) (points : A → Points admitted)

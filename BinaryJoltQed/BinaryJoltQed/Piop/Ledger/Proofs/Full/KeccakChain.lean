@@ -35,7 +35,7 @@ error along every execution by the ledger's error of its tick schedule.
 * `keccakChain_pathError_le_tickSchedule`, for `fullKeccakStream` of
   `Piop/Ledger/Defs/Full/KeccakStream.lean`.
 
-The tick is `Tick::verify` at `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341`.
+The tick is `Tick::verify` at `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify`.
 -/
 
 noncomputable section
@@ -58,7 +58,7 @@ open BinaryJoltQed.Piop.Keccak.Link (gkrShape)
 /-- **The chain's position sum is the ledger's tick sum.** The chains have `m` and `n` layers
 and end together. Summing a bound over the chain's positions (`alignedPositionBound`) is summing
 it over the ledger's `max m n` ticks, each with its aligned layers (`alignedLayer`).
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks` -/
 theorem alignedPositionBound_eq_sum_alignedLayer (m n : ℕ)
     (bound : Option ℕ → Option ℕ → ℝ≥0∞) :
     alignedPositionBound m n (fun i => bound (some i) none) (fun j => bound none (some j))
@@ -104,8 +104,8 @@ Premises on the BitZ layer at position `i`, in protocol order:
   in a shared tick.
 
 The last premise is discharged by `keccakChain_pathError_le_tickSchedule` from BitZ facts.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 theorem keccakPaired_pathError_le_tickSchedule {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
     {shape : BinaryJoltQed.Piop.Keccak.Shape} (params : Params F128)
@@ -164,12 +164,12 @@ theorem keccakPaired_pathError_le_tickSchedule {bits : ℕ}
 
 /-- **The ledger's price of a BitZ child draw**: `2 / 2 ^ 128`. The selector has two
 coordinates, so a wrong child combination survives with probability at most `2 / 2 ^ 128`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:548` (`LayerVerifier::draw_child`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::LayerVerifier::draw_child` -/
 def bitzSelectorBound : ℝ≥0∞ := ((2 : ℕ) : ℝ≥0∞) / fieldSize
 
 /-- **The ledger's price of a lone BitZ layer**: `4 / 2 ^ 128` for each of its `parentVars`
 rounds of degree four, and `2 / 2 ^ 128` for its child draw.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:258` (`verify_layer`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_layer` -/
 def bitzLoneBound {bits : ℕ} (schedule : Integer.ExponentSchedule bits) (layer : ℕ) : ℝ≥0∞ :=
   ((schedule.parentVars layer * 4 : ℕ) : ℝ≥0∞) / fieldSize + bitzSelectorBound
 
@@ -231,7 +231,7 @@ theorem eventsError_loneLayer {bits : ℕ} (schedule : Integer.ExponentSchedule 
 /-- **The BitZ layer's own error is the ledger's price.** Along every execution of a BitZ
 layer of the integer protocol, the errors sum to at most `bitzLoneBound`. Each round costs
 `4 / 2 ^ 128` and the two-coordinate selector `2 / 2 ^ 128`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:258` (`verify_layer`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_layer` -/
 theorem exponentLayer_pathError_le {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
     (layer : ℕ) (path : Path (Integer.layerProtocolSpec schedule layer)) :
     ∑ node ∈ challengeNodesOn oracleRoles (Integer.layerProtocolSpec schedule layer) path,
@@ -262,7 +262,7 @@ Each fact is a property of Rust's BitZ layer. Its opening binds the input claim 
 nothing (`gkr.rs:362`). Its close draws the two-coordinate child selector (`gkr.rs:443`). Run
 alone it is the integer protocol's layer, whose error is `exponentLayer_pathError_le`. The
 BitZ stream `Integer.bitzStream` meets all of them (`bitzChainCosts_bitzStream`).
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 structure BitzChainCosts {O : OracleBundle} {X : Type} {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (first : LayerStream O X) : Prop where
   /-- The stream has the ledger's number of layers. -/
@@ -292,7 +292,7 @@ theorem two_mul_fieldAtom : 2 * Integer.fieldAtom = bitzSelectorBound := by
 facts, `Integer.bitzStream` meets `BitzChainCosts`. Its layer `i` has `parentVars i` rounds of
 degree `5`. Run alone it costs `bitzLoneBound schedule i` (`exponentLayer_pathError_le`). Its
 opening draws nothing, and its close draws the selector at `bitzSelectorBound`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 theorem bitzChainCosts_bitzStream {O : OracleBundle} {X : Type} {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits)
     (steps : ∀ layer, Integer.BitzLayerSteps O X schedule layer)
@@ -334,8 +334,8 @@ The Keccak stream has shape `gkrShape keccak` and Rust's parameters. The BitZ st
 `BitzChainCosts`. Both run on one bundle `J`, and the Keccak stream reads its tables through
 `route`. Then along every execution the chain's errors sum to at most the ledger's error of its
 tick schedule.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:153` (`Routing::work_shape`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::work_shape` -/
 theorem keccakChain_pathError_le_tickSchedule_of_costs {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (keccak : KeccakShape)
     (params : Params F128) [SampleableType params.productPoints] (hcorrect : params.rmfe.Correct)
@@ -365,8 +365,8 @@ on the joint oracles. Along every execution its errors sum to at most
 Read the inputs as follows. The sources `s` and the schedule `a` fix the BitZ forest. The point
 `p` is the integer protocol's query point, which fixes the claims of the BitZ layers. The shape
 `keccak` fixes the Keccak GKR. The bound holds for every choice.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 theorem keccakChain_pathError_le_tickSchedule (s : Integer.LeafSources)
     (a : Integer.ExponentSchedule s.system.logBits) {q : ℕ} (p : Fin s.system.logBits → ZMod q)
     (keccak : KeccakShape)

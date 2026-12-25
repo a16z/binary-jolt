@@ -28,7 +28,7 @@ binding, and then reads the trace commitment, with no challenge in between
 (`crates/binary-jolt-verifier/src/verifier/commitments.rs:89`, `bind_trace`, advice branch;
 `crates/binary-jolt-verifier/src/verifier/commitments.rs:115`, trace commitment). The committed
 program's static table is read only on the committed-program path, as an input oracle
-(`crates/binary-jolt-verifier/src/verifier/openings.rs:106`, `verify_stream`, static state).
+(`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`, static state).
 
 ## What a plain shape does with the added parts
 
@@ -328,7 +328,7 @@ new ones and the old message from `π` of the new one (`hm`). Then round-by-roun
 soundness of the old script gives that of the new one, for the input relation `relIn'` at `x`
 that the witness of `relIn` at `(f x.1, dataMap x.2)` gives through `φ`, and at errors `ε'` that
 dominate `ε` after the first message. The draws must agree after the first message (`hdraw`).
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace` -/
 theorem knowledgeSound_attachWitness
     (rem : StmtIn → Choreo .oracle (.base (In.sum (OracleBundle.of M I))) Out Unit Q StmtOut rest)
     (f : StmtIn' → StmtIn)

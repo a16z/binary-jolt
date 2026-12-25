@@ -31,7 +31,7 @@ to at least five. This is the premise `ramBound` of `frameReadConfig`.
 
 Why it holds: the instance fixes the frame's RAM exponent to the shape's (`ramExponent`). Shape
 admission bounds the shape's RAM exponent below by `Full.minLogRam` (`Shape.Admitted.layout`).
-`crates/binary-jolt-verifier/src/statement.rs:502` (`check_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_layout` -/
 theorem frame_ramBound_of_instance {I : InstructionSet} {oracle : CommittedOracle I} {s : Shape}
     (inst : Instance I oracle s) : 5 ≤ Protocol.Tables.logKRam inst.frame.widths := by
   have low := inst.admitted.layout.1
@@ -42,7 +42,7 @@ theorem frame_ramBound_of_instance {I : InstructionSet} {oracle : CommittedOracl
 
 /-- **The read batch's public data over an instance's frame.** It is `frameReadConfig` at the
 shape's trace exponent, with the RAM bound from admission (`frame_ramBound_of_instance`).
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:256` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` -/
 def instanceReadConfig {I : InstructionSet} {oracle : CommittedOracle I} {s : Shape}
     (inst : Instance I oracle s) (rows : Verifier.BytecodeRows) (memory : ℕ → BitVec 64) :
     ReadConfig :=

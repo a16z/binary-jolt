@@ -51,7 +51,7 @@ def placedRouter (placement : Epoch1.Placement view)
 /-- **The cycle stage whose join is a join host's configured batch**: the host's statement and
 link phase, its configured native batch (the routers, port links, the joined member when some
 provider joins, then the straddle links) and no further hosted member.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:213` (`RouterSession::cycle_batch`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
 def joinHostStage (host : JoinHost admitted oracles) : Binary.CycleStage oracles.bundle where
   admitted := admitted
   trace := oracles.trace
@@ -117,7 +117,7 @@ the join of `joinHostStage` are true at a statement, then the slot output that t
 there (`Join.slotOutput` of the host's slot field) is in the output language of the placement's
 routing: its five folds are the true folds of the committed cycle sources.
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:430` (`RouterSession::read_cycles`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` -/
 theorem joinHostStage_folds (host : JoinHost admitted oracles) (placement : Epoch1.Placement view)
     (native : Memory.Bytecode.NativeConfiguration admitted)
     (placed : PlacedRouters host placement native) (stmt : host.Statement)

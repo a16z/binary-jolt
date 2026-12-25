@@ -58,7 +58,7 @@ round. This says that each of these draws has round error at most the error of i
 
 This is not proved against the full ledger. The configured composition proves the same
 pricing, as an equality, against its own ledger of `reduce.cycles`. Rust's draws:
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:228` (`verify_stream`, the
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` (the
 batching and the rounds). -/
 def ReductionHostRowsPriced (view : TableView admitted B) (shape : BatchShape admitted)
     (full : FullShape) : Prop :=

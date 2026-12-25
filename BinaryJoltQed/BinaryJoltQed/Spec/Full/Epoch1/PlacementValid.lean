@@ -56,7 +56,7 @@ row exponent, each rectangle against the table and each pair.
 Read `validSet_map_fullRect rows inside disjoint`. `rows` bounds the row exponent by
 `maxLogRows`, as today's check does. `inside` and `disjoint` are today's two rectangle checks.
 
-`crates/binary-jolt-arith/src/family/segments.rs:116` (`Rect::valid_set`) -/
+`crates/binary-jolt-arith/src/family/segments.rs::Rect::valid_set` -/
 theorem validSet_map_fullRect {logRows : ℕ} {rects : List Spec.Rect}
     (rows : logRows ≤ Full.maxLogRows) (inside : ∀ rect ∈ rects, rect.Inside logRows)
     (disjoint : rects.Pairwise Spec.Rect.Disjoint) :
@@ -112,8 +112,8 @@ Read `searched_of_mem_chunkCandidates mem`. The layout has the chunk counts of t
 `choice.2.1` (program table) and `choice.2.2` (RAM). The conclusion lists the five conditions of
 the `searched` clause of the full placement check.
 
-`crates/binary-jolt-arith/src/layout.rs:106` (`chunk_count_candidates`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:707` (`RetainedChoices::choose`) -/
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose` -/
 theorem searched_of_mem_chunkCandidates {logKBytecode logKRam : ℕ}
     {choice : (ℕ × ℕ × ℕ × ℕ) × ℕ × ℕ} (mem : choice ∈ chunkCandidates logKBytecode logKRam) :
     ({ bytecodeChunks := choice.2.1
@@ -168,7 +168,7 @@ so it retains a best candidate. That candidate keeps the chunk counts of its add
 
 Read `searchedLayout_mem i`. The prefix of the search does not depend on the final PC.
 
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:707` (`RetainedChoices::choose`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose` -/
 theorem searchedLayout_mem {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     ∃ choice ∈ chunkCandidates core.logKBytecode core.logKRam.toNat,
       searchedLayout core =

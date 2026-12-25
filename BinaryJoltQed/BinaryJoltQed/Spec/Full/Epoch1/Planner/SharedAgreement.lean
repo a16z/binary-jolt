@@ -39,7 +39,7 @@ open BinaryJoltQed.ListFacts (mapM_eq_some_map mapM_map_congr foldl_max_eq one_l
 /-- **The M capacities of a header, by opcode.** The capacity of an opcode is the header's
 capacity of its catalogue class.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:458` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def headerMCapacities (entries : Full.Epoch1.RecordEntries) (opcode : MOpcode) : ℕ :=
   entries.capacityOf (.m opcode.index)
 
@@ -53,7 +53,7 @@ capacities, as when the planner prices a reservation.
 
 Read `sharedLayoutOf entries width logRecords`. `width` is `b` and `logRecords` is `m`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:471` (`plan_shared`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_shared` -/
 def sharedLayoutOf (entries : Full.Epoch1.RecordEntries) (width logRecords : ℕ) : MLayout :=
   let caps := headerMCapacities entries
   ⟨caps, liveBlocks caps, logRecords, logRecords + width, .shared width (canonicalTiles caps), []⟩

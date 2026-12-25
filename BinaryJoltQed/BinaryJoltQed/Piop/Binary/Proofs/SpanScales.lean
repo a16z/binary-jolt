@@ -171,8 +171,7 @@ $\sum_k \sigma_k = \sum_{i < B} \mathrm{eq}(\rho, i)$.
 How to read it: `point` has $\lceil \log_2 B \rceil$ coordinates, as Rust requires. With one
 span the capacity is $2^n$, its one scale is one, and the whole cube has mass one. Otherwise
 the walk of `spanScalesFrom` covers the spans in order.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`
-(`RecordPieces::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem sum_spanScales (capacity : ℕ) (point : Fin (Full.clog2 capacity) → F128) :
     (spanScales capacity point).sum =
       ∑ r ∈ Finset.range capacity, cubeWeight point r := by
@@ -194,8 +193,7 @@ private theorem length_spanScalesFrom (x : ℕ → F128) :
     simp only [spanScalesFrom, List.length_cons, length_spanScalesFrom x rest]
 
 /-- **One scale per span**: the verifier counts the spans as its span scales.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:115`
-(`RecordPieces::len`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::len` -/
 theorem length_spanScales (capacity : ℕ) {n : ℕ} (point : Fin n → F128) :
     (spanScales capacity point).length = (Full.capacitySpans capacity).length := by
   unfold spanScales
@@ -315,8 +313,7 @@ How to read it: `Full.capacityRanges capacity` lists the spans' starts and expon
 first. The right side's point is the first $\ell_k$ coordinates of `point`.
 
 Why the premise: `point` has $\lceil \log_2 B \rceil$ coordinates, the length Rust requires.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`,
-`RecordPieces::new` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 theorem cubeWeight_spanRank (capacity : ℕ) (point : Fin (Full.clog2 capacity) → F128)
     (k : Fin (Full.capacityRanges capacity).length) {t : ℕ}
     (ht : t < 2 ^ (Full.capacityRanges capacity)[k].2) :
@@ -345,7 +342,7 @@ exactly one span, so $\sum_{r < B} F(r) = \sum_k \sum_{t < 2^{\ell_k}} F(o_k + t
 
 How to read it: `Full.capacityRanges capacity` lists the spans' starts $o_k$ and exponents
 $\ell_k$, widest first.
-`crates/binary-jolt-arith/src/family/capacity.rs:98`, `ranges` -/
+`crates/binary-jolt-arith/src/family/capacity.rs::ranges` -/
 theorem sum_range_capacityRanges {M : Type} [AddCommMonoid M] (capacity : ℕ) (F : ℕ → M) :
     ∑ r ∈ Finset.range capacity, F r =
       ∑ k : Fin (Full.capacityRanges capacity).length,
@@ -367,8 +364,7 @@ side is Rust's read: each span's table read on the low coordinates, scaled by it
 The proof splits the ranks by span and applies `cubeWeight_spanRank` to each.
 
 Why the premise: `point` has $\lceil \log_2 B \rceil$ coordinates, the length Rust requires.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:125`,
-`RecordPieces::append` -/
+`pieces.rs::RecordPieces::append` -/
 theorem sum_cubeWeight_mul_eq_spanSum (capacity : ℕ) (point : Fin (Full.clog2 capacity) → F128)
     (f : ℕ → F128) :
     ∑ r ∈ Finset.range capacity, cubeWeight point r * f r =
@@ -391,8 +387,7 @@ variable {O : OracleBundle} {logT : ℕ} (pointer : CommittedPointer O logT)
 
 How to read it: `point` has $\lceil \log_2 B \rceil$ coordinates, as Rust requires. The proof
 combines `suffixMass_eq_one_add` with `sum_spanScales`.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:119`
-(`RecordPieces::suffix_mass`) -/
+`pieces.rs::RecordPieces::suffix_mass` -/
 theorem suffixMass_eq_verifierSuffixMass
     (point : Fin (Full.clog2 pointer.family.capacity) → F128) :
     pointer.suffixMass point = verifierSuffixMass pointer.family.capacity point := by
@@ -423,7 +418,7 @@ How to read it: with more than one span, the verifier's suffix mass is $S$
 (`suffixMass_eq_verifierSuffixMass`). With one span, Rust skips the correction, and $S$ is zero
 there (`suffixMass_eq_zero_of_one_span`). The capacity is positive, as `RecordPieces::new`
 requires: it rejects a capacity of zero.
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:91` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 theorem suffixCorrection_eq (hcapacity : 0 < pointer.family.capacity) (weight : ℕ → F128)
     (point : Fin (Full.clog2 pointer.family.capacity) → F128) :
     pointer.suffixCorrection weight point =

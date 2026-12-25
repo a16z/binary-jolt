@@ -44,7 +44,7 @@ variable {O : OracleBundle} {view : BinaryView O} {outerSpec joinSpec spec : Ora
 /-- **A host with another bytecode step.** Every step before `memory.bytecode` stays. The
 bytecode step is `bytecode`, with output type `Output` and protocol spec `bytecodeSpec`.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, the `prepare` call) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the `prepare` call) -/
 def hostWithBytecode {drawCount : ℕ}
     (host : BinaryHost view drawCount outerSpec joinSpec spec) (Output : Type)
     (bytecodeSpec : OracleProtocolSpec)
@@ -203,8 +203,8 @@ add-on's claims in Rust's order, then the port claims. The record member is clai
 `beforeShapes.length` of `product`. Its gather draw and record draw are those of the statement
 that the output reports.
 
-`crates/binary-jolt-verifier/src/verifier/memory.rs:47` (`BytecodeHosts::members`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:225` (the members in field order) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the members in field order) -/
 def portBatchScheduled (hr : A.record = some r)
     {err : Router.Slots.Errors (portBatchSpec A contracts ids (shape := shape))}
     (laws : PortBatchLaws A contracts ids native nativeTargets err) :

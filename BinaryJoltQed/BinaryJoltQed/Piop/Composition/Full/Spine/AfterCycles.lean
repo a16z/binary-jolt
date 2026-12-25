@@ -40,9 +40,9 @@ open BinaryJoltQed.Piop.Binary (BinaryKind RecordInput)
 * `count`: the product's count, which the host binds into the advice residual.
 
 Why one column read: of the product sources only `RdOut` needs a read, the increment.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:286` (`cycle_batch`, weights, reads,
-reflected), `crates/binary-jolt-verifier/src/verifier/lanes.rs:474` (`read_cycles`, the count),
-`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:42` (`SourceId::reads`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (weights, reads,
+reflected), `verifier/lanes.rs::RouterSession::read_cycles` (the count),
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::SourceId::reads` -/
 structure ProductCycleOutput (kind : BinaryKind) : Type where
   /-- The pushed weights $P_s$, in wire order. -/
   pushed : Fin kind.sources.length → F128
@@ -82,7 +82,7 @@ high increment $I$ of `memory.value`. It keeps the pushed weights and the count.
 
 Why the high increment is an argument: it comes from `memory.value`, not from the cycles. Only
 the Xgf128 reduction reads it.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:129` (`verify`, `reg.prepare`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`reg.prepare`) -/
 def ProductCycleOutput.recordInput {kind : BinaryKind} (o : ProductCycleOutput kind)
     (highIncrement : F128) : RecordInput kind.sources.length where
   pushed := o.pushed
@@ -91,8 +91,8 @@ def ProductCycleOutput.recordInput {kind : BinaryKind} (o : ProductCycleOutput k
 
 /-- **A hosted member's endpoint in `memory.bytecode`**: the member's point and the output
 claims that the proof sends there.
-`crates/binary-jolt-verifier/src/stages/hosted.rs:228` (`HostedEndpoint`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:220` (`verify`, `m.read_count()`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedEndpoint`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`m.read_count()`) -/
 structure MemberEndpoint : Type where
   /-- The member's point, least significant coordinate first. -/
   point : List F128
@@ -104,8 +104,9 @@ record cube and its reported reads.
 
 Why a list of reads: the count depends on the record pointer's digits, which the shape does not
 fix in Lean yet.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:214` (`verify`, `g.record.read_count()`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:253` (`verify`, `product.finish`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:201` (the batch reads
+`ProductReduction::width`, that is `read_count()`, values for each product) and `:223`
+(`product.finish`) -/
 structure ProductReduceEnd (logRecords : ℕ) : Type where
   /-- The record member's point. -/
   point : Fin logRecords → F128
@@ -117,7 +118,8 @@ point of each link check.
 
 How to read it: one partition reads one vector of link outputs. Every link check of the
 partition shares it. Rust finishes the Keccak chain from these at `reduce.cycles`.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:221` (`read_records`),
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::EarlyMembers::senders`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Partition::terminal`,
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:101` (`KeccakChain::finish`) -/
 structure KeccakReduceEnd : Type where
   /-- The link outputs of each partition. -/
@@ -126,7 +128,7 @@ structure KeccakReduceEnd : Type where
   linkPoints : List (List F128)
 
 /-- **Xbigint's endpoints for `reduce.cycles`**: one member endpoint per record reduction.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:244` (`verify`, `verifier_claims`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`verifier_claims`) -/
 structure BigintReduceEnd : Type where
   /-- The endpoint of each record reduction, in member order. -/
   records : List MemberEndpoint

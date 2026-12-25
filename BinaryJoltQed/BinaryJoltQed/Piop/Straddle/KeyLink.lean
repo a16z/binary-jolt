@@ -102,7 +102,7 @@ def countTable (T : RecordTable) : ℕ → F :=
 /-- **The trace side** of the key link:
 $\sum_{j < 2^t} W_P(j)\,(\alpha_K C(j) + \alpha_A a(j))$, where $W_P$ pushes
 $\mathrm{eq}(u, g)$ and `code`, `address` are the trace's code and lifted address at each cycle.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def keyCycleSum (logT : ℕ) (T : RecordTable) (code address : ℕ → F) (α : KeyCoefficients F)
     (u : Fin T.logRecords → F) : F :=
   ∑ j ∈ Finset.range (2 ^ logT), pushWeight T (cubeWeight u) j * α.combine (code j) (address j)
@@ -187,7 +187,7 @@ def keyTerms (α : KeyCoefficients F128) : List (F128 × LinkSource) :=
 
 /-- The source of a key link term among the shared cells: the code and the address. The key
 link reads no native word.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::members` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def keySource (cells : RouterCells) : LinkSource → F128
   | .code => cells.code
   | .address => cells.address

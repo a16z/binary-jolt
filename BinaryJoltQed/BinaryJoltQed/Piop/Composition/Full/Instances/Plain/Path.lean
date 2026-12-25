@@ -338,7 +338,7 @@ theorem plainParts_spanPricedBy (plain : PlainShape s) (hs : toEpoch1 s = some f
 the challenge errors at the joint span map sum to at most the full ledger total, which is the
 epoch-1 total `Epoch1.binaryJoltError s.core` when the core has an admitted instance
 (`FullProtocolParts.total_of_plain`). It needs no admission of the shape.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem plainParts_pathErrorLeAt (plain : PlainShape s) (hs : toEpoch1 s = some f) :
     (plainParts toEpoch1 cursor).PathErrorLeAt s :=
   FullProtocolParts.pathErrorLeAt_of_pricedBy (plainParts_spanPricedBy toEpoch1 cursor plain hs)
@@ -351,7 +351,7 @@ applies (`plainParts_pathErrorLeAt`); where it is `none` the wire has no challen
 
 At flags that support a shape that is not plain the statement would need the add-ons' stages and
 the ledger parts that Rust computes; the plain parts leave them empty there.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem plainParts_fullPathErrorLe (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) :
     FullPathErrorLe (plainParts toEpoch1 cursor) mirrors SupportFlags.plain :=
   fun s supported checked _ =>

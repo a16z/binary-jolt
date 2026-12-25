@@ -40,8 +40,7 @@ the field element 0 or 1. A rank or bit outside the family's rectangles reads ze
 How to read it: `Full.Epoch1.BinaryFamily.cell` with group `0`, the word group, locates the cell
 of a word column at a family rank. A rank at or past the capacity has no cell. So the word is
 zero there, as the public suffix of the record cube needs.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:448`
-(`BinaryRecordShape::word_layouts`) -/
+`binary/descriptor.rs::BinaryRecordShape::word_layouts` -/
 def placedWord (data : O.Data) : ℕ → ℕ → F128 := fun record bit =>
   match pointer.family.cell pointer.aux pointer.rects 0 bit record with
   | none => 0
@@ -53,8 +52,8 @@ by $\mathrm{eq}(\rho, i)\,\mathrm{eq}(r_{\mathrm{bit}}, b)$, sum to the reported
 How to read it: `bitPoint` is $r_{\mathrm{bit}}$, `point` is $\rho$ and `output` is the
 reported word read. Rust's read of group 0 has the equality table of $r_{\mathrm{bit}}$ as its
 weights and constant zero. Rust adds the suffix correction only to reads of the auxiliary group.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:160` (`reads`),
-`crates/binary-jolt-verifier/src/stages/link/binary.rs:91` (`BinaryRecordShape::read_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads`,
+`crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::read_claims` -/
 def WordClaimHolds {n : ℕ} (data : O.Data) (bitPoint : Fin wordBits → F128)
     (point : Fin n → F128) (output : F128) : Prop :=
   ∑ record ∈ Finset.range pointer.family.capacity, Integer.cubeWeight point record *
@@ -78,7 +77,7 @@ term for an Xgf128 family, as Rust's `reads` does.
 Scope: the offsets come from `pointer.layout`, and the number of values from `R.pointer`. The
 order is the wire order only when the two layouts agree. They agree for the reduction built
 from the placement: see `ofPlacement_readsHold_iff_storedClaimsHold`.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:133` (`reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads` -/
 def StoredClaimsHold (pointer : CommittedPointer O R.logT) (data : O.Data)
     (bitPoint : Fin wordBits → F128) (cyclePoint writePoint : Fin R.logT → F128)
     (draws : Fin R.drawCount → F128) (point : Fin R.logRecords → F128)

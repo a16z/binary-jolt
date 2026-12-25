@@ -45,7 +45,7 @@ open BF128Ghash
 
 /-- The one-hot class mask of an operation. Bit `funct3` is set: 1 for `fmul128`, 2 for
 `fmacc128` and 4 for `fhorner128`. Rust stores this byte in every live record.
-`crates/binary-jolt-arith/src/family/binary.rs:138` (`GfRecord::from_increment`) -/
+`crates/binary-jolt-arith/src/family/binary.rs::GfRecord::from_increment` -/
 def gfClassMask (op : Op) : BitVec 8 :=
   1 <<< op.funct3.toNat
 
@@ -58,7 +58,7 @@ the cycle. The trace supplies everything else: the operands and the low result w
 The Lean record stores the class as the operation `op`. Rust stores it as the one-hot byte
 `gfClassMask op`. Rust also pads the family table with all-zero records. They name no class,
 so a list of `GfRecord` holds only the live records.
-`crates/binary-jolt-arith/src/family/binary.rs:74` (`GfRecord`) -/
+`crates/binary-jolt-arith/src/family/binary.rs::GfRecord` -/
 structure GfRecord where
   /-- The cycle of the Xgf128 instruction. -/
   cycle : ℕ
@@ -72,7 +72,7 @@ structure GfRecord where
 
 /-- The trace sources that an Xgf128 record reads at its cycle. The `Hi` sources read the
 register at the even address with bit zero set, which is the high register of a pair.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:84` (`SourceId`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId` -/
 inductive GfSource
   /-- The low word of `rs1` before the cycle. -/
   | rs1Value
@@ -97,15 +97,14 @@ inductive GfSource
 /-- The nine sources in wire order, whichever classes are live. The verifier gathers five
 claims: the factors `A` and `B`, the sum `P`, the `ADVICE` selector and the immediate. It draws
 one coefficient per claim. The gather then lists one weight per source, in this order.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:15` (`SOURCES`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::SOURCES` -/
 def gfSourceOrder : List GfSource :=
   [.rs1Value, .rs2Value, .rdPreValue, .rdOut, .advice, .imm, .rs1Hi, .rs2Hi, .rdPreHi]
 
 /-- The values of the nine sources at one cycle. The honest values come from one step
 (`GfStep.sources`); the relation constrains any values.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:304`
-(`SourceId::native_claim_with_high`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 structure GfSources where
   /-- The low word of `rs1` before the cycle. -/
   rs1 : Word
@@ -144,14 +143,14 @@ def GfSources.read (s : GfSources) : GfSource → Word
 /-- A word times `X^shift` in `F_{2^128}`. Bit `i` of the word is the coefficient of `X^i`
 before the shift. The roles use shifts 0 and 64, so no reduction modulo the field polynomial
 occurs.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:135` (`register_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register_with` -/
 def shiftedWord (w : Word) (shift : ℕ) : ConcreteBF128Ghash :=
   ofBitVec (1 <<< shift : BitVec 128) * ofBitVec (w.setWidth 128)
 
 /-- The three roles of a class. Each role is a sum of terms, and each term is a source word
 times `X^shift`. `left` and `right` are the factors `A` and `B`. `virtualPart` is the part of
 the sum `P` that the trace supplies. The record supplies the rest of `P`, its high increment.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:44` (`Roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::Roles` -/
 structure GfRoles where
   /-- The terms of the factor `A`. -/
   left : List (GfSource × ℕ)
@@ -169,7 +168,7 @@ cycle, and `out` for the low word of `rd` after it.
 
 With `P` completed by `X^64 * h`, the relation `A * B + P = 0` says the new pair is `a * b`,
 `d + a * b` or `d * a + b`.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:46` (`roles`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::roles` -/
 def gfRoles : Op → GfRoles
   | .mul =>
     { left := [(.rs1Value, 0), (.rs1Hi, 64)]
@@ -191,8 +190,8 @@ def GfSources.roleValue (s : GfSources) (terms : List (GfSource × ℕ)) : Concr
 /-- The part of `P` that the record supplies: `X^64` times the high increment. The record
 commits the high increment in its word columns 0 to 63. The packed claim weights column `j` by
 `X^(64 + j)`, so the weights run from `X^64` to `X^127`.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:448` (`word_layouts`),
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:24` (`packed_read`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::word_layouts`,
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_read` -/
 def GfRecord.highValue (r : GfRecord) : ConcreteBF128Ghash :=
   shiftedWord r.highIncrement 64
 
@@ -201,7 +200,7 @@ def GfRecord.highValue (r : GfRecord) : ConcreteBF128Ghash :=
 /-- **The product equation of one record:** `A * B + P + X^64 * h = 0` with the roles of its
 class. Here `s` holds the sources at the record's cycle and `h` is the record's high increment.
 The product zero-check proves this equation at every record, up to its soundness error.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def GfProductHolds (s : GfSources) (r : GfRecord) : Prop :=
   s.roleValue (gfRoles r.op).left * s.roleValue (gfRoles r.op).right +
       s.roleValue (gfRoles r.op).virtualPart + r.highValue = 0
@@ -214,8 +213,8 @@ def GfProductHolds (s : GfSources) (r : GfRecord) : Prop :=
 
 The first two are the membership claims of the gather. They tie the public class of the record
 to the instruction at its cycle.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:82` (`register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:45` (`binary_membership`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::binary_membership` -/
 structure GfRecordHolds (s : GfSources) (r : GfRecord) : Prop where
   /-- The cycle's bytecode row is an `ADVICE` row. -/
   advice : s.advice = true
@@ -231,8 +230,8 @@ How to read it: `sourcesAt j` gives the trace sources at cycle `j` of a trace of
 The premise `r.cycle < T` is the pointer check of the record reduction: the cycle pointer of a
 record selects a row of the trace. This relation does not say that each Xgf128 row has a
 record. The advice coverage equation counts that.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`prepare`),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::prepare`,
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 def GfRecordsHold {T : ℕ} (sourcesAt : Fin T → GfSources) (records : List GfRecord) : Prop :=
   ∀ r ∈ records, ∃ inTrace : r.cycle < T, GfRecordHolds (sourcesAt ⟨r.cycle, inTrace⟩) r
 
@@ -241,7 +240,8 @@ def GfRecordsHold {T : ℕ} (sourcesAt : Fin T → GfSources) (records : List Gf
 /-- The field element in the destination pair after the cycle. Its low word is the trace
 source `rdOut`. Its high word is the old high word XOR the record's high increment. The register
 value check adds that increment to the high register of the pair.
-`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:195` (`inc_hi`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::ValEvaluationValues::expand`
+(`inc_hi`) -/
 def GfSources.writtenPair (s : GfSources) (r : GfRecord) : ConcreteBF128Ghash :=
   ofBitVec (pair s.rdOut (s.rdPreHi ^^^ r.highIncrement))
 
@@ -263,7 +263,7 @@ structure GfSources.ReadsRegisters (s : GfSources) (i : Instr) (regs : Reg → W
 
 /-- The membership sources hold the fields of the bytecode row `row` of the cycle. `advice` is
 the row's `ADVICE` selector, and `imm` its immediate. The gather reads both at the cycle.
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:304` (`SourceId::native_claim_with_high`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 structure GfSources.ReadsRow (s : GfSources) (row : Bytecode.BytecodeRow) : Prop where
   /-- The selector is set exactly on an `ADVICE` row. -/
   advice : s.advice = decide (row.variant = some .ADVICE)
@@ -284,8 +284,8 @@ structure GfStep where
 
 /-- **The honest record of a step.** The high increment is the XOR of the high register of
 `rd` before and after the step.
-`crates/binary-jolt-arith/src/family/binary.rs:134` (`GfRecord::from_pair`),
-`crates/binary-jolt-isa/src/ports.rs:140` (`GfPairWords::high_increment`) -/
+`crates/binary-jolt-arith/src/family/binary.rs::GfRecord::from_pair`,
+`crates/binary-jolt-isa/src/ports.rs::GfPairWords::high_increment` -/
 def GfStep.record (st : GfStep) : GfRecord where
   cycle := st.cycle
   op := st.instr.op
@@ -294,7 +294,7 @@ def GfStep.record (st : GfStep) : GfRecord where
 /-- **The honest trace sources of a step.** The register sources read the registers before
 the step, and `rdOut` the low register of `rd` after it. The lowering gives the step an
 `ADVICE` row whose immediate is the class code.
-`crates/binary-jolt-arith/src/bytecode/mode.rs:46` (`Mode::code`) -/
+`crates/binary-jolt-arith/src/bytecode/mode.rs::Mode::code` -/
 def GfStep.sources (st : GfStep) : GfSources where
   rs1 := st.regs st.instr.rs1.low
   rs2 := st.regs st.instr.rs2.low
@@ -314,8 +314,8 @@ def honestGfRecords (steps : List GfStep) : List GfRecord :=
 `x` and `y`, it XORs the high word of `x * y` with a correction. The correction is the old high
 word of `rd` for multiply, nothing for multiply-accumulate, and the old high words of `rd` and
 `rs2` for Horner. `GfStep.productRecord_eq` proves that it agrees with `GfStep.record`.
-`crates/binary-jolt-arith/src/family/binary.rs:107` (`GfRecord::from_registers`),
-`crates/binary-jolt-arith/src/family/binary.rs:156` (`GfRecord::from_product`) -/
+`crates/binary-jolt-arith/src/family/binary.rs::GfRecord::from_registers`,
+`crates/binary-jolt-arith/src/family/binary.rs::GfRecord::from_product` -/
 def GfStep.productRecord (st : GfStep) : GfRecord :=
   let a := readPair st.regs st.instr.rs1
   let b := readPair st.regs st.instr.rs2

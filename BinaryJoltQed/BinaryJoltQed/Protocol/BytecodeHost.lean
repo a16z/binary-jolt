@@ -5,7 +5,7 @@ import BinaryJoltQed.Protocol.Catalogue.Batches
 
 The memory driver appends record and port reductions to the native address member in
 `memory.bytecode` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
-`crates/binary-jolt-verifier/src/verifier/memory.rs::BytecodeHosts::members`).
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape`).
 The same order determines the input claims, batching coefficients and output blocks.
 This module models placement given the member degrees. The family relations themselves
 remain abstract. The public RV64I verifier uses the empty list of additional members.

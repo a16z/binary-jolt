@@ -43,7 +43,7 @@ open Interactive Verifier.Transcript
 /-- **The scalar reads of one digit**: its public addend digit, and which carry and address reads
 it has.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:15` (`DigitReads`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::DigitReads` -/
 structure ScalarDigit where
   /-- The digit's public addend digit. -/
   addend : ℕ
@@ -64,7 +64,7 @@ nonzero. It propagates when a lower addend digit is nonzero, since only then can
 it. With `address`, every digit reads its byte-address word, and a propagating digit also reads
 the word with a carry.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:69` (`ScalarPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::new` -/
 def scalarDigits (widths : List ℕ) (addend : ℕ) (address : Bool) : List ScalarDigit :=
   (List.range widths.length).map fun u =>
     let carry := (List.range u).any fun w => digitOf widths addend w != 0
@@ -73,7 +73,7 @@ def scalarDigits (widths : List ℕ) (addend : ℕ) (address : Bool) : List Scal
 /-- **The distinct word counts of port `π`**, in increasing order: one bound scalar each. A
 flavour that does not use the port has no words there.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:223` (`port_words`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::port_words` -/
 def portWords {flavours ports : ℕ} (words : Fin flavours → Fin ports → ℕ) (π : Fin ports) :
     List ℕ :=
   ((((List.finRange flavours).map (words · π)).filter fun n => decide (0 < n)).mergeSort
@@ -86,9 +86,8 @@ How to read it. A digit varies with the lane when it starts below the lane bits.
 incoming carry only when a lower digit varies. It sends an outgoing carry unless it is the top
 digit, or it neither varies nor takes a carry.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95` (`PointerFactorPlan::new`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:330`
-(`PointerFactorPlan::entries`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::entries` -/
 def headEntries (widths : List ℕ) (laneBits u : ℕ) : List (Bool × Bool) :=
   let varies := decide (digitStart widths u < laneBits)
   let canCarry := (List.range u).any fun w => decide (digitStart widths w < laneBits)
@@ -99,8 +98,7 @@ def headEntries (widths : List ℕ) (laneBits u : ℕ) : List (Bool × Bool) :=
 /-- **The head entry that is digit `u`'s direct read**: the entry with no carry in or out, when
 the digit does not vary with the lane.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:103` (in
-`PointerFactorPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactorPlan::new` -/
 def directHeadOf (widths : List ℕ) (laneBits u : ℕ) : Option (Bool × Bool) :=
   if laneBits ≤ digitStart widths u then some (false, false) else none
 
@@ -110,8 +108,8 @@ Why the output view. Rust's lowering stores an increment exactly for a port with
 and the family writes when an active port carries an increment. A straddle family's ports are
 not modeled here.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:269` (`writes`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs:89` (in `PortLowering::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::writes`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::new` -/
 def lowersWrites {flavours ports : ℕ} (words : Fin flavours → Fin ports → ℕ)
     (routes : Fin flavours → Fin ports → Bool) : Bool :=
   decide (∃ f π, 0 < words f π ∧ routes f π = true)
@@ -119,7 +117,7 @@ def lowersWrites {flavours ports : ℕ} (words : Fin flavours → Fin ports → 
 /-- **A family's selector**: committed flags for every flavour, or a public tile for every
 flavour. Rust makes this one choice for the whole family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:46` (`Selector`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::Selector` -/
 inductive FamilySelector (recordBits flavours : ℕ) where
   /-- Every flavour's selector is its committed flag. -/
   | flags
@@ -140,7 +138,7 @@ def FamilySelector.isTiles {recordBits flavours : ℕ} : FamilySelector recordBi
 /-- **The carry reads of one scalar digit**, as (generate, addend) pairs: the generate read
 first, then the propagate read.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:338` (in `grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped` -/
 def ScalarDigit.carryReads (digit : ScalarDigit) : List (Bool × ℕ) :=
   (if digit.generate then [(true, digit.addend)] else []) ++
     (if digit.propagate then [(false, digit.addend)] else [])
@@ -148,7 +146,7 @@ def ScalarDigit.carryReads (digit : ScalarDigit) : List (Bool × ℕ) :=
 /-- **The byte-address reads of one scalar digit**: `false` for the word, `true` for the word
 with a carry.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:368` (in `grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped` -/
 def ScalarDigit.addressReads (digit : ScalarDigit) : List Bool :=
   (if digit.word then [false] else []) ++ (if digit.wordDelta then [true] else [])
 
@@ -159,7 +157,7 @@ straddle family. `segments π` is the committed geometry of base `π`, from whic
 padding blocks follow. `linked` is the batch's class-link flag, which Rust stores in the read
 plan.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:78` (`ReadPlan::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new` -/
 structure FamilyReadPlan (ports : ℕ) where
   /-- The RAM's lowest byte address. -/
   lowest : ℕ
@@ -177,23 +175,23 @@ variable {flavours ports : ℕ} (reads : FamilyReadPlan ports) (layouts : Ported
 
 /-- **Whether port `π` has a padding block**, by the family's overlap test on an affine base.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:606` (`base_padding_blocks`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::base_padding_blocks` -/
 def padded (π : Fin ports) : Bool :=
   (reads.segments π).padded true
 
 /-- **The byte-address scalar of port `π`**: the scalar of the RAM's word origin, with address
 reads, when the port has words; no digits otherwise.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:136` (in `ReadPlan::new`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:59` (`ScalarPlan::byte_address`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::ReadPlan::new`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::byte_address` -/
 def addressDigits (π : Fin ports) : List ScalarDigit :=
   if portWords words π = [] then [] else scalarDigits (layouts.baseWidths π) (reads.lowest / 8) true
 
 /-- **The scalars of port `π`**: one bound per word count $n$, of addend $n - 1$, then the
 byte address.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:69` (`PortShape::scalars`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:47` (`ScalarPlan::bounds`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs::PortShape::scalars`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::bounds` -/
 def scalars (π : Fin ports) : List (List ScalarDigit) :=
   (portWords words π).map (fun n => scalarDigits (layouts.baseWidths π) (n - 1) false) ++
     [reads.addressDigits layouts words π]
@@ -203,8 +201,8 @@ def scalars (π : Fin ports) : List (List ScalarDigit) :=
 How to read it. The carries are those of every scalar at this digit, first use first, with no
 repeat. A straddle family reads no byte address. A digit needs a mirror unless its width is one.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:318` (in `grouped`),
-`crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped`,
+`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` -/
 def chunk (π : Fin ports) (u : ℕ) : ChunkShape where
   heads := headEntries (layouts.baseWidths π) (layouts.portLaneBits π) u
   carries := ((reads.scalars layouts words π).flatMap fun digits =>
@@ -217,7 +215,7 @@ def chunk (π : Fin ports) (u : ℕ) : ChunkShape where
 /-- **The endpoint shape the read plan gives**: one chunk per digit of each base. The family
 writes as its lowering says (`lowersWrites`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped` -/
 def shape : EndpointShape ports where
   chunks π := (List.range (layouts.baseWidths π).length).map (reads.chunk layouts words π)
   writes := lowersWrites words routes
@@ -231,9 +229,7 @@ constant lift of `address_word(chunk, addend, 0, true)` when `constantRead` says
 is constant. Otherwise the endpoint reads it. `constantRead` is the plan's symbolic support test,
 the same one `grouped` uses to skip a read.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:244` (`address_monomials`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:296` (in
-`address_monomials`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::address_monomials` -/
 def addressPlan (constantRead : EndpointKey → Bool) (π : Fin ports) : AddressPlan where
   digits := (reads.addressDigits layouts words π).zipIdx.map fun entry =>
     ⟨entry.1.addend, entry.1.word,
@@ -255,9 +251,8 @@ it. The batch's link flag is the read plan's. Each flavour's selector comes from
 
 How to read it. `constantRead` and `aliasClass` stay inputs here.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:271` (`PortFamily::grouped`),
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:66` (in
-`ScalarPlan::byte_address`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped`,
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::byte_address` -/
 def PortedPlan.ofReadPlan {recordBits flavours ports : ℕ} (reads : FamilyReadPlan ports)
     (layouts : PortedLayouts ports) (words : Fin flavours → Fin ports → ℕ)
     (routes : Fin flavours → Fin ports → Bool) (constantRead : EndpointKey → Bool)
@@ -274,7 +269,7 @@ def PortedPlan.ofReadPlan {recordBits flavours ports : ℕ} (reads : FamilyReadP
 link point, coefficients, bit point, tile, columns, readers and target. Its terms are `terms`,
 over the family's ports. Each port's address plan is the read plan's.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:189` (`plan_link_addr`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_addr` -/
 def LinkAddressReads.withReadPlan {O : OracleBundle} {S : Type} {recordBits flavours ports : ℕ}
     (router : LinkAddressReads O S recordBits) (terms : List (Fin ports × LinkSelector))
     (reads : FamilyReadPlan ports) (layouts : PortedLayouts ports)

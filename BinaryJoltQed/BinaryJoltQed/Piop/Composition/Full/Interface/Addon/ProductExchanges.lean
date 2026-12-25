@@ -137,8 +137,8 @@ theorem length_ledgerNodes_liftDraw (site : Ledger.Epoch1.Site) {guard : Ledger.
 /-- **The parts of one product's gather phase.** The head is the record point of `recordBits`
 coordinates. Without the close, one part: the point and five gather coefficients. The closing
 product adds the slot lane pair to that part, then a second part of the two slot multipliers.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:138` (`PhaseGroups::gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 def productGatherParts (recordBits : ℕ) (closing : Bool) : List (List ChallengeGroup) :=
   Ledger.Epoch1.gatherParts (group (.point recordBits) 0) 5 closing
 
@@ -164,9 +164,9 @@ groups the scalars of each part into one vector of uniform draws. The transcript
 still show that those scalar calls give the same values as one vector draw. The closing
 product's second vector and the end of its first are the host's slot lane pair and slot
 multipliers. Rust accounts them in this phase, and the slot stage draws them right after.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`),
-`crates/binary-jolt-verifier/src/grinding/vector.rs:208` (`PhaseDraws::point_scalars`),
-`crates/binary-jolt-verifier/src/grinding/vector.rs:251` (`PhaseDraws::gather_lambdas`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::point_scalars`,
+`crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseDraws::gather_lambdas` -/
 def productRegistrationLengths
     (products : List (Ledger.Epoch1.Product × Ledger.Epoch1.ProductShape))
     (final : Option Ledger.Epoch1.Product) : List ℕ :=
@@ -175,7 +175,7 @@ def productRegistrationLengths
 
 /-- **The product registration is exactly priced by its rows.** Each product's gather phase has
 one node per part. Each part draws some coordinate, so each vector takes one priced draw.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:53` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem productRegistration_exactlyPricedBy
     (products : List (Ledger.Epoch1.Product × Ledger.Epoch1.ProductShape))
     (final : Option Ledger.Epoch1.Product) :
@@ -202,7 +202,7 @@ theorem productRegistration_exactlyPricedBy
 /-! ### The preparation at the bytecode stage -/
 
 /-- **The ledger rows of the product preparation.** Per product, its record phase.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:122` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 def productPreparationRows (products : List (Ledger.Epoch1.Product × Ledger.Epoch1.ProductShape)) :
     List Ledger.Full.Event :=
   lift (products.flatMap fun (product, dims) =>
@@ -210,7 +210,7 @@ def productPreparationRows (products : List (Ledger.Epoch1.Product × Ledger.Epo
 
 /-- **The draws of the product preparation.** Per product, one vector: its source and count
 coefficients, its record point, then its mirror coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def productPreparationLengths
     (products : List (Ledger.Epoch1.Product × Ledger.Epoch1.ProductShape)) : List ℕ :=
   products.map fun (product, dims) => coordinates (dims.storedRecordGroups product)
@@ -224,7 +224,7 @@ theorem coordinates_storedRecordGroups_ne_zero (product : Ledger.Epoch1.Product)
 
 /-- **The product preparation is exactly priced by its rows.** Each product's record phase is
 one node, and its vector has some coordinate.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 theorem productPreparation_exactlyPricedBy
     (products : List (Ledger.Epoch1.Product × Ledger.Epoch1.ProductShape)) :
     ExactlyPricedBy (productPreparationRows products)

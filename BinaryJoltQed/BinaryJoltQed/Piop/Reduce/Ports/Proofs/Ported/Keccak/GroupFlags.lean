@@ -47,7 +47,7 @@ open BinaryJoltQed.Full.Epoch1 (RecordEntries)
 /-- **The flag column $Fl_f$** on row `k` of a table: one when the row sets the flag of flavour
 `f`, and zero otherwise. A row past the table holds the dead record, which sets no flag.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:17` (`FLAG_BITS`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::FLAG_BITS` -/
 def keccakFlagBit (records : List KeccakPortRecord) (f : Fin 2) (k : ℕ) : F128 :=
   if (keccakRow records k).flags[f] then 1 else 0
 
@@ -62,8 +62,8 @@ def keccakFlagProduct (records : List KeccakPortRecord) (k : ℕ) : F128 :=
 How to read it. `prefixSum r w (2 ^ m)` is $\sum_x \mathrm{eq}(r, x) \, w(x)$, with the bits of
 `x` least significant first. `rho` is the link's prefix coefficient and `r` the record point.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:206` (in `members`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:63` (`input_terms`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::members`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::input_terms` -/
 def keccakGroupFlagsSum (records : List KeccakPortRecord) (m : ℕ) (rho : F128)
     (r : Fin m → F128) : F128 :=
   rho * prefixSum r (keccakFlagProduct records) (2 ^ m)

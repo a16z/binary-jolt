@@ -90,7 +90,7 @@ theorem padded_of_packedStart {start : ℕ} (h : packedStart layout g = some sta
 /-- **A packed base: the endpoint reads every block, and some block pads.** No premise: the
 packing is itself the first case of the cover check.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:677` (in `padding_blocks`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::padding_blocks` -/
 theorem endpointPadded_packed (h : kind layout g = .packed) :
     endpointPadded layout g = padded layout.affine g := by
   have hp : ∃ start, packedStart layout g = some start := by
@@ -155,7 +155,7 @@ theorem any_zip_fst {α β : Type} (F : α → Bool) :
 Why `hc` is there: the scan pairs committed ranges with layout digits. The cover check makes
 the two lists the same length, so the pairing drops no range.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:826` (in `BlockRuns::new`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::BlockRuns::new` -/
 theorem endpointPadded_selected (hc : covers layout g = true) (h : kind layout g = .selected) :
     endpointPadded layout g = padded layout.affine g := by
   have hp : packedStart layout g = none := by
@@ -181,7 +181,7 @@ base kind, when the blocks cover the columns.
 Why `hc` is there: the family rejects a base whose blocks fail the cover check, and the selected
 case needs it.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:559` (in `PortFamily::check`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily::check` -/
 theorem endpointPadded_eq_padded (hc : covers layout g = true) :
     endpointPadded layout g = padded layout.affine g := by
   cases hk : kind layout g
@@ -196,8 +196,8 @@ in the read plan exactly when the endpoint reads $G_\pi$.
 
 Why `hc` is there: the family checks that the blocks of each base cover its columns.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:559` (in `PortFamily::check`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:444` (in `grouped`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::PortFamily::check`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::grouped` -/
 theorem FamilyReadPlan.padded_eq_endpointPadded {ports : ℕ} (reads : FamilyReadPlan ports)
     (layouts : PortedLayouts ports) (π : Fin ports)
     (hc : (reads.segments π).covers (layouts.baseLayout π) = true) :

@@ -65,8 +65,7 @@ open Piop.Integer (BitzVersion LaneCursor PrimeSchedule ProthPrimesPrime Publish
 /-- **The work figures of a BitZ schedule that the prime phase's meter reads**, in weight units.
 `work` is the total verifier work of the selected schedule. `samplerWork` is the expected
 charge of the prime sampler, zero for a fixed prime.
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:310` (`Schedule`, `sampler_work`,
-`work`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Schedule` (`sampler_work`, `work`) -/
 structure PlanWork where
   /-- The total BitZ verifier work, rounded up. -/
   work : ℕ
@@ -77,14 +76,14 @@ structure PlanWork where
 namespace PlanWork
 
 /-- **The fixed work reservation**: the work of every check except the sampler.
-`crates/binary-jolt-verifier/src/bitz/prime/meter.rs:31` (`Meter::new`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
 def reservation (figures : PlanWork) : ℕ :=
   figures.work - figures.samplerWork
 
 /-- **The meter accepts the figures.** Rust rejects with `WorkReservation` when the sampler
 charge exceeds the total work or the reservation exceeds the version's budget. It checks this
 for a fixed prime too, before it reads the source.
-`crates/binary-jolt-verifier/src/bitz/prime/meter.rs:31-35` (`Meter::new`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
 def Admitted (figures : PlanWork) (version : BitzVersion) : Prop :=
   figures.samplerWork ≤ figures.work ∧ figures.reservation ≤ version.workBudget
 
@@ -97,8 +96,8 @@ meter starts with the budget less the reservation, in scaled units. A positive g
 charges an absorbed nonce and a squeezed check. Each raw draw charges the permutations of its
 squeeze from the cursor after the earlier draws. Trial division and modular products have fixed
 charges.
-`crates/binary-jolt-verifier/src/bitz/prime/meter.rs:26` (`Meter::new`, `grind`, `raw_draw`),
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:193` (`replay`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` (`grind`, `raw_draw`),
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::replay` -/
 def samplerWorkAt (figures : PlanWork) (version : BitzVersion) (grind : ℕ)
     (cursor : LaneCursor) : SamplerWork :=
   let initial := (version.workBudget - figures.reservation) * meterScale
@@ -136,7 +135,7 @@ def column : PrimeSource → Fin 5
   | .sampled _ eighths .. => ⟨min (eighths - 2) 4, by omega⟩
 
 /-- The projection grind bits of the source, zero for a fixed prime.
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:233` (`projection_bits`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::projection_bits` -/
 def projectionGrind : PrimeSource → ℕ
   | .fixed .. => 0
   | .sampled _ _ _ _ grind => grind
@@ -149,8 +148,8 @@ gives the published fixed prime of its row. A sampled one gives the published in
 row and column, with the meter that the figures, the recorded projection grind and the cursor
 fix. It needs the primality of the fixed primes and the external prime-count bound, as
 `PrimeSchedule.source` does.
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:173` (`verify_branch`),
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:254` (`bind_prime`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_branch`,
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::bind_prime` -/
 def JointPlan.primeSourceWith (plan : JointPlan) (version : BitzVersion)
     (hProth : ProthPrimesPrime) (hCount : PublishedPrimeCountBound) (figures : PlanWork)
     (cursor : LaneCursor) : Piop.Integer.PrimeSource :=
@@ -168,8 +167,8 @@ def JointPlan.primeSourceWith (plan : JointPlan) (version : BitzVersion)
 /-- **The expected sampler charge of the plan's source**, the `sampler_work` that the planner
 records: zero for a fixed prime. Every admitted source lies in the published table
 (`Spec.Full.Epoch1.samplerChargeAt_isSome`), so the default zero is read only for a fixed prime.
-`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs:66` (`expected_charge`),
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:425` (`finish_schedule`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/sampler.rs::expected_charge`,
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::finish_schedule` -/
 def JointPlan.plannedSamplerWork (plan : JointPlan) : ℕ :=
   (Spec.Full.Epoch1.expectedCharge plan.prime).getD 0
 
@@ -216,7 +215,7 @@ figures and whose entry cursor is `cursor`. Then `PrimeSchedule.source` is the s
 `PlanWork.samplerWorkAt`.
 
 The planner computes the recorded grind from the defect bound
-(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:213`, `PrimeSource::choose`). Admission
+(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose`). Admission
 does not check a recorded grind but recomputes the plan from the header, so the statement takes
 the grind as a hypothesis, and `Spec.Full.Epoch1.plannerPlan_primeSourceWith` discharges it for
 every plan of the planner. -/

@@ -38,10 +38,9 @@ capped at the committed one. Rust passes the native sheets as the trace sheets. 
 the table well formed for every shape. Rust rejects a table whose trace sheets exceed its
 committed sheets. So whenever Rust accepts, the cap does nothing (`fullTable_logTraceSheets`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:209` to 216 (`draw_family`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:128`
-(`FamilyMember::draw_admitted`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:818` (`TensorRead::lifted`) -/
+`stages/reduce/cycles/verify.rs::draw_family` to 216 (`draw_family`),
+`stages/reduce/cycles/family/hosted.rs::FamilyMember::draw_admitted`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::TensorRead::lifted` -/
 def fullTable (s : Shape) : Reduce.Cycles.SizedTable s.core.logT (committedBundle s) where
   logTraceSheets :=
     min (s.core.placement.nativeLogSheets s.logKBytecode s.logKRam.toNat)
@@ -55,8 +54,7 @@ def fullTable (s : Shape) : Reduce.Cycles.SizedTable s.core.logT (committedBundl
 /-- **When the native sheets fit, the trace sheets are the native sheets.** Suppose the native
 sheets fit in the committed sheets, which Rust checks. Then the cap of `fullTable` does nothing.
 The trace sheet exponent is the native layout's, which Rust passes to the family member.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:128`
-(`FamilyMember::draw_admitted`) -/
+`stages/reduce/cycles/family/hosted.rs::FamilyMember::draw_admitted` -/
 theorem fullTable_logTraceSheets (s : Shape)
     (fits : s.core.placement.nativeLogSheets s.logKBytecode s.logKRam.toNat ≤
       s.placement.logSheets) :
@@ -66,8 +64,7 @@ theorem fullTable_logTraceSheets (s : Shape)
 
 /-- **The table grows exactly when the native sheets are fewer than the committed sheets.** This
 is the growth test of the shape's derived facts, with no admission premise.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:217`
-(`FamilyMember::grows`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::grows` -/
 theorem fullTable_grows (s : Shape) :
     (fullTable s).grows =
       decide (s.core.placement.nativeLogSheets s.logKBytecode s.logKRam.toNat <

@@ -42,7 +42,7 @@ open BinaryJoltQed.Protocol.Tables (PublicRows)
 
 /-- The halts of the base set: `EBREAK` for a panic and `jolt.success` otherwise
 (`Run.haltInstr`). Both have the halt role of `rv64im`.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:22`, `HaltSuccessor::variant` -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::variant` -/
 def Rv64im.haltSelector : HaltSelector rv64im where
   instr := BinaryJoltQed.Run.haltInstr
   isHalt panic := by cases panic <;> rfl

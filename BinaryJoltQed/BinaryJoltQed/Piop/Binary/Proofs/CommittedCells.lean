@@ -39,7 +39,7 @@ sheet `z / 256`.
 
 How to read it: `data.2.1` is the trace sheets of the witness message; `data.1` is the program
 oracle, which holds no trace cell.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace` -/
 def committedBit (data : (committedBundle s).Data) (cycle : Fin (2 ^ s.core.logT))
     (column : Fin (256 * 2 ^ s.core.placement.logSheets)) : Bool :=
   data.2.1 ⟨column / 256, by have := column.isLt; omega⟩ cycle
@@ -49,7 +49,7 @@ def committedBit (data : (committedBundle s).Data) (cycle : Fin (2 ^ s.core.logT
 
 Why this form: Rust commits the trace as bit columns, and the field reads a bit as 0 or 1. The
 epoch-1 tables read their cells the same way (`Composition.Epoch1.Original.table`).
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:22` (`commitment_geometry`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::commitment_geometry` -/
 def committedCell (data : (committedBundle s).Data) (cycle : Fin (2 ^ s.core.logT))
     (column : Fin (256 * 2 ^ s.core.placement.logSheets)) : F128 :=
   Protocol.Tables.ofBool (committedBit s data cycle column)

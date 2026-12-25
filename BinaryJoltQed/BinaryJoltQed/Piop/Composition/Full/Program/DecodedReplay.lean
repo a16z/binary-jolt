@@ -74,7 +74,7 @@ variable {s : Shape}
 Sail steps from `init` succeed and reach the run's state `j`.
 
 Why it matters: Sail is deterministic, so this fixes every state of the run from `init`.
-`crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`) -/
+`crates/binary-jolt-trace/src/adapt.rs::adapt` -/
 def _root_.BinaryJoltQed.Piop.Composition.Full.RunView.FollowsSail (run : RunView s)
     (init : SailState) : Prop :=
   ∀ j : Fin (run.length + 1), WholeRun.sailRun j.val init = .ok () (run.states j)
@@ -86,7 +86,7 @@ the header's final PC.
 
 Why `length` and `follows`: the replay gives some states. Only Sail's determinism and the equal
 length make them the decoded run's states.
-`crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`) -/
+`crates/binary-jolt-trace/src/adapt.rs::adapt` -/
 theorem ReplayedRun.onRun {f : PlacedHeader} {src : Program} {image : ℕ → Option (BitVec 8)}
     {init : SailState} {W : Window (2 ^ logKRam f.widths)}
     {P : PublicRows (logKRam f.widths) (logKBytecode f.widths)} {panic : Bool}
@@ -114,7 +114,7 @@ of each present member retires, stays in the window and keeps the protected word
 
 Why the exponent `a`: the replay works at the selected widths. The frame's window is at the
 frame's own exponent, which admission makes equal.
-`crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`) -/
+`crates/binary-jolt-trace/src/adapt.rs::adapt` -/
 theorem familyStepsFollowed_of_admissibleRun {frame : Frame}
     {code : (fullSet s.configuration).Program} {run : RunView s}
     {image : ℕ → Option (BitVec 8)} {a b : ℕ} (ram : frame.logKRam = a) {P : PublicRows a b}
@@ -147,9 +147,9 @@ Why each premise is there:
 * `names`, `extent`, `ram`, `bytecode`, `reads`, `rows`, `dims`, `scope`: the premises of
   `replayOfBaseSource`. The header's own admission gives its width checks.
 * `length`, `follows`: they make the replayed states the decoded run's (`ReplayedRun.onRun`).
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:204` (`batch_from_points`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:152`
-(`BytecodeReadAddress::with_halt_check`), `crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`,
+`stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::with_halt_check`, `adapt.rs::adapt`
+-/
 theorem baseStepsFollowed_of_identities (base : BaseConfiguration s.configuration)
     (scope : s.configuration.InScope = true) {f : PlacedHeader} {frame : Frame}
     (atFrame : HeaderAtFrame s frame f)
@@ -222,8 +222,8 @@ the identities. `SourceIdentityCertificates.identities` composes them at the sum
 errors. This form needs no acceptance event. It stays only while its users remain. They are
 `familyReplayedOnAccept_of_identities` here, `IdentitiesOnScheduledAccept` in `ScheduledReplay`,
 and the replay of `Proofs/InstanceReplay`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:204` (`batch_from_points`),
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def IdentitiesOnAccept (frame : Frame) (bytes : AdviceBytes s.adviceRegion) (run : RunView s)
     (key : ValidMetadata s.configuration) (names : key.toProgramMetadata = frame.metadata)
     (table : CommittedTable (StaticShape.ofKey key)) (Accepts : Prop) : Prop :=
@@ -252,7 +252,7 @@ Why each premise is there:
 * `codeBytes`: the bytes of each encoded source decode at the frame's initial RAM. It gives the
   rows of `EncodesSource.readRowsLower`.
 * The others are those of `baseStepsFollowed_of_identities`.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:136` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem familyReplayedOnAccept_of_identities (base : BaseConfiguration s.configuration)
     (scope : s.configuration.InScope = true) (admitted : s.Admitted) {frame : Frame}
     {bytes : AdviceBytes s.adviceRegion} {run : RunView s} {key : ValidMetadata s.configuration}

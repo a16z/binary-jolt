@@ -65,7 +65,7 @@ their anchors without changing the order.
 
 `finish_nil` says that `keccakFinish` has no rows. It is the one carried stage that does not
 directly follow its anchor's run. Rust's `finish_records` draws nothing.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:283` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem flatten_anchoredRows (r : Stage → List α) (finish_nil : r .keccakFinish = []) :
     (anchoredRows r hostSegments).flatten = hostSegments.flatMap fun e => r e.stage := by
   simp [hostSegments, anchoredRows, carriedRun, finish_nil]
@@ -104,7 +104,7 @@ ledger.
 * `rows_eq` says that the layout gives each stage its anchored rows. A carried stage has none,
   and its anchor takes them.
 
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 theorem LedgerLayout.fullWire_pricedBy {I : Type} {B : OracleBundle} {σ : Type} {H : Host}
     {s : Shape} (L : LedgerLayout H s) (facts : DerivedFacts) (host : HostBatches I B σ)
     (ext : Extensions I B σ) (segs : Stage → List (List Ledger.Full.Event × OracleProtocolSpec))

@@ -57,7 +57,7 @@ variable {s : Shape} (toEpoch1 : PublicStatement s → Spec.Epoch1.Instance s.co
 script after the sheet message at the instance `toEpoch1 x`, and answers its sheet queries from
 the sheets of the witness message (`sheetMap`). It reads neither the program input oracle nor the
 advice table.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:81` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def plainRemaining :
     AfterMessage (PublicStatement s) (programBundle s) s (PublicVerifier.rest s.core) :=
   fun x => (PublicVerifier.remaining cursor π ρ (toEpoch1 x)).mapBundle
@@ -66,7 +66,7 @@ def plainRemaining :
 /-- **On a plain shape the body is empty for batches equal to today's script read along
 `toEpoch1`.** A host stage of `todayBatches` is the empty step, and an extension stage does not
 run on a plain shape, whatever the extensions are.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullStep_today_comap (plain : PlainShape s) (facts : DerivedFacts)
     (ext : Extensions (PublicStatement s) (committedBundle s) Unit) :
     fullStep facts s ((todayBatches s cursor π ρ).comap toEpoch1) ext = Step.pass := by
@@ -88,7 +88,7 @@ theorem fullStep_today_comap (plain : PlainShape s) (facts : DerivedFacts)
 shape no stage of the body runs anything, whatever the extensions are, so the full verifier of
 these batches hands the start value to the closing script, which is `plainRemaining`. The wires
 are equal as a theorem, so the agreement is an `HEq`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullRemaining_today_comap (plain : PlainShape s) (facts : DerivedFacts) {σ : Type}
     (hσ : σ = Unit) (host : HostBatches (PublicStatement s) (committedBundle s) σ)
     (ext : Extensions (PublicStatement s) (committedBundle s) σ)
@@ -109,7 +109,7 @@ carried value at the plain shape `s` is `Unit`, and a route `r`. Suppose the par
 along `x ↦ (r, x)`, are today's script read along `toEpoch1` (`pull`). Then the parts' verifier
 after the witness message at `r` is `plainRemaining`. At `r = P.defaultRoute s` it is the verifier
 inside `P.verifier s`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem remainingAt_eq_plainRemaining (plain : PlainShape s) (P : FullProtocolParts)
     (hσ : P.Carried s = Unit) (r : P.Route s)
     (pull : HEq ((P.batches s).comap fun x => (r, x))
@@ -128,7 +128,7 @@ count with the advice bytes `advice`; at a plain shape these are `()`.
 
 The script after the message reads only the sheets, so the transport is
 `Transport.knowledgeSound_attachWitness_uniform` with the message map `Prod.fst`.
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:79` (`bind_trace`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace` -/
 theorem plain_knowledgeSound (advice : Spec.Full.Epoch1.AdviceBytes s.adviceRegion)
     {e : ChallengeNode oracleRoles (PublicVerifier.spec s.core) → ℝ≥0∞}
     {e' : ChallengeNode oracleRoles (withMessageSpec s (PublicVerifier.rest s.core)) → ℝ≥0∞}
@@ -149,7 +149,7 @@ theorem plain_knowledgeSound (advice : Spec.Full.Epoch1.AdviceBytes s.adviceRegi
 gives knowledge soundness of the full witness message followed by `plainRemaining`, at the errors
 `withMessageError s price` for any `price` that is at least the epoch-1 price `PathBudget.atNode` of
 the compressed ledger at every challenge after the message.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem plain_knowledgeSound_of_epoch1 (advice : Spec.Full.Epoch1.AdviceBytes s.adviceRegion)
     (epoch1 : Composition.Epoch1.BinaryJoltRbrKnowledgeSoundAt s.core)
     {price : ChallengeNode oracleRoles (PublicVerifier.rest s.core) → ℝ≥0∞}
@@ -182,7 +182,7 @@ public statements. Suppose the batches read along `f` are today's script read al
 (`pull`). Then, at a plain shape, the full wire of the batches is the epoch-1 wire after the
 sheet message, and its uniform draws are the epoch-1 draws. The wire is equal only as a
 theorem, so the draws agree as an `HEq`.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem fullWire_today_comap (plain : PlainShape s) (facts : DerivedFacts) {I σ : Type}
     (hσ : σ = Unit) (host : HostBatches I (committedBundle s) σ)
     (ext : Extensions I (committedBundle s) σ) (f : PublicStatement s → I)
@@ -236,7 +236,7 @@ count, at `P.nodeError s`.
 The proof moves `plain_knowledgeSound` along the equality of the parts' wire with the epoch-1
 wire (`fullWire_today_comap`) by `Transport.knowledgeSound_cast_uniform`. The extracted advice
 bytes are `()`: a plain shape has no advice.
-`crates/binary-jolt-verifier/src/verifier/entry.rs:139` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/entry.rs::verify` -/
 theorem parts_knowledgeSound (plain : PlainShape s) (P : FullProtocolParts)
     (hσ : P.Carried s = Unit)
     (pull : HEq ((P.batches s).comap fun x => (P.defaultRoute s, x))
@@ -267,7 +267,7 @@ theorem parts_knowledgeSound (plain : PlainShape s) (P : FullProtocolParts)
 gives knowledge soundness of the parts' verifier at `P.nodeError s`, when `P.nodeError s` is at
 least the epoch-1 price `PathBudget.atNode` of the compressed ledger at every challenge after the
 message (`dominates`).
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem parts_knowledgeSound_of_epoch1 (plain : PlainShape s) (P : FullProtocolParts)
     (hσ : P.Carried s = Unit)
     (pull : HEq ((P.batches s).comap fun x => (P.defaultRoute s, x))

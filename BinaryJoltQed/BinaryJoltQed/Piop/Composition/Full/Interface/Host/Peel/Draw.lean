@@ -37,8 +37,8 @@ open Ledger.Full (lift)
 open scoped ENNReal
 
 /-- **The wire of a gather that does not close the slot inputs**: one vector of `n` coordinates.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:130` (`PhaseGroups::straddle_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather` -/
 abbrev peelGatherSpec (n : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin n → F128) OracleProtocolSpec.done
 
@@ -58,7 +58,7 @@ theorem challengesThen_peelGatherParts (head : List ChallengeGroup) (claims : �
     List.map_nil, coordinates_append, coordinates_group, GroupKind.len, challengesThen]
 
 /-- **The row of a gather phase that does not close prices its draw exactly.**
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather` -/
 theorem exactlyPricedBy_peelGather (site : Ledger.Epoch1.Site) {guard : Ledger.Epoch1.Guard}
     (priced : guard.priced = true) (head : List ChallengeGroup) {claims n : ℕ}
     (pos : claims ≠ 0) (width : coordinates head + claims = n) :
@@ -76,7 +76,7 @@ theorem exactlyPricedBy_peelGather (site : Ledger.Epoch1.Site) {guard : Ledger.E
 
 /-- **The ledger charges the draw of a gather that does not close the loss of its one part**:
 the head's loss plus one, as the head and the coefficients enter one relation.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather` -/
 theorem peelRows_price (site : Ledger.Epoch1.Site) {guard : Ledger.Epoch1.Guard}
     (priced : guard.priced = true) (head : List ChallengeGroup) {claims n : ℕ}
     (pos : claims ≠ 0) (width : coordinates head + claims = n) :
@@ -125,7 +125,7 @@ theorem peelGather_keeps {n : ℕ} (data : B.Data) (tr) :
 "the residual through the gather is zero", `through w = 0`. The premise is the draw's own bound:
 from a false start, uniform vectors make the stored residual vanish with chance at most the
 row's error.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` -/
 theorem peelStep_checkedAt {n : ℕ} (store : σ → (Fin n → F128) → σ)
     (rows : List Ledger.Full.Event) (i : I) (data : B.Data) {pre : σ → Prop}
     (through : σ → F128) (exact : ExactlyPricedBy rows (peelGatherSpec n))

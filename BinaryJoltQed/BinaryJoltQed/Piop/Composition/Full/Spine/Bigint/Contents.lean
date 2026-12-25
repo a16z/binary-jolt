@@ -13,15 +13,17 @@ This file puts the Xbigint stage scripts into the exchanges and lists of `SlotCo
 the position where Rust runs it (`Full/Proofs/Bigint/StageChain.lean` lists the parts).
 
 1. **Before `spartan.outer`**: the arithmetic front, then the advice claims' check, then the
-   registration's two draws (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109`
-   to `:153`). The advice claims draw nothing, so their check sits in front of the registration's
-   draws in one exchange (`BigintParts.registrationExchange`).
+   registration's two draws
+   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:135` to `:178`).
+   The advice claims draw nothing, so their check sits in front of the registration's draws in one
+   exchange (`BigintParts.registrationExchange`).
 2. **`router.slots` and `router.cycles`**: the four Xbigint gathers and their one provider, the
    cycle member, at the registration's draws (`BigintGathers.registrations`,
-   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:199`,
+   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:226`,
    `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:431`).
 3. **After `router.cycles`**: the record phase and the increment read
-   (`BigintParts.recordsExchange`, `crates/binary-jolt-verifier/src/verifier/lanes.rs:465`).
+   (`BigintParts.recordsExchange`,
+   `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:452-462`).
 4. **`memory.bytecode` and `reduce.cycles`**: the record members and their tensor claims.
 
 The registration and the record phase run only where the Xbigint family has records
@@ -40,7 +42,7 @@ registration and the record phase are gated by `occupied`, and the front by `fro
   the Keccak GKR (`front.rs:389` to `:404`). Its spec and rows are definitions of the forest and
   the Keccak side of the ticks (`FrontTail`). Its result `Fronted` holds the normalized endpoints
   that the registration reads
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:167`).
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:176`).
 * The derivation of the advice claims and the Booleans of the shape checks, as in
   `registrationExchange` and `recordsExchange`.
 * The classes with public pointers, the native endpoints and the source tables, which the
@@ -92,8 +94,8 @@ abbrev classCount (s : Shape) (parts : BigintRecordParts) : ℕ :=
 
 /-- **The shape has an Xbigint front**: Xbigint's arithmetic plan exists. The front runs only
 then; a shape with Xbigint records and no front is rejected at the registration.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:127` (`bigint_arithmetic`),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:154` (`FrontError::Shape`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:136`
+(`bigint_arithmetic`) and `:163` (`FrontError::Shape`) -/
 def frontRuns (s : Shape) : Bool :=
   s.derivedFacts.xbigintArithmetic
 
@@ -126,8 +128,9 @@ How to read the fields:
 * `recordExports`, `bytecodeMembers`, `cycleClaims`, `portIds`: the values that the host reads
   after the record phase, the record members, their tensor claims, and the class ports.
 * `Identities`: what the Xbigint checks establish on the committed data.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:456`
+(`RegisteredBigint::prepare`) -/
 structure BigintParts (H : HostObjects) where
   /-- The ledger's input parts of the shape: the Keccak and Xbigint dimensions that no Lean
   layer computes from the shape. -/
@@ -238,7 +241,7 @@ abbrev tailEvents (s : Shape) : List Ledger.Full.Event :=
 
 /-- **The Xbigint family has records at the shape**: the condition of the registration and of
 the record phase.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:136` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:162` -/
 def occupied (s : Shape) : Bool :=
   familyOccupied s .bigint
 
@@ -253,8 +256,8 @@ abbrev registrationSpec (s : Shape) : OracleProtocolSpec :=
 
 /-- **The advice claims' check, then the registration.** The check passes when the derivation
 succeeds; the registration then draws the point vector and the coefficient vector.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:156`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:165-178`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def registrationStep (s : Shape) (i : H.Instance s) (f : C.Fronted s) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s) (C.Registered s × H.Transcript s)
       (C.registrationSpec s) where
@@ -285,7 +288,7 @@ def frontEvents (s : Shape) : List Ledger.Full.Event :=
 
 /-- **The Xbigint front on the host's bundle**: the head `Integer.bitzFrontOn` on the committed
 bits, then the tail at the head's bit query.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def front (s : Shape) (i : H.Instance s) (t : H.Transcript s) (v : H.Draws s .beforeOuter) :
     StageExchange (H.Bundle s) (H.Route s) (C.Fronted s × H.Transcript s) (C.frontSpec s) :=
   @bitzFrontExchange (H.Bundle s) _ _ (C.system s) (C.bits s) (C.source s) (C.tailSpec s)
@@ -311,7 +314,7 @@ def outerUniform (s : Shape) : Choreo.HasUniformChallenges (C.outerSpec s) :=
 
 /-- **The Xbigint exchange before `spartan.outer`**: where the shape has an Xbigint front, the
 front; then where the family has records, the advice claims' check and the registration.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def outerExchange (s : Shape) (i : H.Instance s) (t : H.Transcript s)
     (v : H.Draws s .beforeOuter) :
     StageExchange (H.Bundle s) (H.Route s) (C.Early s × H.Transcript s) (C.outerSpec s) where
@@ -333,7 +336,7 @@ def outerExchange (s : Shape) (i : H.Instance s) (t : H.Transcript s)
 
 /-- **The gathers at the registration's draws**: the endpoint coefficients first, then each
 class's two coefficients; the class points split from the point vector.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:357` (`gathers`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def gathersOf (s : Shape) (i : H.Instance s) (f : C.Fronted s) (reg : C.Registered s) :
     BigintGathers (H.Bundle s) :=
   BigintGathers.ofDraws (C.sources s) (C.endpoints s i f) (C.classes s i)
@@ -361,8 +364,7 @@ abbrev Certified (s : Shape) : Type :=
 
 /-- **The advice term of Xbigint** at the cycle point `r`: over the classes, the live records,
 each weighted by the cube weight of its cycle at `r`.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
-(`check_port_advice_coverage`) -/
+`stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
 def adviceCount (s : Shape) (i : H.Instance s) (r : Fin s.core.logT → F128) : F128 :=
   ∑ j, ∑ record ∈ Finset.range (C.classes s i j).reduction.live,
     Integer.cubeWeight r ((C.classes s i j).pointer record)

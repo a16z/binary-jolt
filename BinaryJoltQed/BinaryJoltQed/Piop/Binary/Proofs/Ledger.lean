@@ -13,7 +13,7 @@ the two binary phases that this development bounds with the ledger's price.
 * The `BinaryRecords` phase draws the record coefficients, the record point and the mirror
   draws. The ledger charges at least $m + 1$ (`binaryRecords_le_phaseLoss`), which covers the
   record draw's $(m + 1)/q$. With mirror draws it charges $m + 2$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`
 -/
 
 namespace BinaryJoltQed.Piop.Binary
@@ -22,7 +22,7 @@ open Ledger (phaseLoss group GroupKind)
 
 /-- **The ledger charges $m + 1$ for a non-closing binary gather phase**: $m$ for the membership
 point and 1 for the five gather coefficients, which share relation 0.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem binaryGather_phaseLoss (logRecords : ℕ) :
     phaseLoss (group (.point logRecords) 0 ++ group (.linear 5) 0) = logRecords + 1 := by
   cases logRecords <;>
@@ -30,7 +30,7 @@ theorem binaryGather_phaseLoss (logRecords : ℕ) :
 
 /-- **The ledger charges at least $m + 1$ for the binary record phase**, for $k \ge 1$ record
 coefficients and any number of mirror draws. The record draw's Lean bound is $(m + 1)/q$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:139` (`RegisteredProduct::prepare`)
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
 -/
 theorem binaryRecords_le_phaseLoss (logRecords coefficients mirrors : ℕ)
     (hCoefficients : 0 < coefficients) :

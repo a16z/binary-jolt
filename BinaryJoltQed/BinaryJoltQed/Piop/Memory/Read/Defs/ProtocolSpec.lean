@@ -53,7 +53,11 @@ open Interactive Interaction PFunctor FreeM Sumcheck Verifier.Transcript
 /-- The seven opening values that the prover sends after the last round, in wire order:
 `rs1Ra`, `rs2Ra`, `rdWa`, `registersVal`, `ramRa`, `ramVal`, `ramFinal`
 (`crates/binary-jolt-verifier/src/proof/values.rs::ReadCheckingValues`). The verifier draws no
-challenge among them. -/
+challenge among them. Rust's batch plan also lists `Skip` events, for the derived input claims
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::Prepared::parts`). A `Skip`
+event reuses values bound elsewhere and neither writes nor binds anything
+(`crates/binary-jolt-transcript/src/event.rs::Action::Skip`), so it has no transcript effect and
+no Lean counterpart. -/
 abbrev valuesProtocolSpec : OracleProtocolSpec :=
   OracleProtocolSpec.message F128 fun _ => OracleProtocolSpec.message F128 fun _ =>
     OracleProtocolSpec.message F128 fun _ => OracleProtocolSpec.message F128 fun _ =>

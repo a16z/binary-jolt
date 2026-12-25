@@ -64,7 +64,7 @@ type `Claim` in three parts.
 3. The map `finish` forms the claim from the body's output and the point.
 Rust's Keccak opening is of this form. The body sends the product coefficients and checks their
 projection. The point is the product point `s`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:117` (`layer_prologue`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs::layer_prologue` -/
 structure SplitOpening (O : OracleBundle) (Y Claim : Type) where
   /-- What the verifier knows after the body. -/
   Mid : Type
@@ -112,7 +112,7 @@ structure SplitOpening.Sound {C : Type} (w : SplitOpening O Y C) (input : Set (Y
 
 /-- **The challenge of the merged draw**: the point of the second opening, then the two batching
 coefficients. Rust draws them in this order with no message between.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:366` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 abbrev MergedChallenge {C : Type} (w : SplitOpening O Y C) : Type :=
   w.Point × (Fin 2 → F128)
 
@@ -121,7 +121,7 @@ abbrev MergedChallenge {C : Type} (w : SplitOpening O Y C) : Type :=
 /-- **The statements after the merged draw.** The first layer's claim `c.1` stays. The second
 layer's claim is `finish` at the point `r.1`. The combined claim is the coefficients `r.2`
 against the two claimed sums, as in `drawCoefficients`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:369` (`Tick::verify`, `prelude`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` (`prelude`) -/
 def mergedCombine (u : Layer O X) (v : Layer O Y) (w : SplitOpening O Y v.Claim)
     (c : u.Claim × w.Mid) (r : MergedChallenge w) : u.Claim × v.Claim × Combined :=
   (c.1, w.finish c.2 r.1,
@@ -155,8 +155,8 @@ abbrev mergedTickSpec (u : Layer O X) (v : Layer O Y) (w : SplitOpening O Y v.Cl
 3. The verifier draws the point and the two coefficients as one challenge (`mergedDraw`).
 4. The batched rounds, the reports and the closings run as in `tick` (`tickSumcheck`).
 
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`),
-`crates/binary-jolt-keccak-gkr/src/schedule.rs:53` (`gkr_phases_with_ticks`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify`,
+`crates/binary-jolt-keccak-gkr/src/schedule.rs::gkr_phases_with_ticks` -/
 def mergedTick (u : Layer O X) (v : Layer O Y) (w : SplitOpening O Y v.Claim) :
     Step O (X × Y) (X × Y) (mergedTickSpec u v w) :=
   fun x => (u.opening x.1).bind fun cu => (w.body x.2).bind fun m => mergedBatch u v w (cu, m)

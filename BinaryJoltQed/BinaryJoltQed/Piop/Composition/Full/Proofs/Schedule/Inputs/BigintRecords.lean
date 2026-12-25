@@ -21,7 +21,7 @@ namespace BinaryJoltQed.Spec.Full.Epoch1
 /-- **The ledger's Xbigint classes are the occupied classes in catalogue order.** The counts are
 the header's declared capacities, and each class is replaced by `Shape.bigintClass`.
 
-`crates/binary-jolt-verifier/src/statement/bigint.rs:406` (`place_classes`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes` -/
 theorem Shape.bigintRecords_followsCatalogue (s : Shape) (parts : BigintRecordParts) :
     Piop.Integer.LedgerFollowsCatalogue (s.bigintRecords parts) s.bigintCounts
       (s.bigintClass parts) :=
@@ -30,7 +30,7 @@ theorem Shape.bigintRecords_followsCatalogue (s : Shape) (parts : BigintRecordPa
 /-- **The ledger lists the registered Xbigint classes**, each replaced by its ledger entry. The
 registration reads the header's capacity of each flavour.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem Shape.bigintRecords_classes (s : Shape) (parts : BigintRecordParts) :
     (s.bigintRecords parts).classes =
       (Piop.Bigint.registration fun f => s.records.capacityOf (.bigint f)).map
@@ -40,7 +40,7 @@ theorem Shape.bigintRecords_classes (s : Shape) (parts : BigintRecordParts) :
 
 /-- **Each listed Xbigint class pushes two weights** in the record phase.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:168` (`pushed_count`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::pushed_count` -/
 theorem Shape.bigintRecords_pushed (s : Shape) (parts : BigintRecordParts) :
     (s.bigintRecords parts).pushed = 2 * (s.bigintRecords parts).classes.length := by
   simp [Shape.bigintRecords, membershipSourceCount]

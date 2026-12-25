@@ -47,7 +47,7 @@ def programBundleOf {configuration : Configuration} : ProgramIndex configuration
 
 /-- **The input oracle of a shape.** With a committed program the verifier reads the static table
 through this oracle. The key, which is public, fixes the table.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:106` (`verify_stream`, static state) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` (static state) -/
 @[reducible]
 def programBundle (s : Shape) : OracleBundle :=
   programBundleOf s.index

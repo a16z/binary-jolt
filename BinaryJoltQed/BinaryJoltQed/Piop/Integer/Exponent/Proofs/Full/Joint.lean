@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.JointMLeaves
 
 At a shape with both M-extension and Xbigint records the whole front runs over the classes of
 both, the M classes first, on one logical vector
-(`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-87`, `original_sizes`). This
+(`crates/binary-jolt-verifier/src/bitz/leaves/compile/sizes.rs:16-86`, `original_sizes`). This
 file instantiates the generic whole-front statements at those sources: the M leaves of the
 layout (`JointMLeaves`) and an Xbigint layout, with the logical bits outside both regions public.
 

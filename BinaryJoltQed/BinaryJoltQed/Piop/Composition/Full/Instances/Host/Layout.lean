@@ -92,7 +92,7 @@ end FullShape
 and trace exponents, four image words per image row of a committed program, the advice region's
 word exponent and the value batch's trace exponent. Rust builds them from the checked statement,
 which the shape does not carry, so the layout takes them as inputs with these dimensions.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:23` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 structure StreamWiresMatch (s : Shape) (stream : MemoryStream.StreamConfig) (read : ReadConfig) :
     Prop where
   /-- The RAM exponent is the read batch's. -/
@@ -109,7 +109,7 @@ structure StreamWiresMatch (s : Shape) (stream : MemoryStream.StreamConfig) (rea
 /-- **M's bridge windows at the shape**: the shape's M windows (`Shape.mWindows`) when the
 placement reserves M records and the planner selects a BitZ plan, none otherwise. The ledger's
 reserved bridge has these dimensions (`reserved_eq_mBridgeWindows`).
-`crates/binary-jolt-verifier/src/hosting.rs:373` (`Hosting::before_bigint_records`) -/
+`crates/binary-jolt-verifier/src/hosting.rs::Hosting::before_bigint_records` -/
 def mBridgeWindows (s : Shape) : Option RecordWindows :=
   match s.core.placement.integer, s.core.bitzPlan with
   | some reservation, some plan => some (s.mWindows reservation plan)
@@ -120,8 +120,8 @@ number of gather sources and its pointer digit widths. Rust builds the view from
 placement's record placement: the record exponent is the placement's, the registered gathers
 must be the prepared composition's sources in order (else `ProofShape`), and the pointer digits
 are the placement's pointer.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:280-313` (`register_integer`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:68-112` (`RegisteredCoverage::register`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register` -/
 structure BridgeHasWindows {O : OracleBundle} (view : BridgeView O) (windows : RecordWindows) :
     Prop where
   /-- The record exponent is the windows'. -/
@@ -149,7 +149,7 @@ structure SegmentWires (s : Shape) where
   /-- M's bridge view has the shape's M windows. This stays a field: no definition builds a
   bridge view over the committed oracles from the shape's record placement, prepared composition
   and pointer, as Rust's `register_integer` does
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:280-313`). -/
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`). -/
   bridgeShape : ∀ windows ∈ mBridgeWindows s, BridgeHasWindows bridge windows
   /-- The memory stream's configuration. -/
   stream : MemoryStream.StreamConfig
@@ -209,7 +209,7 @@ variable (full : FullShape) {admitted : Verifier.Admitted} {O : OracleBundle}
 `reductionRowSegments` supplies its one segment. The stages whose rows moved to another stage
 have none, and neither do `commit`, whose trace commitment is the witness message, and
 `keccak.finish`, which draws nothing.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:97-110` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def stageSegments (st : Stage) : List (List Ledger.Full.Event × OracleProtocolSpec) :=
   match st with
   | .commit => []
@@ -247,7 +247,7 @@ end Segments
 `parts s`. The cycle reduction reads the committed oracles at the inputs `red`. Every other stage
 that runs has the segments `stageSegments`, and a skipped stage has none. The closing script
 draws no row.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def hostedLayout (parts : Shape → LedgerInputParts) (red : ReductionInputs)
     (wires : ∀ s, StageWires s) : HostLayout where
   admitted := red.admitted

@@ -49,7 +49,7 @@ variable {flavours ports : ℕ} (reads : FamilyReadPlan ports) (layouts : Ported
 /-- **A carry read of the read plan has an addend below its digit's radix.** The addend is a
 digit of a bound's addend, and a digit of width $w$ is below $2^w$.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:47` (`ScalarPlan::bounds`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::bounds` -/
 theorem addend_lt_of_mem_carries {π : Fin ports} {u : ℕ} {generate : Bool} {addend : ℕ}
     (h : (generate, addend) ∈ (reads.chunk layouts words π u).carries) :
     addend < 2 ^ digitWidth (layouts.baseWidths π) u := by
@@ -94,7 +94,7 @@ theorem carry_keyCoefficient {π u : ℕ} (hπ : π < ports) (generate : Bool) (
 /-- **A skipped carry read has zero coefficients.** Rust skips it when it is a generate read
 with addend zero, or its digit has width zero.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:81` (`Linear::support`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::support` -/
 theorem carry_keyCoefficient_eq_zero (headConstant : ℕ → ℕ → Bool → Bool → Bool)
     {π u : ℕ} (hπ : π < ports) {generate : Bool} {addend v : ℕ}
     (skipped : layouts.supportEmpty headConstant (.carry π u generate addend) = true)
@@ -117,7 +117,7 @@ each column's coefficient is `classCoefficient w i v`, on a digit of width $w$.
 Why `addendLt` is there. The tests read the addend as a digit value. A listed carry has one
 (`FamilyReadPlan.addend_lt_of_mem_carries`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:149` (`Linear::alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::alias_index` -/
 theorem carry_keyCoefficient_eq_class (headConstant : ℕ → ℕ → Bool → Bool → Bool)
     (headClass : ℕ → ℕ → Bool → Bool → Option ℕ) {π u : ℕ} (hπ : π < ports)
     {generate : Bool} {addend i v : ℕ}

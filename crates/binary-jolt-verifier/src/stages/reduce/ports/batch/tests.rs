@@ -1,4 +1,4 @@
-use super::carrier::{family_checks, family_ends};
+use super::carrier::{cells, family_checks, family_ends};
 use super::geometry::{
     port_schedule_with_links, port_schedule_with_links_cached, PortAdmission, PortPlanCache,
 };
@@ -286,7 +286,8 @@ fn each_family_field_list_is_sent_once() {
             },
         })
         .collect();
-    let ends = family_ends(&families, &points, &values, &endpoints, true);
+    let cells = cells(&values);
+    let ends = family_ends(&families, &points, &cells, &endpoints, true);
     let checks = family_checks(&inputs, fields, &ends, &plans).unwrap();
     let outputs: Vec<_> = checks.iter().map(|check| check.output_claims()).collect();
     let empty: &[F128] = &[];
@@ -354,7 +355,8 @@ fn malformed_member_plan_rejects_before_batch() {
     }];
     let points = points(4);
     let values = [vec![F128::zero(); schedule.fields[0]]];
-    let ends = family_ends(families, &points, &values, &endpoints, true);
+    let cells = cells(&values);
+    let ends = family_ends(families, &points, &cells, &endpoints, true);
     let check = |plans: &[_]| family_checks(&inputs, fields, &ends, plans).map(|_| ());
     check(&plans).unwrap();
     assert!(check(&[]).is_err());

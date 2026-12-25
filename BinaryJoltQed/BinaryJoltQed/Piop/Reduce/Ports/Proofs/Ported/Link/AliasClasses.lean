@@ -82,7 +82,7 @@ How to read it. `headConstant π u cin cout` is Rust's test for the head entry w
 address read with carry on a one-bit digit touches none. Every other read touches a column
 unless its digit has width zero. A word form, a flag and a padding read are never skipped.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:82` (`Linear::support`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::support` -/
 def supportEmpty (headConstant : ℕ → ℕ → Bool → Bool → Bool) (key : EndpointKey) :
     Bool :=
   match key with
@@ -100,7 +100,7 @@ and `cout`; it is an input. A one-bit digit puts every plain and carry read in c
 wider digit the generate read with addend one and the propagate read with addend zero are class
 zero, and a carry read with addend $2^w - 1$ is class one. An address read has no class.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:149` (`Linear::alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::alias_index` -/
 def aliasIndex (headClass : ℕ → ℕ → Bool → Bool → Option ℕ) (key : EndpointKey) :
     Option ℕ :=
   match key with

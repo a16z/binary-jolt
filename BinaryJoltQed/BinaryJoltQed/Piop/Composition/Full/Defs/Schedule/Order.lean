@@ -6,7 +6,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.Shape
 This file is the map of the whole epoch-1 verifier for every configuration. It lists every stage
 that the Rust function `verify_body` runs, in order. For each stage it says four things.
 
-* Where Rust runs it: `Stage.rust`, a file and line.
+* Where Rust runs it: `Stage.rust`, a file, item and line.
 * When it runs: `Stage.condition`, read from the configuration, the records, the program mode and
   the advice.
 * Which add-ons put members into it, and in which order: `Stage.members`.
@@ -56,8 +56,9 @@ Three switches are not members. The schedule reads them from the configuration a
 * An occupied GF product family turns on the register pair. `memory.read` then reads the high
   halves of its three register reads, and `memory.value` adds the reflected write and the high
   increment. Rust tests occupancy, not the Xgf128 bit: with Xgf128 on and no GF records, the pair
-  is off. `crates/binary-jolt-verifier/src/hosting.rs:265` (`with_pair_reads`),
-  `crates/binary-jolt-verifier/src/proof/router_cycle.rs:100` (`LinkPresence::of_families`).
+  is off. `crates/binary-jolt-verifier/src/hosting.rs::Hosting::restore_family_phases` (the call of
+  `with_pair_reads`),
+  `crates/binary-jolt-verifier/src/proof/router_cycle.rs::LinkPresence::of_families`.
 * `Configuration.ap` turns on the exit lane of the slot, cycle and bytecode batches.
 * With Keccak records, the early link of `memory.bytecode` reads the Keccak cycle pointers.
 
@@ -93,7 +94,7 @@ open Spec.Full.Epoch1 (Shape)
 /-! ### Add-ons and conditions -/
 
 /-- **An add-on of the instruction set**, as the configuration names it.
-`crates/binary-jolt-arith/src/configuration.rs:13` (`Addon`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Addon` -/
 inductive Addon
   /-- Integer multiplication and division. -/
   | m
@@ -110,7 +111,7 @@ inductive Addon
   deriving DecidableEq, Repr
 
 /-- **Whether the configuration enables the add-on.**
-`crates/binary-jolt-arith/src/configuration.rs:24` (`Configuration`) -/
+`crates/binary-jolt-arith/src/configuration.rs::Configuration` -/
 def Addon.enabled : Addon → Bytecode.Configuration → Bool
   | .m, c => c.m
   | .zicclsm, c => c.zicclsm
@@ -129,10 +130,10 @@ each from the statement before the proof is read. `Shape.derivedFacts` computes 
 * `portFamilies`: some RAM port family is placed, so the port parameters are drawn.
 * `columnClosure`: `reduce.cycles` closes through the column opening, not the sheet fold.
 
-`crates/binary-jolt-verifier/src/statement.rs:131` (`bigint_arithmetic`),
-`crates/binary-jolt-verifier/src/chains.rs:79` (`has_shared_ticks`),
-`crates/binary-jolt-verifier/src/verifier/outer.rs:86` (`AuxDraw::new`),
-`crates/binary-jolt-verifier/src/statement.rs:855` (`ports_present`),
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::bigint_arithmetic`,
+`crates/binary-jolt-verifier/src/chains.rs::Chains::has_shared_ticks`,
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new`,
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::ports_present`,
 `crates/binary-jolt-verifier/src/verifier/openings.rs:57` (`Closure::Columns`) -/
 structure DerivedFacts where
   /-- Xbigint has an arithmetic front. -/
@@ -187,8 +188,8 @@ inductive Condition
   | or (c d : Condition)
 
 /-- **Whether the condition holds** at the shape `s`, with the derived facts `facts`.
-`crates/binary-jolt-verifier/src/statement/integer.rs:22` (`has_integer_records`),
-`crates/binary-jolt-verifier/src/statement/opening.rs:8` (`static_geometry`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::has_integer_records`,
+`crates/binary-jolt-verifier/src/statement/opening.rs::CheckedInputs::static_geometry` -/
 def Condition.holds (facts : DerivedFacts) (s : Shape) : Condition → Bool
   | .always => true
   | .addon a => a.enabled s.configuration
@@ -202,12 +203,13 @@ def Condition.holds (facts : DerivedFacts) (s : Shape) : Condition → Bool
   | .or c d => c.holds facts s || d.holds facts s
 
 /-- **Some binary product is occupied**: the GF or the CL family has records.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` -/
 def anyProduct : Condition :=
   .or (.occupied .gfMultiply) (.occupied .carrylessMultiply)
 
 /-- **Some crossing family is occupied**: the load or the store family has records.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:206` (`port_families`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:233`
+(`port_families`) -/
 def anyCrossing : Condition :=
   .or (.occupied .straddleLoad) (.occupied .straddleStore)
 
@@ -228,7 +230,7 @@ def anyCrossing : Condition :=
   (`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::claim`).
 * `ports`: the RAM port families of Keccak, Xbigint and the crossings, in key order.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs:41` (`HostedMember`) -/
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
 inductive Contributor
   /-- The sparse prologue of the integer front. -/
   | sparsePrologue
@@ -288,98 +290,104 @@ inductive Stage
   | commit
   /-- The integer front of M: the exponent forest and the arithmetic plan. Runs when M is on and
   Xbigint is off. Without M records it only checks that no pointer is placed.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:142` (`verify_prepared_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:151`
+  (`verify_prepared_stream`) -/
   | mFront
   /-- Xbigint's version of the integer front, over the M and Xbigint classes. Runs when Xbigint
   is on and has an arithmetic front.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:130`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:139`
   (`verify_arithmetic_stream`) -/
   | bigintFront
   /-- Xbigint's registration: one record point per class, then the gather coefficients. Runs
   when the header reserves an Xbigint class.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:167`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:176`
   (`RegisteredBigint::register`) -/
   | bigintRegistration
   /-- The Keccak GKR chain, alone. Runs with Keccak records, unless the chain shares ticks with
-  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176`
+  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:185`
   (`verify_native_stream`) -/
   | keccakNative
   /-- The coefficients of Keccak's two RAM gathers. Runs with Keccak records.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178` (`register_ram`) -/
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:187`
+  (`register_ram`) -/
   | keccakRam
   /-- Spartan's outer Sum-check. It batches the lane constraint with the front's sparse prologue,
   the auxiliary member and the binary products. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183`
-  (`verify_outer_with_products`) -/
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
   | spartanOuter
   /-- M's gather registration: the membership point and the gather coefficients. Runs when M is
   on. Without M records the ledger lists no draw for it.
   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
   | mRegistration
   /-- The registration of each occupied binary product, GF first.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:208`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:218`
   (`RegisteredProduct::register`) -/
   | productRegistration
   /-- For each occupied crossing family: the value point, the values, the identity and the gather.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:229` (`ValuePoint::draw`) -/
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:239`
+  (`ValuePoint::draw`) -/
   | crossingValues
   /-- `router.slots`: the batch that checks every registered gather. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:245`
-  (`slots::verify_stream_with`) -/
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`
+  (the call of `slots::verify_stream`) -/
   | routerSlots
   /-- `router.cycles`: the link phase, then the batch that joins the gathers with the trace. Runs
   always. `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` -/
   | routerCycles
   /-- The crossing weights, drawn after the cycle batch. Runs with crossing records.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:457` (`Straddles::bind`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
+  (`Straddles::bind`) -/
   | crossingWeights
   /-- Xbigint's record phase and its increment read. Runs when the header reserves an Xbigint
-  class. `crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`) -/
+  class. `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
+  (`RegisteredBigint::prepare`) -/
   | bigintRecords
   /-- For each occupied product: the count, the advice check and the column reads.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:476` (`RegisteredProduct::residual`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
+  (`RegisteredProduct::residual`) -/
   | productReads
   /-- The advice coverage equation at the cycle point. Without M records the M term is zero.
-  Runs always. `crates/binary-jolt-verifier/src/verifier/lanes.rs:489` (`read_coverage`),
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:501` (`check_port_advice_coverage`) -/
+  Runs always. `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
+  (`read_coverage`, `check_port_advice_coverage`) -/
   | coverage
   /-- M's pointer certificate and its column reads. Runs with M records.
-  `crates/binary-jolt-verifier/src/verifier/lanes.rs:493` (`prepare`) -/
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (`prepare`) -/
   | pointerCertificate
   /-- `memory.read`: the register and RAM read batch, with the port families' protection draws.
-  Runs always. `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:46`
+  Runs always. `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
   (`memory_read::verify::verify_stream`) -/
   | memoryRead
   /-- `memory.image`: the reduction of the committed image. Runs with a committed program. One
   execution has no input snapshot.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56`
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
   (`memory_image::verify::verify_stream`) -/
   | memoryImage
   /-- The advice reduction over the advice words. Runs with advice.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:66`
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
   (`advice::reduction::verify_stream`) -/
   | adviceReduction
   /-- `memory.value`: the value batch, with the advice as genesis term. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:80`
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
   (`memory_value::verify::verify_stream`) -/
   | memoryValue
   /-- The native challenges of `memory.bytecode`. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:110` (`draw_host_challenges`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`draw_host_challenges`) -/
   | bytecodeChallenges
   /-- Keccak's early link and record phase. Runs with Keccak records.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:119` (`draw_records`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`draw_records`) -/
   | keccakRecords
   /-- The record preparation of each occupied product, GF first.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:140` (`RegisteredProduct::prepare`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
+  (`RegisteredProduct::prepare`) -/
   | productPreparation
   /-- The parameters of the RAM port families. Runs when some port family is placed.
   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
   | portParameters
   /-- `memory.bytecode`: the bytecode batch with the hosted record and port members. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:174` (`prepare_ports_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`prepare_ports_stream`) -/
   | memoryBytecode
   /-- Keccak's record checks at the cycle point. No challenge. Runs with Keccak records.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:295` (`finish_records`) -/
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`finish_records`) -/
   | keccakFinish
   /-- `reduce.cycles`: the reduction of every family claim to one point. Runs always.
   `crates/binary-jolt-verifier/src/verifier/openings.rs:40` (`reduce::verify_stream`) -/
@@ -400,7 +408,7 @@ inductive Stage
   `crates/binary-jolt-verifier/src/verifier/openings.rs:149` (`verify_opening_stream`) -/
   | adviceOpening
   /-- The end of the proof stream and the public output checks. No challenge. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:167` (`finish`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs::finish` -/
   | finish
   deriving DecidableEq, Repr
 
@@ -424,43 +432,57 @@ theorem mem_all (st : Stage) : st ∈ all := by
 theorem all_nodup : all.Nodup := by
   decide
 
-/-- **Where Rust runs the stage**, as a file and line. The docstring of each constructor gives the
-function name too. -/
+/-- **Where Rust runs the stage**, as a file, the item that holds the line, and the line. The
+docstring of each constructor gives the called function's name too. -/
 def rust : Stage → String
-  | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs:79"
-  | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:123"
-  | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109"
-  | bigintRegistration => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:136"
-  | keccakNative => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:159"
-  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:161"
-  | spartanOuter => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:166"
-  | mRegistration => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183"
-  | productRegistration => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:191"
-  | crossingValues => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:212"
-  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244"
-  | routerCycles => "crates/binary-jolt-verifier/src/verifier/lanes.rs:440"
-  | crossingWeights => "crates/binary-jolt-verifier/src/verifier/lanes.rs:455"
-  | bigintRecords => "crates/binary-jolt-verifier/src/verifier/lanes.rs:461"
-  | productReads => "crates/binary-jolt-verifier/src/verifier/lanes.rs:474"
-  | coverage => "crates/binary-jolt-verifier/src/verifier/lanes.rs:488"
-  | pointerCertificate => "crates/binary-jolt-verifier/src/verifier/lanes.rs:490"
-  | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:37"
-  | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:45"
-  | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:51"
-  | memoryValue => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:69"
-  | bytecodeChallenges => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:96"
-  | keccakRecords => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:100"
-  | productPreparation => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:118"
-  | portParameters => "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:215"
-  | memoryBytecode => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:160"
-  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs:283"
-  | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs:40"
-  | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs:67"
-  | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs:77"
-  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs:103"
-  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs:116"
-  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs:140"
-  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs:167"
+  | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace, :79"
+  | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :151"
+  | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :139"
+  | bigintRegistration =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :176"
+  | keccakNative =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :185"
+  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :187"
+  | spartanOuter =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :192"
+  | mRegistration =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :210"
+  | productRegistration =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :218"
+  | crossingValues =>
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :239"
+  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :254"
+  | routerCycles =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :664"
+  | crossingWeights =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :692"
+  | bigintRecords =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :702"
+  | productReads =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :715"
+  | coverage =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :728"
+  | pointerCertificate =>
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :732"
+  | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :44"
+  | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :56"
+  | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :66"
+  | memoryValue => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :80"
+  | bytecodeChallenges => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :111"
+  | keccakRecords => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :120"
+  | productPreparation => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :142"
+  | portParameters =>
+    "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::" ++
+      "prepare_ports_stream, :205"
+  | memoryBytecode => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :176"
+  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :243"
+  | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :40"
+  | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :68"
+  | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :77"
+  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :103"
+  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :126"
+  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :149"
+  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :168"
 
 /-- **When the stage runs.** Each case restates the condition of the constructor's docstring.
 The Rust guard is at the line `Stage.rust` names, or just above it. -/
@@ -503,17 +525,18 @@ def condition : Stage → Condition
 /-- **The sources of members, in the order of the stage's batch.** A stage that hosts no member
 of another source has the empty list. A source with no records adds no member.
 
-* `spartanOuter`: `crates/binary-jolt-verifier/src/verifier/outer.rs:120`.
+* `spartanOuter`: `crates/binary-jolt-verifier/src/verifier/outer.rs::Outer::hosted`.
 * `productRegistration`, `productReads`, `productPreparation`: GF before CL,
   `crates/binary-jolt-verifier/src/stages/hosted/gf.rs:19`.
-* `routerSlots`: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184`.
-* `routerCycles`: `crates/binary-jolt-verifier/src/verifier/lanes.rs:248`.
+* `routerSlots`: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`.
+* `routerCycles`: `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
+  `:236`.
 * `coverage`: one term per source in a sum, so order does not matter,
   `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:14`.
 * `memoryRead`: the port families' protection draws, `Ledger.Full.FullShape.readEvents`.
-* `memoryBytecode`: `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:169`.
+* `memoryBytecode`: `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`.
 * `reduceCycles`: by family code,
-  `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:186` (`split_ordered`). -/
+  `stages/reduce/cycles/family/claims.rs::FamilyClaims::split_ordered`. -/
 def members : Stage → List Contributor
   | spartanOuter => [.sparsePrologue, .auxiliary, .gf, .cl]
   | mRegistration => [.m]

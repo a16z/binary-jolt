@@ -48,8 +48,8 @@ open Piop.Keccak.Link (gkrShape)
 /-- **The M front is its four phases in order.** With Xbigint off and a reserved M table, the
 front is the prime phase, the integer argument, the auxiliary commitment, then the exponent
 forest, alone or with the Keccak GKR in shared ticks.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:303` (`verify_prepared_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_prepared_stream` -/
 theorem FullShape.mFrontEvents_eq (full : FullShape) {bridge : BridgePlan} (front : FrontShape)
     (xbigint : full.xbigint = false) (reserved : full.base.m = .reserved bridge front) :
     full.frontEvents =
@@ -64,7 +64,7 @@ theorem FullShape.mFrontEvents_eq (full : FullShape) {bridge : BridgePlan} (fron
 
 /-- **The M prime phase has one node for a sampled prime.** As under Xbigint, the sampler's draws
 are one priced squeeze, and the work-reservation check has no node.
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:158` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_stream` -/
 theorem length_ledgerNodes_mPrimeEvents (front : FrontShape) :
     (ledgerNodes (lift front.primeEvents)).length = primeDraws front.plan.prime := by
   rw [length_ledgerNodes_lift]
@@ -81,7 +81,7 @@ theorem length_ledgerNodes_mPrimeEvents (front : FrontShape) :
 /-- **The M integer argument has a node per priced draw.** One for the joint draw of
 $m + E - 1$ coordinates when it is nonempty, one per outer round, one for the $3E \ge 3$
 coefficients $\lambda$, and one per inner round, at the M layout's $E \ge 1$.
-`crates/binary-jolt-verifier/src/bitz/piop/verify.rs:197` (`run`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run` -/
 theorem length_ledgerNodes_mArithmeticEvents (front : FrontShape) :
     (ledgerNodes (lift front.arithmeticEvents)).length =
       (if front.plan.logSlots + (front.equations - 1) = 0 then 0 else 1) +
@@ -106,7 +106,7 @@ theorem length_ledgerNodes_mArithmeticEvents (front : FrontShape) :
 /-- **The M prime phase is exactly priced by its rows.**
 
 `agrees` says that the plan and the spec's prime source agree on whether the prime is sampled.
-`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:158` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/prime/mod.rs::verify_stream` -/
 theorem mPrime_exactlyPricedBy (front : FrontShape) (source : PrimeSource)
     (agrees : primeDraws front.plan.prime = sourceDraws source) :
     ExactlyPricedBy (lift front.primeEvents) (Integer.primeProtocolSpec source) :=
@@ -116,7 +116,7 @@ theorem mPrime_exactlyPricedBy (front : FrontShape) (source : PrimeSource)
 
 The premises say that the spec's system has the M front's dimensions: $m$ record slots in log,
 $n$ bits in log and the M layout's $E$ equation slots.
-`crates/binary-jolt-verifier/src/bitz/piop/verify.rs:197` (`run`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run` -/
 theorem mIntegerArgument_exactlyPricedBy (front : FrontShape) (system : IntegerSystem)
     (logRecords : system.logRecords = front.plan.logSlots)
     (logBits : system.logBits = front.plan.logBits)
@@ -145,7 +145,7 @@ structure MAgrees (front : FrontShape) (source : PrimeSource) (system : IntegerS
 
 /-- **The spec's inputs are the M front's.** The prime source and the integer system give its
 dimensions (`MAgrees`), and the exponent schedule is the plan's forest.
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 structure MFrontAgrees (front : FrontShape) (source : PrimeSource) (system : IntegerSystem)
     (schedule : ExponentSchedule system.logBits) : Prop extends MAgrees front source system where
   /-- The plan's forest is the schedule. -/
@@ -158,8 +158,8 @@ priced in order, and the spec runs the same four parts in that order.
 * `lone` says that the forest runs alone: no Keccak GKR, or no forest layer.
 * `agrees` says that the spec's inputs are the M front's.
 
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem mFront_exactlyPricedBy (full : FullShape) {bridge : BridgePlan} (front : FrontShape)
     (xbigint : full.xbigint = false) (reserved : full.base.m = .reserved bridge front)
     (lone : full.keccak = none ∨ Ledger.Full.forestLayers front = 0)
@@ -193,8 +193,8 @@ forest layer, the spec's forest part is the shared run of the ticks `shared`.
 * `points` is needed: a product point set with one element draws nothing.
 * `priced` prices the shared ticks; `mWholeFront_mergedTicks_exactlyPricedBy` discharges it.
 
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem mWholeFront_exactlyPricedBy (params : Params F128)
     (shared : ℕ → ℕ → OracleProtocolSpec) (full : FullShape) {bridge : BridgePlan}
     (front : FrontShape) (xbigint : full.xbigint = false)
@@ -218,8 +218,8 @@ theorem mWholeFront_exactlyPricedBy (params : Params F128)
 /-- **The M front with merged shared ticks is exactly priced by its rows.** This is
 `mWholeFront_exactlyPricedBy` with the verifier's shared ticks, the merged ticks `mergedTicks`
 of the occupied Keccak shape `keccak`, for any pairing `index` of ticks with GKR layers.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140` (`read_body`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 theorem mWholeFront_mergedTicks_exactlyPricedBy {X : Type} {J : OracleBundle}
     (params : Params F128) [SampleableType params.productPoints] (full : FullShape)
     {bridge : BridgePlan} (front : FrontShape) (xbigint : full.xbigint = false)

@@ -7,8 +7,8 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.KeepsData
 
 Before `spartan.outer` the verifier runs the Xbigint front where the shape has one, then, where
 the family has records, the advice claims' check and the registration's two draws
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` to `:166`). This file
-composes their certificates along `BigintParts.outerExchange`: the front's
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:135` to `:178`).
+This file composes their certificates along `BigintParts.outerExchange`: the front's
 (`BigintParts.front_checked`), the check's (`BigintParts.checked_check`) and the registration's
 (`BigintParts.registration_checkedAt_rows`). The front hands on the truth of its native
 endpoints, which is the registration's start claim on them, and the claim `deferred` of its other
@@ -192,7 +192,7 @@ def MembershipsHold (s : Shape) (i : H.Instance s) (d : (H.Bundle s).Data) : Pro
 /-- **The router's sum closes with the slot gathers**: the residuals of the four Xbigint gathers
 at the registration's draws `reg`, plus the residual `other` of the rest of the router, sum to
 zero. `router.slots` and `router.cycles` check this sum.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:357` (`gathers`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def RegistrationCloses (s : Shape) (i : H.Instance s) (f : C.Fronted s) (d : (H.Bundle s).Data)
     (other : F128) (reg : C.Registered s) : Prop :=
   ((C.gathersOf s i f reg).gathers.map fun g => g.residual s.core.logT d).sum + other = 0
@@ -208,7 +208,7 @@ theorem endpointsTrue_of_residuals {s : Shape} {i : H.Instance s} {f : C.Fronted
 /-- **The front returns the host's data it starts from**, where the shape has an Xbigint front:
 on every route, data and transcript the run of the front ends with the data it started from.
 `front_keeps` proves it from `TailKeeps`.
-`crates/binary-jolt-verifier/src/bitz/front.rs:372` (`verify_arithmetic_stream`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def FrontKeeps : Prop :=
   ∀ s, frontRuns s = true → ∀ (i : H.Instance s) (t : H.Transcript s) (v : H.Draws s .beforeOuter)
     (r : H.Route s) (d : (H.Bundle s).Data) tr, (((C.front s i t v).protocol r).eval d tr).2.2 = d
@@ -220,7 +220,7 @@ Xbigint front, at every bit query, transcript and route the tail's run ends with
 from. The tail receives the auxiliary payload (`crates/binary-jolt-verifier/src/bitz/front.rs:389`,
 `auxiliary::commit_stream`), an oracle that the host's bundle does not hold; the tail reads it from
 the transcript and hands the host's bundle on, and the claims on the auxiliary leaves go to
-`deferred` (`crates/binary-jolt-verifier/src/bitz/leaves.rs:433`, `NormalizedLeaves`). -/
+`deferred` (`crates/binary-jolt-verifier/src/bitz/leaves.rs::NormalizedLeaves`). -/
 def TailKeeps : Prop :=
   ∀ s, frontRuns s = true → ∀ (i : H.Instance s) (q : Integer.BitQuery (C.system s))
     (t : H.Transcript s) (v : H.Draws s .beforeOuter) (r : H.Route s),
@@ -244,7 +244,7 @@ theorem _root_.BinaryJoltQed.Piop.Composition.Full.Spine.gateExchange_keepsData
 
 /-- **The advice claims' check and the registration keep the host's data**: they draw, check
 and return, and send no oracle.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem registrationStep_keepsData (s : Shape) (i : H.Instance s) (f : C.Fronted s)
     (t : H.Transcript s) (r : H.Route s) :
     Integer.KeepsData ((C.registrationStep s i f t).protocol r) := fun _ _ => rfl
@@ -268,8 +268,8 @@ rest of the router fixed before the draw.
 Why each premise: `hValid` is the classes' pointers inside the trace, `hPos` a nonempty
 coefficient vector and `hLog` the classes' exponents in the ledger, as in
 `registration_checkedAt_rows`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:156` (the advice claims),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:319` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:165` (the advice
+claims), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem registrationStep_checked {s : Shape} (i : H.Instance s) (f : C.Fronted s)
     (t : H.Transcript s) (r : H.Route s) (d : (H.Bundle s).Data) (other : F128)
     (hValid : ∀ j, ∀ record < (C.classes s i j).reduction.live,
@@ -322,8 +322,8 @@ Why each premise: `tail` and `keeps` are the tail's unproved facts (`TailChecked
 `TailKeeps`); `hFront` that the front runs where the family has records, as Rust rejects a
 shape with records and no front; `large` the head's prime bound; `hValid`, `hPos` and `hLog`
 those of `registrationStep_checked`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`),
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:154` (`FrontError::Shape`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`:163` (`FrontError::Shape`) -/
 theorem outerExchange_checked
     {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
     (tail : C.TailChecked deferred) (keeps : C.TailKeeps) {s : Shape}
@@ -367,8 +367,9 @@ Header admission gives `front` and `gathers` (`OuterRoute.ofAdmitted`); `large`,
   increment read follow (`records_checkedAt_increment`), then `reduce.cycles` and the openings.
   No Lean statement runs these host stages as one script, as for the products
   (`Products.ProductSegment.Lifts`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:465` (`RegisteredBigint::prepare`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:456`
+(`RegisteredBigint::prepare`) -/
 structure OuterRoute {H : Host} (C : BigintParts H.toHostObjects)
     (deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop) (s : Shape)
     (premise : H.Instance s → (H.Bundle s).Data → Prop) : Prop where

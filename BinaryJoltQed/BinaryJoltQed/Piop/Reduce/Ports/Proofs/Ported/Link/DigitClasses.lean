@@ -67,7 +67,7 @@ theorem plain_aliasIndex {headClass : ℕ → ℕ → Bool → Bool → Option �
 /-- **A skipped plain read has zero coefficients.** Rust skips it only when its digit has width
 zero, and such a digit has no nonzero value.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:137` (`Linear::support`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::support` -/
 theorem plain_keyCoefficient_eq_zero (headConstant : ℕ → ℕ → Bool → Bool → Bool)
     {key : EndpointKey} (plain : key.isPlain = true) {v : ℕ}
     (skipped : layouts.supportEmpty headConstant key = true)
@@ -82,7 +82,7 @@ theorem plain_keyCoefficient_eq_zero (headConstant : ℕ → ℕ → Bool → Bo
 digit, and the one column has coefficient one: the weights $\mathrm{eq}(r, 1)$ and
 $\mathrm{eq}(r, 0)$ sum to one.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:149` (`Linear::alias_index`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::alias_index` -/
 theorem plain_keyCoefficient_eq_class (headClass : ℕ → ℕ → Bool → Bool → Option ℕ)
     {key : EndpointKey} (plain : key.isPlain = true) {i v : ℕ}
     (cls : layouts.aliasIndex headClass key = some i)
@@ -115,7 +115,7 @@ theorem plain_keyCoefficient_eq_class (headClass : ℕ → ℕ → Bool → Bool
 digit of width zero. With carry, it skips it on a one-bit digit. There the address word is the
 same on both values, so the column's coefficient is a sum of two equal terms.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:118` (`Linear::support`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs::Linear::support` -/
 theorem address_keyCoefficient_eq_zero (headConstant : ℕ → ℕ → Bool → Bool → Bool)
     {π u : ℕ} {delta : Bool} {v : ℕ}
     (skipped : layouts.supportEmpty headConstant (.address π u delta) = true)

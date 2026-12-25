@@ -6,9 +6,9 @@ import BinaryJoltQed.Piop.Reduce.Ports.Defs.Ported.Keccak
 
 A Keccak partition commits an affine cycle pointer and one affine base per port. The cycle
 pointer splits the $\log T$ cycle bits into $\lceil \log T / 5 \rceil$ balanced digits. Every
-base uses the RAM layout's read-address digits (`KeccakPortShape::for_height`,
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:197`). This file states those
-layouts and the partition's geometry through `PortedGeometry.ofLayouts`.
+base uses the RAM layout's read-address digits
+(`keccak_port/shape.rs::KeccakPortShape::for_height`). This file states those layouts and the
+partition's geometry through `PortedGeometry.ofLayouts`.
 
 ## Main definitions
 
@@ -31,7 +31,7 @@ $\lceil \log T / 5 \rceil$ balanced digits, the wider digits low. Unlike the spe
 `Full.keccakCycleWidths`, which is `none` where Rust's `Pointer::balanced` rejects $\log T$, it is
 a plain list with no check of $\log T$ (the two agree by `full_keccakCycleWidths_eq`).
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:205` (`for_height`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::for_height` -/
 def keccakCycleWidths (logT : ℕ) : List ℕ :=
   Protocol.Layout.balancedWidths logT ((logT + 4) / 5)
 
@@ -43,11 +43,13 @@ bits, $N_\pi$ covering every active word count. `protects` says the partition is
 writer, which depends on the other families' reads of RAM.
 
 Why `positive` is there. The RAM layout's read-address widths are each at least one bit, since
-Rust's `Layout::from_widths` rejects any other width (`crates/binary-jolt-arith/src/layout.rs:550`).
+Rust's `Layout::from_widths` rejects any other width
+(`crates/binary-jolt-arith/src/layout.rs::Layout::from_widths`).
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:27` (`port_family`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:434` (`base_widths`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:114` (`protected`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::base_widths`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::parameters`, `:114`
+(`protected`) -/
 def keccakLayouts (sponge : Bool) (called : Fin 2 → Bool) (logT : ℕ)
     (widths : Protocol.Layout.ChunkWidths) (positive : ∀ w ∈ widths.ram, 0 < w)
     (protects : Bool) :
@@ -61,7 +63,7 @@ def keccakLayouts (sponge : Bool) (called : Fin 2 → Bool) (logT : ℕ)
 /-- **The honest pointers of the Keccak records**: each row's cycle and port bases. Rows past
 the active records hold the inactive record.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:158` (`KeccakPortShape`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::KeccakPortShape` -/
 def keccakRecords {recordBits : ℕ} (sponge : Bool) (records : O.Data → List KeccakPortRecord) :
     PortedRecords O recordBits (keccakPortCount sponge) where
   cycle data g := (keccakRow (records data) (vertexIndex g)).cycle
@@ -75,7 +77,7 @@ How to read it. The arguments shared with `keccakDescriptor` mean the same here,
 word-bit point. `plan`, `pointBits`, `claims` and `degrees` are the inputs
 that `ofLayouts` does not derive.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs:27` (`port_family`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/geometry.rs::port_family` -/
 def keccakGeometry (sponge : Bool) (called : Fin 2 → Bool) (capacity logT : ℕ)
     (widths : Protocol.Layout.ChunkWidths) (positive : ∀ w ∈ widths.ram, 0 < w)
     (protects : Bool) (records : O.Data → List KeccakPortRecord) (p : Fin 6 → F128)

@@ -43,10 +43,10 @@ Read a value `layout`. `layout.logSlots` is the record exponent `m` of the zeroc
 exponent of a shared layout, `none` for a per-class layout. `layout.bigint` says a block holds an
 Xbigint class.
 
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:643` (`IntegerLayout::is_bigint`),
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:648` (`IntegerLayout::shared_width`),
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:670` (`IntegerLayout::log_slots`),
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:680` (`IntegerLayout::log_bits`) -/
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::is_bigint`,
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::shared_width`,
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::log_slots`,
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::log_bits` -/
 structure IntegerLayoutDims where
   /-- The record exponent of the layout. -/
   logSlots : ℕ
@@ -69,7 +69,7 @@ Read `layout.fitsPlan plan`. It is true when all five clauses hold.
 * The layout's record exponent is the plan's `logRecords`.
 * The plan's first level exists and has the layout's bit exponent.
 
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 def IntegerLayoutDims.fitsPlan (layout : IntegerLayoutDims)
     (plan : _root_.BinaryJoltQed.Full.JointPlan) : Bool :=
   !(layout.sharedWidth.isSome && layout.bigint) &&
@@ -87,10 +87,10 @@ Read `planLayoutOf entries spanLogBits plan`. `entries` is the capacity header. 
 the bit exponent of the slot spans of the present classes, which Rust computes with
 `SlotSpans::new`.
 
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:278` (`selected_layout`),
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:339` (`IntegerLayout::from_shared`),
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:426` (`IntegerLayout::from_bigint_plan`),
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:222` (`SlotSpans::log_slots`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::selected_layout`,
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_shared`,
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_bigint_plan`,
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::SlotSpans::log_slots` -/
 def planLayoutOf (entries : Full.Epoch1.RecordEntries) (spanLogBits : ℕ)
     (plan : _root_.BinaryJoltQed.Full.JointPlan) : IntegerLayoutDims :=
   match plan.sharedWidth with
@@ -164,8 +164,8 @@ theorem fitsPlan_rebindPlan {mirrors : Full.Epoch1.Mirrors} {logT : ℕ}
 Read `s.PlanLayoutChecked spanLogBits`. Every plan in `s.plan` passes `fitsPlan` against the
 layout of the capacity header. A shape without a plan satisfies it.
 
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:174` (`ArithmeticShape::new`),
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::ArithmeticShape::new`,
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 structure Shape.PlanLayoutChecked (spanLogBits : Full.Epoch1.RecordEntries → ℕ) (s : Shape) :
     Prop where
   /-- The plan passes the layout comparison. -/
@@ -214,7 +214,7 @@ theorem shapeOf_planLayoutChecked_of_instance {mirrors : Full.Epoch1.Mirrors}
 Read `s.PlanLayoutAdmitted mirrors spanLogBits`. The shape passes `Shape.PlanHeaderAdmitted`, and
 its plan agrees with the layout that Rust builds from it.
 
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:63` (`PinnedArithmetic::from_layout`) -/
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PinnedArithmetic::from_layout` -/
 structure Shape.PlanLayoutAdmitted (mirrors : Full.Epoch1.Mirrors)
     (spanLogBits : Full.Epoch1.RecordEntries → ℕ) (s : Shape) : Prop
     extends s.PlanHeaderAdmitted mirrors, s.PlanLayoutChecked spanLogBits

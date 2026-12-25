@@ -7,9 +7,10 @@ With a committed program the verifier holds the program's key, not its rows. Aft
 batch of `memory.bytecode` it draws the column point of the static opening on the bytecode face,
 eight coordinates, which later binds the batch's 256 column claims to the committed table. With a
 public program it draws nothing there.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`finish_in`, after the
-terminal values are absorbed: `static_columns(transcript, Face::Bytecode)` when the program has a
-key); the non-streaming verifier draws it at the same point (`verify.rs:315`).
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (after the batch
+absorbs its output values: `static_columns(evidence.transcript(), Face::Bytecode)` when the
+program has a key, `verify.rs:941`); the streaming verifier calls this one entry
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:201`).
 
 The host batch alone (`Hosted.hostProtocolSpec`) and the port batch (`Schedule.portBatchSpec`)
 stop at the terminal messages. The column draw `bytecodeColumnSpec` follows them, as the image
@@ -39,8 +40,8 @@ open Ledger.Full (FullShape)
 
 /-- **The wire of the bytecode batch**: the host batch, then the column draw of a committed
 program (`committed`).
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:473` (`Inputs::reduce_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify_batch`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
 abbrev bytecodeBatchSpec (committed : Bool) (shape : Hosted.NativeShape)
     (shapes : List Hosted.MemberShape) : OracleProtocolSpec :=
   FreeM.append (Hosted.hostProtocolSpec shape shapes) fun _ => bytecodeColumnSpec committed
@@ -63,8 +64,8 @@ part is the one bytecode claim over the bytecode address (`claims`, `rounds`), a
 have the ledger's degree lists in host order (`members`). The batching draw, the rounds and the
 terminal messages take the ledger's batching node and one node per round. For a committed program
 the column draw takes the ledger's static column node.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:473` (`Inputs::reduce_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify_batch`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
 theorem memoryBytecode_exactlyPricedBy_columns (shape : Hosted.NativeShape)
     (shapes : List Hosted.MemberShape) (claims : shape.claimCount = 1)
     (rounds : shape.rounds = full.base.logKBytecode)
@@ -86,8 +87,8 @@ variable {I : Type} {B : OracleBundle} {σ : Type} (full : FullShape)
 /-- **The rows of the port parameters and the batch price the port batch and the column draw
 exactly, for both kinds of program.** The port batch draws the port parameters and runs the host
 batch; the column draw of a committed program follows.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:219` (`draw_parameters`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:612` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
 theorem portBatch_exactlyPricedBy_columns (h : PortBatchHasShape full d) :
     ExactlyPricedBy (FullShape.stageRows full .portParameters ++
         FullShape.stageRows full .memoryBytecode)

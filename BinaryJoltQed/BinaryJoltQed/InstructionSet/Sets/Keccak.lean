@@ -53,7 +53,7 @@ variable {K : ℕ}
 applies `Ext.Keccak.step` to the RAM words. It keeps every register and advances the PC by 4.
 Otherwise there is no step.
 The registers are read with `State.read`. Only `x10`, `x11` and `x12` matter.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:75`,
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::SourceProgram::execute_port_call_mode`,
 `InstructionTable::execute_port_call_mode` -/
 def exec (w : Window K) (c : Ext.Keccak.Call) (σ : State K) : Option (State K) :=
   if PortsInWindow w σ.read c.ports then
@@ -73,8 +73,7 @@ def sailWord (mem : SailMemory) (address : Word) : Word :=
 
 /-- Sail memory holds every byte of every port of `c`, with base addresses taken from `regs`.
 The tracer also asks a written port for a readable old value.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:315`,
-`InstructionTable::check_port_word` -/
+`memory_call.rs::InstructionTable::check_port_word` -/
 def PortBytesPresent (c : Ext.Keccak.Call) (regs : Reg → Word) (mem : SailMemory) : Prop :=
   ∀ p ∈ c.ports, ∀ j < 8 * p.words, (mem.get? ((regs p.base).toNat + j)).isSome
 
@@ -110,7 +109,7 @@ def sailMemoryStep (c : Ext.Keccak.Call) (regs : Reg → Word) (mem : SailMemory
 If every port byte is present and every port is addressable, it updates memory as
 `sailMemoryStep` says and retires. Otherwise it reports an illegal instruction and changes
 nothing. No register changes. Sail's prelude and finish come from `InstructionSet.RetiresBy`.
-`crates/binary-jolt-tracer/src/source_trace/memory_call.rs:75`,
+`crates/binary-jolt-tracer/src/source_trace/memory_call.rs::SourceProgram::execute_port_call_mode`,
 `InstructionTable::execute_port_call_mode` -/
 def sailExecute (c : Ext.Keccak.Call) : SailM ExecutionResult := do
   let x10 ← rX_bits (.Regidx 10)
@@ -127,7 +126,7 @@ def sailExecute (c : Ext.Keccak.Call) : SailM ExecutionResult := do
 
 /-- The advice code of an instruction: 512 plus its index. 512 is 256 times the Keccak block 2.
 The row stores it as its immediate.
-`crates/binary-jolt-isa/src/ports.rs:26`, `PortCall::advice_code` -/
+`crates/binary-jolt-isa/src/ports.rs::PortCall::advice_code` -/
 def adviceCode : Ext.Keccak.Call → Word
   | .keccakF => 512
   | .keccakFXor => 513
@@ -135,7 +134,7 @@ def adviceCode : Ext.Keccak.Call → Word
   | .keccak256_64 => 515
 
 /-- The opcode byte of an instruction in the program digest: 96 plus its index.
-`crates/binary-jolt-arith/src/keccak.rs:119`, `KeccakCallExt::call_opcode` -/
+`crates/binary-jolt-arith/src/keccak.rs::KeccakCallExt::call_opcode` -/
 def callOpcode : Ext.Keccak.Call → UInt8
   | .keccakF => 96
   | .keccakFXor => 97
@@ -145,11 +144,11 @@ def callOpcode : Ext.Keccak.Call → UInt8
 /-- The bytecode row of an Xkeccak instruction at `pc`: the `ADVICE` row of a memory call
 (`Ext.adviceRow`), whose immediate is the advice code. The advice code determines the call
 (`PortCall::from_advice_code`).
-`crates/binary-jolt-arith/src/bytecode/ports.rs:132`, `MemoryCall::lower_port_call` -/
+`crates/binary-jolt-arith/src/bytecode/ports.rs::MemoryCall::lower_port_call` -/
 def row (pc : Word) (c : Ext.Keccak.Call) : BytecodeRow := Ext.adviceRow pc (adviceCode c)
 
 /-- The row of an Xkeccak instruction, or `none` when the configuration lacks Xkeccak.
-`crates/binary-jolt-arith/src/bytecode/lower.rs:245`, `Bytecode::source_row` -/
+`crates/binary-jolt-arith/src/bytecode/lower.rs::Bytecode::source_row` -/
 def lower (cfg : Configuration) (pc : Word) (c : Ext.Keccak.Call) : Option BytecodeRow :=
   if cfg.xkeccak then some (row pc c) else none
 
@@ -166,8 +165,8 @@ Read each field as follows:
 * the digest opcode is `Keccak.callOpcode`, whatever the lowered variant;
 * Sail does not decode these words, so `sail` is the clause `Keccak.sailExecute`.
 
-`crates/binary-jolt-isa/src/keccak.rs:45`, `KeccakCall::from_word`;
-`crates/binary-jolt-arith/src/bytecode/call.rs:27`, `MemoryFamily::enabled` -/
+`crates/binary-jolt-isa/src/keccak.rs::KeccakCall::from_word`;
+`crates/binary-jolt-arith/src/bytecode/call.rs::MemoryFamily::enabled` -/
 def keccakSet : InstructionSet where
   Instr := Ext.Keccak.Call
   Decodes bits c := Ext.Keccak.decode bits = some c

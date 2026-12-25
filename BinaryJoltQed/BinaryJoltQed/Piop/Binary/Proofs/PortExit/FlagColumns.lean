@@ -63,8 +63,8 @@ the link's shape. `placed`: the link's flag cells are corner `c`'s. `readsFlags`
 those cells from the committed sheets at every data. `admittedShape` and `hlogs` build the
 committed corners.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:38` (in `link_claims`),
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:519` (`KeccakPortShape::cell`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::KeccakPortShape::cell` -/
 theorem flagColumnsMatch_of_placed {s : Shape} (admittedShape : s.IndexCompatible)
     {keccak : KeccakShape} (hlogs : LocalLogsOf keccak s.records)
     {view : Reduce.Cycles.SizedTable logT (committedBundle s)} {shape : KeccakEarlyShape}
@@ -105,7 +105,7 @@ with the partition's prefix coefficient and record point.
 
 Why the premise is there. `matched` makes the partition's flag columns the corner's flag bits.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:206` (in `members`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs::members` -/
 theorem cubeSum_groupFlagsClaim {P : EarlyPartition O}
     {corner : O.Data → CornerRecords keccak entries} {c : Fin keccak.partitions.length}
     (matched : FlagColumnsMatch P corner c) (data : O.Data) :

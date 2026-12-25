@@ -34,8 +34,7 @@ open Interactive Verifier.Transcript
 variable {O : OracleBundle}
 
 /-- **The kind of a binary family**, from its GF flag: Xgf128 when it is set, else Zbc.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:410`
-(`BinaryRecordShape::is_gf`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::BinaryRecordShape::is_gf` -/
 def BinaryKind.ofGf : Bool → BinaryKind
   | true => .gf128
   | false => .carryless
@@ -55,10 +54,9 @@ trace sources and the pointers.
 Why the premise: `hLive` says the live records fit in the record cube of the capacity. The
 view must fit its live records in its cube, so the new dimension needs this fact. Rust's class
 tiles take their live records from the family's reservation.
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:18` (`rounds`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:448`
-(`BinaryRecordShape::word_layouts`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:77` (`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`,
+`binary/descriptor.rs::BinaryRecordShape::word_layouts`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def onPlacement (base : BinaryView O) (pointer : CommittedPointer O base.logT)
     (hLive : base.live ≤ 2 ^ Full.clog2 pointer.family.capacity) : BinaryView O :=
   { base with
@@ -82,8 +80,7 @@ It is the canonical reduction of the view on the placement. So every field is fi
 How to read the arguments: `base` gives the class tiles, the live count and the trace sources.
 `pointer` is the committed pointer of the family. `hLive` is the premise of
 `BinaryView.onPlacement`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:118` (`RegisteredProduct::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:143` (`RegisteredProduct::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def RecordReduction.ofPlacement (base : BinaryView O) (pointer : CommittedPointer O base.logT)
     (hLive : base.live ≤ 2 ^ Full.clog2 pointer.family.capacity)
     (rho sigma : Fin (Full.clog2 pointer.family.capacity) → F128) (lambdas : Fin 5 → F128) :

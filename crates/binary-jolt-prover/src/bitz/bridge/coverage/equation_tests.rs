@@ -17,7 +17,8 @@ use binary_jolt_verifier::bitz::bridge::coverage::{
     check_coverage, membership_phase, pointer_phase, RegisteredCoverage,
 };
 use binary_jolt_verifier::points::equality_table;
-use binary_jolt_verifier::stages::hosted::{verify_standalone, HostSchedule, HostedMember};
+use binary_jolt_verifier::stages::engine::verify_clear;
+use binary_jolt_verifier::stages::hosted::{HostSchedule, HostedMember};
 use binary_jolt_verifier::transcript::recorded_fixture;
 use binary_jolt_verifier::{
     error::BinaryJoltVerifierError,
@@ -180,7 +181,7 @@ fn membership(
         outputs: outcomes[0].output_claims.clone(),
         degrees: vec![2; rounds],
     };
-    verify_standalone(
+    verify_clear(
         "router.cycles",
         &[&check],
         &schedule,
@@ -188,7 +189,6 @@ fn membership(
         &mut transcript,
     )
     .map(|_| ())
-    .map_err(BinaryJoltVerifierError::from)
 }
 
 fn coverage(declared: &[(u64, MOpcode, u64)]) -> Result<(), BinaryJoltVerifierError> {
@@ -238,7 +238,7 @@ fn coverage(declared: &[(u64, MOpcode, u64)]) -> Result<(), BinaryJoltVerifierEr
         .collect::<Vec<F128>>();
     let bound = check_coverage(
         &placement,
-        &contributions,
+        (&contributions, &contributions),
         (&advice_values(native.advice(&r_3)), None),
         &mut transcript,
     )?;

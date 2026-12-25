@@ -31,15 +31,16 @@ open Router.Cycles.Join.Registered (BigintCycle)
 Why constants: the decoder of the cycle values sets the lane value and the tag to zero. They are
 not on the wire. The record preparation then rejects any other value. So the claims do not
 depend on the cycle values. The argument records that the cycle values are their source.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:86` (`lane_claims`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:116` (`from_fields`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:481` (`prepare`, the zero check) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::BigintCycleValues::lane_claims`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::BigintCycleValues::from_fields`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` (the zero check)
+-/
 def bigintLaneClaims (_cycle : BigintCycle) : BigintLaneClaims :=
   ⟨0, some 0⟩
 
 /-- **The lane claims always carry a tag.** `memory.bytecode` rejects Xbigint lane claims
 without one.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:103` (`tag_from_bigint`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:131-133` (`tag_from_bigint`) -/
 theorem bigintLaneClaims_ownedTag (cycle : BigintCycle) :
     (bigintLaneClaims cycle).ownedTag = some 0 :=
   rfl
@@ -50,8 +51,9 @@ for `reduce`.
 
 How to read the dimensions: the read count and the point length come from the record class.
 The full shape does not give the classes, so both are lists.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:220` (`read_count`, the reads),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:244` (`verifier_claims`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::BigintRecordReduction::width`
+(`read_count`, the reads) and
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:228` (`verifier_claims`) -/
 structure BigintBytecodeEndpoint : Type where
   /-- The reads that the prover sends for the reduction. -/
   reads : List F128

@@ -109,7 +109,7 @@ errors from `e₁` with each suffix's errors from `e₂` is the error read from 
 How to read it: `combineDraw` is the error of a composed certificate (`Checked.bind`). The
 right side is how the full verifier reads its errors from the full ledger (`Host.error`).
 Exact pricing is needed: an unused row of `e₁` would shift every draw of `q` onto it.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem ledgerError_append {e₁ e₂ : List Ledger.Full.Event} {p : OracleProtocolSpec}
     (q : FreeM.Path p → OracleProtocolSpec) (exact : ExactlyPricedBy e₁ p) :
     combineDraw (m := fun _ => ℝ≥0∞) oracleRoles p q (ledgerError e₁ p)

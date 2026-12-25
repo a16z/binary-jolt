@@ -16,9 +16,9 @@ layout occupies one sheet, and each step of Rust's placement keeps that:
   `chunk_count_candidates`. The Lean placement leaves this step as a parameter of the mirrors,
   so the fact is a premise, `Mirrors.IntegerLayoutCandidate`.
 
-`crates/binary-jolt-verifier/src/statement.rs:496` (`check_layout`),
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:741` (`RetainedChoices::choose`),
-`crates/binary-jolt-arith/src/integer/placement.rs:130` (`RecordPlacement::place`)
+`crates/binary-jolt-verifier/src/statement.rs::check_layout`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose`,
+`crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place`
 
 ## Main definitions
 
@@ -48,7 +48,7 @@ theorem chunkCountAdmitted_pos {bits count : ℕ} (admitted : chunkCountAdmitted
 /-- **An admitted chunk count passes Rust's per-width checks.** With `count` chunks, at most
 `bits` and twelve, and `bits` at most six bits per chunk, the balanced digits number from one to
 twelve and each is one to six bits wide.
-`crates/binary-jolt-arith/src/layout.rs:533` (`Layout::from_widths`) -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::from_widths` -/
 theorem widthListChecked_of_admitted {bits count : ℕ}
     (admitted : chunkCountAdmitted bits count = true) :
     Exec.WidthList.Checked (balancedWidths bits count) := by
@@ -81,7 +81,7 @@ theorem NativeLayout.admissible_of_logSheets {native : NativeLayout} {b a : ℕ}
 
 /-- **Admitted chunk counts in one sheet pass the layout facts.** Their balanced widths pass
 Rust's per-width checks and sum to the exponents.
-`crates/binary-jolt-arith/src/layout.rs:533` (`Layout::from_widths`) -/
+`crates/binary-jolt-arith/src/layout.rs::Layout::from_widths` -/
 theorem NativeLayout.layoutFacts {native : NativeLayout} {b a : ℕ}
     (counts : chunkCountAdmitted b native.bytecodeChunks = true ∧
       chunkCountAdmitted a native.ramChunks = true)
@@ -92,7 +92,7 @@ theorem NativeLayout.layoutFacts {native : NativeLayout} {b a : ℕ}
     Protocol.Layout.balancedWidths_sum _ _ (chunkCountAdmitted_pos counts.1)⟩
 
 /-- **The default native layout occupies one sheet**: it is a chunk-count candidate.
-`crates/binary-jolt-arith/src/layout.rs:106` (`chunk_count_candidates`) -/
+`crates/binary-jolt-arith/src/layout.rs::chunk_count_candidates` -/
 theorem NativeLayout.admissible_of_default {b a : ℕ} {native : NativeLayout}
     (chosen : NativeLayout.default b a = some native) :
     Protocol.Layout.Admissible (native.widths b a) := by
@@ -119,8 +119,7 @@ private theorem foldlM_invariant {α β : Type} (P : β → Prop) {f : β → α
 
 /-- **The retained search selects a layout of one sheet.** It tries only the layouts whose sheet
 exponent is zero, and every candidate it keeps has its layout.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:741`
-(`RetainedChoices::choose`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedChoices::choose` -/
 theorem Mirrors.selectRetained_logSheets {mirrors : Mirrors} {cfg : Configuration}
     {logT a b : ℕ} {entries : RecordEntries} {placement : Placement}
     (chosen : mirrors.selectRetained cfg logT a b entries = some placement) :
@@ -180,12 +179,11 @@ need not hold. At the placement mirror it holds on today's configurations, and o
 the premise `OutsideLayoutCandidate` (`placementMirrors_integerLayoutCandidate`).
 `crates/binary-jolt-arith/src/integer/placement.rs:138` (no advice: `base.clone()`),
 `crates/binary-jolt-arith/src/integer/placement.rs:181` (`selected.layout`),
-`crates/binary-jolt-arith/src/family/unified_layout.rs:682` (`UnifiedPlan::select_with`),
-`crates/binary-jolt-arith/src/family/unified_layout.rs:702` (the candidates of `select_full`),
+`crates/binary-jolt-arith/src/family/unified_layout.rs::UnifiedPlan::select_with`,
+`family/unified_layout.rs::UnifiedPlan::select_full` (the candidates of `select_full`),
 `crates/binary-jolt-arith/src/family/unified_layout/incremental.rs:213` (the candidates of the
-incremental search), `crates/binary-jolt-verifier/src/statement/integer.rs:65`
-(`FamilyDescriptor::with_integer_capacities`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:444` (`FamilyDescriptor::place_classes`) -/
+incremental search), `statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes` -/
 def Mirrors.IntegerLayoutCandidate (mirrors : Mirrors) : Prop :=
   ∀ cfg logT logKRam logKBytecode entries (base placement : Placement), logKRam < 2 ^ 8 →
     mirrors.placeIntegers cfg logT logKRam logKBytecode entries base = some placement →
@@ -195,7 +193,7 @@ def Mirrors.IntegerLayoutCandidate (mirrors : Mirrors) : Prop :=
 
 /-- **The empty placement takes the default native layout.** Without retained families,
 `placeEmpty` keeps the chunk counts of `NativeLayout.default`.
-`crates/binary-jolt-verifier/src/statement.rs:295` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem Mirrors.placeEmpty_native {mirrors : Mirrors} {cfg : Configuration}
     {logT logKRam logKBytecode : ℕ} {placement : Placement}
     (placed : mirrors.placeEmpty cfg logT logKRam logKBytecode = some placement) :
@@ -211,7 +209,7 @@ theorem Mirrors.placeEmpty_native {mirrors : Mirrors} {cfg : Configuration}
 
 /-- **The placement before M and Xbigint occupies one sheet**: the retained search's layout or
 the default layout.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem Mirrors.placeRetained_admissible {mirrors : Mirrors} {cfg : Configuration}
     {logT a b : ℕ} {entries : RecordEntries} {placement : Placement}
     (chosen : mirrors.placeRetained cfg logT a b entries = some placement) :
@@ -223,8 +221,7 @@ theorem Mirrors.placeRetained_admissible {mirrors : Mirrors} {cfg : Configuratio
 
 /-- **The selected placement occupies one sheet**, when the M and Xbigint placement keeps its
 base layout or takes a chunk-count candidate, at a RAM exponent below 256.
-`crates/binary-jolt-verifier/src/statement/integer.rs:65`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem Mirrors.choosePlacement_admissible {mirrors : Mirrors}
     (integers : mirrors.IntegerLayoutCandidate) {cfg : Configuration} {logT a b : ℕ}
     (byte : a < 2 ^ 8) {entries : RecordEntries} {placement : Placement}
@@ -244,7 +241,7 @@ theorem Mirrors.choosePlacement_admissible {mirrors : Mirrors}
 
 /-- **Without M and Xbigint the selected placement occupies one sheet**: it is the placement
 before M and Xbigint.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem Mirrors.choosePlacement_admissible_of_plain {mirrors : Mirrors} {cfg : Configuration}
     (plain : (cfg.m || cfg.xbigint) = false) {logT a b : ℕ} {entries : RecordEntries}
     {placement : Placement}
@@ -269,10 +266,9 @@ counts of the selected layout, and the selection keeps one sheet at every step: 
 layout and the retained search by their definitions, the M and Xbigint placement by the premise.
 So the cycle reduction's context at the placement's widths (`Instance.placedContext`) needs no
 layout premise beyond `integers`.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`),
-`crates/binary-jolt-verifier/src/statement/integer.rs:65`
-(`FamilyDescriptor::with_integer_capacities`),
-`crates/binary-jolt-arith/src/layout.rs:533` (`Layout::from_widths`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`,
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities`,
+`crates/binary-jolt-arith/src/layout.rs::Layout::from_widths` -/
 theorem Shape.HeaderAdmitted.placementLayoutFacts
     {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {s : Shape}
     (admitted : s.HeaderAdmitted mirrors) (integers : mirrors.IntegerLayoutCandidate) :
@@ -284,7 +280,7 @@ theorem Shape.HeaderAdmitted.placementLayoutFacts
 /-- **The placement of an admitted header without M and Xbigint passes the layout facts**, with
 no premise on the mirrors: the default layout and the retained search select one sheet by
 their definitions.
-`crates/binary-jolt-verifier/src/statement.rs:268` (`FamilyDescriptor::with_retained_layout`) -/
+`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout` -/
 theorem Shape.HeaderAdmitted.placementLayoutFacts_of_plain
     {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {s : Shape}
     (admitted : s.HeaderAdmitted mirrors) (noM : s.configuration.m = false)

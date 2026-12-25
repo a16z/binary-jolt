@@ -101,7 +101,7 @@ outcome and position `p`, the reading at the cuts `cut` is an honest view of the
 
 `ScheduledViewsHonest` asks this of the view of `H`. Here the view is the run-view host's own,
 `scheduledRunView`. At `scheduledCut` it holds outright (`scheduledRunViewsHonest`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def ScheduledRunViewsHonest (cut : HostPosition → ℕ × ℕ) : Prop :=
   let G := H.scheduledWithRunView σ facts batches ext hostFree extFree decode expose
   let R := scheduledRunViewReading H σ facts batches ext hostFree extFree decode expose cut

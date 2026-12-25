@@ -23,7 +23,7 @@ as parameters, so they stay premises here: the record dimension (`BinaryView.log
 
 `crates/binary-jolt-verifier/src/stages/link/binary.rs::BinaryRecordShape::degrees`,
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction::planned_degrees`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (the host inputs)
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the host inputs)
 
 ## Main definitions
 
@@ -237,8 +237,8 @@ How to read it: `view`, `digits` and `writes` are the product's binary view, its
 pointer and its write term. `records` and `digitCount` say that they have the ledger product's
 record dimension and digit count. The other fields are what the earlier stages hand the batch:
 the gather draw, the points of the product's join, its record draw and the target.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:292` (`RecordCheck`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:181` (one host input per product) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordCheck`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (one host input per product) -/
 structure ProductRecordMember (O : OracleBundle) (S : Type) (g : ProductShape) where
   /-- The product's binary view. -/
   view : BinaryView O

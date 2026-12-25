@@ -32,9 +32,8 @@ header whose entries it enables, if the mirror's retained placement of the capac
 `base`, then today's model selects `basePlacement base`.
 
 Both sides model Rust's retained search
-(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:707`,
-`RetainedChoices::choose`) and, with no retained family, the default layout
-(`crates/binary-jolt-verifier/src/statement.rs:292-296`). -/
+(`stages/link/binary/descriptor.rs::RetainedChoices::choose`) and, with no retained family, the
+default layout (`crates/binary-jolt-verifier/src/statement.rs:292-296`). -/
 def RetainedSelection (mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors) : Prop :=
   ∀ (cfg : Configuration) (logT logKBytecode : ℕ) (header : Spec.Epoch1.Header cfg logT)
     (base : _root_.BinaryJoltQed.Full.Placement),
@@ -53,8 +52,7 @@ selection at the proof header (`selectedPlacement_capacityHeader`), and the lift
 
 Read `todaySelectionLaw_placementMirrors retained`.
 
-`crates/binary-jolt-verifier/src/statement/integer.rs:52-86`
-(`FamilyDescriptor::with_integer_capacities`) -/
+`crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::with_integer_capacities` -/
 theorem todaySelectionLaw_placementMirrors
     (retained : RetainedSelection (placementMirrors outside parts)) :
     TodaySelectionLaw (placementMirrors outside parts) := by

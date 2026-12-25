@@ -57,8 +57,7 @@ open Integer (cubeWeight)
 
 The widths partition the $\log T$ cycle bits (`covers`). Rust admits between
 $\lceil \log T / 5 \rceil$ and twelve digits; the model needs only the partition.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:54`
-(`PointerLayout::balanced_for_trace`) -/
+`binary/descriptor.rs::PointerLayout::balanced_for_trace` -/
 structure DigitLayout (logT : ℕ) where
   /-- The number of digits. -/
   digitCount : ℕ
@@ -78,7 +77,8 @@ def start (digit : Fin layout.digitCount) : ℕ :=
   ∑ earlier ∈ Finset.Iio digit, layout.width earlier
 
 /-- **The coordinates of a digit** in a point of $\log T$ coordinates.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:36` (`PointerChunk::bits`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::PointerChunk` (its `bits`
+field) -/
 def chunkPoint (point : Fin logT → F128) (digit : Fin layout.digitCount) :
     Fin (layout.width digit) → F128 :=
   Integer.Records.subPoint point (layout.start digit) (layout.width digit)
@@ -89,13 +89,13 @@ def digitOf (cycle : ℕ) (digit : Fin layout.digitCount) : ℕ :=
 
 /-- **The digits that carry a mirror**, in digit order: every digit. A stored digit needs a
 mirror even at width one, since its two stored indicators could both be one.
-`crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`) -/
+`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` -/
 def mirrored : List (Fin layout.digitCount) :=
   List.finRange layout.digitCount
 
 /-- **The number of mirror coefficients** that the verifier draws: two per digit, a mirror
 coefficient and then a padding coefficient.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:243` (`MirrorCoefficients::draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::draws` -/
 def mirrorDrawCount : ℕ :=
   2 * layout.digitCount
 
@@ -104,13 +104,13 @@ def drawAt {n : ℕ} (draws : Fin n → F128) (position : ℕ) : F128 :=
   if h : position < n then draws ⟨position, h⟩ else 0
 
 /-- **The mirror coefficient $\beta_u$ of a digit**: draw $2u$, the first of the digit's two.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::split` -/
 def mirrorOf (draws : Fin layout.mirrorDrawCount → F128) (digit : Fin layout.digitCount) : F128 :=
   drawAt draws (2 * digit.val)
 
 /-- **The padding coefficient $\beta''_u$ of a digit**: draw $2u + 1$, the second of the
 digit's two.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::split` -/
 def paddingOf (draws : Fin layout.mirrorDrawCount → F128) (digit : Fin layout.digitCount) : F128 :=
   drawAt draws (2 * digit.val + 1)
 
@@ -122,7 +122,7 @@ end DigitLayout
 $v$ and `stored v` is its stored indicator.
 
 How to read it: a stored digit has no public constant, and value zero has its own column.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit` -/
 def storedRead {width : ℕ} (coefficient : ℕ → F128) (stored : Fin (2 ^ width) → F128) : F128 :=
   ∑ value, coefficient value.val * stored value
 
@@ -134,7 +134,7 @@ variable {O : OracleBundle}
 
 How to read it: `stored data i u v` is the stored indicator of value $v$ of digit $u$ of
 record $i$. The entries are field elements. The certificate does not need them to be bits.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:251` (`BinaryRecordShape`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::BinaryRecordShape` -/
 structure DigitPointer (O : OracleBundle) (logT : ℕ) where
   /-- The digit layout. -/
   layout : DigitLayout logT
@@ -147,7 +147,7 @@ variable {logT : ℕ} (pointer : DigitPointer O logT)
 
 /-- **The direct read of a digit** at a cycle point $r$: the indicator table of the digit at
 the digit's coordinates of $r$.
-`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:410` (`PointerFactor::one_slot`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs::PointerFactor::one_slot` -/
 def directRead (data : O.Data) (point : Fin logT → F128) (digit : Fin pointer.layout.digitCount)
     (record : ℕ) : F128 :=
   storedRead (cubeWeight (pointer.layout.chunkPoint point digit))
@@ -156,7 +156,7 @@ def directRead (data : O.Data) (point : Fin logT → F128) (digit : Fin pointer.
 /-- **The mirrored read of a digit**: the indicator table at the reflected value. Value $v$ is
 weighed by $\mathrm{eq}(r_u, v \oplus (2^w - 1))$. For $v < 2^w$ the reflected value is
 $2^w - 1 - v$, as the integer bridge writes it (`xor_two_pow_sub_one`).
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:513` (`MirrorCertificate::new_with_tables`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::new_with_tables` -/
 def mirroredRead (data : O.Data) (point : Fin logT → F128) (digit : Fin pointer.layout.digitCount)
     (record : ℕ) : F128 :=
   storedRead (fun value => cubeWeight (pointer.layout.chunkPoint point digit)
@@ -168,14 +168,14 @@ indicator of value zero. It vanishes when every digit of record $i$ is zero.
 
 How to read it: Rust adds $\beta''_u$ to the public constant and to the weight of the zero
 column of digit $u$.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`AuxRead::add_padding`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::add_padding` -/
 def paddingRead (data : O.Data) (padding : Fin pointer.layout.digitCount → F128) (record : ℕ) :
     F128 :=
   ∑ digit, padding digit * (1 + pointer.stored data record digit ⟨0, Nat.two_pow_pos _⟩)
 
 /-- **The pointer factor** of a record at a cycle point: the product of its direct reads. For
 one-hot digits it is $\mathrm{eq}(r, p_i)$.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:142` (`reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads` -/
 def digitProduct (data : O.Data) (point : Fin logT → F128) (record : ℕ) : F128 :=
   ∏ digit, pointer.directRead data point digit record
 
@@ -185,7 +185,7 @@ $c_u = \prod_h r_{u,h}(1 + r_{u,h})$ and $\ell_i$ the live indicator.
 
 How to read it: `mirror` and `padding` give $\beta_u$ and $\beta''_u$. The sum runs over the
 positions of the mirrored digits, in digit order, which is the order of their reads.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual` -/
 def residual (data : O.Data) (point : Fin logT → F128)
     (mirror padding : Fin pointer.layout.digitCount → F128) (live : F128) (record : ℕ) : F128 :=
   ∑ position : Fin pointer.layout.mirrored.length,

@@ -50,7 +50,7 @@ open Spec.Full.Epoch1 (Shape LedgerInputParts)
 open Schedule
 
 /-- **`m.front` runs only without Xbigint.**
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:123` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem xbigint_of_runs_mFront {facts : DerivedFacts} {s : Shape}
     (runs : Stage.mFront.runs facts s = true) : s.configuration.xbigint = false := by
   change (s.configuration.m && !s.configuration.xbigint) = true at runs
@@ -58,7 +58,7 @@ theorem xbigint_of_runs_mFront {facts : DerivedFacts} {s : Shape}
   exact runs.2
 
 /-- **`bigint.front` runs only with Xbigint.**
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:109` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 theorem xbigint_of_runs_bigintFront {facts : DerivedFacts} {s : Shape}
     (runs : Stage.bigintFront.runs facts s = true) : s.configuration.xbigint = true := by
   change (s.configuration.xbigint && facts.xbigintArithmetic) = true at runs
@@ -108,7 +108,7 @@ theorem streamShapeMatches_of_wires {s : Shape} (parts : LedgerInputParts) (w : 
 
 /-- **A list of digit widths draws one padding weight per digit and one mirror weight per digit
 wider than one bit**: its mirror draws are its length plus its number of digits other than one.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:258` (`MirrorCoefficients::affine_draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::affine_draws` -/
 theorem length_add_mirrored : (widths : List ℕ) →
     widths.length + (widths.filter (· != 1)).length = Ledger.mirrorDraws widths
   | [] => rfl
@@ -138,7 +138,7 @@ theorem reserved_eq_mBridgeWindows (s : Shape) (inputs : Spec.Full.Epoch1.Ledger
 /-- **M's bridge view matches every reserved bridge of the ledger** at every ledger parts: the
 ledger's bridge has the shape's M windows, the view has them (`SegmentWires.bridgeShape`), and the
 certificate mirrors each digit wider than one bit, as the ledger's mirror draws count.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:44-55` (`pointer_groups`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::pointer_groups` -/
 theorem pointerViewMatches_of_wires {s : Shape} (parts : LedgerInputParts) (w : StageWires s) :
     ∀ bridge ∈ (s.ledgerShape (s.ledgerInputs parts)).base.reserved,
       PointerViewMatches w.bridge w.certificate bridge := by
@@ -159,7 +159,7 @@ variable (full : FullShape) {admitted : Verifier.Admitted} {O : OracleBundle}
 /-- **Every segment of a stage other than the cycle reduction draws exactly its rows**, at
 segment inputs that agree with the ledger shape (module docstring). The front's segment is
 priced at `m.front` without Xbigint (`off`) and at `bigint.front` with it (`on`).
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem stageSegments_exact {I' : Type} {B' : OracleBundle} {σ' : Type}
     (front : w.front.Agrees full) (outer : w.outer.Agrees full)
     (pointer : ∀ bridge ∈ full.base.reserved, PointerViewMatches w.bridge w.certificate bridge)
@@ -244,7 +244,7 @@ The table view has the ledger's committed sheet exponent, the placement's
 (`ReductionInputs.sheets_eq`), and M's bridge view matches the ledger's bridge
 (`pointerViewMatches_of_wires`). A stage that does not run has no segment, and the front's segment
 runs at the stage that matches Xbigint.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem hostedLayout_segs_exact (parts : Shape → LedgerInputParts) (red : ReductionInputs)
     (wires : ∀ s, StageWires s) (s : Shape) {I' : Type} {B' : OracleBundle} {σ' : Type}
     (front : (wires s).front.Agrees (s.ledgerShape (s.ledgerInputs (parts s))))

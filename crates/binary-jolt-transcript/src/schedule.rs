@@ -247,6 +247,23 @@ impl Schedule {
         &self.ops
     }
 
+    /// The slot of each computed field, in absorb order.
+    pub fn computed_slots(&self) -> impl Iterator<Item = u32> + '_ {
+        (self.ops.iter())
+            .filter_map(|op| {
+                let Op::Absorb {
+                    values,
+                    source: FieldSource::Computed,
+                    ..
+                } = op
+                else {
+                    return None;
+                };
+                Some(values.start..values.start + values.len)
+            })
+            .flatten()
+    }
+
     /// Declared field, digest and nonce slot counts, respectively.
     pub fn slot_counts(&self) -> (u32, u32, u32) {
         (self.values, self.digests, self.nonces)

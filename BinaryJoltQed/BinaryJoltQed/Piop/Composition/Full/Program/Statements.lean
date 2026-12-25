@@ -102,9 +102,9 @@ of `table` under `key`. Read `ReadsCommittedRows key table code pub` as seven fa
 
 These are the facts that public rows give today's proofs through `ValidInstance`. The row
 identities of `RowsEncoded` come separately, from `fullSet_committedRowsEncoded`.
-`crates/binary-jolt-verifier/src/key.rs:343` (`ProgramKey`),
-`crates/binary-jolt-arith/src/bytecode/table.rs:96` (`Bytecode::check_aperture`),
-`crates/binary-jolt-arith/src/bytecode/grid.rs:121` (`Grid::pc_at`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramKey`,
+`crates/binary-jolt-arith/src/bytecode/table.rs::Bytecode::check_aperture`,
+`crates/binary-jolt-arith/src/bytecode/grid.rs::Grid::pc_at` -/
 structure ReadsCommittedRows (key : ValidMetadata cfg)
     (table : CommittedTable (StaticShape.ofKey key)) (code : I.Program)
     (pub : PublicRows 0 key.logKBytecode) : Prop where
@@ -138,7 +138,7 @@ some public rows satisfy `ReadsCommittedRows` for the source's code.
 
 The key supplies the PC range: Rust's `check_aperture` runs on it. The encoding supplies the
 rest. Why the premise is there: the verifier never checks that the table encodes a program.
-`crates/binary-jolt-verifier/src/key.rs:343` (`ProgramKey`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramKey` -/
 theorem EncodesSource.readsRows {key : ValidMetadata cfg}
     {table : CommittedTable (StaticShape.ofKey key)} {source : CommittedSource I}
     (enc : EncodesSource key table source) :
@@ -165,8 +165,8 @@ its `rs1` and `rs2` names agree. Then `i` is the halt that `halts` selects for `
 These are the three facts that Rust's halt test gives on a stored row. For RV64I the variant
 alone suffices (`Run.Sound.eq_haltInstr_of_variant`). For `fullSet` it is
 `fullSet_lowersHaltsOnly`: the rows of each extension member never select a halt variant.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:23` (`HaltSuccessor::variant`),
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:93` (`HaltSuccessor::matches_encoded`) -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::variant`,
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::matches_encoded` -/
 def LowersHaltsOnly (I : InstructionSet) (cfg : Configuration) (halts : HaltSelector I) :
     Prop :=
   ∀ (lowestAddress pc : BitVec 64) (i : I.Instr) (row : BytecodeRow) (panic : Bool),
@@ -184,9 +184,8 @@ column opening (`columnQuery_sound`) ties the claims to the table. Why the premi
 * `halt` is the committed halt term on the final row, which the terminal value checks.
 These are the conditions of `Full.AdmissibleRun.halts` that a public program gets from
 `FinalRowHalts`.
-`crates/binary-jolt-verifier/src/statement.rs:462` (`check_final_pc`),
-`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:406`
-(`BytecodeReadAddressSymbolic::output_value`) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_final_pc`,
+`claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value` -/
 def FinalPcHalts (I : InstructionSet) (cfg : Configuration) (halts : HaltSelector I) : Prop :=
   ∀ (key : ValidMetadata cfg) (table : CommittedTable (StaticShape.ofKey key))
     (source : CommittedSource I), EncodesSource key table source →
@@ -198,7 +197,7 @@ def FinalPcHalts (I : InstructionSet) (cfg : Configuration) (halts : HaltSelecto
 /-- **An encoded source gives the halt facts, given `LowersHaltsOnly`.** The halt term of the
 final row is 1, so its packed halt word is 1. The encoding then gives a listed instruction at
 the row's PC whose row passes the halt test. `LowersHaltsOnly` makes it the selected halt.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:93` (`HaltSuccessor::matches_encoded`) -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::matches_encoded` -/
 theorem finalPcHalts_of_lowersHaltsOnly {halts : HaltSelector I}
     (only : LowersHaltsOnly I cfg halts) : FinalPcHalts I cfg halts := by
   intro key table source enc panic finalPc f final halt

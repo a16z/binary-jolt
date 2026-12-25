@@ -128,7 +128,7 @@ How to read it: `combineDraw` is the error of a composed certificate (`Checked.b
 right side is how the full verifier reads its errors from the ledger at a span map. Exactness is
 needed: an unused row of `e₁` would shift every run of `q` onto it. At unit spans this is
 `ledgerError_append`.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 theorem spanLedgerError_append {e₁ e₂ : List Ledger.Full.Event} {p : OracleProtocolSpec}
     (q : FreeM.Path p → OracleProtocolSpec) {w₁ : SpanMap p}
     (w₂ : (path : FreeM.Path p) → SpanMap (q path)) (exact : SpanExactlyPricedBy e₁ p w₁) :

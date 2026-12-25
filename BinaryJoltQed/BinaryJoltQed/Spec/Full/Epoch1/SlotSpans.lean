@@ -37,14 +37,14 @@ open Bytecode
 /-- **The piece areas of a whole class.** Each rank span of the capacity holds one piece of the
 class width rounded up to a power of two.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:174` (`SlotSpans::with_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::SlotSpans::with_widen_mask` -/
 def wholePieceAreas (bits capacity : ℕ) : List ℕ :=
   (Full.capacitySpans capacity).map fun logHeight => 2 ^ (Full.clog2 bits + logHeight)
 
 /-- **The piece areas of a split class.** Each rank span holds one piece per dyadic span of the
 class width.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:181` (`SlotSpans::with_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::SlotSpans::with_widen_mask` -/
 def splitPieceAreas (bits capacity : ℕ) : List ℕ :=
   (Full.capacitySpans capacity).flatMap fun logHeight =>
     (Full.capacitySpans bits).map fun logWidth => 2 ^ (logWidth + logHeight)
@@ -52,7 +52,7 @@ def splitPieceAreas (bits capacity : ℕ) : List ℕ :=
 /-- **The piece areas of one entry under a widen mask.** A class is whole when its width is a
 power of two or the mask widens it. Otherwise it is split. Other record types have no pieces.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:142` (`SlotSpans::with_widen_mask`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::SlotSpans::with_widen_mask` -/
 def entryPieceAreas (mask : ℕ) (entry : Full.Epoch1.RecordEntry) : List ℕ :=
   match classLogicalBits entry.type with
   | none => []
@@ -64,8 +64,8 @@ def entryPieceAreas (mask : ℕ) (entry : Full.Epoch1.RecordEntry) : List ℕ :=
 /-- **The bits that the pieces of a widen mask cover.** Rust sorts the pieces before it sums
 their areas. The order does not change the sum.
 
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:199` (`SlotSpans::with_widen_mask`),
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:226` (`SlotSpans::assigned_bits`) -/
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::SlotSpans::with_widen_mask`,
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::SlotSpans::assigned_bits` -/
 def slotSpanBits (entries : Full.Epoch1.RecordEntries) (mask : ℕ) : ℕ :=
   (entries.flatMap (entryPieceAreas mask)).sum
 
@@ -75,7 +75,7 @@ have the same types and capacities, but each live count is set to the capacity. 
 lists are equal on a reserved header, where each live count is its capacity. On any header the
 piece areas agree, since they read only the types and the capacities.
 
-`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:125` (`Layout::record_entries`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/layout.rs::Layout::record_entries` -/
 def integerPresent (entries : Full.Epoch1.RecordEntries) : Full.Epoch1.RecordEntries :=
   entries.filter fun entry => (classLogicalBits entry.type).isSome && decide (0 < entry.capacity)
 
@@ -85,9 +85,9 @@ in `Layout::new`.
 
 Read `slotSpanLogBits entries`. `entries` is the capacity header.
 
-`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:105` (`Layout::new`),
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:135` (`SlotSpans::new`),
-`crates/binary-jolt-arith/src/family/capacity/slots.rs:230` (`SlotSpans::log_bits`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/layout.rs::Layout::new`,
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::SlotSpans::new`,
+`crates/binary-jolt-arith/src/family/capacity/slots.rs::SlotSpans::log_bits` -/
 def slotSpanLogBits (entries : Full.Epoch1.RecordEntries) : ℕ :=
   Full.clog2 (slotSpanBits (integerPresent entries) (optimalWidenMask (integerPresent entries)))
 
@@ -217,7 +217,7 @@ private theorem pairwise_of_strictlyIncreasing :
 /-- **A valid header has distinct record type IDs.** `RecordEntries::new` requires strictly
 increasing IDs.
 
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:211` (`RecordEntries::new`) -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntries::new` -/
 theorem idsNodup_of_valid {entries : Full.Epoch1.RecordEntries} (valid : entries.valid = true) :
     (entries.map (·.type.id)).Nodup := by
   simp only [Full.Epoch1.RecordEntries.valid, Bool.and_eq_true] at valid
@@ -238,7 +238,7 @@ Read `logN_of_plannerLayoutLaw layout valid planned perClass`. `layout` is the l
 Rust's slot spans. It is the one premise here on the abstract planner. `valid` is Rust's entry
 check. `planned` says the planner selects `plan`. `perClass` says the plan has no shared width.
 
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs:363` (`plan_present_with`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_present_with` -/
 theorem logN_of_plannerLayoutLaw {mirrors : Full.Epoch1.Mirrors} {cfg : Configuration}
     {logT : ℕ} {entries : Full.Epoch1.RecordEntries} {plan : _root_.BinaryJoltQed.Full.JointPlan}
     (layout : PlannerLayoutLaw mirrors slotSpanLogBits) (valid : entries.valid = true)

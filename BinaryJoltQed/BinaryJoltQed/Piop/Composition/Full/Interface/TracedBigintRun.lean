@@ -64,7 +64,7 @@ def bigintSteps (call : Call) : List (Fin n) :=
 /-- **The result that the tracer records for a step**: `Bigint.compute` on the operands in
 the state before the step. It is zero where there is no result. An honest run has none such
 (`BigintStepsHaveResults`).
-`crates/binary-jolt-tracer/src/source_trace/bigint.rs:268` (`modular_result`) -/
+`crates/binary-jolt-tracer/src/source_trace/bigint.rs::modular_result` -/
 def bigintStepResult (call : Call) (state : SailState) : ℕ :=
   (Bigint.compute call (bigintStepOperands call state).1
     (bigintStepOperands call state).2).getD 0
@@ -72,7 +72,7 @@ def bigintStepResult (call : Call) (state : SailState) : ℕ :=
 /-- **The traced record of rank `rank` of a call.** It is packed from the `rank`-th step of the
 call's flavour. Its operands are read from the state before that step, and its result is the
 tracer's. Ranks past the last step get the record of zero operands; no live rank reads them.
-`crates/binary-jolt-prover/src/prover/bigint.rs:476` (`encode_outputs` in `place_calls`) -/
+`prover/bigint.rs::BigintRecords::place_calls` (`encode_outputs` in `place_calls`) -/
 def tracedBigintRecords (call : Call) (rank : ℕ) : Bigint.RecordValues :=
   match (bigintSteps typing prog states call)[rank]? with
   | some step =>
@@ -81,7 +81,7 @@ def tracedBigintRecords (call : Call) (rank : ℕ) : Bigint.RecordValues :=
   | none => tracedBigintRecord call (0, 0) 0
 
 /-- **The live records of every class**: the given M records, and the traced Xbigint records.
-`crates/binary-jolt-prover/src/prover/bigint.rs:405` (`place_calls`) -/
+`crates/binary-jolt-prover/src/prover/bigint.rs::BigintRecords::place_calls` -/
 def tracedLive
     (mRecords : (op : Integer.Records.MOpcode) → ℕ → (CatalogueClass.m op).Record) :
     (cls : CatalogueClass) → ℕ → cls.Record
@@ -97,7 +97,7 @@ an admissible run of `fullSet c` with `typing = fullTyping c`, whose listed inst
 enabled and whose code lies in protected words.
 
 Rust agrees: the tracer rejects a step without a result, so an honest trace has one.
-`crates/binary-jolt-tracer/src/source_trace/bigint.rs:276`
+`crates/binary-jolt-tracer/src/source_trace/bigint.rs::modular_result`
 (`NonInvertibleBigint` in `modular_result`) -/
 def BigintStepsHaveResults : Prop :=
   ∀ (call : Call) (step : Fin n),
@@ -133,7 +133,7 @@ theorem bigintSteps_length (call : Call) :
 
 /-- **Under an exact census, the number of steps of a call is the header's live count** of the
 call's flavour. `CensusExact` is the census of an honest run (`HonestRunsTo`).
-`crates/binary-jolt-prover/src/family/counts.rs:110` (`FamilyCallCounts::declarations`) -/
+`crates/binary-jolt-prover/src/family/counts.rs::FamilyCallCounts::declarations` -/
 theorem CensusExact.bigintSteps_length {configuration : Bytecode.Configuration} {logT : ℕ}
     {header : BinaryJoltQed.Spec.Epoch1.Header configuration logT}
     (census : CensusExact header typing prog states) (call : Call) :
@@ -192,7 +192,7 @@ Why each premise is there:
   run of the full set, `planFront_complete_of_admissibleRun` proves it from the run.
 * `hencoded` says each live M record is Rust's honest M record of some source words.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream`,
-`crates/binary-jolt-prover/src/prover/bigint.rs:405` (`place_calls`) -/
+`crates/binary-jolt-prover/src/prover/bigint.rs::BigintRecords::place_calls` -/
 theorem planFront_complete_of_run {configuration : Bytecode.Configuration} {logT : ℕ}
     {header : BinaryJoltQed.Spec.Epoch1.Header configuration logT}
     (census : CensusExact header typing prog states)

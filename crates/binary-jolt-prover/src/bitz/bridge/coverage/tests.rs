@@ -17,7 +17,8 @@ use binary_jolt_verifier::bitz::bridge::coverage::{
 };
 use binary_jolt_verifier::grinding::{PhaseTable, VectorProver};
 use binary_jolt_verifier::points::equality_table;
-use binary_jolt_verifier::stages::hosted::{verify_standalone, HostSchedule, HostedMember};
+use binary_jolt_verifier::stages::engine::verify_clear;
+use binary_jolt_verifier::stages::hosted::{HostSchedule, HostedMember};
 use binary_jolt_verifier::transcript::recorded_fixture;
 use jolt_field::{One, Zero, F128};
 
@@ -66,7 +67,7 @@ fn committed(
         .collect::<Vec<_>>();
     let bound = check_coverage(
         placement,
-        &[cov],
+        (&[cov], &[cov]),
         (&super::advice_values(cov), None),
         &mut base,
     )
@@ -129,7 +130,7 @@ fn compact_m_pointer_omits_the_one_bit_mirror() {
     let outputs = &outcomes[0].output_claims;
     assert_eq!((2 * widths.len() + 1 - outputs.len()) * 16, 16);
     let check = reduction.member(outputs.clone()).unwrap();
-    let endpoints = verify_standalone(
+    let endpoints = verify_clear(
         "reduce.families",
         &[&check as &dyn HostedMember],
         &schedule,
@@ -175,7 +176,7 @@ fn malformed_committed_indicators_cannot_prove_the_record_relation() {
         if let Ok((proof, outcomes)) = prove_standalone(vec![member], schedule.clone(), &mut prover)
         {
             let check = reduction.member(outcomes[0].output_claims.clone()).unwrap();
-            assert!(verify_standalone(
+            assert!(verify_clear(
                 "reduce.families",
                 &[&check as &dyn HostedMember],
                 &schedule,

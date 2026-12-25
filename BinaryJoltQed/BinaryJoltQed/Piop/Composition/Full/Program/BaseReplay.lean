@@ -59,7 +59,7 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 
 /-- **The link cycle and crossing bit of trace row `j`.** Both read the native row at `j` and
 the live load and store records, the same ones the replay reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:202` (`check_coverage`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage` -/
 def committedRowAt (f : PlacedHeader)
     (P : PublicRows (logKRam f.widths) (logKBytecode f.widths)) (sheets : f.Sheets)
     (j : Fin (2 ^ f.logT)) : LinkCycle × Bool :=
@@ -88,10 +88,9 @@ Where Rust checks the halt row of a committed program: the address sumcheck of t
 authenticates the halt at the final PC (`with_halt_check`). The public route compares the opened
 row instead (`check_public_halt`). That function returns at once when there are no public rows,
 so it checks nothing for a committed key.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:204` (`batch_from_points`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:152`
-(`BytecodeReadAddress::with_halt_check`),
-`crates/binary-jolt-verifier/src/bitz/prepared.rs:358` (`PreparedInteger::prepare`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`,
+`stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::with_halt_check`,
+`crates/binary-jolt-verifier/src/bitz/prepared.rs::PreparedInteger::prepare` -/
 def CommittedIdentities (f : PlacedHeader)
     (P : PublicRows (logKRam f.widths) (logKBytecode f.widths)) (W : Window (2 ^ logKRam f.widths))
     (panic : Bool) (protectedWords : List (ℕ × ℕ)) (sheets : f.Sheets) : Prop :=
@@ -157,7 +156,7 @@ instance's header, its selected rows, its RAM window, its panic flag and its pro
 
 Why it matters: the two replay routes state one relation. A change to either definition breaks
 this `rfl`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:221` (`check_public_halt`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 theorem identitiesRelation_eq_committedIdentities {s : Spec.Epoch1.Shape}
     (i : Spec.Epoch1.Instance s) (sheets : s.Sheets) :
     Composition.Epoch1.SheetExtraction.identitiesRelation i sheets =
@@ -170,7 +169,7 @@ theorem identitiesRelation_eq_committedIdentities {s : Spec.Epoch1.Shape}
 /-- **The replay's conclusion.** The step count that the sheets give is at most `2^logT`. Some
 Sail states start at `init`, form an admissible run of `src` of that length, fit the header's
 capacities, are reached by the Sail run, and end at the header's final PC.
-`crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`) -/
+`crates/binary-jolt-trace/src/adapt.rs::adapt` -/
 def ReplayedRun (f : PlacedHeader) (src : Program) (image : ℕ → Option (BitVec 8))
     (init : SailState) (W : Window (2 ^ logKRam f.widths))
     (P : PublicRows (logKRam f.widths) (logKBytecode f.widths)) (panic : Bool)
@@ -189,7 +188,7 @@ def ReplayedRun (f : PlacedHeader) (src : Program) (image : ℕ → Option (BitV
 /-- **The frame's rows have a final row.** The admitted final PC is aligned, at or above the PC
 base, and inside the program table (`FinalPcChecked`). The selected rows have the frame's final
 PC and the key's PC base, which is the frame's.
-`crates/binary-jolt-verifier/src/statement.rs:672` (`CheckedInputs::check_finish`) -/
+`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 theorem selectedFrameRows_finalRow {cfg : Configuration} {frame : Frame} {w : ChunkWidths}
     {key : ValidMetadata cfg} (names : key.toProgramMetadata = frame.metadata)
     (ram : frame.logKRam = logKRam w) (bytecode : frame.logKBytecode = logKBytecode w)
@@ -216,8 +215,7 @@ ones `committedRowAt` reads, and the record tables are valid by the header's adm
 
 Why `finalRow`: the halt identity is stated at the final row. The rows must have one, which the
 admitted final PC gives (`FinalPcChecked`).
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:152`
-(`BytecodeReadAddress::with_halt_check`) -/
+`stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::with_halt_check` -/
 theorem replayOfCommittedIdentities (f : PlacedHeader) (src : Program)
     (image : ℕ → Option (BitVec 8)) (init : SailState) (W : Window (2 ^ logKRam f.widths))
     (P : PublicRows (logKRam f.widths) (logKBytecode f.widths)) (panic : Bool)
@@ -262,8 +260,8 @@ Why each premise is there:
 * `scope`: the configuration is one the epoch-1 replay covers.
 
 `BaseInstructionsOnly` restricts this lemma only. `FullRelation` and `Instance` do not carry it.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:171` (`batch_from_points`),
-`crates/binary-jolt-trace/src/adapt.rs:119` (`adapt`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`,
+`crates/binary-jolt-trace/src/adapt.rs::adapt` -/
 theorem replayOfBaseSource (f : PlacedHeader) (frame : Frame)
     {key : ValidMetadata f.registration.configuration}
     {table : CommittedTable (StaticShape.ofKey key)}

@@ -76,8 +76,7 @@ Why the premise is there: `block` says the block at `flagsIndex` is the honest b
 partition's `GroupFlags` member. Both members have the record bits as window, so they share
 their point.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:274`
-(`LinkCheck::expected_final_claim`) -/
+`link/members.rs::LinkCheck::expected_final_claim` -/
 theorem readingClaim_termAgrees (terms : List (EarlyTerm P.wire)) (target : F128)
     (flagsIndex : ℕ) (data : O.Data) {n : ℕ} (point : Fin n → F128) (nativeValues : List F128)
     (blocks : List (List F128))
@@ -93,8 +92,7 @@ theorem readingClaim_termAgrees (terms : List (EarlyTerm P.wire)) (target : F128
 
 /-- **`GroupFlags` reads only its own outputs.** Its terminal reads the outputs it sends.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:266`
-(`LinkCheck::output_claims`) -/
+`link/members.rs::LinkCheck::output_claims` -/
 theorem groupFlags_ownTerminalLaw : OwnTerminalLaw P.groupFlagsClaim := by
   intro _ data host own
   exact P.termsValue_eq_eval _ data _ _ fun o => congrFun own o
@@ -168,7 +166,7 @@ Why each premise is there:
 
 The early members need no law: their blocks are the honest ones in this batch.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:171` (in `verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem precedingTermsAgree_of_early (contracts : PortId → PortFamilyContract O S)
     (ids : List PortId) {shape : Hosted.NativeShape} (native : Hosted.NativePart O shape)
     (partitions : List (EarlyPartition O)) (records : List (HostedClaim O)) (statement : S)

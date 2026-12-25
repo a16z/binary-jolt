@@ -44,8 +44,8 @@ Read a value `facts`.
 * `fqMultiplications xbigint req` counts the `F_q` multiplications of the integer verifier.
 * `late xbigint req` gives the late batch of sparse checks, or `none`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs:40` (`multiplications`),
-`crates/binary-jolt-verifier/src/bitz/plan/late.rs:65` (`Placement::of`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/frontend.rs::multiplications`,
+`crates/binary-jolt-verifier/src/bitz/plan/late.rs::Placement::of` -/
 structure FrontendFacts where
   /-- The `F_q` multiplications of the integer verifier. -/
   fqMultiplications : Bool → ScheduleRequest → ℕ
@@ -55,7 +55,7 @@ structure FrontendFacts where
 /-- **The prime part of a request.** It is `primeChoice` at the request's defect bound, record
 exponent, bit exponent and guards.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:526` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def requestPrime (req : ScheduleRequest) (rMax : ℕ) :
     Option (Option _root_.BinaryJoltQed.Full.PrimeSource) :=
   primeChoice (requestDefectBits req.entries) req.logRecords req.logN (requestGuards req.entries)
@@ -71,7 +71,7 @@ def requestSource (req : ScheduleRequest) (rMax : ℕ) :
 The search prices a candidate only after a choice that succeeds. Every chosen source lies in
 the published table (`samplerChargeAt_isSome`), so the default zero is never read.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:530` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def requestSampler (req : ScheduleRequest) (rMax : ℕ) : ℕ :=
   ((requestSource req rMax).bind fun choice => expectedCharge choice.1).getD 0
 

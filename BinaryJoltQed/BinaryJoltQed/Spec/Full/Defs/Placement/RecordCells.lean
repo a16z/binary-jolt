@@ -49,7 +49,7 @@ blocks `blocks`. Each block is paired with each rank span of `ranks`, blocks out
 pair takes the next rectangle of `rects`.
 
 How to read the fields: a block `(first, w)` holds the cells `first` to `first + 2^w - 1`.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:207` (`RecordRects::locate`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::locate` -/
 structure PackedTable where
   /-- The rectangles, one per pair of a block and a rank span. -/
   rects : List Rect
@@ -65,7 +65,7 @@ def wideBlocks (width : ℕ) : List (ℕ × ℕ) :=
 
 /-- **The blocks of a pointer of digit widths `widths`**, digit by digit. A digit of width `w`
 has `2^w - 1` cells in blocks of `2^(w-1)`, ..., `2`, `1` cells.
-`crates/binary-jolt-arith/src/family/unified_layout.rs:49` (`indicator_blocks`) -/
+`crates/binary-jolt-arith/src/family/unified_layout.rs::indicator_blocks` -/
 def indicatorBlocks (widths : List ℕ) : List (ℕ × ℕ) :=
   ((straddleBlocks widths).foldl
       (fun (state : ℕ × List (ℕ × ℕ)) log => (state.1 + 2 ^ log, state.2 ++ [(state.1, log)]))
@@ -80,7 +80,7 @@ It is `none` when no block and rank span hold the pair.
 
 How to read it: the first block `(first, w)` and rank span `(start, l)` that hold the pair pick
 the rectangle. The local index is `2^w (rank - start) + (offset - first)`.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:207` (`RecordRects::locate`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::RecordRects::locate` -/
 def PackedTable.cell (table : PackedTable) (rank offset : ℕ) : Option (ℕ × ℕ) :=
   let pieces := table.blocks.flatMap fun block =>
     (capacityRanges table.ranks).map fun span => (block, span)
@@ -116,8 +116,8 @@ def readCell {logSheets logT : ℕ}
 /-- **A pointer read from its indicator cells.** The digits of widths `widths` lie side by side,
 low digit first. Digit value `d > 0` is the cell `d - 1` of its digit. A digit with no set cell
 is zero; on several, the first wins.
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:58` (`Pointer::packed_chunks`),
-`crates/binary-jolt-arith/src/family/pointer/packed.rs:88` (`Pointer::packed_cell`) -/
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::Pointer::packed_chunks`,
+`crates/binary-jolt-arith/src/family/pointer/packed.rs::Pointer::packed_cell` -/
 def readAffine (widths : List ℕ) (read : ℕ → Bool) : ℕ :=
   let cells := (Spec.pointerIndicators widths).flatten
   Spec.readPointer widths fun indicator => read (cells.idxOf indicator)
@@ -129,7 +129,7 @@ def readWord (read : ℕ → Bool) (lane : ℕ) : BitVec 64 :=
 /-! ### Keccak partitions -/
 
 /-- **An entry of a Keccak record**, in placement order.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:24` (`KeccakSegment`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::KeccakSegment` -/
 inductive KeccakEntry
   /-- The checkpoint $S_{12}$: 25 lanes. -/
   | s12
@@ -151,7 +151,7 @@ def keccakEntries (sponge : Bool) : List KeccakEntry :=
 
 How to read the fields: `capacity` is the admitted capacity, `cycleWidths` and `ramWidths` the
 digit widths of the cycle pointer and of every base. `rects` are the partition's rectangles.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:519` (`KeccakPortShape::cell`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::KeccakPortShape::cell` -/
 structure KeccakPartitionCells where
   /-- The partition: `true` for the sponge, `false` for the short partition. -/
   sponge : Bool
@@ -169,7 +169,7 @@ namespace KeccakPartitionCells
 variable (p : KeccakPartitionCells)
 
 /-- The cell blocks of each entry. A word entry has `64` cells per lane, the flags two cells.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:476` (`append_exponents`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::append_exponents` -/
 def blocks : KeccakEntry → List (ℕ × ℕ)
   | .s12 => wideBlocks (64 * 25)
   | .cycle => wideBlocks (pointerCommittedBits p.cycleWidths)
@@ -190,7 +190,7 @@ the increments past the written lanes and the bases of missing ports have no cel
 as zero.
 
 How to read it: `bit` reads a cell, normally `readCell` of the sheets.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:556` (`visit_cells`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs::visit_cells` -/
 def readRecord (bit : Option (ℕ × ℕ) → Bool) (rank : ℕ) : KeccakPortRecord :=
   let read := fun entry offset => bit (p.cell rank entry offset)
   { s12 := Vector.ofFn fun word => readWord (read .s12) word.val
@@ -207,7 +207,7 @@ absent or its shape fails.
 How to read it: the partition's rectangles follow the Xgf128 ones, and the sponge partition's
 follow the short partition's. Their count is the partition's segment count.
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::new`,
-`crates/binary-jolt-prover/src/family/keccak_port.rs:51` (`collect_jobs`) -/
+`crates/binary-jolt-prover/src/family/keccak_port.rs::collect_jobs` -/
 def keccakPartitionCells (placement : Placement) (logT logKRam logKBytecode : ℕ)
     (entries : RecordEntries) (sponge : Bool) : Option KeccakPartitionCells := do
   let entry ← entries.get (.keccak sponge)
@@ -248,7 +248,7 @@ def bigintEntries (ports : ℕ) : List BigintEntry :=
 How to read the fields: `capacity` is the class capacity. `adviceBits` is the advice width.
 `pointerWidths` and `ramWidths` are the digit widths of the cycle pointer and of every base.
 `rects` are the class's rectangles.
-`crates/binary-jolt-prover/src/prover/bigint/ports.rs:228` (`collect_class_call_jobs`) -/
+`crates/binary-jolt-prover/src/prover/bigint/ports.rs::collect_class_call_jobs` -/
 structure BigintClassCells where
   /-- The capacity of the class. -/
   capacity : ℕ
@@ -269,8 +269,8 @@ variable (c : BigintClassCells)
 
 /-- The cell blocks of each entry. A base splits its cells per digit. The increment is one block
 of four 64-bit lanes.
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:60` (`BigintPointer::blocks_for`),
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:64` (`BigintPointer::base_blocks_for`) -/
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::blocks_for`,
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::BigintPointer::base_blocks_for` -/
 def blocks : BigintEntry → List (ℕ × ℕ)
   | .advice => wideBlocks c.adviceBits
   | .cycle => wideBlocks (pointerCommittedBits c.pointerWidths)
@@ -279,7 +279,7 @@ def blocks : BigintEntry → List (ℕ × ℕ)
 
 /-- **The cell of rank `rank`'s cell `offset` of entry `entry`**, `none` for an entry the class
 lacks.
-`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs:34` (`PointerBlock::cell`) -/
+`crates/binary-jolt-verifier/src/bitz/bigint/pointer.rs::PointerBlock::cell` -/
 def cell (rank : ℕ) (entry : BigintEntry) (offset : ℕ) : Option (ℕ × ℕ) :=
   if entry ∈ bigintEntries c.ports then
     (PackedTable.ofEntries c.rects c.capacity (bigintEntries c.ports) c.blocks entry).cell
@@ -288,7 +288,7 @@ def cell (rank : ℕ) (entry : BigintEntry) (offset : ℕ) : Option (ℕ × ℕ)
 
 /-- **The port record of class `flavour` at rank `rank`**, read through `bit`: the cycle, each
 port's base and the four increment words.
-`crates/binary-jolt-prover/src/prover/bigint/ports.rs:278` (`collect_delta_jobs`) -/
+`crates/binary-jolt-prover/src/prover/bigint/ports.rs::collect_delta_jobs` -/
 def readRecord (bit : Option (ℕ × ℕ) → Bool) (flavour : Fin 10) (rank : ℕ) :
     BigintPortRecord flavour :=
   let read := fun entry offset => bit (c.cell rank entry offset)
@@ -313,7 +313,7 @@ too few class rectangles.
 How to read it: the classes take the class rectangles in ordinal order. A MULMOD class has three
 ports and an INVMOD class two.
 `crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes`,
-`crates/binary-jolt-prover/src/prover/bigint.rs:694` (`collect_jobs`) -/
+`crates/binary-jolt-prover/src/prover/bigint.rs::collect_jobs` -/
 def bigintClassCells (placement : Placement) (mirrors : Mirrors) (logT logKRam logKBytecode : ℕ)
     (entries : RecordEntries) (flavour : Fin 10) : Option BigintClassCells := do
   let capacity := entries.capacityOf (.bigint flavour)

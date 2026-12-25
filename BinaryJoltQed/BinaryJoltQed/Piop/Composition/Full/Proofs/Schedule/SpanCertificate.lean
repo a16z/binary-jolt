@@ -80,8 +80,8 @@ the span errors of `rows ++ rest` on the joined wire, at the span map of `segs` 
 
 The rest may be priced at any span map. That is what a step before a joint draw needs: the
 joint draw sits in its rest. `Step.CheckedAt` is the certificate against unit-span rests only.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 structure Step.SpanCheckedAt (t : Step I B σ) (rows : List Ledger.Full.Event)
     (segs : List (Σ p : OracleProtocolSpec, SpanMap p)) (i : I) (d : B.Data)
     (pre post : σ → Prop) : Prop where
@@ -167,7 +167,7 @@ variable {R J : Type}
 `AddonCall.checkedAt_step`: the rows price the exchange exactly, the exchange keeps the
 committed data, and at each incoming value it is sound at its rows. The call is then certified
 against a rest at any span map, with its exchange at the unit span.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` -/
 theorem spanCheckedAt_step (c : AddonCall R J B σ) (events : List Ledger.Full.Event) (r : R)
     (j : J) (d : B.Data) {pre post : σ → Prop} (exact : ExactlyPricedBy events c.spec)
     (keeps : c.KeepsData)

@@ -50,11 +50,10 @@ the column point of a committed program, into the value with `merge`.
 
 How to read it: `hb` is the host's choice of steps for the full schedule. `Step.ofScript` makes
 a script that keeps the oracles into a stage.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:163` (`verify`, the
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the
 `prepare_ports_stream` call),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:184`
-(`prepare_ports_stream`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:608` (`finish_in`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` -/
 def RunsPortBatch (committed : Bool) {I σ : Type} (hb : HostBatches I O σ)
     (stmtOf : I → σ → BytecodeStatement host)
     (merge : σ → ScheduledPortBatchOutput A contracts ids committed (shape := shape) → σ) :

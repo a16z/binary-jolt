@@ -42,7 +42,7 @@ open BinaryJoltQed.Piop.Integer (projectionGrindBitsAt modulusHighAt modulusLowA
 
 Read `fixedSiteWork sites q0`. `sites` lists `(loss, count)` pairs, as `fqSites` gives them.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:121` (`FqSites::fixed_work`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites::fixed_work` -/
 def fixedSiteWork (sites : List (ℕ × ℕ)) (q0 : ℕ) : ℕ :=
   (sites.map fun site => site.2 * 2 ^ _root_.BinaryJoltQed.Full.exactQGrind site.1 q0).sum
 
@@ -52,7 +52,7 @@ Only `t` and `t/2` lie above `low`.
 
 Read `siteUnits width r low high c`. `width` sets the unit, `r` is the row cap and `c` the loss.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:143` (`FqSites::expected_work`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites::expected_work` -/
 def siteUnits (width r low high c : ℕ) : ℕ :=
   if c = 0 then high - low
   else
@@ -65,7 +65,7 @@ sites of `count · E[2^g(q)]`, for `q` uniform in `[L, U)`, `U = 2^(128 - r)` an
 Read `expectedSiteWork joint outer inner r e`. `joint` is the loss of the joint draw. `outer`
 and `inner` count the outer and inner rounds, each of loss 2. The `λ` draw has loss 1.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:136` (`FqSites::expected_work`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites::expected_work` -/
 def expectedSiteWork (joint outer inner r e : ℕ) : ℚ≥0 :=
   let width := max (Nat.size joint) 2
   let high := 2 ^ (1 + width)
@@ -79,8 +79,8 @@ the first interval of least work. `none` is Rust's `Overflow`: a projection grin
 
 Read `sampledChoice D rank joint outer inner`. The row cap is `rank + 1`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:234` (`PrimeSource::choose`),
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:411` (`projection_grind`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose`,
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::projection_grind` -/
 def sampledChoice (defectBits : ℕ) (rank : Fin 12) (joint outer inner : ℕ) :
     Option (_root_.BinaryJoltQed.Full.PrimeSource × ℚ≥0) := do
   let best ← (List.finRange 5).foldlM
@@ -105,7 +105,7 @@ serves when `D < ⌊log₂ q0⌋`. Its grind is exact. Otherwise the best sample
 Read `chooseSource D rMax joint outer inner`. `D` is the defect bound. The last three describe
 the `F_q` sites, as in `expectedSiteWork`.
 
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:213` (`PrimeSource::choose`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose` -/
 def chooseSource (defectBits rMax joint outer inner : ℕ) :
     Option (_root_.BinaryJoltQed.Full.PrimeSource × ℚ≥0) :=
   match _root_.BinaryJoltQed.Full.fixedPrime rMax with
@@ -123,8 +123,8 @@ the chosen source fails the prime gate. `some (some source)` uses `source`.
 Read `primeChoice D m n guards rMax`. `m` is the record exponent and `n` the bit exponent. The
 joint draw has loss `m + 1` with guards and `m` without. There are `m` outer and `n` inner rounds.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:526` (`ScheduleRequest::select`),
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:72` (`FqSites::new`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`,
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites::new` -/
 def primeChoice (defectBits logRecords logN : ℕ) (guards : Bool) (rMax : ℕ) :
     Option (Option _root_.BinaryJoltQed.Full.PrimeSource) :=
   (chooseSource defectBits rMax (logRecords + if guards then 1 else 0) logRecords logN).map
@@ -136,7 +136,7 @@ def primeChoice (defectBits logRecords logN : ℕ) (guards : Bool) (rMax : ℕ) 
 /-- **The expected grind that the score ranks.** It is the grind of `chooseSource`, and zero
 where the choice aborts; the search never prices a candidate there.
 
-`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:526` (`ScheduleRequest::select`) -/
+`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select` -/
 def expectedGrind (defectBits logRecords logN : ℕ) (guards : Bool) (rMax : ℕ) : ℚ≥0 :=
   ((chooseSource defectBits rMax (logRecords + if guards then 1 else 0) logRecords logN).map
     (·.2)).getD 0

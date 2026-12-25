@@ -109,8 +109,8 @@ variable {descriptor : PortedDescriptor O S}
 /-- **The contract of a descriptor's family with its links is lawful**, with no premise beyond
 the degree laws that build the family. The link members read no draw of the family.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:113` (link coefficients
-from the router's link) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyEnd::at`, `:123-126`
+(link coefficients from the router's link) -/
 theorem withLinks_contract_lawful (laws : descriptor.DegreeLaws) (links : List (LinkMember O S)) :
     ((PortedFamily.ofDescriptor descriptor laws).withLinks links).contract.Lawful :=
   ((PortedFamily.ofDescriptor descriptor laws).withLinks links).contract_lawful
@@ -129,8 +129,7 @@ some mirror draws `mirror`. The law holds for every `mirror`, since a link membe
 Rust indexes a link member's openings into the family's one endpoint, so its terminal reads
 those fields. The Keccak and Xbigint link developments prove this law for their members.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs:442` (in
-`FamilyPlan::index_openings`) -/
+`batch/geometry.rs::FamilyPlan::index_openings` -/
 def LinksReadFields (links : List (LinkMember O S)) : Prop :=
   ∀ (statement : S) (first : ℕ) (data : O.Data) (mirror : Fin descriptor.mirrorDraws → F128)
     {n : ℕ} (point : Fin n → F128), descriptor.laneBits + descriptor.recordBits ≤ n →

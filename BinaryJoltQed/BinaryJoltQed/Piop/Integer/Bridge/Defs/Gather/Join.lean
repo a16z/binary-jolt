@@ -78,8 +78,8 @@ def mGathers (view : BridgeView O)
 /-- **M as a provider of the join**: its registered gathers, the read plan of its registered
 sources, and the source values of `SourceId.nativeClaim` from the expanded native openings and
 each source's range of reads. M has one trace product per source.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::CycleGather::new`,
-`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_claim` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::reads`,
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` -/
 def mProvider (view : BridgeView O)
     (gatherWeights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
     (gatherValues : Fin view.sourceCount → F128) (pointer : ℕ → ℕ) : Provider O view.logT where

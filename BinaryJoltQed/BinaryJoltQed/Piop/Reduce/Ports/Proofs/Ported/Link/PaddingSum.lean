@@ -12,11 +12,11 @@ the full padding read $G$, the read the mirror certificate builds for the whole 
 ## What Rust does
 
 * The mirror certificate builds $G$ by adding $\beta''_u$ on every layout column of every chunk
-  $u$ (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:514`, in `new_with_tables`).
+  $u$ (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::new_with_tables`).
 * `padding_piece` adds the same weights, but only on the columns a predicate accepts
-  (`crates/binary-jolt-verifier/src/stages/link/pointer/port.rs:99`).
+  (`pointer/port.rs::MirrorCertificate::padding_piece`).
 * `link_reads` accepts a column for block $b$ when the column's committed indicator lies in the
-  block (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs:302`).
+  block (`keccak_port/link.rs::KeccakPortShape::link_reads`).
 
 The blocks tile the committed indicators of the pointer, and every layout column of a chunk has
 its indicator among them. So each column of a chunk lies in exactly one block.
@@ -47,8 +47,8 @@ constant zero.
 How to read it. `padding u` is the padding coefficient $\beta''_u$ of chunk `u`. The constant is
 zero because the pointer is affine: the zero digit's coefficient cancels it.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:514` (in `new_with_tables`),
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:125` (`add_padding`, affine branch) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::new_with_tables`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::add_padding` (affine branch) -/
 def fullPaddingRead (chunks : List PointerChunkPlace) (padding : ℕ → F128) : EarlyAuxRead where
   weights column :=
     (chunks.mapIdx fun u chunk =>
@@ -58,7 +58,7 @@ def fullPaddingRead (chunks : List PointerChunkPlace) (padding : ℕ → F128) :
 
 /-- **The full padding read of the cycle pointer**, with the padding coefficients `padding`.
 
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:514` (in `new_with_tables`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::new_with_tables` -/
 def cycleFullPaddingRead (logT : ℕ) (padding : Fin (keccakCycleWidths logT).length → F128) :
     EarlyAuxRead :=
   fullPaddingRead (keccakCycleChunkPlaces logT)

@@ -647,6 +647,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Defs/PublicStatement.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/PublicStatement.lean) | The statement of the full verifier and its committed table | hand-written |
 | [`Piop/Composition/Full/Defs/ReadHistory.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/ReadHistory.lean) | The RAM history of a run, read from the memory read batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/Addons.lean) | The add-ons' exchanges as schedule steps | hand-written |
+| [`Piop/Composition/Full/Defs/Schedule/AuxRoute.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/AuxRoute.lean) | Stages run beside an added oracle ignore the route | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/BinaryPortBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BinaryPortBatch.lean) | The scheduled port batch is the binary host's bytecode batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BytecodeBatch.lean) | The members of the scheduled `memory.bytecode` batch | hand-written |
 | [`Piop/Composition/Full/Defs/Schedule/BytecodePorts.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/Schedule/BytecodePorts.lean) | The scheduled `memory.bytecode` batch as a port reduction | hand-written |
@@ -710,6 +711,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean) | The inputs of the full protocol, and its hosted half | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean) | The hypotheses of the add-ons' proofs at a host | hand-written |
 | [`Piop/Composition/Full/Instances/BinaryJolt/RouteLaws.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/RouteLaws.lean) | The host scripts ignore the route | hand-written |
+| [`Piop/Composition/Full/Instances/Host/AuxiliaryCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/AuxiliaryCertificate.lean) | The certificate of `auxiliary.opening` | hand-written |
+| [`Piop/Composition/Full/Instances/Host/AuxiliaryStages.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/AuxiliaryStages.lean) | The two stages after the BitZ front that read the auxiliary payload | hand-written |
 | [`Piop/Composition/Full/Instances/Host/Batches.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Batches.lean) | The host batches of the host layout | hand-written |
 | [`Piop/Composition/Full/Instances/Host/EarlyPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlyPricing.lean) | The front and the outer stage draw exactly their ledger rows | hand-written |
 | [`Piop/Composition/Full/Instances/Host/EarlySegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlySegments.lean) | The wires of the stages before the slot registrations | hand-written |
@@ -793,6 +796,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Interface/Host/Peel/Closing.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Closing.lean) | The closing gather's coefficients at the state after registration | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/ClosingBlock.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/ClosingBlock.lean) | The closing block from the registered split | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Draw.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Draw.lean) | The coefficient draw of a gather that does not close the slot inputs | hand-written |
+| [`Piop/Composition/Full/Interface/Host/Peel/JoinBlock.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/JoinBlock.lean) | The host's registrations and slot step as one block, with the closing gather from the split | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Later.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Later.lean) | The later providers' registration stages at their own ledger rows | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Product.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Product.lean) | The peel step of a binary product that does not close the slot inputs | hand-written |
 | [`Piop/Composition/Full/Interface/Host/Peel/Split.lean`](BinaryJoltQed/Piop/Composition/Full/Interface/Host/Peel/Split.lean) | The registered gathers split in the order of the transcript | hand-written |
@@ -1494,11 +1498,19 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Exponent/Proofs/Compiler.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Compiler.lean) | Transposing the logical-bit compiler | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Cube.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Cube.lean) | Factoring the interpolation weights of a packed Boolean cube | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Expansion.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Expansion.lean) | Evaluating the compiler on unit weights | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/ClassOrder.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/ClassOrder.lean) | The order of the M leaf classes on the M-only layout and on Rust's joint layout | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Completeness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Completeness.lean) | Completeness of the integer front | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Eval.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Eval.lean) | Evaluation of the integer front | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Joint.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Joint.lean) | The whole front at a joint M and Xbigint layout | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/JointClaims.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/JointClaims.lean) | The joint front at a plan's base, with the M classes read from the given M records | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/MLeaves.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/MLeaves.lean) | The M leaves of a joint plan | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/MSpans.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/MSpans.lean) | The M classes of a joint plan, laid out alone | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/Padding.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Padding.lean) | The public padding of a joint plan | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/Plan.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Plan.lean) | The whole front at Rust's Xbigint layout of a plan | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/PlanBase.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/PlanBase.lean) | The base of a joint plan over the configured table | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Projection.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Projection.lean) | Projecting the configured run onto the bit oracle | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Soundness.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Soundness.lean) | Composing the two soundness bounds | hand-written |
+| [`Piop/Integer/Exponent/Proofs/Full/SourceClaims.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/SourceClaims.lean) | The claims at the base of a plan are claims on the record sources | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Full/Split.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Full/Split.lean) | The whole front over split sources | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Generator.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Generator.lean) | A certificate for the order of the GHASH polynomial generator | hand-written |
 | [`Piop/Integer/Exponent/Proofs/Geometry.lean`](BinaryJoltQed/Piop/Integer/Exponent/Proofs/Geometry.lean) | Unique positions and compiler coverage for both layouts | hand-written |
@@ -1555,12 +1567,15 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Bigint/Layout/Records.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Records.lean) | The records of the Xbigint plan's slots | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Unique.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Unique.lean) | One span per slot and one piece per bit in the Xbigint plan | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Layout/Width.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Layout/Width.lean) | The plan's records have no set bit past their class width | hand-written |
+| [`Piop/Integer/Proofs/Bigint/LayoutCovers.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/LayoutCovers.lean) | Rust's Xbigint layout reads each live record bit once | hand-written |
+| [`Piop/Integer/Proofs/Bigint/LayoutXbigint.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/LayoutXbigint.lean) | Rust's Xbigint leaf layout of a plan | hand-written |
 | [`Piop/Integer/Proofs/Bigint/LeafPieces.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/LeafPieces.lean) | The leaf step for the Xbigint classes | hand-written |
 | [`Piop/Integer/Proofs/Bigint/OnHost.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/OnHost.lean) | A script on a projection of the host's bundle that hands the host's bundle on | hand-written |
 | [`Piop/Integer/Proofs/Bigint/PrimeAbort.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/PrimeAbort.lean) | The prime sampler's abort at every version | hand-written |
 | [`Piop/Integer/Proofs/Bigint/RecordBits.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordBits.lean) | The logical bits of an Xbigint record decode to its views | hand-written |
 | [`Piop/Integer/Proofs/Bigint/RecordVector.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/RecordVector.lean) | The honest bit vector of a class layout | hand-written |
 | [`Piop/Integer/Proofs/Bigint/Residual.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/Residual.lean) | The residual bound of a class layout | hand-written |
+| [`Piop/Integer/Proofs/Bigint/SourceWords.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/SourceWords.lean) | An Xbigint record from its source words | hand-written |
 | [`Piop/Integer/Proofs/Bigint/XbigintClaims.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/XbigintClaims.lean) | The end claim of the Xbigint front | hand-written |
 | [`Piop/Integer/Proofs/Bigint/XbigintSources.lean`](BinaryJoltQed/Piop/Integer/Proofs/Bigint/XbigintSources.lean) | The split identity of the Xbigint front | hand-written |
 | [`Piop/Integer/Proofs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Proofs/Catalogue.lean) | Properties of the class catalogue | hand-written |
@@ -1742,6 +1757,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/ArkLib/Sound/Reduction.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Reduction.lean) | Knowledge soundness of the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/Sound/Steps.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Steps.lean) | Soundness of the steps of the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/Sound/Tail.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/Tail.lean) | Round-by-round soundness of the tail of the Keccak GKR | hand-written |
+| [`Piop/Keccak/ArkLib/Sound/WrittenLanes.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Sound/WrittenLanes.lean) | The Keccak GKR with an output side on each partition's written lanes | hand-written |
 | [`Piop/Keccak/ArkLib/Statements.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/Statements.lean) | Statements about the Keccak GKR oracle reduction | hand-written |
 | [`Piop/Keccak/ArkLib/TailAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/TailAgreement.lean) | The tail of the Keccak GKR oracle reduction against `verifyTail` | hand-written |
 | [`Piop/Keccak/ArkLib/VerifierAgreement.lean`](BinaryJoltQed/Piop/Keccak/ArkLib/VerifierAgreement.lean) | Accepting alike: the ArkLib Keccak GKR verifier against `verifyReduction` | hand-written |
@@ -1797,14 +1813,19 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Keccak/Link/Proofs/NativeTail.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/NativeTail.lean) | The checked openings of a successful native tail | hand-written |
 | [`Piop/Keccak/Link/Proofs/OutputPoints.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/OutputPoints.lean) | Rust's output points are the points of `outputPointOf` | hand-written |
 | [`Piop/Keccak/Link/Proofs/PortBridge.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/PortBridge.lean) | The Keccak RAM gathers and the port check | hand-written |
+| [`Piop/Keccak/Link/Proofs/PostState.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/PostState.lean) | The multilinear identity of the post-state endpoint | hand-written |
 | [`Piop/Keccak/Link/Proofs/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Ram.lean) | Soundness and completeness of the two Keccak RAM gathers | hand-written |
 | [`Piop/Keccak/Link/Proofs/RamDraw.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/RamDraw.lean) | The coefficient draw of the Keccak RAM gathers is checked | hand-written |
+| [`Piop/Keccak/Link/Proofs/ReadTables.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/ReadTables.lean) | The GKR's tables read from the records and the RAM | hand-written |
 | [`Piop/Keccak/Link/Proofs/Records.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Records.lean) | The early Keccak record phase agrees with the ledger | hand-written |
+| [`Piop/Keccak/Link/Proofs/SegmentZero.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SegmentZero.lean) | Segment 0 read from the RAM | hand-written |
 | [`Piop/Keccak/Link/Proofs/Sources.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Sources.lean) | The honest Keccak RAM sources name the port words | hand-written |
 | [`Piop/Keccak/Link/Proofs/Split.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/Split.lean) | What the boundary split check gives the RAM gathers | hand-written |
 | [`Piop/Keccak/Link/Proofs/SplitCheckpoint.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SplitCheckpoint.lean) | The checkpoint side of the boundary split | hand-written |
 | [`Piop/Keccak/Link/Proofs/SplitSelector.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/SplitSelector.lean) | The two selector events of the split check | hand-written |
 | [`Piop/Keccak/Link/Proofs/TermLimit.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/TermLimit.lean) | The Keccak RAM gathers stay within Rust's term limit | hand-written |
+| [`Piop/Keccak/Link/Proofs/TopDraw.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/TopDraw.lean) | The native statement per partition: the low draw and the top draw on the written lanes | hand-written |
+| [`Piop/Keccak/Link/Proofs/UnwrittenLanes.lean`](BinaryJoltQed/Piop/Keccak/Link/Proofs/UnwrittenLanes.lean) | The unwritten output lanes of the short partition | hand-written |
 | [`Piop/Keccak/Link/Ram.lean`](BinaryJoltQed/Piop/Keccak/Link/Ram.lean) | The two Keccak RAM gathers | hand-written |
 | [`Piop/Keccak/Link/RamRouting.lean`](BinaryJoltQed/Piop/Keccak/Link/RamRouting.lean) | The routing pass that computes the Keccak RAM openings and endpoints | hand-written |
 | [`Piop/Keccak/Link/Records.lean`](BinaryJoltQed/Piop/Keccak/Link/Records.lean) | The early Keccak record phase | hand-written |

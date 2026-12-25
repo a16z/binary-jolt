@@ -22,14 +22,15 @@ certifies (`BinaryView.HighCertified`). This file reads that table at Boolean po
 * No check reads the committed high words as bits. They are cells of the committed bit table,
   which the commitment scheme authenticates as bits [8].
 
-[1] `crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:162`
-[2] `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:133` (`verify`)
-[3] `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:154` (`RegisteredProduct::prepare`)
-[4] `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:146` (`reads`)
-[5] `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:220` (`RecordReduction::new`)
+[1] `stages/memory/value/val_evaluation.rs::RegistersValEvaluation::derive_opening_points`,
+`:162`
+[2] `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`
+[3] `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`
+[4] `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads`
+[5] `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new`
 [6] `crates/binary-jolt-verifier/src/bitz/bridge/records.rs:6` (module documentation)
-[7] `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:209` (`check_advice_coverage`)
-[8] `crates/binary-jolt-verifier/src/commitment.rs:380` (`BitsCommitmentScheme`)
+[7] `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::check_advice_coverage`
+[8] `crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`
 
 ## Main statements
 
@@ -85,7 +86,7 @@ cycle $j$ is one if the record names $j$ and zero otherwise.
 
 Why each premise is there: `hEncodes` says the digits are one-hot and name `cycle`. `hRecord`
 keeps the record inside the table, where `hEncodes` speaks.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:146` (`reads`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads` -/
 theorem digitProduct_bits {data : O.Data} {logRecords : ℕ} {cycle : ℕ → ℕ}
     (hEncodes : pointer.Encodes data logRecords cycle) (j : Fin (2 ^ logT)) {record : ℕ}
     (hRecord : record < 2 ^ logRecords) :
@@ -144,7 +145,7 @@ Why each premise is there: `hCert` is the record stage's claim (`HighAsRust` wit
 `hEncodes` says the digits are one-hot and name `cycle`; the component's relation gives it with
 `cycle` the view's pointers. `hWords` says the committed high words hold bits, on every record
 slot, since the write term has no live mask.
-`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs:220` (`RecordReduction::new`) -/
+`crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new` -/
 theorem highBoolean_of_certified {data : O.Data} {high : Fin 64 → Fin (2 ^ view.logT) → F128}
     {cycle : ℕ → ℕ} (hCert : ∀ p r, view.HighCertified digits data high p r)
     (hEncodes : digits.Encodes data view.logRecords cycle)
@@ -167,7 +168,7 @@ whose every word bit is zero or a committed cell. Then every word bit is 0 or 1.
 
 Why the premise is there: `hCells` says where the view reads its words. A slot outside the
 family's placement reads zero.
-`crates/binary-jolt-verifier/src/commitment.rs:380` (`BitsCommitmentScheme`) -/
+`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme` -/
 theorem committedWords_isBit (s : Shape) (view : BinaryView (committedBundle s))
     (data : (committedBundle s).Data)
     (hCells : ∀ record bit, view.committed data record bit = 0 ∨

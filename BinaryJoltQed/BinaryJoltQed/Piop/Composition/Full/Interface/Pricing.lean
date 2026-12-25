@@ -45,7 +45,7 @@ has more than one possible value. Prover moves and single-valued challenges have
 Read `drawWidth roles a` at the move `a`. `Move roles a` is the type of the receiver's value. A
 subsingleton type means the draw is fixed, so it needs no row. This is the test that
 `phasePosition` applies to a sampled protocol.
-`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:118` (`rows`) -/
+`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs::rows` -/
 def drawWidth {P : PFunctor.{uA, u}} (roles : PFunctor.Lens P rolePoly.{u}) (a : P.A) : ℕ :=
   if owner roles a = .receiver ∧ ¬ Subsingleton (Move roles a) then 1 else 0
 
@@ -62,7 +62,7 @@ def challengeIndex {P : PFunctor.{uA, u}} (roles : PFunctor.Lens P rolePoly.{u})
   | .liftBind a next, .inr ⟨b, n⟩ => drawWidth roles a + challengeIndex roles (next b) n
 
 /-- The priced nodes of a list of full ledger events, in transcript order.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 def ledgerNodes (events : List Ledger.Full.Event) : List Ledger.Full.Node :=
   events.flatMap Ledger.Full.Event.nodes
 
@@ -80,7 +80,7 @@ open Classical in
 node at its position. A single-valued challenge has error zero: any guess of it is right, and the
 verifier draws nothing. A priced draw past the end of the list takes error `⊤`. `PricedBy`
 rules that out.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss` -/
 def ledgerError (events : List Ledger.Full.Event) (p : OracleProtocolSpec) : Errors p :=
   fun n => if Subsingleton ((challengeSpec oracleRoles p).Range n) then 0 else
     (((ledgerNodes events)[challengeIndex oracleRoles p n.1]?).map (·.charge.error)).getD ⊤

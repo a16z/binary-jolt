@@ -56,9 +56,9 @@ the capacity $B$. `pointer` stores the affine digits of each record's call cycle
 
 Why the premises: Rust's `check_capacity` rejects a zero capacity and more live records than
 the capacity.
-`crates/binary-jolt-verifier/src/bitz/bigint.rs:46` (`BigintClassPlacement`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:58` (`record_log`),
-`crates/binary-jolt-arith/src/family/capacity.rs:39` (`check_capacity`) -/
+`crates/binary-jolt-verifier/src/bitz/bigint.rs::BigintClassPlacement`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::record_log`,
+`crates/binary-jolt-arith/src/family/capacity.rs::check_capacity` -/
 structure RecordReduction (O : OracleBundle) where
   /-- The trace exponent $\log T$. -/
   logT : ℕ
@@ -78,19 +78,19 @@ namespace RecordReduction
 variable {O : OracleBundle} (R : RecordReduction O)
 
 /-- **The record exponent** $m = \lceil \log_2 B \rceil$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:58` (`record_log`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::record_log` -/
 abbrev logRecords : ℕ := Full.clog2 R.capacity
 
 /-- The number of pointer digits. -/
 abbrev digitCount : ℕ := R.pointer.digitCount
 
 /-- **The digits that need a mirror**: `PointerLayout.mirrored` of the class pointer.
-`crates/binary-jolt-arith/src/mirror.rs:34` (`DigitZero::needs_mirror`) -/
+`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` -/
 def mirrored : List (Fin R.digitCount) := R.pointer.mirrored
 
 /-- **The number of mirror coefficients**: a padding coefficient per digit and a mirror
 coefficient per mirrored digit.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:258` (`MirrorCoefficients::affine_draws`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::affine_draws` -/
 abbrev mirrorCount : ℕ := R.digitCount + R.mirrored.length
 
 /-- The certificate's reads: the direct digits, the mirrored digits and the padding read. -/
@@ -107,7 +107,7 @@ def reflected (index : Fin R.mirrored.length) : Fin R.certificateReadCount :=
 def padding : Fin R.certificateReadCount := R.pointer.padding
 
 /-- **A mirror coefficient by digit**, in Rust's draw order: `PointerLayout.coefficient`.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:266` (`MirrorCoefficients::split`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::split` -/
 def coefficient (draws : Fin R.mirrorCount → F128) (index : Fin R.digitCount)
     (isPadding : Bool) : F128 :=
   R.pointer.coefficient draws index isPadding
@@ -124,7 +124,7 @@ coefficient.
 
 How to read it: this is `PointerLayout.valueWeight` of the class pointer, written in the class
 names (`valueWeight_eq_pointer`). The packed-span proofs unfold it with `simp only`.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:467` (`MirrorCertificate::new_with_tables`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::new_with_tables` -/
 def valueWeight (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (read : Fin R.certificateReadCount) (index : Fin R.digitCount) (value : ℕ) : F128 :=
   let chunk := R.chunkPoint point index
@@ -140,14 +140,14 @@ def valueWeight (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F12
 theorem valueWeight_eq_pointer : R.valueWeight = R.pointer.valueWeight := rfl
 
 /-- **The public constant of a read**: `PointerLayout.readConstant`.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:190` (`AuxRead::constant`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::constant` -/
 def readConstant (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (read : Fin R.certificateReadCount) : F128 :=
   R.pointer.readConstant point draws read
 
 /-- **The weight of a stored indicator in a read**: its value's weight plus the weight of the
 eliminated zero value. This is `PointerLayout.readWeight` (`readWeight_eq_pointer`).
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54` (`AuxRead::digit`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit` -/
 def readWeight (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (read : Fin R.certificateReadCount) (index : Fin R.digitCount)
     (entry : Fin (2 ^ R.pointer.width index - 1)) : F128 :=
@@ -158,28 +158,28 @@ def readWeight (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128
 theorem readWeight_eq_pointer : R.readWeight = R.pointer.readWeight := rfl
 
 /-- **A linear read of the stored indicators** of one record: $\sum_{u, v} w_{u,v} s_{u,v}$.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:194` (`AuxRead::evaluate`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::evaluate` -/
 def linearRead (data : O.Data) (weight : ∀ index : Fin R.digitCount,
     Fin (2 ^ R.pointer.width index - 1) → F128) (record : Fin (2 ^ R.logRecords)) : F128 :=
   ∑ index, ∑ entry, weight index entry * R.pointer.stored data record index entry
 
 /-- **A certificate read of one record**: its constant plus its linear read,
 `PointerLayout.readTable`.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:194` (`AuxRead::evaluate`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::evaluate` -/
 def readTable (data : O.Data) (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (read : Fin R.certificateReadCount) (record : Fin (2 ^ R.logRecords)) : F128 :=
   R.pointer.readTable data point draws read record
 
 /-- **The certificate residual** as a polynomial in the reads and the live indicator `none`:
 `PointerLayout.residual`.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::residual` -/
 def residual (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128) :
     MvPolynomial (Option (Fin R.certificateReadCount)) F128 :=
   R.pointer.residual point draws
 
 /-- **The mirror constant** $c = \sum_u \beta_u c_u$, the residual's constant term:
 `PointerLayout.mirrorConstant`.
-`crates/binary-jolt-verifier/src/stages/link/pointer.rs:596` (`MirrorCertificate::constant`) -/
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCertificate::constant` -/
 def mirrorConstant (point : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128) : F128 :=
   R.pointer.mirrorConstant point draws
 
@@ -215,7 +215,7 @@ theorem mirrorConstant_eq (point : Fin R.logT → F128) (draws : Fin R.mirrorCou
           Protocol.mirrorTarget (R.chunkPoint point (R.mirrored.get mirror)) := rfl
 
 /-- **The number of opened values**: one per digit and one combined value.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:54` (`claim_count_for`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::claim_count_for` -/
 abbrev outputCount : ℕ := R.digitCount + 1
 
 end RecordReduction
@@ -230,8 +230,8 @@ The caller pairs each placed class with its own draw, in registration order.
 
 Why the premises: a reduction needs a positive capacity and a live count within it. For a
 registered class `capacity_pos_of_mem` and `live_le_capacity_of_mem` supply them.
-`crates/binary-jolt-verifier/src/statement/bigint.rs:827` (`ClassShape::placed`),
-`crates/binary-jolt-verifier/src/statement/bigint.rs:281` (`bind_bigint_counts`) -/
+`crates/binary-jolt-verifier/src/statement/bigint.rs::ClassShape::placed`,
+`crates/binary-jolt-verifier/src/statement/bigint.rs::bind_bigint_counts` -/
 def RegisteredClass.recordReduction {O : OracleBundle} (c : RegisteredClass) (lives : Fin 10 → ℕ)
     (hPos : 0 < c.capacity) (hLive : c.live lives ≤ c.capacity) {logT : ℕ}
     (pointer : PointerLayout O logT c.logRecords) : RecordReduction O :=
@@ -242,7 +242,7 @@ over the full record space.
 
 How to read it: Rust keeps the scalar as a membership factor at the word-bit point. Lean takes
 the scalar as given. Rust rejects any tensor that is not over the full record space.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:61` (`bigint_terminal`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_terminal` -/
 structure MembershipTensor (logRecords : ℕ) where
   /-- The scalar of the tensor. -/
   scalar : F128
@@ -254,8 +254,7 @@ structure MembershipTensor (logRecords : ℕ) where
 
 How to read it: `tau` is an input of the caller, a point of the class's record exponent. The
 caller passes the class's own draw. Rust pairs the placed classes with the draws in order.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:324` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:349` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def MembershipTensor.registration {logRecords : ℕ} (tau : Fin logRecords → F128) :
     MembershipTensor logRecords :=
   ⟨1, tau⟩
@@ -263,7 +262,7 @@ def MembershipTensor.registration {logRecords : ℕ} (tau : Fin logRecords → F
 /-- **The registration mass of a class**: the live mass $\sum_{i < \mathit{live}}
 \mathrm{eq}(\tau, i)$ at its registration draw $\tau$. Rust pushes it for the `Advice` source,
 and the class code times it for the `Imm` source.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:347` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def RecordReduction.registrationMass {O : OracleBundle} (R : RecordReduction O)
     (tau : Fin R.logRecords → F128) : F128 :=
   Integer.Bridge.liveMass tau R.live
@@ -273,9 +272,8 @@ def RecordReduction.registrationMass {O : OracleBundle} (R : RecordReduction O)
 How to read the fields: `advice` and `imm` are the class's two coefficients of the shared
 pushed group. Then the class draws its coverage coefficient $\beta$, its certificate point
 $\tau$ and its mirror coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:469` (`RegisteredBigint::prepare`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:129`
-(`BigintRecordReduction::prepare`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare`,
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare` -/
 structure ClassDraws {O : OracleBundle} (R : RecordReduction O) where
   /-- The coefficient of the `Advice` pushed weight. -/
   advice : F128
@@ -295,38 +293,38 @@ namespace RecordReduction
 variable {O : OracleBundle} (R : RecordReduction O)
 
 /-- The opened value of a digit: the first values are the digits, in digit order.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:38` (`split_bigint`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::split_bigint` -/
 def openedDigit (values : Fin R.outputCount → F128) (index : Fin R.digitCount) : F128 :=
   values (Fin.castSucc index)
 
 /-- The opened combined value $J$, the last value.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:38` (`split_bigint`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::split_bigint` -/
 def openedCombined (values : Fin R.outputCount → F128) : F128 :=
   values (Fin.last R.digitCount)
 
 /-- **The mass of the dead record slots** at the point $\rho$: $1 + \ell(\rho)$. In
 characteristic two this is the mass of the slots from the live count on.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:119` (`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 def deadMass (point : Fin R.logRecords → F128) : F128 :=
   1 + Integer.Bridge.liveMass point R.live
 
 /-- **A tensor claim on the stored indicators holds**: the linear read's extension at $\rho$ is
 the claimed value.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:198` (`linear_claims`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::linear_claims` -/
 def TensorClaimHolds (data : O.Data) (point : Fin R.logRecords → F128)
     (weight : ∀ index : Fin R.digitCount, Fin (2 ^ R.pointer.width index - 1) → F128)
     (value : F128) : Prop :=
   multilinearAt point (R.linearRead data weight) = value
 
 /-- **The value of a digit's claim**: the opened digit plus its read's constant.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:146` (`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 def digitClaimValue (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (values : Fin R.outputCount → F128) (index : Fin R.digitCount) : F128 :=
   R.openedDigit values index + R.readConstant cycle draws (R.digit index)
 
 /-- **The weights of the combined claim**: the dead mass times the padding weights, plus
 $\beta_u D_u$ times the mirror weights of each mirrored digit $u$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:106` (`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 def combinedWeight (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128) :
     ∀ index : Fin R.digitCount, Fin (2 ^ R.pointer.width index - 1) → F128 :=
@@ -338,7 +336,7 @@ def combinedWeight (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → 
 
 /-- **The value of the combined claim**: $J + (1 + \ell(\rho)) k_P + \sum_u \beta_u D_u k_u$,
 for the constants $k_P$ of the padding read and $k_u$ of the mirror reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:106` (`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 def combinedClaimValue (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128) : F128 :=
   R.openedCombined values + R.deadMass point * R.readConstant cycle draws R.padding +
@@ -353,7 +351,7 @@ combined claim.
 How to read it: `cycle` is $r_3$, `draws` are the mirror coefficients, `point` is the member's
 final point $\rho$ and `values` are the opened values. Lean states each claim on the logical
 record table. Rust splits it over the packed rank spans.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:106` (`bigint_claims_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_claims_with` -/
 def ReadClaimsHold (data : O.Data) (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128) : Prop :=
   (∀ index, R.TensorClaimHolds data point (R.readWeight cycle draws (R.digit index))
@@ -362,14 +360,14 @@ def ReadClaimsHold (data : O.Data) (cycle : Fin R.logT → F128) (draws : Fin R.
     (R.combinedClaimValue cycle draws point values)
 
 /-- **The honest value of a digit**: its direct read's extension at $\rho$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:76` (`bigint_outputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_outputs` -/
 def honestDigit (data : O.Data) (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) (index : Fin R.digitCount) : F128 :=
   multilinearAt point (R.readTable data cycle draws (R.digit index))
 
 /-- **The folded residual**: the certificate residual at the reads' extensions and the live
 mass at $\rho$.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:79` (`PointerRelation::residual`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerRelation::residual` -/
 def foldedResidual (data : O.Data) (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) : F128 :=
   MvPolynomial.eval
@@ -379,14 +377,14 @@ def foldedResidual (data : O.Data) (cycle : Fin R.logT → F128) (draws : Fin R.
     (R.residual cycle draws)
 
 /-- **The honest combined value**: the folded residual plus the mirror constant.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:76` (`bigint_outputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_outputs` -/
 def honestCombined (data : O.Data) (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) : F128 :=
   R.foldedResidual data cycle draws point + R.mirrorConstant cycle draws
 
 /-- **The opened values are the honest ones**: each digit is its direct read's extension, and
 the combined value is the folded residual plus the mirror constant.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs:76` (`bigint_outputs`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::bigint_outputs` -/
 def ReadsHold (data : O.Data) (cycle : Fin R.logT → F128) (draws : Fin R.mirrorCount → F128)
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128) : Prop :=
   (∀ index, R.openedDigit values index = R.honestDigit data cycle draws point index) ∧

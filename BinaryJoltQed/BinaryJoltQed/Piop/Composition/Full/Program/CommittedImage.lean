@@ -50,9 +50,8 @@ are those that the image face of `table` gives under `key`. Read it as two facts
 
 The run's initial RAM is the image words XOR the input and advice words. So these facts fix the
 image part of the initial RAM, which `memory.value` reads as `ramInitialImage`.
-`crates/binary-jolt-verifier/src/public/image_init.rs:44` (`word_weights`),
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:47`
-(`Output::checked_ram_initial_image`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::word_weights`,
+`stages/memory/image/verify.rs::Output::checked_ram_initial_image` -/
 structure ReadsCommittedImage (key : ValidMetadata cfg)
     (table : CommittedTable (StaticShape.ofKey key)) (imageWord : ℕ → BitVec 64) : Prop where
   /-- Inside the committed range each image bit is a bit of the image face. -/
@@ -68,7 +67,7 @@ the source's image words satisfy `ReadsCommittedImage`.
 The face layout comes from `Encodes.image`. The zero words outside the range come from
 `EncodesSource.outside`. Why the premise is there: the verifier never checks that the table
 encodes a program.
-`crates/binary-jolt-verifier/src/key.rs:343` (`ProgramKey`) -/
+`crates/binary-jolt-verifier/src/key.rs::ProgramKey` -/
 theorem EncodesSource.readsImage {I : InstructionSet} {key : ValidMetadata cfg}
     {table : CommittedTable (StaticShape.ofKey key)} {source : CommittedSource I}
     (enc : EncodesSource key table source) : ReadsCommittedImage key table source.imageWord :=
@@ -92,7 +91,7 @@ of the same table are equal.
 Inside the committed range, bit $c$ of word $s + t$ is column $64(t \bmod 4) + c$ of row
 $\lfloor t/4 \rfloor$, for both families. Outside it, both families are zero. So the table
 `ramInitialImage` of `memory.value` is a function of the committed face.
-`crates/binary-jolt-verifier/src/public/image_init.rs:44` (`word_weights`) -/
+`crates/binary-jolt-verifier/src/public/image_init.rs::word_weights` -/
 theorem ReadsCommittedImage.word_eq {key : ValidMetadata cfg}
     {table : CommittedTable (StaticShape.ofKey key)} {imageWord imageWord' : ℕ → BitVec 64}
     (reads : ReadsCommittedImage key table imageWord)

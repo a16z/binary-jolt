@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Straddle.Proofs.ValueCheck.Tiles
 
 A crossing family registers a trace gather and a RAM gather after its values, under the three
 coefficients $(\lambda, \ell, h)$ that it draws after them
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-207`, `ValuePoint::register`). The
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`). The
 trace gather pushes the trace weight scaled by $\lambda$ to the cycles with share $\lambda t$; the
 RAM gather reads both old words, scaled by $\ell$ and $h$, with share $\ell l + h h'$. So the two
 residuals sum to $\lambda e_0 + \ell e_1 + h e_2$, where $e_k$ is the true value of the $k$-th
@@ -17,6 +17,9 @@ residual (`CrossingGather.share_eq_registeredResidual`, from `Straddle.registere
 
 ## Main results
 
+* `Router.Cycles.Join.CrossingGather.gather_residual`,
+  `Router.Cycles.Join.CrossingGather.ram_residual`: each residual, $\chi_0 e_0$ and
+  $\chi_1 e_1 + \chi_2 e_2$.
 * `Router.Cycles.Join.CrossingGather.share_eq`: the two residuals are $\sum_k \chi_k e_k$.
 * `Router.Cycles.Join.CrossingGather.share_eq_registeredResidual`: they are the straddle
   library's registered residual.
@@ -89,44 +92,66 @@ theorem lane_pair (c : CrossingGather bundle) (w : Straddle.ValueWitness F128)
   exact (congrArg (fun t : F128 => t * w.oldWords g lane b) mask).trans
     (mul_assoc a z (w.oldWords g lane b))
 
+/-- **A crossing family's trace gather residual** is $\lambda e_0$: the trace weight scaled by
+its coefficient $\lambda$, minus $\lambda$ times the sent trace value, at the value witness the
+registration reads, for any committed table.
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
+theorem gather_residual (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Data)
+    (committed : VirtualOperands.Committed F128) :
+    c.gather.residual logT data = c.coefficients 0 * c.sent.discrepancy
+      (trueFields logT c.shape (registeredWitness c data committed) c.recordPoint c.theta) 0 := by
+  let truth := trueFields logT c.shape (registeredWitness c data committed) c.recordPoint c.theta
+  let ω := tileWeights c.family c.shape.census c.recordPoint c.theta
+  change [pair logT (c.table.push (fun g b => c.coefficients 0 * Omega.eval (ω .trace) g b))
+    (c.source data)].sum - c.coefficients 0 * c.sent.trace =
+      c.coefficients 0 * (truth.trace - c.sent.trace)
+  rw [List.sum_singleton, RecordTable.push_smul, pair_smul, mul_sub]
+  rfl
+
+/-- **A crossing family's RAM gather residual** is $\ell e_1 + h e_2$: the two old words read
+with the low and high weights scaled by $\ell$ and $h$, minus the same combination of the sent
+values, at the value witness the registration reads, for any committed table.
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
+theorem ram_residual (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Data)
+    (committed : VirtualOperands.Committed F128) :
+    c.ram.residual logT data =
+      c.coefficients 1 * c.sent.discrepancy (trueFields logT c.shape
+          (registeredWitness c data committed) c.recordPoint c.theta) 1 +
+        c.coefficients 2 * c.sent.discrepancy (trueFields logT c.shape
+          (registeredWitness c data committed) c.recordPoint c.theta) 2 := by
+  let w := registeredWitness c data committed
+  let truth := trueFields logT c.shape w c.recordPoint c.theta
+  let ω := tileWeights c.family c.shape.census c.recordPoint c.theta
+  have lane := c.lane_pair w
+  change [pair c.shape.logRecords (liveWeight (c.shape.table w)
+      (fun g b => c.coefficients 1 * Omega.eval (ω .low) g b)) (fun g => w.oldWords g 0),
+    pair c.shape.logRecords (liveWeight (c.shape.table w)
+      (fun g b => c.coefficients 2 * Omega.eval (ω .high) g b)) (fun g => w.oldWords g 1)].sum -
+    (c.coefficients 1 * c.sent.low + c.coefficients 2 * c.sent.high) =
+      c.coefficients 1 * (truth.low - c.sent.low) + c.coefficients 2 * (truth.high - c.sent.high)
+  rw [List.sum_cons, List.sum_singleton, lane .low 0 (c.coefficients 1),
+    lane .high 1 (c.coefficients 2), add_sub_add_comm, mul_sub, mul_sub]
+  rfl
+
 /-- **A crossing family's share of the registered sum.** The residuals of its trace gather and
 its RAM gather sum to $\lambda e_0 + \ell e_1 + h e_2$, with $(\lambda, \ell, h)$ its coefficients
 and $e$ the errors of its three values at the value witness the registration reads, for any
-committed table.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-207` (`ValuePoint::register`) -/
+committed table (`gather_residual`, `ram_residual`).
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
 theorem share_eq (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Data)
     (committed : VirtualOperands.Committed F128) :
     ([c.gather, c.ram].map fun g => g.residual logT data).sum =
       ∑ k, c.coefficients k * c.sent.discrepancy
         (trueFields logT c.shape (registeredWitness c data committed) c.recordPoint c.theta) k := by
-  let w := registeredWitness c data committed
-  let truth := trueFields logT c.shape w c.recordPoint c.theta
-  let ω := tileWeights c.family c.shape.census c.recordPoint c.theta
-  have trace : c.gather.residual logT data = c.coefficients 0 * (truth.trace - c.sent.trace) := by
-    change [pair logT (c.table.push (fun g b => c.coefficients 0 * Omega.eval (ω .trace) g b))
-      (c.source data)].sum - c.coefficients 0 * c.sent.trace = _
-    rw [List.sum_singleton, RecordTable.push_smul, pair_smul, mul_sub]
-    rfl
-  have ram : c.ram.residual logT data = c.coefficients 1 * (truth.low - c.sent.low) +
-      c.coefficients 2 * (truth.high - c.sent.high) := by
-    have lane := c.lane_pair w
-    change [pair c.shape.logRecords (liveWeight (c.shape.table w)
-        (fun g b => c.coefficients 1 * Omega.eval (ω .low) g b)) (fun g => w.oldWords g 0),
-      pair c.shape.logRecords (liveWeight (c.shape.table w)
-        (fun g b => c.coefficients 2 * Omega.eval (ω .high) g b)) (fun g => w.oldWords g 1)].sum -
-      (c.coefficients 1 * c.sent.low + c.coefficients 2 * c.sent.high) = _
-    rw [List.sum_cons, List.sum_singleton, lane .low 0 (c.coefficients 1),
-      lane .high 1 (c.coefficients 2), add_sub_add_comm, mul_sub, mul_sub]
-    rfl
-  rw [List.map_cons, List.map_singleton, List.sum_cons, List.sum_singleton, trace, ram,
+  rw [List.map_cons, List.map_singleton, List.sum_cons, List.sum_singleton,
+    c.gather_residual logT data committed, c.ram_residual logT data committed,
     Fin.sum_univ_three, ← add_assoc]
-  rfl
 
 /-- **The share is the straddle library's registered residual.** When the trace claim passes
 the registration's checks (`checked`), the residuals of the trace and RAM gathers sum to
 `Straddle.registeredResidual` at the value witness the registration reads and the family's
 coefficients (`share_eq`, `Straddle.registeredResidual_eq`).
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-207` (`ValuePoint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` -/
 theorem share_eq_registeredResidual (logT : ℕ) (c : CrossingGather bundle) (data : bundle.Data)
     (committed : VirtualOperands.Committed F128)
     (checked : VirtualOperands.validate c.shape.logRecords

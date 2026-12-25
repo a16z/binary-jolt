@@ -31,7 +31,7 @@ open Verifier.Transcript (F128)
 `F128` or a natural-number word.
 
 Why words: the integer front absorbs primes and counts as integers. A word keeps them exact.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 inductive TranscriptAtom : Type
   /-- A field element. -/
   | field (x : F128)
@@ -43,12 +43,12 @@ absorbed so far, oldest first.
 
 How to read it: the first component never changes during a run. Each exchange appends to the
 second component.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 abbrev HostTranscript (s : Shape) : Type :=
   PublicStatement s × List TranscriptAtom
 
 /-- **The transcript after the commitments**: the statement `i` and no atoms yet.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:71` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` -/
 def hostStart (s : Shape) (i : PublicStatement s) : HostTranscript s :=
   (i, [])
 

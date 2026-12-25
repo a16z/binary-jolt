@@ -54,7 +54,7 @@ variable {bits : ℕ} (params : Params F128) (schedule : ExponentSchedule bits)
 /-- **The forest's moves before its layers.** The prover sends the terminal partials, the
 verifier draws the column point, the prover sends the asserted roots, and the verifier draws the
 slot point. This is the head of `Integer.exponentArgumentProtocolSpec`.
-`crates/binary-jolt-verifier/src/bitz/exponent/mod.rs:323` (`open_root`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/mod.rs::open_root` -/
 abbrev exponentRootProtocolSpec : OracleProtocolSpec :=
   FreeM.append (Integer.terminalPartialsProtocolSpec schedule) fun _ =>
     FreeM.append (Integer.columnPointProtocolSpec schedule) fun _ =>
@@ -71,7 +71,7 @@ abbrev tickCount : ℕ := max schedule.layerCount keccakDepth
 * With the Keccak layer alone, it is the GKR's layer `Piop.Keccak.layerProtocolSpec`.
 
 Rust rejects a tick with neither layer. The end-aligned ticks never have one, so it is empty.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains` -/
 def tickProtocolSpec (shared : ℕ → ℕ → OracleProtocolSpec) :
     Option ℕ → Option ℕ → OracleProtocolSpec
   | some bitz, some layer => shared bitz layer
@@ -80,7 +80,7 @@ def tickProtocolSpec (shared : ℕ → ℕ → OracleProtocolSpec) :
   | none, none => OracleProtocolSpec.done
 
 /-- **Tick `index`**, with the layers of the end-aligned chains.
-`crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
+`crates/binary-jolt-verifier/src/chains.rs::Chains::ticks` -/
 abbrev tickAt (shared : ℕ → ℕ → OracleProtocolSpec) (index : ℕ) : OracleProtocolSpec :=
   tickProtocolSpec params schedule keccak shared
     (alignedLayer (tickCount schedule) schedule.layerCount index)
@@ -92,7 +92,7 @@ Keccak tail and the routing finish.
 
 `shared bitz layer` is the protocol of a shared tick. It is a parameter: its pricing is the
 premise `SharedTickPriced`. The verifier's shared tick is `mergedTicks`.
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 def sharedForestProtocolSpec (sources : LeafSources) (shared : ℕ → ℕ → OracleProtocolSpec) :
     OracleProtocolSpec :=
   FreeM.append (exponentRootProtocolSpec schedule) fun _ =>
@@ -179,7 +179,7 @@ theorem exponentLeaf_exactlyPricedBy (sources : LeafSources) :
     simp [Ledger.Epoch1.Event.nodes])
 
 /-- **A BitZ layer alone is exactly priced by its rows**: one node per round and one for the
-child point. `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`) -/
+child point. `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains` -/
 theorem loneLayer_exactlyPricedBy (layer : ℕ) :
     ExactlyPricedBy (Ledger.Full.loneLayerEvents schedule layer)
       (Integer.layerProtocolSpec schedule layer) :=
@@ -221,8 +221,8 @@ each shared tick is.
 * `points` is needed: a product point set with one element draws nothing.
 * `priced` prices the shared ticks, the one part this file does not price.
 
-`crates/binary-jolt-verifier/src/bitz/front.rs:430` (`verify_exponent`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_chains` -/
 theorem sharedForest_exactlyPricedBy (front : FrontShape)
     (schedule : ExponentSchedule front.plan.logBits)
     (forest : front.plan.toExponentSchedule = some schedule) (sources : LeafSources)

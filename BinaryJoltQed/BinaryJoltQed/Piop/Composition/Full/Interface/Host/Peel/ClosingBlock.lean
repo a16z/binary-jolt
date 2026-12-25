@@ -16,8 +16,8 @@ closing provider's draw, for each kind of closing provider, at the ledger's widt
 * the certified product closing its own registration: the router's $(\sigma, \lambda)$, $m + 1$
   losses (`StateBatch.certifiedClosingBlock_checkedAt`, with `RegisteredSplit.ProductDraw`).
 
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`),
-`crates/binary-jolt-verifier/src/grinding/phase.rs:130` (`PhaseGroups::straddle_gather`)
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather`
 
 ## Main results
 
@@ -59,8 +59,7 @@ sum of the gathers there, and the gather's start is "under the encoding, the res
 later product is zero and its claims hold". The bound is
 `RegisteredSplit.laterProduct_coefficients`, at the loss `loss` of the ledger's phase, the
 record bits plus one (`price`, `product_phaseLoss`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`
-(`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 def KeyedClosing.ofLaterProductSplit (split : d.RegisteredSplit i data encoded gathersOf)
     (view : BinaryView B) {loss : ℕ} (price : loss = view.logRecords + 1)
     (store : σ → (Fin (view.logRecords + 5 + 2) → F128) × Weights → σ)
@@ -93,7 +92,7 @@ end Keyed
 
 /-- **The ledger's loss of a crossing gather's first part is one**: the three coefficients
 widened by the lane pair enter one linear relation.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:130` (`PhaseGroups::straddle_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather` -/
 theorem crossing_phaseLoss : Ledger.phaseLoss ([] ++ Ledger.group (.linear (3 + 2)) 0) = 1 := by
   decide
 
@@ -106,7 +105,7 @@ the slot rounds are certified as one block at the slot section's rows.** This is
 `closingBlock_checkedAt` with the closing gather at width $m + 5$ and loss $m + 1$ for $m$ =
 `bits`, which are the ledger's (`productClosing_width`, `product_phaseLoss`); at the certified
 product's record bits it is `productClosingBlock_checkedAt`.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:123` (`PhaseGroups::binary_gather`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather` -/
 theorem pointClosingBlock_checkedAt {τ : Type} (q : StateBatch d τ) (full : FullShape)
     (keyOf : I → σ → τ) (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}
     {gathered native : τ → Prop} {post : d.link.Pre → B.Data → Prop} {finish : σ → Prop}
@@ -143,7 +142,7 @@ Why each premise is there:
 * `store`, `stateOf`, `lanes_store`, `mix_store`, `key_store`, `native_const`: how the host's
   value stores the gather's draws (`KeyedClosing`).
 * `draw`: the family's gather keeps the residual through the product and adds its share.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:228-237` (`read_body`, the last
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the last
 crossing family's registration) -/
 theorem crossingClosingBlock_checkedAt (full : FullShape) (keyOf : I → σ → σ)
     (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}
@@ -181,8 +180,7 @@ loss $m + 1$ for the later product's record bits $m$, `productClosing_width`,
 is `ClosingDraw.ofLaterProduct` for the later product's binary gathers. The premises are those
 of `crossingClosingBlock_checkedAt`, with the later product `view` closing, its claims `claims`
 and `membership`, its record point's bound (`productMembership`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`
-(`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem laterProductClosingBlock_checkedAt (full : FullShape) (keyOf : I → σ → σ)
     (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}
     {native : σ → Prop} {post : d.link.Pre → B.Data → Prop} {finish : σ → Prop}
@@ -223,8 +221,7 @@ split.** This is `productClosingBlock_checkedAt` with the keyed closing gather
 `KeyedClosing.ofProductSplit`, whose draw sets the router's $(\sigma, \lambda)$ with no gather
 after it (`draw`). Beyond the premises of `crossingClosingBlock_checkedAt`, the digits encode
 the view's pointers under `encoded` (`encodes`).
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58-61`
-(`RegisteredProduct::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
 theorem certifiedClosingBlock_checkedAt (full : FullShape) (keyOf : I → σ → σ)
     (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}
     {native : σ → Prop} {post : d.link.Pre → B.Data → Prop} {finish : σ → Prop}

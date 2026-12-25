@@ -16,7 +16,7 @@ merged tick takes, on every path, one priced draw per node of the ledger's rows 
 
 Exact pricing compares counts and positions of draws and nodes. It does not compare a node's
 charge with the error of the draw at its position. Rust prices the product row in `keccak_rows`
-(`crates/binary-jolt-verifier/src/grinding/coverage.rs:185`); no theorem here compares that
+(`crates/binary-jolt-verifier/src/grinding/coverage.rs::keccak_rows`); no theorem here compares that
 charge with the merged draw's error in `Chains.mergedTickError`.
 
 ## Main results
@@ -52,7 +52,7 @@ theorem not_subsingleton_mergedChallenge {C : Type} (w : SplitOpening O Y C) :
 /-- **The product row has one node, at the merged draw's position.** The row
 `keccakProductEvents layer true` has one node, and the merged draw is one challenge with more
 than one value. This compares counts only, not the row's charge with the draw's error.
-`crates/binary-jolt-keccak-gkr/src/schedule.rs:41` (`gkr_phases_with_ticks`) -/
+`crates/binary-jolt-keccak-gkr/src/schedule.rs::gkr_phases_with_ticks` -/
 theorem productRow_exactlyPricedBy (layer : ℕ) {C : Type} (w : SplitOpening O Y C) :
     ExactlyPricedBy (keccakProductEvents layer true) (oneDrawSpec (MergedChallenge w)) :=
   PricedByNodeCount.challenge (not_subsingleton_mergedChallenge w) PricedByNodeCount.done _ rfl
@@ -66,8 +66,8 @@ The premises fix the shape of the two layers:
 * the BitZ layer has `parentVars bitz` rounds, and the Keccak layer `layerRounds`;
 * the BitZ opening and the Keccak body draw nothing;
 * each closing draws one priced challenge, the BitZ child selector and `β`.
-`crates/binary-jolt-keccak-gkr/src/schedule.rs:41` (`gkr_phases_with_ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-keccak-gkr/src/schedule.rs::gkr_phases_with_ticks`,
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 theorem mergedTickSpec_exactlyPricedBy {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
     (keccak : KeccakShape) (bitz layer : ℕ) {u : Layer O X} {v : Layer O Y}
     (w : SplitOpening O Y v.Claim)
@@ -87,7 +87,7 @@ two layers run on one bundle `J`, and the Keccak layer reads its tables through 
 (`Chains.Layer.widen`). The BitZ layer `bitz` has its steps `steps`. The Keccak layer `k` of the
 GKR at the joint statement's shape opens through `Piop.Keccak.layerSplitOpening`: its body sends
 the product coefficients and draws nothing. Each closing draws one priced challenge.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 theorem keccakMergedTick_exactlyPricedBy {bits : ℕ} (schedule : Integer.ExponentSchedule bits)
     (keccak : KeccakShape) (bitz layer : ℕ) {J : OracleBundle}
     (route : OracleMap J (Piop.Keccak.keccakTables (gkrShape keccak) F128))

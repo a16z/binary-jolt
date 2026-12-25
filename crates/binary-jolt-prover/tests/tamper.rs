@@ -315,13 +315,23 @@ fn terminal_batch<S: BitsCommitmentProver>(
     let header = inspect(proof, preprocessing.verifier(), statement).unwrap();
     let checked = inspect_checked(proof, preprocessing.verifier(), statement).unwrap();
     let mut session = read_router::<_, BinaryJoltTranscript>(&checked, &header, None, &[]).unwrap();
-    let cycles = session.read_cycles(&checked).unwrap().output;
+    let cycles = session
+        .read_cycles(&checked, &mut ClearDomain)
+        .unwrap()
+        .output;
     let slots = session.slots;
     let channel = &mut session.channel;
-    let read =
-        memory_read::verify::verify_stream(&checked, channel, &mut session.phases, &slots, &cycles)
-            .unwrap()
-            .output;
+    let read = memory_read::verify::verify_stream(
+        &checked,
+        channel,
+        &mut session.phases,
+        &slots,
+        &cycles,
+        memory_read::verify::ReadInputs::upstream(&slots, &cycles),
+        &mut ClearDomain,
+    )
+    .unwrap()
+    .output;
     let image =
         memory_image::verify::verify_stream(&checked, channel, &slots, &read, &mut ClearDomain)
             .unwrap();
@@ -334,13 +344,23 @@ fn terminal_batch<S: BitsCommitmentProver>(
         &Default::default(),
         Default::default(),
         |_, _| None,
+        &mut ClearDomain,
     )
     .unwrap();
     let inputs =
         memory_bytecode::verify::from_upstream(&checked, &slots, &cycles, &read, &value, None)
             .unwrap();
     let bytecode_points = inputs.batch.bytecode_read_address.public_points().clone();
-    let bytecode = inputs.verify_native_stream(&checked, channel).unwrap();
+    let draws =
+        memory_bytecode::verify::draw_host_challenges(&checked, &inputs, &mut channel.transcript);
+    let (bytecode, ..) = memory_bytecode::verify::verify(
+        &checked,
+        inputs.view(),
+        &draws.unwrap(),
+        &Default::default(),
+        (channel, &mut ClearDomain),
+    )
+    .unwrap();
     let terminal =
         reduce_cycles::from_upstream(&checked, &slots, &cycles, &read, &value, &bytecode).unwrap();
     session.phases.finish().unwrap();

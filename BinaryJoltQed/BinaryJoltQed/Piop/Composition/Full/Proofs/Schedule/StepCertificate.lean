@@ -51,7 +51,7 @@ sound from each value `y` where it starts, with start condition `post y`, at the
 How to read the conditions: as in `Router.Slots.Checked`, a condition is a claim that should
 fail at a false statement. Soundness bounds the chance that a run passes every check while the
 claim at the start is false. The data `d` is fixed, since every step keeps the committed oracles.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def Step.CheckedAt (t : Step I B σ) (rows : List Ledger.Full.Event) (i : I) (d : B.Data)
     (pre post : σ → Prop) : Prop :=
   ∀ (q : OracleProtocolSpec) (hq : Choreo.HasUniformChallenges q)
@@ -129,7 +129,7 @@ rows price it exactly and which keeps the committed data. Suppose that at each i
 Why each premise is there:
 * `exact`: the rest's challenges start right after the exchange's rows (`ledgerError_append`).
 * `keeps`: the rest is then needed only at the same data.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:13` (`PhaseSite`) -/
+`crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseSite` -/
 theorem checkedAt_step (c : AddonCall R J B σ) (events : List Ledger.Full.Event) (r : R)
     (j : J) (d : B.Data) {pre post : σ → Prop} (exact : ExactlyPricedBy events c.spec)
     (keeps : c.KeepsData)

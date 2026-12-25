@@ -238,7 +238,7 @@ impl Shape {
         &mut self,
         families: &FamilyDescriptor,
     ) -> Result<(), ScheduleError> {
-        let (plan, links, ports) = families
+        let (plan, _, ports) = families
             .staged_ports()
             .map_err(|_| ScheduleError::ForeignSchedule)?;
         let prefix = Prefix::capacity_for_families(families, plan.families(), 0)?;
@@ -248,7 +248,7 @@ impl Shape {
         if !plan.is_empty() {
             let hosting = Hosting::for_staged_descriptor(families)
                 .map_err(|_| ScheduleError::ForeignSchedule)?;
-            let _ = self.hosted_bytecode_for_descriptor(families, &hosting, &ports, &links)?;
+            let _ = self.hosted_bytecode_for_descriptor(families, &hosting, &ports)?;
         } else if let Some(placement) = families.integer_placement() {
             self.records(placement)?;
         }

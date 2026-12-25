@@ -62,7 +62,7 @@ def GfStepAt {s : Shape} (run : RunView s) (m : Fin run.length) (gi : Ext.Gf128.
 /-- **The words of an Xgf128 step of the run**: the low and high registers of the three pairs
 before the step, the low register of `rd` after it, and an `ADVICE` row with the class code of
 the operation. These are the sources that the Xgf128 gather reads at the step's cycle.
-`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs:15` (`SOURCES`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::SOURCES` -/
 def gfRunSources {s : Shape} (run : RunView s) (m : Fin run.length) (gi : Ext.Gf128.Instr) :
     GfSources where
   rs1 := sailRegister (run.states m.castSucc) gi.rs1.low
@@ -77,7 +77,7 @@ def gfRunSources {s : Shape} (run : RunView s) (m : Fin run.length) (gi : Ext.Gf
 
 /-- **The high increment of an Xgf128 step of the run**: the XOR of the high register of `rd`
 before and after the step.
-`crates/binary-jolt-arith/src/family/binary.rs:74` (`GfRecord`) -/
+`crates/binary-jolt-arith/src/family/binary.rs::GfRecord` -/
 def gfRunIncrement {s : Shape} (run : RunView s) (m : Fin run.length) (gi : Ext.Gf128.Instr) :
     Rv64i.Word :=
   sailRegister (run.states m.castSucc) gi.rd.high ^^^ sailRegister (run.states m.succ) gi.rd.high
@@ -99,10 +99,8 @@ This is a fact about the core of the verifier and is not proved: the host leaves
 `CoreIdentities` abstract. What the core contributes is everything but the destination pair:
 the step reads its sources from the registers and keeps the other registers, the PC moves on,
 and the census of the Xgf128 records fits the header. Rust checks the registers in the register
-value evaluation `crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:189`
-(`ValEvaluationValues::expand`) and the bytecode in
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:47`
-(`BytecodeReadAddress::new`). -/
+value evaluation `stages/memory/value/mod.rs::ValEvaluationValues::expand` and the bytecode in
+`stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`. -/
 def CoreRetiresGf (H : HostObjects) : Prop :=
   ∀ s, Addon.xgf128.enabled s.configuration = true → ∀ i d, H.CoreIdentities s i d →
     GfOutputsHold (H.decodeRun s i d) →
@@ -119,19 +117,19 @@ its committed column is the step's high increment (`gfRunIncrement`).
 
 This is the weakest form that gives `Replay`. It does not say that the record names the step's
 cycle. In Rust the covering record is the one whose pointer is that cycle, and every Xgf128 step
-pushes one (`crates/binary-jolt-tracer/src/source_trace/segment/replay/exec.rs:517`,
-`execute_binary_mini`).
+pushes one (`source_trace/segment/replay/exec.rs::execute_binary_mini`).
 
 Why it holds in Rust, and why it is not proved here. The verifier reads each registered
 product's cycles from the trace lanes it decodes, in the loop over `product_reads`
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:474`). The advice coverage equation adds the
-counts of all add-ons (`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`,
-`check_port_advice_coverage`), the membership claim ties each record's class to the immediate of
-its row (`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:45`, `binary_membership`), and
-the register value evaluation adds the committed high increment to the high register of the pair
-(`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs:195`, `inc_hi`). No field of
-`GfParts` or of the host relates the view's columns to `H.decodeRun`, so this needs the core's
-model of the trace. -/
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:465`). The
+advice coverage equation adds the counts of all add-ons
+(`stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`), the membership claim ties
+each record's class to the immediate of its row
+(`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::binary_membership`), and the register
+value evaluation adds the committed high increment to the high register of the pair
+(`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::ValEvaluationValues::expand`,
+`:195`, `inc_hi`). No field of `GfParts` or of the host relates the view's columns to
+`H.decodeRun`, so this needs the core's model of the trace. -/
 def DecodesRun : Prop :=
   ∀ s, Addon.xgf128.enabled s.configuration = true → ∀ i d, H.CoreIdentities s i d →
     (C.view s).Relation (C.digits s) d → ∀ m gi, GfStepAt (H.decodeRun s i d) m gi →
@@ -149,7 +147,7 @@ How to read the proof: the covering record satisfies its product equation on the
 (`residual_eq_zero_iff_gfProductHolds`). Its `ADVICE` and code sources are those of the step, so
 it satisfies the record relation, which fixes the low output word and the high word after the
 increment (`GfRecordHolds.step_low`, `GfRecordHolds.step_high`).
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs:54` (`ProductCheck::expected_final_claim`) -/
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::terminal` -/
 theorem gfOutputsHold_of_decodesRun (law : C.DecodesRun) {s : Shape}
     (on : Addon.xgf128.enabled s.configuration = true) {i : H.Instance s}
     {d : (H.Bundle s).Data} (core : H.CoreIdentities s i d)

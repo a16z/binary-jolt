@@ -208,7 +208,7 @@ difficulties of `Schedule.grindSites`.
 
 The premise is there because the ledger adds a queries draw only when the level draws positions.
 
-`crates/binary-jolt-verifier/src/whir/params.rs:769` (`Schedule::grind_sites`) -/
+`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::grind_sites` -/
 theorem Schedule.grindBitsAgree_of_positionsDrawn (schedule : Schedule)
     (hDrawn : ∀ level ∈ schedule.levels.toList, level.PositionsDrawn) :
     schedule.GrindBitsAgree := by
@@ -249,8 +249,8 @@ positive grind bits of `Schedule.ledgerDraws` are, in order, the difficulties of
 The premise gives at least one query at every Johnson level. So every level with position bits
 draws positions.
 
-`crates/binary-jolt-verifier/src/whir/params.rs:769` (`Schedule::grind_sites`),
-`crates/binary-jolt-verifier/src/whir/verify.rs:782` (`check_site`) -/
+`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::grind_sites`,
+`crates/binary-jolt-verifier/src/whir/verify.rs::check_site` -/
 theorem Schedule.grindBitsAgree_of_valid (schedule : Schedule) (h : schedule.valid = true) :
     schedule.GrindBitsAgree := by
   simp only [Schedule.valid, Bool.and_eq_true] at h

@@ -33,10 +33,8 @@ The segment is the step `s` of `checked_ported_through_opening`: take `keeps` fr
 This segment differs from Rust in what the value stage reads. Rust runs `memory.image` and the
 advice reduction between the two batches, and the value stage takes the image claim and the
 advice evaluation as its genesis term
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:48`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:56`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:74`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:77`). `readThenValue` has neither
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:56`, `:66`, `:85`,
+`:88`). `readThenValue` has neither
 step and no genesis term. `BinaryHost.CycleJoin.StreamAfter` is the model that follows Rust: the
 read batch, then `Composition.Full.MemoryStream.memoryStream`. No theorem relates the two.
 -/
@@ -64,7 +62,7 @@ Why each parameter is there.
 * `portCount`, `portWrite`: the port write tables. Epoch 1 takes them from the writers'
   committed records (`Memory.Value.ValueConfig.withRecords`).
 
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:94` (`from_upstream_with_evaluators`) -/
+`value/verify.rs::from_upstream_with_evaluators` -/
 @[reducible]
 def pairValueConfig (config : ReadConfig) (O : OracleBundle)
     (trace : O.Data → Fin (2 ^ config.logT) → Fin 256 → F128) (portCount : ℕ)
@@ -92,7 +90,7 @@ How to read it. The read batch's output point $p$ is its input point, the router
 $r_{\rm bit}$. Rust reads $p$ from the router point and checks it against the read batch's
 final point.
 
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:94` (`from_upstream_with_evaluators`) -/
+`value/verify.rs::from_upstream_with_evaluators` -/
 def readValueInput {plan : PortPlan} (out : PairReadOutput config plan) :
     Memory.Value.ValueInput (pairValueConfig config O trace portCount portWrite) where
   registersVal := out.1.values.registersVal
@@ -111,7 +109,7 @@ variable (vc : Memory.Value.ValueConfig) (high : Memory.Value.HighIncrementTable
 
 /-- **The pair value stage keeps its oracle data.** Every run returns the data it starts from,
 even a run that fails its check.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:333` (`verify_with_advice`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem pairValue_keeps (input : Memory.Value.ValueInput vc) (witness : vc.Oracle.Data)
     (transcript : OracleTranscript
       (Memory.Value.pairValueEvaluationProtocolSpec vc.logT vc.portCount)) :
@@ -129,7 +127,7 @@ the pair value output language on the starting data, and `carried`. The stage ke
 Why `carried` is there. The segment carries the read claims that the value stage does not
 check. A false carried test can never meet the output test, so it costs no error.
 
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:333` (`verify_with_advice`) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` -/
 theorem pairValue_checked (input : Memory.Value.ValueInput vc) (data : vc.Oracle.Data)
     (carried : Prop) :
     Checked (Memory.Value.pairProtocol vc high input) data
@@ -170,8 +168,8 @@ outputs.
 How to read it. `bindPair s k` runs `s`, then `k` on its output, and returns the pair. The
 value stage's input is `readValueInput`.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:37` (`memory.read`),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:67` (`memory.value`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:44` (`memory.read`)
+and `:80` (`memory.value`) -/
 def readThenValue (input : PairReadInput config plan) :=
   bindPair (pairPortProtocol config O bitsOf plan hooks reads input) fun a =>
     Memory.Value.pairProtocol (pairValueConfig config O trace portCount portWrite) high
@@ -209,8 +207,8 @@ read outputs (`rs1_ra`, `rs2_ra`, `rd_wa`, the pair tag and reflected values) ar
 `memory.bytecode`. There they are the bytecode batch's native targets. The port exit takes those
 targets as a free parameter, and its certificate does not test them. The missing fact is a port
 exit certificate whose state says these targets are the read and value claims, and are true.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:107` (`from_upstream`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:126` (`from_upstream`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 def ReadValueOutputFromCycles {B : Type} {admitted : Verifier.Admitted}
     {view : TableView admitted O} {sh : BatchShape admitted}
     (project : (PairReadOutput config plan ×
@@ -249,7 +247,7 @@ read language, is the value stage's state: the value input language and the carr
 "value input language gives the read language". The premises are those of
 `memoryHolds_checked`.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:37` (`verify`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem memoryHolds_checked_through_value
     (opened : ∀ (k : Fin (2 ^ config.logKRam)) (bit : Fin 64) (cycle : Fin (2 ^ config.logT)),
       portRamVal config (inventory.hooks claims.router) (bitsOf data) data k bit cycle =

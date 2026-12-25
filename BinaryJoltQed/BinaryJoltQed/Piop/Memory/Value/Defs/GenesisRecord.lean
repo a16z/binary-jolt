@@ -46,10 +46,7 @@ produce.
 * `image record`: the public image words, or the image claim that the image batch checks.
 * `advice record`: `none` without advice, `some e` with the advice evaluation $e$.
 
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:149`,
-`from_upstream_with_evaluators`;
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:154`,
-`from_upstream_with_evaluators` -/
+`value/verify.rs::from_upstream_with_evaluators` -/
 structure GenesisSource (R : Type) where
   /-- The public input words. -/
   inputWords : Fin (2 ^ config.logKRam) → BitVec 64
@@ -60,8 +57,7 @@ structure GenesisSource (R : Type) where
 
 /-- **The genesis term of a record** at the RAM point $(a_{\rm ram}, p)$ that the value
 evaluation reads through `view`: the sum of the input, advice and image evaluations.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:149`,
-`from_upstream_with_evaluators` -/
+`value/verify.rs::from_upstream_with_evaluators` -/
 def GenesisSource.termAt {config : ValueConfig} (source : GenesisSource config R)
     (view : UpstreamView config R) (record : R) : F128 :=
   genesisAt source.inputWords (source.advice record) (source.image record)
@@ -71,7 +67,7 @@ def GenesisSource.termAt {config : ValueConfig} (source : GenesisSource config R
 and the two RAM identities with the genesis term `genesis record` in place of the public
 initial-memory evaluation, hold on the oracle data. The carried predicate `Carried` holds too.
 With `genesis` the public initial-memory evaluation this is `recordInputLanguage`.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251`, `input_expression` -/
+`claims/val_evaluation.rs::RamValEvaluationSymbolic::input_expression` -/
 def genesisInputLanguage (view : UpstreamView config R) (genesis : R → F128)
     (Carried : R → config.Oracle.Data → Prop) : Set (R × config.Oracle.Data) :=
   {claim | (RegisterIdentity config (projectInput view claim.1) claim.2 ∧
@@ -94,8 +90,7 @@ def genesisView (view : UpstreamView config R) (genesis : R → F128) : Upstream
 /-- **The value evaluation with the genesis term `genesis`**, on records of type `R`. It is
 `recordProtocol` on `genesisView`: the same messages, challenges and checks, with the RAM claims
 $\mathrm{RamVal} + g$ and $\mathrm{RamFinal} + g$.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:149`,
-`from_upstream_with_evaluators` -/
+`value/verify.rs::from_upstream_with_evaluators` -/
 def genesisProtocol (view : UpstreamView config R) (genesis : R → F128) :
     Choreo.OracleScript R config.Oracle (R × ValueClaims config) config.Oracle
       (valueEvaluationProtocolSpec config.logT config.portCount) Unit Unit :=

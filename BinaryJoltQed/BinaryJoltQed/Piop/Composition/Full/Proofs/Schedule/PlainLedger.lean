@@ -16,10 +16,10 @@ of `s` with the two ledgers of epoch 1 at `s.core`.
   draws the native coefficients of the cycle reduction and every family coefficient as one
   challenge. The public ledger lists the native row, then one row per family group with a claim
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168`), and Rust prices
-  each such row as its own phase (`crates/binary-jolt-verifier/src/grinding/phase.rs:201`,
-  `loss`). The compressed ledger drops exactly those family rows and keeps every other row in
-  order (`jointRows`). The full ledger keeps them: the joint span map gives the joint draw the
-  native row and the family rows (`reductionLeadEvents`).
+  each such row as its own phase (`grinding/phase.rs::loss`). The compressed ledger drops exactly
+  those family rows and keeps every other row in order (`jointRows`). The full ledger keeps them:
+  the joint span map gives the joint draw the native row and the family rows
+  (`reductionLeadEvents`).
 * **The errors.** So the joint draw's error at the joint span map is the compressed error of
   the joint draw plus the errors of the family rows (`jointRows_error`). It equals the compressed
   error only when no family group has a claim. Each family row costs one linear draw, so at a
@@ -160,7 +160,7 @@ admitted instance. Its public ledger is the rows before the cycle reduction, the
 the family rows and the rest. Its compressed ledger is the same without the family rows. The
 draws of the joint challenge have the native row and the family rows. This holds with or without
 an integer reservation, the two branches of `compressedNodes`.
-`crates/binary-jolt-verifier/src/grinding/phase.rs:201` (`loss`),
+`crates/binary-jolt-verifier/src/grinding/phase.rs::loss`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` -/
 theorem publicNodes_split {core : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance core) :
     ∃ post : List Ledger.Epoch1.Node,
@@ -311,7 +311,7 @@ variable {s : Shape}
 /-- **At a plain shape the full schedule is the epoch-1 schedule**, entry by entry: each full
 event is an epoch-1 event of `s.core` (`Event.base`). The core needs an admitted instance, since
 today's ledger shape reads one.
-`crates/binary-jolt-verifier/src/grinding.rs:379` (`PhaseTable::from_statement_schedule`) -/
+`crates/binary-jolt-verifier/src/grinding.rs::PhaseTable::from_statement_schedule` -/
 theorem schedule_eq (plain : Schedule.PlainShape s)
     (admitted : Nonempty (Spec.Epoch1.Instance s.core)) (inputs : Spec.Full.Epoch1.LedgerInputs) :
     (s.ledgerShape inputs).schedule = Ledger.Full.lift (ReplayShape.ofShape s.core).schedule := by
@@ -336,10 +336,10 @@ and `family` are the rows of the joint draw (`reductionLeadEvents`): the rows th
 map gives that draw. The epoch-1 compressed ledger of `s.core` is `pre`, the native row, `post`.
 Every row of `family` is a family coefficient row.
 
-Rust prices each row as its own phase (`crates/binary-jolt-verifier/src/grinding/phase.rs:201`,
-`loss`) and draws one coefficient per family claim
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168`) right after the
-native coefficients (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204`). -/
+Rust prices each row as its own phase (`grinding/phase.rs::loss`) and draws one coefficient per
+family claim (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168`) right
+after the native coefficients
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204`). -/
 theorem jointRows (plain : Schedule.PlainShape s) (i : Spec.Epoch1.Instance s.core)
     (inputs : Spec.Full.Epoch1.LedgerInputs) :
     ∃ pre family post : List Ledger.Epoch1.Node,

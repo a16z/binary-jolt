@@ -86,7 +86,7 @@ to `relOut'` with the draw `draw'` at the node errors `ε'`, given:
 * `hε`: the error of a node of `p` is at most the error of that node read in `p'`.
 
 The full verifier runs today's checks on a wire that equals today's wire as a theorem
-(`crates/binary-jolt-verifier/src/verifier.rs:78`, `verify_body`). -/
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). -/
 theorem knowledgeSound_transport_cast (h : p = p') {WitIn : J × In.Data → Type}
     {W : J × In.Data → OracleTranscript p → Type} {W' : I × In'.Data → OracleTranscript p' → Type}
     {V : OracleVerifier p J StmtOut In Out} {V' : OracleVerifier p' I StmtOut In' Out}
@@ -122,7 +122,7 @@ read in `p'`, at any node errors `ε'` that dominate `ε` node by node.
 
 The conclusion has the form of the premise of `knowledgeSound_transport`, so a cast and a
 transport compose in either order.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem knowledgeSound_cast (h : p = p') {WitIn : I × In.Data → Type}
     {W : I × In.Data → OracleTranscript p → Type} {W' : I × In.Data → OracleTranscript p' → Type}
     {V : OracleVerifier p I StmtOut In Out} {V' : OracleVerifier p' I StmtOut In Out}
@@ -150,7 +150,7 @@ theorem knowledgeSound_cast (h : p = p') {WitIn : I × In.Data → Type}
 evidence of uniform challenges on each side agrees along `p = p'` (`hu`). The evidence is data,
 a sampler for each challenge type, so two evidences for equal specs need not agree, and `hu` is
 a premise.
-`crates/binary-jolt-verifier/src/verifier.rs:78` (`verify_body`) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem knowledgeSound_cast_uniform (h : p = p') [u : Choreo.HasUniformChallenges p]
     [u' : Choreo.HasUniformChallenges p'] (hu : HEq u u') {WitIn : I × In.Data → Type}
     {W : I × In.Data → OracleTranscript p → Type} {W' : I × In.Data → OracleTranscript p' → Type}

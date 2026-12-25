@@ -133,7 +133,7 @@ variable {laneBits recordBits flavours ports : ℕ}
 /-- **The record column of a `LinkAddr` read**: a flag's selector column, or a digit read's
 value on the indicator columns. A flag past the last flavour has the zero column.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:189` (`plan_link_addr`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_addr` -/
 def linkColumn (points : PortedPoints) (origin : ℕ)
     (selector : Fin flavours → Vertex recordBits → F128)
     (indicator : PointerOf → ℕ → Vertex recordBits → ℕ → F128) :
@@ -173,9 +173,8 @@ stays: the terms, the address plans, the link point, the coefficients, the bit p
 and the target. Each read's column is `linkColumn` on the committed columns. Its reader is the
 plan's reader of the same key.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:189` (`plan_link_addr`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:548`
-(`endpoint_values_for_verifier`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_addr`,
+`ports/endpoint.rs::endpoint_values_for_verifier` -/
 def LinkAddressReads.onLayouts {O : OracleBundle} {S : Type}
     {laneBits recordBits flavours ports : ℕ} (reads : LinkAddressReads O S recordBits)
     (layouts : PortedLayouts ports) (points : PortedPoints)
@@ -194,9 +193,8 @@ Why it is a law. The address plans and the endpoint shape are separate inputs he
 both from one read plan: `grouped` adds each digit's address reads and carry reads, and
 `plan_link_addr` multiplies the same reads.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:318` (in
-`PortFamily::grouped`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs:189` (`plan_link_addr`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs::PortFamily::grouped`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/links.rs::plan_link_addr` -/
 def PortedPlan.ListsLinkAddress {O : OracleBundle} {S : Type} {recordBits flavours ports : ℕ}
     (plan : PortedPlan recordBits flavours ports) (layouts : PortedLayouts ports)
     (words : Fin flavours → Fin ports → ℕ) (routes : Fin flavours → Fin ports → Bool)
@@ -229,8 +227,7 @@ Why each premise is there:
 * `lists`: the plan lists every read of the member.
 * `aliases`: the plan's alias law, the same premise as for the record members.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:548`
-(`endpoint_values_for_verifier`) -/
+`ports/endpoint.rs::endpoint_values_for_verifier` -/
 theorem LinkAddressReads.onLayouts_opensLinkAddress (reads : LinkAddressReads O S recordBits)
     (lists : plan.ListsLinkAddress layouts words routes reads)
     (aliases : ∀ data draws, AliasesShareLinearParts plan.constantRead plan.aliasClass
