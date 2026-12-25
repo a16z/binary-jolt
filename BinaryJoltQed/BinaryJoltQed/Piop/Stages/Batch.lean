@@ -139,7 +139,8 @@ Rust appends them to the transcript after the check
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 789); no challenge falls between
 the two, so the order changes no challenge.
 
-**What `Batch` covers of Rust's `verify`.** `engine.rs::verify` (lines 674-800) runs one batch.
+**What `Batch` covers of Rust's `verify`.**
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 674-800) runs one batch.
 `Batch` covers the coefficients and the combined claim (lines 713-718), the rounds (723-726), the
 sent values (730-733), the weights, the terms and the terminal check (735-788), and the append of
 the sent values (789). The claims of hosted members, which Rust computes from the inputs
@@ -150,24 +151,25 @@ a block:
   before the coefficients, is the one-send stage `sendStage`. The batch then starts at the draw of
   the coefficients, and its input claims `In` carry values already sent.
 * A challenge that a stage draws before its batch, such as the `γ` of `memory.read`, is the
-  one-draw stage `drawStage`, a draw of the transcript (`engine.rs::Evidence::draw`, lines
-  49-52).
+  one-draw stage `drawStage`, a draw of the transcript
+  (`crates/binary-jolt-verifier/src/stages/engine.rs::Evidence::draw`, lines 49-52).
 
 A hosted member whose terminal returns `None` defers, and `verify` rejects a second one (lines
 756-770). With a deferred member, `verify` writes the final value minus the expected sum to its
-endpoint (`expected.close`, line 783) in place of the terminal check (line 785). The
-`batch_prelude!` macro declares a batch's members and their order
-(`crates/binary-jolt-verifier/src/proof.rs::batch_prelude`, line 354).
+endpoint (`expected.close`, line 783) in place of the terminal check (line 785).
 
 The prefix mode, which `router.slots` uses when it has gathers, replaces the rounds by a head, an
 exit message and a tail; it is outside `Batch`. In `verify` it is the gathers (lines 709-712) and
-the call of `engine/prefix.rs::reduce` in place of the rounds (lines 719-721).
+the call of `crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` in place of the
+rounds (lines 719-721).
 
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 674-800), as above: the
   weights, each a coefficient times the member's idle factor (lines 738-743), and the deferral of
   a member (lines 756-786), whose residual is the final value minus the expected sum.
+* `crates/binary-jolt-verifier/src/proof.rs::batch_prelude` (line 354): the macro that declares a
+  batch's members and their order.
 * `specs/stage-declarations.md`, "Windows and weights": the weight of a member; "Prefix mode".
 -/
 

@@ -20,17 +20,28 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   claim `Inc(x_{s,0:6}, r₅)`;
 * from `router.cycles`, the router claims `VariantBits(x_{s,0:10}, r₃)`, `Pos₀(x_{s,6:9}, r₃)`,
   `Pos₁(x_{s,9:12}, r₃)` and `ShouldBranch(r₃)`, and among the added column claims `v_i` the
-  IncLink and straddle claims; the BitZ bridge claim is the other added column claim;
-* from the family records, the tensor claims `t_i`, which include the deferred Keccak values;
+  IncLink and straddle claims;
+* after the `router.cycles` batch, when the program has integer arithmetic, the bridge claim,
+  another added column claim
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles`, lines 695-751, passed at
+  `crates/binary-jolt-verifier/src/verifier/reduce.rs:43`). The integer arithmetic proofs
+  (BitZ: proofs over prime fields that end at weighted claims on trace words) read some committed
+  trace columns that no router claim covers; the bridge claim is a random combination of those
+  reads and of the bigint increment column at `r₃`;
+* from the integer, arithmetic, binary, Keccak, bigint and port family records, the tensor claims
+  `t_i`, which include the deferred Keccak values
+  (`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims`, lines 78-131). No stage
+  of `Piop/Stages/` models those families yet, so no modelled stage leaves the tensor claims:
+  that is a known gap;
 * for each chunk `c` of the mirror set, the mirror identity
   `∑_j eq(r₃, j) Chunk_c(u_c, j) Flip_c(u_c, j) = ∏_p u_{c,p} (1 + u_{c,p})`. Rust tests these
   identities only here, at digit points drawn earlier
-  (`stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`, lines 20-24). For a RAM chunk `u_c` is a
-  slice of `a_ram`, and `memory.read` leaves the identity as `RamMirrorPending`
-  (`Memory/Mirror.lean`): its address rounds reduce the identity in the chunk's digit variables
-  to this point. For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the address rounds of
-  `memory.bytecode`, and for a `Pos` chunk it is a position slot of `x_s`, drawn by
-  `router.slots`. No stage of `Piop/Stages/` models those two stages yet, so no modelled stage
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`, lines
+  20-24). For a RAM chunk `u_c` is a slice of `a_ram`, and `memory.read` leaves the identity as
+  `RamMirrorPending` (`Memory/Mirror.lean`): its address rounds reduce the identity in the chunk's
+  digit variables to this point. For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the
+  address rounds of `memory.bytecode`, and for a `Pos` chunk it is a position slot of `x_s`, drawn
+  by `router.slots`. No stage of `Piop/Stages/` models those two stages yet, so no modelled stage
   leaves the identities of the bytecode and `Pos` chunks: that is a known gap.
 
 The block `cycleReduction` is two stages in sequence:
@@ -56,6 +67,7 @@ protocol
 
 **Notation.**
 
+* `x_{s,a:b}` is coordinates `a` to `b − 1` of the slot point `x_s`.
 * `admitted` fixes `logT` and the chunk widths (`m_bc` bytecode chunks, `m_ram` RAM chunks).
 * `view` is the committed table, with `W_T` trace columns `Trace(j, y)` and the committed columns
   `Cells(j, z)`, the trace columns and then the *growth sheets*; the table *grows* when it has
@@ -69,7 +81,9 @@ protocol
   successor weight (`Protocol.next`), which on cycles is `1` when `j = r + 1` and `0` otherwise,
   with no wraparound. The five cycle weights of the bytecode read are `E₀ = eq(r₃, ·)`,
   `E₁ = eq(r₄, ·)`, `E₂ = eq(r₅, ·)`, `E₃ = eq(0, ·)` and `E₄ = next(r₃, ·)`.
-* `shape` fixes the *mirror set* of chunks, the number of added column claims and, when a family
+* `shape` fixes the *mirror set* of chunks, the bytecode, RAM and `Pos` chunks wider than one
+  bit (Rust's `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks`, lines
+  698-706; its RAM part is `readRamChunks`), the number of added column claims and, when a family
   record is live, the number of tensor claims.
 * The input `x` holds the slot point `x_s`, the cycle points `r₃, r₄, r₅`, the address points
   `a_ram`, `a_bc`, the five bytecode folds `h₀, …, h₄`, and the claimed values; `u_c` is the
@@ -120,6 +134,7 @@ input claim passes through unchanged otherwise.
 ## Main statements
 
 * `cycleDegree_eq`: `D` is the degree of the verifier's model.
+* `CycleBatchMember.sum_univ`: a sum over the members is its four or five terms.
 * `cycleReductionStage_pre`, `cycleReductionStage_post`: the stage's input and output claims.
 * `cycleReductionStage_errBound`: the stage's error.
 * `cycleReduction_eq_script`: the block is the script of the stage, by `rfl`.
@@ -132,25 +147,28 @@ address claim and the mirror identities in the form of `Reduce.Cycles` (`bytecod
 ## Implementation notes
 
 Rust draws the member coefficients one scalar at a time, `δ` and `κ`, then `γ`, then `μ`
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs::draw_challenges`, lines 98-115),
-then `γ_F` (`stages/reduce/cycles/family/hosted.rs::FamilyMember::bind`, lines 110-142); no
-prover message falls between them, so one uniform draw of `θ` has their distribution. `κ` holds
-the coefficient of the IncLink claim (the sixth bits coefficient when `Inc` is linked), of the
-bridge claim and of the straddle claims
-(`stages/reduce/cycles/bits_reduction.rs:403-431`). Rust's family input terms are the tensor
-claims and then the deferred Keccak values (`family/hosted.rs::FamilyMember::input_terms`, lines
-185-195), and `bind` draws their coefficients interleaved by a draw schedule (lines 124-131);
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs::draw_challenges`, lines 98-115), then
+`γ_F` (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::bind`,
+lines 110-142); no prover message falls between them, so one uniform draw of `θ` has their
+distribution. `κ` holds the coefficient of the IncLink claim (the sixth bits coefficient when `Inc`
+is linked), of the bridge claim and of the straddle claims
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:403-431`). Rust's family
+input terms are the tensor claims and then the deferred Keccak values
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::input_terms`,
+lines 185-195), and `bind` draws their coefficients interleaved by a draw schedule (lines 124-131);
 here the deferred Keccak values are among the tensor claims `t_i`, with one coefficient of `γ_F`
 each, and since the coefficients are independent and uniform the draw order does not change their
 distribution. The family claims that Rust receives before these draws
-(`stages/reduce/cycles/verify.rs::draw_family`, lines 301-329) are part of the input `x`. Rust
-hosts the family member in the engine (`stages/engine.rs::verify`, lines 674-800): its terminal
-returns `None` when `FamilyMember::defers_columns` holds
-(`stages/reduce/cycles/verify.rs::FamilyHost::terminal`, lines 464-476), and the engine then
-writes the residual in place of the terminal check (`engine.rs::verify`, lines 756-786). Rust's
-output `Reduced` (`stages/reduce/cycles/verify.rs::Reduced`, lines 362-367) also carries every
-member's output points; they are functions of `r₆` and the input points, so `CycleOutputClaims`
-keeps only `r₆`.
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::draw_family`, lines 301-329) are
+part of the input `x`. Rust hosts the family member in the engine
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 674-800): its terminal returns
+`None` when `FamilyMember::defers_columns` holds
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::FamilyHost::terminal`, lines
+464-476), and the engine then writes the residual in place of the terminal check
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 756-786). Rust's output `Reduced`
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Reduced`, lines 362-367) also
+carries every member's output points; they are functions of `r₆` and the input points, so
+`CycleOutputClaims` keeps only `r₆`.
 
 ## References
 
@@ -227,11 +245,12 @@ def CycleCoefficients.equiv : MemberCoefficients shape ≃ CycleCoefficients sha
 instance : SampleableType (CycleCoefficients shape) :=
   .ofEquiv (CycleCoefficients.equiv shape)
 
-/-- **The members of the batch**, in the order of their batching coefficients; `live` says
-whether a family record is live, and the family member exists only then.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Prepared::inputs` (lines
-506-564) gathers the native claims in this order, and `stages/engine.rs::verify` appends the hosted
-family claim after them (lines 701-703). -/
+/-- **The members of the batch**, in the order of their batching coefficients; `live` says whether a
+family record is live, and the family member exists only then.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Prepared::inputs` (lines 506-564)
+gathers the native claims in this order, and
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` appends the hosted family claim after
+them (lines 701-703). -/
 inductive CycleBatchMember (live : Bool)
   /-- The bytecode read-cycle member, for the bytecode address claim. -/
   | bytecodeRead
@@ -305,8 +324,9 @@ def claim (x : ConfiguredInput view shape) (θ : CycleCoefficients shape) :
   h₄ next(r₃, r₆)) ∏_c Chunk_c(u_c, C)` over the bytecode chunks;
 * RAM address: `(γ₀ eq(r₄, r₆) + γ₁ eq(r₅, r₆)) ∏_c Chunk_c(u_c, C)` over the RAM chunks;
 * bits reduction: `∑_y (A_y eq(r₃, r₆) + B_y eq(r₅, r₆)) C_y + ∑_i κ_i ∑_y w_{i,y} eq(r₃, r₆) C_y`,
-  where `A_y`, `B_y` are the weights of column `y` in the five column claims read at `r₃` and at
-  `r₅` (`bitsColumnWeight`), and `w_{i,y}` its weight in the added claim `v_i`;
+  where `A_y`, `B_y` are the `δ`-combined weights of column `y` in the five column claims
+  (`bitsColumnWeight` with the arguments `(1, 0)` for the reads at `r₃` and `(0, 1)` for the read
+  at `r₅`), and `w_{i,y}` its weight in the added claim `v_i`;
 * chunk mirror: `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)`;
 * family: `∑_i γ_{F,i} ∑_y ω̂_i(r₆, y) C_y` over the trace columns, where
   `ω̂_i(r₆, y) = ∑_j eq(r₆, j) ω_i(j, y)` (`familyTerm`); a deferred family's term is not read.
@@ -470,8 +490,8 @@ structure CycleOutputClaims (out : CyclesOutput view shape) (d : O.Data) : Prop 
 /-! ## The stage -/
 
 /-- **The deferred member**: the family member when a family record is live and the table grows,
-and none otherwise.
-`stages/reduce/cycles/family/hosted.rs::FamilyMember::defers_columns` (lines 175-178) -/
+and none otherwise; Rust's test is `FamilyMember::defers_columns`
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:175-178`). -/
 def cycleDeferred : Option (CycleBatchMember shape.familyCount.isSome) :=
   if h : familyDeferred view shape = true then some (family (Bool.and_eq_true _ _ ▸ h).1)
   else none
