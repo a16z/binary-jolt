@@ -46,9 +46,10 @@ pending claim `BytecodeMirrorPending` that this stage leaves. It is a condition 
 true when the tested bytecode chunks are one-hot at every cycle, since the residual is then the
 zero polynomial (`OneHotMirror.batchedResidual_eq_zero_iff`; `bytecode_selectors` in
 `Piop/Composition/Proofs/Honest/Selectors.lean` derives the same statement,
-`Bytecode.BytecodeMirrorsVanish`, from `ChunksOneHot`). No
-theorem here bounds the chance that the residual of a chunk that is not one-hot vanishes at the
-drawn `r₃`: that is part of the known gap.
+`Bytecode.BytecodeMirrorsVanish`, from `ChunksOneHot`). A tested chunk that is not one-hot
+passes it at a uniform `r₃` with probability at most `log T / |F|`
+(`prob_bytecodeMirrorRestricted_le`, `Memory/BytecodeCycles.lean`), a term that `router.cycles`
+charges within its round error, since `r₃` is its point.
 
 The block `memoryBytecode` is two stages in sequence:
 
