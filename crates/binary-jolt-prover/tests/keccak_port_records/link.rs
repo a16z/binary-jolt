@@ -24,12 +24,12 @@ use binary_jolt_verifier::grinding::{
     PhaseNonces, PhaseTable, PlannedPhase, VectorProver, VectorVerifier,
 };
 use binary_jolt_verifier::points::eq_index;
-use binary_jolt_verifier::stages::engine::verify_clear;
-use binary_jolt_verifier::stages::hosted::{HostSchedule, HostedMember};
+use binary_jolt_verifier::stages::engine::{Hosted, HostedOnly, Member};
+use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::link::keccak::Proof;
 use binary_jolt_verifier::stages::link::keccak::Routing;
 use binary_jolt_verifier::stages::link::keccak_port::link::{
-    late_link, EarlyLink, KeccakPortRecordProof, LinkGeometry, STAGE,
+    late_link, EarlyLink, KeccakPortRecordProof, LinkCheck, LinkGeometry, STAGE,
 };
 use binary_jolt_verifier::stages::link::keccak_port::{KeccakPortRecord, KeccakPortShape};
 use binary_jolt_verifier::stages::reduce::ports::{FamilyLowering, PortFamily};
@@ -269,12 +269,23 @@ impl Early {
         let (draw, checks) = self
             .shape
             .prepare_link(link, &proof.proof, transcript, vectors)?;
-        let members: Vec<&dyn HostedMember> = (checks.iter())
-            .map(|check| check as &dyn HostedMember)
-            .collect();
-        let degrees: Vec<&[usize]> = members.iter().map(|member| member.degrees()).collect();
+        let degrees: Vec<&[usize]> = checks.iter().map(|check| check.degrees()).collect();
         let schedule = HostSchedule::standalone(&degrees)?.into_schedule();
-        let endpoints = verify_clear(STAGE, &members, &schedule, &proof.rounds, transcript)?;
+        let members = (checks.iter())
+            .map(|check| {
+                (
+                    check as Member<_>,
+                    check.input_claim(),
+                    check.output_claims().len(),
+                )
+            })
+            .collect();
+        let fields = checks.iter().flat_map(LinkCheck::output_claims).copied();
+        let endpoints = HostedOnly::new(STAGE, &schedule, members).verify(
+            transcript,
+            &proof.rounds,
+            fields.collect(),
+        )?;
         let claims = self.shape.finish_link(
             &self.geometry,
             link.r_3,

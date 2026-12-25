@@ -9,7 +9,7 @@ use crate::{
     transcript::{recorded_fixture, RecordedTranscript},
 };
 use jolt_sumcheck::grind_round;
-use jolt_transcript::Transcript;
+use jolt_transcript::{ClearDomain, Transcript};
 
 const LABEL: &[u8] = b"native-round-stream";
 
@@ -127,13 +127,18 @@ fn ordinary_stream_checks_inline_nonce_at_its_own_offset() {
             stream: Stream::new(bytes.split_at(1).1, 80),
             transcript: recorded_fixture(LABEL),
         };
-        let reduced = channel.reduce_rounds("memory.value", &schedule, F128::default())?;
+        let reduced = channel.reduce_rounds_in(
+            "memory.value",
+            &schedule,
+            F128::default(),
+            &mut ClearDomain,
+        )?;
         channel.stream.finish()?;
         Ok::<_, BinaryJoltVerifierError>(reduced)
     };
-    let reduced = verify(&bytes).unwrap();
-    assert_eq!(reduced.point.as_slice(), &[first, second]);
-    assert_eq!(reduced.value, expected);
+    let (point, value) = verify(&bytes).unwrap();
+    assert_eq!(point.as_slice(), &[first, second]);
+    assert_eq!(value, expected);
     *bytes.last_mut().unwrap() |= 0x80;
     assert!(matches!(
         verify(&bytes),

@@ -13,7 +13,7 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::points::lift;
 use binary_jolt_verifier::proof::RouterCycleValues;
 use binary_jolt_verifier::stages::append_output_values;
-use binary_jolt_verifier::stages::hosted::{HostSchedule, HostedMember};
+use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::router::cycles::ports::{
     check_port_advice_coverage, ClassLinkValues, FlagLinkValues, PortLinkValues, PortLinks,
 };
@@ -123,9 +123,7 @@ impl Run {
             .map_err(BinaryJoltVerifierError::from)
             .and_then(|members| {
                 let actions = links.actions(true);
-                let members: Vec<_> = (members.iter().map(|m| m as &dyn HostedMember))
-                    .zip(actions)
-                    .collect();
+                let members: Vec<_> = members.iter().zip(actions).collect();
                 verify_alone(&members, &recorded.proof, &mut transcript).map(|_| ())
             });
         Self {

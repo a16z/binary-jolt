@@ -25,7 +25,7 @@ the batch driver (`crates/binary-jolt-verifier/src/proof.rs::batch_prelude`,
 `crates/binary-jolt-verifier/src/stages/engine.rs::verify`):
 1. draw $\delta$ (five), $\gamma$ (two) and $\mu$ ($N$, one per chunk), one scalar draw each;
 2. draw the four batching coefficients $\beta$ before reading any round. Rust reads and checks each round and its nonce only when the round runs
-   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds`,
+   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds_in`,
    `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), because
    the stream evidence of `crates/binary-jolt-verifier/src/stages/engine.rs::verify` admits no round before the draws; the four input claims (`inputClaims`) are derived, so the
    stage absorbs none of them (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`);
@@ -38,7 +38,8 @@ the batch driver (`crates/binary-jolt-verifier/src/proof.rs::batch_prelude`,
 
 Rust also projects the chunks after the rounds and before the terminal check:
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream` reads the column
-values after `hosted::reduce_stream` and then calls `expand_columns`.
+values in the engine's output step, after the rounds, and projects them
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs::ReduceCyclesBatchSumchecks::project`).
 
 **Theorems.** `run_sound` is the stage theorem of `docs/executable-layer/verifier.md` for the four
 members of `Batches.reduceCycles` (`members_reduceCycles`). Every member spans the batch, so every

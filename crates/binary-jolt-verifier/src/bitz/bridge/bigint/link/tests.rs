@@ -7,7 +7,6 @@ use crate::bitz::bridge::coverage::check_coverage;
 use crate::grinding::{PhaseTable, VectorProver};
 use crate::points::eq_index;
 use crate::proof::RouterCycleValues;
-use crate::stages::hosted::HostedMember;
 use crate::stages::link::record::RecordRelation;
 use crate::stages::reduce::ports::tests::{mulmod_family, random_fields, reference_base};
 use crate::stages::reduce::ports::{
@@ -230,7 +229,7 @@ fn class_link_outputs_put_inc_link_after_w_c() {
             PortRegister::RdPre => f(3),
         });
         let expected: Vec<_> = [f(41), inc].into_iter().chain(registers).collect();
-        let outputs = members.unwrap()[0].output_claims().to_vec();
+        let outputs = members.unwrap()[0].outputs.clone();
         assert_eq!(outputs, expected);
         let sent = sent_outputs(&outputs, &links.actions(owns_inc)[0]).unwrap();
         assert_eq!(sent, [&[f(41), inc][..], &[f(41)]][usize::from(!owns_inc)]);

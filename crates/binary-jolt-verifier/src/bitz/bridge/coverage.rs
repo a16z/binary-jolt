@@ -8,12 +8,12 @@ use super::records::{RecordRelation, RecordShape};
 use super::verify::combine_gathers;
 use super::weights::{prefix_mass, Omega, SourceBudgets};
 use crate::bitz::leaves::PrimitiveEndpoint;
-use crate::domain::StageDomain;
+use crate::domain::{StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{GrindingError, GroupKind, PhaseGroups, PhaseSite, VectorChallenges};
 use crate::proof::stream::{Channel, Source};
 use crate::proof::RouterCycleValues;
-use crate::stages::hosted::HostedMember;
+use crate::stages::engine::Hosted;
 use crate::stages::link::pointer::MirrorCoefficients;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use crate::stages::router::cycles::ports::{check_port_advice_coverage, PortClasses};
@@ -21,7 +21,7 @@ use crate::transcript::Fields128;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 pub fn membership_phase(placement: &RecordPlacement) -> Option<PhaseGroups> {
@@ -324,18 +324,22 @@ pub struct RecordCheck<'a> {
     reduction: &'a RecordReduction,
     values: Vec<F128>,
 }
-impl HostedMember for RecordCheck<'_> {
+impl Hosted<ClearDomain, F128, Vec<F128>> for RecordReduction {
     fn degrees(&self) -> &[usize] {
-        &self.reduction.degrees
+        &self.degrees
     }
-    fn input_claim(&self) -> F128 {
-        self.reduction.input
+    fn input(&self, &claim: &F128, _: &mut ClearDomain) -> Result<F128, BinaryJoltVerifierError> {
+        Ok(claim)
     }
-    fn output_claims(&self) -> &[F128] {
-        &self.values
-    }
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        self.terminal(point)
+    fn terminal(
+        &self,
+        outputs: &Vec<F128>,
+        point: &[F128],
+        _: &mut ClearDomain,
+    ) -> Result<Option<Sum<F128>>, BinaryJoltVerifierError> {
+        Ok(Some(Sum::new(
+            self.member(outputs.clone())?.terminal(point)?,
+        )))
     }
 }
 

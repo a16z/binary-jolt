@@ -102,18 +102,11 @@ impl From<ReduceCyclesBatchInputClaims<F128>> for CyclesClaims {
 
 impl CyclesClaims {
     pub fn concrete(&self) -> ReduceCyclesBatchInputClaims<F128> {
-        let Self {
-            bytecode_read_cycle,
-            ram_ra_product,
-            bits_reduction,
-            chunk_mirror,
-            ..
-        } = self.clone();
         ReduceCyclesBatchInputClaims {
-            bytecode_read_cycle,
-            ram_ra_product,
-            bits_reduction,
-            chunk_mirror,
+            bytecode_read_cycle: self.bytecode_read_cycle.clone(),
+            ram_ra_product: self.ram_ra_product.clone(),
+            bits_reduction: self.bits_reduction.clone(),
+            chunk_mirror: self.chunk_mirror.clone(),
         }
     }
 }
@@ -406,18 +399,11 @@ pub fn verify_drawn<D: StageDomain, E: Evidence<D>>(
     domain: &mut D,
 ) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
     let shape_error = || BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape);
-    let terms = family.iter().flat_map(|(member, _)| member.input_terms());
-    let gammas: Vec<_> = terms.map(|(gamma, _)| gamma).collect();
     let host = match (&family, shape.family.as_deref()) {
         (Some((member, values)), Some(degrees))
-            if member.degrees() == degrees && values.len() == gammas.len() =>
+            if member.degrees() == degrees && values.len() == member.input_terms().count() =>
         {
-            Some(FamilyHost {
-                member,
-                degrees,
-                gammas: &gammas,
-                values,
-            })
+            Some(FamilyHost { member, degrees, values })
         }
         (None, None) => None,
         _ => return Err(shape_error()),
@@ -461,7 +447,6 @@ struct Prepared<'a, V> {
 struct FamilyHost<'a, V> {
     member: &'a FamilyMember,
     degrees: &'a [usize],
-    gammas: &'a [F128],
     values: &'a [V],
 }
 
@@ -472,7 +457,8 @@ impl<D: StageDomain> Hosted<D, (), Projected<D::Value>> for FamilyHost<'_, D::Va
 
     /// `v = Σ_i γ_i v_i`.
     fn input(&self, (): &(), domain: &mut D) -> Result<D::Value, BinaryJoltVerifierError> {
-        Ok(weighted(domain, self.gammas.iter().copied().zip(self.values)))
+        let gammas = self.member.input_terms().map(|(gamma, _)| gamma);
+        Ok(weighted(domain, gammas.zip(self.values)))
     }
 
     fn terminal(
@@ -506,8 +492,8 @@ impl<D: StageDomain> Batch<D> for Prepared<'_, D::Value> {
 
     fn hosted(&self) -> Result<Members<'_, Self, D>, BinaryJoltVerifierError> {
         let host = self.family.as_ref().map(|host| -> Box<dyn Hosted<D, (), _>> {
-            let (member, degrees, gammas, values) = (host.member, host.degrees, host.gammas, host.values);
-            Box::new(FamilyHost { member, degrees, gammas, values })
+            let (member, degrees, values) = (host.member, host.degrees, host.values);
+            Box::new(FamilyHost { member, degrees, values })
         });
         Ok(host.into_iter().collect())
     }

@@ -1,14 +1,20 @@
 //! `LinkCycle_P` and `LinkCycle_{B,c}` as hosted members of `router.cycles`.
 
-use super::{
-    ClassLink, ClassLinkDraw, FlagLink, FlagLinkDraw, PortLinkDraws, PortLinkValues, PortLinks,
-};
-use crate::claims::router_cycle::ports::{link_pairs, ClassLinkClaims, FlagLinkClaims, PortCells};
+use super::{PortLinkDraws, PortLinkValues, PortLinks};
+use crate::claims::router_cycle::ports::{link_pairs, PortCells};
 use crate::domain::{Pairs, StageDomain};
 use crate::proof::RouterCycleValues;
-use crate::stages::hosted::HostedMember;
 use jolt_field::F128;
 use jolt_verifier::VerifierError;
+#[cfg(any(test, feature = "test-utils"))]
+use {
+    super::{ClassLink, ClassLinkDraw, FlagLink, FlagLinkDraw},
+    crate::claims::router_cycle::ports::{ClassLinkClaims, FlagLinkClaims},
+    crate::domain::Sum,
+    crate::error::BinaryJoltVerifierError,
+    crate::stages::engine::Hosted,
+    jolt_transcript::ClearDomain,
+};
 
 fn error(reason: String) -> VerifierError {
     VerifierError::StageClaimSumcheckFailed {
@@ -19,14 +25,16 @@ fn error(reason: String) -> VerifierError {
 
 /// One port link over the `log_T` cycle rounds, hosted after the native links.
 /// Its endpoint is `r_3`, where its terminal value reads only its outputs.
+#[cfg(any(test, feature = "test-utils"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortLinkMember {
-    degrees: Vec<usize>,
-    z_link: F128,
-    outputs: Vec<F128>,
-    final_claim: F128,
+    pub(crate) degrees: Vec<usize>,
+    pub(crate) z_link: F128,
+    pub(crate) outputs: Vec<F128>,
+    pub(crate) final_claim: F128,
 }
 
+#[cfg(any(test, feature = "test-utils"))]
 impl PortLinkMember {
     /// A flag family's member; `r_bit` is the six-coordinate word point.
     pub fn flag(
@@ -67,6 +75,7 @@ impl PortLinkMember {
 impl PortLinks {
     /// The members in hosting order, flag families then classes, from the wire
     /// values and the router's cells.
+    #[cfg(any(test, feature = "test-utils"))]
     pub fn members(
         &self,
         draws: &PortLinkDraws,
@@ -171,27 +180,26 @@ impl PortLinks {
     }
 }
 
-impl HostedMember for PortLinkMember {
+#[cfg(any(test, feature = "test-utils"))]
+impl Hosted<ClearDomain, F128, Vec<F128>> for PortLinkMember {
     fn degrees(&self) -> &[usize] {
         &self.degrees
     }
 
-    fn input_claim(&self) -> F128 {
-        self.z_link
+    fn input(&self, &claim: &F128, _: &mut ClearDomain) -> Result<F128, BinaryJoltVerifierError> {
+        Ok(claim)
     }
 
-    fn output_claims(&self) -> &[F128] {
-        &self.outputs
-    }
-
-    fn expected_final_claim(&self, point: &[F128]) -> Result<F128, VerifierError> {
+    fn terminal(
+        &self,
+        _: &Vec<F128>,
+        point: &[F128],
+        _: &mut ClearDomain,
+    ) -> Result<Option<Sum<F128>>, BinaryJoltVerifierError> {
         if point.len() != self.degrees.len() {
-            return Err(error(format!(
-                "endpoint has {} coordinates, not {}",
-                point.len(),
-                self.degrees.len()
-            )));
+            let reason = format!("endpoint has {} coordinates, not {}", point.len(), self.degrees.len());
+            return Err(error(reason).into());
         }
-        Ok(self.final_claim)
+        Ok(Some(Sum::new(self.final_claim)))
     }
 }

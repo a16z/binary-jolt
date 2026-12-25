@@ -30,7 +30,7 @@ reads no bytes; the test reads Rust's proof bytes with readers of its own.
    its override without a final value
    (`stages/memory/value/val_evaluation.rs::RegistersValEvaluation::draw_challenges`);
 2. draw $\beta_R$, then $\beta_M$, before reading any round. Rust reads and checks each round and its nonce only when the round runs
-   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds`,
+   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_rounds_in`,
    `crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`,
    `crates/binary-jolt-verifier/src/proof/stream.rs::Stream::round`), because
    the stream evidence of `crates/binary-jolt-verifier/src/stages/engine.rs::verify` admits no round before the draws. The input claims $\mathrm{in}_R = \mathrm{RegistersVal}$ and
