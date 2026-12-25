@@ -389,7 +389,9 @@ fn whir(error: &WhirError) -> WhirCheck {
         WhirError::MerkleAuthentication { level } => WhirCheck::Authentication(*level),
         WhirError::FinalCodeMismatch { .. } => WhirCheck::Final,
         WhirError::ClosingIdentityMismatch => WhirCheck::Identity,
-        WhirError::InvalidSchedule { level } => WhirCheck::Schedule(*level),
+        WhirError::InvalidSchedule { level } | WhirError::UnsupportedExtras { level } => {
+            WhirCheck::Schedule(*level)
+        }
         WhirError::Allocation { part: p } | WhirError::LengthOverflow { part: p } => {
             WhirCheck::Resource(*p)
         }

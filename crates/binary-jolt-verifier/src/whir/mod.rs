@@ -12,6 +12,7 @@ pub mod fold;
 pub mod join;
 pub mod join_schedule;
 mod join_wire;
+pub mod lanes;
 pub mod merkle;
 pub mod params;
 pub mod projection;

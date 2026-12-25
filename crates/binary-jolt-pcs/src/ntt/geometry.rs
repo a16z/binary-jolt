@@ -6,6 +6,7 @@ use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::{
     error::{checked_product, WhirError, WhirPart},
     field::{OpeningElement, OpeningField},
+    lanes::transform_span,
     params::MAX_DOMAIN_VARIABLES,
 };
 use std::marker::PhantomData;
@@ -52,7 +53,7 @@ impl<F: OpeningField> EncoderGeometry<F> {
         }
         let transform_span = logical_positions
             .checked_add(extra_positions)
-            .and_then(usize::checked_next_power_of_two)
+            .and_then(transform_span)
             .ok_or(WhirError::LengthOverflow {
                 part: WhirPart::FinalValues,
             })?;

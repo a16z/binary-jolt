@@ -972,10 +972,10 @@ pub(crate) fn submit_graph(stream: Handle, enqueue: impl FnOnce() -> Status) -> 
 #[test]
 fn certificate_grind_preserves_trace_basis() -> Result<(), WhirError> {
     use binary_jolt_pcs::ntt::Encoder;
-    use binary_jolt_verifier::whir::code::DomainTable;
+    use binary_jolt_verifier::whir::code::{Domain, DomainTable};
     use jolt_field::{One, Zero};
 
-    let table = DomainTable::<F128>::new(1, 2)?;
+    let table = DomainTable::<F128>::for_domain(Domain::Clear, 1, 2)?;
     let encoder = Encoder::new(&table, 1, 2, 1)?;
     let code = encoder.encode_extension(&[F128::zero(), F128::one()])?;
     let mut arena = vec![0_u128; SPONGE_OFFSET as usize / size_of::<u128>()];

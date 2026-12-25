@@ -54,12 +54,8 @@ pub struct DomainTable<F: OpeningField = OpeningElement> {
 }
 
 impl<F: OpeningField> DomainTable<F> {
-    /// Builds constants for `0 <= c_0 <= d_0 <= MAX_DOMAIN_VARIABLES`; `u32` positions fit dimension 32.
-    pub fn new(c_0: usize, d_0: usize) -> Result<Self, WhirError> {
-        Self::for_domain(Domain::Clear, c_0, d_0)
-    }
-
-    /// [`Self::new`] on `domain`. The shifted domain needs a field wider than 32 bits.
+    /// Builds constants on `domain` for `0 <= c_0 <= d_0 <= MAX_DOMAIN_VARIABLES`;
+    /// `u32` positions fit dimension 32. The shifted domain needs a field wider than 32 bits.
     pub fn for_domain(domain: Domain, c_0: usize, d_0: usize) -> Result<Self, WhirError> {
         Self::check_dimensions(c_0, d_0)?;
         let mut at_offset = domain.point::<F>(0)?;
@@ -340,13 +336,14 @@ impl QueryWeights {
         })
     }
 
-    /// `W~_x(q)` for the point of [`Self::new`].
-    pub(crate) fn at(&self, x: u32) -> OpeningElement {
+    /// `W~_x(q)` for the point of [`Self::new`] at position `x` of `domain`.
+    pub(crate) fn at(&self, domain: Domain, x: u32) -> OpeningElement {
         let top = usize::from(self.top);
         let Some((last, offsets)) = self.offsets.get(..top).and_then(<[_]>::split_last) else {
             return self.scale;
         };
-        let mut s = OpeningElement::from_raw(u128::from(x));
+        // `α + β(x)`: `α` lies above every bit of a `u32` position.
+        let mut s = OpeningElement::from_raw(u128::from(x) | u128::from(domain.offset_bits()));
         let mut weight = self.scale;
         let steps = offsets.iter().zip(SUBSPACE_AT_BASIS.iter());
         if self.dense {

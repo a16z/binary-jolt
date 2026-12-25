@@ -669,7 +669,7 @@ mod tests {
         use binary_jolt_verifier::hash_suite::HashSuite;
         use binary_jolt_verifier::whir::bridge::BridgeWeight;
         use binary_jolt_verifier::whir::challenge::ClaimCoefficients;
-        use binary_jolt_verifier::whir::code::{encode_by_definition, DomainTable};
+        use binary_jolt_verifier::whir::code::{encode_by_definition, Domain, DomainTable};
         use binary_jolt_verifier::whir::field::OpeningField;
         use binary_jolt_verifier::whir::merkle::{digest_lanes, sibling_indices};
         use binary_jolt_verifier::whir::params::{Level, LevelKind, Queries};
@@ -714,7 +714,7 @@ mod tests {
         for bit in 0..8 {
             assert_eq!(F8::from_raw(1 << bit).to_raw().count_ones(), 1);
         }
-        let domain = DomainTable::<F8>::new(4, 5).unwrap();
+        let domain = DomainTable::<F8>::for_domain(Domain::Clear, 4, 5).unwrap();
         let mut state = RoundState::new(message, weight).unwrap();
         let mut bridge = BridgeWeight::<F8>::new();
         let mut batch = Vec::new();
@@ -877,10 +877,10 @@ mod tests {
     #[test]
     fn gf256_exact_code_line_and_quadratic_discrepancy_root_counts() {
         use crate::ntt::Encoder;
-        use binary_jolt_verifier::whir::code::DomainTable;
+        use binary_jolt_verifier::whir::code::{Domain, DomainTable};
         use jolt_field::{Field, F8};
 
-        let domain = DomainTable::<F8>::new(1, 2).unwrap();
+        let domain = DomainTable::<F8>::for_domain(Domain::Clear, 1, 2).unwrap();
         let encoder = Encoder::new(&domain, 1, 2, 2).unwrap();
         let a = encoder
             .encode_extension(&[1, 3, 5, 7].map(F8::from_raw))
