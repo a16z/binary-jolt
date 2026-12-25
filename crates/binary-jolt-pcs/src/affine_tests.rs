@@ -28,11 +28,11 @@ fn basis(table: &DomainTable<F128>, t: usize, x: u32) -> F128 {
         .fold(F128::one(), |p, w| p * w)
 }
 
-fn evaluate(table: &DomainTable<F128>, coefficients: &[F128], offset: usize, x: u32) -> F128 {
+fn evaluate(table: &DomainTable<F128>, coefficients: &[F128], x: u32) -> F128 {
     coefficients
         .iter()
         .enumerate()
-        .map(|(t, g)| *g * basis(table, offset + t, x))
+        .map(|(t, g)| *g * basis(table, t, x))
         .sum()
 }
 
@@ -85,9 +85,7 @@ fn check_level(domain: Domain, rows: usize, k: usize, threads: usize, points: &[
     for &x in points {
         let z = domain.point(x as usize).unwrap();
         // The full unprojected fold, evaluated pointwise: Y(z) = z.
-        let mut leaves: Vec<F128> = (0..lanes)
-            .map(|u| evaluate(&table, &lane(u), 0, x))
-            .collect();
+        let mut leaves: Vec<F128> = (0..lanes).map(|u| evaluate(&table, &lane(u), x)).collect();
         let mut values = leaves.clone();
         for round in &challenges {
             let FoldChallenges::Affine { a, b } = *round else {
@@ -99,9 +97,9 @@ fn check_level(domain: Domain, rows: usize, k: usize, threads: usize, points: &[
                 .collect();
         }
         let full = values[0];
-        let projected = evaluate(&table, &state.message, 0, x);
+        let projected = evaluate(&table, &state.message, x);
         assert_eq!(
-            projected + basis(&table, rows, x) * evaluate(&table, &overflow, 0, x),
+            projected + basis(&table, rows, x) * evaluate(&table, &overflow, x),
             full,
             "message and overflow at {x}"
         );

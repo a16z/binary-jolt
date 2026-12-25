@@ -617,6 +617,18 @@ mod tests {
                 ..
             })
         ));
+        // A level of `D·2^count` values takes any length, so its row check fails first.
+        for (len, c) in [(3, 0), (1, 1)] {
+            let state = RoundState::new(vec![F128::one(); len], vec![F128::one(); len]).unwrap();
+            assert!(matches!(
+                state.start_affine_level(c, 1, false).err(),
+                Some(WhirError::Shape {
+                    part: WhirPart::Rounds,
+                    expected: 0,
+                    actual: 1
+                })
+            ));
+        }
     }
 
     // keep: (e) the incremental fold cursors reject invalid geometry and excess rounds

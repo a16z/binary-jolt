@@ -36,15 +36,13 @@ pub struct Projection<F: OpeningField = OpeningElement> {
 
 impl<F: OpeningField> Projection<F> {
     /// The constants for lanes of `0 < D < 2^32` coefficients, from
-    /// `κ_l^(-1) = Ŵ_l(β_{l+1})·(Ŵ_l(β_{l+1}) + 1)`.
+    /// `κ_l^(-1) = Ŵ_l(β_{l+1})·(Ŵ_l(β_{l+1}) + 1)`. The domain table
+    /// rejects a longer lane.
     pub fn new(coefficients: usize) -> Result<Self, WhirError> {
         let overflow = || WhirError::LengthOverflow {
             part: WhirPart::Overflow,
         };
-        let c = coefficients
-            .checked_ilog2()
-            .filter(|&c| c < 32)
-            .ok_or_else(overflow)? as usize;
+        let c = coefficients.checked_ilog2().ok_or_else(overflow)? as usize;
         let d = c + 1;
         let table = DomainTable::<F>::for_domain(Domain::Clear, c, d)?;
         let mut kappa_bar = try_vec(WhirPart::Overflow, d)?;
@@ -75,7 +73,8 @@ impl<F: OpeningField> Projection<F> {
     }
 
     /// `κ̄_tz(D)`, the coefficient of `X_D` in `Y·X_{D−1}`: the term `N_D`
-    /// drops, which the overflow keeps. It is `κ̄_c` only for `D = 2^c`.
+    /// drops, which the overflow keeps. It is `κ̄_c` exactly when `tz(D) = c`,
+    /// as for `D = 2^c` or the layout law's `D = 28` with `c = 2`.
     pub fn carry(&self) -> F {
         self.carry
     }
