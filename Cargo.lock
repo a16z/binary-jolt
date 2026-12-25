@@ -770,8 +770,12 @@ dependencies = [
 name = "binary-jolt-zk-verifier"
 version = "0.1.0"
 dependencies = [
+ "binary-jolt-arith",
  "binary-jolt-verifier",
  "binary-jolt-zk-common",
+ "common",
+ "hex",
+ "thiserror",
 ]
 
 [[package]]

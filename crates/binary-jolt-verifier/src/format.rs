@@ -4,7 +4,9 @@ use crate::{
     admission::descriptor::DomainError, commitment::ByteSink, error::ProofDecodeError,
     key::FamilyEntry,
 };
-use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry, RecordType};
+use binary_jolt_arith::family::capacity::{
+    Declared, RecordEntries, RecordEntry, RecordType, Reservation, Reservations,
+};
 use thiserror::Error;
 
 pub const FORMAT_EPOCH: u32 = 1;
@@ -100,16 +102,78 @@ pub enum RecordBlock {
     Flags,
 }
 
-pub(crate) struct PendingRecords([Option<RecordEntry>; RecordType::COUNT], u8);
+pub(crate) struct PendingRecords<E = RecordEntry>([Option<E>; RecordType::COUNT], u8);
 
-impl PendingRecords {
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &RecordEntry> {
+impl<E: Declared> PendingRecords<E> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &E> {
         self.0.iter().take(usize::from(self.1)).flatten()
     }
 
-    pub(crate) fn finish(self) -> Result<RecordEntries, ProofDecodeError> {
+    pub(crate) fn finish(self) -> Result<RecordEntries<E>, ProofDecodeError> {
         RecordEntries::new(self.iter().copied()).map_err(|_| ProofDecodeError::ProofShape)
     }
+}
+
+/// Reads `byte(n)` and `n` entries in strictly increasing ID order, each
+/// through `read` with the order and `enabled` filter applied.
+fn read_list<E: Declared>(
+    bytes: &mut &[u8],
+    mut read: impl FnMut(&mut &[u8], &dyn Fn(RecordType) -> bool) -> Result<E, ProofDecodeError>,
+    enabled: impl Fn(RecordType) -> bool,
+    mut check: impl FnMut(E) -> Result<(), ProofDecodeError>,
+) -> Result<PendingRecords<E>, ProofDecodeError> {
+    let (&len, rest) = bytes.split_first().ok_or(ProofDecodeError::Truncated)?;
+    let mut records = PendingRecords([None; RecordType::COUNT], len);
+    let slots = records
+        .0
+        .get_mut(..usize::from(len))
+        .ok_or(ProofDecodeError::ProofShape)?;
+    *bytes = rest;
+    let mut previous = None;
+    for slot in slots.iter_mut() {
+        let entry = read(bytes, &|ty| {
+            previous.is_none_or(|id| ty.id() > id) && enabled(ty)
+        })?;
+        check(entry)?;
+        previous = Some(entry.reservation().ty().id());
+        *slot = Some(entry);
+    }
+    Ok(records)
+}
+
+fn read_reservation(
+    bytes: &mut &[u8],
+    enabled: impl FnOnce(RecordType) -> bool,
+) -> Result<Reservation, ProofDecodeError> {
+    let (&id, rest) = bytes.split_first().ok_or(ProofDecodeError::Truncated)?;
+    let ty = RecordType::from_id(id).ok_or(ProofDecodeError::ProofShape)?;
+    if !enabled(ty) {
+        return Err(ProofDecodeError::ProofShape);
+    }
+    *bytes = rest;
+    let (capacity, rest) = rest
+        .split_first_chunk()
+        .ok_or(ProofDecodeError::Truncated)?;
+    let reservation = Reservation::new(ty, u32::from_le_bytes(*capacity))
+        .map_err(|_| ProofDecodeError::ProofShape)?;
+    *bytes = rest;
+    Ok(reservation)
+}
+
+/// Reads a zero-knowledge reservation list: `byte(n)`, then `byte(id) ||
+/// LE32(capacity)` per entry, with no live counts. On an error `bytes` starts
+/// at the field that failed.
+pub fn read_reservations(
+    bytes: &mut &[u8],
+    enabled: impl Fn(RecordType) -> bool,
+) -> Result<Reservations, ProofDecodeError> {
+    read_list(
+        bytes,
+        |bytes, ok| read_reservation(bytes, ok),
+        enabled,
+        |_| Ok(()),
+    )?
+    .finish()
 }
 
 impl RecordBlock {
@@ -188,25 +252,14 @@ impl RecordBlock {
         self,
         bytes: &mut &[u8],
         enabled: impl Fn(RecordType) -> bool,
-        mut check: impl FnMut(RecordEntry) -> Result<(), ProofDecodeError>,
+        check: impl FnMut(RecordEntry) -> Result<(), ProofDecodeError>,
     ) -> Result<PendingRecords, ProofDecodeError> {
-        let (&len, rest) = bytes.split_first().ok_or(ProofDecodeError::Truncated)?;
-        let mut records = PendingRecords([None; RecordType::COUNT], len);
-        let slots = records
-            .0
-            .get_mut(..usize::from(len))
-            .ok_or(ProofDecodeError::ProofShape)?;
-        *bytes = rest;
-        let mut previous = None;
-        for slot in slots.iter_mut() {
-            let entry = self.read_entry(bytes, |ty| {
-                previous.is_none_or(|id| ty.id() > id) && enabled(ty)
-            })?;
-            check(entry)?;
-            previous = Some(entry.ty().id());
-            *slot = Some(entry);
-        }
-        Ok(records)
+        read_list(
+            bytes,
+            |bytes, ok| self.read_entry(bytes, ok),
+            enabled,
+            check,
+        )
     }
 
     fn read_entry(
@@ -214,30 +267,20 @@ impl RecordBlock {
         bytes: &mut &[u8],
         enabled: impl FnOnce(RecordType) -> bool,
     ) -> Result<RecordEntry, ProofDecodeError> {
-        let (&id, rest) = bytes.split_first().ok_or(ProofDecodeError::Truncated)?;
-        let ty = RecordType::from_id(id).ok_or(ProofDecodeError::ProofShape)?;
-        if (self == Self::Flags && ty.is_integer()) || !enabled(ty) {
-            return Err(ProofDecodeError::ProofShape);
-        }
-        *bytes = rest;
-        let (capacity, rest) = rest
-            .split_first_chunk()
-            .ok_or(ProofDecodeError::Truncated)?;
-        let capacity = u32::from_le_bytes(*capacity);
-        if capacity == 0 {
-            return Err(ProofDecodeError::ProofShape);
-        }
-        *bytes = rest;
+        let reservation = read_reservation(bytes, |ty| {
+            !(self == Self::Flags && ty.is_integer()) && enabled(ty)
+        })?;
+        let ty = reservation.ty();
         let (count, tail) = if ty.has_count() {
-            let (count, tail) = rest
+            let (count, tail) = bytes
                 .split_first_chunk()
                 .ok_or(ProofDecodeError::Truncated)?;
             (Some(u32::from_le_bytes(*count)), tail)
         } else {
-            (None, rest)
+            (None, *bytes)
         };
-        let entry =
-            RecordEntry::new(ty, capacity, count).map_err(|_| ProofDecodeError::ProofShape)?;
+        let entry = RecordEntry::new(ty, reservation.capacity(), count)
+            .map_err(|_| ProofDecodeError::ProofShape)?;
         *bytes = tail;
         Ok(entry)
     }

@@ -8,13 +8,12 @@ import shutil
 import subprocess
 import sys
 from typing import TextIO
-import xml.etree.ElementTree as ET
 
 from epoch_stale import (
     REPO_ROOT, STALE_LIST, ProofSelection, TestIdentity, discover, filter_selection,
     normalize_features, proof_selections, validated_rows,
 )
-from proof_test_results import read_results, report_results
+from proof_test_results import TestCase, report_results
 
 # The frozen clear compatibility baseline of specs/zk-formats.md. The wire suite checks the
 # table's hash before nextest and requires a passing result for the test, whatever discovery found.
@@ -54,19 +53,16 @@ def baseline_table_matches(summary: TextIO) -> bool:
     return digest == BASELINE_SHA256
 
 
-def baseline_passed(reports: list[Path], summary: TextIO) -> bool:
-    for report in reports:
-        try:
-            if read_results(report).get(BASELINE_TEST) == "passed":
-                return True
-        except (OSError, ET.ParseError, ValueError):
-            pass
+def baseline_passed(outcomes: list[dict[TestCase, str]], summary: TextIO) -> bool:
+    if any(outcome.get(BASELINE_TEST) == "passed" for outcome in outcomes):
+        return True
     print(f"No passing JUnit result for `{' / '.join(BASELINE_TEST)}`.\n", file=summary)
     return False
 
 
 def run_selection(selection: ProofSelection, rows: dict[TestIdentity, dict] | None,
-                  directory: Path, index: int, receipts: TextIO, summary: TextIO) -> bool:
+                  directory: Path, index: int, receipts: TextIO,
+                  summary: TextIO) -> tuple[bool, dict[TestCase, str]]:
     args = cargo_args(selection)
     original = selection.filter
     expression = original
@@ -97,7 +93,7 @@ def run_selection(selection: ProofSelection, rows: dict[TestIdentity, dict] | No
     no_tests = "pass" if expression == "none()" else "fail"
     print(f"Original: {original}\nRunning:  {expression}", flush=True)
     exit_code = None
-    evidence = False
+    evidence, outcomes = False, {}
     try:
         report.unlink(missing_ok=True)
         raw_junit.unlink(missing_ok=True)
@@ -107,14 +103,14 @@ def run_selection(selection: ProofSelection, rows: dict[TestIdentity, dict] | No
         print(f"Nextest `{expression}` {outcome}.\n", file=summary)
         if raw_junit.exists():
             shutil.move(raw_junit, report)
-        evidence = report_results(report, expected, summary)
+        evidence, outcomes = report_results(report, expected, summary)
     except OSError as error:
         print(f"Could not execute or collect results for `{expression}`: {error}\n", file=summary)
     receipt = {"selection": selection._asdict(), "nextest_exit": exit_code, "executed_filter": expression,
                "junit": report.name if report.exists() else None,
                "excluded": [[*identity, binary_id] for identity, binary_id in matches.items()]}
     print(json.dumps(receipt), file=receipts, flush=True)
-    return valid and exit_code == 0 and evidence
+    return valid and exit_code == 0 and evidence, outcomes
 
 
 def main(suite: str) -> int:
@@ -148,11 +144,12 @@ def main(suite: str) -> int:
             print(f"Stale-list validation failed. This suite runs the original selections. {error}\n", file=summary)
             rows = None
             passed = False
+        outcomes = []
         for index, selection in enumerate(selections, 1):
-            if not run_selection(selection, rows, directory, index, receipts, summary):
-                passed = False
-        reports = [directory / f"selection-{index}.xml" for index in range(1, len(selections) + 1)]
-        if suite == BASELINE_SUITE and not baseline_passed(reports, summary):
+            ok, outcome = run_selection(selection, rows, directory, index, receipts, summary)
+            passed = passed and ok
+            outcomes.append(outcome)
+        if suite == BASELINE_SUITE and not baseline_passed(outcomes, summary):
             passed = False
     return int(not passed)
 

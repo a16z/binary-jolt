@@ -25,16 +25,9 @@ pub struct ZkSet {
     pub profile: Profile,
 }
 
-/// The allocation of the formats spec: the profile behind each ZkWhir set ID.
-/// An ID is never recycled and the rules behind it never change.
-const REGISTRY: [(u8, Profile); 4] = [
-    (128, Profile::Single),
-    (129, Profile::FlatStateHash),
-    (130, Profile::FlatStateTables),
-    (131, Profile::LastNode),
-];
-
-/// Every allocated ZkWhir set, the input of the projection.
+/// The allocation of the formats spec: every ZkWhir set and its profile, the
+/// input of the projection. An ID is never recycled and the rules behind it
+/// never change.
 pub const CATALOGUE: [ZkSet; 4] = [
     ZkSet {
         id: 128,
@@ -85,19 +78,19 @@ pub fn projection(
     }
     let mut sets = BTreeMap::new();
     for set in zk {
-        let (_, allocated) = REGISTRY
+        let allocated = CATALOGUE
             .iter()
-            .find(|(id, _)| *id == set.id)
+            .find(|allocated| allocated.id == set.id)
             .ok_or(CatalogueError::Unallocated(set.id))?;
-        if *allocated != set.profile {
+        if allocated.profile != set.profile {
             return Err(CatalogueError::WrongProfile(set.id));
         }
         if sets.insert(set.id, set.profile).is_some() {
             return Err(CatalogueError::Duplicate(set.id));
         }
     }
-    if let Some((id, _)) = REGISTRY.iter().find(|(id, _)| !sets.contains_key(id)) {
-        return Err(CatalogueError::Missing(*id));
+    if let Some(set) = CATALOGUE.iter().find(|set| !sets.contains_key(&set.id)) {
+        return Err(CatalogueError::Missing(set.id));
     }
     let rows: Vec<String> = sets
         .iter()
@@ -150,5 +143,12 @@ mod tests {
             assert_eq!(projection(clear.iter().copied(), zk), Err(error));
         }
         assert!(projection([1], &[node, hash, single, tables]).is_ok());
+        let allocation = [
+            (128, Profile::Single),
+            (129, Profile::FlatStateHash),
+            (130, Profile::FlatStateTables),
+            (131, Profile::LastNode),
+        ];
+        assert_eq!(CATALOGUE.map(|set| (set.id, set.profile)), allocation);
     }
 }

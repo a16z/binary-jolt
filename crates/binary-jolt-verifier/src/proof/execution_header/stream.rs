@@ -102,7 +102,9 @@ impl<'a> Header<'a> {
     }
 }
 
-fn padded(bytes: &[u8], total: usize) -> ResultOf<&[u8]> {
+/// Requires the minimum zero fill that ends a `total`-byte proof's header,
+/// whose unread tail is `bytes`, at a multiple of eight. Returns the body.
+pub fn padded(bytes: &[u8], total: usize) -> ResultOf<&[u8]> {
     let at = total
         .checked_sub(bytes.len())
         .ok_or(ProofDecodeError::Length)?;
@@ -123,7 +125,8 @@ fn truncated(at: usize) -> BinaryJoltVerifierError {
     }
 }
 
-fn at_field(at: usize, error: ProofDecodeError) -> BinaryJoltVerifierError {
+/// Reports truncation at the start `at` of the field that failed.
+pub fn at_field(at: usize, error: ProofDecodeError) -> BinaryJoltVerifierError {
     if error == ProofDecodeError::Truncated {
         truncated(at)
     } else {
@@ -138,22 +141,38 @@ struct AdvicePrefix<'a> {
     encoded: &'a [u8],
 }
 
-fn read_advice<'a>(
-    payload: &'a [u8],
+/// Reads the advised execution's horizon `LE32(n_max)`, which must cover
+/// chunk `index`, and its 32-byte execution digest.
+pub fn read_advice_binding(
+    payload: &[u8],
     total: usize,
     index: u32,
-    layout: &MemoryLayout,
-) -> ResultOf<(AdvicePrefix<'a>, &'a [u8])> {
+) -> ResultOf<(u32, &[u8; 32], &[u8])> {
+    let cut = |rest: &[u8]| {
+        total
+            .checked_sub(rest.len())
+            .map_or(ProofDecodeError::Length.into(), truncated)
+    };
     let (horizon, payload) = payload
         .split_first_chunk::<4>()
-        .ok_or_else(|| truncated(total - payload.len()))?;
+        .ok_or_else(|| cut(payload))?;
     let horizon = u32::from_le_bytes(*horizon);
     if !chunk_index_in_horizon(index, horizon) {
         return Err(AdviceError::Encoding.into());
     }
     let (digest, payload) = payload
         .split_first_chunk::<32>()
-        .ok_or_else(|| truncated(total - payload.len()))?;
+        .ok_or_else(|| cut(payload))?;
+    Ok((horizon, digest, payload))
+}
+
+fn read_advice<'a>(
+    payload: &'a [u8],
+    total: usize,
+    index: u32,
+    layout: &MemoryLayout,
+) -> ResultOf<(AdvicePrefix<'a>, &'a [u8])> {
+    let (horizon, digest, payload) = read_advice_binding(payload, total, index)?;
     let (region, encoded, rest) = AdviceIdentity::read_header_fields(payload, layout, |offset| {
         truncated(total - payload.len() + offset)
     })?;
@@ -168,7 +187,9 @@ fn read_advice<'a>(
     ))
 }
 
-pub(super) fn format_error(total: usize, error: FormatError) -> BinaryJoltVerifierError {
+/// Reports a prefix error, with truncation at the start of the magic, epoch
+/// or kind field of a `total`-byte proof.
+pub fn format_error(total: usize, error: FormatError) -> BinaryJoltVerifierError {
     if error == FormatError::Truncated {
         truncated(match total {
             0..=3 => 0,

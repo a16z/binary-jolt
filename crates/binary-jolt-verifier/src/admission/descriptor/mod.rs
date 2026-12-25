@@ -283,7 +283,8 @@ pub const fn exponent_mask(minimum: u8, maximum: u8) -> u64 {
     (u64::MAX >> (63 - maximum)) & (u64::MAX << minimum)
 }
 
-pub(crate) fn contains(mask: u64, bits: usize) -> bool {
+/// Whether exponent `bits` is in `mask`.
+pub fn contains(mask: u64, bits: usize) -> bool {
     u32::try_from(bits)
         .ok()
         .and_then(|shift| 1_u64.checked_shl(shift))
@@ -410,8 +411,9 @@ impl RegistrationDescriptor {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn from_fields_unchecked(fields: DescriptorFields) -> Self {
+    /// A row whose fields skip the parameter checks, for tests of rows that no policy admits.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn from_fields_unchecked(fields: DescriptorFields) -> Self {
         let route = fields.classify_route();
         let digest = fields.digest();
         Self::with_route(fields, route, digest)
