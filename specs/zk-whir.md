@@ -609,8 +609,9 @@ P_v(X) = Σ_(s<D) v[s] X_s(X)
 Evaluate private lanes on `L_i = β_32 + S_d`, at `x' = β_32 + β(x)`.
 This coset avoids `S_32`, including the zeros of the seed block factor
 `X_B`. It exists only in a field of more than 32 binary bits, so private
-lanes require one. The production field is GF(2^128). The domains need not be pairwise disjoint. Zero-extend from `D`
-to the transform span and evaluate on all `n` points. Shift the additive
+lanes require one. The production field is GF(2^128). The domains need
+not be pairwise disjoint. Zero-extend from `D` to the transform span and
+evaluate on all `n` points. Shift the additive
 number-theoretic transform (NTT) twiddles by `W_j(β_32)` at layer `j`.
 Use the same shift for query weights, leaf folding and overflow. Leave the
 coefficient basis itself unchanged.

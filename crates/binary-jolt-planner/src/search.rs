@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
 use binary_jolt_verifier::whir::params::LevelKind;
-use binary_jolt_verifier::whir::params::{ParameterSet, SetRole, MAX_DOMAIN_VARIABLES};
+use binary_jolt_verifier::whir::params::{ParameterSet, MAX_DOMAIN_VARIABLES};
 use num::bigint::BigUint;
 use num::One;
 use rayon::prelude::*;
 use std::ops::RangeInclusive;
 use thiserror::Error;
 
+use crate::candidates::Candidates;
 use crate::cost::{Wire, MAX_BITS, STATIC_ROW_EXPONENTS, TRACE_EXPONENTS};
 use crate::exact::{Bytes, Dyadic};
 use crate::geometry::{level0_layout, successors, Shape};
@@ -375,22 +376,6 @@ fn finish(id: RowId, max_bits: u32, (score, path): (Score, Path)) -> Option<Row>
     Some(row)
 }
 
-/// Every parameter set, trace and auxiliary, in id order.
-pub fn parameter_sets() -> Vec<ParameterSet> {
-    (1..=u8::MAX)
-        .filter_map(|id| ParameterSet::new(id).ok())
-        .collect()
-}
-
-/// The [`SetRole::Trace`] sets in id order: the configured sets, sources and join tails of
-/// the committed selection. The auxiliary sets take no part in it.
-pub fn trace_parameter_sets() -> Vec<ParameterSet> {
-    parameter_sets()
-        .into_iter()
-        .filter(|set| set.role() == SetRole::Trace)
-        .collect()
-}
-
 /// Whether `set` has a trace-role row at `t`: its level-0 domain fits
 /// [`MAX_DOMAIN_VARIABLES`]. Every trace set has a row at every `t`.
 pub fn has_row(t: u32, set: ParameterSet) -> bool {
@@ -398,12 +383,12 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
     d as usize <= MAX_DOMAIN_VARIABLES
 }
 
-/// Every row of the manifest, in manifest order: trace-role rows by (t, set), statics by
-/// `b_s`, snapshots by `s`.
-pub fn jobs() -> Vec<RowId> {
+/// Every row of the manifest of `candidates`, in manifest order: trace-role rows by
+/// (t, set), statics by `b_s`, snapshots by `s`.
+pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
     let mut out = Vec::new();
     for t in TRACE_EXPONENTS {
-        for set in parameter_sets() {
+        for &set in candidates.sets() {
             if has_row(t, set) {
                 out.push(RowId::Trace { t, set });
             }
@@ -423,8 +408,11 @@ pub struct NoSchedule(pub RowId);
 
 /// Searches the current rayon pool, largest jobs first, and returns the rows
 /// in manifest order. `progress` sees each finished job.
-pub fn generate(progress: impl Fn(RowId) + Sync) -> Result<Vec<Row>, NoSchedule> {
-    let ids = jobs();
+pub fn generate(
+    candidates: &Candidates,
+    progress: impl Fn(RowId) + Sync,
+) -> Result<Vec<Row>, NoSchedule> {
+    let ids = jobs(candidates);
     let weight = |id: RowId| match id {
         RowId::Trace { t, .. } | RowId::AuxiliaryPricing { t, .. } | RowId::Private { t, .. } => t,
         RowId::Static { b_s } => b_s + 2,
@@ -477,6 +465,7 @@ pub fn make_row(id: RowId, levels: Vec<Arc<Body>>) -> Option<Row> {
 #[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
+    use crate::candidates::CandidatesError;
     use crate::certificate::{certify_private, check_trace};
     use crate::emit::parse_manifest;
 
@@ -487,7 +476,7 @@ mod tests {
         assert_eq!((set.id(), set.name()), (5, "r1-s2"));
         let manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         for t in TRACE_EXPONENTS {
@@ -507,7 +496,7 @@ mod tests {
         let id = RowId::Trace { t: 22, set };
         let manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         let expected = check_trace(&manifest, id).unwrap();
@@ -533,5 +522,21 @@ mod tests {
             assert_eq!(level0.k + level0.c, 17, "t={t}");
             let _ = certify_private(&row, t, carry).unwrap();
         }
+    }
+
+    // keep: (e) a gap in the candidate ids drops only that set's rows, and a malformed list is refused
+    #[test]
+    fn a_gap_in_the_candidates_drops_only_its_rows() {
+        let gap = Candidates::new(&[1, 2, 3, 4, 5, 7, 8, 9, 10]).unwrap();
+        let six = ParameterSet::new(6).unwrap();
+        let mut expected = jobs(&Candidates::legacy());
+        expected.retain(|id| !matches!(id, RowId::Trace { set, .. } if *set == six));
+        assert_eq!(jobs(&gap), expected);
+        assert_eq!(Candidates::new(&[2, 1]), Err(CandidatesError::Order(1)));
+        assert_eq!(Candidates::new(&[1, 1]), Err(CandidatesError::Order(1)));
+        assert_eq!(
+            Candidates::new(&[11]),
+            Err(CandidatesError::Unregistered(11))
+        );
     }
 }

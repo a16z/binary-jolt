@@ -9,8 +9,8 @@ use std::time::Instant;
 
 use binary_jolt_planner::{
     check, compose_report, families_report, generate, jobs, johnson_committed_table,
-    johnson_tables_from, join_report, manifest_text, openings, parameter_sets, parse_manifest,
-    private_report, table, trace_parameter_sets, Table, JOHNSON_COMMAND,
+    johnson_tables_from, join_report, manifest_text, openings, parse_manifest, private_report,
+    table, Candidates, Table, JOHNSON_COMMAND,
 };
 use clap::Parser;
 use rayon::ThreadPoolBuilder;
@@ -86,11 +86,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             .build_global()?;
     }
     let mut out = io::stdout().lock();
+    let candidates = Candidates::legacy();
     if args.generate {
         let start = Instant::now();
-        let total = jobs().len();
+        let total = jobs(&candidates).len();
         let done = AtomicUsize::new(0);
-        let rows = generate(|id| {
+        let rows = generate(&candidates, |id| {
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
             let _ = writeln!(io::stderr(), "{n}/{total} {id}");
         })?;
@@ -111,15 +112,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let text = fs::read_to_string(&args.manifest)?;
-    if args.check && !args.generate && manifest_text(&generate(|_| {})?) != text {
+    if args.check && !args.generate && manifest_text(&generate(&candidates, |_| {})?) != text {
         return Err(format!(
             "{} differs from the planner's search; run `--generate`",
             args.manifest.display()
         )
         .into());
     }
-    let manifest = parse_manifest(&text, &parameter_sets())?;
-    let sets = trace_parameter_sets();
+    let manifest = parse_manifest(&text, &candidates)?;
+    let sets = candidates.trace();
     let certified = check(&manifest)?;
     if args.check {
         writeln!(
@@ -169,7 +170,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     if args.table {
-        write!(out, "{}", table(&certified, &sets))?;
+        write!(out, "{}", table(&certified, &sets)?)?;
     }
     if let Some(openings) = &selected_openings {
         if args.join {

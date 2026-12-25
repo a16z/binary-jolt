@@ -7,6 +7,7 @@
 pub mod bitz_inventory;
 mod bounds;
 mod cache;
+mod candidates;
 #[cfg(feature = "test-utils")]
 pub mod catalogue;
 mod certificate;
@@ -28,6 +29,7 @@ mod search;
 #[cfg(feature = "test-utils")]
 pub mod sweeps;
 
+pub use candidates::{Candidates, CandidatesError, LEGACY_IDS};
 pub use certificate::{check, Certified};
 pub use compose::{certify_cell, CellBound, CellError, CellInventory, SegmentEnvelope};
 pub use emit::{manifest_text, parse_manifest, Manifest, ManifestError};
@@ -44,4 +46,4 @@ pub use row::{Row, RowId};
 pub use rust_table::{
     johnson_committed_table, johnson_tables, johnson_tables_from, Table, JOHNSON_COMMAND,
 };
-pub use search::{generate, jobs, parameter_sets, trace_parameter_sets};
+pub use search::{generate, jobs};

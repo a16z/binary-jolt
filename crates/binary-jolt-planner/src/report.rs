@@ -70,20 +70,21 @@ fn initial(kind: LevelKind) -> char {
     kind.name().chars().next().unwrap_or('?')
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "only check builds a Certified, with one row per id of jobs, which covers every t in TRACE_EXPONENTS and every ParameterSet"
-)]
-fn trace_row(certified: &Certified, t: u32, set: ParameterSet) -> &Row {
+fn trace_row(certified: &Certified, t: u32, set: ParameterSet) -> Result<&Row, ReportError> {
     certified
         .traces()
         .iter()
         .find(|r| r.id == RowId::Trace { t, set })
-        .expect("a certified manifest has every trace row")
+        .ok_or_else(|| {
+            ReportError(format!(
+                "no certified row for {} at log T = {t}",
+                set.name()
+            ))
+        })
 }
 
 /// The Johnson trace, static and snapshot size tables.
-pub fn table(certified: &Certified, sets: &[ParameterSet]) -> String {
+pub fn table(certified: &Certified, sets: &[ParameterSet]) -> Result<String, ReportError> {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -92,7 +93,7 @@ pub fn table(certified: &Certified, sets: &[ParameterSet]) -> String {
     let _ = writeln!(out, "|:--|--:|--:|:--|:--|");
     for &set in sets {
         for t in [16, 20, 22, 24, 26, 28, 30, 32] {
-            let b = trace_row(certified, t, set);
+            let b = trace_row(certified, t, set)?;
             let folds: Vec<String> = b.levels.iter().map(|v| v.level.k.to_string()).collect();
             let desc: Vec<String> = b
                 .levels
@@ -156,7 +157,7 @@ pub fn table(certified: &Certified, sets: &[ParameterSet]) -> String {
             levels(row)
         );
     }
-    out
+    Ok(out)
 }
 
 /// The private (zero-knowledge) trace rows at each logical `(log T, carried fields)`,
@@ -319,10 +320,17 @@ pub fn openings<'a>(
     {
         return Err(ReportError(format!("parameter set {} repeats", set.name())));
     }
+    let tails = certified.candidates().trace();
+    if let Some(set) = sets.iter().find(|set| !tails.contains(set)) {
+        return Err(ReportError(format!(
+            "parameter set {} is not a trace candidate",
+            set.name()
+        )));
+    }
     Ok(Openings {
         certified,
         sets: sets.to_vec(),
-        list: committed_openings(certified.traces(), certified.statics(), sets),
+        list: committed_openings(certified.traces(), certified.statics(), sets, &tails),
     })
 }
 
@@ -452,14 +460,14 @@ pub fn compose_report(openings: &Openings) -> Result<String, ReportError> {
 #[expect(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::candidates::Candidates;
     use crate::certificate::check;
     use crate::emit::parse_manifest;
-    use crate::search::{parameter_sets, trace_parameter_sets};
 
     fn certified() -> Certified {
         let manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         check(&manifest).unwrap()
@@ -469,7 +477,7 @@ mod tests {
     #[test]
     fn one_set_composes_alone() {
         let certified = certified();
-        let sets = trace_parameter_sets();
+        let sets = Candidates::legacy().trace();
         let openings = openings(&certified, &sets[5..]).unwrap();
         assert_eq!(
             compose_report(&openings).unwrap(),
@@ -483,7 +491,7 @@ mod tests {
     #[test]
     fn openings_need_nonempty_distinct_sets() {
         let certified = certified();
-        let sets = trace_parameter_sets();
+        let sets = Candidates::legacy().trace();
         let err = openings(&certified, &[]).err().unwrap();
         assert_eq!(err.to_string(), "report: no parameter set");
         let err = openings(&certified, &[sets[1], sets[0], sets[1]])

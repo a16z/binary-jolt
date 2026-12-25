@@ -573,8 +573,9 @@ choice of tail.
 
 Pass an immutable ordered catalogue explicitly to every generator, checker and search.
 Validate byte range, uniqueness across both catalogues, role, and completeness of the
-requested grid before use. Sort by ID for deterministic generation. Keep the list of
-requested outputs distinct from the eligible sources and tails.
+requested grid before use. The caller supplies the candidate list in ascending ID order,
+and `Candidates::new` rejects any other order, so generation is deterministic. Keep the
+list of requested outputs distinct from the eligible sources and tails.
 
 | Consumer | Required input and behavior |
 |---|---|
@@ -1484,9 +1485,9 @@ The `wire` leg of `binary-proof-tests` in
 [the PR workflow](../.github/workflows/rust-binary-jolt-pr.yml) already selects the test:
 the `proof_golden` filter in [the suite manifest](../ci/proof-selections.json) includes
 `test(=compatibility::registered_bytes)`. Before each shared-code change, check that this
-filter still selects the test. CI does not yet check the table hash, so check it before
-invoking nextest, and require a passing result for this test in the job output. Fail on a
-missing file, a mismatch, zero selected tests or a skipped result. [Extended CI](../.github/workflows/rust.yml)
+filter still selects the test. Before it invokes nextest, CI checks the table hash, and it
+requires a passing result for this test in the job output. A missing file, a mismatch,
+zero selected tests or a skipped result fails the job. [Extended CI](../.github/workflows/rust.yml)
 also runs the target through `test-binary-jolt-prover` from the archive and
 `binary-jolt-arch` on native golden runs. The test prints the elapsed time of each fixture
 but sets no tolerance. Measure timing variation separately, as under Performance.

@@ -14,6 +14,7 @@ use thiserror::Error;
 use binary_jolt_verifier::whir::params::LevelKind;
 
 use crate::bounds::{affine_mca_at, johnson};
+use crate::candidates::Candidates;
 use crate::compose::{execution_rows, leaf_hiding, public_floor, public_front_ends};
 use crate::emit::{Manifest, ManifestError, RecordedRow};
 use crate::exact::Dyadic;
@@ -319,6 +320,7 @@ pub fn certify_private(row: &Row, t: u32, carry: u64) -> Result<PrivateBounds, C
 /// Certified rows of a manifest, in manifest order. Only [`check`] builds one, so it
 /// holds exactly one row per id of [`jobs`].
 pub struct Certified {
+    candidates: Candidates,
     traces: Vec<Row>,
     statics: Vec<Row>,
     snapshots: Vec<Row>,
@@ -328,6 +330,11 @@ pub struct Certified {
 }
 
 impl Certified {
+    /// The candidates of the certified manifest.
+    pub fn candidates(&self) -> &Candidates {
+        &self.candidates
+    }
+
     /// The least `floor(1000 kappa_avg)` of the public program over every row.
     pub fn public_kappa_milli(&self) -> u64 {
         self.public_kappa_milli
@@ -435,9 +442,9 @@ pub(crate) fn check_snapshot(manifest: &Manifest, s: u32) -> Result<Row, Certifi
 }
 
 /// Certifies every row of a manifest (`check` of the ledger). The manifest must hold
-/// exactly one row per id of [`jobs`].
+/// exactly one row per id of [`jobs`] for its candidates.
 pub fn check(manifest: &Manifest) -> Result<Certified, ManifestError> {
-    let ids = jobs();
+    let ids = jobs(&manifest.candidates);
     let recorded = manifest.traces.len()
         + manifest.statics.len()
         + manifest.snapshots.len()
@@ -484,6 +491,7 @@ pub fn check(manifest: &Manifest) -> Result<Certified, ManifestError> {
         .collect::<Result<Vec<u64>, CertificateError>>()
         .map_err(error)?;
     let mut certified = Certified {
+        candidates: manifest.candidates.clone(),
         traces: Vec::new(),
         statics: Vec::new(),
         snapshots: Vec::new(),
@@ -510,7 +518,7 @@ mod tests {
 
     use super::*;
     use crate::emit::{parse_manifest, parse_row};
-    use crate::search::{has_row, parameter_sets};
+    use crate::search::has_row;
     use binary_jolt_verifier::whir::params::SetRole;
 
     /// The `s = 12` snapshot as one exact level that opens every position: a priced,
@@ -524,7 +532,7 @@ mod tests {
         assert!(verify_row(&row).is_ok());
         let mut manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         assert!(check_snapshot(&manifest, 12).is_ok());
@@ -545,11 +553,11 @@ mod tests {
     fn auxiliary_rows_meet_the_soundness_target() {
         let manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         let mut rows = Vec::new();
-        for set in parameter_sets() {
+        for &set in Candidates::legacy().sets() {
             if set.role() != SetRole::Auxiliary {
                 continue;
             }
@@ -587,7 +595,7 @@ mod tests {
     fn check_rejects_a_level_without_a_final_message() {
         let mut manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         let row = manifest
@@ -607,7 +615,7 @@ mod tests {
     fn native_floor_rows_are_admitted_executions() {
         let manifest = parse_manifest(
             include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
-            &parameter_sets(),
+            &Candidates::legacy(),
         )
         .unwrap();
         let set = manifest
