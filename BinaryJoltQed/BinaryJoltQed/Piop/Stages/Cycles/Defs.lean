@@ -28,18 +28,14 @@ the growth sheets, which the verifier cannot evaluate from the trace columns.
   `bitsColumnWeight`: points, chunk reads and column weights.
 * `AddedColumnClaim`, `TensorClaim`, `CycleBatchShape`, `CycleInput`, `CycleFamilyEndpoint`,
   `CycleOutput`: the input and output records.
-* `familySize`, `familyDeferred`: the number of tensor claims, and the test whether the family
-  member defers its terminal check.
+* `familySize`, `familyDeferred`: the number of tensor claims; the family member defers.
 * `tableAt`, `familyTerm`, `familyGrowthValue`: tables read at points and the family's values.
 
 ## Implementation notes
 
-The base input record `CycleRecord` is the verifier model's record
-`Verifier.Stages.Reduce.Cycles.In`, with its points as vectors and its bytecode folds as
-`folds[i]`, and `digitPoint` and `bitsColumnWeight` call the verifier model's
-`Verifier.Stages.Reduce.Cycles.digitPointsOf` and `Verifier.Stages.Reduce.columnWeight`. So the
-stage reads the same digit points and column weights as the verifier, and no theorem has to
-relate a second copy of them to the verifier's.
+`CycleRecord` is the verifier model's record `Verifier.Stages.Reduce.Cycles.In` (vectors,
+`folds[i]`), and `digitPoint` and `bitsColumnWeight` call the verifier model's `digitPointsOf` and
+`columnWeight`, so the stage reads the same points and weights as the verifier by definition.
 -/
 
 noncomputable section
@@ -120,10 +116,8 @@ abbrev digitWidth (widths : Layout.ChunkWidths) (c : Fin (Layout.constraintChunk
     ℕ :=
   ((Layout.constraintChunks widths)[c]).2
 
-/-- **A set of chunks on which `reduce.cycles` runs the mirror test**: a set that contains every
-chunk wider than one bit (in Rust, exactly those chunks). Every chunk outside the set has a
-one-bit digit, which Boolean committed bits already make one-hot; testing more chunks is
-harmless.
+/-- **A set of chunks on which `reduce.cycles` runs the mirror test**: it contains every chunk
+wider than one bit (in Rust, exactly those). A one-bit chunk outside it is one-hot on Boolean bits.
 `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` -/
 structure MirrorSet (widths : Layout.ChunkWidths) where
   /-- The chunks that the mirror member tests, as positions in `Layout.constraintChunks`. -/
@@ -190,12 +184,10 @@ def digitPoint {admitted : Admitted} (record : CycleRecord admitted)
 
 /-- **The weight of column `y` in the bits-reduction member**, with the coefficients `δ` and the
 cycle factors `e₃`, `e₅` (the verifier's `Verifier.Stages.Reduce.columnWeight` at the slot point
-`x_s`); it is linear in `(e₃, e₅)` and zero on the columns that no column claim reads. On the row
-of cycle `j` the weights give (`columnWeight_row`)
-`∑_y w_y(e₃, e₅) Trace(j, y) = δ₀ e₃ VariantBits(x_{s,0:10}, j) + δ₁ e₃ (Pos₀(p, j) + eq(p, 0)) +
-δ₂ e₃ (Pos₁(q, j) + eq(q, 0)) + δ₃ e₃ ShouldBranch(j) + δ₄ e₅ Inc(x_{s,0:6}, j)`, with
-`p = x_{s,6:9}` and `q = x_{s,9:12}`; the terms `eq(p, 0)` and `eq(q, 0)` restore digit zero of
-the position chunks.
+`x_s`), zero on the columns that no column claim reads. On the row of cycle `j`
+(`columnWeight_row`), with `p = x_{s,6:9}` and `q = x_{s,9:12}`:
+`∑_y w_y Trace(j, y) = δ₀ e₃ VariantBits(x_{s,0:10}, j) + δ₁ e₃ (Pos₀(p, j) + eq(p, 0)) +
+δ₂ e₃ (Pos₁(q, j) + eq(q, 0)) + δ₃ e₃ ShouldBranch(j) + δ₄ e₅ Inc(x_{s,0:6}, j)`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs::BitsReduction` -/
 def bitsColumnWeight {admitted : Admitted} (record : CycleRecord admitted) (δ : Fin 5 → F128)
     (e₃ e₅ : F128) (y : ℕ) : F128 :=

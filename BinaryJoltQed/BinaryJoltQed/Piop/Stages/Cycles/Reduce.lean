@@ -35,15 +35,10 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   `∑_j eq(r₃, j) Chunk_c(u_c, j) Flip_c(u_c, j) = ∏_p u_{c,p} (1 + u_{c,p})`. Rust tests these
   identities only here, at digit points drawn earlier
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`, lines
-  20-24). Each identity holds exactly when the batched one-hot mirror residual of chunk `c`
-  vanishes at `(r₃, u_c)` (`mirrorSum_eq_iff`). For a RAM chunk `u_c` is a slice of `a_ram`, and
-  the identity is equivalent to the claim `RamMirrorPending` that `memory.read` leaves
-  (`Memory/Mirror.lean`): its address rounds reduce the residual in the chunk's digit variables to
-  this point. `ramMirror_iff_pending` (`Cycles/Mirror.lean`) proves the equivalence for the RAM
-  chunks of `readRamChunks`, when `Bits₀` is the committed bit table read as field elements; a
-  mirror set larger than Rust's also tests one-bit RAM chunks, which `RamMirrorPending` does not
-  cover. For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the address rounds of
-  `memory.bytecode`, and for a `Pos` chunk it is a position slot of `x_s`, drawn by
+  20-24). For a RAM chunk of `readRamChunks`, `u_c` is a slice of `a_ram` and the identity is
+  the claim `RamMirrorPending` that `memory.read` leaves when `Bits₀` is the committed bit table
+  (`ramMirror_iff_pending`). For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the
+  address rounds of `memory.bytecode`, and for a `Pos` chunk a position slot of `x_s`, drawn by
   `router.slots`. No stage of `Piop/Stages/` models those two stages yet, so no modelled stage
   leaves the identities of the bytecode and `Pos` chunks: that is a known gap.
 
@@ -84,10 +79,9 @@ protocol
   successor weight (`Protocol.next`), which on cycles is `1` when `j = r + 1` and `0` otherwise,
   with no wraparound. The cycle weights of the bytecode read are `E₀ = eq(r₃, ·)`,
   `E₁ = eq(r₄, ·)`, `E₂ = eq(r₅, ·)`, `E₃ = eq(0, ·)` and `E₄ = next(r₃, ·)`.
-* `shape` fixes the *mirror set* of chunks, a set that contains every bytecode, RAM and `Pos`
-  chunk wider than one bit (in Rust exactly those:
-  `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks`, lines 698-706, whose RAM
-  part is `readRamChunks` of `Memory/Mirror.lean`), the number of added column claims and, when
+* `shape` fixes a *mirror set* that contains every chunk wider than one bit (in Rust exactly
+  those, `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks`, lines 698-706; the
+  RAM part is `readRamChunks` of `Memory/Mirror.lean`), the number of added column claims and, when
   a family record is live, the number of tensor claims.
 * The input `x` holds the slot point `x_s`, the cycle points `r₃, r₄, r₅`, the address points
   `a_ram`, `a_bc`, the bytecode folds `h₀, …, h₄`, and the claimed values; `u_c` is the
@@ -129,8 +123,7 @@ input claim passes through unchanged otherwise.
 
 * `cycleDegree`, `tableBits`, `CycleCoefficients`, `CycleBatchMember`: the round degree, `Bits₀`,
   the draw `θ` and the members, with their claims, terms and polynomials.
-* `CycleCoefficients.Tuple`, `CycleCoefficients.equiv`: `θ` as a tuple of vectors, through which
-  the verifier samples it uniformly.
+* `CycleCoefficients.Tuple`, `.equiv`: `θ` as the tuple of vectors that the verifier samples.
 * `bytecodeWeight`, `ramWeight`, `chunkTable`, `flipTable`, `columnTable`: the cycle tables whose
   products are the members' polynomials.
 * `bytecodeAddressSum`, `mirrorSum`, `CycleInputClaims`, `CycleSumsHold`, `CycleOutputClaims`:
@@ -150,8 +143,7 @@ input claim passes through unchanged otherwise.
 * `eval_cycleReduction`: the verifier's checks on a full transcript, in transcript order.
 
 `Cycles/Defs.lean` states the records and `Cycles/Tables.lean` the table identities that the
-members need; `Cycles/ReduceCert.lean` certifies the stage (`cycleReductionStage_cert`), and
-`Cycles/Mirror.lean` relates the mirror identities to the claim of `memory.read`.
+members need; `Cycles/ReduceCert.lean` certifies the stage (`cycleReductionStage_cert`).
 
 ## Implementation notes
 
@@ -516,12 +508,9 @@ structure CycleInputClaims (x : CycleInput view shape) (d : O.Data) : Prop where
   /-- The mirror identity of the `k`-th chunk `c` of the mirror set:
   `mirrorSum = ∏_p u_{c,p} (1 + u_{c,p})`, the value that a one-hot digit vector gives. The
   earlier stages read the one-hot chunks as if they were well formed; this claim tests it. It
-  holds exactly when the batched mirror residual of `c` vanishes at `(r₃, u_c)`
-  (`mirrorSum_eq_iff`). For a RAM chunk it is equivalent to the claim `RamMirrorPending` that
-  `memory.read` leaves (`Memory/Mirror.lean`), which states that vanishing at the chunk's slice of
-  `a_ram` (`ramMirror_iff_pending`). For a bytecode chunk the
-  digit point is a slice of `a_bc` from `memory.bytecode`, and for a `Pos` chunk a position slot
-  of `x_s` from `router.slots`; no modelled stage leaves these identities yet.
+  says that the chunk's batched mirror residual vanishes at `(r₃, u_c)` (`mirrorSum_eq_iff`); for
+  the RAM chunks it is `RamMirrorPending` (`ramMirror_iff_pending`), and for the bytecode and
+  `Pos` chunks no modelled stage leaves it yet.
   The verifier computes the right side, weighted by `μ`, at
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::mirror_input`
   (lines 109-127), and the summand is
