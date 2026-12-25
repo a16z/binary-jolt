@@ -38,7 +38,7 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
    `stages/link/keccak.rs:330` (`Routing::finish`), check at `stages/link/keccak.rs:425`.
 5. **RAM gathers.** One plain draw of one coefficient per RAM endpoint, two plus one per
    partition. It registers the two RAM gathers. `stages/link/keccak.rs:106`
-   (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:167` (`register_port_gathers`).
+   (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:175` (`register_port_gathers`).
 
 **Router.** These are host stages that carry Xkeccak terms.
 

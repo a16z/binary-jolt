@@ -206,7 +206,7 @@ theorem ramDrop_checked_of_eq {T : OracleBundle} (logT : ℕ) (r : RamOpenings k
 /-- **The RAM step is certified at its ledger row.** At a checked split, if some endpoint of the
 routing pass does not close, the router's sum closes at the drawn coefficients for at most a
 $1/q$ share of them.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:167` (`register_port_gathers`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:175` (`register_port_gathers`) -/
 theorem ramDrop_checked {T : OracleBundle} (logT : ℕ) {claims : Claims (gkrShape keccak) F128}
     (split : CheckedSplit keccak claims) (sources : RamSources (O.sum T)) (other : F128)
     (m : (O.sum T).Data) :

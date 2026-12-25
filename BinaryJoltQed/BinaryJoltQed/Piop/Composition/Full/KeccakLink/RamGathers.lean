@@ -53,7 +53,7 @@ theorem ramEvents_rootError (keccak : KeccakShape) :
 
 /-- **The RAM draw as a script.** The verifier draws one coefficient per endpoint and outputs
 them; it keeps the committed data.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174` (`register_port_gathers_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182` (`register_port_gathers_with`) -/
 def keccakRamDraw (bundle : OracleBundle) (count : ℕ) :
     Choreo .oracle (.base bundle) bundle Unit Unit (Fin count → F128)
       (keccakRamProtocolSpec count) :=
@@ -64,7 +64,7 @@ the router's sum closes at the drawn coefficients for at most a $1/q$ share of t
 of `KeccakShape.ramEvents` at the draw.
 
 The end state `RamGathersClose` is not checked by the draw itself: the slot batch checks it
-(`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:167`, `register_port_gathers`). -/
+(`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:175`, `register_port_gathers`). -/
 theorem keccakRamDraw_checked {bundle : OracleBundle} (logT : ℕ) (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (r : RamOpenings keccak) (sources : RamSources bundle)

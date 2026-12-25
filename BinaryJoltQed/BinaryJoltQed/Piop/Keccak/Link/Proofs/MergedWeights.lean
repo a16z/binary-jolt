@@ -56,7 +56,7 @@ def addWeight (v w : OffsetWeight) : OffsetWeight :=
 /-- **One step of Rust's merge.** If the list holds a weight at the key of `w`, it adds `w` to
 that weight. Otherwise it inserts `w` before the first larger key. On a list sorted by key with
 distinct keys, the result is again sorted with distinct keys.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:86`, `OffsetGather::add_port_weight` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:94`, `OffsetGather::add_port_weight` -/
 def insertWeight (w : OffsetWeight) : List OffsetWeight → List OffsetWeight
   | [] => [w]
   | v :: rest =>
@@ -68,13 +68,13 @@ def insertWeight (w : OffsetWeight) : List OffsetWeight → List OffsetWeight
 endpoints add them. The result lists one weight per key, in key order, as Rust reads them.
 Lean's provider number is the corner position, and corners come short first. So Lean's key
 order is Rust's order on `PortProvider::Keccak(partition)`.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:104`, `OffsetGather::port_weights` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:112`, `OffsetGather::port_weights` -/
 def mergeWeights (weights : List OffsetWeight) : List OffsetWeight :=
   weights.foldl (fun merged w => insertWeight w merged) []
 
 /-- **The gather of one source side with merged weights.** Its value is that of `sideGather`.
 Its weights are the merged scaled weights of that side's endpoints.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
 def mergedSideGather (sources : RamSources bundle) (side : RamSide)
     (pairs : List (F128 × Endpoint)) : RoutedGather bundle :=
   let own := pairs.filter fun ce => decide (ce.2.side = side)
@@ -83,7 +83,7 @@ def mergedSideGather (sources : RamSources bundle) (side : RamSide)
 
 /-- **The two RAM gathers as Rust stores them**, pre-state first. Endpoint `i` takes
 coefficient `i`, as in `registerGathers`. Only the weights differ: here they are merged.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
 def mergedGathers (sources : RamSources bundle) (endpoints : List Endpoint)
     (coefficients : Fin endpoints.length → F128) : List (RoutedGather bundle) :=
   [mergedSideGather sources .pre (coefficientPairs endpoints coefficients),
@@ -291,7 +291,7 @@ theorem ramEndpoints_tablesOf (keccak : KeccakShape)
 statement proved through that residual holds for Rust's merged gathers. These are
 `registerGathers_closed`, the batch bound and the residual over the honest sources. Statements
 about the weight lists themselves, such as the term limit, do not transfer this way.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
 theorem ramMergedGathers_residual (logT : ℕ) (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (r : RamOpenings keccak) (sources : RamSources bundle)
