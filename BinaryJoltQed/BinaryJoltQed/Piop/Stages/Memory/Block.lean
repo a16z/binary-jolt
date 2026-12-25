@@ -6,23 +6,17 @@ import BinaryJoltQed.Piop.Stages.Scope
 /-!
 # The block `memory.read` then `memory.value`
 
-This block runs `memory.read` and then `memory.value` on three of its output claims, for RV64I
-with a public program and no continuation. It is complete and round-by-round sound from the input
-claims of `memory.read` to the output claims of `memory.value`, together with the claims of
-`memory.read` that `memory.value` does not read.
-
-The input claims are those of `memory.read` (`ReadValueInputHolds`): the four read claims, the
-protected-write and output residuals at the bit point `p` and the cycle point `r₃`, and the mirror
-claim at `r₃`. The output claims (`MemoryReadValueOutput.Holds`) are three groups:
-
-* the openings of `memory.value` at `(a_ram, p, r₅)` (`Memory.Value.outputLanguage`);
-* the four access claims of `memory.read`, `rs1Ra`, `rs2Ra`, `rdWa` at `(a_reg, r₄)` and `ramRa`
-  at `(a_ram, r₄)` (`AccessClaimsHold`), which pass through `memory.value` untouched;
-* the pending mirror claim at `r₃` and `a_ram` (`RamMirrorPending`), which also passes through.
-
-`memory.value` consumes the three value claims `registersVal`, `ramVal`, `ramFinal` at the points
-`a_ram`, `p`, `r₄` and the protection draw `γ_p` (`valueInputOfRead`). In transcript order, with
-the formulas in the docstrings of `memoryReadStage` and `memoryValueStage`:
+The block runs `memory.read` and then `memory.value` on three of its output claims, for RV64I with
+a public program and no continuation. Its input claims are those of `memory.read`
+(`ReadValueInputHolds`): the four read claims and the protected-write and output residuals at the
+bit point `p` and the cycle point `r₃`, and the mirror claim at `r₃`. Its output claims
+(`MemoryReadValueOutput.Holds`) are the openings of `memory.value` at `(a_ram, p, r₅)` and the
+claims of `memory.read` that pass through `memory.value` untouched (`UntouchedReadClaims`): the
+four access claims `rs1Ra`, `rs2Ra`, `rdWa` at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)`, and
+the pending mirror claim at `r₃` and `a_ram`. `memory.value` consumes the three value claims
+`registersVal`, `ramVal`, `ramFinal`, the points `a_ram`, `p`, `r₄` and the draw `γ_p`
+(`valueInputOfRead`). In transcript order, with the formulas in the docstrings of
+`memoryReadStage` and `memoryValueStage`:
 
 ```
 memory.read
@@ -39,7 +33,7 @@ memory.value, on registersVal, ramVal, ramFinal, a_ram, p, r₄ and γ_p
   The verifier checks the terminal equation of step 5 of memoryValueStage.
 ```
 
-The block in scope form is
+The block `memoryReadValue` is this script:
 
 ```
 protocol
@@ -50,45 +44,40 @@ protocol
   output ⟨y, z⟩, oracles o
 ```
 
-The error is the sum of the two stage errors, `(4a + 3t + 1) / |F| + (4t + 2) / |F|`, that is
-`(4a + 7t + 3) / |F|` (`memoryReadValueStage_errBound`).
-
-On the wire other stages can sit between the two: `memory.image` for a committed program, the
-advice reduction with a genesis, and the continuation snapshots. This block covers the
-configuration without them.
+Its error is the sum `(4a + 3t + 1) / |F| + (4t + 2) / |F| = (4a + 7t + 3) / |F|` of the errors
+of the two stages. On the wire other stages can sit between the two: `memory.image` for a
+committed program, the advice reduction with a genesis and the continuation snapshots. This block
+covers the configuration without them.
 
 ## Main definitions
 
-* `valueOracleBits`: the bit table that `memory.read` reads from the data of `memory.value`.
-* `valueInputOfRead`: the input of `memory.value` from the output of `memory.read`.
-* `ReadValueInputHolds`, `MemoryReadValueOutput`, `MemoryReadValueOutput.Holds`: the claims
-  before and after the block.
+* `valueOracleBits`, `valueInputOfRead`: the bit table of the data of `memory.value`, and the input
+  of `memory.value` from the output of `memory.read`.
+* `ReadValueInputHolds`, `UntouchedReadClaims`, `MemoryReadValueOutput`: the claims before the
+  block, the claims that pass `memory.value`, and the output with its claims.
 * `memoryReadValue`, `memoryReadValueTranscript`, `memoryReadValueStage`: the block, its
   transcript and the block as a stage.
 
 ## Main statements
 
 * `memoryReadStage_post_iff`: the output claims of `memory.read` are the input claims of
-  `memory.value` at `valueInputOfRead` and the claims that `memory.value` does not read.
-* `eval_memoryReadValue`: the verifier's checks on a full transcript.
-* `soundAt_memoryReadValue`, `completeAt_memoryReadValue`, `memoryReadValue_cert`: soundness,
-  completeness and the certificate of the block.
-* `memoryReadValueStage_errBound`: the error in closed form.
+  `memory.value` at `valueInputOfRead` and the untouched claims.
+* `eval_memoryReadValue`, `soundAt_memoryReadValue`, `completeAt_memoryReadValue`,
+  `memoryReadValue_cert`, `memoryReadValueStage_errBound`: the checks, soundness, completeness,
+  certificate and error of the block.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 23-96): it runs
-  `memory.read` (lines 41-53), then `memory.image` (lines 54-59), the advice reduction (lines
-  61-68) and the continuation requests (lines 69-78) when they apply, then `memory.value` (lines
-  79-96) on the output of `memory.read`.
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 23-96) runs
+  `memory.read` (lines 41-53), then `memory.image` (54-59), the advice reduction (61-68) and the
+  continuation requests (69-78) when they apply, then `memory.value` (79-96).
 * `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`
-  (lines 119-237): the input of `memory.value` from the output of `memory.read`. It rejects a
-  final bit point other than the bit point of `router.slots` (lines 140-147), which the block
-  absorbs by passing on the `p` of `memory.read`; it reads `registers_val`, `ram_val` (lines
-  147-155, 222-234), `ram_final` (lines 212-221) and the protection weight `γ_p C̃(a_ram)`
-  (line 174), which `memory.value` recomputes from `γ_p`.
+  (lines 119-237) builds the input of `memory.value` from the output of `memory.read`. It rejects
+  a bit point other than that of `router.slots` (lines 141-148), which the block absorbs by passing
+  on the `p` of `memory.read`. It reads the points and `registers_val`, `ram_val` (lines 149-158,
+  222-236), `ram_final` (212-221) and the weight `γ_p C̃(a_ram)` (174), which `memory.value`
+  computes from `γ_p`.
 -/
-
 noncomputable section
 
 namespace BinaryJoltQed.Piop.Stages
@@ -193,19 +182,15 @@ def ReadValueInputHolds (x : InputStatement admitted) (d : BitTable admitted) : 
   InputHolds admitted x d ∧
     RamMirrorRestricted (ReadConfig.native admitted) (readRamChunks _) x.r₃ d
 
-/-- **The four access claims of `memory.read`**: `rs1Ra`, `rs2Ra`, `rdWa` are the openings at
-`(a_reg, r₄)` and `ramRa` the opening at `(a_ram, r₄)` (`trueValues`). -/
-def AccessClaimsHold (y : ReadOutput (ReadConfig.native admitted)) (d : BitTable admitted) :
-    Prop :=
-  let v := trueValues (ReadConfig.native admitted) d y.p y.γp y.aRam y.r₄
-  y.values.rs1Ra = v.rs1Ra ∧ y.values.rs2Ra = v.rs2Ra ∧ y.values.rdWa = v.rdWa ∧
-    y.values.ramRa = v.ramRa
-
-/-- **The claims of `memory.read` that `memory.value` does not read**: the four access claims and
-the pending mirror claim at `r₃` and `a_ram`. -/
+/-- **The claims of `memory.read` that `memory.value` does not read**: `rs1Ra`, `rs2Ra`, `rdWa`
+are the openings at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)` (`trueValues`), and the mirror
+residuals vanish at `r₃` and the slices of `a_ram` (`RamMirrorPending`). -/
 def UntouchedReadClaims (y : ReadStageOutput (ReadConfig.native admitted))
     (d : BitTable admitted) : Prop :=
-  AccessClaimsHold y.openings d ∧
+  let v := trueValues (ReadConfig.native admitted) d y.openings.p y.openings.γp y.openings.aRam
+    y.openings.r₄
+  (y.openings.values.rs1Ra = v.rs1Ra ∧ y.openings.values.rs2Ra = v.rs2Ra ∧
+    y.openings.values.rdWa = v.rdWa ∧ y.openings.values.ramRa = v.ramRa) ∧
     RamMirrorPending (ReadConfig.native admitted) (readRamChunks _) y.r₃ y.openings.aRam d
 
 variable (admitted) in
