@@ -4,16 +4,16 @@ import BinaryJoltQed.Piop.Stages.Batch
 # A side family on the Sum-check: an identity that the challenges finish
 
 Let `h_i` be polynomials in the `n` variables of a Sum-check with a degree schedule, with degree at
-most `deg_j` in the variable `X_j` of round `j`. The *side claim* is that every `h_i` is the zero
-polynomial. The Sum-check finishes it: its output claim is that every `h_i` vanishes at the point
-`r` of the challenges.
+most `deg_j` in the variable `X_j` of round `j`; rounds are numbered `j = 0, …, n − 1` in draw
+order. The *side claim* is that every `h_i` is the zero polynomial. The Sum-check finishes it: its
+output claim is that every `h_i` vanishes at the point `r` of the challenges.
 
-After the challenges `r₀, …, r_{k−1}` of the first `k` rounds, the side claim is that every
-`h_i(r₀, …, r_{k−1}, X_k, …, X_{n−1})` is the zero polynomial. If one is nonzero, it is a nonzero
-polynomial in `X_k` of degree at most `deg_k` over the polynomials in the later variables, so the
-challenge `r_k` makes it zero with probability at most `deg_k / |F|`. That is the error of round
-`k` of the Sum-check, so the side claim and the sum claim together have the Sum-check's error
-(`Router.Slots.Checked.and`).
+After the challenges `r₀, …, r_{j−1}` of the first `j` rounds, the side claim is that every
+`h_i(r₀, …, r_{j−1}, X_j, …, X_{n−1})` is the zero polynomial. If one is nonzero, it is a nonzero
+polynomial in `X_j` of degree at most `deg_j` over the polynomials in the later variables. A *bad
+challenge* of round `j` is an `r_j` that makes it zero, which has probability at most
+`deg_j / |F|`. That is the error of round `j` of the Sum-check, so the side claim and the sum claim
+together have the Sum-check's error (`Router.Slots.Checked.and`).
 
 ## Main definitions
 
@@ -27,6 +27,19 @@ challenge `r_k` makes it zero with probability at most `deg_k / |F|`. That is th
 * `SumcheckSide.scheduledSound`: the round loop is sound from the side claim to its value at the
   challenges, at the loop's errors.
 * `soundAt_sumcheckWithSchedule_side`: the same, for `sumcheckWithSchedule`.
+
+## Implementation notes
+
+* The round loop (`Hosted.scheduledSumcheck`) counts the variables left, as `degreeLeft` does, not
+  the rounds done. Below, `k` always counts variables left: the loop's step `k` goes from `k + 1`
+  variables left to `k`, and it is round `j = n − 1 − k`, of degree
+  `Hosted.degreeLeftOf schedule k = deg_{n−1−k}`.
+* A statement of the loop with `k` variables left is `((t, (s, L)), d)`: the current sum claim
+  `t`, the summand `s` (a function of the data), the list `L` of the challenges recorded so far
+  (`Summand.recordChallenges`) and the committed data `d`.
+* `language` holds vacuously on a statement whose `L` does not have `n − k` entries. Every
+  statement that the loop reaches from an empty list has `n − k` entries, so the guard drops no
+  run, and `roundSound` only treats statements in which the next variable is `X_{|L|}`.
 -/
 
 noncomputable section
@@ -63,7 +76,8 @@ def roundPoly (L : List F128) (p : MvPolynomial (Fin n) F128) :
     Polynomial (MvPolynomial (Fin n) F128) :=
   MvPolynomial.eval₂ (Polynomial.C.comp MvPolynomial.C) (roundSubst L) p
 
-/-- Evaluating the univariate polynomial substitutes its values into the variables. -/
+/-- If at `a` each substitution of `roundSubst L` evaluates to `σ j`, then `roundPoly L p` at `a`
+is `p` with `X_j ↦ σ j`. -/
 theorem eval_roundPoly (L : List F128) (p : MvPolynomial (Fin n) F128)
     (a : MvPolynomial (Fin n) F128) (σ : Fin n → MvPolynomial (Fin n) F128)
     (hσ : ∀ j, (roundSubst L j).eval a = σ j) :
@@ -147,15 +161,16 @@ theorem prob_fixPrefix_append_le {L : List F128} {p : MvPolynomial (Fin n) F128}
 
 variable {O : OracleBundle} {ι : Type}
 
-/-- **The side claim after the recorded challenges**: in a statement of the loop with `k`
-variables left, whose recorded challenges are `L`, if `|L| + k = n` then every `h_i` after the
-challenges `L` is the zero polynomial. -/
+/-- **The side claim after the recorded challenges**: a statement `((t, (s, L)), d)` of the loop
+with `k` variables left is in the language when, if `L` has `n − k` entries, every `h_i` of the
+data `d` after the challenges `L` is the zero polynomial. -/
 def language (side : O.Data → ι → MvPolynomial (Fin n) F128) (bound k : ℕ) :
     Set ((F128 × (sumcheckSummand O bound).Stmt k) × O.Data) :=
-  {q | q.1.2.2.length + k = n → ∀ i, fixPrefix q.1.2.2 (side q.2 i) = 0}
+  {q | let L := q.1.2.2; let d := q.2; L.length + k = n → ∀ i, fixPrefix L (side d i) = 0}
 
-/-- **One round keeps a false side claim false** except with probability at most the round's
-degree over `|F|`. -/
+/-- **One round keeps a false side claim false**: the loop's step from `k + 1` variables left to
+`k`, round `n − 1 − k`, reaches a true side claim from a false one only through a bad challenge,
+with probability at most `deg_{n−1−k} / |F|` (`Hosted.degreeLeftOf schedule k / |F|`). -/
 theorem roundSound (schedule : Fin n → ℕ) (side : O.Data → ι → MvPolynomial (Fin n) F128)
     (deg : ∀ d i j, (side d i).degreeOf j ≤ schedule j) (bound : ℕ) (k : Fin n) :
     (Choreo.oracleVerifier ((sumcheckSummand O bound).roundWith ![0, 1]
@@ -186,16 +201,20 @@ theorem roundSound (schedule : Fin n → ℕ) (side : O.Data → ι → MvPolyno
     rw [List.length_append, List.length_singleton]
     omega
 
-/-- **The round loop is sound for the side claim**: from polynomials `h_i` not all zero, a run
-ends with every `h_i` zero at the recorded challenges only through a bad challenge, whose
-probability is the loop's error at that round. -/
+/-- **The round loop is sound for the side claim.** Fix the summand `x₀` with `n` variables left.
+The verifier takes the sum claim `t` and the data `d` and runs the loop from `((t, (x₀, [])), d)`,
+with no recorded challenges; it ends in a statement `((t', (s, L)), d')`. From `h_i` of `d` not all
+zero, it ends with every `h_i` of `d'` zero at the point of `L` (`Hosted.pointOfChallenges`) only
+through a bad challenge, with probability at most `deg_j / |F|` at round `j`
+(`Hosted.scheduledRbrError`). -/
 theorem scheduledSound (schedule : Fin n → ℕ) (side : O.Data → ι → MvPolynomial (Fin n) F128)
     (deg : ∀ d i j, (side d i).degreeOf j ≤ schedule j) (bound : ℕ)
     (x₀ : (Hosted.symbolicSummand O bound).Stmt n) :
     (Choreo.oracleVerifier fun t : F128 => Hosted.scheduledSumcheck (sumcheckSummand O bound)
       (Hosted.degreeLeftOf schedule) n Unit (t, (x₀, []))).rbrSoundnessUsing
       {q | ∀ i, side q.2 i = 0}
-      {q | ∀ i, MvPolynomial.eval (Hosted.pointOfChallenges n q.1.2.2) (side q.2 i) = 0}
+      {q | let L := q.1.2.2; let d := q.2;
+        ∀ i, MvPolynomial.eval (Hosted.pointOfChallenges n L) (side d i) = 0}
       ⟨Choreo.uniformDraw
         (Hosted.scheduledSumcheckProtocolSpec bound (Hosted.degreeLeftOf schedule) n)⟩
       (Hosted.scheduledRbrError bound (Hosted.degreeLeftOf schedule) n) := by
@@ -221,10 +240,11 @@ end SumcheckSide
 
 /-- **The Sum-check with a degree schedule is sound for a side family**: let `h_i` be polynomials
 of the committed data in the rounds' variables, of degree at most `degree j` in each variable
-`X_j`. From some `h_i` nonzero, a run ends with every `h_i` zero at the point of the challenges
-only through a round `j` whose challenge is bad, which has probability at most `degree j / |F|`,
-the error of the Sum-check in that round. The data is kept, so the output reads `h_i` at the same
-data. -/
+`X_j`. For every summand `g` and every sum claim `c`, from some `h_i` nonzero, a run ends with
+every `h_i` of the output data zero at the point of the challenges only through a bad challenge of
+some round `j`, with probability at most `degree j / |F|`, the error of the Sum-check in that
+round. Unlike `soundAt_sumcheckWithSchedule`, it needs no `1 ≤ degree j`, so it joins any
+Sum-check at that Sum-check's errors. -/
 theorem soundAt_sumcheckWithSchedule_side {O : OracleBundle} {n : ℕ} {ι : Type}
     {g : O.Data → MvPolynomial (Fin n) F128} {degree : Fin n → ℕ}
     (side : O.Data → ι → MvPolynomial (Fin n) F128)
