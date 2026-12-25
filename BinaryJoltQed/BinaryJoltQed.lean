@@ -2284,6 +2284,7 @@ import BinaryJoltQed.Piop.Stages.Cycles.Reduce
 import BinaryJoltQed.Piop.Stages.Cycles.ReduceCert
 import BinaryJoltQed.Piop.Stages.Cycles.Tables
 import BinaryJoltQed.Piop.Stages.Examples.BatchWithSide
+import BinaryJoltQed.Piop.Stages.Examples.CyclesThenOpenings
 import BinaryJoltQed.Piop.Stages.Examples.DrawThenSumcheck
 import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
 import BinaryJoltQed.Piop.Stages.Examples.SumcheckThenCycles
