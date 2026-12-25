@@ -86,7 +86,7 @@ its output claims will give `(input, d) ∈ Memory.Value.inputLanguage config`.
 
 * `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (lines 278-316):
   the draw (lines 305-307), then the batch. In the same file, the advice genesis is at lines
-  494-498 and the pair writes at lines 391-395 and 427.
+  495-500 and the pair writes at lines 391-395 and 427.
 * `crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs::draw_challenges`
   (lines 112-127): the register coefficients `(1, 0)` without a final register state.
 * `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`:
@@ -95,8 +95,9 @@ its output claims will give `(input, d) ∈ Memory.Value.inputLanguage config`.
 `crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`
   (lines 133-139: `RegistersInitial` is zero without a continuation; line 155: pair writes come
   with the GF families).
-* `crates/binary-jolt-verifier/src/claims/val_evaluation.rs`: the register claim (lines
-  152-159) and the RAM term (`output_expression`, lines 298-324).
+* `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic`:
+  the register claim, its `input_expression` (lines 152-159). The RAM term:
+  `claims/val_evaluation.rs::RamValEvaluationSymbolic::output_expression` (lines 298-324).
 -/
 
 noncomputable section
@@ -112,7 +113,7 @@ open scoped ENNReal Interactive.Choreo.ProtocolNotation
 attribute [local instance] Memory.Value.fieldComparison Memory.Value.lawfulFieldComparison
 
 /-- **The two members of `memory.value`**, in Rust's order.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::native_terminal` (lines 545-575) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::native_terminal` (lines 537-580) -/
 inductive ValueMember
   /-- `registers_val_evaluation`: the register writes before `r₄`. -/
   | registers
@@ -173,9 +174,10 @@ structure ValueSent where
 the claims `valueClaim` about the polynomials `valuePolynomial`, at the batch point `r₅`. The
 honest prover sends the openings at `r₅` (`nativeValuesAt`, `portValuesAt`), the terms are those
 of step 5 of `memoryValueStage` in Rust's order, and the output claims are `outputLanguage`.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs`, `impl Batch for Prepared`
-(lines 416-581); the degrees, `crates/binary-jolt-verifier/src/claims/val_evaluation.rs`
-(lines 136-138 and 248-250) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:416-581`, `impl Batch for Prepared`;
+the degrees,
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic::degree`
+(lines 136-138) and `claims/val_evaluation.rs::RamValEvaluationSymbolic::degree` (lines 248-250) -/
 def valueBatch : Batch config.Oracle (MemberData config) (ValueOutput config) where
   Member := ValueMember
   rounds := config.logT

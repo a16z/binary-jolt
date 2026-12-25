@@ -87,7 +87,8 @@ inputs, both functions of the output claims and the public program.
 * `sections/04_piop.tex`, batch 3, as in `Memory.Read.protocol`.
 * `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 353-405):
   `from_upstream` draws `τ` (lines 307-315), `finish_read` draws `γ` (lines 131-133) and
-  `RamProtection::draw` draws `γ_p` (lines 194-196); `RamProtection::output` (lines 241-258).
+  `RamProtection::draw` draws `γ_p` (line 195, with no ports); `RamProtection::output`
+  (lines 241-258).
 * `crates/binary-jolt-verifier/src/stages/memory/read/mod.rs::MemoryReadBatchSumchecks`
   (lines 24-31), the batch.
 -/
@@ -238,9 +239,10 @@ windows, and their terms are those of step 5 of `memoryReadStage`. The honest pr
 openings of the module docstring (`trueValues`), and the output claims say that the sent values
 are those openings.
 `crates/binary-jolt-verifier/src/stages/memory/read/mod.rs::MemoryReadBatchSumchecks`
-(lines 24-31); in the same folder, the factors that the verifier derives, `derive_output_term`
-(`registers_read_checking.rs` line 168, `ram_read_checking.rs` line 194, `ram_output_check.rs`
-line 134), and the terms, `expected_output` (lines 191, 226 and 168 of the same files) -/
+(lines 24-31); in the same folder, the factors that the verifier derives, `derive_output_term`,
+and the terms, `expected_output`, of `registers_read_checking.rs::RegistersReadChecking` (lines 168
+and 191), `ram_read_checking.rs::RamReadChecking` (lines 194 and 226) and
+`ram_output_check.rs::RamOutputCheck` (lines 134 and 168) -/
 def readBatch : Batch O (WithValue (ReadInput config) (ReadDraws config))
     (ReadStageOutput config) where
   Member := ReadMember
