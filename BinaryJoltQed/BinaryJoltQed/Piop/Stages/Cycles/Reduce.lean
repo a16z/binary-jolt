@@ -35,7 +35,7 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   `∑_j eq(r₃, j) Chunk_c(u_c, j) Flip_c(u_c, j) = ∏_p u_{c,p} (1 + u_{c,p})`. Rust tests these
   identities only here, at digit points drawn earlier
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`, lines
-  20-24). For a RAM chunk of `readRamChunks`, `u_c` is a slice of `a_ram` and the identity is
+  20-24). For a RAM chunk of `ramMirrorChunks`, `u_c` is a slice of `a_ram` and the identity is
   the claim `RamMirrorPending` that `memory.read` leaves when `Bits₀` is the committed bit table
   (`ramMirror_iff_pending`). For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the
   address rounds of `memory.bytecode`, and the identity is the claim `BytecodeMirrorPending`
@@ -83,8 +83,8 @@ protocol
   `E₁ = eq(r₄, ·)`, `E₂ = eq(r₅, ·)`, `E₃ = eq(0, ·)` and `E₄ = next(r₃, ·)`.
 * `shape` fixes a *mirror set* that contains every chunk wider than one bit (in Rust exactly
   those, `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks`, lines 698-706; the
-  RAM part is `readRamChunks` of `Memory/Mirror.lean`), the number of added column claims and, when
-  a family record is live, the number of tensor claims.
+  RAM part is `ramMirrorChunks` of `Memory/Mirror.lean`), the number of added column claims
+  and, when a family record is live, the number of tensor claims.
 * The input `x` holds the slot point `x_s`, the cycle points `r₃, r₄, r₅`, the address points
   `a_ram`, `a_bc`, the bytecode folds `h₀, …, h₄`, and the claimed values; `u_c` is the
   digit point of chunk `c` (`digitPoint`).

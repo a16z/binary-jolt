@@ -9,7 +9,7 @@ import BinaryJoltQed.Piop.Stages.Memory.Mirror
 chunk `c` of the mirror set, `∑_j eq(r₃, j) Chunk_c(u_c, j) Flip_c(u_c, j) = ∏_p u_{c,p}
 (1 + u_{c,p})`, a field of `CycleInputClaims`. `memory.read` states its claim about the RAM
 chunks in another form: the batched one-hot mirror residual of each RAM chunk of
-`readRamChunks` vanishes at `r₃` and the chunk's slice of `a_ram` (`RamMirrorPending`). This
+`ramMirrorChunks` vanishes at `r₃` and the chunk's slice of `a_ram` (`RamMirrorPending`). This
 file proves that the two forms agree: each identity is the vanishing of the chunk's residual at
 `(r₃, u_c)`, since in characteristic two the residual there is the left side minus the right
 side; and the digit point `u_c` of a RAM chunk is its slice of `a_ram`.
@@ -17,7 +17,7 @@ side; and the digit point `u_c` of a RAM chunk is its slice of `a_ram`.
 ## Main statements
 
 * `mirrorSum_eq_iff`: a mirror identity is the vanishing of the chunk's mirror residual.
-* `ramMirror_iff_pending`: the mirror identities of the RAM chunks of `readRamChunks` are the
+* `ramMirror_iff_pending`: the mirror identities of the RAM chunks of `ramMirrorChunks` are the
   claim `RamMirrorPending`, when `Bits₀` is the committed bit table.
 
 ## References
@@ -63,9 +63,9 @@ private theorem digitPoint_eq_ramAddressSlice (record : CycleRecord admitted)
   rw [digitPoint_ramChunk]
   simp only [ramAddressSlice, EvalContext.coord, ramChunk, Nat.add_sub_cancel_left]
 
-/-- Each chunk of `readRamChunks` is a chunk of the mirror set, since it is wider than one bit. -/
+/-- Each chunk of `ramMirrorChunks` is a chunk of the mirror set, since it is wider than one bit. -/
 private theorem exists_mirrorIndex (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (hc : c ∈ readRamChunks admitted) : ∃ k, mirrorIndex shape.mirror k = c := by
+    (hc : c ∈ ramMirrorChunks admitted) : ∃ k, mirrorIndex shape.mirror k = c := by
   have wide := (List.mem_filter.mp (List.mem_filter.mp hc).1).2
   have mem : c ∈ shape.mirror.chunks := by
     by_contra out
@@ -76,12 +76,12 @@ private theorem exists_mirrorIndex (c : Fin (Layout.constraintChunks admitted.wi
 
 /-- **The RAM mirror identities are the claim `RamMirrorPending`.** When `Bits₀` is the
 committed bit table `bits` read as field elements, the mirror identities of the RAM chunks of
-`readRamChunks` hold exactly when the claim `RamMirrorPending` that `memory.read` leaves holds at
+`ramMirrorChunks` hold exactly when the claim `RamMirrorPending` that `memory.read` leaves holds at
 `r₃` and `a_ram`: the digit point of each such chunk is its slice of `a_ram`, and the chunk is in
 the mirror set because it is wider than one bit. -/
 theorem ramMirror_iff_pending (x : CycleInput view shape) (d : O.Data) (bits : BitTable admitted)
     (hbits : tableBits view d = fieldTable bits) :
-    (∀ k, mirrorIndex shape.mirror k ∈ readRamChunks admitted →
+    (∀ k, mirrorIndex shape.mirror k ∈ ramMirrorChunks admitted →
         mirrorSum view shape x d k = ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
           (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) ↔
       RamMirrorPending admitted (pointOf x.base.r₃) (pointOf x.base.aRam) bits := by
@@ -89,11 +89,11 @@ theorem ramMirror_iff_pending (x : CycleInput view shape) (d : O.Data) (bits : B
   · intro h c hc
     obtain ⟨k, rfl⟩ := exists_mirrorIndex shape c hc
     have residual := (mirrorSum_eq_iff view shape x d k).1 (h k hc)
-    rwa [hbits, digitPoint_eq_ramAddressSlice x.base _ (isRamChunk_of_mem_readRamChunks _ hc)]
+    rwa [hbits, digitPoint_eq_ramAddressSlice x.base _ (isRamChunk_of_mem_ramMirrorChunks _ hc)]
       at residual
   · intro h k hk
     refine (mirrorSum_eq_iff view shape x d k).2 ?_
-    rw [hbits, digitPoint_eq_ramAddressSlice x.base _ (isRamChunk_of_mem_readRamChunks _ hk)]
+    rw [hbits, digitPoint_eq_ramAddressSlice x.base _ (isRamChunk_of_mem_ramMirrorChunks _ hk)]
     exact h _ hk
 
 end BinaryJoltQed.Piop.Stages
