@@ -9,7 +9,8 @@ the bit point `p` and the RAM address `a_ram`, whose last five coordinates are t
 address `a_reg`: `RegistersVal(a_reg, p, r₄)`, the protected `RamVal(a_ram, p, r₄)` and
 `RamFinal(a_ram, p)`. With `ℓ(j) = lt(j, r₄)`, the initial memory `ι = M̃₀(a_ram, p)` and the
 protection weight `w = γ_p C̃(a_ram)`, the claims are true when three identities hold, sums over
-the cycles `j ∈ {0,1}ᵗ` (`Memory.Value.inputLanguage`):
+the cycles `j ∈ {0,1}ᵗ` (`Memory.Value.inputLanguage`), where `C` is the indicator of the
+protected words (`Tables.protectedMask`) and `γ_p` is the protection draw of `memory.read`:
 
 * `RegistersVal = ∑_j ℓ(j) RdWa(a_reg, j) (1 + Store(j)) Inc(p, j)`;
 * `RamVal + ι = ∑_j (ℓ(j) (RamRa(a_ram, j) Store(j) Inc(p, j) + ∑_P WA_P(a_ram, p, j))
@@ -37,7 +38,8 @@ protocol
   `(γ_v, γ_f)`, and `drawn` holds them beside the claims `x` of `memory.read`.
 * The second `run` is the batch `valueBatch` of two members, the registers and the RAM, over the
   `t` cycle rounds, on the claims and the coefficients (`γ 0 = γ_v`, `γ 1 = γ_f`).
-* The output `e` is the claims that the sent values are the openings at `(a_ram, p, r₅)`.
+* The output `e` is the claims that the sent values are the openings at `r₅` (the points above),
+  and `oracles o` passes the committed data on unchanged.
 
 `memoryValueStage` lists the verifier's steps and the error. If an identity fails, the member
 claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
@@ -55,6 +57,7 @@ claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 
 ## Main statements
 
+* `memoryValueStage_errBound`: the error of the stage is `(4t + 2) / |F|`.
 * `memoryValue_eq_script`: the block is the script of the stage, by `rfl`.
 * `eval_memoryValue`: the verifier's checks on a full transcript, in transcript order.
 
@@ -78,9 +81,18 @@ message.
 
 The stage reads `ValueInput config`, `⟨registersVal, ramVal, ramFinal, aRam, p, r₄, γp⟩`: the
 three claims of `memory.read`, the parts `a_ram` and `r₄` of its point, the bit part `p` of its
-final point and its protection draw `γ_p` (Rust passes `w = γ_p C̃(a_ram)` instead). A block of
-the two stages will build this record from the output of `memory.read`, and that stage's proof of
-its output claims will give `(input, d) ∈ Memory.Value.inputLanguage config`.
+final point and its protection draw `γ_p` (Rust passes `w = γ_p C̃(a_ram)` instead). Before the
+draw, Rust checks that the three claims of `memory.read` share their address, bit and cycle
+points and have the expected lengths
+(`crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`,
+lines 72-86 and 108-116), that the bit point is the bit point of `router.slots`
+(`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`,
+lines 141-148), and that the snapshots, the image source and the final RAM source match the
+continuation role and the program mode (same function, lines 165-170, 178-209 and 212-221).
+`ValueInput` holds one copy of each point, so these checks
+hold by construction here: they belong to the block that builds the record from the output of
+`memory.read` (`valueInputOfRead` in `Memory/Block.lean`), and that stage's proof of its output
+claims gives `(input, d) ∈ Memory.Value.inputLanguage config`.
 
 ## References
 
@@ -174,7 +186,8 @@ structure ValueSent where
 the claims `valueClaim` about the polynomials `valuePolynomial`, at the batch point `r₅`. The
 honest prover sends the openings at `r₅` (`nativeValuesAt`, `portValuesAt`), the terms are those
 of step 5 of `memoryValueStage` in Rust's order, and the output claims are `outputLanguage`.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:416-581`, `impl Batch for Prepared`;
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Prepared` (lines 416-581,
+`impl Batch for Prepared`);
 the degrees,
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic::degree`
 (lines 136-138) and `claims/val_evaluation.rs::RamValEvaluationSymbolic::degree` (lines 248-250) -/
@@ -220,26 +233,46 @@ def ramCoefficients :
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **`memory.value`**, from the three identities of the claims of `memory.read`
-(`inputLanguage`) to the claims that the sent values are the openings at `(a_ram, p, r₅)`
-(`outputLanguage`). With `ι = M̃₀(a_ram, p)`, `ℓ = lt(r₅, r₄)` and `w = γ_p C̃(a_ram)`:
+(`inputLanguage`) to the claims that the sent values are the openings at `r₅`
+(`outputLanguage`). With `ι = M̃₀(a_ram, p)`, `ℓ = lt(r₅, r₄)` and `w = γ_p C̃(a_ram)`, and after
+the point checks that the record `ValueInput` makes hold by construction (see "Interface with
+memory.read" in the module docstring):
 
 1. The verifier draws the RAM coefficients `(γ_v, γ_f)` (`ramCoefficients`).
 2. It draws the batching coefficients `(β_reg, β_ram)`, written `β .registers` and `β .ram` in
    `eval_memoryValue`.
 3. The `t` rounds of degree four run from the combined claim
-   `β_reg RegistersVal + β_ram (γ_v (RamVal + ι) + γ_f (RamFinal + ι))`. In each the prover sends
-   a round polynomial `gᵢ` and the verifier checks `gᵢ(0) + gᵢ(1) = targetᵢ` and draws `rᵢ`; the
-   challenges are the point `r₅` and the last target is the final value `v'`.
+   `target₀ = β_reg RegistersVal + β_ram (γ_v (RamVal + ι) + γ_f (RamFinal + ι))`. In round `i`
+   the prover sends `gᵢ`, of degree at most four, without its coefficient of `X`; the verifier
+   recovers that coefficient from `gᵢ(0) + gᵢ(1) = targetᵢ`, draws `rᵢ` and sets
+   `targetᵢ₊₁ = gᵢ(rᵢ)`. The round check therefore holds by construction, and the rounds constrain
+   the prover only through the final value. The challenges are the point `r₅` and the last target
+   is the final value `v'`.
 4. The prover sends `rdWa, store, inc, ramRa` and `wa_P` for each port write table.
 5. The verifier checks `v' = β_reg (ℓ · rdWa · inc + ℓ · rdWa · store · inc) + β_ram (γ_v ℓ ·
    ramRa · store · inc + γ_f · ramRa · store · inc + (γ_v ℓ + γ_f) ∑_P wa_P + γ_v w eq(r₄, r₅) ·
    store · inc)`.
-6. It outputs the claims that the sent values are the openings at `(a_ram, p, r₅)`.
+6. It outputs the claims that the sent values are the openings at `r₅`.
 
 The error is `1 / |F|` at `(γ_v, γ_f)`, `1 / |F|` at `(β_reg, β_ram)` and `4 / |F|` at each of
-the `t` rounds: in total `2 / |F| + 4t / |F|`. -/
+the `t` rounds (`memoryValueStage_errBound`). As in `Batch`, the sent values are a message before
+the terminal check; Rust appends them to the transcript after it, and no challenge falls between
+the two. -/
 def memoryValueStage : Stage config.Oracle (ValueInput config) (ValueOutput config) :=
   (ramCoefficients config).seq (valueBatch config).stage fun drawn => ⟨drawn.claims, drawn.value⟩
+
+/-- **The error of `memory.value`** is `(4t + 2) / |F|`: `1 / |F|` at `(γ_v, γ_f)`
+(`ramCoefficients`), `1 / |F|` at `β` and `4 / |F|` at each of the `t` rounds of degree four. -/
+theorem memoryValueStage_errBound :
+    (memoryValueStage config).errBound = (4 * config.logT + 2 : ℝ≥0∞) / Fintype.card F128 := by
+  have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+  have degree (j) : (valueBatch config).degree j = 4 := rfl
+  have rounds : (valueBatch config).rounds = config.logT := rfl
+  simp only [memoryValueStage, Stage.seq, ramCoefficients, drawStage, Batch.stage,
+    BatchSpec.errBound, degree, Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds,
+    nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
+  push_cast [div_eq_mul_inv]
+  ring
 
 /-- **The block of `memory.value`**: the draw of `(γ_v, γ_f)`, then the batch on the claims of
 `memory.read` with `(γ_v, γ_f)`. -/
@@ -251,7 +284,8 @@ def memoryValue : Choreo.OracleScript (ValueInput config) config.Oracle (ValueOu
     run e, oracles o ← fun _ => (valueBatch config).stage.script ⟨drawn.claims, drawn.value⟩
     output e, oracles o
 
-/-- **The block is the script of the stage**, by definition. -/
+/-- **The block is the script of the stage** `memoryValueStage`, the draw `ramCoefficients`
+followed by the batch `valueBatch` (`Stage.seq`), by definition. -/
 theorem memoryValue_eq_script : memoryValue config = (memoryValueStage config).script :=
   rfl
 
@@ -266,9 +300,11 @@ def memoryValueTranscript (γ : Fin 2 → F128) (β : ValueMember → F128)
 
 /-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryValueStage`). On the
 draws `γ = (γ_v, γ_f)` and `β`, the rounds and the sent values, the verifier makes the round
-checks of the decoded rounds from the combined claim, which give `r₅` and `v'`, then the
-terminal check, and outputs the sent values as the openings at `(a_ram, p, r₅)`. The round
-checks pass on every transcript (`roundChecks_decodeRounds`), so the terminal check is the test. -/
+checks of the rounds `gᵢ`, `rᵢ`, with each coefficient of `X` recovered from its target
+(`decode`), from the combined claim; they give `r₅` and `v'`. It then makes the terminal check
+and outputs the sent values as the openings at `r₅`. Because each coefficient of `X` is
+recovered from the target, the round checks pass on every transcript
+(`roundChecks_decodeRounds`), so the terminal check is the test. -/
 theorem eval_memoryValue (x : ValueInput config) (d : config.Oracle.Data) (γ : Fin 2 → F128)
     (β : ValueMember → F128) (rounds : OracleTranscript (valueBatch config).roundsSpec)
     (rdWa store inc ramRa : F128) (wa : Fin config.portCount → F128) :

@@ -12,7 +12,10 @@ are. It holds by definition in `memory.value` and is a lemma about multilinear p
 `Examples/EvalThenEval.lean`. In Rust,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 23-262) runs
 `memory.read` and the stages after it on one transcript channel, and passes the output `read` of
-`memory.read` to `memory.value` (lines 44-53 and 80-97).
+`memory.read` to `memory.value` (lines 44-53 and 80-97); `memory.image`, the advice reduction and
+the continuation requests run between them (lines 54-78). Inside one stage, the draw followed by
+the batch in `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream`
+(lines 305-314) is the same pattern.
 
 ```
 protocol
@@ -22,9 +25,10 @@ protocol
   output z, oracles o
 ```
 
-A stage file writes its own block in this form and proves that it is `(Stage.seq s₁ s₂
-input).script` by `rfl`; its checks theorem then follows from `Stage.eval_seq` (or, for a draw
-followed by a batch, `eval_drawStage_seq`), and its certificate is `Stage.Cert.seq`.
+A stage file defines its stage as `Stage.seq s₁ s₂ input`, writes its own block in this form and
+proves by `rfl` that the block is the script of the stage; its checks theorem then follows from
+`Stage.eval_seq` (or, for a draw followed by a batch, `eval_drawStage_seq`), and its certificate
+is `Stage.Cert.seq`.
 
 ## Main definitions
 
@@ -37,6 +41,8 @@ followed by a batch, `eval_drawStage_seq`), and its certificate is `Stage.Cert.s
   and its output claims are the second stage's.
 * `Stage.Cert.seq`: the sequence of two certified stages is certified when the first stage's
   output claims hold exactly when the second stage's input claims do.
+* `eval_runThenRun`: the checks of two certified stages whose block outputs a function of both
+  outputs.
 * `eval_drawStage_seq`: the verifier's checks of a draw followed by a batch.
 
 ## Implementation notes
@@ -93,7 +99,9 @@ theorem Stage.eval_seq (s₁ : Stage O In Mid) (s₂ : Stage O Mid' Out) (input 
     (x : In) (d : O.Data) (tr₁ : OracleTranscript s₁.spec) (tr₂ : OracleTranscript s₂.spec) :
     ((s₁.seq s₂ input).script x).eval d (s₁.seqTranscript s₂ tr₁ tr₂) =
       let first := (s₁.script x).eval d tr₁
-      let second := (s₂.script (input first.2.1)).eval first.2.2 tr₂
+      let y := first.2.1
+      let d₁ := first.2.2
+      let second := (s₂.script (input y)).eval d₁ tr₂
       (first.1 ++ second.1, second.2.1, second.2.2) := by
   change (((s₁.script x).bind fun y => (s₂.script (input y)).bind fun z => outputLine z).eval d
     (s₁.seqTranscript s₂ tr₁ tr₂)) = _
@@ -123,6 +131,30 @@ theorem Stage.Cert.seq {s₁ : Stage O In Mid} {s₂ : Stage O Mid' Out} {input 
     exact (Checked.bind_of_accepts (c₂.soundAt (input y) d) fun _ _ => soundAt_output id).weaken
       (fun h => ⟨(link y d).mpr h, trivial⟩) fun _ _ h => h
   · exact c₁.sum_errThen_le c₂.sum_errThenOutput_le
+
+/-- **The checks of two `run` lines and an `output` line**: on the transcripts `tr₁` of `s₁` and
+`tr₂` of `s₂`, the checks of `s₁` and then those of `s₂` on `input y` of the output `y` of `s₁`;
+the output is `out y z` of the two outputs, and the data is kept. Use it in place of
+`Stage.eval_seq` when the block's `output` line returns something other than the second stage's
+output claims, such as a record of both stages' outputs; it needs both stages certified because
+it uses that each stage keeps the committed data. -/
+theorem eval_runThenRun {B : Type} {s₁ : Stage O In Mid}
+    {s₂ : Stage O Mid' Out} (c₁ : s₁.Cert) (c₂ : s₂.Cert) (input : Mid → Mid')
+    (out : Mid → Out → B) (x : In) (d : O.Data) (tr₁ : OracleTranscript s₁.spec)
+    (tr₂ : OracleTranscript s₂.spec) :
+    (((s₁.script x).bind fun y => (s₂.script (input y)).bind fun z => outputLine (out y z)).eval d
+        (Generic.Transcript.append _ (fun _ => _) tr₁
+          (Generic.Transcript.append _ (fun _ => _) tr₂ ⟨⟩))) =
+      let first := (s₁.script x).eval d tr₁
+      let second := (s₂.script (input first.2.1)).eval d tr₂
+      (first.1 ++ second.1, out first.2.1 second.2.1, d) := by
+  erw [Choreo.eval_bind]
+  dsimp only
+  rw [c₁.keeps x d tr₁]
+  erw [Choreo.eval_bind]
+  dsimp only
+  rw [c₂.keeps _ d tr₂]
+  exact Prod.ext (congrArg (_ ++ ·) (List.append_nil _)) rfl
 
 /-! ## A draw followed by a batch -/
 

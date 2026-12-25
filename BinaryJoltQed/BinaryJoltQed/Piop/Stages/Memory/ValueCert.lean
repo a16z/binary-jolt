@@ -9,12 +9,13 @@ This file proves that the stage `memoryValueStage` is perfectly complete and rou
 sound, from the identities of the claims of `memory.read` (`Memory.Value.inputLanguage`) to the
 openings at `r₅` (`Memory.Value.outputLanguage`). The error is `1 / |F|` at the draw of
 `(γ_v, γ_f)`, `1 / |F|` at the batching coefficients and `4 / |F|` at each of the `t` rounds: in
-total `2 / |F| + 4t / |F|`.
+total `(4t + 2) / |F|` (`memoryValueStage_errBound`).
 
 The draw charges `1 / |F|` because a failed RAM identity leaves a nonzero pair of RAM errors that
 `(γ_v, γ_f)` must cancel. The batch needs only the member facts: each member's polynomial has
-degree at most four, and at `r₅` it is its term at the openings, because the cycle tables extend
-to `lt(r₅, r₄)` and `eq(r₄, r₅)`.
+degree at most four, and at `r₅` it is its term at the openings, because the multilinear
+extensions of the cycle tables `lt(·, r₄)` and `eq(r₄, ·)` take the values `lt(r₅, r₄)` and
+`eq(r₄, r₅)` at `r₅`.
 
 ## Main statements
 
@@ -199,9 +200,9 @@ theorem ramCoefficients_cert : (ramCoefficients config).Cert :=
 /-! ## The stage -/
 
 variable (config) in
-/-- **`memory.value` is certified**, with total error `2 / |F| + 4t / |F|`: from true identities
-every honest run accepts with the true openings at `r₅`, and from false identities a run ends
-with true openings only through a bad draw of `(γ_v, γ_f)` or a bad challenge of the batch. -/
+/-- **`memory.value` is certified**, with the error `(4t + 2) / |F|` of
+`memoryValueStage_errBound`: from true identities every honest run accepts with the true
+openings at `r₅`, and from false identities a run ends with true openings only through a bad draw of `(γ_v, γ_f)` or a bad challenge of the batch. -/
 theorem memoryValueStage_cert : (memoryValueStage config).Cert :=
   (ramCoefficients_cert config).seq ((valueBatch config).stage_cert valueBatch_memberFacts)
     fun _ _ => Iff.rfl

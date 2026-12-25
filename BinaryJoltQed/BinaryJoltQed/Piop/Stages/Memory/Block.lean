@@ -93,11 +93,10 @@ open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable (admitted : Admitted)
 
-/-! ## Lemmas about the stages, to move to their files
+/-! ## Lemmas about the stages of `memory.read`, to move to their files
 
 The block uses them, so they come first. `readRegisterPoint_eq` and `readValues_eq_iff` belong
-beside `Memory.Read.registerPoint` and `Memory.Read.trueValues`, `eval_runThenRun` in `Seq.lean`,
-and `memoryValueStage_errBound` in `Memory/Value.lean`. -/
+beside `Memory.Read.registerPoint` and `Memory.Read.trueValues`. -/
 
 /-- The register point of `memory.read`, `Fin.natAdd` into the top five coordinates of `a_ram`,
 is the slice of `memory.value`. -/
@@ -124,40 +123,6 @@ theorem readValues_eq_iff (v w : ReadValues) :
   simp only [Verifier.Stages.Memory.Read.Values.mk.injEq]
   exact ⟨fun ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩ => ⟨⟨h₄, h₆, h₇⟩, h₁, h₂, h₃, h₅⟩,
     fun ⟨⟨h₄, h₆, h₇⟩, h₁, h₂, h₃, h₅⟩ => ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩⟩
-
-/-- **The checks of two `run` lines and an `output` line**: on the transcripts `tr₁` of `s₁` and
-`tr₂` of `s₂`, the checks of `s₁` and then those of `s₂` on `input y` of the output `y` of `s₁`;
-the output is `out y z` of the two outputs, and the data is kept. -/
-theorem eval_runThenRun {O : OracleBundle} {In Mid Mid' Out B : Type} {s₁ : Stage O In Mid}
-    {s₂ : Stage O Mid' Out} (c₁ : s₁.Cert) (c₂ : s₂.Cert) (input : Mid → Mid')
-    (out : Mid → Out → B) (x : In) (d : O.Data) (tr₁ : OracleTranscript s₁.spec)
-    (tr₂ : OracleTranscript s₂.spec) :
-    (((s₁.script x).bind fun y => (s₂.script (input y)).bind fun z => outputLine (out y z)).eval d
-        (Generic.Transcript.append _ (fun _ => _) tr₁
-          (Generic.Transcript.append _ (fun _ => _) tr₂ ⟨⟩))) =
-      let first := (s₁.script x).eval d tr₁
-      let second := (s₂.script (input first.2.1)).eval d tr₂
-      (first.1 ++ second.1, out first.2.1 second.2.1, d) := by
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [c₁.keeps x d tr₁]
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [c₂.keeps _ d tr₂]
-  exact Prod.ext (congrArg (_ ++ ·) (List.append_nil _)) rfl
-
-/-- **The error of `memory.value`** is `(4t + 2) / |F|`: `1 / |F|` at `(γ_v, γ_f)`, `1 / |F|` at
-`β` and `4 / |F|` at each of the `t` rounds of degree four. -/
-theorem memoryValueStage_errBound (config : ValueConfig) :
-    (memoryValueStage config).errBound = (4 * config.logT + 2 : ℝ≥0∞) / Fintype.card F128 := by
-  have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  have degree (j) : (valueBatch config).degree j = 4 := rfl
-  have rounds : (valueBatch config).rounds = config.logT := rfl
-  simp only [memoryValueStage, Stage.seq, ramCoefficients, drawStage, Batch.stage,
-    BatchSpec.errBound, degree, Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds,
-    nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
-  push_cast [div_eq_mul_inv]
-  ring
 
 /-! ## The records and the claims -/
 
@@ -324,7 +289,8 @@ theorem memoryReadValue_cert : (memoryReadValueStage admitted).Cert :=
   Stage.Cert.of_inputs (fun x d => eval_bind_keeps ((memoryReadStage_cert admitted _).keeps x d)
       fun _ => eval_bind_keeps ((memoryValueStage_cert _).keeps _ d) fun _ _ => rfl)
     (fun _ _ pre => completeAt_memoryReadValue admitted pre) (soundAt_memoryReadValue admitted)
-    ((memoryReadStage_cert admitted _).sum_errThen_le (memoryValueStage_cert _).sum_errThenOutput_le)
+    ((memoryReadStage_cert admitted _).sum_errThen_le
+      (memoryValueStage_cert _).sum_errThenOutput_le)
 
 /-- **The error of the block** is `(4a + 7t + 3) / |F|`: `(4a + 3t + 1) / |F|` for `memory.read`
 (`memoryReadStage_errBound`) and `(4t + 2) / |F|` for `memory.value`
