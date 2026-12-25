@@ -134,6 +134,21 @@ fn shrincs_rejects_malformed_word_forms() {
     assert!(run_words(1, &claim, words).is_none());
 }
 
+// keep: (d) the word form rejects a signature one byte short or long on either path, and one whose indicator names
+// the other path, lengths that the specification rejects
+#[test]
+fn shrincs_word_form_checks_length_against_indicator() {
+    let (signed, _, _) = fixture();
+    let (stateful, stateless) = (&signed["sf_depth38"].2, &signed["sl_deterministic"].2);
+    for sig in [stateful, stateless] {
+        assert!(word_form(sig).is_some());
+        assert!(word_form(&sig[..sig.len() - 1]).is_none());
+        assert!(word_form(&[&sig[..], &[0]].concat()).is_none());
+    }
+    assert!(word_form(&[&[255], &stateful[1..]].concat()).is_none());
+    assert!(word_form(&[&stateful[..1], &stateless[1..]].concat()).is_none());
+}
+
 // keep: (a) a batch of the seven reference signatures, stateful at four depths and stateless, binds every claim, in
 // order
 #[test]
