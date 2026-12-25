@@ -635,7 +635,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/AdviceStage/Ledger.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Ledger.lean) | The advice stage's error against the full ledger | hand-written |
 | [`Piop/Composition/Full/AdviceStage/Sites.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Sites.lean) | Where the Rust verifier runs, opens and prices the advice batch | hand-written |
 | [`Piop/Composition/Full/AdviceStage/Soundness.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Soundness.lean) | The advice batch as a stage with its own error | hand-written |
-| [`Piop/Composition/Full/CompleteWithAbort.lean`](BinaryJoltQed/Piop/Composition/Full/CompleteWithAbort.lean) | Completeness of the full configuration up to the prime sampler's abort probability | hand-written |
+| [`Piop/Composition/Full/CompleteWithAbort.lean`](BinaryJoltQed/Piop/Composition/Full/CompleteWithAbort.lean) | The prime sampler's abort error of the full configuration | hand-written |
 | [`Piop/Composition/Full/CorollaryPremises.lean`](BinaryJoltQed/Piop/Composition/Full/CorollaryPremises.lean) | What the two unproved corollaries still need | hand-written |
 | [`Piop/Composition/Full/Defs/CommittedRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CommittedRecords.lean) | The Keccak and Xbigint records of a run, read from the committed sheets | hand-written |
 | [`Piop/Composition/Full/Defs/CrossingRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CrossingRecords.lean) | The crossing records of a run, read from the full placement | hand-written |
@@ -966,6 +966,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Bigint/JointDecoders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/JointDecoders.lean) | The decoder pieces of the sparse plan recovered from the joint plan | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/LoneJoined.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/LoneJoined.lean) | The lone Xbigint tail on the joined bundle | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/LoneTail.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/LoneTail.lean) | The Xbigint front's tail where the forest runs alone | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/NoPlanTail.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/NoPlanTail.lean) | No Xbigint parts exist once a shape has no joint plan | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean) | The Xbigint exchange before `spartan.outer`, certified | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/OuterLift.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterLift.lean) | The lift of the Xbigint exchange before `spartan.outer` to the whole verifier | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Prices.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Prices.lean) | The ledger prices of the Xbigint slots where Xbigint is on | hand-written |
