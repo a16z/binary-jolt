@@ -1,6 +1,7 @@
 //! Batch `reduce.cycles`: the four native members over the trace columns, with the
 //! family member hosted in its tail rounds.
 use super::bits_reduction::BitsColumnClaim;
+use super::bytecode_read_cycle::fold;
 use super::{
     BitsReduction, BitsReductionInputClaims, BytecodeReadCycle, BytecodeReadCycleInputClaims,
     ChunkMirror, ChunkMirrorInputClaims, Projected, RamRaProduct, RamRaProductInputClaims,
@@ -15,7 +16,7 @@ use crate::domain::{
 use crate::stages::router::cycles::straddle::StraddleValues;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::RoundBatch;
-use crate::ids::{BitsReductionDerived, BytecodeCycleDerived, CycleWeight, DerivedId, OpeningId};
+use crate::ids::{BitsReductionDerived, BytecodeCycleDerived, DerivedId, OpeningId};
 use crate::proof::stream::ProofChannel;
 use crate::stages::engine::{self, Batch, Checked, Evidence, Hosted, Instance, Members, Wire};
 use crate::stages::memory::bytecode::{BytecodeFolds, Output as MemoryBytecodeBatchOutput};
@@ -658,17 +659,6 @@ impl<D: StageDomain> Batch<D> for Prepared<'_, D::Value> {
             domain.record_scalar("claim.output", &term.affine);
         }
         Ok(terms)
-    }
-}
-
-/// The fold of `weight` among the five in cycle-weight order.
-fn fold<V>([router, read, val, entry, next]: &[V; 5], weight: CycleWeight) -> &V {
-    match weight {
-        CycleWeight::Router => router,
-        CycleWeight::Read => read,
-        CycleWeight::Val => val,
-        CycleWeight::Entry => entry,
-        CycleWeight::Next => next,
     }
 }
 

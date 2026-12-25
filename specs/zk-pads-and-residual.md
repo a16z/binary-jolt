@@ -495,10 +495,7 @@ from source. Recompute the ZK geometry separately under S5. `N × w` means
 | Slot prefix rounds | Send 6 × 2 | Same |
 | Native exit, memory, increment | Send 3 × 1 | Same |
 | Tail rounds | Send 11 × 2 | Same |
-| Final folds, then their cycle aliases | Send 5 × 1, then Skip 5 × 1 | Same |
-
-The table counts fields, not events: the five slot folds are one event of
-width five, as the clear plans have them.
+| Final folds, then their cycle aliases | Send 1 × 5, then Skip 1 × 5 | Same |
 
 In the offset replay only, evaluate the slot expression on test-decoded
 outer values as in

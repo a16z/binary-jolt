@@ -8,7 +8,7 @@ use binary_jolt_verifier::domain::StageDomain;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::transcript::RecordedTranscript;
-use binary_jolt_verifier::verifier::replay_stages_in;
+use binary_jolt_verifier::verifier::{replay_bytes_in, replay_stages_in};
 use jolt_field::F128;
 use jolt_transcript::{ClaimDomain, ClearDomain};
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
@@ -69,31 +69,44 @@ impl StageDomain for Opaque {
     }
 }
 
-fn program(configuration: Configuration, body: &[u32]) -> Prepared {
+fn program(configuration: Configuration, mode: ProgramMode, body: &[u32]) -> Prepared {
     let elf = build_elf64(
         &[body, &[asm::jolt_success()]].concat(),
         &[],
         StrtabOrder::GnuLd,
     );
-    fixture::prepare_elf(&elf, configuration, ProgramMode::Public, &[])
+    fixture::prepare_elf(&elf, configuration, mode, &[])
 }
 
-// keep: (c) an honest public proof with no clear-only family reaches the
-// openings over an opaque domain on the clear run's transcript, and a Keccak
-// port, whose front is clear-only, stops it with `HiddenValue` alone
-#[test]
-fn stages_run_over_an_opaque_domain() {
-    let prepared = program(Configuration::RV64I, &[asm::addi(5, 0, 1)]);
-    let (proof, _) = prove(&prepared, &mut ClearSends);
+/// Replays the stages of an honest proof of `prepared` over an opaque domain
+/// and checks that they end at the full clear verifier's column-point draw.
+fn reaches_the_openings(prepared: &Prepared) {
+    let (proof, _) = prove(prepared, &mut ClearSends);
     let mut opaque = Opaque::default();
     let hidden =
-        replay_stages_in::<RecordedTranscript, _, _>(request(&prepared, &proof), &mut opaque)
+        replay_stages_in::<RecordedTranscript, _, _>(request(prepared, &proof), &mut opaque)
             .unwrap();
-    let clear =
-        replay_stages_in::<RecordedTranscript, _, _>(request(&prepared, &proof), &mut ClearDomain)
+    let full =
+        replay_bytes_in::<RecordedTranscript, _, _>(request(prepared, &proof), &mut ClearDomain)
             .unwrap();
-    assert_eq!(hidden.events(), clear.events());
+    let end = hidden.events().len();
+    let column_point = (full.draws().iter())
+        .rfind(|draw| draw.caller.file().ends_with("verifier/openings.rs"))
+        .map(|draw| draw.event + 1);
+    assert_eq!(column_point, Some(end));
+    assert_eq!(hidden.events(), &full.events()[..end]);
     assert!(opaque.reads > 0 && opaque.products > 0);
+}
+
+// keep: (c) honest public and committed proofs with no clear-only family
+// reach the openings over an opaque domain, and a Keccak port, whose links are
+// clear-only, stops the replay with `HiddenValue` at those links
+#[test]
+fn stages_run_over_an_opaque_domain() {
+    let body = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
+    for mode in [ProgramMode::Public, ProgramMode::Committed] {
+        reaches_the_openings(&program(Configuration::RV64I, mode, &body));
+    }
 
     let body = [
         asm::addi(10, 0, 1),
@@ -101,7 +114,8 @@ fn stages_run_over_an_opaque_domain() {
         asm::addi(10, 10, 1024),
         0xc200_000b,
     ];
-    let keccak = program(Configuration::RV64I.with(Addon::Xkeccak), &body);
+    let configuration = Configuration::RV64I.with(Addon::Xkeccak);
+    let keccak = program(configuration, ProgramMode::Public, &body);
     let (proof, _) = prove(&keccak, &mut ClearSends);
     let error = replay_stages_in::<RecordedTranscript, _, _>(
         request(&keccak, &proof),
@@ -109,7 +123,12 @@ fn stages_run_over_an_opaque_domain() {
     )
     .err();
     assert!(
-        matches!(error, Some(BinaryJoltVerifierError::HiddenValue { .. })),
+        matches!(
+            error,
+            Some(BinaryJoltVerifierError::HiddenValue {
+                check: "Keccak links"
+            })
+        ),
         "{error:?}"
     );
 }
