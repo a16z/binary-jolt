@@ -31,7 +31,8 @@ Soundness has two bad events, one per kind of challenge, and the terminal check 
 * `Batch.MemberFacts.ofHonest`: the member facts of a batch with no deferred member whose output
   claims say that the sent values are the honest ones, from the degrees and the honest terms.
 * `Batch.completeAt_script`, `Batch.prob_combinedClaim_le`: the honest run accepts with true
-  output claims, and the coefficients make false input claims true with probability `1 / |F|`.
+  output claims, and from false input claims the combined claim holds with probability at most
+  `1 / |F|`.
 * `Batch.stage_cert`: a batch whose members satisfy `Batch.MemberFacts` is certified.
 -/
 
@@ -260,7 +261,7 @@ theorem completeAt_script (h : B.MemberFacts) {x : In} {d : O.Data} (pre : B.Pre
   erw [residual]
   exact h.honest_post x o _ β pre
 
-/-- **The coefficients rarely make false input claims true**: from false input claims, the
+/-- **The coefficients rarely make the combined claim true** from false input claims: the
 combined claim `∑_m β_m v_m = ∑_y g(y)` holds with probability at most `1 / |F|` over uniform
 coefficients `β`, since it says that `β` is a zero of the nonzero linear form
 `∑_m β_m (v_m − ∑_y f_m(y))`. -/
