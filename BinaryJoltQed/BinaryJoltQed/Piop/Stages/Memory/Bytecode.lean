@@ -37,21 +37,21 @@ The fetched and next conjuncts restate the claims that `router.cycles`, `memory.
 `memory.value` leave, read through the definition of each virtual polynomial (`Imm`, `NextPC`,
 …) as the field fetched at its cycle. The completeness proof of the tail derives
 `BytecodeInputHolds` from those stages' output claims and the input claims of the tail
-(`completeAt_rv64iTail`, `Piop/Stages/TailCert.lean`). The entry conjunct is the claim of no earlier stage: it
-is a condition on the witness, that the first cycle fetches the entry row, which only this stage
-tests. The membership conjunct is the claim of no earlier stage either: it depends only on
-public data, the public program and the final PC. The mirror claim `BytecodeMirrorRestricted`
-is left by `router.cycles` from its input claim that every chunk is one-hot
-(`bytecodeMirrorRestricted_of_post`, `Router/ToTail.lean`). Rust's `memory.bytecode` reads no
-mirror claim, and Rust tests the bytecode chunks only in `reduce.cycles` (`ChunkMirror`), which
-consumes the pending claim `BytecodeMirrorPending` that this stage leaves. The claim is true
-when the tested bytecode chunks are one-hot at every cycle, since the residual is then the
-zero polynomial (`OneHotMirror.batchedResidual_eq_zero_iff`; `bytecode_selectors` in
+(`completeAt_rv64iTail`, `Piop/Stages/TailCert.lean`). The entry conjunct is the claim of no
+earlier stage: it is a condition on the witness, that the first cycle fetches the entry row, which
+only this stage tests. The membership conjunct is the claim of no earlier stage either: it depends
+only on public data, the public program and the final PC. The mirror claim
+`BytecodeMirrorRestricted` is left by `router.cycles` from its input claim that every chunk is
+one-hot (`bytecodeMirrorRestricted_of_post`, `Router/ToTail.lean`). Rust's `memory.bytecode` reads
+no mirror claim, and Rust tests the bytecode chunks only in `reduce.cycles` (`ChunkMirror`), which
+consumes the pending claim `BytecodeMirrorPending` that this stage leaves. The claim is true when
+the tested bytecode chunks are one-hot at every cycle, since the residual is then the zero
+polynomial (`OneHotMirror.batchedResidual_eq_zero_iff`; `bytecode_selectors` in
 `Piop/Composition/Proofs/Honest/Selectors.lean` derives the same statement,
-`Bytecode.BytecodeMirrorsVanish`, from `ChunksOneHot`). A tested chunk that is not one-hot
-passes it at a uniform `r₃` with probability at most `log T / |F|`
-(`prob_bytecodeMirrorRestricted_le`, `Memory/BytecodeCycles.lean`), a term that `router.cycles`
-charges within its round error, since `r₃` is its point.
+`Bytecode.BytecodeMirrorsVanish`, from `ChunksOneHot`). A tested chunk that is not one-hot passes it
+at a uniform `r₃` with probability at most `log T / |F|` (`prob_bytecodeMirrorRestricted_le`,
+`Memory/BytecodeCycles.lean`), a term that `router.cycles` charges within its round error, since
+`r₃` is its point.
 
 The block `memoryBytecode` is two stages in sequence:
 
