@@ -11,7 +11,7 @@ use binary_jolt_verifier::sumcheck::round;
 use binary_jolt_verifier::transcript::SessionTranscript;
 use binary_jolt_verifier::verifier::{replay_stages_in, Bytes, Single, VerifyRequest};
 use binary_jolt_verifier::{ClearDomain, WireFormat};
-use binary_jolt_zk_common::residual::{eq_table, mask_term, row_variables, Tables, DEGREE};
+use binary_jolt_zk_common::residual::{eq_table, mask_term, row_variables, Cells, Tables, DEGREE};
 use binary_jolt_zk_common::rows::{affine_batch, combine, ObligationId, RowError};
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use thiserror::Error;
@@ -83,8 +83,23 @@ impl ResidualProof {
         Ok(proof)
     }
 
-    /// The bytes that [`Self::read`] reads.
-    pub fn to_bytes(&self, recorded: &Recorded, grinds: &Grinds) -> Vec<u8> {
+    /// The slot, round and nonce counts of `recorded`'s shape under `grinds`.
+    pub fn check(&self, recorded: &Recorded, grinds: &Grinds) -> Result<(), ResidualError> {
+        recorded.check_slots(&self.intermediates)?;
+        let (expected, got) = (recorded.cells().k, self.rounds.len());
+        if got != expected {
+            return Err(ResidualError::Rounds { expected, got });
+        }
+        let (expected, got) = (grinds.nonces(recorded), self.nonces.len());
+        if got != expected {
+            return Err(ResidualError::Nonces { expected, got });
+        }
+        Ok(())
+    }
+
+    /// The bytes that [`Self::read`] reads, once the counts fit.
+    pub fn to_bytes(&self, recorded: &Recorded, grinds: &Grinds) -> Result<Vec<u8>, ResidualError> {
+        self.check(recorded, grinds)?;
         let mut bytes = Vec::new();
         let (mut rounds, mut nonces) = (self.rounds.iter(), self.nonces.iter());
         for piece in pieces(recorded, grinds) {
@@ -105,7 +120,7 @@ impl ResidualProof {
             };
             bytes.extend(fields.iter().flat_map(|field| field.to_raw().to_le_bytes()));
         }
-        bytes
+        Ok(bytes)
     }
 }
 
@@ -278,6 +293,7 @@ pub trait Side<T> {
 /// [`bind`] builds one, so its draws fit the recorded shape.
 pub struct Bound {
     proof: ResidualProof,
+    cells: Cells,
     resolved: Resolved,
     rho: F128,
     tau: Vec<F128>,
@@ -342,6 +358,7 @@ pub fn bind<T: SessionTranscript, S: Side<T>>(
             endpoint,
             nonces,
         },
+        cells: recorded.cells(),
         resolved,
         rho,
         tau,
@@ -395,22 +412,10 @@ pub fn verify<T: SessionTranscript>(
     grinds: &Grinds,
     transcript: &mut T,
 ) -> Result<Opening, ResidualError> {
-    recorded.check_slots(&proof.intermediates)?;
-    let cells = recorded.cells();
-    if proof.rounds.len() != cells.k {
-        return Err(ResidualError::Rounds {
-            expected: cells.k,
-            got: proof.rounds.len(),
-        });
-    }
-    let expected = grinds.nonces(recorded);
-    if proof.nonces.len() != expected {
-        let got = proof.nonces.len();
-        return Err(ResidualError::Nonces { expected, got });
-    }
+    proof.check(recorded, grinds)?;
     let mut reader = Reader { proof, nonces: 0 };
     let bound = bind(recorded, grinds, &mut reader, transcript)?;
-    Ok(conclude(recorded, bound)?.1)
+    Ok(conclude(bound)?.1)
 }
 
 /// The rows that the stages of `request` record against `plan`, with the
@@ -427,19 +432,16 @@ pub fn record_stages<'a, T: SessionTranscript, S: BitsCommitmentScheme>(
 
 /// The bound residual's proof and the equations that the opening must prove,
 /// the same for the prover and the verifier.
-pub fn conclude(
-    recorded: &Recorded,
-    bound: Bound,
-) -> Result<(ResidualProof, Opening), ResidualError> {
+pub fn conclude(bound: Bound) -> Result<(ResidualProof, Opening), ResidualError> {
     let Bound {
         proof,
+        cells,
         resolved,
         rho,
         tau,
         epsilon,
         alpha,
     } = bound;
-    let cells = recorded.cells();
     let relation = &resolved.relation;
     let zero = AffineRow::constant(F128::default());
     let tables = Tables::new(&relation.products, &tau, zero, |row| {

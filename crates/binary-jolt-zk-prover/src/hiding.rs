@@ -83,7 +83,7 @@ impl<'p, S: BitsCommitmentScheme> Hiding<'p, S> {
         // The residual's fields are hidden already, so they go out unchanged.
         let sends = &mut ClearSends;
         let (proof, opening) = prove(&recorded, pads, cells, &self.grinds, transcript, sends)?;
-        wire.send("binary-residual", &proof.to_bytes(&recorded, &self.grinds));
+        wire.send("binary-residual", &proof.to_bytes(&recorded, &self.grinds)?);
         self.opening = Some(opening);
         Ok(())
     }

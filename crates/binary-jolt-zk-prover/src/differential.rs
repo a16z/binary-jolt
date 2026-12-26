@@ -10,7 +10,7 @@ use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
-use binary_jolt_prover::prover::wire_log::{capture, Item};
+use binary_jolt_prover::prover::wire_log::{capture, Item, FIELD_KINDS};
 use binary_jolt_prover::prover::{self, prove_with_sends, ProverPreprocessing, StageSink};
 use binary_jolt_prover::test_programs::{
     asm, program_fixture, program_words_fixture_with_facts, Program,
@@ -224,10 +224,10 @@ fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness)
     let private = [&pads[..], &cells].concat();
     assert!(holds(&opening, &private));
 
-    // The hiding proof keeps the clear layout and the clear trace rows, writes
-    // each padded send as logged and adds the residual segment where the
-    // stages end. Its other stage fields differ from the clear proof's from
-    // the first padded send on, since the challenges differ after it.
+    // The hiding proof keeps the clear layout and the clear trace rows, its
+    // stage field spans hold exactly the logged sends, and it adds the
+    // residual segment where the stages end. Its fields differ from the clear
+    // proof's from the first padded send on, since the challenges differ.
     let segment = end - at;
     let residual = (hidden_items.iter()).position(|item| item.label == "binary-residual");
     let residual = hidden_items.remove(residual.unwrap());
@@ -248,17 +248,13 @@ fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness)
     let rows_written = trace(&hidden_items, &hidden);
     assert_ne!(rows_written, Vec::<Vec<u8>>::new());
     assert_eq!(rows_written, trace(&clear_items, &proof));
-    let mut cursor = 0;
-    for (_, _, output) in &padded {
-        let written: Vec<u8> = output
-            .iter()
-            .flat_map(|x| x.to_raw().to_le_bytes())
-            .collect();
-        cursor += (hidden[cursor..at].windows(written.len()))
-            .position(|window| window == written)
-            .unwrap()
-            + written.len();
-    }
+    let stage_fields = (hidden_items.iter())
+        .filter(|item| item.range.end <= at && FIELD_KINDS.contains(&item.kind))
+        .flat_map(|item| &hidden[item.range.clone()]);
+    let logged = padded.iter().flat_map(|(_, _, output)| output);
+    assert!(stage_fields
+        .copied()
+        .eq(logged.flat_map(|x| x.to_raw().to_le_bytes())));
 
     let sites = [Site::Rho, Site::Tau].into_iter();
     let before = sites

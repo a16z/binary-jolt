@@ -250,16 +250,16 @@ fn grind<T: SessionTranscript>(transcript: &mut T, bits: u32, nonce: Option<u64>
 }
 
 // keep: (d) the residual transcript and its segment bytes follow the event
-// list of the spec, written out here, at mixed difficulties, also with no slot
-// and one row, where `τ` is priced but absent and the segment opens with the
-// `ρ` nonce; a short or long segment fails to decode, and wrong nonce and pad
+// list of the spec, written out here, at mixed difficulties with `ε` priced,
+// also with no slot and one row, where `τ` is priced but absent and the
+// segment opens with the `ρ` nonce; a short or long segment fails to decode, and wrong nonce and pad
 // counts fail before any transcript effect.
 #[test]
 fn transcript_follows_the_event_list() {
     let grinds = Grinds {
         rho: GrindBits::new(3),
         tau: GrindBits::new(2),
-        epsilon: None,
+        epsilon: GrindBits::new(4),
         round: GrindBits::new(1),
     };
     for (lanes, tau) in [(6, 1), (3, 0)] {
@@ -295,6 +295,7 @@ fn transcript_follows_the_event_list() {
         label(&mut replay, "binary-residual");
         send(&mut replay, &[proof.mask_sum]);
         wire.push(le(&[proof.mask_sum]));
+        grind(&mut replay, 4, nonce(&mut wire));
         let _ = draw(&mut replay).unwrap();
         for (round, message) in proof.rounds.iter().enumerate() {
             send(&mut replay, message);
@@ -306,7 +307,7 @@ fn transcript_follows_the_event_list() {
         wire.push(le(&proof.endpoint));
         assert_eq!(nonces.next(), None);
         let bytes = wire.concat();
-        assert_eq!(proof.to_bytes(&recorded, &grinds), bytes);
+        assert_eq!(proof.to_bytes(&recorded, &grinds).unwrap(), bytes);
         let read = |segment: &[u8]| ResidualProof::read(segment, 0, &recorded, &grinds);
         assert_eq!(read(&bytes).unwrap(), proof);
         let len = bytes.len();

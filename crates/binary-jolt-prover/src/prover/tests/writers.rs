@@ -3,6 +3,7 @@ use super::sends::Unpad;
 use crate::backend::BinaryJoltBackend;
 use crate::commitment::BitsCommitmentProver;
 use crate::plane::BinaryJoltWitness;
+use crate::prover::wire_log::FIELD_KINDS;
 use crate::prover::{prove, prove_with_sends, wire_log, ProverPreprocessing, StageSink};
 use crate::witness_fixtures::bigint_fixture::Call;
 use crate::witness_fixtures::{bigint_fixture, binary_fixture};
@@ -18,8 +19,6 @@ use binary_jolt_verifier::verifier::{
 use jolt_field::F128;
 use std::borrow::Cow;
 
-/// The wire items that carry stage fields.
-const FIELD_KINDS: [&str; 5] = ["fields", "output", "input", "exit", "address"];
 /// Fields that still bypass the sink: the Keccak wrapper's lanes, flags and
 /// split values, and the schedule executor's rounds and computed values,
 /// which serve the Keccak circuit and the WHIR opening.
