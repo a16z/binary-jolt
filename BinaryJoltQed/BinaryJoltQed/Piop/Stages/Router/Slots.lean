@@ -79,7 +79,7 @@ are drawn before the batch starts
 (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:212`), and this model draws them as
 one challenge in `F²`. `engine.rs::verify` then reads the prepared input claims (line 707) and draws
 the coefficient `β` (line 726). Rust reads a grinding nonce with each round message
-(`sumcheck/stream.rs::Channel::reduce_window`, lines 166-184), which this model omits, as in
+(`sumcheck/stream.rs::Channel::reduce_window`, lines 162-180), which this model omits, as in
 `spartan.outer`.
 
 Rust's member term is `∑_ρ RouteWeight(ρ)(x) · fold_ρ`

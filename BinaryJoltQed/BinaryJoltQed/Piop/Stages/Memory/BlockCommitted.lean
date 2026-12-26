@@ -92,7 +92,7 @@ block is its own `Stage` and not `Stage.seq`, because it keeps the outputs of al
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-267): `memory.read`
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-269): `memory.read`
   (lines 42-54), `memory.image` (55-60), `memory.value` with the image value and the input
   evaluation (81-104).
 * `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:187-211`: `memory.value` reads
