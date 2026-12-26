@@ -235,7 +235,7 @@ impl RamProtection {
     /// The output of `read`, with the protection weight `γ C(a_ram)` at its
     /// RAM address point.
     pub fn output<V>(
-        mut self,
+        self,
         read: &RamReadChecking<F128>,
         claims: ReadClaims<V>,
         points: MemoryReadBatchOutputPoints<F128>,
