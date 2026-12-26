@@ -12,6 +12,14 @@
 //! A failed read still returns a value, so both domains keep their first
 //! error, and `finish` reports it.
 
+use crate::residual::ResidualError;
+use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry, Reservations};
+use binary_jolt_arith::TraceExponent;
+use binary_jolt_verifier::admission::descriptor::DomainError;
+use binary_jolt_verifier::commitment::BitsCommitmentScheme;
+use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
+use binary_jolt_verifier::statement::Statement;
+use binary_jolt_verifier::verifier::replay_shape_in;
 use binary_jolt_verifier::{domain::StageDomain, error::BinaryJoltVerifierError, ClaimDomain};
 use binary_jolt_zk_common::residual::{variables, Cells};
 use binary_jolt_zk_common::rows::{operand, Counter, Event, ObligationId, RowError};
@@ -68,6 +76,34 @@ impl Plan {
         let sends = (self.steps()).try_fold(0, |_, step| step.map(|step| step.pads.end))?;
         PadLayout::new(sends, self.definitions.len()).map_err(|_| RowError::Overflow)
     }
+}
+
+/// The plan of an unadvised Single proof of `preprocessing`'s program that
+/// reserves `reservations` at `log_T` and `log_K_ram`: the counting pass over
+/// the verifier's own stages, from no proof byte and no sampled value. Every
+/// reserved type but Keccak has a live count, which the stages read, so its
+/// reservation fails. Keccak passes that check, but nonempty ports still need
+/// clear values, and counting fails on them with `HiddenValue`.
+#[expect(non_snake_case, reason = "protocol dimensions keep their names")]
+pub fn plan<S: BitsCommitmentScheme>(
+    preprocessing: &VerifierPreprocessing<S>,
+    statement: &Statement,
+    (log_T, log_K_ram): (TraceExponent, u8),
+    reservations: &Reservations,
+) -> Result<Plan, ResidualError> {
+    let declared = (reservations.iter()).map(|r| RecordEntry::new(r.ty(), r.capacity(), None));
+    let records = (declared.collect::<Result<Vec<_>, _>>())
+        .and_then(RecordEntries::new)
+        .map_err(|_| BinaryJoltVerifierError::InvalidHeader(DomainError::Declarations))?;
+    let mut counting = Counting::default();
+    replay_shape_in(
+        preprocessing,
+        statement,
+        (log_T, log_K_ram),
+        records,
+        &mut counting,
+    )?;
+    Ok(counting.finish()?)
 }
 
 /// One tape event with its ordinal and its pads: a send takes one per lane

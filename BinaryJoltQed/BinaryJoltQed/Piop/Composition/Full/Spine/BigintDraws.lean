@@ -40,7 +40,7 @@ def bigintLaneClaims (_cycle : BigintCycle) : BigintLaneClaims :=
 
 /-- **The lane claims always carry a tag.** `memory.bytecode` rejects Xbigint lane claims
 without one.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:180-182` (`tag_from_bigint`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:181-183` (`tag_from_bigint`) -/
 theorem bigintLaneClaims_ownedTag (cycle : BigintCycle) :
     (bigintLaneClaims cycle).ownedTag = some 0 :=
   rfl

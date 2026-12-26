@@ -104,7 +104,7 @@ variable {keccak : KeccakShape} {params : Params F128}
 /-- **The native tail of an accepting GKR run.** The run's verifier `verifyReduction` accepts
 the native statement and returns `claims`. The tail takes the run's head challenges, its
 committed scalar, the chain's last claim, and the run's tail messages and challenges.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:582`, `Routing::verify` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:595`, `Routing::verify` -/
 def NativeTail.ofReduction (low : Fin keccak.low → F128) (top : Fin keccak.top.toNat → F128)
     (outputs : NativeOutputs keccak)
     (messages : ReductionMessages (gkrShape keccak) F128 params.rmfe.productBits)
@@ -159,7 +159,7 @@ theorem checkedInputs_instance (run : NativeTail keccak params) (i : ℕ)
 
 /-- **The input opening's low coordinates** are the tail's low challenge joined with the last
 claim's pack coordinates, read at the low positions.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:368`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:378`, `Routing::finish` -/
 theorem checkedInputs_low (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims)
     (i : Fin keccak.low) :
     (checkedOpenings keccak run.claims split).inputs.low i =
@@ -169,7 +169,7 @@ theorem checkedInputs_low (run : NativeTail keccak params) (split : CheckedSplit
 
 /-- **The input opening's partition coordinate** is the tail's low challenge joined with the
 last claim's pack coordinates, read at the partition position.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:368`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:378`, `Routing::finish` -/
 theorem checkedInputs_top (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims)
     (i : Fin keccak.top.toNat) :
     (checkedOpenings keccak run.claims split).inputs.top i =

@@ -158,11 +158,11 @@ impl<V: Clone> PrefixContinuation<V> {
 }
 
 impl<V: Clone + 'static> CycleSession<V> {
-    pub(crate) fn port_prefix<'a>(
+    pub(crate) fn port_prefix<'a, G>(
         &'a self,
         domain: &impl StageDomain<Value = V>,
         bigint: Option<&'a RegisteredBigint>,
-        hash: Option<&'a [OffsetGather; 2]>,
+        hash: Option<&'a [OffsetGather<G>; 2]>,
         straddles: &'a Straddles<V>,
         deltas: &[V],
         families: &FamilyDescriptor,

@@ -7,7 +7,7 @@ A caller of the Keccak GKR that reads only part of the output asks less of the o
 the reduction does. The Keccak link reads, per partition, the lanes that the partition writes, and
 it reads them weighted by the head's lane point: the post-state RAM endpoint of a partition sums
 its written lanes, each times the lane factor at the opening's lane point
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114-140`, `RamGatherPoint::output`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:117-146`, `RamGatherPoint::output`).
 So a prover that claims a wrong written lane passes that endpoint only where the lane point is a
 zero of the weighted difference, a share $5/q$ of lane points.
 
@@ -69,7 +69,7 @@ theorem lanePointOf_outputOpening (output : OutputClaim shape F)
 below `width c` and the true lanes below it, each weighted by the lane factor at the opening's lane
 point, have equal sums. This is what a partition's post-state RAM endpoint checks of its claimed
 lanes once the RAM words are the true lanes.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:131-139` (`RamGatherPoint::output`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:136-145` (`RamGatherPoint::output`) -/
 def lanesSide {ι : Type} (width : ι → ℕ) (claimed : ι → Fin 25 → F)
     (actual : ι → KeccakTables → Fin 25 → F) : OutputSide shape F :=
   fun o d => ∀ c, ∑ l : Fin 25, eqAt (lanePointOf o) l.val * maskLanes (width c) (claimed c) l =

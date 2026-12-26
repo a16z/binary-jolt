@@ -25,6 +25,7 @@ use crate::stages::engine::{self, Batch, Endpoint, Evidence, Hosted, Instance, M
 use crate::stages::link::binary::gf::RecordReduction as ProductReduction;
 use crate::stages::link::binary::{self, BinaryRecordShape};
 use crate::stages::link::keccak_port::link::{LinkCheck, LinkMember, LinkOutput, LINK_MEMBER_COUNT};
+use crate::stages::link::keccak::framework::RECORD_LINK;
 use crate::stages::link::keccak_port::KeccakPortShape;
 use crate::stages::link::record::RecordRelation as Relation;
 use crate::stages::memory::read::Output as MemoryReadBatchOutput;
@@ -573,7 +574,6 @@ pub trait Sender<D: StageDomain> {
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 type ReadSum<D> = Read<Sum<<D as ClaimDomain<F128>>::Value>>;
 
-const KECCAK: &str = "Keccak record link";
 const INTEGER: &str = "M record reduction";
 const BIGINT: &str = "Xbigint record reduction";
 
@@ -619,11 +619,11 @@ impl<D: StageDomain> Sender<D> for Partition<'_> {
         self.1.iter().map(|&(_, degrees, _)| degrees).collect()
     }
     fn input(&self, member: usize, _: &mut D) -> Read<D::Value> {
-        clear(self.1.get(member).ok_or(ProofDecodeError::ProofShape)?.2, KECCAK)
+        clear(self.1.get(member).ok_or(ProofDecodeError::ProofShape)?.2, RECORD_LINK)
     }
     fn terminal(&self, member: usize, span: &[D::Value], point: &[F128], _: &mut D) -> ReadSum<D> {
         let &(member, _, input) = self.1.get(member).ok_or(ProofDecodeError::ProofShape)?;
-        clear_terminal(span, KECCAK, |span| {
+        clear_terminal(span, RECORD_LINK, |span| {
             Ok(LinkCheck::new(member.clone(), input, &span, self.0)?.terminal(point)?)
         })
     }

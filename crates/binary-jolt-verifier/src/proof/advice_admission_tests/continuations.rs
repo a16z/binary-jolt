@@ -1,4 +1,5 @@
 use super::*;
+use jolt_transcript::ClearDomain;
 
 // keep: (b) a typed scoped hit repeats no placement search and reports the final state before the counts
 #[test]
@@ -287,6 +288,25 @@ fn continuation_advice_requirement_uses_exact_key_identity() {
         Err(AdviceError::Required)
     ));
     advised.check_advice_profile(true).unwrap();
+}
+
+// keep: (e) the shape replay rejects a bare Single on a key that requires advice before any stage
+#[test]
+fn shape_replay_requires_advice_on_an_advised_key() {
+    let row = rows::continuation_advice_benchmark(RV64IM_ZICCLSM_XKECCAK).unwrap();
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
+    let (preprocessing, statement) = fixture(row.fields().configuration, &admission);
+    let replayed = crate::verifier::replay_shape_in(
+        &preprocessing,
+        &statement,
+        (BLOCK_TRACE, 25),
+        Default::default(),
+        &mut ClearDomain,
+    );
+    assert!(matches!(
+        replayed,
+        Err(BinaryJoltVerifierError::Advice(AdviceError::Required))
+    ));
 }
 
 // keep: (e) rejects bare decoding for an advised descriptor

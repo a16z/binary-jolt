@@ -38,8 +38,8 @@ The native exchange is `KeccakParts.native` (`Slots.lean`), the chain `nativeCha
 (`Chain.lean`) on the host's data. Rust's native chain is
 `KeccakChain::verify_native_stream`
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
-called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:193-202`), then
-`register_ram` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:202`). Its GKR
+called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:191-200`), then
+`register_ram` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200`). Its GKR
 segment is `gkrOnHost` (`Native.lean`), which satisfies `RunsGkr` (`gkrOnHost_runs`), so
 `gkrOnHost_finish_checked` certifies it with the finish. `nativeChain` (`Chain.lean`) is the whole
 chain as one script, with the RAM openings of the routing pass (`routingOpenings`). The host's
@@ -173,7 +173,7 @@ Then the whole is certified from a true output claim on the viewed tables. The e
 GKR's, then none for the finish, then the rest's.
 
 `honest` gives the honest prover's split values; soundness does not depend on it.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:282` (`NativeStatement::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:281` (`NativeStatement::finish`) -/
 theorem RunsGkr.finish_checked (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) {keccak : KeccakShape}
     {boundary : OracleMap O (keccakTables (gkrShape keccak) F128)}

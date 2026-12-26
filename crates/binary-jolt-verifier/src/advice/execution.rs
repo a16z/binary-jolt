@@ -1,6 +1,6 @@
 //! Checked common statement and absorb-only binding for advised executions.
 
-use super::{scoped_row_for_entry, AdviceError, AdviceIdentity, ScopeError};
+use super::{scoped_row_for_entry, AdviceError, AdviceIdentity, AdviceRegion, ScopeError};
 use crate::hash_suite::HashSuite;
 use crate::{
     admission::{
@@ -139,7 +139,11 @@ impl CheckedAdvisedExecution {
         }
         row.validate_statement_caps(genesis, Some(identity.region().byte_length()), Some(n_max))?;
         Self::check_context(checked, row, parameter_set)?;
-        identity.check_region(genesis)?;
+        let length = identity.region().byte_length();
+        if identity.region() != AdviceRegion::admitted(&genesis.device.memory_layout, row, length)?
+        {
+            return Err(AdviceError::Region.into());
+        }
         let program = checked.preprocessing().program();
         let mut identity_wire = Vec::new();
         identity.write(&mut identity_wire);

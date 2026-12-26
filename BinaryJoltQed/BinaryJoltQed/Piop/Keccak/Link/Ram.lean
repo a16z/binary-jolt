@@ -61,14 +61,14 @@ def wordValue (bit : Fin 6 → F128) (w : Word) : F128 :=
 /-- **The weight of one port lane**: `factor` times the record equality factor times the bit
 equality factor. It is a rank-one word window at record zero.
 `crates/binary-jolt-verifier/src/bitz/bridge/weights.rs:220`, `OmegaTensor::word_window`,
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:56`, `RamGatherPoint::weight` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:57`, `RamGatherPoint::weight` -/
 def wordWeight {d : ℕ} (factor : F128) (record : Fin d → F128) (bit : Fin 6 → F128) :
     Weight F128 :=
   fun r b => factor * eqIndex record r * eqIndex bit b
 
 /-- **The padding constants of a flavour at the lane and bit point**: the sum over the 32 lane
 slots of the lane equality factor times the constant's value.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:84`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:86`, `RamGatherPoint::add_input` -/
 def laneConstant (lane : Fin 5 → F128) (bit : Fin 6 → F128) (call : Ext.Keccak.Call) : F128 :=
   ∑ L ∈ Finset.range 32, eqIndex lane L * wordValue bit (call.initConstant L)
 
@@ -102,7 +102,7 @@ def cornerLog (keccak : KeccakShape) (c : Fin keccak.partitions.length) : ℕ :=
 
 /-- **The joint factor of corner `c`** at an instance point: corner factor times zero-extension
 factor. A joint target carries it on every term.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:82`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:84`, `RamGatherPoint::add_input` -/
 def cornerFactor (keccak : KeccakShape) (low : Fin keccak.low → F128)
     (top : Fin keccak.top.toNat → F128) (c : Fin keccak.partitions.length) : F128 :=
   topFactor top c.val * extensionFactor low (cornerLog keccak c)
@@ -111,7 +111,7 @@ def cornerFactor (keccak : KeccakShape) (low : Fin keccak.low → F128)
 
 /-- **One RAM equation**: its source side, its value and its weights. It claims that the value
 equals the sum of the weights' pairings with the RAM words.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:167`, `PortGatherEndpoint` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:169`, `PortGatherEndpoint` -/
 structure Endpoint where
   /-- The pre-state or post-state source. -/
   side : RamSide
@@ -123,7 +123,7 @@ structure Endpoint where
 /-- **The point of a boundary opening**: the low and partition instance coordinates, then 5 lane
 and 6 bit coordinates. Rust also reads a segment selector between lanes and bits. The selector
 enters only the boundary split check, which belongs to the GKR finish.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:366`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:376`, `Routing::finish` -/
 structure OpeningPoint (keccak : KeccakShape) where
   /-- The low instance coordinates. -/
   low : Fin keccak.low → F128
@@ -137,7 +137,7 @@ structure OpeningPoint (keccak : KeccakShape) where
 /-- **The weights of one corner in an input endpoint.** For each input port and each lane `ℓ` of
 it, the weight reads offset `port * writerWords + ℓ`. Its factor is the corner factor times the
 lane equality factor at the port's first slot plus `ℓ`.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:94`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:97`, `RamGatherPoint::add_input` -/
 def inputWeights (keccak : KeccakShape) (tables : Fin keccak.partitions.length → RecordTable)
     (o : OpeningPoint keccak) (c : Fin keccak.partitions.length) : List OffsetWeight :=
   let p := cornerPartition keccak c
@@ -151,7 +151,7 @@ def inputWeights (keccak : KeccakShape) (tables : Fin keccak.partitions.length �
 /-- **The constants of one corner in an input endpoint.** A short corner adds, per flavour, the
 corner factor times the flavour's input flag times its padding constants. A sponge corner adds
 nothing.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:83`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:85`, `RamGatherPoint::add_input` -/
 def inputConstants (keccak : KeccakShape) (o : OpeningPoint keccak)
     (flags : Fin keccak.partitions.length → Fin 2 → F128) (c : Fin keccak.partitions.length) :
     F128 :=
@@ -163,7 +163,7 @@ def inputConstants (keccak : KeccakShape) (o : OpeningPoint keccak)
 /-- **The input endpoint of one boundary opening**, on the pre-state source. Its value is the
 virtual input target plus every corner's constants. Its weights are every corner's input weights,
 corner by corner. `flags` are the input flags of each corner.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:391`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:401`, `Routing::finish` -/
 def inputEndpoint (keccak : KeccakShape) (tables : Fin keccak.partitions.length → RecordTable)
     (o : OpeningPoint keccak) (target : F128)
     (flags : Fin keccak.partitions.length → Fin 2 → F128) : Endpoint where
@@ -174,7 +174,7 @@ def inputEndpoint (keccak : KeccakShape) (tables : Fin keccak.partitions.length 
 /-- **The points of the output opening at each corner**, after Rust permutes the opening into
 the partition's record order: the record and bit coordinates per corner, and the shared lane
 coordinates.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:431`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:442`, `Routing::finish` -/
 structure OutputPoint (keccak : KeccakShape) where
   /-- The record coordinates of each corner. -/
   record : Fin keccak.partitions.length → ℕ → F128
@@ -186,7 +186,7 @@ structure OutputPoint (keccak : KeccakShape) where
 /-- **The output endpoint of corner `c`**, on the post-state source. Its value sums, over the
 written lanes, the word scale times the lane factor times the claimed output plus the padded
 dead output. Its weights read the written port's lanes with the zero-extension factor only.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114`, `RamGatherPoint::output` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:117`, `RamGatherPoint::output` -/
 def outputEndpoint (keccak : KeccakShape) (tables : Fin keccak.partitions.length → RecordTable)
     (low : Fin keccak.low → F128) (outputs : NativeOutputs keccak) (q : OutputPoint keccak)
     (c : Fin keccak.partitions.length) : Endpoint :=
@@ -206,7 +206,7 @@ def outputEndpoint (keccak : KeccakShape) (tables : Fin keccak.partitions.length
 /-- **The RAM claims after the GKR**: the middle and input opening points with their virtual
 input targets, the short partition's input flags, and the output points. The short flags are
 zero when no short partition is occupied.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:54`, `SplitTargets` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:58`, `SplitTargets` -/
 structure RamOpenings (keccak : KeccakShape) where
   /-- The middle opening's point. -/
   middle : OpeningPoint keccak
@@ -224,7 +224,7 @@ structure RamOpenings (keccak : KeccakShape) where
 /-- **The RAM endpoints in Rust's order**: the middle input endpoint, the input endpoint, then
 one output endpoint per corner. The middle opening's input flags are the output flags. The input
 opening's flags are the short flags on a short corner and zero on a sponge corner.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:362`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:371`, `Routing::finish` -/
 def ramEndpoints (keccak : KeccakShape) (tables : Fin keccak.partitions.length → RecordTable)
     (low : Fin keccak.low → F128) (outputs : NativeOutputs keccak) (r : RamOpenings keccak) :
     List Endpoint :=
@@ -241,7 +241,7 @@ def scaleWeight (coefficient : F128) (w : OffsetWeight) : OffsetWeight :=
 
 /-- **The gather of one source side**: the endpoints on that side, each scaled by its
 coefficient. Its share is the sum of the scaled values.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185`, `register_port_gathers_with` -/
 def sideGather (sources : RamSources bundle) (side : RamSide)
     (pairs : List (F128 × Endpoint)) : RoutedGather bundle :=
   let own := pairs.filter fun ce => decide (ce.2.side = side)
@@ -250,15 +250,15 @@ def sideGather (sources : RamSources bundle) (side : RamSide)
 
 /-- **Each endpoint with its own coefficient.** Rust draws one coefficient per endpoint. So the
 coefficients are a function on the endpoint positions, and no endpoint goes without one.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:184`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:188`, `register_port_gathers_with` -/
 def coefficientPairs (endpoints : List Endpoint) (coefficients : Fin endpoints.length → F128) :
     List (F128 × Endpoint) :=
   List.ofFn fun i => (coefficients i, endpoints[i])
 
 /-- **The two Keccak RAM gathers**, pre-state first. Endpoint `i` takes coefficient `i`. These
 are the Keccak gathers that `router.slots` receives.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:175`, `register_port_gathers`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:106`, `RoutedClaims::register_ram` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:177`, `register_port_gathers`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:112`, `RoutedClaims::register_ram` -/
 def registerGathers (sources : RamSources bundle) (endpoints : List Endpoint)
     (coefficients : Fin endpoints.length → F128) : List (RoutedGather bundle) :=
   [sideGather sources .pre (coefficientPairs endpoints coefficients),
@@ -301,7 +301,7 @@ def incrementWord (record : Ports.KeccakPortRecord) (lane : ℕ) : Word :=
 /-- **The output word of the written port at lane `lane`**: the old word in `ram` XOR the record's
 own increment. This is the port-local output word of the access, as `PortAccess.readAfter`
 defines it. It is not the RAM after the cycle when another access of that cycle writes the word.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185`, `register_port_gathers_with` -/
 def writtenWord (p : Partition) (record : Ports.KeccakPortRecord) (ram : Ports.Ram) (lane : ℕ) :
     Word :=
   portWordAt p record ram (writerIndex p) lane ^^^ incrementWord record lane

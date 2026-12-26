@@ -9,14 +9,14 @@ Xkeccak has two exchanges, and the slots place its parts around them.
 
 * Before `spartan.outer` (stages `keccakNative` and `keccakRam`): the native chain, with the
   Keccak GKR, then the draw of one coefficient per RAM endpoint
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176`,
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174`,
   `verify_native_stream` and `register_ram`). Its result is the `NativeRouted`: the RAM draw and
   the claims that the routing pass hands to the cycle reduction.
 * `spartan.outer`: no member. Rust passes no Keccak claim to the outer batch
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:183`,
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:181`,
   `verify_outer_with_products`).
 * `router.slots`: the two RAM gathers of the draw, pre-state first, which no provider of
-  `router.cycles` reads (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178`,
+  `router.cycles` reads (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176`,
   `register_ram`). So Xkeccak has no provider, and source agreement holds with no premise.
 * Before `memory.bytecode` (stage `keccakRecords`): each occupied partition's record link draw
   and the address the prover sends after it
@@ -29,7 +29,7 @@ Xkeccak has two exchanges, and the slots place its parts around them.
 
 `gatedContents` empties all of it where the Xkeccak flag is off or the Keccak family has no
 records: Rust builds the Keccak chain only when the header has Keccak port tables
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:114`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:112`).
 
 ## What the slots cannot compute
 
@@ -84,7 +84,7 @@ open VirtualOperands (RecordTable)
 /-- **The Keccak RAM gathers of `router.slots`**, pre-state first, each read by no provider.
 Without RAM endpoints there is no gather.
 
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:178` (`register_ram`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176` (`register_ram`) -/
 def ramRegistrations {O : OracleBundle} {logT : ℕ} (sources : RamSources O) :
     Option KeccakRamDraw → GatherRegistrations O logT
   | none => .nil
@@ -120,11 +120,11 @@ structure KeccakParts (H : HostObjects) where
   /-- The partitions' record tables, which give the RAM endpoints of the routing pass. -/
   tables : (s : Shape) → Fin (keccak s).partitions.length → RecordTable
   /-- The honest prover's partition outputs at the low coordinates.
-  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:141-144` -/
+  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:140-143` -/
   honestOutputs : (s : Shape) → (Fin (keccak s).low → F128) → (H.Bundle s).Data →
     NativeOutputs (keccak s)
   /-- The honest prover's split values after the GKR.
-  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:165-182` -/
+  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:164-181` -/
   honestSplit : (s : Shape) → Claims (gkrShape (keccak s)) F128 →
     ((H.Bundle s).sum (keccakTables (gkrShape (keccak s)) F128)).Data → SplitTargets (keccak s)
   /-- The host's transcript after the native chain and the RAM draw. The host's transcript type
@@ -153,7 +153,7 @@ structure KeccakParts (H : HostObjects) where
     List (Reduce.Cycles.TensorClaim (H.table s))
   /-- **A routed claim of the native chain as a tensor claim** over the table of `reduce.cycles`:
   the reads of the corner's committed checkpoint or flag columns at the claim's point.
-  `crates/binary-jolt-verifier/src/stages/link/keccak.rs:229` (`flag_claims`), `:305`
+  `crates/binary-jolt-verifier/src/stages/link/keccak.rs:236` (`flag_claims`), `:305`
   (`checkpoint_claim`) -/
   routedClaim : (s : Shape) → RoutedClaim (keccak s) → Reduce.Cycles.TensorClaim (H.table s)
   /-- **The Keccak term of the advice coverage equation** at a cycle point: the partitions'
@@ -197,7 +197,7 @@ instance nativeSpec_uniform (s : Shape) : Choreo.HasUniformChallenges (C.nativeS
 /-- **The exchange before `spartan.outer`**: the native chain on the host's data
 (`nativeChain`), whose result is the RAM draw with the routed claims, then the host's transcript
 after it. The route plays no part.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174` -/
 def native (s : Shape) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s) (Option (NativeRouted (C.keccak s)) × H.Transcript s)
       (C.nativeSpec s) where
@@ -210,7 +210,7 @@ def native (s : Shape) (t : H.Transcript s) :
 /-- **The ledger rows of the exchange before `spartan.outer`**: the native chain's rows, then
 the RAM row. These are the ledger's rows where the chain shares no tick with the exponent forest
 (`Ledger.Full.FullShape.keccakEvents`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:172-176` (`read_body`) -/
 def nativeEvents (s : Shape) : List Ledger.Full.Event :=
   (C.keccak s).nativeEvents ++ (C.keccak s).ramEvents
 
@@ -281,7 +281,7 @@ def semantics
 
 /-- **Where the Xkeccak slots run**: Xkeccak is on and the Keccak family has records. The stages
 `keccakNative`, `keccakRam` and `keccakRecords` run only there.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:114` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:112` -/
 def runs (s : Shape) : Bool :=
   Addon.xkeccak.enabled s.configuration && familyOccupied s .keccak
 

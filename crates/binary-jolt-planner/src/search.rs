@@ -392,7 +392,7 @@ fn ordinary_carry(t: u32) -> Option<u64> {
 
 /// Every row of the manifest of `candidates`, in manifest order: trace-role rows by
 /// (t, set), statics by `b_s`, snapshots by `s`; or, for the zero-knowledge list, one
-/// private trace row per `log T` at its ordinary carry, which every `log T <= 28` has.
+/// private trace row per `log T` in `1..=LOG_T_MAX` at its ordinary carry, which each has.
 pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
     if candidates.zk_set().is_some() {
         return (1..=u32::from(LOG_T_MAX))

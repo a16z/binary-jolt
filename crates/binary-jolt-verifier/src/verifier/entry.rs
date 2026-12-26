@@ -10,6 +10,8 @@ use crate::{
     statement::{CheckedInputs, PinnedIntegerRecipe, Statement},
     transcript::{BinaryJoltVerifierTranscript, SessionTranscript},
 };
+#[cfg(any(test, feature = "shape-replay"))]
+use binary_jolt_arith::{family::capacity::RecordEntries, TraceExponent};
 use core::marker::PhantomData;
 use jolt_field::F128;
 use jolt_transcript::ClearDomain;
@@ -353,6 +355,30 @@ pub fn replay_stages_in<'a, T: SessionTranscript, S: BitsCommitmentScheme, D: St
         StreamAdmission::Single(source.admission),
     )?;
     super::verify_stages_in::<S, T, D>(&checked, &header, domain)
+}
+
+/// The stages of an unadvised Single proof that declares `records` at
+/// `log_T` and `log_K_ram`, over `domain`, from no proof byte: every byte the
+/// stages read is zero and every challenge comes from a shape transcript, so
+/// the run fixes only what the shape fixes. It accepts nothing.
+#[cfg(any(test, feature = "shape-replay"))]
+pub fn replay_shape_in<S: BitsCommitmentScheme, D: StageDomain>(
+    preprocessing: &VerifierPreprocessing<S>,
+    statement: &Statement,
+    dimensions: (TraceExponent, u8),
+    records: RecordEntries,
+    domain: &mut D,
+) -> Result<(), BinaryJoltVerifierError> {
+    use crate::error::ProofDecodeError;
+    use binary_jolt_transcript::LaneKeccak;
+    use jolt_transcript::ShapeTranscript;
+    let (header, checked) =
+        crate::proof::shape_header(preprocessing, statement, dimensions, records)?;
+    let bound = usize::try_from(header.byte_bound()).map_err(|_| ProofDecodeError::Length)?;
+    let zeros = vec![0; bound];
+    let header = header.with_body(&zeros)?;
+    super::verify_stages_in::<S, ShapeTranscript<LaneKeccak>, D>(&checked, &header, domain)
+        .map(drop)
 }
 
 #[cfg(any(test, feature = "test-utils"))]

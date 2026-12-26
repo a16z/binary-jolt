@@ -28,6 +28,8 @@ use jolt_transcript::KeepChallenges;
 use jolt_transcript::ProverState;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use jolt_transcript::RecordedGrind;
+#[cfg(any(test, feature = "shape-replay"))]
+use jolt_transcript::ShapeTranscript;
 use jolt_transcript::{
     protocol_tag, word_padding, Encoding, FieldTranscript, Transcript, VerifierState,
 };
@@ -555,6 +557,32 @@ impl Native for BinaryJoltVerifierTranscript<'static> {}
 impl SessionTranscript for BinaryJoltVerifierTranscript<'static> {
     fn from_session(session: &Session) -> Self {
         Self::new(&session.id, &session.instance, &[])
+    }
+    fn integer_query<'q>(
+        &mut self,
+        fq: &ProofPrime<'q>,
+        layout: &IntegerLayout,
+        proof: &PiopProof,
+    ) -> Result<LogicalBitQuery<'q>, PiopError> {
+        piop::verify(fq, layout, proof, self)
+    }
+    fn integer_query_stream<'q>(
+        &mut self,
+        fq: &ProofPrime<'q>,
+        layout: &IntegerLayout,
+        stream: &mut Stream<'_>,
+    ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+        piop::verify_stream(fq, layout, stream, self)
+    }
+}
+/// The transcript of a shape replay: it draws from a throwaway sponge over
+/// the messages it absorbs and accepts every grind, so it never backs a check.
+#[cfg(any(test, feature = "shape-replay"))]
+impl Native for ShapeTranscript<LaneKeccak> {}
+#[cfg(any(test, feature = "shape-replay"))]
+impl SessionTranscript for ShapeTranscript<LaneKeccak> {
+    fn from_session(_: &Session) -> Self {
+        Self::new()
     }
     fn integer_query<'q>(
         &mut self,

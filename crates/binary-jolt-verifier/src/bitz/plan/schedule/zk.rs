@@ -148,8 +148,8 @@ impl ZkRequest {
         Ok(buckets)
     }
 
-    /// The least-key tuple within the work cap of every class that step 4 can price
-    /// differently, in key order. With `prune` the witness lists come from their frontier,
+    /// The least-key tuple within the work cap of every class of equal `r_max`, stops and
+    /// [`Shape`], in key order. With `prune` the witness lists come from their frontier,
     /// otherwise from every split list.
     pub fn candidates(
         &self,
@@ -386,8 +386,8 @@ fn split_work(s: u8, first: bool, pricing: &Pricing) -> Result<u128, PlanError> 
     counts.work(pricing)
 }
 
-/// What step 4 can price besides a tuple's rows and stops: both list lengths, the GKR column
-/// variables and layers, and the auxiliary capacity exponent `a`.
+/// The fields besides a tuple's `r_max` and stops that group candidates: both list lengths,
+/// the GKR column variables and layers, and the auxiliary capacity exponent `a`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Shape {
     lens: (usize, usize),

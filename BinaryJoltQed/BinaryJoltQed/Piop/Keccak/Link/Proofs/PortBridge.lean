@@ -135,7 +135,7 @@ def cornerCommitted (keccak : KeccakShape) (tables : Fin keccak.partitions.lengt
 
 /-- **An endpoint's weights on corner `c`, by record, port, lane and bit.** It adds every weight
 of corner `c` at offset `port * writerWords + lane`, cut to the live records.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185`, `register_port_gathers_with` -/
 def endpointLaneWeights (keccak : KeccakShape) (c : Fin keccak.partitions.length)
     (e : Endpoint) : LaneWeights F128 := fun r port lane z =>
   ((e.weights.filter fun w => w.provider = c.val ∧
@@ -163,7 +163,7 @@ Why each premise: `fits` keeps the live records inside the table, where a pairin
 `inactive` is `InactiveZero`: the honest increment table reads every live record's increments,
 and the port sums read none of an inactive record. The word-level agreement is
 `ofPort_keccak_readBefore` and `ofPort_keccak_readAfter`.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185`, `register_port_gathers_with` -/
 def GathersFeedPorts (keccak : KeccakShape) (tables : Fin keccak.partitions.length → RecordTable)
     (records : Fin keccak.partitions.length → ℕ → KeccakPortRecord) (ramAt : ℕ → Ram)
     (data : bundle.Data) (low : Fin keccak.low → F128) (outputs : NativeOutputs keccak)
