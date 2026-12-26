@@ -293,3 +293,13 @@ fn record_block_rejects_bad_declarations() {
         );
     }
 }
+
+// keep: (e) a reservation count above the enabled types is malformed at its count byte, since no following bytes can make it valid
+#[test]
+fn reservation_count_above_the_enabled_types_is_malformed() {
+    for bytes in [&[1][..], &[1, 6, 1, 0, 0, 0]] {
+        let mut rest = bytes;
+        let error = read_reservations(&mut rest, |_| false).err();
+        assert_eq!((error, rest), (Some(ProofDecodeError::ProofShape), bytes));
+    }
+}

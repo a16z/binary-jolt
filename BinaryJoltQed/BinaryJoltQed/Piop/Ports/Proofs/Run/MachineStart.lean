@@ -33,7 +33,7 @@ private noncomputable def baseSailInit (base : Spec.BaseAdmitted cfg) : SailStat
   { registers with mem := initialMemory base }
 
 /-- The canonical advice starts determine the lower bound for the whole window.
-`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_public_memory_bounds` -/
+`crates/binary-jolt-verifier/src/statement.rs::Statement::check_device` -/
 private theorem checkedWindow (base : Spec.BaseAdmitted cfg)
     (memory : Spec.checkMemoryBounds base.statement base.logKRam = .ok ()) :
     base.lowestAddress.toNat = base.statement.memoryLayout.lowestAddress ∧

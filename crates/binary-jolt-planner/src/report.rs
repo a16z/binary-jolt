@@ -42,11 +42,15 @@ fn fixed(x: &BigRational, places: u32) -> String {
 
 /// `x` rounded half to even to an integer, with thousands separators.
 fn show(x: &BigRational) -> String {
-    let digits = fixed(x, 0);
+    group_digits(&fixed(x, 0), ',')
+}
+
+/// `digits` with `separator` between groups of three from the right.
+pub(crate) fn group_digits(digits: &str, separator: char) -> String {
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
+            out.push(separator);
         }
         out.push(c);
     }
