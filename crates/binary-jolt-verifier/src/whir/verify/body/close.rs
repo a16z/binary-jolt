@@ -23,13 +23,11 @@ pub struct Transition<'a> {
 }
 
 /// The last private level's evidence after its folds: level 0's initial
-/// weights on its carried fields, the base case and its site's difficulty, the
-/// tree's tag, the final positions' nonce and tuples, and the closing records
+/// weights on its carried fields, the base case, the tree's tag, the final positions' nonce and tuples, and the closing records
 /// with their nonces.
 pub struct MaskedTail<'a> {
     pub carried: &'a [OpeningElement],
     pub base: &'a BaseClose,
-    pub base_bits: Option<GrindBits>,
     pub tag: &'a TreeTag,
     pub nonce: Option<u32>,
     pub leaves: (&'a Leaves, &'a [DigestLanes]),
@@ -183,7 +181,7 @@ impl Walk {
         bind_scalars(transcript, overflow, [*mu, *e])?;
         check_site(
             transcript,
-            tail.base_bits,
+            schedule.base_grind_bits(),
             *nonce,
             WhirPhase::Batch,
             i + 1,

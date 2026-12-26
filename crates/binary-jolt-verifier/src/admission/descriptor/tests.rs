@@ -926,7 +926,8 @@ fn only_the_experimental_policy_routes_the_scheduled_zk_row() {
 #[test]
 fn the_admitted_zk_row_reads_its_private_schedule() {
     use crate::grinding::GrindBits;
-    use crate::whir::params::Queries;
+    use crate::whir::error::WhirPhase;
+    use crate::whir::params::{OpeningSite, Queries};
     let mut fields = zk_row(Configuration::RV64I, 3, 128);
     let capped = DescriptorPolicy::experimental()
         .admit(&fields.encode())
@@ -965,6 +966,25 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         schedule.base_grind_bits(),
     );
     assert_eq!(sites, (bits(8), [bits(9), bits(7)], bits(6)));
+    let grind = |phase, level| OpeningSite::Grind {
+        phase,
+        level,
+        round: 0,
+        bits: if phase == WhirPhase::Batch {
+            bits(6)
+        } else {
+            levels[2].grind_bits
+        },
+    };
+    let tail: Vec<_> = schedule
+        .grind_sites(true, None)
+        .skip_while(|site| site != &grind(WhirPhase::Batch, 3))
+        .take(2)
+        .collect();
+    assert_eq!(
+        tail,
+        [grind(WhirPhase::Batch, 3), grind(WhirPhase::Positions, 2)]
+    );
     assert_eq!(
         schedule.parameters().closing_grind_bits.last(),
         Some(&bits(4))

@@ -8,20 +8,31 @@ use binary_jolt_verifier::whir::base::{bind_scalars, bind_vector, draw_pair, pro
 use binary_jolt_verifier::whir::challenge::draw_element;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::fold::{FoldChallenges, RoundRecord};
-use binary_jolt_verifier::whir::lanes::LaneDimensions;
+use binary_jolt_verifier::whir::params::Schedule;
 use jolt_field::{One, F128};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
 
-/// Binds the base case from `m_f` and `w_f` in `dense`, the last level's
-/// overflow, fold pairs, `lanes` and depth `d`, and the `m_star` that its
-/// commit kept, grinding its site at `bits`; `dense` then holds `m*`.
+/// Binds the base case of a private `schedule` from `m_f` and `w_f` in
+/// `dense`, its last level's overflow and fold pairs, and the `m_star` that
+/// the last commit kept, grinding the schedule's base site; `dense` then holds
+/// `m*`.
 pub(crate) fn bind_base<T: FieldTranscript<F128> + ProverTranscript>(
     transcript: &mut T,
+    schedule: &Schedule,
     mask: &[F128],
     dense: &mut RoundState,
     (overflow, rounds): (Vec<F128>, &[FoldChallenges]),
-    (lanes, d, bits): (&LaneDimensions, usize, Option<GrindBits>),
 ) -> Result<BaseClose, WhirError> {
+    let (i, level) = (
+        schedule.levels().len().saturating_sub(1),
+        schedule.levels().last(),
+    );
+    let lanes = schedule
+        .private_lanes()?
+        .and_then(|lanes| lanes.get(i).copied());
+    let (level, lanes) = level
+        .zip(lanes)
+        .ok_or(WhirError::InvalidSchedule { level: i })?;
     if mask.len() != dense.message.len() {
         return Err(WhirError::Shape {
             part: WhirPart::FinalValues,
@@ -33,8 +44,8 @@ pub(crate) fn bind_base<T: FieldTranscript<F128> + ProverTranscript>(
     let inner = |v: &[F128]| v.iter().zip(&dense.weight).map(|(&v, &w)| v * w).sum();
     let scalars = [inner(mask), inner(&projected)];
     bind_scalars(transcript, &overflow, scalars)?;
-    let nonce = grind(transcript, bits)?;
-    let [a, b] = draw_pair(transcript, lanes, d, rounds)?;
+    let nonce = grind(transcript, schedule.base_grind_bits())?;
+    let [a, b] = draw_pair(transcript, &lanes, level.d, rounds)?;
     for ((m, &r), &n) in dense.message.iter_mut().zip(mask).zip(&projected) {
         *m = (F128::one() + a) * *m + a * r + b * n;
     }

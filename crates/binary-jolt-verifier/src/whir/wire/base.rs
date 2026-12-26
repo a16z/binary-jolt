@@ -1,6 +1,6 @@
 //! The bytes of the base close at the last private level (`specs/zk-whir.md`,
-//! "Opening event order", step 6): every length comes from the schedule, and
-//! the nonce from the base site's difficulty.
+//! "Opening event order", step 6): every length and the nonce's presence come
+//! from the schedule.
 
 use super::*;
 use crate::whir::base::BaseClose;
@@ -8,41 +8,34 @@ use crate::whir::lanes::LaneDimensions;
 
 impl BaseClose {
     /// Checks the close against the last level of a private `schedule`: its
-    /// `k` overflow fields, `D` fields of `m*`, and the nonce of a base site
-    /// at difficulty `bits`.
-    pub(crate) fn validate(
-        &self,
-        schedule: &Schedule,
-        bits: Option<GrindBits>,
-    ) -> Result<(), WhirError> {
+    /// `k` overflow fields, `D` fields of `m*`, and the nonce of its base
+    /// site.
+    pub(crate) fn validate(&self, schedule: &Schedule) -> Result<(), WhirError> {
         let (i, level, lanes) = last_private(schedule)?;
         validate_overflow(level, &self.overflow)?;
+        let bits = schedule.base_grind_bits();
         validate_nonce(bits, self.nonce, WhirPhase::Batch, i + 1, 0)?;
         let coefficients = lanes.coefficients();
         WhirCommitment::check_length(WhirPart::FinalValues, coefficients, self.masked.len())
     }
 
-    /// Writes the overflow, `[μ_star, e_star]`, the nonce at a positive
-    /// difficulty `bits`, `m*` and `h_star`, each field raw.
-    pub(crate) fn write(&self, out: &mut Vec<u8>, bits: Option<GrindBits>) {
+    /// Writes the overflow, `[μ_star, e_star]`, the nonce at a positive base
+    /// difficulty of `schedule`, `m*` and `h_star`, each field raw.
+    pub(crate) fn write(&self, out: &mut Vec<u8>, schedule: &Schedule) {
         write_elements(out, &self.overflow);
         write_elements(out, &self.scalars);
-        write_nonce(out, bits, self.nonce);
+        write_nonce(out, schedule.base_grind_bits(), self.nonce);
         write_elements(out, &self.masked);
         write_elements(out, &[self.h]);
     }
 
     /// Reads [`Self::write`]'s fields at the lengths of a private `schedule`.
-    pub(super) fn read(
-        reader: &mut Reader<'_>,
-        schedule: &Schedule,
-        bits: Option<GrindBits>,
-    ) -> Option<Self> {
+    pub(super) fn read(reader: &mut Reader<'_>, schedule: &Schedule) -> Option<Self> {
         let (_, level, lanes) = last_private(schedule).ok()?;
         Some(Self {
             overflow: reader.elements(WhirPart::Overflow, level.overflow_len())?,
             scalars: reader.pair()?,
-            nonce: reader.optional_nonce(bits)?.value(),
+            nonce: reader.optional_nonce(schedule.base_grind_bits())?.value(),
             masked: reader.elements(WhirPart::FinalValues, lanes.coefficients())?,
             h: reader.element()?,
         })
@@ -89,29 +82,34 @@ mod tests {
             masked: (7..47).map(e).collect(),
             h: e(47),
         };
-        let read = |bytes: &[u8], bits| {
-            let mut reader = Reader::new(bytes);
-            let base = BaseClose::read(&mut reader, &schedule, bits)?;
-            reader.finished().then_some(base)
-        };
         for (bits, nonce) in [(None, None), (GrindBits::new(3), Some(6))] {
+            let schedule = schedule.clone().with_base_grind_bits(bits);
+            let read = |bytes: &[u8]| {
+                let mut reader = Reader::new(bytes);
+                let base = BaseClose::read(&mut reader, &schedule)?;
+                reader.finished().then_some(base)
+            };
             base.nonce = nonce;
-            assert_eq!(base.validate(&schedule, bits), Ok(()));
+            assert_eq!(base.validate(&schedule), Ok(()));
             let mut bytes = Vec::new();
-            base.write(&mut bytes, bits);
+            base.write(&mut bytes, &schedule);
             let mut expected: Vec<u8> = (1..6u128).flat_map(u128::to_le_bytes).collect();
             if bits.is_some() {
                 expected.extend(6u64.to_le_bytes());
             }
             expected.extend((7..48u128).flat_map(u128::to_le_bytes));
             assert_eq!(bytes, expected);
-            assert_eq!(read(&bytes, bits), Some(base.clone()));
-            assert_eq!(read(&bytes[1..], bits), None);
+            assert_eq!(read(&bytes), Some(base.clone()));
+            assert_eq!(read(&bytes[1..]), None);
             bytes.push(0);
-            assert_eq!(read(&bytes, bits), None);
+            assert_eq!(read(&bytes), None);
         }
+        base.nonce = None;
+        assert!(base
+            .validate(&schedule.clone().with_base_grind_bits(GrindBits::new(3)))
+            .is_err());
         let _ = base.masked.pop();
-        let short = base.validate(&schedule, GrindBits::new(3));
+        let short = base.validate(&schedule);
         assert!(matches!(
             short,
             Err(WhirError::Shape {

@@ -59,8 +59,11 @@ pub struct ProverState<R = Arc<[[u64; 4]]>> {
     pub(crate) tree: MerkleTree,
     /// The base mask `m_star` of a private tree that is its schedule's last.
     #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the opening program reads the base mask at integration")
+        not(any(test, feature = "test-utils")),
+        expect(
+            dead_code,
+            reason = "the opening program reads the base mask at integration"
+        )
     )]
     pub(crate) base_mask: Option<Vec<F128>>,
 }

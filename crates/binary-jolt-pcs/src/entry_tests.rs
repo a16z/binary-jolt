@@ -34,6 +34,7 @@ use jolt_transcript::ProverTranscript;
 
 const ENTRY_BITS: u32 = 3;
 const BATCH_BITS: u32 = 5;
+const BASE_BITS: u32 = 4;
 
 fn inner(left: &[F128], right: &[F128]) -> F128 {
     left.iter().zip(right).map(|(&x, &y)| x * y).sum()
@@ -100,7 +101,8 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             })
             .with_private_lanes(carry)
             .unwrap()
-            .with_entry_grind_bits(GrindBits::new(ENTRY_BITS));
+            .with_entry_grind_bits(GrindBits::new(ENTRY_BITS))
+            .with_base_grind_bits(GrindBits::new(BASE_BITS));
         if levels.len() > 1 {
             let folds = schedule.levels()[0].fold_grind_bits.clone();
             schedule = schedule
@@ -304,11 +306,17 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             transition = Some((*later_tree.1.root(), opened, entered.unwrap()));
         }
         let i = levels.len() - 1;
-        let (level, lanes_last) = (&schedule.levels()[i], &all[i]);
-        let shape = (lanes_last, level.d, None);
-        let dense = &mut round_state;
+        let (level, dense) = (&schedule.levels()[i], &mut round_state);
         let mask = base_mask.as_deref().unwrap();
-        let base = bind_base(&mut prover, mask, dense, (fold.0.clone(), &fold.1), shape).unwrap();
+        let base = bind_base(
+            &mut prover,
+            &schedule,
+            mask,
+            dense,
+            (fold.0.clone(), &fold.1),
+        );
+        let base = base.unwrap();
+        assert!(base.nonce.is_some());
         let (nonce, digests, leaves, _) = open(&mut prover, i, last_code, last_tree);
         let bits = &schedule.parameters().closing_grind_bits;
         let (closing, nonces) = close_main(&mut prover, dense, 1 << level.c, bits).unwrap();
@@ -317,7 +325,6 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             let tail = MaskedTail {
                 carried,
                 base,
-                base_bits: None,
                 tag: &tags[i],
                 nonce,
                 leaves: (&leaves, &digests),
