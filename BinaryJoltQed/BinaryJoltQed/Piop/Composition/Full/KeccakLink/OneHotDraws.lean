@@ -16,7 +16,7 @@ commitment and the member's check.
 1. The router's cycle stage draws the record point $r_{\rm link}$ in its link phase
    (`crates/binary-jolt-verifier/src/stages/router/cycles/ports.rs:187-207`, `draw_flag`).
 2. The cycle batch of the same stage then binds the cycle point $r_3$
-   (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:40`,
+   (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:41`,
    `cycles.output.r_3()`).
 3. The bytecode stage draws the partition's link block: $\rho_0, \rho_1$, the prefix, then per
    cycle chunk its mirror coefficient $\beta_u$, when the chunk needs one, and its padding
@@ -290,7 +290,7 @@ combinations at `(r, point)`. Then the whole is sound from cancelling combinatio
 price of $2 \log T / q$.
 
 In Rust the cycle point is the cycle batch's sumcheck point; this step charges it as one draw.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:40` (`r_3`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:41` (`r_3`) -/
 theorem cornerMirrorCycle_checked {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] {m : ℕ} (r : Fin m → F128)
     {k : (Fin logT → F128) → Choreo .oracle (.base O) M Unit Unit A p} {d : O.Data}
@@ -368,8 +368,8 @@ reduction are those records' columns at the reduced point. `portBatchTestsOneHot
 (`PortBatchTests.lean`) proves it when the rest tests its hosted claims, as the port batch does
 (`Schedule.portBatchScript_tests`), and hosts the member at target zero.
 
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:184-196` (the early inputs),
-`:201` (the batch), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:269`
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:185-194` (the early inputs),
+`:205` (the batch), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:269`
 (the `OneHot` member) -/
 def PortBatchTestsOneHot {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] {n : ℕ} (sum : (Fin n → F128) → F128)

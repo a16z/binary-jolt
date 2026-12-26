@@ -166,13 +166,13 @@ fixes, and each is a Rust verifier input.
 * `outerSpec`, `joinSpec`, `spec`, `writes`, `binary`: the binary segment that hands the batch
   its statement, over that view and pointer.
 * `m`: the M record check of a reserved table, `cycles.integer`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:189`).
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:191`).
   `ReservedBridge.tableMember` builds it from a bridge registered on the shape's M reservation.
 * `p`: the CL product's record check when both products are listed, one of `products`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:190-194`).
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:192`).
 * `tables`, `input`: the crossing families' committed rows and the points and weights handed to
   their contracts, the port families `held`
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:196`,
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:194`,
   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyInput`).
 * `bytecode`: the program table has at least two rows.
 * `native`, `nativeTargets`: the bytecode batch's own claim and its target

@@ -46,7 +46,7 @@ and its registration
 checks Zicclsm's crossing families in the crossing values
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:241-260`
 (`ValuePoint::draw`) and the crossing weights
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:740`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:739`
 (`Straddles::bind`). -/
 def CoreChecksAddon (H : HostObjects) (a : Addon) (s : Shape) : Prop :=
   a.enabled s.configuration = true → ∀ i d, H.CoreIdentities s i d →

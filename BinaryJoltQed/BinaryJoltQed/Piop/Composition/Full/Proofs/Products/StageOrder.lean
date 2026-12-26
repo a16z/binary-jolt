@@ -35,11 +35,11 @@ product's record exponent, the bit width of its capacity minus one.
    stream. Per product: the prover sends the count $C$. The verifier appends it and adds it to
    the advice residual
    (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::residual`;
-   `crates/binary-jolt-verifier/src/verifier/lanes.rs:756-766`, `RouterSession::read_cycles`).
-   It then builds the column claim of the reads at $r_{\mathrm{bit}}$ (`:767`).
+   `crates/binary-jolt-verifier/src/verifier/lanes.rs:755-765`, `RouterSession::read_cycles`).
+   It then builds the column claim of the reads at $r_{\mathrm{bit}}$ (`:766`).
 6. **Advice coverage** (host stage), the next cycle stage, still in `read_cycles`. The residual
    with the products' counts enters the advice coverage equation at $r_3$
-   (`crates/binary-jolt-verifier/src/verifier/lanes.rs:771-795`, `RouterSession::read_cycles`).
+   (`crates/binary-jolt-verifier/src/verifier/lanes.rs:770-794`, `RouterSession::read_cycles`).
 7. **`memory.read`** (host stage). The memory stream runs here as one call: the read batch, the
    image, the advice reduction, then `memory.value`
    (`crates/binary-jolt-verifier/src/verifier.rs:97`). An occupied GF family turns on the
@@ -59,18 +59,18 @@ product's record exponent, the bit width of its capacity minus one.
    coefficients of the pointer certificate
    (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:141`,
    `RegisteredProduct::prepare`; called at
-   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:142`).
+   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:148`).
    No check. The record member's input is $\beta C + \sum_s \mu_s P_s$, plus $\omega I$ for GF
    (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:151`).
 10. **`memory.bytecode`** (host stage). The batch runs one record member per product
-    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:190-194`). At its end
+    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:192`). At its end
     the member's output claims become tensor claims, with the packed claim of $h$
-    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:221-224`;
+    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:226-229`;
     `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::ProductClaims::finish`).
 11. **`reduce.cycles`** (host stage). It reduces the products' tensor claims with every other
-    family claim (`crates/binary-jolt-verifier/src/verifier/openings.rs:94`).
+    family claim (`crates/binary-jolt-verifier/src/verifier/openings.rs:93`).
 12. **Trace opening** (host stage). It opens the committed columns at the reduced point
-    (`crates/binary-jolt-verifier/src/verifier/openings.rs:188`, `S::verify_trace_stream` in
+    (`crates/binary-jolt-verifier/src/verifier/openings.rs:187`, `S::verify_trace_stream` in
     `open`).
 
 The product's own draws are those of stages 1, 2 and 9. Every other stage is a host stage that
@@ -90,8 +90,8 @@ namespace `Binary`, files under `Piop/Binary/Proofs/`. Both products use the sam
 | 2 | `checked_gatherPhase` (`Component.lean`) | the outer claims | the join's input: prior plus gather residual is zero | $m/q$, then $1/q$ (`prob_membershipBad_le`, `prob_gatherBad_le`) |
 | 3 and 4 | `checked_join_of` (`Component.lean`) with `CycleJoin.checked_outputs_checkingMemory` (`PortChecks.lean`); premises `BinaryHost.CycleJoin`, `CycleJoin.PreSound`, `Router.Cycles.LinkPhaseSound` | the join's input | the record input language at $(r_{\mathrm{bit}}, r_3, r_5)$, the join's outputs, the increment claims and the claims handed on after the join | `CycleStage.joinErrors` |
 | 3 and 4, pointer certificate at $r_3$ | `BinaryHost.CycleJoin.checked_certified` (`CycleResidual.lean`) | decoded digits | certified at $r_3$ | the join's own, nothing added |
-| 5 | none (`Spine.CarrylessParts.productReads` is a field, not a script); a cycle stage of its own between `router.cycles` and `memory.read`, not part of `CycleJoin.after` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:754-770`, `RouterSession::read_cycles`); the count $C$ is checked by the record draw | | | |
-| 6 | none (the spine's coverage block); a cycle stage of its own between `router.cycles` and `memory.read`, not part of `CycleJoin.after` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:771-795`, `RouterSession::read_cycles`) | | | |
+| 5 | none (`Spine.CarrylessParts.productReads` is a field, not a script); a cycle stage of its own between `router.cycles` and `memory.read`, not part of `CycleJoin.after` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:753-769`, `RouterSession::read_cycles`); the count $C$ is checked by the record draw | | | |
+| 6 | none (the spine's coverage block); a cycle stage of its own between `router.cycles` and `memory.read`, not part of `CycleJoin.after` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:770-794`, `RouterSession::read_cycles`) | | | |
 | 7 | premise `CycleJoin.PortExit.ReadChecksMemory` (`PortChecks.lean`), over `CycleJoin.after`, the memory stream at `memory.read`; `PortExit.checked_read` adds the join, which keeps the data (`Router.Cycles.configuredProtocol_keeps`); `PortInventory.memoryHolds_checked_through_value` (`PortExit/ValueStage.lean`) is the closest certificate, not composed with the segment | the memory claim | the claims handed on after the join | `CycleJoin.after`'s |
 | 8 | inside `CycleJoin.after` and the premise of stage 7; `PortInventory.memoryHolds_checked_through_value` (`PortExit/ValueStage.lean`) composes the pair value batch with stage 7's pair read batch, without the image, advice and continuation steps between them and without the memory stream's genesis term | the pair read output | the value stage's claims | the value batch's |
 | 9 | `checked_recordPhase` (`Component.lean`) | the record input language and the join's facts | the bytecode batch's final claims | $(m + 1)/q$ |

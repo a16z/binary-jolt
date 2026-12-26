@@ -53,7 +53,7 @@ theorem xbigint_hostedAt (p : ExchangePosition) : Addon.xbigint.hostedAt p = fal
   cases p <;> rfl
 
 /-- **The Xbigint exchange after `router.cycles` runs where Xbigint is on and its family has
-records.** `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:744`
+records.** `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:743`
 -/
 theorem xbigint_runsAt_afterCycles (s : Shape) :
     Addon.xbigint.runsAt s.derivedFacts s .afterCycles =
