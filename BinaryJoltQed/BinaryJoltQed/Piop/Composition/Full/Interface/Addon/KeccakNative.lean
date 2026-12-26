@@ -71,7 +71,7 @@ statement's shape, then the finish.
 
 `params` fixes the GKR's packing and its product point set. Rust uses
 `Piop.Keccak.Concrete.ghashParams`.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:172`
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:178`
 (`KeccakChain::verify_native_stream`),
 `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs::Routing::verify_stream` -/
 def keccakNativeProtocolSpec (params : Params F128) (keccak : KeccakShape) : OracleProtocolSpec :=
@@ -287,7 +287,7 @@ theorem keccakGkr_exactlyPricedBy (params : Params F128)
 the GKR and the finish, each by its own rows (`nativeEvents_eq`).
 
 The premise `points` is needed: a product point set with one element draws nothing.
-`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:172`
+`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:178`
 (`KeccakChain::verify_native_stream`) -/
 theorem keccakNative_exactlyPricedBy (params : Params F128)
     (points : 1 < params.productPoints.card) (keccak : KeccakShape) :

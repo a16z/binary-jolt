@@ -42,7 +42,7 @@ def OutputOpens (d : KeccakTables) : Prop :=
 /-- What a caller asks of the output opening on the tables. The reduction asks the opening to hold
 on the output table (`OutputOpens`). A caller that reads only part of the output, as the Keccak
 link reads only the written lanes of a short record
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:132`), asks less. -/
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:137`), asks less. -/
 abbrev OutputSide (shape : Shape) (F : Type) [Field F] : Type :=
   Opening F (shape.nLog + 5 + 6) → KeccakTables → Prop
 

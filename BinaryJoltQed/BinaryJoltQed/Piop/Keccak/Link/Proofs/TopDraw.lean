@@ -9,7 +9,7 @@ With two partitions the native statement claims, lane by lane, the sum over part
 corner factor at the partition coordinate `top` times that partition's claimed lane
 (`jointLanes`). For a fixed `top` a prover could offset a wrong lane of one partition by a wrong
 lane of the other. Rust absorbs every partition's 25 lanes and 2 flags before it draws `top`
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:182-191`, `Routing::native_statement`,
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:189-198`, `Routing::native_statement`,
 `PhaseSite::KeccakTop`), so the offset must be fixed before the draw. The joint lane is then a
 polynomial of degree one in `top` whose coefficients are the partitions' errors, and it vanishes
 at a share at most $T/q$ of draws, $T$ the number of partition coordinates (`jointLane_prob`).
@@ -17,7 +17,7 @@ With one partition there is no coordinate: the joint lane is the partition's lan
 is zero.
 
 The RAM checks only the lanes that a partition writes
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:131`). So this file states the Keccak
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:136`). So this file states the Keccak
 trace on those lanes (`WrittenChainHolds`: the segments link and the last segment's end agrees
 with the output table on the written lanes of the instance's partition) and certifies the two
 draws against it. After the low draw every corner agrees at `low` (`CornersAgree`); after the
@@ -66,7 +66,7 @@ def cornerLane (start : States) (low : Fin keccak.low → F128) (c : ℕ) (lane 
   partialAt low (fun j => word params.wordBasis (finalStates keccak start j) lane) c
 
 /-- **The written width of corner `c`**: 4 lanes for the short partition, 25 for the sponge.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:131` (`RamGatherPoint::output`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:136` (`RamGatherPoint::output`) -/
 def cornerWidth (c : Fin keccak.partitions.length) : ℕ :=
   writerWords (cornerPartition keccak c)
 
@@ -79,7 +79,7 @@ def writtenActual (low : Fin keccak.low → F128) (c : Fin keccak.partitions.len
 segment's end agrees with the output table on the written lanes of the instance's corner (the
 corner is the instance's high part). The output table is not asked to hold the lanes past a
 corner's written width, which no RAM endpoint reads.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:131` (`RamGatherPoint::output`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:136` (`RamGatherPoint::output`) -/
 def WrittenChainHolds (tables : KeccakTables) : Prop :=
   ∀ j < 2 ^ keccak.instanceLog,
     (∀ m, m + 1 < (gkrShape keccak).segments →
@@ -111,7 +111,7 @@ vectors differ at `c` (`eqAt_collision`).
 
 The statement row prices the top draw $2T/q$ (`GroupKind::DoublePoint { len: 1 }`); with one
 partition $T = 0$, the bound is zero and the step needs no draw.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:186-197` (`Routing::native_statement`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:193-204` (`Routing::native_statement`) -/
 theorem jointLane_prob (start : States) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (c : Fin keccak.partitions.length) (lane : Fin 25)
     (hne : outputs.lanes c lane ≠ cornerLane params keccak start low c.val lane) :
@@ -142,7 +142,7 @@ corner disagrees at `low`, the native statement's segment part at `(low, top)` h
 a share $T/q$ of the top draws. A disagreeing segment link fails at `(low, top)` except on that
 share (`append_collision`). A disagreeing written lane makes that corner's claimed lane wrong, and
 `jointLane_prob` applies.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:170-201` (`Routing::native_statement`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:177-208` (`Routing::native_statement`) -/
 theorem segmentsHold_prob (tables : KeccakTables) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (broken : ¬ CornersAgree params keccak tables low)
     (written : LanesHold (cornerWidth keccak) outputs.lanes
@@ -175,7 +175,7 @@ draws. A broken link or a wrong written lane at one instance gives two lane tabl
 there, since distinct words have distinct packed values (`Params.WordsInjective`), and their
 partial evaluations at the instance's corner differ except on that share
 (`partialAt_collision`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:500` (`Routing::joint`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:513` (`Routing::joint`) -/
 theorem cornersAgree_prob (hwords : params.WordsInjective) (tables : KeccakTables)
     (hchain : ¬ WrittenChainHolds keccak tables) :
     uniformProb Finset.univ (fun low : Fin keccak.low → F128 =>

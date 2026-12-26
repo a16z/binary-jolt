@@ -3,7 +3,7 @@ use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{clear, StageDomain};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::stages::{
-    link::keccak::framework::KeccakChain,
+    link::keccak::{framework::KeccakChain, RoutedClaims},
     reduce::{
         cycles::{
             family::{FamilyClaims, TensorClaim},
@@ -82,7 +82,7 @@ fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     integer_claims: Option<Vec<TensorClaim>>,
     arithmetic_claims: Option<Vec<TensorClaim>>,
     binary_claims: Option<Vec<TensorClaim<V>>>,
-    keccak_chain: Option<KeccakChain<'_>>,
+    keccak_chain: Option<KeccakChain<'_, V>>,
     bigint: Option<Vec<TensorClaim>>,
     port_endpoints: Option<(Vec<PortEndpoint<V>>, Vec<TensorClaim<V>>)>,
 ) -> Result<Option<FamilyClaims<V>>, BinaryJoltVerifierError> {
@@ -112,7 +112,9 @@ fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     }
     const PORTS: &str = "Keccak, Xbigint and port claims";
     let mut claims: Option<FamilyClaims> = clear(claims, PORTS)?;
-    let keccak = keccak_chain.map(KeccakChain::finish).transpose()?;
+    let keccak = (keccak_chain.map(KeccakChain::finish).transpose()?)
+        .map(|keccak| clear::<_, RoutedClaims>(keccak, PORTS))
+        .transpose()?;
     let ports = port_endpoints
         .map(|(endpoints, delta)| {
             let delta: Vec<TensorClaim> = clear(delta, PORTS)?;

@@ -32,7 +32,7 @@ use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
 use jolt_field::F128;
 use jolt_kernels::KernelContext;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 
 use binary_jolt_arith::keccak::KeccakNative;
 use binary_jolt_isa::PortCall;
@@ -635,7 +635,7 @@ impl<'a> KeccakChain<'a> {
             .native
             .as_mut()
             .ok_or_else(|| failure("Keccak GKR proof missing"))?;
-        Ok(native.register_ram(transcript)?)
+        Ok(native.register_ram(&ClearDomain, transcript)?)
     }
 
     pub(crate) fn gather_providers(&self) -> impl Iterator<Item = (PortGeometry, Vec<usize>)> + '_ {

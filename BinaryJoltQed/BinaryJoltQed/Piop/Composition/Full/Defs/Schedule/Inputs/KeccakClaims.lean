@@ -36,7 +36,7 @@ partition. Both send a checkpoint claim at each of the two openings and two outp
 The short partition also sends two input flag claims.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::terminal_count`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:447` (the routed claims) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:460` (the routed claims) -/
 def keccakRoutedCount (sponge : Bool) : ℕ :=
   if sponge then 4 else 6
 
@@ -54,7 +54,7 @@ Read `s.keccakClaims portClaims`. The parameter `portClaims` counts the Keccak p
 tensor claims and deferred claim values. Rust appends them in `PortClaims::join`. No Lean layer
 computes them from the shape yet.
 
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:119` (`extend_keccak`),
+`crates/binary-jolt-verifier/src/verifier/reduce.rs:121` (`extend_keccak`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join`,
 `stages/reduce/cycles/family/claims.rs::FamilyClaims::split_ordered` -/
 def Shape.keccakClaims (s : Shape) (portClaims : ℕ) : ℕ :=

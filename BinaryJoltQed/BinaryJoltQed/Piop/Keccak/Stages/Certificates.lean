@@ -9,32 +9,32 @@ All Rust paths are under `crates/`. Verifier paths omit `crates/binary-jolt-veri
 
 ## The stages in Rust's order
 
-**Front, before `spartan.outer`** (`verifier/commitments/stream.rs:174`, in `read_body`).
+**Front, before `spartan.outer`** (`verifier/commitments/stream.rs:172`, in `read_body`).
 Without shared ticks, `KeccakChain::verify_native_stream` runs stages 1 to 4
 (`stages/link/keccak/framework.rs::KeccakChain::verify_native_stream`). Then
 `KeccakChain::register_ram` runs stage 5
 (`stages/link/keccak/framework.rs::KeccakChain::register_ram`). With shared ticks, stages 1 to 4 run
-inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
+inside the integer front instead (`verifier/commitments/stream.rs:119`, `bitz/front.rs:430`
 `verify_exponent`, routing at `bitz/front.rs:505`, head at `bitz/front.rs:514`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
    `stages/link/keccak.rs:500` (`Routing::joint`).
 2. **Statement.** The prover sends 25 output lanes and 2 flags per partition. One phase draws the
    partition coordinate (`KeccakTop`) when both partitions are occupied.
-   `stages/link/keccak/stream.rs:240` (`Routing::read_statement`),
+   `stages/link/keccak/stream.rs:239` (`Routing::read_statement`),
    `stages/link/keccak.rs:170` (`Routing::native_statement`).
 3. **The GKR.** The head draws the initial point and absorbs the first scalar. Each of the 12
    layers absorbs and checks its product, draws the product point, runs its cubic rounds, absorbs
    and checks its terminals and draws its coefficient. The tail runs the middle and input slot
    rounds, checks the middle word and the slices, and draws the slice vector.
-   `stages/link/keccak/stream.rs:193` (`verify_reduction_stream`),
+   `stages/link/keccak/stream.rs:192` (`verify_reduction_stream`),
    `binary-jolt-keccak/src/wrapper.rs:394` (`verify_stream`),
    `binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`), `:506`
    (`VerificationClaim::layer_prologue`), `:534` (`VerificationClaim::layer_term`), `:430`
    (`VerificationClaim::verify_tail`).
 4. **Finish.** The prover sends the middle and input boundary targets and, with a short
    partition, the input short flags. The verifier absorbs them and checks each boundary split.
-   It makes no draw. `stages/link/keccak/stream.rs:282` (`NativeStatement::finish`),
+   It makes no draw. `stages/link/keccak/stream.rs:281` (`NativeStatement::finish`),
    `stages/link/keccak.rs:340` (`Routing::finish`), check at `stages/link/keccak.rs:435-437`.
 5. **RAM gathers.** One plain draw of one coefficient per RAM endpoint, two plus one per
    partition. It registers the two RAM gathers. `stages/link/keccak.rs:106`

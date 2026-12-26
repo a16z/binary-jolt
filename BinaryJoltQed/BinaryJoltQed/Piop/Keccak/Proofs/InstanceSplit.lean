@@ -5,8 +5,8 @@ import BinaryJoltQed.Piop.Keccak.Proofs.Claim
 
 The native Keccak statement claims output lanes at the instance point `(low, top)`. The verifier
 draws the low coordinates, the prover then sends the partitions' outputs, and the verifier draws
-the partition coordinate (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:227-238`,
-`Routing::verify_stream`; `crates/binary-jolt-verifier/src/stages/link/keccak.rs:170`,
+the partition coordinate (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:226-237`,
+`Routing::verify_stream`; `crates/binary-jolt-verifier/src/stages/link/keccak.rs:177`,
 `Routing::native_statement`). `instance_lift` bounds a false chain at one uniform point. A
 round-by-round certificate needs one bound per draw, and this file gives them.
 

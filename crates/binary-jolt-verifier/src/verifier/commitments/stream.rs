@@ -9,13 +9,12 @@ use crate::{
         bigint::reads::advice_claims_with_plan,
         bridge::{
             bigint::RegisteredBigint,
-            claims::SourceGather,
             coverage::{RegisteredCoverage, RegisteredProduct},
             ports::OffsetGather,
             slots::{self, SlotsShape},
             straddle::{straddle_value_event, Straddles, ValuePoint},
         },
-        front::{self, FrontError, IntegerFront},
+        front::{self, FrontError, IntegerFront, BITZ},
         leaves::AuxiliaryEndpoint,
         plan::BitzVersion,
         prepared::ArithmeticShape,
@@ -31,7 +30,8 @@ use crate::{
     },
     stages::{
         hosted::gf::{self, ProductEndpoint},
-        link::{keccak::framework::KeccakChain, keccak_port::link::LinkGeometry},
+        link::keccak::framework::KeccakChain,
+        link::keccak_port::link::LinkGeometry,
         reduce::cycles::family::TensorClaim,
         router::slots::Output as RouterOutput,
         spartan::lane::{verify::OutputClaims, Output as SpartanOutput},
@@ -51,8 +51,6 @@ use jolt_transcript::{ClearDomain, FieldTranscript};
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
-const BITZ: &str = "BitZ front";
-
 /// Intermediate obligations of the running verifier. The cycle and opening
 /// stages still have to discharge them before a receipt can be issued.
 pub struct RouterSession<'a, 'wire, T, St, V = F128> {
@@ -67,8 +65,8 @@ pub struct RouterSession<'a, 'wire, T, St, V = F128> {
     pub bigint: Option<RegisteredBigint>,
     pub coverage: Option<RegisteredCoverage>,
     pub products: Vec<RegisteredProduct<V>>,
-    pub keccak: Option<KeccakChain<'a>>,
-    pub hash: Option<[OffsetGather; 2]>,
+    pub keccak: Option<KeccakChain<'a, V>>,
+    pub hash: Option<[OffsetGather<V>; 2]>,
     pub straddles: Straddles<V>,
     pub outer: SpartanOutput<V>,
     pub slots: RouterOutput<V>,
@@ -199,7 +197,7 @@ pub(in crate::verifier) fn read_body<
                 domain,
             )
             .map_err(|error| in_batch(error, "prepare_hosts"))?;
-        Some(chain.register_ram(&mut channel.transcript)?)
+        Some(chain.register_ram(&*domain, &mut channel.transcript)?)
     } else {
         None
     };
@@ -239,15 +237,11 @@ pub(in crate::verifier) fn read_body<
     for registered in &products {
         gathers.extend_from_slice(registered.gathers());
     }
-    let mut gathers_rest = Vec::<SourceGather>::new();
     if let Some(registered) = &bigint {
-        gathers_rest.extend(registered.prefix_claims());
+        gathers.extend(clear::<_, Vec<_>>(registered.prefix_claims(), GATHERS)?);
     }
     if let Some(hash) = &hash {
-        gathers_rest.extend(hash.iter().map(OffsetGather::prefix_claim));
-    }
-    if !gathers_rest.is_empty() {
-        gathers.extend(clear::<_, Vec<_>>(gathers_rest, GATHERS)?);
+        gathers.extend(hash.iter().map(OffsetGather::prefix_claim));
     }
     let mut straddles = Straddles(Vec::new());
     for geometry in checked

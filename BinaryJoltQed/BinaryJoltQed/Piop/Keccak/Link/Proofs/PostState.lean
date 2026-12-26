@@ -9,7 +9,7 @@ Each occupied partition has one post-state RAM endpoint. Its value is, over the 
 $\ell$, the word scale times the lane factor times the claimed output lane plus the padded dead
 output, with padding $1 + e (f_0 + f_1)$ for the extension factor $e$ and the claimed output
 flags $f_k$. Its weights read the written words of the partition's records at the output record
-point (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114-140`,
+point (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:117-146`,
 `RamGatherPoint::output`).
 
 This module proves what that equation says about the viewed output table. Assume the bit point
@@ -75,7 +75,7 @@ def packedWord (ξ : F128) (w : Word) : F128 :=
 
 /-- **Rust's raw reading of each dead output word is its packed value.** The post-state endpoint
 adds each dead output word read as `F128::from_raw`
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:133`), while the GKR packs a lane word
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:140`), while the GKR packs a lane word
 as $\sum_z \xi^z w_z$. The two agree when $\xi$ is the polynomial basis element $X$, as in Rust
 (`crates/binary-jolt-keccak-gkr/src/protocol.rs::first_claim`);
 `Spine.deadOutputPacked_ghash` proves it for `ghashParams`. -/
@@ -273,7 +273,7 @@ by the lane factor at the output point's lane point. Lanes past the written widt
 So the endpoint closes exactly when the two weighted sums agree. The dead output cancels: the
 output table adds it at the records with equal flags and past the capacity, whose share at `low`
 is one plus the extension factor times the flag reads, which is Rust's padding factor.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114-140` (`RamGatherPoint::output`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:117-146` (`RamGatherPoint::output`) -/
 theorem outputEndpoint_residual_written (params : Params F128) (htail : params.WordTailDefined)
     (hdead : DeadOutputPacked params.wordBasis) (g : CornerRecords keccak entries)
     (ramAt : ℕ → Ram) (sources : RamSources bundle)

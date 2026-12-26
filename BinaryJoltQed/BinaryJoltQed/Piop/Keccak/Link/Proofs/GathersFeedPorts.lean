@@ -282,7 +282,7 @@ theorem honestSources_increment (keccak : KeccakShape)
 list, RAM history and opening. It has two premises. `fits` says each table's live records fit
 its record space. `InactiveZero` says each live record without a flavour has zero increments.
 Under both, each endpoint's honest pairings equal `readSum` or `afterSum`.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185`, `register_port_gathers_with` -/
 theorem gathersFeedPorts (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable)
     (records : Fin keccak.partitions.length → ℕ → KeccakPortRecord) (ramAt : ℕ → Ram)

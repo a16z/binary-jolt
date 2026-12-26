@@ -72,7 +72,7 @@ use binary_jolt_verifier::{
 };
 use jolt_field::F128;
 use jolt_poly::{eval_round_wire, WireFormat};
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 
 const ZERO: F128 = F128::from_raw(0);
 const ONE: F128 = F128::from_raw(1);
@@ -244,7 +244,7 @@ fn register_ram(transcript: &mut RecordedTranscript) -> [F128; 2] {
         value: ONE,
         weights: Vec::new(),
     });
-    register_port_gathers(&endpoints, transcript)
+    register_port_gathers(&ClearDomain, &endpoints, transcript)
         .unwrap()
         .map(|gather| gather.value)
 }

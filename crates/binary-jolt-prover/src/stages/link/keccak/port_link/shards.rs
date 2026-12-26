@@ -19,7 +19,7 @@ use binary_jolt_verifier::stages::link::keccak::{
 use binary_jolt_verifier::stages::link::keccak_port::link::LinkGeometry;
 use binary_jolt_verifier::stages::link::keccak_port::{KeccakPortRecord, KeccakPortShape};
 use jolt_field::{Zero, F128};
-use jolt_transcript::{FieldTranscript, ProverTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 use std::ops::Range;
 
 /// The checked geometry and record data for one present partition.
@@ -384,7 +384,8 @@ where
             out.fields("keccak.split", std::slice::from_ref(value));
         }
     }
-    let claims = routing.finish(&claims, &output_lanes, &output_flags, &split, transcript)?;
+    let native = (&claims, &output_lanes[..], &output_flags[..]);
+    let claims = routing.finish(&mut ClearDomain, native, (&split, &split), transcript)?;
     Ok((
         Proof {
             output_lanes,
