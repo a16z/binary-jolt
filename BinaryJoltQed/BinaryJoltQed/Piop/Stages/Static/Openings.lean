@@ -71,7 +71,8 @@ The oracle stands for the WHIR opening of the static commitment at the embedded 
 jointly; here each face is one query, as the trace claim is one query of `BitsClaimOracle`
 (`Piop/Stages/Openings.lean`). The oracle is a projection of the same bundle `O` as the trace
 oracle: the static table is read through `staticOf : O.Data → StaticTable shape`, which is
-constant when the key is fixed. The claims stop at the 128 partials, which are what the opening receives.
+constant when the key is fixed. The claims stop at the 128 partials, which are what the opening
+receives.
 -/
 
 noncomputable section

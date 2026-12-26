@@ -51,7 +51,8 @@ last line that checks a condition and outputs the claims.
 * `drawStage_cert`: the one-draw stage is certified with the error of its draw.
 * `sendStage_cert`: the one-send stage is certified with no error.
 * `CompleteAt.send`, `completeAt_finish_check`, `completeAt_finish`, `soundAt_done`: completeness
-  of a message from the honest prover and of a last check, and soundness of a last line.
+  of a message from the honest prover, of a last check and of any last verifier computation, and
+  soundness of a last line.
 
 ## Implementation notes
 
