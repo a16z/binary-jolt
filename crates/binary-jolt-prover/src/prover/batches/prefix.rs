@@ -92,13 +92,13 @@ mod tests {
     use binary_jolt_verifier::proof::stream::{ProofChannel, Stream};
     use binary_jolt_verifier::stages::memory::prefix::verify_stream;
     use binary_jolt_verifier::transcript::recorded_fixture;
-    use jolt_transcript::{ClearDomain, Transcript};
+    use jolt_transcript::ClearDomain;
     use jolt_verifier::VerifierError;
 
-    // keep: (e) the verifier accepts a five-byte prefix with a zero suffix, after a nonce
-    // before `τ` that an independent transcript accepts, and rejects a witness that breaks
-    // each raw-byte equation alone: a non-Boolean `z`, a gap in the prefix, an empty prefix
-    // and a nonzero byte past the prefix
+    // keep: (e) the verifier accepts a five-byte prefix with a zero suffix, after a 4-bit
+    // grind before any other event of the host, and rejects a witness that breaks each
+    // raw-byte equation alone: a non-Boolean `z`, a gap in the prefix, an empty prefix and
+    // a nonzero byte past the prefix
     #[test]
     fn the_advice_host_accepts_a_zero_suffix_and_rejects_each_broken_equation() {
         let region = AdviceRegion::opening_domain().next().unwrap();
@@ -107,6 +107,7 @@ mod tests {
             let size = region.capacity_bytes() as usize;
             (0..size).map(|i| [lane(z, i), lane(bytes, i)]).collect()
         };
+        let before = recorded_fixture(b"prefix").events().len();
         let run = |advice| {
             let (mut prover, mut wire) = (recorded_fixture(b"prefix"), Wire::default());
             prove(Some(advice), (&mut prover, &mut wire), &mut ClearSends).unwrap();
@@ -118,21 +119,15 @@ mod tests {
             verify_stream(Some(region), &mut channel, &mut ClearDomain)?;
             channel.stream.finish().unwrap();
             assert_eq!(channel.transcript.events(), prover.events());
+            let first =
+                [prover.grinds(), channel.transcript.grinds()].map(|g| (g[0].event, g[0].bits));
+            assert_eq!(first, [(before, 4); 2]);
             Ok::<_, BinaryJoltVerifierError>(bytes)
         };
         let bytes = [9, 8, 7, 6, 5];
         let wire = run(witness(&[1; 5], &bytes)).unwrap();
         // A 4-bit nonce for loss 9, eight rounds of three fields and a 2-bit nonce, the exit.
         assert_eq!(wire.len(), 8 + 8 * (3 * 16 + 8) + 3 * 16);
-        let word = |at: usize| u64::from_le_bytes(wire[at..at + 8].try_into().unwrap());
-        let mut fresh = recorded_fixture(b"prefix");
-        fresh.check_public_grind(4, Some(word(0))).unwrap();
-        let _ = draw(&mut fresh, 8).unwrap();
-        let round = wire[8..56]
-            .chunks(16)
-            .map(|b| u128::from_le_bytes(b.try_into().unwrap()));
-        absorb_send(&mut fresh, &round.map(F128::from_raw).collect::<Vec<_>>());
-        fresh.check_public_grind(2, Some(word(56))).unwrap();
         let cases: [(&[u128], &[u128]); 4] = [
             (&[1, 1, 1, 1, 1, 2], &bytes),
             (&[1, 1, 0, 1], &[9, 8, 0, 6]),
