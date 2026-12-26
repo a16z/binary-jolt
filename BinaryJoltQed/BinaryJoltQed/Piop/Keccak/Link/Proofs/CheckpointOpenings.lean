@@ -79,13 +79,13 @@ def CheckpointLayout {keccak : KeccakShape} (g : CornerRecords keccak entries) (
 
 /-- **The value of one record's 25 checkpoint words** at the lane and bit point: the sum over the
 lanes of the lane equality factor times the word's value at the bit point.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:315`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-334`, `Routing::checkpoint_claim` -/
 def checkpointRowValue (lane : Fin 5 → F128) (bit : Fin 6 → F128) (words : Fin 25 → Word) :
     F128 :=
   ∑ l : Fin 25, eqIndex lane l.val * wordValue bit (words l)
 
 /-- **The record point of corner `c`**: the first `cornerLog c` low coordinates of an opening.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:414`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:424-426`, `Routing::finish` -/
 def cornerRecordPoint {keccak : KeccakShape} (o : OpeningPoint keccak)
     (c : Fin keccak.partitions.length) : Fin (cornerLog keccak c) → F128 :=
   fun i => o.low ⟨i.val, lt_of_lt_of_le i.isLt (cornerLog_le_low keccak c)⟩
@@ -111,7 +111,7 @@ def CornerRecords.suffixMass {keccak : KeccakShape} (g : CornerRecords keccak en
 is its checkpoint value plus the suffix mass times the dead record's padding.
 
 Why it is a premise: Rust hands these claims to the opening stage, which certifies them.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:332`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:340-343`, `Routing::checkpoint_claim` -/
 def CheckpointClaimsHold {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (point : Fin (keccak.instanceLog + 12) → F128) (targets : BoundaryTargets keccak) : Prop :=
   ∀ c, g.checkpointRead (openingPointOf keccak point) c =
@@ -358,7 +358,7 @@ Then the checkpoint side equals segment 1's value at the opening, which is
 Why each premise: `nonempty` holds because Rust builds the Keccak routing only for an occupied
 partition. `layout` is the layout of the GKR witness, which no check compares with the columns.
 `claims` holds because the opening stage certifies Rust's checkpoint claims.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:428`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:442-444`, `Routing::finish` -/
 theorem checkpointSideOpened_of_claims {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (start : States) (nonempty : keccak.partitions ≠ []) (layout : CheckpointLayout g start)
     (point : Fin (keccak.instanceLog + 12) → F128) (targets : BoundaryTargets keccak)

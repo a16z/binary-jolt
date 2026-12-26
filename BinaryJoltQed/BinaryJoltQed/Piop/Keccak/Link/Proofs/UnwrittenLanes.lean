@@ -5,8 +5,8 @@ import BinaryJoltQed.Piop.Keccak.Link.Routed
 # The unwritten output lanes of the short partition
 
 The prover sends 25 output lanes per occupied partition, and the native statement claims all
-of them (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:200`). The post-state endpoint of
-a partition reads only the lanes of its written port: 4 for the short partition
+of them (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:200-207`). The post-state
+endpoint of a partition reads only the lanes of its written port: 4 for the short partition
 (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:130-137`, `lanes.take(self.words)`).
 The tail verifier reads the output lanes only in the value of the output opening it returns
 (`verifyTail`). So raising one unwritten lane of the short partition gives another accepting

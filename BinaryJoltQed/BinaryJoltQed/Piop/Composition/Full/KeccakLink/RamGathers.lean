@@ -53,7 +53,7 @@ theorem ramEvents_rootError (keccak : KeccakShape) :
 
 /-- **The RAM draw as a script.** The verifier draws one coefficient per endpoint and outputs
 them; it keeps the committed data.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185` (`register_port_gathers_with`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:192-197` (`register_port_gathers_with`) -/
 def keccakRamDraw (bundle : OracleBundle) (count : ℕ) :
     Choreo .oracle (.base bundle) bundle Unit Unit (Fin count → F128)
       (keccakRamProtocolSpec count) :=

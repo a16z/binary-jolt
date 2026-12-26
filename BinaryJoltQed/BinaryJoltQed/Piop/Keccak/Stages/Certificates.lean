@@ -9,12 +9,12 @@ All Rust paths are under `crates/`. Verifier paths omit `crates/binary-jolt-veri
 
 ## The stages in Rust's order
 
-**Front, before `spartan.outer`** (`verifier/commitments/stream.rs:172`, in `read_body`).
+**Front, before `spartan.outer`** (`verifier/commitments/stream.rs:191-203`, in `read_body`).
 Without shared ticks, `KeccakChain::verify_native_stream` runs stages 1 to 4
 (`stages/link/keccak/framework.rs::KeccakChain::verify_native_stream`). Then
 `KeccakChain::register_ram` runs stage 5
 (`stages/link/keccak/framework.rs::KeccakChain::register_ram`). With shared ticks, stages 1 to 4 run
-inside the integer front instead (`verifier/commitments/stream.rs:119`, `bitz/front.rs:430`
+inside the integer front instead (`verifier/commitments/stream.rs:131-169`, `bitz/front.rs:430`
 `verify_exponent`, routing at `bitz/front.rs:505`, head at `bitz/front.rs:514`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).

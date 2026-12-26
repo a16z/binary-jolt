@@ -111,7 +111,7 @@ theorem verifyTail_middle_slot {F : Type} [Field F] [DecidableEq F] (params : Pa
 variable {keccak : KeccakShape} {params : Params F128}
 
 /-- **The input selector is coordinate 5 of the input slot challenge.**
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:390`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:399-401`, `Routing::finish` -/
 theorem inputSelector_eq (run : NativeTail keccak params) :
     openingSelector keccak (boundaryPoint run.claims.inputs) =
       run.challenges.2.2.1 ⟨5, five_lt_slotLog keccak⟩ := by
@@ -119,7 +119,7 @@ theorem inputSelector_eq (run : NativeTail keccak params) :
   exact append3_mid _ _ _ ⟨5, five_lt_slotLog keccak⟩ _
 
 /-- **The middle selector is coordinate 5 of the middle slot challenge.**
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:390`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:399-401`, `Routing::finish` -/
 theorem middleSelector_eq (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims) :
     openingSelector keccak (boundaryPoint split.middle) =
       run.challenges.1 ⟨5, five_lt_middleRoundCount keccak⟩ := by

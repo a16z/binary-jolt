@@ -111,7 +111,7 @@ vectors differ at `c` (`eqAt_collision`).
 
 The statement row prices the top draw $2T/q$ (`GroupKind::DoublePoint { len: 1 }`); with one
 partition $T = 0$, the bound is zero and the step needs no draw.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:193-204` (`Routing::native_statement`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:194-199` (`Routing::native_statement`) -/
 theorem jointLane_prob (start : States) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (c : Fin keccak.partitions.length) (lane : Fin 25)
     (hne : outputs.lanes c lane ≠ cornerLane params keccak start low c.val lane) :

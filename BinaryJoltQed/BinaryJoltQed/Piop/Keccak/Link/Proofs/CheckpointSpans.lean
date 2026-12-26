@@ -70,7 +70,7 @@ Read `verifierSuffixMass B ρ` as Rust's `RecordPieces::suffix_mass` for capacit
 `ρ`. The proof joins `CornerRecords.suffixMass_eq_one_add` with `Binary.sum_spanScales`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:119`,
 `RecordPieces::suffix_mass`;
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:332`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:340-343`, `Routing::checkpoint_claim` -/
 theorem CornerRecords.suffixMass_eq_verifierSuffixMass (g : CornerRecords keccak entries)
     (o : OpeningPoint keccak) (c : Fin keccak.partitions.length) :
     g.suffixMass o c = verifierSuffixMass (cornerCapacity keccak entries c) (g.spanPoint o c) := by

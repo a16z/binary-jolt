@@ -14,8 +14,8 @@ instances past every corner, start from the zero state.
 On this table the layout `InputLayout` holds at every point whose input flags are the committed
 flags read at the point's record coordinates. Those reads are what Rust's flag claims assert
 (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:236`, `Routing::flag_claims`): at the input
-opening the short flags (`:414`), and at the middle opening the output flags, claimed at the
-output record point (`:445`), which a native tail makes the middle record point.
+opening the short flags (`:432`), and at the middle opening the output flags, claimed at the
+output record point (`:468`), which a native tail makes the middle record point.
 
 ## Main definitions
 
@@ -114,7 +114,7 @@ flag claims.
 
 Why it is a premise: the opening stage certifies the routed claims against the committed
 columns.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:406-459`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:416-469`, `Routing::finish` -/
 def RoutedClaimsHold (g : CornerRecords keccak entries) (routed : List (RoutedClaim keccak)) :
     Prop :=
   RoutedCheckpointsHold g routed ∧ RoutedFlagsHold g routed
@@ -417,8 +417,8 @@ needs (`InputLayout`).
 
 Without the tail the two points are unrelated: a claims value whose middle opening has other low
 coordinates than its output opening has other flags at the two points.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:418` (the middle input endpoint takes the
-output flags), `crates/binary-jolt-verifier/src/stages/link/keccak.rs:458` (the output flags are
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:435` (the middle input endpoint takes the
+output flags), `crates/binary-jolt-verifier/src/stages/link/keccak.rs:468` (the output flags are
 routed at the output record point) -/
 theorem cornerRecordPoint_middle {params : Piop.Keccak.Params F128}
     (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims)
@@ -436,7 +436,7 @@ theorem cornerRecordPoint_middle {params : Piop.Keccak.Params F128}
 the middle opening the input flags are the output flags, routed at the output record point,
 which is the middle record point (`cornerRecordPoint_middle`). At the input opening they are the
 short flags, routed at the input record point.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:410-426`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:428-436`, `Routing::finish` -/
 theorem CornerRecords.layouts_of_routed {params : Piop.Keccak.Params F128}
     (g : CornerRecords keccak entries) (ramAt : ℕ → Ram) (nonempty : keccak.partitions ≠ [])
     (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims)

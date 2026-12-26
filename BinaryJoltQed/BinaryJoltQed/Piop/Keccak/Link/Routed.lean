@@ -5,13 +5,13 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.CommittedStarts
 # The claims that the Keccak routing pass hands to the cycle reduction
 
 Besides the RAM endpoints, `Routing::finish` returns the claims it routes to the committed
-columns (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:336-464`). For the middle and
+columns (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:348-475`). For the middle and
 then the input opening it walks the corners. At the input opening a short corner first routes its
 two input flags (`Routing::flag_claims`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:226`, pushed at `:414`). Every corner then
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:236`, pushed at `:432`). Every corner then
 routes its checkpoint value (`Routing::checkpoint_claim`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:302`, pushed at `:421`). Last, each corner
-routes its two output flags at the output opening's record point (`:445`). The chain prepends the
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:312`, pushed at `:442`). Last, each corner
+routes its two output flags at the output opening's record point (`:468`). The chain prepends the
 record endpoint claims (`KeccakChain::finish`,
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::finish`), and
 `extend_keccak` passes the whole list to the cycle reduction
@@ -69,7 +69,7 @@ def flagPair (c : Fin keccak.partitions.length) (record : Fin (cornerLog keccak 
 /-- **The routed claims in Rust's order**: every corner's checkpoint claim at the middle
 opening; then, corner by corner at the input opening, the two input flags of a short corner and
 the corner's checkpoint claim; then every corner's two output flags at the output opening.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:406-459`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:416-469`, `Routing::finish` -/
 def routedOf (targets : SplitTargets keccak) (outputs : NativeOutputs keccak)
     (r : RamOpenings keccak) : List (RoutedClaim keccak) :=
   (List.finRange keccak.partitions.length).map
@@ -92,7 +92,7 @@ def routedClaims (claims : Piop.Keccak.Claims (gkrShape keccak) F128)
 /-- **Every routed checkpoint claim holds** on the committed records `g`.
 
 Why it is a premise: the opening stage certifies the routed claims against the committed columns.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:332`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:340-343`, `Routing::checkpoint_claim` -/
 def RoutedCheckpointsHold (g : CornerRecords keccak entries) (routed : List (RoutedClaim keccak)) :
     Prop :=
   ∀ c o value, RoutedClaim.checkpoint c o value ∈ routed →
