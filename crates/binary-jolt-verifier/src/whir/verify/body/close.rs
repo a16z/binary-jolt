@@ -7,34 +7,21 @@ use super::*;
 use crate::points::eq_index;
 use crate::whir::base::{bind_scalars, bind_vector, draw_pair, BaseClose};
 use crate::whir::code::coordinates;
-use crate::whir::merkle::{Leaves, TreeTag};
+use crate::whir::merkle::TreeTag;
 use crate::whir::private_leaves::{private_leaf_values, BaseCase, LevelFold, TaggedRoot};
 use crate::whir::wire::WhirLevelMessage;
+use std::borrow::Borrow;
 
-/// A nonfinal private level's evidence after its folds: the next root, the
-/// level's overflow, the next root's sample answers, this level's tag, the
-/// positions' nonce and the opened tuples.
-struct Transition<'a> {
-    root: Digest,
-    overflow: &'a [OpeningElement],
-    answers: [OpeningElement; 2],
-    tag: &'a TreeTag,
-    nonce: Option<u32>,
-    leaves: (&'a Leaves, &'a [DigestLanes]),
+/// Level `i` of `schedule`.
+#[derive(Clone, Copy)]
+pub(in crate::whir::verify) struct At<'a> {
+    pub(in crate::whir::verify) schedule: &'a Schedule,
+    pub(in crate::whir::verify) level: &'a Level,
+    pub(in crate::whir::verify) i: usize,
 }
 
-/// The last private level's evidence after its folds: level 0's initial
-/// weights on its carried fields, the base case, the tree's tag, the final
-/// positions' nonce and tuples, and the closing records with their nonces.
-struct MaskedTail<'a> {
-    carried: &'a [OpeningElement],
-    base: &'a BaseClose,
-    tag: &'a TreeTag,
-    nonce: Option<u32>,
-    leaves: (&'a Leaves, &'a [DigestLanes]),
-    rounds: &'a [[OpeningElement; 2]],
-    nonces: &'a [Option<u32>],
-}
+/// A round's record and its nonce.
+pub(in crate::whir::verify) type Round = (RoundRecord, Option<u32>);
 
 /// The packing claim a private opening starts from (`specs/zk-whir.md`,
 /// "Affine opening at a private level"): its target `σ`, level 0's weights on
@@ -46,9 +33,98 @@ pub struct PrivateClaim<'a, M> {
     pub main: M,
 }
 
+/// A private opening's evidence in transcript order, as each reader holds it.
+pub(in crate::whir::verify) trait Private {
+    type Message: Borrow<WhirLevelMessage>;
+
+    /// Enters the level and reads its folds, then its message.
+    fn level<T: FieldTranscript<F128>>(
+        &mut self,
+        walk: &mut Walk,
+        at: At<'_>,
+        transcript: &mut T,
+    ) -> Result<Self::Message, WhirError>;
+
+    /// Checks the level's positions site, draws its positions and reads
+    /// their opened tuples.
+    fn queries<T: FieldTranscript<F128>>(
+        &mut self,
+        transcript: &mut T,
+        at: At<'_>,
+    ) -> Result<LevelQueries<'_>, WhirError>;
+
+    /// Closing round `j`'s record and nonce.
+    fn closing(&mut self, j: usize, bits: Option<GrindBits>) -> Result<Round, WhirError>;
+
+    /// Reads clear level `i` and its queries, and returns the final values at
+    /// the last level.
+    fn complete<T: FieldTranscript<F128>>(
+        &mut self,
+        walk: &mut Walk,
+        schedule: &Schedule,
+        level: &Level,
+        i: usize,
+        transcript: &mut T,
+        scratch: &mut MerkleScratch,
+    ) -> Result<Option<Vec<OpeningElement>>, WhirError>
+    where
+        Self: Private<Message = WhirLevelMessage>,
+    {
+        let at = At { schedule, level, i };
+        let message = self.level(walk, at, transcript)?;
+        walk.complete(transcript, level, i, &message, scratch, move |transcript| {
+            self.queries(transcript, at)
+        })?;
+        Ok(match message {
+            WhirLevelMessage::Final { values, .. } => Some(values),
+            WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Base(_) => None,
+        })
+    }
+}
+
+fn owned(proof: &WhirOpeningProof, i: usize) -> Result<&WhirLevelProof, WhirError> {
+    proof
+        .levels
+        .get(i)
+        .ok_or(WhirError::InvalidSchedule { level: i })
+}
+
+impl<'p> Private for &'p WhirOpeningProof {
+    type Message = &'p WhirLevelMessage;
+
+    fn level<T: FieldTranscript<F128>>(
+        &mut self,
+        walk: &mut Walk,
+        at: At<'_>,
+        transcript: &mut T,
+    ) -> Result<&'p WhirLevelMessage, WhirError> {
+        let evidence = owned(self, at.i)?;
+        let (mask, nonce) = (evidence.mask, evidence.batch_nonce);
+        walk.enter(transcript, at.schedule, at.i, mask, nonce)?;
+        let (rounds, nonces) = (&evidence.rounds, &evidence.round_nonces);
+        walk.fold(transcript, at.level, at.i, rounds, nonces)?;
+        Ok(&evidence.message)
+    }
+
+    fn queries<T: FieldTranscript<F128>>(
+        &mut self,
+        transcript: &mut T,
+        at: At<'_>,
+    ) -> Result<LevelQueries<'_>, WhirError> {
+        let evidence = owned(self, at.i)?;
+        let positions = Walk::positions(transcript, at.level, at.i, evidence.nonce)?;
+        Ok((positions, (evidence.leaves.view(), &evidence.digests)))
+    }
+
+    fn closing(&mut self, j: usize, _bits: Option<GrindBits>) -> Result<Round, WhirError> {
+        let round = self.closing_rounds.get(j).zip(self.closing_nonces.get(j));
+        let (&record, &nonce) = round.ok_or(WhirError::JoinFormatMismatch)?;
+        Ok((RoundRecord::Scalar(record), nonce))
+    }
+}
+
 impl OpeningBody<'_, '_> {
-    /// Walks an owned private opening from level 0's folds under one tag per
-    /// tree: each nonfinal level's transition, then the masked close.
+    /// Walks a private opening from level 0's folds under one tag per tree.
     pub(in crate::whir::verify) fn run_private<T, M>(
         self,
         transcript: &mut T,
@@ -60,64 +136,93 @@ impl OpeningBody<'_, '_> {
         T: FieldTranscript<F128>,
         M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
     {
-        let (schedule, invalid) = (self.schedule, WhirError::InvalidSchedule { level: 0 });
-        let Evidence::Owned(proof) = self.proof else {
-            return Err(invalid);
-        };
+        let schedule = self.schedule;
         let mut walk = Walk::new(self.state, schedule, entry, claim.sigma)?;
-        let levels = schedule.levels().iter().zip(&proof.levels).zip(tags);
-        for (i, ((level, evidence), tag)) in levels.enumerate() {
-            walk.enter(transcript, schedule, i, evidence.mask, evidence.batch_nonce)?;
-            let (rounds, nonces) = (&evidence.rounds, &evidence.round_nonces);
-            walk.fold(transcript, level, i, rounds, nonces)?;
-            let (leaves, nonce) = (
-                (&evidence.leaves, evidence.digests.as_slice()),
-                evidence.nonce,
-            );
-            match &evidence.message {
+        let hints = HintScratch::default();
+        match self.proof {
+            Evidence::Owned(mut proof) => {
+                walk.private(transcript, schedule, &mut proof, claim, tags)
+            }
+            Evidence::Stream(input) => {
+                let mut messages = Messages { input, hints };
+                walk.private(transcript, schedule, &mut messages, claim, tags)
+            }
+            Evidence::Borrowed(bytes) => {
+                let mut reader = OpeningReader::network(bytes, schedule, hints)?;
+                walk.private(transcript, schedule, &mut reader, claim, tags)?;
+                let finished = reader.messages.finished();
+                finished.then_some(()).ok_or(WhirError::JoinFormatMismatch)
+            }
+        }
+    }
+}
+
+impl Walk {
+    fn private<T, M, P>(
+        &mut self,
+        transcript: &mut T,
+        schedule: &Schedule,
+        proof: &mut P,
+        claim: PrivateClaim<'_, M>,
+        tags: &[TreeTag],
+    ) -> Result<(), WhirError>
+    where
+        T: FieldTranscript<F128>,
+        M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
+        P: Private,
+    {
+        let invalid = WhirError::InvalidSchedule { level: 0 };
+        for (i, (level, tag)) in schedule.levels().iter().zip(tags).enumerate() {
+            let at = At { schedule, level, i };
+            let message = proof.level(self, at, transcript)?;
+            match Borrow::<WhirLevelMessage>::borrow(&message) {
                 WhirLevelMessage::Intermediate {
                     root,
                     overflow,
                     values,
                 } => {
-                    let answers =
-                        <[OpeningElement; 2]>::try_from(values.as_slice()).map_err(|_| {
-                            WhirError::Shape {
-                                part: WhirPart::LaneValues,
-                                expected: 2,
-                                actual: values.len(),
-                            }
-                        })?;
-                    let evidence = Transition {
-                        root: *root,
-                        overflow,
-                        answers,
-                        tag,
-                        nonce,
-                        leaves,
+                    let &[y1, y2] = values.as_slice() else {
+                        return Err(invalid);
                     };
-                    walk.transition(transcript, schedule, i, evidence)?;
+                    self.transition(transcript, at, tag, (*root, overflow, [y1, y2]), proof)?;
                 }
                 WhirLevelMessage::Base(base) => {
-                    let tail = MaskedTail {
-                        carried: claim.carried,
-                        base,
-                        tag,
-                        nonce,
-                        leaves,
-                        rounds: &proof.closing_rounds,
-                        nonces: &proof.closing_nonces,
-                    };
-                    return walk.close_masked(transcript, schedule, tail, claim.main);
+                    return self.close_masked(transcript, at, tag, base, claim, proof);
                 }
                 WhirLevelMessage::Final { .. } => break,
             }
         }
         Err(invalid)
     }
-}
 
-impl Walk {
+    /// Opens the level's tree under `tag` at its drawn positions and folds
+    /// each opened leaf, with the masks of `base` at the last level.
+    fn open<T: FieldTranscript<F128>>(
+        &self,
+        transcript: &mut T,
+        (at, tag): (At<'_>, &TreeTag),
+        overflow: &[OpeningElement],
+        proof: &mut impl Private,
+        base: Option<&BaseCase<'_>>,
+    ) -> Result<(Vec<usize>, Vec<OpeningElement>), WhirError> {
+        let (positions, (leaves, digests)) = proof.queries(transcript, at)?;
+        let root = TaggedRoot {
+            suite: self.suite,
+            root: &self.root,
+            depth: at.level.d,
+            tag,
+            level: at.i,
+        };
+        let fold = LevelFold {
+            rounds: &self.lane_rounds,
+            coefficients: self.lanes(at.i)?.coefficients(),
+            domain: self.domain,
+            overflow,
+        };
+        let values = private_leaf_values(&root, &positions, (leaves.lanes, digests), &fold, base)?;
+        Ok((positions, values))
+    }
+
     /// Leaves private level `i` after its folds: binds the next root and the
     /// overflow, draws the next root's points and pad matrix, binds its
     /// answers, then opens level `i`'s tree and defers the query claims with
@@ -125,43 +230,20 @@ impl Walk {
     fn transition<T: FieldTranscript<F128>>(
         &mut self,
         transcript: &mut T,
-        schedule: &Schedule,
-        i: usize,
-        evidence: Transition<'_>,
+        at: At<'_>,
+        tag: &TreeTag,
+        (root, overflow, answers): (Digest, &[OpeningElement], [OpeningElement; 2]),
+        proof: &mut impl Private,
     ) -> Result<(), WhirError> {
-        let level = schedule
-            .levels()
-            .get(i)
-            .ok_or(WhirError::InvalidSchedule { level: i })?;
-        let (lanes, next) = (*self.lanes(i)?, *self.lanes(i + 1)?);
-        absorb(transcript, &Digest256(evidence.root));
-        absorbed_root!(&evidence.root);
-        append_elements(transcript, evidence.overflow)?;
+        let next = *self.lanes(at.i + 1)?;
+        absorb(transcript, &Digest256(root));
+        absorbed_root!(&root);
+        append_elements(transcript, overflow)?;
         let pads = PaddedSamples::draw(transcript, next.prefix())?;
-        append_elements(transcript, &evidence.answers)?;
-        let samples = pads.points().into_iter().zip(evidence.answers).collect();
-        let positions = Self::positions(transcript, level, i, evidence.nonce)?;
-        let root = TaggedRoot {
-            suite: self.suite,
-            root: &self.root,
-            depth: level.d,
-            tag: evidence.tag,
-            level: i,
-        };
-        let fold = LevelFold {
-            rounds: &self.lane_rounds,
-            coefficients: lanes.coefficients(),
-            domain: self.domain,
-            overflow: evidence.overflow,
-        };
-        let values = private_leaf_values(&root, &positions, evidence.leaves, &fold, None)?;
-        self.defer(
-            level,
-            evidence.root,
-            samples,
-            (positions, values),
-            Some(Box::new(pads)),
-        );
+        append_elements(transcript, &answers)?;
+        let samples = pads.points().into_iter().zip(answers).collect();
+        let queries = self.open(transcript, (at, tag), overflow, proof, None)?;
+        self.defer(at.level, root, samples, queries, Some(Box::new(pads)));
         Ok(())
     }
 
@@ -227,89 +309,64 @@ impl Walk {
         Ok(suffix)
     }
 
-    /// Closes a private walk after its last level's folds, with `bridge` as
-    /// the main weight of the initial claim.
-    fn close_masked<T: FieldTranscript<F128>>(
+    /// Closes a private walk after its last level's folds, with the claim's
+    /// `main` as the main weight of the initial claim.
+    fn close_masked<T, M>(
         &mut self,
         transcript: &mut T,
-        schedule: &Schedule,
-        tail: MaskedTail<'_>,
-        bridge: impl FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
-    ) -> Result<(), WhirError> {
-        let i = schedule.levels().len().saturating_sub(1);
-        let level = schedule
-            .levels()
-            .get(i)
-            .ok_or(WhirError::InvalidSchedule { level: i })?;
+        at: At<'_>,
+        tag: &TreeTag,
+        base: &BaseClose,
+        claim: PrivateClaim<'_, M>,
+        proof: &mut impl Private,
+    ) -> Result<(), WhirError>
+    where
+        T: FieldTranscript<F128>,
+        M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
+    {
+        let (level, i) = (at.level, at.i);
         let lanes = *self.lanes(i)?;
-        let coefficients = lanes.coefficients();
-        let closing = &schedule.parameters().closing_grind_bits;
-        for actual in [tail.rounds.len(), tail.nonces.len(), closing.len()] {
-            if actual != level.c {
-                return Err(WhirError::Shape {
-                    part: WhirPart::Rounds,
-                    expected: level.c,
-                    actual,
-                });
-            }
-        }
+        let closing = &at.schedule.parameters().closing_grind_bits;
+        WhirCommitment::check_length(WhirPart::Rounds, level.c, closing.len())?;
         let BaseClose {
             overflow,
             scalars: [mu, e],
             nonce,
             masked,
             h,
-        } = tail.base;
+        } = base;
         bind_scalars(transcript, overflow, [*mu, *e])?;
-        check_site(
-            transcript,
-            schedule.base_grind_bits(),
-            *nonce,
-            WhirPhase::Batch,
-            i + 1,
-            0,
-        )?;
+        let bits = at.schedule.base_grind_bits();
+        check_site(transcript, bits, *nonce, WhirPhase::Batch, i + 1, 0)?;
         let [a, b] = draw_pair(transcript, &lanes, level.d, &self.lane_rounds)?;
-        bind_vector(transcript, masked, *h)?;
-        let positions = Self::positions(transcript, level, i, tail.nonce)?;
-        let root = TaggedRoot {
-            suite: self.suite,
-            root: &self.root,
-            depth: level.d,
-            tag: tail.tag,
-            level: i,
-        };
-        let fold = LevelFold {
-            rounds: &self.lane_rounds,
-            coefficients,
-            domain: self.domain,
-            overflow,
-        };
+        bind_vector(transcript, masked, *h);
         let case = BaseCase {
             a,
             b,
             masked,
             h: *h,
         };
-        let _values = private_leaf_values(&root, &positions, tail.leaves, &fold, Some(&case))?;
+        let _opened = self.open(transcript, (at, tag), overflow, proof, Some(&case))?;
         let rows = 1usize << level.c;
         let (main, extra) = masked
             .split_at_checked(rows)
             .ok_or(WhirError::ClosingIdentityMismatch)?;
-        let suffix = self.suffix(tail.carried, rows, extra.len())?;
+        let suffix = self.suffix(claim.carried, rows, extra.len())?;
         let extra: OpeningElement = extra.iter().zip(&suffix).map(|(&m, &w)| m * w).sum();
         self.sigma = (OpeningElement::one() + a) * self.sigma + a * *mu + b * *e - extra;
-        let records = tail.rounds.iter().copied().map(RoundRecord::Scalar);
         let site = RoundSite {
             phase: WhirPhase::Closing,
-            level: schedule.levels().len(),
+            level: at.schedule.levels().len(),
         };
-        let _closing = self.rounds(records, tail.nonces, closing, transcript, site)?;
+        for (j, &bits) in closing.iter().enumerate() {
+            let (record, nonce) = proof.closing(j, bits)?;
+            let _challenge = self.round(record, nonce, bits, transcript, &site, j)?;
+        }
         let point = self
             .q
             .get(self.q.len().saturating_sub(level.c)..)
             .ok_or(WhirError::ClosingIdentityMismatch)?;
-        let expected = evaluate(main, point)? * (bridge(&self.q)? + self.weight(&self.q)?);
+        let expected = evaluate(main, point)? * ((claim.main)(&self.q)? + self.weight(&self.q)?);
         record!(fields("whir.closing", &[self.sigma, expected]));
         if self.sigma != expected {
             return Err(WhirError::ClosingIdentityMismatch);

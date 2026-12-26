@@ -6,7 +6,7 @@ use super::code::{final_code, Domain};
 use super::error::{checked_product, try_vec, WhirError, WhirPart};
 use super::field::OpeningElement;
 use super::fold::{FoldChallenges, FoldForm, LeafFold};
-use super::merkle::{Digest, DigestLanes, Leaves, MerkleScratch, TreeTag};
+use super::merkle::{Digest, DigestLanes, LeafView, Leaves, MerkleScratch, TreeTag};
 use super::projection::overflow_correction;
 use crate::hash_suite::HashSuite;
 use jolt_field::{Field, One, Zero};
@@ -86,7 +86,7 @@ impl BaseCase<'_> {
 pub fn private_leaf_values(
     tree: &TaggedRoot<'_>,
     positions: &[usize],
-    (leaves, digests): (&Leaves, &[DigestLanes]),
+    (lanes, digests): (&[u64], &[DigestLanes]),
     fold: &LevelFold<'_>,
     base: Option<&BaseCase<'_>>,
 ) -> Result<Vec<OpeningElement>, WhirError> {
@@ -96,13 +96,12 @@ pub fn private_leaf_values(
         .ok_or(WhirError::LengthOverflow {
             part: WhirPart::Leaves,
         })?;
-    if leaves.width() != words {
-        return Err(WhirError::Shape {
-            part: WhirPart::Leaves,
-            expected: words,
-            actual: leaves.width(),
-        });
-    }
+    let expected = checked_product(WhirPart::Leaves, &[words, positions.len()])?;
+    let leaves = LeafView::new(lanes, words, positions.len()).ok_or(WhirError::Shape {
+        part: WhirPart::Leaves,
+        expected,
+        actual: lanes.len(),
+    })?;
     if let Some(round) = fold
         .rounds
         .iter()
@@ -124,7 +123,7 @@ pub fn private_leaf_values(
     let values = LeafFold::default().folded_leaf_view(
         fold.rounds,
         positions,
-        leaves.view(),
+        leaves,
         fold.coefficients,
         fold.domain,
         fold.overflow,
@@ -155,9 +154,9 @@ pub fn private_leaf_values(
             })
         })
         .transpose()?;
-    let opened = tuples.as_ref().unwrap_or(leaves);
-    let bytes = checked_product(WhirPart::Leaves, &[opened.width(), 8])?;
-    let hints = (opened.view(), digests);
+    let opened = tuples.as_ref().map_or(leaves, Leaves::view);
+    let bytes = checked_product(WhirPart::Leaves, &[opened.width, 8])?;
+    let hints = (opened, digests);
     MerkleScratch::default().verify_multiproof_view(
         suite,
         root,
@@ -245,9 +244,8 @@ mod tests {
         assert_eq!(rejected, Err(WhirError::FinalCodeMismatch { position: 17 }));
     }
 
-    // keep: (e) a leaf wider than its level's `2·2^k` words, a huge width on
-    // an empty opening, missing overflow, a scalar round and a missing leaf
-    // all reject
+    // keep: (e) a leaf wider than its level's `2·2^k` words, missing
+    // overflow, a scalar round and a missing leaf all reject
     #[test]
     fn private_leaves_reject_malformed_openings() {
         let (tag, root) = (TreeTag([0; 11]), [0; 32]);
@@ -269,7 +267,7 @@ mod tests {
             overflow,
         };
         let check = |positions: &[usize], leaves: Leaves, fold: &LevelFold<'_>, base| {
-            private_leaf_values(&tree, positions, (&leaves, &[]), fold, base)
+            private_leaf_values(&tree, positions, (leaves.lanes(), &[]), fold, base)
         };
         let shape = |part, expected, actual| {
             Err(WhirError::Shape {
@@ -285,9 +283,6 @@ mod tests {
             check(&[17], wide, &full, None),
             shape(WhirPart::Leaves, 64, 65)
         );
-        let huge = Leaves::new(Vec::new(), usize::MAX).unwrap();
-        let huge = check(&[], huge, &full, None);
-        assert_eq!(huge, shape(WhirPart::Leaves, 64, usize::MAX));
         let leaf = Leaves::new(vec![0; 64], 64).unwrap();
         let missing = check(&[17], leaf, &fold(&rounds, &[]), None);
         assert_eq!(missing, shape(WhirPart::Overflow, 5, 0));
@@ -304,6 +299,6 @@ mod tests {
         };
         let empty = Leaves::new(Vec::new(), 2).unwrap();
         let unmatched = check(&[17], empty, &fold(&[], &[]), Some(&pole));
-        assert_eq!(unmatched, shape(WhirPart::Leaves, 1, 0));
+        assert_eq!(unmatched, shape(WhirPart::Leaves, 2, 0));
     }
 }

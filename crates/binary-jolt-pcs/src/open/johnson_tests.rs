@@ -15,14 +15,16 @@ use crate::commit::{
 use crate::ntt::EncoderGeometry;
 use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::commitment::BitsGeometry;
+use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::whir::base::BaseClose;
 use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::fold::FoldChallenges;
 use binary_jolt_verifier::whir::fold::RoundRecord;
 use binary_jolt_verifier::whir::lanes::Lanes;
-use binary_jolt_verifier::whir::merkle::{Leaves, TreeTag};
+use binary_jolt_verifier::whir::merkle::{Leaves, MerkleScratch, TreeTag};
 use binary_jolt_verifier::whir::params::{
     CommitmentDescriptor, LevelKind, OpeningParameters, OracleContext, Queries, Schedule,
     OOD_SAMPLES,
@@ -31,7 +33,7 @@ use binary_jolt_verifier::whir::private_leaves::{
     private_leaf_values, BaseCase, LevelFold, TaggedRoot,
 };
 use binary_jolt_verifier::whir::sample::{sample_value, PaddedSamples};
-use binary_jolt_verifier::whir::verify::PrivateClaim;
+use binary_jolt_verifier::whir::verify::{Evidence, PrivateClaim};
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirLevelMessage, WhirOpeningProof};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{One, Zero, F128};
@@ -379,7 +381,7 @@ fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
                 level: 0,
             };
             let base = last.then_some(&base);
-            private_leaf_values(&root, &positions, (&leaves, &digests), &fold, base)
+            private_leaf_values(&root, &positions, (leaves.lanes(), &digests), &fold, base)
         };
         let single = EncoderGeometry::new(logical, extra, 1, encoding.code_positions()).unwrap();
         let (head, tail) = prover.message.split_at(logical);
@@ -533,7 +535,8 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
         }
     };
     let state = state.unwrap();
-    let entered = WhirBits::verify_private_opening(state, &proof, &[], packing, &mut transcript);
+    let owned = Evidence::Owned(&proof);
+    let entered = WhirBits::verify_private_opening(state, owned, &[], packing, &mut transcript);
     assert_eq!(entered, Err(WhirError::InvalidSchedule { level: 0 }));
     assert!(transcript.events() == events && !called.get());
     let owned = WhirBits::verify_opening_with_schedule(
@@ -547,6 +550,17 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
     let opening = claim.opening();
     let borrowed = WhirBits::verify_opening_bytes(verified(), &opening, &[], &mut initial.fork());
     assert_eq!(borrowed.err(), refused);
+    let (mut stream, scratch) = (Stream::new(&[], 0), &mut MerkleScratch::default());
+    let streamed = WhirBits::verify_opening_stream(
+        verified(),
+        &opening,
+        &mut stream,
+        &mut initial.fork(),
+        scratch,
+    );
+    assert!(
+        matches!(streamed, Err(BinaryJoltVerifierError::Opening(e)) if e.downcast_ref() == refused.as_ref())
+    );
     #[cfg(feature = "test-utils")]
     {
         use super::join_tests::Fixture;
