@@ -96,31 +96,12 @@ private theorem mleAt_word (x : Fin 6 → F) (y : Fin n → F) (k : ℕ) (hk : k
     mleAt (Fin.append x y) (fun j =>
       (if (Tables.slice j 6 n).val = k then 1 else 0) * word (Tables.slice j 0 6)) =
       eqAt y k * mleAt x word := by
-  have hIndex (v : Fin (6 + n) → Fin 2) :
-      (BooleanTable.index v).val = (BooleanTable.index (BooleanTable.low v)).val +
-        64 * (BooleanTable.index (BooleanTable.high v)).val := by
-    simp only [BooleanTable.index, finFunctionFinEquiv_apply, BooleanTable.low, BooleanTable.high]
-    rw [Fin.sum_univ_add]
-    simp only [Fin.val_castAdd, Fin.val_natAdd, pow_add, mul_left_comm _ (2 ^ 6), ← Finset.mul_sum]
-    rfl
   let f := fun (a : Fin 64) (b : Fin (2 ^ n)) => (if b.val = k then 1 else 0) * word a
-  have hTable (j : Fin (2 ^ (6 + n))) :
-      f (Tables.slice j 0 6) (Tables.slice j 6 n) =
-        (BooleanTable.ofTwo 6 n f).eval (finFunctionFinEquiv.symm j) := by
-    obtain ⟨v, rfl⟩ := finFunctionFinEquiv.surjective j
-    erw [Equiv.symm_apply_apply]
-    change f (Tables.slice (BooleanTable.index v) 0 6) (Tables.slice (BooleanTable.index v) 6 n) =
-      f (BooleanTable.index (BooleanTable.low v)) (BooleanTable.index (BooleanTable.high v))
-    congr 1 <;> apply Fin.ext <;> simp only [Tables.slice, hIndex v]
-    · omega
-    · rw [Nat.mod_eq_of_lt (by omega)]
-      omega
   change mleAt (Fin.append x y) (fun j => f (Tables.slice j 0 6) (Tables.slice j 6 n)) = _
-  simp_rw [hTable]
   have hHigh (a : Fin 64) : mleAt y (f a) = eqAt y k * word a := by
     rw [← mleAt_indicator y k hk]
     simp only [f, mleAt, Finset.sum_mul, mul_assoc]
-  exact (Exec.BooleanTable.extension_ofTwo f x y).trans (by
+  exact (mleAt_append_slice x y f).trans (by
     simp_rw [hHigh]
     exact read_scale _ _ _)
 
