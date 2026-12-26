@@ -2294,6 +2294,7 @@ import BinaryJoltQed.Piop.Stages.Memory.ValueCert
 import BinaryJoltQed.Piop.Stages.Openings
 import BinaryJoltQed.Piop.Stages.OpeningsCert
 import BinaryJoltQed.Piop.Stages.Ports.Memory
+import BinaryJoltQed.Piop.Stages.Ports.Products
 import BinaryJoltQed.Piop.Stages.Ports.Records
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroup
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroupCert
