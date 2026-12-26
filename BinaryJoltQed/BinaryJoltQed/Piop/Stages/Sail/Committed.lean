@@ -48,14 +48,14 @@ a key derived locally or supplied by that pipeline
   cannot check it. A committed analogue, `rv64iCommittedStage_haltingSailRun_sound_of_admit`,
   would need two things that the model lacks: an admission function for a committed program,
   from `CommittedMeta` and the key; and a premise that the key's program digest is the digest of
-  the instance's program. The key digest that the transcript binds hashes that program digest
-  in, and `StaticEncodes` then says that the static commitment is the one derived from the
-  instance's program. This file therefore states no such theorem.
+  the instance's program. Since the key digest that the transcript binds hashes in that program
+  digest, this premise and `StaticEncodes` together say that the static commitment is the one
+  derived from the instance's program. This file therefore states no such theorem.
 * **The committed relation of the specification is not derived.** For a committed key, the
   specification's relation (`Spec.Full.Epoch1.ProgramRuns` at `.committed key`,
-  `Spec/Full/Epoch1/Relation.lean:102-105`) asks that every program which
-  `CommittedOracle.Encodes` says the table encodes halts, with no premise of honest key
-  generation. The theorem here covers one such program. Deriving that relation would also need
+  `Spec/Full/Epoch1/Relation.lean:102-105`) asks that every program the table encodes (by
+  `CommittedOracle.Encodes`) runs to a halt, with no premise of honest key generation. The
+  theorem here covers one such program. Deriving that relation would also need
   `StaticEncodes` to instantiate `CommittedOracle.Encodes`, and each encoded `CommittedSource`
   to give a matching `Spec.Epoch1.Instance`. The admitted context that
   `Spec.Full.Epoch1.Instance.committedContext` builds from a committed key's metadata
@@ -74,8 +74,8 @@ a key derived locally or supplied by that pipeline
 
 ## Main statements
 
-Here the committed input claims are `(rv64iCommittedStage …).Pre`, which equal `Rv64iPre`
-(`rv64iCommittedStage_pre`); the theorem names start with `rv64iCommittedStage_pre`.
+Here the committed input claims are `(rv64iCommittedStage …).Pre`, which are equivalent to
+`Rv64iPre` (`rv64iCommittedStage_pre`); the theorem names start with `rv64iCommittedStage_pre`.
 
 * `rv64iCommittedStage_pre_idealTrace`: the committed input claims give the ideal trace.
 * `rv64iCommittedStage_pre_haltingSailRun_of_matches`: the committed input claims give a halting
