@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Integer.Records.Defs.Layout
+import BinaryJoltQed.Piop.Integer.Records.Proofs.PointerDigits
 import BinaryJoltQed.Piop.Stages.Cycles.Defs
 import BinaryJoltQed.Piop.Straddle.Projection
 import BinaryJoltQed.Protocol.Tables.Layout
@@ -35,6 +36,13 @@ digit is the value of that indicator, or zero.
 * `PointerOneHot`: every digit of a pointer sets at most one indicator.
 * `decodedRows`, `DecodedOneHot`: the decoded rows of the committed data and their one-hot
   condition.
+
+## Main results
+
+* `straddleDigit_le`, `straddlePointer_lt`: a one-hot digit of width $k$ is below $2^k$, and a
+  one-hot pointer is below $2^n$ for widths summing to $n$.
+* `decodedRows_cycle_lt`, `decodedRows_baseWord_lt`: a one-hot record names a cycle of the trace
+  and a RAM word.
 -/
 
 noncomputable section
@@ -198,8 +206,10 @@ def straddlePointer (widths : List ℕ) : ℕ :=
     2 ^ (widths.take digit).sum * straddleDigit bit block digit (widths.getD digit 0)
 
 /-- **Every digit of the pointer sets at most one indicator.** The verifier enforces it with
-the `OneHot` member on the cycle pointer and the `PortOneHot` member on the base pointer.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs` (lines 77-122) -/
+the `OneHot` member on the cycle pointer
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:77-122`) and the
+`PortOneHot` member on the base pointer
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:95`). -/
 def PointerOneHot (widths : List ℕ) : Prop :=
   ∀ digit < widths.length, straddleDigitCount bit block digit (widths.getD digit 0) ≤ 1
 
@@ -209,7 +219,65 @@ $2^7$ cells per record.
 def straddleDelta : BitVec 128 :=
   BitVec.ofNat 128 (∑ i ∈ Finset.range 128, if bit .delta 7 i then 2 ^ i else 0)
 
+/-- **A one-hot digit of width $k$ is below $2^k$**: each indicator stands for a value of
+at most $2^k - 1$, and at most one is set. -/
+theorem straddleDigit_le {digit width : ℕ} (h : straddleDigitCount bit block digit width ≤ 1) :
+    straddleDigit bit block digit width ≤ 2 ^ width - 1 := by
+  have term : ∀ logBlock ∈ Finset.range width, ∀ x ∈ Finset.range (2 ^ logBlock),
+      (if bit (block digit logBlock) logBlock x then 2 ^ width - 2 ^ (logBlock + 1) + x + 1
+        else 0) ≤ (2 ^ width - 1) * (if bit (block digit logBlock) logBlock x then 1 else 0) := by
+    intro logBlock hl x hx
+    rw [Finset.mem_range] at hl hx
+    have hp : 2 ^ (logBlock + 1) ≤ 2 ^ width := Nat.pow_le_pow_right (by norm_num) hl
+    have e : 2 ^ (logBlock + 1) = 2 ^ logBlock * 2 := pow_succ _ _
+    split <;> omega
+  calc straddleDigit bit block digit width
+      ≤ ∑ logBlock ∈ Finset.range width, ∑ x ∈ Finset.range (2 ^ logBlock),
+          (2 ^ width - 1) * (if bit (block digit logBlock) logBlock x then 1 else 0) :=
+        Finset.sum_le_sum fun l hl => Finset.sum_le_sum fun x hx => term l hl x hx
+    _ = (2 ^ width - 1) * straddleDigitCount bit block digit width := by
+        simp only [straddleDigitCount, Finset.mul_sum]
+    _ ≤ 2 ^ width - 1 := mul_le_of_le_one_right (Nat.zero_le _) h
+
+/-- **A one-hot pointer is below $2^n$**, for digit widths summing to $n$. -/
+theorem straddlePointer_lt {widths : List ℕ} (h : PointerOneHot bit block widths) :
+    straddlePointer bit block widths < 2 ^ widths.sum := by
+  have step : ∀ n ≤ widths.length,
+      (∑ digit ∈ Finset.range n,
+        2 ^ (widths.take digit).sum * straddleDigit bit block digit (widths.getD digit 0)) + 1 ≤
+        2 ^ (widths.take n).sum := by
+    intro n
+    induction n with
+    | zero => intro _; simp only [Finset.range_zero, Finset.sum_empty, List.take_zero,
+        List.sum_nil, pow_zero, zero_add, le_refl]
+    | succ n ih =>
+      intro hn
+      have hlt : n < widths.length := hn
+      have ih' := ih (Nat.le_of_lt hlt)
+      have hd := straddleDigit_le bit block (h n hlt)
+      have e : widths.getD n 0 = widths[n] := by
+        simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some]
+      rw [Finset.sum_range_succ, List.sum_take_succ _ _ hlt, pow_add]
+      rw [e] at hd ⊢
+      generalize 2 ^ (widths.take n).sum = P at ih' ⊢
+      generalize straddleDigit bit block n widths[n] = D at hd ⊢
+      have hQ : 0 < 2 ^ widths[n] := Nat.two_pow_pos _
+      generalize 2 ^ widths[n] = Q at hd hQ ⊢
+      have hPD : P * D ≤ P * Q - P := (Nat.mul_le_mul_left P hd).trans_eq (Nat.mul_sub_one P Q)
+      have hPQ : P ≤ P * Q := Nat.le_mul_of_pos_right P hQ
+      omega
+  have := step _ le_rfl
+  rw [List.take_length] at this
+  unfold straddlePointer
+  omega
+
 end Decode
+
+/-- The digit widths of a pointer of `bits` bits sum to `bits`. -/
+theorem straddleDigitWidths_sum (bits : ℕ) : (straddleDigitWidths bits).sum = bits := by
+  rcases Nat.eq_zero_or_pos bits with rfl | hb
+  · rfl
+  · exact Protocol.Layout.balancedWidths_sum _ _ (by omega)
 
 section Rows
 
@@ -244,6 +312,21 @@ def DecodedOneHot (family : Family) (g : ℕ) : Prop :=
       (straddleDigitWidths logT) ∧
     PointerOneHot (straddleRecordBit placement ranks logKRam view d family g) .base
       (straddleDigitWidths logKRam)
+
+/-- **A one-hot cycle pointer names a cycle of the trace**: the decoded cycle of a rank whose
+pointers are one-hot is below $T$. -/
+theorem decodedRows_cycle_lt {family : Family} {g : ℕ}
+    (h : DecodedOneHot placement ranks logKRam view d family g) :
+    (decodedRows placement ranks logKRam view d family g).cycle < 2 ^ logT := by
+  have := straddlePointer_lt _ _ h.1
+  rwa [straddleDigitWidths_sum] at this
+
+/-- **A one-hot base pointer names a RAM word**: the decoded base word is below $K$. -/
+theorem decodedRows_baseWord_lt {family : Family} {g : ℕ}
+    (h : DecodedOneHot placement ranks logKRam view d family g) :
+    (decodedRows placement ranks logKRam view d family g).baseWord < 2 ^ logKRam := by
+  have := straddlePointer_lt _ _ h.2
+  rwa [straddleDigitWidths_sum] at this
 
 end Rows
 
