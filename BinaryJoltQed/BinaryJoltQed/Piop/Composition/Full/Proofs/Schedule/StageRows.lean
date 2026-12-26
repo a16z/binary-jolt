@@ -16,7 +16,7 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
 * The front belongs to `bigint.front` under Xbigint and to `m.front` otherwise. When the exponent
   forest and the Keccak chain share ticks, the chain runs inside the front, and `keccak.native`
   draws nothing.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:139`, `:151`.
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:146`, `:161`.
 * The slot section splits into the M registration, the product registrations, the crossing values
   and `router.slots` (`FullShape.slotEvents_eq`).
 * The cycle section splits into `router.cycles`, the crossing weights, the Xbigint records, the
@@ -72,7 +72,7 @@ def mRegistrationRows : List Ledger.Epoch1.Event :=
       Ledger.Epoch1.plainLinear .gather (bridge.endpointCount + 2)
 
 /-- **The registration of each occupied binary product**: its gather point and coefficients.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:218`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:235`
 (`RegisteredProduct::register`) -/
 def productRegistrationRows : List Ledger.Epoch1.Event :=
   full.base.products.flatMap fun (product, dims) =>
@@ -82,7 +82,7 @@ def productRegistrationRows : List Ledger.Epoch1.Event :=
 
 /-- **The crossing values**: for each occupied crossing family, the value point, the identity
 check, the absorbed terms and the gather.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:239`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:260`
 (`ValuePoint::draw`) -/
 def crossingValuesRows : List Ledger.Epoch1.Event :=
   full.base.crossings.flatMap fun (family, records) =>
@@ -94,7 +94,7 @@ def crossingValuesRows : List Ledger.Epoch1.Event :=
 
 /-- **M's pointer certificate**: for a reserved M table, the absorbed coverage, the record
 coefficients and the column reads.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:484` (`prepare`)
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:780` (`prepare`)
 -/
 def pointerCertificateRows : List Ledger.Epoch1.Event :=
   full.base.reserved.toList.flatMap fun bridge =>

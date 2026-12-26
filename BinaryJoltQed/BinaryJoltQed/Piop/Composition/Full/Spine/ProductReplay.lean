@@ -118,7 +118,7 @@ cycle. In Rust the covering record is the one whose pointer is that cycle.
 
 Why it holds in Rust, and why it is not proved here. The verifier reads each registered
 product's cycles from the trace lanes it decodes, in the loop over `product_reads`
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:465`). The
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:755`). The
 advice coverage equation adds the counts of all add-ons and must equal the `ADVICE` selector at the
 cycle point (`stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`), and the
 membership claim ties each record's class to the immediate of its row

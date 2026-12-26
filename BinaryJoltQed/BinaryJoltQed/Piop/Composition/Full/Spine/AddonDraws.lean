@@ -42,7 +42,7 @@ open Schedule (Addon)
 /-- **The host values before `spartan.outer`, with the Xbigint registration draws.**
 
 Why an `Option`: Rust registers Xbigint only when the shape places Xbigint classes.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:176` (`register`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:186` (`register`) -/
 structure AddonFrontDraws (s : Shape) : Type extends FrontDraws s where
   /-- The Xbigint registration draws, if the shape has Xbigint classes. -/
   bigintRegistration : Option BigintRegistrationDraws
@@ -59,10 +59,10 @@ link, then the Xbigint record draws.
 Why Xgf128 comes first: the other host records list it first too (`OuterDraws`, `SlotsDraws`).
 Rust draws the flag links before $r_3$ and the Xbigint record draws after it. The order of
 fields does not change any claim.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:689-690`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:737-738`
 (`r_bit`, `r_3`), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
 (the products), `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:141` (the flag link
-draws), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:702` (the
+draws), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:748` (the
 Xbigint record draws) -/
 structure AddonCycleDraws (s : Shape) : Type extends CycleDraws s where
   /-- The Xgf128 product's values, if the shape has Xgf128 records. -/

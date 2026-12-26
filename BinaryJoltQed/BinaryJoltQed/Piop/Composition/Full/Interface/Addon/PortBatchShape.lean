@@ -28,7 +28,7 @@ The full shape fixes four things, as the Rust verifier computes them.
   before the ports, the Xbigint records last), `:209` (the batch).
 * Per port family, in key order: its parameter draws and its members (`portFamilyRows`): the
   Keccak partitions and the Xbigint classes, then the crossing families.
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:221-226`
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:225-230`
   (`draw_parameters`, one slice per family),
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:198` (the held port
   families last).
@@ -310,7 +310,7 @@ theorem portBatchHasShape : PortBatchHasShape full d.toStage where
 
 /-- **The scheduled port batch of a full shape is exactly priced** by the rows of the port
 parameters and the batch, for both kinds of program, with no shape premise.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:221-226`
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:225-230`
 (`draw_parameters`),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1014-1016` (`static_columns`) -/
 theorem scheduledPortBatch_exactlyPricedBy :
