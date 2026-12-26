@@ -155,13 +155,13 @@ a block:
   (`crates/binary-jolt-verifier/src/stages/engine.rs::Evidence::draw`, lines 49-52).
 
 A hosted member whose terminal returns `None` defers, and `verify` rejects a second one (lines
-766-780). With a deferred member, `verify` writes the final value minus the expected sum to its
+768-778). With a deferred member, `verify` writes the final value minus the expected sum to its
 endpoint (`expected.close`, line 793) in place of the terminal check (line 795).
 
 The prefix mode, which `router.slots` uses when it has gathers, replaces the rounds by a head, an
 exit message and a tail; it is outside `Batch`. In `verify` it is the gathers (lines 719-722) and
 the call of `crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` in place of the
-rounds (lines 719-721).
+rounds (lines 729-737).
 
 ## References
 

@@ -15,7 +15,7 @@ the multilinear extension of the committed cells, `A_r(u) = ∑_z eq(u, z) Cells
 
 The public shape selects one of two blocks (`columnOpeningStage`), as Rust selects it from the
 presence of the deferred member
-(`crates/binary-jolt-verifier/src/verifier/openings.rs:76-95`).
+(`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 120-144).
 
 **Without a deferred family** the block `directOpening` is
 
@@ -108,9 +108,9 @@ The oracle stands for the opening of the trace commitment. The compiler that rep
 WHIR commitment and its opening proof is outside this model. In particular:
 
 * Without a deferred family, Rust does not open each column: it folds the sheets of `C` with
-  challenges `π` (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new`,
-  lines 17-47), draws a column point `ρ_col`
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs:88`) and opens the trace commitment
+  challenges `π` (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold`,
+  lines 38-53), draws a column point `ρ_col`
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs:140`) and opens the trace commitment
   at the folded point. Those draws belong to the commitment opening, so here the verifier
   queries every trace column at `r₆` and draws nothing.
 * With a deferred family, Rust's prover sends the column partials after the rounds and the
@@ -131,15 +131,15 @@ WHIR commitment and its opening proof is outside this model. In particular:
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:160-163`), so `q` has
   no coordinates above the highest column index. The
   step that is not proved here is that `evaluate_column_weights(r₆, eq-tables of q)` equals
-  `∑_i γ_{F,i} ∑_z eq(q, z) ω̂_i(r₆, z)`. (`columns.rs::psi_at`, lines 172-205, computes the
+  `∑_i γ_{F,i} ∑_z eq(q, z) ω̂_i(r₆, z)`. (`columns.rs::psi_at`, lines 176-208, computes the
   formula used here from the Boolean weights, but only tests call it.)
 * `CycleOutput` carries the endpoint as an option, and the verifier checks that it is present
   exactly when the family defers. Rust has no separate check: its endpoint exists exactly when
   the deferred member does (`crates/binary-jolt-verifier/src/verifier/openings.rs:120`), and
   `columns.rs::verify_stream` rejects a member that does not defer its columns
-  (`columns.rs:280-282`) and a cycle point or column vector of the wrong length
-  (`columns.rs:283-287`). Here the types fix the lengths.
-* Rust's `open` stage (`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+  (`columns.rs:283-285`) and a cycle point or column vector of the wrong length
+  (`columns.rs:286-290`). Here the types fix the lengths.
+* Rust's `open` stage (`crates/binary-jolt-verifier/src/verifier/openings.rs::open`,
   lines 177-251) also puts the static faces of `memory.bytecode` and of the memory image into the
   same opening request (line 177, `request` at lines 271-284), and then runs the auxiliary
   opening (lines 201-224) and the advice opening (lines 225-251). This stage models only the
@@ -147,7 +147,7 @@ WHIR commitment and its opening proof is outside this model. In particular:
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` (lines 76-114).
+* `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 120-144).
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`
   (lines 271-323).
 -/
@@ -192,7 +192,7 @@ variables and a cycle point `r` answers `A_r(u) = ∑_z eq(u, z) Cells(r, z)`, t
 extension of the committed cells, first in the cycle variables and then in the column variables.
 The bundle may hold other oracles, so the query selects the trace table. The oracle stands for
 the opening of the trace commitment; the WHIR opening that replaces it is outside the model.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` (lines 188-195) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 188-195) -/
 structure ColumnOracle where
   /-- The query at a column point and a cycle point. -/
   query : (Fin (openingRounds view) → F128) → (Fin admitted.logT → F128) → O.Query
@@ -280,8 +280,8 @@ def endpointAbsent : Stage O (CycleOutput view shape) (ColumnClaims view view.tr
 
 It draws no challenge, so its error is zero. In Rust the second step is the sheet fold with the
 challenges `π`, the draw of the column point `ρ_col` and the opening of the trace commitment
-(`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`, lines 81-95); the model
-leaves those draws to the commitment opening. -/
+(`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 130-143, and
+`open`, lines 188-195); the model leaves those draws to the commitment opening. -/
 def directOpeningStage (oracle : ColumnOracle view) : Stage O (CycleOutput view shape) Unit :=
   (endpointAbsent view shape).seq (openingCheck view oracle view.traceColumns) id
 
@@ -478,7 +478,7 @@ theorem deferredOpening_eq_bind (oracle : ColumnOracle view) (x : CycleOutput vi
 /-- **`open.columns`**, from the output claims of `reduce.cycles` (`CycleOutputClaims`) to
 nothing pending: the opening with a deferred family when the family member defers, and the
 direct opening otherwise. The public shape selects the case, so the prover cannot choose it.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` (lines 76-99) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 120-144) -/
 def columnOpeningStage (oracle : ColumnOracle view) : Stage O (CycleOutput view shape) Unit :=
   if familyDeferred view shape then deferredOpeningStage view shape oracle
   else directOpeningStage view shape oracle

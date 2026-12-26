@@ -167,7 +167,7 @@ the final row is valid.
 * `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic`: the
   degree two, `input_expression` (lines 543-652) and `output_value` (lines 472-493).
 * `crates/binary-jolt-verifier/src/public/bytecode.rs::BytecodeWeights::row_parts`
-  (lines 522-551) and `fold_pc` (lines 553-556): the row functions of each group.
+  (lines 522-550) and `fold_pc` (lines 553-556): the row functions of each group.
 -/
 
 noncomputable section
@@ -375,7 +375,7 @@ def inputClaim (x : BytecodeInput admitted) (γ : BytecodeTerm → F128) : F128 
 /-- **The polynomial of the batch** in the `b` address variables, `g = ∑_t γ_t ρ̃_t Ã_t`.
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic`
 (`input_expression`, lines 543-652), with the row functions of
-`crates/binary-jolt-verifier/src/public/bytecode.rs::BytecodeWeights::row_parts` (lines 522-551) -/
+`crates/binary-jolt-verifier/src/public/bytecode.rs::BytecodeWeights::row_parts` (lines 522-550) -/
 def bytecodeSummand (x : BytecodeInput admitted) (γ : BytecodeTerm → F128)
     (bits : BitTable admitted) : MvPolynomial (Fin admitted.logKBytecode) F128 :=
   ∑ t, C (γ t) * onePartProd [termRow x t, termTable x bits t]

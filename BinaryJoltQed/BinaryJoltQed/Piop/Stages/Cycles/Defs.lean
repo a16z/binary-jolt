@@ -280,8 +280,8 @@ def tableAt {n logT : ℕ} (u : Fin n → F128) (r : Fin logT → F128)
 
 /-- **The family's term** at `r₆` from the trace column values `C`:
 `∑_i γ_i ∑_y ω̂_i(r₆, y) C_y` over the trace columns, `ω̂_i(r₆, y) = ∑_j eq(r₆, j) ω_i(j, y)`.
-`FamilyMember::trace_terminal` at
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:258-264` -/
+`FamilyMember::trace_terminal_in` at
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:257-280` -/
 def familyTerm {logT : ℕ} (view : SizedTable logT O) {count : ℕ}
     (claims : Fin count → TensorClaim view) (γ : Fin count → F128) (r : Fin logT → F128)
     (C : Fin view.traceColumns → F128) : F128 :=

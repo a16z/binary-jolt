@@ -99,8 +99,8 @@ so with no port and no advice its equation is `0 = 0`.
   (lines 40-46): the five members in the order Variant, Shift, Memory, Compare, Branch.
 * `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`
   (lines 106-120): `r₁` from `spartan.outer`, `x` and the folds from `router.slots`.
-* `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry`
-  (lines 34-109): the word weights and the constant weights at `x`.
+* `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry::new`
+  (lines 45-109): the word weights and the constant weights at `x`.
 -/
 
 noncomputable section

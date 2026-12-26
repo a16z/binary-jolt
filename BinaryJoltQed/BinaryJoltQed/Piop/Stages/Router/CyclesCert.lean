@@ -26,8 +26,8 @@ side family `routerMirrorSide`) certifies the stage.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry`
-  (lines 34-109): the word weights and the constant weights that the source reading produces.
+* `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry::new`
+  (lines 45-109): the word weights and the constant weights that the source reading produces.
 -/
 
 noncomputable section

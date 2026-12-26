@@ -88,7 +88,7 @@ auxiliary member and one product member per product family with records
 (`crates/binary-jolt-verifier/src/verifier/outer.rs::OuterShape`, lines 39-46). The sparse and
 auxiliary members come from the integer front, which exists only for a configuration with M or
 Xbigint. The commitment stream builds the integer front
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:135-161`) and passes it to
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:139-171`) and passes it to
 `outer_stream` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:207`). RV64I has no
 integer front and no family records, so the batch has the lane member alone, here the single element
 of `Unit`. Rust appends `az`, `bz`, `cz` to the transcript after the terminal check
@@ -194,7 +194,8 @@ variable (admitted) in
 /-- **The output claims of `spartan.outer`**: the point `(ρ₁, r₁)` and the sent values, which
 claim the lane factors there. `router.slots` reads the values at `(ρ₁, r₁)`, and `router.cycles`
 and `reduce.cycles` read `r₁`.
-`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::Output` (lines 18-50);
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::Output` (lines 18-26) and its
+`rho_1` and `r_1` (lines 34-55);
 `crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::slot_batch` (lines 123-143) -/
 structure SpartanOuterOutput where
   /-- `ρ₁`, the six row coordinates of the batch point, low first. -/

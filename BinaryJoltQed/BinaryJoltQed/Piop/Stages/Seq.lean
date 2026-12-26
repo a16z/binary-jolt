@@ -13,7 +13,7 @@ are. It holds by definition in `memory.value` and is a lemma about multilinear p
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 30-271) runs
 `memory.read` and the stages after it on one transcript channel, and passes the output `read` of
 `memory.read` to `memory.value` (lines 47-56 and 89-106); `memory.image`, the advice reduction and
-the continuation requests run between them (lines 54-78). Inside one stage, the draw followed by
+the continuation requests run between them (lines 57-82). Inside one stage, the draw followed by
 the batch in `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream`
 (lines 305-314) is the same pattern.
 

@@ -80,12 +80,12 @@ at every input back into ArkLib's round-by-round soundness.
 A stage may assume a claim that a later stage establishes. In Binary Jolt the earlier stages read
 the one-hot chunks of the trace as if they were well formed, and the final cycle reduction checks
 the chunk mirror identity in its terminal sum
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs:147-151`). Here the assumed fact is
-an input claim of the later stage (`CycleInputClaims.mirror`), which the block reads from its own
-input. The stages in between do not carry it: each of them keeps the data about which it speaks,
-so `Stage.Cert.soundAt_beside` covers the runs in which it is false. In the earlier form, where
-each stage passed the untouched claims on in a record, the fact had to be a field of every record
-between the two stages.
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs:53`, the member `chunk_mirror`). Here
+the assumed fact is an input claim of the later stage (`CycleInputClaims.mirror`), which the block
+reads from its own input. The stages in between do not carry it: each of them keeps the data about
+which it speaks, so `Stage.Cert.soundAt_beside` covers the runs in which it is false. In the earlier
+form, where each stage passed the untouched claims on in a record, the fact had to be a field of
+every record between the two stages.
 
 Every stage has one fixed oracle bundle `O`, so a stage cannot commit an oracle. Binary Jolt has no
 stage that commits after the first stage starts: the verifier reads the one trace commitment at

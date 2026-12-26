@@ -98,7 +98,7 @@ message falls between the scalar draws, so the two have the same distribution.
 
 * `sections/04_piop.tex`, batch 3.
 * `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 367-416):
-  `from_upstream` draws `τ` (lines 340-348), `finish_read` draws `γ` (lines 138-140) and
+  `upstream_batch` draws `τ` (lines 333-340), `finish_read` draws `γ` (lines 131-133) and
   `RamProtection::draw` draws `γ_p` (line 191, with no ports); `RamProtection::output`
   (lines 237-254).
 * `crates/binary-jolt-verifier/src/stages/memory/read/mod.rs::MemoryReadBatchSumchecks`

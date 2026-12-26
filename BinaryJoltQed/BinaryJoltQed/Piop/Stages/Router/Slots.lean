@@ -106,8 +106,8 @@ through `batch`, line 184).
   (lines 92-111), `slot_batch` (lines 123-143) and `lane_inputs` (lines 113-121): the input point
   `ρ₁ ‖ r₁` and the input values `az`, `bz`, `cz`.
 * `crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic`
-  (lines 37-86): 17 rounds of degree two, the input expression `c_A az + c_B bz + cz + ControlOne`
-  and the output expression.
+  (lines 37-38) and its `SymbolicSumcheck` impl (lines 39-86): 17 rounds of degree two, the input
+  expression `c_A az + c_B bz + cz + ControlOne` and the output expression.
 * `crates/binary-jolt-verifier/src/stages/router/slots/mod.rs::RouterSlotsBatchSumchecks`
   (lines 13-18), the one member, and
   `crates/binary-jolt-verifier/src/claims/router_short.rs::RouterShortOutputClaims` (lines 6-22):

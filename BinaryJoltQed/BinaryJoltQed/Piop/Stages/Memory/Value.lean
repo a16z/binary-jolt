@@ -341,8 +341,8 @@ variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 the claims `valueClaim` about the polynomials `valuePolynomial`, at the batch point `r₅`. The
 honest prover sends the openings at `r₅` (`valueOpenings`), the terms are those of step 5 of
 `memoryValueStage` in Rust's order, and the output claims are `valueOutputLanguage`.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Prepared` (lines 416-581,
-`impl Batch for Prepared`);
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Prepared` (lines 350-359) and
+its `impl Batch for Prepared` (lines 416-581);
 the degrees,
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic::degree`
 (lines 136-138) and `claims/val_evaluation.rs::RamValEvaluationSymbolic::degree` (lines 248-250) -/

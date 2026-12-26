@@ -83,7 +83,7 @@ the claims before and after the block are about `bitsOf d`.
 
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 30-271) runs
   `memory.read` (lines 44-56), then `memory.image` (57-62), the advice reduction (65-71) and the
-  continuation requests (69-78) when they apply, then `memory.value` (79-97).
+  continuation requests (72-82) when they apply, then `memory.value` (83-106).
 * `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`
   (lines 119-237) builds the input of `memory.value` from the output of `memory.read`. It rejects
   a bit point other than that of `router.slots` (lines 141-148), which holds by construction:
@@ -91,7 +91,7 @@ the claims before and after the block are about `bitsOf d`.
   (see `Memory/Read.lean`). It reads the points and `registers_val`, `ram_val` (lines 149-158,
   222-236), `ram_final` (212-221) and the weight `γ_p C̃(a_ram)` (174), which `memory.value`
   computes from `γ_p`.
-* `stream.rs::verify` (lines 90-94) also passes `memory.value` the cached evaluation of the input
+* `stream.rs::verify` (lines 99-103) also passes `memory.value` the cached evaluation of the input
   words, and `value/verify.rs::from_upstream_with_evaluators` (lines 178-211) computes
   `ram_initial_image` from the public program. Both are public functions of the program, which
   `memory.value` computes as `ι = M̃₀(a_ram, p)`, so they are not in the input record
