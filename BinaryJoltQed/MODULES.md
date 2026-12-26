@@ -2296,6 +2296,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Cycles/ReduceCert.lean`](BinaryJoltQed/Piop/Stages/Cycles/ReduceCert.lean) | `reduce.cycles` is certified | hand-written |
 | [`Piop/Stages/Cycles/Tables.lean`](BinaryJoltQed/Piop/Stages/Cycles/Tables.lean) | The table identities of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Examples/BatchWithSide.lean`](BinaryJoltQed/Piop/Stages/Examples/BatchWithSide.lean) | Example: a batch that also reduces a polynomial identity to its point | hand-written |
+| [`Piop/Stages/Examples/CommitThenRead.lean`](BinaryJoltQed/Piop/Stages/Examples/CommitThenRead.lean) | Example: a draw, a commitment, and a check of the committed oracle | hand-written |
 | [`Piop/Stages/Examples/CyclesThenOpenings.lean`](BinaryJoltQed/Piop/Stages/Examples/CyclesThenOpenings.lean) | Example: the final cycle reduction, then the column opening | hand-written |
 | [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
@@ -2321,6 +2322,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Memory/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ValueCert.lean) | `memory.value` is certified | hand-written |
 | [`Piop/Stages/Openings.lean`](BinaryJoltQed/Piop/Stages/Openings.lean) | The column opening `open.columns` | hand-written |
 | [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
+| [`Piop/Stages/OracleStage.lean`](BinaryJoltQed/Piop/Stages/OracleStage.lean) | Stages that commit an oracle and may fail an honest run | hand-written |
+| [`Piop/Stages/OracleStageSeq.lean`](BinaryJoltQed/Piop/Stages/OracleStageSeq.lean) | Oracle stages in sequence | hand-written |
 | [`Piop/Stages/Router/BytecodeSeam.lean`](BinaryJoltQed/Piop/Stages/Router/BytecodeSeam.lean) | The terms of `memory.bytecode` that no stage of the tail leaves | hand-written |
 | [`Piop/Stages/Router/Cycles.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles.lean) | The RV64I stage `router.cycles` | hand-written |
 | [`Piop/Stages/Router/Cycles/Deferred.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles/Deferred.lean) | `router.cycles` with the claims it binds at its cycle point | hand-written |

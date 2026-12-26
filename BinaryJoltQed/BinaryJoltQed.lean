@@ -2265,6 +2265,7 @@ import BinaryJoltQed.Piop.Stages.Cycles.Reduce
 import BinaryJoltQed.Piop.Stages.Cycles.ReduceCert
 import BinaryJoltQed.Piop.Stages.Cycles.Tables
 import BinaryJoltQed.Piop.Stages.Examples.BatchWithSide
+import BinaryJoltQed.Piop.Stages.Examples.CommitThenRead
 import BinaryJoltQed.Piop.Stages.Examples.CyclesThenOpenings
 import BinaryJoltQed.Piop.Stages.Examples.DrawThenSumcheck
 import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
@@ -2290,6 +2291,8 @@ import BinaryJoltQed.Piop.Stages.Memory.Value
 import BinaryJoltQed.Piop.Stages.Memory.ValueCert
 import BinaryJoltQed.Piop.Stages.Openings
 import BinaryJoltQed.Piop.Stages.OpeningsCert
+import BinaryJoltQed.Piop.Stages.OracleStage
+import BinaryJoltQed.Piop.Stages.OracleStageSeq
 import BinaryJoltQed.Piop.Stages.Router.BytecodeSeam
 import BinaryJoltQed.Piop.Stages.Router.Cycles.Deferred
 import BinaryJoltQed.Piop.Stages.Router.Cycles
