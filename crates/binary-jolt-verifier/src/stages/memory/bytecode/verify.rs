@@ -24,8 +24,7 @@ use crate::public::bytecode::{packed_bytecode_columns, BytecodeView, HaltSuccess
 use crate::stages::engine::{self, Batch, Endpoint, Evidence, Hosted, Instance, Members, Wire};
 use crate::stages::link::binary::gf::RecordReduction as ProductReduction;
 use crate::stages::link::binary::{self, BinaryRecordShape};
-use crate::stages::link::keccak_port::link::{LinkCheck, LinkMember, LinkOutput, LINK_MEMBER_COUNT};
-use crate::stages::link::keccak::framework::RECORD_LINK;
+use crate::stages::link::keccak_port::link::{LinkMember, LinkOutput, LINK_MEMBER_COUNT};
 use crate::stages::link::keccak_port::KeccakPortShape;
 use crate::stages::link::record::RecordRelation as Relation;
 use crate::stages::memory::read::Output as MemoryReadBatchOutput;
@@ -554,8 +553,8 @@ impl Group {
 
 /// A family that batch `memory.bytecode` hosts: members that share one sent
 /// span, each with its degrees, its input claim and its terminal over the
-/// span. The Keccak, integer, bigint and port families evaluate in the clear,
-/// so they host only for a domain whose values are field elements.
+/// span. The integer and bigint families evaluate in the clear, so they
+/// host only for a domain whose values are field elements.
 pub trait Sender<D: StageDomain> {
     /// The fields the family sends.
     fn width(&self) -> usize;
@@ -609,9 +608,9 @@ impl<D: StageDomain, S: Sender<D> + ?Sized> Sender<D> for &S {
 
 /// One Keccak partition: its sent outputs in wire order and its early
 /// members with their degrees and inputs.
-pub type Partition<'h> = (&'h [LinkOutput], Vec<(&'h LinkMember, &'h [usize], F128)>);
+pub type Partition<'h, V = F128> = (&'h [LinkOutput], Vec<(&'h LinkMember, &'h [usize], V)>);
 
-impl<D: StageDomain> Sender<D> for Partition<'_> {
+impl<D: StageDomain> Sender<D> for Partition<'_, D::Value> {
     fn width(&self) -> usize {
         self.0.len()
     }
@@ -619,13 +618,11 @@ impl<D: StageDomain> Sender<D> for Partition<'_> {
         self.1.iter().map(|&(_, degrees, _)| degrees).collect()
     }
     fn input(&self, member: usize, _: &mut D) -> Read<D::Value> {
-        clear(self.1.get(member).ok_or(ProofDecodeError::ProofShape)?.2, RECORD_LINK)
+        Ok(self.1.get(member).ok_or(ProofDecodeError::ProofShape)?.2.clone())
     }
-    fn terminal(&self, member: usize, span: &[D::Value], point: &[F128], _: &mut D) -> ReadSum<D> {
-        let &(member, _, input) = self.1.get(member).ok_or(ProofDecodeError::ProofShape)?;
-        clear_terminal(span, RECORD_LINK, |span| {
-            Ok(LinkCheck::new(member.clone(), input, &span, self.0)?.terminal(point)?)
-        })
+    fn terminal(&self, member: usize, span: &[D::Value], point: &[F128], domain: &mut D) -> ReadSum<D> {
+        let (member, ..) = self.1.get(member).ok_or(ProofDecodeError::ProofShape)?;
+        member.terminal_in((self.0, span), point, domain)
     }
 }
 

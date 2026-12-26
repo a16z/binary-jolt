@@ -28,7 +28,7 @@ use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member};
 use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::stages::reduce::ports::{LinkSelector, PortFamily, PortLink};
 use jolt_field::{Accumulator, F128Accumulator, Zero, F128};
-use jolt_transcript::{FieldTranscript, ProverTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 use jolt_verifier::VerifierError;
 use kernel::{LinkTables, ResidentLink};
 use rayon::prelude::*;
@@ -213,8 +213,7 @@ pub fn finish_link(
             residual: None::<F128>,
         })
         .collect();
-    let endpoint = shape
-        .finish_link(geometry, r_3, draw, &endpoints, &outputs)
-        .map_err(verifier)?;
+    let endpoint =
+        shape.finish_link(geometry, r_3, draw, &endpoints, &outputs, &mut ClearDomain)?;
     Ok((outputs, endpoint))
 }

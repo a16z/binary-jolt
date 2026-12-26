@@ -9,7 +9,7 @@ times an increment word. A record with both flags clear adds nothing to these su
 increment. A prover may commit such a record with any increment, and those sums still balance.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183`,
 `PortFamily::plan_write`;
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:446-453`, `Builder::selector`
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:447-454`, `Builder::selector`
 
 Two readings of the increment differ on such a record. A commitment opening of the increment
 column returns the raw committed word, with no flag factor.
@@ -25,7 +25,7 @@ would both read such a record. The masked identity alone does not rule this case
 `GroupFlags` port member does: it forces the product of the two flags to zero on every record,
 up to that member's soundness error. Only with that result do the Lean records match the
 verified flags.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:204`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:271`,
 `KeccakPortShape::members` (`RecordRelation::GroupFlags`)
 
 This module masks the increments of the inactive records. The masked records satisfy
@@ -61,7 +61,7 @@ variable {bundle : Interactive.OracleBundle}
 it is unchanged. Otherwise its increments are cleared. The port check reads the increment column
 only through the product of a flavour flag and an increment word.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:191`, `PortFamily::plan_write`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:446-453`, `Builder::selector` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:447-454`, `Builder::selector` -/
 def maskInactive (sponge : Bool) (record : KeccakPortRecord) : KeccakPortRecord :=
   match record.flavour? sponge with
   | some _ => record

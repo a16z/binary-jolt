@@ -99,7 +99,7 @@ value into the resulting list. Then the positional products sum to `termsValue`,
 named columns. This holds for any starting list, so for every early member.
 
 `LinkCheck::terminal`,
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:290` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:334` -/
 theorem positionalValue_registerTerms (P : EarlyPartition O) (columns : List (EarlyColumn P.wire))
     (terms : List (EarlyTerm P.wire)) (read : Fin P.wire → F128)
     (point : Fin P.recordBits → F128) :

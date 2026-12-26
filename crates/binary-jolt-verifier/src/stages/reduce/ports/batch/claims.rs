@@ -24,7 +24,7 @@ pub fn tensor_claims(
     tensor_claims_with(geometry, endpoint, false, &ClearDomain)
 }
 
-fn tensor_claims_with<D: StageDomain>(
+pub(crate) fn tensor_claims_with<D: StageDomain>(
     geometry: &PortGeometry,
     endpoint: PortEndpoint<D::Value>,
     fused: bool,

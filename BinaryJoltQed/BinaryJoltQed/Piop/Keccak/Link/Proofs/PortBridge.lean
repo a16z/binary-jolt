@@ -20,7 +20,7 @@ such a record. Each flag is one cell of the committed bit sheet, so it is a bit.
 record link's `GroupFlags` member is a zero-check of `eq · prefix · Fl_1 · Fl_0` over the record
 cube with claimed sum zero. It forces `Fl_0 · Fl_1 = 0` on every record, up to its soundness
 error. Without it, Rust's members would add both flavours' terms in characteristic 2.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:204`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:271`,
 `KeccakPortShape::members`;
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortLinkDraw::input_terms`,
 `:66`

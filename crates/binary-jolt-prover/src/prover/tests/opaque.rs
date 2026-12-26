@@ -383,8 +383,8 @@ fn stages_run_over_an_opaque_domain() {
             rv64i.with(Addon::Xkeccak),
             public,
             &keccak,
-            Some("Keccak port links"),
-            Some((1425, 17, 47)),
+            Some("Keccak and Xbigint claims"),
+            Some((1485, 32, 74)),
         ),
         (
             rv64i.with(Addon::Zicclsm),

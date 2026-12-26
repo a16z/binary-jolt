@@ -4,13 +4,11 @@
 use super::super::family::{Functional, PortError};
 use super::super::members::PortColumn;
 use super::{CarryEnd, MemberPlan, Product};
-use crate::domain::{StageDomain, Sum};
+use crate::domain::{StageDomain, Sum, Tally};
 use crate::error::BinaryJoltVerifierError;
 use crate::stages::link::record::RecordCheckError;
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::ClaimDomain;
 use std::cmp::Reverse;
-use std::convert::Infallible;
 use std::ops::Range;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
@@ -39,9 +37,9 @@ type Monomials = (Vec<(F128, Vec<Ranked>)>, Vec<CycleSum>);
 
 /// A sum of monomials factored by leading factor: `constant + Σ lead · child`,
 /// with the children in rank order.
-struct Node {
+pub(crate) struct Node<F> {
     constant: F128,
-    children: Vec<(Factor, Node)>,
+    children: Vec<(F, Node<F>)>,
 }
 
 /// The products one family's members share, each keyed by the sent values
@@ -354,16 +352,16 @@ fn cycle_product<D: StageDomain>(
     Ok(total)
 }
 
-impl Node {
+impl<F: Copy + Ord> Node<F> {
     /// Files each monomial under its lowest-ranked factor, then the rest of
     /// its factors below it.
-    fn new(monomials: Vec<(F128, Vec<Ranked>)>) -> Self {
+    pub(crate) fn new<K: Copy + Ord>(monomials: Vec<(F128, Vec<(K, F)>)>) -> Self {
         let (constants, mut rest): (Vec<_>, _) =
             monomials.into_iter().partition(|(_, factors)| factors.is_empty());
         let constant = constants.iter().fold(F128::zero(), |total, (weight, _)| total + *weight);
         let mut node = Self { constant, children: Vec::new() };
         while let Some(&lead) = rest.iter().filter_map(|(_, factors)| factors.iter().min()).min() {
-            let leads = |(_, factors): &(F128, Vec<Ranked>)| factors.iter().min() == Some(&lead);
+            let leads = |(_, factors): &(F128, Vec<(K, F)>)| factors.iter().min() == Some(&lead);
             let (group, others): (Vec<_>, _) = rest.into_iter().partition(leads);
             rest = others;
             let group = group.into_iter().map(|(weight, mut factors)| {
@@ -377,7 +375,7 @@ impl Node {
     }
 
     /// The distinct leading factors in traversal order.
-    fn leads(&self, out: &mut Vec<Factor>) {
+    pub(crate) fn leads(&self, out: &mut Vec<F>) {
         for (lead, child) in &self.children {
             if !out.contains(lead) {
                 out.push(*lead);
@@ -388,9 +386,9 @@ impl Node {
 
     /// Each leading factor times the sum below it: a product below the
     /// root, a final pair at it.
-    fn evaluate<D: StageDomain>(
+    pub(crate) fn evaluate<D: StageDomain>(
         &self,
-        values: &[(Factor, D::Value)],
+        values: &[(F, D::Value)],
         root: bool,
         domain: &mut D,
     ) -> Read<Sum<D::Value>> {
@@ -410,46 +408,5 @@ impl Node {
             }
         }
         Ok(sum)
-    }
-}
-
-/// Counts the products a terminal defines; its values carry no data.
-struct Tally(usize);
-
-impl ClaimDomain<F128> for Tally {
-    type Value = ();
-    type Error = Infallible;
-
-    fn constant(&self, _: F128) {}
-
-    fn add(&self, (): &(), (): &()) {}
-
-    fn scale(&self, (): &(), _: F128) {}
-
-    fn define_auxiliary(&mut self, (): ()) -> Result<(), Infallible> {
-        Ok(())
-    }
-
-    fn product(&mut self, (): (), (): ()) -> Result<(), Infallible> {
-        self.0 += 1;
-        Ok(())
-    }
-
-    fn products_into(&mut self, _: ((), ()), _: Vec<((), ())>, (): ()) -> Result<(), Infallible> {
-        Ok(())
-    }
-
-    fn check_zero(&mut self, (): ()) -> Result<(), Infallible> {
-        Ok(())
-    }
-}
-
-impl StageDomain for Tally {
-    fn private(&mut self, _: F128) -> Read<()> {
-        Ok(())
-    }
-
-    fn error(error: Infallible, _: impl FnOnce() -> BinaryJoltVerifierError) -> BinaryJoltVerifierError {
-        match error {}
     }
 }

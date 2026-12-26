@@ -15,6 +15,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 mod terminal;
+pub(crate) use terminal::Node;
 pub(super) use terminal::Shared;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

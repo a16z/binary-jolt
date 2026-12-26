@@ -34,8 +34,8 @@ Keccak partitions:
 * the padding coefficients: `stages/link/keccak/framework.rs:247` (`draw_records`); read at
   `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; `BytecodeDraws.keccakLinks`.
 * $r_3$ and the aux reads: `verifier/lanes.rs::RouterSession::read_cycles`, `:738`; read at
-  `stages/link/keccak_port/link.rs:278`; `BytecodeDraws.cyclePoint`.
-* the output count: `stages/link/keccak_port/link.rs:228`; read at
+  `stages/link/keccak_port/link.rs:293`; `BytecodeDraws.cyclePoint`.
+* the output count: `stages/link/keccak_port/link.rs:243`; read at
   `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; a function of $\log T$.
 
 Xbigint records:
