@@ -596,13 +596,14 @@ impl SessionTranscript for ShapeTranscript<LaneKeccak> {
     ) -> Result<LogicalBitQuery<'q>, PiopError> {
         piop::verify(fq, layout, proof, self)
     }
-    fn integer_query_stream<'q>(
+    fn integer_query_stream<'q, P: PrimeDomain<'q>>(
         &mut self,
         fq: &ProofPrime<'q>,
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
+        domain: &mut P,
     ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
-        piop::verify_stream(fq, layout, stream, self)
+        piop::verify_stream(fq, layout, stream, self, domain)
     }
 }
 
