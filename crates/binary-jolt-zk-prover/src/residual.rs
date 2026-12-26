@@ -88,7 +88,7 @@ pub fn prove<T: PreparedTranscript, S: Sends<F128>>(
         tables: None,
         sends,
     };
-    conclude(recorded, bind(recorded, grinds, &mut prover, transcript)?)
+    conclude(bind(recorded, grinds, &mut prover, transcript)?)
 }
 
 struct Prover<'a, S> {
