@@ -16,6 +16,12 @@ coordinates of the slot point `x` that `router.slots` draws (`Router/Slots/Defer
   (`ProtectedAtSlot`);
 * the one-hot claim of `Pos₀` and `Pos₁` at the digit points `x_{6:9}` and `x_{9:12}`: the mirror
   residual of each position chunk is zero there at every cycle (`PosMirrorAtSlot`).
+  `router.cycles` binds the cycle variables of the last two claims at its cycle point `r₃`
+  (`Router/Cycles/Deferred.lean`).
+
+These are the *deferred slot claims*: Rust tests none of them in `router.slots`, the stage binds
+each at its point `x`, no later stage of the front chain checks it, and so the input claims of the
+chain must carry it.
 
 A later stage that reads such a table at `x` learns only that it vanishes at `x`, which a nonzero
 table can do. The claim that the table is zero is bound while `x` is drawn: the extension of each
@@ -26,11 +32,28 @@ the mirror residuals have degree at most two in each digit, so every side polyno
 at most two in each round, the degree of the slot batch: the side families add no error
 (`Batch.stageWithSide_cert`).
 
-The stage `routerSlotsDeferredStage` is `router.slots` under the four claims: the draw of the lane
-coefficients `c`, then the slot batch with the four side families. It runs the script of
-`routerSlotsStage` (`routerSlotsDeferredStage_script`), at its error `36 / |F|`. Its input claims
-are those of `router.slots` and the four claims; its output claims are those of `router.slots` and
-the four claims read at `x`.
+The stage `routerSlotsDeferredStage` is `router.slots` under the four claims. It runs the script
+of `routerSlotsStage` (`routerSlotsDeferredStage_script`), which the block `routerSlots` writes as
+(`routerSlots_eq_script`):
+
+```
+protocol
+  input y
+  run drawn ← fun _ => (slotsDraw admitted bitsOf).script y
+  run z, oracles o ← fun _ => (slotsBatch admitted bitsOf).stage.script drawn
+  output z, oracles o
+```
+
+* The first `run` draws the lane coefficients `c = (c_A, c_B)`.
+* The second `run` is the slot batch. The verifier draws `β`, the 17 rounds of degree two reduce
+  `β · (c_A · az + c_B · bz + cz + θ⁴ eq(ρ₁, 1))` to the value `v'` at the slot point `x`, the
+  prover sends the five folds `f_ρ`, and the verifier checks `v' = β ∑_ρ W_ρ(x) · f_ρ`
+  (`eval_routerSlots`).
+
+The side families add no line to the script. They change only the claims. The input claims are
+those of `router.slots` and the four claims about the witness (`DeferredSlotInvariants`). The
+output claims are `f_ρ = Fold_ρ(x)` for each router and the four claims read at `x`. The error is
+that of `router.slots`, `36 / |F|`.
 
 ## Main definitions
 
@@ -54,11 +77,14 @@ the four claims read at `x`.
 
 Rust tests none of the four claims in `router.slots`. It passes `x` on, and the later stages read
 the tables at it: `memory.read` takes `p = x_{0:6}` from `router.slots`
-(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::upstream_batch`, lines 296-301),
-runs the output check `RamOutputCheck` at `p` with target zero (lines 341-348;
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::upstream_batch`, lines 308-313),
+runs the output check `RamOutputCheck` at `p` with target zero (lines 345-362, the draw of `τ` and
+`MemoryReadBatchSumchecks::new_with_output`;
 `crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs::RamOutputCheck`,
 lines 35-91), and folds the protected writes into the RAM read claim with the coefficient
-`γ_p`, with no claim of their own (`RamProtection::draw`, lines 158-216). `memory.bytecode` reads
+`γ_p`, with no claim of their own
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`,
+lines 158-216). `memory.bytecode` reads
 the bit point from `router_slots.x`
 (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:162`) and forms the
 claim `lift(entry, p)` of its entry term
@@ -187,11 +213,19 @@ variable (admitted bitsOf)
 
 /-! ## The stage -/
 
-/-- **`router.slots` under the four claims that it binds at `x`.** The verifier is that of
-`router.slots` (`routerSlotsStage`): it draws `c = (c_A, c_B)`, then runs the slot batch. The slot
-batch carries the four side families (`slotsDeferredSide`). The input claims are those of
-`router.slots` and the four claims about the witness (`DeferredSlotInvariants`); the output claims
-are those of `router.slots` and the four claims read at the slot point `x`. -/
+/-- **`router.slots` under the four claims that it binds at the slot point `x`**, from the claims
+of `spartan.outer` (`az`, `bz`, `cz` are `A`, `B′`, `C″` at `(ρ₁, r₁)`) and the four claims about
+the witness (`DeferredSlotInvariants`) to the fold claims `f_ρ = Fold_ρ(x)` and the four claims
+read at `x` (`EntryAt`, `OutputsAt`, `ProtectedAtSlot`, `PosMirrorAtSlot`).
+
+1. The verifier draws `c = (c_A, c_B)` (`slotsDraw`).
+2. The verifier draws `β`, and the 17 rounds of degree two reduce
+   `β · (c_A · az + c_B · bz + cz + θ⁴ eq(ρ₁, 1))` to `v'` at `x`.
+3. The prover sends the five folds `f_ρ`.
+4. The verifier checks `v' = β ∑_ρ W_ρ(x) · f_ρ`.
+
+These are the messages and checks of `routerSlotsStage`. The slot batch carries the four side
+families (`slotsDeferredSide`), which add no message and no check. -/
 def routerSlotsDeferredStage :
     Stage O (SpartanOuterOutput admitted) (RouterSlotsOutput admitted) :=
   ((slotsDraw admitted bitsOf).seq

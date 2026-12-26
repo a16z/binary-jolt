@@ -5,10 +5,10 @@ import BinaryJoltQed.Protocol.Constraints.Protection
 /-!
 # The claims about the witness that `router.slots` binds at its slot point
 
-Four claims about the committed witness are tested by later stages only at coordinates of the
-slot point `x ∈ F¹⁷` that `router.slots` draws. Each claim says that a table vanishes; the later
-stage reads the table at `x`, and a nonzero table can vanish there.
-The claims are:
+Four claims about the committed witness are tested by later stages only at points whose bit or
+digit coordinates are coordinates of the slot point `x ∈ F¹⁷` that `router.slots` draws. Each
+claim says that a table vanishes; the later stage reads the table at such a point, and a nonzero
+table can vanish there. The claims are:
 
 * `EntryPc`: the PC fetched at cycle zero is the entry PC. `memory.bytecode` reads it at the bit
   point `p = x_{0:6}` as `lift(entry, p) = PC(p, 0)` (`EntryAt`).
@@ -16,15 +16,27 @@ The claims are:
   `memory.read` reads it at `p` as `IoMask(k) (RamFinal(k, p) + ValIo(k, p)) = 0` for every RAM
   word `k` (`OutputsAt`).
 * `ProtectedStoresKeep`: no store changes a protected word. `memory.read` reads the
-  protected-write residual `P(i, j)` at `p`, for every cycle `j` (`ProtectedAtSlot`).
+  protected-write residual `P` at `(p, r₃)`, where `r₃` is the cycle point of `router.cycles`
+  (its claim `protectedWrites`). Here the claim is read at `p` for every cycle `j`
+  (`ProtectedAtSlot`). `router.cycles` then binds the cycle variables
+  (`Router/Cycles/Deferred.lean`).
 * `PosChunksOneHot`: the position chunks `Pos₀`, `Pos₁` hold one-hot digit vectors at every
-  cycle. `reduce.cycles` reads the one-hot mirror residual of `Pos_δ` at the digit point
-  `x_{6+3δ : 9+3δ}` (`PosMirrorAtSlot`).
+  cycle. `reduce.cycles` reads the batched mirror residual of `Pos_δ` at `(r₃, x_{6+3δ : 9+3δ})`.
+  Here the claim is read at the digit point `x_{6+3δ : 9+3δ}` for every cycle `j`
+  (`PosMirrorAtSlot`). `router.cycles` then binds the cycle variables (`PosMirrorAtCycle`).
+
+Rust tests none of these claims in `router.slots`, the stage that draws `x`. It defers each to a
+later stage that reads the table at a point built from `x`. We call them the *deferred slot
+claims*: `router.slots` binds each at its point, no later stage of the front chain checks it, and
+so the input claims of the chain must carry it. A side family that binds a deferred claim in the
+rounds that draw its point is a *deferred side family*.
 
 Each claim is a polynomial identity in the coordinates of `x`: the extension of the table in
 those coordinates is the zero polynomial. This file gives those polynomials in the 17 slot
 variables (`bitSlotPoly`, `posMirrorPoly`), with their degrees, the claims that they are zero,
 and their values at `x`. `Router/Slots/Deferred.lean` binds them in the rounds of `router.slots`.
+Each position chunk has three digits (`positionChunk_width`), so its digit index, written
+`Fin ((Layout.constraintChunks widths)[positionChunk widths δ]).2`, has the bound `3`.
 
 ## Main definitions
 
@@ -175,7 +187,8 @@ def posDigits (bits : BitTable admitted) (δ : Fin 2) (j : Fin (2 ^ admitted.log
 
 /-- **The mirror residual of `Pos_δ` at cycle `j` in the slot variables**: the one-hot mirror
 residual `A(u) A(1 + u) - ∏_h u_h (1 + u_h)` of the digit vector (`OneHotMirror.mirrorResidual`),
-with digit bit `h` on slot `6 + 3δ + h`. -/
+where `A` is the multilinear extension of the digit vector, with digit bit `h` on slot
+`6 + 3δ + h`. -/
 def posMirrorPoly (bits : BitTable admitted) (δ : Fin 2) (j : Fin (2 ^ admitted.logT)) :
     MvPolynomial (Fin 17) F128 :=
   rename (posDigitSlot admitted.widths δ)
@@ -251,8 +264,9 @@ def DeferredSlotInvariants (bits : BitTable admitted) : Prop :=
     ProtectedStoresKeep admitted.widths (fieldTable bits) admitted.pub admitted.protectedWords ∧
     PosChunksOneHot admitted bits
 
-/-- **`EntryPc` read at `x`**: `lift(entry, p) = PC(p, 0)` at the bit point `p = x_{0:6}`, the
-claimed value of the entry term of `memory.bytecode`. -/
+/-- **`EntryPc` read at `x`**: `lift(entry, p) = PC(p, 0)` at the bit point `p = x_{0:6}`. The
+left side is the claimed value of the entry term of `memory.bytecode` and the right side is its
+true value (`bytecodeTerm_entry_iff`). -/
 def EntryAt (x : Fin 17 → F128) (bits : BitTable admitted) : Prop :=
   lift admitted.pub.entry (slice x 0 6) = mleAt (slice x 0 6) fun i =>
     Tables.pc admitted.widths (fieldTable bits) admitted.pub i

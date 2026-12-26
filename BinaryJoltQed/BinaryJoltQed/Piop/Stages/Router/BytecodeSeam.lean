@@ -23,8 +23,10 @@ earlier stage, about the witness or about the public program:
   PC, with weight `eq(r₃, T − 1) = ∏_i r₃ᵢ` (paper, `eq:piop-next`). The final-PC term of the
   claimed value cancels that difference for every witness;
 * the entry term: it holds iff the PC fetched at cycle zero, read at `p = x_{0:6}`, is the entry
-  PC read at `p` (`EntryAt`, defined with the deferred slot claims). It is a condition on the
-  witness;
+  PC read at `p` (`EntryAt`, in `Router/Slots/DeferredDefs.lean`). It is a condition on the
+  witness. `router.slots` binds it at its slot point `x` from the claim `EntryPc`
+  (`routerSlotsDeferredStage`), and `router.cycles` passes it on
+  (`routerCyclesDeferredStage_post`);
 * the membership term: it holds iff the final row of the public program is a valid row
   (`FinalRowValid`). It depends only on public data. Admission checks that the final PC indexes
   a row, so the final row exists, but not that this row is valid: the term does not hold for
@@ -48,7 +50,7 @@ earlier stage, about the witness or about the public program:
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
-  (lines 184-199) takes the fetched claims and `NextPC` from the output of `router.cycles`.
+  (lines 184-194) takes the fetched claims and `NextPC` from the output of `router.cycles`.
 * `BytecodeReadAddress::new`, at
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:47-74`, forms
   the entry claim `lift(entry, p)` (line 64) and the final-PC term `(∏_i r₃ᵢ) lift(final, p)`
@@ -352,8 +354,10 @@ structure FetchedAgree (c : Claims) (v : Values) : Prop where
 /-- **The terms of `memory.bytecode` that no stage of the tail leaves**, in the form of
 `TailInputHolds.bytecode` at outputs `y`, `z` of the memory stages: every term outside the read
 and value groups holds iff the fetched claims of `router.cycles` are its openings, the first
-cycle fetches the entry PC at `p`, and the final row is valid. Only the first of the three is a
-claim of `router.cycles`. -/
+cycle fetches the entry PC at `p`, and the final row is valid. The first is a claim about the
+values that `router.cycles` sends. `EntryAt` is the claim that `router.slots` binds at `x` and
+`router.cycles` passes on (`routerCyclesDeferredStage_post`). `FinalRowValid` depends only on the
+public program. -/
 theorem bytecodeTerms_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     (∀ t, t.group ≠ some .read → t.group ≠ some .value →

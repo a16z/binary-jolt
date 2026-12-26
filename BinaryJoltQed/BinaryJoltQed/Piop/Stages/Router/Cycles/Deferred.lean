@@ -8,9 +8,9 @@ import BinaryJoltQed.Piop.Stages.Router.ToCycles
 Three claims about the committed witness reach the verifier only through tables read at the
 cycle point `r₃` that the rounds of `router.cycles` draw:
 
-* the address chunks are one-hot: the batched mirror residual `Q_c(r₃, ·)` of each RAM and
-  bytecode chunk of more than one bit is the zero polynomial in its digit variables
-  (`RamMirrorRestricted`, `BytecodeMirrorRestricted`);
+* the address chunks are one-hot: the batched mirror residual `Q_c(r₃, ·)` (the notation of
+  `routerMirrorSide`) of each RAM and bytecode chunk of more than one bit is the zero polynomial
+  in its digit variables (`RamMirrorRestricted`, `BytecodeMirrorRestricted`);
 * no store changes a protected word: the protected-write residual `P(p, r₃)` vanishes at the bit
   point `p = x_{0:6}` (the claim `protectedWrites` of `memory.read`);
 * the position chunks are one-hot: the batched mirror residual of `Pos_δ` vanishes at
@@ -21,21 +21,47 @@ fixed `x` each is a table on the cycles that is zero. The claim that the table i
 while `r₃` is drawn: its multilinear extension in the cycle variables is a side family of the
 router batch (`Batch.Side`), which `Batch.stageWithSide` turns into the claim that it vanishes at
 `r₃`. The address side family is the mirror side family of `router.cycles` (`routerMirrorSide`)
-restricted to the chunks that Rust tests. All three families are multilinear, below the degree
-five of the rounds, so they add no error.
+restricted to the chunks of more than one bit, which `reduce.cycles` tests. All three families
+are multilinear, below the degree five of the rounds, so they add no error.
 
 Two more claims, `EntryAt` and `OutputsAt`, read only `x`. The rounds of `router.cycles` pass `x`
 on unchanged, so these claims pass beside the stage (`Stage.besideKept`).
 
-The stage `routerCyclesDeferredStage` runs the script of `routerCyclesStage`, at its error
-`(5t + 1) / |F|`. Its output claims, at `y.x` and `y.r₃`, are the openings of the router factors,
-the restricted address mirror claims, `P(x_{0:6}, r₃) = 0`, the position mirror claims, and
-`EntryAt`, `OutputsAt` at `x`: the claims about the witness that the tail reads at these points.
+The stage `routerCyclesDeferredStage` runs the script of `routerCyclesStage`
+(`routerCyclesDeferredStage_script`), which the block `routerCycles` writes as
+(`routerCycles_eq_script`), with `B = routerCyclesBatch admitted bitsOf`:
+
+```
+protocol
+  input c
+  verifier sends challenge β : LaneRouter → F128
+  run e, oracles o ← fun _ => sumcheckWithSchedule (B.combinedPoly c β) B.degree
+    ⟨B.combinedClaim c β⟩
+  prover sends v : Values := routerOpenings (bitsOf o) c.x e.point
+  verifier checks "terminal" : e.value = ∑ ρ, β_ρ · routerTerm c e.point v ρ
+  output ⟨c.x, e.point, v⟩, oracles o
+```
+
+The verifier draws `β_ρ` for each router, the `t = log T` rounds of degree five reduce
+`∑_ρ β_ρ Fold_ρ` to `v'` at the cycle point `r₃`, the prover sends the 18 factor values `v`, and
+the verifier checks `v' = ∑_ρ β_ρ · routerTerm c r₃ v ρ` (`eval_routerCycles`). The side families
+add no line. The error is that of `router.cycles`, `(5t + 1) / |F|`. The input claims are the fold
+claims, `AddressChunksOneHot`, and `ProtectedAtSlot`, `PosMirrorAtSlot`, `EntryAt`, `OutputsAt`
+at `x`. The output claims, at the slot point `x` and the cycle point `r₃`, are the openings of the
+router factors, the restricted address mirror claims, `P(x_{0:6}, r₃) = 0`, the position mirror
+claims, and `EntryAt`, `OutputsAt` at `x`: the claims about the witness that the tail reads at
+these points.
+
+As in `Router/Slots/DeferredDefs.lean`, a *deferred* claim is one that Rust tests only after the
+stage that draws its point: the stage binds it at its point, no later stage of the front chain
+checks it, and so the input claims of the chain must carry it. The side families of this file
+bind the deferred claims at `r₃`.
 
 `ChunksOneHot` splits into the claims bound here and in `router.slots`
 (`chunksOneHot_iff_pos_and_address`): a chunk of one bit is one-hot on every bit table, so the
 chunks that Rust does not test hold by themselves. The front chain `spartan.outer`, then
-`router.slots`, then `router.cycles`, with the deferred side families, is certified under the
+`router.slots`, then `router.cycles`, with the side families of `Router/Slots/Deferred.lean` and
+of this file, is certified under the
 address one-hot claim (`frontChain_cert`).
 
 ## Main definitions
@@ -43,18 +69,22 @@ address one-hot claim (`frontChain_cert`).
 * `AddressChunksOneHot`: the tested RAM and bytecode chunks are one-hot.
 * `protectedCyclePoly`, `posMirrorCyclePoly`: the protected-write and position mirror tables at
   `x` as polynomials in the cycle variables.
-* `PosMirrorAtCycle`: the batched mirror residuals of `Pos₀`, `Pos₁` vanish at `(r₃, x_{6+3δ})`.
+* `PosMirrorAtCycle`: the batched mirror residuals of `Pos₀`, `Pos₁` vanish at
+  `(r₃, x_{6+3δ : 9+3δ})`.
 * `addressMirrorSide`, `protectedCycleSide`, `posMirrorCycleSide`, `cyclesDeferredSide`: the side
   families.
 * `routerCyclesDeferredStage`: `router.cycles` with the side families, beside `EntryAt` and
   `OutputsAt`.
-* `frontChain`: `spartan.outer`, `router.slots` and `router.cycles` with their deferred claims.
+* `frontChain`: `spartan.outer`, `router.slots` and `router.cycles` with the claims that
+  `router.slots` binds at `x` and `router.cycles` binds at `r₃`.
 
 ## Main statements
 
 * `addressMirrorSide_zero_iff`, `protectedCycleSide_zero_iff`, `posMirrorCycleSide_zero_iff`,
   `cyclesDeferredSide_zero_iff`: the side polynomials are zero exactly when the claims hold.
-* `eval_protectedCyclePoly`, `eval_posMirrorCyclePoly_iff`: what the side polynomials say at `r₃`.
+* `eval_protectedCyclePoly`, `posMirrorAtCycle_iff_eval`: what the side polynomials say at `r₃`.
+* `protectedCyclePoly_eq_zero_iff`, `posMirrorCyclePoly_eq_zero_iff`: the polynomials in the
+  cycle variables are zero exactly when the claims at `x` hold.
 * `cyclesDeferredSide_keeps`: the batch passes `x` on.
 * `routerCyclesDeferredStage_script`, `routerCyclesDeferredStage_errBound`,
   `routerCyclesDeferredStage_pre`, `routerCyclesDeferredStage_post`,
@@ -196,7 +226,7 @@ end Address
 /-- **The tested address chunks are one-hot**: at every cycle `j`, the restored digit vector of
 each RAM and bytecode chunk of more than one bit (`ramMirrorChunks`, `bytecodeMirrorChunks`) is
 the indicator vector of one digit. This is the part of `ChunksOneHot` that `reduce.cycles` tests
-at `r₃` and the address points
+at `r₃` and its address points `a_bc`, `a_ram`
 (`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks`, lines 699-706). -/
 def AddressChunksOneHot (bits : BitTable admitted) : Prop :=
   ∀ c, c ∈ ramMirrorChunks admitted ∨ c ∈ bytecodeMirrorChunks admitted → ∀ j, ∃ v, ∀ w,
@@ -241,7 +271,8 @@ section Polys
 variable {admitted}
 
 /-- **The address mirror side polynomials vanish at `r` exactly when the restricted address
-mirror claims hold at `r`**: `h_{c,s}(r)` is the coefficient of `U^s` in `Q_c(r, ·)`. -/
+mirror claims hold at `r`**: `h_{c,s}(r)` is the coefficient of `U^s` in `Q_c(r, ·)` (the
+notation of `routerMirrorSide`). -/
 private theorem addressMirror_post_iff (bits : BitTable admitted) (r : Fin admitted.logT → F128) :
     RamMirrorRestricted admitted r bits ∧ BytecodeMirrorRestricted admitted r bits ↔
       ∀ i : AddressMirrorMonomial admitted, eval r (cycleMirrorCoeff bits i.1) = 0 := by
@@ -289,7 +320,7 @@ def posMirrorCyclePoly (x : Fin 17 → F128) (bits : BitTable admitted) (δ : Fi
 
 /-- The position mirror polynomials vanish at `r` exactly when `PosMirrorAtCycle` holds at
 `(x, r)`. -/
-theorem eval_posMirrorCyclePoly_iff (x : Fin 17 → F128) (bits : BitTable admitted)
+theorem posMirrorAtCycle_iff_eval (x : Fin 17 → F128) (bits : BitTable admitted)
     (r : Fin admitted.logT → F128) :
     PosMirrorAtCycle admitted x r bits ↔ ∀ δ, eval r (posMirrorCyclePoly x bits δ) = 0 :=
   forall_congr' fun δ => by rw [eval_batchedResidual_eq_eval_MLE, posMirrorCyclePoly]
@@ -336,7 +367,7 @@ def posMirrorCycleSide : (routerCyclesBatch admitted bitsOf).Side (Fin 2) where
   poly c d δ := posMirrorCyclePoly c.x (bitsOf d) δ
   degree_le _ _ _ k := (MLE_degreeOf _ k).trans (by show 1 ≤ 5; omega)
   post y d := PosMirrorAtCycle admitted y.x y.r₃ (bitsOf d)
-  post_iff c d r _ _ _ := eval_posMirrorCyclePoly_iff c.x (bitsOf d) r
+  post_iff c d r _ _ _ := posMirrorAtCycle_iff_eval c.x (bitsOf d) r
 
 /-- **The three side families as one**, in the order address chunks, protected writes, position
 chunks. -/
@@ -389,10 +420,21 @@ theorem cyclesDeferredSide_keeps :
       RouterCyclesInput.x RouterCyclesOutput.x :=
   Batch.stageWithSide_keeps _ _ fun _ _ _ _ _ => rfl
 
-/-- **`router.cycles` under the claims it binds at `r₃`, beside the claims at `x`.** The verifier
-is that of `router.cycles` (`routerCyclesStage`). The router batch carries the three side
-families (`cyclesDeferredSide`), and the claims `EntryAt` and `OutputsAt` at the slot point pass
-beside it, since the batch passes `x` on. -/
+/-- **`router.cycles` under the claims that it binds at the cycle point `r₃`, beside the claims at
+`x`**, from the fold claims, `AddressChunksOneHot`, `ProtectedAtSlot` and `PosMirrorAtSlot` to the
+claims that the sent values are the factors at `(x, r₃)` (`routerOpenings`), that the batched
+mirror residual of each tested address chunk vanishes at `r₃`, that `P(x_{0:6}, r₃) = 0` and that
+`PosMirrorAtCycle` holds at `(x, r₃)`. The claims `EntryAt` and `OutputsAt` at `x` hold on both
+sides.
+
+1. The verifier draws `β_ρ` for each router.
+2. The `t = log T` rounds of degree five reduce `∑_ρ β_ρ Fold_ρ` to `v'` at `r₃`.
+3. The prover sends the 18 values `v`.
+4. The verifier checks `v' = ∑_ρ β_ρ · routerTerm c r₃ v ρ`.
+
+These are the messages and checks of `routerCyclesStage`. The router batch carries the three side
+families (`cyclesDeferredSide`) in place of `routerMirrorSide`, and `EntryAt`, `OutputsAt` pass
+beside it because the batch passes `x` on (`cyclesDeferredSide_keeps`). -/
 def routerCyclesDeferredStage :
     Stage O (RouterCyclesInput admitted) (RouterCyclesOutput admitted) :=
   ((routerCyclesBatch admitted bitsOf).stageWithSide
@@ -406,8 +448,8 @@ theorem routerCyclesDeferredStage_script :
       (routerCyclesStage admitted bitsOf).script :=
   rfl
 
-/-- **The error is that of `router.cycles`**, `(5t + 1) / |F|`: the side families are
-multilinear, below the degree five of the rounds. -/
+/-- **The error is that of `router.cycles`**, `(5t + 1) / |F|` with `t = log T`: the side
+families are multilinear, below the degree five of the rounds. -/
 theorem routerCyclesDeferredStage_errBound :
     (routerCyclesDeferredStage admitted bitsOf).errBound =
       (5 * admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 :=
@@ -426,10 +468,10 @@ theorem routerCyclesDeferredStage_pre (c : RouterCyclesInput admitted) (d : O.Da
   obtain ⟨a, p, m⟩ := (cyclesDeferredSide_zero_iff c d).mp z
   exact ⟨h, a, p, m, e, o⟩
 
-/-- **The output claims**, at `y.x` and `y.r₃`: the sent values are the router factors at
-`(x, r₃)` (`routerOpenings`), the batched mirror residual of each tested address chunk vanishes
-at `r₃`, `P(x_{0:6}, r₃) = 0`, the batched mirror residual of `Pos_δ` vanishes at
-`(r₃, x_{6+3δ : 9+3δ})`, and `EntryAt`, `OutputsAt` hold at `x`. -/
+/-- **The output claims**, at the slot point `x` and the cycle point `r₃`: the sent values are
+the router factors at `(x, r₃)` (`routerOpenings`), the batched mirror residual of each tested
+address chunk vanishes at `r₃`, `P(x_{0:6}, r₃) = 0`, the batched mirror residual of `Pos_δ`
+vanishes at `(r₃, x_{6+3δ : 9+3δ})`, and `EntryAt`, `OutputsAt` hold at `x`. -/
 theorem routerCyclesDeferredStage_post (y : RouterCyclesOutput admitted) (d : O.Data) :
     (routerCyclesDeferredStage admitted bitsOf).Post y d ↔
       (y.values = routerOpenings (bitsOf d) y.x y.r₃ ∧
@@ -453,7 +495,8 @@ theorem routerCyclesDeferredStage_cert : (routerCyclesDeferredStage admitted bit
 
 variable {admitted bitsOf} in
 /-- **The seam from `router.slots` into `router.cycles`**: the input claims of
-`routerCyclesDeferredStage` at `z.cyclesInput` are the output claims of `routerSlotsDeferredStage`
+`routerCyclesDeferredStage` at the input that `RouterSlotsOutput.cyclesInput` builds from the
+output `z` of `router.slots` are the output claims of `routerSlotsDeferredStage`
 and the claim that the tested address chunks are one-hot. -/
 theorem routerCyclesDeferredStage_pre_iff_slots_post (z : RouterSlotsOutput admitted)
     (d : O.Data) :
@@ -467,7 +510,8 @@ theorem routerCyclesDeferredStage_pre_iff_slots_post (z : RouterSlotsOutput admi
 
 /-- **The front chain**: `spartan.outer`, then `router.slots` under the four claims it binds at
 `x` (`outerThenSlotsDeferred`), then `router.cycles` under the claims it binds at `r₃`
-(`routerCyclesDeferredStage`) on `z.cyclesInput`, with the claim that the tested address chunks
+(`routerCyclesDeferredStage`) on the input that `RouterSlotsOutput.cyclesInput` builds from the
+output of `router.slots`, with the claim that the tested address chunks
 are one-hot added to the input claims. -/
 def frontChain : Stage O SpartanOuterInput (RouterCyclesOutput admitted) :=
   ((outerThenSlotsDeferred admitted bitsOf).seq (routerCyclesDeferredStage admitted bitsOf)
