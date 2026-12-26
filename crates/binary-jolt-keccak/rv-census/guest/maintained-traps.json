@@ -137,7 +137,7 @@
       "count": 1
     },
     {
-      "function": "<binary_jolt_verifier::stages::reduce::ports::batch::carrier::FamilyCheck>::expected_final_claim",
+      "function": "<binary_jolt_verifier::stages::reduce::ports::batch::carrier::FamilyCheck>::terminal::<jolt_transcript::claim_domain::ClearDomain>",
       "word": "0xc0001073",
       "count": 1
     },

@@ -11,6 +11,7 @@ use super::late::{schedule_links, LinkShape};
 use super::links::FamilyLinks;
 use super::members::plan_members;
 use crate::bitz::piop::BigintCounts;
+use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{PhaseGroups, PhaseSite};
 #[cfg(feature = "test-utils")]
 use crate::stages::hosted::HostSchedule;
@@ -650,6 +651,16 @@ impl PortFamilies {
 
     pub(super) fn plans(&self) -> &[Arc<FamilyPlan>] {
         &self.plans
+    }
+
+    /// The products the port terminals define over an opaque domain, read
+    /// from the plans alone: the row's intermediate count for the ports.
+    pub fn auxiliary_products(&self) -> Result<usize, BinaryJoltVerifierError> {
+        let families = self.plans.iter();
+        let counts = families.map(|plan| {
+            MemberPlan::auxiliary_products(plan.members.iter().chain(&plan.link_members))
+        });
+        counts.sum()
     }
 
     /// Each family's member relations in member order: its planned members,
