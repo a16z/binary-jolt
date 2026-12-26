@@ -48,7 +48,7 @@ protocol
   polynomial.
 * `SlotSumcheckClaim`, `slotTrueFolds`: the Sum-check claim after the draw and the true folds.
 * `SlotRoutingIdentity`, `SlotWeightMultilinear`, `SlotFoldMultilinear`: the facts of the route
-  algebra that the certificate takes as premises (not proved here).
+  algebra that the certificate uses, proved in `Router/SlotsRoute.lean`.
 * `slotsDraw`, `slotsBatch`, `routerSlotsStage`, `routerSlots`: the draw, the batch, the stage and
   its block.
 
@@ -76,12 +76,12 @@ model omits, as in `spartan.outer`.
 Rust's member term is `∑_ρ RouteWeight(ρ)(x) · fold_ρ`
 (`crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic::
 output_expression`, lines 72-85), with `RouteWeight` computed in closed form at `x`
-(`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::route_weight`, lines 80-100);
+(`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::route_weight`, lines 81-99);
 `Verifier.Stages.Router.Weights.routeWeights_eq` and `routeWeight_points` identify it with
 `EvalContext.routeWeight`, which `slotWeight` reads. Each fold opens at `restriction_for(ρ, x)`,
 the source slots and then the selector slots of `x`
 (`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::derive_opening_points`, lines
-114-128), which is `slotFold`. All five folds open at restrictions of one point, from which Rust
+117-131), which is `slotFold`. All five folds open at restrictions of one point, from which Rust
 recovers `x` (`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::output_point`,
 lines 48-54); here the batch point is `x`.
 
@@ -200,7 +200,7 @@ def slotContext (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128) (x : Fin 17 → F1
 `RouteWeight(ρ)`: `Idle_ρ(x) ∑_{c,s,h} Route_ρ[c, s, h] w(c) eq(x_src, s) eq(x_sel, h)`, where
 `w(c)` is the lane weight of witness column `c` at `ρ₁` with the coefficients `c_A`, `c_B`
 (`EvalContext.routeWeight`).
-`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::route_weight` (lines 80-100) -/
+`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::route_weight` (lines 81-99) -/
 def slotWeight (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128) (x : Fin 17 → F128) (ρ : LaneRouter) :
     F128 :=
   (slotContext admitted ρ₁ c x).routeWeight ρ
@@ -209,7 +209,7 @@ def slotWeight (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128) (x : Fin 17 → F12
 `Fold_ρ[s, h] = ∑_j eq(r₁, j) Source_ρ[s, j] Select_ρ[h, j]` (`Tables.routerFold`) at the source
 slots of `x`, then its selector slots, Rust's opening point `restriction_for(ρ, x)`.
 `crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::derive_opening_points`
-(lines 114-128) -/
+(lines 117-131) -/
 def slotFold (w : BitTable admitted) (r₁ : Fin admitted.logT → F128) (x : Fin 17 → F128)
     (ρ : LaneRouter) : F128 :=
   twoPartValue (fun i => x (ρ.sourceSlot i)) (fun i => x (ρ.selectSlot i))
@@ -220,7 +220,7 @@ def slotFold (w : BitTable admitted) (r₁ : Fin admitted.logT → F128) (x : Fi
 `θ⁴ eq(ρ₁, 1)` of the constant one of the control column.
 `crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic::
 input_expression` (lines 59-71); `ControlOne` is
-`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::derive_input_term` (lines 135-147) -/
+`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::derive_input_term` (lines 136-148) -/
 def slotClaim (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128) (v : SpartanOuterValues) : F128 :=
   c 0 * v.az + c 1 * v.bz + v.cz + Encoding.theta ^ 4 * eq ρ₁ (bits (1 : Fin (2 ^ 6)))
 
@@ -256,30 +256,30 @@ def slotTrueFolds (w : BitTable admitted) (r₁ : Fin admitted.logT → F128) (x
 
 /-! ## The facts of the route algebra -/
 
-/-- **The routing identity** (unproved here): at the true values of the lane factors,
+/-- **The routing identity**: at the true values of the lane factors,
 `c_A A(ρ₁, r₁) + c_B B′(ρ₁, r₁) + C″(ρ₁, r₁) + θ⁴ eq(ρ₁, 1) = ∑_u ∑_ρ W_ρ(u) Fold_ρ(u)`, for every
 witness table, point and pair of coefficients. Each lane factor is a sum over the witness columns
 of `w(c)` times the routed witness, which is a sum over routes of a route bit times a source and a
 selector entry, plus the constant one of the control column; regrouping router by router gives
-the cube sum. It is the paper's identity for batch 2a and makes the honest prover's claim true.
-The older router development proves it in its own terms (`RoutingIdentity`).
-`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::RouterShortLane` (lines 18-29) -/
+the cube sum. It is the paper's identity for batch 2a and makes the honest prover's claim true;
+`slotRoutingIdentity` proves it.
+`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::RouterShortLane` (lines 22-29) -/
 def SlotRoutingIdentity : Prop :=
   ∀ (w : BitTable admitted) (ρ₁ : Fin 6 → F128) (r₁ : Fin admitted.logT → F128)
     (c : Fin 2 → F128),
     slotClaim ρ₁ c (outerTrueValues w ρ₁ r₁) =
       ∑ k, ∑ ρ, slotWeightTable admitted ρ₁ c ρ k * slotFoldTable admitted w r₁ ρ k
 
-/-- **The route weight is multilinear in the slot point** (unproved here): its value at `x` is
+/-- **The route weight is multilinear in the slot point**: its value at `x` is
 the extension of its values on the cube, `W̃_ρ(x) = W_ρ(x)`. The idle factor and the equality
 factors of the source and selector slots read disjoint slots, each to degree one. Rust computes
 the weight at `x` in closed form
-(`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::route_weight`, lines 80-100). -/
+(`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::route_weight`, lines 81-99). -/
 def SlotWeightMultilinear : Prop :=
   ∀ (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128) (x : Fin 17 → F128) (ρ : LaneRouter),
     mleAt x (slotWeightTable admitted ρ₁ c ρ) = slotWeight admitted ρ₁ c x ρ
 
-/-- **The fold is multilinear in the slot point** (unproved here): its value at `x` is the
+/-- **The fold is multilinear in the slot point**: its value at `x` is the
 extension of its values on the cube, `F̃old_ρ(x) = Fold_ρ(x)`. The source and selector slots of a
 router are disjoint, and the fold does not read its idle slots
 (`crates/binary-jolt-verifier/src/public/routes.rs::restriction_for`, line 347). -/
@@ -311,7 +311,7 @@ folds at `x`, and the output claims say that the sent folds are those folds.
 `crates/binary-jolt-verifier/src/stages/router/slots/mod.rs::RouterSlotsBatchSumchecks`
 (lines 13-18); the term is
 `crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::derive_output_term`
-(lines 148-166) -/
+(lines 153-168) -/
 def slotsBatch : Batch O (WithValue (SpartanOuterOutput admitted) (Fin 2 → F128))
     (RouterSlotsOutput admitted) where
   Member := Unit

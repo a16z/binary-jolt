@@ -1,13 +1,14 @@
 import BinaryJoltQed.Piop.Stages.BatchCert
-import BinaryJoltQed.Piop.Stages.Router.Slots
+import BinaryJoltQed.Piop.Stages.Router.SlotsRoute
 
 /-!
 # The certificate of `router.slots`
 
 `routerSlotsStage_cert` certifies `router.slots` with the error `36 / |F|` of
-`routerSlotsStage_errBound`, from three facts of the route algebra that are not proved here:
-the routing identity `SlotRoutingIdentity`, and the multilinearity of the route weight
-`SlotWeightMultilinear` and of the fold `SlotFoldMultilinear` in the slot point.
+`routerSlotsStage_errBound`. It uses three facts of the route algebra, proved in
+`Router/SlotsRoute.lean`: the routing identity (`slotRoutingIdentity`), and the multilinearity of
+the route weight (`slotWeightMultilinear`) and of the fold (`slotFoldMultilinear`) in the slot
+point.
 
 The draw of `c = (c_A, c_B)` is certified because, by the routing identity, the drawn claim
 holds exactly when `c_A (az − A) + c_B (bz − B′) + (cz − C″) = 0`, an affine function of `c` that
@@ -68,39 +69,38 @@ private theorem degreeOf_slotSummand_le (ρ₁ : Fin 6 → F128) (c : Fin 2 → 
   (MvPolynomial.degreeOf_sum_le k _ _).trans
     (Finset.sup_le fun _ _ => degreeOf_onePartProd_le _ k)
 
-/-- **The term at the true folds is the member's value at `x`**, given the multilinearity of the
+/-- **The term at the true folds is the member's value at `x`**, by the multilinearity of the
 route weight and of the fold: `∑_ρ W_ρ(x) Fold_ρ(x) = (∑_ρ W̃_ρ F̃old_ρ)(x)`. -/
-private theorem slotTerm_honest (weight : SlotWeightMultilinear admitted)
-    (fold : SlotFoldMultilinear admitted) (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128)
+private theorem slotTerm_honest (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128)
     (w : BitTable admitted) (r₁ : Fin admitted.logT → F128) (x : Fin 17 → F128) :
     ∑ ρ, slotWeight admitted ρ₁ c x ρ * (slotTrueFolds admitted w r₁ x).get ρ =
       MvPolynomial.eval x (slotSummand admitted ρ₁ c w r₁) := by
   rw [eval_slotSummand]
   refine Finset.sum_congr rfl fun ρ _ => ?_
-  rw [weight ρ₁ c x ρ, fold w r₁ x ρ, slotTrueFolds, RouterSlotsFolds.get_ofFn]
+  rw [slotWeightMultilinear admitted ρ₁ c x ρ, slotFoldMultilinear admitted w r₁ x ρ, slotTrueFolds,
+    RouterSlotsFolds.get_ofFn]
 
 /-- **The member's input claim at false values**: by the routing identity, the drawn claim fails
 by `c_A (az − A) + c_B (bz − B′) + (cz − C″)`. -/
-private theorem slotSumcheckClaim_iff (ident : SlotRoutingIdentity admitted)
-    (y : SpartanOuterOutput admitted) (w : BitTable admitted) (c : Fin 2 → F128) :
+private theorem slotSumcheckClaim_iff (y : SpartanOuterOutput admitted) (w : BitTable admitted)
+    (c : Fin 2 → F128) :
     SlotSumcheckClaim admitted y c w ↔
       let t := outerTrueValues w y.ρ₁ y.r₁
       c 0 * (y.values.az - t.az) + c 1 * (y.values.bz - t.bz) + (y.values.cz - t.cz) = 0 := by
-  rw [SlotSumcheckClaim, ← ident w y.ρ₁ y.r₁ c]
+  rw [SlotSumcheckClaim, ← slotRoutingIdentity admitted w y.ρ₁ y.r₁ c]
   simp only [slotClaim]
   constructor <;> intro h <;> linear_combination h
 
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
-/-- **The draw of `c` is certified** with error `1 / |F|`, given the routing identity: true values
+/-- **The draw of `c` is certified** with error `1 / |F|`, by the routing identity: true values
 make the drawn claim hold at every `c`, and from false values the drawn claim is a nonzero affine
 function of `c` that vanishes, with probability at most `1 / |F|` (`prob_affine_zero`). -/
-theorem slotsDraw_cert (ident : SlotRoutingIdentity admitted) :
-    (slotsDraw admitted bitsOf).Cert := by
+theorem slotsDraw_cert : (slotsDraw admitted bitsOf).Cert := by
   refine drawStage_cert (fun y d c pre => ?_) fun y d bad => ?_
   · change slotClaim y.ρ₁ c y.values = _
     rw [pre]
-    exact ident _ _ _ c
+    exact slotRoutingIdentity admitted _ _ _ c
   · let t := outerTrueValues (bitsOf d) y.ρ₁ y.r₁
     let f : (Fin 2 → F128) → F128 := fun c =>
       c 0 * (y.values.az - t.az) + c 1 * (y.values.bz - t.bz) + (y.values.cz - t.cz)
@@ -116,33 +116,30 @@ theorem slotsDraw_cert (ident : SlotRoutingIdentity admitted) :
       exact SpartanOuterValues.ext (sub_eq_zero.mp (by simpa only [h0, add_zero] using ha))
         (sub_eq_zero.mp (by simpa only [h0, add_zero] using hb)) (sub_eq_zero.mp h0)
     exact (prEvent_mono _ _ _ fun c h =>
-      (slotSumcheckClaim_iff admitted ident y (bitsOf d) c).mp h).trans
+      (slotSumcheckClaim_iff admitted y (bitsOf d) c).mp h).trans
         (prob_affine_zero f aff nonzero)
 
-/-- **The member facts of the slot batch**, given the multilinearity of the route weight and of
-the fold: the member's polynomial has degree at most two in each variable, the claim is its sum
+/-- **The member facts of the slot batch**, by the multilinearity of the route weight and of the
+fold: the member's polynomial has degree at most two in each variable, the claim is its sum
 over the cube exactly when the Sum-check claim holds, and the true folds give its value at the
 slot point as its term. -/
-theorem slotsBatch_memberFacts (weight : SlotWeightMultilinear admitted)
-    (fold : SlotFoldMultilinear admitted) : (slotsBatch admitted bitsOf).MemberFacts :=
+theorem slotsBatch_memberFacts : (slotsBatch admitted bitsOf).MemberFacts :=
   Batch.MemberFacts.ofHonest _ rfl
     (fun _ _ => ⟨fun h _ => h.trans (cubeSum_slotSummand admitted _ _ _ _).symm,
       fun h => (h ()).trans (cubeSum_slotSummand admitted _ _ _ _)⟩)
     (fun _ _ _ _ _ _ => Iff.rfl)
     (fun _ _ _ k => degreeOf_slotSummand_le admitted _ _ _ _ k)
-    (fun _ _ x _ => slotTerm_honest admitted weight fold _ _ _ _ x)
+    (fun _ _ x _ => slotTerm_honest admitted _ _ _ _ x)
 
 /-- **`router.slots` is certified**, with the error `36 / |F|` of `routerSlotsStage_errBound`,
-given the routing identity and the multilinearity of the route weight and of the fold in the slot
-point. From true values of `A`, `B′`, `C″` at `(ρ₁, r₁)` every honest run accepts with the true
-folds at `x`, and from false values a run ends with true fold claims only through a bad draw of
-`c` or a bad challenge of the batch. The input and output claims are those of
+with no hypothesis: the routing identity and the multilinearity of the route weight and of the
+fold are proved in `Router/SlotsRoute.lean`. From true values of `A`, `B′`, `C″` at `(ρ₁, r₁)`
+every honest run accepts with the true folds at `x`, and from false values a run ends with true
+fold claims only through a bad draw of `c` or a bad challenge of the batch. The input and output claims are those of
 `routerSlotsStage_pre` and `routerSlotsStage_post`. -/
-theorem routerSlotsStage_cert (ident : SlotRoutingIdentity admitted)
-    (weight : SlotWeightMultilinear admitted) (fold : SlotFoldMultilinear admitted) :
-    (routerSlotsStage admitted bitsOf).Cert :=
-  Stage.Cert.seq (input := id) (slotsDraw_cert admitted bitsOf ident)
-    ((slotsBatch admitted bitsOf).stage_cert (slotsBatch_memberFacts admitted bitsOf weight fold))
+theorem routerSlotsStage_cert : (routerSlotsStage admitted bitsOf).Cert :=
+  Stage.Cert.seq (input := id) (slotsDraw_cert admitted bitsOf)
+    ((slotsBatch admitted bitsOf).stage_cert (slotsBatch_memberFacts admitted bitsOf))
     fun _ _ => Iff.rfl
 
 end BinaryJoltQed.Piop.Stages
