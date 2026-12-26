@@ -30,7 +30,8 @@ direct path no growth family is present and the trace sheets are all the committ
   certified with error `(s + 1) / |F|`.
 * `bitsFoldStage_pre`: its input claims at the start state are those of `reduce.cycles`.
 * `foldedTrueColumns_eq_committed`: without growth sheets, the packed trace rows are the packed
-  committed rows.
+  committed rows. `BitsClaimOracle.ofCommitted` (`OpeningsCert.lean`) uses it to build the oracle
+  of the packed trace rows from an oracle of the packed committed rows.
 -/
 
 noncomputable section

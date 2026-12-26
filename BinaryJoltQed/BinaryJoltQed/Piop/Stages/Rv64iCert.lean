@@ -75,9 +75,10 @@ The first three lines are the front chain (`frontChain`), the last five the tail
   `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)` over the mirror set. This
   shape has no family member, so the verifier always makes the check.
 * `open.columns`: the verifier checks that no family endpoint is present (on this shape there is
-  none). It then draws the sheet challenges `π_0, …, π_{s-1}` and halves the columns `C` after
-  each, down to the 256 columns `c` of one packed row at the row point `u = r₆ ‖ rev π`; draws
-  the column point `ρ_col`; and checks, against the oracle of the packed trace rows, that the
+  none). It then draws the sheet challenges `π_0, …, π_{s-1}` (`s = log P_T`) and halves the
+  columns `C` after each, down to the 256 columns `c` of one packed row at the row point
+  `u = r₆ ‖ rev π`; draws the column point `ρ_col = (ρ_0, …, ρ_7)`; and checks, against the
+  oracle of the packed trace rows, that the
   partials `c_i + ρ_7 (c_i + c_{128+i})` are those of the packed trace rows at `u`
   (`eval_columnOpeningStage`, `eval_directOpening`).
 
@@ -119,13 +120,17 @@ The error is the sum of the eight stage errors (`rv64iStage_errBound`),
   = (4a + 2b + (16 + D) t + s + 70) / |F|
 ```
 
-for `a = log K_ram`, `b = log K_bc`, `t = log T`, `s = log P_T` the sheet bits of the trace and
-the cycle degree
+for `a = log K_ram`, `b = log K_bc`, `t = log T`, `s = log P_T`, the number of sheet bits of the
+trace, and the cycle degree
 `D = max(3, 1 + m_bc, 1 + m_ram)` (`cycleDegree`), for `m_bc` bytecode chunks and `m_ram` RAM
 chunks. The halt check draws nothing and adds no error: a false `FinalRowHalts` fails it on every
 run (`haltCheckStage_cert`). On this shape the family does not defer, so `open.columns` takes the
 direct path: `1 / |F|` at each of the `s` sheet challenges and at `ρ_col`. Rust allows at most
-two trace sheets (`s ≤ 1`; `crates/binary-jolt-arith/src/layout.rs:31`).
+two trace sheets (`s ≤ 1`: `MAX_LOG_SHEETS` at `crates/binary-jolt-arith/src/layout.rs:31`,
+checked at `layout.rs:575`). On plain RV64I Rust builds the layout with
+`Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:585-609`), whose
+chunk counts fit in one sheet (`chunk_counts`, `layout.rs:94-133`), so there `s = 0` and the `s`
+term is 0. The theorem keeps `s` general.
 
 These caveats bound what this certificate says.
 
@@ -144,11 +149,19 @@ These caveats bound what this certificate says.
   makes up to the trace claim (the sheet challenges `π` and `ρ_col`,
   `crates/binary-jolt-verifier/src/verifier/openings.rs:129-142`) and checks the claim against
   an ideal oracle of the packed trace rows (`BitsClaimOracle`). The soundness of the WHIR opening
-  that replaces the oracle (`openings.rs:187-194`) is not in `rv64iStage_errBound`. WHIR checks
-  the committed table at `log T + log P_C` row coordinates
-  (`crates/binary-jolt-verifier/src/commitment.rs::BitsClaim::validate_geometry`); without
-  growth sheets these are the coordinates of the fold and the two tables agree
-  (`foldedTrueColumns_eq_committed`), and with growth sheets Rust rejects the row point.
+  that replaces the oracle (`openings.rs:187-194`) is not in `rv64iStage_errBound`. On plain
+  RV64I no family is present, so Rust's row point has `log T + log P_T` coordinates
+  (`crates/binary-jolt-verifier/src/verifier/commitments.rs:28-32`), the coordinates of the fold.
+  The oracle answers the partials of the packed trace rows, while WHIR authenticates the packed
+  committed rows. Without growth sheets (`log P_T = log P_C`) `BitsClaimOracle.ofCommitted`
+  builds the first oracle from one of the second (`foldedTrueColumns_eq_committed`). That link is
+  a separate definition: `rv64i_cert` takes the oracle of the packed trace rows as given and
+  does not use it.
+* **The oracle of the committed table is not queried.** `rv64i_cert` quantifies over a
+  `TraceOracle`, which pairs the oracle of the committed table (`ColumnOracle`) with the oracle
+  of the packed trace rows (`BitsClaimOracle`), because the tail is stated for every shape. On
+  the plain shape the family does not defer, so `open.columns` queries only `oracle.bits`; the
+  column oracle is a hypothesis that this shape never uses.
 * **Grinding and the wire format sit below the model.** Rust reads and checks a proof-of-work
   nonce before `τ` and with each round message of a sum-check
   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), and
@@ -470,8 +483,10 @@ def rustMirrorSet (widths : Layout.ChunkWidths) : MirrorSet widths where
 chunk-mirror member tests. Its input claims include `FinalRowHalts`, the condition under which
 Rust's halt check passes, so its completeness covers the honest runs that Rust's halt check
 accepts. Its verifier makes every draw that Rust's makes before the opening of the trace
-commitment, the sheet challenges and `ρ_col` included, so only the soundness of the WHIR opening
-and Rust's grinding stay outside the model. -/
+commitment, the sheet challenges and `ρ_col` included, so the only draws outside the model are
+those of the WHIR opening and of Rust's grinding. The module docstring lists the other
+differences from Rust: the soundness of the WHIR opening, grinding and the wire format, and the
+two public checks of `memory.bytecode` that the model leaves out. -/
 theorem rv64i_cert_rust (agrees : TableAgrees view bitsOf) :
     (rv64iStage admitted view (rustMirrorSet admitted.widths) bitsOf oracle).Cert :=
   rv64i_cert admitted view (rustMirrorSet admitted.widths) bitsOf oracle agrees

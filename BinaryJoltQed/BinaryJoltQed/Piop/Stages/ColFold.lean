@@ -69,7 +69,8 @@ whose chunk counts must fit in one sheet (`chunk_counts`,
 chunk widths. A layout of two sheets can arise only from the constructors that take chosen chunk
 widths, `Layout::with_read_address_counts` and `Layout::from_admitted_widths`
 (`crates/binary-jolt-arith/src/layout.rs:483-531`). `TableView` does not tie `s` to the admitted
-widths: the composition passes `logTraceSheets = 0` as a premise.
+widths, so the headline (`rv64iStage_errBound`) keeps `s` general and charges `s / |F|` for the
+fold.
 -/
 
 noncomputable section
