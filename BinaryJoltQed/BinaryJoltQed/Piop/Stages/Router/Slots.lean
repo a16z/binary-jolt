@@ -7,7 +7,9 @@ import BinaryJoltQed.Protocol.Catalogue.Semantics
 `spartan.outer` leaves the claims `az = A(ρ₁, r₁)`, `bz = B′(ρ₁, r₁)` and `cz = C″(ρ₁, r₁)` on
 the three lane factors. `router.slots` reduces them to one claim per lane router `ρ` (Variant,
 Shift, Memory, Compare, Branch) about its fold at a short slot point `x ∈ F¹⁷`. With the lane
-coefficients `c = (c_A, c_B)` the verifier draws, the paper's routing identity is
+coefficients `c = (c_A, c_B)` the verifier draws, the claim of the paper's slot-routing sum-check
+(`eq:piop-2a`), which follows from the routing identity `eq:piop-routing` and
+`∑_j eq(r₁, j) = 1`, is
 
 `c_A · az + c_B · bz + cz + θ⁴ eq(ρ₁, 1) = ∑_{u ∈ {0,1}^17} ∑_ρ W_ρ(u) · Fold_ρ(u)`,
 
@@ -17,7 +19,8 @@ slots of `u` and then its selector slots (`slotFold`). The term `θ⁴ eq(ρ₁,
 `ControlOne`, the weight of the constant one of the control column that no router supplies. The
 stage runs one Sum-check over the 17 slot variables on `∑_ρ W̃_ρ · F̃old_ρ`, the product of the
 extensions of the two tables on the cube, of degree two in each variable. This is the paper's
-router slot Sum-check (§4, "Routers", batch 2a).
+slot-routing sum-check (§4, "Routers", paragraph "The slot-routing sum-check", equation
+`eq:piop-2a`).
 
 The block `routerSlots` is two stages in sequence:
 
@@ -51,6 +54,7 @@ protocol
   algebra that the certificate uses, proved in `Router/SlotsRoute.lean`.
 * `slotsDraw`, `slotsBatch`, `routerSlotsStage`, `routerSlots`: the draw, the batch, the stage and
   its block.
+* `routerSlotsTranscript`: the transcript.
 
 ## Main statements
 
@@ -59,6 +63,8 @@ protocol
   `spartan.outer`.
 * `routerSlotsStage_errBound`: the error is `36 / |F|`.
 * `routerSlots_eq_script`: the block is the script of the stage, by `rfl`.
+* `routerSlots_eq_bind`: the block is the draw followed by the batch, by `rfl`.
+* `eval_routerSlots`: the verifier's checks on a full transcript, in transcript order.
 
 `Router/SlotsCert.lean` certifies the stage (`routerSlotsStage_cert`).
 
@@ -66,13 +72,13 @@ protocol
 
 The model covers RV64I with a public program: no gather, no straddle record and no M. There Rust
 runs the batch as an ordinary batch, not in prefix mode
-(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, the rounds at line 725). The batch's
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, the rounds at line 735). The batch's
 own challenges `c_A`, `c_B`
 (`crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortChallenges`, lines
-25-34) are drawn when the batch reads its input claims (`engine.rs::verify`, line 697), before
-the coefficient `β` (line 715); this model draws them as one challenge in `F²`. Rust reads a
-grinding nonce with each round message (`sumcheck/stream.rs::Channel::reduce_window`), which this
-model omits, as in `spartan.outer`.
+25-34) are drawn when the batch reads its input claims (`engine.rs::verify`, line 707), before
+the coefficient `β` (line 726); this model draws them as one challenge in `F²`. Rust reads a
+grinding nonce with each round message (`sumcheck/stream.rs::Channel::reduce_window`, lines
+143-157), which this model omits, as in `spartan.outer`.
 
 Rust's member term is `∑_ρ RouteWeight(ρ)(x) · fold_ρ`
 (`RouterShortLaneSymbolic::output_expression` at
@@ -85,16 +91,19 @@ the source slots and then the selector slots of `x`
 (`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::derive_opening_points`, lines
 117-131), which is `slotFold`. All five folds open at restrictions of one point, from which Rust
 recovers `x` (`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::output_point`,
-lines 48-54); here the batch point is `x`.
+lines 62-68); here the batch point is `x`.
 
 The output record carries `r₁` on from `spartan.outer`, because the fold claims name it; Rust's
 `router.cycles` reads `r₁` from the output of `spartan.outer` itself
-(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`, lines 58-84).
+(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`, lines 106-120,
+through `batch`, line 184).
 
 ## References
 
+* `sections/04_piop.tex` of the paper, subsection "Routers" (`sec:piop-routers`), paragraphs
+  "The slot-routing sum-check" (`eq:piop-2a`) and "Computing `W_r(x)`".
 * `crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream_with_routes`
-  (lines 83-100), `slot_batch` (lines 112-130) and `lane_inputs` (lines 102-110): the input point
+  (lines 92-111), `slot_batch` (lines 123-143) and `lane_inputs` (lines 113-121): the input point
   `ρ₁ ‖ r₁` and the input values `az`, `bz`, `cz`.
 * `crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic`
   (lines 37-86): 17 rounds of degree two, the input expression `c_A az + c_B bz + cz + ControlOne`
@@ -122,8 +131,8 @@ variable (admitted : Admitted)
 /-! ## The claims -/
 
 /-- **The five folds that `router.slots` sends**, in wire order.
-`crates/binary-jolt-verifier/src/claims/router_short.rs::RouterShortOutputClaims` (lines 10-22);
-`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::expand` (lines 145-156) -/
+`crates/binary-jolt-verifier/src/claims/router_short.rs::RouterShortOutputClaims` (lines 6-22);
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::expand` (lines 157-169) -/
 @[ext]
 structure RouterSlotsFolds where
   /-- The claimed value of `Fold_V(x)`. -/
@@ -151,7 +160,10 @@ def RouterSlotsFolds.ofFn (v : LaneRouter → F128) : RouterSlotsFolds :=
 
 /-- **The output claims of `router.slots`**: the cycle point `r₁` of `spartan.outer`, the slot
 point `x` and the sent folds, which claim the folds of the five routers at `x`.
-`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::Output` (lines 21-30) -/
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::Output` (lines 21-30). Rust's
+`Output` also carries `memory`, the bigint bridge's `c_mem` (verify.rs:27-29), which is `None`
+without the bigint bridge (`Output::new`, verify.rs:57) and which this RV64I model omits; it does
+not carry `r₁`. -/
 structure RouterSlotsOutput where
   /-- The cycle point `r₁` of `spartan.outer`, which the fold claims name. -/
   r₁ : Fin admitted.logT → F128
@@ -258,14 +270,16 @@ def slotTrueFolds (w : BitTable admitted) (r₁ : Fin admitted.logT → F128) (x
 
 /-! ## The facts of the route algebra -/
 
-/-- **The routing identity**: at the true values of the lane factors,
+/-- **The slot-routing identity**: the paper's `eq:piop-2a` at the true values of the lane
+factors, obtained from the routing identity `eq:piop-routing`, which holds here because the model
+defines the routed witness by the routes (`Tables.routedWitness`):
 `c_A A(ρ₁, r₁) + c_B B′(ρ₁, r₁) + C″(ρ₁, r₁) + θ⁴ eq(ρ₁, 1) = ∑_u ∑_ρ W_ρ(u) Fold_ρ(u)`, for every
 witness table, point and pair of coefficients. Each lane factor is a sum over the witness columns
 of `w(c)` times the routed witness, which is a sum over routes of a route bit times a source and a
 selector entry, plus the constant one of the control column; regrouping router by router gives
-the cube sum. It is the paper's identity for batch 2a and makes the honest prover's claim true;
+the cube sum. It makes the honest prover's claim true;
 `slotRoutingIdentity` proves it.
-`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::RouterShortLane` (lines 22-29) -/
+`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::RouterShortLane` (lines 18-29) -/
 def SlotRoutingIdentity : Prop :=
   ∀ (w : BitTable admitted) (ρ₁ : Fin 6 → F128) (r₁ : Fin admitted.logT → F128)
     (c : Fin 2 → F128),
@@ -295,10 +309,10 @@ variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
 /-- **The draw of the lane coefficients** `c = (c_A, c_B)`, from the output claims of
 `spartan.outer` to the Sum-check claim `SlotSumcheckClaim`. The verifier checks nothing. From
-false values, the drawn claim holds with probability at most `1 / |F|`: by the routing identity
-its two sides differ by `c_A (az − A) + c_B (bz − B′) + (cz − C″)`, a nonzero affine function of
-`c`.
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (line 697) -/
+false values, the drawn claim holds with probability at most `1 / |F|`: by the slot-routing
+identity its two sides differ by `c_A (az − A) + c_B (bz − B′) + (cz − C″)`, a nonzero affine
+function of `c`.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (line 707) -/
 def slotsDraw : Stage O (SpartanOuterOutput admitted)
     (WithValue (SpartanOuterOutput admitted) (Fin 2 → F128)) :=
   drawStage (Fin 2 → F128) (fun y d => y.values = outerTrueValues (bitsOf d) y.ρ₁ y.r₁)
@@ -370,7 +384,7 @@ theorem routerSlotsStage_post (z : RouterSlotsOutput admitted) (d : O.Data) :
 of `router.slots`, on the same record. Rust passes the outer point `ρ₁ ‖ r₁` and the values
 `az`, `bz`, `cz` on unchanged
 (`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream_with_routes`,
-lines 83-100). -/
+lines 92-111). -/
 theorem routerSlotsStage_pre_iff_outer_post (y : SpartanOuterOutput admitted) (d : O.Data) :
     (routerSlotsStage admitted bitsOf).Pre y d ↔ (spartanOuterStage admitted bitsOf).Post y d :=
   Iff.rfl
@@ -400,6 +414,54 @@ def routerSlots : Choreo.OracleScript (SpartanOuterOutput admitted) O (RouterSlo
 /-- **The block is the script of the stage**, by definition. -/
 theorem routerSlots_eq_script :
     routerSlots admitted bitsOf = (routerSlotsStage admitted bitsOf).script :=
+  rfl
+
+/-- **The block is the draw of `c` followed by the batch**, by definition. -/
+theorem routerSlots_eq_bind (y : SpartanOuterOutput admitted) :
+    routerSlots admitted bitsOf y =
+      ((slotsDraw admitted bitsOf).script y).bind fun drawn =>
+        ((slotsBatch admitted bitsOf).stage.script drawn).bind fun z => outputLine z :=
+  rfl
+
+/-- **The transcript of `router.slots`**, in transcript order: the lane coefficients `c`, the
+batching coefficient `β`, the rounds and the sent folds. -/
+def routerSlotsTranscript (c : Fin 2 → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (slotsBatch admitted bitsOf).roundsSpec) (folds : RouterSlotsFolds) :
+    OracleTranscript (routerSlotsStage admitted bitsOf).spec :=
+  (slotsDraw admitted bitsOf).seqTranscript (input := id) (slotsBatch admitted bitsOf).stage
+    ⟨c, ⟨⟩⟩ ((slotsBatch admitted bitsOf).transcript β rounds folds)
+
+/-- **The verifier's checks**, in transcript order (steps 1-6 of `routerSlotsStage`). On the lane
+coefficients `c`, the batching coefficient `β`, the rounds and the sent folds `f_ρ`, the verifier
+makes the round checks of the decoded rounds from `β · (c_A az + c_B bz + cz + θ⁴ eq(ρ₁, 1))`,
+which give the slot point `x` and the final value `v'`, then the terminal check
+`v' = β · ∑_ρ W_ρ(x) · f_ρ`, and outputs `r₁`, `x` and the folds. The round
+checks pass on every transcript (`roundChecks_decodeRounds`), so the terminal check is the test.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 723-799) -/
+theorem eval_routerSlots (y : SpartanOuterOutput admitted) (d : O.Data) (c : Fin 2 → F128)
+    (β : Unit → F128) (rounds : OracleTranscript (slotsBatch admitted bitsOf).roundsSpec)
+    (folds : RouterSlotsFolds) :
+    (routerSlots admitted bitsOf y).eval d
+        (routerSlotsTranscript admitted bitsOf c β rounds folds) =
+      let B := slotsBatch admitted bitsOf
+      let claim := β () * (c 0 * y.values.az + c 1 * y.values.bz + y.values.cz +
+        Encoding.theta ^ 4 * eq y.ρ₁ (bits (1 : Fin (2 ^ 6))))
+      let tr := B.decode claim rounds
+      let x := B.point tr
+      (B.roundChecks claim tr ++
+          [⟨"terminal", decide (B.finalValue claim tr =
+            β () * ∑ ρ, slotWeight admitted y.ρ₁ c x ρ * folds.get ρ)⟩],
+        ⟨y.r₁, x, folds⟩, d) := by
+  have window (m) : (slotsBatch admitted bitsOf).window m = MemberWindow.full := rfl
+  have sum (f : (slotsBatch admitted bitsOf).Member → F128) : ∑ m, f m = f () :=
+    Fintype.sum_unique (ι := Unit) f
+  rw [routerSlots_eq_script]
+  dsimp -zeta only [routerSlotsStage, slotsDraw, routerSlotsTranscript]
+  refine (eval_drawStage_seq (slotsBatch admitted bitsOf) _ y d c β rounds folds).trans ?_
+  simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, BatchSpec.expected,
+    window, MemberWindow.idleScale_full, sum, mul_one,
+    show (slotsBatch admitted bitsOf).deferred = none from rfl, reduceCtorEq, ite_false, ne_eq,
+    not_true_eq_false, false_or, Option.map_none]
   rfl
 
 end BinaryJoltQed.Piop.Stages

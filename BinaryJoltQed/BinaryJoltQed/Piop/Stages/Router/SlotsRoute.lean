@@ -5,7 +5,8 @@ import BinaryJoltQed.Piop.Stages.Router.Slots
 
 This file proves the three facts of the route algebra that the certificate of `router.slots`
 uses: the route weight `W_ρ` and the fold `Fold_ρ` are multilinear in the slot point, and the
-routing identity of batch 2a holds at the true values of the lane factors.
+slot-routing identity holds at the true values of the lane factors. That identity is the paper's
+`eq:piop-2a`, obtained from the routing identity `eq:piop-routing`.
 
 The slots of router `ρ` split the 17 coordinates of the slot point into its source slots, its
 selector slots and its idle slots (Rust `source_slots_for`, `selector_slots_for` and
@@ -29,12 +30,15 @@ column, and the constant cancels against `θ⁴ eq(ρ₁, 1)`.
 * `routerSlotMap`: the source slots, then the selector slots, of a router.
 * `slotPad`: the padded point of a source and a selector index.
 * `slotRouteCoeff`: the coefficient `Route_ρ[c, s, h] · w(c)` of the route weight.
+* `slotFoldPoly`: the fold as a polynomial in the 17 slot variables, the extension of its table
+  renamed onto the router's slots.
 
 ## Main statements
 
 * `eval_eq_mleAt_of_degreeOf_le_one`: a polynomial of degree at most one in each variable is the
   extension of its cube values.
 * `slotWeight_eq_sum`: the route weight is a sum of equality weights at the padded points.
+* `sum_slotWeight_mul_slotFold`: the cube sum of one router samples its fold at the padded points.
 * `slotWeightMultilinear`, `slotFoldMultilinear`, `slotRoutingIdentity`: the three facts.
 -/
 
@@ -106,7 +110,7 @@ theorem eq_extend_zero {m n : ℕ} {f : Fin m → Fin n} (inj : Function.Injecti
 
 /-- **The slots of router `ρ`**: its source slots, then its selector slots, the coordinates of
 the slot point at which Rust opens its fold, `restriction_for(ρ, x)`
-(`crates/binary-jolt-verifier/src/public/routes.rs::restriction_for`, lines 347-366). -/
+(`crates/binary-jolt-verifier/src/public/routes.rs::restriction_for`, lines 347-368). -/
 def routerSlotMap (ρ : LaneRouter) : Fin (ρ.sourceBits + ρ.selectBits) → Fin 17 :=
   Fin.append ρ.sourceSlot ρ.selectSlot
 
@@ -256,7 +260,7 @@ theorem sum_slotWeight_mul_slotFold (w : BitTable admitted) (ρ₁ : Fin 6 → F
   refine Finset.sum_congr rfl fun s _ => ?_
   exact Finset.sum_comm
 
-/-! ## The lane side of the routing identity -/
+/-! ## The lane side of the slot-routing identity -/
 
 /-- The lane weight of a column collects its contributions to the three forms in each lane
 row: `w(c) = ∑_i eq(ρ₁, i) (c_A weight_A(i, c) + c_B weight_B(i, c) + weight_C(i, c))`. -/
@@ -375,10 +379,12 @@ private theorem transpose_routes {ι κ σ τ : Type} [Fintype ι] [Fintype κ] 
   refine Finset.sum_congr rfl fun h _ => Finset.sum_congr rfl fun t _ => ?_
   ring
 
-/-- **The routing identity**, the paper's identity for batch 2a: at the true values of the lane
-factors, `c_A A + c_B B′ + C″ + θ⁴ eq(ρ₁, 1) = ∑_u ∑_ρ W_ρ(u) Fold_ρ(u)`. Rust's verifier checks
-the Sum-check that starts from this claim
-(`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::RouterShortLane`, lines 22-29). -/
+/-- **The slot-routing identity**: the paper's `eq:piop-2a` at the true values of the lane
+factors, obtained from the routing identity `eq:piop-routing`, which holds here because the model
+defines the routed witness by the routes (`Tables.routedWitness`):
+`c_A A + c_B B′ + C″ + θ⁴ eq(ρ₁, 1) = ∑_u ∑_ρ W_ρ(u) Fold_ρ(u)`. Rust's verifier checks the
+Sum-check that starts from this claim
+(`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::RouterShortLane`, lines 18-29). -/
 theorem slotRoutingIdentity : SlotRoutingIdentity admitted := by
   intro w ρ₁ r₁ c
   rw [Finset.sum_comm]

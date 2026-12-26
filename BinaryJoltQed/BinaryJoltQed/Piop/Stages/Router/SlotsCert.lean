@@ -6,11 +6,12 @@ import BinaryJoltQed.Piop.Stages.Router.SlotsRoute
 
 `routerSlotsStage_cert` certifies `router.slots` with the error `36 / |F|` of
 `routerSlotsStage_errBound`. It uses three facts of the route algebra, proved in
-`Router/SlotsRoute.lean`: the routing identity (`slotRoutingIdentity`), and the multilinearity of
+`Router/SlotsRoute.lean`: the slot-routing identity (`slotRoutingIdentity`, the paper's
+`eq:piop-2a`), and the multilinearity of
 the route weight (`slotWeightMultilinear`) and of the fold (`slotFoldMultilinear`) in the slot
 point.
 
-The draw of `c = (c_A, c_B)` is certified because, by the routing identity, the drawn claim
+The draw of `c = (c_A, c_B)` is certified because, by the slot-routing identity, the drawn claim
 holds exactly when `c_A (az − A) + c_B (bz − B′) + (cz − C″) = 0`, an affine function of `c` that
 is not zero when the values are false. The batch is certified from its member facts: the
 member's polynomial `∑_ρ W̃_ρ F̃old_ρ` has degree at most two in each variable, sums over the cube
