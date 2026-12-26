@@ -12,8 +12,8 @@ stage verifier is round-by-round sound against every committed bit table: each c
 turns the verifier's state from false to true with probability at most `err c`, and along every
 run of the verifier these errors sum to at most `(4a + 2b + (16 + D) t + s + 70) / |F|`
 (`rv64iStage_errBound`). Here `a = log K_ram`, `b = log K_bc`, `t = log T`, `s = log P_T` and
-`D` is the cycle degree. This file does not derive a bound on the probability that the verifier
-accepts from this statement.
+`D` is the cycle degree. This file does not derive from this statement a bound on the
+probability that the verifier accepts.
 
 A halting Sail run of `i` is at most `2^logT` successful Sail steps of the source program from
 the instance's Sail start. Each step fetches a listed, aligned instruction that is neither
