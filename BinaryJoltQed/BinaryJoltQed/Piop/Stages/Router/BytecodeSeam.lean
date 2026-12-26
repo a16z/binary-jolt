@@ -49,12 +49,12 @@ earlier stage, about the witness or about the public program:
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
   (lines 184-199) takes the fetched claims and `NextPC` from the output of `router.cycles`.
-* `BytecodeReadAddress::new` in
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs` (lines 47-74) forms
-  the entry claim `lift(entry, p)` (line 64) and the final-PC term
-  `(∏_i r₃ᵢ) lift(final, p)` (lines 65-71), after `check_final_pc` (line 60).
-* `BytecodeReadAddress::expected_in` in
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs` (lines 268-297) adds
+* `BytecodeReadAddress::new`, at
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:47-74`, forms
+  the entry claim `lift(entry, p)` (line 64) and the final-PC term `(∏_i r₃ᵢ) lift(final, p)`
+  (lines 65-71), after `check_final_pc` (line 60).
+* `BytecodeReadAddress::expected_in`, at
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:268-297`, adds
   the membership term `κ eq(f, a_bc) ∑_y col_y(a_bc)`, whose claim is one.
 * `sections/04_piop.tex`, equation `eq:piop-next`: the weight of the last cycle is `∏_i r₃ᵢ`.
 -/
@@ -80,8 +80,8 @@ variable (admitted) in
 /-- **The final row of the public program is valid**: the final PC indexes a row `f`, and `f`
 selects one variant. Admission checks only that `f` exists (`check_final_pc`); the membership
 claim of `memory.bytecode` checks that it is valid.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs`
-(`BytecodeReadAddress::expected_in`, lines 268-297) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:268-297`
+(`BytecodeReadAddress::expected_in`) -/
 def FinalRowValid : Prop :=
   ∃ f, admitted.pub.finalRow = some f ∧ admitted.pub.valid f = true
 
@@ -308,8 +308,8 @@ theorem bytecodeTerm_entry_iff (x : TailInput view shape) (y : ReadStageOutput a
 the tail builds from `x` and any outputs `y`, `z` of the memory stages. The claim is one; the true
 value is the lane sum of the final row, one at a valid row and zero at an invalid one or when the
 final PC has no row.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs`
-(`BytecodeReadAddress::expected_in`, lines 268-297) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:268-297`
+(`BytecodeReadAddress::expected_in`) -/
 theorem bytecodeTerm_kappa_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     claimedValue (bytecodeInputOf x y z) .kappa =

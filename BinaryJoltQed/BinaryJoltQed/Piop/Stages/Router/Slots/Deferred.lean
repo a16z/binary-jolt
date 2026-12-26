@@ -60,10 +60,10 @@ runs the output check `RamOutputCheck` at `p` with target zero (lines 341-348;
 lines 35-91), and folds the protected writes into the RAM read claim with the coefficient
 `γ_p`, with no claim of their own (`RamProtection::draw`, lines 158-216). `memory.bytecode` reads
 the bit point from `router_slots.x`
-(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs`, line 162) and forms the
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:162`) and forms the
 claim `lift(entry, p)` of its entry term
-(`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs`,
-`BytecodeReadAddress::new`, line 64). `reduce.cycles` reads the digit points of `Pos₀` and `Pos₁`
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:64`,
+in `BytecodeReadAddress::new`). `reduce.cycles` reads the digit points of `Pos₀` and `Pos₁`
 as slices of `x`
 (`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`,
 lines 74-77). In each case the claim tested is the table at the point `x`, whose coordinates are
