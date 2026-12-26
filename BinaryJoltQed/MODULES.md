@@ -2287,6 +2287,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Batch.lean`](BinaryJoltQed/Piop/Stages/Batch.lean) | One batch of Sum-checks as a stage | hand-written |
 | [`Piop/Stages/BatchCert.lean`](BinaryJoltQed/Piop/Stages/BatchCert.lean) | A batch of Sum-checks is certified | hand-written |
 | [`Piop/Stages/BatchSide.lean`](BinaryJoltQed/Piop/Stages/BatchSide.lean) | A side family on a batch: an identity reduced to the batch point | hand-written |
+| [`Piop/Stages/Beside.lean`](BinaryJoltQed/Piop/Stages/Beside.lean) | A stage under a claim about the committed data | hand-written |
 | [`Piop/Stages/Cycles/Defs.lean`](BinaryJoltQed/Piop/Stages/Cycles/Defs.lean) | The records of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Mirror.lean`](BinaryJoltQed/Piop/Stages/Cycles/Mirror.lean) | The mirror identities of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Reduce.lean`](BinaryJoltQed/Piop/Stages/Cycles/Reduce.lean) | The final cycle reduction `reduce.cycles` as a draw and a batch | hand-written |
