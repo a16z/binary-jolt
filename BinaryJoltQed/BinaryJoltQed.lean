@@ -2269,6 +2269,8 @@ import BinaryJoltQed.Piop.Stages.Examples.CyclesThenOpenings
 import BinaryJoltQed.Piop.Stages.Examples.DrawThenSumcheck
 import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
 import BinaryJoltQed.Piop.Stages.Examples.SumcheckThenCycles
+import BinaryJoltQed.Piop.Stages.HostedBatch
+import BinaryJoltQed.Piop.Stages.HostedBatchCert
 import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.BlockCommitted
