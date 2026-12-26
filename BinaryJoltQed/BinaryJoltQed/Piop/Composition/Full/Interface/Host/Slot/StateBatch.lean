@@ -257,7 +257,7 @@ Why each premise is there:
 * `g`: the closing gather stores its draws keyed by the state after registration, leaves the
   native part as it was, and has its own bound at the loss of its first part.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
-registrations, and line 245, the slot batch) -/
+registrations, and line 266, the slot batch) -/
 theorem closingBlock_checkedAt (full : FullShape) (keyOf : I → σ → τ)
     (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}
     {gathered native : τ → Prop} {post : d.link.Pre → B.Data → Prop} {finish : σ → Prop}

@@ -23,7 +23,7 @@ bounds are the same, since a merged tick costs at most what `tick` costs (`Merge
   larger bundle.
 
 The shared tick is `Tick::verify` in `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322`.
-It draws the product point and then `alpha_b` and `alpha_k` at lines 366 and 367, with no message
+It draws the product point and then `alpha_b` and `alpha_k` at lines 341 and 342, with no message
 between. The chains end together, as `Chains::ticks` at
 `crates/binary-jolt-verifier/src/chains.rs:64` aligns them.
 -/

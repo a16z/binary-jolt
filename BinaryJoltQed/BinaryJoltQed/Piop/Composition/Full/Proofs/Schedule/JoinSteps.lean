@@ -553,7 +553,7 @@ Why each premise is there:
   rounds read them, keys the value by the state after registration, leaves the native part as
   it was, and has its own bound on its coefficients at that state.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
-registrations, and line 245, the slot batch) -/
+registrations, and line 266, the slot batch) -/
 theorem Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ) (r : JoinSlots d)

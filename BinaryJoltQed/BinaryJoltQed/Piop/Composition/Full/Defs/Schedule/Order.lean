@@ -441,19 +441,19 @@ def rust : Stage → String
   | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :153"
   | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :141"
   | bigintRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :178"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :179"
   | keccakNative =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :187"
-  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :194"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :188"
+  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :195"
   | spartanOuter =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :199"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :200"
   | mRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :217"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :219"
   | productRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :227"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :228"
   | crossingValues =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :248"
-  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :264"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :250"
+  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :266"
   | routerCycles =>
     "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :707"
   | crossingWeights =>

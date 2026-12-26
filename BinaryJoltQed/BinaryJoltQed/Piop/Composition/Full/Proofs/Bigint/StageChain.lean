@@ -17,18 +17,18 @@ All paths are under `crates/binary-jolt-verifier/src/`.
    `bitz/front.rs::verify_arithmetic_stream`.
 2. **Advice claims** (host: the Xbigint registration). The verifier derives the advice claims of
    the Xbigint classes from the front's normalized values. It draws nothing.
-   `verifier/commitments/stream.rs::read_body`, `:167-173` (`advice_claims_with_plan`).
+   `verifier/commitments/stream.rs::read_body`, `:168-174` (`advice_claims_with_plan`).
 3. **Registration** (host: the Xbigint registration). The `BigintRegistration` phase draws one
    record point per class. Then one coefficient per native endpoint, then two per class for
    the membership gathers. It checks that every class has port tiles.
-   `verifier/commitments/stream.rs::read_body`, `:174-180`, `bitz/bridge/bigint.rs:319`
+   `verifier/commitments/stream.rs::read_body`, `:175-181`, `bitz/bridge/bigint.rs:319`
    (`RegisteredBigint::register`), draws at `bitz/bridge/bigint.rs:324`, `:371` and `:388`.
 4. **Sparse prologue** (host: `spartan.outer`). The outer batch hosts the front's sparse
    prologue. Its draws are the outer batch's.
    `verifier/commitments/stream.rs::outer_stream`.
 5. **Slot gathers** (host: `router.slots`). The registration's gathers join the slot batch's
    gathers. The slot batch checks them with its shared draws.
-   `verifier/commitments/stream.rs::read_body`, `:235` (`prefix_claims`).
+   `verifier/commitments/stream.rs::read_body`, `:236` (`prefix_claims`).
 6. **Cycle member** (host: `router.cycles`). The pending claim gives each part, Xbigint's among
    them, the prefix's one coefficient repeated once per gather of the part, with a zero residual
    (`verifier/lanes.rs::PrefixContinuation::new`, `:86-92`). Then
@@ -277,12 +277,12 @@ branch where the part branches). The module docstring gives the function names a
 def rust : BigintPart → String
   | front => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :141"
   | adviceClaims =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :167"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :168"
   | registration =>
     "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register, :319"
   | sparsePrologue =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :199"
-  | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :235"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :200"
+  | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :236"
   | cycleMember =>
     "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs, :432"
   | recordPhase =>

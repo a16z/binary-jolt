@@ -259,9 +259,10 @@ theorem exponentLayer_pathError_le {bits : ℕ} (schedule : Integer.ExponentSche
 The stream has the ledger's `layerCount` layers.
 
 Each fact is a property of Rust's BitZ layer. Its opening binds the input claim and draws
-nothing (`gkr.rs:362`). Its close draws the two-coordinate child selector (`gkr.rs:443`). Run
-alone it is the integer protocol's layer, whose error is `exponentLayer_pathError_le`. The
-BitZ stream `Integer.bitzStream` meets all of them (`bitzChainCosts_bitzStream`).
+nothing (`gkr.rs:350` and `gkr.rs:359`). Its close draws the two-coordinate child selector
+(`gkr.rs:424`). Run alone it is the integer protocol's layer, whose error is
+`exponentLayer_pathError_le`. The BitZ stream `Integer.bitzStream` meets all of them
+(`bitzChainCosts_bitzStream`).
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::Tick::verify` -/
 structure BitzChainCosts {O : OracleBundle} {X : Type} {bits : ℕ}
     (schedule : Integer.ExponentSchedule bits) (first : LayerStream O X) : Prop where

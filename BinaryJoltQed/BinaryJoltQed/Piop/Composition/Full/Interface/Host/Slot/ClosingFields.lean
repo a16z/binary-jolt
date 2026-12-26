@@ -167,7 +167,7 @@ values stage is `values` followed by the closing gather, the M registration, the
 registration and the crossing values stage are the registrations before the closing gather,
 then the closing gather.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the last
-crossing gather at line 233) -/
+crossing gather at line 260) -/
 theorem regForm_of_crossing (mReg productReg crossingValues values closing : Step I B σ)
     (last : crossingValues = values.andThen closing) :
     mReg.andThen (productReg.andThen crossingValues) =
