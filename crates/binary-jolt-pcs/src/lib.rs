@@ -31,6 +31,15 @@ mod arch;
 #[forbid(unsafe_code)]
 pub mod backend;
 #[forbid(unsafe_code)]
+#[cfg_attr(
+    not(all(test, feature = "test-utils")),
+    expect(
+        dead_code,
+        reason = "the opening program closes a private level at integration"
+    )
+)]
+mod base;
+#[forbid(unsafe_code)]
 pub mod bridge;
 #[forbid(unsafe_code)]
 pub mod commit;

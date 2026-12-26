@@ -4,20 +4,26 @@
     reason = "tests enter fixed-length levels"
 )]
 
-use super::enter_private_level;
+use super::{enter_private_level, grind};
+use crate::base::{bind_base, close_main};
 use crate::commit::{commit_private_lanes, PrivateTree};
 use crate::open::test_support::{packed_rows, Recorded, RecordedExt, Words};
 use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
-use binary_jolt_verifier::whir::challenge::draw_element;
+use binary_jolt_verifier::points::eq_index;
+use binary_jolt_verifier::whir::base::BaseClose;
+use binary_jolt_verifier::whir::challenge::{draw_element, draw_positions};
+use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
-use binary_jolt_verifier::whir::fold::RoundRecord;
+use binary_jolt_verifier::whir::fold::{FoldChallenges, RoundRecord};
 use binary_jolt_verifier::whir::lanes::LaneRows;
 use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero, MaskWeight};
-use binary_jolt_verifier::whir::merkle::TreeTag;
+use binary_jolt_verifier::whir::merkle::{Leaves, TreeTag};
 use binary_jolt_verifier::whir::params::{Queries, Schedule};
-use binary_jolt_verifier::whir::test_utils::{private_entry_claim, private_level_claim};
+use binary_jolt_verifier::whir::test_utils::{
+    private_close, private_entry_claim, private_level_claim, MaskedTail,
+};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{Field, One, Ring, Zero, F128};
 use jolt_transcript::ProverTranscript;
@@ -54,7 +60,7 @@ fn basis_values(points: &[F128]) -> Vec<[F128; 33]> {
 fn private_entry_matches_the_verifier_and_the_spec_weights() {
     let mut previous = None;
     for (t, levels, carry, q) in [
-        (4, &[(3, 2, 6)][..], 0, 1),
+        (4, &[(3, 2, 6)][..], 1, 1),
         (11, &[(5, 7, 8), (3, 4, 7)], 5, 4),
     ] {
         let geometry = BitsGeometry { log_rows: t };
@@ -89,26 +95,33 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             .collect();
         let initial = Recorded::new(b"private_entry");
         let mut prover = initial.fork();
+        let tree_tag = TreeTag([0; 11]);
         let tree = PrivateTree {
-            tag: TreeTag([0; 11]),
+            tag: tree_tag.clone(),
             base_mask: last.then(|| Words(1).elements(d)),
         };
-        let (commitment, _) = commit_private_lanes(
+        let (commitment, committed) = commit_private_lanes(
             geometry,
             schedule.clone(),
             &words,
             extras.into(),
-            &tree,
+            tree,
             &mut prover,
         )
         .unwrap();
         let mut verifier = initial.fork();
-        let state =
-            WhirBits::verify_commit_with_schedule(geometry, schedule, &commitment, &mut verifier)
-                .unwrap();
+        let state = WhirBits::verify_commit_with_schedule(
+            geometry,
+            schedule.clone(),
+            &commitment,
+            &mut verifier,
+        )
+        .unwrap();
         let pads = state.pads().unwrap();
 
-        let start = rng.elements(message.len());
+        let prefix = pads.prefix() as usize;
+        let mut start = rng.elements(message.len());
+        start[prefix..].fill(F128::zero());
         let sigma = inner(&start, &message);
         let bits = GrindBits::new(ENTRY_BITS);
         let len = message.len();
@@ -151,7 +164,6 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         } else {
             F128::zero()
         };
-        let n = pads.prefix() as usize;
         let samples = basis_values(&pads.points());
         let mut expected = start.clone();
         for (t, value) in expected.iter_mut().enumerate() {
@@ -159,7 +171,7 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             let mut scale = entry.gamma;
             for (j, row) in pads.matrix().into_iter().enumerate() {
                 *value += scale
-                    * match t.checked_sub(n) {
+                    * match t.checked_sub(prefix) {
                         None => (0..33)
                             .filter(|b| t >> b & 1 == 1)
                             .fold(F128::one(), |x, b| x * samples[j][b]),
@@ -186,23 +198,90 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         assert_eq!(claim(entry.mask, &[]), Ok(inner(&expected, &message)));
 
         let mut round_state = RoundState::new(message.clone(), weight).unwrap();
-        let mut records = Vec::new();
+        let (mut records, mut rounds) = (Vec::new(), Vec::new());
         let block_len = level_block_len(message.len());
-        let _overflow = round_state
+        let (overflow, _) = round_state
             .run_affine_blocks(d, k, false, block_len, &mut |record| {
                 let record = RoundRecord::Affine(record);
                 record.append(&mut prover);
                 records.push(record);
-                let a = draw_element(&mut prover)?;
-                Ok(AffineResponse {
-                    a,
-                    b: draw_element(&mut prover)?,
-                })
+                let [a, b] = [(); 2].map(|()| draw_element(&mut prover).unwrap());
+                rounds.push(FoldChallenges::Affine { a, b });
+                Ok(AffineResponse { a, b })
             })
             .unwrap();
         let folded = inner(&round_state.message, &round_state.weight);
         assert_eq!(claim(entry.mask, &records), Ok(folded));
         assert_ne!(claim(entry.mask + F128::one(), &records), Ok(folded));
+
+        // A one-level schedule closes over `m*` from the mask its commit kept,
+        // and the close rejects each base value and closing record changed.
+        if last {
+            let level = &schedule.levels()[0];
+            let shape = (&lanes, (Domain::Shifted, level.d), None);
+            let dense = &mut round_state;
+            let base = bind_base(&mut prover, &committed, dense, (overflow, &rounds), shape);
+            let base = base.unwrap();
+            let nonce = grind(&mut prover, level.grind_bits).unwrap();
+            let positions = draw_positions(&mut prover, level).unwrap();
+            let code = committed.codeword.as_ref().unwrap();
+            let lanes = positions.iter().flat_map(|&x| &code[x * l..(x + 1) * l]);
+            let lanes = lanes.flat_map(|v| [v.to_raw() as u64, (v.to_raw() >> 64) as u64]);
+            let leaves = Leaves::new(lanes.collect(), 2 * l).unwrap();
+            let digests = committed.tree.multiproof(&positions, 0).unwrap();
+            let bits = &schedule.parameters().closing_grind_bits;
+            let (closing, nonces) = close_main(&mut prover, dense, 1 << c, bits).unwrap();
+            type Input<'a> = (&'a [[F128; 2]], &'a [RoundRecord], &'a [F128]);
+            let close = |base: &BaseClose, (closing, records, carried): Input<'_>| {
+                let tail = MaskedTail {
+                    carried,
+                    base,
+                    base_bits: None,
+                    tag: &tree_tag,
+                    nonce,
+                    leaves: (&leaves, &digests),
+                    rounds: closing,
+                    nonces: &nonces,
+                };
+                let main = start[..l << c].iter().enumerate();
+                let bridge = |q: &[F128]| Ok(main.map(|(t, &w)| w * eq_index(q, t).unwrap()).sum());
+                let entry = (sigma, (entry.mask, entry.nonce));
+                private_close(&state, &mut verifier.fork(), entry, records, tail, bridge)
+            };
+            let carried = &start[l << c..prefix];
+            let honest = (&closing[..], &records[..], carried);
+            assert_eq!(close(&base, honest), Ok(()));
+            let extra = [&records[..], &records[..1]].concat();
+            for (input, part) in [
+                ((&closing[1..], &records[..], carried), WhirPart::Rounds),
+                ((&closing[..], &extra[..], carried), WhirPart::Rounds),
+                (
+                    (&closing[..], &records[..], &carried[1..]),
+                    WhirPart::LaneValues,
+                ),
+            ] {
+                let refused = close(&base, input);
+                assert!(matches!(refused, Err(WhirError::Shape { part: p, .. }) if p == part));
+            }
+            let mut changed = closing.clone();
+            changed[c - 1][1] += F128::one();
+            assert_eq!(
+                close(&base, (&changed, &records, carried)),
+                Err(WhirError::ClosingIdentityMismatch)
+            );
+            let tampers: [fn(&mut BaseClose); 5] = [
+                |base| base.scalars[0] += F128::one(),
+                |base| base.scalars[1] += F128::one(),
+                |base| base.h += F128::one(),
+                |base| base.masked[0] += F128::one(),
+                |base| base.overflow[0] += F128::one(),
+            ];
+            for tamper in tampers {
+                let mut changed = base.clone();
+                tamper(&mut changed);
+                assert!(close(&changed, honest).is_err());
+            }
+        }
 
         // A later level binds `μ`, answers its batch site, then draws `λ`,
         // `γ` and `ε` in that order.

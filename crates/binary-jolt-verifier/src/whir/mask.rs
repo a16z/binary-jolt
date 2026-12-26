@@ -16,9 +16,10 @@ use jolt_transcript::FieldTranscript;
 /// `binary-jolt/zk/<x>/v1` labels, and no clear crate depends on them.
 const LABEL: &[u8] = b"binary-jolt/zk/level-mask/v1";
 
-/// Attempts at a nonzero `ε` before the draw fails, as for the pad matrix
+/// Attempts at a restricted draw (a nonzero `ε` or a base pair) before it
+/// fails, as for the pad matrix
 /// ([`PaddedSamples::draw`](super::sample::PaddedSamples::draw)).
-const ATTEMPTS: usize = 4;
+pub(super) const ATTEMPTS: usize = 4;
 
 /// The mask weight `ω` of a private level with `p = 2^a` mask rows at `M`.
 /// In each lane `u` it is `1` at row `M + p/2 − 1`,
@@ -104,17 +105,28 @@ pub(super) fn level_claim(
     Ok(claim)
 }
 
-/// Binds `μ` as `New(level-mask, [μ])`: `W(1)`, the padded label, `W(2)`,
-/// then `μ`.
+/// Binds `μ` as `New(level-mask, [μ])`.
 pub fn absorb_claim<T: FieldTranscript<F128>>(
     transcript: &mut T,
     claim: OpeningElement,
 ) -> Result<(), WhirError> {
-    let label = PaddedBytes::new(LABEL, LABEL.len() as u64).map_err(|_| WhirError::Transcript)?;
+    absorb_labelled(transcript, LABEL, [claim])
+}
+
+/// `New(x, V)` (`specs/zk-formats.md`, "Stage frames"): `W(1)` and the
+/// padded label, then `W(2)` and each value.
+pub(super) fn absorb_labelled<T: FieldTranscript<F128>>(
+    transcript: &mut T,
+    label: &[u8],
+    values: impl IntoIterator<Item = OpeningElement>,
+) -> Result<(), WhirError> {
+    let label = PaddedBytes::new(label, label.len() as u64).map_err(|_| WhirError::Transcript)?;
     transcript.append(&1u64);
     absorb(transcript, &label);
-    transcript.append(&2u64);
-    transcript.append(&claim);
+    for value in values {
+        transcript.append(&2u64);
+        transcript.append(&value);
+    }
     Ok(())
 }
 
