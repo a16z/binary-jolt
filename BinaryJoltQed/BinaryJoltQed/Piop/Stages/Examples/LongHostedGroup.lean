@@ -12,12 +12,12 @@ group of two members over `n + 2` rounds, more than the native batch:
 * a member of no variables, the constant `c` of the committed data, whose input claim is `c = w`
   and whose output claim is `c = z`. It has the empty window, so it is idle in every round, and
   the verifier weighs it by the idle factor `∏_j (1 − r_j)` of all `n + 2` rounds. Rust has such
-  members: a family core of exponent zero (`HostSchedule::new`,
-  `crates/binary-jolt-verifier/src/stages/hosted.rs`, lines 53-58).
+  members: a family core of exponent zero
+  (`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::new`).
 
 The merged batch has `n + 2` rounds, all of degree one, and the native block starts at round
 `2`, as in Rust's test of a hosted member of 5 rounds over a native batch of 3
-(`crates/binary-jolt-verifier/src/stages/hosted.rs`, lines 192-200). Its error is
+(`crates/binary-jolt-verifier/src/stages/hosted.rs:192-200`). Its error is
 `(n + 3) / |F|`.
 
 ## Main definitions

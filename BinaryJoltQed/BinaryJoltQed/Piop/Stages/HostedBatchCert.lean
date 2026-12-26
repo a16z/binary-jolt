@@ -253,7 +253,7 @@ theorem hostExtend_stageWithSides_errBound {ι₀ ι₁ : Type} (S₀ : base.Sid
 /-! ### A deferred hosted member
 
 In Rust's verifier only hosted members defer. `native_terminal` gives a term for every native
-member (`crates/binary-jolt-verifier/src/stages/engine.rs`, lines 552-558, called at line 754),
+member (`crates/binary-jolt-verifier/src/stages/engine.rs:552-558`, called at `engine.rs:754`),
 and `verify` defers a hosted member whose `terminal` returns `None` (lines 766-777). The deferring
 member's endpoint carries its point `point[start..]`, its weight, the coefficient times its output
 scale, and the residual, the final value minus the expected sum of the other members (lines
@@ -292,13 +292,14 @@ theorem hostExtend_residual_inr (hE : G.MemberFacts) {m : G.Member} (hm : G.defe
 A stage that hosts two groups, such as `memory.bytecode` with a record reduction and a port group,
 is `hostExtend (hostExtend base G₁) G₂`. Rust's verifier merges all hosted members into one list
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 711-713 and 766-786), with one
-schedule over `N = max n n₁ n₂` rounds (`HostSchedule::merge_widths`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs`, lines 95-119). The iterated extension is not
-equal to one extension by a merged group: its input claims are `(In₀ × In₁) × In₂`, not
-`In₀ × (In₁ × In₂)`, and its native points pass through the first extension's batch point. It has
-the merged schedule, though: each block is tail-aligned in all `N` rounds, the degree of round `j`
-is the largest of the three padded degrees, so its error is that of the one merged schedule, and
-it is certified when at most one of the three blocks defers a member. -/
+schedule over `N = max n n₁ n₂` rounds
+(`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::merge_widths`). The iterated
+extension is not equal to one extension by a merged group: its input claims are
+`(In₀ × In₁) × In₂`, not `In₀ × (In₁ × In₂)`, and its native points pass through the first
+extension's batch point. It has the merged schedule, though: each block is tail-aligned in all
+`N` rounds, the degree of round `j` is the largest of the three padded degrees, so its error is
+that of the one merged schedule, and it is certified when at most one of the three blocks defers
+a member. -/
 
 section Twice
 

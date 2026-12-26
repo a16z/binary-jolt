@@ -46,7 +46,7 @@ open scoped ENNReal
 variable (k : ℕ) in
 /-- **The output claim of a deferred member**: its point `r`, its weight `β s(r)` over all rounds
 of the batch, and the residual that the verifier passes, Rust's `Endpoint`
-(`crates/binary-jolt-verifier/src/stages/engine.rs`, lines 460-467). -/
+(`crates/binary-jolt-verifier/src/stages/engine.rs::Endpoint`). -/
 structure DeferredEndpoint where
   /-- The member's point. -/
   point : Fin k → F128

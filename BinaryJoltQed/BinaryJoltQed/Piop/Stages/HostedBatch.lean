@@ -6,8 +6,8 @@ import BinaryJoltQed.Piop.Stages.BatchSide
 Some stages run, in one batch, the Sum-checks of a native batch and those of *hosted* members,
 members that the stage adds for a part of the protocol outside the native batch, such as the
 straddle and port families of misaligned access or the sparse members of integer multiplication.
-Rust's verifier merges them as follows (`crates/binary-jolt-verifier/src/stages/hosted.rs`,
-`HostSchedule`, lines 42-176).
+Rust's verifier merges them as follows
+(`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule`).
 
 * The merged batch has `N = max(n, n_h)` rounds, where `n` is the number of native rounds and
   `n_h` the largest number of rounds of a hosted member (`HostSchedule::rounds`, lines 156-158).
@@ -19,7 +19,7 @@ Rust's verifier merges them as follows (`crates/binary-jolt-verifier/src/stages/
 * The degree of round `j` is the largest degree of a block active in it, and `1`, the degree of an
   idle factor, where no block is (`HostSchedule::merge_widths`, lines 95-119).
 * The input claims, the coefficients and the output values of the hosted members follow the
-  native ones (`hosted.rs`, lines 4-8; `engine.rs::verify`, lines 711-713 and 723-728). Each
+  native ones (`hosted.rs:4-8`; `engine.rs::verify`, lines 711-713 and 723-728). Each
   member's weight is its coefficient times its idle factor over all `N` rounds (`engine.rs::verify`,
   lines 748-753), and at most one hosted member defers its terminal (lines 766-778).
 
@@ -173,8 +173,7 @@ theorem paddedDegree_max {n N : ℕ} (deg deg' : Fin n → ℕ) (j : Fin N) :
 /-- **Padding twice is padding once**: a block of the last `n` of `M` rounds, padded to the last
 `M` of `N` rounds, is the block of the last `n` of `N` rounds. A batch extended by two hosted
 groups in turn thus has each block tail-aligned in all `N` rounds, as Rust's one merged schedule
-has it (`HostSchedule::merge_widths`, `crates/binary-jolt-verifier/src/stages/hosted.rs`,
-lines 95-119). -/
+has it (`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::merge_widths`). -/
 theorem paddedDegree_paddedDegree {n M N : ℕ} (deg : Fin n → ℕ) (hn : n ≤ M) (hM : M ≤ N)
     (j : Fin N) : paddedDegree N (paddedDegree M deg) j = paddedDegree N deg j := by
   have := j.isLt
@@ -192,10 +191,11 @@ theorem paddedDegree_paddedDegree {n M N : ℕ} (deg : Fin n → ℕ) (hn : n �
 a batch of `rounds` rounds whose terms and output claims read its own point, the last `rounds`
 coordinates of the batch point of the batch that hosts it. The fields are those of `Batch` with
 the group's point for `Points`. `degree` is the merged degree schedule of the group's members,
-each tail-aligned in the group (`HostSchedule::merge_widths`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs`, lines 95-119); a member with no variables
-has the empty window `MemberWindow.range rounds 0`, and a group of such members only has
-`rounds = 0`. The claims of a hosted member are Rust's `Hosted::input`, its term `Hosted::terminal`
+each tail-aligned in the group
+(`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::merge_widths`); a member
+with no variables has the empty window `MemberWindow.range rounds 0`, and a group of such
+members only has `rounds = 0`. The claims of a hosted member are Rust's `Hosted::input`, its
+term `Hosted::terminal`
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 711-713 and 768). -/
 structure HostedGroup (O : OracleBundle) (In Out : Type) where
   /-- The hosted members. -/
@@ -239,9 +239,9 @@ namespace HostedGroup
 variable {O : OracleBundle} {In Out : Type} (G : HostedGroup O In Out)
 
 /-- **The group as a batch on its own**, whose points are the batch point. It is Rust's
-standalone batch of hosted members with no native member (`HostSchedule::standalone`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs`, lines 71-79), and it states what the group's
-members must satisfy: `G.toBatch.MemberFacts`. -/
+standalone batch of hosted members with no native member
+(`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::standalone`), and it
+states what the group's members must satisfy: `G.toBatch.MemberFacts`. -/
 def toBatch : Batch O In Out where
   Member := G.Member
   rounds := G.rounds
@@ -272,9 +272,9 @@ variable {O : OracleBundle} {In₀ Out₀ In₁ Out₁ : Type}
 the rounds are `N = max n n_h`, for `n` native rounds and `n_h` rounds of the group. Both blocks
 are tail-aligned: a native window is moved right by the native offset `N − n`, a window of the
 group by `N − n_h`, as Rust's `Instance::new` places them
-(`crates/binary-jolt-verifier/src/stages/engine.rs`, lines 598-628). The degree of round `j` is
+(`crates/binary-jolt-verifier/src/stages/engine.rs:598-628`). The degree of round `j` is
 the larger of the two blocks' padded degrees, as `HostSchedule::merge_widths` computes it
-(`crates/binary-jolt-verifier/src/stages/hosted.rs`, lines 95-119).
+(`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::merge_widths`).
 
 The input claims, sent values and output claims are pairs. The points are the native points of
 the last `n` coordinates of the batch point `r`, Rust's `batch.points(point[native_offset..])`
@@ -329,8 +329,8 @@ theorem hostExtend_coords_inl (m : base.Member) (k : Fin (base.window m).len) :
 
 /-- **A hosted variable is bound at the group's offset**: variable `k` of member `m` of the group
 is bound in round `N − n_h + c`, where `c` is its round in the group. A member of `ℓ` rounds,
-tail-aligned in the group, is thus at offset `N − ℓ`, Rust's `HostSchedule::member_offsets`
-(`crates/binary-jolt-verifier/src/stages/hosted.rs`, lines 165-169). -/
+tail-aligned in the group, is thus at offset `N − ℓ`, Rust's
+`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::member_offsets`. -/
 theorem hostExtend_coords_inr (m : G.Member) (k : Fin (G.window m).len) :
     (((hostExtend base G).window (.inr m)).coords k).val =
       max base.rounds G.rounds - G.rounds + ((G.window m).coords k).val :=

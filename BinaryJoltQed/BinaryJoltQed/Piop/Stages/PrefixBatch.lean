@@ -109,7 +109,7 @@ side family (`PrefixBatch.Side`, `PrefixBatch.stageWithSide_cert`).
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine/prefix.rs` (lines 44-120): the prefix instance,
+* `crates/binary-jolt-verifier/src/stages/engine/prefix.rs:44-120`: the prefix instance,
   the gathers and the reduction.
 * `crates/binary-jolt-verifier/src/stages/hosted/prefix.rs::PrefixExit` (lines 14-63): the exit
   round and the degree schedule.

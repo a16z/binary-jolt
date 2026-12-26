@@ -55,7 +55,7 @@ protection draw of `memory.read` tests:
 The tables here are draw-independent. Rust's opening `port_ra` is the fold `γ_mem` times the
 read-address table `RA_P` named here
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::access`, lines
-121-128, and `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs`, line 205, which
+121-128, and `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:205`, which
 draws the fold). The native tables (`RamVal`, `RamFinal`, `C`, `Store`, `Inc` and the native
 residual) are parameters, so that these definitions do not depend on the layout of a
 configuration.
