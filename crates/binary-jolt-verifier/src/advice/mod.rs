@@ -92,10 +92,24 @@ pub struct AdviceRegion {
 
 impl AdviceRegion {
     pub fn new(layout: &MemoryLayout, byte_length: u64) -> Result<Self, AdviceError> {
+        Self::sized(layout, byte_length, false)
+    }
+
+    /// The region of `byte_length` bytes of advice, sized by capacity when `by_capacity`.
+    fn sized(
+        layout: &MemoryLayout,
+        byte_length: u64,
+        by_capacity: bool,
+    ) -> Result<Self, AdviceError> {
         let capacity_bytes = layout.max_untrusted_advice_size;
         if byte_length == 0 || byte_length > capacity_bytes {
             return Err(AdviceError::Region);
         }
+        let byte_length = if by_capacity {
+            capacity_bytes
+        } else {
+            byte_length
+        };
         let start_word = layout
             .remapped_word_address(layout.untrusted_advice_start)
             .map_err(|_| AdviceError::Region)?;
@@ -126,18 +140,7 @@ impl AdviceRegion {
         row: &RegistrationDescriptor,
         byte_length: u64,
     ) -> Result<Self, AdviceError> {
-        let capacity = layout.max_untrusted_advice_size;
-        if byte_length == 0 || byte_length > capacity {
-            return Err(AdviceError::Region);
-        }
-        Self::new(
-            layout,
-            if row.hides_advice_length() {
-                capacity
-            } else {
-                byte_length
-            },
-        )
+        Self::sized(layout, byte_length, row.hides_advice_length())
     }
 
     pub(crate) fn aligned_capacity_words(

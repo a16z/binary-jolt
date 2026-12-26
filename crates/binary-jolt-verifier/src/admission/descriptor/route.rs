@@ -120,6 +120,11 @@ impl RegistrationDescriptor {
     pub fn permits_chunk_roles(&self) -> bool {
         self.fields.permits_chunk_roles()
     }
+
+    /// A zero-knowledge row hides the advice length and sizes its advice by capacity.
+    pub(crate) fn hides_advice_length(&self) -> bool {
+        self.fields.commitment_backend == ZK_BACKEND
+    }
 }
 
 impl DescriptorFields {
@@ -135,12 +140,5 @@ impl DescriptorFields {
             }
             ContinuationScope::SingleAdvised => false,
         }
-    }
-}
-
-impl RegistrationDescriptor {
-    /// A zero-knowledge row hides the advice length and sizes its advice by capacity.
-    pub(crate) fn hides_advice_length(&self) -> bool {
-        self.fields.commitment_backend == ZK_BACKEND
     }
 }

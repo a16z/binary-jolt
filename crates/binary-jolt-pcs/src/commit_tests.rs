@@ -202,6 +202,7 @@ fn checked_extra_dimensions() -> Result<(), WhirError> {
         Lanes::Private {
             carry: 0,
             entry: None,
+            base: None,
         },
         HashSuite::default(),
         CommitMessage::Native(&[F128::zero(); 32]),

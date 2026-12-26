@@ -398,23 +398,31 @@ fn common_digest_binds_logical_io_lengths_including_zero_suffixes() {
     assert_ne!(longer_input, longer_output);
 }
 
-// keep: (c) a zero-knowledge row sizes advice by capacity: two lengths under one capacity give one region and one round count there, and different ones on a clear row
+// keep: (c) a zero-knowledge row of either set sizes advice by capacity: lengths up to and including the capacity give one region and one round count there, and different ones on a clear row
 #[test]
 fn a_zero_knowledge_row_sizes_advice_by_capacity() {
     let fixture = Fixture::new(1024, 9);
     let layout = &fixture.statement.device.memory_layout;
-    let mut fields = fixture.row.fields().clone();
-    (fields.commitment_backend, fields.parameter_set) = (3, 128);
-    let zk = RegistrationDescriptor::from_fields_unchecked(fields);
-    let rounds = |region: AdviceRegion| reduction::instance(&region, F128::from_raw(0)).rounds;
-    for (row, same) in [(&zk, true), (&fixture.row, false)] {
-        let [short, long] = [9, 300].map(|length| AdviceRegion::admitted(layout, row, length));
-        let (short, long) = (short.unwrap(), long.unwrap());
-        assert_eq!((short == long, rounds(short) == rounds(long)), (same, same));
+    let zk = |set| {
+        let mut fields = fixture.row.fields().clone();
+        (fields.commitment_backend, fields.parameter_set) = (3, set);
+        RegistrationDescriptor::from_fields_unchecked(fields)
+    };
+    let (single, flat) = (zk(128), zk(129));
+    let rounds = |region: &AdviceRegion| reduction::instance(region, F128::from_raw(0)).rounds;
+    for (row, same) in [(&single, true), (&flat, true), (&fixture.row, false)] {
+        let regions =
+            [9, 300, 1024].map(|length| AdviceRegion::admitted(layout, row, length).unwrap());
+        let [a, b, c] = regions.each_ref().map(rounds);
+        assert_eq!(
+            (regions[0] == regions[1], a == b, b == c),
+            (same, same, same)
+        );
+        assert_eq!(regions[2], AdviceRegion::new(layout, 1024).unwrap());
         for length in [0, 1025] {
             assert!(AdviceRegion::admitted(layout, row, length).is_err());
         }
     }
-    let region = AdviceRegion::admitted(layout, &zk, 9).unwrap();
+    let region = AdviceRegion::admitted(layout, &single, 9).unwrap();
     assert_eq!((region.byte_length(), region.log_words()), (1024, 7));
 }
