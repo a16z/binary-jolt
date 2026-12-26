@@ -1,0 +1,319 @@
+import BinaryJoltQed.Piop.Stages.BatchCert
+import BinaryJoltQed.Piop.Stages.Openings
+
+/-!
+# `open.columns` is certified
+
+This file proves that `columnOpeningStage` is perfectly complete and round-by-round sound, from
+the output claims of `reduce.cycles` (`CycleOutputClaims`) to nothing pending, with the error of
+`columnOpeningStage_errBound`, and with no hypothesis beyond the input claims and the oracle's
+agreement with the committed table, which `ColumnOracle` carries.
+
+**Without a deferred family** the stage draws nothing. The oracle answers the query at the
+Boolean point of trace column `y` and at `r₆` with `Trace(r₆, y)` (`mleAt_tracePoint`), so the
+verifier accepts exactly when the endpoint is absent and every `C_y` is true. The error of this
+case is zero because the model queries each column at its Boolean point. Rust instead folds the
+sheets with challenges `π` and draws a column point `ρ_col`
+(`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold`, lines 38-53, and
+`crates/binary-jolt-verifier/src/verifier/openings.rs:139`), and the compiler that replaces the
+oracle by the commitment opening must account for those draws.
+
+**With a deferred family** the check that the endpoint is present costs nothing. The mixed claim
+minus its true value is
+`ρ − β_F ∑_i γ_{F,i} ∑_z ω̂_i(r₆, z) Cells(r₆, z) + ∑_y δ_y (C_y − Trace(r₆, y))`, which is
+affine in `δ`. A false column value or residual makes it a nonzero affine function, which
+vanishes with probability at most `1 / |F|` (`prob_affine_zero`). The polynomial of the column
+Sum-check sums over the column cube to the true value of the mixed claim
+(`cubeSum_openingSummand`), so the batch's certificate (`Batch.stage_cert`) gives `1 / |F|` at
+`α` and `2 / |F|` at each round. The last check against the oracle rejects every false value
+`a`.
+
+## Main statements
+
+* `checkStage_cert`, `openingCheck_cert`: a one-check stage, and the check against the oracle,
+  are certified.
+* `cubeSum_openingSummand`, `eval_openingSummand`: the column Sum-check's polynomial sums to the
+  true mixed claim, and its value at a point.
+* `mixDraw_cert`, `columnBatch_memberFacts`: the draw of `δ` is certified, and the member of the
+  column batch satisfies the member facts.
+* `directOpeningStage_cert`, `deferredOpeningStage_cert`, `columnOpeningStage_cert`: the two
+  cases, and `open.columns`, are certified.
+* `columnOpeningStage_pre`: the input claims are `CycleOutputClaims` in both cases.
+* `columnOpeningStage_errBound`: the error is `(2 + 2 · log W_C) / |F|` with a deferred
+  family, and zero without, where the draws of Rust's sheet fold are left to the commitment
+  opening.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive Interaction OracleComp
+open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
+open BinaryJoltQed.Protocol.EvalContext (mleAt)
+open scoped ENNReal
+
+variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
+  (shape : CycleBatchShape admitted)
+
+/-! ## Stages of checks -/
+
+/-- A verifier's last computation, with no message before it, is complete when its checks pass
+and its output holds. -/
+private theorem completeAt_finish {A : Type}
+    {s : Choreo .oracle (.base O) O Unit Unit A OracleProtocolSpec.done}
+    {m : OracleMap (Choreo.OracleScope.base O).bundle O} {dec : Choreo.VerifierComp (.base O) A}
+    (hs : s = Choreo.finish (m := .oracle) (Q := Unit) m dec) {d : O.Data}
+    {post : A → O.Data → Prop} (h : (s.eval d ⟨⟩).1.all Choreo.VerifierCheck.holds = true)
+    (hp : post (s.eval d ⟨⟩).2.1 (s.eval d ⟨⟩).2.2) : CompleteAt s d post := by
+  subst hs
+  intro obs hobs
+  rw [Choreo.jointRunAux_finish, mem_support_pure_iff] at hobs
+  subst hobs
+  rw [Choreo.eval] at h hp
+  simp only [h, Bool.and_true, ite_true, true_and]
+  exact hp
+
+variable {view} in
+/-- **A one-check stage is certified** when true input claims pass the check and give true
+output claims, and a passed check with true output claims gives true input claims. It draws no
+challenge, so its error is zero. -/
+theorem checkStage_cert {In Out : Type} {name : String} {test : In → Bool} {next : In → Out}
+    {Pre : In → O.Data → Prop} {Post : Out → O.Data → Prop}
+    (complete : ∀ x d, Pre x d → test x = true ∧ Post (next x) d)
+    (sound : ∀ x d, test x = true → Post (next x) d → Pre x d) :
+    (checkStage name test next Pre Post).Cert := by
+  refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun x d pre => ?_) (fun x d => ?_)
+    fun _ => Finset.sum_const_zero.le
+  · exact completeAt_finish_check (complete x d pre).1 ⟨rfl, (complete x d pre).2⟩
+  · exact soundAt_done fun accept post =>
+      sound x d (accept _ (List.mem_singleton.mpr rfl)) post
+
+/-- **The check against the oracle is certified**: true claims pass it, since the oracle answers
+`A_r(u_i)`, and a passed check makes every claim true. It draws no challenge. -/
+theorem openingCheck_cert (oracle : ColumnOracle view) (k : ℕ) :
+    (openingCheck view oracle k).Cert := by
+  refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun c d pre => ?_) (fun c d => ?_)
+    fun _ => Finset.sum_const_zero.le
+  · refine completeAt_finish (s := (openingCheck view oracle k).script c) rfl ?_ ?_
+    · erw [eval_openingCheck]
+      simp only [List.all_cons, List.all_nil, Bool.and_true, decide_eq_true_eq]
+      exact fun i => (pre i).symm
+    · erw [eval_openingCheck]
+      exact ⟨rfl, trivial⟩
+  · refine soundAt_done fun accept _ => ?_
+    erw [eval_openingCheck] at accept
+    have h := accept _ (List.mem_singleton.mpr rfl)
+    simp only [decide_eq_true_eq] at h
+    exact fun i => (h i).symm
+
+/-! ## Without a deferred family -/
+
+/-- The check that the endpoint is absent is certified when the family does not defer. -/
+private theorem endpointAbsent_cert (hD : familyDeferred view shape = false) :
+    (endpointAbsent view shape).Cert := by
+  refine checkStage_cert (fun x d pre => ⟨?_, fun y => ?_⟩) fun x d none post => ?_
+  · have h := pre.deferred
+    rw [hD] at h
+    cases e : x.endpoint with
+    | none => rfl
+    | some _ => simp [e] at h
+  · exact (pre.columns y).trans (mleAt_tracePoint view x.point d y).symm
+  · have e : x.endpoint = Option.none := Option.isNone_iff_eq_none.mp none
+    refine ⟨fun y => (post y).trans (mleAt_tracePoint view x.point d y), ?_, ?_⟩
+    · rw [e, hD]
+      rfl
+    · intro ep h
+      rw [e] at h
+      exact absurd h (by simp)
+
+/-- **The opening without a deferred family is certified** with error zero. -/
+theorem directOpeningStage_cert (hD : familyDeferred view shape = false)
+    (oracle : ColumnOracle view) : (directOpeningStage view shape oracle).Cert :=
+  Stage.Cert.seq (endpointAbsent_cert view shape hD) (openingCheck_cert view oracle _)
+    fun _ _ => Iff.rfl
+
+/-! ## With a deferred family -/
+
+/-- The check that the endpoint is present is certified when the family defers. -/
+private theorem endpointPresent_cert (hD : familyDeferred view shape = true) :
+    (endpointPresent view shape).Cert := by
+  refine checkStage_cert (fun x d pre => ?_) fun x d some post => ?_
+  · have present : x.endpoint.isSome = true := pre.deferred.trans hD
+    obtain ⟨ep, e⟩ := Option.isSome_iff_exists.mp present
+    refine ⟨present, pre.columns, ?_⟩
+    simp only [deferredColumns, e, Option.getD_some]
+    exact pre.endpoint ep e
+  · obtain ⟨ep, e⟩ := Option.isSome_iff_exists.mp some
+    simp only [deferredColumns, e, Option.getD_some] at post
+    refine ⟨post.1, (Option.isSome_iff_exists.mpr ⟨ep, e⟩).trans hD.symm, fun ep' h => ?_⟩
+    rw [e, Option.mem_def, Option.some_inj] at h
+    subst h
+    exact post.2
+
+variable {view shape} in
+/-- The mixed claim minus its true value. -/
+private def mixGap (x : DeferredColumns view shape) (d : O.Data)
+    (δ : Fin view.traceColumns → F128) : F128 :=
+  mixedClaim x δ - mixedTrueValue x δ d
+
+/-- The gap is affine in `δ`. -/
+private theorem mixGap_affine (x : DeferredColumns view shape) (d : O.Data)
+    (a b : Fin view.traceColumns → F128) (t : F128) :
+    mixGap x d (a + t • b) = mixGap x d a + t * (mixGap x d b - mixGap x d 0) := by
+  simp only [mixGap, mixedClaim, mixedTrueValue, Pi.add_apply, Pi.smul_apply, smul_eq_mul,
+    Pi.zero_apply, zero_mul, Finset.sum_const_zero, add_mul, Finset.sum_add_distrib, mul_assoc,
+    ← Finset.mul_sum]
+  ring
+
+/-- The claims of the deferred family hold when the gap vanishes at every `δ`: `δ = 0` isolates
+the residual, and a unit `δ` each column. -/
+private theorem holds_of_gap (x : DeferredColumns view shape) (d : O.Data)
+    (zero : ∀ δ, mixGap x d δ = 0) : x.Holds d := by
+  have h0 := zero 0
+  simp only [mixGap, mixedClaim, mixedTrueValue, Pi.zero_apply, zero_mul, Finset.sum_const_zero,
+    add_zero] at h0
+  refine ⟨fun y => ?_, sub_eq_zero.mp h0⟩
+  have hy := zero (Pi.single y 1)
+  simp only [mixGap, mixedClaim, mixedTrueValue, Pi.single_apply, ite_mul, one_mul, zero_mul,
+    Finset.sum_ite_eq', Finset.mem_univ, ite_true] at hy
+  linear_combination hy - h0
+
+/-- **The draw of `δ` is certified** with error `1 / |F|`: true claims give the true mixed claim
+at every `δ`, and from false claims the gap, affine in `δ` and not identically zero, vanishes
+with probability at most `1 / |F|`. -/
+theorem mixDraw_cert : (mixDraw view shape).Cert := by
+  refine drawStage_cert (fun x d δ pre => ?_) fun x d bad => ?_
+  · change mixedClaim x δ = mixedTrueValue x δ d
+    rw [mixedClaim, mixedTrueValue, pre.2]
+    simp only [pre.1]
+  · exact (prEvent_mono _ _ (fun δ => mixGap x d δ = 0) fun δ h => sub_eq_zero.mpr h).trans
+      (prob_affine_zero (mixGap x d) (mixGap_affine view shape x d)
+        fun zero => bad (holds_of_gap view shape x d zero))
+
+/-- The family part of `Ψ` against the committed values sums to `β_F` times the family's value. -/
+private theorem family_sum (x : DeferredColumns view shape) (d : O.Data) :
+    ∑ z, x.endpoint.weight * (∑ i, x.endpoint.gammas i *
+        mleAt x.point (fun j => (x.endpoint.claims i).weight j z)) *
+      committedValuesAt view x.point d z =
+    x.endpoint.weight * familyGrowthValue view x.endpoint.claims x.endpoint.gammas x.point d := by
+  simp only [familyGrowthValue, Finset.mul_sum, Finset.sum_mul, mul_assoc]
+  exact Finset.sum_comm
+
+/-- The trace part of `Ψ` against the committed values sums to `∑_y δ_y Trace(r₆, y)`. -/
+private theorem trace_sum (x : DeferredColumns view shape) (δ : Fin view.traceColumns → F128)
+    (d : O.Data) :
+    ∑ z, (∑ y, if view.traceColumn y = z then δ y else 0) * committedValuesAt view x.point d z =
+      ∑ y, δ y * columnValuesAt view x.point d y := by
+  simp only [Finset.sum_mul, ite_mul, zero_mul]
+  rw [Finset.sum_comm]
+  simp only [Finset.sum_ite_eq, Finset.mem_univ, ite_true]
+  rfl
+
+/-- **The column Sum-check's polynomial sums to the true mixed claim**: over the column cube,
+`∑_z Ψ(z) A_{r₆}(z) = β_F ∑_i γ_{F,i} ∑_z ω̂_i(r₆, z) Cells(r₆, z) + ∑_y δ_y Trace(r₆, y)`. -/
+theorem cubeSum_openingSummand (x : DeferredColumns view shape)
+    (δ : Fin view.traceColumns → F128) (d : O.Data) :
+    Hosted.cubeSum (openingSummand x δ d) = mixedTrueValue x δ d := by
+  rw [openingSummand, cubeSum_onePartProd]
+  simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
+  rw [Fintype.sum_equiv (finCongr (openingRounds_card view))
+    (fun v => psiTable x δ v * openingTable view x.point d v)
+    (fun z => psiWeight x δ z * committedValuesAt view x.point d z) fun _ => rfl]
+  simp only [psiWeight, add_mul, Finset.sum_add_distrib]
+  rw [family_sum, trace_sum]
+  rfl
+
+/-- The column Sum-check's polynomial at a point `q` is `Ψ̃(q) · A_{r₆}(q)`. -/
+theorem eval_openingSummand (x : DeferredColumns view shape) (δ : Fin view.traceColumns → F128)
+    (d : O.Data) (q : Fin (openingRounds view) → F128) :
+    MvPolynomial.eval q (openingSummand x δ d) =
+      mleAt q (psiTable x δ) * mleAt q (openingTable view x.point d) := by
+  rw [openingSummand, eval_onePartProd]
+  simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
+
+/-- **The member of the column batch satisfies the member facts**: its polynomial has degree two
+in each variable; its claim is true exactly when the mixed claim is (`cubeSum_openingSummand`);
+the honest value `a = A_{r₆}(q)` makes its term `Ψ̃(q) · A_{r₆}(q)`, its value at `q`; and the
+output claim holds exactly when `a` is the honest value. -/
+theorem columnBatch_memberFacts : (columnBatch view shape).MemberFacts := by
+  refine Batch.MemberFacts.ofHonest _ rfl (fun x d => ?_) (fun _ _ _ _ _ _ =>
+    ⟨fun h _ => h, fun h => h 0⟩) (fun _ _ _ k => degreeOf_onePartProd_le _ k) fun x d r _ => ?_
+  · change mixedClaim x.claims x.value = mixedTrueValue x.claims x.value d ↔ _
+    rw [← cubeSum_openingSummand]
+    exact ⟨fun h _ => h, fun h => h ()⟩
+  · exact (eval_openingSummand view shape x.claims x.value d r).symm
+
+/-- **The opening with a deferred family is certified**, with the error of its draws:
+`1 / |F|` at `δ`, `1 / |F|` at `α` and `2 / |F|` at each round. Each `run` line of the block
+`deferredOpening` passes true claims on to the next, and from false claims a line ends with true
+claims only through a bad challenge of its own stage. -/
+theorem deferredOpeningStage_cert (hD : familyDeferred view shape = true)
+    (oracle : ColumnOracle view) : (deferredOpeningStage view shape oracle).Cert := by
+  have c₁ := endpointPresent_cert view shape hD
+  have c₂ := mixDraw_cert view shape
+  have c₃ := (columnBatch view shape).stage_cert (columnBatch_memberFacts view shape)
+  have c₄ := openingCheck_cert view oracle 1
+  refine Stage.Cert.of_inputs (fun x d => ?_) (fun x d pre => ?_) (fun x d => ?_) fun path => ?_
+  · exact eval_bind_keeps (c₁.keeps x d) fun _ => eval_bind_keeps (c₂.keeps _ d) fun _ =>
+      eval_bind_keeps (c₃.keeps _ d) fun _ => eval_bind_keeps (c₄.keeps _ d) fun _ _ => rfl
+  · exact c₁.bindComplete pre fun _ h₁ => c₂.bindComplete h₁ fun _ h₂ =>
+      c₃.bindComplete h₂ fun _ h₃ =>
+        CompleteAt.bind (c₄.completeAt h₃) fun _ _ h => completeAt_output h
+  · exact c₁.bindScope (frame := True) (fun h => h.1) fun _ =>
+      c₂.bindScope (frame := True) id fun _ => c₃.bindScope (frame := True) id fun claim =>
+        (SoundAt.bind_of_accepts (c₄.soundAt claim d) fun _ _ => soundAt_output id).weaken
+          (fun h => ⟨h, trivial⟩) fun _ _ h => h
+  · exact c₁.sum_errThen_le (c₂.sum_errThen_le (c₃.sum_errThen_le c₄.sum_errThenOutput_le)) path
+
+/-! ## `open.columns` -/
+
+/-- **The input claims of `open.columns`** are the output claims of `reduce.cycles`, in both
+cases. -/
+theorem columnOpeningStage_pre (oracle : ColumnOracle view) (x : CycleOutput view shape)
+    (d : O.Data) :
+    (columnOpeningStage view shape oracle).Pre x d ↔ CycleOutputClaims view shape x d := by
+  by_cases hD : familyDeferred view shape = true
+  · simp only [columnOpeningStage, hD, ↓reduceIte]; exact Iff.rfl
+  · simp only [columnOpeningStage, hD, Bool.false_eq_true, ↓reduceIte]; exact Iff.rfl
+
+/-- **`open.columns` is certified** from the output claims of `reduce.cycles`
+(`CycleOutputClaims`) to nothing pending, with the error of `columnOpeningStage_errBound`: from
+true claims every honest run accepts, and from false claims a run accepts only through a bad
+draw of `δ` or `α` or a bad challenge of the column rounds, and never without a deferred
+family, where the model leaves the draws of Rust's sheet fold to the commitment opening
+(`columnOpeningStage_errBound`). -/
+theorem columnOpeningStage_cert (oracle : ColumnOracle view) :
+    (columnOpeningStage view shape oracle).Cert := by
+  by_cases hD : familyDeferred view shape = true
+  · simp only [columnOpeningStage, hD, ↓reduceIte]
+    exact deferredOpeningStage_cert view shape hD oracle
+  · simp only [columnOpeningStage, hD, Bool.false_eq_true, ↓reduceIte]
+    exact directOpeningStage_cert view shape (Bool.eq_false_iff.mpr hD) oracle
+
+/-- **The error of `open.columns`** is `(2 + 2 · log W_C) / |F|` with a deferred family:
+`1 / |F|` at `δ`, `1 / |F|` at `α` and `2 / |F|` at each of the `log W_C` rounds. Without a
+deferred family it is zero: the model queries each trace column at its Boolean point and draws
+nothing, while Rust on that path folds the sheets with challenges `π` and draws the column point
+`ρ_col` (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold`, lines 38-53,
+and `crates/binary-jolt-verifier/src/verifier/openings.rs:139`). The model leaves those draws to
+the commitment opening, so the compiler that replaces the oracle must account for them. -/
+theorem columnOpeningStage_errBound (oracle : ColumnOracle view) :
+    (columnOpeningStage view shape oracle).errBound =
+      if familyDeferred view shape then
+        (2 + 2 * openingRounds view : ℝ≥0∞) / Fintype.card F128
+      else 0 := by
+  by_cases hD : familyDeferred view shape = true
+  · simp only [columnOpeningStage, hD, ↓reduceIte]
+    have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+    have degree (j) : (columnBatch view shape).degree j = 2 := rfl
+    have rounds : (columnBatch view shape).rounds = openingRounds view := rfl
+    simp only [deferredOpeningStage, endpointPresent, checkStage, mixDraw, drawStage,
+      openingCheck, Batch.stage, BatchSpec.errBound, degree, Finset.sum_const, Finset.card_univ,
+      Fintype.card_fin, rounds, nsmul_eq_mul, ENNReal.coe_div q, zero_add, add_zero]
+    push_cast [div_eq_mul_inv]
+    ring
+  · simp only [columnOpeningStage, hD, Bool.false_eq_true, ↓reduceIte]
+    simp only [directOpeningStage, Stage.seq, endpointAbsent, checkStage, openingCheck, add_zero]
+
+end BinaryJoltQed.Piop.Stages

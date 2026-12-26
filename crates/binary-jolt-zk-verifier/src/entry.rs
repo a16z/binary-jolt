@@ -311,16 +311,13 @@ fn read_advised<'a>(
     Ok((fields, rest))
 }
 
-/// Checks every field before the body and, without advice, opens the execution
-/// session with its instance, then refuses: no reader checks the body yet.
+/// Checks every field before the body and opens the execution session with its
+/// instance, then refuses: no reader checks the body yet.
 pub fn verify(bytes: &[u8], context: &Context<'_>) -> Result<Infallible, EntryError> {
     let header = inspect(bytes, context)?;
-    if header.advice.is_none() {
-        let instance = Inputs::single(context, &header).instance();
-        let instance = instance.map_err(BinaryJoltVerifierError::from)?;
-        let id = header.sessions.execution.into();
-        let _session = BinaryJoltVerifierTranscript::new(&id, &instance, &[]);
-    }
+    let instance = Inputs::single(context, &header).instance()?;
+    let id = header.sessions.execution.into();
+    let _session = BinaryJoltVerifierTranscript::new(&id, &instance, &[]);
     Err(EntryError::Unscheduled)
 }
 

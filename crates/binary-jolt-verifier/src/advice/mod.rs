@@ -231,6 +231,17 @@ impl AdviceRegion {
         bytes
     }
 
+    /// `M` of `specs/zk-formats.md`: the metadata fields as words, with the commitment's
+    /// component `set` and the guest `convention` in place of the clear set and length.
+    pub fn metadata_words(self, set: u8, convention: u64) -> [u64; 8] {
+        let [version, role, encoding, set, log_words] =
+            [VERSION, UNTRUSTED_ROLE, PACKED_LE64, set, self.log_words].map(u64::from);
+        let (start, capacity) = (self.start_word, self.capacity_bytes);
+        [
+            version, role, encoding, set, log_words, start, capacity, convention,
+        ]
+    }
+
     pub fn commit_session<T: SessionTranscript>(self) -> Result<T, AdviceError> {
         let metadata = self.metadata();
         let mut instance = PayloadBuffer::new();

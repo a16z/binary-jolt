@@ -5,7 +5,7 @@
 )]
 
 use super::instance::Inputs;
-use super::{inspect, session_id, verify, AdviceFrame, Context, EntryError, Header};
+use super::{inspect, session_id, verify, AdviceFrame, AdvisedHeader, Context, EntryError, Header};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::{
     Addon, Bytecode, BytecodeRow, Configuration, Layout, Variant, INSTRUCTION_BYTES,
@@ -18,7 +18,7 @@ use binary_jolt_verifier::{
         },
         Admission,
     },
-    advice::{AdviceError, AdvicePolicy},
+    advice::{AdviceError, AdvicePolicy, AdviceRegion, AdvisedExecutionError},
     continuation::Continuation,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     format::{FormatError, ProofKind},
@@ -35,6 +35,7 @@ use common::{
     constants::RAM_START_ADDRESS,
     jolt_device::{JoltDevice, MemoryConfig},
 };
+use sha2::{Digest, Sha256};
 use ContinuationScope::{SingleAdvised, SingleOnly};
 
 const LOG_T: u8 = 12;
@@ -256,7 +257,7 @@ fn sessions_match_the_spec_probes() {
     );
 }
 
-// keep: (e) each malformed field and each bound fails at its own check with its own error, and a valid header ends in the refusal
+// keep: (e) each malformed field and each bound fails at its own check with its own error, a carried E other than the recomputed one fails as a binding, and a valid header ends in the refusal with the frame's set in both M and J
 #[test]
 fn each_field_and_bound_has_its_own_rejection() {
     let advised = row(SingleAdvised, |_| {});
@@ -446,10 +447,24 @@ fn each_field_and_bound_has_its_own_rejection() {
         edit(&mut knobs);
         assert_eq!(failure(run(bytes, row, &knobs)), error);
     }
-    let refusal = with_context(&advised, &Knobs::default(), |context| {
-        verify(&base, context)
+    with_context(&advised, &Knobs::default(), |context| {
+        assert_eq!(
+            failure(verify(&base, context)),
+            of(AdvisedExecutionError::Binding)
+        );
+        let header = inspect(&base, context).unwrap();
+        let inputs = Inputs::single(context, &header);
+        let (advice, set) = inputs.advice.unwrap();
+        let mut bytes = base.clone();
+        bytes[58..90].copy_from_slice(&inputs.common_digest(advice, set).unwrap());
+        assert_eq!(failure(verify(&bytes, context)), unscheduled);
+        let header = inspect(&bytes, context).unwrap();
+        let instance = Inputs::single(context, &header).instance();
+        let instance = instance.unwrap().into_bytes();
+        let suffix = &instance[instance.len() - 184..];
+        let set = words(&[FRAME.component_set.into()]);
+        assert_eq!([&suffix[56..64], &suffix[112..120]], [&set[..]; 2]);
     });
-    assert_eq!(failure(refusal), unscheduled);
 }
 
 // keep: (a) a bare public RV64I header with no reservations has the spec's session ID, ends its instance with R || W(0) and reaches the refusal; a RAM below the I/O region and a count above its enabled types fail first, and neither the routed row nor its clear twin has a ZK context under a clear scheme
@@ -507,7 +522,7 @@ fn tag(x: &str) -> Vec<u8> {
     out
 }
 
-// keep: (d) the spec's independent codec vector for t = 3, without the advice fields
+// keep: (d) the spec's independent codec vectors: the bare Single for t = 3 and the advised Single for each t, with E under horizon 4
 #[test]
 fn single_instance_matches_the_spec_vector() {
     let mut device = JoltDevice::default();
@@ -528,6 +543,7 @@ fn single_instance_matches_the_spec_vector() {
         configuration: Configuration::RV64I.with(Addon::M).with(Addon::Xbigint),
         suite: HashSuite::Sha3_256,
         reservations: &reservations,
+        advice: None,
     };
     let placement = "924f820c65392315d53b413f82a9296353a6822d1179abe66fcb8f2e7c3c0c53";
     let mut layout = [0; 18];
@@ -546,6 +562,55 @@ fn single_instance_matches_the_spec_vector() {
         words(&[1, 160_000, 3]),
     ];
     assert_eq!(inputs.instance().unwrap().into_bytes(), expected.concat());
+    let (head, r) = (expected[..5].concat(), vec![0x11; 32]);
+    let m = words(&[1, 2, 1, 128, 5, 0, 256, 1]);
+    let mut j = [vec![0x44; 16], words(&[128]), vec![0x55; 32]].concat();
+    j.extend([[0x66; 16], [0x77; 16]].concat());
+    let region = AdviceRegion::opening_domain().find(|r| r.log_words() == 5);
+    let sets = [vec![], vec![6], vec![19], vec![6, 19]];
+    let v = [
+        "0000000000000000",
+        "01000000000000000601000000000000",
+        "01000000000000001301000000000000",
+        "020000000000000006010000000000001301000000000000",
+    ];
+    let sha256 = [
+        "9c1535ddee450c576636b6a46cc70ae3dcf151a562948696647afc5de17500e5",
+        "8eb054b6d371369a11887119a5e818eb2c1e8429184c8420a91a422369feefcf",
+        "b1e492ca6fa5b881f626b861d6e80655596550deb2e9cc2ee916c16213742cfa",
+        "8b33a0976ba9b60b7a3405501db4d168fdf016a508bb3f705e042f179ef3f041",
+    ];
+    for (((t, v), hash), ids) in (0..4).zip(v).zip(sha256).zip(sets) {
+        let reservations = Reservations::new(ids.iter().map(|&id| entry(id, 1).unwrap())).unwrap();
+        let v = hex::decode(v).unwrap();
+        let mut common = [&tag("common")[..], &r, &head[32..]].concat();
+        common.extend([&v[..], &words(&[1, 1]), &m, &j].concat());
+        let e = HashSuite::Sha3_256.digest(&common);
+        let advised = AdvisedHeader {
+            horizon: 1,
+            execution_digest: &e,
+            region: region.unwrap(),
+            nonce: &[0x44; 16],
+            root: &[0x55; 32],
+            answers: &j[56..],
+        };
+        let advice = Some((&advised, 128));
+        let inputs = Inputs {
+            reservations: &reservations,
+            advice,
+            ..inputs
+        };
+        let actual = inputs.instance().unwrap().into_bytes();
+        assert_eq!(hex::encode(Sha256::digest(&actual)), hash);
+        let four = AdvisedHeader {
+            horizon: 4,
+            ..advised
+        };
+        let e4 = inputs.common_digest(&four, 128).unwrap();
+        let [e3, e4] = [hex::encode(e), hex::encode(e4)];
+        assert!(t < 3 || e3 == "c8c34c53c81ce957404b0a3a06fc4e89037b5ef63a43bbd701e09afa6d5868d6");
+        assert!(t < 3 || e4 == "07d2d2c8da5d673a4a42c2eaaf01ab6fe0528af98b7286581775ab6ef4d0417d");
+    }
 }
 
 // keep: (d) the entry fills the instance from the header: the nonce, then V, R and B, with a placement over U != V
