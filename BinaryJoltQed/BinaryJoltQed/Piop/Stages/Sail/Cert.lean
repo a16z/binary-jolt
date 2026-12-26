@@ -48,7 +48,8 @@ The certificate models the stage verifier only, so the statement inherits the bo
   differs from `Spec.admitBase` in its cap on the trace exponent and in its digest
   (`InstanceLink.lean`);
 * `TableAgrees`, that the trace view and the bit table read the same committed data, is a
-  premise about the layout of the commitment and is not proved here.
+  premise about the layout of the commitment and is not proved here. It makes every committed
+  bit column the image of a Boolean table, so the theorem covers only such commitments.
 
 The committed data is an input of the stage and not a prover message, so the statement is
 soundness for the relation of the instance and not knowledge soundness.
