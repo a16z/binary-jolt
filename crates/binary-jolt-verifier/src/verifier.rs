@@ -18,6 +18,8 @@ pub(crate) mod outer;
 pub use outer::{outer_groups, outer_plan, verify_outer_stream};
 pub use outer::{Outer, OuterGroups, OuterMember, OuterOutputs, OuterShape};
 mod reduce;
+#[cfg(any(test, feature = "shape-replay"))]
+pub use entry::replay_shape_in;
 #[cfg(all(feature = "observe-openings", not(target_os = "zkvm")))]
 pub use entry::{observe_openings, ObservedProof};
 #[cfg(any(test, feature = "test-utils"))]

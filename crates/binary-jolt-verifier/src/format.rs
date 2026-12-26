@@ -7,6 +7,8 @@ use crate::{
 use binary_jolt_arith::family::capacity::{
     Declared, RecordEntries, RecordEntry, RecordType, Reservation, Reservations,
 };
+use core::iter::{Flatten, Take};
+use core::slice::Iter;
 use thiserror::Error;
 
 pub const FORMAT_EPOCH: u32 = 1;
@@ -106,11 +108,20 @@ pub(crate) struct PendingRecords<E = RecordEntry>([Option<E>; RecordType::COUNT]
 
 impl<E: Declared> PendingRecords<E> {
     pub(crate) fn iter(&self) -> impl Iterator<Item = &E> {
-        self.0.iter().take(usize::from(self.1)).flatten()
+        self.into_iter()
     }
 
     pub(crate) fn finish(self) -> Result<RecordEntries<E>, ProofDecodeError> {
         RecordEntries::new(self.iter().copied()).map_err(|_| ProofDecodeError::ProofShape)
+    }
+}
+
+impl<'a, E> IntoIterator for &'a PendingRecords<E> {
+    type Item = &'a E;
+    type IntoIter = Flatten<Take<Iter<'a, Option<E>>>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().take(usize::from(self.1)).flatten()
     }
 }
 

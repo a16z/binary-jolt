@@ -924,10 +924,10 @@ with the table above and reads it as follows.
   value of `r_max`, both stops, both list lengths, `c`, `d/2` and `a`. Both reductions are exact
   only for the provisional key. Step 4 also reads the partial count `P`, which the sizing in
   [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection) uses. Step 4
-  must therefore select again with `P` in the key and must not take these reduced candidates
-  as final. For example, at 512 MULW records with floor 17 and `Y = [8,8,8,8,8,8]`, the witness
-  lists `[8,8,8,8,8,8,9]` and `[8,9,8,8,8,8,8]` share the class and the work, but `P` is 632 or
-  508, which leaves 391 or 515 whole padding cells and needs 9 or 10 draws.
+  must therefore select again with `P` in the grouping key and must not take these reduced
+  candidates as final. For example, at 512 MULW records with floor 17 and `Y = [8,8,8,8,8,8]`, the
+  witness lists `[8,8,8,8,8,8,9]` and `[8,9,8,8,8,8,8]` share the class and the work, but `P` is
+  632 or 508, which leaves 391 or 515 whole padding cells and needs 9 or 10 draws.
 - The shortened key and the record-law precondition describe this offline entry only. The
   entry does not check the record law, and a future caller must enforce it, as admission does.
 
