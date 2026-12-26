@@ -17,7 +17,7 @@ prover sends, and `H` is one linear form of them (`with_halt_check`,
 
 `H` sums the lanes of `HaltSuccessor::columns`
 (`crates/binary-jolt-verifier/src/public/bytecode/halt.rs:74-97`), each times the field element
-of a 64-bit coefficient (`HaltSuccessor::coefficient`, `halt.rs:64-71`, embedded by
+of a 64-bit coefficient (`HaltSuccessor::coefficient`, `halt.rs:65-72`, embedded by
 `BytecodeReadAddress::halt_coefficient`,
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:92-94`):
 
@@ -29,8 +29,8 @@ of a 64-bit coefficient (`HaltSuccessor::coefficient`, `halt.rs:64-71`, embedded
 
 Field addition is the XOR of coordinates, so on a Boolean row `H` is the field element of the
 64-bit word `[halt] ⊕ 2 imm_{<32} ⊕ 2^33 (rs1 ⊕ rs2)` that Rust's public check compares with one
-(`HaltSuccessor::matches_encoded`, `halt.rs:98-104`, which sums the lanes in `packed`,
-`halt.rs:107-118`). On an arbitrary Boolean row `H = 1` does not mean that the row halts: `H`
+(`HaltSuccessor::matches_encoded`, `halt.rs:99-105`, which sums the lanes in `packed`,
+`halt.rs:108-119`). On an arbitrary Boolean row `H = 1` does not mean that the row halts: `H`
 reads no other variant lane, and two set `rs1` lanes can cancel an `rs2` lane. On a row of the
 packed sheet of encoded rows (`RowsEncoded`), one variant lane and at most one name lane of each
 register are set, and there `H = 1` is exactly the halt

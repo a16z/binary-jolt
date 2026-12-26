@@ -55,7 +55,7 @@ earlier stage, about the witness or about the public program:
 * `BytecodeReadAddress::new`, at
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:49-74`, forms
   the entry claim `lift(entry, p)` (line 66) and the final-PC term `(∏_i r₃ᵢ) lift(final, p)`
-  (line 69, through `with_endpoint`, lines 78-86), after `check_final_pc` (line 62).
+  (lines 68-86), after `check_final_pc` (line 62).
 * `BytecodeReadAddress::expected_in`, at
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:308-340`, adds
   the membership term `κ eq(f, a_bc) ∑_y col_y(a_bc)`, whose claim is one.
@@ -287,7 +287,7 @@ the input that the tail builds from `x` and any outputs `y`, `z` of the memory s
 term of the claim cancels the final-PC term of the true value for every witness.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells` (line 197),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
-(line 69, through `with_endpoint`, lines 78-86) -/
+(lines 68-86) -/
 theorem bytecodeTerm_next_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     claimedValue (bytecodeInputOf x y z) .next =
