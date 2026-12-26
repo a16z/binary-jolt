@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Stages.ColFold
 import BinaryJoltQed.Piop.Stages.Cycles.Reduce
 
 /-!
@@ -9,33 +10,50 @@ member defers (`familyDeferred`), the residual `ρ` of its endpoint is
 `β_F ∑_i γ_{F,i} ∑_z ω̂_i(r₆, z) Cells(r₆, z)`, where `z` ranges over all `W_C` committed
 columns (the `256` columns of each of the `P_C = 2^{log P_C}` committed sheets, growth sheets
 included) and `ω̂_i(r₆, z) = ∑_j eq(r₆, j) ω_i(j, z)`. The column opening closes these claims
-against the committed table, which the verifier reads through an oracle (`ColumnOracle`): a
-query at a point `u` of the `log W_C` column and sheet variables and a cycle point `r` answers
-the multilinear extension of the committed cells, `A_r(u) = ∑_z eq(u, z) Cells(r, z)`.
+against the committed table, which the verifier reads through two ideal oracles that stand for
+the opening of the trace commitment (`TraceOracle`).
 
 The public shape selects one of two blocks (`columnOpeningStage`), as Rust selects it from the
 presence of the deferred member
-(`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 120-144).
+(`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 119-143).
 
-**Without a deferred family** the block `directOpening` is
+**Without a deferred family** the verifier folds the sheets of `C`, draws the column point and
+checks the resulting trace claim against the oracle of the packed rows (`BitsClaimOracle`). The
+block `directOpening` is
 
 ```
 protocol
   input x
-  run c ← fun _ => (endpointAbsent view shape).script x
-  run u, oracles o ← fun _ => (openingCheck view oracle view.traceColumns).script c
+  run y ← fun _ => (endpointAbsent view shape).script x
+  run u, oracles o ← fun _ => (bitsOpeningStage view oracle).script y
+  output u, oracles o
+```
+
+and the block of `bitsOpeningStage` is
+
+```
+protocol
+  input y
+  run c ← fun _ => (bitsFoldStage view).script y
+  run u, oracles o ← fun _ => (bitsClaimCheck view oracle).script c
   output u, oracles o
 ```
 
 * `x` is the output of `reduce.cycles`: `r₆`, `C` and the optional family endpoint.
-* The first `run` checks that the endpoint is absent and outputs the claims `C_y` at the Boolean
-  point of each trace column `y` and at `r₆`.
-* The second `run` queries the oracle at each of those points and checks that the answer
-  `Trace(r₆, y)` is `C_y`. Nothing is sent or drawn.
+* The first `run` checks that the endpoint is absent and starts the sheet fold from `r₆` and `C`
+  (`sheetFoldStart`).
+* `bitsFoldStage` (`ColFold.lean`) draws `π_0, …, π_{s-1}`, folds `C` to the 256 columns of one
+  packed row at the row point `r₆ ‖ rev π`, draws `ρ_col` and outputs the trace claim
+  `BitsClaim`: the row point, `ρ_col` and the 128 partials at `ρ_7`.
+* `bitsClaimCheck` queries the oracle at the row point and `ρ_7` and checks that its 128 answers
+  are the claimed partials. Nothing is sent.
 
 **With a deferred family** the verifier cannot evaluate the family's weights against the growth
-sheets from `C`, so it reduces both claims to one query by a quadratic Sum-check over the column
-and sheet variables (`openingRounds`). The block `deferredOpening` is
+sheets from `C`, so it reduces both claims by a quadratic Sum-check over the column and sheet
+variables (`openingRounds`) to one query of the oracle of the committed table (`ColumnOracle`).
+A query at a point `u` of the `log W_C` column and sheet variables and a cycle point `r` answers
+the multilinear extension of the committed cells, `A_r(u) = ∑_z eq(u, z) Cells(r, z)`. The block
+`deferredOpening` is
 
 ```
 protocol
@@ -68,8 +86,11 @@ protocol
 * `ColumnClaims`, `openingCheck`: claimed values of the committed table at points, and the stage
   that checks them against the oracle.
 * `checkStage`: a stage that makes one check and passes its input on.
-* `tracePoint`, `traceClaims`, `endpointAbsent`, `directOpeningStage`, `directOpening`: the
-  opening without a deferred family.
+* `BitsClaimOracle`, `BitsClaimOracle.partialsAt`, `bitsClaimCheck`: the oracle of the packed
+  trace rows, its query, and the stage that checks a trace claim against it.
+* `TraceOracle`: the two oracles of the trace commitment, one per case.
+* `sheetFoldStart`, `endpointAbsent`, `bitsOpeningStage`, `directOpeningStage`,
+  `directOpening`: the opening without a deferred family.
 * `DeferredColumns`, `zeroEndpoint`, `deferredColumns`, `endpointPresent`, `mixedClaim`,
   `mixedTrueValue`, `MixedClaimHolds`, `mixDraw`, `psiWeight`, `psiTable`, `openingSummand`,
   `columnBatch`, `deferredOpeningSpec`, `deferredOpening`, `deferredOpeningStage`: the opening
@@ -88,9 +109,8 @@ protocol
 * `deferredOpening_eq_bind`: the block of the opening with a deferred family runs each of its
   four stages on the output of the one before and ends with the output line.
   `deferredOpening_eq_script` holds by the definition of `deferredOpeningStage`.
-* `eval_openingCheck`, `eval_checkStage`: the checks of the oracle check and of a one-check
-  stage.
-* `mleAt_tracePoint`: the oracle's answer for a trace column.
+* `eval_openingCheck`, `eval_bitsClaimCheck`, `eval_checkStage`: the checks of the two oracle
+  checks and of a one-check stage.
 * `eval_directOpening`, `eval_deferredOpening`, `eval_columnOpeningStage`: the verifier's checks
   on a full transcript, in transcript order.
 
@@ -98,21 +118,25 @@ protocol
 
 ## Implementation notes
 
-The direct opening is built as `Stage.seq` of its two stages and its block is proved equal to it,
-so its certificate is `Stage.Cert.seq`. The deferred opening is built from its block, as
-`sumcheckThenCyclesStage` is: three nested `Stage.seq` would not be `rfl`-equal to the four-line
-block, because each `Stage.seq` adds its own output line, so `deferredOpening_eq_bind` expands
-the block instead and `eval_fourRuns` gives its checks.
+The direct opening is built as `Stage.seq` of `endpointAbsent` and `bitsOpeningStage`, itself a
+`Stage.seq`, and its block is proved equal to it, so its certificate is `Stage.Cert.seq`. The
+deferred opening is built from its block, as `sumcheckThenCyclesStage` is: three nested
+`Stage.seq` would not be `rfl`-equal to the four-line block, because each `Stage.seq` adds its
+own output line, so `deferredOpening_eq_bind` expands the block instead and `eval_fourRuns`
+gives its checks.
 
-The oracle stands for the opening of the trace commitment. The compiler that replaces it by the
-WHIR commitment and its opening proof is outside this model. In particular:
+The two oracles stand for the opening of the trace commitment. The compiler that replaces them
+by the WHIR commitment and its opening proof is outside this model. In particular:
 
-* Without a deferred family, Rust does not open each column: it folds the sheets of `C` with
-  challenges `π` (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold`,
-  lines 38-53), draws a column point `ρ_col`
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs:139`) and opens the trace commitment
-  at the folded point. Those draws belong to the commitment opening, so here the verifier
-  queries every trace column at `r₆` and draws nothing.
+* Without a deferred family, the model runs every draw Rust makes up to the trace claim: the
+  sheet fold and `ρ_col` (`crates/binary-jolt-verifier/src/verifier/openings.rs:129-142`). The
+  WHIR opening then checks the 128 partials against the committed table at a row point of
+  `log_rows = log T + log P_C` coordinates (`openings.rs:168-195`;
+  `crates/binary-jolt-verifier/src/commitment.rs::BitsClaim::validate_geometry`, lines
+  279-290). `BitsClaimOracle` answers the partials of the packed trace rows at the
+  `log T + log P_T` coordinates of the fold. Without growth sheets (`log P_T = log P_C`) the two
+  are the same (`foldedTrueColumns_eq_committed`); with growth sheets Rust rejects the row point
+  of the fold, so the model accepts every run that Rust accepts.
 * With a deferred family, Rust's prover sends the column partials after the rounds and the
   verifier computes `A_{r₆}(q)` from them
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:303-314`, which call
@@ -147,7 +171,7 @@ WHIR commitment and its opening proof is outside this model. In particular:
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 120-144).
+* `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 119-143).
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`
   (lines 271-323).
 -/
@@ -255,48 +279,114 @@ def checkStage {In Out : Type} (name : String) (test : In → Bool) (next : In �
   err _ := 0
   errBound := 0
 
+/-! ## The oracle of the packed trace rows -/
+
+/-- **The oracle of the packed trace rows**, which the WHIR opening of the trace commitment
+stands for on the direct path. A query at a row point `u` of `log T + s` coordinates, cycle bits
+first, and a coordinate `h` answers the 128 partials `t_i + h (t_i + t_{128+i})` of the 256 packed
+columns `t_i = ∑_{j, v} eq(u, (j, v)) Trace(j, i + 256 v)` (`foldedTrueColumns`). Rust's trace
+claim carries the same data: the row point, the last column coordinate and the 128 partials
+(`crates/binary-jolt-verifier/src/commitment.rs:270-276`), which `S::verify_trace_stream`
+checks (`crates/binary-jolt-verifier/src/verifier/openings.rs:187-194`). -/
+structure BitsClaimOracle where
+  /-- The query at a row point and a column coordinate. -/
+  query : (Fin (admitted.logT + view.logTraceSheets) → F128) → F128 → O.Query
+  /-- How the verifier reads the 128 partials from the oracle's answer to the query. -/
+  read : ∀ q, O.spec q → Fin 128 → F128
+  /-- The answer is the partials of the packed trace rows. -/
+  agrees : ∀ d u h i, read (query u h) (O.answer d (query u h)) i =
+    columnPartials (foldedTrueColumns view u d) h i
+
+variable {view} in
+/-- The verifier's query to the oracle of the packed trace rows through the handle `table`, at
+the row point `u` and the column coordinate `h`. -/
+def BitsClaimOracle.partialsAt (oracle : BitsClaimOracle view) {scope : Choreo.OracleScope}
+    (table : OracleMap scope.bundle O) (u : Fin (admitted.logT + view.logTraceSheets) → F128)
+    (h : F128) : Choreo.VerifierComp scope (Fin 128 → F128) :=
+  .queryThen (o := ⟨O.Data, O.toInterface⟩) table (oracle.query u h) fun answer =>
+    .pure (oracle.read (oracle.query u h) answer)
+
+/-- **The check of the trace claim**: the verifier queries the oracle of the packed trace rows
+at the row point `u` and `ρ_7` and checks that the 128 answers are the claimed partials `s_i`.
+It draws nothing, and the claims after it say nothing (`True`): a false trace claim fails the
+check. -/
+def bitsClaimCheck (oracle : BitsClaimOracle view) : Stage O (BitsClaim view) Unit where
+  spec := OracleProtocolSpec.done
+  script :=
+    protocol
+      input c, oracles table
+      verifier runs answers := oracle.partialsAt table c.rowPoint (c.columnPoint 7)
+      verifier checks "trace opening" : ∀ i, answers i = c.partials i
+      output (), oracles table
+  Pre := BitsClaim.Holds
+  Post _ _ := True
+  err _ := 0
+  errBound := 0
+
+/-- **The oracles of the trace commitment**: the oracle of the committed table, which the
+opening with a deferred family queries, and the oracle of the packed trace rows, which the
+direct opening queries. Both answer functions of the committed data, and Rust opens the trace
+commitment once on either path (`crates/binary-jolt-verifier/src/verifier/openings.rs:168-195`).
+-/
+structure TraceOracle where
+  /-- The oracle of the committed table. -/
+  columns : ColumnOracle view
+  /-- The oracle of the packed trace rows. -/
+  bits : BitsClaimOracle view
+
 /-! ## Without a deferred family -/
 
-/-- The Boolean point of the column variables that selects trace column `y`; the trace sheets
-come first among the committed sheets, so its sheet bits above the trace sheets are zero. -/
-def tracePoint (y : Fin view.traceColumns) : Fin (openingRounds view) → F128 :=
-  Protocol.bits (Fin.cast (openingRounds_card view).symm (view.traceColumn y))
-
-/-- The column claims `C_y` at `r₆` and the Boolean point of each trace column. -/
-def traceClaims (x : CycleOutput view shape) : ColumnClaims view view.traceColumns :=
-  ⟨x.point, tracePoint view, x.columns⟩
+/-- The state before the sheet fold: the cycle point `r₆` and the trace column values `C`, with
+no sheet bit bound. -/
+def sheetFoldStart (x : CycleOutput view shape) : SheetFoldState admitted view.logTraceSheets :=
+  SheetFoldInput.start (view := view) ⟨x.point, x.columns⟩
 
 /-- **The check that no family endpoint is present**, from the output claims of `reduce.cycles`
-to the column claims `C_y` at the points of the trace columns. -/
-def endpointAbsent : Stage O (CycleOutput view shape) (ColumnClaims view view.traceColumns) :=
-  checkStage "no family endpoint" (fun x => x.endpoint.isNone) (traceClaims view shape)
-    (CycleOutputClaims view shape) ColumnClaims.Holds
+to the claims of the sheet fold before its first round, `C_y = Trace(r₆, y)`. -/
+def endpointAbsent :
+    Stage O (CycleOutput view shape) (SheetFoldState admitted view.logTraceSheets) :=
+  checkStage "no family endpoint" (fun x => x.endpoint.isNone) (sheetFoldStart view shape)
+    (CycleOutputClaims view shape) (SheetFoldHolds view view.logTraceSheets)
+
+/-- **The opening of the trace claim**: the sheet fold, the draw of the column point and the
+check of the trace claim against the oracle of the packed trace rows.
+
+1. For `j = 0, …, s - 1`, the verifier draws `π_j` and halves the columns; the row point is
+   `r₆ ‖ rev π`.
+2. It draws `ρ_col` and computes the 128 partials `s_i = c_i + ρ_7 (c_i + c_{128+i})` of the
+   256 folded columns `c`.
+3. It queries the oracle at the row point and `ρ_7` and checks the answers against `s`.
+
+`crates/binary-jolt-verifier/src/verifier/openings.rs:129-142` (steps 1 and 2) and
+`openings.rs:168-195` (step 3) -/
+def bitsOpeningStage (oracle : BitsClaimOracle view) :
+    Stage O (SheetFoldState admitted view.logTraceSheets) Unit :=
+  (bitsFoldStage view).seq (bitsClaimCheck view oracle) id
 
 /-- **The opening without a deferred family.**
 
 1. The verifier checks that no family endpoint is present.
-2. For each trace column `y` it queries the oracle at the Boolean point of `y` and at `r₆`, and
-   checks that the answer `Trace(r₆, y)` is the claimed value `C_y`.
+2. It folds the sheets of `C` with `π`, draws `ρ_col` and checks the trace claim against the
+   oracle of the packed trace rows (`bitsOpeningStage`).
 
-It draws no challenge, so its error is zero. In Rust the second step is the sheet fold with the
-challenges `π`, the draw of the column point `ρ_col` and the opening of the trace commitment
-(`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 130-143, and
-`open`, lines 188-195); the model leaves those draws to the commitment opening. -/
-def directOpeningStage (oracle : ColumnOracle view) : Stage O (CycleOutput view shape) Unit :=
-  (endpointAbsent view shape).seq (openingCheck view oracle view.traceColumns) id
+Its error is `(s + 1) / |F|`, one `1 / |F|` per draw (`directOpeningStage_errBound`).
+`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 129-143, and
+`open`, lines 168-195 -/
+def directOpeningStage (oracle : BitsClaimOracle view) : Stage O (CycleOutput view shape) Unit :=
+  (endpointAbsent view shape).seq (bitsOpeningStage view oracle) id
 
 /-- **The block of the opening without a deferred family**: the check that the endpoint is
-absent, then the check against the oracle at every trace column. -/
-def directOpening (oracle : ColumnOracle view) : Choreo.OracleScript (CycleOutput view shape) O
-    Unit O (directOpeningStage view shape oracle).spec Unit Unit :=
+absent, then the opening of the trace claim. -/
+def directOpening (oracle : BitsClaimOracle view) : Choreo.OracleScript (CycleOutput view shape)
+    O Unit O (directOpeningStage view shape oracle).spec Unit Unit :=
   protocol
     input x
-    run c ← fun _ => (endpointAbsent view shape).script x
-    run u, oracles o ← fun _ => (openingCheck view oracle view.traceColumns).script c
+    run y ← fun _ => (endpointAbsent view shape).script x
+    run u, oracles o ← fun _ => (bitsOpeningStage view oracle).script y
     output u, oracles o
 
 /-- **The block is the script of the stage**, by definition. -/
-theorem directOpening_eq_script (oracle : ColumnOracle view) :
+theorem directOpening_eq_script (oracle : BitsClaimOracle view) :
     directOpening view shape oracle = (directOpeningStage view shape oracle).script :=
   rfl
 
@@ -478,10 +568,10 @@ theorem deferredOpening_eq_bind (oracle : ColumnOracle view) (x : CycleOutput vi
 /-- **`open.columns`**, from the output claims of `reduce.cycles` (`CycleOutputClaims`) to
 nothing pending: the opening with a deferred family when the family member defers, and the
 direct opening otherwise. The public shape selects the case, so the prover cannot choose it.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 120-144) -/
-def columnOpeningStage (oracle : ColumnOracle view) : Stage O (CycleOutput view shape) Unit :=
-  if familyDeferred view shape then deferredOpeningStage view shape oracle
-  else directOpeningStage view shape oracle
+`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 119-143) -/
+def columnOpeningStage (oracle : TraceOracle view) : Stage O (CycleOutput view shape) Unit :=
+  if familyDeferred view shape then deferredOpeningStage view shape oracle.columns
+  else directOpeningStage view shape oracle.bits
 
 /-! ## The checks -/
 
@@ -500,6 +590,20 @@ theorem eval_openingCheck (oracle : ColumnOracle view) {k : ℕ} (c : ColumnClai
     ← oracle.agrees d]
   rfl
 
+/-- **The check of the trace claim**: on its one transcript the verifier checks that each of
+the 128 partials of the packed trace rows at the row point and `ρ_7` is the claimed partial,
+outputs nothing and keeps the committed data. -/
+theorem eval_bitsClaimCheck (oracle : BitsClaimOracle view) (c : BitsClaim view) (d : O.Data) :
+    ((bitsClaimCheck view oracle).script c).eval d ⟨⟩ =
+      ([⟨"trace opening", decide (∀ i, columnPartials (foldedTrueColumns view c.rowPoint d)
+        (c.columnPoint 7) i = c.partials i)⟩], (), d) := by
+  simp only [bitsClaimCheck, Choreo.withInputOracles, Choreo.eval,
+    Choreo.VerifierComp.eval_monadBind, Choreo.VerifierComp.eval_check,
+    Choreo.VerifierComp.eval_monadPure]
+  simp only [BitsClaimOracle.partialsAt, Choreo.VerifierComp.eval, List.nil_append,
+    List.append_nil, ← oracle.agrees d]
+  exact Prod.ext (List.cons_eq_cons.mpr ⟨congrArg _ (decide_eq_decide.mpr Iff.rfl), rfl⟩) rfl
+
 /-- **The check of a one-check stage**: on its one transcript the verifier makes the check
 `test x`, outputs `next x` and keeps the committed data. -/
 theorem eval_checkStage {In Out : Type} (name : String) (test : In → Bool) (next : In → Out)
@@ -507,33 +611,35 @@ theorem eval_checkStage {In Out : Type} (name : String) (test : In → Bool) (ne
     ((checkStage name test next Pre Post).script x).eval d ⟨⟩ = ([⟨name, test x⟩], next x, d) :=
   rfl
 
-/-- **The oracle's answer for a trace column**: at the Boolean point of trace column `y` and the
-cycle point `r`, the committed values read `Trace(r, y)`. -/
-theorem mleAt_tracePoint (r : Fin admitted.logT → F128) (d : O.Data) (y : Fin view.traceColumns) :
-    mleAt (tracePoint view y) (openingTable view r d) = columnValuesAt view r d y := by
-  rw [tracePoint, mleAt_bits]
-  rfl
+/-- **The transcript of the opening without a deferred family**: the sheet challenges
+`π_0, …, π_{s-1}`, then `ρ_col`. -/
+def directOpeningTranscript (oracle : BitsClaimOracle view) (π : Fin view.logTraceSheets → F128)
+    (ρ : Fin 8 → F128) : OracleTranscript (directOpeningStage view shape oracle).spec :=
+  (endpointAbsent view shape).seqTranscript (bitsOpeningStage view oracle) ⟨⟩
+    ((bitsFoldStage view).seqTranscript (bitsClaimCheck view oracle) (bitsFoldTranscript view π ρ)
+      ⟨⟩)
 
-/-- **The transcript of the opening without a deferred family**: it sends and draws nothing. -/
-def directOpeningTranscript (oracle : ColumnOracle view) :
-    OracleTranscript (directOpeningStage view shape oracle).spec :=
-  (endpointAbsent view shape).seqTranscript (openingCheck view oracle _) ⟨⟩ ⟨⟩
-
-/-- **The verifier's checks without a deferred family**, on the one transcript: that the
-endpoint is absent, then `Trace(r₆, y) = C_y` for every trace column; it outputs nothing and
-keeps the committed data. -/
-theorem eval_directOpening (oracle : ColumnOracle view) (x : CycleOutput view shape)
-    (d : O.Data) :
-    (directOpening view shape oracle x).eval d (directOpeningTranscript view shape oracle) =
+/-- **The verifier's checks without a deferred family**, on the challenges `π` and `ρ_col`: that
+the endpoint is absent, then that the partials at `ρ_7` of the packed trace rows at the row point
+`r₆ ‖ rev π` are those of the folded columns `foldColumns π C`. It outputs nothing and keeps the
+committed data. -/
+theorem eval_directOpening (oracle : BitsClaimOracle view) (x : CycleOutput view shape)
+    (d : O.Data) (π : Fin view.logTraceSheets → F128) (ρ : Fin 8 → F128) :
+    (directOpening view shape oracle x).eval d (directOpeningTranscript view shape oracle π ρ) =
       ([⟨"no family endpoint", x.endpoint.isNone⟩,
-        ⟨"column openings", decide (∀ y, columnValuesAt view x.point d y = x.columns y)⟩],
+        ⟨"trace opening", decide (∀ i, columnPartials
+          (foldedTrueColumns view (Fin.append x.point (π ∘ Fin.rev)) d) (ρ 7) i =
+          columnPartials (foldColumns π (sheetFoldStart view shape x).columns) (ρ 7) i)⟩],
         (), d) := by
   rw [directOpening_eq_script]
-  refine (Stage.eval_seq (endpointAbsent view shape) (openingCheck view oracle _) id x d ⟨⟩
-    ⟨⟩).trans ?_
+  refine (Stage.eval_seq (endpointAbsent view shape) (bitsOpeningStage view oracle) id x d ⟨⟩
+    _).trans ?_
   dsimp only
-  erw [eval_checkStage, eval_openingCheck]
-  simp only [id_eq, traceClaims, mleAt_tracePoint, List.singleton_append]
+  erw [eval_checkStage, Stage.eval_seq, eval_bitsFold]
+  dsimp only
+  erw [eval_bitsClaimCheck]
+  exact Prod.ext (congrArg (_ :: ·) (List.cons_eq_cons.mpr
+    ⟨congrArg _ (decide_eq_decide.mpr Iff.rfl), rfl⟩)) rfl
 
 /-- **The transcript of the opening with a deferred family**, in transcript order: `δ`, the
 scale `α`, the rounds of the column Sum-check and the value `a` that the prover sends. -/
@@ -605,28 +711,31 @@ theorem eval_deferredOpening (oracle : ColumnOracle view) (x : CycleOutput view 
       ⟨congrArg _ (decide_eq_decide.mpr Iff.rfl), rfl⟩⟩))) rfl
 
 /-- **The transcript of `open.columns`**: that of the opening with a deferred family when the
-family defers, and the empty transcript of the direct opening otherwise. -/
-def columnOpeningTranscript (oracle : ColumnOracle view) (δ : Fin view.traceColumns → F128)
-    (α : F128) (rounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128) :
+family defers, and the sheet challenges `π` and `ρ_col` of the direct opening otherwise. -/
+def columnOpeningTranscript (oracle : TraceOracle view) (δ : Fin view.traceColumns → F128)
+    (α : F128) (rounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128)
+    (π : Fin view.logTraceSheets → F128) (ρ : Fin 8 → F128) :
     OracleTranscript (columnOpeningStage view shape oracle).spec :=
   match (motive := ∀ b : Bool, OracleTranscript
-      (if b then deferredOpeningStage view shape oracle
-        else directOpeningStage view shape oracle).spec) familyDeferred view shape with
-  | true => deferredOpeningTranscript view shape oracle δ α rounds a
-  | false => directOpeningTranscript view shape oracle
+      (if b then deferredOpeningStage view shape oracle.columns
+        else directOpeningStage view shape oracle.bits).spec) familyDeferred view shape with
+  | true => deferredOpeningTranscript view shape oracle.columns δ α rounds a
+  | false => directOpeningTranscript view shape oracle.bits π ρ
 
 /-- **The verifier's checks in `open.columns`**: with a deferred family, those of
 `eval_deferredOpening`; without one, those of `eval_directOpening`. -/
-theorem eval_columnOpeningStage (oracle : ColumnOracle view) (x : CycleOutput view shape)
+theorem eval_columnOpeningStage (oracle : TraceOracle view) (x : CycleOutput view shape)
     (d : O.Data) (δ : Fin view.traceColumns → F128) (α : F128)
-    (rounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128) :
+    (rounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128)
+    (π : Fin view.logTraceSheets → F128) (ρ : Fin 8 → F128) :
     ((columnOpeningStage view shape oracle).script x).eval d
-        (columnOpeningTranscript view shape oracle δ α rounds a) =
+        (columnOpeningTranscript view shape oracle δ α rounds a π ρ) =
       if familyDeferred view shape then
-        (deferredOpening view shape oracle x).eval d
-          (deferredOpeningTranscript view shape oracle δ α rounds a)
+        (deferredOpening view shape oracle.columns x).eval d
+          (deferredOpeningTranscript view shape oracle.columns δ α rounds a)
       else
-        (directOpening view shape oracle x).eval d (directOpeningTranscript view shape oracle) := by
+        (directOpening view shape oracle.bits x).eval d
+          (directOpeningTranscript view shape oracle.bits π ρ) := by
   unfold columnOpeningTranscript columnOpeningStage
   cases familyDeferred view shape <;> rfl
 

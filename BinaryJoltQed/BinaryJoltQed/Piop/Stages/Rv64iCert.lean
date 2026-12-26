@@ -75,8 +75,11 @@ The first three lines are the front chain (`frontChain`), the last five the tail
   `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)` over the mirror set. This
   shape has no family member, so the verifier always makes the check.
 * `open.columns`: the verifier checks that no family endpoint is present (on this shape there is
-  none), queries the column oracle at `r₆` and the Boolean point of each trace column `y`, and
-  checks `Trace(r₆, y) = C_y` (`eval_columnOpeningStage`).
+  none). It then draws the sheet challenges `π_0, …, π_{s-1}` and halves the columns `C` after
+  each, down to the 256 columns `c` of one packed row at the row point `u = r₆ ‖ rev π`; draws
+  the column point `ρ_col`; and checks, against the oracle of the packed trace rows, that the
+  partials `c_i + ρ_7 (c_i + c_{128+i})` are those of the packed trace rows at `u`
+  (`eval_columnOpeningStage`, `eval_directOpening`).
 
 The input claims (`Rv64iPre`) are five claims about the committed bit table `bitsOf d` and one
 claim about the public program and the statement:
@@ -107,20 +110,22 @@ the final row exists, not that it is valid or a halt. The halt check of `memory.
 (`routerCyclesDeferred_post_iff_tailPre`). The membership term of the bytecode batch, which Rust
 also runs, tests the weaker claim that the final row is valid (`FinalRowValid`, which follows from
 `FinalRowHalts` by `finalRowValid_of_finalRowHalts`). The output claim is `True`: `open.columns`
-closes every claim against the column oracle.
+closes every claim against the oracle of the packed trace rows.
 
 The error is the sum of the eight stage errors (`rv64iStage_errBound`),
 
 ```
-((4t + 25) + 36 + (5t + 1) + (4a + 3t + 1) + (4t + 2) + (2b + 2) + (2 + t D) + 0) / |F|
-  = (4a + 2b + (16 + D) t + 69) / |F|
+((4t + 25) + 36 + (5t + 1) + (4a + 3t + 1) + (4t + 2) + (2b + 2) + (2 + t D) + (s + 1)) / |F|
+  = (4a + 2b + (16 + D) t + s + 70) / |F|
 ```
 
-for `a = log K_ram`, `b = log K_bc`, `t = log T` and the cycle degree
+for `a = log K_ram`, `b = log K_bc`, `t = log T`, `s = log P_T` the sheet bits of the trace and
+the cycle degree
 `D = max(3, 1 + m_bc, 1 + m_ram)` (`cycleDegree`), for `m_bc` bytecode chunks and `m_ram` RAM
 chunks. The halt check draws nothing and adds no error: a false `FinalRowHalts` fails it on every
-run (`haltCheckStage_cert`). On this shape the family does not defer, so `open.columns` opens
-the columns directly with error zero.
+run (`haltCheckStage_cert`). On this shape the family does not defer, so `open.columns` takes the
+direct path: `1 / |F|` at each of the `s` sheet challenges and at `ρ_col`. Rust allows at most
+two trace sheets (`s ≤ 1`; `crates/binary-jolt-arith/src/layout.rs:31`).
 
 These caveats bound what this certificate says.
 
@@ -135,12 +140,15 @@ These caveats bound what this certificate says.
   which it passes (`haltCheck_iff`;
   `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:13-18`). So soundness and
   completeness both carry over for the halt check.
-* **The error excludes the commitment opening.** `open.columns` checks the claims against an
-  ideal column oracle. Rust still folds the sheets with challenges `π` and draws the column point
-  `ρ_col` on the direct path
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, line 139); those draws
-  belong to the compiler that replaces the oracle by the commitment opening, and their error is
-  not in `rv64iStage_errBound` (`OpeningsCert.lean`).
+* **The commitment opening stays outside the model.** `open.columns` runs every draw that Rust
+  makes up to the trace claim (the sheet challenges `π` and `ρ_col`,
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:129-142`) and checks the claim against
+  an ideal oracle of the packed trace rows (`BitsClaimOracle`). The soundness of the WHIR opening
+  that replaces the oracle (`openings.rs:187-194`) is not in `rv64iStage_errBound`. WHIR checks
+  the committed table at `log T + log P_C` row coordinates
+  (`crates/binary-jolt-verifier/src/commitment.rs::BitsClaim::validate_geometry`); without
+  growth sheets these are the coordinates of the fold and the two tables agree
+  (`foldedTrueColumns_eq_committed`), and with growth sheets Rust rejects the row point.
 * **Grinding and the wire format sit below the model.** Rust reads and checks a proof-of-work
   nonce before `τ` and with each round message of a sum-check
   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), and
@@ -207,7 +215,7 @@ These caveats bound what this certificate says.
   (lines 311-335): the public halt check, which `draw_host_challenges` (lines 338-345) runs right
   before the draw of `γ`.
 * `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold` (lines 38-53): the
-  sheet fold of the commitment opening.
+  sheet fold of the direct opening.
 -/
 
 noncomputable section
@@ -222,7 +230,7 @@ open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
-  (oracle : ColumnOracle view)
+  (oracle : TraceOracle view)
 
 /-- **The plain RV64I PIOP**, the eight stages shown in the module docstring: the front chain
 `spartan.outer`, `router.slots`, `router.cycles` with the claims they bind at `x` and `r₃`
@@ -404,16 +412,18 @@ theorem rv64iStage_post (u : Unit) (d : O.Data) :
     (rv64iStage admitted view mirror bitsOf oracle).Post u d ↔ True :=
   Iff.rfl
 
-/-- **The error of the plain RV64I PIOP** is `(4a + 2b + (16 + D) t + 69) / |F|`, with
-`a = log K_ram`, `b = log K_bc`, `t = log T` and the cycle degree `D`: the sum of
+/-- **The error of the plain RV64I PIOP** is `(4a + 2b + (16 + D) t + s + 70) / |F|`, with
+`a = log K_ram`, `b = log K_bc`, `t = log T`, `s = log P_T` and the cycle degree `D`: the sum of
 `(4t + 25) / |F|` for `spartan.outer`, `36 / |F|` for `router.slots`, `(5t + 1) / |F|` for
 `router.cycles`, and the errors of the tail (`rv64iTailStage_errBound`), where `open.columns`
-opens directly with error zero because the plain shape has no family. It excludes the error of
-the commitment opening that replaces the column oracle. -/
+takes the direct path because the plain shape has no family and charges `(s + 1) / |F|` for the
+sheet fold and the column point. It excludes the soundness error of the WHIR opening that
+replaces the oracle of the packed trace rows. -/
 theorem rv64iStage_errBound :
     (rv64iStage admitted view mirror bitsOf oracle).errBound =
       (4 * admitted.logKRam + 2 * admitted.logKBytecode +
-        (16 + cycleDegree admitted) * admitted.logT + 69 : ℝ≥0∞) / Fintype.card F128 := by
+        (16 + cycleDegree admitted) * admitted.logT + view.logTraceSheets + 70 : ℝ≥0∞) /
+        Fintype.card F128 := by
   rw [show (rv64iStage admitted view mirror bitsOf oracle).errBound =
       (spartanOuterStage admitted bitsOf).errBound +
         (routerSlotsDeferredStage admitted bitsOf).errBound +
@@ -422,7 +432,7 @@ theorem rv64iStage_errBound :
     spartanOuterStage_errBound, routerSlotsDeferredStage_errBound,
     routerCyclesDeferredStage_errBound, rv64iTailStage_errBound,
     show familyDeferred view (plainRv64iShape mirror) = false from rfl]
-  simp only [Bool.false_eq_true, ite_false, add_zero, ENNReal.div_add_div_same]
+  simp only [Bool.false_eq_true, ite_false, ENNReal.div_add_div_same]
   congr 1
   ring
 
@@ -459,7 +469,9 @@ def rustMirrorSet (widths : Layout.ChunkWidths) : MirrorSet widths where
 `rv64i_cert` at that set, so the script of `reduce.cycles` tests exactly the chunks that Rust's
 chunk-mirror member tests. Its input claims include `FinalRowHalts`, the condition under which
 Rust's halt check passes, so its completeness covers the honest runs that Rust's halt check
-accepts. -/
+accepts. Its verifier makes every draw that Rust's makes before the opening of the trace
+commitment, the sheet challenges and `ρ_col` included, so only the soundness of the WHIR opening
+and Rust's grinding stay outside the model. -/
 theorem rv64i_cert_rust (agrees : TableAgrees view bitsOf) :
     (rv64iStage admitted view (rustMirrorSet admitted.widths) bitsOf oracle).Cert :=
   rv64i_cert admitted view (rustMirrorSet admitted.widths) bitsOf oracle agrees

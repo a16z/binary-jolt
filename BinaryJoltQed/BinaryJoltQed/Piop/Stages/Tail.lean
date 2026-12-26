@@ -43,15 +43,17 @@ protocol
   `h_e` from `b`, `ramRa` at `r₄` from `y`, `ramRa` and `inc` at `r₅` from `z`, and the router
   claims, the added column claims and the tensor claims from `x` (`cycleInputOf`). Its output `c`
   holds `r₆`, the column values `C` and the family endpoint when the family defers.
-* `open.columns` closes the claims of `c` against the oracle of the committed trace table, and
-  the output line passes on the committed data.
+* `open.columns` closes the claims of `c` against the oracles of the trace commitment
+  (`TraceOracle`): without a deferred family it folds the sheets, draws the column point and
+  checks the trace claim. The output line passes on the committed data.
 
 Each later stage reads claims that several earlier stages make, so each input is built from
 named fields of the earlier outputs, never by position. The error of the block is the sum of the
 five stage errors (`rv64iTailStage_errBound`):
 `(4a + 3t + 1)/|F| + (4t + 2)/|F| + (2b + 2)/|F| + (2 + t·D)/|F| + ε_open`, with `a = log K_ram`,
-`t = log T`, `b = log K_bc`, `D` the cycle degree, and `ε_open` the error of the deferred opening
-when the family defers and zero otherwise.
+`t = log T`, `b = log K_bc`, `D` the cycle degree, and `ε_open` the error of `open.columns`: that
+of the deferred opening when the family defers, and `(s + 1) / |F|` for the sheet fold and the
+column point otherwise, with `s = log P_T`.
 
 ## Main definitions
 
@@ -312,7 +314,7 @@ structure TailInputHolds (x : TailInput view shape) (d : O.Data) : Prop where
 
 /-! ## The block -/
 
-variable (admitted view shape) (oracle : ColumnOracle view)
+variable (admitted view shape) (oracle : TraceOracle view)
 
 /-- **The messages and challenges of the tail**: those of the five stages, in order, and the
 output line. -/
@@ -432,9 +434,10 @@ theorem eval_rv64iTail (x : TailInput view shape) (d : O.Data)
 
 /-- **The error of the tail** is the sum of the five stage errors: `(4a + 3t + 1) / |F|` for
 `memory.read`, `(4t + 2) / |F|` for `memory.value`, `(2b + 2) / |F|` for `memory.bytecode`,
-`(2 + t D) / |F|` for `reduce.cycles` and, when the family defers, `(2 + 2 n) / |F|` for the
-deferred opening of `open.columns`, with `a = log K_ram`, `t = log T`, `b = log K_bc`, the cycle
-degree `D` and the `n` rounds of the opening. -/
+`(2 + t D) / |F|` for `reduce.cycles` and, for `open.columns`, `(2 + 2 n) / |F|` for the
+deferred opening when the family defers and `(s + 1) / |F|` for the sheet fold and the column
+point otherwise, with `a = log K_ram`, `t = log T`, `b = log K_bc`, the cycle degree `D`, the `n`
+rounds of the deferred opening and `s = log P_T`. -/
 theorem rv64iTailStage_errBound :
     (rv64iTailStage admitted view shape bitsOf oracle).errBound =
       (4 * admitted.logKRam + 3 * admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 +
@@ -443,7 +446,7 @@ theorem rv64iTailStage_errBound :
         (2 + admitted.logT * cycleDegree admitted : ℝ≥0∞) / Fintype.card F128 +
         if familyDeferred view shape then
           (2 + 2 * openingRounds view : ℝ≥0∞) / Fintype.card F128
-        else 0 := by
+        else (view.logTraceSheets + 1 : ℝ≥0∞) / Fintype.card F128 := by
   rw [show (rv64iTailStage admitted view shape bitsOf oracle).errBound = _ + _ + _ + _ + _ from rfl,
     memoryReadStage_errBound, memoryValueStage_errBound, memoryBytecodeStage_errBound,
     cycleReductionStage_errBound, columnOpeningStage_errBound]

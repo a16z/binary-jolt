@@ -89,7 +89,7 @@ theorem memoryBytecodeStage_keeps :
 /-! ## The certificate -/
 
 variable {admitted} (view : TableView admitted O) (shape : CycleBatchShape admitted)
-  (oracle : ColumnOracle view)
+  (oracle : TraceOracle view)
 
 variable {view shape} in
 /-- **The claims before the tail that `memory.read` does not read**: the terms of
