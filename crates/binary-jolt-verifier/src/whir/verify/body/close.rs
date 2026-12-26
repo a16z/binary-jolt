@@ -23,8 +23,8 @@ pub struct Transition<'a> {
 }
 
 /// The last private level's evidence after its folds: level 0's initial
-/// weights on its carried fields, the base case, the tree's tag, the final positions' nonce and tuples, and the closing records
-/// with their nonces.
+/// weights on its carried fields, the base case, the tree's tag, the final
+/// positions' nonce and tuples, and the closing records with their nonces.
 pub struct MaskedTail<'a> {
     pub carried: &'a [OpeningElement],
     pub base: &'a BaseClose,
