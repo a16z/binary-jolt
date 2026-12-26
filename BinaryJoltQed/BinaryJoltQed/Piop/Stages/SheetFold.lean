@@ -196,7 +196,7 @@ def foldColumns : ∀ {s : ℕ}, (Fin s → F128) → (Fin (2 ^ (8 + s)) → F12
 
 /-! ## The claims of the fold -/
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
+variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
 
 /-- `2^{8+s} = W_T`: the columns of the trace are the vertices of a cube of `8 + s` variables. -/
 theorem sheetCube_card : 2 ^ (8 + view.logTraceSheets) = view.traceColumns := by
@@ -207,16 +207,16 @@ theorem sheetCube_card : 2 ^ (8 + view.logTraceSheets) = view.traceColumns := by
 trace column values `C`. -/
 structure SheetFoldInput where
   /-- The final cycle point `r₆`. -/
-  point : Fin admitted.logT → F128
+  point : Fin L.logT → F128
   /-- The claimed values `C_y` of the `W_T` trace columns at `r₆`. -/
   columns : Fin view.traceColumns → F128
 
 /-- **The claims between two rounds**, with `2^{8+k}` columns left: the cycle point, the sheet
 point (round `j` sets coordinate `j`, so after round `k` the coordinates `k, …, s - 1` are bound),
 and the folded column values. -/
-structure SheetFoldState (admitted : Admitted) (k : ℕ) where
+structure SheetFoldState (L : StageLayout) (k : ℕ) where
   /-- The cycle point `r₆`. -/
-  cyclePoint : Fin admitted.logT → F128
+  cyclePoint : Fin L.logT → F128
   /-- The sheet point; coordinate `j` is the challenge that bound sheet bit `j`. -/
   sheetPoint : ℕ → F128
   /-- The folded column values. -/
@@ -224,17 +224,17 @@ structure SheetFoldState (admitted : Admitted) (k : ℕ) where
 
 variable {view} in
 /-- The state before the first round: the trace columns, with no sheet bit bound. -/
-def SheetFoldInput.start (x : SheetFoldInput view) : SheetFoldState admitted view.logTraceSheets :=
+def SheetFoldInput.start (x : SheetFoldInput view) : SheetFoldState L view.logTraceSheets :=
   ⟨x.point, fun _ => 0, fun i => x.columns (Fin.cast (sheetCube_card view) i)⟩
 
 /-- **Round `k` of the fold** on the claims with `2^{8+k+1}` columns: it binds sheet bit `k` to
 the challenge `π` and halves the columns. -/
-def foldStep (k : ℕ) (x : SheetFoldState admitted (k + 1)) (π : F128) : SheetFoldState admitted k :=
+def foldStep (k : ℕ) (x : SheetFoldState L (k + 1)) (π : F128) : SheetFoldState L k :=
   ⟨x.cyclePoint, Function.update x.sheetPoint k π, halve (n := 8 + k) π x.columns⟩
 
 /-- The true value of trace column `n` at the cycle point `r`, `Trace(r, n)`, and zero past the
 last trace column. -/
-def traceAt (r : Fin admitted.logT → F128) (d : O.Data) (n : ℕ) : F128 :=
+def traceAt (r : Fin L.logT → F128) (d : O.Data) (n : ℕ) : F128 :=
   if h : n < view.traceColumns then columnValuesAt view r d ⟨n, h⟩ else 0
 
 /-- **The true value of a folded column**: with `2^{8+k}` columns left and the `m` sheet bits
@@ -245,7 +245,7 @@ def foldedAt (m k : ℕ) (p : ℕ → F128) (T : ℕ → F128) (i : Fin (2 ^ (8 
 
 /-- **The claims of the fold with `2^{8+k}` columns left**: each column is its true folded value
 at the bound sheet bits `k, …, s - 1`. -/
-def SheetFoldHolds (k : ℕ) (x : SheetFoldState admitted k) (d : O.Data) : Prop :=
+def SheetFoldHolds (k : ℕ) (x : SheetFoldState L k) (d : O.Data) : Prop :=
   ∀ i, x.columns i =
     foldedAt (view.logTraceSheets - k) k x.sheetPoint (traceAt view x.cyclePoint d) i
 
@@ -262,15 +262,15 @@ def packedColumn (i : Fin 256) (v : Fin (2 ^ view.logTraceSheets)) : Fin view.tr
 `log T + s` coordinates, cycle bits first and both low first, bit column `i` is
 `∑_{j, v} eq(u, (j, v)) Trace(j, i + 256 v)`.
 `crates/binary-jolt-verifier/src/commitment.rs:260-269` (`BitsOpening`) -/
-def foldedTrueColumns (row : Fin (admitted.logT + view.logTraceSheets) → F128) (d : O.Data)
+def foldedTrueColumns (row : Fin (L.logT + view.logTraceSheets) → F128) (d : O.Data)
     (i : Fin 256) : F128 :=
-  mleAt row fun j => view.traceRow d (Tables.slice j 0 admitted.logT)
-    (packedColumn view i (Tables.slice j admitted.logT view.logTraceSheets))
+  mleAt row fun j => view.traceRow d (Tables.slice j 0 L.logT)
+    (packedColumn view i (Tables.slice j L.logT view.logTraceSheets))
 
 /-- **The row point** after the fold: the cycle point, then the sheet bits, low first.
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs:54-59` -/
-def sheetRowPoint (x : SheetFoldState admitted 0) :
-    Fin (admitted.logT + view.logTraceSheets) → F128 :=
+def sheetRowPoint (x : SheetFoldState L 0) :
+    Fin (L.logT + view.logTraceSheets) → F128 :=
   Fin.append x.cyclePoint fun j => x.sheetPoint j
 
 /-- **The claims before the fold**: `C_y = Trace(r₆, y)` for every trace column `y`. -/
@@ -279,7 +279,7 @@ def SheetFoldPre (x : SheetFoldInput view) (d : O.Data) : Prop :=
 
 /-- **The claims after the fold**: each of the 256 columns is the packed trace rows at the row
 point. -/
-def SheetFoldPost (x : SheetFoldState admitted 0) (d : O.Data) : Prop :=
+def SheetFoldPost (x : SheetFoldState L 0) (d : O.Data) : Prop :=
   ∀ i : Fin 256, x.columns i = foldedTrueColumns view (sheetRowPoint view x) d i
 
 /-! ## The stage -/
@@ -289,7 +289,7 @@ sheet bit `k` to it and halves the `2^{8+k+1}` columns to `2^{8+k}` (`foldStep`)
 claims a uniform `π` makes the halved claims true with probability at most `1 / |F|`.
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs:41-52` -/
 def sheetFoldRound (k : ℕ) :
-    Stage O (SheetFoldState admitted (k + 1)) (SheetFoldState admitted k) :=
+    Stage O (SheetFoldState L (k + 1)) (SheetFoldState L k) :=
   drawMapStage F128 (foldStep k) (SheetFoldHolds view (k + 1)) (SheetFoldHolds view k)
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
@@ -315,7 +315,7 @@ The prover sends nothing and the verifier checks nothing. Each draw charges `1 /
 claims, a halving with a uniform `π` makes them true with probability at most `1 / |F|`.
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs:28-62` -/
 def sheetFoldStage :
-    Stage O (SheetFoldState admitted view.logTraceSheets) (SheetFoldState admitted 0) :=
+    Stage O (SheetFoldState L view.logTraceSheets) (SheetFoldState L 0) :=
   drawRounds F128 (SheetFoldHolds view) foldStep (Fintype.card F128 : ℝ≥0∞)⁻¹ view.logTraceSheets
 
 /-- **The transcript of the sheet fold**: the challenges `π_0, …, π_{s-1}` in the order of
@@ -355,7 +355,7 @@ private theorem reversedPoint_succ {k : ℕ} (π : Fin (k + 1) → F128) (rest :
 
 /-- **The claims after the rounds**: the cycle point is kept, the sheet point is the reversed
 challenges, and the columns are folded in the order of drawing. -/
-theorem runRounds_foldStep : ∀ n (x : SheetFoldState admitted n) (π : Fin n → F128),
+theorem runRounds_foldStep : ∀ n (x : SheetFoldState L n) (π : Fin n → F128),
     runRounds foldStep n x π =
       ⟨x.cyclePoint, reversedPoint π x.sheetPoint, foldColumns π x.columns⟩
   | 0, x, π => by
@@ -368,7 +368,7 @@ theorem runRounds_foldStep : ∀ n (x : SheetFoldState admitted n) (π : Fin n �
 
 /-- **The row point is `r₆ ‖ rev π`**: the cycle point, then the challenges in reverse order of
 drawing. -/
-theorem sheetRowPoint_runRounds (x : SheetFoldState admitted view.logTraceSheets)
+theorem sheetRowPoint_runRounds (x : SheetFoldState L view.logTraceSheets)
     (π : Fin view.logTraceSheets → F128) :
     sheetRowPoint view (runRounds foldStep _ x π) = Fin.append x.cyclePoint (π ∘ Fin.rev) := by
   rw [runRounds_foldStep, sheetRowPoint]
@@ -380,7 +380,7 @@ theorem sheetRowPoint_runRounds (x : SheetFoldState admitted view.logTraceSheets
 output claims are the cycle point `r₆`, the sheet point whose coordinates below `s` give the row
 point `r₆ ‖ rev π` (`sheetRowPoint_runRounds`), and the columns `foldColumns π C`; the committed
 data is kept. -/
-theorem eval_sheetFold (x : SheetFoldState admitted view.logTraceSheets) (d : O.Data)
+theorem eval_sheetFold (x : SheetFoldState L view.logTraceSheets) (d : O.Data)
     (π : Fin view.logTraceSheets → F128) :
     ((sheetFoldStage view).script x).eval d (sheetFoldTranscript view π) =
       ([], ⟨x.cyclePoint, reversedPoint π x.sheetPoint, foldColumns π x.columns⟩, d) := by

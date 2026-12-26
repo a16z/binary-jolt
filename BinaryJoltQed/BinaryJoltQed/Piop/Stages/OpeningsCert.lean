@@ -61,8 +61,8 @@ open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transc
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open scoped ENNReal
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
-  (shape : CycleBatchShape admitted)
+variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
+  (shape : CycleBatchShape L)
 
 /-! ## Stages of checks -/
 
@@ -125,7 +125,7 @@ partials at `h` of the packed committed rows at `u` (`foldedCommittedColumns`).
 `crates/binary-jolt-verifier/src/commitment.rs:279-290` -/
 structure CommittedBitsOracle where
   /-- The query at a row point and a column coordinate. -/
-  query : (Fin (admitted.logT + view.logCommittedSheets) → F128) → F128 → O.Query
+  query : (Fin (L.logT + view.logCommittedSheets) → F128) → F128 → O.Query
   /-- How the verifier reads the 128 partials from the oracle's answer to the query. -/
   read : ∀ q, O.spec q → Fin 128 → F128
   /-- The answer is the partials of the packed committed rows. -/

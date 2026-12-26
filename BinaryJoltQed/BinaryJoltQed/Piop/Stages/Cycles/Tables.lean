@@ -46,7 +46,7 @@ open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transc
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Exec hiding columnWeight bitsColumnWeight
 
-variable {admitted : Admitted} {O : OracleBundle}
+variable {L : StageLayout} {O : OracleBundle}
 
 /-! ## Reads at a cycle point -/
 
@@ -70,12 +70,12 @@ theorem mleAt_next {n : ℕ} (p r : Fin n → F128) :
 
 /-- A restored digit entry read at `r` is the entry restored from the column values at `r`:
 the stored digits are columns, and digit zero is one plus their sum. -/
-private theorem mleAt_mirrorChunk (view : TableView admitted O) (data : O.Data)
-    (r : Fin admitted.logT → F128) (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (v : Fin (2 ^ digitWidth admitted.widths c)) :
-    mleAt r (fun j => Tables.mirrorChunk admitted.widths
+private theorem mleAt_mirrorChunk (view : TableView L O) (data : O.Data)
+    (r : Fin L.logT → F128) (c : Fin (Layout.constraintChunks L.widths).length)
+    (v : Fin (2 ^ digitWidth L.widths c)) :
+    mleAt r (fun j => Tables.mirrorChunk L.widths
       (fun _ : Fin 1 => sheetZero (view.traceRow data j)) c v 0) =
-    Tables.mirrorChunk admitted.widths (fun _ : Fin 1 => sheetZero (columnValuesAt view r data))
+    Tables.mirrorChunk L.widths (fun _ : Fin 1 => sheetZero (columnValuesAt view r data))
       c v 0 := by
   let rows := fun j => sheetZero (view.traceRow data j)
   let row := fun _ : Fin 1 => sheetZero (columnValuesAt view r data)
@@ -85,18 +85,18 @@ private theorem mleAt_mirrorChunk (view : TableView admitted O) (data : O.Data)
         simp [Tables.column, rows, row, sheetZero, hy, hwidth, columnValuesAt, mleAt]
     · simp [Tables.column, hy, mleAt]
   exact Verifier.Stages.Reduce.mleAt_restoredEntry rows r _ hcol
-    (fun w => ((Layout.constraintChunks admitted.widths)[c]).1 + w - 1)
-    (digitWidth admitted.widths c) v
+    (fun w => ((Layout.constraintChunks L.widths)[c]).1 + w - 1)
+    (digitWidth L.widths c) v
 
 /-- A chunk read at a digit point, through any reindexing of its digits, commutes with reading
 the rows at `r`. -/
-private theorem mleAt_chunk (view : TableView admitted O) (data : O.Data)
-    (r : Fin admitted.logT → F128) (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (u : Fin (digitWidth admitted.widths c) → F128)
-    (digit : Fin (2 ^ digitWidth admitted.widths c) → Fin (2 ^ digitWidth admitted.widths c)) :
-    mleAt r (fun j => ∑ v, Protocol.eq u (bits v) * Tables.mirrorChunk admitted.widths
+private theorem mleAt_chunk (view : TableView L O) (data : O.Data)
+    (r : Fin L.logT → F128) (c : Fin (Layout.constraintChunks L.widths).length)
+    (u : Fin (digitWidth L.widths c) → F128)
+    (digit : Fin (2 ^ digitWidth L.widths c) → Fin (2 ^ digitWidth L.widths c)) :
+    mleAt r (fun j => ∑ v, Protocol.eq u (bits v) * Tables.mirrorChunk L.widths
       (fun _ : Fin 1 => sheetZero (view.traceRow data j)) c (digit v) 0) =
-    ∑ v, Protocol.eq u (bits v) * Tables.mirrorChunk admitted.widths
+    ∑ v, Protocol.eq u (bits v) * Tables.mirrorChunk L.widths
       (fun _ : Fin 1 => sheetZero (columnValuesAt view r data)) c (digit v) 0 := by
   simp only [mleAt, Finset.mul_sum]
   rw [Finset.sum_comm]
@@ -106,26 +106,26 @@ private theorem mleAt_chunk (view : TableView admitted O) (data : O.Data)
 
 /-- **The chunk read `Chunk_c(u, ·)` at the cycle point `r`** is the chunk read from the column
 values `C = Trace(r, ·)`. -/
-theorem mleAt_chunkValueAt (view : TableView admitted O) (data : O.Data)
-    (r : Fin admitted.logT → F128) (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (u : Fin (digitWidth admitted.widths c) → F128) :
-    mleAt r (fun j => chunkValueAt admitted.widths (sheetZero (view.traceRow data j)) c u) =
-      chunkValueAt admitted.widths (sheetZero (columnValuesAt view r data)) c u :=
+theorem mleAt_chunkValueAt (view : TableView L O) (data : O.Data)
+    (r : Fin L.logT → F128) (c : Fin (Layout.constraintChunks L.widths).length)
+    (u : Fin (digitWidth L.widths c) → F128) :
+    mleAt r (fun j => chunkValueAt L.widths (sheetZero (view.traceRow data j)) c u) =
+      chunkValueAt L.widths (sheetZero (columnValuesAt view r data)) c u :=
   mleAt_chunk view data r c u id
 
 /-- **The flipped chunk read `Flip_c(u, ·)` at the cycle point `r`** is the flipped read from the
 column values `C = Trace(r, ·)`. -/
-theorem mleAt_flippedChunkValueAt (view : TableView admitted O) (data : O.Data)
-    (r : Fin admitted.logT → F128) (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (u : Fin (digitWidth admitted.widths c) → F128) :
-    mleAt r (fun j => flippedChunkValueAt admitted.widths (sheetZero (view.traceRow data j)) c u) =
-      flippedChunkValueAt admitted.widths (sheetZero (columnValuesAt view r data)) c u :=
+theorem mleAt_flippedChunkValueAt (view : TableView L O) (data : O.Data)
+    (r : Fin L.logT → F128) (c : Fin (Layout.constraintChunks L.widths).length)
+    (u : Fin (digitWidth L.widths c) → F128) :
+    mleAt r (fun j => flippedChunkValueAt L.widths (sheetZero (view.traceRow data j)) c u) =
+      flippedChunkValueAt L.widths (sheetZero (columnValuesAt view r data)) c u :=
   mleAt_chunk view data r c u Fin.rev
 
 /-- **A linear combination of the trace columns read at `r`** is the combination of the column
 values at `r`. -/
-theorem mleAt_columns (view : TableView admitted O) (data : O.Data)
-    (r : Fin admitted.logT → F128) (a : Fin view.traceColumns → F128) :
+theorem mleAt_columns (view : TableView L O) (data : O.Data)
+    (r : Fin L.logT → F128) (a : Fin view.traceColumns → F128) :
     mleAt r (fun j => ∑ y, a y * view.traceRow data j y) =
       ∑ y, a y * columnValuesAt view r data y := by
   rw [mleAt_sum]
@@ -189,23 +189,23 @@ private theorem address_product (B : Fin T → Fin 256 → F128) (j : Fin T) (u 
 /-- The digit points in `Layout.constraintChunks` order: the bytecode chunks at consecutive
 slices of `a_bc`, the RAM chunks at consecutive slices of `a_ram`, then the two position slots
 `x_{s,6:9}` and `x_{s,9:12}`. -/
-private def layoutDigitPoints (record : CycleRecord admitted) : List (List F128) :=
-  EvalContext.chunkPoints (pointOf record.aBc) admitted.widths.bytecode 0 ++
-    EvalContext.chunkPoints (pointOf record.aRam) admitted.widths.ram 0 ++
+private def layoutDigitPoints (record : CycleRecord L) : List (List F128) :=
+  EvalContext.chunkPoints (pointOf record.aBc) L.widths.bytecode 0 ++
+    EvalContext.chunkPoints (pointOf record.aRam) L.widths.ram 0 ++
     [List.ofFn (EvalContext.slice (pointOf record.x) 6 3),
       List.ofFn (EvalContext.slice (pointOf record.x) 9 3)]
 
 /-- The verifier's digit points are the consecutive slices of the points. -/
-private theorem points_layout (i : CycleRecord admitted) :
-    Verifier.Stages.Reduce.Cycles.digitPointsOf i = layoutDigitPoints i := by
-  simp only [Verifier.Stages.Reduce.Cycles.digitPointsOf, Verifier.Stages.Reduce.digitPoints,
+private theorem points_layout (i : CycleRecord L) :
+    i.digitPoints = layoutDigitPoints i := by
+  simp only [CycleRecord.digitPoints, Verifier.Stages.Reduce.digitPoints,
     toArray_eq_ofFn_pointOf, chunkPointsAt_ofFn, slicePt_ofFn, Array.toList_ofFn, layoutDigitPoints]
 
 /-- A chunk read at its digit point is the digit read of its column pair. -/
-private theorem digit_factor (i : CycleRecord admitted) (B : Fin T → Fin 256 → F128) (j : Fin T)
-    (c : Fin (Layout.constraintChunks admitted.widths).length) :
-    chunkValueAt admitted.widths (B j) c (digitPoint i c) =
-      digitEval B j (Layout.constraintChunks admitted.widths)[c.val]
+private theorem digit_factor (i : CycleRecord L) (B : Fin T → Fin 256 → F128) (j : Fin T)
+    (c : Fin (Layout.constraintChunks L.widths).length) :
+    chunkValueAt L.widths (B j) c (digitPoint i c) =
+      digitEval B j (Layout.constraintChunks L.widths)[c.val]
         ((layoutDigitPoints i).getD c.val []) := by
   rw [← points_layout]
   rfl
@@ -230,35 +230,35 @@ private theorem getD_chunkPoints {n : ℕ} (u : Fin n → F128) :
 `∑_{i' < i} k_{i'} + h` of `a_ram`, where `k_{i'}` are the RAM chunk widths, zero past the end
 of `a_ram`. `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`
 (`new_shared`, lines 71-73) -/
-theorem digitPoint_ramChunk (record : CycleRecord admitted) (i : Fin admitted.widths.ram.length)
-    (h : Fin (digitWidth admitted.widths (ramChunk admitted.widths i))) :
-    digitPoint record (ramChunk admitted.widths i) h =
-      EvalContext.coord (pointOf record.aRam) ((admitted.widths.ram.take i.val).sum + h.val) := by
-  have width : digitWidth admitted.widths (ramChunk admitted.widths i) =
-      admitted.widths.ram[i.val] := by
-    have chunk := Verifier.Stages.Reduce.getElem_constraintChunks_ram admitted.widths i.isLt
+theorem digitPoint_ramChunk (record : CycleRecord L) (i : Fin L.widths.ram.length)
+    (h : Fin (digitWidth L.widths (ramChunk L.widths i))) :
+    digitPoint record (ramChunk L.widths i) h =
+      EvalContext.coord (pointOf record.aRam) ((L.widths.ram.take i.val).sum + h.val) := by
+  have width : digitWidth L.widths (ramChunk L.widths i) =
+      L.widths.ram[i.val] := by
+    have chunk := Verifier.Stages.Reduce.getElem_constraintChunks_ram L.widths i.isLt
     rw [Exec.chunkWidth_ramChunk] at chunk
     exact congrArg Prod.snd chunk
-  have bytecode := length_chunkPoints (pointOf record.aBc) admitted.widths.bytecode 0
-  have ram := length_chunkPoints (pointOf record.aRam) admitted.widths.ram 0
-  have hh : h.val < admitted.widths.ram.getD i.val 0 := by
+  have bytecode := length_chunkPoints (pointOf record.aBc) L.widths.bytecode 0
+  have ram := length_chunkPoints (pointOf record.aRam) L.widths.ram 0
+  have hh : h.val < L.widths.ram.getD i.val 0 := by
     rw [List.getD_eq_getElem _ _ i.isLt]
     exact width ▸ h.isLt
-  have index : (ramChunk admitted.widths i).val = admitted.widths.bytecode.length + i.val := rfl
+  have index : (ramChunk L.widths i).val = L.widths.bytecode.length + i.val := rfl
   rw [digitPoint, points_layout, layoutDigitPoints, index,
     List.getD_append _ _ _ _ (by simp only [List.length_append, bytecode, ram]; omega),
     List.getD_append_right _ _ _ _ (by omega), bytecode, Nat.add_sub_cancel_left,
     getD_chunkPoints _ _ _ _ _ i.isLt hh, Nat.zero_add]
 
-variable (i : CycleRecord admitted) (B : Fin T → Fin 256 → F128) (j : Fin T)
+variable (i : CycleRecord L) (B : Fin T → Fin 256 → F128) (j : Fin T)
 
 /-- **The bytecode chunks read at their digit points multiply to `BcRa` read at `a_bc`**:
 `∏_c Chunk_c(u_c, j) = ∑_q eq(a_bc, q) BcRa(q, j)`. -/
 theorem bytecode_chunks_prod :
-    ∏ c, chunkValueAt admitted.widths (B j) (bytecodeChunk admitted.widths c)
-        (digitPoint i (bytecodeChunk admitted.widths c)) =
-      ∑ k, Protocol.eq (pointOf i.aBc) (bits k) * Tables.bcRa admitted.widths B k j := by
-  refine Eq.trans ?_ (address_product _ _ _ _ _ (map_snd_bytecodeChunks admitted.widths) rfl)
+    ∏ c, chunkValueAt L.widths (B j) (bytecodeChunk L.widths c)
+        (digitPoint i (bytecodeChunk L.widths c)) =
+      ∑ k, Protocol.eq (pointOf i.aBc) (bits k) * Tables.bcRa L.widths B k j := by
+  refine Eq.trans ?_ (address_product _ _ _ _ _ (map_snd_bytecodeChunks L.widths) rfl)
   rw [← List.prod_ofFn]
   apply congrArg List.prod
   apply List.ext_getElem
@@ -273,10 +273,10 @@ theorem bytecode_chunks_prod :
 /-- **The RAM chunks read at their digit points multiply to `RamRa` read at `a_ram`**:
 `∏_c Chunk_c(u_c, j) = ∑_q eq(a_ram, q) RamRa(q, j)`. -/
 theorem ram_chunks_prod :
-    ∏ c, chunkValueAt admitted.widths (B j) (ramChunk admitted.widths c)
-        (digitPoint i (ramChunk admitted.widths c)) =
-      ∑ k, Protocol.eq (pointOf i.aRam) (bits k) * Tables.ramRa admitted.widths B k j := by
-  refine Eq.trans ?_ (address_product _ _ _ _ _ (Tables.map_snd_ramChunks admitted.widths) rfl)
+    ∏ c, chunkValueAt L.widths (B j) (ramChunk L.widths c)
+        (digitPoint i (ramChunk L.widths c)) =
+      ∑ k, Protocol.eq (pointOf i.aRam) (bits k) * Tables.ramRa L.widths B k j := by
+  refine Eq.trans ?_ (address_product _ _ _ _ _ (Tables.map_snd_ramChunks L.widths) rfl)
   rw [← List.prod_ofFn]
   apply congrArg List.prod
   apply List.ext_getElem
@@ -295,19 +295,6 @@ end Addresses
 section Columns
 
 variable {w n t : ℕ}
-
-/-- Appending chunks does not lower the number of occupied columns. -/
-private theorem start_append_le (s : ℕ) (xs ys : List ℕ) :
-    Layout.startAt s xs xs.length ≤ Layout.startAt s (xs ++ ys) (xs ++ ys).length := by
-  induction xs generalizing s with
-  | nil => exact Layout.le_startAt _ _ _
-  | cons x xs ih =>
-    simp only [List.cons_append, List.length_cons, Layout.startAt]
-    exact ih _
-
-/-- Admission puts all variant columns in sheet zero. -/
-private theorem variant_bound (adm : Admitted) : Tables.variantEnd adm.widths ≤ 256 :=
-  (start_append_le Layout.fixedColumns adm.widths.ram adm.widths.bytecode).trans adm.admissible
 
 /-- A window of consecutive indices sums from zero. -/
 private theorem sum_window {N s d : ℕ} (h : s + d ≤ N) (f : ℕ → F128) :
@@ -334,13 +321,13 @@ variable (rows : Fin t → Fin w → F128) (hw : 256 ≤ w) (j : Fin t)
 
 include hw in
 /-- The variant weights read the variant table. -/
-private theorem variant_row (adm : Admitted) (p : Fin 10 → F128) (a : F128) :
+private theorem variant_row (adm : StageLayout) (p : Fin 10 → F128) (a : F128) :
     (∑ y : Fin w, (if y.val < Tables.variantEnd adm.widths then
       a * EvalContext.eqAt p (512 + y.val) else 0) * rows j y) =
     a * mleAt p (fun v => Tables.variantBits adm.widths (fun l => sheetZero (rows l)) v j) := by
   let B := fun l => sheetZero (rows l)
   let stop := Tables.variantEnd adm.widths
-  have hs : stop ≤ 256 := variant_bound adm
+  have hs : stop ≤ 256 := adm.variantEnd_le
   have hsum := mle_range p (fun v => if 512 ≤ v ∧ v - 512 < stop then
     Tables.column B j (v - 512) else 0)
   unfold Tables.variantBits
@@ -453,10 +440,10 @@ position tables with their digit-zero corrections `eq(p, 0)`:
 `∑_y w_y(a, b) Trace(j, y) = δ₀ a VariantBits(x_{s,0:10}, j) + δ₁ a (Pos₀(p, j) + eq(p, 0)) +
 δ₂ a (Pos₁(q, j) + eq(q, 0)) + δ₃ a ShouldBranch(j) + δ₄ b Inc(x_{s,0:6}, j)`, with
 `p = x_{s,6:9}` and `q = x_{s,9:12}`. -/
-theorem columnWeight_row (i : CycleRecord admitted) (δ : Fin 5 → F128) (a b : F128) :
+theorem columnWeight_row (i : CycleRecord L) (δ : Fin 5 → F128) (a b : F128) :
     (∑ y : Fin w, bitsColumnWeight i δ a b y.val * rows j y) =
       δ 0 * a * mleAt (EvalContext.slice (pointOf i.x) 0 10)
-        (fun v => Tables.variantBits admitted.widths (fun l => sheetZero (rows l)) v j) +
+        (fun v => Tables.variantBits L.widths (fun l => sheetZero (rows l)) v j) +
       δ 1 * a * (mleAt (EvalContext.slice (pointOf i.x) 6 3)
           (fun v => Tables.posTable (fun l => sheetZero (rows l)) 0 v j) +
         Protocol.eq (EvalContext.slice (pointOf i.x) 6 3) (fun _ => 0)) +
@@ -473,7 +460,7 @@ theorem columnWeight_row (i : CycleRecord admitted) (δ : Fin 5 → F128) (a b :
   refine congrArg₂ (· + ·) ?_ (inc_row rows hw j _ _)
   refine congrArg₂ (· + ·) ?_ (branch_row rows hw j _)
   refine congrArg₂ (· + ·) ?_ (position_row rows hw j 1 _ _)
-  exact congrArg₂ (· + ·) (variant_row rows hw j admitted _ _) (position_row rows hw j 0 _ _)
+  exact congrArg₂ (· + ·) (variant_row rows hw j L _ _) (position_row rows hw j 0 _ _)
 
 end Columns
 

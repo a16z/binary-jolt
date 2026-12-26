@@ -187,7 +187,7 @@ theorem foldedAt_zero (k : ℕ) (p : ℕ → F128) (T : ℕ → F128) (i : Fin (
     rw [hv, mul_zero, add_zero]
   rw [foldedAt, const, mleAt_const]
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
+variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
 
 /-- **Before the first round the claims are those of `reduce.cycles`**: the columns are the
 trace columns `C`, and the claims say `C_y = Trace(r₆, y)`. -/
@@ -218,7 +218,7 @@ private theorem mleAt_comm {m n : ℕ} (x : Fin m → F128) (y : Fin n → F128)
 
 /-- **After the last round the true values are the packed rows at the row point**: with all `s`
 sheet bits bound, the folded value of column `i` is `foldedTrueColumns` at `r₆ ‖ p`. -/
-theorem foldedAt_eq_foldedTrueColumns (r : Fin admitted.logT → F128) (p : ℕ → F128)
+theorem foldedAt_eq_foldedTrueColumns (r : Fin L.logT → F128) (p : ℕ → F128)
     (d : O.Data) (i : Fin 256) :
     foldedAt view.logTraceSheets 0 p (traceAt view r d) i =
       foldedTrueColumns view (Fin.append r fun j => p j) d i := by
@@ -231,7 +231,7 @@ theorem foldedAt_eq_foldedTrueColumns (r : Fin admitted.logT → F128) (p : ℕ 
 
 /-- **After the last round the claims are `SheetFoldPost`**: each of the 256 columns is the
 packed trace rows at the row point. -/
-theorem sheetFoldHolds_zero (x : SheetFoldState admitted 0) (d : O.Data) :
+theorem sheetFoldHolds_zero (x : SheetFoldState L 0) (d : O.Data) :
     SheetFoldHolds view 0 x d ↔ SheetFoldPost view x d := by
   simp only [SheetFoldHolds, SheetFoldPost, Nat.sub_zero]
   exact forall_congr' fun i => by rw [foldedAt_eq_foldedTrueColumns]; rfl
@@ -241,7 +241,7 @@ theorem sheetFoldHolds_zero (x : SheetFoldState admitted 0) (d : O.Data) :
 /-- **The claims after round `k`** hold exactly when the columns are the halving at `π` of the
 true values before it. -/
 private theorem sheetFoldHolds_foldStep {k : ℕ} (hk : k < view.logTraceSheets)
-    (x : SheetFoldState admitted (k + 1)) (d : O.Data) (π : F128) :
+    (x : SheetFoldState L (k + 1)) (d : O.Data) (π : F128) :
     SheetFoldHolds view k (foldStep k x π) d ↔ ∀ i, halve π x.columns i =
       halve π (foldedAt (view.logTraceSheets - (k + 1)) (k + 1) x.sheetPoint
         (traceAt view x.cyclePoint d)) i := by

@@ -219,7 +219,7 @@ theorem digitPoint_eq_of_pos (r r' : CycleRecord admitted)
     simpa only [List.length_map] using
       congrArg List.length (Verifier.Stages.Reduce.map_length_chunkPointsAt u ws o)
   funext h
-  simp only [digitPoint, Verifier.Stages.Reduce.Cycles.digitPointsOf,
+  simp only [digitPoint, CycleRecord.digitPoints,
     Verifier.Stages.Reduce.digitPoints, hx]
   congr 1
   exact getD_append_append_of_le ((len _ _ _).trans (len _ _ _).symm)

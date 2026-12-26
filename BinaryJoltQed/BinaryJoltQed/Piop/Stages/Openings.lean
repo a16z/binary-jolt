@@ -192,8 +192,8 @@ open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transc
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
-  (shape : CycleBatchShape admitted)
+variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
+  (shape : CycleBatchShape L)
 
 /-! ## The oracle of the committed table -/
 
@@ -215,7 +215,7 @@ def openingColumn (v : Fin (2 ^ openingRounds view)) : Fin (256 * 2 ^ view.logCo
 
 /-- **The committed values at the cycle point `r`** on the column cube:
 `A_r(z) = Cells(r, z) = ∑_j eq(r, j) Cells(j, z)`. -/
-def openingTable (r : Fin admitted.logT → F128) (d : O.Data) :
+def openingTable (r : Fin L.logT → F128) (d : O.Data) :
     Fin (2 ^ openingRounds view) → F128 :=
   fun v => committedValuesAt view r d (openingColumn view v)
 
@@ -228,7 +228,7 @@ The opening with a deferred family queries it; the direct opening queries `BitsC
 `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 188-195) -/
 structure ColumnOracle where
   /-- The query at a column point and a cycle point. -/
-  query : (Fin (openingRounds view) → F128) → (Fin admitted.logT → F128) → O.Query
+  query : (Fin (openingRounds view) → F128) → (Fin L.logT → F128) → O.Query
   /-- How the verifier reads `A_r(u)` from the oracle's answer to the query. -/
   read : ∀ q, O.spec q → F128
   /-- The answer is the multilinear extension of the committed cells. -/
@@ -239,7 +239,7 @@ variable {view} in
 the cycle point `r`. -/
 def ColumnOracle.valueAt (oracle : ColumnOracle view) {scope : Choreo.OracleScope}
     (table : OracleMap scope.bundle O) (u : Fin (openingRounds view) → F128)
-    (r : Fin admitted.logT → F128) : Choreo.VerifierComp scope F128 :=
+    (r : Fin L.logT → F128) : Choreo.VerifierComp scope F128 :=
   .queryThen (o := ⟨O.Data, O.toInterface⟩) table (oracle.query u r) fun answer =>
     .pure (oracle.read (oracle.query u r) answer)
 
@@ -247,7 +247,7 @@ def ColumnOracle.valueAt (oracle : ColumnOracle view) {scope : Choreo.OracleScop
 points `u_i`, the claimed values `a_i`. -/
 structure ColumnClaims (k : ℕ) where
   /-- The cycle point `r`. -/
-  cyclePoint : Fin admitted.logT → F128
+  cyclePoint : Fin L.logT → F128
   /-- The column points `u_i`. -/
   points : Fin k → Fin (openingRounds view) → F128
   /-- The claimed values `a_i`. -/
@@ -305,7 +305,7 @@ opening authenticates. Without growth sheets the two agree, and `BitsClaimOracle
 (`CommittedBitsOracle`). -/
 structure BitsClaimOracle where
   /-- The query at a row point and a column coordinate. -/
-  query : (Fin (admitted.logT + view.logTraceSheets) → F128) → F128 → O.Query
+  query : (Fin (L.logT + view.logTraceSheets) → F128) → F128 → O.Query
   /-- How the verifier reads the 128 partials from the oracle's answer to the query. -/
   read : ∀ q, O.spec q → Fin 128 → F128
   /-- The answer is the partials of the packed trace rows. -/
@@ -316,7 +316,7 @@ variable {view} in
 /-- The verifier's query to the oracle of the packed trace rows through the handle `table`, at
 the row point `u` and the column coordinate `h`. -/
 def BitsClaimOracle.partialsAt (oracle : BitsClaimOracle view) {scope : Choreo.OracleScope}
-    (table : OracleMap scope.bundle O) (u : Fin (admitted.logT + view.logTraceSheets) → F128)
+    (table : OracleMap scope.bundle O) (u : Fin (L.logT + view.logTraceSheets) → F128)
     (h : F128) : Choreo.VerifierComp scope (Fin 128 → F128) :=
   .queryThen (o := ⟨O.Data, O.toInterface⟩) table (oracle.query u h) fun answer =>
     .pure (oracle.read (oracle.query u h) answer)
@@ -354,13 +354,13 @@ structure TraceOracle where
 
 /-- The state before the sheet fold: the cycle point `r₆` and the trace column values `C`, with
 no sheet bit bound. -/
-def sheetFoldStart (x : CycleOutput view shape) : SheetFoldState admitted view.logTraceSheets :=
+def sheetFoldStart (x : CycleOutput view shape) : SheetFoldState L view.logTraceSheets :=
   SheetFoldInput.start (view := view) ⟨x.point, x.columns⟩
 
 /-- **The check that no family endpoint is present**, from the output claims of `reduce.cycles`
 to the claims of the sheet fold before its first round, `C_y = Trace(r₆, y)`. -/
 def endpointAbsent :
-    Stage O (CycleOutput view shape) (SheetFoldState admitted view.logTraceSheets) :=
+    Stage O (CycleOutput view shape) (SheetFoldState L view.logTraceSheets) :=
   checkStage "no family endpoint" (fun x => x.endpoint.isNone) (sheetFoldStart view shape)
     (CycleOutputClaims view shape) (SheetFoldHolds view view.logTraceSheets)
 
@@ -378,13 +378,13 @@ Input claims: `SheetFoldHolds view s`. Output claims: none. Its error is `(s + 1
 `crates/binary-jolt-verifier/src/verifier/openings.rs:129-142` (steps 1 and 2) and
 `openings.rs:169-197` (step 3) -/
 def bitsOpeningStage (oracle : BitsClaimOracle view) :
-    Stage O (SheetFoldState admitted view.logTraceSheets) Unit :=
+    Stage O (SheetFoldState L view.logTraceSheets) Unit :=
   (bitsFoldStage view).seq (bitsClaimCheck view oracle) id
 
 /-- **The block of the opening of the trace claim**: the sheet fold and the draw of the column
 point, then the check of the trace claim. -/
 def bitsOpening (oracle : BitsClaimOracle view) :
-    Choreo.OracleScript (SheetFoldState admitted view.logTraceSheets) O Unit O
+    Choreo.OracleScript (SheetFoldState L view.logTraceSheets) O Unit O
       (bitsOpeningStage view oracle).spec Unit Unit :=
   protocol
     input y
@@ -432,7 +432,7 @@ theorem directOpening_eq_script (oracle : BitsClaimOracle view) :
 the family endpoint. -/
 structure DeferredColumns where
   /-- The cycle point `r₆`. -/
-  point : Fin admitted.logT → F128
+  point : Fin L.logT → F128
   /-- The trace column values `C` claimed at `r₆`. -/
   columns : Fin view.traceColumns → F128
   /-- The family endpoint: the tensor claims, `γ_F`, `β_F` and the residual `ρ`. -/
