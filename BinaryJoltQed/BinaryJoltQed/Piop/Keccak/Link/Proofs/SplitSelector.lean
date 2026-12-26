@@ -13,7 +13,7 @@ boundary opening. This module names each and bounds the event $s = 1$.
 Each selector is the last coordinate of a slot point of the GKR tail. The middle selector is
 coordinate 5 of the middle slot point. The input selector is coordinate 5 of the input slot
 point. Rust draws each coordinate in a slot sumcheck round with one transcript sample
-(`crates/binary-jolt-keccak-gkr/src/transcript.rs:233`, `Transcript::sumcheck_round`).
+(`crates/binary-jolt-keccak-gkr/src/transcript.rs:266`, `Transcript::sumcheck_round`).
 
 What the bounds assume and give: they model the slot point as a uniform vector of field
 elements, the ideal view of those transcript samples. Over that uniform vector alone, the event
@@ -111,7 +111,7 @@ theorem verifyTail_middle_slot {F : Type} [Field F] [DecidableEq F] (params : Pa
 variable {keccak : KeccakShape} {params : Params F128}
 
 /-- **The input selector is coordinate 5 of the input slot challenge.**
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:380`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:421-423`, `Routing::finish` -/
 theorem inputSelector_eq (run : NativeTail keccak params) :
     openingSelector keccak (boundaryPoint run.claims.inputs) =
       run.challenges.2.2.1 ⟨5, five_lt_slotLog keccak⟩ := by
@@ -119,7 +119,7 @@ theorem inputSelector_eq (run : NativeTail keccak params) :
   exact append3_mid _ _ _ ⟨5, five_lt_slotLog keccak⟩ _
 
 /-- **The middle selector is coordinate 5 of the middle slot challenge.**
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:380`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:421-423`, `Routing::finish` -/
 theorem middleSelector_eq (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims) :
     openingSelector keccak (boundaryPoint split.middle) =
       run.challenges.1 ⟨5, five_lt_middleRoundCount keccak⟩ := by
@@ -132,7 +132,7 @@ theorem middleSelector_eq (run : NativeTail keccak params) (split : CheckedSplit
 /-- **The input selector is 1 with probability at most $1/|\mathbb{F}|$**, over the uniform
 input slot challenge. The ledger charges it on the last input slot round
 (`inputSlotWindow_nodes`).
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:233`, `Transcript::sumcheck_round` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:266`, `Transcript::sumcheck_round` -/
 theorem inputSelector_event (keccak : KeccakShape) :
     uniformProb (Finset.univ : Finset (Fin (gkrShape keccak).slotLog → F128))
         (fun slot => slot ⟨5, five_lt_slotLog keccak⟩ = 1) ≤
@@ -142,7 +142,7 @@ theorem inputSelector_event (keccak : KeccakShape) :
 /-- **The middle selector is 1 with probability at most $1/|\mathbb{F}|$**, over the uniform
 middle slot challenge. The ledger charges it on the last middle slot round
 (`middleSlotWindow_nodes`).
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:233`, `Transcript::sumcheck_round` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:266`, `Transcript::sumcheck_round` -/
 theorem middleSelector_event (keccak : KeccakShape) :
     uniformProb (Finset.univ : Finset (Fin (gkrShape keccak).middleRoundCount → F128))
         (fun slot => slot ⟨5, five_lt_middleRoundCount keccak⟩ = 1) ≤

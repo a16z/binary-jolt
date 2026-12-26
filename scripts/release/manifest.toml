@@ -30,12 +30,6 @@ internal = [
   ".github/workflows/release-check.yml",
 ]
 
-# A manual probe that compares the port fixtures against an internal base commit, which the
-# single-commit release does not contain. No test or CI job runs it.
-history = [
-  "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/tests/port_inventory.*",
-]
-
 # Upstream Jolt's hosted benchmark harness and its tests. Binary Jolt's CI does not run them.
 upstream = ["scripts/bench/**", "scripts/tests/test_e2e_*.py"]
 

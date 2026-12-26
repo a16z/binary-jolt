@@ -70,7 +70,7 @@ Read `verifierSuffixMass B ρ` as Rust's `RecordPieces::suffix_mass` for capacit
 `ρ`. The proof joins `CornerRecords.suffixMass_eq_one_add` with `Binary.sum_spanScales`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:119`,
 `RecordPieces::suffix_mass`;
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:326`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:362-365`, `Routing::checkpoint_claim` -/
 theorem CornerRecords.suffixMass_eq_verifierSuffixMass (g : CornerRecords keccak entries)
     (o : OpeningPoint keccak) (c : Fin keccak.partitions.length) :
     g.suffixMass o c = verifierSuffixMass (cornerCapacity keccak entries c) (g.spanPoint o c) := by
@@ -85,7 +85,7 @@ coordinates. The span's read is scaled by its span scale $\sigma_k$.
 
 Read `BinaryJoltQed.Full.capacityRanges B` as the list of span starts and exponents, widest
 first. The lane and bit weights are the same as in `CornerRecords.checkpointRead`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim`;
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:334`, `Routing::checkpoint_claim`;
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:125`,
 `RecordPieces::append` -/
 def CornerRecords.spanRead (g : CornerRecords keccak entries) (o : OpeningPoint keccak)
@@ -104,7 +104,7 @@ Both reads are of the same supplied records `g.records`. With it, `CheckpointCla
 Rust's checkpoint claim on those records. The opening stage certifies that claim on the committed
 checkpoint columns. That the records are those columns is a separate premise, not proved here.
 `CornerRecords.checkpointSpanReadsAgree` proves it.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:334`, `Routing::checkpoint_claim` -/
 def CheckpointSpanReadsAgree (g : CornerRecords keccak entries) : Prop :=
   ∀ (o : OpeningPoint keccak) (c : Fin keccak.partitions.length),
     g.spanRead o c = g.checkpointRead o c
@@ -114,7 +114,7 @@ point.
 
 How to read it: the proof turns the link's equality factors into cube weights. Then it applies
 `Binary.sum_cubeWeight_mul_eq_spanSum` to the corner's record point and the committed rows.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim`;
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:334`, `Routing::checkpoint_claim`;
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:125`,
 `RecordPieces::append` -/
 theorem CornerRecords.checkpointSpanReadsAgree (g : CornerRecords keccak entries) :

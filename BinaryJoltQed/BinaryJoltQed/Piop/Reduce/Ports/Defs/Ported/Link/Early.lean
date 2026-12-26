@@ -26,7 +26,7 @@ The prover sends them once per partition, as the partition's span in the bytecod
 
 *Terminals.* Every member's terminal reads its output columns from that one vector
 (`LinkCheck::terminal`,
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:290`). So the first four
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:326`). So the first four
 members read the block of `GroupFlags`, the partition's fifth member. `GroupFlags` reads its
 own block.
 
@@ -242,7 +242,7 @@ reads output `o` at position `o` of the block of member `flagsIndex`, the partit
 `GroupFlags` member.
 
 `LinkCheck::terminal`,
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:290` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:326` -/
 def readingClaim (terms : List (EarlyTerm P.wire)) (target : F128) (flagsIndex : ℕ) :
     HostedClaim O where
   shape := P.termsShape terms 0

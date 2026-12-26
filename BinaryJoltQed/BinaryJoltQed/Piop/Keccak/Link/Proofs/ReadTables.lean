@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.CommittedStarts
 
 Rust never commits the Keccak GKR's tables. The verifier reduces the GKR's input openings to the
 pre-state RAM endpoints and the routed checkpoint claims, and adds the dead checkpoint at the
-unallocated instances itself (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:362-428`,
+unallocated instances itself (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:406-474`,
 `Routing::finish`). It reduces the claimed output lanes to the post-state RAM endpoints, and adds
 the dead output with its own padding factor
 (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs::RamGatherPoint::output`).
@@ -47,7 +47,7 @@ read from the RAM before each record's cycle and segment 1 from the committed ch
 instance `j + 2^ℓ c` of an occupied corner `c`, with `ℓ` the number of low instance coordinates,
 the output table holds `CornerRecords.outputWord` bit by bit on all 25 lanes. Every other output
 instance holds the zero state.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:362-446` (`Routing::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:406-491` (`Routing::finish`) -/
 def CornerRecords.readTables (g : CornerRecords keccak entries) (ramAt : ℕ → Ram) :
     KeccakTables where
   start := g.checkpointStates (g.inputStates ramAt)

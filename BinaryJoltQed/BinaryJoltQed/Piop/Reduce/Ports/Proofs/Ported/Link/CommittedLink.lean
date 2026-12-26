@@ -21,8 +21,8 @@ aux reads of the cycle certificate and the lifts of the cycle blocks are fields 
   (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::cycle_segments`).
 * A flag is read with weight one on its column of the flag segment
   (`stages/link/keccak_port/link/claims.rs::KeccakPortShape::link_claims`, `:38`).
-  `tensor_claims` lifts it with the endpoint's equality weight on each record's flag cell
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims`).
+  `tensor_claims_with` lifts it with the endpoint's equality weight on each record's flag cell
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`).
 
 ## Where the inputs are built
 
@@ -88,7 +88,7 @@ def vertexFlagLift {cycles columns : ℕ} (flagCell : ℕ → Fin 2 → Option (
 /-- **The flag lift at the endpoint `point`**: each record's flag lift, weighed by the equality
 weight of the endpoint at the record's vertex.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 def recordFlagLift {recordBits cycles columns : ℕ}
     (flagCell : ℕ → Fin 2 → Option (Fin cycles × Fin columns)) (point : Fin recordBits → F128) :

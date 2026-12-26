@@ -768,6 +768,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "binary-jolt-zk-tests"
+version = "0.1.0"
+dependencies = [
+ "binary-jolt-arith",
+ "binary-jolt-isa",
+ "binary-jolt-prover",
+ "binary-jolt-trace",
+ "binary-jolt-verifier",
+ "binary-jolt-zk-common",
+ "binary-jolt-zk-prover",
+ "binary-jolt-zk-verifier",
+ "common",
+ "num-bigint",
+ "tracer",
+]
+
+[[package]]
 name = "binary-jolt-zk-verifier"
 version = "0.1.0"
 dependencies = [
@@ -776,6 +793,7 @@ dependencies = [
  "binary-jolt-zk-common",
  "common",
  "hex",
+ "sha2 0.11.0",
  "thiserror",
 ]
 

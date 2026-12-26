@@ -79,7 +79,7 @@ probability at most `1/q`.
 Read `other` as the residual of the rest of the router. The premise behind the bound is that
 the endpoints, the data and `other` are fixed before the draw. Rust draws the coefficients
 after the GKR fixes the endpoints, and no other gather reads them.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:184`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:192-197`, `register_port_gathers_with` -/
 theorem registerGathers_batch (logT : ℕ) (sources : RamSources bundle) (data : bundle.Data)
     (endpoints : List Endpoint) (other : F128)
     (bad : ∃ e ∈ endpoints, e.residual sources data ≠ 0) :
@@ -91,7 +91,7 @@ theorem registerGathers_batch (logT : ℕ) (sources : RamSources bundle) (data :
 
 /-- **The batch bound for Rust's merged gathers.** Merging keeps the residual, so the bound of
 `registerGathers_batch` holds. The premise says each provider reads one record table.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:184`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:190-218`, `register_port_gathers_with` -/
 theorem mergedGathers_batch (logT : ℕ) (sources : RamSources bundle) (data : bundle.Data)
     (endpoints : List Endpoint) (other : F128) (tableOf : ℕ → RecordTable)
     (h : ∀ e ∈ endpoints, TablesOf tableOf e.weights)

@@ -17,7 +17,7 @@ use crate::{
     },
     claims::router_short::RouterShortOutputClaims,
     commitment::BitsCommitmentScheme,
-    domain::{clear, clear_all, clear_ref, Pairs, StageDomain, Sum},
+    domain::{clear, Pairs, StageDomain, Sum},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     ids::OpeningId,
     proof::RouterCycleValues,
@@ -26,10 +26,10 @@ use crate::{
         reduce::cycles::bits_reduction::BitsColumnClaim,
         router::cycles::{
             claims, native_inputs, native_terms, openings, output_claims,
-            ports::PortLinkDraws,
+            ports::{check_port_advice_coverage, PortLinkDraws},
             read_links, read_straddle,
             straddle::StraddleDraws,
-            verify::{self, advice_mismatch, advice_residual, Output},
+            verify::{self, advice_mismatch, Output},
             Cells, CycleMember, CyclesShape, GatherReads, RouterCyclesBatchChallenges,
             RouterCyclesBatchInputPoints, RouterCyclesBatchOutputClaims,
             RouterCyclesBatchOutputPoints, RouterCyclesBatchSumchecks,
@@ -158,18 +158,17 @@ impl<V: Clone> PrefixContinuation<V> {
 }
 
 impl<V: Clone + 'static> CycleSession<V> {
-    pub(crate) fn port_prefix<'a>(
+    pub(crate) fn port_prefix<'a, G>(
         &'a self,
         domain: &impl StageDomain<Value = V>,
         bigint: Option<&'a RegisteredBigint>,
-        hash: Option<&'a [OffsetGather; 2]>,
+        hash: Option<&'a [OffsetGather<G>; 2]>,
         straddles: &'a Straddles<V>,
-        deltas: Option<&Vec<V>>,
+        deltas: &[V],
         families: &FamilyDescriptor,
     ) -> Read<Option<PortPrefix<'a, V>>> {
         let placement = families.bigint_placement();
         let providers = placement.map_or(0, |p| p.ported().count());
-        let deltas = deltas.map_or(&[][..], Vec::as_slice);
         let (bigint_deltas, hash_deltas) = deltas
             .split_at_checked(providers)
             .ok_or(ProofDecodeError::ProofShape)?;
@@ -236,7 +235,7 @@ struct Cycles<'s, V> {
 struct Gather<'s, V> {
     claim: Option<V>,
     integer: Option<(
-        &'s RegisteredCoverage,
+        &'s RegisteredCoverage<V>,
         &'s PendingCycleClaim<V>,
         &'s ReadPlan,
     )>,
@@ -770,27 +769,19 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
         }
         let remaining = residual.map_or(Cow::Borrowed(&values), Cow::Owned);
         let integer = if let Some((m, plan)) = self.coverage.as_ref().zip(plan) {
-            const COVERAGE: &str = "M coverage";
-            let remaining = clear_ref(&*remaining, COVERAGE)?;
-            let coverage = m.read_coverage(channel, (remaining, classes), domain)?;
-            let weights = clear_all(weights, COVERAGE)?;
+            let coverage = m.read_coverage(channel, (&remaining, classes), domain)?;
             let reductions =
                 self.phases
                     .with(&mut channel.stream, &mut channel.transcript, |t, v| {
-                        m.prepare(&weights, coverage, r_bit, r_3, (t, v))
+                        m.prepare(&*domain, &weights, coverage, r_bit, r_3, (t, v))
                     })?;
             let claim = plan.column_claim(domain, &reads, r_bit, &mut channel.transcript)?;
             columns = merge_columns(domain, columns, claim);
             reductions
         } else {
-            let count_m = match classes {
-                Some((placement, cycle)) => clear(cycle.class_counts(placement), "class counts")?,
-                None => domain.constant(F128::default()),
-            };
-            let residual = advice_residual(domain, &remaining, count_m);
-            domain
-                .check_zero(residual)
-                .map_err(|error| D::error(error, || in_batch(advice_mismatch().into(), STAGE)))?;
+            let count_m = domain.constant(F128::default());
+            let mismatch = || in_batch(advice_mismatch().into(), STAGE);
+            check_port_advice_coverage(domain, (&remaining, count_m), classes, mismatch)?;
             Vec::new()
         };
         Ok(CycleSession {

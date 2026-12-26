@@ -71,7 +71,7 @@ STREAM_BOUNDARIES = {
     "verifier/commitments/stream.rs": (
         ("pub fn read_router<", "verification setup"),
         ("let families = checked.families();", "family setup"),
-        ("let (outer, auxiliary, product) = outer_stream(", "spartan.outer"),
+        ("let (outer, auxiliary, product, sparse) = outer_stream(", "spartan.outer"),
         ("let (coverage, arithmetic_claims) =", "family setup"),
         ("let (slots, prefix) =", "router.slots"),
         ("fn register_integer<", "family setup"),

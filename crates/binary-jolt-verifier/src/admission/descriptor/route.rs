@@ -120,6 +120,10 @@ impl RegistrationDescriptor {
     pub fn permits_chunk_roles(&self) -> bool {
         self.fields.permits_chunk_roles()
     }
+
+    pub(crate) fn is_zero_knowledge(&self) -> bool {
+        self.fields.commitment_backend == ZK_BACKEND
+    }
 }
 
 impl DescriptorFields {

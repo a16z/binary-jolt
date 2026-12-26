@@ -6,8 +6,11 @@ use super::*;
 use crate::whir::{
     code::Domain,
     fold::LeafFold,
-    mask::{absorb_claim, draw_nonzero, level_claim},
+    join::validate_opening_shape,
+    lanes::LaneDimensions,
+    mask::{absorb_claim, draw_nonzero, level_claim, MaskWeight},
     merkle::{DigestLanes, HintScratch, LeafView, MerkleScratch, SiblingView},
+    sample::PaddedSamples,
     wire::{Reader, WhirLevelProof},
 };
 use ordered::Messages;
@@ -19,11 +22,10 @@ pub(super) struct RoundSite {
 }
 
 /// Level 0's entry: `γ_0` over the commit samples and, at a private level,
-/// `ε·μ` of its mask claim.
-#[cfg_attr(feature = "test-utils", derive(Default))]
+/// `(ε, μ)` of its mask claim.
 pub(super) struct Entry {
     gamma: OpeningElement,
-    mask: Option<OpeningElement>,
+    mask: Option<(OpeningElement, OpeningElement)>,
 }
 
 /// A private level 0's mask claim `μ` and the difficulty and nonce of its
@@ -53,7 +55,7 @@ impl Entry {
         };
         record!(scalar("whir.gamma", gamma));
         let mask = match mask {
-            Some(site) => Some(draw_nonzero(transcript)? * site.claim),
+            Some(site) => Some((draw_nonzero(transcript)?, site.claim)),
             None => None,
         };
         Ok(Self { gamma, mask })
@@ -74,6 +76,7 @@ enum Evidence<'a, 'wire> {
     Borrowed(&'a [u8]),
 }
 
+pub(super) mod close;
 mod stream;
 
 pub(super) mod ordered;
@@ -105,6 +108,16 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         proof: &'a WhirOpeningProof,
     ) -> Result<Self, WhirError> {
         state.check_clear_opening(schedule)?;
+        Self::owned(schedule, state, proof)
+    }
+
+    /// [`Self::new`] of a clear or a private schedule. A private schedule's
+    /// sampled paths are bounded here, before any draw.
+    pub(super) fn owned(
+        schedule: &'a Schedule,
+        state: &'a WhirVerifierState,
+        proof: &'a WhirOpeningProof,
+    ) -> Result<Self, WhirError> {
         let first = schedule
             .validate_geometry(state.geometry)
             .map_err(|error| {
@@ -118,7 +131,11 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
                 }
             })?;
         state.context.validate_parameters(proof.parameters)?;
-        proof.validate(schedule)?;
+        if schedule.masked() {
+            validate_opening_shape(proof, schedule)?;
+        } else {
+            proof.validate(schedule)?;
+        }
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
             schedule.commit_samples(),
@@ -270,7 +287,7 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         let omega = bridge(&walk.q)? + walk.weight(&walk.q)?;
         let final_values = match proof.levels.last().map(|level| &level.message) {
             Some(WhirLevelMessage::Final { values, .. }) => values,
-            Some(WhirLevelMessage::Intermediate { .. }) | None => {
+            Some(WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Base(_)) | None => {
                 return Err(WhirError::ClosingIdentityMismatch);
             }
         };
@@ -288,13 +305,15 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
 }
 
 /// The running claim of a level walk: `σ`, the fold challenges `q`, every
-/// batch `(λ_i, γ_i, claims)` entered so far, the first level whose mask
-/// claim entered, the current root and the latest level's fold challenges.
+/// batch `(λ_i, γ_i, claims)` entered so far, each mask weight `ε_i·ω_i`
+/// entered with its offset, a private schedule's lanes, the current root and
+/// the latest level's fold challenges.
 pub(super) struct Walk {
     pub(super) sigma: OpeningElement,
     pub(super) q: Vec<OpeningElement>,
     batches: Vec<(OpeningElement, OpeningElement, ClaimBatch)>,
-    masked: Option<usize>,
+    masks: Vec<(usize, OpeningElement, MaskWeight)>,
+    lanes: Option<Vec<LaneDimensions>>,
     pub(super) suite: HashSuite,
     pub(super) root: Digest,
     pub(super) lane_rounds: Vec<FoldChallenges>,
@@ -318,7 +337,8 @@ impl Walk {
             sigma,
             q: try_vec(WhirPart::Rounds, schedule.mu())?,
             batches: try_vec(WhirPart::Levels, schedule.levels().len())?,
-            masked: None,
+            masks: Vec::new(),
+            lanes: schedule.private_lanes()?,
             suite: state.suite,
             root: state.root,
             lane_rounds: Vec::new(),
@@ -336,14 +356,15 @@ impl Walk {
                 positions: Vec::new(),
                 values: Vec::new(),
                 samples,
+                pads: state.pads().cloned().map(Box::new),
             };
             walk.sigma += claims.combination(OpeningElement::zero(), entry.gamma);
             walk.batches
                 .push((OpeningElement::zero(), entry.gamma, claims));
         }
-        if let Some(term) = entry.mask {
-            walk.sigma += term;
-            walk.masked = Some(0);
+        if let Some((epsilon, claim)) = entry.mask {
+            walk.sigma += epsilon * claim;
+            walk.masks.push((0, epsilon, *walk.lanes(0)?.mask()));
         }
         record!(scalar("whir.level0", walk.sigma));
         Ok(walk)
@@ -389,8 +410,10 @@ impl Walk {
         self.sigma += claims.combination(lambda, gamma);
         self.batches.push((lambda, gamma, claims));
         if let Some(claim) = mask {
-            self.sigma += draw_nonzero(transcript)? * claim;
-            let _first = self.masked.get_or_insert(i);
+            let epsilon = draw_nonzero(transcript)?;
+            self.sigma += epsilon * claim;
+            let weight = *self.lanes(i)?.mask();
+            self.masks.push((self.q.len(), epsilon, weight));
         }
         Ok(())
     }
@@ -472,6 +495,7 @@ impl Walk {
                 append_elements(transcript, overflow)?;
                 Ok(None)
             }
+            WhirLevelMessage::Base(_) => Err(WhirError::UnsupportedExtras { level: 0 }),
         }
     }
 
@@ -529,7 +553,7 @@ impl Walk {
         let values = self.authenticate(level, i, &positions, hints, message.overflow(), scratch)?;
         record!(fields("whir.folded", &values));
         if let Some((root, samples)) = next {
-            self.defer(level, root, samples, positions, values);
+            self.defer(level, root, samples, (positions, values), None);
         } else if let WhirLevelMessage::Final {
             values: coefficients,
             ..
@@ -604,8 +628,8 @@ impl Walk {
         level: &Level,
         root: Digest,
         samples: Vec<(OpeningElement, OpeningElement)>,
-        positions: Vec<usize>,
-        values: Vec<OpeningElement>,
+        (positions, values): (Vec<usize>, Vec<OpeningElement>),
+        pads: Option<Box<PaddedSamples>>,
     ) {
         self.root = root;
         self.pending = Some(ClaimBatch {
@@ -615,16 +639,20 @@ impl Walk {
             positions,
             values,
             samples,
+            pads,
         });
     }
 
+    /// Lane dimensions of private level `i`.
+    fn lanes(&self, i: usize) -> Result<&LaneDimensions, WhirError> {
+        let lanes = self.lanes.as_ref().and_then(|lanes| lanes.get(i));
+        lanes.ok_or(WhirError::InvalidSchedule { level: i })
+    }
+
     /// `Σ_i` of each entered batch's weight at the suffix of `point` past its
-    /// offset. A masked walk's weight is not multilinear, so its close waits
-    /// for the general weights.
+    /// offset: the multilinear evaluation of the walk's weight on its main
+    /// coordinates, where every mask weight vanishes.
     pub(super) fn weight(&self, point: &[OpeningElement]) -> Result<OpeningElement, WhirError> {
-        if let Some(level) = self.masked {
-            return Err(WhirError::UnsupportedExtras { level });
-        }
         let mut weight = OpeningElement::zero();
         for (lambda, gamma, claims) in &self.batches {
             let suffix = point

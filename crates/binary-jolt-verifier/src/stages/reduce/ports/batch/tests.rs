@@ -1,10 +1,16 @@
+use super::super::builder::{Builder, Coefficient, MemberPlan, Shared};
+use super::super::members::PortColumn;
+use super::super::reads::ReadPlan;
 use super::carrier::{cells, family_checks, family_ends, held, Held};
+use super::members::plan_members;
 use super::geometry::{
     port_schedule_with_links, port_schedule_with_links_cached, PortAdmission, PortPlanCache,
 };
 use super::parameter_groups;
 use super::*;
 use crate::bitz::bridge::ports::PortView;
+use crate::domain::{StageDomain, Sum};
+use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{PhaseTable, VectorProver};
 use crate::stages::hosted::HostSchedule;
 use crate::stages::link::pointer::PointerLayout;
@@ -20,9 +26,9 @@ use crate::stages::router::cycles::ports::PortLinks;
 use crate::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::keccak::KeccakPartition;
-use binary_jolt_arith::{Addon, Configuration, Layout};
+use binary_jolt_arith::{Addon, Configuration, FamilyKind, Layout};
 use jolt_field::{Zero, F128};
-use jolt_transcript::{ClearDomain, ScriptedTranscript, TranscriptEvent};
+use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain, ScriptedTranscript, TranscriptEvent};
 use std::sync::Arc;
 
 mod claims;
@@ -383,41 +389,17 @@ fn malformed_member_plan_rejects_before_batch() {
 // keep: (d) the flat port index preserves first-use numbering, term order and degrees across the port routes.
 #[test]
 fn indexed_plan_matches_first_use_across_port_routes() {
-    use super::super::reads::ReadPlan;
-    use super::members::plan_members;
     use sha3::{Digest, Sha3_256};
 
     let mut inventory = Sha3_256::new();
     for family in port_plan_fixtures() {
         for protected in [false, true] {
-            let fields = RamPortFields {
-                read_writers: usize::from(protected),
-                ..RamPortFields::default()
-            };
             let linked = matches!(family.selector, Selector::Tiles(_));
             let indexed = ReadPlan::new(&family, linked).unwrap();
             let mut first_use = ReadPlan::new(&family, linked).unwrap();
             first_use.legacy = true;
-            let members = |reads: &ReadPlan| {
-                let mut members = plan_members(&family, reads, fields).unwrap();
-                if family.lowering.straddle_family().is_none() {
-                    let terms = family.lowering.active().map(|(flag, port, _)| {
-                        let selector = if linked {
-                            LinkSelector::Live
-                        } else {
-                            LinkSelector::Flag(flag)
-                        };
-                        (port, selector)
-                    });
-                    members.push(family.plan_link_addr(reads, terms).unwrap());
-                    if linked {
-                        members.push(family.plan_link_weights(reads).unwrap());
-                    }
-                }
-                members
-            };
-            let expected = members(&first_use);
-            let actual = members(&indexed);
+            let expected = planned_members(&family, &first_use, protected);
+            let actual = planned_members(&family, &indexed, protected);
             assert_eq!(actual, expected, "{:?}", family.lowering);
             for plan in actual {
                 let degrees = plan.degrees.clone();
@@ -574,7 +556,6 @@ fn deferred_port_evaluation_matches_materialized_terminal_plan() {
 
 fn check_deferred_terminal(span_logs: &[u32], log_t: usize) {
     use super::deferred::{evaluate_deferred_ports, DeferredPortFamily};
-    use crate::stages::link::keccak::RoutedClaims;
     use crate::stages::reduce::cycles::family::terminal::{CycleTables, TerminalOutput};
     use crate::stages::reduce::cycles::family::{FamilyClaims, FamilyMember};
     use binary_jolt_arith::SHEET_COLUMNS;
@@ -597,26 +578,17 @@ fn check_deferred_terminal(span_logs: &[u32], log_t: usize) {
     let sent: Vec<F128> = (0..plan.len())
         .map(|i| F128::from_raw((i as u128 + 11) * 0x3331))
         .collect();
-    let (end, _) = geometry
-        .family
-        .endpoint_values_for_verifier(reads, &plan, &sent)
-        .unwrap();
+    let (end, _, _) = geometry.family.endpoint_values_for_verifier(reads, &plan).unwrap();
     let record: Vec<F128> = (0..records)
         .map(|i| F128::from_raw((i as u128 + 7) * 0x7719))
         .collect();
-    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record).unwrap();
+    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record, &ClearDomain).unwrap();
     let claims = deferred.materialize_claims().unwrap();
 
     let total_rows = row.next_power_of_two().max(1u64 << log_t);
     let log_sheets = (total_rows.trailing_zeros() as usize) - log_t;
     let mut deferred_claims = FamilyClaims::default();
-    deferred_claims
-        .extend_keccak(RoutedClaims {
-            claims: Vec::new(),
-            deferred_ports: vec![deferred.clone()],
-            ram: Vec::new(),
-        })
-        .unwrap();
+    deferred_claims.extend_deferred([(FamilyKind::Keccak, deferred.clone())]);
 
     let materialized_member =
         FamilyMember::draw(claims, log_t, log_sheets, log_sheets, &mut transcript()).unwrap();
@@ -740,7 +712,6 @@ fn port_plan_cache_recomputes_parameters_for_differing_record_widths() {
 #[test]
 fn deferred_suffix_correction_matches_materialized_with_shared_segment_blocks() {
     use super::deferred::DeferredPortFamily;
-    use crate::stages::link::keccak::RoutedClaims;
     use crate::stages::reduce::cycles::family::{FamilyClaims, FamilyMember};
     use binary_jolt_arith::family::capacity::spans;
     use binary_jolt_arith::SHEET_COLUMNS;
@@ -806,20 +777,14 @@ fn deferred_suffix_correction_matches_materialized_with_shared_segment_blocks() 
         .collect();
     let record = vec![F128::one(), F128::one()];
     let endpoint_fields = geometry.family.endpoint(&reads, &pts, &lane).unwrap();
-    let materialized = tensor_claims(
-        &geometry,
-        PortEndpoint {
-            fields: endpoint_fields,
-            values: sent.clone(),
-            record: record.clone(),
-        },
-    )
-    .unwrap();
-    let (end, _) = geometry
-        .family
-        .endpoint_values_for_verifier(reads, &plan, &sent)
-        .unwrap();
-    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record).unwrap();
+    let endpoint = PortEndpoint {
+        fields: endpoint_fields,
+        values: sent.clone(),
+        record: record.clone(),
+    };
+    let materialized = tensor_claims_with(&geometry, endpoint, false, &ClearDomain).unwrap();
+    let (end, _, _) = geometry.family.endpoint_values_for_verifier(reads, &plan).unwrap();
+    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record, &ClearDomain).unwrap();
     let materialized_values: Vec<F128> = materialized.iter().map(|c| c.value).collect();
     assert_eq!(deferred.values(), materialized_values.as_slice());
 
@@ -827,13 +792,7 @@ fn deferred_suffix_correction_matches_materialized_with_shared_segment_blocks() 
     let total_rows = row.next_power_of_two().max(1u64 << log_t);
     let log_sheets = (total_rows.trailing_zeros() as usize) - log_t;
     let mut deferred_claims = FamilyClaims::default();
-    deferred_claims
-        .extend_keccak(RoutedClaims {
-            claims: Vec::new(),
-            deferred_ports: vec![deferred],
-            ram: Vec::new(),
-        })
-        .unwrap();
+    deferred_claims.extend_deferred([(FamilyKind::Keccak, deferred)]);
     let materialized_member = FamilyMember::draw(
         materialized,
         log_t,
@@ -889,12 +848,10 @@ fn deferred_port_evaluator_rejects_mismatched_cycle_length() {
     let reads = PortReads::compile(&geometry.family, &pts, &lane, Some(&mirror)).unwrap();
     let plan = Arc::new(geometry.family.grouped(&reads.plan).unwrap());
     let sent = vec![F128::zero(); plan.len()];
-    let (end, _) = geometry
-        .family
-        .endpoint_values_for_verifier(reads, &plan, &sent)
-        .unwrap();
-    let deferred =
-        DeferredPortFamily::from_deferred(&geometry, end, sent, vec![F128::zero()]).unwrap();
+    let (end, _, _) = geometry.family.endpoint_values_for_verifier(reads, &plan).unwrap();
+    let record = vec![F128::zero()];
+    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record, &ClearDomain);
+    let deferred = deferred.unwrap();
     let gammas = vec![F128::from_raw(1); deferred.claim_count()];
     let log_t = 6;
     let total_rows = row.next_power_of_two().max(1u64 << log_t);
@@ -914,4 +871,141 @@ fn deferred_port_evaluator_rejects_mismatched_cycle_length() {
         )
         .is_err());
     }
+}
+
+/// The fixture family's members with its link members.
+fn planned_members(family: &PortFamily, reads: &ReadPlan, protected: bool) -> Vec<MemberPlan> {
+    let fields = RamPortFields {
+        read_writers: usize::from(protected),
+        ..RamPortFields::default()
+    };
+    let linked = matches!(family.selector, Selector::Tiles(_));
+    let mut members = plan_members(family, reads, fields).unwrap();
+    if family.lowering.straddle_family().is_none() {
+        let terms = family.lowering.active().map(|(flag, port, _)| {
+            let selector = if linked { LinkSelector::Live } else { LinkSelector::Flag(flag) };
+            (port, selector)
+        });
+        members.push(family.plan_link_addr(reads, terms).unwrap());
+        if linked {
+            members.push(family.plan_link_weights(reads).unwrap());
+        }
+    }
+    members
+}
+
+/// Counts the products a terminal defines over field elements.
+#[derive(Default)]
+struct Products(usize);
+
+impl ClaimDomain<F128> for Products {
+    type Value = F128;
+    type Error = ClaimMismatch;
+    fn constant(&self, value: F128) -> F128 {
+        value
+    }
+    fn add(&self, x: &F128, y: &F128) -> F128 {
+        *x + *y
+    }
+    fn scale(&self, x: &F128, weight: F128) -> F128 {
+        *x * weight
+    }
+    fn define_auxiliary(&mut self, value: F128) -> Result<F128, ClaimMismatch> {
+        Ok(value)
+    }
+    fn product(&mut self, x: F128, y: F128) -> Result<F128, ClaimMismatch> {
+        self.0 += 1;
+        Ok(x * y)
+    }
+    fn products_into(
+        &mut self,
+        first: (F128, F128),
+        rest: Vec<(F128, F128)>,
+        target: F128,
+    ) -> Result<(), ClaimMismatch> {
+        ClearDomain.products_into(first, rest, target)
+    }
+    fn check_zero(&mut self, value: F128) -> Result<(), ClaimMismatch> {
+        ClearDomain.check_zero(value)
+    }
+}
+
+impl StageDomain for Products {
+    fn private(&mut self, wire: F128) -> Result<F128, BinaryJoltVerifierError> {
+        Ok(wire)
+    }
+    fn error(
+        _: ClaimMismatch,
+        mismatch: impl FnOnce() -> BinaryJoltVerifierError,
+    ) -> BinaryJoltVerifierError {
+        mismatch()
+    }
+    fn accumulate(
+        &mut self,
+        sum: &mut Sum<F128>,
+        x: F128,
+        y: F128,
+    ) -> Result<(), BinaryJoltVerifierError> {
+        sum.affine += x * y;
+        Ok(())
+    }
+}
+
+// keep: (c) over every fixture family, each member's terminal over a domain
+// equals its expanded products, and the products the terminals define equal
+// the count the planner reads from the plans; a carry chain takes one start
+// per chunk
+#[test]
+fn port_terminals_match_their_products_and_the_planned_count() {
+    let mut totals = Vec::new();
+    for (seed, family) in port_plan_fixtures().enumerate() {
+        for protected in [false, true] {
+            let reads = ReadPlan::new(&family, matches!(family.selector, Selector::Tiles(_)));
+            let members = planned_members(&family, &reads.unwrap(), protected);
+            let mut random = random_fields(2 * seed as u128 + u128::from(protected) + 1);
+            let opened = members.iter().flat_map(|m| m.openings.iter().flatten());
+            let sent: Vec<F128> = random.by_ref().take(opened.map(|i| i.get()).max().unwrap()).collect();
+            let mut recipes: Vec<(Coefficient, F128)> = Vec::new();
+            let (mut shared, mut domain) = (Shared::default(), Products::default());
+            for member in &members {
+                let public: Vec<F128> = random.by_ref().take(member.columns.len()).collect();
+                let mut openings = member.openings.iter();
+                let values: Vec<F128> = (member.columns.iter().zip(&public))
+                    .map(|(column, &public)| {
+                        if matches!(column, PortColumn::Read(_)) {
+                            sent[openings.next().unwrap().unwrap().get() - 1]
+                        } else {
+                            public
+                        }
+                    })
+                    .collect();
+                let mut coefficient = |recipe| {
+                    if let Some(&(_, value)) = recipes.iter().find(|(r, _)| *r == recipe) {
+                        return value;
+                    }
+                    let value = random.next().unwrap();
+                    recipes.push((recipe, value));
+                    value
+                };
+                let expected = (member.products())
+                    .map(|(recipe, (prefix, tail))| {
+                        let factors = prefix.iter().chain(tail).map(|&c| values[c]);
+                        factors.fold(coefficient(recipe), |product, value| product * value)
+                    })
+                    .fold(F128::zero(), |sum, product| sum + product);
+                let coefficients: Vec<_> = member.compact_coefficients().map(coefficient).collect();
+                let actual = member.evaluate_in((&public, &sent), &coefficients, &mut shared, &mut domain);
+                assert_eq!(actual.unwrap().affine, expected, "{:?}", member.relation);
+            }
+            assert_eq!(domain.0, MemberPlan::auxiliary_products(&members).unwrap());
+            totals.push(domain.0);
+        }
+    }
+    // The first Keccak and the first Xbigint fixture, both protections.
+    assert_eq!([0, 1, 12, 13].map(|i| totals[i]), [16, 16, 9, 9]);
+    let family = port_plan_fixtures().next().unwrap();
+    let reads = ReadPlan::new(&family, false).unwrap();
+    let mut builder = Builder::new(&family, &reads);
+    let duplicate = builder.chain([(0, vec![0, 1]), (0, vec![0, 1])]);
+    assert!(matches!(duplicate, Err(PortError::Geometry("one carry chain start per chunk"))));
 }

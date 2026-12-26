@@ -143,7 +143,7 @@ This is what binds the output lanes that no caller reads. The verifier binds all
 to the permutation of the committed starts through the segment part alone; the output opening
 only connects the lanes to a caller's output table. The Keccak link reads that opening only at
 the written lanes of a short record
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:132`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:137`).
 `crates/binary-jolt-keccak-gkr/src/claims.rs:22-29` (`Claims`) -/
 theorem keccakGkr_segments_rbrSound (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) :

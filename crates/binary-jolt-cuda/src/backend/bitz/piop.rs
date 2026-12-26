@@ -19,6 +19,7 @@ use binary_jolt_verifier::bitz::piop::{
 use binary_jolt_verifier::transcript::{bind_derived_clear_hook, BinaryJoltTranscript};
 use jolt_field::F128;
 use jolt_poly::{eval_round_wire, WireFormat};
+use jolt_transcript::ClearDomain;
 use thiserror::Error;
 
 use crate::bitz::compact::folded::{
@@ -197,12 +198,14 @@ impl BitzPiopLayout {
                     fq.zero(),
                     &challenges.tau,
                 )?;
-                challenges.check_residual(
-                    fq,
-                    layout.equation_slots(),
-                    &reduction.terminals,
-                    reduction.claim,
-                )?;
+                challenges
+                    .check_residual(
+                        (fq, &mut ClearDomain),
+                        layout.equation_slots(),
+                        &reduction.terminals,
+                        reduction.claim,
+                    )
+                    .map_err(PiopError::from)?;
                 Ok(OuterResult {
                     wire: reduction.wire,
                     point: reduction.point,

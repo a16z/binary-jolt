@@ -5,25 +5,30 @@
 )]
 
 use super::enter_private_level;
+use crate::base::bind_base;
 use crate::commit::{commit_private_lanes, PrivateTree};
 use crate::open::test_support::{packed_rows, Recorded, RecordedExt, Words};
-use crate::rounds::{level_block_len, AffineResponse, RoundState};
+use crate::open::{open_private, FreshLevel};
+use crate::rounds::RoundState;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
-use binary_jolt_verifier::whir::challenge::draw_element;
+use binary_jolt_verifier::points::eq_index;
+use binary_jolt_verifier::whir::base::BaseClose;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
-use binary_jolt_verifier::whir::fold::RoundRecord;
 use binary_jolt_verifier::whir::lanes::LaneRows;
-use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero, MaskWeight};
+use binary_jolt_verifier::whir::mask::MaskWeight;
 use binary_jolt_verifier::whir::merkle::TreeTag;
 use binary_jolt_verifier::whir::params::{Queries, Schedule};
-use binary_jolt_verifier::whir::test_utils::{private_entry_claim, private_level_claim};
+use binary_jolt_verifier::whir::verify::PrivateClaim;
+use binary_jolt_verifier::whir::wire::{WhirLevelMessage, WhirOpeningProof};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{Field, One, Ring, Zero, F128};
-use jolt_transcript::ProverTranscript;
+use std::cell::Cell;
 
+const FOLD_BITS: u32 = 2;
 const ENTRY_BITS: u32 = 3;
 const BATCH_BITS: u32 = 5;
+const BASE_BITS: u32 = 4;
 
 fn inner(left: &[F128], right: &[F128]) -> F128 {
     left.iter().zip(right).map(|(&x, &y)| x * y).sum()
@@ -47,14 +52,16 @@ fn basis_values(points: &[F128]) -> Vec<[F128; 33]> {
     out
 }
 
-// keep: (c) the private entry and rounds of the prover match the verifier's
-// claim and the spec's weight `γ·s_1 + γ²·s_2 + ε·ω`, and the entry refuses
-// samples and slices of another layout before it touches the transcript
+// keep: (c) the private entry of the prover matches the spec's weight
+// `γ·s_1 + γ²·s_2 + ε·ω` and refuses samples, slices and positions of another
+// layout before it touches the transcript; the opening program then opens one
+// and two private levels through the wire, and the verifier refuses tampers
+// and, before any draw, a sampled path past its bound
 #[test]
-fn private_entry_matches_the_verifier_and_the_spec_weights() {
+fn private_openings_match_the_verifier_and_the_spec_weights() {
     let mut previous = None;
     for (t, levels, carry, q) in [
-        (4, &[(3, 2, 6)][..], 0, 1),
+        (4, &[(3, 2, 6)][..], 1, 1),
         (11, &[(5, 7, 8), (3, 4, 7)], 5, 4),
     ] {
         let geometry = BitsGeometry { log_rows: t };
@@ -62,55 +69,65 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             .iter()
             .map(|&(k, c, d)| (k, c, d, Queries::Count(q), None))
             .collect();
-        let mut schedule = (0..levels.len())
+        let batch = |i: usize| GrindBits::new(BATCH_BITS).filter(|_| i + 1 < levels.len());
+        let schedule = (0..levels.len())
             .fold(Schedule::from_levels(geometry, &shapes).unwrap(), |s, i| {
-                s.with_johnson_level(i).unwrap()
+                let folds = vec![GrindBits::new(FOLD_BITS); levels[i].0];
+                let s = s.with_johnson_level(i).unwrap();
+                s.with_level_grinding(i, folds, batch(i)).unwrap()
             })
+            .with_bridge_grind_bits(GrindBits::new(FOLD_BITS))
             .with_private_lanes(carry)
             .unwrap()
-            .with_entry_grind_bits(GrindBits::new(ENTRY_BITS));
-        if levels.len() > 1 {
-            let folds = schedule.levels()[0].fold_grind_bits.clone();
-            schedule = schedule
-                .with_level_grinding(0, folds, GrindBits::new(BATCH_BITS))
-                .unwrap();
-        }
-        let lanes = schedule.private_lanes().unwrap().unwrap()[0];
+            .with_entry_grind_bits(GrindBits::new(ENTRY_BITS))
+            .with_base_grind_bits(GrindBits::new(BASE_BITS));
         let (k, c, _) = levels[0];
         let last = levels.len() == 1;
         let rows = LaneRows::new(k, c, carry, q as usize, last).unwrap();
         let (l, d) = (1 << k, rows.coefficients);
         let mut rng = Words(0x6a09_e667_f3bc_c908 ^ t as u64);
         let words = rng.rows(t);
-        let extras = rng.elements((d - (1 << c)) * l);
+        let mut extras = vec![F128::zero(); (d - (1 << c)) * l];
+        let lanes = (rows.m..rows.m + rows.p).chain(rows.b..d);
+        let lanes = lanes.flat_map(|s| l * (s - (1 << c))..l * (s + 1 - (1 << c)));
+        for t in (0..carry + 2).chain(lanes) {
+            extras[t] = rng.element();
+        }
         let message: Vec<_> = packed_rows(&words)
             .into_iter()
             .chain(extras.clone())
             .collect();
         let initial = Recorded::new(b"private_entry");
-        let mut prover = initial.fork();
-        let tree = PrivateTree {
-            tag: TreeTag([0; 11]),
-            base_mask: last.then(|| Words(1).elements(d)),
+        let tags: Vec<_> = (0..levels.len() as u64).map(|i| TreeTag([i; 11])).collect();
+        let commit = || {
+            let tree = PrivateTree {
+                tag: tags[0].clone(),
+                base_mask: last.then(|| Words(1).elements(d)),
+            };
+            let (schedule, extras) = (schedule.clone(), extras.clone().into());
+            let mut prover = initial.fork();
+            let committed =
+                commit_private_lanes(geometry, schedule, &words, extras, tree, &mut prover);
+            (committed.unwrap(), prover)
         };
-        let (commitment, _) = commit_private_lanes(
-            geometry,
-            schedule.clone(),
-            &words,
-            extras.into(),
-            &tree,
-            &mut prover,
-        )
-        .unwrap();
-        let mut verifier = initial.fork();
-        let state =
-            WhirBits::verify_commit_with_schedule(geometry, schedule, &commitment, &mut verifier)
-                .unwrap();
+        let ((commitment, committed), prover) = commit();
+        let verified = || {
+            let mut verifier = initial.fork();
+            let schedule = schedule.clone();
+            let state = WhirBits::verify_commit_with_schedule(
+                geometry,
+                schedule,
+                &commitment,
+                &mut verifier,
+            );
+            (state.unwrap(), verifier)
+        };
+        let state = verified().0;
         let pads = state.pads().unwrap();
 
-        let start = rng.elements(message.len());
-        let sigma = inner(&start, &message);
-        let bits = GrindBits::new(ENTRY_BITS);
+        let prefix = pads.prefix() as usize;
+        let mut start = rng.elements(message.len());
+        start[prefix..].fill(F128::zero());
         let len = message.len();
         let (samples, values) = (WhirPart::CommitSamples, WhirPart::LaneValues);
         let other = previous
@@ -127,11 +144,11 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             let (mut transcript, mut weight) = (prover.fork(), start.clone());
             let entered = enter_private_level(
                 &mut transcript,
-                &lanes,
-                bits,
+                (&schedule, 0),
                 &message[..message_len],
                 &mut weight[..weight_len],
                 pads,
+                &[],
             );
             assert!(matches!(entered, Err(WhirError::Shape { part: p, .. }) if p == part));
             assert_eq!(
@@ -139,10 +156,17 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
                 (prover.events(), start.clone())
             );
         }
-        let mut weight = start.clone();
-        let entry =
-            enter_private_level(&mut prover, &lanes, bits, &message, &mut weight, Some(pads))
-                .unwrap();
+        let (mut transcript, mut weight) = (prover.fork(), start.clone());
+        let entry = (&schedule, 0);
+        let entry = enter_private_level(
+            &mut transcript,
+            entry,
+            &message,
+            &mut weight,
+            Some(pads),
+            &[],
+        );
+        let entry = entry.unwrap();
         assert!(entry.nonce.is_some());
         let parity = |u: usize| F128::from_raw((u.count_ones() & 1).into());
         let a = rows.p.trailing_zeros() as usize;
@@ -151,7 +175,6 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         } else {
             F128::zero()
         };
-        let n = pads.prefix() as usize;
         let samples = basis_values(&pads.points());
         let mut expected = start.clone();
         for (t, value) in expected.iter_mut().enumerate() {
@@ -159,7 +182,7 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             let mut scale = entry.gamma;
             for (j, row) in pads.matrix().into_iter().enumerate() {
                 *value += scale
-                    * match t.checked_sub(n) {
+                    * match t.checked_sub(prefix) {
                         None => (0..33)
                             .filter(|b| t >> b & 1 == 1)
                             .fold(F128::one(), |x, b| x * samples[j][b]),
@@ -174,53 +197,190 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             }
         }
         assert_eq!(weight, expected);
-        let claim = |mask: F128, records: &[RoundRecord]| {
-            private_entry_claim(
-                &state,
-                &mut verifier.fork(),
-                sigma,
-                (mask, entry.nonce),
-                records,
-            )
-        };
-        assert_eq!(claim(entry.mask, &[]), Ok(inner(&expected, &message)));
-
-        let mut round_state = RoundState::new(message.clone(), weight).unwrap();
-        let mut records = Vec::new();
-        let block_len = level_block_len(message.len());
-        let _overflow = round_state
-            .run_affine_blocks(d, k, false, block_len, &mut |record| {
-                let record = RoundRecord::Affine(record);
-                record.append(&mut prover);
-                records.push(record);
-                let a = draw_element(&mut prover)?;
-                Ok(AffineResponse {
-                    a,
-                    b: draw_element(&mut prover)?,
+        if last {
+            let (mut transcript, zero) = (prover.fork(), vec![F128::zero(); 39]);
+            let mut short = RoundState::new(zero.clone(), zero.clone()).unwrap();
+            let refused = bind_base(
+                &mut transcript,
+                &schedule,
+                &zero,
+                &mut short,
+                (Vec::new(), &[]),
+            );
+            assert!(matches!(
+                refused,
+                Err(WhirError::Shape {
+                    expected: 40,
+                    actual: 39,
+                    ..
                 })
-            })
-            .unwrap();
-        let folded = inner(&round_state.message, &round_state.weight);
-        assert_eq!(claim(entry.mask, &records), Ok(folded));
-        assert_ne!(claim(entry.mask + F128::one(), &records), Ok(folded));
+            ));
+            assert_eq!(transcript.events(), prover.events());
+        }
 
-        // A later level binds `μ`, answers its batch site, then draws `λ`,
-        // `γ` and `ε` in that order.
-        if !last {
-            let [mask, query, sample] = rng.elements(3)[..] else {
-                unreachable!()
+        let fresh = |rng: &mut Words| -> Vec<_> {
+            (1..levels.len())
+                .map(|i| {
+                    let next = schedule.private_level(i).unwrap().unwrap();
+                    let (rows, l) = (next.rows(), next.values() / next.coefficients());
+                    let base = i + 1 == levels.len();
+                    FreshLevel {
+                        tree: PrivateTree {
+                            tag: tags[i].clone(),
+                            base_mask: base.then(|| rng.elements(next.coefficients())),
+                        },
+                        pads: [rng.element(), rng.element()],
+                        masks: rng.elements(l * rows.p),
+                        seeds: rng.elements(l * rows.r),
+                    }
+                })
+                .collect()
+        };
+        let packing = |eta| {
+            let mut weight = start[..prefix].to_vec();
+            weight[0] += eta;
+            Ok(weight)
+        };
+        let mut prover = prover;
+        let proof = open_private(committed, fresh(&mut rng), packing, &mut prover).unwrap();
+        assert!(proof.bridge_nonce.is_some() && proof.levels[0].round_nonces[0].is_some());
+        let mut bytes = Vec::new();
+        proof.write_for_schedule(&mut bytes, &schedule).unwrap();
+        assert_eq!(
+            WhirOpeningProof::read_with_schedule(&bytes, &schedule),
+            Some(proof.clone())
+        );
+        let main = start[..l << c].iter().enumerate();
+        let (called, quiet) = (Cell::new(false), Cell::new(false));
+        let verify = |proof: &WhirOpeningProof, carried: &[F128], tags: &[TreeTag]| {
+            let (state, mut verifier) = verified();
+            let before = verifier.events().to_vec();
+            let claim = |eta| {
+                called.set(true);
+                let main = main.clone();
+                let bridge = move |q: &[F128]| {
+                    let at = |t| eq_index(q, t).unwrap();
+                    Ok(main.map(|(t, &w)| w * at(t)).sum::<F128>() + eta * at(0))
+                };
+                PrivateClaim {
+                    sigma: inner(&start, &message) + eta * message[0],
+                    carried,
+                    main: bridge,
+                }
             };
-            let mut reference = verifier.fork();
-            absorb_claim(&mut reference, mask).unwrap();
-            let nonce = reference.public_grind(BATCH_BITS).unwrap();
-            let nonce = nonce.map(|nonce| u32::try_from(nonce).unwrap());
-            let [lambda, gamma] = [(); 2].map(|()| draw_element(&mut reference).unwrap());
-            let epsilon = draw_nonzero(&mut reference).unwrap();
-            let terms = (query, sample);
-            let entered =
-                private_level_claim(&state, &mut verifier.fork(), 1, sigma, (mask, nonce), terms);
-            let expected = sigma + lambda * query + gamma * sample + epsilon * mask;
-            assert_eq!(entered.unwrap(), expected);
+            let verdict =
+                WhirBits::verify_private_opening(state, proof, tags, claim, &mut verifier);
+            quiet.set(verifier.events() == before);
+            verdict
+        };
+        let carried = &start[l << c..prefix];
+        assert_eq!(verify(&proof, carried, &tags), Ok(()));
+        let refused = verify(&proof, carried, &tags[1..]);
+        assert!(matches!(
+            refused,
+            Err(WhirError::Shape {
+                part: WhirPart::Levels,
+                ..
+            })
+        ));
+        let refused = verify(&proof, &carried[1..], &tags);
+        assert!(matches!(
+            refused,
+            Err(WhirError::Shape {
+                part: WhirPart::LaneValues,
+                ..
+            })
+        ));
+        let tampers: [fn(&mut BaseClose); 5] = [
+            |base| base.scalars[0] += F128::one(),
+            |base| base.scalars[1] += F128::one(),
+            |base| base.h += F128::one(),
+            |base| base.masked[0] += F128::one(),
+            |base| base.overflow[0] += F128::one(),
+        ];
+        for tamper in tampers {
+            let mut changed = proof.clone();
+            let message = changed.levels.last_mut().map(|level| &mut level.message);
+            if let Some(WhirLevelMessage::Base(close)) = message {
+                tamper(close);
+            }
+            assert!(verify(&changed, carried, &tags).is_err());
+        }
+        let mut changed = proof.clone();
+        changed.closing_rounds[levels[levels.len() - 1].1 - 1][1] += F128::one();
+        assert_eq!(
+            verify(&changed, carried, &tags),
+            Err(WhirError::ClosingIdentityMismatch)
+        );
+        if last {
+            let mut long = proof.clone();
+            let digest = long.levels[0].digests[0];
+            long.levels[0].digests.push(digest);
+            called.set(false);
+            assert_eq!(
+                verify(&long, carried, &tags),
+                Err(WhirError::Shape {
+                    part: WhirPart::Digests,
+                    expected: 6,
+                    actual: 7,
+                })
+            );
+            assert!(quiet.get() && !called.get());
+        }
+
+        let opened = |later: Vec<FreshLevel>, weight: usize| {
+            let ((_, committed), mut prover) = commit();
+            let one_hot = (0..weight).map(|i| F128::from_raw((i + 1 == weight).into()));
+            let packing = |_| Ok(one_hot.collect());
+            open_private(committed, later, packing, &mut prover).err()
+        };
+        assert_eq!(
+            opened(fresh(&mut rng), prefix + 1),
+            Some(WhirError::Shape {
+                part: WhirPart::LaneValues,
+                expected: prefix,
+                actual: prefix + 1,
+            })
+        );
+        if !last {
+            assert!(matches!(
+                opened(Vec::new(), 0),
+                Some(WhirError::Shape {
+                    part: WhirPart::Levels,
+                    ..
+                })
+            ));
+            let mut short = fresh(&mut rng);
+            short[0].masks.truncate(1);
+            assert!(matches!(
+                opened(short, 0),
+                Some(WhirError::Shape {
+                    part: WhirPart::LaneValues,
+                    ..
+                })
+            ));
+            let mut unmasked = fresh(&mut rng);
+            unmasked[0].tree.base_mask = None;
+            assert_eq!(
+                opened(unmasked, 0),
+                Some(WhirError::UnsupportedExtras { level: 1 })
+            );
+            let next = schedule.private_level(1).unwrap().unwrap();
+            let mut weight = vec![F128::zero(); next.values()];
+            let values = weight.clone();
+            for positions in [&[0, 0][..], &[]] {
+                let (mut transcript, entry) = (prover.fork(), (&schedule, 1));
+                let entered = enter_private_level(
+                    &mut transcript,
+                    entry,
+                    &values,
+                    &mut weight,
+                    Some(pads),
+                    positions,
+                );
+                assert_eq!(entered.err(), Some(WhirError::Positions { level: 0 }));
+                assert_eq!(transcript.events(), prover.events());
+            }
         }
         previous = state.pads().cloned();
     }

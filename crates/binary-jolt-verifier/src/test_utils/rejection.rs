@@ -386,7 +386,9 @@ fn whir(error: &WhirError) -> WhirCheck {
         WhirError::NonceShape {
             phase: p, level, ..
         } => WhirCheck::Nonce(*level, *p),
-        WhirError::MerkleAuthentication { level } => WhirCheck::Authentication(*level),
+        WhirError::MerkleAuthentication { level } | WhirError::Positions { level } => {
+            WhirCheck::Authentication(*level)
+        }
         WhirError::FinalCodeMismatch { .. } => WhirCheck::Final,
         WhirError::ClosingIdentityMismatch => WhirCheck::Identity,
         WhirError::InvalidSchedule { level } | WhirError::UnsupportedExtras { level } => {
@@ -477,7 +479,7 @@ pub fn rejection_name(error: &Error) -> String {
         Error::FinalPcBelowBase { .. } => Reason::HeaderPcBase,
         Error::FinalPcPastRange { .. } => Reason::HeaderPcRange,
         Error::FinalPcPastExtent { .. } => Reason::HeaderPcExtent,
-        Error::FinalPcNotHalt { .. } => Reason::Halt,
+        Error::FinalPcNotHalt { .. } | Error::HaltEnvelope => Reason::Halt,
         Error::RowExponentTooLarge { .. } => Reason::HeaderRows,
         Error::AdvisedExecution(_) | Error::Advice(_) => Reason::Advice,
         Error::Integer(_)

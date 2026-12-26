@@ -5,10 +5,10 @@
 
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
-use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::grinding::{phase_bits, GrindBits};
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::sumcheck::round;
-use binary_jolt_verifier::transcript::SessionTranscript;
+use binary_jolt_verifier::transcript::{absorb_send, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::verifier::{replay_stages_in, Bytes, Single, VerifyRequest};
 use binary_jolt_verifier::{ClearDomain, WireFormat};
 use binary_jolt_zk_common::residual::{eq_table, mask_term, row_variables, Cells, Tables, DEGREE};
@@ -17,7 +17,6 @@ use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use thiserror::Error;
 
 use crate::rows::{Plan, Recorded, Resolved};
-use crate::tag::{absorb_send, absorb_tag};
 use crate::Recording;
 
 /// Draws of each covered coordinate before the sampler gives up.
@@ -84,7 +83,7 @@ impl ResidualProof {
     }
 
     /// The slot, round and nonce counts of `recorded`'s shape under `grinds`.
-    pub fn check(&self, recorded: &Recorded, grinds: &Grinds) -> Result<(), ResidualError> {
+    fn check(&self, recorded: &Recorded, grinds: &Grinds) -> Result<(), ResidualError> {
         recorded.check_slots(&self.intermediates)?;
         let (expected, got) = (recorded.cells().k, self.rounds.len());
         if got != expected {
@@ -184,6 +183,8 @@ pub enum ResidualError {
     Exhausted(usize),
     #[error("the grind before the {0:?} draw fails")]
     Grind(Site),
+    #[error("the {0:?} site needs more than the maximum difficulty")]
+    Difficulty(Site),
     #[error("the residual carries {got} nonces where its sites need {expected}")]
     Nonces { expected: usize, got: usize },
     #[error(transparent)]
@@ -237,9 +238,9 @@ pub enum Site {
     Round(usize),
 }
 
-/// The residual's difficulties, which the admitted zero-knowledge schedule
-/// supplies. Every round message has degree `d`, so one difficulty serves
-/// every round.
+/// The residual's difficulties. [`Self::of`] computes them from the recorded
+/// shape (`specs/zk-pads-and-residual.md`, "Phase checks"); the admitted
+/// schedule stores none. A `None` site carries no nonce.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Grinds {
     pub rho: Option<GrindBits>,
@@ -249,6 +250,30 @@ pub struct Grinds {
 }
 
 impl Grinds {
+    /// The law of `recorded`'s sizes, which both sides compute before the
+    /// residual segment. It refuses a shape whose law needs more than the
+    /// maximum difficulty.
+    pub fn of(recorded: &Recorded) -> Result<Self, ResidualError> {
+        let relation = recorded.relation();
+        Self::sizes(relation.affine.len(), relation.products.len())
+    }
+
+    /// `ρ` charges `max(m_aff − 1, 0)` units of `1/|F|`, `τ` its length, `ε`
+    /// one, and every round `d + 1`, the covered rounds' charge over
+    /// `F ∖ {0, 1}`.
+    fn sizes(affine: usize, products: usize) -> Result<Self, ResidualError> {
+        let charge = |site, units: usize| {
+            let units = u64::try_from(units).unwrap_or(u64::MAX);
+            phase_bits(units).map_err(|_| ResidualError::Difficulty(site))
+        };
+        Ok(Self {
+            rho: charge(Site::Rho, affine.saturating_sub(1))?,
+            tau: charge(Site::Tau, row_variables(products))?,
+            epsilon: charge(Site::Epsilon, 1)?,
+            round: charge(Site::Round(0), DEGREE + 1)?,
+        })
+    }
+
     /// The difficulty at `site`: `None` where the site is free or the recorded
     /// shape has no such draw (`τ` over at most one row, a round past `k`).
     pub fn at(&self, site: Site, recorded: &Recorded) -> Option<GrindBits> {
@@ -496,4 +521,47 @@ pub fn conclude(bound: Bound) -> Result<(ResidualProof, Opening), ResidualError>
         obligations: resolved.obligations,
     };
     Ok((proof, opening))
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a panic is how a test fails")]
+mod tests {
+    use super::{absorb_send, draw, Grinds, ResidualError, Site};
+    use binary_jolt_verifier::grinding::GrindBits;
+    use binary_jolt_verifier::transcript::{recorded_fixture, BinaryJoltTranscript};
+    use binary_jolt_zk_common::F128;
+
+    // keep: (d) the formats spec's probe of the S2 binary residual endpoint,
+    // with an empty send before it that absorbs nothing.
+    #[test]
+    fn endpoint_send_matches_the_fixture() {
+        let mut tape = recorded_fixture(b"residual");
+        absorb_send(&mut tape, &[]);
+        absorb_send(&mut tape, &[1, 2, 3].map(F128::from_raw));
+        let frame: [u8; 120] = tape.absorbed().concat().try_into().unwrap();
+        let id: [u8; 32] = std::array::from_fn(|i| i as u8);
+        let next = draw(&mut BinaryJoltTranscript::new(&id.into(), &frame)).unwrap();
+        let want = hex::decode("41828d350d56f2f782d2d5ce34bc042e").unwrap();
+        assert_eq!(
+            next,
+            F128::from_raw(u128::from_le_bytes(want.try_into().unwrap()))
+        );
+    }
+
+    // keep: (c) the residual's difficulties follow the S2 phase checks, and a shape above the cap refuses
+    #[test]
+    fn the_difficulties_are_the_law_of_the_sizes() {
+        let bits = |rho, tau, epsilon, round| Grinds {
+            rho: GrindBits::new(rho),
+            tau: GrindBits::new(tau),
+            epsilon: GrindBits::new(epsilon),
+            round: GrindBits::new(round),
+        };
+        assert_eq!(Grinds::sizes(2, 2).unwrap(), bits(0, 0, 0, 3));
+        assert_eq!(Grinds::sizes(3, 5).unwrap(), bits(1, 2, 0, 3));
+        assert_eq!(Grinds::sizes(1 << 20, 1 << 16).unwrap(), bits(20, 4, 0, 3));
+        assert_eq!(Grinds::sizes((1 << 25) + 1, 1).unwrap(), bits(25, 0, 0, 3));
+        let above = Grinds::sizes((1 << 25) + 2, 1);
+        assert!(matches!(above, Err(ResidualError::Difficulty(Site::Rho))));
+    }
 }

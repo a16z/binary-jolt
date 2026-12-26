@@ -206,7 +206,7 @@ pub(crate) fn prepare_ports_stream<
         &[Held<'_, D::Value>],
         &mut D,
     ) -> Result<R, BinaryJoltVerifierError>,
-) -> Result<(R, Option<Vec<PortEndpoint>>), BinaryJoltVerifierError> {
+) -> Result<(R, Option<Vec<PortEndpoint<D::Value>>>), BinaryJoltVerifierError> {
     let ports = checked.port_families();
     if ports.is_empty() {
         return Ok((run(channel, &[], domain)?, None));

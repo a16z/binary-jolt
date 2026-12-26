@@ -55,8 +55,8 @@ endpoints with their coefficients.
 
 Why the Keccak part is an `Option` inside its gate: Rust runs the Keccak chain only when the
 shape has Keccak partitions. With Xkeccak on and no partition, the part is `none`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:128-132` (the chain
-exists) and `:193-205` (`verify_native_stream`, `register_ram`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:126-130` (the chain
+exists) and `:186-194` (`verify_native_stream`, `register_ram`) -/
 structure FrontDraws (s : Shape) : Type where
   /-- The output of the exponent and Keccak ticks. -/
   tick : Gate (jointTickLive s) JointTickOutput
@@ -95,8 +95,8 @@ six coordinates of the slot point, the cycle point $r_3$, then Xbigint's cycle v
 
 Why Xbigint's values are an `Option` inside its gate: Rust decodes them only when the shape has
 Xbigint records.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:737-738`
-(`r_bit`, `r_3`) and `:730-736` (`bigint_values`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:736-737`
+(`r_bit`, `r_3`) and `:729-735` (`bigint_values`) -/
 structure CycleDraws (s : Shape) : Type where
   /-- The word-bit point $r_{\mathrm{bit}}$. -/
   bitPoint : Fin wordBits → F128
@@ -110,8 +110,8 @@ each product's record input, then each Keccak partition's link. A record input i
 weights, the count and the high increment: five weights for the carry-less product, nine for
 Xgf128. A Keccak link is the partition's record link draw and the address the prover sends.
 The Keccak list follows the partitions, so it is empty when the shape has none.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:101` (`from_upstream`) and
-`:120` (`draw_records`) -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:113` (`upstream_cells`)
+and `:130` (`draw_records`) -/
 structure BytecodeDraws (s : Shape) : Type where
   /-- The word-bit point $r_{\mathrm{bit}}$. -/
   bitPoint : Fin wordBits → F128

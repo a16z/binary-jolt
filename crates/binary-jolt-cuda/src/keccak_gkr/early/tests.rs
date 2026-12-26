@@ -30,6 +30,7 @@ use jolt_field::One;
 use jolt_field::{Zero, F128};
 #[cfg(not(feature = "cuda"))]
 use jolt_poly::UnivariatePoly;
+use jolt_transcript::ClearDomain;
 
 // SAFETY: both installers populate the same 40-byte callback table in
 // storage owned by the caller. The script retains space for both traces.
@@ -294,6 +295,7 @@ fn check_dense(
             &draw,
             &endpoints,
             &fields[45..45 + wire.len()],
+            &mut ClearDomain,
         )
         .unwrap();
     assert_eq!(claims.len(), wire.len());

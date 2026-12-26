@@ -13,9 +13,9 @@ instances past every corner, start from the zero state.
 
 On this table the layout `InputLayout` holds at every point whose input flags are the committed
 flags read at the point's record coordinates. Those reads are what Rust's flag claims assert
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:229`, `Routing::flag_claims`): at the input
-opening the short flags (`:414`), and at the middle opening the output flags, claimed at the
-output record point (`:445`), which a native tail makes the middle record point.
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:258`, `Routing::flag_claims`): at the input
+opening the short flags (`:454`), and at the middle opening the output flags, claimed at the
+output record point (`:490`), which a native tail makes the middle record point.
 
 ## Main definitions
 
@@ -56,7 +56,7 @@ def flagBit (record : KeccakPortRecord) (k : Fin 2) : F128 :=
 /-- **The flagged constants of lane `lane`.** For the short partition, the XOR over the two
 flavours of the flavour's initialization constant where its flag is set. The sponge flavours
 have no constant.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:83-90`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:85-92`, `RamGatherPoint::add_input` -/
 def flagConstant (p : Partition) (record : KeccakPortRecord) (lane : ℕ) : Word :=
   if p = .short then
     (if record.flags[0] then (keccakFlavour false 0).initConstant lane else 0) ^^^
@@ -67,7 +67,7 @@ def flagConstant (p : Partition) (record : KeccakPortRecord) (lane : ℕ) : Word
 that lane (`inputPortWord`), XOR the flagged constants. For a record with at most one flag set
 it is `routedInput`, which `routedInput_matches` identifies with the permutation input of an
 honest call.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:72-110`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:74-113`, `RamGatherPoint::add_input` -/
 def inputLane (p : Partition) (record : KeccakPortRecord) (ram : Ram) (lane : ℕ) : Word :=
   ((inputPorts p).map fun entry => inputPortWord p record ram entry lane).foldl (· ^^^ ·) 0 ^^^
     flagConstant p record lane
@@ -84,7 +84,7 @@ def CornerRecords.inputWord (g : CornerRecords keccak entries) (ramAt : ℕ → 
 occupied corner `c`, holds record `j`'s input words bit by bit. Here `ℓ` is the number of low
 instance coordinates. Every other instance and segment holds the zero state. As `base`, it is
 the segment 0 that Rust's pre-state gathers name.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:72-110`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:74-113`, `RamGatherPoint::add_input` -/
 def CornerRecords.inputStates (g : CornerRecords keccak entries) (ramAt : ℕ → Ram) : States :=
   fun inst m position =>
     if h : m = 0 ∧ inst / 2 ^ keccak.low < keccak.partitions.length then
@@ -95,7 +95,7 @@ def CornerRecords.inputStates (g : CornerRecords keccak entries) (ramAt : ℕ �
 /-- **The committed read of corner `c`'s flag `k`** at a record point: $\sum_{j < B}
 \mathrm{eq}(\rho, j)\, f_k(j)$ over the records below the capacity $B$. The dead record's flags
 are zero, so the records past the capacity add nothing.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:229`, `Routing::flag_claims` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:258`, `Routing::flag_claims` -/
 def CornerRecords.flagRead (g : CornerRecords keccak entries) (c : Fin keccak.partitions.length)
     (record : Fin (cornerLog keccak c) → F128) (k : Fin 2) : F128 :=
   ∑ j ∈ Finset.range (g.capacity c), eqIndex record j * flagBit (g.records c j) k
@@ -104,7 +104,7 @@ def CornerRecords.flagRead (g : CornerRecords keccak entries) (c : Fin keccak.pa
 
 Why it is a premise: the opening stage certifies the routed claims against the committed flag
 columns.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:229`, `Routing::flag_claims` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:258`, `Routing::flag_claims` -/
 def RoutedFlagsHold (g : CornerRecords keccak entries) (routed : List (RoutedClaim keccak)) :
     Prop :=
   ∀ c record k value, RoutedClaim.flag c record k value ∈ routed → g.flagRead c record k = value
@@ -114,7 +114,7 @@ flag claims.
 
 Why it is a premise: the opening stage certifies the routed claims against the committed
 columns.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:396-446`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-491`, `Routing::finish` -/
 def RoutedClaimsHold (g : CornerRecords keccak entries) (routed : List (RoutedClaim keccak)) :
     Prop :=
   RoutedCheckpointsHold g routed ∧ RoutedFlagsHold g routed
@@ -388,10 +388,10 @@ input flags are the committed flag reads at the point's record coordinates, segm
 `inputStates` is the records' RAM input words minus the flagged constants.
 
 Why the premise: Rust's input endpoint adds the constants at the flags it is given
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:83-90`), and segment 0 adds them at
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:85-92`), and segment 0 adds them at
 the committed flags. They agree when the flags are the committed reads, which the routed flag
 claims assert (`RoutedFlagsHold`). Sponge corners have no constants.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:72-110`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:74-113`, `RamGatherPoint::add_input` -/
 theorem CornerRecords.inputLayout (g : CornerRecords keccak entries) (ramAt : ℕ → Ram)
     (nonempty : keccak.partitions ≠ []) (flags : Fin keccak.partitions.length → Fin 2 → F128)
     (p : Fin (keccak.instanceLog + 12) → F128)
@@ -417,8 +417,8 @@ needs (`InputLayout`).
 
 Without the tail the two points are unrelated: a claims value whose middle opening has other low
 coordinates than its output opening has other flags at the two points.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:408` (the middle input endpoint takes the
-output flags), `crates/binary-jolt-verifier/src/stages/link/keccak.rs:445` (the output flags are
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:457` (the middle input endpoint takes the
+output flags), `crates/binary-jolt-verifier/src/stages/link/keccak.rs:490` (the output flags are
 routed at the output record point) -/
 theorem cornerRecordPoint_middle {params : Piop.Keccak.Params F128}
     (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims)
@@ -436,7 +436,7 @@ theorem cornerRecordPoint_middle {params : Piop.Keccak.Params F128}
 the middle opening the input flags are the output flags, routed at the output record point,
 which is the middle record point (`cornerRecordPoint_middle`). At the input opening they are the
 short flags, routed at the input record point.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:400-416`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:450-458`, `Routing::finish` -/
 theorem CornerRecords.layouts_of_routed {params : Piop.Keccak.Params F128}
     (g : CornerRecords keccak entries) (ramAt : ℕ → Ram) (nonempty : keccak.partitions ≠ [])
     (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims)

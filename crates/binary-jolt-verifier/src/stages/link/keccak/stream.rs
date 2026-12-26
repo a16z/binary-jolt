@@ -4,18 +4,18 @@ use super::{failure, BoundaryTargets, RoutedClaims, Routing, SplitTargets};
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use crate::proof::stream::{ProofReads, ReadSection};
 use crate::{
-    domain::{clear, clear_ref, StageDomain, Sum},
+    domain::{clear, StageDomain, Sum},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{GrindBits, StreamPhases},
     proof::stream::{Source, Stream},
 };
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_keccak::{
-    Claims, Error, PermutationStatement, StreamReader, Values, VerifierError,
+    output_events, Claims, Error, PermutationStatement, StreamReader, Values, VerifierError,
 };
+use binary_jolt_transcript::event::EventId;
 use jolt_field::F128;
 use jolt_transcript::{ClaimDomain, FieldTranscript};
-use std::any::Any;
 use std::borrow::Cow;
 use std::cell::RefCell;
 
@@ -156,9 +156,25 @@ impl<D: StageDomain> ClaimDomain<F128> for Gkr<'_, D> {
 impl<D: StageDomain> Values for Gkr<'_, D> {
     fn sent<'a, const N: usize>(
         &mut self,
+        events: &[EventId<'_>],
         wire: &'a [F128; N],
     ) -> Result<Cow<'a, [D::Value; N]>, VerifierError> {
-        let values = self.domain.coefficients(wire);
+        // A round is one event; each scalar event takes its read before the
+        // next opens. The wire-valued domain reads nothing and borrows.
+        let values = if events.len() == 1 || D::WIRE_VALUES {
+            for event in events {
+                self.domain.receive(event);
+            }
+            self.domain.coefficients(wire)
+        } else {
+            (events.iter().zip(wire))
+                .map(|(event, &field)| {
+                    self.domain.receive(event);
+                    self.domain.private(field)
+                })
+                .collect::<Result<_, _>>()
+                .map(Cow::Owned)
+        };
         match values.map_err(|error| self.latch(error, VerifierError::Truncated))? {
             Cow::Borrowed(values) => values.try_into().map(Cow::Borrowed).ok(),
             Cow::Owned(values) => values.try_into().map(Cow::Owned).ok(),
@@ -231,10 +247,10 @@ impl Routing {
         phases: &mut StreamPhases,
         stream: &mut Stream<'wire, S>,
         domain: &mut D,
-    ) -> Result<RoutedClaims, BinaryJoltVerifierError> {
+    ) -> Result<RoutedClaims<D::Value>, BinaryJoltVerifierError> {
         let native = self.read_statement(transcript, phases, stream, domain)?;
         let claims = verify_reduction_stream(transcript, &native.statement, stream, domain)?;
-        native.finish(&claims, transcript, stream)
+        native.finish(domain, &claims, transcript, stream)
     }
 
     pub(crate) fn read_statement<
@@ -254,10 +270,13 @@ impl Routing {
         let mut flags = Vec::with_capacity(partitions);
         let mut lane_values = Vec::with_capacity(partitions);
         let mut flag_values = Vec::with_capacity(partitions);
-        for lane in &mut lanes {
+        for (member, lane) in lanes.iter_mut().enumerate() {
             stream.values_into(lane)?;
             let flag = stream.values::<2>()?;
+            let [lane_event, flag_event] = output_events(member);
+            domain.receive(&lane_event);
             lane_values.push(domain.private_array(*lane)?);
+            domain.receive(&flag_event);
             flag_values.push(domain.private_array(flag)?);
             flags.push(flag);
         }
@@ -278,38 +297,46 @@ impl Routing {
     }
 }
 
-impl<V: Any> NativeStatement<V> {
-    pub(crate) fn finish<'wire, S: Source<'wire>, T: FieldTranscript<F128>>(
+impl<V: Clone> NativeStatement<V> {
+    pub(crate) fn finish<'wire, S: Source<'wire>, T: FieldTranscript<F128>, D>(
         self,
+        domain: &mut D,
         claims: &Claims<V>,
         transcript: &mut T,
         stream: &mut Stream<'wire, S>,
-    ) -> Result<RoutedClaims, BinaryJoltVerifierError> {
-        const SPLIT: &str = "Keccak split";
-        let claims: &Claims = clear_ref(claims, SPLIT)?;
-        let lanes: Vec<[F128; 25]> = clear(self.lanes, SPLIT)?;
-        let flags: Vec<[F128; 2]> = clear(self.flags, SPLIT)?;
+    ) -> Result<RoutedClaims<V>, BinaryJoltVerifierError>
+    where
+        D: StageDomain<Value = V>,
+    {
         let partitions = self.routing.partitions.len();
-        let mut boundary = || {
+        let short = (self.routing.partitions.iter())
+            .any(|partition| partition.geometry.kind == KeccakPartition::Short);
+        domain.receive(&SplitTargets::event(partitions, short)?);
+        let mut boundary = |domain: &mut D| {
             let [input] = stream.values()?;
-            Ok::<_, BinaryJoltVerifierError>(BoundaryTargets {
-                input,
-                checkpoints: stream.vector(partitions)?,
-            })
+            let checkpoints = stream.vector(partitions)?;
+            let values = BoundaryTargets {
+                input: domain.private(input)?,
+                checkpoints: domain.coefficients(&checkpoints)?.into_owned(),
+            };
+            Ok::<_, BinaryJoltVerifierError>((BoundaryTargets { input, checkpoints }, values))
+        };
+        let (middle, middle_values) = boundary(domain)?;
+        let (inputs, input_values) = boundary(domain)?;
+        let flags = short.then(|| stream.values::<2>()).transpose()?;
+        let wire = SplitTargets {
+            middle,
+            inputs,
+            input_short_flags: flags,
         };
         let split = SplitTargets {
-            middle: boundary()?,
-            inputs: boundary()?,
-            input_short_flags: self
-                .routing
-                .partitions
-                .iter()
-                .any(|partition| partition.geometry.kind == KeccakPartition::Short)
-                .then(|| stream.values())
-                .transpose()?,
+            middle: middle_values,
+            inputs: input_values,
+            input_short_flags: flags.map(|flags| domain.private_array(flags)).transpose()?,
         };
+        let native = (claims, &self.lanes[..], &self.flags[..]);
         self.routing
-            .finish(claims, &lanes, &flags, &split, transcript)
+            .finish(domain, native, (&wire, &split), transcript)
     }
 }
 

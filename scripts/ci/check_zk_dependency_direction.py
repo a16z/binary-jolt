@@ -22,6 +22,11 @@ ALLOWED = {
         "binary-jolt-zk-common", "binary-jolt-zk-verifier", "binary-jolt-prover", "binary-jolt-pcs",
         "binary-jolt-verifier", "jolt-field",
     },
+    "binary-jolt-zk-tests": {
+        "binary-jolt-zk-common", "binary-jolt-zk-verifier", "binary-jolt-zk-prover", "binary-jolt-prover",
+        "binary-jolt-verifier", "binary-jolt-pcs", "binary-jolt-trace", "binary-jolt-isa", "tracer",
+        "jolt-field", "binary-jolt-arith", "common",
+    },
 }
 VERIFIER = "binary-jolt-zk-verifier"
 PROVER_SIDE = {"binary-jolt-prover", "binary-jolt-pcs", "binary-jolt-cuda", "binary-jolt-kernels"}

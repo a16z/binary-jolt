@@ -271,8 +271,13 @@ fn tagged_leaf<const DOMAIN: u8>(
     hash_lanes::<DOMAIN>(&lanes)
 }
 
-/// Positions must be nonempty, sorted, distinct, and below `2^depth`.
-fn check_positions(depth: usize, positions: &[usize], level: usize) -> Result<(), WhirError> {
+/// Positions must be nonempty, sorted, distinct, and below `2^depth`;
+/// `refused` is the error when they are not.
+pub fn check_positions(
+    depth: usize,
+    positions: &[usize],
+    refused: WhirError,
+) -> Result<(), WhirError> {
     let width = u32::try_from(depth)
         .ok()
         .and_then(|shift| 1usize.checked_shl(shift))
@@ -283,7 +288,7 @@ fn check_positions(depth: usize, positions: &[usize], level: usize) -> Result<()
         || positions.last().is_some_and(|&p| p >= width)
         || positions.windows(2).any(|pair| pair.first() >= pair.get(1))
     {
-        return Err(WhirError::MerkleAuthentication { level });
+        return Err(refused);
     }
     Ok(())
 }
@@ -296,7 +301,7 @@ pub fn sibling_indices(
     positions: &[usize],
     level: usize,
 ) -> Result<Vec<(usize, usize)>, WhirError> {
-    check_positions(depth, positions, level)?;
+    check_positions(depth, positions, WhirError::MerkleAuthentication { level })?;
     let mut active = try_vec(WhirPart::Leaves, positions.len())?;
     active.extend_from_slice(positions);
     let bound = sibling_bound(depth, positions.len()).ok_or(WhirError::LengthOverflow {
@@ -481,36 +486,6 @@ pub fn verify_multiproof(
     )
 }
 
-/// [`verify_multiproof`] for a private tree, whose leaves hash through
-/// [`hash_tagged_leaf`] under `tag`. Each leaf in `leaves` is the whole
-/// tuple, including an appended component the verifier reconstructed.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the clear multiproof's arguments and the tree tag"
-)]
-pub fn verify_tagged_multiproof(
-    suite: HashSuite,
-    root: &Digest,
-    depth: usize,
-    leaf_bytes: usize,
-    tag: &TreeTag,
-    positions: &[usize],
-    leaves: &Leaves,
-    digests: &[DigestLanes],
-    level: usize,
-) -> Result<(), WhirError> {
-    MerkleScratch::default().verify_multiproof_view(
-        suite,
-        root,
-        depth,
-        leaf_bytes,
-        positions,
-        (leaves.view(), digests),
-        level,
-        Some(tag),
-    )
-}
-
 /// Two Merkle frontiers reused by the openings of one verification.
 #[derive(Default)]
 pub struct MerkleScratch {
@@ -653,7 +628,7 @@ fn verify_multiproof_in<const DOMAIN: u8>(
             actual: leaves.count,
         });
     }
-    check_positions(depth, positions, level)?;
+    check_positions(depth, positions, WhirError::MerkleAuthentication { level })?;
     // Separate frontier slices let the digest precompile write parents directly.
     let capacity = positions.len();
     scratch.reserve(capacity)?;

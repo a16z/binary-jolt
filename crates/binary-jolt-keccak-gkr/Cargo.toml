@@ -15,7 +15,7 @@ default = []
 xgf128 = ["jolt-field/xgf128"]
 prover = [
   "dep:binary-jolt-keccak-f",
-  "dep:binary-jolt-transcript",
+  "binary-jolt-transcript/schedule",
   "jolt-transcript/prover-grinding",
   "dep:rayon",
   "dep:tracing",
@@ -24,9 +24,7 @@ test-utils = ["dep:binary-jolt-keccak-f"]
 
 [dependencies]
 binary-jolt-keccak-f = { path = "../binary-jolt-keccak-f", optional = true }
-binary-jolt-transcript = { workspace = true, optional = true, features = [
-  "schedule",
-] }
+binary-jolt-transcript.workspace = true
 jolt-transcript = { workspace = true, features = ["binary"] }
 jolt-field = { workspace = true, features = ["binary"] }
 rayon = { workspace = true, optional = true }

@@ -9,36 +9,37 @@ All Rust paths are under `crates/`. Verifier paths omit `crates/binary-jolt-veri
 
 ## The stages in Rust's order
 
-**Front, before `spartan.outer`** (`verifier/commitments/stream.rs:174`, in `read_body`).
+**Front, before `spartan.outer`** (`verifier/commitments/stream.rs:186-194`, in `read_body`).
 Without shared ticks, `KeccakChain::verify_native_stream` runs stages 1 to 4
 (`stages/link/keccak/framework.rs::KeccakChain::verify_native_stream`). Then
 `KeccakChain::register_ram` runs stage 5
 (`stages/link/keccak/framework.rs::KeccakChain::register_ram`). With shared ticks, stages 1 to 4 run
-inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/front.rs:430`
-`verify_exponent`, routing at `bitz/front.rs:505`, head at `bitz/front.rs:514`).
+inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bitz/front.rs:469`
+`verify_exponent`, routing at `bitz/front.rs:568-569`, head at `bitz/front.rs:576`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
-   `stages/link/keccak.rs:500` (`Routing::joint`).
+   `stages/link/keccak.rs:534` (`Routing::joint`).
 2. **Statement.** The prover sends 25 output lanes and 2 flags per partition. One phase draws the
    partition coordinate (`KeccakTop`) when both partitions are occupied.
-   `stages/link/keccak/stream.rs:240` (`Routing::read_statement`),
-   `stages/link/keccak.rs:170` (`Routing::native_statement`).
+   `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:256` (`Routing::read_statement`),
+   `stages/link/keccak.rs:196` (`Routing::native_statement`).
 3. **The GKR.** The head draws the initial point and absorbs the first scalar. Each of the 12
    layers absorbs and checks its product, draws the product point, runs its cubic rounds, absorbs
    and checks its terminals and draws its coefficient. The tail runs the middle and input slot
    rounds, checks the middle word and the slices, and draws the slice vector.
-   `stages/link/keccak/stream.rs:193` (`verify_reduction_stream`),
-   `binary-jolt-keccak/src/wrapper.rs:394` (`verify_stream`),
+   `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:209` (`verify_reduction_stream`),
+   `crates/binary-jolt-keccak/src/wrapper.rs:409` (`verify_stream`),
    `binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`), `:506`
    (`VerificationClaim::layer_prologue`), `:534` (`VerificationClaim::layer_term`), `:430`
    (`VerificationClaim::verify_tail`).
 4. **Finish.** The prover sends the middle and input boundary targets and, with a short
    partition, the input short flags. The verifier absorbs them and checks each boundary split.
-   It makes no draw. `stages/link/keccak/stream.rs:282` (`NativeStatement::finish`),
-   `stages/link/keccak.rs:340` (`Routing::finish`), check at `stages/link/keccak.rs:435-437`.
+   It makes no draw.
+   `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:301` (`NativeStatement::finish`),
+   `stages/link/keccak.rs:370` (`Routing::finish`), check at `stages/link/keccak.rs:468-472`.
 5. **RAM gathers.** One plain draw of one coefficient per RAM endpoint, two plus one per
-   partition. It registers the two RAM gathers. `stages/link/keccak.rs:106`
-   (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:175` (`register_port_gathers`).
+   partition. It registers the two RAM gathers. `stages/link/keccak.rs:131`
+   (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:177` (`register_port_gathers`).
 
 **Router.** These are host stages that carry Xkeccak terms.
 
@@ -48,7 +49,7 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
 7. **Cycle stage.** The link phase draws, per Keccak flag family, its port coefficients and
    then its record point `r_link` (`stages/router/cycles/ports.rs:162`,
    `PortLinks::push_groups`; `r_link` at `:203`). The port inputs are absorbed, and the cycle
-   batch runs. `verifier/lanes.rs:707-709` (`RouterSession::read_cycles`).
+   batch runs. `verifier/lanes.rs:706-708` (`RouterSession::read_cycles`).
 
 **Memory.**
 
@@ -58,20 +59,20 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
    draws its link block `[ρ_0, ρ_1, prefix, mirror coefficients]` in one phase, and the prover
    sends its address, which is absorbed. The block feeds the early link members, among them
    `GroupFlags`. `stages/link/keccak_port/link.rs::KeccakPortShape::draw_link`.
-   `verifier/memory/stream.rs::verify`, `:115` (`keccak_port_link`), `:120`,
+   `verifier/memory/stream.rs::verify`, `:124` (`keccak_port_link`), `:130`,
    `stages/link/keccak/framework.rs::KeccakChain::draw_records`.
 10. **Port reduction.** The ports phase draws the port parameters. Then the bytecode reduction
     runs with the early members first among its hosted inputs, then the integer, product and
     Xbigint records and the port families. It checks the Keccak residual against the increments
     and the early members' sums. The batch reads the early members' values after its rounds.
-    `verifier/memory/stream.rs::verify`, `:176` (`prepare_ports_stream`), `:184-196` (the hosted
-    inputs, early members first), `:201` (the batch).
+    `verifier/memory/stream.rs::verify`, `:179` (`prepare_ports_stream`), `:187-196` (the hosted
+    inputs, early members first), `:207` (the batch).
 
 **Cycle reduction and openings.**
 
 11. **Family claims.** `KeccakChain::finish` hands the Keccak claims to the port join, and they
-    join the cycle reduction (`verifier/reduce.rs:111`, `:129`, `extend_keccak`). Their family
-    coefficients are drawn in kind order, Keccak second.
+    join the cycle reduction (`verifier/reduce.rs:112`, `:127`, `:131`, `extend_keccak`). Their
+    family coefficients are drawn in kind order, Keccak second.
     `stages/reduce/cycles/family/claims.rs::FamilyClaims::split_ordered`.
 12. **Openings.** The Keccak claims become tensor claims of the cycle reduction. No opening
     is specific to Xkeccak.

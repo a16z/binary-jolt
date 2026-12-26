@@ -2,6 +2,7 @@
 
 use crate::bitz::piop::{self, IntegerLayout, LogicalBitQuery, PiopError, PiopProof};
 use crate::commitment::BitsCommitmentScheme;
+use crate::domain::PrimeDomain;
 use crate::error::BinaryJoltVerifierError;
 use crate::format::{FormatError, FORMAT_EPOCH};
 use crate::hash_suite::HashSuite;
@@ -28,6 +29,8 @@ use jolt_transcript::KeepChallenges;
 use jolt_transcript::ProverState;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use jolt_transcript::RecordedGrind;
+#[cfg(any(test, feature = "shape-replay"))]
+use jolt_transcript::ShapeTranscript;
 use jolt_transcript::{
     protocol_tag, word_padding, Encoding, FieldTranscript, Transcript, VerifierState,
 };
@@ -293,7 +296,7 @@ impl PayloadBuffer {
         payload.write_into(&mut self.0);
     }
 
-    pub(crate) fn into_bytes(self) -> Vec<u8> {
+    pub fn into_bytes(self) -> Vec<u8> {
         self.0
     }
 }
@@ -520,11 +523,12 @@ pub trait SessionTranscript: FieldTranscript<F128> + LaneTranscript + Native {
         layout: &IntegerLayout,
         proof: &PiopProof,
     ) -> Result<LogicalBitQuery<'q>, PiopError>;
-    fn integer_query_stream<'q>(
+    fn integer_query_stream<'q, P: PrimeDomain<'q>>(
         &mut self,
         fq: &ProofPrime<'q>,
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
+        domain: &mut P,
     ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError>;
 }
 #[cfg(any(test, feature = "prover"))]
@@ -542,13 +546,14 @@ impl SessionTranscript for BinaryJoltTranscript {
     ) -> Result<LogicalBitQuery<'q>, PiopError> {
         piop::verify(fq, layout, proof, self)
     }
-    fn integer_query_stream<'q>(
+    fn integer_query_stream<'q, P: PrimeDomain<'q>>(
         &mut self,
         fq: &ProofPrime<'q>,
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
+        domain: &mut P,
     ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
-        piop::verify_stream(fq, layout, stream, self)
+        piop::verify_stream(fq, layout, stream, self, domain)
     }
 }
 impl Native for BinaryJoltVerifierTranscript<'static> {}
@@ -564,13 +569,41 @@ impl SessionTranscript for BinaryJoltVerifierTranscript<'static> {
     ) -> Result<LogicalBitQuery<'q>, PiopError> {
         piop::verify(fq, layout, proof, self)
     }
-    fn integer_query_stream<'q>(
+    fn integer_query_stream<'q, P: PrimeDomain<'q>>(
         &mut self,
         fq: &ProofPrime<'q>,
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
+        domain: &mut P,
     ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
-        piop::verify_stream(fq, layout, stream, self)
+        piop::verify_stream(fq, layout, stream, self, domain)
+    }
+}
+/// The transcript of a shape replay: it draws from a throwaway sponge over
+/// the messages it absorbs and accepts every grind, so it never backs a check.
+#[cfg(any(test, feature = "shape-replay"))]
+impl Native for ShapeTranscript<LaneKeccak> {}
+#[cfg(any(test, feature = "shape-replay"))]
+impl SessionTranscript for ShapeTranscript<LaneKeccak> {
+    fn from_session(_: &Session) -> Self {
+        Self::new()
+    }
+    fn integer_query<'q>(
+        &mut self,
+        fq: &ProofPrime<'q>,
+        layout: &IntegerLayout,
+        proof: &PiopProof,
+    ) -> Result<LogicalBitQuery<'q>, PiopError> {
+        piop::verify(fq, layout, proof, self)
+    }
+    fn integer_query_stream<'q, P: PrimeDomain<'q>>(
+        &mut self,
+        fq: &ProofPrime<'q>,
+        layout: &IntegerLayout,
+        stream: &mut Stream<'_>,
+        domain: &mut P,
+    ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+        piop::verify_stream(fq, layout, stream, self, domain)
     }
 }
 
@@ -713,19 +746,22 @@ impl SessionTranscript for RecordedTranscript {
         layout: &IntegerLayout,
         proof: &PiopProof,
     ) -> Result<LogicalBitQuery<'q>, PiopError> {
+        piop::require_lease(fq)?;
         self.record_prime(fq.modulus().value());
         let native: &mut BinaryJoltTranscript = BorrowMut::borrow_mut(self);
         piop::verify(fq, layout, proof, native)
     }
-    fn integer_query_stream<'q>(
+    fn integer_query_stream<'q, P: PrimeDomain<'q>>(
         &mut self,
         fq: &ProofPrime<'q>,
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
+        domain: &mut P,
     ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+        piop::require_lease(fq)?;
         self.record_prime(fq.modulus().value());
         let native: &mut BinaryJoltTranscript = BorrowMut::borrow_mut(self);
-        piop::verify_stream(fq, layout, stream, native)
+        piop::verify_stream(fq, layout, stream, native, domain)
     }
 }
 
@@ -864,13 +900,14 @@ impl SessionTranscript for RegrindingTranscript {
     ) -> Result<LogicalBitQuery<'q>, PiopError> {
         piop::verify(fq, layout, proof, self)
     }
-    fn integer_query_stream<'q>(
+    fn integer_query_stream<'q, P: PrimeDomain<'q>>(
         &mut self,
         fq: &ProofPrime<'q>,
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
+        domain: &mut P,
     ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
-        piop::verify_stream(fq, layout, stream, self)
+        piop::verify_stream(fq, layout, stream, self, domain)
     }
 }
 

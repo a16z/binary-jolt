@@ -1,5 +1,6 @@
 //! Address-phase batch of public bytecode read checking.
 pub mod bytecode_read;
+pub mod lookup;
 pub mod verify;
 pub use verify::{BytecodeFolds, Output};
 

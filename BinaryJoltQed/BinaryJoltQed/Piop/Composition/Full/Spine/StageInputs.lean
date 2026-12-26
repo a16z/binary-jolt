@@ -12,16 +12,16 @@ Each entry gives the input, the line where Rust produces it, the line where Rust
 the host record that carries it.
 
 Binary products (Xgf128 and the carry-less product):
-* the table data: the prover's commitment; read at `verifier/memory/stream.rs::verify`, `:223`
+* the table data: the prover's commitment; read at `verifier/memory/stream.rs::verify`, `:230`
   (`finish`); no host record.
-* $r_{\mathrm{bit}}$: `verifier/lanes.rs::RouterSession::read_cycles`, `:737`; read at
-  `verifier/memory/stream.rs::verify`, `:150`; `BytecodeDraws.bitPoint`.
-* $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:738`; read at
-  `verifier/memory/stream.rs::verify`, `:150`; `BytecodeDraws.cyclePoint`.
+* $r_{\mathrm{bit}}$: `verifier/lanes.rs::RouterSession::read_cycles`, `:736`; read at
+  `verifier/memory/stream.rs::verify`, `:155`; `BytecodeDraws.bitPoint`.
+* $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:737`; read at
+  `verifier/memory/stream.rs::verify`, `:155`; `BytecodeDraws.cyclePoint`.
 * $r_5$: `stages/memory/value/verify.rs::Output::r_5`, `:42`; read at
-  `verifier/memory/stream.rs::verify`, `:150`; `BytecodeDraws.writePoint`.
+  `verifier/memory/stream.rs::verify`, `:155`; `BytecodeDraws.writePoint`.
 * the record draw: `bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`; read at
-  `verifier/memory/stream.rs::verify`, `:223`; `AddonBytecodeDraws.recordDraw`.
+  `verifier/memory/stream.rs::verify`, `:230`; `AddonBytecodeDraws.recordDraw`.
 
 Keccak partitions:
 * $r_{\mathrm{link}}$ and $\alpha_{\mathrm{lane}}$: `stages/router/cycles/verify.rs:141`; read
@@ -29,18 +29,18 @@ Keccak partitions:
 * $z_{\mathrm{link}}$, the weights and the count:
   `stages/router/cycles/ports/values.rs::FlagLinkValues`; read at `statement/keccak.rs:131`;
   `AddonCycleDraws.keccakFlags`.
-* the address: sent at `stages/link/keccak/framework.rs:248`; read at `:65`
+* the address: sent at `stages/link/keccak/framework.rs:278`; read at `:65`
   (`early_members`); `BytecodeDraws.keccakLinks`.
-* the padding coefficients: `stages/link/keccak/framework.rs:247` (`draw_records`); read at
+* the padding coefficients: `stages/link/keccak/framework.rs:277` (`draw_records`); read at
   `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; `BytecodeDraws.keccakLinks`.
-* $r_3$ and the aux reads: `verifier/lanes.rs::RouterSession::read_cycles`, `:738`; read at
-  `stages/link/keccak_port/link.rs:278`; `BytecodeDraws.cyclePoint`.
-* the output count: `stages/link/keccak_port/link.rs:228`; read at
+* $r_3$ and the aux reads: `verifier/lanes.rs::RouterSession::read_cycles`, `:737`; read at
+  `stages/link/keccak_port/link.rs:293`; `BytecodeDraws.cyclePoint`.
+* the output count: `stages/link/keccak_port/link.rs:243`; read at
   `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; a function of $\log T$.
 
 Xbigint records:
-* $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:738`; read at
-  `verifier/lanes.rs::RouterSession::read_cycles`, `:748`; `ReduceDraws.cyclePoint`.
+* $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:737`; read at
+  `verifier/lanes.rs::RouterSession::read_cycles`, `:747`; `ReduceDraws.cyclePoint`.
 * the class draws: `bitz/bridge/bigint.rs:487`; read at `bitz/bridge/bigint_record.rs:332`;
   `AddonCycleDraws.bigintRecords`.
 * the registration draws: `bitz/bridge/bigint.rs:324` and `:388`; read at
@@ -53,14 +53,14 @@ How to read the list:
   stage only through the opening of the commitment, so no host record can carry it.
 * Each product's record draw is the `BinaryRecords` phase of `RegisteredProduct::prepare`.
   `memory.bytecode` runs it after the Keccak record draws (`verifier/memory/stream.rs::verify`,
-  `:142`).
+  `:150`).
 * The Keccak flag link draws come from the `Link` phase of `router.cycles`. The prover sends
   the flag link values with the cycle batch. Both are per Keccak partition.
 * The Keccak aux reads and output count follow from the cycle layout at $\log T$, $r_3$ and the
   padding coefficients. The flag cells and blocks follow from the partition's placement.
 * The Xbigint class draws are the `BigintRecord` phase at the end of `router.cycles`
-  (`verifier/lanes.rs::RouterSession::read_cycles`, `:748`). The registration draws come before
-  `spartan.outer` (`verifier/commitments/stream.rs::read_body`, `:176`).
+  (`verifier/lanes.rs::RouterSession::read_cycles`, `:747`). The registration draws come before
+  `spartan.outer` (`verifier/commitments/stream.rs::read_body`, `:174-180`).
 * Each Xbigint membership tensor is a function of the registration draws, the class draws and
   $r_{\mathrm{bit}}$ (`Bigint.RecordReduction.registeredMembership`).
 
@@ -122,7 +122,8 @@ structure BigintMembershipDraw : Type where
 How to read the fields: the `BigintRegistration` phase draws one point $\tau$ per class. Then
 the transcript draws one coefficient per native RAM endpoint. Then each class draws its two
 membership coefficients.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:176` (`register`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`:174-180` (`register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 structure BigintRegistrationDraws : Type where
   /-- The point $\tau$ of each class, in class order. -/

@@ -8,7 +8,7 @@ The GKR's segment starts take segment 1 from the committed checkpoints and segme
 table `base` (`CornerRecords.checkpointStates`). Rust never opens segment 0 from a Keccak column:
 each boundary opening's input target goes to the RAM gather on the pre-state source, with the
 partitions' input flags times the flavours' initialization constants
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:72-110`, `RamGatherPoint::add_input`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:74-113`, `RamGatherPoint::add_input`).
 
 This module states, as `InputLayout`, what `base` must be for that gather to name segment 0: at
 the opening's point, segment 0's value is the records' input port words in the RAM minus those
@@ -49,7 +49,7 @@ How to read it: it is the layout of segment 0 that Rust's pre-state gather assum
 for the starts that read each instance's input from the RAM, when `flags` are the committed
 flags at the point's record coordinates. No module defines that `base` or proves the
 multilinear identity.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:72-110`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:74-113`, `RamGatherPoint::add_input` -/
 def InputLayout (g : CornerRecords keccak entries) (ramAt : ℕ → Ports.Ram) (base : States)
     (flags : Fin keccak.partitions.length → Fin 2 → F128)
     (p : Fin (keccak.instanceLog + 12) → F128) : Prop :=
@@ -60,7 +60,7 @@ def InputLayout (g : CornerRecords keccak entries) (ramAt : ℕ → Ports.Ram) (
 /-- **A closed input endpoint's target is segment 0's value.** If the RAM sources name the
 records' port words and segment 0 of `base` follows `InputLayout` at the point, a closed
 pre-state endpoint at that point has target segment 0's value of `base`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:391`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:433-437`, `Routing::finish` -/
 theorem inputTarget_eq_of_closed (g : CornerRecords keccak entries) (ramAt : ℕ → Ports.Ram)
     (sources : RamSources bundle) (data : bundle.Data)
     (named : SourcesName keccak g.tables g.records ramAt sources data) (base : States)
@@ -81,8 +81,8 @@ of the pass close.
 
 Why each premise: `named` is the RAM sources' content. The layouts are what `base` must be, as
 `InputLayout` says. `holds` is what the opening stage certifies. Rust passes the output flags as
-the middle opening's input flags (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:408`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:396-428`, `Routing::finish` -/
+the middle opening's input flags (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:457`).
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-472`, `Routing::finish` -/
 theorem CheckedSplit.boundaryHolds_of_closed {claims : Piop.Keccak.Claims (gkrShape keccak) F128}
     (split : CheckedSplit keccak claims) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (g : CornerRecords keccak entries) (base : States)

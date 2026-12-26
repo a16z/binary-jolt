@@ -5,13 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-#[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "a panic is how a test fails"
-)]
-mod differential;
 mod hiding;
 mod pads;
 pub mod residual;

@@ -99,7 +99,7 @@ private theorem toPoly_word (w : BitVec 64) :
 
 /-- **A 64-bit word read by its coefficient bits is its packed value** $\sum_z X^z w_z$. The
 verifier reads a word as `F128::from_raw(u128::from(w))`, whose coefficient of $X^z$ is bit `z`
-of `w` (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:133`), and the GKR weighs bit
+of `w` (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:140`), and the GKR weighs bit
 `z` by `F128::from_raw(1 << z)`, which is $X^z$
 (`crates/binary-jolt-keccak-gkr/src/protocol.rs::first_claim`). -/
 theorem ofBitVec_word (w : BitVec 64) :

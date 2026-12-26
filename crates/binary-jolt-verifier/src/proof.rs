@@ -18,6 +18,8 @@ pub mod header_probe {
         static COUNT_GEOMETRY: Cell<usize> = const { Cell::new(0) };
         static SCHEME: Cell<usize> = const { Cell::new(0) };
         static CLASS_HEADERS: Cell<usize> = const { Cell::new(0) };
+        #[cfg(test)]
+        static RECONSTRUCTIONS: Cell<usize> = const { Cell::new(0) };
     }
 
     /// Entries on this thread to count-dependent geometry and to the scheme decoder.
@@ -25,16 +27,22 @@ pub mod header_probe {
     pub struct Entries {
         pub count_geometry: usize,
         pub scheme: usize,
+        #[cfg(test)]
+        pub reconstructions: usize,
     }
 
     /// Runs `run` and returns the boundary entries it made on this thread.
     pub fn observe<T>(run: impl FnOnce() -> T) -> (T, Entries) {
         COUNT_GEOMETRY.set(0);
         SCHEME.set(0);
+        #[cfg(test)]
+        RECONSTRUCTIONS.set(0);
         let result = run();
         let entries = Entries {
             count_geometry: COUNT_GEOMETRY.get(),
             scheme: SCHEME.get(),
+            #[cfg(test)]
+            reconstructions: RECONSTRUCTIONS.get(),
         };
         (result, entries)
     }
@@ -52,6 +60,11 @@ pub mod header_probe {
 
     pub(super) fn record_class_header() {
         CLASS_HEADERS.with(|calls| calls.set(calls.get() + 1));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn record_reconstruction() {
+        RECONSTRUCTIONS.with(|calls| calls.set(calls.get() + 1));
     }
 
     pub(crate) fn record_scheme_read() {
@@ -89,6 +102,8 @@ pub mod stream;
 mod values;
 #[cfg(feature = "test-utils")]
 pub use execution_header::advised_record_counts;
+#[cfg(any(test, feature = "shape-replay"))]
+pub(crate) use execution_header::shape_header;
 pub(crate) use execution_header::{
     admit, admit_request, check_kind, read_header, staged_stream, ExecutionStream, StreamAdmission,
 };

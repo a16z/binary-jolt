@@ -50,7 +50,7 @@ def rustEqIndex (point : List F128) (index : ℕ) : Option F128 :=
 /-- **Rust's zero-extension factor** of a partition with `records` local coordinates: the
 equality polynomial at index zero of the low coordinates from position `records` on. It fails
 when `records` exceeds the low coordinates.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:254`, `Routing::factors` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:283`, `Routing::factors` -/
 def rustExtensionFactor (low : List F128) (records : ℕ) : Option F128 :=
   if records ≤ low.length then rustEqIndex (low.drop records) 0 else none
 
@@ -98,7 +98,7 @@ theorem extensionFactor_eq_prod {n : ℕ} (low : Fin n → F128) (records : ℕ)
 /-- **Rust's zero-extension factor succeeds and equals `extensionFactor`**, under Rust's bound on
 the local exponents. `cornerLog_le_low` rules out the failing slice. The bound keeps the slice
 within 64 coordinates, and index zero fits any number of them.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:254`, `Routing::factors` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:283`, `Routing::factors` -/
 theorem rustExtensionFactor_eq (keccak : KeccakShape) (fit : LocalLogsFit keccak)
     (low : Fin keccak.low → F128) (c : Fin keccak.partitions.length) :
     rustExtensionFactor (List.ofFn low) (cornerLog keccak c) =
@@ -150,7 +150,7 @@ theorem localLogsFit_of_admitted {s : Spec.Full.Epoch1.Shape} (admitted : s.Inde
 /-- **Rust's zero-extension factor succeeds and equals `extensionFactor`** on a Keccak shape
 built from the records of an admitted full shape. It is `rustExtensionFactor_eq` with the bound
 supplied by admission.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:254`, `Routing::factors` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:283`, `Routing::factors` -/
 theorem rustExtensionFactor_eq_of_admitted {s : Spec.Full.Epoch1.Shape}
     (admitted : s.IndexCompatible) (keccak : KeccakShape) (hlogs : LocalLogsOf keccak s.records)
     (low : Fin keccak.low → F128) (c : Fin keccak.partitions.length) :

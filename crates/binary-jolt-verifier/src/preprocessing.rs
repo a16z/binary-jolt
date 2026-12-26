@@ -140,6 +140,15 @@ impl<S: BitsCommitmentScheme> VerifierPreprocessing<S> {
         self
     }
 
+    /// Whether host replay binds the live counts of a scoped node.
+    #[cfg(any(test, feature = "shape-replay"))]
+    pub(crate) fn requires_scoped_node_counts(&self) -> bool {
+        matches!(
+            self.integer_schedules,
+            IntegerSchedules::RequiredCounts { .. }
+        )
+    }
+
     pub(crate) fn check_bigint_single(
         &self,
         row: &RegistrationDescriptor,

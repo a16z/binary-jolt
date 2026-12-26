@@ -1,6 +1,7 @@
 use super::claims::{SourceGather, SourceId};
 use super::weights::{active::port_lane, Omega, TermLimit, WeightContractions, WORD_BITS};
 use super::{draw, failure};
+use crate::domain::StageDomain;
 use crate::error::BinaryJoltVerifierError;
 use crate::points::eq_index;
 use crate::stages::reduce::ports::PortError;
@@ -163,34 +164,38 @@ pub struct OffsetWeight {
     pub omega: Omega,
 }
 
-/// An unbatched RAM equation from a port provider.
-pub struct PortGatherEndpoint {
+/// An unbatched RAM equation from a port provider, with its value in the
+/// stage's domain.
+pub struct PortGatherEndpoint<V = F128> {
     pub source: SourceId,
-    pub value: F128,
+    pub value: V,
     pub weights: Vec<OffsetWeight>,
 }
 
 /// Register the independent RamPre and RamPost equations. All endpoint values
 /// are fixed before the coefficients that combine the equations by source.
-pub fn register_port_gathers(
-    endpoints: &[PortGatherEndpoint],
+pub fn register_port_gathers<D: StageDomain>(
+    domain: &D,
+    endpoints: &[PortGatherEndpoint<D::Value>],
     transcript: &mut impl FieldTranscript<F128>,
-) -> Result<[OffsetGather; 2], BinaryJoltVerifierError> {
-    register_port_gathers_with(endpoints, || draw(transcript))
+) -> Result<[OffsetGather<D::Value>; 2], BinaryJoltVerifierError> {
+    register_port_gathers_with(domain, endpoints, || draw(transcript))
 }
 
-pub(super) fn register_port_gathers_with(
-    endpoints: &[PortGatherEndpoint],
+pub(super) fn register_port_gathers_with<D: StageDomain>(
+    domain: &D,
+    endpoints: &[PortGatherEndpoint<D::Value>],
     mut next: impl FnMut() -> Result<F128, VerifierError>,
-) -> Result<[OffsetGather; 2], BinaryJoltVerifierError> {
-    let mut gathers = [SourceId::RamPre, SourceId::RamPost].map(OffsetGather::new);
+) -> Result<[OffsetGather<D::Value>; 2], BinaryJoltVerifierError> {
+    let mut gathers = [SourceId::RamPre, SourceId::RamPost]
+        .map(|source| OffsetGather::with_value(source, domain.constant(F128::zero())));
     for endpoint in endpoints {
         let gather = gathers
             .iter_mut()
             .find(|gather| gather.source == endpoint.source)
             .ok_or_else(|| failure("port gather endpoint must read RAM"))?;
         let coefficient = next()?;
-        gather.value += coefficient * endpoint.value;
+        gather.value = domain.add_scaled(&gather.value, &endpoint.value, coefficient);
         for weight in &endpoint.weights {
             match weight.provider {
                 PortProvider::StraddleLoad | PortProvider::StraddleStore => {
@@ -533,6 +538,7 @@ mod tests {
     use crate::stages::reduce::ports::PushedWeight;
     use crate::transcript::recorded_fixture;
     use jolt_field::One;
+    use jolt_transcript::ClearDomain;
 
     // keep: (c) Two Bigint endpoints at one offset have independent limits.
     #[test]
@@ -597,9 +603,12 @@ mod tests {
                     .unwrap(),
             }],
         });
-        let [pre, post] =
-            register_port_gathers(&endpoints, &mut recorded_fixture(b"hash port registration"))
-                .unwrap();
+        let [pre, post] = register_port_gathers(
+            &ClearDomain,
+            &endpoints,
+            &mut recorded_fixture(b"hash port registration"),
+        )
+        .unwrap();
 
         let mut literal = recorded_fixture(b"hash port registration");
         let pre_coefficient = literal.challenge().unwrap();

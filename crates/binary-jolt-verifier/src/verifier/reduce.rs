@@ -36,7 +36,7 @@ pub(super) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript, D: St
         &memory.value,
         &memory.bytecode,
         cycles.columns,
-        |_| {
+        |_, domain| {
             ports_ran = ports.is_some();
             family_claims(
                 checked,
@@ -46,6 +46,7 @@ pub(super) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript, D: St
                 router.keccak.take(),
                 router.bigint_claims.take(),
                 ports.take().map(|p| (p, router.straddles.claims())),
+                domain,
             )
         },
         domain,
@@ -70,20 +71,25 @@ pub(super) fn in_batch(
     }
 }
 
-/// The family claims in kind order. The binary families' claims are domain
-/// values; the M, Keccak, Xbigint and port claims are field elements, which
-/// only a clear domain reaches.
-fn family_claims<S: BitsCommitmentScheme, V: 'static>(
+/// The family claims. The binary, Keccak, port and M advice claims are domain
+/// values; the M record and Xbigint prefixes need an `F128` carrier.
+#[expect(
+    clippy::type_complexity,
+    clippy::too_many_arguments,
+    reason = "each family's claims as its stage hands them over, and the domain"
+)]
+fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     integer_claims: Option<Vec<TensorClaim>>,
-    arithmetic_claims: Option<Vec<TensorClaim>>,
-    binary_claims: Option<Vec<TensorClaim<V>>>,
-    keccak_chain: Option<KeccakChain<'_>>,
+    arithmetic_claims: Option<Vec<TensorClaim<D::Value>>>,
+    binary_claims: Option<Vec<TensorClaim<D::Value>>>,
+    keccak_chain: Option<KeccakChain<'_, D::Value>>,
     bigint: Option<Vec<TensorClaim>>,
-    port_endpoints: Option<(Vec<PortEndpoint>, Vec<TensorClaim<V>>)>,
-) -> Result<Option<FamilyClaims<V>>, BinaryJoltVerifierError> {
+    port_endpoints: Option<(Vec<PortEndpoint<D::Value>>, Vec<TensorClaim<D::Value>>)>,
+    domain: &D,
+) -> Result<Option<FamilyClaims<D::Value>>, BinaryJoltVerifierError> {
     const M: &str = "M record reduction";
-    let mut claims = None::<FamilyClaims<V>>;
+    let mut claims = None::<FamilyClaims<D::Value>>;
     if let Some(integer_claims) = integer_claims.filter(|claims| !claims.is_empty()) {
         claims.get_or_insert_default().extend_integer(
             checked
@@ -96,34 +102,29 @@ fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     if let Some(extra) = arithmetic_claims.filter(|claims| !claims.is_empty()) {
         claims
             .get_or_insert_default()
-            .extend_integer_advice(clear(extra, M)?)?;
+            .extend_integer_advice(extra)?;
     }
     if let Some(extra) = binary_claims {
         claims
             .get_or_insert_default()
             .extend_binary(checked.families(), extra)?;
     }
-    if keccak_chain.is_none() && bigint.is_none() && port_endpoints.is_none() {
-        return Ok(claims);
-    }
-    const PORTS: &str = "Keccak, Xbigint and port claims";
-    let mut claims: Option<FamilyClaims> = clear(claims, PORTS)?;
     let keccak = keccak_chain.map(KeccakChain::finish).transpose()?;
-    let ports = port_endpoints
+    let mut ports = port_endpoints
         .map(|(endpoints, delta)| {
-            let delta: Vec<TensorClaim> = clear(delta, PORTS)?;
-            let ports = PortClaims::new_fused(checked.port_families().families(), endpoints)
-                .map_err(VerifierError::from)?;
-            Ok::<_, BinaryJoltVerifierError>((ports, delta))
+            let families = checked.port_families().families();
+            let mut ports =
+                PortClaims::new_fused(families, endpoints, domain).map_err(VerifierError::from)?;
+            let straddles = ports.take_straddles(delta);
+            claims.get_or_insert_default().extend_straddles(straddles);
+            Ok::<_, BinaryJoltVerifierError>(ports)
         })
         .transpose()?;
-    let (keccak, bigint) = match ports {
-        Some((mut ports, delta)) => {
-            claims
-                .get_or_insert_default()
-                .extend_straddles(ports.take_straddles(delta));
-            ports.join(keccak, bigint)?
-        }
+    let bigint = bigint
+        .map(|bigint| clear(bigint, "Xbigint claims"))
+        .transpose()?;
+    let (keccak, bigint) = match ports.as_mut() {
+        Some(ports) => ports.join(keccak, bigint)?,
         None => (keccak, bigint),
     };
     if let Some(extra) = keccak {
@@ -132,5 +133,10 @@ fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     if let Some(bigint) = bigint {
         claims.get_or_insert_default().extend_bigint(bigint)?;
     }
-    clear(claims, PORTS)
+    if let Some(ports) = ports {
+        claims
+            .get_or_insert_default()
+            .extend_deferred(ports.deferred);
+    }
+    Ok(claims)
 }

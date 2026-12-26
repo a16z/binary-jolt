@@ -26,7 +26,7 @@ use binary_jolt_verifier::{
     hash_suite::HashSuite,
     whir::{
         challenge::append_elements,
-        code::DomainTable,
+        code::{Domain, DomainTable},
         error::{checked_product, WhirError, WhirPart},
         join_schedule::Selection,
         lanes::Lanes,
@@ -48,6 +48,8 @@ pub(crate) struct CommitCore<R> {
     pub(crate) suite: HashSuite,
     /// The commit sample points `z_1, z_2`; empty when level zero is exact.
     pub(crate) sample_points: Vec<F128>,
+    /// The points and pad matrix of private commit samples.
+    pub(crate) pads: Option<Box<PaddedSamples>>,
     pub(crate) geometry: BitsGeometry,
     pub(crate) context: OracleContext,
 }
@@ -57,12 +59,18 @@ pub struct ProverState<R = Arc<[[u64; 4]]>> {
     pub(crate) core: CommitCore<R>,
     pub(crate) codeword: Option<Vec<F128>>,
     pub(crate) tree: MerkleTree,
+    /// A private commit's tree and the lanes' coefficients past their
+    /// messages, in the encoder's position-major order.
+    pub(crate) private: Option<Box<(PrivateTree, Arc<[F128]>)>>,
 }
 
 impl ProverState {
-    /// Releases level-zero symbols. The opening reencodes the committed rows when it queries them.
+    /// Releases level-zero symbols of a clear commitment. The opening reencodes the committed rows
+    /// when it queries them. A private commitment keeps its symbols, which its opening reads.
     pub fn defer_codeword(&mut self) {
-        self.codeword = None;
+        if self.private.is_none() {
+            self.codeword = None;
+        }
     }
 
     /// [`Schedule::clear_equations`] for this public trace commitment.
@@ -327,6 +335,7 @@ pub(crate) fn commit_with_plan_deferred_skip<T: FieldTranscript<F128>>(
             core,
             codeword: None,
             tree,
+            private: None,
         },
     ))
 }
@@ -507,7 +516,7 @@ pub fn commit_private_lanes<T: FieldTranscript<F128>>(
     schedule: Schedule,
     rows: &Arc<[[u64; 4]]>,
     extras: Arc<[F128]>,
-    tree: &PrivateTree,
+    tree: PrivateTree,
     transcript: &mut T,
 ) -> Result<(WhirCommitment, ProverState), WhirError> {
     commit_lanes(geometry, schedule, rows, extras, Some(tree), transcript)
@@ -519,7 +528,7 @@ fn commit_lanes<T: FieldTranscript<F128>>(
     schedule: Schedule,
     rows: &Arc<[[u64; 4]]>,
     extras: Arc<[F128]>,
-    tree: Option<&PrivateTree>,
+    tree: Option<PrivateTree>,
     transcript: &mut T,
 ) -> Result<(WhirCommitment, ProverState), WhirError> {
     let last = schedule.levels().len() == 1;
@@ -527,19 +536,61 @@ fn commit_lanes<T: FieldTranscript<F128>>(
     let input = OwnedCommitInput::with_extras(
         CommitPlan::new(geometry, OracleContext::Geometry(schedule))?,
         rows,
-        extras,
+        Arc::clone(&extras),
     )?;
-    let mask = tree.is_some_and(|tree| tree.base_mask.is_some());
+    let mask = tree.as_ref().is_some_and(|tree| tree.base_mask.is_some());
     if (tree.is_some(), mask) != (masked, masked && last) {
         return Err(WhirError::UnsupportedExtras { level: 0 });
     }
     let mut spans = Spans::default();
-    commit_on_host(input, tree, transcript, &mut |event| spans.observe(event))
+    let observer = &mut |event| spans.observe(event);
+    let (commitment, mut state) = commit_on_host(input, tree.as_ref(), transcript, observer)?;
+    state.private = tree.map(|tree| Box::new((tree, extras)));
+    Ok((commitment, state))
 }
 
-/// The leaf identity of a private level-zero tree and, when that tree is
-/// its schedule's last, the base mask `m_star`: one lane's coefficients,
-/// whose encoding every leaf appends after its lanes.
+/// The codeword and tagged tree of private level `i` of `schedule` over its
+/// flat `values` (`t = l·s + u`), after checking their length and that the
+/// tree carries a base mask of `D` coefficients exactly when it is the last.
+pub(crate) fn commit_private_level(
+    (schedule, i): (&Schedule, usize),
+    suite: HashSuite,
+    values: &[F128],
+    tree: &PrivateTree,
+) -> Result<(Vec<F128>, MerkleTree), WhirError> {
+    let invalid = WhirError::InvalidSchedule { level: i };
+    let lanes = schedule.private_level(i)?.ok_or(invalid.clone())?;
+    let d = schedule.levels().get(i).ok_or(invalid)?.d;
+    let last = i + 1 == schedule.levels().len();
+    if values.len() != lanes.values() {
+        return Err(WhirError::Shape {
+            part: WhirPart::LaneValues,
+            expected: lanes.values(),
+            actual: values.len(),
+        });
+    }
+    if tree.base_mask.as_ref().map(Vec::len) != last.then_some(lanes.coefficients()) {
+        return Err(WhirError::UnsupportedExtras { level: i });
+    }
+    let width = lanes.values() / lanes.coefficients();
+    let main = lanes.coefficients() - lanes.extra();
+    let geometry = EncoderGeometry::new(main, lanes.extra(), width, 1 << d)?;
+    let (log, code) = (geometry.transform_log(), geometry.code_log());
+    let table = DomainTable::for_domain(Domain::Shifted, log, code)?;
+    let encoder = Encoder::for_geometry(&table, geometry, suite)?;
+    let (message, extras) = values.split_at(main * width);
+    encode_private_on_host(
+        &encoder,
+        CommitMessage::Native(message),
+        extras,
+        tree,
+        &mut |_| {},
+    )
+}
+
+/// The leaf identity of a private tree and, when that tree is its
+/// schedule's last, the base mask `m_star`: one lane's coefficients, whose
+/// encoding every leaf appends after its lanes.
 pub struct PrivateTree {
     pub tag: TreeTag,
     pub base_mask: Option<Vec<F128>>,
@@ -599,6 +650,7 @@ fn commit_host_through<B: CommitBackend, T: FieldTranscript<F128>, O: FnMut(Even
             core: core.into_host()?,
             codeword: Some(codeword),
             tree,
+            private: None,
         },
     ))
 }
@@ -785,6 +837,7 @@ impl CommitCore<CommitRows> {
             rows: Arc::clone(self.rows.host()?),
             suite: self.suite,
             sample_points: self.sample_points,
+            pads: self.pads,
             geometry: self.geometry,
             context: self.context,
         })
@@ -926,7 +979,7 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
     } = producer;
     let oracle = oracle.ok_or(WhirError::Transcript)?;
     let root = values.read_digest(0).map_err(|_| WhirError::Transcript)?;
-    let (points, samples) = match (prefix, evaluate) {
+    let (points, samples, pads) = match (prefix, evaluate) {
         (Some(prefix), Some(evaluate)) => {
             observer(Event::Start(Phase::CommitSample));
             let pads = PaddedSamples::draw(transcript, prefix)?;
@@ -934,9 +987,9 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
             let main = evaluate(commands, &rows, &points)?;
             let samples = padded_answers(main, extras, plan.message_len()?, &pads);
             append_elements(transcript, &samples)?;
-            (points.to_vec(), samples)
+            (points.to_vec(), samples, Some(Box::new(pads)))
         }
-        (None, _) => (records.squeezed, records.computed),
+        (None, _) => (records.squeezed, records.computed, None),
         (Some(_), None) => return Err(WhirError::Transcript.into()),
     };
     if plan.commit_samples() != 0 {
@@ -952,6 +1005,7 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
             rows,
             suite: plan.hash_suite(),
             sample_points: points,
+            pads,
             geometry: plan.geometry(),
             context: context.clone(),
         },

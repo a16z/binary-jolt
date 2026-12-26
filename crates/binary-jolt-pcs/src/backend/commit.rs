@@ -33,16 +33,15 @@ impl CommitPlan {
         let schedule = context.schedule();
         let first = schedule.validate_geometry(geometry)?;
         let lanes = first.initial_lanes()?;
-        let private = schedule.private_lanes()?;
-        let level_zero = private.as_deref().and_then(<[_]>::first);
+        let level_zero = schedule.private_level(0)?;
         Ok(Self {
             geometry,
             statics: None,
             message_log: first.c,
             code_log: first.d,
             lanes,
-            extra: level_zero.map_or(0, LaneDimensions::extra),
-            sample_prefix: level_zero.map(LaneDimensions::prefix),
+            extra: level_zero.as_ref().map_or(0, LaneDimensions::extra),
+            sample_prefix: level_zero.as_ref().map(LaneDimensions::prefix),
             leaf_bytes: first.leaf_bytes,
             commit_samples: schedule.commit_samples(),
             context: Arc::new(context),

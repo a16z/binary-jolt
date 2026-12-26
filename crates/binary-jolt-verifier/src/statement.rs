@@ -14,7 +14,7 @@ mod integer;
 mod keccak;
 pub(crate) mod records;
 pub use keccak::KeccakPortFamily;
-use records::{Flags, NativeRecords};
+use records::{Declarations, Flags, NativeRecords};
 mod opening;
 mod ports;
 pub(crate) mod registration;
@@ -200,6 +200,9 @@ pub struct CheckedInputs<'a, S: BitsCommitmentScheme> {
     io: Arc<PublicIoMemory>,
     input_words: Option<SparseInputWords>,
     final_pc: u64,
+    /// The final PC of the experimental route's test envelope on a zero-knowledge row.
+    #[cfg(any(test, feature = "test-utils"))]
+    halt_envelope: Option<u64>,
     families: FamilyDescriptor,
     structural_hosting: OnceLock<Result<Hosting, ProofDecodeError>>,
     admitted_registration: Option<RegistrationDescriptor>,
@@ -261,7 +264,7 @@ const DESCRIPTOR_DOMAIN: &[u8] = b"binary-jolt/family-descriptor/v1";
 /// Per-proof dimensions and validated placement for committed record families.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FamilyDescriptor {
-    declarations: Option<Arc<RecordEntries>>,
+    declarations: Option<Declarations>,
     // Placement precedes binding live counts, including on a cache miss.
     partial_flags: Option<Flags>,
 
@@ -452,7 +455,9 @@ impl FamilyDescriptor {
         )?;
         Ok(Self {
             declarations: None,
-            partial_flags: entries.map(Flags::from_records).filter(Flags::is_partial),
+            partial_flags: entries
+                .map(|entries| entries.flags())
+                .filter(Flags::is_partial),
             families: FamilyEntry::exponent_entries(families)
                 .zip(exponents.iter().copied())
                 .collect(),
@@ -786,6 +791,8 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
             io: Arc::new(io),
             input_words,
             final_pc,
+            #[cfg(any(test, feature = "test-utils"))]
+            halt_envelope: None,
             families,
             structural_hosting: OnceLock::new(),
             admitted_registration: None,
@@ -957,10 +964,39 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         self.layout.log_K_ram()
     }
 
-    /// The aligned, in-range successor PC after the last cycle. Batch `memory.bytecode` checks
-    /// that it names a valid bytecode row.
+    /// The header's final PC: the aligned, in-range successor PC after the last cycle, or the
+    /// odd PAD PC of a short continuation chunk, whose successor is the chunk's `pc_out`. On a
+    /// zero-knowledge row batch `memory.bytecode` checks the test envelope's PC instead.
     pub fn final_pc(&self) -> u64 {
         self.final_pc
+    }
+
+    /// The final PC whose successor and halt batch `memory.bytecode` checks: the header's on a
+    /// clear row, and on a zero-knowledge row the test envelope's, which no production build has.
+    pub(crate) fn halt_pc(&self) -> Result<u64, BinaryJoltVerifierError> {
+        if !self.is_zero_knowledge() {
+            return Ok(self.final_pc);
+        }
+        #[cfg(any(test, feature = "test-utils"))]
+        if let Some(final_pc) = self.halt_envelope {
+            return Ok(final_pc);
+        }
+        Err(BinaryJoltVerifierError::HaltEnvelope)
+    }
+
+    pub(crate) fn is_zero_knowledge(&self) -> bool {
+        (self.admitted_registration.as_ref()).is_some_and(RegistrationDescriptor::is_zero_knowledge)
+    }
+
+    /// These inputs with the final PC of the experimental route's envelope, outside the proof
+    /// bytes (`specs/zk-formats.md`, "Temporary public halt"). Only a zero-knowledge row takes one.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn with_halt_envelope(mut self, final_pc: u64) -> Result<Self, BinaryJoltVerifierError> {
+        if !self.is_zero_knowledge() {
+            return Err(BinaryJoltVerifierError::HaltEnvelope);
+        }
+        self.halt_envelope = Some(final_pc);
+        Ok(self)
     }
 
     /// The family descriptor `commit` binds, with the validated exponents.

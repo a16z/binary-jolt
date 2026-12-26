@@ -424,7 +424,7 @@ Apply this rule at all of the following sites.
   trace values private.
 
 **Port traversal.** In
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan::evaluate_compact` start the
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder/terminal.rs::MemberPlan::evaluate_in` start the
 carry state at `(1,0)`. For each matrix in order form `next[j] = Σ_i state[i] M[i,j]` over all
 structurally present entries. Remove the `input.is_zero()` skip for hidden states. Only absent entries
 and the public initial state permit simplification. Use the same traversal for counting, proving and
@@ -523,8 +523,13 @@ without another opening.
 Let `z_i` be the private prefix bit for byte `i`. Require a nonempty prefix on advised rows.
 Zero every inactive byte and every extra packing word. Pack words little-endian. Map exactly
 the capacity words to initial RAM and use zero weight outside the region. Use capacity in
-`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight` and remove the partial-word
-branch in `crates/binary-jolt-verifier/src/advice/reduction.rs::finish`. Return only successful
+`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight`. The region's size is then `A`,
+a power of two of at least eight bytes, so
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` never takes its partial-word
+branch, which clear rows keep. Over the stage domain it checks the terminal as one zero check of
+the terminal plus the columns under the public word, full and partial weights, and the claim it
+compresses reaches the advice opening only as a clear claim until the opening runs privately.
+Return only successful
 verification, never the length returned by
 `crates/binary-jolt-verifier/src/verifier/entry.rs::RequiredSingle`.
 
@@ -641,8 +646,9 @@ source throughout the register, PC and hash checks. Keep the two sides of Middle
 
 **Host order.** Keep the existing binary hosts through the last column reduction. Then run the
 lookup, cycles, records, advice and boundary hash checks in table order before S2's intermediate
-block. Defer openings to S3. Each new host runs alone. Vector lanes run low to high. Omit only
-the entries that the public role, variant or capacities exclude.
+block. On a route without a column reduction the lookup follows the sheet fold's column draw.
+Defer openings to S3. Each new host runs alone. Vector lanes run low to high. Omit only the
+entries that the public role, variant or capacities exclude.
 
 Each host with private exit lanes sends **one vector** in the listed lane order. Its width
 counts binary field elements. An empty exit has no send, label or event ordinal. Use
@@ -669,6 +675,7 @@ Apply these rules to produce the same events in the counter, prover and verifier
    At the endpoint lookup the verifier draws `λ,μ,ν` in that order and uses the displayed sum and
    target. Evaluate `E` by left multiplication in increasing bit order, then multiply by the
    bracket. Use the static linear combination for `H`, even if the result is zero.
+   The group `λ,μ,ν` has loss one, so its schedule difficulty is zero and it carries no nonce.
 2. For each cycle, record and advice host draw a point `τ` of the window dimension from
    low variable to high,
    then one independent coefficient per equation below in list order, including the first.

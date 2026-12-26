@@ -4,13 +4,13 @@ import BinaryJoltQed.Piop.Keccak.Link.Endpoints
 # The routing pass that computes the Keccak RAM openings and endpoints
 
 After the GKR and the split values, `Routing::finish` computes the RAM equations of the Keccak
-chain (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451`). It fails without a middle
+chain (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:370-496`). It fails without a middle
 opening. For the middle and the input opening in turn it starts a pre-state endpoint at the
 virtual input target and walks the partitions: each corner adds its padding constants and then
 its input port weights (`RamGatherPoint::add_input`,
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:72-110`). It then adds one post-state
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:74-113`). It then adds one post-state
 endpoint per partition (`RamGatherPoint::output`,
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:114-141`).
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:117-147`).
 
 This module writes that pass as Rust runs it, corner by corner, and proves that its endpoints are
 `ramEndpoints` at the openings it reads.
@@ -41,12 +41,12 @@ open Router.Slots.Virtual (OffsetWeight)
 variable (keccak : KeccakShape)
 
 /-- **The RAM openings that the pass reads.** Without a middle opening Rust fails
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:336-341`). Otherwise the middle and input
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:377-380`). Otherwise the middle and input
 points are the boundary openings' points
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:368-382`), the targets and the short flags
-are the split values (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:364-367`,
-`:408-418`), and the output points come from the output opening
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:433-443`). -/
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:410-424`), the targets and the short flags
+are the split values (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:406-409`,
+`:452-453`), and the output points come from the output opening
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:478-485`). -/
 def routingOpenings (claims : Piop.Keccak.Claims (gkrShape keccak) F128)
     (targets : SplitTargets keccak) : Option (RamOpenings keccak) :=
   claims.middle.map fun middle =>
@@ -58,9 +58,9 @@ def routingOpenings (claims : Piop.Keccak.Claims (gkrShape keccak) F128)
       output := outputPointOf keccak fun i => claims.output.point (Fin.cast rfl i) }
 
 /-- **One corner's step on a pre-state endpoint.** The value gains the corner's padding
-constants (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:82-93`), then the weights
+constants (`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:84-96`), then the weights
 gain the corner's input port weights
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:94-107`). -/
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:97-110`). -/
 def addInput (tables : Fin keccak.partitions.length → RecordTable) (o : OpeningPoint keccak)
     (flags : Fin keccak.partitions.length → Fin 2 → F128) (e : Endpoint)
     (c : Fin keccak.partitions.length) : Endpoint :=
@@ -70,8 +70,8 @@ def addInput (tables : Fin keccak.partitions.length → RecordTable) (o : Openin
 
 /-- **The pre-state endpoint of one boundary opening**, as Rust builds it: it starts at the
 virtual input target with no weight
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:391-395`) and takes one `addInput` step
-per corner in corner order (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:396-424`). -/
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:433-437`) and takes one `addInput` step
+per corner in corner order (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-459`). -/
 def inputPass (tables : Fin keccak.partitions.length → RecordTable) (o : OpeningPoint keccak)
     (target : F128) (flags : Fin keccak.partitions.length → Fin 2 → F128) : Endpoint :=
   (List.finRange keccak.partitions.length).foldl (addInput keccak tables o flags)
@@ -80,8 +80,8 @@ def inputPass (tables : Fin keccak.partitions.length → RecordTable) (o : Openi
 /-- **The endpoints of the pass**, in Rust's order: the middle opening's pre-state endpoint,
 whose input flags are the output flags, then the input opening's, whose flags are the short
 flags on a short corner and zero elsewhere
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:408-419`, pushed at `:428`), then one
-post-state endpoint per corner (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430-446`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:450-458`, pushed at `:473`), then one
+post-state endpoint per corner (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:475-491`).
 It is `none` exactly when Rust fails for want of a middle opening. -/
 def routingEndpoints (tables : Fin keccak.partitions.length → RecordTable)
     (low : Fin keccak.low → F128) (outputs : NativeOutputs keccak)

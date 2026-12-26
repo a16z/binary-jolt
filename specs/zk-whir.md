@@ -572,8 +572,8 @@ A private layout has exactly the extra count `E` these formulas give, which is
 never zero; only an explicitly synthetic test fixture puts `D = K` on the
 shifted domain.
 The commit-time verifier accepts a private commitment through its padded
-samples. An opening of a private schedule fails closed at its entry until the
-mask claim and the fold of the added coefficients land.
+samples. A private schedule opens only from its packing claim: an opening that
+starts from a clear bits opening refuses it before its first draw.
 Commitment compatibility compares the domain, `D` and the carry of level 0, so a
 clear level is never compatible with a private level of the same
 `(μ, kind, k, c, d)`, and two private levels whose carries share `D` but give
@@ -1025,7 +1025,10 @@ Send and bind one `μ = ⟨Z,ω⟩` before the level entry draw. At level
 zero do so after the stage and packing obligations are fixed. At later
 levels first authenticate the predecessor queries. On the wire each `μ`
 precedes its entry site's nonce. Where the format has a level-zero bridge
-site, `μ` follows the bridge nonce. At the scheduled entry site draw `λ`
+site, `μ` follows the bridge nonce. That site is the packing's `η` site: the
+opening grinds it and draws `η`, and its caller forms the packing claim from
+`η`, giving the verifier `σ`, the weights on level 0's carried fields and the
+main weight's multilinear evaluation. At the scheduled entry site draw `λ`
 if there are predecessor queries, `γ` for the samples and an independent
 `ε` uniformly outside zero. Update both target and weight by the
 following pairs, adding the same multiple on each side.

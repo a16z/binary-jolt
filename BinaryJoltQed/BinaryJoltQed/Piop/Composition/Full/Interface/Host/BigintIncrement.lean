@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.GapPricing
 
 After the cycle stage, the verifier prepares Xbigint's records and then draws the column
 coefficient of the increment read
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:744-752`).
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:743-751`).
 Rust always draws it when Xbigint has records: the cycle values decode the increment
 unconditionally (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:108`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:114`), `increment_claim` reads it through
@@ -71,8 +71,8 @@ phase and the plain draw of the increment's coefficient. The configured join dra
 coefficients as one vector, then the increment's coefficient as one scalar
 (`Integer.Bridge.bigintSpec`), as Rust does: the increment is always decoded
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:114`) and its coefficient drawn
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:750`, inside the
-record phase at `:744`) -/
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:749`, inside the
+record phase at `:743`) -/
 theorem bigintSpec_exactlyPricedBy (records : Ledger.Full.BigintRecords) :
     ExactlyPricedBy records.recordEvents
       (Integer.Bridge.bigintSpec (some (coordinates records.recordGroups))) :=

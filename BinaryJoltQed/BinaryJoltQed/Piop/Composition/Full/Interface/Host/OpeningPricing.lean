@@ -83,7 +83,7 @@ def columnRows : List Ledger.Full.Event :=
 
 /-- **The sheet fold's rows**: the row point over the trace sheets and the column point $\rho$,
 both draws of the opening.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:77` (`SheetFold::new`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:130` (`SheetFold::fold`) -/
 def sheetFoldRows : List Ledger.Full.Event :=
   lift (Ledger.Epoch1.draw .sheetFold .opening [group (.point full.base.logSheets) 0] ++
     Ledger.Epoch1.draw .rho .opening [group (.point 8) 0])

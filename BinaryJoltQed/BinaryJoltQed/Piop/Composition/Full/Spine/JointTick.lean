@@ -46,7 +46,7 @@ open Verifier.Transcript (F128)
 
 /-- **The end of one stream of ticks**: the point that the last tick draws, and the values
 claimed at that point.
-`crates/binary-jolt-verifier/src/bitz/front.rs:477` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs:485` (`verify_chains`) -/
 structure StreamEnd : Type where
   /-- The point of the last tick, least significant coordinate first. -/
   point : List F128
@@ -63,8 +63,8 @@ The Keccak RAM endpoints of the routing finish are Xkeccak's own: `KeccakRamDraw
 
 How to read the run: with shared ticks, one chain returns both stream ends. Without shared
 ticks, each stream ends on its own, and the same fields hold its end.
-`crates/binary-jolt-verifier/src/bitz/front.rs:477` (`verify_chains`, the two ends),
-`crates/binary-jolt-verifier/src/bitz/front.rs:467` (`normalize_endpoints`) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs:485` (`verify_chains`, the two ends),
+`crates/binary-jolt-verifier/src/bitz/front.rs:475` (`normalize_endpoints`) -/
 structure JointTickOutput : Type where
   /-- The forest's leaf point and claim. -/
   exponent : Option StreamEnd
@@ -75,8 +75,8 @@ structure JointTickOutput : Type where
 
 /-- **Whether the joint tick output is exposed**: Xkeccak or Xbigint is on. The M front alone
 stays inside the host's own stages.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:136`
-(`has_shared_ticks`) and `:139` (`xbigint`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:134`
+(`has_shared_ticks`) and `:137` (`xbigint`) -/
 def jointTickLive (s : Shape) : Bool :=
   Addon.xkeccak.enabled s.configuration || Addon.xbigint.enabled s.configuration
 

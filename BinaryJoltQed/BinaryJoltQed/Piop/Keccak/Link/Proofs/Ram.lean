@@ -239,7 +239,7 @@ theorem inputPorts_lt (p : Partition) : ∀ entry ∈ inputPorts p, entry.1 < 3 
 /-- **No input port is wider than the written port.** The short partition reads two ports of 4
 words and writes 4. The sponge partition reads 25 and 17 words and writes 25. So offset
 `port * writerWords + lane` names one port and lane for every input lane.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:15`, `weight_offset` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:16`, `weight_offset` -/
 theorem inputPorts_words_le (p : Partition) :
     ∀ entry ∈ inputPorts p, entry.2.words ≤ writerWords p := by
   cases p <;> decide
@@ -337,7 +337,7 @@ theorem routedInput_matches {K : ℕ} {window : Window K} {call : Keccak.Call} {
 
 /-- **Honest records route the permutation input.** Every record of `honestKeccakRecords` comes
 from a call in the trace whose input state its routed input equals.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:72`, `RamGatherPoint::add_input` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:74`, `RamGatherPoint::add_input` -/
 theorem routedInput_honest {T : ℕ} (ramBits : ℕ) (window : Window (2 ^ ramBits)) (p : Partition)
     (callAt : Fin T → Option Ports.KeccakCallState)
     (inWindow : ∀ j st, callAt j = some st → Ext.PortsInWindow window st.regs st.call.ports)

@@ -40,12 +40,12 @@ open Interactive Interaction PFunctor FreeM
 
 /-- One sum-check round: the prover sends the round coefficients `M`, then the verifier draws a
 field element. Read `OracleProtocolSpec.message X rest` as "the prover sends `X`, then `rest`".
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:216`, `Transcript::sumcheck_round` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:249`, `Transcript::sumcheck_round` -/
 abbrev roundProtocolSpec (M F : Type) : OracleProtocolSpec :=
   OracleProtocolSpec.message M fun _ => OracleProtocolSpec.challenge F OracleProtocolSpec.done
 
 /-- `n` sum-check rounds of the same form, one after the other.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:245`, `sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:278`, `sumcheck` -/
 abbrev roundsProtocolSpec (M F : Type) (n : ℕ) : OracleProtocolSpec :=
   Choreo.repeatProtocolSpec (fun _ => roundProtocolSpec M F) n OracleProtocolSpec.done
 
@@ -57,7 +57,7 @@ def valuesProtocolSpec (F : Type) : ℕ → OracleProtocolSpec
   | count + 1 => OracleProtocolSpec.message (Fin (count + 1) → F) fun _ => OracleProtocolSpec.done
 
 /-- The verifier draws one challenge of type `C` and nothing else happens.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:130`, `product_point` -/
 abbrev drawProtocolSpec (C : Type) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge C OracleProtocolSpec.done
 

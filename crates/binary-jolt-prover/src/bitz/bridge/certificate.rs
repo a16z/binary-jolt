@@ -305,6 +305,7 @@ mod tests {
     use binary_jolt_verifier::grinding::{PhaseTable, VectorProver};
     use binary_jolt_verifier::transcript::recorded_fixture;
     use jolt_field::{One, Zero, F128};
+    use jolt_transcript::ClearDomain;
     use rayon::ThreadPoolBuilder;
 
     fn fixture(mul: u64, div: u64) -> (RecordPlacement, RecordReduction) {
@@ -324,15 +325,20 @@ mod tests {
         let mut transcript = recorded_fixture(b"certificate-projection-tiles");
         let plan = PhaseTable::for_phases(membership_phase(placement)).unwrap();
         let mut membership = VectorProver::for_statement(plan.planned_phases());
-        let registered =
-            RegisteredCoverage::register(placement, &[], (&mut transcript, &mut membership))
-                .unwrap();
+        let registered = RegisteredCoverage::register(
+            &ClearDomain,
+            placement,
+            &[],
+            (&mut transcript, &mut membership),
+        )
+        .unwrap();
         let mut vectors = VectorProver::for_statement(
             PhaseTable::for_phases(pointer_phase(placement, registered.gathers().len()))
                 .unwrap()
                 .planned_phases(),
         );
         let bound = check_coverage(
+            &mut ClearDomain,
             placement,
             (&[F128::zero()], &[F128::zero()]),
             (&advice_values(F128::zero()), None),
@@ -341,6 +347,7 @@ mod tests {
         .unwrap();
         let mut reductions = registered
             .prepare(
+                &ClearDomain,
                 &vec![F128::zero(); registered.gathers().len()],
                 bound,
                 &(17..23).map(F128::from_raw).collect::<Vec<_>>(),

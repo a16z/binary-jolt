@@ -118,6 +118,8 @@ pub enum BinaryJoltVerifierError {
     FinalPcMisaligned { final_pc: u64 },
     #[error("final successor PC {final_pc:#x} does not address a canonical state-preserving halt encoding")]
     FinalPcNotHalt { final_pc: u64 },
+    #[error("a zero-knowledge row takes its final PC from the test envelope alone, a clear row from its header alone")]
+    HaltEnvelope,
     #[error("final PC {final_pc} is below bytecode base {pc_base}")]
     FinalPcBelowBase { final_pc: u64, pc_base: u64 },
     #[error(

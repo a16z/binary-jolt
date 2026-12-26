@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.KeepsData
 
 Before `spartan.outer` the verifier runs the Xbigint front where the shape has one, then, where
 the family has records, the advice claims' check and the registration's two draws
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:139` to `:188`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:137` to `:180`).
 This file composes their certificates along `BigintParts.outerExchange`: the front's
 (`BigintParts.front_checked`), the check's (`BigintParts.checked_check`) and the registration's
 (`BigintParts.registration_checkedAt_rows`). The front hands on the truth of its native
@@ -217,7 +217,7 @@ def FrontKeeps : Prop :=
 so this is a premise; a tail that runs on a projection of the host's bundle has it
 (`tailKeeps_of_hosted`), as the lone tail does (`FrontTail.loneExchange`). Where the shape has an
 Xbigint front, at every bit query, transcript and route the tail's run ends with the data it started
-from. The tail receives the auxiliary payload (`crates/binary-jolt-verifier/src/bitz/front.rs:389`,
+from. The tail receives the auxiliary payload (`crates/binary-jolt-verifier/src/bitz/front.rs:399`,
 `auxiliary::commit_stream`), an oracle that the host's bundle does not hold; the tail reads it from
 the transcript and hands the host's bundle on, and the claims on the auxiliary leaves go to
 `deferred` (`crates/binary-jolt-verifier/src/bitz/leaves.rs::NormalizedLeaves`). -/
@@ -268,7 +268,7 @@ rest of the router fixed before the draw.
 Why each premise: `hValid` is the classes' pointers inside the trace, `hPos` a nonempty
 coefficient vector and `hLog` the classes' exponents in the ledger, as in
 `registration_checkedAt_rows`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:175` (the advice
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:167-173` (the advice
 claims), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem registrationStep_checked {s : Shape} (i : H.Instance s) (f : C.Fronted s)
     (t : H.Transcript s) (r : H.Route s) (d : (H.Bundle s).Data) (other : F128)
@@ -323,7 +323,7 @@ Why each premise: `tail` and `keeps` are the tail's unproved facts (`TailChecked
 shape with records and no front; `large` the head's prime bound; `hValid`, `hPos` and `hLog`
 those of `registrationStep_checked`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:173` (`FrontError::Shape`) -/
+`:165` (`FrontError::Shape`) -/
 theorem outerExchange_checked
     {deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop}
     (tail : C.TailChecked deferred) (keeps : C.TailKeeps) {s : Shape}
@@ -368,7 +368,7 @@ Header admission gives `front` and `gathers` (`OuterRoute.ofAdmitted`); `large`,
   No Lean statement runs these host stages as one script, as for the products
   (`Products.ProductSegment.Lifts`).
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:748`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:747`
 (`RegisteredBigint::prepare`) -/
 structure OuterRoute {H : Host} (C : BigintParts H.toHostObjects)
     (deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop) (s : Shape)

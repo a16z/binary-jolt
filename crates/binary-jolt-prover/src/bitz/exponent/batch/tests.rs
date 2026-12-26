@@ -540,7 +540,7 @@ fn components(bytes: &[u8], log: &[Item]) -> (Captured, NativeProof) {
             "bitz.splits" => captured.splits = stream.vector(span.len() / 16).unwrap(),
             "keccak.output_lanes" => output_lanes.push(stream.values().unwrap()),
             "keccak.output_flags" => output_flags.push(stream.values().unwrap()),
-            "computed" | "round" if !output_flags.is_empty() => {
+            "keccak.gkr" if !output_flags.is_empty() => {
                 reduction
                     .messages
                     .extend(stream.vector(span.len() / 16).unwrap());
@@ -853,16 +853,15 @@ fn shared_ticks_match_the_cpu_prover() {
     assert_eq!(commands.next().unwrap().op, Op::Split);
     let mut routed = routing
         .finish(
-            &claims,
-            &native.output_lanes,
-            &native.output_flags,
-            &native.split,
+            &mut ClearDomain,
+            (&claims, &native.output_lanes, &native.output_flags),
+            (&native.split, &native.split),
             &mut replay,
         )
         .unwrap();
     checks.check(&replay);
     assert_eq!(commands.next().unwrap().op, Op::RegisterRam);
-    let _gathers = routed.register_ram(&mut replay).unwrap();
+    let _gathers = routed.register_ram(&ClearDomain, &mut replay).unwrap();
     checks.check(&replay);
     assert_eq!(vector_index(&vectors), low + 1);
     assert_eq!(commands.next().unwrap().op, Op::Outer);

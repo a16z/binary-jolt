@@ -26,14 +26,12 @@
 mod entry;
 pub mod residual;
 pub mod rows;
-mod tag;
 
 pub use entry::{
     inspect, session_id, verify, AdviceFrame, AdvisedHeader, Context, EntryError, Header, Sessions,
 };
 pub use residual::{Equation, Opening, ResidualError, ResidualProof};
-pub use rows::{Counting, Recording};
-pub use tag::tag;
+pub use rows::{plan, Counting, Recording};
 
 #[cfg(test)]
 mod tests {

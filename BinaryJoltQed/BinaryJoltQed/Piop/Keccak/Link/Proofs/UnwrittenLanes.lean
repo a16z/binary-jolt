@@ -5,9 +5,9 @@ import BinaryJoltQed.Piop.Keccak.Link.Routed
 # The unwritten output lanes of the short partition
 
 The prover sends 25 output lanes per occupied partition, and the native statement claims all
-of them (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:193`). The post-state endpoint of
-a partition reads only the lanes of its written port: 4 for the short partition
-(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:125-132`, `lanes.take(self.words)`).
+of them (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:219-226`). The post-state
+endpoint of a partition reads only the lanes of its written port: 4 for the short partition
+(`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:130-137`, `lanes.take(self.words)`).
 The tail verifier reads the output lanes only in the value of the output opening it returns
 (`verifyTail`). So raising one unwritten lane of the short partition gives another accepting
 native tail with the same RAM endpoints and the same routed claims, whose output opening differs
@@ -87,7 +87,7 @@ theorem laneAt_bumpLane (outputs : NativeOutputs keccak) (c : Fin keccak.partiti
 
 /-- **Raising an unwritten lane keeps every RAM endpoint.** Lane `ℓ` of corner `c` lies at or
 past the corner's written width, which no endpoint reads.
-`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:125-132`, `RamGatherPoint::output` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:130-137`, `RamGatherPoint::output` -/
 theorem ramEndpoints_bumpLane (tables : Fin keccak.partitions.length → RecordTable)
     (low : Fin keccak.low → F128) (outputs : NativeOutputs keccak) (r : RamOpenings keccak)
     (c : Fin keccak.partitions.length) (ℓ : Fin 25)

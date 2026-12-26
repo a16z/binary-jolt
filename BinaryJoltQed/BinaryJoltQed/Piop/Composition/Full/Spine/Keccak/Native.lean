@@ -4,7 +4,7 @@ import BinaryJoltQed.Piop.Composition.Full.Spine.Keccak.Gkr
 # The Keccak GKR as a script on the host's committed data
 
 The native Keccak chain runs the GKR between the statement and the finish
-(`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:227-238`,
+(`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:243-254`,
 `Routing::verify_stream`). The GKR reads the committed Keccak tables, which the host sees through
 a view `tables` of its committed data. This file writes the GKR as a host script: it reads the
 tables through the view and ends with the host's data beside the GKR's output tables. The
@@ -103,7 +103,7 @@ variable (params : Params F128) [SampleableType params.productPoints] (shape : P
 
 /-- **The Keccak GKR on the host's data.** It runs `keccakGkr` from the claim `claim` on the
 tables that `tables` views, and ends with the host's data beside the GKR's output tables.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:235-237`
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:251-253`
 (`Routing::verify_stream`, which calls `verify_reduction_stream`),
 `crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`) -/
 def gkrOnHost (tables : OracleMap O (keccakTables shape F128)) (claim : OutputClaim shape F128) :
@@ -125,7 +125,7 @@ theorem gkrOnHost_runs (tables : OracleMap O (keccakTables shape F128))
 `RunsGkr.finish_checked` for `gkrOnHost`, with no premise on the GKR script. The rest is
 certified from true claims on the GKR's output tables, at every `CheckedSplit`. The errors are
 the GKR's, none for the finish, then the rest's.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:227-238` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:243-254` (`verify_stream`) -/
 theorem gkrOnHost_finish_checked (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) {keccak : KeccakShape}
     (boundary : OracleMap O (keccakTables (gkrShape keccak) F128))

@@ -18,6 +18,8 @@ pub(crate) mod outer;
 pub use outer::{outer_groups, outer_plan, verify_outer_stream};
 pub use outer::{Outer, OuterGroups, OuterMember, OuterOutputs, OuterShape};
 mod reduce;
+#[cfg(any(test, feature = "shape-replay"))]
+pub use entry::replay_shape_in;
 #[cfg(all(feature = "observe-openings", not(target_os = "zkvm")))]
 pub use entry::{observe_openings, ObservedProof};
 #[cfg(any(test, feature = "test-utils"))]
@@ -99,11 +101,10 @@ fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Val
 /// before the openings, and the stream at the first byte after the stages.
 fn verify_stages_in<'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
-    header: &Header<'wire>,
+    body: ExecutionStream<'_, 'wire>,
     domain: &mut D,
 ) -> Result<(T, Stream<'wire>), BinaryJoltVerifierError> {
     let geometry = checked.keccak_link_geometry()?;
-    let body = header.execution_stream();
     let (router, cycles, memory, integer) =
         verify_stages::<S, T, D>(checked, body, None, &geometry, domain)?;
     let stages = openings::finish_stages(checked, router, cycles, memory, integer, domain)?;

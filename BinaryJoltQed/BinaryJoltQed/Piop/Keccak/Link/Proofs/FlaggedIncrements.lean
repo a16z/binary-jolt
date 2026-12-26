@@ -9,7 +9,7 @@ times an increment word. A record with both flags clear adds nothing to these su
 increment. A prover may commit such a record with any increment, and those sums still balance.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183`,
 `PortFamily::plan_write`;
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:516`, `Builder::selector`
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:447-454`, `Builder::selector`
 
 Two readings of the increment differ on such a record. A commitment opening of the increment
 column returns the raw committed word, with no flag factor.
@@ -25,7 +25,7 @@ would both read such a record. The masked identity alone does not rule this case
 `GroupFlags` port member does: it forces the product of the two flags to zero on every record,
 up to that member's soundness error. Only with that result do the Lean records match the
 verified flags.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:204`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:266-269`,
 `KeccakPortShape::members` (`RecordRelation::GroupFlags`)
 
 This module masks the increments of the inactive records. The masked records satisfy
@@ -61,7 +61,7 @@ variable {bundle : Interactive.OracleBundle}
 it is unchanged. Otherwise its increments are cleared. The port check reads the increment column
 only through the product of a flavour flag and an increment word.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:191`, `PortFamily::plan_write`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:516`, `Builder::selector` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:447-454`, `Builder::selector` -/
 def maskInactive (sponge : Bool) (record : KeccakPortRecord) : KeccakPortRecord :=
   match record.flavour? sponge with
   | some _ => record
@@ -120,7 +120,7 @@ endpoint gives `readSum`, a post-state endpoint gives `afterSum`.
 Unlike `gathersFeedPorts`, nothing is assumed about the increments of inactive records. The
 masked sources are the ones the verifier checks, as it reads increments only under a flag.
 The premise `fits` keeps the live records inside the table, where a pairing reads them.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185`, `register_port_gathers_with`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:191`, `PortFamily::plan_write` -/
 theorem gathersFeedPorts_masked (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable)

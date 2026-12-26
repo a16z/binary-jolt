@@ -38,7 +38,7 @@ use binary_jolt_verifier::stages::{
     memory::read::RamPortPlan,
 };
 use binary_jolt_verifier::{statement::FamilyDescriptor, HashSuite};
-use jolt_transcript::ProverState;
+use jolt_transcript::{ClearDomain, ProverState};
 
 #[cfg(feature = "cuda")]
 mod device;
@@ -474,7 +474,7 @@ impl Fixture {
         let (expected, mut claims) =
             prove_link_shards(&parts, &events, (&mut cpu, &mut vectors)).unwrap();
         let _ = vectors.finish().unwrap();
-        let _ = claims.register_ram(&mut cpu).unwrap();
+        let _ = claims.register_ram(&ClearDomain, &mut cpu).unwrap();
         let (actual, registered) = verify::verify_route(d, routed, route, wire, Some(&parts));
         assert_eq!(duplex(&cpu), registered);
         assert_eq!(actual.output_lanes, expected.output_lanes);

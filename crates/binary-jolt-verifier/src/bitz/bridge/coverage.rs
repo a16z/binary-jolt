@@ -2,13 +2,14 @@
 
 use super::certificate::PointerCertificate;
 use super::claims::SourceGather;
+use super::claims::VirtualBitClaim;
 use super::classes::{draw_membership, MEMBERSHIP_SOURCES};
 use super::failure;
 use super::records::{RecordRelation, RecordShape};
 use super::verify::combine_gathers;
 use super::weights::{prefix_mass, Omega, SourceBudgets};
 use crate::bitz::leaves::PrimitiveEndpoint;
-use crate::domain::{clear_all, StageDomain, Sum};
+use crate::domain::{clear, StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{GrindingError, GroupKind, PhaseGroups, PhaseSite, VectorChallenges};
 use crate::proof::stream::{Channel, Source};
@@ -17,10 +18,11 @@ use crate::stages::engine::Hosted;
 use crate::stages::link::pointer::MirrorCoefficients;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use crate::stages::router::cycles::ports::{check_port_advice_coverage, PortClasses};
+use crate::stages::router::cycles::verify::advice_mismatch;
 use crate::transcript::Fields128;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
-use jolt_field::F128;
+use jolt_field::{Zero, F128};
 use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
@@ -58,18 +60,27 @@ pub(crate) fn pointer_groups(log_records: usize, widths: &[u32], gathers: usize)
 }
 
 /// The coverage equation must be checked and absorbed before drawing pointer weights.
-pub struct BoundCoverage(F128);
+pub struct BoundCoverage<V = F128>(V);
 
-pub struct RegisteredCoverage {
+pub struct RegisteredCoverage<V = F128> {
     placement: RecordPlacement,
-    gathers: Vec<SourceGather>,
+    gathers: Vec<SourceGather<V>>,
     terms: usize,
 }
 
-impl RegisteredCoverage {
-    pub fn register<T: FieldTranscript<F128>>(
+impl<V> RegisteredCoverage<V> {
+    pub fn gathers(&self) -> &[SourceGather<V>] {
+        &self.gathers
+    }
+}
+
+impl<V: Clone> RegisteredCoverage<V> {
+    /// Combines `endpoints` and the public membership claims into one gather
+    /// per source over `domain`.
+    pub fn register<D: StageDomain<Value = V>, T: FieldTranscript<F128>>(
+        domain: &D,
         placement: &RecordPlacement,
-        endpoints: &[PrimitiveEndpoint],
+        endpoints: &[PrimitiveEndpoint<V>],
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<Self, BinaryJoltVerifierError> {
         let (gathers, terms) = if let Some(log_records) = placement.log_records() {
@@ -93,11 +104,16 @@ impl RegisteredCoverage {
                 })
                 .ok_or_else(|| failure("M gather size overflow"))?;
             let membership = draw_membership(placement, log_records, (transcript, vectors))?;
+            let lift = |claim: VirtualBitClaim| {
+                claim.try_map(|v| Ok::<_, BinaryJoltVerifierError>(domain.constant(v)))
+            };
+            let [advice, imm] = membership.map(lift);
+            let membership: [_; 2] = [advice?, imm?];
             let claims = endpoints
                 .iter()
                 .map(|endpoint| (Some(endpoint.opcode), &endpoint.claim))
                 .chain(membership.iter().map(|claim| (None, claim)));
-            let gathers = combine_gathers(claims, placement, &budgets, transcript)?;
+            let gathers = combine_gathers(domain, claims, placement, &budgets, transcript)?;
             (gathers, terms)
         } else if endpoints.is_empty() {
             (Vec::new(), 0)
@@ -111,46 +127,35 @@ impl RegisteredCoverage {
         })
     }
 
-    pub fn gathers(&self) -> &[SourceGather] {
-        &self.gathers
-    }
-
-    pub fn read_coverage<'a, S: Source<'a>, T: FieldTranscript<F128>>(
+    pub fn read_coverage<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain<Value = V>>(
         &self,
         channel: &mut Channel<'a, S, T>,
-        values: (&RouterCycleValues, PortClasses<'_>),
-        domain: &mut impl StageDomain,
-    ) -> Result<BoundCoverage, BinaryJoltVerifierError> {
+        values: (&RouterCycleValues<V>, PortClasses<'_>),
+        domain: &mut D,
+    ) -> Result<BoundCoverage<V>, BinaryJoltVerifierError> {
         let count = usize::from(self.placement.pointer().is_some());
         let wire = channel.stream.vector(count)?;
         if count > 0 {
             domain.receive(&integer_coverage_event());
         }
-        let contributions = clear_all(domain.coefficients(&wire)?.into_owned(), "M coverage")?;
-        Ok(check_coverage(
+        let contributions = domain.coefficients(&wire)?;
+        let sent = (&contributions[..], &wire[..]);
+        check_coverage(
+            domain,
             &self.placement,
-            (&contributions, &wire),
+            sent,
             values,
             &mut channel.transcript,
-        )?)
+        )
     }
 
-    #[cfg(feature = "prover")]
-    pub fn write_coverage<T: FieldTranscript<F128>>(
+    /// The record reduction's input is the one value that leaves the domain:
+    /// the memory stage hosts the reduction over clear claims.
+    pub fn prepare<D: StageDomain<Value = V>, T: FieldTranscript<F128>>(
         &self,
-        send: impl FnOnce(&[F128]) -> Vec<F128>,
-        contributions: &[F128],
-        values: (&RouterCycleValues, PortClasses<'_>),
-        transcript: &mut T,
-    ) -> Result<BoundCoverage, VerifierError> {
-        let sent = send(contributions);
-        check_coverage(&self.placement, (contributions, &sent), values, transcript)
-    }
-
-    pub fn prepare<T: FieldTranscript<F128>>(
-        &self,
-        pushed: &[F128],
-        coverage: BoundCoverage,
+        domain: &D,
+        pushed: &[V],
+        coverage: BoundCoverage<V>,
         r_bit: &[F128],
         r_3: &[F128],
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
@@ -165,21 +170,22 @@ impl RegisteredCoverage {
         let (omega, input, beta, tau, mirror) =
             vectors.phase(transcript, PhaseSite::PointerCertificate, |draws| {
                 let mut omega = Omega::with_capacity(self.terms);
-                let mut input = F128::default();
+                let mut input = domain.constant(F128::default());
                 let coefficients = draws.linear_scalars(self.gathers.len())?;
-                for ((gather, &value), coefficient) in
+                for ((gather, value), coefficient) in
                     self.gathers.iter().zip(pushed).zip(coefficients)
                 {
                     omega.add_scaled(coefficient, &gather.omega);
-                    input += coefficient * value;
+                    input = domain.add_scaled(&input, value, coefficient);
                 }
                 let beta = draws.scalar()?;
-                input += beta * coverage.0;
+                input = domain.add_scaled(&input, &coverage.0, beta);
                 let tau = draws.point_scalars(log_records as usize)?;
                 let mirror =
                     draws.linear_scalars(MirrorCoefficients::affine_draws(pointer.widths()))?;
                 Ok::<_, GrindingError>((omega, input, beta, tau, mirror))
             })?;
+        let input = clear(input, "M record reduction")?;
         let certificate = PointerCertificate::new(placement, r_3, tau, &mirror)?;
         let shape = RecordShape::new(
             log_records as usize,
@@ -224,19 +230,37 @@ fn coverage_event(stage: &'static str, occurrence: usize) -> EventId<'static> {
     }
 }
 
-/// Absorbs the `sent` M table's coverage contribution after checking the
-/// advice coverage equation with the clear one and the port-mode classes' counts.
-pub fn check_coverage<T: FieldTranscript<F128>>(
-    placement: &RecordPlacement,
-    (contributions, sent): (&[F128], &[F128]),
-    (values, classes): (&RouterCycleValues, PortClasses<'_>),
-    transcript: &mut T,
-) -> Result<BoundCoverage, VerifierError> {
-    if contributions.len() != usize::from(placement.pointer().is_some()) {
-        return Err(failure("one coverage contribution for a live M table"));
+#[cfg(feature = "prover")]
+impl RegisteredCoverage {
+    pub fn write_coverage<T: FieldTranscript<F128>>(
+        &self,
+        send: impl FnOnce(&[F128]) -> Vec<F128>,
+        contributions: &[F128],
+        values: (&RouterCycleValues, PortClasses<'_>),
+        transcript: &mut T,
+    ) -> Result<BoundCoverage, BinaryJoltVerifierError> {
+        let sent = send(contributions);
+        let sent = (contributions, &sent[..]);
+        check_coverage(&mut ClearDomain, &self.placement, sent, values, transcript)
     }
-    let count_m = contributions.first().copied().unwrap_or_default();
-    check_port_advice_coverage(values, count_m, classes)?;
+}
+
+/// Absorbs the `sent` M table's coverage contribution after checking the
+/// advice coverage equation over `domain` with its value and the port-mode
+/// classes' counts.
+pub fn check_coverage<D: StageDomain, T: FieldTranscript<F128>>(
+    domain: &mut D,
+    placement: &RecordPlacement,
+    (contributions, sent): (&[D::Value], &[F128]),
+    (values, classes): (&RouterCycleValues<D::Value>, PortClasses<'_>),
+    transcript: &mut T,
+) -> Result<BoundCoverage<D::Value>, BinaryJoltVerifierError> {
+    if contributions.len() != usize::from(placement.pointer().is_some()) {
+        return Err(failure("one coverage contribution for a live M table").into());
+    }
+    let count_m = (contributions.first().cloned()).unwrap_or_else(|| domain.constant(F128::zero()));
+    let mismatch = || advice_mismatch().into();
+    check_port_advice_coverage(domain, (values, count_m.clone()), classes, mismatch)?;
     if !contributions.is_empty() {
         transcript.append(
             &Fields128::new(sent, contributions.len()).map_err(|e| failure(e.to_string()))?,

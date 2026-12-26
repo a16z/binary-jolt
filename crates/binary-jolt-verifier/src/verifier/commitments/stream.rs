@@ -9,20 +9,19 @@ use crate::{
         bigint::reads::advice_claims_with_plan,
         bridge::{
             bigint::RegisteredBigint,
-            claims::SourceGather,
             coverage::{RegisteredCoverage, RegisteredProduct},
             ports::OffsetGather,
             slots::{self, SlotsShape},
             straddle::{straddle_value_event, Straddles, ValuePoint},
         },
         front::{self, FrontError, IntegerFront},
-        leaves::AuxiliaryEndpoint,
+        leaves::{AdviceKind, AuxiliaryEndpoint, BoundPiece, NormalizedLeaves, SparseEndpoints},
         plan::BitzVersion,
         prepared::ArithmeticShape,
         sparse::SparsePrologue,
     },
     commitment::{BitsCommitmentScheme, BitsGeometry},
-    domain::{clear, clear_ref, require_clear, StageDomain},
+    domain::{clear, clear_ref, StageDomain},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{GrindBits, StreamPhases},
     proof::{
@@ -31,7 +30,8 @@ use crate::{
     },
     stages::{
         hosted::gf::{self, ProductEndpoint},
-        link::{keccak::framework::KeccakChain, keccak_port::link::LinkGeometry},
+        link::keccak::framework::KeccakChain,
+        link::keccak_port::link::LinkGeometry,
         reduce::cycles::family::TensorClaim,
         router::slots::Output as RouterOutput,
         spartan::lane::{verify::OutputClaims, Output as SpartanOutput},
@@ -51,8 +51,6 @@ use jolt_transcript::{ClearDomain, FieldTranscript};
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
-const BITZ: &str = "BitZ front";
-
 /// Intermediate obligations of the running verifier. The cycle and opening
 /// stages still have to discharge them before a receipt can be issued.
 pub struct RouterSession<'a, 'wire, T, St, V = F128> {
@@ -62,13 +60,13 @@ pub struct RouterSession<'a, 'wire, T, St, V = F128> {
     pub log_rows: usize,
     pub genesis: Option<WhirVerifierState>,
     pub auxiliary: Option<AuxPending>,
-    pub arithmetic_claims: Option<Vec<TensorClaim>>,
+    pub arithmetic_claims: Option<Vec<TensorClaim<V>>>,
     pub bigint_claims: Option<Vec<TensorClaim>>,
     pub bigint: Option<RegisteredBigint>,
-    pub coverage: Option<RegisteredCoverage>,
+    pub coverage: Option<RegisteredCoverage<V>>,
     pub products: Vec<RegisteredProduct<V>>,
-    pub keccak: Option<KeccakChain<'a>>,
-    pub hash: Option<[OffsetGather; 2]>,
+    pub keccak: Option<KeccakChain<'a, V>>,
+    pub hash: Option<[OffsetGather<V>; 2]>,
     pub straddles: Straddles<V>,
     pub outer: SpartanOutput<V>,
     pub slots: RouterOutput<V>,
@@ -138,9 +136,6 @@ pub(in crate::verifier) fn read_body<
     let config = checked.layout().configuration();
     let (mut front, shape) = if config.xbigint() {
         let shape = checked.bigint_arithmetic();
-        if shape.is_some() {
-            require_clear::<D::Value>(BITZ)?;
-        }
         let front = shape
             .map(|shape| {
                 front::verify_arithmetic_stream(
@@ -155,9 +150,6 @@ pub(in crate::verifier) fn read_body<
         (front, shape)
     } else if config.m() {
         let prepared = checked.prepared_integer()?;
-        if prepared.arithmetic().is_some() {
-            require_clear::<D::Value>(BITZ)?;
-        }
         let front = front::verify_prepared_stream(
             families,
             prepared,
@@ -199,12 +191,12 @@ pub(in crate::verifier) fn read_body<
                 domain,
             )
             .map_err(|error| in_batch(error, "prepare_hosts"))?;
-        Some(chain.register_ram(&mut channel.transcript)?)
+        Some(chain.register_ram(&*domain, &mut channel.transcript)?)
     } else {
         None
     };
     record!(stage("spartan.outer"));
-    let (outer, auxiliary, product) = outer_stream(
+    let (outer, auxiliary, product, sparse) = outer_stream(
         checked.log_T(),
         front.as_mut().zip(shape),
         checked.records()?,
@@ -221,12 +213,12 @@ pub(in crate::verifier) fn read_body<
             in_batch(error, "spartan.outer")
         }
     })?;
+    let leaves = front.map(|front| (front.normalized, sparse));
     let (coverage, arithmetic_claims) =
-        register_integer(checked, front.as_ref(), &mut channel, &mut phases)?;
-    const GATHERS: &str = "router.slots gathers";
+        register_integer(checked, leaves, &mut channel, &mut phases, domain)?;
     let mut gathers = Vec::new();
     if let Some(coverage) = &coverage {
-        gathers.extend(clear::<_, Vec<_>>(coverage.gathers().to_vec(), GATHERS)?);
+        gathers.extend_from_slice(coverage.gathers());
     }
     let products = product
         .iter()
@@ -239,15 +231,12 @@ pub(in crate::verifier) fn read_body<
     for registered in &products {
         gathers.extend_from_slice(registered.gathers());
     }
-    let mut gathers_rest = Vec::<SourceGather>::new();
     if let Some(registered) = &bigint {
-        gathers_rest.extend(registered.prefix_claims());
+        let claims = registered.prefix_claims();
+        gathers.extend(clear::<_, Vec<_>>(claims, "router.slots gathers")?);
     }
     if let Some(hash) = &hash {
-        gathers_rest.extend(hash.iter().map(OffsetGather::prefix_claim));
-    }
-    if !gathers_rest.is_empty() {
-        gathers.extend(clear::<_, Vec<_>>(gathers_rest, GATHERS)?);
+        gathers.extend(hash.iter().map(OffsetGather::prefix_claim));
     }
     let mut straddles = Straddles(Vec::new());
     for geometry in checked
@@ -308,12 +297,19 @@ pub(in crate::verifier) fn read_body<
     })
 }
 
-fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript>(
+/// Registers the M coverage over `domain` from the front's endpoints, which
+/// cross into it as `"front endpoints"`, followed by the sparse members'.
+#[expect(clippy::type_complexity, reason = "the coverage and the advice claims")]
+fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
-    front: Option<&IntegerFront>,
+    leaves: Option<(NormalizedLeaves, Option<SparseEndpoints<D::Value>>)>,
     channel: &mut ProofChannel<'_, T>,
     phases: &mut StreamPhases,
-) -> Read<(Option<RegisteredCoverage>, Option<Vec<TensorClaim>>)> {
+    domain: &mut D,
+) -> Read<(
+    Option<RegisteredCoverage<D::Value>>,
+    Option<Vec<TensorClaim<D::Value>>>,
+)> {
     if !checked.layout().configuration().m() {
         return Ok((None, None));
     }
@@ -321,14 +317,38 @@ fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript>(
         .families()
         .integer_placement()
         .ok_or(FrontError::Shape)?;
-    let claims = front
-        .map(|front| front::advice_claims(placement, &front.normalized))
+    let leaves = leaves
+        .map(|(front, sparse)| {
+            let mut import = |value| domain.import("front endpoints", value);
+            let native = front.native.into_iter().map(|e| e.try_map(&mut import));
+            let native = native.collect::<Read<_>>()?;
+            let advice = front.advice.into_iter();
+            let advice = advice.filter(|e| matches!(e.kind, AdviceKind::M(_)));
+            let advice = advice.map(|e| e.try_map(&mut import));
+            let advice = advice.collect::<Read<_>>()?;
+            let (auxiliary, bigint_native) = (Vec::new(), Vec::new());
+            let mut leaves = NormalizedLeaves {
+                native,
+                advice,
+                auxiliary,
+                bigint_native,
+            };
+            if let Some(sparse) = sparse {
+                leaves.append_sparse(sparse).map_err(FrontError::from)?;
+            }
+            Ok::<_, BinaryJoltVerifierError>(leaves)
+        })
         .transpose()?;
-    let endpoints = front.map_or(&[][..], |front| front.normalized.native.as_slice());
+    let claims = (leaves.as_ref())
+        .map(|leaves| front::advice_claims(placement, leaves))
+        .transpose()?;
+    let endpoints = leaves
+        .as_ref()
+        .map_or(&[][..], |leaves| leaves.native.as_slice());
     let registered = phases.with(
         &mut channel.stream,
         &mut channel.transcript,
-        |t, vectors| RegisteredCoverage::register(placement, endpoints, (t, vectors)),
+        |t, vectors| RegisteredCoverage::register(&*domain, placement, endpoints, (t, vectors)),
     )?;
     let sources = checked.prepared_integer()?.composition().sources();
     if !registered
@@ -350,7 +370,10 @@ fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript>(
 
 /// `spartan.outer` with its stage steps: the sparse prologue and the
 /// auxiliary draw before the batch, the endpoint registrations after it.
-#[expect(clippy::type_complexity, reason = "the stage output and its two steps")]
+#[expect(
+    clippy::type_complexity,
+    reason = "the stage output and its three steps"
+)]
 fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     log_T: usize,
     arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
@@ -362,30 +385,42 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     SpartanOutput<D::Value>,
     Option<AuxPending>,
     Vec<ProductEndpoint<D::Value>>,
+    Option<SparseEndpoints<D::Value>>,
 )> {
     let (mut front, prologue) = if let Some((front, shape)) = arithmetic {
         let bits = shape.sparse.prologue_bits()?;
         let grind = (bits != 0).then(|| GrindBits::new(bits));
         let grind = grind.map(|grind| grind.ok_or(ProofDecodeError::GrindingDifficulty { bits }));
         let nonce = channel.stream.nonce(grind.transpose()?)?.map(u64::from);
-        let decoder = front.decoder.iter();
-        let prologue = SparsePrologue::verify(
+        let decoder = (std::mem::take(&mut front.decoder).into_iter())
+            .map(|BoundPiece { piece, value }| {
+                let value = domain.import("sparse members", value)?;
+                Ok(BoundPiece { piece, value })
+            })
+            .collect::<Read<Vec<_>>>()?;
+        let prologue = SparsePrologue::verify_in(
             &shape.layout,
             &shape.sparse,
-            decoder,
+            decoder.iter(),
             nonce,
             &mut channel.transcript,
+            &*domain,
         );
         (Some(front), Some(prologue.map_err(FrontError::from)?))
     } else {
         (None, None)
     };
-    let auxiliary = match front.as_deref() {
+    let claims;
+    let auxiliary = match front.as_deref_mut() {
         Some(front) => match &front.auxiliary {
             Some(committed) => {
-                let claims: &Vec<AuxiliaryEndpoint<D::Value>> =
-                    clear_ref(&front.normalized.auxiliary, "auxiliary endpoints")?;
-                let draw = AuxDraw::new(committed.source(), claims, &mut channel.transcript);
+                claims = (std::mem::take(&mut front.normalized.auxiliary).into_iter())
+                    .map(|AuxiliaryEndpoint { terms, value }| {
+                        let value = domain.import("auxiliary endpoints", value)?;
+                        Ok(AuxiliaryEndpoint { terms, value })
+                    })
+                    .collect::<Read<Vec<_>>>()?;
+                let draw = AuxDraw::new(committed.source(), &claims, &mut channel.transcript);
                 Some(draw.map_err(FrontError::from)?)
             }
             None if front.normalized.auxiliary.is_empty() => None,
@@ -394,12 +429,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
         None => None,
     };
     let shape = OuterShape {
-        sparse: match &prologue {
-            Some(prologue) => {
-                clear_ref::<_, SparsePrologue<D::Value>>(prologue, "sparse members")?.members()
-            }
-            None => &[],
-        },
+        sparse: prologue.as_ref().map_or(&[], SparsePrologue::members),
         auxiliary: auxiliary.as_ref(),
         records,
     };
@@ -407,20 +437,16 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     // The engine checked one endpoint and one field span per member, in
     // shape order: sparse, auxiliary, then products.
     let mut hosted = checked.endpoints.iter().zip(&checked.outputs.hosted);
-    if let (Some(front), Some(prologue)) = (front.as_deref_mut(), &prologue) {
+    let mut sparse = None;
+    if let Some(prologue) = &prologue {
         let mut points = Vec::new();
         let mut values = Vec::new();
         for (member, (endpoint, fields)) in prologue.members().iter().zip(hosted.by_ref()) {
             points.push(endpoint.point.as_slice());
-            let fields: &Vec<F128> = clear_ref(fields, "sparse endpoints")?;
             values.push(member.endpoint_shape().from_values(fields)?);
         }
-        let registered = prologue.register(points.into_iter(), &values);
-        let registered = registered.map_err(FrontError::from)?;
-        front
-            .normalized
-            .append_sparse(registered)
-            .map_err(FrontError::from)?;
+        let registered = prologue.register(points.into_iter(), &values, &*domain);
+        sparse = Some(registered.map_err(FrontError::from)?);
     }
     let pending = match front.and_then(|front| front.auxiliary.take()) {
         Some(committed) => {
@@ -449,5 +475,5 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
         },
         points: checked.points,
     };
-    Ok((outer, pending, products))
+    Ok((outer, pending, products, sparse))
 }

@@ -7,7 +7,7 @@ use crate::stages::memory::read::verify::ReadInputs;
 use crate::{
     advice::AdvisedExecutionBinding,
     commitment::BitsCommitmentScheme,
-    domain::{clear, clear_all, clear_ref, StageDomain},
+    domain::{clear, clear_all, StageDomain},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     stages::link::keccak::framework::EarlyMembers,
     stages::memory::bytecode::verify::{AddressInputs, Sender, Shape},
@@ -20,8 +20,6 @@ use crate::{
 use jolt_field::F128;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
-
-const KECCAK: &str = "Keccak port links";
 
 #[expect(
     clippy::type_complexity,
@@ -107,6 +105,8 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
 
     record!(stage("memory.bytecode"));
     let bytecode_error = |error| in_batch(error, "memory.bytecode");
+    let endpoint = memory_bytecode::verify::receive_endpoint(checked, channel, &mut *domain)
+        .map_err(bytecode_error)?;
     let upstream = (&router.slots, &cycles.output, &read, &value);
     let lanes = cycles.bigint_values.as_ref().map(|b| b.lane_claims());
     let (batch, claims, straddle) =
@@ -120,8 +120,8 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
     let early_links = if families.keccak_ports().is_empty() {
         Vec::new()
     } else {
-        let values = clear_ref(&cycles.values.ports, KECCAK)?;
-        checked.keccak_port_link((&cycles.output.ports, values), (r_bit, r_3))?
+        let ports = (&cycles.output.ports, &cycles.values.ports);
+        checked.keccak_port_link(ports, (r_bit, r_3))?
     };
     let early = router
         .keccak
@@ -137,9 +137,6 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
         })
         .transpose()
         .map_err(bytecode_error)?;
-    let addresses = early
-        .as_ref()
-        .map_or_else(Vec::new, |e| e.addresses.clone());
     if router.products.len() != cycles.products.len() || cycles.integer.len() > 1 {
         return Err(ProofDecodeError::ProofShape.into());
     }
@@ -165,7 +162,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
         draws: &cycles.output.ports,
         values: &cycles.values.ports,
         r_3,
-        keccak_addresses: &addresses,
+        keccak_addresses: early.as_ref().map_or(&[], |e| e.addresses.as_slice()),
     };
     let deltas = router.prefix.as_ref().map(|p| &p.port_exit.deltas);
     let prefix = cycles.port_prefix(
@@ -173,7 +170,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
         router.bigint.as_ref(),
         router.hash.as_ref(),
         &router.straddles,
-        deltas,
+        deltas.map_or(&[][..], Vec::as_slice),
         families,
     )?;
     #[cfg(feature = "test-utils")]
@@ -251,10 +248,8 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
             .extend(bigint_claims);
     }
     if let Some(chain) = &mut router.keccak {
-        let values = (keccak_values.into_iter())
-            .map(|values| clear_all(values, KECCAK))
-            .collect::<Read<Vec<_>>>()?;
-        chain.finish_records(r_3, &keccak_endpoints, values.iter().map(Vec::as_slice))?;
+        let values = keccak_values.iter().map(Vec::as_slice);
+        chain.finish_records((r_3, &keccak_endpoints), values, domain)?;
     }
     Ok((
         Memory {
@@ -266,6 +261,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
             binary,
             ports,
             advice_eval,
+            endpoint,
         },
         router.coverage.as_ref().map(|_| integer),
     ))

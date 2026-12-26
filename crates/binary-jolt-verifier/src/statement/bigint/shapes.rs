@@ -49,7 +49,7 @@ impl NativeKey {
             log_T: header.log_T.get(),
             log_K_ram: header.log_K_ram,
             flags: match header.native.entries {
-                Some(entries) => Flags::from_records(entries),
+                Some(entries) => entries.flags(),
                 None => Flags::from_slots(
                     FamilyEntry::exponent_entries(&preprocessing.program().metadata().families)
                         .zip(header.native.exponents.iter().copied()),

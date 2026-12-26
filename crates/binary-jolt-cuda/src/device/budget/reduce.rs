@@ -254,11 +254,14 @@ pub(crate) fn placed_reduce_program(
                 }
                 outputs.push(read.constant());
             }
-            early_claims.extend(
-                shape
-                    .finish_link(&link_geom, &cycle, &draw, &endpoints, &outputs)
-                    .map_err(BinaryJoltVerifierError::from)?,
-            );
+            early_claims.extend(shape.finish_link(
+                &link_geom,
+                &cycle,
+                &draw,
+                &endpoints,
+                &outputs,
+                &mut ClearDomain,
+            )?);
             tables.push(
                 link_geom
                     .routing(shape)
@@ -319,8 +322,9 @@ pub(crate) fn placed_reduce_program(
             },
             input_short_flags: has_short.then_some([F128::zero(); 2]),
         };
+        let native = (&native_claims, &outputs[..], &flags[..]);
         let mut routed =
-            routing.finish(&native_claims, &outputs, &flags, &split, &mut transcript)?;
+            routing.finish(&mut ClearDomain, native, (&split, &split), &mut transcript)?;
         routed.prepend_record_claims(early_claims);
         Some(routed)
     } else {

@@ -17,7 +17,7 @@ prove.
 
 Why segment 0 stays in `base`: Rust does not open the input states from a Keccak column. It
 hands the input target to a gather of the RAM before each call
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:392`, `Routing::finish`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:433-437`, `Routing::finish`).
 
 ## Main definitions
 
@@ -45,7 +45,7 @@ variable {entries : RecordEntries}
 
 /-- **The state of corner `c`'s checkpoint at record `j`**: bit `z` of lane `l` is bit `z` of
 `CornerRecords.checkpointWord c j l`, at position $64 l + z$.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:334`, `Routing::checkpoint_claim` -/
 def CornerRecords.checkpointState {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) (j : ℕ) : Piop.Keccak.BitState := fun p =>
   if (g.checkpointWord c j ⟨p.val / 64, by omega⟩).getLsbD (p.val % 64) then 1 else 0
@@ -56,7 +56,7 @@ def CornerRecords.checkpointState {keccak : KeccakShape} (g : CornerRecords kecc
 other instance and segment comes from `base`.
 
 How to read it: the table depends only on the committed checkpoint columns and on `base`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:334`, `Routing::checkpoint_claim` -/
 def CornerRecords.checkpointStates {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (base : States) : States := fun inst m =>
   if h : m = 1 ∧ inst / 2 ^ keccak.low < keccak.partitions.length then
@@ -91,7 +91,7 @@ private theorem CornerRecords.checkpointStates_corner {keccak : KeccakShape}
 
 How to read it: with `start := g.checkpointStates base`, the premise `CheckpointLayout` of
 `checkpointSideOpened_of_claims` holds by construction.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:334`, `Routing::checkpoint_claim` -/
 theorem CornerRecords.checkpointLayout_checkpointStates {keccak : KeccakShape}
     (g : CornerRecords keccak entries) (base : States) :
     CheckpointLayout g (g.checkpointStates base) := by
@@ -110,7 +110,7 @@ premise. The GKR's segment starts are `g.checkpointStates base`.
 
 Why each premise: `nonempty`, `middle` and `inputs` are as in `checkedCheckpoints_of_claims`.
 `CornerRecords.checkpointLayout_checkpointStates` supplies the layout.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:421`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:460-462`, `Routing::finish` -/
 theorem checkedCheckpoints_of_committed {keccak : KeccakShape}
     {claims : Piop.Keccak.Claims (gkrShape keccak) F128} (split : CheckedSplit keccak claims)
     (g : CornerRecords keccak entries) (base : States) (nonempty : keccak.partitions ≠ [])

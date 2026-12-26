@@ -51,7 +51,7 @@ The premise `logT` is the weakest that gives it, and it is also the condition un
 full table, indexed by `s.core.logT`, is a table view at `admitted`. For a cycle stage, take
 `admitted := stage.admitted`.
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::log_T` (the header's
-exponent), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`, `:670`
+exponent), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`, `:669`
 (the cycle rounds) -/
 theorem admitted_logT_eq {admitted : Verifier.Admitted} (logT : admitted.logT = s.logT) :
     admitted.logT = (s.ledgerShape inputs).base.logT :=

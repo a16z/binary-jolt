@@ -11,8 +11,9 @@ use binary_jolt_keccak_gkr::{
 use binary_jolt_keccak_gkr::{
     Challenger, Claims, OutputClaim, Shape, Values, VerifierError, GKR_DOMAIN,
 };
+use binary_jolt_transcript::event::{Encoding, EventId, Message};
 #[cfg(feature = "prover")]
-use binary_jolt_transcript::schedule::{Failure, Op, Output, RunRecords};
+use binary_jolt_transcript::schedule::{Failure, Op, RunRecords, Target};
 use jolt_field::{Zero, F128};
 use jolt_transcript::FieldTranscript;
 #[cfg(feature = "prover")]
@@ -32,6 +33,20 @@ pub const WRAPPER_LABEL: &[u8] = b"binary-jolt-keccak-wrapper-v1";
 
 const LABEL_FRAME: u64 = 1;
 const FIELD_FRAME: u64 = 2;
+
+/// The send identities of partition `member`'s output lanes and flags, which
+/// the link binds field by field before the reduction.
+#[must_use]
+pub fn output_events(member: usize) -> [EventId<'static>; 2] {
+    [(0, 25), (1, 2)].map(|(occurrence, width)| EventId {
+        stage: "keccak.output",
+        message: Message::Output,
+        member,
+        occurrence,
+        encoding: Encoding::Claims,
+        width,
+    })
+}
 
 /// Admission, transcript-contract, or native reduction failure. No failure permits reuse
 /// of the partially advanced transcript or acceptance of partial claims/proof bytes.
@@ -116,7 +131,7 @@ impl PermutationStatement {
         T: FieldTranscript<F128> + ProverTranscript,
         B: ProverBackend<Error = ProveError>,
     {
-        self.prove_ticked_head_stream(transcript, schedule, backend, None)
+        self.prove_ticked_head_stream(transcript, schedule, backend, Box::new(()))
     }
 
     #[cfg(feature = "prover")]
@@ -125,7 +140,7 @@ impl PermutationStatement {
         transcript: &mut T,
         schedule: &'a GkrSchedule,
         backend: &'a mut B,
-        wire: Option<&'a mut Output>,
+        target: Box<dyn Target + 'a>,
     ) -> Result<ProvingClaim<'a, B>, Error>
     where
         T: FieldTranscript<F128> + ProverTranscript,
@@ -136,7 +151,7 @@ impl PermutationStatement {
         }
         self.bind(transcript);
         schedule
-            .prove_head_stream(transcript, backend, &self.output, wire)
+            .prove_head_stream(transcript, backend, (&self.output, &self.values), target)
             .map_err(cpu_error)
     }
 }
@@ -637,16 +652,17 @@ where
     T: FieldTranscript<F128> + ProverTranscript,
     B: ProverBackend,
 {
-    prove_with_backend_stream(transcript, statement, backend, None)
+    prove_with_backend_stream(transcript, statement, backend, Box::new(()))
 }
 
-/// Emit each native payload at its scheduled absorb, including inline grind words.
+/// Write each native payload to `target` at its scheduled absorb, including
+/// inline grind words.
 #[cfg(feature = "prover")]
 pub fn prove_with_backend_stream<T, B>(
     transcript: &mut T,
     statement: &PermutationStatement,
     backend: &mut B,
-    wire: Option<&mut Output>,
+    target: Box<dyn Target + '_>,
 ) -> Result<(Proof, Claims), BackendError<BackendProofError<B::Error>>>
 where
     T: FieldTranscript<F128> + ProverTranscript,
@@ -659,7 +675,12 @@ where
     let schedule = gkr_schedule(statement.shape).map_err(wrap)?;
     statement.bind(transcript);
     let (messages, claims, records) = schedule
-        .prove_with_backend_stream(transcript, backend, &statement.output, wire)
+        .prove_with_backend_stream(
+            transcript,
+            backend,
+            (&statement.output, &statement.values),
+            target,
+        )
         .map_err(|error| match error {
             BackendError::Prove(error) => {
                 let wrapped = proving_error(error);

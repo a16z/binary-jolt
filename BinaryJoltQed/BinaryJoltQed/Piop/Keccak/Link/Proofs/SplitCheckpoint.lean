@@ -39,15 +39,15 @@ committed checkpoint columns. The claim reads the record, lane and bit coordinat
 opening. Its value is the checkpoint value plus the dead record's padding times the mass of the
 records past the capacity. The opening stage certifies these claims. With the GKR's segment-1
 starts laid out as the committed checkpoints, the claims give this equation.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:421`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:334`, `Routing::checkpoint_claim`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:460-462`, `Routing::finish` -/
 def CheckpointSideOpened (keccak : KeccakShape) (start : States)
     (point : Fin (keccak.instanceLog + 12) → F128) (targets : BoundaryTargets keccak) : Prop :=
   splitCheckpoint keccak (openingPointOf keccak point) targets = segmentValue keccak start point 1
 
 /-- **Both checkpoint sides are certified**: the middle split at the middle opening and the input
 split at the input opening. `start` holds the GKR's segment starts.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:421`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:460-462`, `Routing::finish` -/
 structure CheckedCheckpoints (keccak : KeccakShape)
     {claims : Piop.Keccak.Claims (gkrShape keccak) F128} (split : CheckedSplit keccak claims)
     (start : States) : Prop where

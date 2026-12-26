@@ -1,8 +1,8 @@
 //! Bytecode folds reconstruct the codec lanes and unmasked PC geometry.
 
 mod halt;
-pub use halt::HaltSuccessor;
 pub(crate) use halt::HALT_COEFFICIENT_MAX;
+pub use halt::{endpoint_target, HaltSuccessor, HaltTables};
 
 use binary_jolt_arith::lanes::LaneLayout;
 use binary_jolt_arith::{

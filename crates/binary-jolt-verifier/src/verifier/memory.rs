@@ -3,7 +3,8 @@ use crate::advice;
 use crate::continuation::{self, Requests};
 use crate::stages::{
     memory::{
-        bytecode as memory_bytecode, image as memory_image,
+        bytecode::{self as memory_bytecode, verify::HaltEndpoint},
+        image as memory_image,
         read::{self as memory_read, verify::VerifiedRead},
         value::{self as memory_value, verify::AdvisedRam},
     },
@@ -19,6 +20,7 @@ pub(super) struct Memory<V = F128> {
     pub(super) bytecode: memory_bytecode::Output<V>,
     pub(super) requests: Requests,
     pub(super) binary: Option<Vec<TensorClaim<V>>>,
-    pub(super) ports: Option<Vec<PortEndpoint>>,
+    pub(super) ports: Option<Vec<PortEndpoint<V>>>,
     pub(super) advice_eval: Option<(V, ColumnsClaim<V>)>,
+    pub(super) endpoint: Option<HaltEndpoint<V>>,
 }

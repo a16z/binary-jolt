@@ -132,7 +132,7 @@ impl Messages<'_, '_> {
         })?;
         Ok(match message {
             WhirLevelMessage::Final { values, .. } => Some(values),
-            WhirLevelMessage::Intermediate { .. } => None,
+            WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Base(_) => None,
         })
     }
 
