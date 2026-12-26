@@ -35,9 +35,8 @@ pub fn draw_bits<'q, T: FieldTranscript<Residue<'q>>>(loss: usize) -> Result<u32
 /// Fails unless this thread leases `fq`'s modulus, which the clear domain's
 /// operators read.
 pub(super) fn require_lease(fq: &ProofPrime<'_>) -> Result<(), PiopError> {
-    (Residue::modulus() == fq.modulus().value())
-        .then_some(())
-        .ok_or(PiopError::Lease)
+    let leased = Residue::modulus() == fq.modulus().value();
+    leased.then_some(()).ok_or(PiopError::Lease)
 }
 
 /// One prime-field message of the PIOP, in transcript order.

@@ -173,12 +173,8 @@ mod tests {
         let layout = IntegerLayout::new_bigint(1).unwrap();
         let helpers = |fq: ProofPrime<'_>| {
             let ones = [fq.one(); 3];
-            let residual = OuterChallenges::new(&fq, vec![], 0).check_residual(
-                (&fq, &mut ClearDomain),
-                1,
-                &ones,
-                fq.zero(),
-            );
+            let challenges = OuterChallenges::new(&fq, vec![], 0);
+            let residual = challenges.check_residual((&fq, &mut ClearDomain), 1, &ones, fq.zero());
             let claim = batched_claim((&fq, &ClearDomain), &layout, &[], &ones, &ones);
             (residual.map_err(PiopError::from), claim.map(drop))
         };
