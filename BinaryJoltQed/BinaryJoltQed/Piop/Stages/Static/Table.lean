@@ -52,8 +52,7 @@ verifier reads (the PC base, entry PC, lowest address, image start, and the geom
 `panic`, the I/O words, the inputs and outputs, the protected RAM words). The profile, the
 extent and the family entries of `ProgramMetadata` are left out: on RV64I without continuations
 the extent enters the verifier only through the protected words, which `Admitted` keeps already
-computed. Next to the RAM bounds, the record keeps `outputs`, which the I/O check of
-`memory.read` reads.
+computed. The record keeps `outputs` because the I/O check of `memory.read` reads it.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
@@ -116,7 +115,8 @@ structure CommittedMeta where
   imageGeTwo : 2 ≤ logImageWords
   /-- The image region ends by `2^(log K_ram)` words (`ImageOutsideRam`). -/
   imageInRam : imageStart + 2 ^ logImageWords ≤ 2 ^ Tables.logKRam widths
-  /-- `check_final_pc` passed. -/
+  /-- The final PC passed `check_final_pc`: it is 4-aligned, at or above `pc_base`, and its row
+  lies below `2^b` (`FinalPcChecked`). -/
   finalChecked : FinalPcChecked pcBase (Tables.logKBytecode widths) finalPc
   /-- `device.panic`. -/
   panic : Bool
@@ -164,8 +164,10 @@ theorem committedMeta_rowBits_image (adm : Admitted) :
   rfl
 
 /-- **The static table**: the Boolean rows of the bytecode face, `2^b` rows, and of the image
-face, `2^(m-2)` rows, of 256 columns each. Rust stores both faces in one table of `2^(b_s)` rows
-with the face as the highest row bit (`StaticGeometry::face_offset`,
+face, `2^(m-2)` rows, of 256 columns each. Rust stores both faces in one table of `2^(b_s)` rows,
+`b_s = 1 + max(b, m - 2)` (`StaticGeometry::log_rows`,
+`crates/binary-jolt-verifier/src/commitment.rs:122-127`), with the face as the highest row bit
+(`StaticGeometry::face_offset`,
 `crates/binary-jolt-verifier/src/commitment.rs:139-144`) and zero rows past each face; a face
 opening fixes the padding coordinates to zero (`embed`, `commitment.rs:181-184`), so it reads
 only these rows. -/
@@ -183,7 +185,8 @@ def StaticTable.rows {shape : StaticShape} (tbl : StaticTable shape) :
 
 /-- **The columns of a face at a row point** `u`: column `c` is `∑_k eq(u, k) T_face(k, c)`, the
 multilinear extension of the face's column `c`. These are the 256 values a stage claims before
-the face opening (`FaceClaim::columns`, `crates/binary-jolt-verifier/src/commitment.rs:189-203`). -/
+the face opening (`FaceClaim::columns`,
+`crates/binary-jolt-verifier/src/commitment.rs:335-339`). -/
 def staticFaceColumns {shape : StaticShape} (tbl : StaticTable shape) (face : StaticFace)
     (u : Fin (shape.rowBits face) → F128) (c : Fin 256) : F128 :=
   mleAt u fun k => ofBool (tbl.rows face k c)

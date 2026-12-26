@@ -14,7 +14,7 @@ read as coordinate 7 of a uniform `ρ_col`). The proof is that of the trace colu
 The check of a face claim (`staticFaceCheckStage`) queries the static oracle, which answers the
 true partials. A true face claim passes it and a passed check makes the face claim true, so it
 is certified with error zero, as the check of the trace claim is (`bitsClaimCheck_cert`,
-`OpeningsCert.lean`).
+`Piop/Stages/OpeningsCert.lean`).
 
 ## Main statements
 
@@ -64,22 +64,6 @@ theorem staticFaceDrawStage_errBound (staticOf : O.Data → StaticTable shape)
     (staticFaceDrawStage staticOf face).errBound = 1 / Fintype.card F128 :=
   (one_div _).symm
 
-/-- A verifier's last computation, with no message before it, is complete when its checks pass
-and its output holds. -/
-private theorem completeAt_finish_static {A : Type}
-    {s : Choreo .oracle (.base O) O Unit Unit A OracleProtocolSpec.done}
-    {m : OracleMap (Choreo.OracleScope.base O).bundle O} {dec : Choreo.VerifierComp (.base O) A}
-    (hs : s = Choreo.finish (m := .oracle) (Q := Unit) m dec) {d : O.Data}
-    {post : A → O.Data → Prop} (h : (s.eval d ⟨⟩).1.all Choreo.VerifierCheck.holds = true)
-    (hp : post (s.eval d ⟨⟩).2.1 (s.eval d ⟨⟩).2.2) : CompleteAt s d post := by
-  subst hs
-  intro obs hobs
-  rw [Choreo.jointRunAux_finish, mem_support_pure_iff] at hobs
-  subst hobs
-  rw [Choreo.eval] at h hp
-  simp only [h, Bool.and_true, ite_true, true_and]
-  exact hp
-
 /-- **The check of a face claim is certified**: a true face claim passes it, since the oracle
 answers the true partials, and a passed check makes the face claim true. It draws no
 challenge. -/
@@ -88,7 +72,7 @@ theorem staticFaceCheckStage_cert {staticOf : O.Data → StaticTable shape}
     (staticFaceCheckStage oracle face).Cert := by
   refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun c d pre => ?_) (fun c d => ?_)
     fun _ => Finset.sum_const_zero.le
-  · refine completeAt_finish_static (s := (staticFaceCheckStage oracle face).script c) rfl ?_ ?_
+  · refine completeAt_finish (s := (staticFaceCheckStage oracle face).script c) rfl ?_ ?_
     · erw [eval_staticFaceCheck]
       simp only [List.all_cons, List.all_nil, Bool.and_true, decide_eq_true_eq]
       exact fun i => (pre i).symm
