@@ -90,7 +90,7 @@ say its opening point and target are those of the GKR's input claim. Its flags a
 flags on a short corner and zero elsewhere, as Rust sets them. The other premises are those of
 `baseInputs_eq_ramInputs`. They are facts about the history before the draw. `price` and
 `children` are as in `ramGathers_checked`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:411-437`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:433-459`, `Routing::finish` -/
 theorem baseInputs_checked {keccak : KeccakShape}
     {claims : Piop.Keccak.Claims (gkrShape keccak) F128} (split : CheckedSplit keccak claims)
     (g : CornerRecords keccak entries) (base : States) (nonempty : keccak.partitions ≠ [])

@@ -13,9 +13,9 @@ instances past every corner, start from the zero state.
 
 On this table the layout `InputLayout` holds at every point whose input flags are the committed
 flags read at the point's record coordinates. Those reads are what Rust's flag claims assert
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:236`, `Routing::flag_claims`): at the input
-opening the short flags (`:432`), and at the middle opening the output flags, claimed at the
-output record point (`:468`), which a native tail makes the middle record point.
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:258`, `Routing::flag_claims`): at the input
+opening the short flags (`:454`), and at the middle opening the output flags, claimed at the
+output record point (`:490`), which a native tail makes the middle record point.
 
 ## Main definitions
 
@@ -95,7 +95,7 @@ def CornerRecords.inputStates (g : CornerRecords keccak entries) (ramAt : ℕ �
 /-- **The committed read of corner `c`'s flag `k`** at a record point: $\sum_{j < B}
 \mathrm{eq}(\rho, j)\, f_k(j)$ over the records below the capacity $B$. The dead record's flags
 are zero, so the records past the capacity add nothing.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:236`, `Routing::flag_claims` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:258`, `Routing::flag_claims` -/
 def CornerRecords.flagRead (g : CornerRecords keccak entries) (c : Fin keccak.partitions.length)
     (record : Fin (cornerLog keccak c) → F128) (k : Fin 2) : F128 :=
   ∑ j ∈ Finset.range (g.capacity c), eqIndex record j * flagBit (g.records c j) k
@@ -104,7 +104,7 @@ def CornerRecords.flagRead (g : CornerRecords keccak entries) (c : Fin keccak.pa
 
 Why it is a premise: the opening stage certifies the routed claims against the committed flag
 columns.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:236`, `Routing::flag_claims` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:258`, `Routing::flag_claims` -/
 def RoutedFlagsHold (g : CornerRecords keccak entries) (routed : List (RoutedClaim keccak)) :
     Prop :=
   ∀ c record k value, RoutedClaim.flag c record k value ∈ routed → g.flagRead c record k = value
@@ -114,7 +114,7 @@ flag claims.
 
 Why it is a premise: the opening stage certifies the routed claims against the committed
 columns.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:416-469`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-491`, `Routing::finish` -/
 def RoutedClaimsHold (g : CornerRecords keccak entries) (routed : List (RoutedClaim keccak)) :
     Prop :=
   RoutedCheckpointsHold g routed ∧ RoutedFlagsHold g routed
@@ -417,8 +417,8 @@ needs (`InputLayout`).
 
 Without the tail the two points are unrelated: a claims value whose middle opening has other low
 coordinates than its output opening has other flags at the two points.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:435` (the middle input endpoint takes the
-output flags), `crates/binary-jolt-verifier/src/stages/link/keccak.rs:468` (the output flags are
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:457` (the middle input endpoint takes the
+output flags), `crates/binary-jolt-verifier/src/stages/link/keccak.rs:490` (the output flags are
 routed at the output record point) -/
 theorem cornerRecordPoint_middle {params : Piop.Keccak.Params F128}
     (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims)
@@ -436,7 +436,7 @@ theorem cornerRecordPoint_middle {params : Piop.Keccak.Params F128}
 the middle opening the input flags are the output flags, routed at the output record point,
 which is the middle record point (`cornerRecordPoint_middle`). At the input opening they are the
 short flags, routed at the input record point.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:428-436`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:450-458`, `Routing::finish` -/
 theorem CornerRecords.layouts_of_routed {params : Piop.Keccak.Params F128}
     (g : CornerRecords keccak entries) (ramAt : ℕ → Ram) (nonempty : keccak.partitions ≠ [])
     (run : NativeTail keccak params) (split : CheckedSplit keccak run.claims)

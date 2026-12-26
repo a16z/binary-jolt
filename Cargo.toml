@@ -28,6 +28,7 @@ members = [
   "crates/binary-jolt-zk-common",
   "crates/binary-jolt-zk-verifier",
   "crates/binary-jolt-zk-prover",
+  "crates/binary-jolt-zk-tests",
 ]
 
 # Path dependencies add binary-jolt-keccak as a member. Listing its directory

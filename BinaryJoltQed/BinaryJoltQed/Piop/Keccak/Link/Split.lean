@@ -32,7 +32,7 @@ open Verifier.Transcript (F128)
 
 /-- **One split of a boundary opening**: the virtual input target and one checkpoint value per
 occupied partition.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:46`, `BoundaryTargets` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:47`, `BoundaryTargets` -/
 structure BoundaryTargets (keccak : KeccakShape) where
   /-- The first segment's value: the virtual input target. -/
   input : F128
@@ -44,7 +44,7 @@ Rust sends the flags exactly when the short partition is occupied. Here they are
 Without a short partition they are padding that no check reads. The wire length belongs to the
 parser, not to this type. The prover sends the split values after the GKR. The verifier absorbs
 them before it draws the RAM coefficients.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:58`, `SplitTargets` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:59`, `SplitTargets` -/
 structure SplitTargets (keccak : KeccakShape) where
   /-- The split of the middle opening. -/
   middle : BoundaryTargets keccak
@@ -55,7 +55,7 @@ structure SplitTargets (keccak : KeccakShape) where
 
 /-- **The segment selector of a boundary opening**: the coordinate after the 5 lane
 coordinates. It is 0 on the first segment and 1 on the second.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:399-401`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:421-423`, `Routing::finish` -/
 def openingSelector (keccak : KeccakShape) (point : Fin (keccak.instanceLog + 12) → F128) :
     F128 :=
   point ⟨keccak.instanceLog + 5, by omega⟩
@@ -63,14 +63,14 @@ def openingSelector (keccak : KeccakShape) (point : Fin (keccak.instanceLog + 12
 /-- **The dead record's checkpoint at the lane and bit point**: the sum over the 32 lane slots
 of the lane equality factor times the word's value at the bit point. It pads the records
 outside a partition smaller than the joint instance.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:405-409`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:427-431`, `Routing::finish` -/
 def checkpointPadding (lane : Fin 5 → F128) (bit : Fin 6 → F128) : F128 :=
   ∑ ℓ : Fin 32, eqIndex lane ℓ.val * wordValue bit Ports.deadCheckpoint[ℓ]
 
 /-- **The checkpoint side of a split.** Each partition adds its corner factor times its
 zero-extension factor times its checkpoint value. The records outside the partition add the
 dead record's checkpoint instead. All factors are read at the opening's own instance point.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-440`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:460-462`, `Routing::finish` -/
 def splitCheckpoint (keccak : KeccakShape) (o : OpeningPoint keccak)
     (targets : BoundaryTargets keccak) : F128 :=
   ∑ c, topFactor o.top c.val *
@@ -80,7 +80,7 @@ def splitCheckpoint (keccak : KeccakShape) (o : OpeningPoint keccak)
 /-- **Rust's split check of one boundary opening.** The opening's value equals one minus the
 selector times the input target, plus the selector times the checkpoint side. In
 characteristic two, $1 + s = 1 - s$. Here `point` is the opening's point and `value` its value.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:446-450`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:468-472`, `Routing::finish` -/
 def SplitHolds (keccak : KeccakShape) (point : Fin (keccak.instanceLog + 12) → F128)
     (value : F128) (targets : BoundaryTargets keccak) : Prop :=
   value = (1 + openingSelector keccak point) * targets.input +
@@ -109,7 +109,7 @@ def boundaryPoint {keccak : KeccakShape}
 always gives two segments. Both boundary openings pass the split check with their targets.
 Rust also checks the counts of checkpoints and flags. The types here fix the checkpoint count.
 They always hold two short flags, which are unread padding when no short partition is occupied.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:348`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:370`, `Routing::finish` -/
 structure CheckedSplit (keccak : KeccakShape) (claims : Piop.Keccak.Claims (gkrShape keccak) F128)
     where
   /-- The split values. -/

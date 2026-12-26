@@ -9,7 +9,7 @@ and one checkpoint per partition for each, then the two short-partition flags. T
 checks that the GKR claims have a middle opening and that both openings pass the split check
 `SplitHolds`. It draws nothing. Rust reads the values in `NativeStatement::finish`
 (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:157-184`) and checks them in
-`Routing::finish` (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:348-450`).
+`Routing::finish` (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:370-472`).
 
 ## Main statements
 
@@ -23,9 +23,9 @@ checks that the GKR claims have a middle opening and that both openings pass the
 
 Rust also checks the counts of outputs, flags and checkpoints against the partition count, and
 that the short flags are present exactly when a short partition is occupied
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:359-377`). The types here fix those
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:381-399`). The types here fix those
 counts, so the checks always pass. Rust appends the split values to the transcript
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:378-380`), which matters only to later
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:400-402`), which matters only to later
 draws.
 -/
 
@@ -48,8 +48,8 @@ instance (keccak : KeccakShape) (point : Fin (keccak.instanceLog + 12) → F128)
 
 /-- **The finish stage.** The prover sends the split values; `honest` gives the honest prover's
 values from the committed data. The verifier fails when the claims have no middle opening
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:355-358`), then checks the split of the
-middle and of the input opening (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:446-450`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:377-380`), then checks the split of the
+middle and of the input opening (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:468-472`).
 It outputs the split values and keeps the committed data. -/
 def finishScript (keccak : KeccakShape) (claims : Piop.Keccak.Claims (gkrShape keccak) F128)
     (B : OracleBundle) (honest : B.Data → SplitTargets keccak) :

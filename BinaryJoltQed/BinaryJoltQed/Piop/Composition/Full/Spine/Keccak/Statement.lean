@@ -8,10 +8,10 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.TopDraw
 The native Keccak chain starts with two draws around one message
 (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:226-237`, `Routing::verify_stream`).
 The verifier draws the low instance coordinates (`Routing::joint`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:518`). The prover sends each partition's
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:539`). The prover sends each partition's
 output lanes and flags, and the verifier draws the partition coordinate
 (`Routing::read_statement`, `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:131`;
-`Routing::native_statement`, `crates/binary-jolt-verifier/src/stages/link/keccak.rs:177`). The
+`Routing::native_statement`, `crates/binary-jolt-verifier/src/stages/link/keccak.rs:196`). The
 GKR then starts from the native statement at the instance point `(low, top)`.
 
 The certificate starts from "the viewed tables are a Keccak trace on the written lanes"
@@ -50,7 +50,7 @@ open scoped ENNReal
 variable {O : OracleBundle} (keccak : KeccakShape)
 
 /-- **The low draw.** The verifier draws the low instance coordinates and outputs them.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:513` (`Routing::joint`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:534` (`Routing::joint`) -/
 def routingStep :
     Choreo .oracle (.base O) O Unit Unit (Fin keccak.low → F128)
       (keccakRoutingProtocolSpec keccak) :=
@@ -119,7 +119,7 @@ theorem statement_topError_le (outputs : NativeOutputs keccak) :
 Keccak trace on the written lanes (`WrittenChainHolds`), every corner agrees at the low draw for
 at most a share $L/q$ of draws, within the row's $2L/q$ (`cornersAgree_prob`). Distinct words
 must have distinct packed values (`Params.WordsInjective`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:513` (`Routing::joint`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:534` (`Routing::joint`) -/
 theorem routingStep_checked (params : Params F128) (hwords : params.WordsInjective)
     (view : OracleMap O (keccakTables (gkrShape keccak) F128)) (d : O.Data) :
     Checked (routingStep (O := O) keccak) d (WrittenChainHolds keccak (view.f d))
@@ -142,7 +142,7 @@ for at most a share $T/q$ of top draws (`segmentsHold_prob`), within the row's $
 prover's outputs are fixed before the draw, so an error in one partition's lane cannot be offset
 by an error in another's. With one partition there is no draw and the bound is zero.
 `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:239` (`Routing::read_statement`),
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:189-198` (`Routing::native_statement`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:208-217` (`Routing::native_statement`) -/
 theorem statementStep_checked (params : Params F128)
     (view : OracleMap O (keccakTables (gkrShape keccak) F128)) (low : Fin keccak.low → F128)
     (honestOutputs : (Fin keccak.low → F128) → O.Data → NativeOutputs keccak) (d : O.Data) :

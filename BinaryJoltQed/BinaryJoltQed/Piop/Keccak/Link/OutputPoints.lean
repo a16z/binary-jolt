@@ -56,7 +56,7 @@ def permuteOutput (records : ℕ) (point : List F128) : Option (List F128) :=
 /-- **Rust's local point of a partition**: the first `records` coordinates of the opening, then
 its coordinates from `nLog` on. `nLog` is the joint instance exponent. Rust fails when either
 slice is out of range.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:298`, `Routing::partition_point` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:320`, `Routing::partition_point` -/
 def partitionPoint (nLog records : ℕ) (opening : List F128) : Option (List F128) :=
   if records ≤ opening.length ∧ nLog ≤ opening.length then
     some (opening.take records ++ opening.drop nLog)
@@ -65,7 +65,7 @@ def partitionPoint (nLog records : ℕ) (opening : List F128) : Option (List F12
 /-- **Rust's bit point and record point of one corner**, from the output opening. Rust permutes
 the local point, reads the bit point from its first 6 coordinates and the record point from
 position 11 on. It fails when the point is too short for either read.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:456-463`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:478-485`, `Routing::finish` -/
 def cornerOutputPoint (nLog records : ℕ) (opening : List F128) :
     Option (List F128 × List F128) :=
   ((partitionPoint nLog records opening).bind (permuteOutput records)).bind fun point =>
@@ -97,7 +97,7 @@ theorem low_le_instanceLog (keccak : KeccakShape) : keccak.low ≤ keccak.instan
 /-- **The point of a middle or input opening.** The opening has $n + 12$ coordinates: the
 instance, 5 lane coordinates, the segment selector and 6 bit coordinates. The instance splits
 into the low coordinates and the partition coordinate.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:388-402`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:410-424`, `Routing::finish` -/
 def openingPointOf (keccak : KeccakShape) (point : Fin (keccak.instanceLog + 12) → F128) :
     OpeningPoint keccak where
   low i := point ⟨i.val, by have := low_le_instanceLog keccak; omega⟩
@@ -109,7 +109,7 @@ def openingPointOf (keccak : KeccakShape) (point : Fin (keccak.instanceLog + 12)
 input and output openings, as Rust derives them. The other arguments are the claimed values:
 the virtual input targets, the short partition's input flags and the partition outputs.
 `low` is the `KeccakLow` draw, which gives the output endpoints' extension factors.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:384-469`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:406-491`, `Routing::finish` -/
 def ramEndpointsAt (keccak : KeccakShape) (tables : Fin keccak.partitions.length → RecordTable)
     (low : Fin keccak.low → F128) (outputs : NativeOutputs keccak)
     (middle inputs : Fin (keccak.instanceLog + 12) → F128) (middleTarget inputTarget : F128)

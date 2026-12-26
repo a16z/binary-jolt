@@ -34,7 +34,7 @@ machete:
 # Workspace Clippy across the Binary Jolt feature sets that CI checks
 clippy:
     cargo clippy --locked --workspace --all-targets --features binary-jolt-verifier/test-utils,binary-jolt-prover/test-utils -q --message-format=short -- -D warnings
-    cargo clippy --locked --all-targets -p binary-jolt-prover -p binary-jolt-verifier -p binary-jolt-kernels -p binary-jolt-zk-common -p binary-jolt-zk-prover -p binary-jolt-zk-verifier --features binary-jolt-prover/allocative,binary-jolt-prover/test-utils -q --message-format=short -- -D warnings
+    cargo clippy --locked --all-targets -p binary-jolt-prover -p binary-jolt-verifier -p binary-jolt-kernels -p binary-jolt-zk-common -p binary-jolt-zk-prover -p binary-jolt-zk-tests -p binary-jolt-zk-verifier --features binary-jolt-prover/allocative,binary-jolt-prover/test-utils -q --message-format=short -- -D warnings
     cargo clippy --locked --all-targets --no-default-features -p binary-jolt-prover -p binary-jolt-pcs -p binary-jolt-transcript --features binary-jolt-transcript/test-codecs -q --message-format=short -- -D warnings
     cargo clippy --locked -p binary-jolt-verifier --lib -q --message-format=short -- -D warnings
     cargo clippy --locked -p binary-jolt-zk-common -p binary-jolt-zk-verifier --lib -q --message-format=short -- -D warnings

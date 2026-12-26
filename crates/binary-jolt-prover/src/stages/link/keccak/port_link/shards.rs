@@ -347,15 +347,14 @@ where
             let (mut lanes, mut flags) = (Vec::new(), Vec::new());
             for (member, clear) in output_lanes.iter().zip(&output_flags).enumerate() {
                 let [lane_event, flag_event] = binary_jolt_keccak::output_events(member);
-                let sent = [
-                    sends.send(&lane_event, clear.0),
-                    sends.send(&flag_event, clear.1),
-                ];
-                out.fields("keccak.output_lanes", &sent[0]);
-                out.fields("keccak.output_flags", &sent[1]);
                 let shape = || failure("Keccak output send width");
-                lanes.push(<[F128; 25]>::try_from(&*sent[0]).map_err(|_| shape())?);
-                flags.push(<[F128; 2]>::try_from(&*sent[1]).map_err(|_| shape())?);
+                let lane = <[F128; 25]>::try_from(&*sends.send(&lane_event, clear.0));
+                let flag = <[F128; 2]>::try_from(&*sends.send(&flag_event, clear.1));
+                let (lane, flag) = (lane.map_err(|_| shape())?, flag.map_err(|_| shape())?);
+                out.fields("keccak.output_lanes", &lane);
+                out.fields("keccak.output_flags", &flag);
+                lanes.push(lane);
+                flags.push(flag);
             }
             let statement = {
                 let mut phases = vectors
