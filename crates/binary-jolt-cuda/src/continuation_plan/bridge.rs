@@ -36,6 +36,7 @@ use binary_jolt_verifier::stages::reduce::cycles::family::FamilyMember;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{One, Zero, F128};
+use jolt_transcript::ClearDomain;
 
 use crate::device::schedule::{
     ram::ports::Prefix,
@@ -290,15 +291,20 @@ impl IntegerBridgeCapacity {
                     value: F128::zero(),
                     weights: Vec::new(),
                 };
-                point.add_input(&mut pre, F128::one(), F128::one(), flags)?;
+                point.add_input(&ClearDomain, &mut pre, (F128::one(), F128::one()), &flags)?;
                 endpoints.push(pre);
             }
             let bits = [F128::zero(); WORD_BITS];
             let output = RamGatherPoint::new(shape.partition(), &record, &lane, &bits)?;
-            endpoints.push(output.output(F128::one(), flags, &[F128::zero(); 25])?);
+            let lanes = [F128::zero(); 25];
+            endpoints.push(output.output(&ClearDomain, F128::one(), &flags, &lanes)?);
         }
         let mut transcript = BinaryJoltTranscript::new_with_seed(&[0; 32].into(), &0_u64, [0; 32]);
-        self.add_offsets(&register_port_gathers(&endpoints, &mut transcript)?);
+        self.add_offsets(&register_port_gathers(
+            &ClearDomain,
+            &endpoints,
+            &mut transcript,
+        )?);
         Ok(())
     }
 

@@ -18,6 +18,9 @@ use crate::statement::KeccakPortFamily;
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 use jolt_verifier::VerifierError;
+use std::any::Any;
+
+pub(crate) const RECORD_LINK: &str = "Keccak record link";
 
 pub fn error(reason: impl ToString) -> VerifierError {
     VerifierError::StageClaimSumcheckFailed {
@@ -77,11 +80,12 @@ impl EarlyMembers {
     }
 }
 
-pub struct KeccakChain<'a> {
+pub struct KeccakChain<'a, V = F128> {
     partitions: Vec<PartitionHost<'a>>,
-    native: Option<RoutedClaims>,
+    native: Option<RoutedClaims<V>>,
     component: Option<&'a KeccakPortProof>,
 }
+
 impl<'a> KeccakChain<'a> {
     pub fn port<T: FieldTranscript<F128>>(
         tables: &'a [KeccakPortFamily],
@@ -108,6 +112,21 @@ impl<'a> KeccakChain<'a> {
         Ok(chain)
     }
 
+    pub(crate) fn verify_native<T: FieldTranscript<F128>>(
+        &mut self,
+        (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
+    ) -> Result<(), BinaryJoltVerifierError> {
+        if self.native.is_none() {
+            self.native = Some(
+                self.routing((transcript, vectors))?
+                    .verify(self.input()?.0, (transcript, vectors))?,
+            );
+        }
+        Ok(())
+    }
+}
+
+impl<'a, V: Any> KeccakChain<'a, V> {
     /// The layout alone determines routing and the number of record hosts.
     pub fn from_layout(
         tables: &'a [KeccakPortFamily],
@@ -152,28 +171,15 @@ impl<'a> KeccakChain<'a> {
         Ok((&proof.native, &proof.ticks))
     }
 
-    pub(crate) fn set_native(&mut self, native: RoutedClaims) {
+    pub(crate) fn set_native(&mut self, native: RoutedClaims<V>) {
         self.native = Some(native);
-    }
-
-    pub(crate) fn verify_native<T: FieldTranscript<F128>>(
-        &mut self,
-        (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-    ) -> Result<(), BinaryJoltVerifierError> {
-        if self.native.is_none() {
-            self.native = Some(
-                self.routing((transcript, vectors))?
-                    .verify(self.input()?.0, (transcript, vectors))?,
-            );
-        }
-        Ok(())
     }
 
     pub fn verify_native_stream<
         'wire,
         S: Source<'wire>,
         T: FieldTranscript<F128>,
-        D: StageDomain,
+        D: StageDomain<Value = V>,
     >(
         &mut self,
         transcript: &mut T,
@@ -189,14 +195,15 @@ impl<'a> KeccakChain<'a> {
         Ok(())
     }
 
-    pub(crate) fn register_ram(
+    pub(crate) fn register_ram<D: StageDomain<Value = V>>(
         &mut self,
+        domain: &D,
         transcript: &mut impl FieldTranscript<F128>,
-    ) -> Result<[OffsetGather; 2], BinaryJoltVerifierError> {
+    ) -> Result<[OffsetGather<V>; 2], BinaryJoltVerifierError> {
         self.native
             .as_mut()
             .ok_or_else(|| error("Keccak GKR was not completed"))?
-            .register_ram(transcript)
+            .register_ram(domain, transcript)
     }
 
     /// Protects each record draw and binds the address shares before the
@@ -260,10 +267,10 @@ impl<'a> KeccakChain<'a> {
         Ok(early)
     }
 
-    pub fn finish_host<V>(
+    pub fn finish_host<E>(
         &mut self,
         r_3: &[F128],
-        endpoints: &[Endpoint<V>],
+        endpoints: &[Endpoint<E>],
     ) -> Result<(), VerifierError> {
         let proof = self
             .component
@@ -275,10 +282,10 @@ impl<'a> KeccakChain<'a> {
         )
     }
 
-    pub(crate) fn finish_records<'v, V>(
+    pub(crate) fn finish_records<'v, E>(
         &mut self,
         r_3: &[F128],
-        mut endpoints: &[Endpoint<V>],
+        mut endpoints: &[Endpoint<E>],
         outputs: impl ExactSizeIterator<Item = &'v [F128]>,
     ) -> Result<(), VerifierError> {
         if outputs.len() != self.partitions.len() {
@@ -306,7 +313,7 @@ impl<'a> KeccakChain<'a> {
         Ok(())
     }
 
-    pub fn finish(self) -> Result<RoutedClaims, BinaryJoltVerifierError> {
+    pub fn finish(self) -> Result<RoutedClaims<V>, BinaryJoltVerifierError> {
         let mut claims = Vec::new();
         for partition in self.partitions {
             let endpoint = partition
@@ -317,7 +324,7 @@ impl<'a> KeccakChain<'a> {
         let mut native = self
             .native
             .ok_or_else(|| error("Keccak GKR was not completed"))?;
-        native.prepend_record_claims(claims);
+        native.prepend_record_claims(clear(claims, RECORD_LINK)?);
         Ok(native)
     }
 }

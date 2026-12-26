@@ -47,7 +47,7 @@ How to read it: `closed` says the RAM gather on the pre-state source closes this
 `baseInputs_checked` (`Proofs/RamDraw.lean`) removes this premise: the coefficient draw closes
 a false endpoint with probability at most `1/q`. `named` says the RAM
 sources hold the records' port words, as `honestSources_name` shows for the honest sources.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:391`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:401`, `Routing::finish` -/
 theorem inputValue_eq_of_closed (keccak : KeccakShape) (corners : CornerRecords keccak entries)
     (ramAt : ℕ → Ports.Ram) (sources : RamSources bundle) (data : bundle.Data)
     (named : SourcesName keccak corners.tables corners.records ramAt sources data)
@@ -71,7 +71,7 @@ Why each premise: `nonempty`, `middle` and `inputs` certify the checkpoint sides
 `selector` excludes selector 1, which a GKR challenge misses except with probability $1/q$.
 `named` and `closed` are as in `inputValue_eq_of_closed`. `flags` are the endpoint's input
 flags, which only the constants read.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:391`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:401`, `Routing::finish` -/
 theorem baseInputs_eq_ramInputs {keccak : KeccakShape}
     {claims : Piop.Keccak.Claims (gkrShape keccak) F128} (split : CheckedSplit keccak claims)
     (g : CornerRecords keccak entries) (base : States) (nonempty : keccak.partitions ≠ [])

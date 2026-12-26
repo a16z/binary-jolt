@@ -120,8 +120,8 @@ fn stops_at(prepared: &Prepared, check: &str) -> Opaque {
 // keep: (c) honest public and committed proofs with no clear-only family,
 // and a proof with Zbc and Xgf128 product records, reach the openings over an
 // opaque domain; a proof with a clear-only family stops the replay with
-// `HiddenValue` at that family's first clear check, and a Keccak port records
-// each GKR layer's terminal as one pair with no auxiliary slot
+// `HiddenValue` at that family's first clear check, and a Keccak proof reaches
+// the port links with its auxiliary and pair counts pinned
 #[test]
 fn stages_run_over_an_opaque_domain() {
     let plain = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
@@ -160,7 +160,7 @@ fn stages_run_over_an_opaque_domain() {
             rv64i.with(Addon::Xkeccak),
             public,
             &keccak,
-            Some("Keccak split"),
+            Some("Keccak port links"),
         ),
         (
             rv64i.with(Addon::Zicclsm),
@@ -175,8 +175,11 @@ fn stages_run_over_an_opaque_domain() {
             None => reaches_the_openings(&prepared),
             Some(check) => {
                 let opaque = stops_at(&prepared, check);
-                if check == "Keccak split" {
-                    assert_eq!((opaque.auxiliary, opaque.pairs), (0, 12));
+                if check == "Keccak port links" {
+                    assert_eq!(
+                        (opaque.reads, opaque.auxiliary, opaque.pairs),
+                        (1425, 17, 47)
+                    );
                 }
             }
         }
