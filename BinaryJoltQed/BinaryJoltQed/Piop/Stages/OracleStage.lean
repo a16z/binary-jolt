@@ -46,7 +46,6 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
 open scoped ENNReal
-open private Integer.success_le_bind from BinaryJoltQed.Piop.Integer.Proofs.CompleteBind
 
 variable {O M N O₁ O₂ : OracleBundle} {In Out A B : Type} {p q : OracleProtocolSpec}
 
