@@ -318,7 +318,7 @@ theorem ReadMember.sum_univ {M : Type} [AddCommMonoid M] (f : ReadMember → M) 
 /-- **The rounds in which each member is bound.** The registers member reads only the top five
 address coordinates, so it is bound in rounds `a − 5` to `a + t − 1`; the RAM member is bound in
 all rounds, and the output check in the `a` address rounds.
-`crates/binary-jolt-verifier/src/proof.rs::DimensionedRelation::point_offset` (lines 258-265),
+`crates/binary-jolt-verifier/src/proof.rs::DimensionedRelation::point_offset` (lines 273-280),
 `crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs::point_offset`
 (lines 195-203) -/
 def ReadMember.window : ReadMember → MemberWindow (admitted.logKRam + admitted.logT)

@@ -79,7 +79,7 @@ of the front chain and `FinalRowHalts`, the claim that the final row of the admi
 halt that the statement's panic bit claims. In the committed mode the verifier tests that claim
 through the membership term `κ` of committed `memory.bytecode`, which reads the halt table of the
 static rows at the final row; the verifier adds this halt check to the address batch
-(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:289-295`). On the honest key
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:291-297`). On the honest key
 the claim of `κ` is `FinalRowHalts` (`bytecodeCommittedInputHolds_iff`). The seam
 `routerCyclesDeferred_post_iff_committedTailPre` shows that the output claims of `router.cycles`
 with `FinalRowHalts` are exactly the claims before the committed tail.
@@ -113,12 +113,12 @@ These caveats bound what this certificate says.
   (the trace view and the bit table read the same committed data) is a hypothesis, and
   `open.columns` and the static openings check their claims against ideal oracles (`TraceOracle`,
   `StaticFaceOracle`). Rust opens the trace claim and the two face claims in one WHIR call
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs:187-194`), whose soundness error
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs:188-195`), whose soundness error
   is not in `rv64iCommittedStage_errBound`.
 * **The segment is single.** `memory.image` runs only for a committed program whose role has no
-  input (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:57`), and the committed halt
+  input (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:55`), and the committed halt
   check only when the role has no output
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:289-295`). The stage models
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:291-297`). The stage models
   one segment with no continuation: a chunk that receives a memory snapshot skips `memory.image`,
   and a chunk that passes its state on skips the halt check.
 * **Some caveats of `Rv64i/Cert.lean` carry over.** Grinding and the wire format sit below the
@@ -133,7 +133,7 @@ These caveats bound what this certificate says.
   bytecode address relation
   (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:56-60`,
   `BytecodeReadAddress::new`, which `batch_from_points` calls for both program kinds,
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:275-285`).
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:277-287`).
   No committed script models it, as in the public mode: it reads no prover message and no
   challenge, and admission gives its alignment and no-wrap conditions (`Admitted.pcRange`,
   `PcRangeFits`), which `CommittedMeta` does not keep.
@@ -172,10 +172,10 @@ composes the two certificates.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96): the stages, then the
+* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98): the stages, then the
   openings.
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 30-272): the memory
-  stages of the committed tail, `memory.image` at lines 57-62.
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-268): the memory
+  stages of the committed tail, `memory.image` at lines 55-60.
 -/
 
 noncomputable section
@@ -283,7 +283,7 @@ variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
 `tailInputOf mirror y` built from the output `y` of `router.cycles`. The input claims are
 `Rv64iPre` (`rv64iCommittedStage_pre`), the output claim is `True`, and the verifier's checks are
 those of the stages in transcript order (`eval_rv64iCommitted`).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) -/
 def rv64iCommittedStage : Stage O SpartanOuterInput Unit :=
   ((frontChain admitted bitsOf).seq
     (rv64iCommittedTailStage admitted view (plainRv64iShape mirror) bitsOf staticOf traceOracle

@@ -12,8 +12,8 @@ The tail is the part of the RV64I verifier after the router stages: `memory.read
 public program and no continuation. On the wire other steps can sit between these stages
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`): `memory.image` for a
 committed program, the advice reduction with a genesis and the continuation snapshots
-(lines 54-78), and the Keccak records, product records and port preparation before
-`memory.bytecode` verifies (lines 110-200). This block covers the configuration without them.
+(lines 52-76), and the Keccak records, product records and port preparation before
+`memory.bytecode` verifies (lines 110-197). This block covers the configuration without them.
 The block `rv64iTail` is
 
 ```
@@ -92,15 +92,15 @@ certificate assumes only `TableAgrees`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) calls
-  `verify_stages` (line 94), which runs `router.cycles` (line 138) and then
-  `memory::stream::verify` (line 142), and then calls `openings::verify_stream` (line 95).
+* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) calls
+  `verify_stages` (line 96), which runs `router.cycles` (line 139) and then
+  `memory::stream::verify` (line 143), and then calls `openings::verify_stream` (line 97).
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` runs `memory.read`
-  (lines 44-56), `memory.value` (83-106) and `memory.bytecode` (`upstream_cells` at line 113,
-  `verify` at line 209).
+  (lines 42-54), `memory.value` (81-104) and `memory.bytecode` (`upstream_cells` at line 113,
+  `verify` at line 207).
 * `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, which
   `openings::verify_stream` calls, runs `reduce.cycles` (lines 93-101) and then `open.columns`
-  (lines 120-144, the deferred and the direct branch).
+  (lines 119-143, the deferred and the direct branch).
 -/
 
 noncomputable section
@@ -124,7 +124,7 @@ variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
 stages of the tail. They are read by
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 120-138) and
+(lines 121-139) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 (lines 171-279). -/
 structure TailInput where
@@ -173,7 +173,7 @@ and the output `z` of `memory.value`: the slot point and `r₃` of `x`, the addr
 and `r₄` of `y`, `r₅` of `z`; the fetched claims of `router.cycles` from `x`, `rs1Ra`, `rs2Ra`,
 `rdWa` at `r₄` from `y`, and `rdWa`, `store` at `r₅` from `z`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 120-138) -/
+(lines 121-139) -/
 def bytecodeInputOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) : BytecodeInput admitted where
   x := x.x

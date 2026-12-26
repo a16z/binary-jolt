@@ -78,7 +78,7 @@ own challenges `c_A`, `c_B`
 25-34) are drawn when the batch reads its input claims (`engine.rs::verify`, line 707), before
 the coefficient `β` (line 726); this model draws them as one challenge in `F²`. Rust reads a
 grinding nonce with each round message (`sumcheck/stream.rs::Channel::reduce_window`, lines
-143-157), which this model omits, as in `spartan.outer`.
+166-184), which this model omits, as in `spartan.outer`.
 
 Rust's member term is `∑_ρ RouteWeight(ρ)(x) · fold_ρ`
 (`RouterShortLaneSymbolic::output_expression` at

@@ -180,25 +180,25 @@ which `FinalRowHalts` implies.
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-  (lines 120-138) assembles the claims; its `upstream_cells` (lines 148-215) passes the `exit`
-  claim at line 200, which
+  (lines 121-139) assembles the claims; its `upstream_cells` (lines 149-216) passes the `exit`
+  claim at line 201, which
   `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeConsumer::catalogue`
   (lines 57-60) keeps only when `ap()` holds.
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-  (lines 311-335) checks the halt row when the role has no output (line 319).
+  (lines 313-337) checks the halt row when the role has no output (line 321).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`
-  (lines 338-345) runs that check and draws `γ`;
+  (lines 342-352) runs that check and draws `γ`;
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` calls it after
   `memory.value` (lines 116-118).
 * The constructor
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
   (lines 47-74) checks the aperture (line 56,
   `crates/binary-jolt-arith/src/bytecode/table.rs::Bytecode::check_aperture`, lines 96-114) and
-  the final PC (`crates/binary-jolt-verifier/src/statement.rs::check_final_pc`, lines 551-583),
+  the final PC (`crates/binary-jolt-verifier/src/statement.rs::check_final_pc`, lines 556-588),
   and computes the entry and final PCs.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 349-383)
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494)
   computes the folds.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` (lines 683-693):
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` (lines 791-801):
   the hosted families.
 * `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic`: the
   degree two, `input_expression` (lines 543-652) and `output_value` (lines 472-493).
@@ -228,7 +228,7 @@ variable (admitted : Admitted)
 address point `a_ram` of `memory.read`, whose top coordinates are the register point
 (`registerPoint`), the cycle points `r₃`, `r₄`, `r₅` and the claimed values.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 120-138) -/
+(lines 121-139) -/
 structure BytecodeInput where
   /-- The slot point `x`; `p = x_{0:6}` is the bit point and the kind points are slices of it. -/
   x : Fin 17 → F128
@@ -423,7 +423,7 @@ def BytecodeSumHolds (x : WithValue (BytecodeInput admitted) (BytecodeTerm → F
   inputClaim x.claims x.value = Hosted.cubeSum (bytecodeSummand x.claims x.value bits)
 
 /-- **The fold `h_e` of group `e`** at the address point `a`: `∑_{t ∈ e} γ_t ρ̃_t(a)`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 349-383) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494) -/
 def bytecodeFold (x : BytecodeInput admitted) (γ : BytecodeTerm → F128)
     (a : Fin admitted.logKBytecode → F128) (e : BytecodeGroup) : F128 :=
   ∑ t, if t.group = some e then γ t * mleAt a (termRow x t) else 0
@@ -445,7 +445,7 @@ router outputs to each later stage
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, lines 110-114). Keeping the
 input here is a modelling choice that lets later claims be stated at the output; `Stage.Keeps`
 says the two readings agree. The folds are `bytecodeFold` of the kept input, `γ` and `a_bc`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 49-58) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 50-59) -/
 structure BytecodeOutput where
   /-- The input record. -/
   input : BytecodeInput admitted
@@ -470,7 +470,7 @@ variable (admitted) {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 from the claim after the draw. Its term at the sent `z_bc` is
 `z_bc + γ_κ eq(f, a) ∑_y col_y(a)` (`variantColumnSum`).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/mod.rs::MemoryBytecodeBatchSumchecks`
-(lines 19-23), the term
+(lines 20-24), the term
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
 (lines 472-493) -/
 def bytecodeBatch : Batch O (WithValue (BytecodeInput admitted) (BytecodeTerm → F128))
@@ -506,7 +506,7 @@ def bytecodeMirror : (bytecodeBatch admitted bitsOf).Side
 and the mirror claim, which the draw does not touch. From false input claims the draw makes the
 claim after the draw true with probability at most `1 / |F|`: the claim is affine in `γ`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`
-(lines 338-345) -/
+(lines 342-352) -/
 def bytecodeDraw : Stage O (BytecodeInput admitted)
     (WithValue (BytecodeInput admitted) (BytecodeTerm → F128)) :=
   drawStage (BytecodeTerm → F128)
@@ -522,7 +522,7 @@ are `BytecodeInputHolds`, `BytecodeMirrorRestricted` and `FinalRowHalts`. Its ou
 the first two, which are the input claims of the draw. A false
 `FinalRowHalts` fails the check (`haltCheck_iff`), so the check adds no error.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-(lines 311-335), which `draw_host_challenges` (lines 338-345) runs right before the draw of `γ` -/
+(lines 313-337), which `draw_host_challenges` (lines 342-352) runs right before the draw of `γ` -/
 def haltCheckStage : Stage O (BytecodeInput admitted) (BytecodeInput admitted) :=
   checkStage "public halt" (fun _ => haltCheck admitted) id
     (fun x d => BytecodeInputHolds x (bitsOf d) ∧
@@ -661,7 +661,7 @@ recovered from the target, the round checks pass on every transcript
 (`roundChecks_decodeRounds`), so the halt check and the terminal check are the tests. Rust's
 other checks on public data before step 1 are omitted (module docstring).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-(lines 311-335) makes the halt check, and `native_terminal` (lines 944-960) the terminal check,
+(lines 313-337) makes the halt check, and `native_terminal` (lines 1052-1068) the terminal check,
 with the term of
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
 (lines 472-493). -/

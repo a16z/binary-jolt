@@ -38,7 +38,7 @@ a key derived locally or supplied by that pipeline
   (`Verifier/Admit.lean`), which builds the admitted context from a `Verifier.Statement` whose
   `TrustedProgram` holds the program rows and image. In committed mode the Rust verifier holds
   the program key and its metadata, not the rows. The transcript binds the key digest
-  (`crates/binary-jolt-verifier/src/transcript.rs:102-105`), which `ProgramKey::new_under` hashes
+  (`crates/binary-jolt-verifier/src/transcript.rs:126-127`), which `ProgramKey::new_under` hashes
   over the registration descriptor, the program digest, the metadata and the static key
   (`crates/binary-jolt-verifier/src/key.rs:379-390`). The program digest is a separate field of
   the key (`ProgramKey::program_digest`, `crates/binary-jolt-verifier/src/key.rs:401-403`). The
@@ -122,7 +122,7 @@ committed RV64I PIOP at that context, the instance has a halting Sail run
 (`rv64iPre_haltingSailRun_of_matches`, through `rv64iCommittedStage_pre`). The halt at the final
 PC comes from the input claim `FinalRowHalts`. The committed verifier tests that claim through
 the membership term `κ` of committed `memory.bytecode`, the halt check of
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:289-295`. -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:291-297`. -/
 theorem rv64iCommittedStage_pre_haltingSailRun_of_matches {s : Shape}
     {hcfg : s.configuration = .rv64i} {i : Instance s} {adm : Admitted}
     (m : AdmittedMatchesInstance hcfg i adm)
@@ -167,7 +167,7 @@ cycle degree `D` (`rv64iCommittedStage_errBound`).
 
 The bound leaves out the soundness error of the WHIR opening of the trace and static faces
 (module docstring).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) -/
 theorem rv64iCommittedStage_haltingSailRun_sound {s : Shape} {hcfg : s.configuration = .rv64i}
     {i : Instance s} {adm : Admitted} (m : AdmittedMatchesInstance hcfg i adm)
     {O : OracleBundle} (view : TableView adm O) (mirror : MirrorSet adm.widths)

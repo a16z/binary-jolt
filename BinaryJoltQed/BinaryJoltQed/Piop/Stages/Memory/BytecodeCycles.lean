@@ -35,9 +35,9 @@ term that `router.cycles` charges within its round error, since `r₃` is its po
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 49-58)
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 50-59)
   holds the address point and claim.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 349-383)
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494)
   computes the folds.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
   (lines 69-70) slices the digit point of a bytecode chunk from `a_bc`.
@@ -59,8 +59,8 @@ variable {admitted : Admitted} {O : OracleBundle}
 /-- **The cycle record carries the output `y` of `memory.bytecode`**: its cycle points and
 address point are those of `y`, its folds are `h_e = bytecodeFold` at `a_bc` in the group order
 router, read, value, entry, next, and its address claim is `z_bc`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 49-58) and
-`finish` (lines 349-383) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 50-59) and
+`finish` (lines 460-494) -/
 structure RecordMatchesBytecode (y : BytecodeOutput admitted) (record : CycleRecord admitted) :
     Prop where
   /-- The router cycle point `r₃`. -/

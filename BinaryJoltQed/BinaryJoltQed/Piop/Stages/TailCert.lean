@@ -33,15 +33,15 @@ readings agree: on every transcript each memory stage outputs the points it was 
 ## References
 
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` takes `x_s` and `r₃` from
-  the router (lines 38-43) and passes `router.slots` and `cycles.output` to `memory.read`
-  (lines 44-56) and to the `upstream_cells` of `memory.bytecode` (lines 110-114).
+  the router (lines 36-41) and passes `router.slots` and `cycles.output` to `memory.read`
+  (lines 42-54) and to the `upstream_cells` of `memory.bytecode` (lines 110-114).
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
   (lines 171-279) takes `router_slots` and `router_cycles` the same way.
 * `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::Output` (lines 48-60) holds
   `log_K_ram`, the claims, their points at `a_ram` and `r₄`, the ports and the protection weight,
   with no `r₃`.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 49-58) holds
-  the address claim, the address point `a_bc`, the folds `bytecode_folds` (line 55) and the
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 50-59) holds
+  the address claim, the address point `a_bc`, the folds `bytecode_folds` (line 56) and the
   column point, with no input record. The Lean output recomputes the folds from the kept input
   (`bytecodeFold`).
 -/

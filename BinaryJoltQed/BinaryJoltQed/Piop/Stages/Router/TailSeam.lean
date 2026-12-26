@@ -89,7 +89,7 @@ the 18 sent values of `y`. The fields `rs1Ra` to `store` of the fetched claims a
 fills them from `memory.read` and `memory.value` (`bytecodeInputOf`). The read values feed
 `memory.read`, the fetched claims `memory.bytecode` and the router claims `reduce.cycles`:
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
-(lines 184-194) and
+(lines 185-195) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` (lines 171-279) -/
 def tailInputOf (mirror : MirrorSet admitted.widths) (y : RouterCyclesOutput admitted) :
     TailInput view (plainRv64iShape mirror) where

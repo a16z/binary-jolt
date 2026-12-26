@@ -10,7 +10,7 @@ In committed mode the verifier does not hold the program image, so it cannot eva
 RAM image `RamInitialImage(a_ram, r_bit)` that `memory.value` adds to its RAM claims. The prover
 sends that value, and `memory.image` reduces it to the 256 columns of the image face of the static
 table at a row point, which the static opening then checks. The stage runs between `memory.read`
-and `memory.value` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:57-62`), at the
+and `memory.value` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:55-60`), at the
 final point `(a_ram, r_bit)` of `memory.read`.
 
 With `m = log_image_words`, `start = image_start` and the image words `M_j` at RAM words

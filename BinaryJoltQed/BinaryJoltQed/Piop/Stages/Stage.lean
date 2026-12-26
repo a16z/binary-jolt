@@ -90,7 +90,7 @@ every record between the two stages.
 Every stage has one fixed oracle bundle `O`, so a stage cannot commit an oracle. Binary Jolt has no
 stage that commits after the first stage starts: the verifier reads the one trace commitment at
 the start of the execution body
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:117`, `read_body`), and in the
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:115`, `read_body`), and in the
 protocol the witness message is the only oracle message and comes first
 (`Composition.Full.withMessage`). The folded oracles of the WHIR opening belong to the commitment
 scheme, not to a stage.

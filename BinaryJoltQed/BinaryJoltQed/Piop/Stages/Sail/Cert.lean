@@ -134,7 +134,7 @@ over the uniform draw. Along every run of the verifier these errors sum to at mo
 
 The bound leaves out the soundness error of the WHIR opening, and the verifier leaves out
 grinding, the wire format, `check_aperture` and `check_final_pc` (module docstring).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) -/
 theorem rv64iStage_haltingSailRun_sound {s : Shape} {hcfg : s.configuration = .rv64i}
     {i : Instance s} {adm : Admitted} (m : AdmittedMatchesInstance hcfg i adm)
     {O : OracleBundle} (view : TableView adm O) (mirror : MirrorSet adm.widths)
@@ -161,7 +161,7 @@ and the instance's final PC), and let the trace view and the bit table read the 
 data (`TableAgrees`). If `i` has no halting Sail run, the stage verifier over the admitted
 context is round-by-round sound with the error bound of `rv64iStage_haltingSailRun_sound`:
 admission makes the context match the instance (`admit_matchesInstance`).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) -/
 theorem rv64iStage_haltingSailRun_sound_of_admit {s : Shape} (hcfg : s.configuration = .rv64i)
     {i : Instance s} {st : Verifier.Statement} {hdr : Verifier.Decode.Header} {adm : Admitted}
     (hs : StatementMatchesInstance i st) (ht : hdr.logT.toNat = s.logT)

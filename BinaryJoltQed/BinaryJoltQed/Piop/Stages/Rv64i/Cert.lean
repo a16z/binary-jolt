@@ -128,7 +128,7 @@ run (`haltCheckStage_cert`). On this shape the family does not defer, so `open.c
 direct path: `1 / |F|` at each of the `s` sheet challenges and at `ρ_col`. Rust allows at most
 two trace sheets (`s ≤ 1`: `MAX_LOG_SHEETS` at `crates/binary-jolt-arith/src/layout.rs:31`,
 checked at `layout.rs:575`). On plain RV64I Rust builds the layout with
-`Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:585-609`), whose
+`Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:590-614`), whose
 chunk counts fit in one sheet (`chunk_counts`, `layout.rs:94-133`), so there `s = 0` and the `s`
 term is 0. The theorem keeps `s` general.
 
@@ -143,13 +143,13 @@ These caveats bound what this certificate says.
   PC range part (`Admitted.pcRange`). The model runs Rust's halt check `check_public_halt` where
   Rust runs it, right before the draw of `γ`, and assumes `FinalRowHalts`, the condition under
   which it passes (`haltCheck_iff`;
-  `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:13-18`). So soundness and
+  `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:18-23`). So soundness and
   completeness both carry over for the halt check.
 * **The commitment opening stays outside the model.** `open.columns` runs every draw that Rust
   makes up to the trace claim (the sheet challenges `π` and `ρ_col`,
   `crates/binary-jolt-verifier/src/verifier/openings.rs:129-142`) and checks the claim against
   an ideal oracle of the packed trace rows (`BitsClaimOracle`). The soundness of the WHIR opening
-  that replaces the oracle (`openings.rs:187-194`) is not in `rv64iStage_errBound`. On plain
+  that replaces the oracle (`openings.rs:188-195`) is not in `rv64iStage_errBound`. On plain
   RV64I no family is present, so Rust expects a row point of `log_rows = log T + log P_T`
   coordinates (`crates/binary-jolt-verifier/src/verifier/commitments.rs:28-32`), the length of
   the fold's row point. The oracle answers the partials of the packed trace rows, while WHIR
@@ -170,7 +170,7 @@ These caveats bound what this certificate says.
   `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::StreamPhases::finish`, lines 24-26,
   through `crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseCursor::finish`, lines
   142-148) rejects a proof unless every planned grinding phase has run.
-  `channel.stream.finish()` (`openings.rs:251`) rejects trailing proof bytes. These checks harden
+  `channel.stream.finish()` (`openings.rs:252`) rejects trailing proof bytes. These checks harden
   the Fiat-Shamir transform and the proof encoding; the PIOP has no counterpart, and leaving them
   out does not weaken its soundness (`Spartan/Outer.lean` states the omission of the nonces).
 * **The configuration is plain RV64I.** The model is the `Configuration::RV64I` instance
@@ -178,12 +178,13 @@ These caveats bound what this certificate says.
   * `ap()` is false (`crates/binary-jolt-arith/src/configuration/port.rs:43-46`), so
     `router.cycles` sends no exit cell;
   * `adv()` is false (`port.rs:49-51`), so there is no advice cell, and the advice-residual check
-    of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:785-794`) is the constant
-    check `0 = 0`;
+    of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:782-784`, through
+    `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19-36`)
+    is the constant check `0 = 0`;
   * there is no keccak, port or product family: `keccak_link_geometry`
     (`crates/binary-jolt-verifier/src/statement/keccak.rs:111-129`) returns an empty list, and the
     product and integer checks of
-    `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (line 30) pass trivially;
+    `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (line 28) pass trivially;
   * the program is public
     (`crates/binary-jolt-verifier/src/preprocessing.rs::VerifierPreprocessing::public`, line 54), so
     the memory image and the static bytecode opening of a committed program do not run;
@@ -218,15 +219,15 @@ These caveats bound what this certificate says.
 * `sections/04_piop.tex` of the paper: the stages of §4 and the decoding lemma
   (`lem:piop-replay`), whose conditions (R), (E) and (O) are `ChunksOneHot` with
   `OuterResidualVanishes` (through `lem:piop-lane`), `EntryPc` and `OutputsAgree`.
-* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) and
-  `verify_stages` (lines 119-145): `spartan.outer` and `router.slots` in
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 206, 273),
+* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) and
+  `verify_stages` (lines 120-146): `spartan.outer` and `router.slots` in
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 198, 262),
   then `router.cycles` and the memory stages, then `reduce.cycles` and the openings in
   `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 92-152:
   `reduce.cycles` at lines 92-107; on plain RV64I no family defers, so the sheet fold and the
   draw of the column point at lines 129-143 follow).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-  (lines 311-335): the public halt check, which `draw_host_challenges` (lines 338-345) runs right
+  (lines 313-337): the public halt check, which `draw_host_challenges` (lines 342-352) runs right
   before the draw of `γ`.
 * `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold` (lines 38-53): the
   sheet fold of the direct opening.
@@ -254,7 +255,7 @@ variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
 chain and the claim that the final row of the public program is the halt that the statement's
 panic bit claims. The output claim is `True`. The verifier's checks are those of the eight stages
 in transcript order (`eval_rv64i`).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) -/
 def rv64iStage : Stage O SpartanOuterInput Unit :=
   ((frontChain admitted bitsOf).seq (rv64iTailStage admitted view (plainRv64iShape mirror) bitsOf
     oracle) (tailInputOf mirror)).assuming fun _ =>
