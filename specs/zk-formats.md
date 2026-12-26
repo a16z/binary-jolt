@@ -472,7 +472,10 @@ wins over a missing exponent. A fixed-width block, such as the advised horizon, 
 Start under `DescriptorPolicy::experimental()`, available only to tests or with
 `test-utils`. This relaxes certificate coverage alone for single executions. Keep the
 pair, route, parameter, resource and full-capacity checks. A mock opening can exercise
-tests but cannot yield a verified execution.
+tests but cannot yield a verified execution. A ZK row reaches the experimental route
+once the shape fields of its schedule records are complete and checked; the entry
+refuses before the proof body until the resource fields are complete too
+([S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)).
 
 **Temporary public halt.** Run M5-9 only under `DescriptorPolicy::experimental()`.
 Its test verifier takes the final program counter (PC) in a test-only
@@ -587,9 +590,11 @@ list of requested outputs distinct from the eligible sources and tails.
 | `crates/binary-jolt-planner/src/rust_table.rs::johnson_tables`, `crates/binary-jolt-planner/src/rust_table.rs::johnson_trace_text`, `crates/binary-jolt-planner/src/rust_table/committed.rs::johnson_committed_text` | Render each catalogue separately. Preserve legacy indexing and empty slots. Static and snapshot choices have no set key, so keep their old tables intact and emit any ZK choices separately. |
 | `crates/binary-jolt-lean-gen/src/whir.rs::render_tables` | Enumerate the explicit legacy catalogue. Check its trace and auxiliary roles and emit only its trace schedules. Check global uniqueness separately downstream against both lists, even for sets omitted from Lean. Generate ZK registrations, schedules and transcript data separately. |
 
-**Component map.** Before enabling any ZK row, including an experimental one,
-publish the actual S7 component IDs with the generated ZK manifest, tables
-and admission projection. Use [S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)
+**Component map.** Before routing any ZK row, including under the experimental
+policy, publish the actual S7 component IDs with the generated ZK manifest, tables
+and admission projection, and the shape fields of each schedule record. Before the
+entry accepts a proof body for the row, under any policy, publish the resource fields
+too, as S3's two tiers require. Use [S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)
 for the required records and [S3, BitZ and source selection](zk-whir.md#bitz-and-source-selection)
 for applicable sources. Index by admitted trace set, row, role, public
 geometry and scheduled commitment site, including source and level.
@@ -1534,8 +1539,9 @@ together can conceal drift.
 
 ### Open points
 
-- **S3, schedules and openings.** Keep every ZK row disabled
-  until the generator publishes its component map and checked records under
+- **S3, schedules and openings.** Keep the entry refusing before the proof body on
+  every ZK row until the generator publishes its component map and the checked
+  shape and resource fields of its records under
   [Catalogue and certification](zk-whir.md#catalogue-and-certification).
   Compare measured bytes, permutations, work and memory against the recorded
   ceilings. Reproduce the selected fit, physical lifts and private fractions

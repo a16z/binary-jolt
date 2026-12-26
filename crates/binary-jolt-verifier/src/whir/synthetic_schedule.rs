@@ -21,6 +21,9 @@ impl Schedule {
             }
         }
         self.parameters.bridge_grind_bits = cap_grinding(self.parameters.bridge_grind_bits, cap);
+        if let Lanes::Private { entry, .. } = &mut self.lanes {
+            *entry = cap_grinding(*entry, cap);
+        }
         for bits in &mut self.parameters.closing_grind_bits {
             *bits = cap_grinding(*bits, cap);
         }
@@ -76,6 +79,12 @@ impl Schedule {
             },
             lanes: Lanes::Clear,
         })
+    }
+
+    /// The same synthetic schedule with bridge difficulty `bits`.
+    pub fn with_bridge_grind_bits(mut self, bits: Option<GrindBits>) -> Self {
+        self.parameters.bridge_grind_bits = bits;
+        self
     }
 
     /// Sets protected sites on a synthetic schedule after checking round counts.

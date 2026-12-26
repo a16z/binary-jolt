@@ -436,7 +436,7 @@ fn each_field_and_bound_has_its_own_rejection() {
     assert_eq!(failure(refusal), unscheduled);
 }
 
-// keep: (a) a bare public RV64I header with no reservations has the spec's session ID and reaches the refusal; a RAM below the I/O region and a count above its enabled types fail first, and the admitted clear twin has no ZK context
+// keep: (a) a bare public RV64I header with no reservations has the spec's session ID and reaches the refusal; a RAM below the I/O region and a count above its enabled types fail first, and neither the routed row nor its clear twin has a ZK context under a clear scheme
 #[test]
 fn bare_rv64i_reaches_the_refusal() {
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
@@ -463,12 +463,14 @@ fn bare_rv64i_reaches_the_refusal() {
         let count = inspect(&bytes[..44], context);
         assert_eq!(failure(count), invalid(DomainError::Declarations));
     });
-    let admission = Admission::admit(DescriptorPolicy::experimental(), &clear.encode()).unwrap();
     let knobs = Knobs::default();
-    let program = program(&knobs.statement);
-    let preprocessing = VerifierPreprocessing::<WhirBits>::public(program, (), &admission);
     let (statement, policy) = (&knobs.statement, knobs.policy);
-    let context = Context::new(&preprocessing, &clear.digest(), statement, policy, 4);
-    let backend = DomainError::Context("commitment backend");
-    assert_eq!(context.err(), Some(backend));
+    for row in [&row, &clear] {
+        let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
+        let program = program(statement);
+        let preprocessing = VerifierPreprocessing::<WhirBits>::public(program, (), &admission);
+        let context = Context::new(&preprocessing, &row.digest(), statement, policy, 4);
+        let backend = DomainError::Context("commitment backend");
+        assert_eq!(context.err(), Some(backend));
+    }
 }

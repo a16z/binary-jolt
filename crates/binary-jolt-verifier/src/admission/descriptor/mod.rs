@@ -12,15 +12,14 @@ mod production;
 mod route;
 mod soundness;
 pub use soundness::{Certificate, RecordBound, SOUNDNESS_CERTIFICATE};
-#[expect(
-    dead_code,
-    reason = "admission reads the schedule once the manifest carries complete records"
-)]
+#[cfg(any(test, feature = "test-utils"))]
 mod component_map;
 pub mod rows;
 mod versions;
 
 use crate::bitz::piop::BIGINT_CLASSES;
+#[cfg(any(test, feature = "test-utils"))]
+pub use component_map::ComponentMapError;
 pub use route::Route;
 
 pub use codec::DescriptorDigest;

@@ -6,7 +6,6 @@ use super::{
     field::OpeningElement,
     fold::RoundRecord,
     join_schedule::JoinSchedule,
-    join_wire::batch_bits,
     mask::level_claim,
     merkle::{Digest, DigestLanes, Leaves},
     params::{Level, ParameterSet, Queries, Schedule},
@@ -138,10 +137,7 @@ fn validate_entrance(
     {
         validate_nonce(bits, nonce, WhirPhase::Fold, count - 1, j)?;
     }
-    let bits = count
-        .checked_sub(2)
-        .and_then(|i| schedule.levels().get(i))
-        .and_then(|level| level.next_batch_grind_bits);
+    let bits = schedule.batch_grind_bits(count - 1);
     validate_nonce(bits, proof.batch_nonce, WhirPhase::Batch, count - 1, 0)
 }
 
@@ -173,7 +169,7 @@ fn validate_prefix_level(
         validate_nonce(bits, nonce, WhirPhase::Fold, i, j)?;
     }
     validate_nonce(
-        batch_bits(schedule, i),
+        schedule.batch_grind_bits(i),
         proof.batch_nonce,
         WhirPhase::Batch,
         i,

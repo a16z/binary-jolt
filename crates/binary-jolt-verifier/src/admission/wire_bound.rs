@@ -131,8 +131,7 @@ impl OpeningWireBound {
         let mut bound = Self::default();
         bound.nonce(schedule.parameters().bridge_grind_bits)?;
         for (index, level) in schedule.levels().iter().enumerate() {
-            let previous = index.checked_sub(1).and_then(|i| schedule.levels().get(i));
-            bound.nonce(previous.and_then(|level| level.next_batch_grind_bits))?;
+            bound.entry(schedule, index)?;
             bound.fields(product(
                 count(level.kind.fold_form().slots())?,
                 count(level.k)?,
@@ -192,6 +191,13 @@ impl OpeningWireBound {
         let bytes = usize::from(bits.is_some()) * size_of::<u64>();
         self.nonce_bytes = sum(self.nonce_bytes, count(bytes)?)?;
         self.add_bytes(count(bytes)?)
+    }
+
+    /// A private level's mask claim `μ`, then the nonce of the site that
+    /// enters level `index`.
+    fn entry(&mut self, schedule: &Schedule, index: usize) -> Result<(), WireBoundError> {
+        self.fields(u64::from(schedule.masked()))?;
+        self.nonce(schedule.batch_grind_bits(index))
     }
 
     fn merkle(&mut self, level: &Level, common: Option<usize>) -> Result<(), WireBoundError> {
@@ -324,12 +330,7 @@ impl BackendWireBound {
             return Err(WireBoundError::OpeningEncoding);
         }
         for (index, level) in schedule.levels().iter().take(levels).enumerate() {
-            bound.nonce(
-                index
-                    .checked_sub(1)
-                    .and_then(|i| schedule.levels().get(i))
-                    .and_then(|level| level.next_batch_grind_bits),
-            )?;
+            bound.entry(schedule, index)?;
             for &bits in &level.fold_grind_bits {
                 bound.fields(count(level.kind.fold_form().slots())?)?;
                 bound.nonce(bits)?;

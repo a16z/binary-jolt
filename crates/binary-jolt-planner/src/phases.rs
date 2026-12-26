@@ -35,7 +35,7 @@ const MASK_UNITS: u64 = 2;
 /// The bytecode exponent `n_bc = log_K_bytecode` at which the private trace rows price the
 /// shape stream: every admitted `1 <= n_bc <= MAX_LOG_K_BYTECODE` fills the same shape cells
 /// with the same padding sites, and `n_bc = 1` leaves the longest padding-bit run. This
-/// covers the stream only, at the fixed census counts of `crate::search::ordinary_carry`.
+/// covers the stream only, at the fixed census counts of `private_carry`.
 pub(crate) const PRICED_BYTECODE_EXPONENT: u32 = 1;
 
 /// `W`, the shape bits of a public Single without advice or reserved classes (S4, Shape

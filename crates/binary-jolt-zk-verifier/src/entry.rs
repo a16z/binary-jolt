@@ -76,9 +76,9 @@ pub struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    /// The context of the row `digest` that `preprocessing` admitted. The row's
-    /// restrictions must accept the program. No schedule has an advice role
-    /// yet, so no row has a frame.
+    /// The context of the row `digest` that `preprocessing` admitted. The row and the
+    /// scheme `S` must both name the ZK backend, and the row's restrictions must accept
+    /// the program. No schedule has an advice role yet, so no row has a frame.
     pub fn new<S: BitsCommitmentScheme>(
         preprocessing: &'a VerifierPreprocessing<S>,
         digest: &DescriptorDigest,
@@ -93,9 +93,12 @@ impl<'a> Context<'a> {
         {
             return Err(DomainError::Context("key registration"));
         }
+        if S::BACKEND_ID != Some(ZK_BACKEND) {
+            return Err(DomainError::Context("commitment backend"));
+        }
         let program = preprocessing.program();
         let metadata = program.metadata();
-        row.validate_zk_metadata(metadata, program.mode())?;
+        row.validate_metadata::<S>(metadata, program.mode())?;
         Ok(Self {
             row,
             metadata,

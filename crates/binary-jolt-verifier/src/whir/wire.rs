@@ -4,7 +4,6 @@ use super::field::{pack, OpeningElement};
 use super::{
     error::{checked_product, try_vec, WhirError, WhirPart, WhirPhase},
     fold::{FoldForm, RoundRecord},
-    join_wire::batch_bits,
     mask::level_claim,
     merkle::{Digest, DigestLanes, Leaves},
     params::{Level, ParameterSet, Queries, Schedule, TraceContext, TraceOpening},
@@ -424,7 +423,7 @@ impl WhirOpeningProof {
             {
                 validate_nonce(bits, nonce, WhirPhase::Fold, i, j)?;
             }
-            let batch_bits = batch_bits(schedule, i);
+            let batch_bits = schedule.batch_grind_bits(i);
             validate_nonce(batch_bits, proof.batch_nonce, WhirPhase::Batch, i, 0)?;
             let is_last = i + 1 == schedule.levels().len();
             match &proof.message {
@@ -522,7 +521,7 @@ impl WhirOpeningProof {
         let mask = if schedule.masked() { 16 } else { 0 };
         for (i, level) in schedule.levels().iter().enumerate() {
             reader.skip(mask)?;
-            let batch_bits = batch_bits(schedule, i);
+            let batch_bits = schedule.batch_grind_bits(i);
             let _ = reader.optional_nonce(batch_bits)?;
             for &bits in &level.fold_grind_bits {
                 reader.skip(16 * level.kind.fold_form().slots())?;
@@ -574,7 +573,7 @@ impl WhirOpeningProof {
             .value();
         let mut levels = try_vec(WhirPart::Levels, schedule.levels().len()).ok()?;
         for (i, level) in schedule.levels().iter().enumerate() {
-            let batch_bits = batch_bits(schedule, i);
+            let batch_bits = schedule.batch_grind_bits(i);
             let mask = if schedule.masked() {
                 Some(reader.element()?)
             } else {
@@ -682,7 +681,7 @@ impl WhirOpeningProof {
             let Some(level) = schedule.levels().get(i) else {
                 return;
             };
-            let batch_bits = batch_bits(schedule, i);
+            let batch_bits = schedule.batch_grind_bits(i);
             write_elements(out, proof.mask.as_slice());
             write_nonce(out, batch_bits, proof.batch_nonce);
             for ((round, &bits), &nonce) in proof

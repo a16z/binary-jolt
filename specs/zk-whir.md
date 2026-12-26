@@ -634,6 +634,8 @@ The masked final vector `m*` below consumes no further randomness
 
 Hash the tuple under the component's admitted suite with the tag from
 [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves).
+The tree tag is a fixed prefix of eleven 64-bit words: `Tag(leaf)` padded
+to 32 bytes, the 16-byte nonce and the five words of `W`.
 Require the original identity, nonce, role, level and position on replay.
 Use no salts (unreviewed outside analysis, P9). Separate leaf inputs from
 node inputs. Retain ordered left and right child hashing. A path
@@ -1162,7 +1164,9 @@ g(x') = (P_(m*)(x') + b_star h_star X_D(x') + (1+a_star)v_bar(x))
 σ* = (1+a_star)σ_f + a_star μ_star + b_star e_star
 ```
 
-Reject an invalid denominator or path. No `g` evaluation travels on the
+Reject an invalid denominator or path. A zero denominator cannot occur
+after the restricted draw of `(a_star, b_star)`, but the verifier still
+rejects it with a typed error. No `g` evaluation travels on the
 wire. Subtract `⟨m*[K:D],w_f[K:D]⟩` from `σ*`. Run the book's scalar
 closing rounds over the `c` main variables of `m*`, sending only `u_0,u_2`
 and using the round update with `b=0`. At the resulting point require
@@ -1270,7 +1274,28 @@ fold form, sample count, `Q`, agreement thresholds, list bounds, interpolation
 witnesses, all grinding bits and retry caps. Include closing rounds, permissible
 predecessors and successors, source maps, byte ceilings, expected bytes,
 work, memory and the error ledger. Store actual dimensions for each rate.
-Unassigned or incomplete records fail admission. Require the component
+For set 128's single public RV64I trace, version 1 names a record by
+`(set, role, t, level)`, where the role is the opening role `trace` and `t` is
+`log_T`, and lists its permissible predecessors and successors by these IDs.
+Its logical and padded dimensions are `log_T+1` and `μ` variables at level 0
+and `k+c` at a transition. Its level-0 carry is provisional: version 1 takes it from the
+verifier's private trace carry law, which stays provisional until S4's hosts are
+recounted, and the records are regenerated when that law is fixed. It writes
+the encoding `coset-32` (lanes on `β_32 + S_d`), the tag rule `leaf-trace`
+(the private leaf tag with the trace object and side zero), the fold form
+`affine`, or `affine-base` where the level draws the base pair, and the
+model `none` for a row without integer extensions.
+A record has two tiers of fields, checked at different points.
+**Shape fields** (identity, suites, versions, dimensions, rate or shrink,
+encoding, tag rule, fold form, lane values, sample counts, grinding bits and
+neighbours) are complete and checked before any route, the experimental one
+included. **Resource fields** (retry caps, source maps, byte ceilings, expected
+bytes, work, memory and the error ledger) are complete and checked before the
+entry accepts a proof body under any policy, and before any release route.
+Until the resource fields exist, the experimental route serves only so that
+tests can build the row, the preprocessing and the context, and the entry
+refuses before it reads the body. An unassigned record, or one whose shape
+fields are incomplete, fails admission. Require the component
 map in [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators)
 to return the fixed fields in [BitZ and source selection](#bitz-and-source-selection)
 at key creation and the static query mode and count from the selected

@@ -243,9 +243,35 @@ impl Encoder<'_, F128> {
             }?;
             return Ok((data, builder));
         }
-        // Gather directly into the codeword so padding needs no second buffer.
+        let mut data = self.gather(message, extras)?;
+        builder.fill_leaves(|leaves| {
+            self.forward(
+                &mut data,
+                self.lanes(),
+                self.geometry.transform_log(),
+                Some(leaves),
+            )
+        })?;
+        Ok((data, builder))
+    }
+
+    /// The codeword of [`Self::encode_with_tree`] without its tree, for a
+    /// caller that hashes the leaves itself.
+    pub(crate) fn encode_padded(
+        &self,
+        message: CommitMessage<'_>,
+        extras: &[F128],
+    ) -> Result<Vec<F128>, WhirError> {
+        self.check_inputs(message, extras)?;
+        let mut data = self.gather(message, extras)?;
+        self.forward(&mut data, self.lanes(), self.geometry.transform_log(), None)?;
+        Ok(data)
+    }
+
+    /// Gathers directly into the codeword so padding needs no second buffer.
+    fn gather(&self, message: CommitMessage<'_>, extras: &[F128]) -> Result<Vec<F128>, WhirError> {
         let prefix = self.message_len();
-        let mut data = self.replicate(None, |index| {
+        self.replicate(None, |index| {
             if index >= prefix {
                 return extras
                     .get(index - prefix)
@@ -256,16 +282,7 @@ impl Encoder<'_, F128> {
                 CommitMessage::Packed(rows) => Self::packed_symbol(rows, index),
                 CommitMessage::Native(values) => values[index],
             }
-        })?;
-        builder.fill_leaves(|leaves| {
-            self.forward(
-                &mut data,
-                self.lanes(),
-                self.geometry.transform_log(),
-                Some(leaves),
-            )
-        })?;
-        Ok((data, builder))
+        })
     }
 
     /// Encodes packed rows into a full codeword while fusing leaf hashing and

@@ -51,7 +51,7 @@ impl Messages<'_, '_> {
             } else {
                 None
             };
-            let nonce = self.nonce(batch_bits(schedule, i))?;
+            let nonce = self.nonce(schedule.batch_grind_bits(i))?;
             walk.enter(transcript, schedule, i, mask, nonce)?;
         }
         walk.fold_read(transcript, level, i, |bits| {

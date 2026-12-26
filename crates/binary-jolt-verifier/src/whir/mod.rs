@@ -16,6 +16,7 @@ pub mod lanes;
 pub mod mask;
 pub mod merkle;
 pub mod params;
+pub mod private_leaves;
 pub mod projection;
 pub mod sample;
 pub mod verify;
