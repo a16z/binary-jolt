@@ -2284,6 +2284,59 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/SpartanOuter/Relation.lean`](BinaryJoltQed/Piop/SpartanOuter/Relation.lean) | From the zero-check of Spartan's outer Sum-check to the machine constraints | hand-written |
 | [`Piop/SpartanOuter/Soundness.lean`](BinaryJoltQed/Piop/SpartanOuter/Soundness.lean) | Soundness of Spartan's outer Sum-check | hand-written |
 | [`Piop/SpartanOuter/Summand.lean`](BinaryJoltQed/Piop/SpartanOuter/Summand.lean) | The summand of Spartan's outer Sum-check | hand-written |
+| [`Piop/Stages/Batch.lean`](BinaryJoltQed/Piop/Stages/Batch.lean) | One batch of Sum-checks as a stage | hand-written |
+| [`Piop/Stages/BatchCert.lean`](BinaryJoltQed/Piop/Stages/BatchCert.lean) | A batch of Sum-checks is certified | hand-written |
+| [`Piop/Stages/BatchSide.lean`](BinaryJoltQed/Piop/Stages/BatchSide.lean) | A side family on a batch: an identity reduced to the batch point | hand-written |
+| [`Piop/Stages/Beside.lean`](BinaryJoltQed/Piop/Stages/Beside.lean) | A stage under a claim about the committed data | hand-written |
+| [`Piop/Stages/Cycles/Defs.lean`](BinaryJoltQed/Piop/Stages/Cycles/Defs.lean) | The records of `reduce.cycles` | hand-written |
+| [`Piop/Stages/Cycles/Mirror.lean`](BinaryJoltQed/Piop/Stages/Cycles/Mirror.lean) | The mirror identities of `reduce.cycles` | hand-written |
+| [`Piop/Stages/Cycles/Reduce.lean`](BinaryJoltQed/Piop/Stages/Cycles/Reduce.lean) | The final cycle reduction `reduce.cycles` as a draw and a batch | hand-written |
+| [`Piop/Stages/Cycles/ReduceCert.lean`](BinaryJoltQed/Piop/Stages/Cycles/ReduceCert.lean) | `reduce.cycles` is certified | hand-written |
+| [`Piop/Stages/Cycles/Tables.lean`](BinaryJoltQed/Piop/Stages/Cycles/Tables.lean) | The table identities of `reduce.cycles` | hand-written |
+| [`Piop/Stages/Examples/BatchWithSide.lean`](BinaryJoltQed/Piop/Stages/Examples/BatchWithSide.lean) | Example: a batch that also reduces a polynomial identity to its point | hand-written |
+| [`Piop/Stages/Examples/CyclesThenOpenings.lean`](BinaryJoltQed/Piop/Stages/Examples/CyclesThenOpenings.lean) | Example: the final cycle reduction, then the column opening | hand-written |
+| [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
+| [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
+| [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
+| [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
+| [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
+| [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode` as a draw and a batch | hand-written |
+| [`Piop/Stages/Memory/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCert.lean) | `memory.bytecode` is certified | hand-written |
+| [`Piop/Stages/Memory/BytecodeCycles.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCycles.lean) | From `memory.bytecode` to the address claim of `reduce.cycles` | hand-written |
+| [`Piop/Stages/Memory/Mirror.lean`](BinaryJoltQed/Piop/Stages/Memory/Mirror.lean) | The mirror residuals of a chunk in the rounds of a batch | hand-written |
+| [`Piop/Stages/Memory/Read.lean`](BinaryJoltQed/Piop/Stages/Memory/Read.lean) | The memory read stage `memory.read` as a draw and a batch | hand-written |
+| [`Piop/Stages/Memory/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ReadCert.lean) | `memory.read` is certified | hand-written |
+| [`Piop/Stages/Memory/Value.lean`](BinaryJoltQed/Piop/Stages/Memory/Value.lean) | The value evaluation `memory.value` as a draw and a batch | hand-written |
+| [`Piop/Stages/Memory/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ValueCert.lean) | `memory.value` is certified | hand-written |
+| [`Piop/Stages/Openings.lean`](BinaryJoltQed/Piop/Stages/Openings.lean) | The column opening `open.columns` | hand-written |
+| [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
+| [`Piop/Stages/Router/BytecodeSeam.lean`](BinaryJoltQed/Piop/Stages/Router/BytecodeSeam.lean) | The terms of `memory.bytecode` that no stage of the tail leaves | hand-written |
+| [`Piop/Stages/Router/Cycles.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles.lean) | The RV64I stage `router.cycles` | hand-written |
+| [`Piop/Stages/Router/Cycles/Deferred.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles/Deferred.lean) | `router.cycles` with the claims it binds at its cycle point | hand-written |
+| [`Piop/Stages/Router/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/Router/CyclesCert.lean) | The certificate of `router.cycles` | hand-written |
+| [`Piop/Stages/Router/Mirror.lean`](BinaryJoltQed/Piop/Stages/Router/Mirror.lean) | The mirror residuals at the cycle point of `router.cycles` | hand-written |
+| [`Piop/Stages/Router/Slots.lean`](BinaryJoltQed/Piop/Stages/Router/Slots.lean) | The RV64I stage `router.slots` | hand-written |
+| [`Piop/Stages/Router/Slots/Deferred.lean`](BinaryJoltQed/Piop/Stages/Router/Slots/Deferred.lean) | `router.slots` with the claims it binds at its slot point | hand-written |
+| [`Piop/Stages/Router/Slots/DeferredDefs.lean`](BinaryJoltQed/Piop/Stages/Router/Slots/DeferredDefs.lean) | The claims about the witness that `router.slots` binds at its slot point | hand-written |
+| [`Piop/Stages/Router/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/Router/SlotsCert.lean) | The certificate of `router.slots` | hand-written |
+| [`Piop/Stages/Router/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Router/SlotsRoute.lean) | The route algebra of `router.slots` | hand-written |
+| [`Piop/Stages/Router/TailSeam.lean`](BinaryJoltQed/Piop/Stages/Router/TailSeam.lean) | The exact seam from `router.cycles` to the RV64I tail | hand-written |
+| [`Piop/Stages/Router/ToCycles.lean`](BinaryJoltQed/Piop/Stages/Router/ToCycles.lean) | From the output claims of `router.slots` to the input claims of `router.cycles` | hand-written |
+| [`Piop/Stages/Router/ToTail.lean`](BinaryJoltQed/Piop/Stages/Router/ToTail.lean) | From the output claims of `router.cycles` to the input claims of the tail | hand-written |
+| [`Piop/Stages/Rv64iCert.lean`](BinaryJoltQed/Piop/Stages/Rv64iCert.lean) | The certificate of the plain RV64I PIOP | hand-written |
+| [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
+| [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
+| [`Piop/Stages/SoundAt.lean`](BinaryJoltQed/Piop/Stages/SoundAt.lean) | Soundness at one input | hand-written |
+| [`Piop/Stages/Spartan/Outer.lean`](BinaryJoltQed/Piop/Stages/Spartan/Outer.lean) | Spartan's outer Sum-check `spartan.outer` as a draw and a batch | hand-written |
+| [`Piop/Stages/Spartan/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Spartan/OuterCert.lean) | The certificate of `spartan.outer` | hand-written |
+| [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |
+| [`Piop/Stages/Sumcheck.lean`](BinaryJoltQed/Piop/Stages/Sumcheck.lean) | The Sum-check as a stage | hand-written |
+| [`Piop/Stages/SumcheckSide.lean`](BinaryJoltQed/Piop/Stages/SumcheckSide.lean) | A side family on the Sum-check: an identity reduced to the point of the challenges | hand-written |
+| [`Piop/Stages/TableEval.lean`](BinaryJoltQed/Piop/Stages/TableEval.lean) | Tables at field points, and the draws that test them | hand-written |
+| [`Piop/Stages/Tail.lean`](BinaryJoltQed/Piop/Stages/Tail.lean) | The RV64I tail: five stages in one block | hand-written |
+| [`Piop/Stages/TailCert.lean`](BinaryJoltQed/Piop/Stages/TailCert.lean) | The certificate of the RV64I tail | hand-written |
+| [`Piop/Stages/TailClaims.lean`](BinaryJoltQed/Piop/Stages/TailClaims.lean) | The claims that the stages of the RV64I tail pass to each other | hand-written |
+| [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
 | [`Piop/Straddle/Defs/Columns.lean`](BinaryJoltQed/Piop/Straddle/Defs/Columns.lean) | Tables, oracles and opening values of the Zicclsm port protocols | hand-written |
 | [`Piop/Straddle/Defs/Executable.lean`](BinaryJoltQed/Piop/Straddle/Defs/Executable.lean) | The Rust verifier's final formulas for the Zicclsm port protocols | hand-written |
