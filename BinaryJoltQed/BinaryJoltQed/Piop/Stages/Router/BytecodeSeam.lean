@@ -32,6 +32,7 @@ earlier stage, about the witness or about the public program:
 
 * `EntryAt`: the PC fetched at cycle zero is the entry PC, at the bit point of a slot point.
 * `FinalRowValid`: the final row of the public program is valid.
+* `FetchedAgree`: the fetched claims of `router.cycles` are its openings.
 
 ## Main statements
 
@@ -41,17 +42,20 @@ earlier stage, about the witness or about the public program:
 * `bytecodeTerm_next_iff`: the next term holds iff the `NextPC` claim is the opening.
 * `bytecodeTerm_entry_iff`: the entry term holds iff `EntryAt`.
 * `bytecodeTerm_kappa_iff`: the membership term holds iff `FinalRowValid`.
+* `bytecodeTerms_iff`: all these terms hold iff `FetchedAgree`, `EntryAt` and `FinalRowValid`.
 
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
   (lines 184-199) takes the fetched claims and `NextPC` from the output of `router.cycles`.
 * `BytecodeReadAddress::new` in
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs` (lines 47-74) forms the entry claim `lift(entry, p)` (line 64) and the final-PC term
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs` (lines 47-74) forms
+  the entry claim `lift(entry, p)` (line 64) and the final-PC term
   `(∏_i r₃ᵢ) lift(final, p)` (lines 65-71), after `check_final_pc` (line 60).
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
-  (lines 268-297) adds the membership term `κ eq(f, a_bc) ∑_y col_y(a_bc)`, whose claim is one.
-* Paper, `04_piop.tex`, equation `eq:piop-next`: the weight of the last cycle is `∏_i r₃ᵢ`.
+* `BytecodeReadAddress::expected_in` in
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs` (lines 268-297) adds
+  the membership term `κ eq(f, a_bc) ∑_y col_y(a_bc)`, whose claim is one.
+* `sections/04_piop.tex`, equation `eq:piop-next`: the weight of the last cycle is `∏_i r₃ᵢ`.
 -/
 
 noncomputable section
@@ -63,6 +67,8 @@ open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
+open BinaryJoltQed.Verifier.Stages.Memory.Bytecode (Claims)
+open BinaryJoltQed.Verifier.Stages.Router.Cycles (Values)
 
 variable {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
   {shape : CycleBatchShape admitted}
@@ -83,8 +89,8 @@ variable (admitted) in
 /-- **The final row of the public program is valid**: the final PC indexes a row `f`, and `f`
 selects one variant. Admission checks only that `f` exists (`check_final_pc`); the membership
 claim of `memory.bytecode` checks that it is valid.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
-(lines 268-297) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs`
+(`BytecodeReadAddress::expected_in`, lines 268-297) -/
 def FinalRowValid : Prop :=
   ∃ f, admitted.pub.finalRow = some f ∧ admitted.pub.valid f = true
 
@@ -311,8 +317,8 @@ theorem bytecodeTerm_entry_iff (x : TailInput view shape) (y : ReadStageOutput a
 the tail builds from `x` and any outputs `y`, `z` of the memory stages. The claim is one; the true
 value is the lane sum of the final row, one at a valid row and zero at an invalid one or when the
 final PC has no row.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
-(lines 268-297) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs`
+(`BytecodeReadAddress::expected_in`, lines 268-297) -/
 theorem bytecodeTerm_kappa_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     claimedValue (bytecodeInputOf x y z) .kappa =
@@ -324,5 +330,68 @@ theorem bytecodeTerm_kappa_iff (x : TailInput view shape) (y : ReadStageOutput a
   | some f =>
     simp only [claimedValue, Option.some.injEq, exists_eq_left']
     cases admitted.pub.valid f <;> simp [Tables.ofBool]
+
+/-- **The ten fetched claims of `router.cycles` are its openings**: each claim of `c` that
+`memory.bytecode` reads at `r₃` (`Imm`, `FallThroughPC`, `PCPlusImm`, `PC`, `NextPC`, `Variant`,
+`ShiftKind`, `AccessKind`, `KeyKind`, `Branch`) is the value of that name in `v`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
+(lines 184-194) -/
+structure FetchedAgree (c : Claims) (v : Values) : Prop where
+  /-- `Imm`. -/
+  imm : c.imm = v.imm
+  /-- `FallThroughPC`. -/
+  fallThroughPC : c.fallThroughPC = v.fallThroughPC
+  /-- `PCPlusImm`. -/
+  pcPlusImm : c.pcPlusImm = v.pcPlusImm
+  /-- `PC`. -/
+  pc : c.pc = v.pc
+  /-- `NextPC`. -/
+  nextPC : c.nextPC = v.nextPC
+  /-- `Variant`. -/
+  variant : c.variant = v.variant
+  /-- `ShiftKind`. -/
+  shiftKind : c.shiftKind = v.shiftKind
+  /-- `AccessKind`. -/
+  accessKind : c.accessKind = v.accessKind
+  /-- `KeyKind`. -/
+  keyKind : c.keyKind = v.keyKind
+  /-- `Branch`. -/
+  branch : c.branch = v.branch
+
+/-- **The terms of `memory.bytecode` that no stage of the tail leaves**, in the form of
+`TailInputHolds.bytecode` at outputs `y`, `z` of the memory stages: every term outside the read
+and value groups holds iff the fetched claims of `router.cycles` are its openings, the first
+cycle fetches the entry PC at `p`, and the final row is valid. Only the first of the three is a
+claim of `router.cycles`. -/
+theorem bytecodeTerms_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
+    (z : ValueOutput admitted) (bits : BitTable admitted) :
+    (∀ t, t.group ≠ some .read → t.group ≠ some .value →
+        claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) bits t) ↔
+      FetchedAgree x.fetched (routerOpenings bits x.x x.r₃) ∧ EntryAt x.x bits ∧
+        FinalRowValid admitted := by
+  obtain ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇, h₈, h₉⟩ := bytecodeTerm_router_iff x y z bits
+  have hn := bytecodeTerm_next_iff x y z bits
+  have he := bytecodeTerm_entry_iff x y z bits
+  have hk := bytecodeTerm_kappa_iff x y z bits
+  refine ⟨fun h => ⟨⟨h₁.mp (h .imm nofun nofun), h₂.mp (h .fallThroughPC nofun nofun),
+      h₃.mp (h .pcPlusImm nofun nofun), h₄.mp (h .pc nofun nofun), hn.mp (h .next nofun nofun),
+      h₅.mp (h .variant nofun nofun), h₆.mp (h .shiftKind nofun nofun),
+      h₇.mp (h .accessKind nofun nofun), h₈.mp (h .keyKind nofun nofun),
+      h₉.mp (h .branch nofun nofun)⟩, he.mp (h .entry nofun nofun), hk.mp (h .kappa nofun nofun)⟩,
+    fun ⟨f, e, v⟩ t hr hv => ?_⟩
+  cases t
+  case imm => exact h₁.mpr f.imm
+  case fallThroughPC => exact h₂.mpr f.fallThroughPC
+  case pcPlusImm => exact h₃.mpr f.pcPlusImm
+  case pc => exact h₄.mpr f.pc
+  case variant => exact h₅.mpr f.variant
+  case shiftKind => exact h₆.mpr f.shiftKind
+  case accessKind => exact h₇.mpr f.accessKind
+  case keyKind => exact h₈.mpr f.keyKind
+  case branch => exact h₉.mpr f.branch
+  case next => exact hn.mpr f.nextPC
+  case entry => exact he.mpr e
+  case kappa => exact hk.mpr v
+  all_goals first | exact absurd rfl hr | exact absurd rfl hv
 
 end BinaryJoltQed.Piop.Stages
