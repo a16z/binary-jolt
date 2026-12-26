@@ -19,10 +19,12 @@ pub enum Lanes {
     Shifted,
     /// A private code: level 0's lanes carry `carry` public fields after their
     /// main rows, and every level's `D` follows from the layout law. `entry`
-    /// is the difficulty of level 0's entry site, after its mask claim.
+    /// is the difficulty of level 0's entry site, after its mask claim, and
+    /// `base` that of the last level's base site.
     Private {
         carry: usize,
         entry: Option<GrindBits>,
+        base: Option<GrindBits>,
     },
 }
 

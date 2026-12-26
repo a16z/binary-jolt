@@ -7,10 +7,12 @@
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
 use thiserror::Error;
 
-use super::{ZkProfile, ZK_SETS};
+use super::{contains, RegistrationDescriptor, Route, ZkProfile, ZK_BACKEND, ZK_SETS};
 use crate::whir::error::WhirError;
 use crate::whir::lanes::{private_trace_carry, private_trace_mu, LaneDimensions, LaneRows};
-use crate::whir::params::{Level, LevelKind, Queries};
+use crate::whir::params::{
+    schedule_grind_bits, Level, LevelKind, LevelParameters, Queries, Schedule,
+};
 
 include!("zk_schedule_generated.rs");
 
@@ -28,8 +30,7 @@ struct ZkTraceRow {
     mu: u32,
     carry: u64,
     levels: u32,
-    #[expect(dead_code, reason = "the body reader consumes the schedule records")]
-    closing_g: &'static [u32],
+    closing_g: &'static [u8],
 }
 
 /// One commitment site of a row and the component that schedules it.
@@ -77,17 +78,27 @@ struct ZkLevel {
     d: u32,
     #[expect(dead_code, reason = "the body reader consumes the schedule records")]
     a0: Option<u64>,
-    #[expect(dead_code, reason = "the body reader consumes the schedule records")]
-    ge: &'static [u32],
-    #[expect(dead_code, reason = "the body reader consumes the schedule records")]
-    gq: u32,
+    ge: &'static [u8],
+    gq: u8,
     q: u64,
     all: bool,
-    #[expect(dead_code, reason = "the body reader consumes the schedule records")]
-    gf: &'static [u32],
+    gf: &'static [u8],
     #[expect(dead_code, reason = "the body reader consumes the schedule records")]
     mca: &'static [Witness],
     lanes: Option<ZkLanes>,
+}
+
+impl ZkLevel {
+    /// The record's `(k, c, d)` and queries in the opening's types, unless one does not fit.
+    fn geometry(&self) -> Option<(usize, usize, usize, Queries)> {
+        let size = |value: u32| usize::try_from(value).ok();
+        let queries = if self.all {
+            Some(Queries::All)
+        } else {
+            u32::try_from(self.q).ok().map(Queries::Count)
+        };
+        Some((size(self.k)?, size(self.c)?, size(self.d)?, queries?))
+    }
 }
 
 /// The lane layout of a private level; the last level also draws the affine base pair.
@@ -101,7 +112,7 @@ struct ZkLanes {
     r: u64,
     len: u64,
     last: bool,
-    base: Option<(u32, Witness)>,
+    base: Option<(u8, Witness)>,
 }
 
 /// Why the component map refuses a scheduled zero-knowledge row.
@@ -135,6 +146,74 @@ fn row(rows: &[ZkTraceRow], log_T: u32) -> Result<Option<&ZkTraceRow>, Component
 /// `log T`) under hash suite `suite`, after checking the map for `set`.
 pub(super) fn covers(set: u8, suite: u16, trace_bits: u64) -> Result<bool, ComponentMapError> {
     check(ZK_TRACE_ROWS, ZK_TRACE_SITES, set, suite, trace_bits)
+}
+
+impl RegistrationDescriptor {
+    /// The private trace schedule that this admitted zero-knowledge row opens at trace
+    /// exponent `log_T`, in the form the opening consumes: each level's geometry and query,
+    /// fold and batch difficulties, the closing difficulties, level 0's carry and entry
+    /// difficulty, and the base difficulty ([`Schedule::base_grind_bits`]). It leaves level
+    /// 0's padding, equation and packing difficulties, the fold witnesses and the resource
+    /// fields unread.
+    pub fn private_trace_schedule(&self, log_T: u32) -> Result<Schedule, WhirError> {
+        let fields = &self.fields;
+        let set = u8::try_from(fields.parameter_set).ok();
+        let log_rows = usize::try_from(log_T).unwrap_or(usize::MAX);
+        let missing = WhirError::MissingParameters {
+            log_rows,
+            parameter_set: set.unwrap_or(u8::MAX),
+        };
+        // The row admits the exponent, and the map schedules it for the row's set and suite.
+        let admitted = fields.commitment_backend == ZK_BACKEND
+            && self.route == Some(Route::Single)
+            && contains(fields.sizes.trace_bits, log_rows);
+        let row = set
+            .filter(|&set| admitted && covers(set, fields.hash_suite, 1 << log_T) == Ok(true))
+            .and_then(|_| row(ZK_TRACE_ROWS, log_T).ok().flatten())
+            .ok_or(missing)?;
+        let record = |level| {
+            let site = ZK_TRACE_SITES
+                .iter()
+                .find(|s| (s.log_T, s.level) == (log_T, level));
+            site.map(|site| &site.record)
+        };
+        let invalid = |level| WhirError::InvalidSchedule { level };
+        let size = |value: u64, level| usize::try_from(value).map_err(|_| invalid(level));
+        let mut levels = Vec::new();
+        for (level, index) in (0..row.levels).zip(0_usize..) {
+            let this = record(level).ok_or(invalid(index))?;
+            // A later level's entry is its zero-bit samples and then its batch site.
+            let next_batch_bits = match record(level + 1).map(|next| next.ge) {
+                None => 0,
+                Some(&[0, bits]) => bits,
+                Some(_) => return Err(invalid(index + 1)),
+            };
+            let (k, c, d, queries) = this.geometry().ok_or(invalid(index))?;
+            let level = LevelParameters {
+                k,
+                c,
+                d,
+                queries,
+                grind_bits: schedule_grind_bits(this.gq)?,
+                fold_bits: this.gf,
+                next_batch_bits,
+            };
+            levels.push((this.kind, level));
+        }
+        let entry = record(0).and_then(|first| first.ge.last().copied());
+        let last = row.levels.checked_sub(1).and_then(record);
+        let base = last.and_then(|last| last.lanes?.base);
+        let (Some(entry), Some((base, _))) = (entry, base) else {
+            return Err(invalid(0));
+        };
+        Schedule::private_trace(
+            size(row.mu.into(), 0)?,
+            levels.iter().map(|(kind, level)| (*kind, level)),
+            row.closing_g,
+            size(row.carry, 0)?,
+            [entry, base],
+        )
+    }
 }
 
 /// Every site names an existing level of a unique row through a Single component equal to
@@ -247,16 +326,9 @@ fn laid_out(record: &ZkLevel, lanes: &ZkLanes) -> bool {
 /// geometry of `records`, the levels of `row` in order, from the row's carry: each record's
 /// stored carry is the one they derive. The level that fails, if one does.
 fn private_layout(row: &ZkTraceRow, records: &[&ZkLevel]) -> Result<(), u32> {
-    let size = |value: u32| usize::try_from(value).ok();
     let mut levels = Vec::new();
     for (level, record) in (0_u32..).zip(records) {
-        let queries = if record.all {
-            Some(Queries::All)
-        } else {
-            u32::try_from(record.q).ok().map(Queries::Count)
-        };
-        let geometry = (size(record.k), size(record.c), size(record.d), queries);
-        let (Some(k), Some(c), Some(d), Some(queries)) = geometry else {
+        let Some((k, c, d, queries)) = record.geometry() else {
             return Err(level);
         };
         // The checks read the geometry alone.

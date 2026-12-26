@@ -922,6 +922,72 @@ fn only_the_experimental_policy_routes_the_scheduled_zk_row() {
     assert_eq!(RegistrationDescriptor::decode(&bytes), unrouted);
 }
 
+// keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct entry, batches and base included, and a row that does not admit the exponent or was not admitted has none
+#[test]
+fn the_admitted_zk_row_reads_its_private_schedule() {
+    use crate::grinding::GrindBits;
+    use crate::whir::params::Queries;
+    let mut fields = zk_row(Configuration::RV64I, 3, 128);
+    let capped = DescriptorPolicy::experimental()
+        .admit(&fields.encode())
+        .unwrap();
+    fields.sizes.trace_bits = 0xffff_fffe;
+    let full = DescriptorPolicy::experimental()
+        .admit(&fields.encode())
+        .unwrap();
+    let row = full.descriptor();
+    for log_T in 1..=31 {
+        assert!(row.private_trace_schedule(log_T).is_ok(), "log T = {log_T}");
+    }
+    let schedule = row.private_trace_schedule(17).unwrap();
+    let bits = GrindBits::new;
+    let levels = schedule.levels();
+    let shape = (
+        levels[0].k,
+        levels[0].c,
+        levels[0].d,
+        levels[0].queries,
+        levels[0].grind_bits,
+    );
+    assert_eq!(shape, (3, 15, 16, Queries::Count(237), bits(13)));
+    let folds: Vec<_> = levels
+        .iter()
+        .map(|level| level.fold_grind_bits.clone())
+        .collect();
+    assert_eq!(
+        folds,
+        [vec![bits(8); 3], vec![bits(7); 4], vec![bits(7); 3]]
+    );
+    let batches = [1, 2].map(|level| schedule.batch_grind_bits(level));
+    let sites = (
+        schedule.entry_grind_bits(),
+        batches,
+        schedule.base_grind_bits(),
+    );
+    assert_eq!(sites, (bits(8), [bits(9), bits(7)], bits(6)));
+    assert_eq!(
+        schedule.parameters().closing_grind_bits.last(),
+        Some(&bits(4))
+    );
+    let lanes = schedule.private_lanes().unwrap().unwrap();
+    let carries: Vec<_> = lanes.iter().map(|lanes| lanes.carry()).collect();
+    assert_eq!(carries, [1893, 496, 216]);
+    let unchecked = RegistrationDescriptor::from_fields_unchecked(fields);
+    let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
+    for (row, log_T) in [
+        (capped.descriptor(), 29),
+        (row, 32),
+        (&unchecked, 17),
+        (&clear, 1),
+    ] {
+        assert!(
+            row.private_trace_schedule(log_T).is_err(),
+            "log T = {log_T}"
+        );
+    }
+    assert!(capped.descriptor().private_trace_schedule(28).is_ok());
+}
+
 // keep: (e) a ZK single never takes the clear M chunk exception, so a present-only record domain stays valid
 #[test]
 fn zk_single_ignores_the_clear_chunk_exception() {

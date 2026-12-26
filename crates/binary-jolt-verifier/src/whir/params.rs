@@ -41,14 +41,14 @@ pub enum OpeningSite {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct LevelParameters {
-    k: usize,
-    c: usize,
-    d: usize,
-    queries: Queries,
-    grind_bits: Option<GrindBits>,
-    fold_bits: &'static [u8],
-    next_batch_bits: u8,
+pub(crate) struct LevelParameters {
+    pub(crate) k: usize,
+    pub(crate) c: usize,
+    pub(crate) d: usize,
+    pub(crate) queries: Queries,
+    pub(crate) grind_bits: Option<GrindBits>,
+    pub(crate) fold_bits: &'static [u8],
+    pub(crate) next_batch_bits: u8,
 }
 
 /// Phase and sampling configuration bound by the opening context.
@@ -596,7 +596,7 @@ impl OracleContext {
 }
 
 /// Decodes the difficulty of a generated WHIR schedule site.
-pub(super) fn schedule_grind_bits(bits: u8) -> Result<Option<GrindBits>, WhirError> {
+pub(crate) fn schedule_grind_bits(bits: u8) -> Result<Option<GrindBits>, WhirError> {
     if bits == 0 {
         return Ok(None);
     }
@@ -801,6 +801,37 @@ impl Schedule {
         }
     }
 
+    /// A private trace opening from the admitted zero-knowledge records: their levels and
+    /// closing difficulties under the checks of every generated schedule, level 0's lanes
+    /// carrying `carry` fields, and the `[entry, base]` difficulties.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub(crate) fn private_trace<'a>(
+        mu: usize,
+        rows: impl ExactSizeIterator<Item = (LevelKind, &'a LevelParameters)> + Clone,
+        closing_bits: &[u8],
+        carry: usize,
+        [entry, base]: [u8; 2],
+    ) -> Result<Self, WhirError> {
+        let mut schedule = Self::from_rows(mu, rows, 0, closing_bits)?;
+        schedule.lanes = Lanes::Private {
+            carry,
+            entry: schedule_grind_bits(entry)?,
+            base: schedule_grind_bits(base)?,
+        };
+        schedule.check_lanes()?;
+        Ok(schedule)
+    }
+
+    /// The difficulty of a private last level's base site, after its folds and before the
+    /// pair `(a_star, b_star)`: `WhirPhase::Batch` at level `R`, round 0. A clear schedule
+    /// has no such site.
+    pub fn base_grind_bits(&self) -> Option<GrindBits> {
+        let Lanes::Private { base, .. } = self.lanes else {
+            return None;
+        };
+        base
+    }
+
     /// Whether every level sends a mask claim: the lanes are private.
     pub fn masked(&self) -> bool {
         matches!(self.lanes, Lanes::Private { .. })
@@ -868,7 +899,11 @@ impl Schedule {
     #[cfg(any(test, feature = "test-utils"))]
     pub fn with_private_lanes(self, carry: usize) -> Result<Self, WhirError> {
         let schedule = Self {
-            lanes: Lanes::Private { carry, entry: None },
+            lanes: Lanes::Private {
+                carry,
+                entry: None,
+                base: None,
+            },
             ..self
         };
         schedule.check_lanes()?;
@@ -909,9 +944,10 @@ impl Schedule {
         &self.levels
     }
 
-    /// Visits a full opening or the prefix ending with `entrance`'s folds.
+    /// Visits a full clear opening or the prefix ending with `entrance`'s folds.
     /// Batch sites use the index of the level being entered, and a private
-    /// level 0's entry is the batch site of level 0.
+    /// level 0's entry is the batch site of level 0. A private walk omits the
+    /// masked close's base site ([`Self::base_grind_bits`]).
     pub fn grind_sites(
         &self,
         bridge: bool,
