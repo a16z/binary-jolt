@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.OuterPricing
 # Exact pricing of the memory stream's image, advice and value batches
 
 After the read batch, Rust's memory stream runs three batches, in this order
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:57`, `:67`, `:87`):
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:57`, `:65`, `:87`):
 
 1. the image reduction, for a committed program (`MemoryStream.imageSpec`);
 2. the advice reduction, when the proof starts from genesis with advice

@@ -89,12 +89,12 @@ def sheetFoldRows : List Ledger.Full.Event :=
     Ledger.Epoch1.draw .rho .opening [group (.point 8) 0])
 
 /-- **The auxiliary opening's rows**: the WHIR draws of the front's auxiliary commitment.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:211` (`auxiliary::open_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:213` (`auxiliary::open_stream`) -/
 def auxiliaryRows : List Ledger.Full.Event :=
   lift ((full.front.map FrontShape.openingEvents).getD [])
 
 /-- **The advice opening's rows**: the WHIR draws of the advice commitment.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:234` (`verify_opening_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:236` (`verify_opening_stream`) -/
 def adviceRows : List Ledger.Full.Event :=
   (full.advice.map AdviceShape.openingEvents).getD []
 

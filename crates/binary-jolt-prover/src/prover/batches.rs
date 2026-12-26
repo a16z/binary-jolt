@@ -30,6 +30,7 @@ use jolt_transcript::ClearDomain;
 pub(crate) mod gf;
 mod lookup;
 pub(super) mod openings;
+mod prefix;
 
 pub(crate) mod family_inputs;
 mod header;
@@ -476,6 +477,7 @@ fn prove_from_outer<
         ProgramShape::Public { .. } | ProgramShape::Committed(_) => None,
     };
     let address = memory_read_output.a_ram().map_err(|_| shape())?;
+    let prefix = advice.prefix(checked)?;
     let advice =
         advice.reduce_stream(proving, address, r_bit, &mut transcript, &mut wire, sends)?;
     let mut snapshot = crate::snapshot_columns::values(
@@ -951,6 +953,7 @@ fn prove_from_outer<
     drop(sheet_fold);
     let rows = &preprocessing.statics.rows;
     lookup::prove(checked, endpoint, rows, (&mut transcript, &mut wire), sends)?;
+    prefix::prove(prefix, (&mut transcript, &mut wire), sends)?;
     sends.conclude(&mut transcript, &mut wire)?;
     step!("request");
     let request = OpeningRequest {
