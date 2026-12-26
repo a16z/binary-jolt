@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Defs.Reduction
 
 After the record phase the verifier draws one coefficient $\gamma$ and adds the column claim of
 the increment that the cycle stage sent
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:750`,
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:749`,
 `increment_claim`). The claim reads the 64 increment columns `INC_COLUMNS` of the committed `Bits`
 table at the word-bit point $r_{\mathrm{bit}}$ and the cycle point $r_3$: its support puts weight
 $\gamma\, \mathrm{eq}(r_{\mathrm{bit}}, y)$ on column $y < 64$ and its value is $\gamma$ times the
@@ -105,8 +105,8 @@ column claim at the drawn coefficient (`incrementClaim_holds_iff`).
 How to read it: `layout` gives the committed cells, and `cycle` is the cycle stage's point
 $r_3$, at which the bits reduction checks the column claim. The other inputs and the premises
 `hD` and `hClasses` are those of `records_checkedAt_rows`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:748`
-(`RegisteredBigint::prepare`) and `:750` (`increment_claim`) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:747`
+(`RegisteredBigint::prepare`) and `:749` (`increment_claim`) -/
 theorem records_checkedAt_increment (records : Ledger.Full.BigintRecords)
     (classes : Fin n → RecordReduction O) (gathers : ∀ j, GatherDraws (classes j))
     (bitPoint : Fin wordBits → F128) (cycles : ∀ j, Fin (classes j).logT → F128)

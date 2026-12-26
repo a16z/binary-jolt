@@ -368,7 +368,7 @@ Header admission gives `front` and `gathers` (`OuterRoute.ofAdmitted`); `large`,
   No Lean statement runs these host stages as one script, as for the products
   (`Products.ProductSegment.Lifts`).
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:748`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:747`
 (`RegisteredBigint::prepare`) -/
 structure OuterRoute {H : Host} (C : BigintParts H.toHostObjects)
     (deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop) (s : Shape)

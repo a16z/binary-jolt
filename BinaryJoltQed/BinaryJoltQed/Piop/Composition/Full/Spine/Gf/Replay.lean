@@ -121,7 +121,7 @@ pushes one (`source_trace/segment/replay/exec.rs::execute_binary_mini`).
 
 Why it holds in Rust, and why it is not proved here. The verifier reads each registered
 product's cycles from the trace lanes it decodes, in the loop over `product_reads`
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:755`). The
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:754`). The
 advice coverage equation adds the counts of all add-ons
 (`stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`), the membership claim ties
 each record's class to the immediate of its row

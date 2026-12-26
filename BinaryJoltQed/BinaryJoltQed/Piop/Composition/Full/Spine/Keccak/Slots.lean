@@ -21,7 +21,7 @@ Xkeccak has two exchanges, and the slots place its parts around them.
   `register_ram`). So Xkeccak has no provider, and source agreement holds with no premise.
 * Before `memory.bytecode` (stage `keccakRecords`): each occupied partition's record link draw
   and the address the prover sends after it
-  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:120`, `draw_records`).
+  (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:130`, `draw_records`).
 * `memory.bytecode` and `reduce.cycles`: the partitions' early members and their tensor claims.
   The tensor claims of `reduce.cycles` are the record endpoint claims, then the routed claims of
   the native chain (`KeccakChain::finish`,

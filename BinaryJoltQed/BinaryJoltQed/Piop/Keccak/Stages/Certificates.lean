@@ -48,7 +48,7 @@ inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bit
 7. **Cycle stage.** The link phase draws, per Keccak flag family, its port coefficients and
    then its record point `r_link` (`stages/router/cycles/ports.rs:162`,
    `PortLinks::push_groups`; `r_link` at `:203`). The port inputs are absorbed, and the cycle
-   batch runs. `verifier/lanes.rs:707-709` (`RouterSession::read_cycles`).
+   batch runs. `verifier/lanes.rs:706-708` (`RouterSession::read_cycles`).
 
 **Memory.**
 
@@ -58,14 +58,14 @@ inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bit
    draws its link block `[ρ_0, ρ_1, prefix, mirror coefficients]` in one phase, and the prover
    sends its address, which is absorbed. The block feeds the early link members, among them
    `GroupFlags`. `stages/link/keccak_port/link.rs::KeccakPortShape::draw_link`.
-   `verifier/memory/stream.rs::verify`, `:115` (`keccak_port_link`), `:120`,
+   `verifier/memory/stream.rs::verify`, `:124` (`keccak_port_link`), `:130`,
    `stages/link/keccak/framework.rs::KeccakChain::draw_records`.
 10. **Port reduction.** The ports phase draws the port parameters. Then the bytecode reduction
     runs with the early members first among its hosted inputs, then the integer, product and
     Xbigint records and the port families. It checks the Keccak residual against the increments
     and the early members' sums. The batch reads the early members' values after its rounds.
-    `verifier/memory/stream.rs::verify`, `:176` (`prepare_ports_stream`), `:184-196` (the hosted
-    inputs, early members first), `:201` (the batch).
+    `verifier/memory/stream.rs::verify`, `:179` (`prepare_ports_stream`), `:187-196` (the hosted
+    inputs, early members first), `:207` (the batch).
 
 **Cycle reduction and openings.**
 

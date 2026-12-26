@@ -53,7 +53,7 @@ lists Zbc, Xgf128, Xkeccak and Xbigint, but it is only an index. Rust runs the a
 2. Inside `spartan.outer` and before `router.slots`, the GF product comes before the carry-less
    product. `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`.
 3. After `router.cycles`, the Xbigint records come before the product reads.
-   `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:748`
+   `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:747`
    (`RegisteredBigint::prepare`).
 4. Before `memory.bytecode`, the Keccak record phase comes before the product preparation.
    `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`draw_records`).

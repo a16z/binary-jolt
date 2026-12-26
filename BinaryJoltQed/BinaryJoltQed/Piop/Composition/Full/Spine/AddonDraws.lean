@@ -60,10 +60,10 @@ link, then the Xbigint record draws.
 Why Xgf128 comes first: the other host records list it first too (`OuterDraws`, `SlotsDraws`).
 Rust draws the flag links before $r_3$ and the Xbigint record draws after it. The order of
 fields does not change any claim.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:737-738`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:736-737`
 (`r_bit`, `r_3`), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
 (the products), `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:141` (the flag link
-draws), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:748` (the
+draws), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:747` (the
 Xbigint record draws) -/
 structure AddonCycleDraws (s : Shape) : Type extends CycleDraws s where
   /-- The Xgf128 product's values, if the shape has Xgf128 records. -/
