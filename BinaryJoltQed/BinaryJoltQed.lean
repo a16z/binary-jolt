@@ -2336,6 +2336,7 @@ import BinaryJoltQed.Piop.Stages.TailCert
 import BinaryJoltQed.Piop.Stages.TailClaims
 import BinaryJoltQed.Piop.Stages.Window
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
+import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLinkBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
 import BinaryJoltQed.Piop.Straddle.BitMap
 import BinaryJoltQed.Piop.Straddle.Defs.Columns

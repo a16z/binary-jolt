@@ -94,7 +94,7 @@ def pushWeight (T : RecordTable) (w : ℕ → F) (j : ℕ) : F :=
 
 /-- The live count table $\mathrm{Cnt}(j) = \sum_{g < L} [\sigma(g) = j]$ of a family, which the
 record member `LinkCount` reduces.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs::PortFamily::plan_straddle` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:51-66` -/
 def countTable (T : RecordTable) : ℕ → F :=
   pushWeight T fun _ => 1
 
@@ -108,7 +108,7 @@ def keyCycleSum (logT : ℕ) (T : RecordTable) (code address : ℕ → F) (α : 
 
 /-- **The record side** of the key link: $\sum_{g < L} \mathrm{eq}(u, g)\,(\alpha_K c(g) +
 \alpha_A a(g))$, where `code`, `address` are each live rank's code and lifted address.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs::PortFamily::plan_straddle` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:67-76` -/
 def keyRecordSum (T : RecordTable) (code address : ℕ → F) (α : KeyCoefficients F)
     (u : Fin T.logRecords → F) : F :=
   ∑ g ∈ Finset.range T.live, cubeWeight u g * α.combine (code g) (address g)
@@ -118,6 +118,11 @@ equals the record side. The trace keys are indexed by cycle and the record keys 
 def KeyLinkAt (logT : ℕ) (T : RecordTable) (traceCode traceAddress recordCode recordAddress :
     ℕ → F) (α : KeyCoefficients F) (u : Fin T.logRecords → F) : Prop :=
   keyCycleSum logT T traceCode traceAddress α u = keyRecordSum T recordCode recordAddress α u
+
+instance [DecidableEq F] (logT : ℕ) (T : RecordTable) (tc ta rc ra : ℕ → F)
+    (α : KeyCoefficients F) (u : Fin T.logRecords → F) :
+    Decidable (KeyLinkAt logT T tc ta rc ra α u) :=
+  inferInstanceAs (Decidable (_ = _))
 
 /-- The number of live records of a family that point at cycle `j`. -/
 def coverCount (T : RecordTable) (j : ℕ) : ℕ :=
@@ -292,7 +297,7 @@ def tableCode (table : Table family) (g : ℕ) : F128 :=
 
 /-- The record-side lifted address of rank `g` at the bit point `b`:
 $\mathrm{lift}_b(8A) + \mathrm{lift}_b(o)$, zero off the live prefix.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs::PortFamily::plan_straddle` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:67-76` -/
 def tableAddress (table : Table family) (b : Fin 6 → F128) (g : ℕ) : F128 :=
   ((tablePair table g).map fun pair =>
     lift (BitVec.ofNat 64 (8 * (table.row g).baseWord)) b +
@@ -304,6 +309,12 @@ def TableKeyLinkAt (logT : ℕ) (table : Table family) (cycles : ℕ → KeyCycl
     (α : KeyCoefficients F128) (b : Fin 6 → F128) (u : Fin table.logRecords → F128) : Prop :=
   KeyLinkAt logT (tableRecords table) (fun j => (cycles j).code)
     (fun j => lift (cycles j).address b) (tableCode table) (tableAddress table b) α u
+
+instance (logT : ℕ) (table : Table family) (cycles : ℕ → KeyCycle) (α : KeyCoefficients F128)
+    (b : Fin 6 → F128) (u : Fin table.logRecords → F128) :
+    Decidable (TableKeyLinkAt logT table cycles α b u) := by
+  unfold TableKeyLinkAt KeyLinkAt
+  infer_instance
 
 /-- The catalogue assigns distinct nonzero codes to the kinds of the two families: a code read
 from a cycle that matches the code of a family kind names that kind. -/
