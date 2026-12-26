@@ -203,6 +203,7 @@ fn executor_reports_the_wrong_whir_root_index() {
         core,
         codeword,
         tree,
+        base_mask: _,
     } = state;
     let oracle = Current::Host(Oracle::level_zero(&core, codeword, tree).unwrap());
     let request = BitsOpening {

@@ -61,12 +61,7 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
     }
     let mask = lanes.mask().claim(message)?;
     absorb_claim(transcript, mask)?;
-    let nonce = transcript
-        .public_grind(bits.map_or(0, |bits| u32::from(bits.get())))
-        .map_err(|_| WhirError::Transcript)?
-        .map(u32::try_from)
-        .transpose()
-        .map_err(|_| WhirError::Transcript)?;
+    let nonce = grind(transcript, bits)?;
     let gamma = draw_element(transcript)?;
     add_samples(weight, samples, prefix, gamma)?;
     let epsilon = draw_nonzero(transcript)?;
@@ -81,6 +76,19 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
         gamma,
         epsilon,
     })
+}
+
+/// Answers a grind site at difficulty `bits` with its nonce, if positive.
+pub(crate) fn grind<T: ProverTranscript>(
+    transcript: &mut T,
+    bits: Option<GrindBits>,
+) -> Result<Option<u32>, WhirError> {
+    transcript
+        .public_grind(bits.map_or(0, |bits| u32::from(bits.get())))
+        .map_err(|_| WhirError::Transcript)?
+        .map(u32::try_from)
+        .transpose()
+        .map_err(|_| WhirError::Transcript)
 }
 
 /// Adds `γ^(j+1)` times sample `j`'s functional: `X_t(z_j)` on the flat

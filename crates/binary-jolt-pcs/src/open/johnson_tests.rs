@@ -128,7 +128,7 @@ pub(super) fn schedule(t: usize, levels: &[(usize, usize, usize)], johnson: &[us
     counted(t, levels, johnson, Queries::All)
 }
 
-fn untagged() -> PrivateTree {
+fn zero_tag() -> PrivateTree {
     PrivateTree {
         tag: TreeTag([0; 11]),
         base_mask: None,
@@ -238,7 +238,7 @@ fn private_lanes_follow_the_layout_law() {
         one.unwrap(),
         &rows,
         extras,
-        &untagged(),
+        zero_tag(),
         &mut Recorded::new(b"one"),
     );
     let expected = WhirError::Shape {
@@ -321,7 +321,7 @@ fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
             };
             let extras = extras.clone().into();
             let transcript = &mut Recorded::new(b"tagged");
-            commit_private_lanes(geometry, schedule.clone(), &rows, extras, &tree, transcript)
+            commit_private_lanes(geometry, schedule.clone(), &rows, extras, tree, transcript)
         };
         let refused = commit((!last).then(|| mask.clone()));
         assert_eq!(
@@ -456,7 +456,7 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
             private.clone(),
             &rows,
             extras,
-            &untagged(),
+            zero_tag(),
             &mut scripted(pads),
         )
     };

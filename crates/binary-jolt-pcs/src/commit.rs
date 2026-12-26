@@ -57,6 +57,8 @@ pub struct ProverState<R = Arc<[[u64; 4]]>> {
     pub(crate) core: CommitCore<R>,
     pub(crate) codeword: Option<Vec<F128>>,
     pub(crate) tree: MerkleTree,
+    /// The base mask `m_star` of a private tree that is its schedule's last.
+    pub(crate) base_mask: Option<Vec<F128>>,
 }
 
 impl ProverState {
@@ -327,6 +329,7 @@ pub(crate) fn commit_with_plan_deferred_skip<T: FieldTranscript<F128>>(
             core,
             codeword: None,
             tree,
+            base_mask: None,
         },
     ))
 }
@@ -507,7 +510,7 @@ pub fn commit_private_lanes<T: FieldTranscript<F128>>(
     schedule: Schedule,
     rows: &Arc<[[u64; 4]]>,
     extras: Arc<[F128]>,
-    tree: &PrivateTree,
+    tree: PrivateTree,
     transcript: &mut T,
 ) -> Result<(WhirCommitment, ProverState), WhirError> {
     commit_lanes(geometry, schedule, rows, extras, Some(tree), transcript)
@@ -519,7 +522,7 @@ fn commit_lanes<T: FieldTranscript<F128>>(
     schedule: Schedule,
     rows: &Arc<[[u64; 4]]>,
     extras: Arc<[F128]>,
-    tree: Option<&PrivateTree>,
+    tree: Option<PrivateTree>,
     transcript: &mut T,
 ) -> Result<(WhirCommitment, ProverState), WhirError> {
     let last = schedule.levels().len() == 1;
@@ -529,12 +532,15 @@ fn commit_lanes<T: FieldTranscript<F128>>(
         rows,
         extras,
     )?;
-    let mask = tree.is_some_and(|tree| tree.base_mask.is_some());
+    let mask = tree.as_ref().is_some_and(|tree| tree.base_mask.is_some());
     if (tree.is_some(), mask) != (masked, masked && last) {
         return Err(WhirError::UnsupportedExtras { level: 0 });
     }
     let mut spans = Spans::default();
-    commit_on_host(input, tree, transcript, &mut |event| spans.observe(event))
+    let observer = &mut |event| spans.observe(event);
+    let (commitment, mut state) = commit_on_host(input, tree.as_ref(), transcript, observer)?;
+    state.base_mask = tree.and_then(|tree| tree.base_mask);
+    Ok((commitment, state))
 }
 
 /// The leaf identity of a private level-zero tree and, when that tree is
@@ -599,6 +605,7 @@ fn commit_host_through<B: CommitBackend, T: FieldTranscript<F128>, O: FnMut(Even
             core: core.into_host()?,
             codeword: Some(codeword),
             tree,
+            base_mask: None,
         },
     ))
 }

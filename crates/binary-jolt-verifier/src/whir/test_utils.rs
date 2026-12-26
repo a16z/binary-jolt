@@ -1,5 +1,6 @@
 //! Full-proof adapters for explicitly selected WHIR test schedules.
 
+pub use super::body::close::MaskedTail;
 use super::body::{Entry, MaskSite, Walk};
 use super::{join::CommittedEvidence, WhirBits, WhirStaticState, WhirVerifierState};
 use crate::admission::{wire_bound::BackendWireBound, AdmissionError};
@@ -370,9 +371,34 @@ pub fn private_entry_claim<T: FieldTranscript<F128>>(
     state: &WhirVerifierState,
     transcript: &mut T,
     sigma: F128,
-    (mask, nonce): (F128, Option<u32>),
+    entry: (F128, Option<u32>),
     records: &[RoundRecord],
 ) -> Result<F128, WhirError> {
+    Ok(private_walk(state, transcript, sigma, entry, records)?.sigma)
+}
+
+/// [`private_entry_claim`]'s walk of a one-level private schedule, then its
+/// masked close over `tail` with `bridge` as the main weight.
+pub fn private_close<T: FieldTranscript<F128>>(
+    state: &WhirVerifierState,
+    transcript: &mut T,
+    (sigma, entry): (F128, (F128, Option<u32>)),
+    records: &[RoundRecord],
+    tail: MaskedTail<'_>,
+    bridge: impl FnOnce(&[F128]) -> Result<F128, WhirError>,
+) -> Result<(), WhirError> {
+    let schedule = state.context.schedule();
+    let mut walk = private_walk(state, transcript, sigma, entry, records)?;
+    walk.close_masked(transcript, schedule, tail, bridge)
+}
+
+fn private_walk<T: FieldTranscript<F128>>(
+    state: &WhirVerifierState,
+    transcript: &mut T,
+    sigma: F128,
+    (mask, nonce): (F128, Option<u32>),
+    records: &[RoundRecord],
+) -> Result<Walk, WhirError> {
     let schedule = state.context.schedule();
     let mask = level_claim(schedule.masked(), 0, Some(mask))?.map(|claim| MaskSite {
         claim,
@@ -386,7 +412,7 @@ pub fn private_entry_claim<T: FieldTranscript<F128>>(
         .first()
         .ok_or(WhirError::InvalidSchedule { level: 0 })?;
     walk.fold(transcript, level, 0, records, &vec![None; records.len()])?;
-    Ok(walk.sigma)
+    Ok(walk)
 }
 
 /// The claim after level `i` of a private schedule enters from `sigma` with
