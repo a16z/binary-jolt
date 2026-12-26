@@ -42,8 +42,8 @@ through the bit table `bitsOf d`; `routerCycleClaims_of_post` passes between the
 * `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 263-346),
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
   (lines 101-169) and
-  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
-  (lines 194-297): the later stages read the output of `router.cycles`.
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+  (lines 171-279): the later stages read the output of `router.cycles`.
 -/
 
 noncomputable section
@@ -65,8 +65,8 @@ them so in
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 263-346),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
 (lines 101-169) and
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
-(lines 194-297). -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+(lines 171-279). -/
 structure RouterCyclesFeedsTail (y : RouterCyclesOutput admitted) (t : TailInput view shape) :
     Prop where
   /-- The slot point. -/
@@ -152,13 +152,13 @@ of `memory.read`, `memory.value` and `memory.bytecode`, when `x` carries the out
 * the added column claims (`added`) and the tensor claims (`family`) are not among the 18 sent
   values. The added column claims are:
   - the straddle claims, formed only with a straddle link draw
-    (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`,
-    lines 239-248);
+    (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`,
+    lines 221-233);
   - the IncLink claim, formed from the Memory member's value `inc`, which is sent only with
     Zicclsm (`CyclesShape::native_reads` at
     `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs:168`), or from a port link
-    (`from_upstream_in`, lines 250-254);
-  - the bridge claim, which is `None` on this path (line 282).
+    (`from_upstream`, lines 234-240);
+  - the bridge claim, which is `None` on this path (line 263).
 
   The RV64I stage modelled here forms none of them. The tensor claims come from the family
   records. The lemma takes both as hypotheses, in the form of

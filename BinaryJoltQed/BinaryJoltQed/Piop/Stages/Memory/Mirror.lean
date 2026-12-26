@@ -103,8 +103,7 @@ consumes through `bytecodeMirror_iff_pending` (`Memory/BytecodeCycles.lean`).
   (lines 69-70) and that of RAM chunk `c` from `a_ram` (lines 71-73) at the chunk's offset, and
   `ChunkMirror::mirror_input` (lines 110-127) is the right-hand side.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
-  (lines 173-190), through `from_upstream_in` (from line 194), which reads `a_ram` from
-  `memory.read` at lines 224 and 231.
+  (lines 171-279), which reads `a_ram` from `memory.read` at lines 206 and 213.
 -/
 
 noncomputable section

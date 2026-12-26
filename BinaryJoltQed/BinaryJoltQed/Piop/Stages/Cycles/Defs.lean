@@ -134,7 +134,7 @@ def mirrorIndex {widths : Layout.ChunkWidths} (M : MirrorSet widths) :
 /-- The RV64I record of `reduce.cycles`: the input claims, the points `x_s`, `r₃`, `r₄`,
 `r₅`, `a_ram`, `a_bc` and the bytecode folds (the verifier's
 `Verifier.Stages.Reduce.Cycles.In`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` -/
 abbrev CycleRecord (admitted : Admitted) := Verifier.Stages.Reduce.Cycles.In admitted
 
 /-- A vector of field elements as a point, coordinate `0` first. -/

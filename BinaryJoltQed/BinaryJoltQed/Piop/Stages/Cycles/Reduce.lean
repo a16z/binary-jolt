@@ -8,8 +8,8 @@ trace, each at its own point, and the mirror identities of the one-hot chunks, a
 them to the values `C = Trace(r₆, ·)` of the trace columns at one cycle point `r₆`.
 
 The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gathers them in
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`, lines
-194-296, and the family claims in `draw_family`, lines 301-329):
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`, lines
+171-279, and the family claims in `draw_family`, lines 291-319):
 
 * from `memory.bytecode`, the bytecode address claim `z_bc` (`bytecodeAddressSum`) at the
   address point `a_bc` and the cycle points `r₃, r₄, r₅`, with the folds `h₀, …, h₄`;
@@ -176,8 +176,8 @@ carries every member's output points; they are functions of `r₆` and the input
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_in` (lines 371-391)
-  and `verify_drawn` (lines 393-434).
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_in` (lines 359-386)
+  and `verify_drawn` (lines 390-436).
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer`
   (lines 294-313), the family endpoint `Deferred` (lines 31-36).
 -/
@@ -471,7 +471,7 @@ that the one-hot chunks are well formed. Those of the RAM chunks are equivalent 
 `RamMirrorPending` that `memory.read` leaves (`ramMirror_iff_pending`); those of the other chunks
 follow from the claim `ChunkMirrorsRestricted` that `router.cycles` leaves at `r₃` from its input
 claim that every chunk is one-hot (`Router.ToTail`).
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in` (lines 194-297)
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` (lines 171-279)
 -/
 structure CycleInputClaims (x : CycleInput view shape) (d : O.Data) : Prop where
   /-- The bytecode address claim, `z_bc = bytecodeAddressSum`. -/
@@ -572,7 +572,7 @@ all of them (`MemberWindow.full`), from `CycleSumsHold`. The prover sends the co
 `C = Trace(r₆, ·)`; the terms are `CycleBatchMember.term`; the family defers when the table
 grows (`cycleDeferred`). The output is `r₆`, `C` and, with the residual, the family endpoint
 with the tensor claims, `γ_F` and `β_F`.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_drawn` (lines 393-434) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_drawn` (lines 390-436) -/
 def cycleBatch : Batch O (WithValue (CycleInput view shape) (CycleCoefficients shape))
     (CycleOutput view shape) where
   Member := CycleBatchMember shape.familyCount.isSome

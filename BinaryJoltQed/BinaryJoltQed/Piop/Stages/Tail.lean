@@ -120,8 +120,8 @@ stages of the tail. They are read by
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 263-346),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
 (lines 101-169) and
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
-(lines 194-297). -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+(lines 171-279). -/
 structure TailInput where
   /-- The slot point `x_s` of `router.slots`; its first six coordinates are the bit point `p`. -/
   x : Fin 17 → F128
@@ -188,8 +188,8 @@ of `memory.read`, `memory.value` and `memory.bytecode`: the address claim `z_bc`
 point `a_bc` and the folds `h_e = bytecodeFold` in the group order router, read, value, entry,
 next from `b`; `ramRa` at `(a_ram, r₄)` and the points `a_ram`, `r₄` from `y`; `ramRa` and `inc`
 at `r₅` and `r₅` from `z`; the router claims, `x_s` and `r₃` from `x`.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream_in`
-(lines 194-297) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+(lines 171-279) -/
 def cycleRecordOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (b : BytecodeOutput admitted) : CycleRecord admitted where
   claims :=
