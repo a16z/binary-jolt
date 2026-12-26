@@ -2,6 +2,7 @@ use super::{
     Reader, WhirCommitment, WhirLevelMessage, WhirLevelProof, WhirOpeningProof, WhirOpeningSpan,
 };
 use crate::whir::{
+    base::BaseClose,
     field::OpeningElement,
     fold::{FoldForm, RoundRecord},
     merkle::Leaves,
@@ -54,18 +55,26 @@ impl Random {
                     Queries::All => 1 << level.d,
                     Queries::Count(queries) => (queries as usize).min(3),
                 };
-                let message = if i + 1 == schedule.levels().len() {
-                    WhirLevelMessage::Final {
-                        values: (0..1 << schedule.res()).map(|_| self.element()).collect(),
-                        overflow: (0..level.overflow_len()).map(|_| self.element()).collect(),
-                    }
-                } else {
+                let message = if i + 1 < schedule.levels().len() {
                     WhirLevelMessage::Intermediate {
                         root: std::array::from_fn(|_| self.byte()),
                         overflow: (0..level.overflow_len()).map(|_| self.element()).collect(),
                         values: (0..schedule.samples_after(i))
                             .map(|_| self.element())
                             .collect(),
+                    }
+                } else if let Some(coefficients) = BaseClose::coefficients(schedule) {
+                    WhirLevelMessage::Base(BaseClose {
+                        overflow: (0..level.overflow_len()).map(|_| self.element()).collect(),
+                        scalars: [self.element(), self.element()],
+                        nonce: schedule.base_grind_bits().map(|_| 0),
+                        masked: (0..coefficients).map(|_| self.element()).collect(),
+                        h: self.element(),
+                    })
+                } else {
+                    WhirLevelMessage::Final {
+                        values: (0..1 << schedule.res()).map(|_| self.element()).collect(),
+                        overflow: (0..level.overflow_len()).map(|_| self.element()).collect(),
                     }
                 };
                 WhirLevelProof {
@@ -372,8 +381,9 @@ fn borrowed_opening_prefix_excludes_trailing_bytes() {
 }
 
 // keep: (e) a private level's mask claim precedes its entry site's nonce on
-// the wire, which rejects its absence, and validation types a missing or
-// spurious claim
+// the wire, which rejects its absence, validation types a missing or
+// spurious claim, and the checked writer refuses the leaf and digest counts
+// that the scanner refuses
 #[test]
 fn private_levels_send_one_mask_claim_each() {
     let mut random = Random(0x3c6e_f372_fe94_f82b);
@@ -397,9 +407,17 @@ fn private_levels_send_one_mask_claim_each() {
     for level in &mut cleared.levels {
         level.mask = None;
     }
+    let last = &mut cleared.levels[1].message;
+    let overflow = last.overflow().to_vec();
+    let values = vec![OpeningElement::from_raw(0); 1 << clear.res()];
+    *last = WhirLevelMessage::Final { values, overflow };
     let mut short = Vec::new();
     cleared.write_for_schedule(&mut short, &clear).unwrap();
-    assert_eq!(short.len() + 2 * 16, bytes.len());
+    let base = 16 * (3 + BaseClose::coefficients(&private).unwrap());
+    assert_eq!(
+        short.len() + 2 * 16 + base,
+        bytes.len() + (16 << clear.res())
+    );
     assert!(WhirOpeningProof::first_pass(&short, &private).is_none());
     assert!(WhirOpeningProof::first_pass(&bytes, &clear).is_none());
     let count = |level, expected, actual| {
@@ -414,6 +432,18 @@ fn private_levels_send_one_mask_claim_each() {
     missing.levels[1].mask = None;
     assert_eq!(missing.validate(&private), count(1, 1, 0));
     assert_eq!(proof.validate(&clear), count(0, 0, 1));
+    let mut empty = proof.clone();
+    let width = empty.levels[0].leaves.width();
+    empty.levels[0].leaves = Leaves::new(Vec::new(), width).unwrap();
+    let mut excess = proof.clone();
+    let digests = &mut excess.levels[1].digests;
+    digests.resize(3 * private.levels()[1].d + 1, digests[0]);
+    for (refused, part) in [(empty, WhirPart::Leaves), (excess, WhirPart::Digests)] {
+        let mut out = Vec::new();
+        let written = refused.write_for_schedule(&mut out, &private);
+        assert!(matches!(written, Err(WhirError::Shape { part: p, .. }) if p == part));
+        assert_eq!(out, b"");
+    }
 
     // A positive bridge nonce leads, and positive entry and batch sites put
     // one u64 nonce right after each `μ`.

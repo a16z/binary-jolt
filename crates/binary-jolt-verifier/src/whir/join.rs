@@ -180,9 +180,9 @@ fn validate_prefix_level(
         WhirLevelMessage::Intermediate {
             overflow, values, ..
         } if values.len() == schedule.samples_after(i) => validate_overflow(level, overflow),
-        WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Final { .. } => {
-            Err(WhirError::JoinFormatMismatch)
-        }
+        WhirLevelMessage::Intermediate { .. }
+        | WhirLevelMessage::Final { .. }
+        | WhirLevelMessage::Base(_) => Err(WhirError::JoinFormatMismatch),
     }
 }
 

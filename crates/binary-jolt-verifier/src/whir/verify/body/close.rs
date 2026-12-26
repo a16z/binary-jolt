@@ -1,6 +1,7 @@
-//! The masked close of a private walk (`specs/zk-whir.md`, "Affine base case
-//! and closing"): the base case at the last level, its tagged positions and
-//! the scalar close over the main rows of `m*`.
+//! The transitions and masked close of a private walk (`specs/zk-whir.md`,
+//! "Opening event order" and "Affine base case and closing"): each nonfinal
+//! level's next root and padded samples, the base case at the last level,
+//! the tagged positions and the scalar close over the main rows of `m*`.
 
 use super::*;
 use crate::points::eq_index;
@@ -9,14 +10,24 @@ use crate::whir::code::coordinates;
 use crate::whir::merkle::{Leaves, TreeTag};
 use crate::whir::private_leaves::{private_leaf_values, BaseCase, LevelFold, TaggedRoot};
 
+/// A nonfinal private level's evidence after its folds: the next root, the
+/// level's overflow, the next root's sample answers, this level's tag, the
+/// positions' nonce and the opened tuples.
+pub struct Transition<'a> {
+    pub root: Digest,
+    pub overflow: &'a [OpeningElement],
+    pub answers: [OpeningElement; 2],
+    pub tag: &'a TreeTag,
+    pub nonce: Option<u32>,
+    pub leaves: (&'a Leaves, &'a [DigestLanes]),
+}
+
 /// The last private level's evidence after its folds: level 0's initial
-/// weights on its carried fields, the base case and its site's difficulty, the
-/// tree's tag, the final positions' nonce and tuples, and the closing records
-/// with their nonces.
+/// weights on its carried fields, the base case, the tree's tag, the final
+/// positions' nonce and tuples, and the closing records with their nonces.
 pub struct MaskedTail<'a> {
     pub carried: &'a [OpeningElement],
     pub base: &'a BaseClose,
-    pub base_bits: Option<GrindBits>,
     pub tag: &'a TreeTag,
     pub nonce: Option<u32>,
     pub leaves: (&'a Leaves, &'a [DigestLanes]),
@@ -25,6 +36,53 @@ pub struct MaskedTail<'a> {
 }
 
 impl Walk {
+    /// Leaves private level `i` after its folds: binds the next root and the
+    /// overflow, draws the next root's points and pad matrix, binds its
+    /// answers, then opens level `i`'s tree and defers the query claims with
+    /// the padded samples to the next level's entry.
+    pub(in crate::whir::verify) fn transition<T: FieldTranscript<F128>>(
+        &mut self,
+        transcript: &mut T,
+        schedule: &Schedule,
+        i: usize,
+        evidence: Transition<'_>,
+    ) -> Result<(), WhirError> {
+        let level = schedule
+            .levels()
+            .get(i)
+            .ok_or(WhirError::InvalidSchedule { level: i })?;
+        let (lanes, next) = (*self.lanes(i)?, *self.lanes(i + 1)?);
+        absorb(transcript, &Digest256(evidence.root));
+        absorbed_root!(&evidence.root);
+        append_elements(transcript, evidence.overflow)?;
+        let pads = PaddedSamples::draw(transcript, next.prefix())?;
+        append_elements(transcript, &evidence.answers)?;
+        let samples = pads.points().into_iter().zip(evidence.answers).collect();
+        let positions = Self::positions(transcript, level, i, evidence.nonce)?;
+        let root = TaggedRoot {
+            suite: self.suite,
+            root: &self.root,
+            depth: level.d,
+            tag: evidence.tag,
+            level: i,
+        };
+        let fold = LevelFold {
+            rounds: &self.lane_rounds,
+            coefficients: lanes.coefficients(),
+            domain: self.domain,
+            overflow: evidence.overflow,
+        };
+        let values = private_leaf_values(&root, &positions, evidence.leaves, &fold, None)?;
+        self.defer(
+            level,
+            evidence.root,
+            samples,
+            (positions, values),
+            Some(Box::new(pads)),
+        );
+        Ok(())
+    }
+
     /// `w_f` on the last level's rows `rows..rows + len`: every weight past its
     /// level's `2^c` main coordinates, through the folds from that level. These
     /// are level 0's initial weights on its carried fields, root `j`'s samples
@@ -67,11 +125,9 @@ impl Walk {
                     add_tail(&mut suffix, fold, rows, t, w)?;
                 }
             }
-            let pads = self.pads.get(j).ok_or(WhirError::Shape {
-                part: WhirPart::CommitSamples,
-                expected: self.batches.len(),
-                actual: self.pads.len(),
-            })?;
+            let Some(pads) = &claims.pads else {
+                continue;
+            };
             let mut scale = *gamma;
             for sample in 0..2 {
                 for t in main as u64..pads.prefix() + 2 {
@@ -125,14 +181,13 @@ impl Walk {
         bind_scalars(transcript, overflow, [*mu, *e])?;
         check_site(
             transcript,
-            tail.base_bits,
+            schedule.base_grind_bits(),
             *nonce,
             WhirPhase::Batch,
             i + 1,
             0,
         )?;
-        let domain = (self.domain, level.d);
-        let [a, b] = draw_pair(transcript, &lanes, domain, &self.lane_rounds)?;
+        let [a, b] = draw_pair(transcript, &lanes, level.d, &self.lane_rounds)?;
         bind_vector(transcript, masked, *h)?;
         let positions = Self::positions(transcript, level, i, tail.nonce)?;
         let root = TaggedRoot {
@@ -283,8 +338,7 @@ mod tests {
                 .collect();
         }
         assert_eq!(suffix, dense[rows..]);
-        let nonzero: Vec<_> = suffix.iter().filter(|&&w| w != zero).collect();
-        assert_eq!(nonzero.len(), 10);
-        assert_eq!(*nonzero[0], e(0x1375_4617_f666_ec95_e3df_702f_b101_41e2));
+        assert_eq!(suffix.iter().filter(|&&w| w != zero).count(), 10);
+        assert_eq!(suffix[0], e(0x1375_4617_f666_ec95_e3df_702f_b101_41e2));
     }
 }
