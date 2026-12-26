@@ -1080,9 +1080,12 @@ remains. Steps 5 and 6 are new work.
    send through `Sends`. The BitZ exponent messages, including the shared BitZ
    and Keccak tick in [Order of events](#order-of-events), send through
    `crates/binary-jolt-prover/src/bitz/exponent/wire.rs::Messages::send` before
-   their challenges, and the verifier's BitZ readers receive the same events. The
-   Keccak wrapper's lanes, flags and split and the Keccak GKR schedule still write
-   directly. Route each through the same contract before its challenge, preserve
+   their challenges, and the verifier's BitZ readers receive the same events. On
+   the native Keccak path the wrapper's lanes, flags and split send through
+   `Sends`, and the Keccak GKR schedule sends through
+   `crates/binary-jolt-transcript/src/schedule/execute.rs::Stage`. The Keccak
+   lanes, flags, GKR fields and split of a shared BitZ tick still write directly.
+   Route each through the same contract before its challenge, preserve
    Binary Jolt's scheduled widths, and consume no randomness on the clear path. The ZK
    prover's seed streams are `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
 3. **Check the driver split (M2).** The prover driver

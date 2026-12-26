@@ -506,14 +506,14 @@ impl<'a> KeccakChain<'a> {
             .map(|host| host.partition)
             .collect::<Vec<_>>();
         let plan = self.plan;
-        let mut ticks = ProofWriter::default();
+        let (mut ticks, mut clear) = (ProofWriter::default(), ClearSends);
         let (proof, claims, result) = prove_link_shards_with(
             &partitions,
             self.events,
             (
                 transcript,
                 match output {
-                    Some(out) => ShardDraws::Stream(vectors, out),
+                    Some(out) => ShardDraws::Stream(vectors, out, &mut clear),
                     None => ShardDraws::Component(vectors),
                 },
             ),

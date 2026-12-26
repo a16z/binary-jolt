@@ -410,14 +410,14 @@ impl ProvingBackend for CudaSession<'_> {
         events: &RamPortEvents,
         (transcript, vectors): (&mut T, &mut VectorProver),
         wire: &mut WireOutput,
-        _sends: &mut Self::Sink,
+        sends: &mut Self::Sink,
     ) -> Result<(KeccakNativeProof, RoutedClaims), KeccakProverError> {
         if !self.is_strict() {
             return port_link::prove_link_shards_stream(
                 partitions,
                 events,
                 (transcript, vectors),
-                wire,
+                (wire, sends),
             );
         }
         self.device_shards(
@@ -425,7 +425,7 @@ impl ProvingBackend for CudaSession<'_> {
             events,
             (
                 transcript,
-                ShardDraws::<VectorProver>::Stream(vectors, wire),
+                ShardDraws::<VectorProver>::Stream(vectors, wire, sends),
             ),
         )
     }

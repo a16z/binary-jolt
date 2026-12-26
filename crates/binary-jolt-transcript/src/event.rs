@@ -12,7 +12,9 @@ pub enum Message {
     Round,
     /// The native running claim and the exit shares of a prefix-exit batch.
     Exit,
-    /// Output claims bound after the last round.
+    /// Output claims bound after the last round. The Keccak wrapper's output
+    /// lanes and flags, which precede the GKR, each computed field of the
+    /// Keccak GKR and the Keccak split also send as outputs.
     Output,
 }
 
@@ -65,6 +67,51 @@ pub struct EventId<'a> {
     pub encoding: Encoding,
     /// The number of fields.
     pub width: usize,
+}
+
+/// Numbers the events of a stage whose batch is member zero, per message in
+/// transcript order.
+#[derive(Clone, Copy, Debug)]
+pub struct Numbered<'a> {
+    stage: &'a str,
+    counts: [usize; 4],
+}
+
+impl<'a> Numbered<'a> {
+    /// No event of `stage` has occurred.
+    #[must_use]
+    pub const fn new(stage: &'a str) -> Self {
+        Self {
+            stage,
+            counts: [0; 4],
+        }
+    }
+
+    /// The stage label.
+    #[must_use]
+    pub const fn stage(&self) -> &'a str {
+        self.stage
+    }
+
+    /// The identity of the next `message` event.
+    pub fn next(&mut self, message: Message, encoding: Encoding, width: usize) -> EventId<'a> {
+        let [input, round, exit, output] = &mut self.counts;
+        let count = match message {
+            Message::Input => input,
+            Message::Round => round,
+            Message::Exit => exit,
+            Message::Output => output,
+        };
+        *count += 1;
+        EventId {
+            stage: self.stage,
+            message,
+            member: 0,
+            occurrence: *count - 1,
+            encoding,
+            width,
+        }
+    }
 }
 
 /// The prover calls exactly one method per event, in transcript order.

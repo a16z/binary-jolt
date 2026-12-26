@@ -139,7 +139,7 @@ fn source_model_is_pinned_to_the_verifier_it_counts() {
     for (bytes, digest) in [
         (
             include_bytes!("../../../binary-jolt-keccak-gkr/src/verify.rs").as_slice(),
-            "a9ff1393a0b7fc3b91d94788899f405d3cb881b658f3342d2c59ccdd84dd7ca7",
+            "9076852646fb4105ad98113c434c8b91411b3c75b5a665c92acc2c0b1218d33f",
         ),
         (
             include_bytes!("../../../binary-jolt-keccak-gkr/src/verify/weights.rs").as_slice(),
@@ -160,7 +160,7 @@ fn source_model_is_pinned_to_the_verifier_it_counts() {
         ),
         (
             include_bytes!("../../../binary-jolt-keccak-gkr/src/transcript.rs").as_slice(),
-            "68a4c8a16040944cd0fff335890ac380493223f1c17c045ca5ce03e0676f7814",
+            "33a9f4b6efad5197814f3990a008f4cd69ec0244259e3aa9bde2866df3a0ed96",
         ),
     ] {
         assert_sha256(bytes, digest);

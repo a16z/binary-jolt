@@ -2,7 +2,7 @@
 
 use binary_jolt_transcript::schedule::{
     run_host_segment, Error as ScheduleError, Failure, Op, OpSink, Output, ProducerInputs,
-    Reduction, RoundMessage, RunRecords, Values,
+    Reduction, RoundMessage, RunRecords, Target, Values,
 };
 use core::error::Error as StdError;
 use core::fmt::{Display, Formatter};
@@ -10,7 +10,7 @@ use core::ops::Range;
 use jolt_field::{Field, One};
 use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 
-use crate::keccak::BITS;
+use crate::keccak::{BITS, LANES};
 use crate::open::{self, OpeningRounds};
 use crate::power::PowerField;
 use crate::primitives::multilinear::{dot, poly_eval};
@@ -210,10 +210,11 @@ impl GkrSchedule {
         backend: &mut B,
         output: &OutputClaim,
     ) -> Result<TranscriptProof, BackendError<B::Error>> {
-        self.prove_with_backend_stream(transcript, backend, output, None)
+        self.prove_with_backend_stream(transcript, backend, (output, &output.lanes), Box::new(()))
     }
 
-    /// Run every layer and both boundary openings on the caller's output.
+    /// Run every layer and both boundary openings, writing to `target`. The
+    /// transcript binds `output`, and the arithmetic uses the lanes beside it.
     ///
     /// # Errors
     /// Returns a shape, reduction, schedule or backend error. Discard a failed transcript.
@@ -224,10 +225,10 @@ impl GkrSchedule {
         &self,
         transcript: &mut T,
         backend: &mut B,
-        output: &OutputClaim,
-        wire: Option<&mut Output>,
+        output: (&OutputClaim, &[F128; LANES]),
+        target: Box<dyn Target + '_>,
     ) -> Result<TranscriptProof, BackendError<B::Error>> {
-        let mut claim = self.prove_head_stream(transcript, backend, output, wire)?;
+        let mut claim = self.prove_head_stream(transcript, backend, output, target)?;
         for _ in 0..self.shape.depth() {
             claim.prove_layer(transcript)?;
         }
@@ -244,7 +245,7 @@ impl GkrSchedule {
         backend: &'a mut B,
         output: &'a OutputClaim,
     ) -> Result<ProvingClaim<'a, B>, BackendError<B::Error>> {
-        self.prove_head_stream(transcript, backend, output, None)
+        self.prove_head_stream(transcript, backend, (output, &output.lanes), Box::new(()))
     }
 
     /// Emits scheduled messages into the enclosing proof between shared ticks.
@@ -255,8 +256,8 @@ impl GkrSchedule {
         &'a self,
         transcript: &mut T,
         backend: &'a mut B,
-        output: &'a OutputClaim,
-        wire: Option<&'a mut Output>,
+        (output, lanes): (&'a OutputClaim, &'a [F128; LANES]),
+        target: Box<dyn Target + 'a>,
     ) -> Result<ProvingClaim<'a, B>, BackendError<B::Error>> {
         self.admit(backend.shape(), output)
             .map_err(BackendError::Prove)?;
@@ -275,6 +276,7 @@ impl GkrSchedule {
             backend,
             schedule: self,
             output,
+            lanes,
             error: None,
             final_claims: None,
             claim: None,
@@ -290,7 +292,7 @@ impl GkrSchedule {
             messages: Vec::with_capacity(self.shape.proof_len_with_ticks(self.ticked)),
         };
         let mut claim = ProvingClaim {
-            wire,
+            target,
             driver,
             values,
             reduction: Reduction::default(),
@@ -315,7 +317,7 @@ impl GkrSchedule {
 
 /// The prover state between the Keccak GKR head, layers and tail.
 pub struct ProvingClaim<'a, B: ProverBackend> {
-    wire: Option<&'a mut Output>,
+    target: Box<dyn Target + 'a>,
     driver: Driver<'a, B>,
     values: Values,
     reduction: Reduction,
@@ -334,15 +336,15 @@ impl<B: ProverBackend> ProvingClaim<'_, B> {
 
     /// Borrow the common output for the other member of an interleaved layer.
     pub fn wire(&mut self) -> Option<&mut Output> {
-        self.wire.as_deref_mut()
+        self.target.wire()
     }
 
     /// During the joint sumcheck, the recorder writes both members' rounds.
     /// The backend only evaluates and binds its polynomials during that interval.
     pub fn joint_rounds<R>(&mut self, run: impl FnOnce(&mut Self, Option<&mut Output>) -> R) -> R {
-        let mut wire = self.wire.take();
-        let result = run(self, wire.as_deref_mut());
-        self.wire = wire;
+        let mut target = std::mem::replace(&mut self.target, Box::new(()));
+        let result = run(self, target.wire());
+        self.target = target;
         result
     }
 
@@ -379,7 +381,7 @@ impl<B: ProverBackend> ProvingClaim<'_, B> {
             &mut self.values,
             &mut self.driver,
             (&mut self.reduction, &mut self.records),
-            self.wire.as_deref_mut(),
+            &mut *self.target,
         )
         .map_err(|error| self.execution_error(error))
     }
@@ -573,6 +575,7 @@ struct Driver<'a, B: ProverBackend> {
     backend: &'a mut B,
     schedule: &'a GkrSchedule,
     output: &'a OutputClaim,
+    lanes: &'a [F128; LANES],
     error: Option<BackendError<B::Error>>,
     final_claims: Option<Claims>,
     claim: Option<Claim>,
@@ -598,7 +601,7 @@ impl<B: ProverBackend> Driver<'_, B> {
         let shape = self.schedule.shape;
         let challenges = values.read(self.schedule.initial)?;
         let (segment, lanes) = challenges.split_at(shape.seg_log());
-        let mut initial = first(shape, self.output, segment, lanes);
+        let mut initial = first(shape, &self.output.instance, self.lanes, segment, lanes);
         let words = tracing::info_span!("Middle")
             .in_scope(|| self.backend.middle_words(&self.output.instance))
             .map_err(|error| self.fail(BackendError::Backend(error)))?;
@@ -766,7 +769,7 @@ impl<B: ProverBackend> Driver<'_, B> {
                 &ClearDomain,
                 &self.output.instance,
                 &initial[self.schedule.shape.seg_log()..],
-                &self.output.lanes,
+                self.lanes,
             ),
         })
     }

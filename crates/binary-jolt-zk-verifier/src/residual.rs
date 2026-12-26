@@ -84,7 +84,7 @@ impl ResidualProof {
     }
 
     /// The slot, round and nonce counts of `recorded`'s shape under `grinds`.
-    pub fn check(&self, recorded: &Recorded, grinds: &Grinds) -> Result<(), ResidualError> {
+    fn check(&self, recorded: &Recorded, grinds: &Grinds) -> Result<(), ResidualError> {
         recorded.check_slots(&self.intermediates)?;
         let (expected, got) = (recorded.cells().k, self.rounds.len());
         if got != expected {
