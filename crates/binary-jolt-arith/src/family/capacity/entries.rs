@@ -307,6 +307,13 @@ impl<E: Declared> RecordEntries<E> {
             .map(|entry| u64::from(entry.capacity))
             .sum()
     }
+
+    pub fn statement_words(&self) -> StatementWords<'_, E> {
+        StatementWords {
+            entries: self.iter(),
+            pending: Some(self.0.len() as u64),
+        }
+    }
 }
 
 impl RecordEntries {
@@ -333,31 +340,27 @@ impl RecordEntries {
             .unzip();
         DyadicTiledTable::from_counts(&order, &counts).map_err(|_| CapacityError::InvalidGeometry)
     }
-
-    pub fn statement_words(&self) -> StatementWords<'_> {
-        StatementWords {
-            entries: self.iter(),
-            pending: Some(self.0.len() as u64),
-        }
-    }
 }
 
-/// Transcript words in absorption order, serialized little endian by the caller.
-pub struct StatementWords<'a> {
-    entries: Iter<'a, RecordEntry>,
+/// Transcript words in absorption order, serialized little endian by the caller:
+/// the length, then each type and capacity word, followed by its live count when
+/// the entry has one.
+pub struct StatementWords<'a, E = RecordEntry> {
+    entries: Iter<'a, E>,
     pending: Option<u64>,
 }
 
-impl Iterator for StatementWords<'_> {
+impl<E: Declared> Iterator for StatementWords<'_, E> {
     type Item = u64;
 
     fn next(&mut self) -> Option<u64> {
         if let Some(word) = self.pending.take() {
             return Some(word);
         }
-        let entry = self.entries.next()?;
-        self.pending = entry.count.map(u64::from);
-        Some(u64::from(entry.ty().id()) | (u64::from(entry.capacity()) << 8))
+        let entry = *self.entries.next()?;
+        self.pending = entry.live_count().map(u64::from);
+        let reservation = entry.reservation();
+        Some(u64::from(reservation.ty.id()) | (u64::from(reservation.capacity) << 8))
     }
 }
 

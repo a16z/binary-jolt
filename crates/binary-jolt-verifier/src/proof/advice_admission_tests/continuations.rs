@@ -563,11 +563,10 @@ fn every_stream_role_rejects_a_malformed_prefix_identically() {
     ));
 }
 
-// keep: (e) a shape header reserves capacities without live counts and refuses every clear read of them
+// keep: (e) a shape header reserves capacities without live counts, refuses every clear read of them and binds them as V
 #[test]
 fn shape_header_reserves_without_live_counts() {
     use crate::proof::shape_header;
-    use crate::transcript::PayloadError;
     use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
     use binary_jolt_arith::integer::MOpcode;
     let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Zbc);
@@ -606,17 +605,12 @@ fn shape_header_reserves_without_live_counts() {
         matches!(rejected, Err(BinaryJoltVerifierError::InvalidHeader(_))),
         "{rejected:?}"
     );
-    let replayed = crate::verifier::replay_shape_in(
-        &preprocessing,
-        &statement,
-        dimensions,
-        reserve(8),
-        &mut ClearDomain,
-    );
-    assert!(matches!(
-        replayed,
-        Err(BinaryJoltVerifierError::Transcript(
-            PayloadError::FamilyProtocol
-        ))
-    ));
+    let instance = crate::transcript::statement_instance(&checked)
+        .unwrap()
+        .into_bytes();
+    let words: Vec<u8> = [2u64, 0x803, 0x806]
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect();
+    assert_eq!((instance.len(), &instance[248..]), (272, &words[..]));
 }
