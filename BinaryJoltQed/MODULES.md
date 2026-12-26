@@ -2366,6 +2366,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/TailCert.lean`](BinaryJoltQed/Piop/Stages/TailCert.lean) | The certificate of the RV64I tail | hand-written |
 | [`Piop/Stages/TailClaims.lean`](BinaryJoltQed/Piop/Stages/TailClaims.lean) | The claims that the stages of the RV64I tail pass to each other | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
+| [`Piop/Stages/Zicclsm/Occupancy.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Occupancy.lean) | Straddle occupancy of a Zicclsm proof | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
 | [`Piop/Straddle/Defs/Columns.lean`](BinaryJoltQed/Piop/Straddle/Defs/Columns.lean) | Tables, oracles and opening values of the Zicclsm port protocols | hand-written |
 | [`Piop/Straddle/Defs/Executable.lean`](BinaryJoltQed/Piop/Straddle/Defs/Executable.lean) | The Rust verifier's final formulas for the Zicclsm port protocols | hand-written |
