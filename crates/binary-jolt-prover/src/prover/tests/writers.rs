@@ -3,7 +3,7 @@ use super::sends::Unpad;
 use crate::backend::BinaryJoltBackend;
 use crate::commitment::BitsCommitmentProver;
 use crate::plane::BinaryJoltWitness;
-use crate::prover::{prove, prove_with_sends, wire_log, ProverPreprocessing};
+use crate::prover::{prove, prove_with_sends, wire_log, ProverPreprocessing, StageSink};
 use crate::witness_fixtures::bigint_fixture::Call;
 use crate::witness_fixtures::{bigint_fixture, binary_fixture};
 use binary_jolt_arith::{Addon, Configuration};
@@ -33,6 +33,8 @@ const UNROUTED: [&str; 5] = [
 
 #[derive(Default)]
 struct Sent(Vec<String>, Vec<u8>);
+
+impl StageSink for Sent {}
 
 impl Sends<F128> for Sent {
     fn send<'f>(&mut self, event: &EventId<'_>, fields: &'f [F128]) -> Cow<'f, [F128]> {

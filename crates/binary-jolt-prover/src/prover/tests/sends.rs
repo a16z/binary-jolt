@@ -5,7 +5,7 @@ use crate::commitment::transparent::TransparentBits;
 use crate::commitment::BitsCommitmentProver;
 use crate::error::BinaryJoltProverError;
 use crate::plane::BinaryJoltWitness;
-use crate::prover::backend::{prepare_router_cycles, SinkBackend};
+use crate::prover::backend::{prepare_router_cycles, SinkBackend, StageSink};
 use crate::prover::ProverPreprocessing;
 use crate::recorder::{claims, Step, Steps, StreamRecorder};
 use crate::stages::hosted::gf::{self, Forms};
@@ -133,6 +133,8 @@ impl Sends<F128> for Offsets {
 /// event is clear.
 pub(super) struct Selected<'t>(pub(super) &'t [&'t str], pub(super) Checked<'t, Offsets>);
 
+impl StageSink for Selected<'_> {}
+
 impl Sends<F128> for Selected<'_> {
     fn send<'f>(&mut self, event: &EventId<'_>, fields: &'f [F128]) -> Cow<'f, [F128]> {
         if self.0.contains(&event.stage) {
@@ -247,11 +249,11 @@ impl StageDomain for Unpad {
 }
 
 /// Proves `prepared` on the CPU with every sent element passed through `sends`.
-pub(super) fn prove<E: Sends<F128>>(p: &Prepared, sends: &mut E) -> (Vec<u8>, RecordedTranscript) {
+pub(super) fn prove<E: StageSink>(p: &Prepared, sends: &mut E) -> (Vec<u8>, RecordedTranscript) {
     prove_statement(&p.preprocessing, &p.statement, &p.witness, sends)
 }
 
-pub(super) fn prove_statement<S: BitsCommitmentProver, E: Sends<F128>>(
+pub(super) fn prove_statement<S: BitsCommitmentProver, E: StageSink>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,

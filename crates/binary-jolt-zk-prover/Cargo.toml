@@ -9,6 +9,7 @@ description = "Zero-knowledge prover for Binary Jolt"
 workspace = true
 
 [dependencies]
+binary-jolt-prover.workspace = true
 binary-jolt-verifier = { workspace = true, features = ["prover"] }
 binary-jolt-zk-common = { path = "../binary-jolt-zk-common" }
 binary-jolt-zk-verifier = { path = "../binary-jolt-zk-verifier" }

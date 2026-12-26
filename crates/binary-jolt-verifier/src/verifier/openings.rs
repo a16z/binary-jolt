@@ -14,7 +14,7 @@ use crate::domain::StageDomain;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
-use crate::proof::stream::ProofChannel;
+use crate::proof::stream::{ProofChannel, Stream};
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use crate::proof::stream::{ProofReads, ReadSection};
 use crate::stages::{
@@ -42,10 +42,9 @@ pub(super) struct Stages<'wire, T, St, V> {
     trace: TraceClaim<V>,
 }
 
-#[cfg(any(test, feature = "test-utils"))]
-impl<T, St, V> Stages<'_, T, St, V> {
-    pub(super) fn into_transcript(self) -> T {
-        self.channel.transcript
+impl<'wire, T, St, V> Stages<'wire, T, St, V> {
+    pub(super) fn into_parts(self) -> (T, Stream<'wire>) {
+        (self.channel.transcript, self.channel.stream)
     }
 }
 

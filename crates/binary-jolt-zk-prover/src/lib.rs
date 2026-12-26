@@ -12,10 +12,12 @@
     reason = "a panic is how a test fails"
 )]
 mod differential;
+mod hiding;
 mod pads;
 pub mod residual;
 mod seed;
 
+pub use hiding::{Hiding, HidingError};
 pub use pads::{pads, PadError, Padding};
 pub use seed::{
     Boundary, CommitmentOrdinal, Event, EventOrdinal, Seed, Session, StateSalt, StreamError,

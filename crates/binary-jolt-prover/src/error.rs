@@ -109,6 +109,9 @@ pub enum BinaryJoltProverError {
     /// A device backend's batch failed after it advanced the transcript.
     #[error("the device backend failed: {0}")]
     Device(#[source] Box<dyn StdError + Send + Sync>),
+    /// The send sink failed between the last stage send and the opening.
+    #[error("the send sink failed: {0}")]
+    Sink(#[source] Box<dyn StdError + Send + Sync>),
     #[error(transparent)]
     IntegerPrime(#[from] PrimeError),
     #[error(transparent)]

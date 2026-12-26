@@ -16,7 +16,6 @@ use crate::state::MemberGroup;
 use crate::state::{PortReplayState, SetPortReplay};
 use bigint::schedule::Schedule as BigintSchedule;
 use binary_jolt_arith::FamilyKind;
-use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 #[cfg(not(target_os = "zkvm"))]
@@ -54,7 +53,7 @@ fn prove_from_outer<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
-    E: Sends<F128>,
+    E: StageSink,
     B: DriverBackend<S, E>,
 >(
     preprocessing: &ProverPreprocessing<S>,
@@ -941,6 +940,7 @@ fn prove_from_outer<
         }
     };
     drop(sheet_fold);
+    sends.conclude(&mut transcript, &mut wire)?;
     step!("request");
     let request = OpeningRequest {
         trace,

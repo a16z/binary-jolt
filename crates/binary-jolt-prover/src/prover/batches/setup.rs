@@ -27,7 +27,7 @@ pub(in crate::prover) fn prove_batches<
     T: PreparedTranscript,
     D: DigitWord,
     A: ProverAdvice,
-    E: Sends<F128>,
+    E: StageSink,
     B: DriverBackend<S, E>,
 >(
     preprocessing: &ProverPreprocessing<S>,
