@@ -252,13 +252,7 @@ pub(crate) fn plan_bigint_with_frontier(
     check_trace_length(log_T)?;
     let version = &BitzVersion::XBIGINT;
     version.check_execution_model()?;
-    let mut present = Present::all(&catalog_counts(m_counts))?;
-    for (class, count) in present_classes(IntegerClass::BIGINT, bigint_counts) {
-        if count > 1u64 << log_T {
-            return Err(PlanError::BigintRecordShape);
-        }
-        present.push(Present::bigint(class, count)?);
-    }
+    let present = present_records(&catalog_counts(m_counts), bigint_counts, log_T)?;
     match prepared {
         Some((frontier, pointer)) => plan_present_with(
             &present,
@@ -270,6 +264,23 @@ pub(crate) fn plan_bigint_with_frontier(
         ),
         None => plan_present(&present, log_T, version, None, ScheduleRequest::plan),
     }
+}
+
+/// The reserved records of the M counts and of the Xbigint counts, in flavour order, after
+/// [`check_trace_length`]. An Xbigint count above `2^log_T` is refused.
+fn present_records(
+    m_counts: &[u64; IntegerClass::COUNT],
+    bigint_counts: &[u64],
+    log_T: u8,
+) -> Result<Vec<Present>, PlanError> {
+    let mut present = Present::all(m_counts)?;
+    for (class, count) in present_classes(IntegerClass::BIGINT, bigint_counts) {
+        if count > 1u64 << log_T {
+            return Err(PlanError::BigintRecordShape);
+        }
+        present.push(Present::bigint(class, count)?);
+    }
+    Ok(present)
 }
 
 fn plan_selected(

@@ -4,10 +4,13 @@
 
 use std::collections::BTreeMap;
 
+use binary_jolt_arith::integer::MOpcode;
+
+use super::super::catalog::IntegerClass;
 use super::super::geometry::{ceil_log2, merged_rows, Level, PadBlock, PARTIAL_ROW_LOG};
 use super::super::layout::Present;
 use super::super::prime::{Charge, PrimeSource, ZkSites};
-use super::super::{present_for, schedule_request, IntegerShape};
+use super::super::{check_trace_length, present_records, schedule_request, IntegerShape};
 use super::{expected_charge, fq_sends, weigh, BitzVersion, Counts, FqSites, PlanError};
 use super::{Pricing, ScheduleRequest};
 
@@ -58,11 +61,29 @@ pub fn zk_candidates(
     version: &BitzVersion,
     inputs: &ZkInputs,
 ) -> Result<Vec<ZkCandidate>, PlanError> {
-    let present = present_for(shape, version)?;
+    let present = reserved(shape, version)?;
     if present.is_empty() {
         return Ok(Vec::new());
     }
     ZkRequest::new(&present, version)?.candidates(version, inputs, true)
+}
+
+/// Every reserved M and Xbigint record of `shape`, after the trace and model checks of the
+/// clear planner. Unlike the clear fixture shape, any mix of classes is accepted.
+fn reserved(shape: &IntegerShape, version: &BitzVersion) -> Result<Vec<Present>, PlanError> {
+    check_trace_length(shape.log_T)?;
+    version.check_execution_model()?;
+    if !version.includes_xbigint() {
+        return Present::all(&shape.counts);
+    }
+    let mut m_counts = shape.counts;
+    for (count, class) in m_counts.iter_mut().zip(IntegerClass::ALL) {
+        if !class.is_m() {
+            *count = 0;
+        }
+    }
+    let bigint = shape.counts.get(MOpcode::ALL.len()..).unwrap_or_default();
+    present_records(&m_counts, bigint, shape.log_T)
 }
 
 /// The clear P5 inputs of a reservation and `E`, the most equations of one reserved record.
@@ -453,7 +474,6 @@ mod tests {
     use super::super::generate::candidates;
     use super::super::Tail;
     use super::*;
-    use crate::bitz::plan::catalog::IntegerClass;
     use crate::bitz::plan::plan_present;
     use std::collections::BTreeMap;
 
@@ -467,16 +487,13 @@ mod tests {
         buckets: &mut BTreeMap<(u8, u8), Vec<Tail>>,
     ) -> (u8, Option<u64>) {
         let base = [BitzVersion::DEFAULT, BitzVersion::XBIGINT][usize::from(xbigint)];
-        let m = IntegerClass::ALL.map(|class| class.is_m());
-        let mut present =
-            Present::all(&std::array::from_fn(|i| counts[i] * u64::from(m[i]))).unwrap();
-        for (i, &class) in IntegerClass::ALL.iter().enumerate() {
-            if !m[i] && counts[i] != 0 {
-                present.push(Present::bigint(class, counts[i]).unwrap());
-            }
-        }
         let total: u64 = counts.iter().sum();
         let log_T = total.next_power_of_two().trailing_zeros().max(1) as u8;
+        let shape = IntegerShape {
+            counts: *counts,
+            log_T,
+        };
+        let present = reserved(&shape, &base).unwrap();
         let version = BitzVersion {
             work_budget: budget,
             ..base
@@ -491,6 +508,10 @@ mod tests {
                 Ok(tails.clone())
             })
         });
+        // The small vectors also go through the offline entry: M only, InvMod only and mixed.
+        if log_N <= 14 {
+            assert!(!zk_candidates(&shape, &base, &OPEN).unwrap().is_empty());
+        }
         match plan {
             Ok(plan) => (log_N, Some(plan.unwrap().schedule.work)),
             Err(PlanError::NoSchedule) => (log_N, None),
@@ -708,6 +729,23 @@ mod tests {
         }
     }
 
+    // keep: (e) The offline entry refuses an invalid model and an oversized trace with the
+    // clear planner's typed errors instead of dividing by zero or overflowing a shift.
+    #[test]
+    fn offline_entry_checks_the_trace_and_the_model() {
+        let mut version = BitzVersion::XBIGINT;
+        version.weights.h.den = 0;
+        let shape = IntegerShape::secp256k1_mulmod(1, 1);
+        let refusal = zk_candidates(&shape, &version, &OPEN);
+        assert!(matches!(refusal, Err(PlanError::InvalidVersion(_))));
+        let long = IntegerShape::secp256k1_mulmod(1, 64);
+        let refusal = zk_candidates(&long, &BitzVersion::XBIGINT, &OPEN);
+        assert!(matches!(
+            refusal,
+            Err(PlanError::TraceExponentTooLarge { log_T: 64 })
+        ));
+    }
+
     // keep: (c) The price table reproduces the spec's two selector vectors, and the smallest
     // reservation, one MULW record, selects an unsplit witness and three pad splits.
     #[test]
@@ -743,7 +781,7 @@ mod tests {
             .position(|&c| c == IntegerClass::Mulw)
             .unwrap()] = 1;
         let version = BitzVersion::DEFAULT;
-        let zk = ZkRequest::new(&present_for(&shape, &version).unwrap(), &version).unwrap();
+        let zk = ZkRequest::new(&reserved(&shape, &version).unwrap(), &version).unwrap();
         let ScheduleRequest {
             log_N,
             log_records,
