@@ -28,11 +28,15 @@ degree at most `deg_j`.
 ## Main definitions
 
 * `Batch.Side`: a side family of a batch, with its degree bound and its side output claim.
+* `Batch.Side.prod`: two side families of one batch as one, indexed by the sum of their indices,
+  with the conjunction of their side output claims.
 * `Batch.stageWithSide`: the batch as a stage from the input claims and the side claim to the
   output claims and the side output claim.
 
 ## Main statements
 
+* `Batch.Side.prod_zero_iff`: the side claim of two side families as one is the side claims of
+  both.
 * `Batch.stageWithSide_script`: the stage runs the batch's script, by `rfl`.
 * `Batch.stageWithSide_cert`: a batch whose members satisfy `Batch.MemberFacts` is certified with
   any side family, at the batch's errors.
@@ -95,6 +99,30 @@ structure Side (ι : Type) where
       ∀ i, MvPolynomial.eval r (poly x d i) = 0
 
 variable {B}
+
+/-- **Two side families of a batch as one**, indexed by `ι₁ ⊕ ι₂`: the polynomials of `S₁` and
+those of `S₂`. Its side claim is that every polynomial of both families is zero
+(`Side.prod_zero_iff`), and its side output claim is the conjunction of the two side output
+claims. A batch whose side polynomials come from several tables, each zero under its own fact
+about the committed data, carries them this way as the one side family of
+`Batch.stageWithSide`. -/
+def Side.prod {ι₁ ι₂ : Type} (S₁ : B.Side ι₁) (S₂ : B.Side ι₂) : B.Side (ι₁ ⊕ ι₂) where
+  poly x d := Sum.elim (S₁.poly x d) (S₂.poly x d)
+  degree_le x d
+    | .inl i, j => S₁.degree_le x d i j
+    | .inr i, j => S₂.degree_le x d i j
+  post y d := S₁.post y d ∧ S₂.post y d
+  post_iff x d r β sent residual :=
+    (and_congr (S₁.post_iff x d r β sent residual) (S₂.post_iff x d r β sent residual)).trans
+      (Sum.forall (p := fun i =>
+        MvPolynomial.eval r (Sum.elim (S₁.poly x d) (S₂.poly x d) i) = 0)).symm
+
+/-- **The side claim of two side families as one** is the side claims of both: every polynomial
+of `S₁.prod S₂` is zero exactly when every polynomial of `S₁` and every polynomial of `S₂` is. -/
+theorem Side.prod_zero_iff {ι₁ ι₂ : Type} (S₁ : B.Side ι₁) (S₂ : B.Side ι₂) (x : In)
+    (d : O.Data) :
+    (∀ i, (S₁.prod S₂).poly x d i = 0) ↔ (∀ i, S₁.poly x d i = 0) ∧ ∀ i, S₂.poly x d i = 0 :=
+  Sum.forall (p := fun i => (S₁.prod S₂).poly x d i = 0)
 
 /-- **The batch with a side family as a stage.** It runs the batch's script, so its checks are
 those of `Batch.eval_stage`, and charges the batch's errors. Its input claims are the batch's
