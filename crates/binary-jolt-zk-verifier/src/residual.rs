@@ -5,7 +5,7 @@
 
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
-use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::grinding::{phase_bits, GrindBits};
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::sumcheck::round;
 use binary_jolt_verifier::transcript::SessionTranscript;
@@ -184,6 +184,8 @@ pub enum ResidualError {
     Exhausted(usize),
     #[error("the grind before the {0:?} draw fails")]
     Grind(Site),
+    #[error("the {0:?} site needs more than the maximum difficulty")]
+    Difficulty(Site),
     #[error("the residual carries {got} nonces where its sites need {expected}")]
     Nonces { expected: usize, got: usize },
     #[error(transparent)]
@@ -237,9 +239,9 @@ pub enum Site {
     Round(usize),
 }
 
-/// The residual's difficulties, which the admitted zero-knowledge schedule
-/// supplies. Every round message has degree `d`, so one difficulty serves
-/// every round.
+/// The residual's difficulties. [`Self::of`] computes them from the recorded
+/// shape (`specs/zk-pads-and-residual.md`, "Phase checks"); the admitted
+/// schedule stores none. A `None` site carries no nonce.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Grinds {
     pub rho: Option<GrindBits>,
@@ -249,6 +251,30 @@ pub struct Grinds {
 }
 
 impl Grinds {
+    /// The law of `recorded`'s sizes, which both sides compute before the
+    /// residual segment. It refuses a shape whose law needs more than the
+    /// maximum difficulty.
+    pub fn of(recorded: &Recorded) -> Result<Self, ResidualError> {
+        let relation = recorded.relation();
+        Self::sizes(relation.affine.len(), relation.products.len())
+    }
+
+    /// `ρ` charges `max(m_aff − 1, 0)` units of `1/|F|`, `τ` its length, `ε`
+    /// one, and every round `d + 1`, the covered rounds' charge over
+    /// `F ∖ {0, 1}`.
+    fn sizes(affine: usize, products: usize) -> Result<Self, ResidualError> {
+        let charge = |site, units: usize| {
+            let units = u64::try_from(units).unwrap_or(u64::MAX);
+            phase_bits(units).map_err(|_| ResidualError::Difficulty(site))
+        };
+        Ok(Self {
+            rho: charge(Site::Rho, affine.saturating_sub(1))?,
+            tau: charge(Site::Tau, row_variables(products))?,
+            epsilon: charge(Site::Epsilon, 1)?,
+            round: charge(Site::Round(0), DEGREE + 1)?,
+        })
+    }
+
     /// The difficulty at `site`: `None` where the site is free or the recorded
     /// shape has no such draw (`τ` over at most one row, a round past `k`).
     pub fn at(&self, site: Site, recorded: &Recorded) -> Option<GrindBits> {
@@ -496,4 +522,28 @@ pub fn conclude(bound: Bound) -> Result<(ResidualProof, Opening), ResidualError>
         obligations: resolved.obligations,
     };
     Ok((proof, opening))
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a panic is how a test fails")]
+mod tests {
+    use super::{Grinds, ResidualError, Site};
+    use binary_jolt_verifier::grinding::GrindBits;
+
+    // keep: (c) the residual's difficulties follow the S2 phase checks, and a shape above the cap refuses
+    #[test]
+    fn the_difficulties_are_the_law_of_the_sizes() {
+        let bits = |rho, tau, epsilon, round| Grinds {
+            rho: GrindBits::new(rho),
+            tau: GrindBits::new(tau),
+            epsilon: GrindBits::new(epsilon),
+            round: GrindBits::new(round),
+        };
+        assert_eq!(Grinds::sizes(2, 2).unwrap(), bits(0, 0, 0, 3));
+        assert_eq!(Grinds::sizes(3, 5).unwrap(), bits(1, 2, 0, 3));
+        assert_eq!(Grinds::sizes(1 << 20, 1 << 16).unwrap(), bits(20, 4, 0, 3));
+        assert_eq!(Grinds::sizes((1 << 25) + 1, 1).unwrap(), bits(25, 0, 0, 3));
+        let above = Grinds::sizes((1 << 25) + 2, 1);
+        assert!(matches!(above, Err(ResidualError::Difficulty(Site::Rho))));
+    }
 }
