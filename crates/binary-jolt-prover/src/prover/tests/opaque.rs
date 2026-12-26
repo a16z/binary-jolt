@@ -82,7 +82,7 @@ fn program(configuration: Configuration, mode: ProgramMode, body: &[u32]) -> Pre
 
 /// Replays the stages of an honest proof of `prepared` over an opaque domain
 /// and checks that they end at the full clear verifier's column-point draw.
-fn reaches_the_openings(prepared: &Prepared) {
+fn reaches_the_openings(prepared: &Prepared) -> Opaque {
     let (proof, _) = prove(prepared, &mut ClearSends);
     let mut opaque = Opaque::default();
     let (hidden, _) =
@@ -98,6 +98,7 @@ fn reaches_the_openings(prepared: &Prepared) {
     assert_eq!(column_point, Some(end));
     assert_eq!(hidden.events(), &full.events()[..end]);
     assert!(opaque.reads > 0 && opaque.auxiliary + opaque.pairs > 0);
+    opaque
 }
 
 /// Replays the stages of an honest proof of `prepared` over an opaque domain
@@ -117,11 +118,12 @@ fn stops_at(prepared: &Prepared, check: &str) -> Opaque {
     opaque
 }
 
-// keep: (c) honest public and committed proofs with no clear-only family,
-// and a proof with Zbc and Xgf128 product records, reach the openings over an
-// opaque domain; a proof with a clear-only family stops the replay with
-// `HiddenValue` at that family's first clear check, and a Keccak proof reaches
-// the port links with its auxiliary and pair counts pinned
+// keep: (c) honest public and committed proofs with no clear-only family, a
+// proof with Zbc and Xgf128 product records and a proof with straddle port
+// claims reach the openings over an opaque domain; a proof with a clear-only
+// family stops the replay with `HiddenValue` at that family's first clear
+// check; the Keccak and straddle proofs pin their read, auxiliary and pair
+// counts
 #[test]
 fn stages_run_over_an_opaque_domain() {
     let plain = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
@@ -147,13 +149,14 @@ fn stages_run_over_an_opaque_domain() {
     ];
     let (public, committed) = (ProgramMode::Public, ProgramMode::Committed);
     let rv64i = Configuration::RV64I;
-    let rows: [(_, _, &[u32], _); 5] = [
-        (rv64i, public, &plain, None),
-        (rv64i, committed, &plain, None),
+    let rows: [(_, _, &[u32], _, _); 5] = [
+        (rv64i, public, &plain, None, None),
+        (rv64i, committed, &plain, None, None),
         (
             rv64i.with(Addon::Zbc).with(Addon::Xgf128),
             public,
             &zbc,
+            None,
             None,
         ),
         (
@@ -161,27 +164,24 @@ fn stages_run_over_an_opaque_domain() {
             public,
             &keccak,
             Some("Keccak port links"),
+            Some((1425, 17, 47)),
         ),
         (
             rv64i.with(Addon::Zicclsm),
             committed,
             &straddle,
-            Some("Keccak, Xbigint and port claims"),
+            None,
+            Some((1001, 31, 64)),
         ),
     ];
-    for (configuration, mode, body, hidden) in rows {
+    for (configuration, mode, body, hidden, counts) in rows {
         let prepared = program(configuration, mode, body);
-        match hidden {
+        let opaque = match hidden {
             None => reaches_the_openings(&prepared),
-            Some(check) => {
-                let opaque = stops_at(&prepared, check);
-                if check == "Keccak port links" {
-                    assert_eq!(
-                        (opaque.reads, opaque.auxiliary, opaque.pairs),
-                        (1425, 17, 47)
-                    );
-                }
-            }
+            Some(check) => stops_at(&prepared, check),
+        };
+        if let Some(counts) = counts {
+            assert_eq!((opaque.reads, opaque.auxiliary, opaque.pairs), counts);
         }
     }
 }

@@ -222,7 +222,7 @@
       "count": 1
     },
     {
-      "function": "<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<alloc::vec::into_iter::IntoIter<binary_jolt_verifier::stages::reduce::ports::endpoint::EndpointField>, alloc::vec::into_iter::IntoIter<jolt_algebra::binary::f128::F128>>, binary_jolt_verifier::stages::reduce::ports::batch::claims::tensor_claims_with::{closure#2}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<alloc::vec::into_iter::IntoIter<binary_jolt_verifier::stages::reduce::ports::endpoint::EndpointField>, alloc::vec::into_iter::IntoIter<jolt_algebra::binary::f128::F128>>, binary_jolt_verifier::stages::reduce::ports::batch::claims::tensor_claims_with::{closure#2}>, core::result::Result<core::convert::Infallible, binary_jolt_verifier::stages::reduce::ports::family::PortError>> as core::iter::traits::iterator::Iterator>::try_fold<(), core::iter::traits::iterator::Iterator::try_for_each::call<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim, core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>, core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>>",
+      "function": "<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<alloc::vec::into_iter::IntoIter<binary_jolt_verifier::stages::reduce::ports::endpoint::EndpointField>, alloc::vec::into_iter::IntoIter<jolt_algebra::binary::f128::F128>>, binary_jolt_verifier::stages::reduce::ports::batch::claims::tensor_claims_with<jolt_transcript::claim_domain::ClearDomain>::{closure#2}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<alloc::vec::into_iter::IntoIter<binary_jolt_verifier::stages::reduce::ports::endpoint::EndpointField>, alloc::vec::into_iter::IntoIter<jolt_algebra::binary::f128::F128>>, binary_jolt_verifier::stages::reduce::ports::batch::claims::tensor_claims_with<jolt_transcript::claim_domain::ClearDomain>::{closure#2}>, core::result::Result<core::convert::Infallible, binary_jolt_verifier::stages::reduce::ports::family::PortError>> as core::iter::traits::iterator::Iterator>::try_fold<(), core::iter::traits::iterator::Iterator::try_for_each::call<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim, core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>, core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim>>>",
       "word": "0xc0001073",
       "count": 1
     },
@@ -288,11 +288,6 @@
     },
     {
       "function": "binary_jolt_verifier::stages::memory::read::verify::verify_stream::<binary_jolt_verifier::whir::verify::WhirBits, &[u64], spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>",
-      "word": "0xc0001073",
-      "count": 1
-    },
-    {
-      "function": "binary_jolt_verifier::stages::reduce::cycles::family::claims::split_deferred",
       "word": "0xc0001073",
       "count": 1
     },

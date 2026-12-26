@@ -2,7 +2,7 @@
 //! Keccak and M producers each register their tensor claims here, and the
 //! list is drawn in global kind order whatever the hosting schedule.
 
-use super::{terminal::TerminalPlan, RecordWindows, TensorClaim};
+use super::{terminal::TerminalPlan, TensorClaim};
 use crate::bitz::bridge::bigint_record::BigintRecordReduction;
 use crate::bitz::bridge::certificate::PointerCertificate;
 use crate::error::BinaryJoltVerifierError;
@@ -30,11 +30,11 @@ fn failure(reason: impl Into<String>) -> BinaryJoltVerifierError {
 /// coefficients in global key order regardless of their hosting schedule.
 pub struct FamilyClaims<V = F128> {
     groups: Vec<(u16, Vec<TensorClaim<V>>)>,
-    deferred: Vec<(u16, Vec<DeferredPortFamily>)>,
+    deferred: Vec<(u16, Vec<DeferredPortFamily<V>>)>,
 }
 
 /// The ordered claims, the deferred port families and their draw schedule.
-type Split<V> = (Vec<TensorClaim<V>>, Vec<DeferredPortFamily>, Vec<(usize, usize)>);
+type Split<V> = (Vec<TensorClaim<V>>, Vec<DeferredPortFamily<V>>, Vec<(usize, usize)>);
 
 impl<V> Default for FamilyClaims<V> {
     fn default() -> Self {
@@ -43,18 +43,6 @@ impl<V> Default for FamilyClaims<V> {
             deferred: Vec::new(),
         }
     }
-}
-
-fn split_deferred(claims: Vec<TensorClaim>) -> (Vec<TensorClaim>, Vec<DeferredPortFamily>) {
-    let mut regular = Vec::with_capacity(claims.len());
-    let mut deferred = Vec::new();
-    for claim in claims {
-        match RecordWindows::take_deferred(claim) {
-            Ok(fam) => deferred.push(fam),
-            Err(claim) => regular.push(claim),
-        }
-    }
-    (regular, deferred)
 }
 
 impl<V> FamilyClaims<V> {
@@ -131,6 +119,30 @@ impl<V> FamilyClaims<V> {
                 .sum::<usize>()
     }
 
+    pub fn extend_straddles(&mut self, claims: Vec<TensorClaim<V>>) {
+        if !claims.is_empty() {
+            self.groups.push((FamilyKind::StraddleLoad.code(), claims));
+        }
+    }
+
+    /// Registers families whose claims the terminal evaluates directly, after
+    /// the tensor claims of their kind.
+    pub(crate) fn extend_deferred(
+        &mut self,
+        families: impl IntoIterator<Item = (FamilyKind, DeferredPortFamily<V>)>,
+    ) {
+        for (kind, family) in families {
+            let kind = kind.code();
+            if !self.groups.iter().any(|(known, _)| *known == kind) {
+                self.groups.push((kind, Vec::new()));
+            }
+            match self.deferred.iter_mut().find(|(known, _)| *known == kind) {
+                Some((_, known)) => known.push(family),
+                None => self.deferred.push((kind, vec![family])),
+            }
+        }
+    }
+
     pub(super) fn split_ordered(mut self) -> Split<V> {
         self.groups.sort_by_key(|(kind, _)| *kind);
         let mut out = Vec::with_capacity(self.groups.iter().map(|(_, g)| g.len()).sum());
@@ -164,11 +176,7 @@ impl FamilyClaims {
         {
             return Err(failure("invalid bigint tensor registration"));
         }
-        let (regular, deferred) = split_deferred(claims);
-        self.groups.push((FamilyKind::Bigint.code(), regular));
-        if !deferred.is_empty() {
-            self.deferred.push((FamilyKind::Bigint.code(), deferred));
-        }
+        self.groups.push((FamilyKind::Bigint.code(), claims));
         Ok(())
     }
 
@@ -181,23 +189,9 @@ impl FamilyClaims {
             return Err(failure("duplicate Keccak tensor registration"));
         }
         self.groups.push((FamilyKind::Keccak.code(), claims.claims));
-        if !claims.deferred_ports.is_empty() {
-            self.deferred
-                .push((FamilyKind::Keccak.code(), claims.deferred_ports));
-        }
+        let deferred = claims.deferred_ports.into_iter();
+        self.extend_deferred(deferred.map(|family| (FamilyKind::Keccak, family)));
         Ok(())
-    }
-
-
-    pub fn extend_straddles(&mut self, claims: Vec<TensorClaim>) {
-        if !claims.is_empty() {
-            let (regular, deferred) = split_deferred(claims);
-            self.groups.push((FamilyKind::StraddleLoad.code(), regular));
-            if !deferred.is_empty() {
-                self.deferred
-                    .push((FamilyKind::StraddleLoad.code(), deferred));
-            }
-        }
     }
 
     pub fn ordered(mut self) -> Vec<TensorClaim> {
@@ -293,7 +287,7 @@ impl FamilyTerminalPlan {
         (
             Vec<TensorClaim<V>>,
             TerminalPlan,
-            Vec<DeferredPortFamily>,
+            Vec<DeferredPortFamily<V>>,
             Vec<(usize, usize)>,
         ),
         BinaryJoltVerifierError,

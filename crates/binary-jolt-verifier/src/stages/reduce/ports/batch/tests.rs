@@ -583,7 +583,7 @@ fn check_deferred_terminal(span_logs: &[u32], log_t: usize) {
     let record: Vec<F128> = (0..records)
         .map(|i| F128::from_raw((i as u128 + 7) * 0x7719))
         .collect();
-    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record).unwrap();
+    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record, &ClearDomain).unwrap();
     let claims = deferred.materialize_claims().unwrap();
 
     let total_rows = row.next_power_of_two().max(1u64 << log_t);
@@ -795,7 +795,7 @@ fn deferred_suffix_correction_matches_materialized_with_shared_segment_blocks() 
     )
     .unwrap();
     let (end, _, _) = geometry.family.endpoint_values_for_verifier(reads, &plan).unwrap();
-    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record).unwrap();
+    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record, &ClearDomain).unwrap();
     let materialized_values: Vec<F128> = materialized.iter().map(|c| c.value).collect();
     assert_eq!(deferred.values(), materialized_values.as_slice());
 
@@ -866,8 +866,9 @@ fn deferred_port_evaluator_rejects_mismatched_cycle_length() {
     let plan = Arc::new(geometry.family.grouped(&reads.plan).unwrap());
     let sent = vec![F128::zero(); plan.len()];
     let (end, _, _) = geometry.family.endpoint_values_for_verifier(reads, &plan).unwrap();
-    let deferred =
-        DeferredPortFamily::from_deferred(&geometry, end, sent, vec![F128::zero()]).unwrap();
+    let record = vec![F128::zero()];
+    let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record, &ClearDomain);
+    let deferred = deferred.unwrap();
     let gammas = vec![F128::from_raw(1); deferred.claim_count()];
     let log_t = 6;
     let total_rows = row.next_power_of_two().max(1u64 << log_t);
@@ -1022,5 +1023,6 @@ fn port_terminals_match_their_products_and_the_planned_count() {
     let family = port_plan_fixtures().next().unwrap();
     let reads = ReadPlan::new(&family, false).unwrap();
     let mut builder = Builder::new(&family, &reads);
-    assert!(builder.chain([(0, vec![0, 1]), (0, vec![0, 1])]).is_err());
+    let duplicate = builder.chain([(0, vec![0, 1]), (0, vec![0, 1])]);
+    assert!(matches!(duplicate, Err(PortError::Geometry("one carry chain start per chunk"))));
 }
