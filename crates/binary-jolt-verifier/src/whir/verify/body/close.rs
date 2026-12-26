@@ -3,18 +3,18 @@
 //! the scalar close over the main rows of `m*`.
 
 use super::*;
+use crate::points::eq_index;
 use crate::whir::base::{bind_scalars, bind_vector, draw_pair, BaseClose};
 use crate::whir::code::coordinates;
 use crate::whir::merkle::{Leaves, TreeTag};
 use crate::whir::private_leaves::{private_leaf_values, BaseCase, LevelFold, TaggedRoot};
-use crate::whir::sample::PaddedSamples;
 
-/// The last private level's evidence after its folds: every private root's
-/// sample pads in level order, the base case and its site's difficulty, the
+/// The last private level's evidence after its folds: level 0's initial
+/// weights on its carried fields, the base case and its site's difficulty, the
 /// tree's tag, the final positions' nonce and tuples, and the closing records
 /// with their nonces.
 pub struct MaskedTail<'a> {
-    pub pads: &'a [PaddedSamples],
+    pub carried: &'a [OpeningElement],
     pub base: &'a BaseClose,
     pub base_bits: Option<GrindBits>,
     pub tag: &'a TreeTag,
@@ -25,14 +25,14 @@ pub struct MaskedTail<'a> {
 }
 
 impl Walk {
-    /// `w_f` on the last level's rows `rows..rows + len`: the weight of every
-    /// batch and mask past its `2^c` main coordinates, through the folds from
-    /// its level. Batch `j` holds root `j`'s samples, weighing its carry and
-    /// pads, and from `j = 1` level `j − 1`'s queries, weighing `λ^h·X_t(x_h')`
-    /// for `2^c ≤ t < D`.
+    /// `w_f` on the last level's rows `rows..rows + len`: every weight past its
+    /// level's `2^c` main coordinates, through the folds from that level. These
+    /// are level 0's initial weights on its carried fields, root `j`'s samples
+    /// over its carry and pads, from `j = 1` level `j − 1`'s queries, and every
+    /// mask.
     fn suffix(
         &self,
-        pads: &[PaddedSamples],
+        carried: &[OpeningElement],
         rows: usize,
         len: usize,
     ) -> Result<Vec<OpeningElement>, WhirError> {
@@ -43,29 +43,34 @@ impl Walk {
                 .get(offset..)
                 .ok_or(WhirError::ClosingIdentityMismatch)
         };
+        let carry = self.lanes(0)?.carry();
+        if carried.len() != carry {
+            return Err(WhirError::Shape {
+                part: WhirPart::LaneValues,
+                expected: carry,
+                actual: carried.len(),
+            });
+        }
         for (j, (lambda, gamma, claims)) in self.batches.iter().enumerate() {
             let (fold, main) = (fold(claims.offset)?, 1usize << claims.c);
-            let queried = j.checked_sub(1).map(|i| self.lanes(i)).transpose()?;
-            let coefficients = queried.map_or(main, LaneDimensions::coefficients);
-            let mut scale = *lambda;
-            for &x in &claims.positions {
-                let mut w = [OpeningElement::zero(); 32];
-                let bits = coefficients.next_power_of_two().trailing_zeros() as usize;
-                let w = w
-                    .get_mut(..bits)
-                    .ok_or(WhirError::ClosingIdentityMismatch)?;
-                coordinates(self.domain, x, w)?;
-                for t in main..coefficients {
-                    let set = w.iter().enumerate().filter(|&(l, _)| t >> l & 1 == 1);
-                    let value = set.fold(scale, |product, (_, &w)| product * w);
-                    add_tail(&mut suffix, fold, rows, t, value)?;
+            if let Some(i) = j.checked_sub(1) {
+                let queries = (*lambda, claims.positions.as_slice());
+                add_queries(
+                    &mut suffix,
+                    (fold, rows),
+                    self.domain,
+                    queries,
+                    (main, self.lanes(i)?),
+                )?;
+            } else {
+                for (t, &w) in (main..).zip(carried) {
+                    add_tail(&mut suffix, fold, rows, t, w)?;
                 }
-                scale *= *lambda;
             }
-            let pads = pads.get(j).ok_or(WhirError::Shape {
+            let pads = self.pads.get(j).ok_or(WhirError::Shape {
                 part: WhirPart::CommitSamples,
                 expected: self.batches.len(),
-                actual: pads.len(),
+                actual: self.pads.len(),
             })?;
             let mut scale = *gamma;
             for sample in 0..2 {
@@ -84,12 +89,8 @@ impl Walk {
         Ok(suffix)
     }
 
-    /// Closes a private walk after its last level's folds. It binds the
-    /// overflow and `μ_star, e_star`, checks the base site, draws the
-    /// restricted pair and binds `m*, h_star`. It authenticates the final
-    /// positions' tuples with their reconstructed masks, then runs the closing
-    /// rounds from `σ* − ⟨m*[K:D], w_f[K:D]⟩` and checks the target against
-    /// `m*[0:K]` and `w_f[0:K]` at the closing point.
+    /// Closes a private walk after its last level's folds, with `bridge` as
+    /// the main weight of the initial claim.
     pub(in crate::whir::verify) fn close_masked<T: FieldTranscript<F128>>(
         &mut self,
         transcript: &mut T,
@@ -102,7 +103,8 @@ impl Walk {
             .levels()
             .get(i)
             .ok_or(WhirError::InvalidSchedule { level: i })?;
-        let coefficients = self.lanes(i)?.coefficients();
+        let lanes = *self.lanes(i)?;
+        let coefficients = lanes.coefficients();
         let closing = &schedule.parameters().closing_grind_bits;
         for actual in [tail.rounds.len(), tail.nonces.len(), closing.len()] {
             if actual != level.c {
@@ -130,7 +132,7 @@ impl Walk {
             0,
         )?;
         let domain = (self.domain, level.d);
-        let [a, b] = draw_pair(transcript, coefficients, domain, &self.lane_rounds)?;
+        let [a, b] = draw_pair(transcript, &lanes, domain, &self.lane_rounds)?;
         bind_vector(transcript, masked, *h)?;
         let positions = Self::positions(transcript, level, i, tail.nonce)?;
         let root = TaggedRoot {
@@ -157,7 +159,7 @@ impl Walk {
         let (main, extra) = masked
             .split_at_checked(rows)
             .ok_or(WhirError::ClosingIdentityMismatch)?;
-        let suffix = self.suffix(tail.pads, rows, extra.len())?;
+        let suffix = self.suffix(tail.carried, rows, extra.len())?;
         let extra: OpeningElement = extra.iter().zip(&suffix).map(|(&m, &w)| m * w).sum();
         self.sigma = (OpeningElement::one() + a) * self.sigma + a * *mu + b * *e - extra;
         let records = tail.rounds.iter().copied().map(RoundRecord::Scalar);
@@ -179,6 +181,37 @@ impl Walk {
     }
 }
 
+/// Adds `λ^h·X_t(x_h)` for the positions `x_h` of a level with `queried`'s
+/// lanes on its next level's coordinates `main ≤ t < D`.
+fn add_queries(
+    suffix: &mut [OpeningElement],
+    (fold, rows): (&[OpeningElement], usize),
+    domain: Domain,
+    (lambda, positions): (OpeningElement, &[usize]),
+    (main, queried): (usize, &LaneDimensions),
+) -> Result<(), WhirError> {
+    let mut scale = lambda;
+    for &x in positions {
+        let mut w = [OpeningElement::zero(); 32];
+        let w = w
+            .get_mut(..queried.transform_log())
+            .ok_or(WhirError::ClosingIdentityMismatch)?;
+        coordinates(domain, x, w)?;
+        for t in main..queried.coefficients() {
+            let set = w.iter().enumerate().filter(|&(l, _)| t >> l & 1 == 1);
+            add_tail(
+                suffix,
+                fold,
+                rows,
+                t,
+                set.fold(scale, |product, (_, &w)| product * w),
+            )?;
+        }
+        scale *= lambda;
+    }
+    Ok(())
+}
+
 /// Adds `value·eq(fold, t mod 2^|fold|)` to row `t >> |fold|`, counted from
 /// `rows`, of `suffix`: flat coordinate `t` of a level after the folds of it
 /// and every later level.
@@ -189,19 +222,69 @@ fn add_tail(
     t: usize,
     value: OpeningElement,
 ) -> Result<(), WhirError> {
-    let row = u32::try_from(fold.len())
-        .ok()
-        .and_then(|bits| t.checked_shr(bits))
-        .unwrap_or(0);
+    let bits = u32::try_from(fold.len()).unwrap_or(u32::MAX);
+    let row = t.checked_shr(bits).unwrap_or(0);
+    let low = t ^ row.checked_shl(bits).unwrap_or(0);
     let slot = row.checked_sub(rows).and_then(|row| suffix.get_mut(row));
     let slot = slot.ok_or(WhirError::ClosingIdentityMismatch)?;
-    let eq = fold.iter().enumerate().map(|(b, &q)| {
-        if t >> b & 1 == 1 {
-            q
-        } else {
-            OpeningElement::one() + q
-        }
-    });
-    *slot += eq.fold(value, |product, factor| product * factor);
+    *slot += value * eq_index(fold, low).map_err(WhirError::PointEvaluation)?;
     Ok(())
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a panic is how a test fails"
+)]
+mod tests {
+    use super::*;
+    use crate::commitment::BitsGeometry;
+    use crate::whir::params::Queries;
+
+    // keep: (c) level 0's query weights land on level 1's suffix as the dense
+    // weight vector folded by level 1's challenges
+    #[test]
+    fn query_weights_fold_into_the_suffix() {
+        let levels = [(5, 7, 8), (3, 4, 7)].map(|(k, c, d)| (k, c, d, Queries::Count(4), None));
+        let schedule = Schedule::from_levels(BitsGeometry { log_rows: 11 }, &levels).unwrap();
+        let schedule = (0..2).fold(schedule, |s, i| s.with_johnson_level(i).unwrap());
+        let lanes = schedule
+            .with_private_lanes(5)
+            .unwrap()
+            .private_lanes()
+            .unwrap()
+            .unwrap();
+        let e = OpeningElement::from_raw;
+        let (zero, lambda, fold) = (OpeningElement::zero(), e(3), [e(7), e(8), e(9)]);
+        let (main, rows, positions) = (1 << 7, 1 << 4, [1, 6]);
+        let mut suffix = vec![zero; lanes[1].coefficients() - rows];
+        let queries = (lambda, &positions[..]);
+        let span = (main, &lanes[0]);
+        add_queries(&mut suffix, (&fold, rows), Domain::Shifted, queries, span).unwrap();
+        let mut dense = vec![zero; lanes[1].values()];
+        for (h, &x) in positions.iter().enumerate() {
+            let mut w = [zero; 8];
+            coordinates(Domain::Shifted, x, &mut w).unwrap();
+            for (t, value) in dense
+                .iter_mut()
+                .enumerate()
+                .take(lanes[0].coefficients())
+                .skip(main)
+            {
+                let set = (0..8).filter(|&l| t >> l & 1 == 1).map(|l| w[l]);
+                *value += (0..=h).fold(set.product(), |product, _| product * lambda);
+            }
+        }
+        for a in fold {
+            dense = dense
+                .chunks(2)
+                .map(|p| (OpeningElement::one() + a) * p[0] + a * p[1])
+                .collect();
+        }
+        assert_eq!(suffix, dense[rows..]);
+        let nonzero: Vec<_> = suffix.iter().filter(|&&w| w != zero).collect();
+        assert_eq!(nonzero.len(), 10);
+        assert_eq!(*nonzero[0], e(0x1375_4617_f666_ec95_e3df_702f_b101_41e2));
+    }
 }

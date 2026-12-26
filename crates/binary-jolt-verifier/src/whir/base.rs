@@ -7,6 +7,7 @@ use super::code::Domain;
 use super::error::WhirError;
 use super::field::OpeningElement;
 use super::fold::FoldChallenges;
+use super::lanes::LaneDimensions;
 use super::mask::{absorb_labelled, ATTEMPTS};
 use super::projection::Projection;
 use jolt_field::{Field, One, Zero, F128};
@@ -50,17 +51,22 @@ pub fn bind_vector<T: FieldTranscript<F128>>(
 
 /// Draws `(a_star, b_star)` as complete candidates, at most [`ATTEMPTS`],
 /// and accepts the first with `a_star ≠ 1`, `b_star ≠ 0` and `a_star/b_star`
-/// outside `S_ceil(log2 D)`, the last level's domain of `2^d` points and
-/// `{1/b_j : a_j = 1, b_j ≠ 0}` over its fold pairs `rounds`.
+/// outside `S_ceil(log2 D)` of the last level's `lanes`, its domain of `2^d`
+/// points and `{1/b_j : a_j = 1, b_j ≠ 0}` over its fold pairs `rounds`. It
+/// refuses a domain past 32 bits or below the transform span before it draws.
 pub fn draw_pair<T: FieldTranscript<F128>>(
     transcript: &mut T,
-    coefficients: usize,
-    domain: (Domain, usize),
+    lanes: &LaneDimensions,
+    (domain, d): (Domain, usize),
     rounds: &[FoldChallenges],
 ) -> Result<[OpeningElement; 2], WhirError> {
+    let span = lanes.transform_log();
+    if d > 32 || span > d {
+        return Err(WhirError::UnsupportedDomain { domain });
+    }
     for _ in 0..ATTEMPTS {
         let pair = [draw_element(transcript)?, draw_element(transcript)?];
-        if admissible(pair, coefficients, domain, rounds) {
+        if admissible(pair, (span, domain, d), rounds) {
             return Ok(pair);
         }
     }
@@ -69,13 +75,11 @@ pub fn draw_pair<T: FieldTranscript<F128>>(
 
 fn admissible(
     [a, b]: [OpeningElement; 2],
-    coefficients: usize,
-    (domain, d): (Domain, usize),
+    (span, domain, d): (usize, Domain, usize),
     rounds: &[FoldChallenges],
 ) -> bool {
     let one = OpeningElement::one();
-    let below = |value: OpeningElement, bits: u32| value.to_raw().checked_shr(bits) == Some(0);
-    let span = coefficients.next_power_of_two().trailing_zeros();
+    let below = |value: OpeningElement, bits: usize| value.to_raw() >> bits == 0;
     let shift = OpeningElement::from_raw(domain.offset_bits().into());
     let Some(ratio) = b.inverse().map(|inverse| a * inverse) else {
         return false;
@@ -84,8 +88,7 @@ fn admissible(
         FoldChallenges::Affine { a, b } => a == one && b * ratio == one,
         FoldChallenges::Scalar { .. } => false,
     });
-    let excluded = below(ratio, span) || d <= 32 && below(ratio + shift, d as u32);
-    a != one && !excluded && !pole
+    a != one && !below(ratio, span) && !below(ratio + shift, d) && !pole
 }
 
 /// `N_D(v)` with the carry `C_tz(D)·v[D−1]`, by
@@ -105,28 +108,64 @@ pub fn project(
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a panic is how a test fails"
+)]
 mod tests {
     use super::*;
+    use crate::commitment::BitsGeometry;
+    use crate::transcript::recorded_fixture;
+    use crate::whir::params::{Queries, Schedule};
+    use jolt_transcript::ScriptedTranscript;
 
-    // keep: (e) the base pair excludes `a = 1`, `b = 0` and a ratio in the
-    // span, in the last level's domain or at a pole of the fold pairs
+    // keep: (e) the base draw consumes whole pairs, rejects `a = 1`, `b = 0`
+    // and a ratio in the span, in the domain or at a pole, fails after four
+    // pairs, and refuses a domain past 32 bits before its first squeeze
     #[test]
-    fn base_pairs_exclude_the_poles() {
+    fn base_pairs_reject_their_exclusions_within_four_draws() {
+        let level = [(3, 2, 6, Queries::Count(1), None)];
+        let schedule = Schedule::from_levels(BitsGeometry { log_rows: 4 }, &level).unwrap();
+        let schedule = schedule
+            .with_johnson_level(0)
+            .unwrap()
+            .with_private_lanes(1)
+            .unwrap();
+        let lanes = schedule.private_lanes().unwrap().unwrap()[0];
         let e = |raw: u128| OpeningElement::from_raw(raw);
-        let (b, large) = (e(7 << 80), e(3 << 90));
+        let (one, zero, b, large) = (e(1), e(0), e(7 << 80), e(3 << 90));
         let shift = e(Domain::Shifted.offset_bits().into());
-        let rounds = [FoldChallenges::Affine { a: e(1), b: e(5) }];
-        let accepts = |a: OpeningElement, b| admissible([a, b], 40, (Domain::Shifted, 8), &rounds);
-        assert!(accepts(large * b, b));
-        let inverse = |x: OpeningElement| x.inverse().unwrap_or_else(OpeningElement::zero);
-        for (a, b) in [
-            (e(1), inverse(large)),
-            (large, e(0)),
-            (e(63) * b, b),
-            ((shift + e(100)) * b, b),
-            (inverse(e(5)) * b, b),
-        ] {
-            assert!(!accepts(a, b));
-        }
+        let rounds = [FoldChallenges::Affine { a: one, b: e(5) }];
+        let pole = e(5).inverse().unwrap() * b;
+        let draw = |pairs: &[[OpeningElement; 2]], d: usize| {
+            let script = pairs.iter().flatten().copied().chain([e(11)]).collect();
+            let mut tape = ScriptedTranscript::with_script(recorded_fixture(b"base"), script);
+            let drawn = draw_pair(&mut tape, &lanes, (Domain::Shifted, d), &rounds);
+            (drawn, tape.draws().len(), draw_element(&mut tape).unwrap())
+        };
+        let rejected = [
+            [one, large.inverse().unwrap()],
+            [large, zero],
+            [e(63) * b, b],
+        ];
+        let accepted = [large * b, b];
+        let pairs = [&rejected[..], &[accepted]].concat();
+        assert_eq!(draw(&pairs, 6), (Ok(accepted), 8, e(11)));
+        let rejected = [
+            rejected[0],
+            [(shift + e(40)) * b, b],
+            [pole, b],
+            rejected[2],
+        ];
+        assert_eq!(draw(&rejected, 6), (Err(WhirError::Transcript), 8, e(11)));
+        let refused = (
+            Err(WhirError::UnsupportedDomain {
+                domain: Domain::Shifted,
+            }),
+            0,
+            e(63) * b,
+        );
+        assert_eq!(draw(&rejected[3..], 33), refused);
     }
 }

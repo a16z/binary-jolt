@@ -22,7 +22,7 @@ use crate::{
         mask::level_claim,
         merkle::MerkleScratch,
         params::{ParameterSet, Schedule, TraceContext, TraceOpening},
-        wire::{StaticOpeningProof, WhirCommitment, WhirOpeningProof},
+        wire::{validate_rounds, StaticOpeningProof, WhirCommitment, WhirOpeningProof},
     },
 };
 use binary_jolt_arith::Configuration;
@@ -377,8 +377,9 @@ pub fn private_entry_claim<T: FieldTranscript<F128>>(
     Ok(private_walk(state, transcript, sigma, entry, records)?.sigma)
 }
 
-/// [`private_entry_claim`]'s walk of a one-level private schedule, then its
-/// masked close over `tail` with `bridge` as the main weight.
+/// [`private_entry_claim`]'s walk of a one-level private schedule over its
+/// exact fold `records`, then its masked close over `tail` with `bridge` as
+/// the main weight.
 pub fn private_close<T: FieldTranscript<F128>>(
     state: &WhirVerifierState,
     transcript: &mut T,
@@ -388,6 +389,11 @@ pub fn private_close<T: FieldTranscript<F128>>(
     bridge: impl FnOnce(&[F128]) -> Result<F128, WhirError>,
 ) -> Result<(), WhirError> {
     let schedule = state.context.schedule();
+    let level = schedule.levels().first();
+    validate_rounds(
+        level.ok_or(WhirError::InvalidSchedule { level: 0 })?,
+        records,
+    )?;
     let mut walk = private_walk(state, transcript, sigma, entry, records)?;
     walk.close_masked(transcript, schedule, tail, bridge)
 }

@@ -60,7 +60,7 @@ fn basis_values(points: &[F128]) -> Vec<[F128; 33]> {
 fn private_entry_matches_the_verifier_and_the_spec_weights() {
     let mut previous = None;
     for (t, levels, carry, q) in [
-        (4, &[(3, 2, 6)][..], 0, 1),
+        (4, &[(3, 2, 6)][..], 1, 1),
         (11, &[(5, 7, 8), (3, 4, 7)], 5, 4),
     ] {
         let geometry = BitsGeometry { log_rows: t };
@@ -119,8 +119,9 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         .unwrap();
         let pads = state.pads().unwrap();
 
+        let prefix = pads.prefix() as usize;
         let mut start = rng.elements(message.len());
-        start[l << c..].fill(F128::zero());
+        start[prefix..].fill(F128::zero());
         let sigma = inner(&start, &message);
         let bits = GrindBits::new(ENTRY_BITS);
         let len = message.len();
@@ -163,7 +164,6 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         } else {
             F128::zero()
         };
-        let n = pads.prefix() as usize;
         let samples = basis_values(&pads.points());
         let mut expected = start.clone();
         for (t, value) in expected.iter_mut().enumerate() {
@@ -171,7 +171,7 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             let mut scale = entry.gamma;
             for (j, row) in pads.matrix().into_iter().enumerate() {
                 *value += scale
-                    * match t.checked_sub(n) {
+                    * match t.checked_sub(prefix) {
                         None => (0..33)
                             .filter(|b| t >> b & 1 == 1)
                             .fold(F128::one(), |x, b| x * samples[j][b]),
@@ -218,7 +218,7 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         // and the close rejects each base value and closing record changed.
         if last {
             let level = &schedule.levels()[0];
-            let shape = (Domain::Shifted, level.d, None);
+            let shape = (&lanes, (Domain::Shifted, level.d), None);
             let dense = &mut round_state;
             let base = bind_base(&mut prover, &committed, dense, (overflow, &rounds), shape);
             let base = base.unwrap();
@@ -231,9 +231,9 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             let digests = committed.tree.multiproof(&positions, 0).unwrap();
             let bits = &schedule.parameters().closing_grind_bits;
             let (closing, nonces) = close_main(&mut prover, dense, 1 << c, bits).unwrap();
-            let close = |base: &BaseClose, closing: &[[F128; 2]]| {
+            let close = |base: &BaseClose, closing: &[[F128; 2]], records: &[RoundRecord]| {
                 let tail = MaskedTail {
-                    pads: std::slice::from_ref(pads),
+                    carried: &start[l << c..prefix],
                     base,
                     base_bits: None,
                     tag: &tree_tag,
@@ -245,21 +245,24 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
                 let main = start[..l << c].iter().enumerate();
                 let bridge = |q: &[F128]| Ok(main.map(|(t, &w)| w * eq_index(q, t).unwrap()).sum());
                 let entry = (sigma, (entry.mask, entry.nonce));
-                private_close(&state, &mut verifier.fork(), entry, &records, tail, bridge)
+                private_close(&state, &mut verifier.fork(), entry, records, tail, bridge)
             };
-            assert_eq!(close(&base, &closing), Ok(()));
-            let short = close(&base, &closing[1..]);
-            assert!(matches!(
-                short,
-                Err(WhirError::Shape {
-                    part: WhirPart::Rounds,
-                    ..
-                })
-            ));
+            assert_eq!(close(&base, &closing, &records), Ok(()));
+            let extra = [&records[..], &records[..1]].concat();
+            for (closing, records) in [(&closing[1..], &records[..]), (&closing[..], &extra)] {
+                let short = close(&base, closing, records);
+                assert!(matches!(
+                    short,
+                    Err(WhirError::Shape {
+                        part: WhirPart::Rounds,
+                        ..
+                    })
+                ));
+            }
             let mut changed = closing.clone();
             changed[c - 1][1] += F128::one();
             assert_eq!(
-                close(&base, &changed),
+                close(&base, &changed, &records),
                 Err(WhirError::ClosingIdentityMismatch)
             );
             let tampers: [fn(&mut BaseClose); 5] = [
@@ -272,7 +275,7 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             for tamper in tampers {
                 let mut changed = base.clone();
                 tamper(&mut changed);
-                assert!(close(&changed, &closing).is_err());
+                assert!(close(&changed, &closing, &records).is_err());
             }
         }
 
