@@ -8,7 +8,8 @@ at the final cycle point `r₆`, where `s = log P_T` is the number of sheet bits
 (`SizedTable.logTraceSheets`). Trace column `y = column + 256 · sheet` holds bit column `column`
 of sheet `sheet`. When no family member defers, Rust does not open each column: it folds the
 sheets of `C` into the 256 bit columns of one packed row, and the commitment is then opened at a
-row point of `log T + s` coordinates. This file models that fold as a stage.
+row point of `log T + s` coordinates. This file models that fold as a stage. Its first section
+defines the generic stage of draws in sequence, `drawRounds`, which `ColFold.lean` also uses.
 
 The fold has `s` rounds. In each round the verifier draws a scalar `π` and halves the column
 vector: the lower half is replaced by `(1 + π) · low + π · high` (`halve`). The highest remaining
@@ -21,16 +22,21 @@ point followed by the challenges in reverse order of drawing
 ```
 protocol
   input x
-  run x₁ ← fun _ => (foldRound (s - 1)).script x
+  run x₁ ← fun _ => (sheetFoldRound view (s - 1)).script x
   …
-  run xₛ, oracles o ← fun _ => (foldRound 0).script xₛ₋₁
-  output xₛ, oracles o
+  run xₛ ← fun _ => (sheetFoldRound view 0).script xₛ₋₁
+  run y, oracles o ← fun _ => (passStage (SheetFoldHolds view 0)).script xₛ
+  output y, oracles o
 ```
 
-where round `k` draws `π`, binds sheet bit `k` to `π` and halves the `2^{8+k+1}` columns to
-`2^{8+k}`. The rounds are one generic combinator, `drawRounds`: a stage that runs `n` draws in
-sequence, each a `drawMapStage` that draws a challenge and updates the claims, and with no draw
-when `n = 0`.
+where `sheetFoldRound view k` draws `π_{s-1-k}`, binds sheet bit `k` to it and halves the
+`2^{8+k+1}` columns to `2^{8+k}`, and the empty stage `passStage` outputs `xₛ` unchanged. Round
+`k` is named by the sheet bit it binds. It is draw number `s - 1 - k`, counting from zero, and
+the rounds run from `k = s - 1` down to `k = 0`. The stage is the generic combinator
+`drawRounds` of `s` draws in sequence, each a `drawMapStage` that draws a challenge and updates
+the claims. The script is `drawRounds` unrolled: `drawRounds_succ_eq_sheetFoldRound` checks by
+`rfl` that `k + 1` rounds are `sheetFoldRound view k` followed by `k` rounds, and zero rounds are
+`passStage` by definition.
 
 The claims after round `k` (`SheetFoldHolds k`) say that each remaining column `i` is the true
 column value with the bound sheet bits at their challenges and the `k` free ones Boolean:
@@ -48,14 +54,19 @@ row point (`foldedTrueColumns`, `SheetFoldPost`).
 * `SheetFoldInput`, `SheetFoldInput.start`: the cycle point and the trace columns from
   `reduce.cycles`, and the state before the first round.
 * `SheetFoldState`, `foldStep`: the claims between rounds and one round on them.
+* `sheetFoldRound`: one round as a stage.
 * `traceAt`, `foldedAt`, `SheetFoldHolds`: the true values the claims name, and the claims.
 * `packedColumn`, `foldedTrueColumns`, `sheetRowPoint`, `SheetFoldPre`, `SheetFoldPost`: the
   packed row of the trace, the row point, and the claims before and after the fold.
 * `sheetFoldStage`, `sheetFoldTranscript`: the fold as a stage and its transcript.
+* `reversedPoint`: the sheet point after the draws, with coordinate `j` equal to `π_{s-1-j}`.
 
 ## Main statements
 
 * `eval_drawRounds`: the verifier makes no check in `n` draws and outputs the claims after them.
+* `drawRounds_succ_eq_sheetFoldRound`: `k + 1` rounds of the fold are one round, then `k`.
+* `runRounds_foldStep`, `sheetRowPoint_runRounds`: the claims after the rounds, and the row point
+  `r₆ ‖ rev π`.
 * `eval_sheetFold`: on the transcript `π_0, …, π_{s-1}` the fold makes no check, outputs the row
   point `r₆ ‖ rev π` and the columns `foldColumns π C`, and keeps the committed data.
 
@@ -91,7 +102,8 @@ section Rounds
 variable {O : OracleBundle} {In Out : Type}
 
 /-- **The draw-and-map stage.** The verifier draws a challenge `c` from `C` and outputs the
-claims `next x c`; it checks nothing, keeps the committed data and charges `ε` at the draw. A
+claims `next x c`; it checks nothing, keeps the committed data and charges `ε` at the draw.
+`Pre` and `Post` are the input and output claims. A
 round of the sheet fold, which draws `π` and halves the columns, and the draw of the column point
 `ρ_col`, which computes the 128 partials, are such stages. -/
 def drawMapStage (C : Type) [SampleableType C] (next : In → C → Out) (Pre : In → O.Data → Prop)
@@ -272,11 +284,32 @@ def SheetFoldPost (x : SheetFoldState admitted 0) (d : O.Data) : Prop :=
 
 /-! ## The stage -/
 
+/-- **Round `k` of the sheet fold**, the draw of `π_{s-1-k}`: the verifier draws `π`, binds
+sheet bit `k` to it and halves the `2^{8+k+1}` columns to `2^{8+k}` (`foldStep`). From false
+claims a uniform `π` makes the halved claims true with probability at most `1 / |F|`.
+`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs:41-52` -/
+def sheetFoldRound (k : ℕ) :
+    Stage O (SheetFoldState admitted (k + 1)) (SheetFoldState admitted k) :=
+  drawMapStage F128 (foldStep k) (SheetFoldHolds view (k + 1)) (SheetFoldHolds view k)
+    (Fintype.card F128 : ℝ≥0∞)⁻¹
+
+/-- **`k + 1` rounds of the fold are one round, then `k` rounds**, by definition. -/
+theorem drawRounds_succ_eq_sheetFoldRound (k : ℕ) :
+    drawRounds F128 (SheetFoldHolds view) foldStep (Fintype.card F128 : ℝ≥0∞)⁻¹ (k + 1) =
+      (sheetFoldRound view k).seq
+        (drawRounds F128 (SheetFoldHolds view) foldStep (Fintype.card F128 : ℝ≥0∞)⁻¹ k) id :=
+  rfl
+
 /-- **The sheet fold.**
 
 1. For `j = 0, …, s - 1`, the verifier draws `π_j`, binds sheet bit `s - 1 - j` to it and halves
    the columns.
 2. It outputs the row point `r₆ ‖ (π_{s-1}, …, π_0)` and the 256 folded columns.
+
+Input claims: `SheetFoldHolds view s`. At the start state `x.start` they say `C_y = Trace(r₆, y)`
+for every trace column `y` (`SheetFoldPre`, by `sheetFoldHolds_start`). Output claims:
+`SheetFoldHolds view 0`, which say that each of the 256 columns is the packed trace rows at the
+row point `r₆ ‖ rev π` (`SheetFoldPost`, by `sheetFoldHolds_zero`).
 
 The prover sends nothing and the verifier checks nothing. Each draw charges `1 / |F|`: from false
 claims, a halving with a uniform `π` makes them true with probability at most `1 / |F|`.
@@ -298,8 +331,8 @@ the coordinates from `n` on are those of `rest`. -/
 def reversedPoint {n : ℕ} (π : Fin n → F128) (rest : ℕ → F128) (j : ℕ) : F128 :=
   if h : j < n then π (Fin.rev ⟨j, h⟩) else rest j
 
-/-- One more draw in front: the point of the challenges `π` after the point of `Fin.tail π`
-updated at its length. -/
+/-- Binding `π_0` at coordinate `k` and then reading `Fin.tail π` in reverse gives the same sheet
+point as reading all of `π` in reverse. -/
 private theorem reversedPoint_succ {k : ℕ} (π : Fin (k + 1) → F128) (rest : ℕ → F128) :
     reversedPoint (Fin.tail π) (Function.update rest k (π 0)) = reversedPoint π rest := by
   funext j
