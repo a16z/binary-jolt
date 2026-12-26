@@ -2327,6 +2327,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Router/ToTail.lean`](BinaryJoltQed/Piop/Stages/Router/ToTail.lean) | From the output claims of `router.cycles` to the input claims of the tail | hand-written |
 | [`Piop/Stages/Rv64iCert.lean`](BinaryJoltQed/Piop/Stages/Rv64iCert.lean) | The certificate of the plain RV64I PIOP | hand-written |
 | [`Piop/Stages/Rv64iSailCert.lean`](BinaryJoltQed/Piop/Stages/Rv64iSailCert.lean) | From the input claims of the plain RV64I PIOP to the ideal trace | hand-written |
+| [`Piop/Stages/Sail/Admit.lean`](BinaryJoltQed/Piop/Stages/Sail/Admit.lean) | Verifier admission of a plain RV64I public instance | hand-written |
 | [`Piop/Stages/Sail/BaseStart.lean`](BinaryJoltQed/Piop/Stages/Sail/BaseStart.lean) | The Sail start state and the protection of the code at an admitted base | hand-written |
 | [`Piop/Stages/Sail/Cert.lean`](BinaryJoltQed/Piop/Stages/Sail/Cert.lean) | Soundness of the plain RV64I PIOP for halting Sail runs | hand-written |
 | [`Piop/Stages/Sail/CoreLift.lean`](BinaryJoltQed/Piop/Stages/Sail/CoreLift.lean) | From the input claims of the plain RV64I PIOP to an admissible Sail run | hand-written |

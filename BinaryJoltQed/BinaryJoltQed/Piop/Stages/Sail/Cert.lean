@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Stages.Sail.Admit
 import BinaryJoltQed.Piop.Stages.Sail.CoreLift
 import BinaryJoltQed.Piop.Stages.Sail.FitsCapacity
 import BinaryJoltQed.Piop.Stages.Sail.InstanceLink
@@ -21,11 +22,12 @@ the instance's Sail start. Each step fetches a listed, aligned instruction that 
 run fits every record capacity, stops at the declared final PC on the selected halt
 instruction, and ends in a state that holds the public outputs.
 
-This file holds the end-to-end theorem of the Sail bridge. It assembles the five files beside it
-under `Piop/Stages/Sail/`, whose map is in `Piop/Stages/Rv64iSailCert.lean`: the instance link
+This file holds the end-to-end theorem of the Sail bridge. It assembles the files beside it under
+`Piop/Stages/Sail/`, whose map is in `Piop/Stages/Rv64iSailCert.lean`: the instance link
 (`InstanceLink.lean`) gives the program and start facts, the core lift (`CoreLift.lean`) gives an
-admissible Sail run from the input claims, and `FitsCapacity.lean` shows that the run fits every
-record capacity.
+admissible Sail run from the input claims, `FitsCapacity.lean` shows that the run fits every
+record capacity, and `Admit.lean` shows that the context `Verifier.admit` builds matches the
+instance.
 
 The configuration must be `RV64I`. With M or Zicclsm, a valid instance has rows and accesses that
 the plain RV64I PIOP does not constrain.
@@ -42,11 +44,12 @@ The certificate models the stage verifier only, so the statement inherits the bo
   prover message and no challenge, so the bound holds for Rust: `check_final_pc` rejects only runs
   whose final row does not exist, which the input claim `FinalRowHalts` excludes, and
   `check_aperture` tests the geometry of the public program, whose PC range admission checks;
-* the admitted context is a premise. The theorems hold at every admitted context that matches
-  the instance (`AdmittedMatchesInstance`), such as `admittedOfInstance`. This file does not
-  prove that the context Rust's verifier builds matches the instance, and `Verifier.admit`
-  differs from `Spec.admitBase` in its cap on the trace exponent and in its digest
-  (`InstanceLink.lean`);
+* `rv64iStage_haltingSailRun_sound_of_admit` derives the match of the admitted context from
+  `Verifier.admit` accepting a statement and a header. What remains a premise is that this
+  statement and header carry the instance's fields (`StatementMatchesInstance`, the shape's trace
+  and RAM exponents and the instance's final PC): the theorem does not model how the verifier
+  obtains its statement from preprocessing or decodes its header. `Verifier.admit` accepts them
+  when the trace exponent is at most 28 (`admit_ofInstance`);
 * `TableAgrees`, that the trace view and the bit table read the same committed data, is a
   premise about the layout of the commitment and is not proved here. It makes every committed
   bit column the image of a Boolean table, so the theorem covers only such commitments.
@@ -60,6 +63,8 @@ soundness for the relation of the instance and not knowledge soundness.
   RV64I PIOP give a halting Sail run of the instance.
 * `rv64iStage_haltingSailRun_sound`: if the fixed instance has no halting Sail run, the plain
   RV64I PIOP is round-by-round sound with the error `rv64iStage_errBound`.
+* `rv64iStage_haltingSailRun_sound_of_admit`: the same at the context `Verifier.admit` builds
+  from a statement and a header that carry the instance's fields.
 -/
 
 noncomputable section
@@ -144,5 +149,30 @@ theorem rv64iStage_haltingSailRun_sound {s : Shape} {hcfg : s.configuration = .r
     (fun _ _ _ => trivial), fun path => ?_⟩
   rw [← rv64iStage_errBound]
   exact cert.bound path
+
+/-- **The plain RV64I PIOP is sound for halting Sail runs at the verifier's admission.** Let
+`Verifier.admit` accept a statement and a header that carry the fields of an epoch-1 instance
+`i` of configuration `RV64I` (`StatementMatchesInstance`, the shape's trace and RAM exponents
+and the instance's final PC), and let the trace view and the bit table read the same committed
+data (`TableAgrees`). If `i` has no halting Sail run, the stage verifier over the admitted
+context is round-by-round sound with the error bound of `rv64iStage_haltingSailRun_sound`:
+admission makes the context match the instance (`admit_matchesInstance`).
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
+theorem rv64iStage_haltingSailRun_sound_of_admit {s : Shape} {hcfg : s.configuration = .rv64i}
+    {i : Instance s} {st : Verifier.Statement} {hdr : Verifier.Decode.Header} {adm : Admitted}
+    (hs : StatementMatchesInstance i st) (ht : hdr.logT.toNat = s.logT)
+    (hr : hdr.logKRam = s.logKRam) (hf : hdr.finalPc = i.finalPc)
+    (accepted : Verifier.admit st hdr = .ok adm)
+    {O : OracleBundle} (view : TableView adm O) (mirror : MirrorSet adm.widths)
+    (bitsOf : O.Data → BitTable adm) (oracle : TraceOracle view)
+    (agrees : TableAgrees view bitsOf) :
+    (Choreo.oracleVerifier (rv64iStage adm view mirror bitsOf oracle).script).rbrSoundness
+        {_z | ∃ n, HaltingSailRun i n} Set.univ (rv64iStage adm view mirror bitsOf oracle).err ∧
+      ∀ path, ∑ c ∈ challengeNodesOn oracleRoles (rv64iStage adm view mirror bitsOf oracle).spec
+          path, (rv64iStage adm view mirror bitsOf oracle).err c ≤
+        (4 * adm.logKRam + 2 * adm.logKBytecode + (16 + cycleDegree adm) * adm.logT +
+          view.logTraceSheets + 70 : ℝ≥0∞) / Fintype.card F128 :=
+  rv64iStage_haltingSailRun_sound (admit_matchesInstance hcfg hs ht hr hf accepted) view mirror
+    bitsOf oracle agrees
 
 end BinaryJoltQed.Piop.Stages

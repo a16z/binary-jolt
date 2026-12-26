@@ -39,7 +39,7 @@ claims as they stand.
 
 ## Implementation notes
 
-The replay does not reach a halting Sail run in this file. Six files under
+The replay does not reach a halting Sail run in this file. Seven files under
 `Piop/Stages/Sail/` continue it.
 
 * `Entries.lean` proves from `Rv64iPre` the ideal constraint entries of every batch
@@ -55,9 +55,14 @@ The replay does not reach a halting Sail run in this file. Six files under
   `InstanceLink.lean` supplies.
 * `FitsCapacity.lean` proves that such a run fits every record capacity
   (`fitsCapacity_of_admissibleRv64i`).
+* `Admit.lean` proves that the context `Verifier.admit` builds from a statement and a header
+  that carry an RV64I instance's fields matches the instance (`admit_matchesInstance`), that the
+  two program digests agree at RV64I (`rv64i_programDigest_eq`), and that `Verifier.admit`
+  accepts the instance when its trace exponent is at most 28 (`admit_ofInstance`).
 * `Cert.lean` holds the end-to-end theorem: it assembles these into `Spec.Epoch1.HaltingSailRun`
   (`rv64iPre_haltingSailRun`) and proves that the plain RV64I PIOP is round-by-round sound
-  whenever the instance has no halting Sail run (`rv64iStage_haltingSailRun_sound`).
+  whenever the instance has no halting Sail run (`rv64iStage_haltingSailRun_sound`), also at the
+  context `Verifier.admit` builds (`rv64iStage_haltingSailRun_sound_of_admit`).
 
 ## References
 
