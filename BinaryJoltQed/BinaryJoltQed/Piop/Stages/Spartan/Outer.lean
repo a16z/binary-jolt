@@ -78,7 +78,7 @@ grinding nonce with each round message and checks it before the round challenge
 (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 143-157). This
 model omits these grinding nonces. No prover message falls between `τ` and `β`: the nonce of `τ`
 comes before `τ`, and the round nonces come after `β`
-(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 716 and 725). The batch's claim
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 726 and 735). The batch's claim
 is `0` because the member's input expression is zero
 (`crates/binary-jolt-verifier/src/claims/spartan_outer.rs::SpartanOuterSymbolic::input_expression`,
 lines 66-68), and the batch reads an empty input wire
@@ -105,7 +105,7 @@ needs the routing facts of the protocol model and lives with the RV64I statement
 
 * `sections/04_piop.tex`, section "Per-cycle constraints" (`sec:piop-constraints`), paragraph
   "The constraint sum-check", and `fig:piop` (`sections/figures/piop_flow.tex`).
-* `crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 63-80), the
+* `crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 69-86), the
   draw of `τ`; `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 674-800), the
   batch.
 * `crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs::expected_output`
@@ -195,7 +195,7 @@ variable (admitted) in
 claim the lane factors there. `router.slots` reads the values at `(ρ₁, r₁)`, and `router.cycles`
 and `reduce.cycles` read `r₁`.
 `crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::Output` (lines 18-50);
-`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::slot_batch` (lines 109-128) -/
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::slot_batch` (lines 123-143) -/
 structure SpartanOuterOutput where
   /-- `ρ₁`, the six row coordinates of the batch point, low first. -/
   ρ₁ : Fin 6 → F128
@@ -252,7 +252,7 @@ Rust's grinding nonce of the `τ` phase, which the verifier reads and checks bef
 (`crates/binary-jolt-verifier/src/grinding/vector/stream.rs::phase`, lines 64-75), is omitted.
 From a residual that does not vanish, the draw makes its reading at `τ` zero with probability at
 most `(6 + t) / |F|` (`prob_mleAt_eq_zero_le`).
-`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 63-80) -/
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 69-86) -/
 def outerDraw : Stage O SpartanOuterInput
     (WithValue SpartanOuterInput (Fin (6 + admitted.logT) → F128)) :=
   drawStage (Fin (6 + admitted.logT) → F128) (fun _ d => OuterResidualVanishes (bitsOf d))
@@ -374,7 +374,7 @@ rounds from the claim `0`, which give the point `r` and the final value `v'`, th
 check `v' = β · eq(τ, r) · (az · bz + cz)`, and outputs `(ρ₁, r₁)` with the sent values. The
 round checks pass on every transcript (`roundChecks_decodeRounds`), so the terminal check is the
 test.
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 713-789) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 723-799) -/
 theorem eval_spartanOuter (x : SpartanOuterInput) (d : O.Data) (τ : Fin (6 + admitted.logT) → F128)
     (β : Unit → F128) (rounds : OracleTranscript (outerBatch admitted bitsOf).roundsSpec)
     (sent : SpartanOuterValues) :

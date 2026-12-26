@@ -86,19 +86,19 @@ read; `Tables.select` multiplies the same factors on Boolean selector indices. T
 read the 18 values at the slices of `x` that their members read, in the two-part form
 `twoPartValue` of `memory.read`. RV64I has no port link, no straddle link and no advice, so the
 batch has no draw before its coefficients
-(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`, lines 134-140) and
-its coverage check is trivial: `check_advice_coverage` (lines 106-118) compares `count_m` plus the
-port flag counts with the advice value, and the verifier calls it through
-`check_port_advice_coverage` with `count_m = 0`
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, line 740), so
-with no port and no advice its equation is `0 = 0`.
+(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`, lines 203-235) and
+its coverage check is trivial: the residual `advice_residual` (lines 152-164) is `count_m` plus
+the port flag counts plus the advice value, and without port classes the verifier checks that it
+is zero at `count_m = 0`
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, lines 792-799),
+so with no port and no advice its equation is `0 = 0`.
 
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/router/cycles/mod.rs::RouterCyclesBatchSumchecks`
   (lines 40-46): the five members in the order Variant, Shift, Memory, Compare, Branch.
 * `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`
-  (lines 58-84): `r₁` from `spartan.outer`, `x` and the folds from `router.slots`.
+  (lines 106-120): `r₁` from `spartan.outer`, `x` and the folds from `router.slots`.
 * `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::CycleGeometry`
   (lines 34-109): the word weights and the constant weights at `x`.
 -/
@@ -122,7 +122,7 @@ variable (admitted : Admitted)
 
 /-- **The input claims of `router.cycles`**: the cycle point `r₁` of `spartan.outer`, the slot
 point `x` of `router.slots`, and the claimed folds of the five routers at `x`.
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream` (lines 58-84) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream` (lines 106-120) -/
 structure RouterCyclesInput where
   /-- The cycle point `r₁` of `spartan.outer`. -/
   r₁ : Fin admitted.logT → F128
@@ -476,7 +476,7 @@ decoded rounds from `∑_ρ β_ρ Fold_ρ`, which give `r₃` and `v'`, then the
 `v' = eq(r₁, r₃) · ∑_ρ β_ρ Source_ρ Select_ρ` written out per router, and outputs `x`, `r₃`, `v`.
 The round checks pass on every transcript (`roundChecks_decodeRounds`), so the terminal check is
 the test.
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 713-789) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 723-799) -/
 theorem eval_routerCycles (c : RouterCyclesInput admitted) (d : O.Data) (β : LaneRouter → F128)
     (rounds : OracleTranscript (routerCyclesBatch admitted bitsOf).roundsSpec) (v : Values) :
     (routerCycles admitted bitsOf c).eval d (routerCyclesTranscript admitted bitsOf β rounds v) =

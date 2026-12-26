@@ -1,14 +1,17 @@
-import BinaryJoltQed.Piop.Stages.Router.Cycles
-import BinaryJoltQed.Piop.Stages.Router.Slots
+import BinaryJoltQed.Piop.Stages.Beside
+import BinaryJoltQed.Piop.Stages.Router.CyclesCert
+import BinaryJoltQed.Piop.Stages.Router.SlotsCert
 
 /-!
 # From the output claims of `router.slots` to the input claims of `router.cycles`
 
 `router.slots` leaves the cycle point `r₁` of `spartan.outer`, the slot point `x` and five sent
 folds, and claims that each sent fold is the fold `Fold_ρ(x)` of its router
-(`routerSlotsStage_post`). Rust passes `r₁`, `x` and the five folds on to `router.cycles`
-unchanged (`RouterSlotsOutput.cyclesInput`). This file proves that the output claims of
-`router.slots` are the fold claims of `router.cycles` (`RouterFoldsHold`) at that input.
+(`routerSlotsStage_post`). Rust passes `x` and the five folds on to `router.cycles` unchanged and
+reads `r₁` from the output of `spartan.outer`; since `router.slots` carries `r₁` in its output
+record, `RouterSlotsOutput.cyclesInput` builds the same input. This file proves that the output
+claims of `router.slots` are the fold claims of `router.cycles` (`RouterFoldsHold`) at that input,
+and certifies the two stages in sequence.
 
 The fold of router `ρ` is the extension of the table
 `Fold_ρ[s, h] = ∑_j eq(r₁, j) Source_ρ[s, j] Select_ρ[h, j]` at the source slots `x_src` and the
@@ -21,21 +24,51 @@ has no selector slots. Reading a product of tables on slices of the index at a c
 point is the product of the readings (`mleAt_append_mul`, `mleAt_append_mul₃`).
 
 The input claims of `router.cycles` also include that every chunk of the committed witness is
-one-hot (`ChunksOneHot`). That is a claim about the witness, not one of the claims that
-`router.slots` leaves: `routerCyclesStage_pre_of_slots_post` takes it as a hypothesis.
+one-hot (`ChunksOneHot`). That is a claim about the committed data, not one of the claims that
+`router.slots` outputs, so it enters the input claims of the composed stage:
+`routerSlotsThenCycles_cert` certifies `router.slots` then `router.cycles` under it
+(`Stage.assuming`, `Stage.Cert.seq_assuming`).
 
 ## Main definitions
 
 * `RouterSlotsOutput.cyclesInput`: the input of `router.cycles` built from the output of
   `router.slots`.
+* `selectFactor`: the selector table of a router read at its selector slots of `x`, the paper's
+  `Select_r(x_{sel,r}, ·)`.
 
 ## Main statements
 
 * `slotFold_eq_sum`: the fold of a router is a cycle sum of its source and selector factors.
-* `routerFoldsHold_of_post`: the output claims of `router.slots` are the fold claims of
+* `selectFactor_variant` … `selectFactor_branch`: each selector factor is the product of the
+  factors that the member of `router.cycles` lists.
+* `summand_eq_routerFactors`: the summand of the fold is the product of the member's factors.
+* `routerFoldsHold_iff_post`: the output claims of `router.slots` are the fold claims of
   `router.cycles`.
-* `routerCyclesStage_pre_of_slots_post`: with the one-hot claim, they give the input claims of
+* `routerCyclesStage_pre_iff_slots_post`: with the one-hot claim, they are the input claims of
   the stage `router.cycles`.
+* `routerSlotsThenCycles_cert`: `router.slots` then `router.cycles` is certified under the
+  one-hot claim.
+
+## Implementation notes
+
+No stage before `router.cycles` outputs the one-hot claim. The witness commits each address chunk
+as its indicator columns, and the verifier checks that they form one indicator vector at each
+cycle only after `router.cycles`: `router.cycles` carries the mirror residuals of the chunks to
+its cycle point `r₃` as a side family (`routerMirrorSide`), and the `ChunkMirror` member of
+`reduce.cycles` checks them there
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`,
+lines 20-30, built in
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`, lines 203-210).
+So the one-hot claim stays in the input claims of each composed block that contains
+`router.cycles`, up to the input claims of the whole PIOP about the committed witness. Soundness
+against a witness that is not one-hot comes from the certificate of `router.cycles`, whose side
+family makes its output claims false except through a bad challenge.
+
+## References
+
+* The paper, §4, paragraph "The cycle-routing sum-check" and Table `tab:piop-2b`.
+* `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`
+  (lines 106-120): `r₁` from `spartan.outer`, `x` and the folds from `router.slots`.
 -/
 
 noncomputable section
@@ -127,7 +160,8 @@ theorem compare_selectSlot : (fun i => x (LaneRouter.compare.selectSlot i)) =
   refine funext fun (i : Fin 9) => ?_
   fin_cases i <;> rfl
 
-/-- The selector table of router `ρ` read at the selector slots of `x`, on the cycles. -/
+/-- **The selector factor** `j ↦ Select_ρ(x_sel, j)` of router `ρ`: its selector table read at
+the selector slots of `x` (the paper's `Select_r(x_{sel,r}, j)`, Table `tab:piop-2b`). -/
 def selectFactor (ρ : LaneRouter) : Fin (2 ^ admitted.logT) → F128 :=
   atAddress (Tables.select admitted.widths (fieldTable w) admitted.pub ρ)
     (fun i => x (ρ.selectSlot i))
@@ -199,32 +233,53 @@ private theorem RouterSlotsFolds.get_ofFn_apply (v : LaneRouter → F128) (ρ : 
     (RouterSlotsFolds.ofFn v).get ρ = v ρ := by
   cases ρ <;> rfl
 
-/-- **The output claims of `router.slots` are the fold claims of `router.cycles`**: if each sent
-fold is the fold `Fold_ρ(x)` of its router (`routerSlotsStage_post`), then at the input
-`z.cyclesInput` each claimed fold is the cycle sum of the product of its member's factors. -/
-theorem routerFoldsHold_of_post (z : RouterSlotsOutput admitted)
-    (post : z.folds = slotTrueFolds admitted w z.r₁ z.x) : RouterFoldsHold z.cyclesInput w := by
-  have fold (ρ : LaneRouter) : z.cyclesInput.fold ρ =
-      ∑ j, ((routerFactors z.cyclesInput w ρ).map fun f => f j).prod := by
-    have h : z.cyclesInput.fold ρ = slotFold admitted w z.r₁ z.x ρ := by
-      rw [show z.cyclesInput.fold ρ = z.folds.get ρ by cases ρ <;> rfl, post]
-      exact RouterSlotsFolds.get_ofFn_apply _ ρ
-    exact h.trans ((slotFold_eq_sum w z.r₁ z.x ρ).trans
-      (Finset.sum_congr rfl fun j _ => summand_eq_routerFactors w z.cyclesInput ρ j))
-  exact ⟨fold .variant, fold .shift, fold .memory, fold .compare, fold .branch⟩
+/-- **The fold claims of `router.cycles` are the output claims of `router.slots`**: at the input
+`z.cyclesInput`, each claimed fold is the cycle sum of the product of its member's factors exactly
+when each sent fold is the fold `Fold_ρ(x)` of its router (`routerSlotsStage_post`). -/
+theorem routerFoldsHold_iff_post (z : RouterSlotsOutput admitted) :
+    RouterFoldsHold z.cyclesInput w ↔ z.folds = slotTrueFolds admitted w z.r₁ z.x := by
+  have sum (ρ : LaneRouter) : slotFold admitted w z.r₁ z.x ρ =
+      ∑ j, ((routerFactors z.cyclesInput w ρ).map fun f => f j).prod :=
+    (slotFold_eq_sum w z.r₁ z.x ρ).trans
+      (Finset.sum_congr rfl fun j _ => summand_eq_routerFactors w z.cyclesInput ρ j)
+  have each (ρ : LaneRouter) :
+      z.cyclesInput.fold ρ = ∑ j, ((routerFactors z.cyclesInput w ρ).map fun f => f j).prod ↔
+        z.folds.get ρ = (slotTrueFolds admitted w z.r₁ z.x).get ρ := by
+    rw [show z.cyclesInput.fold ρ = z.folds.get ρ by cases ρ <;> rfl, slotTrueFolds,
+      RouterSlotsFolds.get_ofFn_apply, sum]
+  refine ⟨fun h => RouterSlotsFolds.ext ((each .variant).mp h.variant) ((each .shift).mp h.shift)
+    ((each .memory).mp h.memory) ((each .compare).mp h.compare) ((each .branch).mp h.branch),
+    fun post => ?_⟩
+  have get (ρ : LaneRouter) := congrArg (RouterSlotsFolds.get · ρ) post
+  exact ⟨(each .variant).mpr (get .variant), (each .shift).mpr (get .shift),
+    (each .memory).mpr (get .memory), (each .compare).mpr (get .compare),
+    (each .branch).mpr (get .branch)⟩
 
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
-/-- **The seam from `router.slots` into `router.cycles`**: the output claims of `router.slots`,
-with the claim that every chunk of the committed witness is one-hot, are the input claims of
-`router.cycles` at `z.cyclesInput`. The one-hot claim is not a claim of `router.slots`; it is a
-fact about the witness that the composition supplies. -/
-theorem routerCyclesStage_pre_of_slots_post (z : RouterSlotsOutput admitted) (d : O.Data)
-    (post : (routerSlotsStage admitted bitsOf).Post z d)
-    (oneHot : ChunksOneHot admitted.widths (fieldTable (bitsOf d))) :
-    (routerCyclesStage admitted bitsOf).Pre z.cyclesInput d :=
-  (routerCyclesStage_pre bitsOf z.cyclesInput d).mpr
-    ⟨routerFoldsHold_of_post (bitsOf d) z ((routerSlotsStage_post admitted bitsOf z d).mp post),
-      oneHot⟩
+/-- **The seam from `router.slots` into `router.cycles`**: the input claims of `router.cycles` at
+`z.cyclesInput` are the output claims of `router.slots` and the claim that every chunk of the
+committed witness is one-hot. -/
+theorem routerCyclesStage_pre_iff_slots_post (z : RouterSlotsOutput admitted) (d : O.Data) :
+    (routerCyclesStage admitted bitsOf).Pre z.cyclesInput d ↔
+      (routerSlotsStage admitted bitsOf).Post z d ∧
+        ChunksOneHot admitted.widths (fieldTable (bitsOf d)) :=
+  (routerCyclesStage_pre bitsOf z.cyclesInput d).trans
+    (and_congr (routerFoldsHold_iff_post (bitsOf d) z) Iff.rfl)
+
+/-- **`router.slots` then `router.cycles` is certified under the one-hot claim**: the two stages
+in sequence, with `router.cycles` on `z.cyclesInput`, and with the claim that every chunk of the
+committed witness is one-hot added to the input claims, are certified with the sum of the errors
+of `routerSlotsStage_cert` and `routerCyclesStage_cert`. The input claims are those of
+`router.slots` and the one-hot claim, the output claims those of `router.cycles`. Completeness
+uses the one-hot claim; soundness from a witness that is not one-hot uses that `router.cycles`
+starts from false input claims (`routerCyclesStage_pre_iff_slots_post`). -/
+theorem routerSlotsThenCycles_cert :
+    (((routerSlotsStage admitted bitsOf).seq (routerCyclesStage admitted bitsOf)
+      RouterSlotsOutput.cyclesInput).assuming
+        fun d => ChunksOneHot admitted.widths (fieldTable (bitsOf d))).Cert :=
+  (routerSlotsStage_cert admitted bitsOf).seq_assuming (routerCyclesStage_cert admitted bitsOf)
+    (fun z d post oneHot => (routerCyclesStage_pre_iff_slots_post bitsOf z d).mpr ⟨post, oneHot⟩)
+    fun z d => (routerCyclesStage_pre_iff_slots_post bitsOf z d).mp
 
 end BinaryJoltQed.Piop.Stages
