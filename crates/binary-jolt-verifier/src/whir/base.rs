@@ -51,22 +51,25 @@ pub fn bind_vector<T: FieldTranscript<F128>>(
 
 /// Draws `(a_star, b_star)` as complete candidates, at most [`ATTEMPTS`],
 /// and accepts the first with `a_star ≠ 1`, `b_star ≠ 0` and `a_star/b_star`
-/// outside `S_ceil(log2 D)` of the last level's `lanes`, its domain of `2^d`
-/// points and `{1/b_j : a_j = 1, b_j ≠ 0}` over its fold pairs `rounds`. It
-/// refuses a domain past 32 bits or below the transform span before it draws.
+/// outside `S_ceil(log2 D)` of the last level's `lanes`, its private domain of
+/// `2^d` points and `{1/b_j : a_j = 1, b_j ≠ 0}` over its fold pairs `rounds`.
+/// It refuses a domain past 32 bits or below the transform span before it
+/// draws.
 pub fn draw_pair<T: FieldTranscript<F128>>(
     transcript: &mut T,
     lanes: &LaneDimensions,
-    (domain, d): (Domain, usize),
+    d: usize,
     rounds: &[FoldChallenges],
 ) -> Result<[OpeningElement; 2], WhirError> {
     let span = lanes.transform_log();
     if d > 32 || span > d {
-        return Err(WhirError::UnsupportedDomain { domain });
+        return Err(WhirError::UnsupportedDomain {
+            domain: Domain::Shifted,
+        });
     }
     for _ in 0..ATTEMPTS {
         let pair = [draw_element(transcript)?, draw_element(transcript)?];
-        if admissible(pair, (span, domain, d), rounds) {
+        if admissible(pair, (span, d), rounds) {
             return Ok(pair);
         }
     }
@@ -75,12 +78,12 @@ pub fn draw_pair<T: FieldTranscript<F128>>(
 
 fn admissible(
     [a, b]: [OpeningElement; 2],
-    (span, domain, d): (usize, Domain, usize),
+    (span, d): (usize, usize),
     rounds: &[FoldChallenges],
 ) -> bool {
     let one = OpeningElement::one();
     let below = |value: OpeningElement, bits: usize| value.to_raw() >> bits == 0;
-    let shift = OpeningElement::from_raw(domain.offset_bits().into());
+    let shift = OpeningElement::from_raw(Domain::Shifted.offset_bits().into());
     let Some(ratio) = b.inverse().map(|inverse| a * inverse) else {
         return false;
     };
@@ -122,7 +125,8 @@ mod tests {
 
     // keep: (e) the base draw consumes whole pairs, rejects `a = 1`, `b = 0`
     // and a ratio in the span, in the domain or at a pole, fails after four
-    // pairs, and refuses a domain past 32 bits before its first squeeze
+    // pairs, and refuses a domain past 32 bits or below the span before its
+    // first squeeze
     #[test]
     fn base_pairs_reject_their_exclusions_within_four_draws() {
         let level = [(3, 2, 6, Queries::Count(1), None)];
@@ -141,7 +145,7 @@ mod tests {
         let draw = |pairs: &[[OpeningElement; 2]], d: usize| {
             let script = pairs.iter().flatten().copied().chain([e(11)]).collect();
             let mut tape = ScriptedTranscript::with_script(recorded_fixture(b"base"), script);
-            let drawn = draw_pair(&mut tape, &lanes, (Domain::Shifted, d), &rounds);
+            let drawn = draw_pair(&mut tape, &lanes, d, &rounds);
             (drawn, tape.draws().len(), draw_element(&mut tape).unwrap())
         };
         let rejected = [
@@ -166,6 +170,8 @@ mod tests {
             0,
             e(63) * b,
         );
-        assert_eq!(draw(&rejected[3..], 33), refused);
+        for d in [5, 33] {
+            assert_eq!(draw(&rejected[3..], d), refused);
+        }
     }
 }

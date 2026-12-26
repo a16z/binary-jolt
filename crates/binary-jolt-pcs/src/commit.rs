@@ -58,6 +58,10 @@ pub struct ProverState<R = Arc<[[u64; 4]]>> {
     pub(crate) codeword: Option<Vec<F128>>,
     pub(crate) tree: MerkleTree,
     /// The base mask `m_star` of a private tree that is its schedule's last.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the opening program reads the base mask at integration")
+    )]
     pub(crate) base_mask: Option<Vec<F128>>,
 }
 
@@ -543,9 +547,36 @@ fn commit_lanes<T: FieldTranscript<F128>>(
     Ok((commitment, state))
 }
 
-/// The leaf identity of a private level-zero tree and, when that tree is
-/// its schedule's last, the base mask `m_star`: one lane's coefficients,
-/// whose encoding every leaf appends after its lanes.
+/// The codeword and tagged tree of a later private level over its flat
+/// `values` (`t = l·s + u`) on `2^d` points.
+#[cfg(all(test, feature = "test-utils"))]
+pub(crate) fn commit_private_level(
+    lanes: &binary_jolt_verifier::whir::lanes::LaneDimensions,
+    d: usize,
+    suite: HashSuite,
+    values: &[F128],
+    tree: &PrivateTree,
+) -> Result<(Vec<F128>, MerkleTree), WhirError> {
+    use binary_jolt_verifier::whir::code::Domain;
+    let width = lanes.values() / lanes.coefficients();
+    let main = lanes.coefficients() - lanes.extra();
+    let geometry = EncoderGeometry::new(main, lanes.extra(), width, 1 << d)?;
+    let (log, code) = (geometry.transform_log(), geometry.code_log());
+    let table = DomainTable::for_domain(Domain::Shifted, log, code)?;
+    let encoder = Encoder::for_geometry(&table, geometry, suite)?;
+    let (message, extras) = values.split_at(main * width);
+    encode_private_on_host(
+        &encoder,
+        CommitMessage::Native(message),
+        extras,
+        tree,
+        &mut |_| {},
+    )
+}
+
+/// The leaf identity of a private tree and, when that tree is its
+/// schedule's last, the base mask `m_star`: one lane's coefficients, whose
+/// encoding every leaf appends after its lanes.
 pub struct PrivateTree {
     pub tag: TreeTag,
     pub base_mask: Option<Vec<F128>>,

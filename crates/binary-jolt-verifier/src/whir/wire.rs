@@ -940,6 +940,15 @@ impl<'a> Reader<'a> {
     }
 }
 
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the opening program sends the base close at integration"
+    )
+)]
+mod base;
+
 #[cfg(test)]
 impl WhirOpeningProof {
     pub(crate) fn write_snapshot(

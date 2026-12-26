@@ -8,7 +8,7 @@ use super::{
     code::{Domain, QueryWeights},
     error::{try_vec, WhirError, WhirPart},
     field::OpeningElement,
-    sample::sample_weight,
+    sample::{sample_weight, PaddedSamples},
 };
 use jolt_field::Zero;
 
@@ -20,6 +20,8 @@ pub(super) struct ClaimBatch {
     pub(super) values: Vec<OpeningElement>,
     /// Univariate samples `(z, ĝ(z))` of the next level's message.
     pub(super) samples: Vec<(OpeningElement, OpeningElement)>,
+    /// The pads of a private root's samples.
+    pub(super) pads: Option<PaddedSamples>,
 }
 
 impl ClaimBatch {

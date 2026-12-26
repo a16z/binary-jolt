@@ -6,6 +6,7 @@
 use crate::sample::SampleWeight;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::whir::challenge::draw_element;
+use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::lanes::LaneDimensions;
 use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero};
@@ -24,13 +25,22 @@ pub struct PrivateEntry {
     pub epsilon: F128,
 }
 
-/// Enters private level 0 from its coefficients `Z` and weight in flat
+/// The previous private level's lanes and the positions opened on its tree,
+/// whose folded values a later level's entry batches by powers of `λ`.
+#[derive(Clone, Copy)]
+pub struct Queried<'a> {
+    pub lanes: &'a LaneDimensions,
+    pub positions: &'a [usize],
+}
+
+/// Enters a private level from its coefficients `Z` and weight in flat
 /// order `t = l·s + u`: binds `μ = ⟨Z, ω⟩`, grinds the entry site at
-/// difficulty `bits`, draws `γ` and a nonzero `ε`, and adds
-/// `γ·s_1 + γ²·s_2 + ε·ω` to the weight, where `s_j` is sample `j`'s
-/// functional ([`PaddedSamples::weight`]). The claim grows by
-/// `γ·y_1 + γ²·y_2 + ε·μ`. A private level is Johnson, so its samples are
-/// required, and they and both slices must match the lanes.
+/// difficulty `bits`, draws `λ` after a `queried` level, then `γ` and a
+/// nonzero `ε`, and adds `Σ_h λ^(h+1)·X_t(x_h) + γ·s_1 + γ²·s_2 + ε·ω` to the
+/// weight, where `X_t(x_h)` weighs the queried level's `D` coefficients and
+/// `s_j` is sample `j`'s functional ([`PaddedSamples::weight`]). A private
+/// level is Johnson, so its samples are required, and they and both slices
+/// must match the lanes.
 pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
     transcript: &mut T,
     lanes: &LaneDimensions,
@@ -38,6 +48,7 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
     message: &[F128],
     weight: &mut [F128],
     samples: Option<&PaddedSamples>,
+    queried: Option<Queried<'_>>,
 ) -> Result<PrivateEntry, WhirError> {
     let shape = |part, expected, actual| WhirError::Shape {
         part,
@@ -62,6 +73,9 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
     let mask = lanes.mask().claim(message)?;
     absorb_claim(transcript, mask)?;
     let nonce = grind(transcript, bits)?;
+    if let Some(queried) = queried {
+        add_queries(weight, queried, draw_element(transcript)?)?;
+    }
     let gamma = draw_element(transcript)?;
     add_samples(weight, samples, prefix, gamma)?;
     let epsilon = draw_nonzero(transcript)?;
@@ -89,6 +103,30 @@ pub(crate) fn grind<T: ProverTranscript>(
         .map(u32::try_from)
         .transpose()
         .map_err(|_| WhirError::Transcript)
+}
+
+/// Adds `λ^(h+1)·X_t(x_h)` on the queried level's `D` coefficients for its
+/// `h`-th position `x_h`.
+fn add_queries(weight: &mut [F128], queried: Queried<'_>, lambda: F128) -> Result<(), WhirError> {
+    let (len, actual) = (queried.lanes.coefficients(), weight.len());
+    let head = weight.get_mut(..len).ok_or(WhirError::Shape {
+        part: WhirPart::LaneValues,
+        expected: len,
+        actual,
+    })?;
+    let mut scale = lambda;
+    for &x in queried.positions {
+        let functional = SampleWeight::new(
+            Domain::Shifted.point(x)?,
+            scale,
+            queried.lanes.transform_log(),
+        )?;
+        head.par_iter_mut()
+            .enumerate()
+            .for_each(|(t, w)| *w += functional.at(t));
+        scale *= lambda;
+    }
+    Ok(())
 }
 
 /// Adds `γ^(j+1)` times sample `j`'s functional: `X_t(z_j)` on the flat
