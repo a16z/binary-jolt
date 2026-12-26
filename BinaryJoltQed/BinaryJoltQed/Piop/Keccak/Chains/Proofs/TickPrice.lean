@@ -204,7 +204,7 @@ degrees at most `D`. The layer `v` costs what a Keccak layer with Rust's paramet
 Then the tick costs at most `pairedTickRoundsBound K opening closing R D`. Each batched round is
 charged its own degree, as in Rust. A Keccak layer meets the premises on `v` on its own bundle
 and on a larger one.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
 theorem tick_pathError_le_pairedTickRoundsBound (u : Layer O X) (v : Layer O Y)
     {opening closing : ℝ≥0∞} {R D K : ℕ}
@@ -237,7 +237,7 @@ theorem tick_pathError_le_pairedTickRoundsBound (u : Layer O X) (v : Layer O Y)
 The partner layer `u` has opening and closing costs at most `opening` and `closing`, at most `R`
 rounds, and degrees at most `D`. Then the tick with Keccak layer `k` costs at most
 `pairedTickRoundsBound`. Each batched round is charged its own degree, as in Rust.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
 theorem keccakTick_pathError_le_rounds (hparams : params = ghashParams)
     (u : Layer (keccakTables shape F128) X) {opening closing : ℝ≥0∞} {R D : ℕ}

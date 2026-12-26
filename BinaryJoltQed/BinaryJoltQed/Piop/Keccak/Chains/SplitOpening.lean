@@ -43,7 +43,7 @@ abbrev layerBodySpec (params : Params F128) : OracleProtocolSpec :=
 /-- **The body of the opening of layer `k`.** The prover sends the product coefficients. The
 verifier checks their projection against the claim. The output is the layer state and the
 coefficients. There is no challenge.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:117` (`layer_prologue`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:122` (`layer_prologue`) -/
 def layerBody (params : Params F128) (k : Fin shape.depth) :
     Step (keccakTables shape F128) (LayerState shape F128)
       (LayerState shape F128 × (Fin params.rmfe.productBits → F128)) (layerBodySpec params) :=
@@ -67,7 +67,7 @@ product point `s` from `productPoints`. The finish is `layerFinish`. The body's 
 since it draws nothing. The point's error is the opening's error in `chainLayer`.
 
 The premise `SampleableType params.productPoints` lets the verifier draw `s` uniformly.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:117` (`layer_prologue`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:122` (`layer_prologue`) -/
 def layerSplitOpening (params : Params F128) [SampleableType params.productPoints]
     (k : Fin shape.depth) :
     Chains.SplitOpening (keccakTables shape F128) (LayerState shape F128) (OpenedLayer shape) where

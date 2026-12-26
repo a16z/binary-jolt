@@ -212,7 +212,7 @@ checkpoints (`starts`), the viewed output table holds the words the post-state e
 (`written`), the RAM sources name the records' port words (`named`), and Rust's raw dead output
 words are packed (`hdead`). At Rust's parameters on the tables read from the records only
 `named` is left (`afterStatement_checked_ghash`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451` (`Routing::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:340-461` (`Routing::finish`) -/
 theorem afterStatement_checked_of_records [SampleableType params.productPoints]
     {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ [])
@@ -246,7 +246,7 @@ theorem afterStatement_checked_of_records [SampleableType params.productPoints]
 committed columns, and both RAM premises proved: `TailCertifiesSegments.of_reads` and
 `OutputHalfWritten.of_tables`. The premises left are those of
 `afterStatement_checked_of_records`, with distinct words packing to distinct values.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:227-238` (`verify_stream`) -/
 theorem nativeChain_checked_of_records [SampleableType params.productPoints]
     {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ [])
@@ -319,7 +319,7 @@ partition (`nonempty`) and takes the corner records `g` as inputs. Relative to t
 the RAM premise left is `named`: the RAM sources name the records' port words. Prove it for
 records whose increments the port sums read, such as `maskedRecords`, which clears the
 increments of a record without a flavour.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451` (`Routing::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:340-461` (`Routing::finish`) -/
 theorem afterStatement_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ []) (ramAt : ℕ → Ports.Ram)
     (top : Fin keccak.top.toNat → F128)
@@ -363,7 +363,7 @@ takes them as `keccakRecords`, `committedCorners`). Relative to those records th
 condition is `named`: the RAM sources name the records' port words. The output-half lemma for
 the empty case (`OutputHalfWritten.of_empty`) is a separate fact and does not give this
 chain.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:227-238` (`verify_stream`) -/
 theorem nativeChain_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ []) (ramAt : ℕ → Ports.Ram)
     (honestOutputs : (Fin keccak.low → F128) → O.Data → NativeOutputs keccak)

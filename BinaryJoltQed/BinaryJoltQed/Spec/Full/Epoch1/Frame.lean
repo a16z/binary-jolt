@@ -76,7 +76,7 @@ Read `memoryBoundsChecked m lowest inputs outputs a`, where `lowest` is the prog
 address and `a` the RAM exponent. It is today's `Spec.checkMemoryBounds` with the statement
 fields as arguments, so that a committed key can use it too. `checkMemoryBounds_eq` proves the
 two agree.
-`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_public_memory_bounds` -/
+`crates/binary-jolt-verifier/src/statement.rs::Statement::check_device` -/
 def memoryBoundsChecked (m : Transcript.MemoryLayout) (lowestAddress : UInt64)
     (inputs outputs : ByteArray) (logKRam : ℕ) : Except AdmissionError Unit := do
   let canonical ← m.canonical.mapError .memoryLayout
@@ -151,7 +151,7 @@ structure Frame where
     (2 ^ Tables.logKRam widths) = .ok protectedWords
   /-- The public memory bounds passed: a canonical layout at the program's lowest address, RAM
   within the layout's bound, and inputs and outputs within their maxima.
-  `crates/binary-jolt-verifier/src/statement.rs::check_public_memory_bounds` -/
+  `crates/binary-jolt-verifier/src/statement.rs::Statement::check_device` -/
   bounds : memoryBoundsChecked memoryLayout metadata.lowestAddress inputs outputs
     (Tables.logKRam widths) = .ok ()
   /-- The I/O mask ends inside RAM. Rust's `IoRangeTooLarge` check passes.

@@ -51,7 +51,7 @@ def eqIndex {n : ℕ} (point : Fin n → F128) (index : ℕ) : F128 :=
 /-- **The corner factor of a partition**: the equality factor of the partition coordinates at
 the partition's position `corner`. With one partition there is no coordinate, and the factor
 is one.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:244`, `Routing::factors` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:254`, `Routing::factors` -/
 def topFactor {m : ℕ} (top : Fin m → F128) (corner : ℕ) : F128 :=
   eqIndex top corner
 
@@ -61,7 +61,7 @@ factor is the product of $1 + r_i$ over those high coordinates.
 
 Rust takes `eq_index(low[records..], 0)` and fails when `records` exceeds the low coordinates.
 The partition geometry rules that case out, and here the product is then simply empty.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:244`, `Routing::factors` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:254`, `Routing::factors` -/
 def extensionFactor {n : ℕ} (low : Fin n → F128) (records : ℕ) : F128 :=
   ∏ i : Fin n, if records ≤ i.val then 1 + low i else 1
 

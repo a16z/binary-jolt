@@ -99,7 +99,7 @@ def LayerGoal (k : ℕ) (state : LayerState shape F) (d : KeccakTables) : Prop :
 
 /-- What an accepting layer verifier checks. The product check passes. The terminal check against
 the value after the rounds passes. The output is `nextClaim` at the challenges.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 theorem verifyLayer_some {k : Fin shape.depth} {claim : Claim shape F}
     {messages : LayerMessages shape F params.rmfe.productBits} {s beta : F}
     {pack : Fin shape.yVars → F} {localPoint : Fin localVars → F} {next : Claim shape F}

@@ -176,8 +176,8 @@ variable (hcorrect : params.rmfe.Correct)
 /-- **The total along an execution of the Keccak stream run alone** is at most `depth` times
 `layerError`. Each of the `depth` layers charges its product point once, `layerRounds` rounds
 and `β` once.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:344` (`VerificationClaim::verify_layer`),
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:100` (`verify_reduction_stream`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:372` (`VerificationClaim::verify_layer`),
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:193` (`verify_reduction_stream`) -/
 theorem keccakStream_alone_pathError_le
     (path : Path (chainsSpec (X := Unit) none (some (keccakStream params hcorrect (shape := shape))))) :
     ∑ node ∈ challengeNodesOn oracleRoles

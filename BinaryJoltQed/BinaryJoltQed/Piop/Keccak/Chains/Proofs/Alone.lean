@@ -142,7 +142,7 @@ theorem layerAlone_complete (extra : KeccakTables → Prop) :
 
 /-- **The lone form has the verifier of `keccakLayer`.** Both are `keccakLayerWith` at layer `k`,
 with different honest provers, and the verifier does not read the prover.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349` (`advance_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381` (`advance_layer`) -/
 theorem oracleVerifier_layerAlone (output : OutputClaim shape F128)
     (head : HeadChallenges shape F128) :
     oracleVerifier (layerAlone params k) = oracleVerifier (keccakLayer params output head k) :=

@@ -42,7 +42,7 @@ variable {cfg : Bytecode.Configuration} (frame : Frame) (memory : ℕ → BitVec
 
 /-- The public memory bounds put the RAM window above the I/O region, at the layout's lowest
 address.
-`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_public_memory_bounds` -/
+`crates/binary-jolt-verifier/src/statement.rs::Statement::check_device` -/
 private theorem frameWindow :
     frame.lowestAddress.toNat = frame.memoryLayout.lowestAddress ∧
       WholeRun.ioRegion.base.toNat ≤ frame.lowestAddress.toNat := by

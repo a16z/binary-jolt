@@ -142,7 +142,7 @@ corner disagrees at `low`, the native statement's segment part at `(low, top)` h
 a share $T/q$ of the top draws. A disagreeing segment link fails at `(low, top)` except on that
 share (`append_collision`). A disagreeing written lane makes that corner's claimed lane wrong, and
 `jointLane_prob` applies.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:170-208` (`Routing::native_statement`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:170-201` (`Routing::native_statement`) -/
 theorem segmentsHold_prob (tables : KeccakTables) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (broken : ¬ CornersAgree params keccak tables low)
     (written : LanesHold (cornerWidth keccak) outputs.lanes
@@ -175,7 +175,7 @@ draws. A broken link or a wrong written lane at one instance gives two lane tabl
 there, since distinct words have distinct packed values (`Params.WordsInjective`), and their
 partial evaluations at the instance's corner differ except on that share
 (`partialAt_collision`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:490` (`Routing::joint`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:500` (`Routing::joint`) -/
 theorem cornersAgree_prob (hwords : params.WordsInjective) (tables : KeccakTables)
     (hchain : ¬ WrittenChainHolds keccak tables) :
     uniformProb Finset.univ (fun low : Fin keccak.low → F128 =>

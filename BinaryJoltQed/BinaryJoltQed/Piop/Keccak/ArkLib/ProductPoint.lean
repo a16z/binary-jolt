@@ -29,7 +29,7 @@ variable {F : Type} [DecidableEq F]
 outside the set `sub`. It returns `none` when all four lie in `sub`, and the verifier then
 rejects. In Rust `sub` is the subfield of order `2 ^ 64`. Rust draws a later element only when
 it needs it. Drawing all four up front gives the same output distribution.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:37`, `product_point` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point` -/
 def fourDraw (sub : Finset F) (draws : Fin 4 → F) : Option F :=
   (List.ofFn draws).find? fun x => decide (x ∉ sub)
 
@@ -58,7 +58,7 @@ theorem fourDraw_perm (sub : Finset F) (σ : Equiv.Perm F) (hσ : ∀ x, σ x �
 /-- **The chance that Rust rejects at a product point.** All four uniform draws lie in `sub`
 with probability `(|sub| / |F|) ^ 4`. For the subfield of order `2 ^ 64` in the field of order
 `2 ^ 128`, this is `2 ^ (-256)`.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:33`, `PRODUCT_REDRAWS` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:122`, `PRODUCT_REDRAWS` -/
 theorem fourDraw_fail [Fintype F] (sub : Finset F) :
     uniformProb Finset.univ (fun draws : Fin 4 → F => fourDraw sub draws = none) =
       ((sub.card : ℝ≥0∞) / (Fintype.card F : ℝ≥0∞)) ^ 4 := by
@@ -111,7 +111,7 @@ theorem fourDraw_equal [Fintype F] (sub : Finset F) {s t : F} (hs : s ∉ sub) (
 points. Then any two product points come out of the four draws with the same probability, and
 no other point comes out (`fourDraw_not_mem`). So, given that the draw succeeds, its output is
 uniform on `params.productPoints`, as the Lean verifier draws it.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:37`, `product_point` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point` -/
 theorem fourDraw_uniform_productPoints [Fintype F] (points : Finset F) {s t : F} (hs : s ∈ points)
     (ht : t ∈ points) :
     uniformProb Finset.univ

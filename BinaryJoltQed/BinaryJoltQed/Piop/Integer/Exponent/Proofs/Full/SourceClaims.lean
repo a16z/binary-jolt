@@ -202,7 +202,7 @@ piece's endpoint holds on the source words' bits (`sourceClassBits`), the piece'
 base's logical vector holds (`XbigintBoundLeaf.PieceClaim`). This is `xbigintEndpointsGivePieces`
 with its placement premise discharged at the base.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:645-687` (`bigint_original`),
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:250-334` (`normalize_endpoints`) -/
+`crates/binary-jolt-verifier/src/bitz/leaves.rs:262-346` (`normalize_endpoints`) -/
 theorem planSourceBase_pieceClaim (table : ConfiguredBits logRows)
     (weight : Fin (2 ^ (planBase capacities counts widenMask logRows
       (planSourceRead mRead sources)).system.logBits) → ConcreteBF128Ghash)

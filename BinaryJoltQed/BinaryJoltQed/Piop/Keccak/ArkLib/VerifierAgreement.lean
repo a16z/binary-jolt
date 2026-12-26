@@ -39,7 +39,7 @@ variable {F : Type} [Field F] [DecidableEq F] (params : Params F) {shape : Shape
 
 /-- **The product points of a run lie in the script's challenge set.** Every layer's product
 point `s` is in `params.productPoints`. The script draws `s` only from that set.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:37`, `product_point` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point` -/
 def ProductPointsDrawn (challenges : ReductionChallenges shape F) : Prop :=
   ∀ k, (challenges.2.1 k).1 ∈ params.productPoints
 
@@ -51,7 +51,7 @@ Read the left side as the script's acceptance: every check of `Choreo.eval` hold
 statement is `claims`. `Choreo.oracleVerifier_verifyWith_eq_some_iff` turns it into acceptance
 by the oracle verifier of `keccakGkr`. The tables `tables` are the input oracle data. The
 verifier never queries them, so they change nothing.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def AcceptsAlike (output : OutputClaim shape F) (tables : KeccakTables)
     (tr : OracleTranscript (keccakGkrProtocolSpec params shape))
     (messages : ReductionMessages shape F params.rmfe.productBits)

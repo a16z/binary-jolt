@@ -29,7 +29,7 @@ variable {F : Type} [Field F] [DecidableEq F]
 
 /-- **The output opening of a successful tail.** It is the word claim at the instance point and
 the head's lane point. Its word weights the claimed lanes by the lane point.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:544`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:494`, `verify_tail_inner` -/
 theorem verifyTail_output (params : Params F) {shape : Piop.Keccak.Shape}
     (output : OutputClaim shape F) (head : HeadChallenges shape F) (committed : F)
     (claim : Claim shape F) (messages : TailMessages shape F)
@@ -48,7 +48,7 @@ theorem verifyTail_output (params : Params F) {shape : Piop.Keccak.Shape}
 
 /-- **The middle opening of a successful tail.** It is a word claim at the instance point and
 some slot point.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:514`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:471`, `verify_tail_inner` -/
 theorem verifyTail_middle (params : Params F) {shape : Piop.Keccak.Shape}
     (output : OutputClaim shape F) (head : HeadChallenges shape F) (committed : F)
     (claim : Claim shape F) (messages : TailMessages shape F)
@@ -99,7 +99,7 @@ variable {keccak : KeccakShape} {params : Params F128}
 
 /-- **The output opening of a native tail.** It reads the joint instance point and the head's
 lane point. Its word weights the joint output lanes by the lane point.
-`crates/binary-jolt-keccak-gkr/src/claims.rs:73`, `output_claim` -/
+`crates/binary-jolt-keccak-gkr/src/claims.rs:80`, `output_claim` -/
 theorem NativeTail.output_eq (run : NativeTail keccak params) :
     run.claims.output = wordClaim params.wordBasis
       (Fin.append (instancePoint keccak run.low run.top) run.head.2)
@@ -108,7 +108,7 @@ theorem NativeTail.output_eq (run : NativeTail keccak params) :
 
 /-- **The checked output record point is the joint instance point.** Every corner reads the
 native `KeccakLow` and `KeccakTop` draws from the output opening.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:203`, `Routing::native_statement` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:196`, `Routing::native_statement` -/
 theorem checkedOutput_record (run : NativeTail keccak params)
     (split : CheckedSplit keccak run.claims) (c : Fin keccak.partitions.length) (i : ℕ)
     (hi : i < keccak.instanceLog) :

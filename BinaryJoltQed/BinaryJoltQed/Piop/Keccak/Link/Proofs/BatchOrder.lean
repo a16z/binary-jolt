@@ -13,7 +13,7 @@ Paths are under `crates/binary-jolt-verifier/src/`.
 
 1. The trace commitments are absorbed. They fix the RAM sources
    (`stages/link/keccak.rs:117`, `Routing`).
-2. The verifier draws the `KeccakLow` point (`stages/link/keccak.rs:495`, `Routing::joint`).
+2. The verifier draws the `KeccakLow` point (`stages/link/keccak.rs:505`, `Routing::joint`).
 3. It absorbs the output lanes and flags, then draws the `KeccakTop` point when both partitions
    are occupied (`stages/link/keccak.rs:182`, `Routing::native_statement`).
 4. The GKR runs on its own messages and challenges. It ends with the three openings.

@@ -57,7 +57,7 @@ abbrev CornerRecords.capacity {keccak : KeccakShape} (_g : CornerRecords keccak 
 /-- **The checkpoint word at record `j` of corner `c`, lane `l`.** Below the capacity it is the
 committed checkpoint of the record. From the capacity on it is the dead record's checkpoint, as
 the GKR pads with the dead state.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim` -/
 def CornerRecords.checkpointWord {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (c : Fin keccak.partitions.length) (j : ℕ) (l : Fin 25) : Word :=
   if j < g.capacity c then (g.records c j).s12[l.val]'(by omega)
@@ -70,7 +70,7 @@ coordinates and `j < 2^ℓ`.
 Why it is a premise: no verifier check compares the GKR's states with the committed columns.
 The split check and the checkpoint claims together tie the opening to this layout. It is the
 layout of Rust's GKR witness.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim` -/
 def CheckpointLayout {keccak : KeccakShape} (g : CornerRecords keccak entries) (start : States) :
     Prop :=
   ∀ (c : Fin keccak.partitions.length) (j : ℕ), j < 2 ^ keccak.low → ∀ (l : Fin 25) (z : Fin 64),
@@ -93,7 +93,7 @@ def cornerRecordPoint {keccak : KeccakShape} (o : OpeningPoint keccak)
 /-- **The committed read of corner `c`'s checkpoint claim**: $\sum_{j < B} \mathrm{eq}(\rho, j)
 \, C(j)$. Here $B$ is the capacity, $\rho$ the record point and $C(j)$ the value of record `j`'s
 committed checkpoint. Only committed cells enter it. Rust reads it span by span.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim` -/
 def CornerRecords.checkpointRead {keccak : KeccakShape} (g : CornerRecords keccak entries)
     (o : OpeningPoint keccak) (c : Fin keccak.partitions.length) : F128 :=
   ∑ j ∈ Finset.range (g.capacity c), eqIndex (cornerRecordPoint o c) j *

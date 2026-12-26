@@ -45,7 +45,7 @@ variable {F : Type} [Field F] [DecidableEq F] (params : Params F) {shape : Piop.
 /-- **The last layer claim of a GKR run**: the chain's result on the first claim. The first
 claim comes from the run's head challenges and committed scalar. It is `none` when a layer
 check fails.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def chainClaim (output : OutputClaim shape F)
     (messages : ReductionMessages shape F params.rmfe.productBits)
     (challenges : ReductionChallenges shape F) : Option (Claim shape F) :=
@@ -81,7 +81,7 @@ theorem chainClaim_of_accepts (output : OutputClaim shape F)
 
 /-- **The input opening of a successful tail.** Its point is the tail's low challenge joined
 with the pack coordinates of the last claim's point, then the input slot point, then `ρ`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:537`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:487`, `verify_tail_inner` -/
 theorem verifyTail_inputs (output : OutputClaim shape F) (head : HeadChallenges shape F)
     (committed : F) (claim : Claim shape F) (messages : TailMessages shape F)
     (challenges : TailChallenges shape F) {claims : Claims shape F}
@@ -149,7 +149,7 @@ private theorem append3_left {α : Type} {a b c : ℕ} (u : Fin a → α) (v : F
 /-- **The input opening's instance coordinates.** Coordinate `i` of the input opening, below the
 joint instance exponent, is coordinate `i` of the tail's low challenge joined with the pack
 coordinates of the last claim's point. It is not the native draw.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:537`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:487`, `verify_tail_inner` -/
 theorem checkedInputs_instance (run : NativeTail keccak params) (i : ℕ)
     (hi : i < keccak.instanceLog) :
     boundaryPoint run.claims.inputs ⟨i, by omega⟩ =

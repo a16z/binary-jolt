@@ -44,7 +44,7 @@ variable {S : Type} {D : Type _}
 /-- **The accepted output.** It is `some` of the output statement when every check of an
 evaluation holds, and `none` otherwise. Read `result` as the value of `Choreo.eval`: the list of
 checks, the output statement and the output oracle data. The data does not enter.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def acceptedOutput (result : List VerifierCheck × S × D) : Option S :=
   if result.1.all VerifierCheck.holds then some result.2.1 else none
 
@@ -232,19 +232,19 @@ variable {F : Type} [Field F] {M : Type} {n : ℕ}
 
 /-- **The round messages of a sum-check transcript.** Message `i` is the coefficients that the
 prover sends in round `i`.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:144`, `sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:245`, `sumcheck` -/
 def roundMessages (tr : OracleTranscript (roundsProtocolSpec M F n)) (i : Fin n) : M :=
   ((loopRounds (roundProtocolSpec M F) n OracleProtocolSpec.done tr).1 i).1
 
 /-- **The challenges of a sum-check transcript.** Challenge `i` is the field element that the
 verifier draws in round `i`.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:144`, `sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:245`, `sumcheck` -/
 def roundChallenges (tr : OracleTranscript (roundsProtocolSpec M F n)) (i : Fin n) : F :=
   ((loopRounds (roundProtocolSpec M F) n OracleProtocolSpec.done tr).1 i).2.1
 
 /-- **The transcript of sum-check rounds** with the round messages `messages` and the challenges
 `challenges`. It inverts `roundMessages` and `roundChallenges`.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:144`, `sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:245`, `sumcheck` -/
 def roundsTranscript (messages : Fin n → M) (challenges : Fin n → F) :
     OracleTranscript (roundsProtocolSpec M F n) :=
   loopTranscript (roundProtocolSpec M F) n OracleProtocolSpec.done
@@ -299,7 +299,7 @@ private theorem foldl_rounds (step : Fin n → M → F → F → F) (messages : 
 transcript the `n` rounds from the claimed value `start` pass, since they make no check. The
 output point is the challenges of the transcript. The output value is the fold of the round
 function `step` over the round messages and the challenges, as in `foldRounds`.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:144`, `sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:245`, `sumcheck` -/
 theorem acceptedOutput_sumcheckRounds (B : OracleBundle) (step : Fin n → M → F → F → F)
     (honest : B.Data → Fin n → (Fin n → F) → M) (start : F) :
     ∀ d tr, acceptedOutput ((sumcheckRounds B n step honest start).eval d tr) =

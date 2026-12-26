@@ -53,8 +53,8 @@ Why trace and not committed columns: a column claim weights the bits reduction's
 sizes that vector by the layout's sheets, which are the hosted member's trace sheets.
 `crates/binary-jolt-verifier/src/claims/bits_reduction.rs::BitsColumnClaim`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs::BitsReduction::dimensions`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:304` (the column vector),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:217` (`layout().log_sheets()`),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:311` (the column vector),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:310` (`layout().log_sheets()`),
 `crates/binary-jolt-arith/src/layout.rs::Layout::columns` -/
 abbrev traceWidth (s : Shape) : ℕ :=
   256 * 2 ^ s.core.placement.nativeLogSheets s.core.logKBytecode s.core.logKRam.toNat

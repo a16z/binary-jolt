@@ -83,7 +83,7 @@ theorem toPublic_keccakLayerWith
 /-- **The verifier of a Keccak layer does not read the prover.** Every honest prover gives
 `keccakLayerWith params k` the same oracle verifier. In particular `keccakLayer` has the verifier
 of every other instance, and a soundness theorem about one verifier holds for all of them.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 theorem oracleVerifier_keccakLayerWith
     (honest honest' : LayerState shape F → KeccakTables →
       LayerProver shape F params.rmfe.productBits) :

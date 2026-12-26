@@ -143,7 +143,7 @@ other input is an unproved fact named after its field; what each needs:
   count of the classes (`MemberClass.trueCount_eq` gives it at a one-hot pointer).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:187`
 (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:757`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:754`
 (`RegisteredBigint::prepare`), `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`
 (the abort) -/
 def proof (C : BigintParts H.toHostObjects) (replay : C.Replay) (support : SupportFlags)
