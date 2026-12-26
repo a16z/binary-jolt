@@ -729,6 +729,13 @@ The following lists fix the equation and source order. A bit check on `v` means 
   without a draw or send. For convention 3 append `1−z=0` instead. Give it the next
   equation coefficient and omit both framed-byte checks. Keep the ordinary shifted read
   with `z_A = 0` and the same exit vector. Physical padding outside `A` never participates.
+  Until the cycles and records hosts exist, the advice host runs directly after the lookup. Its
+  initial group `τ, c₀, …, c₃` has loss `log₂ A + 1`, and its schedule difficulty comes before
+  `τ`. Its exit is one vector send of `z, z⁺, byte` in that order. For raw bytes its terminal is
+  the single final pair `(1−z) · eq(τ,r) [c₀z + c₁z⁺ + c₂eq(r,0) + c₃byte]` with the public
+  `eq(r,0) = Π(1−r_i)`, so it adds no intermediate product. For raw bytes the prover sets
+  `z_i = 1` exactly below the byte length of its advice region. Any valid prefix would also
+  satisfy the equations.
 
 **Hash reads.** In the hash variant use [S6, Boundary PC and register choices](zk-continuations.md#boundary-pc-and-register-choices)
 and the preimage in [S7, Reserved package and last-node formats](zk-formats.md#reserved-package-and-last-node-formats).

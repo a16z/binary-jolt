@@ -15,14 +15,14 @@ use binary_jolt_verifier::{
     commitment::{BitsCommitmentScheme, BitsOpening},
     error::BinaryJoltVerifierError,
     proof::write_staged_header,
-    stages::reduce::cycles::columns::ColumnsClaim,
+    stages::{memory::prefix::host, reduce::cycles::columns::ColumnsClaim},
     statement::CheckedInputs,
     transcript::PreparedTranscript,
     whir::wire::{WhirCommitment, WhirOpeningProof},
 };
 use common::jolt_device::MemoryLayout;
 use jolt_field::F128;
-use std::{any::Any, sync::Arc};
+use std::{any::Any, iter, sync::Arc};
 
 pub(super) enum ProofHeader<'a> {
     Execution(Option<AdvisedExecutionBinding<'a>>),
@@ -478,6 +478,30 @@ pub(super) enum AdviceSource {
 }
 
 impl AdviceSource {
+    /// The bit `z` and the packed byte of each of the `A` bytes of a genesis
+    /// whose row runs the advice host: `z` marks the region's bytes. A resident
+    /// source, whose bytes stay on the device, is refused.
+    pub(super) fn prefix<S: BitsCommitmentScheme>(
+        &self,
+        checked: &CheckedInputs<'_, S>,
+    ) -> Result<Option<Vec<[F128; 2]>>, AdviceError> {
+        let Self::Genesis(source) = self else {
+            return Ok(None);
+        };
+        let Some(region) = host(checked, Some(source.context().identity().region())) else {
+            return Ok(None);
+        };
+        let replay = source.replay().ok_or(AdviceError::Identity)?;
+        let bytes = (replay.rows.as_flattened().iter()).flat_map(|w| w.to_le_bytes());
+        let length = region.byte_length() as usize;
+        let pack =
+            |(i, byte): (usize, u8)| [u128::from(i < length), byte.into()].map(F128::from_raw);
+        let bytes = bytes
+            .chain(iter::repeat(0))
+            .take(region.capacity_bytes() as usize);
+        Ok(Some(bytes.enumerate().map(pack).collect()))
+    }
+
     pub(super) fn reduce_stream<T: PreparedTranscript, B: ProvingBackend>(
         self,
         backend: &B,
