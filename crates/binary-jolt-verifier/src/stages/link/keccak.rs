@@ -233,6 +233,9 @@ impl Routing {
         domain: &D,
         outputs: &[[D::Value; 25]],
     ) -> Result<[D::Value; 25], BinaryJoltVerifierError> {
+        if outputs.len() != self.partitions.len() {
+            return Err(failure("Keccak output partition inventory"));
+        }
         let mut lanes = std::array::from_fn(|_| domain.constant(F128::zero()));
         for (corner, (partition, values)) in self.partitions.iter().zip(outputs).enumerate() {
             let (top, _) = self.factors(&self.instance, partition, corner)?;

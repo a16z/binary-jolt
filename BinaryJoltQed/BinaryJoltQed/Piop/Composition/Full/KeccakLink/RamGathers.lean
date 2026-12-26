@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.KeccakExchanges
 
 After the native chain, the verifier draws one coefficient per Keccak RAM endpoint and registers
 the two RAM gathers; the slot batch checks later that all gathers sum to zero
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:112`, `RoutedClaims::register_ram`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:131`, `RoutedClaims::register_ram`).
 `Piop.Keccak.Link.ramGathers_checked` certifies the draw at the error $1/q$. This file prices
 that error by the draw's ledger row, `KeccakShape.ramEvents`, so the certificate composes with
 the rest of the schedule by concatenating rows (`AddonCall.checkedAt_step`).

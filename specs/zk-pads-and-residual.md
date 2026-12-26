@@ -1029,7 +1029,7 @@ supply the following inputs to the versioned bound.
   for a cover, and the digit and mirror check spans a later authentication step.
   Pads work with the existing compressed, factored and joint rounds. The cost
   is a generic verifier and a separate proof of its recorded equations.
-- **Weight the affine rows by `eq(ρ,i)`.** Drawing `ceil(log2 max(1,m_aff))` coordinates in place of the powers of one `ρ` would reduce the `ρ` difficulty to `ceil(log2 ceil(log2 m_aff))` bits, but it changes the protocol to save grinding that is small at the row counts our routes record (outside analysis, unverified).
+- **Weight the affine rows by `eq(ρ,i)`.** Drawing `ceil(log2 max(1,m_aff))` coordinates in place of the powers of one `ρ` would lower the `ρ` difficulty: at `m_aff = 2^20` it would cut `ρ` from 20 bits to 5. The option changes the protocol to save those bits (outside analysis, unverified).
 - **One pair per row.** This needs additional sends when several products share
   a target, as the hand trace of selected products shows (27 versus 47 added
   sends in its example). Keeping each sum intact lets the verifier apply one public

@@ -33,7 +33,6 @@ pub struct Hiding<'p, S: BitsCommitmentScheme> {
     padding: Padding<'p>,
     plan: &'p Plan,
     private: (&'p [F128], &'p [F128]),
-    grinds: Grinds,
     statement: (&'p VerifierPreprocessing<S>, &'p Statement),
     opening: Option<Opening>,
 }
@@ -45,13 +44,11 @@ impl<'p, S: BitsCommitmentScheme> Hiding<'p, S> {
         statement: (&'p VerifierPreprocessing<S>, &'p Statement),
         plan: &'p Plan,
         (pads, cells): (&'p [F128], &'p [F128]),
-        grinds: Grinds,
     ) -> Self {
         Self {
             padding: Padding::new(plan, pads),
             plan,
             private: (pads, cells),
-            grinds,
             statement,
             opening: None,
         }
@@ -82,8 +79,9 @@ impl<'p, S: BitsCommitmentScheme> Hiding<'p, S> {
         let (pads, cells) = self.private;
         // The residual's fields are hidden already, so they go out unchanged.
         let sends = &mut ClearSends;
-        let (proof, opening) = prove(&recorded, pads, cells, &self.grinds, transcript, sends)?;
-        wire.send("binary-residual", &proof.to_bytes(&recorded, &self.grinds)?);
+        let grinds = Grinds::of(&recorded)?;
+        let (proof, opening) = prove(&recorded, pads, cells, &grinds, transcript, sends)?;
+        wire.send("binary-residual", &proof.to_bytes(&recorded, &grinds)?);
         self.opening = Some(opening);
         Ok(())
     }
