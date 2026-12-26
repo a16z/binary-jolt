@@ -2289,6 +2289,7 @@ import BinaryJoltQed.Piop.Stages.Memory.Value
 import BinaryJoltQed.Piop.Stages.Memory.ValueCert
 import BinaryJoltQed.Piop.Stages.Openings
 import BinaryJoltQed.Piop.Stages.OpeningsCert
+import BinaryJoltQed.Piop.Stages.Ports.Memory
 import BinaryJoltQed.Piop.Stages.Ports.Records
 import BinaryJoltQed.Piop.Stages.Router.BytecodeSeam
 import BinaryJoltQed.Piop.Stages.Router.Cycles.Deferred
