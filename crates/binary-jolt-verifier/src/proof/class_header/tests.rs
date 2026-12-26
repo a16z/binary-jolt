@@ -413,7 +413,7 @@ fn rejects_excessive_count_header_during_preflight() {
     let layout = RegisteredHeaderLayout::new(&row, TraceExponent::literal::<24>());
     layout.write(&mut bytes, 5, &[0], &counts, 0).unwrap();
     let mut cursor = Cursor { bytes: &bytes };
-    assert_eq!(layout.read(&mut cursor).unwrap().counts, counts);
+    assert_eq!(layout.read(&mut cursor).unwrap().counts, Some(counts));
     let mut cursor = Cursor { bytes: &bytes };
     let smaller = RegisteredHeaderLayout::new(&row, TraceExponent::literal::<23>());
     assert!(matches!(

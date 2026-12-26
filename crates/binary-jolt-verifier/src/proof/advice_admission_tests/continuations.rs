@@ -562,3 +562,61 @@ fn every_stream_role_rejects_a_malformed_prefix_identically() {
         )))
     ));
 }
+
+// keep: (e) a shape header reserves capacities without live counts and refuses every clear read of them
+#[test]
+fn shape_header_reserves_without_live_counts() {
+    use crate::proof::shape_header;
+    use crate::transcript::PayloadError;
+    use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
+    use binary_jolt_arith::integer::MOpcode;
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Zbc);
+    let row = rows::fixture(configuration, 2).unwrap();
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
+    let (preprocessing, statement) = fixture(configuration, &admission);
+    let dimensions = (TraceExponent::literal::<4>(), 25);
+    let reserve = |mul| {
+        let types = [
+            (RecordType::CarrylessMultiply(0), 8),
+            (RecordType::M(MOpcode::MUL), mul),
+        ];
+        Reservations::new(types.map(|(ty, capacity)| Reservation::new(ty, capacity).unwrap()))
+            .unwrap()
+    };
+    let shape = |reservations| shape_header(&preprocessing, &statement, dimensions, reservations);
+    let (header, checked) = shape(reserve(8)).unwrap();
+    assert!(header.counts().is_none());
+    assert_eq!(header.records(), &reserve(8));
+    let mul = MOpcode::ALL
+        .iter()
+        .position(|&op| op == MOpcode::MUL)
+        .unwrap();
+    let placement = checked.families().integer_placement().unwrap();
+    assert_eq!(placement.capacities()[mul], 8);
+    assert!(matches!(
+        checked.records(),
+        Err(ProofDecodeError::ProofShape)
+    ));
+    assert!(matches!(
+        checked.families().records(),
+        Err(ProofDecodeError::ProofShape)
+    ));
+    let rejected = shape(reserve(9)).map(drop);
+    assert!(
+        matches!(rejected, Err(BinaryJoltVerifierError::InvalidHeader(_))),
+        "{rejected:?}"
+    );
+    let replayed = crate::verifier::replay_shape_in(
+        &preprocessing,
+        &statement,
+        dimensions,
+        reserve(8),
+        &mut ClearDomain,
+    );
+    assert!(matches!(
+        replayed,
+        Err(BinaryJoltVerifierError::Transcript(
+            PayloadError::FamilyProtocol
+        ))
+    ));
+}

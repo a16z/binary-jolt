@@ -14,7 +14,7 @@ mod integer;
 mod keccak;
 pub(crate) mod records;
 pub use keccak::KeccakPortFamily;
-use records::{Flags, NativeRecords};
+use records::{Declarations, Flags, NativeRecords};
 mod opening;
 mod ports;
 pub(crate) mod registration;
@@ -261,7 +261,7 @@ const DESCRIPTOR_DOMAIN: &[u8] = b"binary-jolt/family-descriptor/v1";
 /// Per-proof dimensions and validated placement for committed record families.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FamilyDescriptor {
-    declarations: Option<Arc<RecordEntries>>,
+    declarations: Option<Declarations>,
     // Placement precedes binding live counts, including on a cache miss.
     partial_flags: Option<Flags>,
 
@@ -452,7 +452,9 @@ impl FamilyDescriptor {
         )?;
         Ok(Self {
             declarations: None,
-            partial_flags: entries.map(Flags::from_records).filter(Flags::is_partial),
+            partial_flags: entries
+                .map(|entries| entries.flags())
+                .filter(Flags::is_partial),
             families: FamilyEntry::exponent_entries(families)
                 .zip(exponents.iter().copied())
                 .collect(),

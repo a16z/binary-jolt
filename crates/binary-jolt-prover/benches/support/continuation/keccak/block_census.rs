@@ -556,7 +556,7 @@ impl<'a> BlockCensus<'a> {
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let spans = SlotSpans::new(&RecordEntries::new(entries)?);
+        let spans = SlotSpans::new(&RecordEntries::new(entries)?.reservations());
         let class_slots = spans.assigned_slots();
         let p1_domain_bits = spans.log_bits().map_or(0, |log| 1u64 << log);
         self.class_slots += class_slots;
