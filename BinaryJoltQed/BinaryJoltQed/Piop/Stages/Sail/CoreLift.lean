@@ -38,7 +38,24 @@ open BinaryJoltQed.Protocol.Tables (PublicRows logKRam logKBytecode)
 open BinaryJoltQed.Rv64i (CodeWord Program Represents RunKeeps Word)
 open BinaryJoltQed.Run (SoundPremises extract initialState windowOf)
 open BinaryJoltQed.Machine.Run (AdmissibleSailRun SailPcIs SailRetires)
-open private history_map from BinaryJoltQed.Run.Sail.Protected
+
+/-- The RAM history of the committed table is the image of the history on its Boolean rows: the
+lane constraints make the committed entries read back to those rows. -/
+private theorem ramAt_boolTable {F : Type} [Field F] [CharP F 2] [DecidableEq F]
+    {logT : ℕ} {widths : ChunkWidths} {bits : Fin (2 ^ logT) → Fin 256 → F}
+    {pub : PublicRows (logKRam widths) (logKBytecode widths)} {lo : Word}
+    {panic : Bool} {prog : Program} (hs : SoundPremises widths bits pub lo panic prog)
+    (k : Fin (2 ^ logKRam widths)) (i : Fin 64) (n : ℕ) :
+    Protocol.Tables.bitHom (Run.Sound.ramAt widths (boolTable (Run.boolOf bits)) pub k i n) =
+      Run.Sound.ramAt widths bits pub k i n := by
+  obtain ⟨_, _, hc⟩ := hs.constraints
+  obtain ⟨B, hB, -⟩ := hc.spartanOuter.laneRows
+  have he : bits = fun j c => (Protocol.Tables.ofBool (B j c) : F) :=
+    funext fun j => funext (hB j)
+  rw [he, Run.Sound.boolOf_embed, Protocol.Tables.embed_eq_mapTable]
+  simp only [Run.Sound.ramAt, Protocol.Tables.initialRam, map_add, map_sum, map_mul,
+    Protocol.Tables.map_indicator, Protocol.Tables.map_wordBit, Protocol.Tables.ramRa_map,
+    Protocol.Tables.store_map, Protocol.Tables.incTable_map]
 
 /-- **The protection claim keeps the protected words.** Under the premises of the extractor,
 if no cycle stores to a protected RAM word (`ProtectedStoresKeep`), then every step of the run
@@ -65,7 +82,7 @@ theorem runKeeps_of_protectedStoresKeep {F : Type} [Field F] [CharP F 2] [Decida
   simp only [extract, Fin.val_succ, Fin.val_castSucc]
   rw [(inv (j.val + 1) j.isLt).ram k, (inv _ j.isLt.le).ram k]
   refine congrArg wordOf (funext fun i => Run.Sound.bitHom_injective (F := F) ?_)
-  rw [history_map hs, history_map hs]
+  rw [ramAt_boolTable hs, ramAt_boolTable hs]
   exact hist j k hk i
 
 /-- **An admissible Sail run is a prefix of the Sail loop.** If a sequence of Sail states starts
