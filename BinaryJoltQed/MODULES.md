@@ -88,6 +88,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Defs/Placement.lean`](BinaryJoltQed/Spec/Defs/Placement.lean) | Placement of the committed records | hand-written |
 | [`Spec/Defs/Placement/Epoch1.lean`](BinaryJoltQed/Spec/Defs/Placement/Epoch1.lean) | Epoch-1 placement of the committed records | hand-written |
 | [`Spec/Defs/Plan.lean`](BinaryJoltQed/Spec/Defs/Plan.lean) | The BitZ plan selected by the declared M capacities | hand-written |
+| [`Spec/Defs/PortId.lean`](BinaryJoltQed/Spec/Defs/PortId.lean) | The RAM port families | hand-written |
+| [`Spec/Defs/PortIdFacts.lean`](BinaryJoltQed/Spec/Defs/PortIdFacts.lean) | Facts about the port families | hand-written |
 | [`Spec/Defs/Program.lean`](BinaryJoltQed/Spec/Defs/Program.lean) | The configured program, the configured statement and their base admission | hand-written |
 | [`Spec/Defs/Program/Metadata.lean`](BinaryJoltQed/Spec/Defs/Program/Metadata.lean) | Public program metadata | hand-written |
 | [`Spec/Defs/Relation.lean`](BinaryJoltQed/Spec/Defs/Relation.lean) | A run of the public program in Sail | hand-written |
@@ -1445,6 +1447,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Defs/Records.lean`](BinaryJoltQed/Piop/Integer/Defs/Records.lean) | Integer equations of the M records and their claims modulo a prime | hand-written |
 | [`Piop/Integer/Defs/Replay.lean`](BinaryJoltQed/Piop/Integer/Defs/Replay.lean) | Byte replay of the modular prefix of the integer argument | hand-written |
 | [`Piop/Integer/Defs/Routing.lean`](BinaryJoltQed/Piop/Integer/Defs/Routing.lean) | The split at the entrance to the sparse prologue | hand-written |
+| [`Piop/Integer/Defs/SampledArithmetic.lean`](BinaryJoltQed/Piop/Integer/Defs/SampledArithmetic.lean) | The prime source of a plan with Rust's sampler | hand-written |
 | [`Piop/Integer/Defs/SharedCycle.lean`](BinaryJoltQed/Piop/Integer/Defs/SharedCycle.lean) | The pointer and coverage checks at the router's cycle point | hand-written |
 | [`Piop/Integer/Defs/Single.lean`](BinaryJoltQed/Piop/Integer/Defs/Single.lean) | The one-level front without an auxiliary oracle | hand-written |
 | [`Piop/Integer/Defs/Stage.lean`](BinaryJoltQed/Piop/Integer/Defs/Stage.lean) | The integer front on the configured witness | hand-written |
@@ -2502,6 +2505,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Refinement/Store/Step.lean`](BinaryJoltQed/Refinement/Store/Step.lean) | One store step refines one Sail step | hand-written |
 | [`Protocol.lean`](BinaryJoltQed/Protocol.lean) | Protocol layer | hand-written |
 | [`Protocol/Bytecode.lean`](BinaryJoltQed/Protocol/Bytecode.lean) | The packed public bytecode sheet | hand-written |
+| [`Protocol/Bytecode/Configured.lean`](BinaryJoltQed/Protocol/Bytecode/Configured.lean) | The native configuration of the bytecode table | hand-written |
 | [`Protocol/BytecodeHost.lean`](BinaryJoltQed/Protocol/BytecodeHost.lean) | The fixed Bytecode host | hand-written |
 | [`Protocol/Catalogue/Batches.lean`](BinaryJoltQed/Protocol/Catalogue/Batches.lean) | Base-path batches | hand-written |
 | [`Protocol/Catalogue/Expr.lean`](BinaryJoltQed/Protocol/Catalogue/Expr.lean) | Claim expressions | hand-written |

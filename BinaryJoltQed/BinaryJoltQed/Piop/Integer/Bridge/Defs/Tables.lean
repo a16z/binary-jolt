@@ -1,7 +1,8 @@
 import BinaryJoltQed.Constraints.Run.Defs.Tables
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Pointer
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Sources
-import BinaryJoltQed.Piop.Memory.Bytecode.Defs.Configured
+import BinaryJoltQed.Piop.WitnessOracle
+import BinaryJoltQed.Protocol.Bytecode.Configured
 import BinaryJoltQed.Protocol.Constraints.Entries
 
 /-!
