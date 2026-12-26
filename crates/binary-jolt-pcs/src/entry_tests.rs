@@ -106,19 +106,26 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         let sigma = inner(&start, &message);
         let bits = GrindBits::new(ENTRY_BITS);
         let len = message.len();
-        for (samples, values, part) in [
-            (None, len, WhirPart::CommitSamples),
-            (previous.as_ref(), len, WhirPart::CommitSamples),
-            (Some(pads), len - 1, WhirPart::LaneValues),
-        ] {
+        let (samples, values) = (WhirPart::CommitSamples, WhirPart::LaneValues);
+        let other = previous
+            .as_ref()
+            .map(|other| (Some(other), len, len, samples));
+        for (pads, message_len, weight_len, part) in [
+            (None, len, len, samples),
+            (Some(pads), len - 1, len, values),
+            (Some(pads), len, len - 1, values),
+        ]
+        .into_iter()
+        .chain(other)
+        {
             let (mut transcript, mut weight) = (prover.fork(), start.clone());
             let entered = enter_private_level(
                 &mut transcript,
                 &lanes,
                 bits,
-                &message[..values],
-                &mut weight[..values],
-                samples,
+                &message[..message_len],
+                &mut weight[..weight_len],
+                pads,
             );
             assert!(matches!(entered, Err(WhirError::Shape { part: p, .. }) if p == part));
             assert_eq!(
@@ -194,16 +201,20 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         // A later level binds `μ`, answers its batch site, then draws `λ`,
         // `γ` and `ε` in that order.
         if !last {
-            let mask = rng.elements(1)[0];
+            let [mask, query, sample] = rng.elements(3)[..] else {
+                unreachable!()
+            };
             let mut reference = verifier.fork();
             absorb_claim(&mut reference, mask).unwrap();
             let nonce = reference.public_grind(BATCH_BITS).unwrap();
             let nonce = nonce.map(|nonce| u32::try_from(nonce).unwrap());
-            let _lambda_gamma = [(); 2].map(|()| draw_element(&mut reference).unwrap());
+            let [lambda, gamma] = [(); 2].map(|()| draw_element(&mut reference).unwrap());
             let epsilon = draw_nonzero(&mut reference).unwrap();
+            let terms = (query, sample);
             let entered =
-                private_level_claim(&state, &mut verifier.fork(), 1, sigma, (mask, nonce));
-            assert_eq!(entered.unwrap(), sigma + epsilon * mask);
+                private_level_claim(&state, &mut verifier.fork(), 1, sigma, (mask, nonce), terms);
+            let expected = sigma + lambda * query + gamma * sample + epsilon * mask;
+            assert_eq!(entered.unwrap(), expected);
         }
         previous = state.pads().cloned();
     }

@@ -815,6 +815,18 @@ impl Schedule {
         entry
     }
 
+    /// The difficulty of the site that enters level `i`: the batch site after
+    /// level `i − 1`, or the entry after a private level 0's mask claim.
+    pub fn batch_grind_bits(&self, i: usize) -> Option<GrindBits> {
+        match i.checked_sub(1) {
+            Some(i) => self
+                .levels
+                .get(i)
+                .and_then(|level| level.next_batch_grind_bits),
+            None => self.entry_grind_bits(),
+        }
+    }
+
     /// The layout checks of a private schedule ([`Self::private_lanes`]).
     pub fn check_lanes(&self) -> Result<(), WhirError> {
         self.private_lanes().map(drop)

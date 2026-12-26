@@ -6,7 +6,6 @@ use super::*;
 use crate::whir::{
     code::Domain,
     fold::LeafFold,
-    join_wire::batch_bits,
     mask::{absorb_claim, draw_nonzero, level_claim},
     merkle::{DigestLanes, HintScratch, LeafView, MerkleScratch, SiblingView},
     wire::{Reader, WhirLevelProof},
@@ -197,13 +196,7 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
                 (Some(claim), input.nonce(bits).map_err(WhirError::wire)?)
             }
             Evidence::Borrowed(bytes) if masked => {
-                let mut reader = Reader::new(bytes);
-                let _ = reader.optional_nonce(self.schedule.parameters().bridge_grind_bits);
-                let claim = reader.element().ok_or(WhirError::JoinFormatMismatch)?;
-                let nonce = reader
-                    .optional_nonce(bits)
-                    .ok_or(WhirError::JoinFormatMismatch)?;
-                (Some(claim), nonce.value())
+                stream::read_entry(&mut Reader::new(bytes), self.schedule)?
             }
             Evidence::Stream(_) | Evidence::Borrowed(_) => (None, None),
         };
@@ -376,7 +369,7 @@ impl Walk {
         }
         check_site(
             transcript,
-            batch_bits(schedule, i),
+            schedule.batch_grind_bits(i),
             nonce,
             WhirPhase::Batch,
             i,

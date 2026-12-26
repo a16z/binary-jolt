@@ -1,6 +1,5 @@
 use super::{
-    batch_bits, Reader, WhirCommitment, WhirLevelMessage, WhirLevelProof, WhirOpeningProof,
-    WhirOpeningSpan,
+    Reader, WhirCommitment, WhirLevelMessage, WhirLevelProof, WhirOpeningProof, WhirOpeningSpan,
 };
 use crate::whir::{
     field::OpeningElement,
@@ -76,7 +75,7 @@ impl Random {
                         .iter()
                         .map(|bits| bits.map(|_| 0))
                         .collect(),
-                    batch_nonce: batch_bits(schedule, i).map(|_| 0),
+                    batch_nonce: schedule.batch_grind_bits(i).map(|_| 0),
                     rounds: (0..level.k).map(|_| self.record(level)).collect(),
                     message,
                     nonce: level.grind_bits.map(|_| 0),
@@ -416,9 +415,11 @@ fn private_levels_send_one_mask_claim_each() {
     assert_eq!(missing.validate(&private), count(1, 1, 0));
     assert_eq!(proof.validate(&clear), count(0, 0, 1));
 
-    // Positive entry and batch sites put one u64 nonce right after each `μ`.
+    // A positive bridge nonce leads, and positive entry and batch sites put
+    // one u64 nonce right after each `μ`.
     let ground = private
         .clone()
+        .with_bridge_grind_bits(GrindBits::new(4))
         .with_entry_grind_bits(GrindBits::new(3))
         .with_level_grinding(
             0,
@@ -426,22 +427,21 @@ fn private_levels_send_one_mask_claim_each() {
             GrindBits::new(5),
         )
         .unwrap();
+    let capped = ground.clone().with_grinding_cap(GrindBits::new(2).unwrap());
+    assert_eq!(capped.entry_grind_bits(), GrindBits::new(2));
     let mut nonced = proof.clone();
+    nonced.bridge_nonce = Some(3);
     nonced.levels[0].batch_nonce = Some(1);
     nonced.levels[1].batch_nonce = Some(2);
     let mut long = Vec::new();
     nonced.write_for_schedule(&mut long, &ground).unwrap();
-    let bridge = private.parameters().bridge_grind_bits.map_or(0, |_| 8);
     let mask = |i: usize| proof.levels[i].mask.unwrap().to_raw().to_le_bytes();
     let second = bytes.windows(16).position(|w| w == mask(1)).unwrap() + 16;
-    assert_eq!(&bytes[bridge..bridge + 16], mask(0));
+    assert_eq!(&bytes[..16], mask(0));
     let mut expected = bytes.clone();
-    expected
-        .splice(second..second, 2u64.to_le_bytes())
-        .for_each(drop);
-    expected
-        .splice(bridge + 16..bridge + 16, 1u64.to_le_bytes())
-        .for_each(drop);
+    for (at, nonce) in [(second, 2u64), (16, 1), (0, 3)] {
+        expected.splice(at..at, nonce.to_le_bytes()).for_each(drop);
+    }
     assert_eq!(long, expected);
     assert_eq!(
         WhirOpeningProof::read_with_schedule(&long, &ground),

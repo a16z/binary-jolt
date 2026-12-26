@@ -1,13 +1,29 @@
 //! The ordinary WHIR body consumes proof messages in transcript order.
 
 use super::*;
-use crate::{
-    sponge::extend_lanes,
-    whir::{join_wire::batch_bits, wire::Reader},
-};
+use crate::{sponge::extend_lanes, whir::wire::Reader};
 use bytemuck::Pod;
 
 const MALFORMED: WhirError = WhirError::JoinFormatMismatch;
+
+/// Reads the bridge nonce, then a private level 0's mask claim and entry
+/// nonce.
+pub(super) fn read_entry(
+    reader: &mut Reader<'_>,
+    schedule: &Schedule,
+) -> Result<(Option<OpeningElement>, Option<u32>), WhirError> {
+    let _bridge = reader
+        .optional_nonce(schedule.parameters().bridge_grind_bits)
+        .ok_or(MALFORMED)?;
+    if !schedule.masked() {
+        return Ok((None, None));
+    }
+    let claim = reader.element().ok_or(MALFORMED)?;
+    let nonce = reader
+        .optional_nonce(schedule.entry_grind_bits())
+        .ok_or(MALFORMED)?;
+    Ok((Some(claim), nonce.value()))
+}
 
 pub(super) struct OpeningReader<'a> {
     messages: Reader<'a>,
@@ -21,16 +37,7 @@ impl<'a> OpeningReader<'a> {
         hints: HintScratch,
     ) -> Result<Self, WhirError> {
         let mut messages = Reader::new(bytes);
-        let _ = messages
-            .optional_nonce(schedule.parameters().bridge_grind_bits)
-            .ok_or(MALFORMED)?;
-        // The entry has read level 0's mask claim and entry nonce.
-        if schedule.masked() {
-            let _ = messages.element().ok_or(MALFORMED)?;
-            let _ = messages
-                .optional_nonce(schedule.entry_grind_bits())
-                .ok_or(MALFORMED)?;
-        }
+        let _entry = read_entry(&mut messages, schedule)?;
         Ok(Self { messages, hints })
     }
 
@@ -50,7 +57,7 @@ impl<'a> OpeningReader<'a> {
                 None
             };
             let nonce = reader
-                .optional_nonce(batch_bits(schedule, i))
+                .optional_nonce(schedule.batch_grind_bits(i))
                 .ok_or(MALFORMED)?;
             walk.enter(transcript, schedule, i, mask, nonce.value())?;
         }

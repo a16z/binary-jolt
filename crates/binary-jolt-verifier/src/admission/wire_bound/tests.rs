@@ -251,15 +251,10 @@ pub(crate) fn maximal_opening(schedule: &Schedule, parameters: ParameterSet) -> 
                 }
             };
             WhirLevelProof {
-                mask: None,
+                mask: schedule.masked().then(F128::zero),
                 rounds: vec![zero_record(level.kind.fold_form()); level.k],
                 round_nonces: level.fold_grind_bits.iter().copied().map(nonce).collect(),
-                batch_nonce: nonce(
-                    index
-                        .checked_sub(1)
-                        .and_then(|i| schedule.levels().get(i))
-                        .and_then(|level| level.next_batch_grind_bits),
-                ),
+                batch_nonce: nonce(schedule.batch_grind_bits(index)),
                 message,
                 nonce: nonce(level.grind_bits),
                 leaves: Leaves::new(vec![0; leaves * level.leaf_bytes / 8], level.leaf_bytes / 8)
@@ -283,15 +278,30 @@ pub(crate) fn maximal_opening(schedule: &Schedule, parameters: ParameterSet) -> 
     }
 }
 
-// keep: (e) rejects oversized or truncated public openings
+// keep: (e) rejects oversized or truncated public openings and counts a
+// private level's mask claim and entry nonce
 #[test]
 fn backend_wire_bound_matches_maximal_encodings_from_real_codec() {
-    for (rows, id) in [(1, 1), (22, 1), (22, 2), (22, 3), (22, 4), (22, 5), (22, 6)]
+    let levels = [(5, 7, 8), (3, 4, 7)].map(|(k, c, d)| (k, c, d, Queries::Count(4), None));
+    let private = Schedule::from_levels(BitsGeometry { log_rows: 11 }, &levels)
+        .and_then(|schedule| schedule.with_johnson_level(0)?.with_johnson_level(1))
+        .and_then(|schedule| schedule.with_private_lanes(0))
+        .unwrap()
+        .with_entry_grind_bits(GrindBits::new(3));
+    let first = ParameterSet::new(1).unwrap();
+    for (schedule, parameters) in [(1, 1), (22, 1), (22, 2), (22, 3), (22, 4), (22, 5), (22, 6)]
         .into_iter()
         .chain((20..=27).map(|rows| (rows, 1)))
+        .map(|(rows, id)| {
+            let parameters = ParameterSet::new(id).unwrap();
+            let geometry = BitsGeometry { log_rows: rows };
+            (
+                Schedule::public_trace(geometry, parameters).unwrap(),
+                parameters,
+            )
+        })
+        .chain([(private, first)])
     {
-        let parameters = ParameterSet::new(id).unwrap();
-        let schedule = Schedule::public_trace(BitsGeometry { log_rows: rows }, parameters).unwrap();
         let opening = maximal_opening(&schedule, parameters);
         let mut encoded = Vec::new();
         opening.write_with_schedule(&mut encoded, Some(&schedule));
