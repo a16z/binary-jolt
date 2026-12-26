@@ -172,6 +172,11 @@ name = "continuations_cpu"
 harness = false
 required-features = ["test-utils"]
 
+[[bench]]
+name = "bitz_mul_standalone"
+harness = false
+required-features = ["test-utils"]
+
 [[example]]
 name = "pq_sig_measure"
 required-features = ["test-utils"]

@@ -5,19 +5,27 @@ pub(crate) mod source;
 pub(crate) mod splits;
 
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
-use super::{front::IntegerRun, piop::BigintRows};
+use super::{
+    exponent::BitzWitness,
+    front::{error as front_error, IntegerRun},
+    piop::{self, BigintRows, Proved, ProverError},
+};
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use crate::error::BinaryJoltProverError;
+#[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
+use binary_jolt_integer::{LeasePool, ProofPrime, Residue};
 use binary_jolt_verifier::bitz::piop::{BigintCounts, IntegerLayout, LayoutError, RecordCounts};
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::bitz::{bridge::weights::Omega, leaves::PieceClass};
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use binary_jolt_verifier::{
-    bitz::{auxiliary::AuxSource, piop::BIGINT_CLASSES, plan::BitzPlan},
+    bitz::{auxiliary::AuxSource, leaves::CompiledLeaves, piop::BIGINT_CLASSES, plan::BitzPlan},
     transcript::BinaryJoltTranscript,
 };
 #[cfg(feature = "test-utils")]
 use jolt_field::F128;
+#[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
+use jolt_transcript::{FieldTranscript, ProverTranscript};
 pub(crate) use packed::{PackedLogical, PackedRows, ViewFragment};
 use thiserror::Error;
 
@@ -179,6 +187,51 @@ pub fn prove_bigint_fixture(
         (transcript, (None, &mut ClearSends)),
         None,
     )
+}
+
+/// Production packed logical bits for standalone BitZ benchmarks.
+#[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
+pub struct PackedWitness {
+    logical: PackedLogical,
+}
+
+#[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
+impl PackedWitness {
+    /// Packs supplied records with the production `PackedLogical::new` kernel.
+    pub fn pack(layout: &IntegerLayout, witness: &Witness) -> Result<Self, WitnessError> {
+        Ok(Self {
+            logical: PackedLogical::new(layout, witness)?,
+        })
+    }
+
+    /// Packed logical bit words passed to `BitzWitness::new_with_source`.
+    pub fn words(&self) -> &[u64] {
+        self.logical.words()
+    }
+
+    /// Runs the production packed F_q PIOP prover without re-packing.
+    pub fn prove_piop<'q, T>(
+        &self,
+        fq: &ProofPrime<'q>,
+        pool: &LeasePool<'q>,
+        transcript: &mut T,
+    ) -> Result<Proved<'q>, ProverError>
+    where
+        T: FieldTranscript<Residue<'q>> + ProverTranscript + Send,
+    {
+        piop::prove_packed(fq, pool, &self.logical, transcript, None)
+    }
+
+    /// Runs the production split kernels on native and auxiliary leaves.
+    pub fn evaluate_splits(
+        &self,
+        compiled: &CompiledLeaves,
+        witness: &Witness,
+        tables: &BitzWitness<'_>,
+    ) -> Result<Vec<F128>, BinaryJoltProverError> {
+        let view = PackedArithmeticView::new(&self.logical, witness).map_err(front_error)?;
+        IntegerRun::splits(compiled, &view, tables)
+    }
 }
 
 /// Prepared supplied-record input for the maintained direct split benchmarks.
