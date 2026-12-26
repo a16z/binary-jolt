@@ -55,6 +55,8 @@ protocol
 ## Main statements
 
 * `routerSlotsStage_pre`, `routerSlotsStage_post`: the input and output claims.
+* `routerSlotsStage_pre_iff_outer_post`: the input claims are the output claims of
+  `spartan.outer`.
 * `routerSlotsStage_errBound`: the error is `36 / |F|`.
 * `routerSlots_eq_script`: the block is the script of the stage, by `rfl`.
 
@@ -63,8 +65,8 @@ protocol
 ## Implementation notes
 
 The model covers RV64I with a public program: no gather, no straddle record and no M. There Rust
-runs the batch as an ordinary batch through `crates/binary-jolt-verifier/src/stages/engine.rs::
-verify` (the rounds at line 725), not in prefix mode. The batch's own challenges `c_A`, `c_B`
+runs the batch as an ordinary batch, not in prefix mode
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, the rounds at line 725). The batch's own challenges `c_A`, `c_B`
 (`crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortChallenges`, lines
 25-34) are drawn when the batch reads its input claims (`engine.rs::verify`, line 697), before
 the coefficient `β` (line 715); this model draws them as one challenge in `F²`. Rust reads a
@@ -95,7 +97,8 @@ The output record carries `r₁` on from `spartan.outer`, because the fold claim
 * `crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic`
   (lines 37-86): 17 rounds of degree two, the input expression `c_A az + c_B bz + cz + ControlOne`
   and the output expression.
-* `crates/binary-jolt-verifier/src/proof.rs::RouterSlotsBatch` and
+* `crates/binary-jolt-verifier/src/stages/router/slots/mod.rs::RouterSlotsBatchSumchecks`
+  (lines 13-18), the one member, and
   `crates/binary-jolt-verifier/src/claims/router_short.rs::RouterShortOutputClaims` (lines 6-22):
   the five folds in the order Variant, Shift, Memory, Compare, Branch.
 -/
@@ -359,6 +362,15 @@ theorem routerSlotsStage_pre (y : SpartanOuterOutput admitted) (d : O.Data) :
 theorem routerSlotsStage_post (z : RouterSlotsOutput admitted) (d : O.Data) :
     (routerSlotsStage admitted bitsOf).Post z d ↔
       z.folds = slotTrueFolds admitted (bitsOf d) z.r₁ z.x :=
+  Iff.rfl
+
+/-- **The seam from `spartan.outer`**: the output claims of `spartan.outer` are the input claims
+of `router.slots`, on the same record. Rust passes the outer point `ρ₁ ‖ r₁` and the values
+`az`, `bz`, `cz` on unchanged
+(`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream_with_routes`,
+lines 83-100). -/
+theorem routerSlotsStage_pre_iff_outer_post (y : SpartanOuterOutput admitted) (d : O.Data) :
+    (routerSlotsStage admitted bitsOf).Pre y d ↔ (spartanOuterStage admitted bitsOf).Post y d :=
   Iff.rfl
 
 /-- **The error of `router.slots`** is `36 / |F|`: `1 / |F|` at `c`, `1 / |F|` at `β` and
