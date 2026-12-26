@@ -2299,7 +2299,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Examples/CyclesThenOpenings.lean`](BinaryJoltQed/Piop/Stages/Examples/CyclesThenOpenings.lean) | Example: the final cycle reduction, then the column opening | hand-written |
 | [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
+| [`Piop/Stages/Examples/LongHostedGroup.lean`](BinaryJoltQed/Piop/Stages/Examples/LongHostedGroup.lean) | Example: a batch hosting a longer group with a member of no variables | hand-written |
 | [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
+| [`Piop/Stages/HostedBatch.lean`](BinaryJoltQed/Piop/Stages/HostedBatch.lean) | A batch extended by hosted members | hand-written |
+| [`Piop/Stages/HostedBatchCert.lean`](BinaryJoltQed/Piop/Stages/HostedBatchCert.lean) | A batch extended by hosted members is certified | hand-written |
 | [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
 | [`Piop/Stages/Layout.lean`](BinaryJoltQed/Piop/Stages/Layout.lean) | The layout numbers of the trace stages | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
@@ -2321,6 +2324,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Memory/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ValueCert.lean) | `memory.value` is certified | hand-written |
 | [`Piop/Stages/Openings.lean`](BinaryJoltQed/Piop/Stages/Openings.lean) | The column opening `open.columns` | hand-written |
 | [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
+| [`Piop/Stages/Ports/Memory.lean`](BinaryJoltQed/Piop/Stages/Ports/Memory.lean) | The port tables that the RAM checks read | hand-written |
+| [`Piop/Stages/Ports/Records.lean`](BinaryJoltQed/Piop/Stages/Ports/Records.lean) | Committed port records and their RAM writes | hand-written |
 | [`Piop/Stages/Router/BytecodeSeam.lean`](BinaryJoltQed/Piop/Stages/Router/BytecodeSeam.lean) | The terms of `memory.bytecode` that no stage of the tail leaves | hand-written |
 | [`Piop/Stages/Router/Cycles.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles.lean) | The RV64I stage `router.cycles` | hand-written |
 | [`Piop/Stages/Router/Cycles/Deferred.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles/Deferred.lean) | `router.cycles` with the claims it binds at its cycle point | hand-written |
