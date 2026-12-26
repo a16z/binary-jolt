@@ -2304,6 +2304,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
 | [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The block `memory.read`, `memory.image`, `memory.value` of a committed program | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
+| [`Piop/Stages/Memory/Bytecode/ColumnFolds.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/ColumnFolds.lean) | The folds from the bytecode columns are the true folds | hand-written |
+| [`Piop/Stages/Memory/Bytecode/Committed.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/Committed.lean) | The bytecode stage `memory.bytecode` for a committed program | hand-written |
+| [`Piop/Stages/Memory/Bytecode/CommittedCert.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/CommittedCert.lean) | The certificate of committed `memory.bytecode` | hand-written |
+| [`Piop/Stages/Memory/Bytecode/Halt.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/Halt.lean) | The packed halt term of `memory.bytecode` for a committed program | hand-written |
 | [`Piop/Stages/Memory/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCert.lean) | `memory.bytecode` is certified | hand-written |
 | [`Piop/Stages/Memory/BytecodeCycles.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCycles.lean) | From `memory.bytecode` to the address claim of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Memory/Image.lean`](BinaryJoltQed/Piop/Stages/Memory/Image.lean) | The image reduction `memory.image` of a committed program | hand-written |

@@ -7,11 +7,12 @@ import BinaryJoltQed.Piop.Stages.Static.Table
 In committed mode two stages end with 256 claimed columns of a face of the static table at a
 row point: `memory.image` on the image face (`finish`,
 `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:245-274`) and `memory.bytecode` on
-the bytecode face (`finish`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:349-383`). Each then draws a
-column point `ρ_col` of eight coordinates (`static_columns`,
-`crates/binary-jolt-verifier/src/transcript.rs:146-151`, `challenge_vector(LOG_SHEET_COLUMNS)`)
-and records the face claim. The opening checks the claim against the static commitment
+the bytecode face (`verify`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1005-1025`). After its batch is
+accepted, each draws a column point `ρ_col` of eight coordinates (`static_columns`,
+`crates/binary-jolt-verifier/src/transcript.rs:146-151`, `challenge_vector(LOG_SHEET_COLUMNS)`,
+called at `image/verify.rs:266` and `bytecode/verify.rs:1014-1016`) and records the face claim.
+The opening checks the claim against the static commitment
 (`crates/binary-jolt-verifier/src/verifier/openings.rs:177-196`, with the face claims gathered
 by `request`, `openings.rs:270-283`): it receives the 128 partials
 `s_i = c_i + ρ_7 (c_i + c_{128+i})` of the claimed columns (`StaticGeometry::face_slices`,
@@ -37,10 +38,11 @@ protocol
   output (), oracles table
 ```
 
-* `x` holds the row point `u` and the 256 claimed columns `c`.
-* The draw outputs the face claim `(u, ρ_col, columnPartials c ρ_7)`.
-* The check queries the oracle of the face at `(u, ρ_7)` and compares its 128 answers with the
-  claimed partials.
+* `x` holds the row point `u` and the 256 claimed columns `x.columns`.
+* The draw outputs the face claim `(u, ρ_col, columnPartials x.columns ρ_7)`.
+* In the check, `c` is that face claim. The verifier queries the oracle of the face at
+  `(u, ρ_7)`, with `u = c.rowPoint` and `ρ_7 = c.columnPoint 7`, and compares the 128 answers
+  with the claimed partials `c.partials`.
 
 ## Main definitions
 
@@ -59,7 +61,7 @@ protocol
 * `eval_staticFaceCheck`: on its one transcript the check compares the true partials with the
   claimed ones.
 
-`OpeningsCert.lean` proves the certificates and the error bounds `1 / |F|` and `0`.
+`Static/OpeningsCert.lean` proves the certificates and the error bounds `1 / |F|` and `0`.
 
 ## Implementation notes
 
@@ -67,9 +69,10 @@ The oracle stands for the WHIR opening of the static commitment at the embedded 
 `[ρ_7, u, 0, …, 0, role]` (`StaticGeometry::embed`,
 `crates/binary-jolt-verifier/src/commitment.rs:150-186`). Rust opens the two faces and the trace
 jointly; here each face is one query, as the trace claim is one query of `BitsClaimOracle`
-(`Openings.lean`). The oracle is a projection of the same bundle `O` as the trace oracle: the
-static table is read through `staticOf : O.Data → StaticTable shape`, which is constant when the
-key is fixed. The claims stop at the 128 partials, which are what the opening receives.
+(`Piop/Stages/Openings.lean`). The oracle is a projection of the same bundle `O` as the trace
+oracle: the static table is read through `staticOf : O.Data → StaticTable shape`, which is
+constant when the key is fixed. The claims stop at the 128 partials, which are what the opening
+receives.
 -/
 
 noncomputable section
