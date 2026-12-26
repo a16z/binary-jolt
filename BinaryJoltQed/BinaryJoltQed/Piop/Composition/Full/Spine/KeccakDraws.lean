@@ -50,8 +50,8 @@ structure KeccakRamDraw : Type where
 
 /-- **The two Keccak RAM gathers**, pre-state first. Each gather adds the endpoints on its side,
 each scaled by its coefficient. `router.slots` receives both as prefix claims.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:194` (`register_ram`)
-and `:239` (`prefix_claim`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_stages`, `:209` (`register_ram`)
+and `:254` (`prefix_claim`) -/
 def KeccakRamDraw.gathers {bundle : Interactive.OracleBundle} (d : KeccakRamDraw)
     (sources : RamSources bundle) : List (RoutedGather bundle) :=
   Keccak.Link.registerGathers sources d.endpoints d.coefficients

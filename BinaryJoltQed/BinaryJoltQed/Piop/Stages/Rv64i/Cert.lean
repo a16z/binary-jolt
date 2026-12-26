@@ -224,7 +224,7 @@ These caveats bound what this certificate says.
   `OuterResidualVanishes` (through `lem:piop-lane`), `EntryPc` and `OutputsAgree`.
 * `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) and
   `verify_stages` (lines 120-146): `spartan.outer` and `router.slots` in
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 198, 262),
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_stages` (lines 213, 277),
   then `router.cycles` and the memory stages, then `reduce.cycles` and the openings in
   `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 92-152:
   `reduce.cycles` at lines 92-107; on plain RV64I no family defers, so the sheet fold and the

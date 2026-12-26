@@ -37,7 +37,7 @@ open Composition.Full (ledgerError keccakRamProtocolSpec)
 
 /-- **The ledger row of the RAM draw charges $1/q$.** It is one plain draw of a linear group,
 at loss one.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:194` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:209` (`read_body`) -/
 theorem ramEvents_rootError (keccak : KeccakShape) :
     ledgerError keccak.ramEvents (keccakRamProtocolSpec (2 + keccak.partitions.length))
       ⟨.inl ⟨⟩, rfl⟩ = (Fintype.card F128 : ℝ≥0∞)⁻¹ := by

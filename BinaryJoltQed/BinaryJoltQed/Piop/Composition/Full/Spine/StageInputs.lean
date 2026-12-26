@@ -60,7 +60,7 @@ How to read the list:
   padding coefficients. The flag cells and blocks follow from the partition's placement.
 * The Xbigint class draws are the `BigintRecord` phase at the end of `router.cycles`
   (`verifier/lanes.rs::RouterSession::read_cycles`, `:747`). The registration draws come before
-  `spartan.outer` (`verifier/commitments/stream.rs::read_body`, `:174-180`).
+  `spartan.outer` (`verifier/commitments/stream.rs::read_stages`, `:174-180`).
 * Each Xbigint membership tensor is a function of the registration draws, the class draws and
   $r_{\mathrm{bit}}$ (`Bigint.RecordReduction.registeredMembership`).
 
@@ -122,8 +122,8 @@ structure BigintMembershipDraw : Type where
 How to read the fields: the `BigintRegistration` phase draws one point $\tau$ per class. Then
 the transcript draws one coefficient per native RAM endpoint. Then each class draws its two
 membership coefficients.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:174-180` (`register`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_stages`,
+`:189-195` (`register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 structure BigintRegistrationDraws : Type where
   /-- The point $\tau$ of each class, in class order. -/
