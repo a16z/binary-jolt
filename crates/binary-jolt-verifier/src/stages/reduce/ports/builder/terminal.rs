@@ -128,12 +128,15 @@ impl MemberPlan {
                 }
             };
             let (mut cycles, mut prefix) = (Vec::new(), Vec::new());
+            let protected = run.is_some_and(|run| run.protected.is_some());
             for &index in factors(range)? {
                 if run.is_some() && cycle(index) {
                     cycles.push(index);
                     continue;
                 }
-                prefix.push(index);
+                if protected {
+                    prefix.push(index);
+                }
                 if matches!(column(index)?, PortColumn::Read(_)) {
                     private.push(self.ranked(Factor::Read(index)));
                 } else {

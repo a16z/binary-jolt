@@ -18,11 +18,11 @@ inside the integer front instead (`verifier/commitments/stream.rs:119`, `bitz/fr
 `verify_exponent`, routing at `bitz/front.rs:505`, head at `bitz/front.rs:514`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
-   `stages/link/keccak.rs:500` (`Routing::joint`).
+   `stages/link/keccak.rs:513` (`Routing::joint`).
 2. **Statement.** The prover sends 25 output lanes and 2 flags per partition. One phase draws the
    partition coordinate (`KeccakTop`) when both partitions are occupied.
    `stages/link/keccak/stream.rs:239` (`Routing::read_statement`),
-   `stages/link/keccak.rs:170` (`Routing::native_statement`).
+   `stages/link/keccak.rs:177` (`Routing::native_statement`).
 3. **The GKR.** The head draws the initial point and absorbs the first scalar. Each of the 12
    layers absorbs and checks its product, draws the product point, runs its cubic rounds, absorbs
    and checks its terminals and draws its coefficient. The tail runs the middle and input slot
@@ -35,10 +35,10 @@ inside the integer front instead (`verifier/commitments/stream.rs:119`, `bitz/fr
 4. **Finish.** The prover sends the middle and input boundary targets and, with a short
    partition, the input short flags. The verifier absorbs them and checks each boundary split.
    It makes no draw. `stages/link/keccak/stream.rs:281` (`NativeStatement::finish`),
-   `stages/link/keccak.rs:340` (`Routing::finish`), check at `stages/link/keccak.rs:435-437`.
+   `stages/link/keccak.rs:348` (`Routing::finish`), check at `stages/link/keccak.rs:446-450`.
 5. **RAM gathers.** One plain draw of one coefficient per RAM endpoint, two plus one per
-   partition. It registers the two RAM gathers. `stages/link/keccak.rs:106`
-   (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:175` (`register_port_gathers`).
+   partition. It registers the two RAM gathers. `stages/link/keccak.rs:112`
+   (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:177` (`register_port_gathers`).
 
 **Router.** These are host stages that carry Xkeccak terms.
 

@@ -225,6 +225,7 @@ fn open_host<T: PreparedTranscript, D: Destination>(
         core,
         codeword,
         tree,
+        base_mask: _,
     } = state;
     let oracle = Current::Host(Oracle::level_zero(&core, codeword, tree)?);
     Ok(open_impl(

@@ -407,7 +407,7 @@ fn terminal_point<S: BitsCommitmentScheme>(
         checked,
         &mut evidence,
         inputs,
-        |_| Ok(None),
+        |_, _| Ok(None),
         &mut ClearDomain,
     );
     reduced.unwrap().output.point

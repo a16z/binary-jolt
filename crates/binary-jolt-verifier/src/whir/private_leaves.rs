@@ -5,8 +5,8 @@
 use super::code::{final_code, Domain};
 use super::error::{checked_product, try_vec, WhirError, WhirPart};
 use super::field::OpeningElement;
-use super::fold::{FoldChallenges, LeafFold};
-use super::merkle::{verify_tagged_multiproof, Digest, DigestLanes, Leaves, TreeTag};
+use super::fold::{FoldChallenges, FoldForm, LeafFold};
+use super::merkle::{Digest, DigestLanes, Leaves, MerkleScratch, TreeTag};
 use super::projection::overflow_correction;
 use crate::hash_suite::HashSuite;
 use jolt_field::{Field, One, Zero};
@@ -103,12 +103,21 @@ pub fn private_leaf_values(
             actual: leaves.width(),
         });
     }
-    let affine = fold.rounds.iter();
-    let affine = affine.filter(|round| matches!(round, FoldChallenges::Affine { .. }));
-    if fold.overflow.len() != affine.clone().count() {
+    if let Some(round) = fold
+        .rounds
+        .iter()
+        .find(|round| round.form() != FoldForm::Affine)
+    {
+        return Err(WhirError::Shape {
+            part: WhirPart::Rounds,
+            expected: FoldForm::Affine.slots(),
+            actual: round.form().slots(),
+        });
+    }
+    if fold.overflow.len() != fold.rounds.len() {
         return Err(WhirError::Shape {
             part: WhirPart::Overflow,
-            expected: affine.count(),
+            expected: fold.rounds.len(),
             actual: fold.overflow.len(),
         });
     }
@@ -148,8 +157,16 @@ pub fn private_leaf_values(
         .transpose()?;
     let opened = tuples.as_ref().unwrap_or(leaves);
     let bytes = checked_product(WhirPart::Leaves, &[opened.width(), 8])?;
-    verify_tagged_multiproof(
-        suite, root, depth, bytes, tag, positions, opened, digests, level,
+    let hints = (opened.view(), digests);
+    MerkleScratch::default().verify_multiproof_view(
+        suite,
+        root,
+        depth,
+        bytes,
+        positions,
+        hints,
+        level,
+        Some(tag),
     )?;
     Ok(values)
 }
@@ -229,7 +246,8 @@ mod tests {
     }
 
     // keep: (e) a leaf wider than its level's `2·2^k` words, a huge width on
-    // an empty opening, missing overflow and a missing leaf all reject
+    // an empty opening, missing overflow, a scalar round and a missing leaf
+    // all reject
     #[test]
     fn private_leaves_reject_malformed_openings() {
         let (tag, root) = (TreeTag([0; 11]), [0; 32]);
@@ -273,6 +291,11 @@ mod tests {
         let leaf = Leaves::new(vec![0; 64], 64).unwrap();
         let missing = check(&[17], leaf, &fold(&rounds, &[]), None);
         assert_eq!(missing, shape(WhirPart::Overflow, 5, 0));
+        let mut mixed = rounds;
+        mixed[2] = FoldChallenges::Scalar { a: element(3) };
+        let leaf = Leaves::new(vec![0; 64], 64).unwrap();
+        let scalar = check(&[17], leaf, &fold(&mixed, &overflow[..4]), None);
+        assert_eq!(scalar, shape(WhirPart::Rounds, 4, 2));
         let pole = BaseCase {
             a: F::zero(),
             b: F::zero(),

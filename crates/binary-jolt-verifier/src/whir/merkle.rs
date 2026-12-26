@@ -481,36 +481,6 @@ pub fn verify_multiproof(
     )
 }
 
-/// [`verify_multiproof`] for a private tree, whose leaves hash through
-/// [`hash_tagged_leaf`] under `tag`. Each leaf in `leaves` is the whole
-/// tuple, including an appended component the verifier reconstructed.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the clear multiproof's arguments and the tree tag"
-)]
-pub fn verify_tagged_multiproof(
-    suite: HashSuite,
-    root: &Digest,
-    depth: usize,
-    leaf_bytes: usize,
-    tag: &TreeTag,
-    positions: &[usize],
-    leaves: &Leaves,
-    digests: &[DigestLanes],
-    level: usize,
-) -> Result<(), WhirError> {
-    MerkleScratch::default().verify_multiproof_view(
-        suite,
-        root,
-        depth,
-        leaf_bytes,
-        positions,
-        (leaves.view(), digests),
-        level,
-        Some(tag),
-    )
-}
-
 /// Two Merkle frontiers reused by the openings of one verification.
 #[derive(Default)]
 pub struct MerkleScratch {
