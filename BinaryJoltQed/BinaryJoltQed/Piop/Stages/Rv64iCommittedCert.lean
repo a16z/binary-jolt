@@ -20,20 +20,65 @@ protocol
   output u, oracles o
 ```
 
-with `shape = plainRv64iShape mirror`. In transcript order the block runs `spartan.outer`,
-`router.slots`, `router.cycles` (`frontChain`), then `memory.read`, `memory.image`,
-`memory.value`, committed `memory.bytecode`, `reduce.cycles` with the folds of the sent bytecode
-columns, `open.columns` and the static openings of the bytecode face and the image face
-(`rv64iCommittedTail`). The verifier's checks are those of these stages in this order
-(`eval_rv64iCommitted`). No script reads the program rows `admitted.pub`: the committed tail builds
-each stage input from the tail input, the earlier outputs and the committed metadata, and the
-scripts of the front chain read only the layout, the challenges and the messages.
+with `shape = plainRv64iShape mirror` (no added column claim, no family). Unfolded through
+`frontChain` and `rv64iCommittedTail`, the block runs, in transcript order,
+
+```
+  run y ← fun _ => (spartanOuterStage admitted bitsOf).script x
+  run s ← fun _ => (routerSlotsDeferredStage admitted bitsOf).script y
+  run w ← fun _ => (routerCyclesDeferredStage admitted bitsOf).script s.cyclesInput
+  run r ← fun _ => (memoryReadImageValueStage admitted bitsOf staticOf).script
+    (readInputOf (tailInputOf mirror w))
+  run b ← fun _ => (memoryBytecodeCommittedStage admitted bitsOf staticOf).script
+    (bytecodeInputOf (tailInputOf mirror w) r.read r.value)
+  run c ← fun _ => (cycleReductionStage view shape).script
+    (committedCycleInputOf (tailInputOf mirror w) r.read r.value b)
+  run _ ← fun _ => (columnOpeningStage view shape traceOracle).script c
+  run u, oracles o ← fun _ => (staticOpeningsStage staticOracle).script
+    (b.opening, r.image.opening)
+```
+
+The first three lines are the front chain (`frontChain`), the rest the committed tail
+(`rv64iCommittedTailStage`); `r` holds the outputs of `memory.read`, `memory.image` and
+`memory.value`. The verifier's checks are those of these stages in this order
+(`eval_rv64iCommitted`). `spartan.outer`, `router.slots`, `router.cycles`, `memory.read`,
+`memory.value`, `reduce.cycles` and `open.columns` make the checks of the public mode
+(`Rv64iCert.lean`), with these differences:
+
+* `memory.image` runs after `memory.read`, at its point `(a_ram, p)`: the prover sends
+  `v = RamInitialImage`; the verifier draws `β`, runs `m` rounds of degree two to `u`, receives
+  the 256 columns of the image face at the row point `u_row`, checks the terminal equation
+  (`eval_memoryImage`) and draws the column point `ρ_col` of the image face. `memory.value` then
+  runs at the initial memory `ι = RamInitialInput(a_ram, p) + v`.
+* Committed `memory.bytecode` has no halt check. The verifier draws `γ` and `β`, runs `b` rounds
+  of degree two to `a_bc`, receives `z_bc` and the 256 static bytecode columns `c` at `a_bc`,
+  checks `v' = β (z_bc + γ_κ eq(f, a_bc) H(c))`, with `f` the final row of the committed
+  metadata and `H(c)` the halt term of `c` (`eval_memoryBytecodeCommitted`), draws `ρ_col` of the
+  bytecode face, and outputs the folds `h_e` computed from `c` and the face claim of `c`.
+* `reduce.cycles` weighs the bytecode read with these folds `h_e`, not with folds of the program
+  rows (`committedCycleRecordOf`).
+* The static openings draw nothing. For the bytecode face and then the image face, the verifier
+  checks that the 128 partials of the static face at the row point of the face claim and at
+  `ρ_7`, the last coordinate of its `ρ_col`, are the claimed partials (`eval_staticOpenings`).
+
+The committed scripts read four fields of `admitted.pub` and no program row: the terminal check
+of `memory.read` reads the I/O mask `ioMask` and the I/O words `valIo`
+(`Piop/Stages/Memory/Read.lean:642-643`), and the input claim of committed `memory.bytecode`
+reads the entry PC `entry` and the final PC `final` (`claimedValue`,
+`Piop/Stages/Memory/Bytecode.lean:396-397`). Admission builds these four fields from the
+program's entry PC, the header's final PC and the statement's I/O layout and words
+(`Admitted.ioMask`, `Admitted.valIo`, `Admitted.pubAt`, `Verifier/Admit.lean:489-496` and
+`545-548`), all of which the committed verifier holds. No script reads a bytecode row or an image
+word: the committed tail builds each stage input from the tail input, the earlier outputs and the
+committed metadata, and the router stages of the front chain read the admitted rows only in the
+honest factors of their batches (for example `sourceFactor`,
+`Piop/Stages/Router/Cycles.lean:188-190`), which are the prover's.
 
 The input claims are those of the public mode, `Rv64iPre` (`rv64iCommittedStage_pre`): the claims
 of the front chain and `FinalRowHalts`, the claim that the final row of the admitted program is the
 halt that the statement's panic bit claims. In the committed mode the verifier tests that claim
 through the membership term `κ` of committed `memory.bytecode`, which reads the halt table of the
-static rows at the final row
+static rows at the final row; the verifier adds this halt check to the address batch
 (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:289-295`). On the honest key
 the claim of `κ` is `FinalRowHalts` (`bytecodeCommittedInputHolds_iff`). The seam
 `routerCyclesDeferred_post_iff_committedTailPre` shows that the output claims of `router.cycles`
@@ -58,8 +103,9 @@ These caveats bound what this certificate says.
   of the admitted rows and the admitted image words. No verifier check gives this. Rust derives
   the key from the program in the trusted preprocessing
   (`crates/binary-jolt-prover/src/key.rs:330-341`, `derive_program_key`, which commits the
-  static rows in `commit_static_rows`, `crates/binary-jolt-prover/src/key.rs:438-462`), and the
-  verifier retains a key derived locally or supplied by that pipeline
+  static rows through `commit_described` in `commit_static_rows`,
+  `crates/binary-jolt-prover/src/key.rs:438-461`), and the verifier retains a key derived
+  locally or supplied by that pipeline
   (`crates/binary-jolt-verifier/src/preprocessing.rs:62-69`,
   `VerifierPreprocessing::committed`). A key that decodes is not trusted by that alone
   (`crates/binary-jolt-prover/src/key.rs:333-334`).
@@ -75,8 +121,22 @@ These caveats bound what this certificate says.
   (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:289-295`). The stage models
   one segment with no continuation: a chunk that receives a memory snapshot skips `memory.image`,
   and a chunk that passes its state on skips the halt check.
-* **The other caveats of the public mode stand.** Grinding and the wire format sit below the
-  model, and the configuration is plain RV64I, as `Rv64iCert.lean` states.
+* **Some caveats of `Rv64iCert.lean` carry over.** Grinding and the wire format sit below the
+  model; `TableAgrees` also forces every sheet-0 cell of the committed data to be 0 or 1; on the
+  plain shape `open.columns` never queries the oracle of the committed table; and the
+  configuration is plain RV64I, with no advice, exit cell, Keccak, port or product family. The
+  program is committed, not public: the verifier retains a committed key, `memory.image` and the
+  static openings run, and `check_final_pc` enters through admission
+  (`CommittedMeta.finalChecked`). Rust runs `Bytecode::check_aperture` for a committed program
+  too, when it validates the key (`crates/binary-jolt-verifier/src/key.rs:247-258`, in
+  `ProgramMetadata::validate_words`) and again, with `check_final_pc`, when it builds the
+  bytecode address relation
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:56-60`,
+  `BytecodeReadAddress::new`, which `batch_from_points` calls for both program kinds,
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:275-285`).
+  No committed script models it, as in the public mode: it reads no prover message and no
+  challenge, and admission gives its alignment and no-wrap conditions (`Admitted.pcRange`,
+  `PcRangeFits`), which `CommittedMeta` does not keep.
 
 ## Main definitions
 
@@ -88,6 +148,8 @@ These caveats bound what this certificate says.
 
 * `routerCyclesDeferred_post_iff_committedTailPre`: the seam between the front chain and the
   committed tail.
+* `committedTailInputHolds_iff`: the claims before the committed tail are those before the
+  public tail.
 * `rv64iCommitted_eq_script`, `eval_rv64iCommitted`: the block is the script of the stage, and the
   verifier's checks are those of the stages in transcript order.
 * `rv64iCommittedStage_pre`, `rv64iCommittedStage_post`, `rv64iCommittedStage_errBound`: the
@@ -132,13 +194,21 @@ variable {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
 the four router claims, the added column claims and the tensor claims. The cycle inputs of the
 public and of the committed tail carry it at every output of the memory stages. -/
 private structure RouterPartOf (x : TailInput view shape) (c : CycleInput view shape) : Prop where
+  /-- The slot point `x_s` of `router.slots`. -/
   slotPoint : c.base.x = Vector.ofFn x.x
+  /-- The cycle point `r₃`. -/
   cyclePoint : c.base.r₃ = Vector.ofFn x.r₃
+  /-- The claim `VariantBits(x_{s,0:10}, r₃)` of `router.cycles`. -/
   variantBits : c.base.claims.variantBits = x.variantBits
+  /-- The claim `Pos₀(x_{s,6:9}, r₃)` of `router.cycles`. -/
   posRa0 : c.base.claims.posRa0 = x.posRa0
+  /-- The claim `Pos₁(x_{s,9:12}, r₃)` of `router.cycles`. -/
   posRa1 : c.base.claims.posRa1 = x.posRa1
+  /-- The claim `ShouldBranch(r₃)` of `router.cycles`. -/
   shouldBranch : c.base.claims.shouldBranch = x.shouldBranch
+  /-- The added column claims of `reduce.cycles`. -/
   added : c.added = x.added
+  /-- The tensor claims of the family records. -/
   family : c.family = x.family
 
 /-- **The claims of `reduce.cycles` that no stage of the tail leaves read only the router part of

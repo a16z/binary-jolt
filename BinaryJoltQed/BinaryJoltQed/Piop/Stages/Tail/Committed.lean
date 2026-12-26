@@ -60,8 +60,14 @@ protocol
 * The static openings query the static oracle at exactly the two face claims `b.opening` and
   `w.image.opening` (`eval_staticOpenings`).
 
-No script of the tail reads the admitted program rows: the inputs of each stage are built from the
-tail input, the earlier outputs and the committed metadata. The error of the block is the sum of
+No script of the tail reads a bytecode row or an image word: the inputs of each stage are built
+from the tail input, the earlier outputs and the committed metadata. The scripts read four fields
+of `admitted.pub`, which admission builds from the program's entry PC, the header's final PC and
+the statement's I/O layout and words (`Verifier/Admit.lean:489-496` and `545-548`): the I/O mask
+`ioMask` and the I/O words `valIo` in the terminal check of `memory.read`
+(`Piop/Stages/Memory/Read.lean:642-643`), and the entry PC `entry` and the final PC `final` in
+the input claim of committed `memory.bytecode` (`claimedValue`,
+`Piop/Stages/Memory/Bytecode.lean:396-397`). The error of the block is the sum of
 the stage errors (`rv64iCommittedTailStage_errBound`):
 `(4a + 2m + 7t + 5)/|F| + (2b + 3)/|F| + (2 + t·D)/|F| + ε_open`, with `a = log K_ram`,
 `m = log` of the image words, `t = log T`, `b = log K_bc`, `D` the cycle degree and `ε_open` the

@@ -44,7 +44,11 @@ relation `StaticEncodes` that says a table is the honest key of an admitted prog
 A committed verifier script should take `CommittedMeta`, never `Admitted`: `Admitted` holds the
 public rows (`Admitted.pub`) and the image (`Admitted.program.image`), which the committed
 verifier does not have. Only the claims of a stage and its soundness theorem take `Admitted`,
-through `StaticEncodes`.
+through `StaticEncodes`. Two scripts that the committed tail shares with the public tail do not
+follow this yet: they read four fields of `Admitted.pub` that admission builds from the metadata
+and the statement, not from the rows. `memory.read` reads `ioMask` and `valIo`
+(`Piop/Stages/Memory/Read.lean:642-643`), and the input claim of `memory.bytecode` reads
+`entry` and `final` (`Piop/Stages/Memory/Bytecode.lean:396-397`).
 
 The fields of `CommittedMeta` are those of `ProgramMetadata` that a single-segment RV64I
 verifier reads (the PC base, entry PC, lowest address, image start, and the geometry through
@@ -52,7 +56,9 @@ verifier reads (the PC base, entry PC, lowest address, image start, and the geom
 `panic`, the I/O words, the inputs and outputs, the protected RAM words). The profile, the
 extent and the family entries of `ProgramMetadata` are left out: on RV64I without continuations
 the extent enters the verifier only through the protected words, which `Admitted` keeps already
-computed. The record keeps `outputs` because the I/O check of `memory.read` reads it.
+computed. No script reads `outputs` yet: the I/O check of `memory.read` reads the output words
+through `Admitted.pub.valIo` (`Piop/Stages/Memory/Read.lean:643`), which admission builds from the
+statement's outputs (`Verifier/Admit.lean:494-496`).
 -/
 
 namespace BinaryJoltQed.Piop.Stages
