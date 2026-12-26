@@ -16,8 +16,8 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
 * The front belongs to `bigint.front` under Xbigint and to `m.front` otherwise. When the exponent
   forest and the Keccak chain share ticks, the chain runs inside the front, and `keccak.native`
   draws nothing.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-  `:141-147`, `:153-159`.
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_stages`,
+  `:156-162`, `:168-174`.
 * The slot section splits into the M registration, the product registrations, the crossing values
   and `router.slots` (`FullShape.slotEvents_eq`).
 * The cycle section splits into `router.cycles`, the crossing weights, the Xbigint records, the
@@ -73,7 +73,7 @@ def mRegistrationRows : List Ledger.Epoch1.Event :=
       Ledger.Epoch1.plainLinear .gather (bridge.endpointCount + 2)
 
 /-- **The registration of each occupied binary product**: its gather point and coefficients.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:223-230`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_stages`, `:238-245`
 (`RegisteredProduct::register`) -/
 def productRegistrationRows : List Ledger.Epoch1.Event :=
   full.base.products.flatMap fun (product, dims) =>
@@ -83,7 +83,7 @@ def productRegistrationRows : List Ledger.Epoch1.Event :=
 
 /-- **The crossing values**: for each occupied crossing family, the value point, the identity
 check, the absorbed terms and the gather.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:242-261`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_stages`, `:257-276`
 (`ValuePoint::draw`) -/
 def crossingValuesRows : List Ledger.Epoch1.Event :=
   full.base.crossings.flatMap fun (family, records) =>

@@ -10,7 +10,7 @@ others as hypotheses, each named after its field.
 
 * `sources_agree` holds with no premise: Xkeccak gives `router.cycles` no provider
   (`KeccakParts.slots_cycleProviders`). Its RAM gathers are read by `router.slots` only
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:194`, `register_ram`).
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:209`, `register_ram`).
 * `premise` is `True`: Xkeccak assumes nothing on committed data.
 * `sound`, `honest`, `prices`, `encodes` and `advice` are hypotheses of `KeccakParts.proofOf`.
 
@@ -50,7 +50,7 @@ theorem xkeccak_hostedAt (p : ExchangePosition) : Addon.xkeccak.hostedAt p = fal
 /-- **Where the slots run, both Xkeccak exchanges run.** Before `spartan.outer` the exchange runs
 at `keccakNative`, or at `keccakRam` under shared ticks. Before `memory.bytecode` it runs at
 `keccakRecords`. Each needs only that the Keccak family has records.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:125-130` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-145` (`read_body`) -/
 theorem xkeccak_runsAt_of_runs {s : Shape} (on : runs s = true) {p : ExchangePosition}
     (hp : p = .beforeOuter ∨ p = .beforeBytecode) :
     Addon.xkeccak.runsAt s.derivedFacts s p = true := by

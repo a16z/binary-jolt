@@ -64,8 +64,8 @@ theorem xbigint_runsAt_afterCycles (s : Shape) :
   cases familyOccupied s .bigint <;> rfl
 
 /-- **The Xbigint exchange before `spartan.outer` runs where its family has records**, whether
-or not the front runs. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:164` -/
+or not the front runs. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_stages`,
+`:179` -/
 theorem xbigint_runsAt_beforeOuter {s : Shape} (on : Addon.xbigint.enabled s.configuration = true)
     (occupied : familyOccupied s .bigint = true) :
     Addon.xbigint.runsAt s.derivedFacts s .beforeOuter = true := by
@@ -121,7 +121,7 @@ theorem frontEvents_ledger {s : Shape} (on : s.configuration.xbigint = true) :
     simp only [frontEvents, runs, ↓reduceIte, tailEvents, FrontTail.events, List.append_assoc]
 
 /-- **Where the shape has an Xbigint front, the Xbigint exchange before `spartan.outer`
-runs.** `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:137-150` -/
+runs.** `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_stages`, `:152-165` -/
 theorem xbigint_runsAt_beforeOuter_of_front {s : Shape}
     (on : Addon.xbigint.enabled s.configuration = true) (runs : frontRuns s = true) :
     Addon.xbigint.runsAt s.derivedFacts s .beforeOuter = true := by

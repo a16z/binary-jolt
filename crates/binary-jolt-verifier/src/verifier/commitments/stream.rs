@@ -25,7 +25,7 @@ use crate::{
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{GrindBits, StreamPhases},
     proof::{
-        stream::{Channel, ProofChannel, Source},
+        stream::{Channel, ProofChannel, Source, Stream},
         ExecutionStream, Header,
     },
     stages::{
@@ -88,7 +88,8 @@ pub fn read_router<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript>(
     )
 }
 
-/// `domain` reads the sent elements of the stages that take one.
+/// Binds the clear trace commitment at the front of `body`, then reads the
+/// stages after it; `domain` reads the sent elements of the stages that take one.
 pub(in crate::verifier) fn read_body<
     'a,
     'wire,
@@ -105,11 +106,7 @@ pub(in crate::verifier) fn read_body<
     let log_rows = commitment_geometry(checked)?;
     let set = body.parameter_set;
     let mut stream = body.stream;
-    let TraceCommitment {
-        transcript,
-        state,
-        advice_state,
-    } = bind_trace(checked, set, body.advice, common, log_rows, || {
+    let trace = bind_trace(checked, set, body.advice, common, log_rows, || {
         #[cfg(any(test, feature = "test-utils"))]
         crate::proof::header_probe::record_scheme_read();
         S::read_stream_commitment(
@@ -119,6 +116,24 @@ pub(in crate::verifier) fn read_body<
             set,
         )
     })?;
+    read_stages(checked, trace, stream, log_rows, geometry, domain)
+}
+
+/// The stages after a bound trace commitment, over the transcript that bound
+/// it, from the first byte of `stream` after it.
+fn read_stages<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
+    checked: &'a CheckedInputs<'_, S>,
+    trace: TraceCommitment<T, S::VerifierState>,
+    stream: Stream<'wire>,
+    log_rows: usize,
+    geometry: &'a [LinkGeometry],
+    domain: &mut D,
+) -> Read<RouterSession<'a, 'wire, T, S::VerifierState, D::Value>> {
+    let TraceCommitment {
+        transcript,
+        state,
+        advice_state,
+    } = trace;
     let mut channel = Channel { stream, transcript };
     let mut phases = StreamPhases::new(checked.phase_plan()?);
     let families = checked.families();

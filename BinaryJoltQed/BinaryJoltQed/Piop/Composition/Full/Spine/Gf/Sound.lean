@@ -15,8 +15,8 @@ The relation gives the field product equation at every live record
 (`GfParts.productsHold_of_relation`). So the identities follow, and the premise is never used.
 
 Where Xgf128 is off no segment runs: the verifier registers a binary product only for a product
-endpoint in the proof (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:223-230`). There the identities hold vacuously, and a true claim has a certificate at every error
+endpoint in the proof (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_stages`,
+`:238-245`). There the identities hold vacuously, and a true claim has a certificate at every error
 (`Router.Slots.Checked.of_holds`).
 
 ## Main definitions

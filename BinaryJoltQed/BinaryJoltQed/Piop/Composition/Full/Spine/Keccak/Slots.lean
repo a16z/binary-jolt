@@ -9,11 +9,11 @@ Xkeccak has two exchanges, and the slots place its parts around them.
 
 * Before `spartan.outer` (stages `keccakNative` and `keccakRam`): the native chain, with the
   Keccak GKR, then the draw of one coefficient per RAM endpoint
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:186-194`,
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-209`,
   `verify_native_stream` and `register_ram`). Its result is the `NativeRouted`: the RAM draw and
   the claims that the routing pass hands to the cycle reduction.
 * `spartan.outer`: no member. Rust passes no Keccak claim to the outer batch
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:199-206`,
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:214-221`,
   `read_body`, in its call of `outer_stream`).
 * `router.slots`: the two RAM gathers of the draw, pre-state first, which no provider of
   `router.cycles` reads
@@ -30,7 +30,7 @@ Xkeccak has two exchanges, and the slots place its parts around them.
 
 `gatedContents` empties all of it where the Xkeccak flag is off or the Keccak family has no
 records: Rust builds the Keccak chain only when the header has Keccak port tables
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:125-130`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-145`).
 
 ## What the slots cannot compute
 
@@ -198,7 +198,7 @@ instance nativeSpec_uniform (s : Shape) : Choreo.HasUniformChallenges (C.nativeS
 /-- **The exchange before `spartan.outer`**: the native chain on the host's data
 (`nativeChain`), whose result is the RAM draw with the routed claims, then the host's transcript
 after it. The route plays no part.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:186-194` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-209` -/
 def native (s : Shape) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s) (Option (NativeRouted (C.keccak s)) × H.Transcript s)
       (C.nativeSpec s) where
@@ -211,7 +211,7 @@ def native (s : Shape) (t : H.Transcript s) :
 /-- **The ledger rows of the exchange before `spartan.outer`**: the native chain's rows, then
 the RAM row. These are the ledger's rows where the chain shares no tick with the exponent forest
 (`Ledger.Full.FullShape.keccakEvents`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:186-194` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-209` (`read_body`) -/
 def nativeEvents (s : Shape) : List Ledger.Full.Event :=
   (C.keccak s).nativeEvents ++ (C.keccak s).ramEvents
 
@@ -282,7 +282,7 @@ def semantics
 
 /-- **Where the Xkeccak slots run**: Xkeccak is on and the Keccak family has records. The stages
 `keccakNative`, `keccakRam` and `keccakRecords` run only there.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:125-130` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-145` -/
 def runs (s : Shape) : Bool :=
   Addon.xkeccak.enabled s.configuration && familyOccupied s .keccak
 

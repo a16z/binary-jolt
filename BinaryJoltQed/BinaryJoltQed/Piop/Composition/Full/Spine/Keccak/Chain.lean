@@ -11,7 +11,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun
 # The native Keccak chain as one script on the host's data
 
 Before `spartan.outer` the verifier runs the native Keccak chain and then draws the RAM gather
-coefficients (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:186-194`). The
+coefficients (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-209`). The
 chain draws the low instance coordinates
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:240-241`), then reads
 the partitions' outputs, draws the partition coordinate, runs the Keccak GKR, and reads and checks
@@ -154,7 +154,7 @@ def nativeChain (view : OracleMap O (keccakTables (gkrShape keccak) F128))
 
 /-- **The chain is exactly priced by the native rows, then the RAM row.** The premise `points`
 is that of `keccakNative_exactlyPricedBy`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:186-194` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:201-209` (`read_body`) -/
 theorem nativeChain_exactlyPricedBy (points : 1 < params.productPoints.card) :
     ExactlyPricedBy (keccak.nativeEvents ++ keccak.ramEvents) (nativeChainSpec keccak params) := by
   rw [nativeEvents_eq]
