@@ -1,7 +1,7 @@
 //! Binary protocol sessions and their exact positional preambles.
 
 mod session;
-mod tag;
+pub(crate) mod tag;
 #[cfg(feature = "prover")]
 pub use session::PreparedTranscript;
 pub use session::{

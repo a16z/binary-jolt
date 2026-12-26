@@ -43,7 +43,7 @@ pub(crate) fn bind_base<T: FieldTranscript<F128> + ProverTranscript>(
     for ((m, &r), &n) in dense.message.iter_mut().zip(mask).zip(&projected) {
         *m = (F128::one() + a) * *m + a * r + b * n;
     }
-    bind_vector(transcript, &dense.message, h)?;
+    bind_vector(transcript, &dense.message, h);
     Ok(BaseClose {
         overflow,
         scalars,

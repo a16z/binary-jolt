@@ -7,14 +7,9 @@ use super::challenge::draw_element;
 use super::error::{WhirError, WhirPart};
 use super::field::OpeningElement;
 use super::sample::sample_coordinates;
-use crate::transcript::{absorb, PaddedBytes};
+use crate::transcript::tag::absorb_new;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::FieldTranscript;
-
-/// `D(level-mask)`, the label of `New(level-mask, V)` in
-/// `specs/zk-formats.md`, "Stage frames". The ZK crates build the same
-/// `binary-jolt/zk/<x>/v1` labels, and no clear crate depends on them.
-const LABEL: &[u8] = b"binary-jolt/zk/level-mask/v1";
 
 /// Attempts at a restricted draw (a nonzero `ε` or a base pair) before it
 /// fails, as for the pad matrix
@@ -106,28 +101,8 @@ pub(super) fn level_claim(
 }
 
 /// Binds `μ` as `New(level-mask, [μ])`.
-pub fn absorb_claim<T: FieldTranscript<F128>>(
-    transcript: &mut T,
-    claim: OpeningElement,
-) -> Result<(), WhirError> {
-    absorb_labelled(transcript, LABEL, [claim])
-}
-
-/// `New(x, V)` (`specs/zk-formats.md`, "Stage frames"): `W(1)` and the
-/// padded label, then `W(2)` and each value.
-pub(super) fn absorb_labelled<T: FieldTranscript<F128>>(
-    transcript: &mut T,
-    label: &[u8],
-    values: impl IntoIterator<Item = OpeningElement>,
-) -> Result<(), WhirError> {
-    let label = PaddedBytes::new(label, label.len() as u64).map_err(|_| WhirError::Transcript)?;
-    transcript.append(&1u64);
-    absorb(transcript, &label);
-    for value in values {
-        transcript.append(&2u64);
-        transcript.append(&value);
-    }
-    Ok(())
+pub fn absorb_claim<T: FieldTranscript<F128>>(transcript: &mut T, claim: OpeningElement) {
+    absorb_new(transcript, "level-mask", [claim]);
 }
 
 /// Draws the entry's `ε` outside zero within [`ATTEMPTS`] windows, after
@@ -146,7 +121,6 @@ pub fn draw_nonzero<T: FieldTranscript<F128>>(
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "a panic is how a test fails")]
 mod tests {
     use super::{absorb_claim, draw_nonzero};
     use crate::transcript::recorded_fixture;
@@ -159,7 +133,7 @@ mod tests {
     #[test]
     fn mask_claim_absorbs_its_labelled_frame() {
         let mut tape = recorded_fixture(b"mask");
-        absorb_claim(&mut tape, F128::from_raw(7)).unwrap();
+        absorb_claim(&mut tape, F128::from_raw(7));
         let label = b"binary-jolt/zk/level-mask/v1";
         let frames = [
             1u64.to_le_bytes().to_vec(),
