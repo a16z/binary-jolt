@@ -269,7 +269,7 @@ impl Flags {
         capacities: &BigintHeader,
         original: Option<&Declarations>,
     ) -> Result<RecordEntries, ProofDecodeError> {
-        #[cfg(any(test, feature = "test-utils"))]
+        #[cfg(test)]
         crate::proof::header_probe::record_reconstruction();
         let clear = original.map(Declarations::clear).transpose();
         let original = clear.map_err(|_| ProofDecodeError::ProofShape)?;

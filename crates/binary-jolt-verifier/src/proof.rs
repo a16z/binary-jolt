@@ -18,6 +18,7 @@ pub mod header_probe {
         static COUNT_GEOMETRY: Cell<usize> = const { Cell::new(0) };
         static SCHEME: Cell<usize> = const { Cell::new(0) };
         static CLASS_HEADERS: Cell<usize> = const { Cell::new(0) };
+        #[cfg(test)]
         static RECONSTRUCTIONS: Cell<usize> = const { Cell::new(0) };
     }
 
@@ -34,6 +35,7 @@ pub mod header_probe {
     pub fn observe<T>(run: impl FnOnce() -> T) -> (T, Entries) {
         COUNT_GEOMETRY.set(0);
         SCHEME.set(0);
+        #[cfg(test)]
         RECONSTRUCTIONS.set(0);
         let result = run();
         let entries = Entries {
@@ -60,6 +62,7 @@ pub mod header_probe {
         CLASS_HEADERS.with(|calls| calls.set(calls.get() + 1));
     }
 
+    #[cfg(test)]
     pub(crate) fn record_reconstruction() {
         RECONSTRUCTIONS.with(|calls| calls.set(calls.get() + 1));
     }

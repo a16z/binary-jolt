@@ -422,7 +422,7 @@ pub(crate) fn admit_request<'a, 's, S: BitsCommitmentScheme>(
 /// advised by `advice` if present, with an empty body. It reads no proof byte. Its final PC
 /// is the first halt of a public program, which every value that passes the public halt check
 /// would replace, or a committed program's entry. Its advice checks follow the order of
-/// `read_header`. It refuses a scoped node, whose host counts no reservation can match.
+/// `read_header`. It refuses a scoped node, because reservations do not establish live counts.
 #[cfg(any(test, feature = "shape-replay"))]
 pub(crate) fn shape_header<'s, S: BitsCommitmentScheme>(
     preprocessing: &'s VerifierPreprocessing<S>,
