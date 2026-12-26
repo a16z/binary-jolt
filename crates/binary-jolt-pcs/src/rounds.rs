@@ -8,7 +8,6 @@ use rayon::prelude::*;
 
 #[path = "affine.rs"]
 mod affine;
-#[cfg(all(test, feature = "test-utils"))]
 pub(crate) use affine::level_block_len;
 pub(crate) use affine::AffineLevel;
 pub use affine::AffineResponse;

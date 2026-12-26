@@ -9,30 +9,112 @@ use crate::whir::base::{bind_scalars, bind_vector, draw_pair, BaseClose};
 use crate::whir::code::coordinates;
 use crate::whir::merkle::{Leaves, TreeTag};
 use crate::whir::private_leaves::{private_leaf_values, BaseCase, LevelFold, TaggedRoot};
+use crate::whir::wire::WhirLevelMessage;
 
 /// A nonfinal private level's evidence after its folds: the next root, the
 /// level's overflow, the next root's sample answers, this level's tag, the
 /// positions' nonce and the opened tuples.
-pub struct Transition<'a> {
-    pub root: Digest,
-    pub overflow: &'a [OpeningElement],
-    pub answers: [OpeningElement; 2],
-    pub tag: &'a TreeTag,
-    pub nonce: Option<u32>,
-    pub leaves: (&'a Leaves, &'a [DigestLanes]),
+struct Transition<'a> {
+    root: Digest,
+    overflow: &'a [OpeningElement],
+    answers: [OpeningElement; 2],
+    tag: &'a TreeTag,
+    nonce: Option<u32>,
+    leaves: (&'a Leaves, &'a [DigestLanes]),
 }
 
 /// The last private level's evidence after its folds: level 0's initial
 /// weights on its carried fields, the base case, the tree's tag, the final
 /// positions' nonce and tuples, and the closing records with their nonces.
-pub struct MaskedTail<'a> {
+struct MaskedTail<'a> {
+    carried: &'a [OpeningElement],
+    base: &'a BaseClose,
+    tag: &'a TreeTag,
+    nonce: Option<u32>,
+    leaves: (&'a Leaves, &'a [DigestLanes]),
+    rounds: &'a [[OpeningElement; 2]],
+    nonces: &'a [Option<u32>],
+}
+
+/// The packing claim a private opening starts from (`specs/zk-whir.md`,
+/// "Affine opening at a private level"): its target `σ`, level 0's weights on
+/// its carried fields and `main`, the multilinear evaluation of its weight on
+/// level 0's main coordinates.
+pub struct PrivateClaim<'a, M> {
+    pub sigma: OpeningElement,
     pub carried: &'a [OpeningElement],
-    pub base: &'a BaseClose,
-    pub tag: &'a TreeTag,
-    pub nonce: Option<u32>,
-    pub leaves: (&'a Leaves, &'a [DigestLanes]),
-    pub rounds: &'a [[OpeningElement; 2]],
-    pub nonces: &'a [Option<u32>],
+    pub main: M,
+}
+
+impl OpeningBody<'_, '_> {
+    /// Walks an owned private opening from level 0's folds under one tag per
+    /// tree: each nonfinal level's transition, then the masked close.
+    pub(in crate::whir::verify) fn run_private<T, M>(
+        self,
+        transcript: &mut T,
+        entry: Entry,
+        claim: PrivateClaim<'_, M>,
+        tags: &[TreeTag],
+    ) -> Result<(), WhirError>
+    where
+        T: FieldTranscript<F128>,
+        M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
+    {
+        let (schedule, invalid) = (self.schedule, WhirError::InvalidSchedule { level: 0 });
+        let Evidence::Owned(proof) = self.proof else {
+            return Err(invalid);
+        };
+        let mut walk = Walk::new(self.state, schedule, entry, claim.sigma)?;
+        let levels = schedule.levels().iter().zip(&proof.levels).zip(tags);
+        for (i, ((level, evidence), tag)) in levels.enumerate() {
+            walk.enter(transcript, schedule, i, evidence.mask, evidence.batch_nonce)?;
+            let (rounds, nonces) = (&evidence.rounds, &evidence.round_nonces);
+            walk.fold(transcript, level, i, rounds, nonces)?;
+            let (leaves, nonce) = (
+                (&evidence.leaves, evidence.digests.as_slice()),
+                evidence.nonce,
+            );
+            match &evidence.message {
+                WhirLevelMessage::Intermediate {
+                    root,
+                    overflow,
+                    values,
+                } => {
+                    let answers =
+                        <[OpeningElement; 2]>::try_from(values.as_slice()).map_err(|_| {
+                            WhirError::Shape {
+                                part: WhirPart::LaneValues,
+                                expected: 2,
+                                actual: values.len(),
+                            }
+                        })?;
+                    let evidence = Transition {
+                        root: *root,
+                        overflow,
+                        answers,
+                        tag,
+                        nonce,
+                        leaves,
+                    };
+                    walk.transition(transcript, schedule, i, evidence)?;
+                }
+                WhirLevelMessage::Base(base) => {
+                    let tail = MaskedTail {
+                        carried: claim.carried,
+                        base,
+                        tag,
+                        nonce,
+                        leaves,
+                        rounds: &proof.closing_rounds,
+                        nonces: &proof.closing_nonces,
+                    };
+                    return walk.close_masked(transcript, schedule, tail, claim.main);
+                }
+                WhirLevelMessage::Final { .. } => break,
+            }
+        }
+        Err(invalid)
+    }
 }
 
 impl Walk {
@@ -40,7 +122,7 @@ impl Walk {
     /// overflow, draws the next root's points and pad matrix, binds its
     /// answers, then opens level `i`'s tree and defers the query claims with
     /// the padded samples to the next level's entry.
-    pub(in crate::whir::verify) fn transition<T: FieldTranscript<F128>>(
+    fn transition<T: FieldTranscript<F128>>(
         &mut self,
         transcript: &mut T,
         schedule: &Schedule,
@@ -147,7 +229,7 @@ impl Walk {
 
     /// Closes a private walk after its last level's folds, with `bridge` as
     /// the main weight of the initial claim.
-    pub(in crate::whir::verify) fn close_masked<T: FieldTranscript<F128>>(
+    fn close_masked<T: FieldTranscript<F128>>(
         &mut self,
         transcript: &mut T,
         schedule: &Schedule,

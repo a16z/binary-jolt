@@ -6,6 +6,7 @@ use super::*;
 use crate::whir::{
     code::Domain,
     fold::LeafFold,
+    join::validate_opening_shape,
     lanes::LaneDimensions,
     mask::{absorb_claim, draw_nonzero, level_claim, MaskWeight},
     merkle::{DigestLanes, HintScratch, LeafView, MerkleScratch, SiblingView},
@@ -75,13 +76,6 @@ enum Evidence<'a, 'wire> {
     Borrowed(&'a [u8]),
 }
 
-#[cfg_attr(
-    not(feature = "test-utils"),
-    expect(
-        dead_code,
-        reason = "the opening body closes a private walk at integration"
-    )
-)]
 pub(super) mod close;
 mod stream;
 
@@ -114,6 +108,16 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         proof: &'a WhirOpeningProof,
     ) -> Result<Self, WhirError> {
         state.check_clear_opening(schedule)?;
+        Self::owned(schedule, state, proof)
+    }
+
+    /// [`Self::new`] of a clear or a private schedule. A private schedule's
+    /// sampled paths are bounded here, before any draw.
+    pub(super) fn owned(
+        schedule: &'a Schedule,
+        state: &'a WhirVerifierState,
+        proof: &'a WhirOpeningProof,
+    ) -> Result<Self, WhirError> {
         let first = schedule
             .validate_geometry(state.geometry)
             .map_err(|error| {
@@ -127,7 +131,11 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
                 }
             })?;
         state.context.validate_parameters(proof.parameters)?;
-        proof.validate(schedule)?;
+        if schedule.masked() {
+            validate_opening_shape(proof, schedule)?;
+        } else {
+            proof.validate(schedule)?;
+        }
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
             schedule.commit_samples(),

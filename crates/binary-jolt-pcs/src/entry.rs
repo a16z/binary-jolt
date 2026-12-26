@@ -10,7 +10,8 @@ use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::lanes::LaneDimensions;
 use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero};
-use binary_jolt_verifier::whir::params::{Queries, Schedule};
+use binary_jolt_verifier::whir::merkle::check_positions;
+use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::sample::PaddedSamples;
 use jolt_field::F128;
 use jolt_transcript::{FieldTranscript, ProverTranscript};
@@ -90,8 +91,8 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
 }
 
 /// Level `i − 1`'s lanes, after checking that its `D` is level `i`'s sampled
-/// prefix and that `positions` is a draw on its tree: as many as the
-/// schedule allows, distinct, ascending and inside its domain. Level 0 has no
+/// prefix and that `positions` is a draw on its tree: at most as many as it
+/// draws, distinct, ascending and inside its domain. Level 0 has no
 /// predecessor and takes no positions.
 fn previous_level(
     schedule: &Schedule,
@@ -116,26 +117,14 @@ fn previous_level(
     if u64::try_from(previous.coefficients()).ok() != Some(lanes.prefix().get()) {
         return Err(invalid);
     }
-    let overflow = WhirError::LengthOverflow {
+    let capacity = level.query_capacity().ok_or(WhirError::LengthOverflow {
         part: WhirPart::Leaves,
-    };
-    let capacity = level.query_capacity().ok_or(overflow.clone())?;
-    let len = positions.len();
-    if len == 0 || len > capacity || level.queries == Queries::All && len != capacity {
-        return Err(shape(capacity, len));
+    })?;
+    if positions.len() > capacity {
+        return Err(shape(capacity, positions.len()));
     }
-    let domain = u32::try_from(level.d)
-        .ok()
-        .and_then(|d| 1usize.checked_shl(d))
-        .ok_or(overflow)?;
-    let ascending = positions
-        .iter()
-        .zip(positions.iter().skip(1))
-        .all(|(a, b)| a < b);
-    match positions.last() {
-        Some(&last) if ascending && last < domain => Ok(Some(previous)),
-        _ => Err(shape(domain, len)),
-    }
+    check_positions(level.d, positions, WhirError::Positions { level: j })?;
+    Ok(Some(previous))
 }
 
 /// Answers a grind site at difficulty `bits` with its nonce, if positive.

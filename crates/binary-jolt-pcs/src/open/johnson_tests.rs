@@ -31,10 +31,12 @@ use binary_jolt_verifier::whir::private_leaves::{
     private_leaf_values, BaseCase, LevelFold, TaggedRoot,
 };
 use binary_jolt_verifier::whir::sample::{sample_value, PaddedSamples};
+use binary_jolt_verifier::whir::verify::PrivateClaim;
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirLevelMessage, WhirOpeningProof};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::{FieldTranscript, ScriptedTranscript};
+use std::cell::Cell;
 
 struct Opened {
     schedule: Schedule,
@@ -400,8 +402,9 @@ fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
     }
 }
 
-// keep: (e) private samples match a reference on scripted pad draws, and
-// every opening entrance refuses a private commitment or join tail first
+// keep: (e) private samples match a reference on scripted pad draws, every
+// opening entrance refuses a private commitment or join tail first, and the
+// private entrance refuses a clear one before any draw
 #[test]
 fn private_commitments_pad_their_samples_and_openings_refuse_them() {
     let geometry = BitsGeometry { log_rows: 11 };
@@ -511,7 +514,28 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
     assert_eq!(streamed.err(), refused);
     assert_eq!(transcript.events().len(), initial.events().len());
     assert_eq!(output.position(), 0);
-    let proof = Opened::new(clear, 0x1f83_d9ab_fb41_bd6b).proof;
+    let opened = Opened::new(clear, 0x1f83_d9ab_fb41_bd6b);
+    let (proof, mut transcript) = (opened.proof, opened.initial.fork());
+    let state = WhirBits::verify_commit_with_schedule(
+        geometry,
+        opened.schedule,
+        &opened.commitment,
+        &mut transcript,
+    );
+    let (events, called) = (transcript.events().to_vec(), Cell::new(false));
+    let packing = |_| {
+        called.set(true);
+        let main = |_: &[F128]| Ok(F128::zero());
+        PrivateClaim {
+            sigma: F128::zero(),
+            carried: &[],
+            main,
+        }
+    };
+    let state = state.unwrap();
+    let entered = WhirBits::verify_private_opening(state, &proof, &[], packing, &mut transcript);
+    assert_eq!(entered, Err(WhirError::InvalidSchedule { level: 0 }));
+    assert!(transcript.events() == events && !called.get());
     let owned = WhirBits::verify_opening_with_schedule(
         private.clone(),
         verifier,

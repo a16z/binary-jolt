@@ -166,7 +166,7 @@ pub struct LaneDimensions {
     message: usize,
     carry: usize,
     prefix: SamplePrefix,
-    coefficients: usize,
+    rows: LaneRows,
     values: usize,
     span_log: usize,
     mask: MaskWeight,
@@ -249,7 +249,7 @@ impl LaneDimensions {
             message: 1usize.checked_shl(u32::try_from(c).ok()?)?,
             carry,
             prefix: sampled_prefix(k, c, carry)?,
-            coefficients,
+            rows,
             values: 1usize
                 .checked_shl(u32::try_from(k).ok()?)?
                 .checked_mul(coefficients)?,
@@ -271,7 +271,12 @@ impl LaneDimensions {
 
     /// `D`.
     pub fn coefficients(&self) -> usize {
-        self.coefficients
+        self.rows.coefficients
+    }
+
+    /// The level's row layout.
+    pub fn rows(&self) -> LaneRows {
+        self.rows
     }
 
     /// `l·D`, the level's coefficients over all its lanes.
@@ -281,7 +286,7 @@ impl LaneDimensions {
 
     /// `E = D − K`, the coefficients past the message in each lane.
     pub fn extra(&self) -> usize {
-        self.coefficients.saturating_sub(self.message)
+        self.coefficients().saturating_sub(self.message)
     }
 
     /// The weight `ω` of the level's mask claim.

@@ -386,7 +386,9 @@ fn whir(error: &WhirError) -> WhirCheck {
         WhirError::NonceShape {
             phase: p, level, ..
         } => WhirCheck::Nonce(*level, *p),
-        WhirError::MerkleAuthentication { level } => WhirCheck::Authentication(*level),
+        WhirError::MerkleAuthentication { level } | WhirError::Positions { level } => {
+            WhirCheck::Authentication(*level)
+        }
         WhirError::FinalCodeMismatch { .. } => WhirCheck::Final,
         WhirError::ClosingIdentityMismatch => WhirCheck::Identity,
         WhirError::InvalidSchedule { level } | WhirError::UnsupportedExtras { level } => {
