@@ -280,7 +280,7 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         let omega = bridge(&walk.q)? + walk.weight(&walk.q)?;
         let final_values = match proof.levels.last().map(|level| &level.message) {
             Some(WhirLevelMessage::Final { values, .. }) => values,
-            Some(WhirLevelMessage::Intermediate { .. }) | None => {
+            Some(WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Base(_)) | None => {
                 return Err(WhirError::ClosingIdentityMismatch);
             }
         };
@@ -488,6 +488,7 @@ impl Walk {
                 append_elements(transcript, overflow)?;
                 Ok(None)
             }
+            WhirLevelMessage::Base(_) => Err(WhirError::UnsupportedExtras { level: 0 }),
         }
     }
 

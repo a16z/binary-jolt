@@ -2,6 +2,7 @@ use super::{
     Reader, WhirCommitment, WhirLevelMessage, WhirLevelProof, WhirOpeningProof, WhirOpeningSpan,
 };
 use crate::whir::{
+    base::BaseClose,
     field::OpeningElement,
     fold::{FoldForm, RoundRecord},
     merkle::Leaves,
@@ -54,18 +55,26 @@ impl Random {
                     Queries::All => 1 << level.d,
                     Queries::Count(queries) => (queries as usize).min(3),
                 };
-                let message = if i + 1 == schedule.levels().len() {
-                    WhirLevelMessage::Final {
-                        values: (0..1 << schedule.res()).map(|_| self.element()).collect(),
-                        overflow: (0..level.overflow_len()).map(|_| self.element()).collect(),
-                    }
-                } else {
+                let message = if i + 1 < schedule.levels().len() {
                     WhirLevelMessage::Intermediate {
                         root: std::array::from_fn(|_| self.byte()),
                         overflow: (0..level.overflow_len()).map(|_| self.element()).collect(),
                         values: (0..schedule.samples_after(i))
                             .map(|_| self.element())
                             .collect(),
+                    }
+                } else if let Some(coefficients) = BaseClose::coefficients(schedule) {
+                    WhirLevelMessage::Base(BaseClose {
+                        overflow: (0..level.overflow_len()).map(|_| self.element()).collect(),
+                        scalars: [self.element(), self.element()],
+                        nonce: schedule.base_grind_bits().map(|_| 0),
+                        masked: (0..coefficients).map(|_| self.element()).collect(),
+                        h: self.element(),
+                    })
+                } else {
+                    WhirLevelMessage::Final {
+                        values: (0..1 << schedule.res()).map(|_| self.element()).collect(),
+                        overflow: (0..level.overflow_len()).map(|_| self.element()).collect(),
                     }
                 };
                 WhirLevelProof {
@@ -397,9 +406,17 @@ fn private_levels_send_one_mask_claim_each() {
     for level in &mut cleared.levels {
         level.mask = None;
     }
+    let last = &mut cleared.levels[1].message;
+    let overflow = last.overflow().to_vec();
+    let values = vec![OpeningElement::from_raw(0); 1 << clear.res()];
+    *last = WhirLevelMessage::Final { values, overflow };
     let mut short = Vec::new();
     cleared.write_for_schedule(&mut short, &clear).unwrap();
-    assert_eq!(short.len() + 2 * 16, bytes.len());
+    let base = 16 * (3 + BaseClose::coefficients(&private).unwrap());
+    assert_eq!(
+        short.len() + 2 * 16 + base,
+        bytes.len() + (16 << clear.res())
+    );
     assert!(WhirOpeningProof::first_pass(&short, &private).is_none());
     assert!(WhirOpeningProof::first_pass(&bytes, &clear).is_none());
     let count = |level, expected, actual| {

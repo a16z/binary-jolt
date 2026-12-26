@@ -3,7 +3,6 @@
 //! from the schedule.
 
 use super::*;
-use crate::whir::base::BaseClose;
 use crate::whir::lanes::LaneDimensions;
 
 impl BaseClose {
@@ -27,6 +26,20 @@ impl BaseClose {
         write_nonce(out, schedule.base_grind_bits(), self.nonce);
         write_elements(out, &self.masked);
         write_elements(out, &[self.h]);
+    }
+
+    /// The number `D` of `m*` coefficients at the last level of a private
+    /// `schedule`.
+    pub(crate) fn coefficients(schedule: &Schedule) -> Option<usize> {
+        Some(last_private(schedule).ok()?.2.coefficients())
+    }
+
+    /// Skips [`Self::write`]'s fields without allocating, reading the nonce.
+    pub(super) fn skip(reader: &mut Reader<'_>, schedule: &Schedule) -> Option<()> {
+        let (_, level, lanes) = last_private(schedule).ok()?;
+        reader.skip(16usize.checked_mul(level.overflow_len().checked_add(2)?)?)?;
+        let _ = reader.optional_nonce(schedule.base_grind_bits())?;
+        reader.skip(16usize.checked_mul(lanes.coefficients().checked_add(1)?)?)
     }
 
     /// Reads [`Self::write`]'s fields at the lengths of a private `schedule`.

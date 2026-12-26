@@ -282,6 +282,9 @@ fn committed_wire_bytes(proof: &CommittedOpeningProof) -> usize {
                 overflow, values, ..
             } => 32 + 16 * (overflow.len() + values.len()),
             WhirLevelMessage::Final { values, overflow } => 16 * (values.len() + overflow.len()),
+            WhirLevelMessage::Base(base) => {
+                16 * (base.overflow.len() + base.masked.len() + 3) + nonce(base.nonce)
+            }
         };
         message
             + 16 * proof.rounds.iter().map(|r| r.values().len()).sum::<usize>()
