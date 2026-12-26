@@ -2305,6 +2305,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
 | [`Piop/Stages/Memory/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCert.lean) | `memory.bytecode` is certified | hand-written |
 | [`Piop/Stages/Memory/BytecodeCycles.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCycles.lean) | From `memory.bytecode` to the address claim of `reduce.cycles` | hand-written |
+| [`Piop/Stages/Memory/BytecodeHalt.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeHalt.lean) | The packed halt term of `memory.bytecode` for a committed program | hand-written |
 | [`Piop/Stages/Memory/Mirror.lean`](BinaryJoltQed/Piop/Stages/Memory/Mirror.lean) | The mirror residuals of a chunk in the rounds of a batch | hand-written |
 | [`Piop/Stages/Memory/Read.lean`](BinaryJoltQed/Piop/Stages/Memory/Read.lean) | The memory read stage `memory.read` as a draw and a batch | hand-written |
 | [`Piop/Stages/Memory/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ReadCert.lean) | `memory.read` is certified | hand-written |
