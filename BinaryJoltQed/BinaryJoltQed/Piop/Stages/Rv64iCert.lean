@@ -139,9 +139,9 @@ These caveats bound what this certificate says.
   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), and
   `phases.finish()` (`crates/binary-jolt-verifier/src/verifier/openings.rs:118`;
   `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::StreamPhases::finish`, lines 24-26,
-  through `PhaseCursor::finish` in `grinding/vector.rs`, lines 142-148) rejects a proof unless
-  every planned grinding phase has run. `channel.stream.finish()` (`openings.rs:251`) rejects
-  trailing proof bytes. These checks harden
+  through `crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseCursor::finish`, lines
+  142-148) rejects a proof unless every planned grinding phase has run.
+  `channel.stream.finish()` (`openings.rs:251`) rejects trailing proof bytes. These checks harden
   the Fiat-Shamir transform and the proof encoding; the PIOP has no counterpart, and leaving them
   out does not weaken its soundness (`Spartan/Outer.lean` states the omission of the nonces).
 * **The configuration is plain RV64I.** The model is the `Configuration::RV64I` instance

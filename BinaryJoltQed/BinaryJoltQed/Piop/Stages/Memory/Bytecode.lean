@@ -35,8 +35,9 @@ cycle point. The input claims (`BytecodeInputHolds`) are `c_t = termTrueValue t`
 
 The fetched and next conjuncts restate the claims that `router.cycles`, `memory.read` and
 `memory.value` leave, read through the definition of each virtual polynomial (`Imm`, `NextPC`,
-…) as the field fetched at its cycle. No theorem derives `BytecodeInputHolds` from those stages'
-output claims yet: that is a known gap. The entry conjunct is the claim of no earlier stage: it
+…) as the field fetched at its cycle. The completeness proof of the tail derives
+`BytecodeInputHolds` from those stages' output claims and the input claims of the tail
+(`completeAt_rv64iTail`, `Piop/Stages/TailCert.lean`). The entry conjunct is the claim of no earlier stage: it
 is a condition on the witness, that the first cycle fetches the entry row, which only this stage
 tests. The membership conjunct is the claim of no earlier stage either: it depends only on
 public data, the public program and the final PC. The mirror claim `BytecodeMirrorRestricted`
