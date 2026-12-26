@@ -793,6 +793,7 @@ dependencies = [
  "binary-jolt-zk-common",
  "common",
  "hex",
+ "sha2 0.11.0",
  "thiserror",
 ]
 

@@ -758,7 +758,7 @@ repeating the sample draws in the consuming session.
 
    This is the common execution digest, also the run binding for flat proofs.
    It includes neither a chunk index nor any cut, seal or claimed advice length.
-   Reject a different carried digest. Define `Ablock = E || M || J(advice)`.
+   Reject a different carried digest. The zero-knowledge entry rejects it as `crates/binary-jolt-verifier/src/advice/execution.rs::AdvisedExecutionError::Binding`. In E, `n_max` is the horizon that the advised header declares, and the `advice_set` of M is the component set of the advice commitment, which J also carries. Define `Ablock = E || M || J(advice)`.
    On a bare path omit the entire block, including E. No presence byte is needed.
 3. Execution instance = `proof_nonce || W(8,role) || S || W(c) || Q || cuts ||
    native_R || V || integer_R || B || Ablock`. For configurations without
