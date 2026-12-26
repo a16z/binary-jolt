@@ -2323,6 +2323,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Router/TailSeam.lean`](BinaryJoltQed/Piop/Stages/Router/TailSeam.lean) | The exact seam from `router.cycles` to the RV64I tail | hand-written |
 | [`Piop/Stages/Router/ToCycles.lean`](BinaryJoltQed/Piop/Stages/Router/ToCycles.lean) | From the output claims of `router.slots` to the input claims of `router.cycles` | hand-written |
 | [`Piop/Stages/Router/ToTail.lean`](BinaryJoltQed/Piop/Stages/Router/ToTail.lean) | From the output claims of `router.cycles` to the input claims of the tail | hand-written |
+| [`Piop/Stages/Rv64iCert.lean`](BinaryJoltQed/Piop/Stages/Rv64iCert.lean) | The certificate of the plain RV64I PIOP | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
 | [`Piop/Stages/SoundAt.lean`](BinaryJoltQed/Piop/Stages/SoundAt.lean) | Soundness at one input | hand-written |
