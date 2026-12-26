@@ -23,7 +23,7 @@ definition of its output claims.
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/engine.rs::Evidence::draw` (lines 49-52), the draw.
-* `crates/binary-jolt-verifier/src/stages/engine.rs::Batch` (lines 496-554), the batch, whose
+* `crates/binary-jolt-verifier/src/stages/engine.rs::Batch` (lines 506-564), the batch, whose
   output claims are built from the input claims and the batch point.
 -/
 

@@ -52,7 +52,7 @@ reads.
 
 * `crates/binary-jolt-verifier/src/claims/chunk_mirror.rs::ChunkMirrorSymbolic` (lines 69-71):
   the summand of the mirror identity.
-* `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::Output::r_3` (lines 43-46):
+* `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::Output::r_3` (lines 93-96):
   `r₃` is the point of the rounds of `router.cycles`.
 -/
 

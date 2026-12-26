@@ -81,8 +81,8 @@ the claims before and after the block are about `bitsOf d`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 23-262) runs
-  `memory.read` (lines 41-53), then `memory.image` (54-59), the advice reduction (62-68) and the
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 30-271) runs
+  `memory.read` (lines 44-56), then `memory.image` (57-62), the advice reduction (65-71) and the
   continuation requests (69-78) when they apply, then `memory.value` (79-97).
 * `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::from_upstream_with_evaluators`
   (lines 119-237) builds the input of `memory.value` from the output of `memory.read`. It rejects

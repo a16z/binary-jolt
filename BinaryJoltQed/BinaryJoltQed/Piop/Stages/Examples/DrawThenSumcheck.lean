@@ -48,7 +48,7 @@ claims by name.
 
 * `crates/binary-jolt-verifier/src/stages/engine.rs::Evidence::draw` (lines 49-52), the
   transcript draw that the first stage models.
-* `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (lines 29-43), the
+* `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (lines 32-46), the
   Sum-check rounds.
 -/
 

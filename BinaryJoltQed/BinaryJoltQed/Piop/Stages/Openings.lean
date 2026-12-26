@@ -115,18 +115,18 @@ WHIR commitment and its opening proof is outside this model. In particular:
   queries every trace column at `r₆` and draws nothing.
 * With a deferred family, Rust's prover sends the column partials after the rounds and the
   verifier computes `A_{r₆}(q)` from them
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:300-311`, which call
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:303-314`, which call
   `bits_at_in`); the WHIR opening then proves the partials. Here the prover sends the value `a`
   itself, and the oracle query checks it.
 * The verifier here computes `Ψ̃(q)` as the multilinear extension of the Boolean weights `Ψ`.
-  Rust computes it at `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:308-310`:
+  Rust computes it at `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:311-313`:
   `ColumnEquality::new` forms the equality tables of `q`, `FamilyMember::evaluate_column_weights`
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:234-243`) evaluates
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:235-244`) evaluates
   the family terminal with `TerminalOutput::Growth` on them, and
   `ColumnEquality::psi`
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:243-245`) adds `β_F` times
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:246-248`) adds `β_F` times
   that value to the `δ` part. It also multiplies by `zero_bits`
-  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:223`), which is 1 here:
+  (`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:226`), which is 1 here:
   `ColumnEquality::new` gets `W_C = 256 · P_C` valid columns
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:160-163`), so `q` has
   no coordinates above the highest column index. The
@@ -135,21 +135,21 @@ WHIR commitment and its opening proof is outside this model. In particular:
   formula used here from the Boolean weights, but only tests call it.)
 * `CycleOutput` carries the endpoint as an option, and the verifier checks that it is present
   exactly when the family defers. Rust has no separate check: its endpoint exists exactly when
-  the deferred member does (`crates/binary-jolt-verifier/src/verifier/openings.rs:76`), and
+  the deferred member does (`crates/binary-jolt-verifier/src/verifier/openings.rs:120`), and
   `columns.rs::verify_stream` rejects a member that does not defer its columns
   (`columns.rs:280-282`) and a cycle point or column vector of the wrong length
   (`columns.rs:283-287`). Here the types fix the lengths.
 * Rust's `open` stage (`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
-  lines 96-170) also puts the static faces of `memory.bytecode` and of the memory image into the
-  same opening request (line 96, `request` at lines 190-203), and then runs the auxiliary
-  opening (lines 120-143) and the advice opening (lines 144-170). This stage models only the
+  lines 177-251) also puts the static faces of `memory.bytecode` and of the memory image into the
+  same opening request (line 177, `request` at lines 271-284), and then runs the auxiliary
+  opening (lines 201-224) and the advice opening (lines 225-251). This stage models only the
   trace columns.
 
 ## References
 
 * `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` (lines 76-114).
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`
-  (lines 268-320).
+  (lines 271-323).
 -/
 noncomputable section
 
@@ -192,7 +192,7 @@ variables and a cycle point `r` answers `A_r(u) = ∑_z eq(u, z) Cells(r, z)`, t
 extension of the committed cells, first in the cycle variables and then in the column variables.
 The bundle may hold other oracles, so the query selects the trace table. The oracle stands for
 the opening of the trace commitment; the WHIR opening that replaces it is outside the model.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` (lines 107-114) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` (lines 188-195) -/
 structure ColumnOracle where
   /-- The query at a column point and a cycle point. -/
   query : (Fin (openingRounds view) → F128) → (Fin admitted.logT → F128) → O.Query
@@ -338,7 +338,7 @@ def endpointPresent : Stage O (CycleOutput view shape) (DeferredColumns view sha
 variable {view shape} in
 /-- **The mixed claim** `h = ρ + ∑_y δ_y C_y`, which the verifier fixes before it draws `α`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::ColumnMix::draw`
-(lines 146-170) -/
+(lines 149-172) -/
 def mixedClaim (x : DeferredColumns view shape) (δ : Fin view.traceColumns → F128) : F128 :=
   x.endpoint.residual + ∑ y, δ y * x.columns y
 
@@ -368,7 +368,7 @@ variable {view shape} in
 `z`, where `ω̂_i(r₆, z) = ∑_j eq(r₆, j) ω_i(j, z)`; only a trace column receives a `δ`. The
 verifier needs `Ψ̃(q)`, its multilinear extension at the point `q` of the rounds; Rust computes
 that value from the equality tables of `q` without forming `Ψ`
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:308-310`), and that the two
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:311-313`), and that the two
 agree is not proved here (module docstring). -/
 def psiWeight (x : DeferredColumns view shape) (δ : Fin view.traceColumns → F128)
     (z : Fin (256 * 2 ^ view.logCommittedSheets)) : F128 :=
@@ -397,7 +397,7 @@ target is the final value `v'`. The prover then sends the value `a` that it clai
 `A_{r₆}(q)`, and the terminal check is `v' = α · Ψ̃(q) · a`, with `Ψ̃` the multilinear extension
 of `Ψ`. The output is the claim `a = A_{r₆}(q)`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`
-(lines 298-318) -/
+(lines 301-321) -/
 def columnBatch : Batch O (WithValue (DeferredColumns view shape) (Fin view.traceColumns → F128))
     (ColumnClaims view 1) where
   Member := Unit
@@ -447,7 +447,7 @@ claims of `reduce.cycles` (`CycleOutputClaims`) to nothing pending (`True`).
 
 Each challenge is charged by the stage that draws it.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`
-(lines 268-320) -/
+(lines 271-323) -/
 def deferredOpeningStage (oracle : ColumnOracle view) : Stage O (CycleOutput view shape) Unit where
   spec := deferredOpeningSpec view shape oracle
   script := deferredOpening view shape oracle
@@ -554,7 +554,7 @@ present, makes the round checks, then the terminal check `v' = α · Ψ̃(q) · 
 checks pass on every transcript (`roundChecks_decodeRounds`), so the tests are the presence
 check, the terminal check and the oracle check.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`
-(lines 268-320) -/
+(lines 271-323) -/
 theorem eval_deferredOpening (oracle : ColumnOracle view) (x : CycleOutput view shape)
     (d : O.Data) (δ : Fin view.traceColumns → F128) (α : F128)
     (rounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128) :

@@ -39,9 +39,9 @@ through the bit table `bitsOf d`; `routerCycleClaims_of_post` passes between the
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 263-346),
+* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-  (lines 101-169) and
+  (lines 120-138) and
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
   (lines 171-279): the later stages read the output of `router.cycles`.
 -/
@@ -62,9 +62,9 @@ variable {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
 /-- **The tail input `t` carries the output `y` of `router.cycles`**: its slot point and cycle point
 are those of `y`, and its claimed values are the sent values of `y` of the same name. Rust reads
 them so in
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 263-346),
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 101-169) and
+(lines 120-138) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 (lines 171-279). -/
 structure RouterCyclesFeedsTail (y : RouterCyclesOutput admitted) (t : TailInput view shape) :
@@ -156,7 +156,7 @@ of `memory.read`, `memory.value` and `memory.bytecode`, when `x` carries the out
     lines 221-233);
   - the IncLink claim, formed from the Memory member's value `inc`, which is sent only with
     Zicclsm (`CyclesShape::native_reads` at
-    `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs:168`), or from a port link
+    `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs:170`), or from a port link
     (`from_upstream`, lines 234-240);
   - the bridge claim, which is `None` on this path (line 263).
 

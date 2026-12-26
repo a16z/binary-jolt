@@ -91,16 +91,16 @@ also carries `protection_weight = γ_p C̃(a_ram)`, where `C` is the indicator o
 words (`Tables.protectedMask`), and the output check's evaluation of the public inputs, both
 functions of the output claims and the public program. Rust draws the batching coefficients one
 scalar per member in sequence (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
-lines 711-715), and the model draws them as one uniform function `β : ReadMember → F`; no prover
+lines 724-728), and the model draws them as one uniform function `β : ReadMember → F`; no prover
 message falls between the scalar draws, so the two have the same distribution.
 
 ## References
 
 * `sections/04_piop.tex`, batch 3.
-* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 353-405):
-  `from_upstream` draws `τ` (lines 307-315), `finish_read` draws `γ` (lines 131-133) and
-  `RamProtection::draw` draws `γ_p` (line 195, with no ports); `RamProtection::output`
-  (lines 241-258).
+* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 367-416):
+  `from_upstream` draws `τ` (lines 340-348), `finish_read` draws `γ` (lines 138-140) and
+  `RamProtection::draw` draws `γ_p` (line 191, with no ports); `RamProtection::output`
+  (lines 237-254).
 * `crates/binary-jolt-verifier/src/stages/memory/read/mod.rs::MemoryReadBatchSumchecks`
   (lines 24-31), the batch.
 -/
@@ -123,7 +123,7 @@ variable (admitted : Admitted)
 
 /-- **The input claims of `memory.read`**: the bit point `p` of `router.slots`, the cycle point
 `r₃` of `router.cycles`, and the read claims of `router.cycles` at `(p, r₃)`.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 263-346) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280) -/
 structure ReadInput where
   /-- The bit point `p`, the first six coordinates of the point of `router.slots`. -/
   p : Fin 6 → F128
@@ -161,7 +161,7 @@ structure ReadValues where
 /-- **The output claims of the batch**: the bit point `p`, the batch point `(a_ram, r₄)`, the
 protection coefficient `γ_p` and the sent values. The protection weight that Rust's result
 also carries is a function of these and the public program.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::Output` (lines 48-61) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::Output` (lines 48-60) -/
 structure ReadOutput where
   /-- The bit point `p`. -/
   p : Fin 6 → F128
@@ -182,7 +182,7 @@ and cycle `j` exactly when no store writes a protected word with a nonzero incre
 member carries it with the coefficient `γ_p`. No earlier stage produces the claim
 `P(p, r₃) = 0`: Rust's input claim of RAM read checking is the read value of `router.cycles` alone
 (`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:117-126`), and the verifier draws
-`γ_p` after it (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:195-215`). The
+`γ_p` after it (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:191-211`). The
 claim is true of an honest trace, in which no store changes a protected word, and a nonzero
 `P(p, r₃)` passes the RAM claim with probability at most `1 / |F|`.
 `crates/binary-jolt-kernels/src/ram/protection.rs::Protection` (lines 11-17) -/
@@ -234,7 +234,7 @@ coefficient `γ_p` and the batch point `(a_ram, r₄)`: `rs1Ra`, `rs2Ra` and `rd
 `(a_reg, r₄)`, `registersVal` at `(a_reg, p, r₄)`, `ramRa` at `(a_ram, r₄)`, `ramVal` (the
 protected state `Tables.protectedRamVal`) at `(a_ram, p, r₄)` and `ramFinal` at `(a_ram, p)`.
 These are the honest prover's messages.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::Output` (lines 48-61) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::Output` (lines 48-60) -/
 def trueValues (bits : BitTable admitted) (p : Fin 6 → F128) (γp : F128)
     (aRam : Fin admitted.logKRam → F128) (r₄ : Fin admitted.logT → F128) : ReadValues :=
   let table := fieldTable bits
@@ -318,7 +318,7 @@ theorem ReadMember.sum_univ {M : Type} [AddCommMonoid M] (f : ReadMember → M) 
 /-- **The rounds in which each member is bound.** The registers member reads only the top five
 address coordinates, so it is bound in rounds `a − 5` to `a + t − 1`; the RAM member is bound in
 all rounds, and the output check in the `a` address rounds.
-`crates/binary-jolt-verifier/src/proof.rs::DimensionedRelation::point_offset` (lines 260-267),
+`crates/binary-jolt-verifier/src/proof.rs::DimensionedRelation::point_offset` (lines 258-265),
 `crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs::point_offset`
 (lines 195-203) -/
 def ReadMember.window : ReadMember → MemberWindow (admitted.logKRam + admitted.logT)
@@ -615,7 +615,7 @@ def readTranscript (τ : Fin admitted.logKRam → F128) (γ : Fin 3 → F128)
 the decoded rounds from the combined claim, which give `(a_ram, r₄)` and `v'`, then the terminal
 check, and outputs the sent values as the openings at their points, with `r₃`. The round checks
 pass on every transcript (`roundChecks_decodeRounds`), so the terminal check is the test.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 353-405) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 367-416) -/
 theorem eval_memoryRead (x : ReadInput admitted) (d : O.Data)
     (τ : Fin admitted.logKRam → F128) (γ : Fin 3 → F128) (γp : F128)
     (β : ReadMember → F128)

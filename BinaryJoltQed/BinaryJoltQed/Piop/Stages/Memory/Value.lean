@@ -170,7 +170,7 @@ structure ValueValues where
 
 /-- **The output claims of `memory.value`**: the points `a_ram`, `p` and `r₅` and the four sent
 values.
-`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Output` (lines 33-39) -/
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Output` (lines 33-38) -/
 structure ValueOutput where
   /-- The RAM address point `a_ram`. -/
   aRam : Fin admitted.logKRam → F128
@@ -193,7 +193,7 @@ abbrev initialMemoryAt (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F12
 
 /-- **The protection weight** `w = γ_p C̃(a_ram)`, where `C` is the indicator of the protected
 words (`Tables.protectedMask`).
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:256` (`protection_weight`) and the
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:252` (`protection_weight`) and the
 protection term of `RamValEvaluationSymbolic::output_expression`
 (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:311-320`) -/
 def protectionWeightAt (γp : F128) (aRam : Fin admitted.logKRam → F128) : F128 :=

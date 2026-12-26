@@ -37,10 +37,10 @@ the map `c = w.coords`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 738-743): the weight of each
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 748-753): the weight of each
   member, its coefficient times its idle factor.
 * `upstream/crates/jolt-sumcheck/src/batch.rs::BatchPrelude::member_output_scales`, which
-  `engine.rs::verify` calls at line 739: the idle factor of each member, `∏ (1 − r_j)` over the
+  `engine.rs::verify` calls at line 749: the idle factor of each member, `∏ (1 − r_j)` over the
   rounds outside its windows, computed by
   `upstream/crates/jolt-sumcheck/src/batch.rs::BatchMember::output_scale` (lines 103-120), with
   the idle rounds extended by zero, which gives the factor `1 − r_j` for each.

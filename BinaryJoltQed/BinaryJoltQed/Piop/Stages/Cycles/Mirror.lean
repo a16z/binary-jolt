@@ -41,7 +41,7 @@ can vanish at `(r₃, a_c)` for every `r₃` when every cycle residual vanishes 
   the summand of the identity.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`
   (`new_shared`, lines 50-95): the digit point of a RAM chunk is its slice of `a_ram`.
-* `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::Output::r_3` (lines 43-46):
+* `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::Output::r_3` (lines 93-96):
   `r₃` is the point of the rounds of `router.cycles`.
 -/
 

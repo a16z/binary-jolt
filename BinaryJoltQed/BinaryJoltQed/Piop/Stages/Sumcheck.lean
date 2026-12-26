@@ -57,7 +57,7 @@ output as an evaluation claim at the recorded point.
 
 * C. Lund, L. Fortnow, H. Karloff and N. Nisan, *Algebraic methods for interactive proof
   systems*, J. ACM 39(4), 1992.
-* `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (lines 29-43), the
+* `crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (lines 32-46), the
   Sum-check rounds.
 -/
 
@@ -318,7 +318,7 @@ coordinate of `r`. The prover sends `g` without its coefficient of `X`, which th
 recovers from the running claim, so for `b ≥ 1` this check holds on every transcript
 (`sumcheckChecks_holds`) and the Sum-check's test is the output claim. A round charges the error
 `b / |F|`.
-`crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (lines 29-43) -/
+`crates/binary-jolt-verifier/src/sumcheck.rs::RoundEvidence::reduce` (lines 32-46) -/
 def sumcheck : Stage O SumClaim (EvalClaim n) where
   spec := Hosted.scheduledSumcheckProtocolSpec b (sumcheckSchedule n b) n
   script := Choreo.liftContext (sumcheckLoop f b) (evalClaimLift O b)

@@ -54,7 +54,7 @@ degree at most `deg_j`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-784): the batch's
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 684-810): the batch's
   verifier, which a side family leaves unchanged.
 -/
 

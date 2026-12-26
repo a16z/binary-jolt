@@ -142,7 +142,7 @@ structure RouterCyclesInput where
 /-- **The output claims of `router.cycles`**: the slot point `x`, the cycle point `r₃` of the
 rounds and the 18 sent values, which claim the factors of the members at `r₃`
 (`routerOpenings`).
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::Output` (lines 27-40) -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::Output` (lines 29-42) -/
 structure RouterCyclesOutput where
   /-- The slot point `x`. -/
   x : Fin 17 → F128
@@ -269,8 +269,8 @@ structure RouterFoldsHold : Prop where
 `ShiftKind(x_{12:15}, r₃)`, the positions `Pos₀(x_{6:9}, r₃)` and `Pos₁(x_{9:12}, r₃)`, the word
 `RamRead(x_{0:6}, r₃)`, `AccessKind(x_{11:15}, r₃)`, `KeyKind(x_{14:17}, r₃)`, `Branch(r₃)` and
 `SB(r₃)`. These are the honest prover's message.
-`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::sent` (line 125) and
-`CyclesShape::native_reads` (lines 164-170: ten Variant values, five Shift and Memory values and
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::sent` (line 127) and
+`CyclesShape::native_reads` (lines 166-172: ten Variant values, five Shift and Memory values and
 three Compare and Branch values on RV64I, with no advice, straddle, `inc` or exit value) -/
 def routerOpenings (x : Fin 17 → F128) (r₃ : Fin admitted.logT → F128) : Values :=
   let table := fieldTable w

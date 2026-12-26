@@ -72,7 +72,7 @@ and `Stage.Cert.seq` composes the two.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 671-784), which runs each
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 684-810), which runs each
   batch.
 -/
 

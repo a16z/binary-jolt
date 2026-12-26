@@ -90,12 +90,12 @@ certificate assumes only `TableAgrees`.
 ## References
 
 * `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 81-102) runs `router.cycles`,
-  then `memory::stream::verify` (line 98), then `openings::verify_stream` (line 101).
+  then `memory::stream::verify` (line 142), then `openings::verify_stream` (line 101).
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` runs `memory.read`
-  (lines 41-53), `memory.value` (79-97) and `memory.bytecode` (`from_upstream` at line 101,
-  `verify` at line 201).
+  (lines 44-56), `memory.value` (79-97) and `memory.bytecode` (`from_upstream` at line 101,
+  `verify` at line 209).
 * `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` runs `reduce.cycles`
-  (lines 46-47) and then `open.columns` (lines 62-95, the deferred and the direct branch).
+  (lines 93-94) and then `open.columns` (lines 62-95, the deferred and the direct branch).
 -/
 
 noncomputable section
@@ -117,9 +117,9 @@ variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
 
 /-- **The input of the tail**: the points and claims that the router stages leave for the five
 stages of the tail. They are read by
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 263-346),
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 101-169) and
+(lines 120-138) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 (lines 171-279). -/
 structure TailInput where
@@ -159,7 +159,7 @@ variable {view shape}
 
 /-- **The input of `memory.read`** from the tail input: the bit point `p = x_{s,0:6}`, the cycle
 point `r₃` and the four read claims of `router.cycles`.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 263-346) -/
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280) -/
 def readInputOf (x : TailInput view shape) : ReadInput admitted :=
   ⟨slice x.x 0 6, x.r₃, x.rs1Value, x.rs2Value, x.rdPreValue, x.ramReadValue⟩
 
@@ -168,7 +168,7 @@ and the output `z` of `memory.value`: the slot point and `r₃` of `x`, the addr
 and `r₄` of `y`, `r₅` of `z`; the fetched claims of `router.cycles` from `x`, `rs1Ra`, `rs2Ra`,
 `rdWa` at `r₄` from `y`, and `rdWa`, `store` at `r₅` from `z`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 101-169) -/
+(lines 120-138) -/
 def bytecodeInputOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) : BytecodeInput admitted where
   x := x.x

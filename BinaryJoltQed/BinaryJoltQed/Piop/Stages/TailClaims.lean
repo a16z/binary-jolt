@@ -52,7 +52,7 @@ point is a slice of `x_s` (`digitPoint_eq_of_pos`), or a bytecode or RAM chunk w
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-  (lines 101-169) reads the claims of `memory.read` and `memory.value`.
+  (lines 120-138) reads the claims of `memory.read` and `memory.value`.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
   (lines 171-279) reads the claims of the memory stages.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`

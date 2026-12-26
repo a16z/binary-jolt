@@ -64,7 +64,7 @@ before and after the stage.
 
 * `crates/binary-jolt-verifier/src/stages/engine.rs::Evidence::draw` (lines 49-52), the
   transcript draw that the one-draw stage models.
-* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 693-696), the input message of
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 706-709), the input message of
   a batch, which the one-send stage models; `memory.image` reads one field there
   (`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::inputs`, line 141).
 -/
@@ -321,7 +321,7 @@ from the input claims `x` and the committed data, and the verifier outputs it be
 nothing, checks nothing and keeps the committed data. The output claims `Post ⟨x, v⟩` say what `v`
 is, for example an evaluation of the committed data, and a later batch reads `v` as one of its
 input claims. A batch whose prover sends its input claims is this stage followed by the batch.
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 693-696) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 706-709) -/
 def sendStage (V : Type) (honest : In → O.Data → V) (Pre : In → O.Data → Prop)
     (Post : WithValue In V → O.Data → Prop) : Stage O In (WithValue In V) where
   spec := OracleProtocolSpec.message V fun _ => OracleProtocolSpec.done

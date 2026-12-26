@@ -72,7 +72,7 @@ protocol
 
 Rust draws `τ` in the grinding phase of the outer point (`PhaseSite::F2`): it reads a grinding nonce
 and checks it before it draws `τ`
-(`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer`, line 69;
+(`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer`, line 75;
 `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::phase`, lines 64-75). It also reads a
 grinding nonce with each round message and checks it before the round challenge
 (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 143-157). This
@@ -82,17 +82,17 @@ comes before `τ`, and the round nonces come after `β`
 is `0` because the member's input expression is zero
 (`crates/binary-jolt-verifier/src/claims/spartan_outer.rs::SpartanOuterSymbolic::input_expression`,
 lines 66-68), and the batch reads an empty input wire
-(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 696-698). Rust hosts three groups
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 706-708). Rust hosts three groups
 of members in the tail rounds of this batch, after the lane member: the sparse members, the
 auxiliary member and one product member per product family with records
 (`crates/binary-jolt-verifier/src/verifier/outer.rs::OuterShape`, lines 39-46). The sparse and
 auxiliary members come from the integer front, which exists only for a configuration with M or
 Xbigint. The commitment stream builds the integer front
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:135-161`) and passes it to
-`outer_stream` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:192`). RV64I has no
+`outer_stream` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:207`). RV64I has no
 integer front and no family records, so the batch has the lane member alone, here the single element
 of `Unit`. Rust appends `az`, `bz`, `cz` to the transcript after the terminal check
-(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 789); no challenge falls between
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 799); no challenge falls between
 the two, so the order changes no challenge. The weight table `eq(τ, (i, j))` (`outerEqTable`) is one
 table on two parts, `eq(τ_{0..5}, i) · eq(τ_{6..}, j)`, so that the member is a sum of products of
 two-part tables (`twoPartProd`). The verifier's term `eq(τ, r)` over `6 + t` coordinates splits the
@@ -106,7 +106,7 @@ needs the routing facts of the protocol model and lives with the RV64I statement
 * `sections/04_piop.tex`, section "Per-cycle constraints" (`sec:piop-constraints`), paragraph
   "The constraint sum-check", and `fig:piop` (`sections/figures/piop_flow.tex`).
 * `crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 69-86), the
-  draw of `τ`; `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 674-800), the
+  draw of `τ`; `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 684-810), the
   batch.
 * `crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs::expected_output`
   (line 118) with `derive_output_term` (line 133), and
