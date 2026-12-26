@@ -19,13 +19,11 @@ use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 #[derive(Clone)]
 struct Hidden;
 
-/// Counts the wire values it reads, the front values it imports, its
-/// auxiliary products and the product pairs of its terminal checks, and runs
-/// the BitZ front over `P`.
+/// Counts the wire values it reads, its auxiliary products and the product
+/// pairs of its terminal checks, and runs the BitZ front over `P`.
 #[derive(Default)]
 struct Opaque<P> {
     reads: usize,
-    imports: usize,
     auxiliary: usize,
     pairs: usize,
     prime: P,
@@ -78,20 +76,15 @@ impl<P: for<'q> PrimeDomain<'q>> StageDomain for Opaque<P> {
     fn prime<W: PrimeWork>(&mut self, work: W) -> Result<W::Output, BinaryJoltVerifierError> {
         Ok(work.run(&mut self.prime))
     }
-    fn import(&mut self, _: &'static str, _: F128) -> Result<Hidden, BinaryJoltVerifierError> {
-        self.imports += 1;
-        Ok(Hidden)
-    }
 }
 
-/// The PIOP's events, sent residues, products, checks and reveals.
+/// The PIOP's events, sent residues, products and checks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Tally {
     events: usize,
     sends: usize,
     products: usize,
     checks: usize,
-    reveals: usize,
 }
 
 impl<'q> ClaimDomain<Residue<'q>> for Tally {
@@ -141,15 +134,6 @@ impl<'q> PrimeDomain<'q> for Tally {
     fn receive(&mut self, _: PiopSend) {
         self.events += 1;
     }
-    fn reveal(
-        &mut self,
-        _: &'static str,
-        _: Hidden,
-        wire: Residue<'q>,
-    ) -> Result<Residue<'q>, BinaryJoltVerifierError> {
-        self.reveals += 1;
-        Ok(wire)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +158,6 @@ struct Recording {
     sends: Vec<u128>,
     products: Vec<(Form, Form)>,
     checks: Vec<Form>,
-    reveals: Vec<Form>,
 }
 
 /// `form` at the sent residues `sends` and the products before it.
@@ -200,7 +183,6 @@ impl Recording {
             sends: self.sends.len(),
             products: self.products.len(),
             checks: self.checks.len(),
-            reveals: self.reveals.len(),
         }
     }
 
@@ -262,15 +244,6 @@ impl<'q> PrimeDomain<'q> for Recording {
     }
     fn receive(&mut self, _: PiopSend) {
         self.events += 1;
-    }
-    fn reveal(
-        &mut self,
-        _: &'static str,
-        value: Form,
-        wire: Residue<'q>,
-    ) -> Result<Residue<'q>, BinaryJoltVerifierError> {
-        self.reveals.push(value);
-        Ok(wire)
     }
 }
 
@@ -346,7 +319,7 @@ fn stops_at<P: for<'q> PrimeDomain<'q> + Default>(
 
 // keep: (c) each proof below reaches the openings over an opaque domain or
 // stops with `HiddenValue` at its first clear check, at the pinned counts, and
-// M's integer PIOP checks hold at its sent residues
+// M's integer PIOP and exponent target checks hold at its sent residues
 #[test]
 fn stages_run_over_an_opaque_domain() {
     const M: &str = "M record reduction";
@@ -408,7 +381,7 @@ fn stages_run_over_an_opaque_domain() {
             public,
             &mul,
             End::Hidden(M),
-            Some((131, 14, 28)),
+            Some((226, 20, 31)),
         ),
     ];
     for (configuration, mode, body, end, counts) in rows {
@@ -425,20 +398,16 @@ fn stages_run_over_an_opaque_domain() {
         if matches!(end, End::Hidden(M)) {
             let recorded = stops_at::<Recording>((&prepared, &proof), M);
             assert!(recorded.prime.holds());
-            let last = vec![(Term::Send(recorded.prime.sends.len() - 1), 1)];
-            assert_eq!(recorded.prime.reveals, [last]);
+            let last = recorded.prime.sends.len() - 1;
+            let target = recorded.prime.checks.last().unwrap().as_slice();
+            assert!(matches!(target, &[(Term::Send(send), 1), (Term::One, _)] if send == last));
             let tally = Tally {
                 events: 13,
                 sends: 35,
                 products: 4,
-                checks: 2,
-                reveals: 1,
+                checks: 3,
             };
-            let counts = [
-                (opaque.prime, opaque.imports),
-                (recorded.prime.tally(), recorded.imports),
-            ];
-            assert_eq!(counts, [(tally, 10); 2]);
+            assert_eq!([opaque.prime, recorded.prime.tally()], [tally; 2]);
         }
     }
 }

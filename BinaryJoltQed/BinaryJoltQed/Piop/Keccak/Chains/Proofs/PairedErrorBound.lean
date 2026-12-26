@@ -31,7 +31,7 @@ This file sums these charges in three steps.
 * `pairedChainBound`, `keccakPaired_pathError_le`: the closed total of the paired chain.
 
 The shared tick is `Tick::verify` in
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341`. It draws `alpha_b` and `alpha_k` at
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322`. It draws `alpha_b` and `alpha_k` at
 lines 366 and 367, then runs the rounds of `Tick::shared_degrees`
 (`crates/binary-jolt-verifier/src/chains.rs:134`). The two chains end together, as
 `Chains::ticks` at `crates/binary-jolt-verifier/src/chains.rs:64` aligns them. The Keccak
@@ -83,7 +83,7 @@ theorem scheduledRounds_pathError_le {rounds : ℕ} (bound D : ℕ) (schedule : 
 Suppose also that every batched round has degree at most `D`. Then the tick charges at most
 `openU + openV + 1 / |F| + tickRounds * D / |F| + closeU + closeV`. The term `1 / |F|` is the
 draw of the two coefficients. The reports draw nothing.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:366` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
 theorem tick_pathError_le (u : Layer O X) (v : Layer O Y) {openU openV closeU closeV : ℝ≥0∞}
     {D : ℕ}
     (hopenU : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles u.openSpec path,
@@ -335,7 +335,7 @@ parameters.** The partner stream `first` has layers whose costs are bounded:
 Then along every execution the chain's errors sum to at most `pairedChainBound`. Each shared tick
 charges the larger of the two layers' degrees in each round, and `1 / 2 ^ 128` for the two
 coefficients.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
 theorem keccakPaired_pathError_le (hparams : params = ghashParams)
     (first : LayerStream (keccakTables shape F128) X) {alone opening closing : ℝ≥0∞} {R D : ℕ}

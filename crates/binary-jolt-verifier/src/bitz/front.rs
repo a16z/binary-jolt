@@ -18,12 +18,13 @@ use super::{
         PublicInput,
     },
     leaves::{self, AdviceKind, BoundPiece, LeavesError, NormalizedLeaves},
-    piop::{IntegerLayout, LayoutError, LogicalBitQuery, PiopError},
+    piop::{LayoutError, PiopError},
     plan::{BitzPlan, BitzVersion, PlanError},
     prepared::{select_records, ArithmeticShape, PreparedInteger},
     prime::{self, PrimeError},
     proof::{ArithmeticProof, IntegerProof},
     sparse::SparseError,
+    tensor::CoefficientTensor,
 };
 use crate::{
     chains::Chains,
@@ -223,9 +224,9 @@ pub fn advice_claims<V: Clone>(
     Ok(out)
 }
 
-pub struct IntegerFront {
-    pub normalized: NormalizedLeaves,
-    pub(crate) decoder: Vec<BoundPiece>,
+pub struct IntegerFront<V = F128> {
+    pub normalized: NormalizedLeaves<V>,
+    pub(crate) decoder: Vec<BoundPiece<V>>,
     pub(crate) auxiliary: Option<AuxCommitted>,
 }
 
@@ -293,7 +294,7 @@ pub(crate) fn verify_prepared<B: AsRef<[u8]>, T: SessionTranscript>(
     verify_arithmetic(shape, prepared.version(), arithmetic, transcript, chains)
 }
 
-fn empty_front(families: &FamilyDescriptor) -> Result<IntegerFront, FrontError> {
+fn empty_front<V>(families: &FamilyDescriptor) -> Result<IntegerFront<V>, FrontError> {
     if families
         .integer_placement()
         .is_none_or(|placement| placement.pointer().is_some())
@@ -317,7 +318,7 @@ pub fn verify_prepared_stream<T: SessionTranscript, D: StageDomain>(
         &mut KeccakChain<'_, D::Value>,
         &mut StreamPhases,
     )>,
-) -> Result<IntegerFront, BinaryJoltVerifierError> {
+) -> Result<IntegerFront<D::Value>, BinaryJoltVerifierError> {
     let Some(shape) = prepared.arithmetic() else {
         return Ok(empty_front(families)?);
     };
@@ -367,10 +368,11 @@ pub(crate) fn verify_arithmetic<B: AsRef<[u8]>, T: SessionTranscript>(
             target: tensor.target,
             levels: &plan.schedule.levels,
         };
+        let tensors = exponent::check_instance(&input, &arithmetic.partials, &mut ClearDomain)?;
         let mut reader = Stream::new(arithmetic.exponent.as_ref(), 0);
         verify_exponent(
             shape,
-            input,
+            (fq, tensors),
             auxiliary,
             &arithmetic.partials,
             (&mut reader, &mut ClearDomain, Some(&arithmetic.splits)),
@@ -390,7 +392,7 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
         &mut KeccakChain<'_, D::Value>,
         &mut StreamPhases,
     )>,
-) -> Result<IntegerFront, BinaryJoltVerifierError> {
+) -> Result<IntegerFront<D::Value>, BinaryJoltVerifierError> {
     if !version.includes_xbigint() && shape.layout.is_bigint() {
         return Err(FrontError::Shape.into());
     }
@@ -398,27 +400,17 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
     let modulus = prime::verify_stream(transcript, schedule, version, stream)?;
     modulus
         .with_lease(|fq| {
-            let query = domain.prime(Query {
+            let instance = domain.prime(Query {
                 fq: &fq,
-                layout: &shape.layout,
+                shape,
                 stream: &mut *stream,
                 transcript: &mut *transcript,
             })??;
-            let tensor =
-                leaves::query_tensor(&fq, &shape.layout, &query).map_err(FrontError::from)?;
-            let auxiliary = auxiliary::commit_stream(shape.auxiliary.clone(), stream, transcript)?;
-            let input = PublicInput {
-                prime: fq,
-                tensor: &tensor.tensor,
-                target: tensor.target,
-                levels: &schedule.levels,
-            };
-            let partials = stream.raw_u128(shape.terminal_columns)?;
             verify_exponent(
                 shape,
-                input,
-                auxiliary,
-                &partials,
+                (fq, instance.tensors),
+                instance.auxiliary,
+                &instance.partials,
                 (stream, domain, None),
                 transcript,
                 chains.map(|(plan, chain, phases)| {
@@ -432,7 +424,9 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
             .map_err(|error| {
                 if let FrontError::Exponent(BitzError::Wire { at, error }) = error {
                     BinaryJoltVerifierError::Wire { at, error: *error }
-                } else if let FrontError::Keccak(error) = error {
+                } else if let FrontError::Keccak(error)
+                | FrontError::Exponent(BitzError::Domain(error)) = error
+                {
                     *error
                 } else {
                     error.into()
@@ -444,20 +438,47 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
 
 type ExponentChains<'c, 'b, 'k, V, P> = (Chains<'c>, &'b mut KeccakChain<'k, V>, PhaseInput<'b, P>);
 
-/// The PIOP over the stage domain's prime-field domain.
+/// The PIOP and the exponent target over the stage domain's prime-field domain.
 struct Query<'a, 'q, 'wire, T> {
     fq: &'a ProofPrime<'q>,
-    layout: &'a IntegerLayout,
+    shape: &'a ArithmeticShape,
     stream: &'a mut Stream<'wire>,
     transcript: &'a mut T,
 }
 
+/// The public part of the checked exponent instance.
+struct Instance<'q> {
+    auxiliary: Option<AuxCommitted>,
+    partials: Vec<u128>,
+    tensors: Option<Vec<CoefficientTensor<'q>>>,
+}
+
 impl<'q, T: SessionTranscript> PrimeWork for Query<'_, 'q, '_, T> {
-    type Output = Result<LogicalBitQuery<'q>, BinaryJoltVerifierError>;
+    type Output = Result<Instance<'q>, BinaryJoltVerifierError>;
 
     fn run<P: for<'r> PrimeDomain<'r>>(self, prime: &mut P) -> Self::Output {
-        self.transcript
-            .integer_query_stream(self.fq, self.layout, self.stream, prime)
+        let Self {
+            fq,
+            shape,
+            stream,
+            transcript,
+        } = self;
+        let query = transcript.integer_query_stream(fq, &shape.layout, stream, prime)?;
+        let tensor = leaves::query_tensor(fq, &shape.layout, &query).map_err(FrontError::from)?;
+        let auxiliary = auxiliary::commit_stream(shape.auxiliary.clone(), stream, transcript)?;
+        let partials = stream.raw_u128(shape.terminal_columns)?;
+        let input = PublicInput {
+            prime: *fq,
+            tensor: &tensor.tensor,
+            target: tensor.target,
+            levels: &shape.plan.schedule.levels,
+        };
+        let tensors = exponent::check_instance(&input, &partials, prime);
+        Ok(Instance {
+            tensors: tensors.map_err(FrontError::from)?,
+            auxiliary,
+            partials,
+        })
     }
 }
 
@@ -466,29 +487,29 @@ enum PhaseInput<'a, V> {
     Stream(&'a mut StreamPhases),
 }
 
-fn verify_exponent<T: SessionTranscript, D: StageDomain>(
+fn verify_exponent<'q, T: SessionTranscript, D: StageDomain>(
     shape: &ArithmeticShape,
-    input: PublicInput<'_, '_>,
+    (prime, tensors): (ProofPrime<'q>, Option<Vec<CoefficientTensor<'q>>>),
     auxiliary: Option<AuxCommitted>,
     partials: &[u128],
     (reader, domain, component_splits): (&mut Stream<'_>, &mut D, Option<&[F128]>),
     transcript: &mut T,
     chains: Option<ExponentChains<'_, '_, '_, D::Value, impl VectorChallenges<T>>>,
-) -> Result<IntegerFront, FrontError> {
+) -> Result<IntegerFront<D::Value>, FrontError> {
     let ArithmeticShape { layout, leaves, .. } = shape;
-    let batch = Batch::new(input.levels);
+    let levels = &shape.plan.schedule.levels;
+    let batch = Batch::new(levels);
     let keccak_error = |error| FrontError::Keccak(Box::new(error));
     let finish = |opened, (reader, domain): (&mut Stream<'_>, &mut D), transcript: &mut T| {
         let (terms, value) = if let Some(opened) = opened {
-            let coefficients =
-                leaves::draw_combination(&planned_claim_tables(input.levels), transcript)?;
-            batch.combine_opened(&input, &opened, partials, coefficients)?
+            let coefficients = leaves::draw_combination(&planned_claim_tables(levels), transcript)?;
+            batch.combine_opened(&*domain, &prime, &opened, partials, coefficients)?
         } else {
-            (Vec::new(), F128::zero())
+            (Vec::new(), domain.constant(F128::zero()))
         };
-        let compiled = leaves::from_combined_terms(layout, input.levels, leaves, terms, value)?;
+        let compiled = leaves::from_combined_terms(layout, levels, leaves, terms, value)?;
         let sent;
-        let splits = if let Some(splits) = component_splits {
+        let wire = if let Some(splits) = component_splits {
             reader
                 .finish()
                 .map_err(|_| BitzError::Decode(ProofDecodeError::TrailingBytes))?;
@@ -498,15 +519,16 @@ fn verify_exponent<T: SessionTranscript, D: StageDomain>(
             ExponentSend::Splits.receive(domain, sent.len());
             &sent
         };
-        let bound = compiled.bind(splits, transcript)?;
+        let splits = domain.coefficients(wire).map_err(BitzError::domain)?;
+        let bound = compiled.bind_sent(domain, (&splits, wire), transcript)?;
         let (leaves, decoder) = bound.split_decoder();
         let normalized = leaves.normalize_endpoints(Default::default())?;
         Ok::<_, FrontError>((normalized, decoder))
     };
     let opened = if let Some((plan, chain, vectors)) = chains {
-        let (root, tensors) =
-            exponent::open_root(&input, partials, (&mut *reader, &mut *domain), transcript)?
-                .ok_or(FrontError::Shape)?;
+        let tensors = tensors.ok_or(FrontError::Shape)?;
+        let reads = (&mut *reader, &mut *domain);
+        let root = exponent::open_root(levels, partials, reads, transcript)?;
         let run = |mut adapter: Adapter<'_, T>,
                    claim: VerificationClaim<'_>,
                    cursor: &RefCell<&mut Stream<'_>>,
@@ -597,9 +619,9 @@ fn verify_exponent<T: SessionTranscript, D: StageDomain>(
             decoder,
             auxiliary,
         });
-    } else if let Some((root, tensors)) =
-        exponent::open_root(&input, partials, (&mut *reader, &mut *domain), transcript)?
-    {
+    } else if let Some(tensors) = tensors {
+        let reads = (&mut *reader, &mut *domain);
+        let root = exponent::open_root(levels, partials, reads, transcript)?;
         let reads = (&mut *reader, &mut *domain);
         let leaf = exponent::gkr::verify_forest(batch, root, reads, transcript)?;
         let reads = (&mut *reader, &mut *domain);
@@ -616,5 +638,3 @@ fn verify_exponent<T: SessionTranscript, D: StageDomain>(
         auxiliary,
     })
 }
-
-impl IntegerFront {}

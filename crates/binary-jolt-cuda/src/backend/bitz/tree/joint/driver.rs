@@ -12,7 +12,7 @@ use binary_jolt_verifier::points::eq;
 use binary_jolt_verifier::transcript::{absorb, Fields128, PreparedTranscript};
 use jolt_field::F128;
 use jolt_poly::{eval_round_wire, gruen_mul_linear, WireFormat};
-use jolt_transcript::PrivateChannel;
+use jolt_transcript::{ClearDomain, PrivateChannel};
 
 use super::super::batch::{eval_raw_quartic, RAW_QUARTIC_FIELDS};
 use super::super::ticks::{weight_equality, Command, Mix, Op, Step};
@@ -320,7 +320,7 @@ where
                     .map_err(|_| JointError::Claim)?;
                 if batch.slot_log() == 0 {
                     let claim = batch
-                        .root_claim(&[], &roots, terminal)
+                        .root_claim(&ClearDomain, &[], &roots, terminal)
                         .map_err(|_| JointError::Claim)?;
                     head = Some(HeadDone {
                         point: columns.clone(),
@@ -337,7 +337,7 @@ where
                 let batch = Batch::new(bitz.as_ref().ok_or(JointError::Geometry)?.levels());
                 let (roots, terminal) = roots_saved.take().ok_or(JointError::Order)?;
                 let claim = batch
-                    .root_claim(&slots, &roots, terminal)
+                    .root_claim(&ClearDomain, &slots, &roots, terminal)
                     .map_err(|_| JointError::Claim)?;
                 let mut point = columns.clone();
                 point.extend(slots);

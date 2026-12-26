@@ -29,7 +29,7 @@ use crate::{
             ports::{check_port_advice_coverage, PortLinkDraws},
             read_links, read_straddle,
             straddle::StraddleDraws,
-            verify::{self, advice_mismatch, Output},
+            verify::{self, Output},
             Cells, CycleMember, CyclesShape, GatherReads, RouterCyclesBatchChallenges,
             RouterCyclesBatchInputPoints, RouterCyclesBatchOutputClaims,
             RouterCyclesBatchOutputPoints, RouterCyclesBatchSumchecks,
@@ -780,8 +780,8 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
             reductions
         } else {
             let count_m = domain.constant(F128::default());
-            let mismatch = || in_batch(advice_mismatch().into(), STAGE);
-            check_port_advice_coverage(domain, (&remaining, count_m), classes, mismatch)?;
+            let wrap = |error| in_batch(error, STAGE);
+            check_port_advice_coverage(domain, (&remaining, count_m), classes, wrap)?;
             Vec::new()
         };
         Ok(CycleSession {

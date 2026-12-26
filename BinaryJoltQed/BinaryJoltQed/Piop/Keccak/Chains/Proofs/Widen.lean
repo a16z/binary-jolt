@@ -49,7 +49,7 @@ price of `keccakTick_pathError_le_rounds`, for the Keccak layer `k` moved along 
 partner layer `u` on `J` has opening and closing costs at most `opening` and `closing`, at most
 `R` rounds and degrees at most `D`. Then the tick costs at most `pairedTickRoundsBound`. Both
 follow from `tick_pathError_le_pairedTickRoundsBound`, since moving a layer keeps its costs.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
 theorem widenedTick_pathError_le_rounds (hparams : params = ghashParams) {X : Type}
     (u : Layer J X) {opening closing : ℝ≥0∞} {R D : ℕ}

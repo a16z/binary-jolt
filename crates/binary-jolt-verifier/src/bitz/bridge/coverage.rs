@@ -18,13 +18,13 @@ use crate::stages::engine::Hosted;
 use crate::stages::link::pointer::MirrorCoefficients;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use crate::stages::router::cycles::ports::{check_port_advice_coverage, PortClasses};
-use crate::stages::router::cycles::verify::advice_mismatch;
 use crate::transcript::Fields128;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use jolt_field::{Zero, F128};
 use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
+use std::convert::identity;
 
 pub fn membership_phase(placement: &RecordPlacement) -> Option<PhaseGroups> {
     Some(membership_groups(placement.log_records()? as usize))
@@ -259,8 +259,7 @@ pub fn check_coverage<D: StageDomain, T: FieldTranscript<F128>>(
         return Err(failure("one coverage contribution for a live M table").into());
     }
     let count_m = (contributions.first().cloned()).unwrap_or_else(|| domain.constant(F128::zero()));
-    let mismatch = || advice_mismatch().into();
-    check_port_advice_coverage(domain, (values, count_m.clone()), classes, mismatch)?;
+    check_port_advice_coverage(domain, (values, count_m.clone()), classes, identity)?;
     if !contributions.is_empty() {
         transcript.append(
             &Fields128::new(sent, contributions.len()).map_err(|e| failure(e.to_string()))?,

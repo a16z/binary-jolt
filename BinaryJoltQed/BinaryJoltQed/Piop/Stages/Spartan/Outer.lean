@@ -91,7 +91,7 @@ auxiliary member and one product member per product family with records
 auxiliary members come from the integer front, which exists only for a configuration with M or
 Xbigint. The commitment stream builds the integer front
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:137-163`) and passes it to
-`outer_stream` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:199`). RV64I has no
+`outer_stream` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200`). RV64I has no
 integer front and no family records, so the batch has the lane member alone, here the single element
 of `Unit`. Rust appends `az`, `bz`, `cz` to the transcript after the terminal check
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 799); no challenge falls between

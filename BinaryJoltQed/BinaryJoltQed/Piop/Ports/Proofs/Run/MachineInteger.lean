@@ -46,7 +46,7 @@ A positive reservation uses the checked bridge even if all live counts vanish.
 With no reservation, only enabled M needs the router's pointwise zero ADVICE fetch.
 `crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::pointer`
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register`
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::check_advice_coverage` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
 theorem integerRowsAtSelected {F : Type} [Field F] [CharP F 2]
     (frame : PlacedHeader) (sheets : frame.Sheets)
     {pub : PublicRows (logKRam frame.widths) (logKBytecode frame.widths)}

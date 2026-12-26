@@ -105,11 +105,6 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
         Ok(work.run(&mut ClearDomain))
     }
 
-    /// A value of the clear BitZ front where a stage check consumes it.
-    fn import(&mut self, check: &'static str, value: F128) -> Read<Self::Value> {
-        clear(value, check)
-    }
-
     fn record_scalar(&self, _label: &'static str, _value: &Self::Value) {}
     fn record_fields(&self, _label: &'static str, _values: &[Self::Value]) {}
     fn record_reduction(&self, _value: &Self::Value, _point: &[F128]) {}

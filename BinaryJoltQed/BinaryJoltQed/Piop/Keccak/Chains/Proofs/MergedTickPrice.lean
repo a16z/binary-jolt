@@ -73,7 +73,7 @@ private theorem inv_card_eq_fieldShare_one :
 
 /-- **The merged tick at one degree.** The bound is that of `tick_pathError_le`. The second
 opening's bound `openV` must cover the body's bound `body` plus the point's error.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:367` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
 theorem mergedTick_pathError_le (u : Layer O X) (v : Layer O Y) (w : SplitOpening O Y v.Claim)
     {openU body openV closeU closeV : ℝ≥0∞} {D : ℕ}
     (hopenU : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles u.openSpec path,
@@ -99,7 +99,7 @@ theorem mergedTick_pathError_le (u : Layer O X) (v : Layer O Y) (w : SplitOpenin
 
 /-- **The merged tick, round by round.** The bound is that of `tick_pathError_le_rounds`. The
 second opening's bound `openV` must cover the body's bound `body` plus the point's error.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:367` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
 theorem mergedTick_pathError_le_rounds (u : Layer O X) (v : Layer O Y)
     (w : SplitOpening O Y v.Claim) {openU body openV closeU closeV : ℝ≥0∞}
     (hopenU : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles u.openSpec path,
@@ -130,7 +130,7 @@ variable {shape : Shape} (params : Params F128) [SampleableType params.productPo
 /-- **The merged tick with a Keccak layer, with Rust's parameters.** The premises and the bound
 are those of `keccakTick_pathError_le`. The partner layer `u` has opening and closing costs at
 most `opening` and `closing`, at most `R` rounds, and degrees at most `D`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`) -/
 theorem keccakMergedTick_pathError_le (hparams : params = ghashParams)
     (u : Layer (keccakTables shape F128) X) {opening closing : ℝ≥0∞} {R D : ℕ}
     (hopen : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles u.openSpec path,
@@ -170,7 +170,7 @@ theorem keccakMergedTick_pathError_le (hparams : params = ghashParams)
 /-- **The merged tick with a Keccak layer, round by round, with Rust's parameters.** The premises
 and the bound are those of `keccakTick_pathError_le_rounds`. Each batched round is charged its
 own degree, as in Rust.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
 theorem keccakMergedTick_pathError_le_rounds (hparams : params = ghashParams)
     (u : Layer (keccakTables shape F128) X) {opening closing : ℝ≥0∞} {R D : ℕ}
