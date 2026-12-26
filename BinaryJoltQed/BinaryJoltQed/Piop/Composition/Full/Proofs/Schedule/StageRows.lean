@@ -83,7 +83,7 @@ def productRegistrationRows : List Ledger.Epoch1.Event :=
 
 /-- **The crossing values**: for each occupied crossing family, the value point, the identity
 check, the absorbed terms and the gather.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:241-260`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:242-261`
 (`ValuePoint::draw`) -/
 def crossingValuesRows : List Ledger.Epoch1.Event :=
   full.base.crossings.flatMap fun (family, records) =>
@@ -95,7 +95,7 @@ def crossingValuesRows : List Ledger.Epoch1.Event :=
 
 /-- **M's pointer certificate**: for a reserved M table, the absorbed coverage, the record
 coefficients and the column reads.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:780` (`prepare`)
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:776` (`prepare`)
 -/
 def pointerCertificateRows : List Ledger.Epoch1.Event :=
   full.base.reserved.toList.flatMap fun bridge =>

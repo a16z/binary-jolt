@@ -78,7 +78,7 @@ structure BigintLaneClaims : Type where
 How to read the column claim: Rust stores a sparse support of column weights. The Lean claim
 stores the weight of every trace column, zero off the support.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:751`, `:768`,
-`:783` (`merge_columns` calls), `crates/binary-jolt-verifier/src/verifier/bigint.rs::merge_columns`,
+`:779` (`merge_columns` calls), `crates/binary-jolt-verifier/src/verifier/bigint.rs::merge_columns`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`lane_claims`) -/
 inductive CycleExport (s : Shape) : Type
   /-- A product's count, bound into the advice residual. -/

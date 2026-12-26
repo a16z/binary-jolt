@@ -209,7 +209,7 @@ def anyProduct : Condition :=
   .or (.occupied .gfMultiply) (.occupied .carrylessMultiply)
 
 /-- **Some crossing family is occupied**: the load or the store family has records.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:241-246`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:242-247`
 (`port_families`) -/
 def anyCrossing : Condition :=
   .or (.occupied .straddleLoad) (.occupied .straddleStore)
@@ -325,7 +325,7 @@ inductive Stage
   (`RegisteredProduct::register`) -/
   | productRegistration
   /-- For each occupied crossing family: the value point, the values, the identity and the gather.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:241-260`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:242-261`
   (`ValuePoint::draw`) -/
   | crossingValues
   /-- `router.slots`: the batch that checks every registered gather. Runs always.

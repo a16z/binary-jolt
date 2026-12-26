@@ -35,7 +35,7 @@ check sums each record's term with weight one, so two equal records add zero.
   Weighted, with target zero (`input_terms`). They make each record's cycle pointer and flags
   well formed, and they forbid both flags on one record. They compare no two records.
 * The advice coverage equation,
-  `stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`, `:14-27`. It adds
+  `stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`, `:14-36`. It adds
   every family's count, `count_P` for Keccak and `count_c` for each Xbigint class, and equates
   the sum with `Advice(r_3)`. A sum is again a count modulo two.
 * The Xbigint class count, `bitz/bridge/bigint/link.rs::BigintCycleValues::class_counts`. It is

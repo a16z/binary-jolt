@@ -59,16 +59,16 @@ citations below the table give the Rust place of every filled entry.
 * (d) `crates/binary-jolt-verifier/src/verifier/outer.rs::outer_groups` (`gf::rounds`).
 * (e) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`.
 * (f) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-  `:247-249` (`ValuePoint::draw`) and `:254-256` (`register`).
+  `:248-250` (`ValuePoint::draw`) and `:255-257` (`register`).
 * (g) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
   `:226-228` (`RegisteredProduct::register`).
 * (h) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-  `:257` and `:258` (`prefix_claim`). Each straddle family registers a trace gather and a RAM
+  `:258` and `:259` (`prefix_claim`). Each straddle family registers a trace gather and a RAM
   gather. Its provider reads the trace gathers
   (`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::pairs`, the straddle scalar's
   `cycle_pairs`). No provider reads the RAM gather.
 * (i) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-  `:238` (`OffsetGather::prefix_claim`). No provider reads these gathers.
+  `:239` (`OffsetGather::prefix_claim`). No provider reads these gathers.
 * (j) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
   `:235` (`prefix_claims`) and
   `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`.
@@ -102,8 +102,8 @@ citations below the table give the Rust place of every filled entry.
   (`column_claim`). Each product reads its count and reduces its columns.
 * (y) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:156`
   (`LateInputs`). The Keccak addresses feed the shared port preparation.
-* (z) `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:780`
-  (`prepare`) and `:782` (`column_claim`). M's exchange after `router.cycles` draws the pointer
+* (z) `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:776`
+  (`prepare`) and `:778` (`column_claim`). M's exchange after `router.cycles` draws the pointer
   certificate. It then reduces its read plan to a column claim.
 
 ## One registration, two views
