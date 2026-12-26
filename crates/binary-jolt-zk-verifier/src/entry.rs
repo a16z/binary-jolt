@@ -28,11 +28,14 @@ use binary_jolt_verifier::{
         read_trace_exponent,
     },
     statement::Statement,
-    transcript::{Identity, ProgramMode},
+    transcript::{BinaryJoltVerifierTranscript, Identity, ProgramMode},
 };
 use binary_jolt_zk_common::{domain, Profile, Role, CATALOGUE, ZK_BACKEND};
+use instance::Inputs;
 use std::convert::Infallible;
 use thiserror::Error;
+
+mod instance;
 
 /// The marker byte that opens a standalone commitment frame.
 const COMMITMENT_MARKER: u8 = 0xff;
@@ -62,13 +65,14 @@ pub struct AdviceFrame {
     pub answers: usize,
 }
 
-/// The trusted inputs of one entry: the admitted row, the program's metadata,
-/// the statement, the caller's advice policy and horizon limit and, on an
+/// The trusted inputs of one entry: the admitted row, the program's metadata and
+/// digest, the statement, the caller's advice policy and horizon limit and, on an
 /// advised row, the schedule's frame. Only [`Context::new`] builds one, so the
 /// row's restrictions have accepted the program.
 pub struct Context<'a> {
     row: &'a RegistrationDescriptor,
     metadata: &'a ProgramMetadata,
+    program: &'a [u8; 32],
     statement: &'a Statement,
     policy: AdvicePolicy,
     horizon_max: u32,
@@ -102,6 +106,7 @@ impl<'a> Context<'a> {
         Ok(Self {
             row,
             metadata,
+            program: program.binding_digest(),
             statement,
             policy,
             horizon_max,
@@ -306,10 +311,16 @@ fn read_advised<'a>(
     Ok((fields, rest))
 }
 
-/// Checks every field before the body, then refuses: no reader checks the
-/// body yet.
+/// Checks every field before the body and, without advice, opens the execution
+/// session with its instance, then refuses: no reader checks the body yet.
 pub fn verify(bytes: &[u8], context: &Context<'_>) -> Result<Infallible, EntryError> {
-    let _checked = inspect(bytes, context)?;
+    let header = inspect(bytes, context)?;
+    if header.advice.is_none() {
+        let instance = Inputs::single(context, &header).instance();
+        let instance = instance.map_err(BinaryJoltVerifierError::from)?;
+        let id = header.sessions.execution.into();
+        let _session = BinaryJoltVerifierTranscript::new(&id, &instance, &[]);
+    }
     Err(EntryError::Unscheduled)
 }
 

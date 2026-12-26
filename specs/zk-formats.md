@@ -763,7 +763,7 @@ repeating the sample draws in the consuming session.
 3. Execution instance = `proof_nonce || W(8,role) || S || W(c) || Q || cuts ||
    native_R || V || integer_R || B || Ablock`. For configurations without
    integer extensions, `native_R = R` and `integer_R` is empty. For M or
-   Xbigint interchange those two fields. `B` is the model block below. The
+   Xbigint interchange those two fields. In `W(8,role)`, 8 is the kind byte of the execution header, and `role` is the session role code. For a Single, S takes `log_T` and `log_ram` from the header and the other dimensions from the program metadata. `B` is the model block below. The
    `cuts` field is empty except in a flat package. The common statement S uses
    genesis data throughout the run. These positions preserve the relative order
    of `crates/binary-jolt-verifier/src/bitz/placement.rs::commit_preamble` and
@@ -798,7 +798,7 @@ subsequence of integer reservations encoded like V with its own count. Define
 
 `B = Tag(p7) || placement || Tag(bitz/model) || W(terminal_columns,cap,t)`.
 
-Substitute `m` or `xbigint` for `model`. This digest commits to the complete
+Substitute `m` or `xbigint` for `model`. Write `terminal_columns = 1`, the one terminal column of S5, and `cap` as 262,144 for m and 160,000 for xbigint. Write `placement_rule_version` as `crates/binary-jolt-arith/src/family/planner.rs::PLACEMENT_RULE_VERSION`, and `log_ram` as the header's `log_ram` byte. This digest commits to the complete
 public inputs for deterministic record placement under the registered rule. Use
 the checked capacity-only layout required by [S4, Admission and header](zk-hidden-shape.md#admission-and-header).
 For empty integer placement use `U = W(0)` even when binary classes are present.

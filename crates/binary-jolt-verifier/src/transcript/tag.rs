@@ -2,12 +2,19 @@ use binary_jolt_transcript::event::domain;
 use jolt_field::F128;
 use jolt_transcript::{Encoding, Transcript};
 
-use super::{absorb, PaddedBytes};
+use super::{absorb, PaddedBytes, PayloadBuffer};
 
 /// `Tag(x) = P(D(x))`: the label `D(x)` framed by the transcript's
 /// padded-bytes encoding, which keeps the one padding rule.
 pub fn tag(suffix: &str) -> Vec<u8> {
     framed(suffix, |label| label.encode().as_ref().to_vec())
+}
+
+impl PayloadBuffer {
+    /// Writes `Tag(x)`.
+    pub fn push_tag(&mut self, suffix: &str) {
+        framed(suffix, |label| self.push(label));
+    }
 }
 
 /// Absorbs `Tag(x)`.

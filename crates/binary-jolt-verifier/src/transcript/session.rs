@@ -296,7 +296,7 @@ impl PayloadBuffer {
         payload.write_into(&mut self.0);
     }
 
-    pub(crate) fn into_bytes(self) -> Vec<u8> {
+    pub fn into_bytes(self) -> Vec<u8> {
         self.0
     }
 }
