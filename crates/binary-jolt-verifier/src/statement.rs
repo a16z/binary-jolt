@@ -964,15 +964,16 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         self.layout.log_K_ram()
     }
 
-    /// The aligned, in-range successor PC after the last cycle. Batch `memory.bytecode` checks
-    /// that it names a valid bytecode row.
+    /// The header's final PC: the aligned, in-range successor PC after the last cycle, or the
+    /// odd PAD PC of a short continuation chunk, whose successor is the chunk's `pc_out`. On a
+    /// zero-knowledge row batch `memory.bytecode` checks the test envelope's PC instead.
     pub fn final_pc(&self) -> u64 {
         self.final_pc
     }
 
     /// The final PC whose successor and halt batch `memory.bytecode` checks: the header's on a
     /// clear row, and on a zero-knowledge row the test envelope's, which no production build has.
-    pub fn halt_pc(&self) -> Result<u64, BinaryJoltVerifierError> {
+    pub(crate) fn halt_pc(&self) -> Result<u64, BinaryJoltVerifierError> {
         if !self.is_zero_knowledge() {
             return Ok(self.final_pc);
         }

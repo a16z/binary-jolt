@@ -21,6 +21,7 @@ use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::bitz::bridge::ports::{OwnedPortPrefix, PortPrefix};
 use binary_jolt_verifier::bitz::front::advice_claims;
+use binary_jolt_verifier::stages::memory::bytecode::verify::{endpoint_bits, exchange_endpoint};
 use binary_jolt_verifier::stages::reduce::cycles::family::FamilyClaims;
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::stages::reduce::ports::LateInputs;
@@ -534,6 +535,13 @@ fn prove_from_outer<
         step!("memory.bytecode");
         observe("memory.bytecode");
         let result = tracing::info_span!("rv64i.memory.bytecode").in_scope(|| {
+            let _endpoint =
+                exchange_endpoint(checked, &mut transcript, &mut ClearDomain, |event| {
+                    let lanes = endpoint_bits(checked)?;
+                    let sent = sends.send(event, &lanes).into_owned();
+                    wire.fields("endpoint", &sent);
+                    Ok((lanes, sent))
+                })?;
             let stage = proving.memory_bytecode_stream(
                 checked,
                 kernels,

@@ -3,6 +3,12 @@
 
 use std::{borrow::Cow, collections::HashSet};
 
+/// `D(suffix)`: the ASCII bytes `binary-jolt/zk/`, `suffix` and `/v1`, with no
+/// length or terminator, the label of every zero-knowledge transcript tag.
+pub fn domain(suffix: &str) -> Vec<u8> {
+    [b"binary-jolt/zk/", suffix.as_bytes(), b"/v1"].concat()
+}
+
 /// The message of a batch that an event carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Message {
