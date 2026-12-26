@@ -27,7 +27,8 @@ open CPoly Interactive Interaction OracleComp Sumcheck CoreDefinitions
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 open EvalContext (mleAt)
 
-open private cycle_at_vertex cycle_at_point ramError CompleteAt complete_after_pair pair_sound
+open private cycle_at_vertex cycle_at_point before_at_point equality_at_point affine_extension
+  ramError CompleteAt complete_after_pair pair_sound
   from BinaryJoltQed.Piop.Memory.Value.Proofs.Soundness
 
 -- The polynomial arithmetic uses the equality test of `Value.Defs.Summand`, so the summands match.

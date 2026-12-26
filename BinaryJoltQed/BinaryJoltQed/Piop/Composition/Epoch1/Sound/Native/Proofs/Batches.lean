@@ -31,8 +31,8 @@ open Obligations
 
 open private Configured.ram_digit Configured.pos_digit from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Mirror
-open private Read.sliceVanishes_nil Read.sliceVanishes_full from
-  BinaryJoltQed.Piop.Memory.Read.Proofs.Mirrors
+open private Read.sliceVanishes_nil Read.sliceVanishes_full Read.degreeOf_fixedMirror
+  Read.eval_fixedMirror from BinaryJoltQed.Piop.Memory.Read.Proofs.Mirrors
 open private BytecodeFinish.rows from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.BytecodeFinish
 open private RecordValueChecked.unpack from

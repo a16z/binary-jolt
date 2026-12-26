@@ -58,8 +58,8 @@ The first three lines are the front chain (`frontChain`), the last five the tail
 * `memory.value`: the verifier draws `(γ_v, γ_f)` and `β = (β_reg, β_ram)`, runs `t` rounds of
   degree four to `r₅`, receives `rdWa`, `store`, `inc` and `ramRa` at `r₅`, and checks
   `v' = β_reg (ℓ · rdWa · inc + ℓ · rdWa · store · inc) + β_ram (γ_v ℓ · ramRa · store · inc
-  + γ_f · ramRa · store · inc + γ_v w eq(r₄, r₅) · store · inc)` (`eval_memoryValue`), with
-  `ℓ = lt(r₅, r₄)` and the protection weight `w = γ_p C̃(a_ram)`.
+  + γ_f · ramRa · store · inc + γ_v w_p eq(r₄, r₅) · store · inc)` (`eval_memoryValue`), with
+  `ℓ = lt(r₅, r₄)` and the protection weight `w_p = γ_p C̃(a_ram)`.
 * `memory.bytecode`: the verifier draws the term coefficients `γ_t` and `β`, runs `b` rounds of
   degree two to `a_bc`, receives `z_bc`, and checks
   `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))` (`eval_memoryBytecode`). Here `f` is the

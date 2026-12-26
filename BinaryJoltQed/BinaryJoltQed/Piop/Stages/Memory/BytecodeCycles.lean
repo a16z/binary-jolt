@@ -12,8 +12,9 @@ gives the second when the cycle record carries the output of `memory.bytecode`
 (`RecordMatchesBytecode`) and `Bits₀`, sheet 0 of the trace (`tableBits`), is the committed bit
 table `bits` read as field elements, and that the mirror identities of the tested bytecode chunks
 are the mirror claim `BytecodeMirrorPending` at `r₃` and `a_bc`. It covers the RV64I public
-program only. No block composes `memory.bytecode` with `reduce.cycles` yet, so no theorem
-discharges `RecordMatchesBytecode`: that is a known gap.
+program only. The tail composes `memory.bytecode` with `reduce.cycles` and discharges
+`RecordMatchesBytecode` for the cycle record it builds (`recordMatchesBytecode_cycleRecordOf`,
+`Piop/Stages/Tail.lean`).
 
 The mirror claim `BytecodeMirrorRestricted` at `r₃` is sound: a tested bytecode chunk that is not
 one-hot passes it with probability at most `log T / |F|` (`prob_bytecodeMirrorRestricted_le`), a
