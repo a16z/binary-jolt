@@ -56,8 +56,8 @@ The replay does not reach a halting Sail run in this file. Six files under
 * `FitsCapacity.lean` proves that such a run fits every record capacity
   (`fitsCapacity_of_admissibleRv64i`).
 * `Cert.lean` holds the end-to-end theorem: it assembles these into `Spec.Epoch1.HaltingSailRun`
-  (`rv64iPre_haltingSailRun`) and states the round-by-round soundness of the plain RV64I PIOP for
-  the statements whose instance has a halting Sail run (`rv64iStage_haltingSailRun_sound`).
+  (`rv64iPre_haltingSailRun`) and proves that the plain RV64I PIOP is round-by-round sound
+  whenever the instance has no halting Sail run (`rv64iStage_haltingSailRun_sound`).
 
 ## References
 

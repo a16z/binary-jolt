@@ -6,22 +6,26 @@ import BinaryJoltQed.Piop.Stages.Sail.InstanceLink
 # Soundness of the plain RV64I PIOP for halting Sail runs
 
 This file states what the certificate of the plain RV64I PIOP (`rv64i_cert`) proves about the
-public relation. Take an epoch-1 public instance of configuration `RV64I`. If the stage verifier
-accepts against a committed bit table, then except with probability at most
-`(4a + 2b + (16 + D) t + s + 70) / |F|` (`rv64iStage_errBound`), the instance has a halting Sail
-run (`Spec.Epoch1.HaltingSailRun`): from the instance's Sail start, at most `2^logT` successful
-Sail steps of the source program, in the RAM window, that keep every protected word, fit every
-record capacity, and stop at the declared final PC. Here `a = log K_ram`, `b = log K_bc`,
-`t = log T`, `s = log P_T` and `D` is the cycle degree.
+public relation. Fix an epoch-1 public instance `i` of configuration `RV64I` and an admitted
+context that matches it. If `i` has no halting Sail run (`Spec.Epoch1.HaltingSailRun`), the
+stage verifier is round-by-round sound against every committed bit table: each challenge `c`
+turns the verifier's state from false to true with probability at most `err c`, and along every
+run of the verifier these errors sum to at most `(4a + 2b + (16 + D) t + s + 70) / |F|`
+(`rv64iStage_errBound`). Here `a = log K_ram`, `b = log K_bc`, `t = log T`, `s = log P_T` and
+`D` is the cycle degree. This file does not derive a bound on the probability that the verifier
+accepts from this statement.
+
+A halting Sail run of `i` is at most `2^logT` successful Sail steps of the source program from
+the instance's Sail start. Each step fetches a listed, aligned instruction that is neither
+`ECALL` nor a halt and whose access stays in the RAM window, and keeps every protected word. The
+run fits every record capacity, stops at the declared final PC on the selected halt
+instruction, and ends in a state that holds the public outputs.
 
 This file holds the end-to-end theorem of the Sail bridge. It assembles the five files beside it
 under `Piop/Stages/Sail/`, whose map is in `Piop/Stages/Rv64iSailCert.lean`: the instance link
 (`InstanceLink.lean`) gives the program and start facts, the core lift (`CoreLift.lean`) gives an
 admissible Sail run from the input claims, and `FitsCapacity.lean` shows that the run fits every
 record capacity.
-
-The bound is round-by-round soundness. Each challenge has its own error, and the errors along any
-run of the verifier sum to the bound.
 
 The configuration must be `RV64I`. With M or Zicclsm, a valid instance has rows and accesses that
 the plain RV64I PIOP does not constrain.
@@ -37,7 +41,14 @@ The certificate models the stage verifier only, so the statement inherits the bo
 * `memory.bytecode` leaves out Rust's checks `check_aperture` and `check_final_pc`. They read no
   prover message and no challenge, so the bound holds for Rust: `check_final_pc` rejects only runs
   whose final row does not exist, which the input claim `FinalRowHalts` excludes, and
-  `check_aperture` tests the geometry of the public program, whose PC range admission checks.
+  `check_aperture` tests the geometry of the public program, whose PC range admission checks;
+* the admitted context is a premise. The theorems hold at every admitted context that matches
+  the instance (`AdmittedMatchesInstance`), such as `admittedOfInstance`. This file does not
+  prove that the context Rust's verifier builds matches the instance, and `Verifier.admit`
+  differs from `Spec.admitBase` in its cap on the trace exponent and in its digest
+  (`InstanceLink.lean`);
+* `TableAgrees`, that the trace view and the bit table read the same committed data, is a
+  premise about the layout of the commitment and is not proved here.
 
 The committed data is an input of the stage and not a prover message, so the statement is
 soundness for the relation of the instance and not knowledge soundness.
@@ -46,8 +57,8 @@ soundness for the relation of the instance and not knowledge soundness.
 
 * `rv64iPre_haltingSailRun_of_matches`, `rv64iPre_haltingSailRun`: the input claims of the plain
   RV64I PIOP give a halting Sail run of the instance.
-* `rv64iStage_haltingSailRun_sound`: the plain RV64I PIOP is round-by-round sound for the
-  statements whose instance has a halting Sail run, with the error `rv64iStage_errBound`.
+* `rv64iStage_haltingSailRun_sound`: if the fixed instance has no halting Sail run, the plain
+  RV64I PIOP is round-by-round sound with the error `rv64iStage_errBound`.
 -/
 
 noncomputable section
@@ -64,7 +75,8 @@ open scoped ENNReal
 instance of configuration `RV64I`. If a bit table satisfies the input claims of the plain RV64I
 PIOP at that context, the instance has a halting Sail run: at most `2^logT` successful Sail steps
 from the instance's Sail start, admissible in the RAM window of `RV64I`, that fit every record
-capacity and stop at the instance's final PC.
+capacity, stop at the instance's final PC on the selected halt instruction, and end in a state
+that holds the public outputs (`Spec.Epoch1.PublicRun`).
 
 The instance supplies the facts about the source program and the start
 (`AdmittedMatchesInstance.sourceFacts`, `AdmittedMatchesInstance.startFacts`), the input claims
@@ -91,21 +103,24 @@ theorem rv64iPre_haltingSailRun_of_matches {s : Shape} {hcfg : s.configuration =
 
 /-- **The input claims give a halting Sail run**, at the admitted context of the instance
 (`admittedOfInstance`): `rv64iPre_haltingSailRun_of_matches` with `admittedOfInstance_matches`.
-The configuration premise `s.configuration = .rv64i` cannot be dropped: with M or Zicclsm the
-input claims do not constrain the `ADVICE` rows or the accesses that cross a word. -/
+The proof needs the premise `s.configuration = .rv64i`: with M or Zicclsm the input claims do
+not constrain the `ADVICE` rows or the accesses that cross a word. -/
 theorem rv64iPre_haltingSailRun {s : Shape} (hcfg : s.configuration = .rv64i) (i : Instance s)
     {O : OracleBundle} {bitsOf : O.Data → BitTable (admittedOfInstance hcfg i)} {d : O.Data}
     (pre : Rv64iPre (admittedOfInstance hcfg i) bitsOf d) : ∃ n, HaltingSailRun i n :=
   rv64iPre_haltingSailRun_of_matches (admittedOfInstance_matches hcfg i) pre
 
 /-- **The plain RV64I PIOP is sound for halting Sail runs.** Let an admitted context match an
-epoch-1 instance of configuration `RV64I` (for example `admittedOfInstance`, by
+epoch-1 instance `i` of configuration `RV64I` (for example `admittedOfInstance`, by
 `admittedOfInstance_matches`), and let the trace view and the bit table read the same committed
-data (`TableAgrees`). Then the stage verifier is round-by-round sound for the statements whose
-instance has a halting Sail run: if the instance has none, a run of the verifier accepts only
-after a challenge `c` that the error `err c` bounds. Along every run of the verifier these errors
-sum to at most `(4a + 2b + (16 + D) t + s + 70) / |F|`, with `a = log K_ram`, `b = log K_bc`,
-`t = log T`, `s = log P_T` and the cycle degree `D` (`rv64iStage_errBound`).
+data (`TableAgrees`). The input language holds for every stage input `(x, d)` when `i` has a
+halting Sail run and for none otherwise. The output language holds for every output, since the
+output claim is `True`. If `i` has no halting Sail run, some state function is false on the
+empty transcript, stays false under every prover message, makes the verifier reject from a
+false state, and turns from false to true at challenge `c` with probability at most `err c`
+over the uniform draw. Along every run of the verifier these errors sum to at most
+`(4a + 2b + (16 + D) t + s + 70) / |F|`, with `a = log K_ram`, `b = log K_bc`, `t = log T`,
+`s = log P_T` and the cycle degree `D` (`rv64iStage_errBound`).
 
 The bound leaves out the soundness error of the WHIR opening, and the verifier leaves out
 grinding, the wire format, `check_aperture` and `check_final_pc` (module docstring).
