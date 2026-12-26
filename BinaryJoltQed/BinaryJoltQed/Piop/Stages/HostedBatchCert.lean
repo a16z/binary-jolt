@@ -23,11 +23,18 @@ residual the block's own facts describe.
 * `hostExtend_errBound`: the error of the extended batch in closed form.
 * `hostExtend_stage_cert`, `hostExtend_stageWithSide_cert`: the extended batch is certified, also
   with a side family of the native batch.
+* `hostExtend_stageWithGroupSide_cert`, `hostExtend_stageWithSides_cert`: the same with a side
+  family of the group, or of both blocks, at no extra error (`hostExtend_stageWithSides_errBound`).
+* `hostExtend_residual_inr`: the residual of a deferred hosted member, with its weight and point
+  over all rounds, Rust's endpoint.
+* `hostExtend_hostExtend_errBound`, `hostExtend_hostExtend_stage_cert`: a batch extended by two
+  groups in turn has the error of the one merged schedule and is certified when at most one of
+  the three blocks defers a member.
 
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 684-810): the run of the merged
-  batch; the rejection of a second deferral (lines 766-778).
+  batch; the rejection of a second deferral (lines 766-778) and the endpoints (lines 779-793).
 * `crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::merge_widths` (lines 95-119):
   the merged degrees.
 -/
@@ -213,5 +220,165 @@ theorem hostExtend_stageWithSide_cert {ι : Type} (hB : base.MemberFacts) (hE : 
     (hDef : base.deferred = none ∨ G.deferred = none) (S : base.Side ι) :
     ((hostExtend base G).stageWithSide (hostExtendSide S)).Cert :=
   Batch.stageWithSide_cert (hostExtend_memberFacts hB hE hDef) _
+
+/-- **A batch extended by a hosted group, with a side family of the group, is certified**, at the
+extended batch's errors: the group's side polynomials, moved to the group's rounds at the tail
+(`hostExtendGroupSide`), have at most the merged degree in each round. -/
+theorem hostExtend_stageWithGroupSide_cert {ι : Type} (hB : base.MemberFacts)
+    (hE : G.MemberFacts) (hDef : base.deferred = none ∨ G.deferred = none)
+    (S : G.toBatch.Side ι) :
+    ((hostExtend base G).stageWithSide (hostExtendGroupSide (base := base) S)).Cert :=
+  Batch.stageWithSide_cert (hostExtend_memberFacts hB hE hDef) _
+
+/-- **A batch extended by a hosted group, with side families of both blocks, is certified**: the
+native family and the group's, as one family (`Batch.Side.prod`), whose side claim is both side
+claims and whose side output claim is both side output claims. Its error is the extended batch's
+error (`hostExtend_stageWithSides_errBound`): the side families add no error. -/
+theorem hostExtend_stageWithSides_cert {ι₀ ι₁ : Type} (hB : base.MemberFacts)
+    (hE : G.MemberFacts) (hDef : base.deferred = none ∨ G.deferred = none) (S₀ : base.Side ι₀)
+    (S₁ : G.toBatch.Side ι₁) :
+    ((hostExtend base G).stageWithSide
+      ((hostExtendSide S₀).prod (hostExtendGroupSide (base := base) S₁))).Cert :=
+  Batch.stageWithSide_cert (hostExtend_memberFacts hB hE hDef) _
+
+/-- **The side families add no error**: the extended batch with side families of both blocks has
+the error of the extended batch, `hostExtend_errBound`. -/
+theorem hostExtend_stageWithSides_errBound {ι₀ ι₁ : Type} (S₀ : base.Side ι₀)
+    (S₁ : G.toBatch.Side ι₁) :
+    ((hostExtend base G).stageWithSide
+      ((hostExtendSide S₀).prod (hostExtendGroupSide (base := base) S₁))).errBound =
+      (hostExtend base G).errBound :=
+  rfl
+
+/-! ### A deferred hosted member
+
+In Rust's verifier only hosted members defer. `native_terminal` gives a term for every native
+member (`crates/binary-jolt-verifier/src/stages/engine.rs`, lines 552-558, called at line 754),
+and `verify` defers a hosted member whose `terminal` returns `None` (lines 766-777). The deferring
+member's endpoint carries its point `point[start..]`, its weight, the coefficient times its output
+scale, and the residual, the final value minus the expected sum of the other members (lines
+779-793). A native block that defers arises when the native block is itself an extended batch
+whose group defers, as in a batch extended by two groups in turn. -/
+
+/-- **The extended batch defers the group's deferred member** when no native member defers. -/
+theorem hostExtend_deferred_inr (hb : base.deferred = none) {m : G.Member}
+    (hm : G.deferred = some m) : (hostExtend base G).deferred = some (.inr m) := by
+  rw [hostExtend_deferred, hb, hm]
+  rfl
+
+/-- **The endpoint of a deferred hosted member.** If the group defers member `m`, true output
+claims of the group give the residual that the extended batch passes it as `β_m s_m(r) f_m(r_m)`,
+with `s_m` the member's idle factor over all `N` rounds (`hostExtend_idleScale_inr`) and `r_m`
+its point (`hostExtend_point_inr`). When no native member defers, the extended batch defers `m`
+(`hostExtend_deferred_inr`) and that residual is `v' − ∑_{m' ≠ m} β_{m'} s_{m'}(r) t_{m'}`. These
+are the weight, the point and the residual of Rust's endpoint
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 779-793), and only the group's
+facts are used. -/
+theorem hostExtend_residual_inr (hE : G.MemberFacts) {m : G.Member} (hm : G.deferred = some m)
+    (x : In₀ × In₁) (d : O.Data)
+    (r : Fin (hostExtend base G).rounds → F128) (β : (hostExtend base G).Member → F128)
+    (sent : (hostExtend base G).SentOut) (residual : Option F128)
+    (post : G.Post ((hostExtend base G).makeOutput x ((hostExtend base G).points x r) β sent
+      residual).2 d) :
+    residual = some (β (.inr m) * ((hostExtend base G).window (.inr m)).idleScale r *
+      (hostExtend base G).memberValue x d r (.inr m)) := by
+  have group := hE.residual_of_post x.2 d _ _ sent.2 _ post m hm
+  have bind : (G.deferred.bind fun _ => residual) = residual := by rw [hm]; rfl
+  rw [bind] at group
+  exact group.trans (congrArg some (weight_inr x d r β m).symm)
+
+/-! ### A batch extended by two hosted groups in turn
+
+A stage that hosts two groups, such as `memory.bytecode` with a record reduction and a port group,
+is `hostExtend (hostExtend base G₁) G₂`. Rust's verifier merges all hosted members into one list
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 711-713 and 766-786), with one
+schedule over `N = max n n₁ n₂` rounds (`HostSchedule::merge_widths`,
+`crates/binary-jolt-verifier/src/stages/hosted.rs`, lines 95-119). The iterated extension is not
+equal to one extension by a merged group: its input claims are `(In₀ × In₁) × In₂`, not
+`In₀ × (In₁ × In₂)`, and its native points pass through the first extension's batch point. It has
+the merged schedule, though: each block is tail-aligned in all `N` rounds, the degree of round `j`
+is the largest of the three padded degrees, so its error is that of the one merged schedule, and
+it is certified when at most one of the three blocks defers a member. -/
+
+section Twice
+
+variable {In₂ Out₂ : Type} (base G) (G₂ : HostedGroup O In₂ Out₂)
+
+/-- **The merged degrees of two groups hosted in turn**: the degree of round `j` is the largest
+of the three blocks' degrees padded to all `N` rounds. -/
+theorem hostExtend_hostExtend_degree (j : Fin (max (max base.rounds G.rounds) G₂.rounds)) :
+    (hostExtend (hostExtend base G) G₂).degree j =
+      max (max (paddedDegree _ base.degree j) (paddedDegree _ G.degree j))
+        (paddedDegree _ G₂.degree j) := by
+  show max (paddedDegree _ (fun i => max (paddedDegree _ base.degree i)
+    (paddedDegree _ G.degree i)) j) _ = _
+  rw [paddedDegree_max]
+  exact congrArg₂ max (congrArg₂ max
+    (paddedDegree_paddedDegree base.degree (le_max_left _ _) (le_max_left _ _) j)
+    (paddedDegree_paddedDegree G.degree (le_max_right _ _) (le_max_left _ _) j)) rfl
+
+/-- **A native variable of a batch with two hosted groups** is bound in round `N − n + c`, where
+`c` is its round in the native batch: the native offset of the one merged schedule. -/
+theorem hostExtend_hostExtend_coords_native (m : base.Member) (k : Fin (base.window m).len) :
+    (((hostExtend (hostExtend base G) G₂).window (.inl (.inl m))).coords k).val =
+      max (max base.rounds G.rounds) G₂.rounds - base.rounds + ((base.window m).coords k).val := by
+  show max (max base.rounds G.rounds) G₂.rounds - max base.rounds G.rounds +
+    (max base.rounds G.rounds - base.rounds + ((base.window m).coords k).val) = _
+  have := ((base.window m).coords k).isLt
+  omega
+
+/-- **A variable of the first group** is bound in round `N − n₁ + c`, where `c` is its round in
+the group: the group's offset in the one merged schedule. -/
+theorem hostExtend_hostExtend_coords_first (m : G.Member) (k : Fin (G.window m).len) :
+    (((hostExtend (hostExtend base G) G₂).window (.inl (.inr m))).coords k).val =
+      max (max base.rounds G.rounds) G₂.rounds - G.rounds + ((G.window m).coords k).val := by
+  show max (max base.rounds G.rounds) G₂.rounds - max base.rounds G.rounds +
+    (max base.rounds G.rounds - G.rounds + ((G.window m).coords k).val) = _
+  have := ((G.window m).coords k).isLt
+  omega
+
+/-- **The error of a batch extended by two groups in turn** is the error of the one merged
+schedule, `(1 + ∑_j deg_j) / |F|` over `N = max n n₁ n₂` rounds, where `deg_j` is the largest of
+the three blocks' padded degrees in round `j`. -/
+theorem hostExtend_hostExtend_errBound : (hostExtend (hostExtend base G) G₂).errBound =
+    (1 + ∑ j : Fin (max (max base.rounds G.rounds) G₂.rounds),
+      ((max (max (paddedDegree _ base.degree j) (paddedDegree _ G.degree j))
+        (paddedDegree _ G₂.degree j) : ℕ) : ℝ≥0∞)) / Fintype.card F128 := by
+  rw [hostExtend_errBound]
+  congr 2
+  exact Finset.sum_congr rfl fun j _ =>
+    congrArg Nat.cast (hostExtend_hostExtend_degree base G G₂ j)
+
+variable {base G G₂}
+
+/-- **A batch extended by two groups in turn is certified** when the three blocks satisfy their
+member facts and at most one of them defers a member, at the error
+`hostExtend_hostExtend_errBound`. The first deferral premise says that the native block and the
+first group do not both defer, the second that the second group does not defer beside either. If
+the first group defers, the outer extension's native block defers, the case Rust reaches with a
+deferred member listed before another hosted group
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 766-778). -/
+theorem hostExtend_hostExtend_stage_cert (hB : base.MemberFacts) (hE : G.MemberFacts)
+    (hE₂ : G₂.MemberFacts) (hDef : base.deferred = none ∨ G.deferred = none)
+    (hDef₂ : (base.deferred = none ∧ G.deferred = none) ∨ G₂.deferred = none) :
+    (hostExtend (hostExtend base G) G₂).stage.Cert :=
+  hostExtend_stage_cert (hostExtend_memberFacts hB hE hDef) hE₂
+    (hDef₂.imp_left (hostExtend_deferred_eq_none _ _).mpr)
+
+/-- **A batch extended by two groups in turn, with a side family of each block, is certified**,
+at the error `hostExtend_hostExtend_errBound`: the native family moved twice to the tail, the
+first group's family moved to the tail of the first extension and then again, and the second
+group's family. -/
+theorem hostExtend_hostExtend_stageWithSides_cert {ι₀ ι₁ ι₂ : Type} (hB : base.MemberFacts)
+    (hE : G.MemberFacts) (hE₂ : G₂.MemberFacts) (hDef : base.deferred = none ∨ G.deferred = none)
+    (hDef₂ : (base.deferred = none ∧ G.deferred = none) ∨ G₂.deferred = none)
+    (S₀ : base.Side ι₀) (S₁ : G.toBatch.Side ι₁) (S₂ : G₂.toBatch.Side ι₂) :
+    ((hostExtend (hostExtend base G) G₂).stageWithSide
+      ((hostExtendSide ((hostExtendSide S₀).prod (hostExtendGroupSide (base := base) S₁))).prod
+        (hostExtendGroupSide (base := hostExtend base G) S₂))).Cert :=
+  Batch.stageWithSide_cert (hostExtend_memberFacts (hostExtend_memberFacts hB hE hDef) hE₂
+    (hDef₂.imp_left (hostExtend_deferred_eq_none _ _).mpr)) _
+
+end Twice
 
 end BinaryJoltQed.Piop.Stages

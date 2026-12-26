@@ -46,6 +46,7 @@ full weight, the weight Rust writes to its endpoint (`engine.rs::verify`, lines 
 * `HostedGroup.toBatch`: the group as a batch on its own, Rust's standalone hosted batch.
 * `hostExtend`: a batch extended by a hosted group, both tail-aligned.
 * `hostExtendSide`: a side family of the native batch as a side family of the extended batch.
+* `hostExtendGroupSide`: a side family of the hosted group as a side family of the extended batch.
 
 ## Main statements
 
@@ -55,6 +56,10 @@ full weight, the weight Rust writes to its endpoint (`engine.rs::verify`, lines 
   before the native offset `N − n`.
 * `hostExtend_coords_inl`, `hostExtend_coords_inr`: a native variable is bound in the round of its
   native window plus the native offset `N − n`, a hosted one in its group round plus `N − n_h`.
+* `hostExtend_point_inr`, `hostExtend_idleScale_inr`: a hosted member's point and idle factor over
+  all rounds, the point and the weight of Rust's endpoint of a deferred member.
+* `paddedDegree_paddedDegree`: padding twice is padding once, so two groups hosted in turn give
+  the merged schedule of one.
 
 `HostedBatchCert.lean` proves the member facts and the certificates of the extended batch.
 
@@ -154,6 +159,34 @@ theorem paddedDegree_pos {n N : ℕ} {deg : Fin n → ℕ} (pos : ∀ j, 1 ≤ d
   split
   · exact pos _
   · exact le_rfl
+
+/-- **Padding a merged schedule is padding each block**: the padded degree of the pointwise larger
+of two schedules is the larger of their padded degrees, since both are `1` before the block. -/
+theorem paddedDegree_max {n N : ℕ} (deg deg' : Fin n → ℕ) (j : Fin N) :
+    paddedDegree N (fun i => max (deg i) (deg' i)) j =
+      max (paddedDegree N deg j) (paddedDegree N deg' j) := by
+  unfold paddedDegree
+  split
+  · rfl
+  · exact (max_self 1).symm
+
+/-- **Padding twice is padding once**: a block of the last `n` of `M` rounds, padded to the last
+`M` of `N` rounds, is the block of the last `n` of `N` rounds. A batch extended by two hosted
+groups in turn thus has each block tail-aligned in all `N` rounds, as Rust's one merged schedule
+has it (`HostSchedule::merge_widths`, `crates/binary-jolt-verifier/src/stages/hosted.rs`,
+lines 95-119). -/
+theorem paddedDegree_paddedDegree {n M N : ℕ} (deg : Fin n → ℕ) (hn : n ≤ M) (hM : M ≤ N)
+    (j : Fin N) : paddedDegree N (paddedDegree M deg) j = paddedDegree N deg j := by
+  have := j.isLt
+  unfold paddedDegree
+  split_ifs with h₁ h₂ h₃ h₃
+  · exact congrArg deg (Fin.ext (show (j.val - (N - M)) - (M - n) = j.val - (N - n) by omega))
+  · have h : M - n ≤ j.val - (N - M) := h₂
+    omega
+  · exact absurd (show M - n ≤ j.val - (N - M) by omega) h₂
+  · rfl
+  · omega
+  · rfl
 
 /-- **A group of hosted members**, from input claims of type `In` to output claims of type `Out`:
 a batch of `rounds` rounds whose terms and output claims read its own point, the last `rounds`
@@ -308,6 +341,44 @@ theorem hostExtend_deferred :
     (hostExtend base G).deferred = base.deferred.elim (G.deferred.map .inr) (some ∘ .inl) :=
   rfl
 
+/-- **The extended batch defers no member** exactly when neither block does. -/
+theorem hostExtend_deferred_eq_none :
+    (hostExtend base G).deferred = none ↔ base.deferred = none ∧ G.deferred = none := by
+  rw [hostExtend_deferred]
+  rcases base.deferred with _ | m
+  · rcases G.deferred with _ | g
+    · exact iff_of_true rfl ⟨rfl, rfl⟩
+    · exact iff_of_false (fun h => by cases h) fun h => by cases h.2
+  · exact iff_of_false (fun h => by cases h) fun h => by cases h.1
+
+/-- **The point of a hosted member** in the extended batch is its point in the group, at the
+group's point: the coordinates of the batch point `r` from the member's offset on, Rust's
+endpoint point `point[start..]` (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+lines 766-767 and 779-783). -/
+theorem hostExtend_point_inr (m : G.Member) (r : Fin (max base.rounds G.rounds) → F128) :
+    ((hostExtend base G).window (.inr m)).point r =
+      (G.window m).point ((MemberWindow.last _ (le_max_right base.rounds _)).point r) :=
+  rfl
+
+/-- **The weight of a hosted member over all rounds** is its idle factor in the group, at the
+group's point, times the idle factor `∏_{j < N − n_h} (1 − r_j)` of the group's block. Its
+coefficient times this factor is Rust's endpoint weight, the coefficient times the member's
+output scale (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 748-753 and
+779-783). -/
+theorem hostExtend_idleScale_inr (m : G.Member) (r : Fin (max base.rounds G.rounds) → F128) :
+    ((hostExtend base G).window (.inr m)).idleScale r =
+      (MemberWindow.last _ (le_max_right base.rounds _)).idleScale r *
+        (G.window m).idleScale ((MemberWindow.last _ (le_max_right base.rounds _)).point r) :=
+  MemberWindow.idleScale_comp _ _ _
+
+/-- **The weight of a native member over all rounds**, as for `hostExtend_idleScale_inr`, with
+the native block's idle factor `∏_{j < N − n} (1 − r_j)`. -/
+theorem hostExtend_idleScale_inl (m : base.Member) (r : Fin (max base.rounds G.rounds) → F128) :
+    ((hostExtend base G).window (.inl m)).idleScale r =
+      (MemberWindow.last _ (le_max_left _ G.rounds)).idleScale r *
+        (base.window m).idleScale ((MemberWindow.last _ (le_max_left _ G.rounds)).point r) :=
+  MemberWindow.idleScale_comp _ _ _
+
 end
 
 /-- The degree of a polynomial renamed along an injective map `f` of variables: at most `deg j`
@@ -344,5 +415,25 @@ def hostExtendSide {base : Batch O In₀ Out₀} {G : HostedGroup O In₁ Out₁
     (S.post_iff _ _ _ _ _ _).trans <| forall_congr' fun i => Eq.to_iff <| congrArg (· = 0)
       (MvPolynomial.eval_rename (MemberWindow.last _ (le_max_left _ G.rounds)).coords r
         (S.poly x.1 d i)).symm
+
+/-- **A side family of the hosted group, in the extended batch.** Each side polynomial `h_i` of
+the group, in the group's rounds, becomes the polynomial in all `N` rounds that reads its variable
+`k` in round `N − n_h + k`; its side output claim is the group's, which says that `h_i` vanishes
+at the group's point, the last `n_h` coordinates of the batch point. Such a family is an identity
+that the hosted rounds reduce beside the group's sums, as the address mirrors and the port
+overlap of misaligned access do on `router.cycles`. -/
+def hostExtendGroupSide {base : Batch O In₀ Out₀} {G : HostedGroup O In₁ Out₁} {ι : Type}
+    (S : G.toBatch.Side ι) : (hostExtend base G).Side ι where
+  poly x d i := MvPolynomial.rename (MemberWindow.last _ (le_max_right base.rounds _)).coords
+    (S.poly x.2 d i)
+  degree_le x d i := degreeOf_rename_le (MemberWindow.last _ _).injective fun k =>
+    (S.degree_le x.2 d i k).trans
+      ((paddedDegree_last G.degree (le_max_right base.rounds _) k).symm.trans_le
+        (le_max_right _ _))
+  post y d := S.post y.2 d
+  post_iff x d r _ _ _ :=
+    (S.post_iff _ _ _ _ _ _).trans <| forall_congr' fun i => Eq.to_iff <| congrArg (· = 0)
+      (MvPolynomial.eval_rename (MemberWindow.last _ (le_max_right base.rounds _)).coords r
+        (S.poly x.2 d i)).symm
 
 end BinaryJoltQed.Piop.Stages
