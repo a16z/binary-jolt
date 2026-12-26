@@ -2351,6 +2351,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/SheetFold.lean`](BinaryJoltQed/Piop/Stages/SheetFold.lean) | The sheet fold of the direct opening | hand-written |
 | [`Piop/Stages/SheetFoldCert.lean`](BinaryJoltQed/Piop/Stages/SheetFoldCert.lean) | The sheet fold is certified | hand-written |
 | [`Piop/Stages/SoundAt.lean`](BinaryJoltQed/Piop/Stages/SoundAt.lean) | Soundness at one input | hand-written |
+| [`Piop/Stages/Spartan/Lane.lean`](BinaryJoltQed/Piop/Stages/Spartan/Lane.lean) | `spartan.outer` over a lane witness | hand-written |
+| [`Piop/Stages/Spartan/LaneCert.lean`](BinaryJoltQed/Piop/Stages/Spartan/LaneCert.lean) | The certificate of `spartan.outer` over a lane witness | hand-written |
 | [`Piop/Stages/Spartan/Outer.lean`](BinaryJoltQed/Piop/Stages/Spartan/Outer.lean) | Spartan's outer Sum-check `spartan.outer` as a draw and a batch | hand-written |
 | [`Piop/Stages/Spartan/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Spartan/OuterCert.lean) | The certificate of `spartan.outer` | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |

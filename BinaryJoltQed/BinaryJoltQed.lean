@@ -2320,6 +2320,8 @@ import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.SheetFold
 import BinaryJoltQed.Piop.Stages.SheetFoldCert
 import BinaryJoltQed.Piop.Stages.SoundAt
+import BinaryJoltQed.Piop.Stages.Spartan.Lane
+import BinaryJoltQed.Piop.Stages.Spartan.LaneCert
 import BinaryJoltQed.Piop.Stages.Spartan.Outer
 import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
 import BinaryJoltQed.Piop.Stages.Stage
