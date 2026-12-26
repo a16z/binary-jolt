@@ -19,11 +19,19 @@ probability at most `1 / |F|`. With true columns, the folds from the columns are
 ## Main statements
 
 * `bytecodeCommittedBatch_memberFacts`: the member of the batch satisfies `MemberFacts`.
+* `cubeSum_committedSummand`: the polynomial of the batch sums over the rows to the combined
+  true values.
+* `mleAt_staticHaltRow`: the halt table at `a` is the halt term of the face's columns at `a`.
 * `bytecodeCommittedDraw_cert`: the draw of `γ` is certified.
+* `bytecodeCommittedAddressStage_cert`: the address reduction is certified.
+* `addressClaimWithFolds_trueColumns`: with the true columns the address claim with the output
+  folds is the true address claim.
 * `bytecodeStaticColDrawStage_cert`: the draw of `ρ_col` is certified on the honest key.
 * `memoryBytecodeCommittedStage_cert`: committed `memory.bytecode` is certified on the honest key.
 * `bytecodeCommittedInputHolds_iff`: on the honest key the input claims are the public claims
   other than `κ`, together with `FinalRowHalts`.
+* `committedTrueValue_kappa`: the true value of `κ` is the halt term of the final row of the
+  static table.
 -/
 
 noncomputable section

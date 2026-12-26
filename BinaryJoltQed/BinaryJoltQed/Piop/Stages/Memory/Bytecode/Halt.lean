@@ -22,8 +22,8 @@ of a 64-bit coefficient (`HaltSuccessor::coefficient`, `halt.rs:59-66`, embedded
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:80-82`):
 
 * the selector lane of the halt variant (`SUCCESS` for `panic = 0`, `EBREAK` for `panic = 1`),
-  with coefficient `1`, added without a product (`membership`,
-  `crates/binary-jolt-verifier/src/claims/bytecode_read.rs:483-490`);
+  with coefficient `1`, added without a product (the `code == 0` case of `expected_in`,
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:290-294`);
 * the 32 low immediate lanes, lane `138 + i` with coefficient `2^(i+1)`;
 * the 31 `rs1` lanes and the 31 `rs2` lanes of names `n = 1 … 31`, with coefficient `n · 2^33`.
 
@@ -40,12 +40,15 @@ at most one name lane of each register are set, and there `H = 1` is exactly the
 
 * `haltOperandShift`, `haltCoefficientWord`, `haltCoefficient`: the coefficient of a lane code.
 * `haltSelector`: the selector position of the halt variant.
+* `haltRegister`: the register part `n · 2^33` of the halt term for name `n`.
 * `committedHaltTerm`: the halt term `H` of 256 columns.
 * `coordBit`: coordinate `j` of a field element, as an additive map to `ZMod 2`.
 
 ## Main statements
 
 * `rv64i_selector_haltVariant`: `haltSelector` is the RV64I selector of the halt variant.
+* `haltWord_eq_one_iff`: the halt word of a valid packed row is one exactly when the variant is
+  the halt variant, the low immediate word is zero and the source register names agree.
 * `committedHaltTerm_sheetRow_eq_one_iff`: on an encoded packed row, `H = 1` exactly when the
   row is valid, selects the halt variant, has a zero low immediate word and equal source register
   names.
@@ -65,7 +68,7 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 
 /-- **The bit where the register part of a coefficient starts**: one bit for the halt lane and 32
 for the low immediate word.
-`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::OPERANDS_SHIFT` -/
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::OPERANDS_SHIFT` (line 10) -/
 def haltOperandShift : ℕ := 33
 
 /-- **The coefficient of lane code `code`** as a 64-bit word: `2^code` below 33 (code 0 is the
@@ -248,9 +251,10 @@ private theorem eq_of_ofBool_add_eq_zero {a b : Bool} (h : (ofBool a : ZMod 2) +
     a = b := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
 
-/-- **The halt word of a valid packed row is one** exactly when the row's variant is the halt
+/-- **The halt word of a valid packed row is one** exactly when the row's variant `q` is the halt
 selector `s`, the low 32 immediate bits are zero and the two source register names agree. The
-four parts occupy disjoint coordinates: bit 0, bits 1 to 32 and bits 33 to 37. -/
+halt bit sits on coordinate 0 and the immediate part on coordinates 1 to 32; the two register
+parts share coordinates 33 to 37, where their sum is zero exactly when the names are equal. -/
 theorem haltWord_eq_one_iff (s q : Fin (2 ^ 6)) (w : BitVec 64) (r₁ r₂ : Fin (2 ^ 5)) :
     ofBool (decide (s = q)) +
         ∑ i : Fin 32, ofBool (w.getLsbD i.val) * haltCoefficient (i.val + 1) +

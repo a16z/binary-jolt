@@ -166,7 +166,10 @@ private theorem sum_bytecodeTerm (f : BytecodeTerm → F128) :
   repeat rw [Finset.sum_insert (by decide)]
   rw [Finset.sum_singleton]
 
-/-- **On the true columns the folds from the columns are the true folds** `bytecodeFold`. -/
+/-- **On the honest key the folds from the true columns are the public folds**: when the static
+table encodes the admitted rows (`StaticEncodes`), the folds that the verifier computes from the
+bytecode face's columns at `a_bc` (`staticFaceColumns`) are `bytecodeFold x γ a_bc`, the folds of
+the public stage. -/
 theorem foldsFromColumnsMeta_eq_bytecodeFold {O : OracleBundle}
     {staticOf : O.Data → StaticTable admitted.committedMeta.shape}
     (encodes : StaticEncodes admitted staticOf) (x : BytecodeInput admitted)
