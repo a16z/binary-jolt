@@ -2299,6 +2299,7 @@ import BinaryJoltQed.Piop.Stages.Rv64iSailCert
 import BinaryJoltQed.Piop.Stages.Sail.BaseStart
 import BinaryJoltQed.Piop.Stages.Sail.CoreLift
 import BinaryJoltQed.Piop.Stages.Sail.Entries
+import BinaryJoltQed.Piop.Stages.Sail.FitsCapacity
 import BinaryJoltQed.Piop.Stages.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Seq
