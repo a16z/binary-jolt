@@ -24,7 +24,7 @@ The claims are:
 Each claim is a polynomial identity in the coordinates of `x`: the extension of the table in
 those coordinates is the zero polynomial. This file gives those polynomials in the 17 slot
 variables (`bitSlotPoly`, `posMirrorPoly`), with their degrees, the claims that they are zero,
-and their values at `x`. `Router/SlotsDeferred.lean` binds them in the rounds of `router.slots`.
+and their values at `x`. `Router/Slots/Deferred.lean` binds them in the rounds of `router.slots`.
 
 ## Main definitions
 

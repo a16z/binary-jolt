@@ -1,13 +1,13 @@
 import BinaryJoltQed.Piop.Stages.Beside
 import BinaryJoltQed.Piop.Stages.Router.SlotsCert
-import BinaryJoltQed.Piop.Stages.Router.SlotsDeferredDefs
+import BinaryJoltQed.Piop.Stages.Router.Slots.DeferredDefs
 import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
 
 /-!
 # `router.slots` with the claims it binds at its slot point
 
 Four claims about the committed witness reach the verifier only through tables read at
-coordinates of the slot point `x` that `router.slots` draws (`Router/SlotsDeferredDefs.lean`):
+coordinates of the slot point `x` that `router.slots` draws (`Router/Slots/DeferredDefs.lean`):
 
 * `EntryPc` at the bit point `p = x_{0:6}`: `lift(entry, p) = PC(p, 0)` (`EntryAt`);
 * `OutputsAgree` at `p`: `IoMask(k) (RamFinal(k, p) + ValIo(k, p)) = 0` for every RAM word `k`

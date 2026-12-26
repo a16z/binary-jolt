@@ -2314,6 +2314,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Router/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/Router/CyclesCert.lean) | The certificate of `router.cycles` | hand-written |
 | [`Piop/Stages/Router/Mirror.lean`](BinaryJoltQed/Piop/Stages/Router/Mirror.lean) | The mirror residuals at the cycle point of `router.cycles` | hand-written |
 | [`Piop/Stages/Router/Slots.lean`](BinaryJoltQed/Piop/Stages/Router/Slots.lean) | The RV64I stage `router.slots` | hand-written |
+| [`Piop/Stages/Router/Slots/Deferred.lean`](BinaryJoltQed/Piop/Stages/Router/Slots/Deferred.lean) | `router.slots` with the claims it binds at its slot point | hand-written |
+| [`Piop/Stages/Router/Slots/DeferredDefs.lean`](BinaryJoltQed/Piop/Stages/Router/Slots/DeferredDefs.lean) | The claims about the witness that `router.slots` binds at its slot point | hand-written |
 | [`Piop/Stages/Router/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/Router/SlotsCert.lean) | The certificate of `router.slots` | hand-written |
 | [`Piop/Stages/Router/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Router/SlotsRoute.lean) | The route algebra of `router.slots` | hand-written |
 | [`Piop/Stages/Router/ToCycles.lean`](BinaryJoltQed/Piop/Stages/Router/ToCycles.lean) | From the output claims of `router.slots` to the input claims of `router.cycles` | hand-written |
