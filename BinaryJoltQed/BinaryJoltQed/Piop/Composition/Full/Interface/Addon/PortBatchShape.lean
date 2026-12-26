@@ -25,7 +25,7 @@ The full shape fixes four things, as the Rust verifier computes them.
 * The members before the ports: the Keccak early members, the M record member, the product
   members and the Xbigint record members, in host order (`addonMembers`).
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:191-195` (the senders
-  before the ports, the Xbigint records last), `:207` (the batch).
+  before the ports, the Xbigint records last), `:208` (the batch).
 * Per port family, in key order: its parameter draws and its members (`portFamilyRows`): the
   Keccak partitions and the Xbigint classes, then the crossing families.
   `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:225-230`

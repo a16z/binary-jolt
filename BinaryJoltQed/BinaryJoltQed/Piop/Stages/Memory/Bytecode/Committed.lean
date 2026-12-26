@@ -96,10 +96,10 @@ of the batch read the admitted rows; they are the prover's.
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`
-  (lines 262-309) builds the batch with `with_halt_check`
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:159-162`).
+  (lines 270-321) builds the batch with `with_halt_check`
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:173-176`).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
-  (lines 268-297): the membership term at the address point.
+  (lines 308-340): the membership term at the address point.
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494)
   computes the folds from the sent columns (lines 485-486).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1113-1134)
@@ -123,7 +123,7 @@ open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 /-- **The final row of the committed metadata**, `f = (final_pc − pc_base) / 4`, which
 `check_final_pc` admits (`CommittedMeta.finalChecked`).
-`crates/binary-jolt-verifier/src/statement.rs::check_final_pc` (lines 556-588) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_final_pc` (lines 553-585) -/
 def CommittedMeta.finalRow (cm : CommittedMeta) : Fin (2 ^ Tables.logKBytecode cm.widths) :=
   ⟨(cm.finalPc.toNat - cm.pcBase.toNat) / 4, cm.finalChecked.2.2⟩
 
@@ -301,7 +301,7 @@ variable (admitted) (bitsOf : O.Data → BitTable admitted)
 and the mirror claim. The claim after the draw is affine in `γ`, so from false input claims it
 is true with probability at most `1 / |F|`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`
-(lines 342-352) -/
+(lines 354-363) -/
 def bytecodeCommittedDraw : Stage O (BytecodeInput admitted)
     (WithValue (BytecodeInput admitted) (BytecodeTerm → F128)) :=
   drawStage (BytecodeTerm → F128)
@@ -317,9 +317,9 @@ degree two. The prover sends `z_bc` and the 256 columns `c`, and the term is
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::native_terminal`
 (lines 1052-1068) computes the term with
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
-(lines 268-297), which sums the halt term through
+(lines 308-340), which sums the halt term through
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::membership`
-(lines 495-508) -/
+(lines 513-526) -/
 def bytecodeCommittedBatch : Batch O (WithValue (BytecodeInput admitted) (BytecodeTerm → F128))
     (BytecodeCommittedBatchOut admitted) where
   Member := Unit
@@ -492,7 +492,7 @@ terminal check with the halt term of the sent columns, and the output `(x, γ, a
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::native_terminal`
 (lines 1052-1068) makes the terminal check with
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
-(lines 268-297). -/
+(lines 308-340). -/
 theorem eval_bytecodeCommittedAddressStage (x : BytecodeInput admitted) (d : O.Data)
     (γ : BytecodeTerm → F128) (β : Unit → F128)
     (rounds : OracleTranscript (bytecodeCommittedBatch admitted bitsOf staticOf).roundsSpec)

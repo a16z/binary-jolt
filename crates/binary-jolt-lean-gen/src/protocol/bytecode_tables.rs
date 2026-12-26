@@ -603,7 +603,7 @@ pub(crate) fn folds(table: &Table, rng: &mut ChaCha8Rng) -> Result<Folds, Box<dy
         table.log_k,
         read_points(&x, a_reg, &cycles)?,
         table.pc_base,
-        last_valid_pc(table),
+        Some(last_valid_pc(table)),
         RV64I,
         table.extent(),
     )?;
@@ -719,7 +719,7 @@ fn rust_final_index(
         table.log_k,
         read_points(&x, &a_reg, &cycles)?,
         table.pc_base,
-        final_pc,
+        Some(final_pc),
         RV64I,
         table.extent(),
     );

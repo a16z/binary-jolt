@@ -911,7 +911,7 @@ fn compact_fixture(
             log_k,
             points,
             base,
-            base,
+            Some(base),
             configuration,
             bytecode.extent(),
         )

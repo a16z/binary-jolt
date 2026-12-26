@@ -203,6 +203,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
                     claims: &claims,
                     points: &points,
                     straddle,
+                    endpoint: endpoint.as_ref(),
                 };
                 let (output, spans, endpoints) = memory_bytecode::verify::verify(
                     checked,

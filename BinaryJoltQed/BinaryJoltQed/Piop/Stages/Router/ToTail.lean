@@ -41,7 +41,7 @@ through the bit table `bitsOf d`; `routerCycleClaims_of_post` passes between the
 
 * `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-  (lines 121-139) and
+  (lines 124-146) and
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
   (lines 171-279): the later stages read the output of `router.cycles`.
 -/
@@ -64,7 +64,7 @@ are those of `y`, and its claimed values are the sent values of `y` of the same 
 them so in
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 121-139) and
+(lines 124-146) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 (lines 171-279). -/
 structure RouterCyclesFeedsTail (y : RouterCyclesOutput admitted) (t : TailInput view shape) :

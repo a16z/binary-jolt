@@ -122,7 +122,7 @@ committed RV64I PIOP at that context, the instance has a halting Sail run
 (`rv64iPre_haltingSailRun_of_matches`, through `rv64iCommittedStage_pre`). The halt at the final
 PC comes from the input claim `FinalRowHalts`. The committed verifier tests that claim through
 the membership term `κ` of committed `memory.bytecode`, the halt check of
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:291-297`. -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:303-309`. -/
 theorem rv64iCommittedStage_pre_haltingSailRun_of_matches {s : Shape}
     {hcfg : s.configuration = .rv64i} {i : Instance s} {adm : Admitted}
     (m : AdmittedMatchesInstance hcfg i adm)

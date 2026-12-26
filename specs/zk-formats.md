@@ -108,7 +108,7 @@ repository's [test policy](../.claude/skills/test-policy/SKILL.md).
 | Route conformance | (a) Exercise each enabled entry point with its public program or registered key, including the base verifier's exact error. |
 | Wrong route and malformed input | (e) Swap one field at a time, including the registration digest, commitment prefix and pinned model. Reject wrong epochs, missing bytes, nonzero padding, excessive lengths, trailing bytes and unfinished checks. |
 | Policy boundary | (e) Try uncovered sizes, a clear certificate on a ZK row, an auxiliary ID as a trace, a chunk on a single row and a recursive request on a flat row. |
-| Halt boundary | (e) Change the test envelope's PC and check the transcript and halt check. Reject the envelope at every admitted entry and withhold release without the private halt. |
+| Halt boundary | (e) Change an endpoint lane and check the transcript and the lookup. Withhold release without the private halt. |
 | Root advice | (e) Check both private branches under the root convention. Reject a crossed convention, a malformed internal length and nonzero fill on each branch. |
 | Approval and finalization | (e) Remove or corrupt each evidence input and each required obligation separately. Reject stale projections and incomplete transcripts. |
 | Seeded transcripts | (d) Compare the independent codec vectors and all scheduled events including retry windows, least nonces, root spacing and seals. |
@@ -477,17 +477,11 @@ once the shape fields of its schedule records are complete and checked; the entr
 refuses before the proof body until the resource fields are complete too
 ([S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)).
 
-**Temporary public halt.** Run M5-9 only under `DescriptorPolicy::experimental()`.
-Its test verifier takes the final program counter (PC) in a test-only
-envelope outside the proof bytes. Pass the proof and a separate
-`W(final_pc)` to that verifier. While this envelope exists, absorb `Tag(shape)`
-and then that word after the private endpoint vector of
-[S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order),
-an exception to the tag order of [Events, randomness and grinding](#events-randomness-and-grinding)
-that ends when cut 4 of the private halt removes the envelope.
-Check the public halt against the program and panic flag. This test exposes
-the PC and returns only a test verdict. No admitted ZK proof carries the
-final PC. Release requires the M6-7 private halt in
+**Private halt.** Run M5-9 only under `DescriptorPolicy::experimental()`. Its
+verifier reads the final program counter (PC) only in the private endpoint vector
+of [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order),
+after `Tag(shape)`, and checks its halt by the endpoint lookup. No admitted ZK
+proof carries a public final PC. Release requires the M6-7 private halt in
 [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice).
 
 For `DescriptorPolicy::release()`, dispatch on the pair before
