@@ -76,4 +76,6 @@ pub enum PiopError {
     InnerCheck,
     #[error("the proof bytes do not have the layout's shape")]
     Wire,
+    #[error("the thread does not lease the modulus of this proof's prime")]
+    Lease,
 }

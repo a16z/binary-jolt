@@ -7,7 +7,7 @@ use crate::{
 };
 use binary_jolt_integer::{ProofPrime, Residue};
 use jolt_sumcheck::round_pow_bits;
-use jolt_transcript::{ClearDomain, FieldTranscript, Transcript};
+use jolt_transcript::{ClearDomain, FieldTranscript, RuntimePrimeChallenge, Transcript};
 
 use super::claims::recipe;
 use super::layout::IntegerLayout;
@@ -30,6 +30,14 @@ pub fn draw_bits<'q, T: FieldTranscript<Residue<'q>>>(loss: usize) -> Result<u32
         return Ok(0);
     }
     round_pow_bits::<Residue<'q>, T>(loss).map_err(|_| PiopError::Difficulty)
+}
+
+/// Fails unless this thread leases `fq`'s modulus, which the clear domain's
+/// operators read.
+pub(super) fn require_lease(fq: &ProofPrime<'_>) -> Result<(), PiopError> {
+    (Residue::modulus() == fq.modulus().value())
+        .then_some(())
+        .ok_or(PiopError::Lease)
 }
 
 /// One prime-field message of the PIOP, in transcript order.
@@ -62,7 +70,8 @@ impl<'q> OuterChallenges<'q> {
     }
 
     /// Checks the normalized claim against the ordered A, B, C terminals,
-    /// with one product `A * B` per equation slot.
+    /// with one product `A * B` per equation slot. Fails with
+    /// [`PiopError::Lease`] unless the thread leases `fq`'s modulus.
     pub fn check_residual<P: PrimeDomain<'q>>(
         &self,
         (fq, domain): (&ProofPrime<'q>, &mut P),
@@ -77,6 +86,7 @@ impl<'q> OuterChallenges<'q> {
         {
             return Err(PiopError::ClaimCount.into());
         }
+        require_lease(fq)?;
         let mismatch = |error| P::error(error, || PiopError::OuterCheck.into());
         let mut residual = domain.constant(fq.zero());
         for (slot, ([a, b, c], &eta)) in triples.iter().zip(&self.eta).enumerate() {
@@ -275,7 +285,7 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
         .challenge_vector(claim_count)
         .map_err(|_| PiopError::Transcript)?;
     let weights = block_weights(fq, layout, &rho);
-    let claim = batched_claim((fq, &*domain), layout, &weights, &lambdas, &claims);
+    let claim = batched_claim((fq, &*domain), layout, &weights, &lambdas, &claims)?;
     let (point, output) = reduce_stream(
         fq,
         match &mut input {

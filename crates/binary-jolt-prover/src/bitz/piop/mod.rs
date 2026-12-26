@@ -337,7 +337,8 @@ where
         &block_weights(fq, layout, &rho),
         &lambdas,
         &claims,
-    );
+    )
+    .map_err(ProverError::from)?;
     let InnerResult { wire: inner, query } = inner(&rho, &lambdas, input_claim, &mut transcript)?;
     let value_wire = fq.to_canonical(query.value);
     if !backend_absorbs_terminals {

@@ -101,7 +101,8 @@ fn rounds_decode_with_the_jolt_sumcheck_wire() {
                 let mut query = BitQuery::new(fq, &layout, &logical, &rho, &lambdas).unwrap();
                 let weights = block_weights(&fq, &layout, &rho);
                 let claim =
-                    batched_claim((&fq, &ClearDomain), &layout, &weights, &lambdas, &claims);
+                    batched_claim((&fq, &ClearDomain), &layout, &weights, &lambdas, &claims)
+                        .unwrap();
                 let point = residues(&fq, layout.log_bits(), 300);
                 let _ = decode_rounds(&fq, &mut query, &point, claim, None);
             });
@@ -145,7 +146,8 @@ fn shared_rows_reduce_to_the_live_boolean_bit_table() {
                 let mut query = BitQuery::new(fq, &layout, &logical, &rho, &lambdas).unwrap();
                 let weights = block_weights(&fq, &layout, &rho);
                 let claim =
-                    batched_claim((&fq, &ClearDomain), &layout, &weights, &lambdas, &claims);
+                    batched_claim((&fq, &ClearDomain), &layout, &weights, &lambdas, &claims)
+                        .unwrap();
                 let point = residues(&fq, layout.log_bits(), 300);
                 let inner = decode_rounds(&fq, &mut query, &point, claim, None);
                 let mut value = fq.zero();

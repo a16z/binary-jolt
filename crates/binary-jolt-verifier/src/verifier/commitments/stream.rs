@@ -356,10 +356,9 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
         let grind = (bits != 0).then(|| GrindBits::new(bits));
         let grind = grind.map(|grind| grind.ok_or(ProofDecodeError::GrindingDifficulty { bits }));
         let nonce = channel.stream.nonce(grind.transpose()?)?.map(u64::from);
-        let decoder = (front.decoder.iter())
-            .map(|bound| {
-                let value = domain.import("sparse members", bound.value)?;
-                let piece = bound.piece.clone();
+        let decoder = (std::mem::take(&mut front.decoder).into_iter())
+            .map(|BoundPiece { piece, value }| {
+                let value = domain.import("sparse members", value)?;
                 Ok(BoundPiece { piece, value })
             })
             .collect::<Read<Vec<_>>>()?;
@@ -376,13 +375,12 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
         (None, None)
     };
     let claims;
-    let auxiliary = match front.as_deref() {
+    let auxiliary = match front.as_deref_mut() {
         Some(front) => match &front.auxiliary {
             Some(committed) => {
-                claims = (front.normalized.auxiliary.iter())
-                    .map(|endpoint| {
-                        let value = domain.import("auxiliary endpoints", endpoint.value)?;
-                        let terms = endpoint.terms.clone();
+                claims = (std::mem::take(&mut front.normalized.auxiliary).into_iter())
+                    .map(|AuxiliaryEndpoint { terms, value }| {
+                        let value = domain.import("auxiliary endpoints", value)?;
                         Ok(AuxiliaryEndpoint { terms, value })
                     })
                     .collect::<Read<Vec<_>>>()?;

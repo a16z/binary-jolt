@@ -251,7 +251,8 @@ fn bigint_fixture_weight_matches_the_dense_weight() {
                     &weights,
                     &lambdas,
                     &vec![fq.zero(); lambdas.len()]
-                ),
+                )
+                .unwrap(),
                 constants
             );
             assert_eq!(

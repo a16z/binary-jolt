@@ -98,7 +98,8 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
     fn step(&mut self, _event: &EventId<'_>, _action: Action) {}
 
     /// Runs `work` over the prime-field domain that replays the BitZ front
-    /// beside this one. A domain whose values are not field elements has none.
+    /// beside this one. By default, a domain whose values are `F128` runs it
+    /// over [`ClearDomain`], and any other stops with `HiddenValue`.
     fn prime<W: PrimeWork>(&mut self, work: W) -> Read<W::Output> {
         require_clear::<Self::Value>(BITZ)?;
         Ok(work.run(&mut ClearDomain))
