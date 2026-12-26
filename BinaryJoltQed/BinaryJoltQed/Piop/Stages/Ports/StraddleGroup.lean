@@ -346,7 +346,7 @@ the merged degree bound. No port member defers its terminal. The prover sends ea
 endpoint fields once, and every member's terminal reads them. The output claims are the endpoint
 claims at the batch point.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members`
-(lines 460-489), `crates/binary-jolt-verifier/src/stages/memory/stream.rs` (line 196) -/
+(lines 428-489), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs` (line 196) -/
 def straddlePortGroup (P : StraddlePortModel occ counts O In) :
     HostedGroup O (WithValue In (PortsDraw occ counts)) (Endpoints P.Field) where
   Member := Member occ
