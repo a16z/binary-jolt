@@ -80,7 +80,7 @@ def presentOpcodes (layout : MLayout) : List MOpcode :=
 
 /-- The most set bits of a record count up to a capacity: the set bits of the capacity, or the
 exponent of its highest bit when that is larger. It is the header's `Full.tileCharge`.
-`crates/binary-jolt-arith/src/family/capacity.rs:64` (`tile_charge`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs:66` (`tile_charge`) -/
 abbrev tileCharge (capacity : ℕ) : ℕ :=
   BinaryJoltQed.Full.tileCharge capacity
 

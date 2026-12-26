@@ -8,22 +8,26 @@ them is a hosted residual. This file records both, and what the Lean port reduct
 
 ## A hosted member that defers its final claim
 
-A hosted member may defer its final claim (`HostedMember::defers`, default `false`). The host's
-terminal check then skips that member and returns the residual $s - e$ as an output claim.
-Without a deferring member it checks $s = e$ and returns no residual.
-* `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember::defers`.
-* `crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal`: at
-  most one member defers, and lines 626 to 630 set the residual or check the claim.
+A hosted member defers its final claim when its terminal returns `None` in place of a term.
+The engine's terminal step then leaves that member out and computes the residual $s - e$.
+Without a deferring member it checks $s = e$ and computes no residual. Rust stores the residual
+in the deferring member's endpoint (`Endpoint::residual`); the Lean host returns it as a separate
+output claim.
+* `crates/binary-jolt-verifier/src/stages/engine.rs::Hosted`.
+* `crates/binary-jolt-verifier/src/stages/engine.rs::verify`: at most one member defers (line
+  764 rejects a second), and lines 781 to 786 set the residual or check the claim.
 
-Only the cycle reduction's family members override `defers`. Their growth closes the residual
-in `open.columns` (`family/hosted.rs::HostedFamily::defers`).
-The port members `stages/reduce/ports/batch/carrier.rs::FamilyCheck` keep the default. So no port
-family defers in this sense. The Bytecode host that runs the port members has no deferring member
-either. It runs on the batch engine, whose terminal check adds every hosted member's term
-(`stages/engine.rs::verify`), and it carries each port family's checks through
-`carrier.rs::Held`, whose terminal is the check's expected final claim. Its other members are
-the early link, integer, product and Xbigint members (`verifier/memory/stream.rs::verify`). None of
-their types defers.
+Only the cycle reduction's family members return `None`, when the member grows, and the residual
+is then closed in `open.columns`
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::FamilyHost`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer`).
+The terminal of the port members `stages/reduce/ports/batch/carrier.rs::FamilyCheck` always
+returns a term. So no port family defers in this sense. The Bytecode host that runs the port
+members has no deferring member either. It runs on the batch engine, whose terminal check adds
+every hosted member's term (`stages/engine.rs::verify`), and it carries each port family's checks
+through `carrier.rs::Held`, whose terminal is the check's expected final claim. Its other members
+are the early link, integer, product and Xbigint members (`verifier/memory/stream.rs::verify`).
+None of their types defers.
 
 ## A deferred port endpoint
 
@@ -108,10 +112,11 @@ variable {O : OracleBundle}
 /-- **Without a deferring shape there is no deferred member.** If no member shape defers, the
 host has no member whose final claim it leaves as a residual.
 
-Why the premise is there. `undeferred` is the Rust fact that a port member keeps the default
-`defers = false`.
+Why the premise is there. `undeferred` is the Rust fact that a port member's terminal always
+returns a term, never `None`.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember::defers` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyCheck`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted` -/
 theorem deferredMember_eq_none_of_undeferred {shapes : List MemberShape}
     (undeferred : ∀ s ∈ shapes, s.defers = false) : deferredMember shapes = none := by
   unfold deferredMember
@@ -125,7 +130,7 @@ output's residual is absent if and only if no member shape defers.
 How to read it. `r.2.1` is the run's output, and `r.2.1.2.2.2.2` its residual. The host builds
 the residual as `(deferredMember shapes).map _`, so only the shapes decide whether it is absent.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedRounds::check_terminal` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 theorem hostProtocol_residual_isNone {shape : NativeShape} {shapes : List MemberShape}
     (native : NativePart O shape) (members : HostedMembers O shapes)
     (claims : Fin (shape.claimCount + shapes.length) → F128) (d : O.Data)
@@ -199,11 +204,11 @@ shape of the batch defers, every run of the port reduction returns no residual. 
 How to read it. Rust makes no such check. This theorem says the Lean check rejects nothing
 that Rust accepts, as long as no port member defers. No port member does in Rust.
 
-Why the premise is there. `undeferred` says no shape defers, as `HostedMember::defers` is
-`false` for every port member type.
+Why the premise is there. `undeferred` says no shape defers, as the terminal of every port
+member returns a term.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyCheck`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember::defers` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted` -/
 theorem portProtocol_check_never_fails {shape : NativeShape} (native : NativePart O shape)
     (preceding : List (HostedClaim O)) (nativeTargets : Fin shape.claimCount → F128)
     (statement : S)

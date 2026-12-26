@@ -41,7 +41,7 @@ use binary_jolt_verifier::stages::router::cycles::ports::PortClasses;
 use binary_jolt_verifier::stages::router::cycles::GatherReads;
 use jolt_field::F128;
 use jolt_kernels::KernelContext;
-use jolt_transcript::{FieldTranscript, ProverTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 use jolt_verifier::VerifierError;
 use std::sync::Arc;
 
@@ -654,7 +654,7 @@ impl G2Run {
         m.column_claim = m
             .read_plan
             .as_ref()
-            .map(|plan| plan.column_claim(&m.reads, r_bit, transcript))
+            .map(|plan| plan.column_claim(&ClearDomain, &m.reads, r_bit, transcript))
             .transpose()
             .map_err(error)?
             .flatten();

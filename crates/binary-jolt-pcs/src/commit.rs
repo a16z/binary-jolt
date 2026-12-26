@@ -10,7 +10,7 @@ use crate::measure::{self, Event, Phase, Spans};
 use crate::{
     merkle::{MerkleBuilder, MerkleTree},
     ntt::{Encoder, EncoderGeometry},
-    sample::row_answers,
+    sample::{padded_answers, row_answers},
 };
 use binary_jolt_transcript::schedule::{
     run_host_field, Channel, Failure, FieldSource, Op, OpSink, ProducerInputs, RoundMessage,
@@ -25,11 +25,14 @@ use binary_jolt_verifier::{
     },
     hash_suite::HashSuite,
     whir::{
-        code::{Domain, DomainTable},
+        challenge::append_elements,
+        code::DomainTable,
         error::{checked_product, WhirError, WhirPart},
         join_schedule::Selection,
+        lanes::Lanes,
         merkle::Digest,
         params::{OracleContext, ParameterSet, Schedule, TraceOpening},
+        sample::PaddedSamples,
         wire::WhirCommitment,
     },
 };
@@ -195,22 +198,39 @@ pub enum CommitMessage<'a> {
     Native(&'a [F128]),
 }
 
-/// Commits one host oracle on `domain`, without transcript operations or opening state.
+/// Commits one host oracle on the domain of `lanes`, without transcript
+/// operations or opening state. Clear lanes hold no extras, and private lanes
+/// commit only through their schedule's [`CommitPlan`], which derives their
+/// dimensions.
 /// Packed input requires an even total number of logical field elements across all lanes.
 /// `extras` follows the logical prefix in the same position-major order and
 /// includes any caller-defined gaps. Only the transform tail is implicit.
 /// The ordinary leaf hash accepts up to 512 bytes (32 lanes) per position.
-/// Use [`CommitPlan::encoding`], the plan's suite, [`Domain::Clear`] and empty
+/// Use [`CommitPlan::encoding`], the plan's suite, [`Lanes::Clear`] and empty
 /// extras to reproduce a clear commitment.
 pub fn commit_with_extras(
     geometry: EncoderGeometry,
-    domain: Domain,
+    lanes: Lanes,
     suite: HashSuite,
     message: CommitMessage<'_>,
     extras: &[F128],
 ) -> Result<(Vec<F128>, MerkleTree), WhirError> {
+    if let Lanes::Private { .. } = lanes {
+        return Err(WhirError::InvalidSchedule { level: 0 });
+    }
+    if lanes == Lanes::Clear && geometry.extra_positions() != 0 {
+        return Err(WhirError::Shape {
+            part: WhirPart::LaneValues,
+            expected: 0,
+            actual: geometry.extra_positions(),
+        });
+    }
     let _bytes = checked_product(WhirPart::Leaves, &[geometry.code_len(), size_of::<F128>()])?;
-    let table = DomainTable::for_domain(domain, geometry.transform_log(), geometry.code_log())?;
+    let table = DomainTable::for_domain(
+        lanes.domain(),
+        geometry.transform_log(),
+        geometry.code_log(),
+    )?;
     let encoder = Encoder::for_geometry(&table, geometry, suite)?;
     encode_on_host(&encoder, message, extras, &mut |_| {})
 }
@@ -288,6 +308,7 @@ pub(crate) fn commit_with_plan_deferred_skip<T: FieldTranscript<F128>>(
     let (commitment, core, tree) = finish(
         &plan,
         Arc::clone(rows),
+        &[],
         transcript,
         &mut observer,
         &mut (),
@@ -433,6 +454,7 @@ pub fn commit_static_with_suite<T: FieldTranscript<F128>>(
     let (key, core, (codeword, tree)) = finish(
         &plan,
         Arc::clone(rows),
+        &[],
         transcript,
         &mut |_| {},
         &mut (),
@@ -473,9 +495,24 @@ pub fn commit_with_schedule<T: FieldTranscript<F128>>(
     rows: &Arc<[[u64; 4]]>,
     transcript: &mut T,
 ) -> Result<(WhirCommitment, ProverState), WhirError> {
-    let input = OwnedCommitInput::new(
+    commit_private_lanes(geometry, schedule, rows, Arc::from([]), transcript)
+}
+
+/// [`commit_with_schedule`] for a schedule whose lanes may be private:
+/// `extras` holds each lane's coefficients past its message, in the
+/// encoder's position-major order after the rows.
+#[cfg(any(test, feature = "test-utils"))]
+pub fn commit_private_lanes<T: FieldTranscript<F128>>(
+    geometry: BitsGeometry,
+    schedule: Schedule,
+    rows: &Arc<[[u64; 4]]>,
+    extras: Arc<[F128]>,
+    transcript: &mut T,
+) -> Result<(WhirCommitment, ProverState), WhirError> {
+    let input = OwnedCommitInput::with_extras(
         CommitPlan::new(geometry, OracleContext::Geometry(schedule))?,
         rows,
+        extras,
     )?;
     let mut spans = Spans::default();
     commit_on_host(input, transcript, &mut |event| spans.observe(event))
@@ -563,6 +600,7 @@ where
         finish(
             &checked.plan,
             checked.rows.clone(),
+            &checked.extras,
             transcript,
             &mut |event| observer.borrow_mut()(event),
             commands,
@@ -605,7 +643,7 @@ impl<O: FnMut(Event)> CommitCommands for HostBackend<'_, O> {
         let (codeword, tree) = encode_on_host(
             &request.encoder()?,
             CommitMessage::Packed(request.rows()?),
-            &[],
+            request.extras(),
             &mut *self.observer.borrow_mut(),
         )?;
         Ok(HostOracle::new(codeword, tree.into_nodes()))
@@ -774,9 +812,18 @@ where
     }
 }
 
+/// Encodes, absorbs the root and answers the commit samples. A private root
+/// absorbs its root alone, then draws [`PaddedSamples`] and adds the weights
+/// of `extras`, the coefficients after the main block, to `evaluate`'s
+/// answers on the main block.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the commit's inputs and producers"
+)]
 fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
     plan: &CommitPlan,
     rows: R,
+    extras: &[F128],
     transcript: &mut T,
     observer: &mut impl FnMut(Event),
     commands: &mut C,
@@ -784,7 +831,13 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
     evaluate: impl FnOnce(&mut C, &R, &[F128]) -> Result<Vec<F128>, E>,
 ) -> Result<Assembled<R, H>, E> {
     let context = plan.context();
-    let schedule = commit_schedule(plan.commit_samples())?;
+    let prefix = plan.sample_prefix();
+    let clear_samples = if prefix.is_some() {
+        0
+    } else {
+        plan.commit_samples()
+    };
+    let schedule = commit_schedule(clear_samples)?;
     let mut values =
         Values::with_digest_slots((0..schedule.slot_counts().0).map(|_| None), vec![None]);
     let mut producer = CommitProducer {
@@ -804,8 +857,24 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
                 .take()
                 .unwrap_or_else(|| WhirError::Transcript.into())
         })?;
-    let oracle = producer.oracle.ok_or(WhirError::Transcript)?;
+    let CommitProducer {
+        oracle, evaluate, ..
+    } = producer;
+    let oracle = oracle.ok_or(WhirError::Transcript)?;
     let root = values.read_digest(0).map_err(|_| WhirError::Transcript)?;
+    let (points, samples) = match (prefix, evaluate) {
+        (Some(prefix), Some(evaluate)) => {
+            observer(Event::Start(Phase::CommitSample));
+            let pads = PaddedSamples::draw(transcript, prefix)?;
+            let points = pads.points();
+            let main = evaluate(commands, &rows, &points)?;
+            let samples = padded_answers(main, extras, plan.message_len()?, &pads);
+            append_elements(transcript, &samples)?;
+            (points.to_vec(), samples)
+        }
+        (None, _) => (records.squeezed, records.computed),
+        (Some(_), None) => return Err(WhirError::Transcript.into()),
+    };
     if plan.commit_samples() != 0 {
         observer(Event::End(Phase::CommitSample));
     }
@@ -813,12 +882,12 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
         WhirCommitment {
             parameters: context.parameters(),
             root,
-            samples: records.computed,
+            samples,
         },
         CommitCore {
             rows,
             suite: plan.hash_suite(),
-            sample_points: records.squeezed,
+            sample_points: points,
             geometry: plan.geometry(),
             context: context.clone(),
         },

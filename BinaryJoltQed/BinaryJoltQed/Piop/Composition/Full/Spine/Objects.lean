@@ -24,8 +24,11 @@ The full relation and the commitment phase already fix these fields.
 The protocol parts of the top statements, `FullProtocolParts`, supply the routes and the sheets.
 
 No module defines the other fields for a full shape. `HostParts` collects them, with the two
-laws of `HostObjects` that are not proved: `decodeRun_length` and `extracts`. Each field's
-docstring says which package must supply it.
+laws of `HostObjects` that are not proved: `decodeRun_length` and `extracts`. The knowledge
+soundness theorems of `Full/Spine/HostKnowledgeSound.lean` and `Full/Spine/CoreKnowledgeSound.lean`
+take a `HostParts` argument, so both laws are premises of those theorems that their lists of
+named premises do not show. `extracts` carries the semantic content: that the certified core
+identities, with the add-ons' valid steps, give a halting run of the committed program.
 
 ## Main definitions
 
@@ -82,7 +85,17 @@ structure HostParts where
     (hostDecodeRun (decodeRun s) i d).length = steps s (i, d.1) d.2.1
   /-- **The core closes the relation with the decoded witness.** Suppose the core identities
   hold and every enabled add-on's steps are valid on the decoded run. Then the extracted witness
-  is a halting run of the semantic instance. This is the law `extracts` of `HostObjects`. -/
+  is a halting run of the semantic instance. This is the law `extracts` of `HostObjects`.
+
+  Unproved: it is the semantic step from what the core certifies to a halting run of the
+  committed program, and no module proves it for any choice of `CoreIdentities`. The knowledge
+  soundness theorems of the full host (`fullHost_rbrKnowledgeSound`,
+  `fullHost_rbrKnowledgeSound_of_blocks`, `fullRbrKnowledgeSound_of_certificates`,
+  `fullHost_rbrKnowledgeSound_of_coreBlocks`, `fullRbrKnowledgeSound_of_coreBlocks`) take a
+  `HostParts` argument and so assume this law, although it is not among their named premises: a
+  caller must prove it for the `CoreIdentities` that the core blocks certify. It models the
+  extraction of a halting run from the checks of `read_body` and the stages after it
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`). -/
   extracts : ∀ s (i : PublicStatement s) (d : (committedBundle s).Data), CoreIdentities s i d →
     (∀ a : Addon, a.enabled s.configuration = true →
       AddonStepValid (Program.committedSupplement fullTyping) a (semanticInstance i d.1)

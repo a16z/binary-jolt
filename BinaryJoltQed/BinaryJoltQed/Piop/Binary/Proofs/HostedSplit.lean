@@ -75,7 +75,7 @@ member's point and reads are read from the hosted output.
 
 How to read it: the hosted output language asks every member's outputs at its point. Take the
 record member out of that list; its part is `ReadsHold` by `record_claim_iff`.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values` -/
 theorem recordReadsSplit : batch.RecordReadsSplit H.Rest sigma lambdas draws H.point H.values := by
   intro w out
   refine (H.language_eq w out).trans ?_

@@ -573,8 +573,9 @@ choice of tail.
 
 Pass an immutable ordered catalogue explicitly to every generator, checker and search.
 Validate byte range, uniqueness across both catalogues, role, and completeness of the
-requested grid before use. Sort by ID for deterministic generation. Keep the list of
-requested outputs distinct from the eligible sources and tails.
+requested grid before use. The caller supplies the candidate list in ascending ID order,
+and `Candidates::new` rejects any other order, so generation is deterministic. Keep the
+list of requested outputs distinct from the eligible sources and tails.
 
 | Consumer | Required input and behavior |
 |---|---|
@@ -888,7 +889,8 @@ absorb-only block tag. Commitment and opening events have their own tables.
 
 The following widths count transmitted fields per new event. The supplier
 determines which steps occur. A wider vector at an inherited site still
-uses that site's frame.
+uses that site's frame. The intermediate block takes the next expanded
+event ordinal after the stage tape.
 
 | Event | Width | Supplier |
 |---|---|---|
@@ -1069,7 +1071,8 @@ Use zero for inapplicable indices. Count from zero within each session.
 | `base-mask` | One F per coefficient of S3's independent last-tree vector `m_star`. Use lane zero and coefficient index as slot. |
 
 For `binary-mask`, `cover-a`, `cover-b` and `target-pad` use the execution
-role and index with only the relative slot varying. For `bridge` use
+role and index with only the relative slot varying. The slot restarts at
+zero in each of these four streams. For `bridge` use
 [S3, Checked equations and packing](zk-whir.md#checked-equations-and-packing).
 Slots 0 through 126 supply the independent t values and slot 127 supplies
 `r_b`. S3 derives cell 129 as `b_b = r_b²`. Assign no slot to this cell
@@ -1483,9 +1486,9 @@ The `wire` leg of `binary-proof-tests` in
 [the PR workflow](../.github/workflows/rust-binary-jolt-pr.yml) already selects the test:
 the `proof_golden` filter in [the suite manifest](../ci/proof-selections.json) includes
 `test(=compatibility::registered_bytes)`. Before each shared-code change, check that this
-filter still selects the test. CI does not yet check the table hash, so check it before
-invoking nextest, and require a passing result for this test in the job output. Fail on a
-missing file, a mismatch, zero selected tests or a skipped result. [Extended CI](../.github/workflows/rust.yml)
+filter still selects the test. Before it invokes nextest, CI checks the table hash, and it
+requires a passing result for this test in the job output. A missing file, a mismatch,
+zero selected tests or a skipped result fails the job. [Extended CI](../.github/workflows/rust.yml)
 also runs the target through `test-binary-jolt-prover` from the archive and
 `binary-jolt-arch` on native golden runs. The test prints the elapsed time of each fixture
 but sets no tolerance. Measure timing variation separately, as under Performance.

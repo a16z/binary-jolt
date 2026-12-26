@@ -212,7 +212,10 @@ private theorem memory_checks
     (runs rd.2.1) rd.2.2 (mid := fun _ _ => atRead rd.2.1)
     (err := valueCost) lastCost (errors valueCost lastCost) (fun _ => rfl) carry ?_
   intro trValue vals _valueOk
-  have same : vals.2.2 = d := (RecordValueChecked.kept _ view r rd.2.2 trValue).2.trans kept
+  have k := (RecordValueChecked.kept _ view r rd.2.2 trValue).2
+  have same : vals.2.2 = d := by
+    dsimp only [vals, value, r] at k ⊢
+    exact k.trans kept
   rw [same]
   let m := claim rd.2.1 vals.2.1
   refine Checked.weaken (BytecodeFinish.checked_bytecode_finish s z m off d) ?_ (fun _ _ ok => ok)

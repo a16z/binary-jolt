@@ -282,11 +282,12 @@ impl Chunk {
                     compare: F128::zero(),
                     branch: F128::zero(),
                 },
-            },
+            }
+            .into(),
             memory: None,
         };
         let cycles = RouterCyclesBatchOutput {
-            claims,
+            claims: claims.into(),
             points,
             straddle: None,
             ports: Default::default(),

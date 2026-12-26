@@ -21,10 +21,10 @@ product's record exponent, the bit width of its capacity minus one.
 2. **Product registration**, after M's registration.
    Draw, one phase `PhaseSite::BinaryGather` per product: the membership point $\sigma$ of $m$
    coordinates, then five gather coefficients $\lambda$
-   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58`, `RegisteredProduct::register`;
-   called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:218`, `read_body`).
+   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`;
+   called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:231`, `read_body`).
    Check: the gathers come in the family's source order, five for Zbc and nine for Xgf128
-   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:70`).
+   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:97`).
 3. **`router.slots`** (host stage). The product gathers join the slot batch after M's
    (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:211-224`, `read_body`).
 4. **`router.cycles`** (host stage). The prover sends, per product, one weight per gather and the
@@ -68,9 +68,10 @@ product's record exponent, the bit width of its capacity minus one.
     (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:221-224`;
     `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::ProductClaims::finish`).
 11. **`reduce.cycles`** (host stage). It reduces the products' tensor claims with every other
-    family claim (`crates/binary-jolt-verifier/src/verifier/openings.rs:40`).
+    family claim (`crates/binary-jolt-verifier/src/verifier/openings.rs:94`).
 12. **Trace opening** (host stage). It opens the committed columns at the reduced point
-    (`crates/binary-jolt-verifier/src/verifier/openings.rs:103`).
+    (`crates/binary-jolt-verifier/src/verifier/openings.rs:188`, `S::verify_trace_stream` in
+    `open`).
 
 The product's own draws are those of stages 1, 2 and 9. Every other stage is a host stage that
 carries the product's members or claims.

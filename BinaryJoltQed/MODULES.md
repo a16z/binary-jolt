@@ -635,7 +635,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/AdviceStage/Ledger.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Ledger.lean) | The advice stage's error against the full ledger | hand-written |
 | [`Piop/Composition/Full/AdviceStage/Sites.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Sites.lean) | Where the Rust verifier runs, opens and prices the advice batch | hand-written |
 | [`Piop/Composition/Full/AdviceStage/Soundness.lean`](BinaryJoltQed/Piop/Composition/Full/AdviceStage/Soundness.lean) | The advice batch as a stage with its own error | hand-written |
-| [`Piop/Composition/Full/CompleteWithAbort.lean`](BinaryJoltQed/Piop/Composition/Full/CompleteWithAbort.lean) | Completeness of the full configuration up to the prime sampler's abort probability | hand-written |
+| [`Piop/Composition/Full/CompleteWithAbort.lean`](BinaryJoltQed/Piop/Composition/Full/CompleteWithAbort.lean) | The prime sampler's abort error of the full configuration | hand-written |
 | [`Piop/Composition/Full/CorollaryPremises.lean`](BinaryJoltQed/Piop/Composition/Full/CorollaryPremises.lean) | What the two unproved corollaries still need | hand-written |
 | [`Piop/Composition/Full/Defs/CommittedRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CommittedRecords.lean) | The Keccak and Xbigint records of a run, read from the committed sheets | hand-written |
 | [`Piop/Composition/Full/Defs/CrossingRecords.lean`](BinaryJoltQed/Piop/Composition/Full/Defs/CrossingRecords.lean) | The crossing records of a run, read from the full placement | hand-written |
@@ -703,31 +703,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/HonestSheets.lean`](BinaryJoltQed/Piop/Composition/Full/HonestSheets.lean) | The full honest input at today's shapes gives today's honest input | hand-written |
 | [`Piop/Composition/Full/Hosted.lean`](BinaryJoltQed/Piop/Composition/Full/Hosted.lean) | The headlines for parts that run Rust's stage layout | hand-written |
 | [`Piop/Composition/Full/InScopeShape.lean`](BinaryJoltQed/Piop/Composition/Full/InScopeShape.lean) | Today's shapes as supported full shapes | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt.lean) | The full protocol as one value, and its three top statements | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/Addons.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Addons.lean) | The add-on stages of the full protocol, from the add-ons' slots | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/HonestStages.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HonestStages.lean) | The honest facts of the host stages that run a library script | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/HostedComplete.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HostedComplete.lean) | Completeness of the hosted half from the host stages and the add-ons' proofs | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/HostedSound.lean) | Knowledge soundness of the hosted half, from the core and the add-ons' proofs | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/Inputs.lean) | The inputs of the full protocol, and its hosted half | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/ProofFacts.lean) | The hypotheses of the add-ons' proofs at a host | hand-written |
-| [`Piop/Composition/Full/Instances/BinaryJolt/RouteLaws.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/BinaryJolt/RouteLaws.lean) | The host scripts ignore the route | hand-written |
-| [`Piop/Composition/Full/Instances/Host/AuxiliaryCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/AuxiliaryCertificate.lean) | The certificate of `auxiliary.opening` | hand-written |
-| [`Piop/Composition/Full/Instances/Host/AuxiliaryStages.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/AuxiliaryStages.lean) | The two stages after the BitZ front that read the auxiliary payload | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Batches.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Batches.lean) | The host batches of the host layout | hand-written |
-| [`Piop/Composition/Full/Instances/Host/EarlyPricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlyPricing.lean) | The front and the outer stage draw exactly their ledger rows | hand-written |
-| [`Piop/Composition/Full/Instances/Host/EarlySegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/EarlySegments.lean) | The wires of the stages before the slot registrations | hand-written |
-| [`Piop/Composition/Full/Instances/Host/LateSegments.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/LateSegments.lean) | The wires of the router stages and of the memory stream's draws | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Layout.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Layout.lean) | The host's stage layout at every shape | hand-written |
-| [`Piop/Composition/Full/Instances/Host/LedgerParts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/LedgerParts.lean) | The ledger parts that Rust computes from the header | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Outer.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Outer.lean) | Spartan's outer stage as the library's outer batch | hand-written |
-| [`Piop/Composition/Full/Instances/Host/OuterMembers.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/OuterMembers.lean) | The outer members from the shape | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Path.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Path.lean) | The path facts of the host batches | hand-written |
-| [`Piop/Composition/Full/Instances/Host/PinnedFront.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/PinnedFront.lean) | The front's inputs from Rust's pinned arithmetic | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Pricing.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Pricing.lean) | The host layout's segments are priced by their rows | hand-written |
-| [`Piop/Composition/Full/Instances/Host/RouterSlots.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/RouterSlots.lean) | The certificate of the host's step at `router.slots` | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Rows.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Rows.lean) | The ledger lists the host layout's rows in stage order | hand-written |
-| [`Piop/Composition/Full/Instances/Host/Scripts.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/Scripts.lean) | The library scripts of four host stages | hand-written |
-| [`Piop/Composition/Full/Instances/Host/ShapeWires.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Host/ShapeWires.lean) | The segment inputs of a shape, with the front and outer inputs built from it | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Host.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Host.lean) | The cycle join of a join host whose routers are a placement's | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Oracles.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Oracles.lean) | The cycle join's oracles in the full configuration | hand-written |
 | [`Piop/Composition/Full/Instances/Join/Output.lean`](BinaryJoltQed/Piop/Composition/Full/Instances/Join/Output.lean) | The slot batch's output language at a registration with binary products | hand-written |
@@ -866,7 +841,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/MemoryStream/Soundness.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Soundness.lean) | The memory stream's certificate, proved | hand-written |
 | [`Piop/Composition/Full/MemoryStream/Steps.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Steps.lean) | The memory stream's image and advice steps: certificates and outputs | hand-written |
 | [`Piop/Composition/Full/MemoryStream/Wiring.lean`](BinaryJoltQed/Piop/Composition/Full/MemoryStream/Wiring.lean) | The value stage reads the image and advice batches | hand-written |
-| [`Piop/Composition/Full/PlainShapes.lean`](BinaryJoltQed/Piop/Composition/Full/PlainShapes.lean) | Supported shapes with no add-on are today's shapes | hand-written |
+| [`Piop/Composition/Full/PlainShapes.lean`](BinaryJoltQed/Piop/Composition/Full/PlainShapes.lean) | Supported shapes with no add-on beyond M and Zicclsm are today's shapes | hand-written |
 | [`Piop/Composition/Full/PlainVerifier.lean`](BinaryJoltQed/Piop/Composition/Full/PlainVerifier.lean) | The parts' verifier at a plain shape is today's verifier | hand-written |
 | [`Piop/Composition/Full/Program/BaseReplay.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseReplay.lean) | The base replay of a committed program from the sheet identities | hand-written |
 | [`Piop/Composition/Full/Program/BaseSource.lean`](BinaryJoltQed/Piop/Composition/Full/Program/BaseSource.lean) | Committed sources that list only base instructions | hand-written |
@@ -991,6 +966,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Bigint/JointDecoders.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/JointDecoders.lean) | The decoder pieces of the sparse plan recovered from the joint plan | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/LoneJoined.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/LoneJoined.lean) | The lone Xbigint tail on the joined bundle | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/LoneTail.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/LoneTail.lean) | The Xbigint front's tail where the forest runs alone | hand-written |
+| [`Piop/Composition/Full/Spine/Bigint/NoPlanTail.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/NoPlanTail.lean) | No Xbigint parts exist once a shape has no joint plan | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterCertificate.lean) | The Xbigint exchange before `spartan.outer`, certified | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/OuterLift.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/OuterLift.lean) | The lift of the Xbigint exchange before `spartan.outer` to the whole verifier | hand-written |
 | [`Piop/Composition/Full/Spine/Bigint/Prices.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Bigint/Prices.lean) | The ledger prices of the Xbigint slots where Xbigint is on | hand-written |
@@ -1037,6 +1013,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Full/Spine/Transcript.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/Transcript.lean) | The full host's transcript | hand-written |
 | [`Piop/Composition/Full/Spine/ZbcPrices.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ZbcPrices.lean) | The ledger prices of the carry-less product | hand-written |
 | [`Piop/Composition/Full/Spine/ZbcSound.lean`](BinaryJoltQed/Piop/Composition/Full/Spine/ZbcSound.lean) | The soundness of the carry-less product from its segment | hand-written |
+| [`Piop/Composition/Full/TraceCap.lean`](BinaryJoltQed/Piop/Composition/Full/TraceCap.lean) | Premises that ask an admitted descriptor to match every raw shape | hand-written |
 | [`Piop/Composition/Proofs/Auxiliary.lean`](BinaryJoltQed/Piop/Composition/Proofs/Auxiliary.lean) | Opening a partial of the original payload | hand-written |
 | [`Piop/Composition/Proofs/Bridge.lean`](BinaryJoltQed/Piop/Composition/Proofs/Bridge.lean) | Agreement of the bridge and the admitted witness | hand-written |
 | [`Piop/Composition/Proofs/Carry.lean`](BinaryJoltQed/Piop/Composition/Proofs/Carry.lean) | Carrying earlier claims across a batch | hand-written |
@@ -2454,6 +2431,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Cycle/Straddle/Witness.lean`](BinaryJoltQed/Cycle/Straddle/Witness.lean) | Witnesses for an access at a known address | hand-written |
 | [`Cycle/Zicclsm.lean`](BinaryJoltQed/Cycle/Zicclsm.lean) | One checked cycle with misaligned memory accesses | hand-written |
 | [`Hart/Agreement.lean`](BinaryJoltQed/Hart/Agreement.lean) | Agreement with Sail on instruction words that the local decoder accepts | adapted from jolt-qed |
+| [`Hart/Agreement/Tactic.lean`](BinaryJoltQed/Hart/Agreement/Tactic.lean) | Decoder tactics for the agreement proofs | adapted from jolt-qed |
 | [`Hart/Decode.lean`](BinaryJoltQed/Hart/Decode.lean) | The local instruction decoder and the private success word | adapted from jolt-qed |
 | [`Hart/Init.lean`](BinaryJoltQed/Hart/Init.lean) | Initial register values and memory for the Sail processor | adapted from jolt-qed |
 | [`Hart/Instruction.lean`](BinaryJoltQed/Hart/Instruction.lean) | Hart's RISC-V instructions | adapted from jolt-qed |

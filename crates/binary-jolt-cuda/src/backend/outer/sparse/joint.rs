@@ -840,7 +840,10 @@ impl JointBatch {
                     rounds,
                     values: lane,
                 },
-                Output { claims, points },
+                Output {
+                    claims: claims.into(),
+                    points,
+                },
             ),
             outcomes,
             used_resident,

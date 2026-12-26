@@ -5,8 +5,18 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a panic is how a test fails"
+)]
+mod differential;
+mod pads;
+pub mod residual;
 mod seed;
 
+pub use pads::{pads, PadError, Padding};
 pub use seed::{
     Boundary, CommitmentOrdinal, Event, EventOrdinal, Seed, Session, StateSalt, StreamError,
     Streams, TreeLevel, BRIDGE_CELLS,

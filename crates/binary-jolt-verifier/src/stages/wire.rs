@@ -57,6 +57,9 @@ impl Plan {
             if total(sent.map(|(_, width)| width)).is_none_or(|sent| Some(sent) != part.width()) {
                 return Err(invalid("the reads do not cover the sent fields"));
             }
+            if total(part.events.iter().map(|(_, width)| width)).is_none() {
+                return Err(invalid("the logical width overflows"));
+            }
         }
         Ok(Self {
             stage,

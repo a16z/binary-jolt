@@ -393,7 +393,9 @@ pub trait ProvingBackend {
                 )
             }
             #[cfg(not(target_os = "zkvm"))]
-            BitzInput::Shared(adapter) => adapter.prove_cpu(checked, self, transcript, None),
+            BitzInput::Shared(adapter) => {
+                adapter.prove_cpu(checked, self, transcript, (None, &mut ClearSends))
+            }
         }
     }
 
@@ -403,7 +405,7 @@ pub trait ProvingBackend {
         input: BitzInput<'_>,
         transcript: &mut T,
         wire: &mut Output,
-        _sends: &mut Self::Sink,
+        sends: &mut Self::Sink,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         match input {
             BitzInput::Prepared(slot) => IntegerRun::prove_with_backend_stream(
@@ -411,7 +413,7 @@ pub trait ProvingBackend {
                 checked.prepared_integer()?,
                 self,
                 transcript,
-                Some(wire),
+                (Some(wire), sends),
                 #[cfg(not(target_os = "zkvm"))]
                 None,
             ),
@@ -423,13 +425,15 @@ pub trait ProvingBackend {
                     witness,
                     self,
                     transcript,
-                    Some(wire),
+                    (Some(wire), sends),
                     #[cfg(not(target_os = "zkvm"))]
                     None,
                 )
             }
             #[cfg(not(target_os = "zkvm"))]
-            BitzInput::Shared(adapter) => adapter.prove_cpu(checked, self, transcript, Some(wire)),
+            BitzInput::Shared(adapter) => {
+                adapter.prove_cpu(checked, self, transcript, (Some(wire), sends))
+            }
         }
     }
 

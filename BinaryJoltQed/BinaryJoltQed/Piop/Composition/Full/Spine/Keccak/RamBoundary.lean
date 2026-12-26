@@ -52,8 +52,11 @@ from the RAM (`CornerRecords.inputStates`) follows the layout at both boundary p
 * `deadOutputPacked_ghash`: Rust's raw reading of each dead output word is its packed value.
 * `OutputHalfWritten.of_tables_ghash`: `OutputHalfWritten` at Rust's parameters.
 * `afterStatement_checked_ghash`, `nativeChain_checked_ghash`: the chain theorems at Rust's
-  parameters on the tables read from the records, with one premise left: the RAM sources name
-  the records' port words.
+  parameters on the tables read from the records, for a nonempty list of occupied partitions
+  (`nonempty`) and corner records `g` taken as inputs. The remaining RAM condition is `named`:
+  the RAM sources name the port words of those records. These are separate from
+  `OutputHalfWritten.of_empty`, which covers only the output half and only the case with no
+  occupied partition.
 -/
 
 noncomputable section
@@ -311,9 +314,11 @@ read from the RAM and segment 1 from the committed checkpoints, and each partiti
 written lanes are those of the words the post-state endpoint reads. Nothing is asked of the
 viewed tables, which are definitions. No premise mentions the records with equal flags, but the
 conclusion does: below the capacity the chain's written lanes at such a record are its written
-word XOR the dead output (`CornerRecords.outputWord`). The premise left is `named`: the RAM
-sources name the records' port words. Prove it for records whose increments the port sums
-read, such as `maskedRecords`, which clears the increments of a record without a flavour.
+word XOR the dead output (`CornerRecords.outputWord`). The theorem needs at least one occupied
+partition (`nonempty`) and takes the corner records `g` as inputs. Relative to those records,
+the RAM premise left is `named`: the RAM sources name the records' port words. Prove it for
+records whose increments the port sums read, such as `maskedRecords`, which clears the
+increments of a record without a flavour.
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451` (`Routing::finish`) -/
 theorem afterStatement_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ []) (ramAt : ℕ → Ports.Ram)
@@ -348,8 +353,16 @@ word tail is defined (`wordTailDefined`) and the dead output words are packed
 The conclusion `WrittenChainHolds` is about the RAM: at every record the segments read from the
 RAM and the committed checkpoints link, and the permutation's written lanes are the words the
 post-state endpoint reads. For a record with one flag that word is its written word; for a
-record with equal flags below the capacity it is the written word XOR the dead output. The
-premise left is `named`: the RAM sources name the records' port words.
+record with equal flags below the capacity it is the written word XOR the dead output.
+
+Scope: the chain is active, with at least one occupied partition (`nonempty`). A shape with
+neither the short nor the sponge partition has no partition, and then the corner conditions
+hold vacuously while this theorem still does not apply. The corner records `g` are inputs: the
+statement does not recover them from the checkpoint and flag tables (the full configuration
+takes them as `keccakRecords`, `committedCorners`). Relative to those records the remaining RAM
+condition is `named`: the RAM sources name the records' port words. The output-half lemma for
+the empty case (`OutputHalfWritten.of_empty`) is a separate fact and does not give this
+chain.
 `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
 theorem nativeChain_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ []) (ramAt : ℕ → Ports.Ram)

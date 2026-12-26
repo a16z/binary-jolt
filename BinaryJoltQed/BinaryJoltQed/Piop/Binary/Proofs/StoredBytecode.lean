@@ -55,7 +55,8 @@ join's points.
 Why it holds: the batch's output keeps the draws and the reads, so they are functions of `w`.
 Rust's hosted batch appends each member's outputs to the transcript and defers them to the
 openings. The hosted output language asks each to be the member's output at its point.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values`,
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare` -/
 def BinaryHost.BytecodeBatch.RecordReadsSplit (Rest : host.Output → O.Data → Prop)
     (sigma : host.Output → Fin view.logRecords → F128) (lambdas : host.Output → Fin 5 → F128)

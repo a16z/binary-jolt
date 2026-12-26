@@ -370,14 +370,13 @@ gives the endpoint fields and intermediate sends of selected checks.
 #### Order of events
 
 Both parties expand the same public schedule into a list of events (the
-**tape**). Identify an event by stage, member, occurrence, field, encoding,
-width and action. Number occurrences from zero within each stage and member
-in traversal order. This is the event identity that
-`crates/binary-jolt-transcript/src/event.rs::EventId` defines: stage,
-member, message (the field above) and occurrence, where the occurrence
-counts events with equal stage, message and member and reserves the
-ordinals of absent peers between batches. A producer is identified by this
-identity. Number vector lanes from zero in wire order. Reject a
+**tape**). Identify an event by its action and by the transcript's event
+identity `crates/binary-jolt-transcript/src/event.rs::EventId`: stage,
+message, member, occurrence, encoding and width. The message names the
+batch phase and the encoding names the field. Occurrences count events with
+equal stage, message and member in traversal order and reserve the ordinals
+of absent peers between batches. A producer is identified by this identity.
+Number vector lanes from zero in wire order. Reject a
 missing action or a duplicate ID. A producer and a consumer of one claim
 have different event IDs.
 
@@ -496,7 +495,7 @@ from source. Recompute the ZK geometry separately under S5. `N × w` means
 | Slot prefix rounds | Send 6 × 2 | Same |
 | Native exit, memory, increment | Send 3 × 1 | Same |
 | Tail rounds | Send 11 × 2 | Same |
-| Final folds, then their cycle aliases | Send 5 × 1, then Skip 5 × 1 | Same |
+| Final folds, then their cycle aliases | Send 1 × 5, then Skip 1 × 5 | Same |
 
 In the offset replay only, evaluate the slot expression on test-decoded
 outer values as in
@@ -571,7 +570,9 @@ Keep existing binary phase and round grind sites, including shared rounds
 once. For the new S2 events put a difficulty entry before `ρ`, before a
 nonempty `τ` vector, before `ε` and before each residual round draw, after
 binding the corresponding inputs. No other S2 event adds a site. Each
-admitted schedule supplies the difficulty at every site. Apply
+admitted schedule supplies the difficulty at every site, with one difficulty
+for all residual round draws because every round message has degree `d`, and
+the residual proof carries one nonce per positive site in event order. Apply
 [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
 at each site. At positive difficulty require the prover, simulator and every
 accelerator to return the same least passing nonce or abort on exhaustion.
@@ -755,8 +756,8 @@ no product rows, use the empty residual layout below.
 
 #### Affine batch
 
-After the intermediate block, draw one independent challenge `ρ`. Use the
-affine row indices assigned during counting. For rows `b_i + ⟨a_i,p⟩ = 0`,
+After the intermediate block, draw one independent challenge `ρ`, for any
+number of affine rows. Use the affine row indices assigned during counting. For rows `b_i + ⟨a_i,p⟩ = 0`,
 append the following equation to the list for the opening.
 
 ```text
@@ -809,7 +810,9 @@ degree bound `d = 4` for this layout. The public weight contributes one
 degree, the covered factor two and the remaining factor one. Use the mask
 polynomial below for the residual only (ZOOK Lemma 6.2). Place the
 independent cells `σ_{i,e}` in increasing
-`i`, then `e` order, followed by `ξ_A, ξ_B, π_C`.
+`i`, then `e` order, followed by `ξ_A, ξ_B, π_C`. Keep this rectangular
+layout for every `0 ≤ i ≤ k` and `e < d`, including cells that the
+sum-check messages do not need.
 
 ```text
 P_0(X) = 1
@@ -826,9 +829,14 @@ U(X)   = Σ_{e=0}^{d−1} P_e(X) Σ_{i=0}^k σ_{i,e} ∏_{j=i+1}^k X_j
    the running claim, binds the sent coefficients, checks any scheduled grind,
    draws `α_j` and evaluates the polynomial there. These messages already
    contain the polynomial mask. They do not start another stage pad allocation.
+   Every residual send is already hidden, because an intermediate carries its
+   pad and the later messages carry the mask; both parties write and absorb
+   each one as it is, with no stage pad.
 3. For **both** `α_1` and `α_2`, draw uniformly outside `{0,1}` by repeated
    transcript draws subject to the limit in Challenges and grinding.
-   Each cover multiplier must be nonzero (from the outside security review, unverified).
+   The cover multiplier that must be nonzero is the public factor
+   `α_j² − α_j`, which this draw guarantees; sample the cells `ξ_A` and
+   `ξ_B` uniformly with no exclusion.
    Draw the remaining coordinates over `F`.
 4. The prover sends the binary residual endpoint as one event of width three.
    Both parties bind the vector `(a,b,c)` in that order, with `a = A'(α)`,
@@ -1064,13 +1072,13 @@ remains. Steps 5 and 6 are new work.
    and drives stages through
    `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. On main
    the claim recorder, the stream recorder, the hosted recorder over it and the slot and cycle routers
-   send through `Sends`. The remaining direct writers still need connecting. They
-   include the shared BitZ and Keccak tick in [Order of events](#order-of-events),
-   which writes through
-   `crates/binary-jolt-prover/src/bitz/exponent/wire.rs::Messages::fields` after a
-   clear recorder has drawn its challenge. Route each through the same contract
-   before its challenge, preserve Binary Jolt's scheduled widths, and consume no
-   randomness on the clear path. The ZK
+   send through `Sends`. The BitZ exponent messages, including the shared BitZ
+   and Keccak tick in [Order of events](#order-of-events), send through
+   `crates/binary-jolt-prover/src/bitz/exponent/wire.rs::Messages::send` before
+   their challenges, and the verifier's BitZ readers receive the same events. The
+   Keccak wrapper's lanes, flags and split and the Keccak GKR schedule still write
+   directly. Route each through the same contract before its challenge, preserve
+   Binary Jolt's scheduled widths, and consume no randomness on the clear path. The ZK
    prover's seed streams are `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
 3. **Check the driver split (M2).** The prover driver
    `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`

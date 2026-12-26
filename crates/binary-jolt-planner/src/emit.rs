@@ -4,18 +4,20 @@
 use std::fmt::Write as _;
 
 use binary_jolt_verifier::whir::params::LevelKind;
-use binary_jolt_verifier::whir::params::ParameterSet;
 use num::bigint::BigUint;
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::candidates::{Candidates, ZK_TRACE_SET};
 use crate::exact::{FIELD_BITS, SYMBOL_BYTES};
-use crate::levels::Level;
+use crate::levels::{Lanes, Level};
 use crate::phases::{COMMIT_SAMPLES, OOD_SAMPLES};
 use crate::row::{Role, Row, RowId};
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
 
 pub const SCHEMA: &str = "f128-johnson-v1";
+/// The schema of the zero-knowledge manifest, whose one section holds the private rows.
+const ZK_SCHEMA: &str = "f128-johnson-zk-v1";
 const COMMITTED_SELECTION: &str = "compatible-manifest-sources-v1";
 /// The numerical header fields, in manifest order. The certificate assumes these values,
 /// so a manifest must declare exactly them.
@@ -33,6 +35,14 @@ const SECTIONS: [&str; 5] = [
     "auxiliary",
     "auxiliary_pricing",
 ];
+/// The schema and sections of the manifest of `candidates`.
+fn layout(candidates: &Candidates) -> (&'static str, &'static [&'static str]) {
+    match candidates.zk_set() {
+        Some(_) => (ZK_SCHEMA, &["private"]),
+        None => (SCHEMA, &SECTIONS),
+    }
+}
+
 const SEARCH: &str = "eta grid i/3200 (i<8), i/400 (i<=40), i/100 (11<=i<=20); exact geometry DP; bytes then difficulty bits";
 const GRINDING_POLICY: &str = "bytes-then-bits-v1";
 
@@ -126,6 +136,10 @@ fn level_json(v: &Level) -> Json {
             ),
         ));
     }
+    if let Some((bits, (m, big_d, b))) = v.lanes.as_ref().and_then(|lanes| lanes.base) {
+        let witness = [u64::from(bits), m, big_d, b];
+        fields.push(("base", Json::List(witness.map(int).into())));
+    }
     Json::Object(fields)
 }
 
@@ -162,7 +176,11 @@ fn row_json(row: &Row) -> Json {
         }
         RowId::Static { b_s } => fields.push(("b_s", int(b_s))),
         RowId::Snapshot { s } => fields.push(("s", int(s))),
-        RowId::Private { t, carry } => fields.extend([("t", int(t)), ("carry", int(carry))]),
+        RowId::Private { t, carry } => fields.extend([
+            ("t", int(t)),
+            ("carry", int(carry)),
+            ("set_id", int(ZK_TRACE_SET)),
+        ]),
     }
     Json::Object(fields)
 }
@@ -170,12 +188,13 @@ fn row_json(row: &Row) -> Json {
 /// The manifest text, rows in manifest order: each top-level key on its own line, each
 /// row on its own line, and a trailing newline. The auxiliary sets' rows come last, in
 /// `auxiliary`.
-pub fn manifest_text(rows: &[Row]) -> String {
-    let section = |key: &'static str| {
+pub fn manifest_text(rows: &[Row], candidates: &Candidates) -> String {
+    let (schema, sections) = layout(candidates);
+    let section = |&key: &&'static str| {
         let rows = rows.iter().filter(|r| r.id.section() == key);
         (key, Json::List(rows.map(row_json).collect()))
     };
-    let mut fields = vec![("schema", Json::Str(SCHEMA.into()))];
+    let mut fields = vec![("schema", Json::Str(schema.into()))];
     fields.extend(HEADER.map(|(key, value)| (key, int(value))));
     fields.extend([
         ("grinding_policy", Json::Str(GRINDING_POLICY.into())),
@@ -183,7 +202,7 @@ pub fn manifest_text(rows: &[Row]) -> String {
         ("committed_selection", Json::Str(COMMITTED_SELECTION.into())),
         ("search", Json::Str(SEARCH.into())),
     ]);
-    fields.extend(SECTIONS.map(section));
+    fields.extend(sections.iter().map(section));
     let mut out = String::from("{\n");
     for (i, (key, value)) in fields.iter().enumerate() {
         if i > 0 {
@@ -241,12 +260,16 @@ pub struct RecordedRow {
 /// The manifest's rows by section. Only [`parse_manifest`] builds one outside this crate,
 /// so every level it holds passed `Level::well_formed`.
 pub struct Manifest {
+    /// The candidates the manifest was read with, and certification uses.
+    pub(crate) candidates: Candidates,
     pub(crate) traces: Vec<RecordedRow>,
     pub(crate) statics: Vec<RecordedRow>,
     pub(crate) snapshots: Vec<RecordedRow>,
     /// The trace-role rows of the auxiliary sets.
     pub(crate) auxiliary: Vec<RecordedRow>,
     pub(crate) auxiliary_pricing: Vec<RecordedRow>,
+    /// The private trace rows of a zero-knowledge manifest.
+    pub(crate) private: Vec<RecordedRow>,
 }
 
 fn field<'a>(value: &'a Value, key: &str) -> Result<&'a Value, ManifestError> {
@@ -345,10 +368,20 @@ fn parse_level(value: &Value) -> Result<Level, ManifestError> {
 
 pub(crate) fn parse_row(
     value: &Value,
-    sets: &[ParameterSet],
+    candidates: &Candidates,
 ) -> Result<RecordedRow, ManifestError> {
+    let sets = candidates.sets();
     let role = Role::parse(text(value, "role")?).ok_or_else(|| bad("unknown role"))?;
     let id = match role {
+        Role::Trace if value.get("carry").is_some() => {
+            if Some(uint(value, "set_id")?) != candidates.zk_set().map(u64::from) {
+                return Err(bad("unknown parameter set"));
+            }
+            RowId::Private {
+                t: small(value, "t")?,
+                carry: uint(value, "carry")?,
+            }
+        }
         Role::Trace if value.get("rate").is_some() => {
             let t = small(value, "t")?;
             let rate = small(value, "rate")?;
@@ -381,33 +414,81 @@ pub(crate) fn parse_row(
             s: small(value, "s")?,
         },
     };
+    let mu = small(value, "mu")?;
+    let recorded = field(value, "levels")?
+        .as_array()
+        .ok_or_else(|| bad("levels is not a list"))?;
+    let carry = match id {
+        RowId::Private { carry, .. } => Some(carry),
+        _ => None,
+    };
+    let mut levels = recorded
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let level = parse_level(v)?;
+            // Only a private row's last level records a base pair.
+            if v.get("base").is_some() && (carry.is_none() || i + 1 < recorded.len()) {
+                return Err(bad("a base record outside a private row's last level"));
+            }
+            Ok(level)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(carry) = carry {
+        let base = recorded.last().and_then(|v| v.get("base"));
+        lay_out(&mut levels, carry, base)?;
+    }
     Ok(RecordedRow {
         id,
-        mu: small(value, "mu")?,
+        mu,
         role,
-        levels: field(value, "levels")?
-            .as_array()
-            .ok_or_else(|| bad("levels is not a list"))?
-            .iter()
-            .map(parse_level)
-            .collect::<Result<_, _>>()?,
+        levels,
         closing_g: smalls(value, "closing_g")?,
         bytes: pair(value, "bytes")?,
         seconds: pair(value, "seconds")?,
-        model_picoseconds: Some(
-            field(value, "model_picoseconds")?
-                .as_u64()
-                .map(u128::from)
-                .ok_or_else(|| bad("model_picoseconds is not an integer"))?,
-        ),
+        model_picoseconds: match (id, field(value, "model_picoseconds")?) {
+            (RowId::Private { .. }, Value::Null) => None,
+            (_, ps) => Some(
+                ps.as_u64()
+                    .map(u128::from)
+                    .ok_or_else(|| bad("model_picoseconds is not an integer"))?,
+            ),
+        },
         commit_sample_bytes: uint(value, "commit_sample_bytes")?,
     })
 }
 
-/// Reads a manifest's recorded rows.
-pub fn parse_manifest(text_: &str, sets: &[ParameterSet]) -> Result<Manifest, ManifestError> {
+/// The lanes of a private row's levels: level 0 carries `carry` fields, each later level
+/// the previous level's extra rows `E`, and the last records its base pair as
+/// `[bits, m, D, B]`.
+fn lay_out(levels: &mut [Level], carry: u64, base: Option<&Value>) -> Result<(), ManifestError> {
+    let (bits, witness) = base
+        .and_then(Value::as_array)
+        .and_then(|base| match base.as_slice() {
+            [bits, m, big_d, b] => Some((
+                u32::try_from(bits.as_u64()?).ok()?,
+                (m.as_u64()?, big_d.as_u64()?, b.as_u64()?),
+            )),
+            _ => None,
+        })
+        .ok_or_else(|| bad("a private row's last level needs its base [bits, m, D, B]"))?;
+    let (mut carry, count) = (carry, levels.len());
+    for (i, v) in levels.iter_mut().enumerate() {
+        let last = i + 1 == count;
+        let mut lanes =
+            Lanes::new(v.k, v.c, carry, v.q, last).ok_or_else(|| bad("private lane layout"))?;
+        lanes.base = last.then_some((bits, witness));
+        v.lanes = Some(lanes);
+        carry = v.extra();
+    }
+    Ok(())
+}
+
+/// Reads a manifest's recorded rows, each trace-role row of a set in `candidates`.
+pub fn parse_manifest(text_: &str, candidates: &Candidates) -> Result<Manifest, ManifestError> {
+    let (schema, sections) = layout(candidates);
     let value: Value = serde_json::from_str(text_).map_err(|e| bad(e.to_string()))?;
-    if text(&value, "schema")? != SCHEMA {
+    if text(&value, "schema")? != schema {
         return Err(bad("unknown schema"));
     }
     for (key, expected) in HEADER {
@@ -425,12 +506,18 @@ pub fn parse_manifest(text_: &str, sets: &[ParameterSet]) -> Result<Manifest, Ma
     }
     // Each row belongs to the one section `RowId::section` names.
     let section = |key: &str| -> Result<Vec<RecordedRow>, ManifestError> {
+        if !sections.contains(&key) {
+            return match value.get(key) {
+                Some(_) => Err(bad(format!("{key} is a section of another manifest"))),
+                None => Ok(Vec::new()),
+            };
+        }
         field(&value, key)?
             .as_array()
             .ok_or_else(|| bad(format!("{key} is not a list")))?
             .iter()
             .map(|row| {
-                let row = parse_row(row, sets)?;
+                let row = parse_row(row, candidates)?;
                 if row.id.section() == key {
                     Ok(row)
                 } else {
@@ -440,11 +527,13 @@ pub fn parse_manifest(text_: &str, sets: &[ParameterSet]) -> Result<Manifest, Ma
             .collect()
     };
     Ok(Manifest {
+        candidates: candidates.clone(),
         traces: section("traces")?,
         statics: section("statics")?,
         snapshots: section("snapshots")?,
         auxiliary: section("auxiliary")?,
         auxiliary_pricing: section("auxiliary_pricing")?,
+        private: section("private")?,
     })
 }
 
@@ -460,12 +549,13 @@ mod tests {
                 r#"{{"schema": "{SCHEMA}", "field_bits": {field_bits}, "symbol_bytes": 16, "ood_samples": 2, "commit_samples": 2, "grinding_policy": "{GRINDING_POLICY}", "max_grinding_bits": {DEFAULT_MAX_BITS}, "committed_selection": "{COMMITTED_SELECTION}", "traces": [], "statics": [], "snapshots": [], "auxiliary": [], "auxiliary_pricing": []}}"#
             )
         };
-        assert!(parse_manifest(&manifest(128), &[]).is_ok());
-        let err = parse_manifest(&manifest(64), &[]).err().unwrap();
+        let none = Candidates::new(&[]).unwrap();
+        assert!(parse_manifest(&manifest(128), &none).is_ok());
+        let err = parse_manifest(&manifest(64), &none).err().unwrap();
         assert_eq!(err.to_string(), "manifest: field_bits is not 128");
         let stale = manifest(128).replace(COMMITTED_SELECTION, "legacy-selection");
         assert_eq!(
-            parse_manifest(&stale, &[]).err().unwrap().to_string(),
+            parse_manifest(&stale, &none).err().unwrap().to_string(),
             "manifest: unknown committed selection policy"
         );
     }

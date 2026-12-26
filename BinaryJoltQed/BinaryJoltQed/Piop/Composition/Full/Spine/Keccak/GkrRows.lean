@@ -438,8 +438,10 @@ theorem nativeChain_checked_ledger (hwords : ghashParams.WordsInjective)
 `nativeChain_checked_ledger` on the tables read from the records and the RAM
 (`CornerRecords.readView`), with both RAM premises proved from the records
 (`TailCertifiesSegments.of_reads`, `OutputHalfWritten.of_tables_ghash`) and every premise on the
-field and the packing proved. The premise left is that of `nativeChain_checked_ghash`: the RAM
-sources name the records' port words (`named`).
+field and the packing proved. Its scope is that of `nativeChain_checked_ghash`: an active chain
+with at least one occupied partition (`nonempty`) and the corner records `g` taken as inputs,
+not recovered from the checkpoint and flag tables. Relative to those records the remaining RAM
+condition is `named`: the RAM sources name the records' port words.
 `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
 theorem nativeChain_checked_ledger_of_records {entries : RecordEntries}
     (g : CornerRecords keccak entries) (nonempty : keccak.partitions ≠ [])

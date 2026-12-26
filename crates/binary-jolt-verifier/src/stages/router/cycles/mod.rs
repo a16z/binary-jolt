@@ -7,7 +7,7 @@ pub mod router_cycle;
 mod alone;
 pub mod straddle;
 pub mod verify;
-pub(crate) use shape::{claims, native_terms, openings};
+pub(crate) use shape::{claims, native_inputs, native_terms, openings};
 pub use shape::{output_claims, read_links, read_straddle, Cells, CycleMember, CyclesShape, GatherReads};
 pub use verify::Output;
 #[cfg(any(test, feature = "test-utils"))]

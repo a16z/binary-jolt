@@ -74,7 +74,7 @@ each occupied partition has an entry. `cornerLog_eq` is Rust's exponent rule, th
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:537`, `Routing::partition`;
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:119`,
 `KeccakPortShape::records`;
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:103`, `RecordType::has_count` -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs:110`, `RecordType::has_count` -/
 structure CornerRecords (keccak : KeccakShape) (entries : RecordEntries) where
   /-- Every occupied partition has a record entry of positive capacity. -/
   capacity_pos : ∀ c, 0 < cornerCapacity keccak entries c

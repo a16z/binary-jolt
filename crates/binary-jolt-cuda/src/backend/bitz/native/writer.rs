@@ -17,13 +17,17 @@ use binary_jolt_integer::SMALL_PRIMES;
 use binary_jolt_prover::bitz::front::PlacedGeometry;
 use binary_jolt_prover::bitz::front::{AuxiliaryCommitted, IntegerRun};
 use binary_jolt_prover::prover::bigint::SharedKeccakDriver;
-use binary_jolt_transcript::schedule::{EndState, Output};
+use binary_jolt_transcript::{
+    event::ClearSends,
+    schedule::{EndState, Output},
+};
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::{
     bitz::{
         exponent::{
             batch::{Batch, ARITY, ARITY_LOG},
             gkr::{child_point, combine_children},
+            proof::ExponentSend,
         },
         plan::{BitzVersion, Schedule, WorkWeights},
         prime::PrimeError,
@@ -610,7 +614,11 @@ impl ArithmeticWriter<'_, '_> {
                                     layer,
                                     claim,
                                     &layer_delta,
-                                    ForestWriter::new(&mut bitz_writer, driver.wire()),
+                                    ForestWriter::new(
+                                        &mut bitz_writer,
+                                        driver.wire(),
+                                        &mut ClearSends,
+                                    ),
                                 )?;
                                 continue;
                             }
@@ -643,13 +651,19 @@ impl ArithmeticWriter<'_, '_> {
                                 .map_err(device_error)?
                                 .proof;
                             let mut nonces = sumcheck_proof.pow_nonces.into_iter();
-                            for (poly, round) in sumcheck_proof
+                            for (index, (poly, round)) in sumcheck_proof
                                 .round_polynomials
                                 .iter()
                                 .zip(tick.shared_rounds::<BinaryJoltTranscript>())
+                                .enumerate()
                             {
                                 let (_, bits) = round.map_err(device_error)?;
-                                driver.write_tick_values(poly.coeffs_except_linear_term());
+                                let message = ExponentSend::Round {
+                                    layer: layer.index(),
+                                    round: index,
+                                    joint: true,
+                                };
+                                driver.write_tick_values(message, poly.coeffs_except_linear_term());
                                 driver
                                     .write_tick_nonce(
                                         bits,
@@ -658,11 +672,15 @@ impl ArithmeticWriter<'_, '_> {
                                     .map_err(device_error)?;
                             }
                             let children = banks.batch[4].read_prefix(ARITY)?;
-                            ForestWriter::new(&mut bitz_writer, driver.wire())
-                                .fields("bitz.children", &children);
+                            let message = ExponentSend::Children {
+                                layer: layer.index(),
+                            };
+                            let sent =
+                                ForestWriter::new(&mut bitz_writer, driver.wire(), &mut ClearSends)
+                                    .send(message, &children);
                             absorb(
                                 transcript,
-                                &Fields128::new(&children, ARITY).map_err(device_error)?,
+                                &Fields128::new(&sent, ARITY).map_err(device_error)?,
                             );
                             driver.tick_terminals(transcript).map_err(device_error)?;
                             let child_bits = layer.child_grind_bits::<BinaryJoltTranscript>()?;
@@ -673,7 +691,7 @@ impl ArithmeticWriter<'_, '_> {
                             } else {
                                 None
                             };
-                            ForestWriter::new(&mut bitz_writer, driver.wire())
+                            ForestWriter::new(&mut bitz_writer, driver.wire(), &mut ClearSends)
                                 .nonce(child_bits, child_nonce)?;
                             let selector = transcript
                                 .challenge_vector(ARITY_LOG)

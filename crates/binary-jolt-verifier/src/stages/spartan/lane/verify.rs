@@ -8,7 +8,7 @@ use super::{
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{PhaseSite, VectorChallenges};
 use crate::points::PointsError;
-use jolt_field::F128;
+use jolt_field::{JoltField, F128};
 use jolt_transcript::FieldTranscript;
 use jolt_verifier::VerifierError;
 
@@ -18,14 +18,20 @@ pub type LaneValues = SpartanOuterOutputClaims<F128>;
 /// Verified outer claims at `ρ_1 ++ r_1`, consumed by batch `router.slots`
 /// (`RouterShort`) and, through `r_1`, by batches `router.cycles` and
 /// `reduce.cycles`.
-pub struct Output {
+pub struct Output<V = F128> {
     /// `az`, `bz`, `cz`: `A`, `B′` and `C″` at `ρ_1 ++ r_1`.
-    pub claims: SpartanLaneBatchOutputClaims<F128>,
+    pub claims: OutputClaims<V>,
     /// The shared point `ρ_1 ++ r_1`, low variable first in each part.
     pub points: SpartanLaneBatchOutputPoints<F128>,
 }
 
-impl Output {
+/// The batch's output cells over any value domain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputClaims<V> {
+    pub spartan_outer: SpartanOuterOutputClaims<V>,
+}
+
+impl<V> Output<V> {
     /// `ρ_1`, the six row coordinates of the outer point.
     pub fn rho_1(&self) -> Result<&[F128], PointsError> {
         let point = &self.points.spartan_outer.az;
@@ -83,5 +89,13 @@ pub fn draw_outer<T: FieldTranscript<F128>>(
 pub fn expand(values: &LaneValues) -> SpartanLaneBatchOutputClaims<F128> {
     SpartanLaneBatchOutputClaims {
         spartan_outer: values.clone(),
+    }
+}
+
+impl<F: JoltField> From<SpartanLaneBatchOutputClaims<F>> for OutputClaims<F> {
+    fn from(claims: SpartanLaneBatchOutputClaims<F>) -> Self {
+        Self {
+            spartan_outer: claims.spartan_outer,
+        }
     }
 }

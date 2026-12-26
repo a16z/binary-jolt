@@ -134,7 +134,8 @@ each from the statement before the proof is read. `Shape.derivedFacts` computes 
 `crates/binary-jolt-verifier/src/chains.rs::Chains::has_shared_ticks`,
 `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new`,
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::ports_present`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:57` (`Closure::Columns`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:76` (the branch on the deferred result of
+`reduce::verify_stream`) -/
 structure DerivedFacts where
   /-- Xbigint has an arithmetic front. -/
   xbigintArithmetic : Bool
@@ -230,7 +231,7 @@ def anyCrossing : Condition :=
   (`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::claim`).
 * `ports`: the RAM port families of Keccak, Xbigint and the crossings, in key order.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedMember` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Hosted` -/
 inductive Contributor
   /-- The sparse prologue of the integer front. -/
   | sparsePrologue
@@ -390,22 +391,22 @@ inductive Stage
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`finish_records`) -/
   | keccakFinish
   /-- `reduce.cycles`: the reduction of every family claim to one point. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:40` (`reduce::verify_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:47` (`reduce::verify_stream`) -/
   | reduceCycles
   /-- The column opening, when the records outgrow the trace sheets.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:68` (`columns::verify_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:77` (`columns::verify_stream`) -/
   | columnOpening
   /-- The sheet fold and its column point, when the cycle reduction closes on its own.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:77` (`SheetFold::new`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:82` (`SheetFold::new`) -/
   | sheetFold
   /-- The trace opening. A committed program also opens its static columns here. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:103` (`verify_trace_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:107` (`verify_trace_stream`) -/
   | traceOpening
   /-- The opening of the front's auxiliary commitment, when it has one.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:126` (`auxiliary::open_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:130` (`auxiliary::open_stream`) -/
   | auxiliaryOpening
   /-- The opening of the advice commitment. Runs with advice.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:149` (`verify_opening_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:153` (`verify_opening_stream`) -/
   | adviceOpening
   /-- The end of the proof stream and the public output checks. No challenge. Runs always.
   `crates/binary-jolt-verifier/src/verifier/openings.rs::finish` -/
@@ -476,13 +477,13 @@ def rust : Stage → String
       "prepare_ports_stream, :205"
   | memoryBytecode => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :176"
   | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :243"
-  | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :40"
-  | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :68"
-  | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :77"
-  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :103"
-  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :126"
-  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :149"
-  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :168"
+  | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :47"
+  | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :77"
+  | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :82"
+  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :107"
+  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :130"
+  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :153"
+  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream, :172"
 
 /-- **When the stage runs.** Each case restates the condition of the constructor's docstring.
 The Rust guard is at the line `Stage.rust` names, or just above it. -/

@@ -9,7 +9,7 @@ use binary_jolt_prover::bitz::piop::PiopTranscript;
 use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
-use binary_jolt_transcript::schedule::Output;
+use binary_jolt_transcript::{event::ClearSends, schedule::Output};
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
 use binary_jolt_verifier::bitz::exponent::PublicInput;
 use binary_jolt_verifier::bitz::leaves::query_tensor;
@@ -365,7 +365,7 @@ impl Driver<'_> {
                             .transpose()?;
                         Ok((splits, partials, auxiliary))
                     },
-                    (transcript, Some(wire)),
+                    (transcript, (Some(wire), &mut ClearSends)),
                 )?;
                 if let Some(trace) = expanded {
                     trace.integer_records = Some(records.raw.clone());

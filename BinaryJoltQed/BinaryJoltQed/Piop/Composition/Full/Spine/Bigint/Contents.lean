@@ -50,6 +50,12 @@ registration and the record phase are gated by `occupied`, and the front by `fro
   stage's values that the host does not expose yet.
 * The identities on committed data, and the replay obligation.
 
+The tail is asked for at every shape, and a shape without a joint plan has none
+(`BigintParts.false_of_plan_none`, `Full/Spine/Bigint/NoPlanTail.lean`). Shapes without a joint
+plan exist (a plain RV64I shape has none), so no value of `BigintParts` exists, and the
+theorems of `Full/Spine/Bigint/*` that take one are vacuous until the tail is asked for only
+where the front runs.
+
 ## Main definitions
 
 * `BigintParts`: what the Xbigint slots read from the host, and the parts no module defines.
@@ -146,7 +152,15 @@ structure BigintParts (H : HostObjects) where
   /-- The head's prime source and integer system give the ledger's dimensions. -/
   agrees : ∀ s, ModularAgrees (xbigintArithmeticFront s) (source s) (system s)
   /-- What the front's tail reads beyond the ledger's front: the forest, its leaf sources and
-  the Keccak side of the shared ticks. -/
+  the Keccak side of the shared ticks.
+
+  The field is total: it asks for a tail, with an exponent forest over the front's bits, at
+  every shape, also where the shape runs no Xbigint front. Rust plans a forest only with a joint
+  plan (`crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent`). Without a joint plan
+  the front is the empty one, at bit logarithm zero (`logBits = 0`), and no forest exists there
+  (`BigintParts.false_of_plan_none`). Shapes without a joint plan exist, so `BigintParts` has no
+  value, and every theorem in the library that takes a `BigintParts` argument (the modules
+  `Full/Spine/Bigint/*`) holds vacuously. -/
   tailParts : (s : Shape) → FrontTail (H.Bundle s)
     (s.ledgerShape (s.ledgerInputs (ledgerParts s))) (xbigintArithmeticFront s).front
   /-- Where the shape has an Xbigint front, the plan's forest is the tail's schedule. -/

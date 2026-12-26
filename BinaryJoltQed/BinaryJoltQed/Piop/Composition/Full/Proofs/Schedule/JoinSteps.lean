@@ -53,8 +53,8 @@ The join's step uses that the configured join hands the committed data on unchan
 
 * `Schedule.JoinSlots`: where the value passed on keeps the parts' outputs.
 * `Schedule.JoinSlots.preStep`, `joinStep`, `afterStep`: the three parts as schedule steps.
-* `Schedule.JoinSlots.slotStep`: the step at `router.slots`, the slot batch or its rounds after a
-  closing gather.
+* `Schedule.JoinSlots.slotStep`: the step at `router.slots`, the caller-supplied `d.link.pre` or
+  the supplied rounds after a closing gather; the caller chooses the branch.
 * `Schedule.HostBatches.withJoinSteps`: the host with the three parts at their stages.
 * `Schedule.Extensions.withJoinSteps`: the extensions with the image and the advice reduction
   left to the step after the join.
@@ -152,11 +152,15 @@ reduction and `memory.value`.
 def afterStep : Step I B σ :=
   Step.ofScript d.afterSpec (fun _ v => d.link.after (r.preOf v) (r.outOf v)) d.merge
 
-/-- **The step at `router.slots`.** Without a closing gather it is the slot batch, which draws
-its own lane pair and mix (`preStep`). With one, the closing registration has drawn them, and
-the step is the 17 rounds on the carried values (`SlotHandoff.roundsStep`). Either way it stores
-its output with `setPre`. The rounds are read at the value (`SlotHandoff.SlotRounds`): at the
-state after registration for the batch read at a state (`StateBatch.roundsStep`).
+/-- **The step at `router.slots`.** The caller chooses the branch. With `none` it runs the
+caller-supplied step before the join, `d.link.pre` (`preStep`); it is the slot batch, which
+draws its own lane pair and mix, only when `d.link.pre` is `openBatch`
+(`SlotHandoff.PrefixHandoff.OpenShape`), and `PrefixHandoff.checked_open` certifies that case.
+With `some h` it runs the supplied rounds `h.rounds` on the carried values, the case after a
+closing registration has drawn the lane pair and the mix. Either way it stores its output with
+`setPre`. Nothing here checks that the branch matches whether a gather closes the slot inputs.
+The rounds are read at the value (`SlotHandoff.SlotRounds`): at the state after registration
+for the batch read at a state (`StateBatch.roundsStep`).
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::gather` -/
 def slotStep : Option (SlotHandoff.SlotRounds d) → Step I B σ
   | none => r.preStep
@@ -165,10 +169,11 @@ def slotStep : Option (SlotHandoff.SlotRounds d) → Step I B σ
 end JoinSlots
 
 /-- **The host with the three router steps at their stages.** The step before the join runs at
-`router.slots` (`JoinSlots.slotStep`: the slot batch, or its rounds after a closing gather that
-`handoff` describes), the join at `router.cycles` and the step after it at `memory.read`. The step
-after the join runs `memory.value` itself, so that stage is the empty step. Every other step, the
-start value, the bytecode stage and the closing script are those of `hb`.
+`router.slots` (`JoinSlots.slotStep`: the caller-supplied `d.link.pre` for `handoff = none`, or
+the rounds that `handoff` supplies), the join at `router.cycles` and the step after it at
+`memory.read`. The step after the join runs `memory.value` itself, so that stage is the empty
+step. Every other step, the start value, the bytecode stage and the closing script are those of
+`hb`.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def HostBatches.withJoinSteps (hb : HostBatches I B σ) (d : CycleJoinStage I B σ)
     (r : JoinSlots d) (handoff : Option (SlotHandoff.SlotRounds d)) : HostBatches I B σ :=
@@ -369,10 +374,11 @@ def Schedule.CycleJoinStage.JoinGathered (d : Schedule.CycleJoinStage I (committ
 /-- **The premise of the step at `router.slots`, for both kinds of shape**, and the condition
 `start` from which that step is certified.
 
-* `open`: no gather closes the slot inputs. The step is the slot batch, which draws its own
-  lane pair and mix. Its 19 draws are the 19 rows of `router.slots`
-  (`routerSlotsRows_exactlyPricedBy`). The premise is the batch's soundness from `JoinStart`
-  at the errors of those rows, and the step starts from `JoinStart`.
+* `open`: no gather closes the slot inputs. The step is the caller-supplied `d.link.pre`, with the
+  wire of the slot batch (`SlotBatchHasShape`), which draws its own lane pair and mix. Its 19
+  draws are the 19 rows of `router.slots` (`routerSlotsRows_exactlyPricedBy`). The premise is the
+  step's soundness from `JoinStart` at the errors of those rows, and the step starts from
+  `JoinStart`.
 * `closing`: a gather closes the slot inputs. The step is the 17 rounds of the slot batch read at
   the state after registration `keyOf i v`, on the lane pair and mix that it reads from the
   value (`StateBatch.roundsStep`). The premise is the soundness of that batch
@@ -454,11 +460,13 @@ empty step (`HostBatches.stageStep_withJoinSteps_streamRest`). These are the row
 stages in the ledger split by stage for this host (`FullShape.streamAtRead_joinStages`,
 `FullShape.schedule_eq_streamSegments`).
 
-The step at `router.slots` depends on the shape (`JoinSlots.slotStep`). Without a closing gather
-it is the slot batch, certified from `JoinStart`. With one, it is the 17 rounds after the lane
-pair and mix that the closing registration drew, certified from the batch's state after those
-draws; with the registration stages it is certified from the registrations' start condition at
-the slot section's rows (`Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt`).
+The step at `router.slots` is the branch that `handoff` selects (`JoinSlots.slotStep`). With
+`none` it is the caller-supplied `d.link.pre`, certified from `JoinStart` by the premise `slots`
+(`PrefixHandoff.checked_open` supplies it when `d.link.pre` is `openBatch`). With `some`, it is
+the supplied 17 rounds after the lane pair and mix that the closing registration drew,
+certified from the batch's state after those draws; with the registration stages it is
+certified from the registrations' start condition at the slot section's rows
+(`Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt`).
 
 How to read the conditions: the step at `router.slots` goes from `start` to a true join input
 and true port exit claims. The join carries the port exit claims and gives true output claims.

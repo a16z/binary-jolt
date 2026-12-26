@@ -127,6 +127,16 @@ pub struct StraddleFamilyValues<V = F128> {
 }
 
 impl<V: Clone> StraddleValues<V> {
+    pub fn bound(&self, family: Family) -> Option<StraddleBound<V>> {
+        let index = Family::ALL.iter().position(|&other| other == family)?;
+        let value = self.families.get(index)?.as_ref()?;
+        Some(StraddleBound {
+            weights: value.weight.clone(),
+            count: value.count.clone(),
+            link: value.link.clone(),
+        })
+    }
+
     /// Each occupied family's terminal pairs over the domain, in
     /// [`Family::ALL`] order; the first reads the shared code and address pair.
     pub fn pairs<D: StageDomain<Value = V>>(
@@ -161,17 +171,15 @@ impl<V: Clone> StraddleValues<V> {
         }
         Ok(pairs)
     }
-}
 
-impl StraddleValues {
     pub(crate) fn column_claims(
         &self,
         layout: &Layout,
         r_bit: &[F128],
-    ) -> Result<Vec<BitsColumnClaim<F128>>, VerifierError> {
+    ) -> Result<Vec<BitsColumnClaim<F128, V>>, VerifierError> {
         let [pos, _] = layout.pos_ra();
         let mut claims = Vec::new();
-        if let Some([_, address]) = self.cells {
+        if let Some([_, address]) = &self.cells {
             let mut support = Vec::new();
             let lift = WordLift::new(r_bit).map_err(|_| error("invalid bit point"))?;
             visit_ram_address(pos, layout.ram_ra(), &lift, |column, weight| {
@@ -181,19 +189,9 @@ impl StraddleValues {
             .map_err(|_| error("invalid relative address layout"))?;
             claims.push(BitsColumnClaim {
                 support,
-                value: address,
+                value: address.clone(),
             });
         }
         Ok(claims)
-    }
-
-    pub fn bound(&self, family: Family) -> Option<StraddleBound> {
-        let index = Family::ALL.iter().position(|&other| other == family)?;
-        let value = self.families.get(index)?.as_ref()?;
-        Some(StraddleBound {
-            weights: value.weight,
-            count: value.count,
-            link: value.link,
-        })
     }
 }

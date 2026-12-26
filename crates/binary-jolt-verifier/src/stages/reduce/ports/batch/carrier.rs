@@ -15,7 +15,7 @@ use super::members::{
 use crate::bitz::bridge::ports::PortView;
 use crate::domain::{StageDomain, Sum};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
-use crate::stages::memory::bytecode::verify::Sender;
+use crate::stages::memory::bytecode::verify::{clear_terminal, Sender};
 use crate::stages::link::record::RecordRelation;
 use crate::stages::memory::read::ports::RamPortFields;
 #[cfg(any(test, feature = "test-utils"))]
@@ -44,7 +44,7 @@ pub struct PortEndpoint {
     pub record: Vec<F128>,
 }
 
-pub(super) struct FamilyEnd<'a> {
+pub(super) struct FamilyEnd<'a, V = F128> {
     family: &'a PortFamily,
     points: &'a PortPoints,
     values: &'a OnceCell<Vec<F128>>,
@@ -52,7 +52,7 @@ pub(super) struct FamilyEnd<'a> {
     tables: Rc<RefCell<PortTables>>,
     endpoint: OnceCell<CompiledEnd>,
     record_equalities: OnceCell<Vec<OnceCell<F128>>>,
-    link: Option<FamilyLink<'a>>,
+    link: Option<FamilyLink<'a, V>>,
     keep_functionals: bool,
 }
 
@@ -65,13 +65,13 @@ struct CompiledEnd {
     lane_prefixes: Vec<F128>,
 }
 
-impl FamilyEnd<'_> {
+impl<V> FamilyEnd<'_, V> {
     /// The family's sent fields, empty until they arrive.
     fn values(&self) -> &[F128] {
         self.values.get().map_or(&[], Vec::as_slice)
     }
 
-    fn at(&self, check: &FamilyCheck<'_>, point: &[F128]) -> Result<&CompiledEnd, PortError> {
+    fn at(&self, check: &FamilyCheck<'_, V>, point: &[F128]) -> Result<&CompiledEnd, PortError> {
         let (lane, record) =
             point
                 .split_at_checked(check.member.slots)
@@ -101,7 +101,7 @@ impl FamilyEnd<'_> {
             Some(&draws.mirror),
             (&mut self.tables.borrow_mut(), point.len()),
         )?;
-        let bound = check.input.bound;
+        let bound = &check.input.bound;
         let mut bindings = MemberValues::new(&reads).with_draws(draws);
         bindings.virtual_fold = bound.virtual_view.map_or(F128::zero(), |view| view.fold);
         let mut coefficients = Vec::with_capacity(
@@ -118,7 +118,7 @@ impl FamilyEnd<'_> {
         {
             coefficients.push(bindings.coefficient(recipe)?);
         }
-        if let Some(link) = self.link {
+        if let Some(link) = &self.link {
             let lift = reads.lift.as_ref().ok_or_else(missing)?;
             for member in &plan.link_members {
                 for recipe in member.compact_coefficients() {
@@ -174,19 +174,19 @@ impl FamilyEnd<'_> {
 }
 
 /// One member's check over its family's endpoint.
-pub struct FamilyCheck<'a> {
+pub struct FamilyCheck<'a, V = F128> {
     member: &'a MemberPlan,
     degrees: &'a [usize],
     plan: &'a FamilyPlan,
     coefficients: Range<usize>,
     record_equality: usize,
-    target: F128,
+    target: V,
     point: &'a [F128],
-    end: &'a FamilyEnd<'a>,
-    input: &'a FamilyInput<'a>,
+    end: &'a FamilyEnd<'a, V>,
+    input: &'a FamilyInput<'a, V>,
 }
 
-impl FamilyCheck<'_> {
+impl<V> FamilyCheck<'_, V> {
     pub fn degrees(&self) -> &[usize] {
         self.degrees
     }
@@ -246,18 +246,18 @@ impl FamilyCheck<'_> {
 }
 
 /// One family's draws and bound values, beside its admitted geometry.
-pub struct FamilyInput<'a> {
+pub struct FamilyInput<'a, V = F128> {
     pub draws: &'a FamilyDraws,
-    pub bound: FamilyBound<'a>,
+    pub bound: FamilyBound<'a, V>,
 }
 
-pub(super) fn family_ends<'a>(
+pub(super) fn family_ends<'a, V>(
     geometries: &'a [PortGeometry],
     points: &'a PortPoints,
     fields: &'a [OnceCell<Vec<F128>>],
     groups: &'a [Arc<EndpointPlan>],
     keep_functionals: bool,
-) -> Vec<FamilyEnd<'a>> {
+) -> Vec<FamilyEnd<'a, V>> {
     let tables = Rc::new(RefCell::new(PortTables::default()));
     geometries
         .iter()
@@ -277,11 +277,11 @@ pub(super) fn family_ends<'a>(
         .collect()
 }
 
-fn link_target(member: &MemberPlan, link: FamilyLink<'_>) -> Result<F128, PortError> {
+fn link_target<V: Clone>(member: &MemberPlan, link: &FamilyLink<'_, V>) -> Result<V, PortError> {
     if member.relation == RecordRelation::LinkAddr {
-        Ok(link.target)
+        Ok(link.target.clone())
     } else {
-        link.weight.ok_or_else(missing)
+        link.weight.clone().ok_or_else(missing)
     }
 }
 
@@ -292,16 +292,17 @@ pub(super) fn family_checks<'a>(
     ends: &'a [FamilyEnd<'a>],
     plans: &'a [Arc<FamilyPlan>],
 ) -> Result<Vec<FamilyCheck<'a>>, VerifierError> {
-    family_checks_with_degrees(families, fields, ends, plans, None)
+    family_checks_with_degrees(families, fields, ends, plans, None, &ClearDomain)
 }
 
-fn family_checks_with_degrees<'a>(
-    families: &'a [FamilyInput<'a>],
+fn family_checks_with_degrees<'a, D: StageDomain>(
+    families: &'a [FamilyInput<'a, D::Value>],
     fields: RamPortFields,
-    ends: &'a [FamilyEnd<'a>],
+    ends: &'a [FamilyEnd<'a, D::Value>],
     plans: &'a [Arc<FamilyPlan>],
     member_degrees: Option<&'a [Arc<[usize]>]>,
-) -> Result<Vec<FamilyCheck<'a>>, VerifierError> {
+    domain: &D,
+) -> Result<Vec<FamilyCheck<'a, D::Value>>, VerifierError> {
     if families.len() != ends.len() || plans.len() != ends.len() {
         return Err(PortError::Geometry("one input and online plan per family").into());
     }
@@ -377,11 +378,11 @@ fn family_checks_with_degrees<'a>(
         for member in &plan.members {
             push(
                 member,
-                member_target(member.relation, draws, bound)?,
+                member_target(member.relation, draws, bound, domain)?,
                 member_point(member.relation, draws, straddle)?,
             )?;
         }
-        match (&plan.link, end.link) {
+        match (&plan.link, &end.link) {
             (None, None) => {}
             (Some(shape), Some(link)) => {
                 family.check_link_point(&link.link.record)?;
@@ -417,14 +418,14 @@ fn family_checks_with_degrees<'a>(
 }
 
 /// Appends the port checks in their admitted member and field order.
-pub(super) fn with_port_members<R>(
+pub(super) fn with_port_members<D: StageDomain, R>(
     ports: &PortFamilies,
-    families: &[FamilyInput<'_>],
-    links: &FamilyLinks<'_>,
+    families: &[FamilyInput<'_, D::Value>],
+    links: &FamilyLinks<'_, D::Value>,
     points: &PortPoints,
     fields: RamPortFields,
-    (sent, keep_functionals): (&[OnceCell<Vec<F128>>], bool),
-    run: impl FnOnce(&[Held<'_>]) -> Result<R, BinaryJoltVerifierError>,
+    (sent, keep_functionals, domain): (&[OnceCell<Vec<F128>>], bool, &mut D),
+    run: impl FnOnce(&[Held<'_, D::Value>], &mut D) -> Result<R, BinaryJoltVerifierError>,
 ) -> Result<(R, Vec<PortEndpoint>), BinaryJoltVerifierError> {
     let geometries = ports.families();
     let groups = ports.endpoint_plans();
@@ -450,7 +451,7 @@ pub(super) fn with_port_members<R>(
     }
     let mut ends = family_ends(geometries, points, sent, groups, keep_functionals);
     for (end, link) in ends.iter_mut().zip(links) {
-        end.link = *link;
+        end.link.clone_from(link);
     }
     let checks = family_checks_with_degrees(
         families,
@@ -458,8 +459,9 @@ pub(super) fn with_port_members<R>(
         &ends,
         plans,
         Some(&ports.schedule().members),
+        domain,
     )?;
-    let result = run(&held(&checks, plans, sent, &ports.schedule().fields)?)?;
+    let result = run(&held(&checks, plans, sent, &ports.schedule().fields)?, domain)?;
     let endpoints = ends
         .into_iter()
         .map(|end| {
@@ -482,21 +484,21 @@ pub(super) fn with_port_members<R>(
 
 /// One port family's checks in member order and the cell its sent fields
 /// fill. A structured proof fills the cell first, and the batch compares.
-pub struct Held<'a> {
-    checks: &'a [FamilyCheck<'a>],
+pub struct Held<'a, V = F128> {
+    checks: &'a [FamilyCheck<'a, V>],
     sent: &'a OnceCell<Vec<F128>>,
     width: usize,
 }
 
-impl<'a> Held<'a> {
-    pub fn checks(&self) -> &'a [FamilyCheck<'a>] {
+impl<'a, V> Held<'a, V> {
+    pub fn checks(&self) -> &'a [FamilyCheck<'a, V>] {
         self.checks
     }
 
     /// Each check with the fields it binds alone: the family's sent fields
     /// on its first ordinary member, none on the others.
     #[cfg(any(test, feature = "test-utils"))]
-    pub(super) fn bound(&self) -> impl Iterator<Item = (&'a FamilyCheck<'a>, &'a [F128])> {
+    pub(super) fn bound(&self) -> impl Iterator<Item = (&'a FamilyCheck<'a, V>, &'a [F128])> {
         let sent = self.sent.get().map_or(&[][..], Vec::as_slice);
         let ordinary = (self.checks.first()).is_some_and(|check| !check.plan.members.is_empty());
         let fields = move |index| if index == 0 && ordinary { sent } else { &[] };
@@ -505,12 +507,12 @@ impl<'a> Held<'a> {
 }
 
 /// Splits `checks` into their families' groups, in family order.
-pub(super) fn held<'a>(
-    mut rest: &'a [FamilyCheck<'a>],
+pub(super) fn held<'a, V>(
+    mut rest: &'a [FamilyCheck<'a, V>],
     plans: &[Arc<FamilyPlan>],
     sent: &'a [OnceCell<Vec<F128>>],
     widths: &[usize],
-) -> Result<Vec<Held<'a>>, PortError> {
+) -> Result<Vec<Held<'a, V>>, PortError> {
     let mut held = Vec::with_capacity(plans.len());
     for ((plan, sent), &width) in plans.iter().zip(sent).zip(widths) {
         let count = plan.members.len() + plan.link_members.len();
@@ -525,31 +527,35 @@ pub(super) fn held<'a>(
     Ok(held)
 }
 
-impl<D: StageDomain<Value = F128>> Sender<D> for Held<'_> {
+impl<D: StageDomain> Sender<D> for Held<'_, D::Value> {
     fn width(&self) -> usize {
         self.width
     }
     fn degrees(&self) -> Vec<&[usize]> {
         self.checks.iter().map(|check| check.degrees).collect()
     }
-    fn input(&self, member: usize, _: &mut D) -> Result<F128, BinaryJoltVerifierError> {
+    fn input(&self, member: usize, _: &mut D) -> Result<D::Value, BinaryJoltVerifierError> {
         let check = self.checks.get(member).ok_or(ProofDecodeError::ProofShape)?;
-        Ok(check.target)
+        Ok(check.target.clone())
     }
     fn terminal(
         &self,
         member: usize,
-        span: &[F128],
+        span: &[D::Value],
         point: &[F128],
         _: &mut D,
-    ) -> Result<Sum<F128>, BinaryJoltVerifierError> {
+    ) -> Result<Sum<D::Value>, BinaryJoltVerifierError> {
         let check = self.checks.get(member).ok_or(ProofDecodeError::ProofShape)?;
-        if self.sent.get_or_init(|| span.to_vec()) != span {
-            return Err(ProofDecodeError::ProofShape.into());
-        }
-        Ok(Sum::new(check.expected_final_claim(point)?))
+        clear_terminal(span, PORTS, |span| {
+            if *self.sent.get_or_init(|| span.clone()) != span {
+                return Err(ProofDecodeError::ProofShape.into());
+            }
+            Ok(check.expected_final_claim(point)?)
+        })
     }
 }
+
+const PORTS: &str = "port terminals";
 
 /// Sent fields that a structured proof holds from the start.
 pub(super) fn cells(fields: &[Vec<F128>]) -> Vec<OnceCell<Vec<F128>>> {
@@ -573,8 +579,8 @@ pub fn verify_linked_batch<T: FieldTranscript<F128>>(
         links,
         points,
         fields,
-        (&cells(&proof.body.fields), true),
-        |held| {
+        (&cells(&proof.body.fields), true, &mut ClearDomain),
+        |held, _| {
             let checks: Vec<_> = held.iter().flat_map(Held::bound).collect();
             let degrees: Vec<_> = checks.iter().map(|(check, _)| check.degrees).collect();
             let rounds = HostSchedule::standalone(&degrees)?.into_schedule();
@@ -595,7 +601,7 @@ pub fn verify_linked_batch<T: FieldTranscript<F128>>(
 
 /// A port check alone reads the sent fields its family holds.
 #[cfg(any(test, feature = "test-utils"))]
-impl Hosted<ClearDomain, F128, Vec<F128>> for FamilyCheck<'_> {
+impl Hosted<ClearDomain, F128, Vec<F128>> for FamilyCheck<'_, F128> {
     fn degrees(&self) -> &[usize] {
         self.degrees
     }

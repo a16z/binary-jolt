@@ -407,11 +407,12 @@ impl<'w, D: StageDomain, E: Evidence<D>> Wire<'w, D, E> {
             }
             self.event += 1;
             self.position += width;
+            let id = claims_event(self.stage, self.message, self.position - width, width);
             if action == Action::Send {
-                let at = self.position - width;
-                let id = claims_event(self.stage, self.message, at, width);
                 self.domain.receive(&id);
                 self.next += width;
+            } else {
+                self.domain.step(&id, action);
             }
         }
         self.decoded += 1;
@@ -425,6 +426,8 @@ impl<'w, D: StageDomain, E: Evidence<D>> Wire<'w, D, E> {
         if self.decoded != self.sent.len() || next != Some(&(Action::Absorb, fields.len())) {
             return Err(self.order());
         }
+        let id = claims_event(self.stage, self.message, self.position, fields.len());
+        self.domain.step(&id, Action::Absorb);
         self.event += 1;
         self.position += fields.len();
         self.sent.extend_from_slice(fields);
@@ -436,12 +439,19 @@ impl<'w, D: StageDomain, E: Evidence<D>> Wire<'w, D, E> {
     /// Checks that every read was made and decoded and every absorbed event
     /// supplied, and returns the message's bound fields.
     fn close(self) -> Read<Vec<F128>> {
-        let events = self.part.events.get(self.event..).unwrap_or_default();
+        let part = self.part;
+        let events = part.events.get(self.event..).unwrap_or_default();
         if self.reads != self.part.reads.len()
             || self.decoded != self.sent.len()
-            || events.iter().any(|&(action, _)| action == Action::Absorb)
+            || events.iter().any(|&(action, _)| action != Action::Skip)
         {
             return Err(self.order());
+        }
+        let mut position = self.position;
+        for &(action, width) in events {
+            let id = claims_event(self.stage, self.message, position, width);
+            self.domain.step(&id, action);
+            position += width;
         }
         Ok(self.sent)
     }

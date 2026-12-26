@@ -262,7 +262,7 @@ pub fn prepare_memory_read<S: BitsCommitmentScheme, T: FieldTranscript<F128>>(
     let mut inputs = from_upstream(checked, transcript, vectors, router_slots, router_cycles)?;
     let (challenges, protection) = finish_read::<{ cfg!(not(target_os = "zkvm")) }, _>(
         checked,
-        &mut inputs,
+        &mut inputs.batch,
         memory,
         transcript,
         vectors,

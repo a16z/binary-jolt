@@ -114,6 +114,7 @@ name = "binary-jolt-keccak-gkr"
 version = "0.2.0"
 dependencies = [
  "jolt-field",
+ "jolt-transcript",
 ]
 
 [[package]]

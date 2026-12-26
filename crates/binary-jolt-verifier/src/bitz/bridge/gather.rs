@@ -17,7 +17,7 @@ use crate::domain::{Pairs, StageDomain};
 use crate::proof::RouterCycleValues;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 pub(super) const SOURCE_COUNT: usize = SourceId::RdPreHi.code() as usize + 1;
@@ -56,8 +56,11 @@ impl SourceIndex {
     }
 }
 
-impl SourceGather {
-    pub(super) fn allocate(budgets: &[(SourceId, TermBudget)]) -> Result<Vec<Self>, VerifierError> {
+impl<V> SourceGather<V> {
+    pub(super) fn allocate<D: StageDomain<Value = V>>(
+        domain: &D,
+        budgets: &[(SourceId, TermBudget)],
+    ) -> Result<Vec<Self>, VerifierError> {
         let mut gathers = Vec::with_capacity(budgets.len());
         for &(source, budget) in budgets {
             let terms = budget
@@ -66,7 +69,7 @@ impl SourceGather {
             gathers.push(Self {
                 source,
                 omega: Omega::with_capacity(terms),
-                value: F128::default(),
+                value: domain.constant(F128::default()),
             });
         }
         Ok(gathers)
@@ -81,14 +84,22 @@ impl MixedClaim {
         log_records: usize,
         transcript: &mut impl FieldTranscript<F128>,
     ) -> Result<(Vec<SourceGather>, Vec<TensorClaim>), VerifierError> {
-        Self::register_with(claims, log_records, || super::draw(transcript))
+        Self::register_with(&ClearDomain, claims, log_records, || {
+            super::draw(transcript)
+        })
     }
+}
 
-    pub(super) fn register_with(
+/// A family's gathers and the tensor claims it sends to its reduction.
+type Registered<V> = (Vec<SourceGather<V>>, Vec<TensorClaim<V>>);
+
+impl<V> MixedClaim<V> {
+    pub(super) fn register_with<D: StageDomain<Value = V>>(
+        domain: &D,
         claims: Vec<Self>,
         log_records: usize,
         mut coefficient: impl FnMut() -> Result<F128, VerifierError>,
-    ) -> Result<(Vec<SourceGather>, Vec<TensorClaim>), VerifierError> {
+    ) -> Result<Registered<V>, VerifierError> {
         let mut budgets = SourceBudgets::default();
         for claim in &claims {
             if claim.trace.is_empty() {
@@ -111,15 +122,16 @@ impl MixedClaim {
                 budgets.charge(*source, omega.term_count())?;
             }
         }
-        let mut gathers = SourceGather::allocate(&budgets.entries())?;
+        let mut gathers = SourceGather::allocate(domain, &budgets.entries())?;
         let index = SourceIndex::new(gathers.iter().map(|g| g.source))?;
         let mut committed = Vec::new();
         for claim in claims {
             register_claim(
+                domain,
                 &mut gathers,
                 &index,
                 claim.trace.iter().map(|(source, omega)| (*source, omega)),
-                claim.trace_value,
+                &claim.trace_value,
                 None,
                 coefficient()?,
             )?;
@@ -139,7 +151,7 @@ pub const CYCLE_DEGREE: usize = 2;
 /// that the member's endpoint is the native `r_3` its sources were read at.
 pub(crate) fn cycle_pairs<D: StageDomain>(
     domain: &D,
-    (pending, gathers): (&PendingCycleClaim, &[SourceGather]),
+    (pending, gathers): (&PendingCycleClaim<impl Sized>, &[SourceGather<impl Sized>]),
     values: &RouterCycleValues<D::Value>,
     (weights, reads, plan): (&[D::Value], &[D::Value], &ReadPlan),
     high: Option<&[D::Value; 3]>,

@@ -26,12 +26,12 @@ pub(in crate::prover) fn prove_advised<S: BitsCommitmentProver>(
     let replay = advice
         .replay()
         .ok_or(BinaryJoltProverError::Advice(AdviceError::Replay))?;
-    prove_with_input::<S, BinaryJoltTranscript, _>(
+    prove_with_input::<S, BinaryJoltTranscript, _, _>(
         preprocessing,
         statement,
         witness,
         backend,
-        proving,
+        (proving, &mut ClearSends),
         None,
         Some(&replay),
         &preprocessing.registered_parameters()?,

@@ -379,7 +379,7 @@ fn concrete_member_windows_match_the_envelope_schedule_on_a_counting_loop() {
     check_batch(6, bytecode_inputs.batch.geometry().unwrap());
     let draws = memory_bytecode::verify::draw_host_challenges(
         &checked,
-        &bytecode_inputs,
+        &bytecode_inputs.batch,
         &mut channel.transcript,
     );
     let draws = draws.unwrap();

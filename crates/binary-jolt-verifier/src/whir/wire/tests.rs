@@ -1,5 +1,6 @@
 use super::{
-    Reader, WhirCommitment, WhirLevelMessage, WhirLevelProof, WhirOpeningProof, WhirOpeningSpan,
+    batch_bits, Reader, WhirCommitment, WhirLevelMessage, WhirLevelProof, WhirOpeningProof,
+    WhirOpeningSpan,
 };
 use crate::whir::{
     field::OpeningElement,
@@ -8,6 +9,7 @@ use crate::whir::{
 };
 use crate::{
     commitment::{BitsGeometry, BitsWire, StaticGeometry},
+    grinding::GrindBits,
     snapshot::SnapshotCertificate,
     whir::{
         error::{WhirError, WhirPart},
@@ -68,15 +70,13 @@ impl Random {
                     }
                 };
                 WhirLevelProof {
+                    mask: schedule.masked().then(|| self.element()),
                     round_nonces: level
                         .fold_grind_bits
                         .iter()
                         .map(|bits| bits.map(|_| 0))
                         .collect(),
-                    batch_nonce: i
-                        .checked_sub(1)
-                        .and_then(|j| schedule.levels()[j].next_batch_grind_bits)
-                        .map(|_| 0),
+                    batch_nonce: batch_bits(schedule, i).map(|_| 0),
                     rounds: (0..level.k).map(|_| self.record(level)).collect(),
                     message,
                     nonce: level.grind_bits.map(|_| 0),
@@ -370,6 +370,83 @@ fn borrowed_opening_prefix_excludes_trailing_bytes() {
     assert_eq!(span.as_bytes(), &bytes[..end]);
     assert!(WhirOpeningProof::first_pass(&bytes, &schedule).is_none());
     assert!(WhirOpeningSpan::read_prefix(&bytes[..end - 1], &schedule).is_none());
+}
+
+// keep: (e) a private level's mask claim precedes its entry site's nonce on
+// the wire, which rejects its absence, and validation types a missing or
+// spurious claim
+#[test]
+fn private_levels_send_one_mask_claim_each() {
+    let mut random = Random(0x3c6e_f372_fe94_f82b);
+    let geometry = BitsGeometry { log_rows: 11 };
+    let levels = [(5, 7, 8), (3, 4, 7)].map(|(k, c, d)| (k, c, d, Queries::Count(4), None));
+    let clear = Schedule::from_levels(geometry, &levels)
+        .unwrap()
+        .with_johnson_level(0)
+        .unwrap()
+        .with_johnson_level(1)
+        .unwrap();
+    let private = clear.clone().with_private_lanes(0).unwrap();
+    let proof = random.proof(&private);
+    let mut bytes = Vec::new();
+    proof.write_for_schedule(&mut bytes, &private).unwrap();
+    assert_eq!(
+        WhirOpeningProof::read_with_schedule(&bytes, &private),
+        Some(proof.clone())
+    );
+    let mut cleared = proof.clone();
+    for level in &mut cleared.levels {
+        level.mask = None;
+    }
+    let mut short = Vec::new();
+    cleared.write_for_schedule(&mut short, &clear).unwrap();
+    assert_eq!(short.len() + 2 * 16, bytes.len());
+    assert!(WhirOpeningProof::first_pass(&short, &private).is_none());
+    assert!(WhirOpeningProof::first_pass(&bytes, &clear).is_none());
+    let count = |level, expected, actual| {
+        Err(WhirError::CountMismatch {
+            level,
+            part: WhirPart::LaneValues,
+            expected,
+            actual,
+        })
+    };
+    let mut missing = proof.clone();
+    missing.levels[1].mask = None;
+    assert_eq!(missing.validate(&private), count(1, 1, 0));
+    assert_eq!(proof.validate(&clear), count(0, 0, 1));
+
+    // Positive entry and batch sites put one u64 nonce right after each `μ`.
+    let ground = private
+        .clone()
+        .with_entry_grind_bits(GrindBits::new(3))
+        .with_level_grinding(
+            0,
+            private.levels()[0].fold_grind_bits.clone(),
+            GrindBits::new(5),
+        )
+        .unwrap();
+    let mut nonced = proof.clone();
+    nonced.levels[0].batch_nonce = Some(1);
+    nonced.levels[1].batch_nonce = Some(2);
+    let mut long = Vec::new();
+    nonced.write_for_schedule(&mut long, &ground).unwrap();
+    let bridge = private.parameters().bridge_grind_bits.map_or(0, |_| 8);
+    let mask = |i: usize| proof.levels[i].mask.unwrap().to_raw().to_le_bytes();
+    let second = bytes.windows(16).position(|w| w == mask(1)).unwrap() + 16;
+    assert_eq!(&bytes[bridge..bridge + 16], mask(0));
+    let mut expected = bytes.clone();
+    expected
+        .splice(second..second, 2u64.to_le_bytes())
+        .for_each(drop);
+    expected
+        .splice(bridge + 16..bridge + 16, 1u64.to_le_bytes())
+        .for_each(drop);
+    assert_eq!(long, expected);
+    assert_eq!(
+        WhirOpeningProof::read_with_schedule(&long, &ground),
+        Some(nonced)
+    );
 }
 
 // keep: (e) Oversized wire lengths fail before allocation

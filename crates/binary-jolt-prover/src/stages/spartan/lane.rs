@@ -269,7 +269,7 @@ where
         self_checks,
     )?;
     let output = Output {
-        claims: proved.output_claims,
+        claims: proved.output_claims.into(),
         points: proved.output_points,
     };
     Ok((proved.recorded.proof, output))

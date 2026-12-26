@@ -27,7 +27,7 @@ use binary_jolt_verifier::bitz::{piop::weight_plans, plan::render_frontier};
 use entries::PROTOCOL_DEFERRED;
 pub(crate) use generators::command;
 pub use generators::write_changed;
-use generators::{FRONTIER, PLANS};
+use generators::{FRONTIER, PLANS, ZK_SCHEDULE};
 use manifest::{Inputs, FRESHNESS};
 use registry::Registry;
 use routes::Templates;
@@ -106,6 +106,12 @@ fn run_generators(root: &Path, mode: Mode) -> Generators {
             "assets.schedule_frontier",
             Stage::Catalogue,
             generators::source(root, mode, FRONTIER, render_frontier()),
+        ),
+        (
+            "assets.zk_schedule",
+            Stage::Catalogue,
+            generators::zk_schedule(root)
+                .and_then(|text| generators::source(root, mode, ZK_SCHEDULE, text)),
         ),
         (
             "assets.planner_vectors",

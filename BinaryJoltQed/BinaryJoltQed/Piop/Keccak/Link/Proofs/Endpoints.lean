@@ -59,7 +59,7 @@ capacity are read.
 
 Why each premise: `admitted` gives valid entries, whose capacities are positive. `hlogs` ties the
 shape's exponents to the same entries.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:172`, `RecordEntry::new` -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs:202`, `RecordEntry::new` -/
 def CornerRecords.ofAdmitted {s : Spec.Full.Epoch1.Shape} (admitted : s.IndexCompatible)
     {keccak : KeccakShape} (hlogs : LocalLogsOf keccak s.records)
     (records : Fin keccak.partitions.length → ℕ → Ports.KeccakPortRecord) :

@@ -110,7 +110,7 @@ impl Layout {
                     values,
                 },
                 Output {
-                    claims,
+                    claims: claims.into(),
                     points: outputs,
                 },
             ),

@@ -111,7 +111,7 @@ def cornerFactor (keccak : KeccakShape) (low : Fin keccak.low → F128)
 
 /-- **One RAM equation**: its source side, its value and its weights. It claims that the value
 equals the sum of the weights' pairings with the RAM words.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:159`, `PortGatherEndpoint` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:167`, `PortGatherEndpoint` -/
 structure Endpoint where
   /-- The pre-state or post-state source. -/
   side : RamSide
@@ -241,7 +241,7 @@ def scaleWeight (coefficient : F128) (w : OffsetWeight) : OffsetWeight :=
 
 /-- **The gather of one source side**: the endpoints on that side, each scaled by its
 coefficient. Its share is the sum of the scaled values.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
 def sideGather (sources : RamSources bundle) (side : RamSide)
     (pairs : List (F128 × Endpoint)) : RoutedGather bundle :=
   let own := pairs.filter fun ce => decide (ce.2.side = side)
@@ -257,7 +257,7 @@ def coefficientPairs (endpoints : List Endpoint) (coefficients : Fin endpoints.l
 
 /-- **The two Keccak RAM gathers**, pre-state first. Endpoint `i` takes coefficient `i`. These
 are the Keccak gathers that `router.slots` receives.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:167`, `register_port_gathers`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:175`, `register_port_gathers`,
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:106`, `RoutedClaims::register_ram` -/
 def registerGathers (sources : RamSources bundle) (endpoints : List Endpoint)
     (coefficients : Fin endpoints.length → F128) : List (RoutedGather bundle) :=
@@ -301,7 +301,7 @@ def incrementWord (record : Ports.KeccakPortRecord) (lane : ℕ) : Word :=
 /-- **The output word of the written port at lane `lane`**: the old word in `ram` XOR the record's
 own increment. This is the port-local output word of the access, as `PortAccess.readAfter`
 defines it. It is not the RAM after the cycle when another access of that cycle writes the word.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
 def writtenWord (p : Partition) (record : Ports.KeccakPortRecord) (ram : Ports.Ram) (lane : ℕ) :
     Word :=
   portWordAt p record ram (writerIndex p) lane ^^^ incrementWord record lane

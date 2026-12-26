@@ -45,7 +45,7 @@ variable {entries : RecordEntries} {bundle M : OracleBundle} {A : Type}
 built with coefficients `c`, have residuals that sum with `other` to zero.
 
 Read `other` as the residual of the rest of the router. It is fixed before the draw.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:167`, `register_port_gathers` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:175`, `register_port_gathers` -/
 def RamGathersClose (logT : ℕ) (sources : RamSources bundle) (data : bundle.Data)
     (endpoints : List Endpoint) (other : F128) (c : Fin endpoints.length → F128) : Prop :=
   ((mergedGathers sources endpoints c).map fun g => g.residual logT data).sum + other = 0
@@ -59,7 +59,7 @@ How to read it: if some endpoint does not close, the router's sum closes with pr
 most `1/q` (`ramMergedGathers_batch`). The premise `price` names that error at the draw.
 `children` is the certificate of the rest, which must test the router's sum.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::register_ram`;
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
 theorem ramGathers_checked (logT : ℕ) (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (r : RamOpenings keccak) (sources : RamSources bundle)

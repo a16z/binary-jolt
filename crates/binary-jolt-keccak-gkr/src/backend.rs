@@ -8,7 +8,7 @@ use core::error::Error as StdError;
 use core::fmt::{Display, Formatter};
 use core::ops::Range;
 use jolt_field::{Field, One};
-use jolt_transcript::{FieldTranscript, ProverTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 
 use crate::keccak::BITS;
 use crate::open::{self, OpeningRounds};
@@ -681,8 +681,9 @@ impl<B: ProverBackend> Driver<'_, B> {
                 let value = opening.a.get(index).copied().ok_or(Failure::Sink)?;
                 if phase == Phase::MiddleWord {
                     self.middle_opening = Some(claims::word_claim(
+                        &ClearDomain,
                         [&self.output.instance[..], &opening.point].concat(),
-                        value,
+                        &value,
                     ));
                 }
                 value
@@ -756,11 +757,17 @@ impl<B: ProverBackend> Driver<'_, B> {
         Ok(Claims {
             middle: self.middle_opening.take(),
             inputs: claims::slice_at(
+                &ClearDomain,
                 [&self.input_point[..], &opening.point].concat(),
                 &opening.a,
                 rho,
             ),
-            output: claims::output_claim(self.output, &initial[self.schedule.shape.seg_log()..]),
+            output: claims::output_claim(
+                &ClearDomain,
+                &self.output.instance,
+                &initial[self.schedule.shape.seg_log()..],
+                &self.output.lanes,
+            ),
         })
     }
 }

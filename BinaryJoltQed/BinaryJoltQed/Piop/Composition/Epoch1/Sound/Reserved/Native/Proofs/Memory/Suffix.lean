@@ -159,8 +159,11 @@ theorem bases_test : BatchesTest m s y d (∀ address, BasePoint p.frame (p.bit 
     (follows rd.2.1) rd.2.2 (mid := fun _ _ => atRead rd.2.1) _ ns
     (fun w => PathBudget.atNode_prepend_binary uq.uniform w vdraws ns) carry ?_
   intro t vals _
-  have same : vals.2.2 = d := (Memory.Value.record_evaluation_keeps_record _ _ view
-    (Memory.Read.ConfiguredOutput.native plan rd.2.1) rd.2.2 t).2.2.1.trans kept
+  have k := (Memory.Value.record_evaluation_keeps_record _ _ view
+    (Memory.Read.ConfiguredOutput.native plan rd.2.1) rd.2.2 t).2.2.1
+  have same : vals.2.2 = d := by
+    dsimp only [vals, value] at k ⊢
+    exact k.trans kept
   rw [same]
   refine (later (claim rd.2.1 vals.2.1)).weaken ?_ (fun _ _ ok => ok)
   rintro ⟨before, _⟩

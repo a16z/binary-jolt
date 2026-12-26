@@ -9,6 +9,7 @@ use super::late::{late_links, LateInputs, LateLink};
 use super::members::{FamilyBound, VirtualView};
 use crate::bitz::bridge::ports::{PortPrefix, PortView, PortWeights};
 use crate::commitment::BitsCommitmentScheme;
+use crate::domain::{clear, StageDomain};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{StreamPhases, VectorChallenges};
 use crate::proof::stream::ProofChannel;
@@ -20,26 +21,30 @@ use crate::stages::router::cycles::Output as RouterOutput;
 use crate::statement::CheckedInputs;
 use binary_jolt_arith::straddle::Family;
 use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use std::cell::OnceCell;
+
+/// The prefix's values are clear until the prefix runs over the domain.
+const PREFIX: &str = "port prefix";
 
 /// What batch `reduce.ports` reads from the RAM batches: the RAM port
 /// fields, the opening points and each occupied family's bound values, in
 /// key order, with each Xbigint class's virtual view and increment residual.
-pub struct PortBatchInputs<'a> {
+pub struct PortBatchInputs<'a, V = F128> {
     pub fields: RamPortFields,
     pub points: PortPoints,
-    pub bounds: Vec<FamilyBound<'a>>,
+    pub bounds: Vec<FamilyBound<'a, V>>,
 }
 
-impl<'a> PortBatchInputs<'a> {
+impl<'a, V: Clone + 'static> PortBatchInputs<'a, V> {
     /// Rejects a protection choice of `memory.read` that differs from the
     /// admitted families'.
-    pub fn new<S: BitsCommitmentScheme>(
+    pub fn new<S: BitsCommitmentScheme, D: StageDomain<Value = V>>(
         checked: &CheckedInputs<'_, S>,
-        (read, value): (&'a ReadOutput, &'a ValueOutput),
+        (read, value): (&'a ReadOutput<V>, &'a ValueOutput<V>),
         prefix: Option<&'a PortPrefix<'_>>,
-        (r_bit, router): (&[F128], Option<&RouterOutput>),
+        (r_bit, router): (&[F128], Option<&RouterOutput<V>>),
+        domain: &D,
     ) -> Result<Self, BinaryJoltVerifierError> {
         let ports = checked.port_families();
         let read_claims = &read.claims.ram_read_checking;
@@ -63,9 +68,9 @@ impl<'a> PortBatchInputs<'a> {
             }),
         };
         let plan = checked.port_plan();
-        let mut accessors = read_claims.port_ra.iter().copied();
-        let mut writers = value.claims.ram_val_evaluation.port_wa.iter().copied();
-        let mut protections = read_claims.port_wa.iter().copied();
+        let mut accessors = read_claims.port_ra.iter().cloned();
+        let mut writers = value.claims.ram_val_evaluation.port_wa.iter().cloned();
+        let mut protections = read_claims.port_wa.iter().cloned();
         let bounds = plan
             .families()
             .iter()
@@ -89,7 +94,8 @@ impl<'a> PortBatchInputs<'a> {
                     if let Some(kind) = family.lowering.straddle_family() {
                         let slot = usize::from(kind == Family::StraddleStore);
                         let (omega, target) = weights.trace.as_ref().ok_or_else(missing)?;
-                        bound.link.as_mut().ok_or_else(missing)?.weights += *target;
+                        let link = bound.link.as_mut().ok_or_else(missing)?;
+                        link.weights = domain.add(&link.weights, &clear(*target, PREFIX)?);
                         *points
                             .straddle
                             .as_mut()
@@ -101,14 +107,13 @@ impl<'a> PortBatchInputs<'a> {
                         fold: memory.fold,
                         pushed: weights,
                     });
-                    bound.residual = family
-                        .lowering
-                        .increment_residual()
-                        .then_some(weights.delta);
+                    if family.lowering.increment_residual() {
+                        bound.residual = Some(clear(weights.delta, PREFIX)?);
+                    }
                 }
                 Ok(bound)
             })
-            .collect::<Result<_, PortError>>()?;
+            .collect::<Result<_, BinaryJoltVerifierError>>()?;
         Ok(Self {
             fields: checked.port_plan().fields(protected),
             points,
@@ -146,7 +151,7 @@ pub fn prepare_ports<S: BitsCommitmentScheme, T: FieldTranscript<F128>, R>(
         fields,
         mut points,
         bounds,
-    } = PortBatchInputs::new(checked, (read, value), prefix, (r_bit, router))?;
+    } = PortBatchInputs::new(checked, (read, value), prefix, (r_bit, router), &ClearDomain)?;
     points.r_3 = late.class_point(checked.port_links());
     let late = late_links(ports, checked.port_links(), late)?;
     let families = ports.families();
@@ -169,8 +174,8 @@ pub fn prepare_ports<S: BitsCommitmentScheme, T: FieldTranscript<F128>, R>(
         &links,
         &points,
         fields,
-        (&cells(&proof.fields), false),
-        |members| run(transcript, members),
+        (&cells(&proof.fields), false, &mut ClearDomain),
+        |members, _| run(transcript, members),
     )?;
     Ok((result, Some(endpoints)))
 }
@@ -178,24 +183,42 @@ pub fn prepare_ports<S: BitsCommitmentScheme, T: FieldTranscript<F128>, R>(
 /// Draws the port parameters in the Bytecode prologue, then runs batch
 /// `memory.bytecode` with the family checks, whose endpoint fields follow all
 /// other members' outputs, once per occupied family.
-pub(crate) fn prepare_ports_stream<'wire, S: BitsCommitmentScheme, T: FieldTranscript<F128>, R>(
+#[expect(
+    clippy::type_complexity,
+    reason = "the batch hands the channel, the port checks and the domain to the host"
+)]
+pub(crate) fn prepare_ports_stream<
+    'wire,
+    S: BitsCommitmentScheme,
+    T: FieldTranscript<F128>,
+    D: StageDomain,
+    R,
+>(
     checked: &CheckedInputs<'_, S>,
-    memory: (&ReadOutput, &ValueOutput),
+    (read, value): (&ReadOutput<D::Value>, &ValueOutput<D::Value>),
     prefix: Option<&PortPrefix<'_>>,
-    (r_bit, late, router): (&[F128], LateInputs<'_>, Option<&RouterOutput>),
-    channel: &mut ProofChannel<'wire, T>,
+    (r_bit, late, router): (
+        &[F128],
+        LateInputs<'_, D::Value>,
+        Option<&RouterOutput<D::Value>>,
+    ),
+    (channel, domain): (&mut ProofChannel<'wire, T>, &mut D),
     phases: &mut StreamPhases,
-    run: impl FnOnce(&mut ProofChannel<'wire, T>, &[Held<'_>]) -> Result<R, BinaryJoltVerifierError>,
+    run: impl FnOnce(
+        &mut ProofChannel<'wire, T>,
+        &[Held<'_, D::Value>],
+        &mut D,
+    ) -> Result<R, BinaryJoltVerifierError>,
 ) -> Result<(R, Option<Vec<PortEndpoint>>), BinaryJoltVerifierError> {
     let ports = checked.port_families();
     if ports.is_empty() {
-        return Ok((run(channel, &[])?, None));
+        return Ok((run(channel, &[], domain)?, None));
     }
     let PortBatchInputs {
         fields,
         mut points,
         bounds,
-    } = PortBatchInputs::new(checked, memory, prefix, (r_bit, router))?;
+    } = PortBatchInputs::new(checked, (read, value), prefix, (r_bit, router), &*domain)?;
     points.r_3 = late.class_point(checked.port_links());
     let late = late_links(ports, checked.port_links(), late)?;
     let draws = phases.with(
@@ -226,8 +249,8 @@ pub(crate) fn prepare_ports_stream<'wire, S: BitsCommitmentScheme, T: FieldTrans
         &links,
         &points,
         fields,
-        (&sent, false),
-        |held| run(channel, held),
+        (&sent, false, domain),
+        |held, domain| run(channel, held, domain),
     )?;
     Ok((result, Some(endpoints)))
 }

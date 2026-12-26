@@ -179,7 +179,7 @@ claims of the native chain in Rust's order. Without a draw Rust has failed alrea
 no routed claim.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::finish`, `:314`
 (`prepend_record_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/claims.rs:106` (`extend_keccak`) -/
+`stages/reduce/cycles/family/claims.rs::FamilyClaims::extend_keccak` -/
 def cycleClaims (s : Shape) (i : H.Instance s) (e : Option (NativeRouted (C.keccak s)))
     (r : C.Recorded s) (v : H.Draws s .reduce) : List (Reduce.Cycles.TensorClaim (H.table s)) :=
   C.recordClaims s i r v ++ ((e.map NativeRouted.routed).getD []).map (C.routedClaim s)

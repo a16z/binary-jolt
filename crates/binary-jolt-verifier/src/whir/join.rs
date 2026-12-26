@@ -6,6 +6,8 @@ use super::{
     field::OpeningElement,
     fold::RoundRecord,
     join_schedule::JoinSchedule,
+    join_wire::batch_bits,
+    mask::level_claim,
     merkle::{Digest, DigestLanes, Leaves},
     params::{Level, ParameterSet, Queries, Schedule},
     wire::{
@@ -152,6 +154,7 @@ fn validate_prefix_level(
         .levels()
         .get(i)
         .ok_or(WhirError::JoinFormatMismatch)?;
+    let _claim = level_claim(schedule.masked(), i, proof.mask)?;
     validate_leaf_bounds(level, &proof.leaves, &proof.digests, None)?;
     validate_rounds(level, &proof.rounds)?;
     if proof.round_nonces.len() != level.k {
@@ -169,11 +172,13 @@ fn validate_prefix_level(
     {
         validate_nonce(bits, nonce, WhirPhase::Fold, i, j)?;
     }
-    let bits = i
-        .checked_sub(1)
-        .and_then(|i| schedule.levels().get(i))
-        .and_then(|level| level.next_batch_grind_bits);
-    validate_nonce(bits, proof.batch_nonce, WhirPhase::Batch, i, 0)?;
+    validate_nonce(
+        batch_bits(schedule, i),
+        proof.batch_nonce,
+        WhirPhase::Batch,
+        i,
+        0,
+    )?;
     validate_nonce(level.grind_bits, proof.nonce, WhirPhase::Positions, i, 0)?;
     match &proof.message {
         WhirLevelMessage::Intermediate {

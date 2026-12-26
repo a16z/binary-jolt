@@ -89,14 +89,16 @@ theorem length_ledgerNodes_exit (stage : Ledger.Epoch1.Stage) (closure : Ledger.
 
 /-! ### The batch -/
 
-/-- **A host batch takes one node for its coefficients and one per round.** The verifier draws the
-coefficients of the native claims and the members as one vector, then one field element per
-round. The prover's values after the rounds draw nothing.
+/-- **A host batch takes one node for its coefficients and one per round.** The verifier draws one
+coefficient for each native claim and each member, then one field element per round. Rust draws
+the coefficients one challenge at a time
+(`crates/binary-jolt-verifier/src/stages/engine.rs:724-728`); the Lean ledger prices them as one
+node. The prover's values after the rounds draw nothing.
 
 The premise `claims` is needed: with no claim and no member, the coefficient vector is empty and
 draws nothing.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce`,
-`crates/binary-jolt-verifier/src/stages/hosted.rs::append_outputs` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values` -/
 theorem hostBatch_pricedByNodeCount (shape : NativeShape) (shapes : List MemberShape)
     (claims : 0 < shape.claimCount) :
     PricedByNodeCount (1 + hostRounds shape shapes) (hostProtocolSpec shape shapes) := by

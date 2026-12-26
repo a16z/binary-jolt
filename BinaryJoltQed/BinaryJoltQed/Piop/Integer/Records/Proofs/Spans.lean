@@ -19,14 +19,14 @@ record tables share.
 namespace BinaryJoltQed.Piop.Integer.Records
 
 /-- **The span exponents of a count fall strictly**: each span is narrower than the one before.
-`crates/binary-jolt-arith/src/family/capacity.rs:98` (`ranges`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs:103` (`ranges`) -/
 theorem dyadicExponents_pairwise (c : ℕ) : (dyadicExponents c).Pairwise (· > ·) := by
   unfold dyadicExponents
   rw [List.pairwise_reverse]
   exact (List.pairwise_lt_range.filter _)
 
 /-- **An exponent is a span exponent exactly when it is a set bit of the count.**
-`crates/binary-jolt-arith/src/family/capacity.rs:98` (`ranges`) -/
+`crates/binary-jolt-arith/src/family/capacity.rs:103` (`ranges`) -/
 theorem mem_dyadicExponents {c j : ℕ} :
     j ∈ dyadicExponents c ↔ c.testBit j = true := by
   unfold dyadicExponents

@@ -174,6 +174,8 @@ pub(super) struct Unpad {
     pub(super) log: Vec<(String, usize, usize, usize)>,
     /// The kind and size of each fallible domain operation of `stage`.
     pub(super) ops: Vec<(&'static str, usize)>,
+    /// Every event received, of any stage.
+    pub(super) received: Vec<String>,
 }
 
 impl Unpad {
@@ -236,6 +238,7 @@ impl StageDomain for Unpad {
         mismatch()
     }
     fn receive(&mut self, event: &EventId<'_>) {
+        self.received.push(format!("{event:?}"));
         self.active = event.stage == self.stage;
         if self.active {
             (self.log).push((format!("{event:?}"), self.lanes, event.width, 0));

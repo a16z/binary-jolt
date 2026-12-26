@@ -107,7 +107,9 @@ impl Fixture {
         };
         let result = verify(outputs.clone());
         if let Ok(endpoints) = &result {
-            let claims = reduction.claims(&endpoints[0].point, &outputs).unwrap();
+            let claims = reduction
+                .claims(&ClearDomain, &endpoints[0].point, &outputs)
+                .unwrap();
             for (read, claim) in reduction.reads().iter().zip(claims) {
                 let group = &table.groups[read.group];
                 let rect = self.descriptor.binary()[0].rects[read.group];

@@ -552,13 +552,13 @@ pub fn prove_with_parameters<S: BitsCommitmentDriver>(
     backend: &BinaryJoltBackend<F128>,
     parameters: &S::TraceParameters,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    prove_inner::<S, BinaryJoltTranscript>(
+    prove_inner::<S, BinaryJoltTranscript, _>(
         preprocessing,
         statement,
         witness,
         None,
         backend,
-        CpuBackend,
+        (CpuBackend, &mut ClearSends),
         parameters,
         SourcePreparation::Cpu,
         |_| {},
@@ -581,7 +581,7 @@ pub fn prove_with_transcript<S: BitsCommitmentDriver, T: PreparedTranscript>(
         witness,
         None,
         backend,
-        CpuBackend,
+        (CpuBackend, &mut ClearSends),
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         |_| {},
@@ -600,16 +600,40 @@ pub fn prove_observed<S: BitsCommitmentDriver>(
     backend: &BinaryJoltBackend,
     observe: impl FnMut(&'static str),
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    prove_inner::<S, BinaryJoltTranscript>(
+    prove_inner::<S, BinaryJoltTranscript, _>(
         preprocessing,
         statement,
         witness,
         None,
         backend,
-        CpuBackend,
+        (CpuBackend, &mut ClearSends),
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         observe,
+    )
+    .map(|(proof, _)| proof)
+}
+
+/// Proves on the CPU with every sent element passed through `sends`, which
+/// returns what the proof writes and the transcript binds.
+#[cfg(any(test, feature = "test-utils"))]
+pub fn prove_with_sends<S: BitsCommitmentProver, E: Sends<F128>>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
+    backend: &BinaryJoltBackend,
+    sends: &mut E,
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    prove_inner::<S, BinaryJoltTranscript, E>(
+        preprocessing,
+        statement,
+        witness,
+        None,
+        backend,
+        (&SinkBackend::default(), sends),
+        &preprocessing.registered_parameters()?,
+        SourcePreparation::Cpu,
+        |_| {},
     )
     .map(|(proof, _)| proof)
 }

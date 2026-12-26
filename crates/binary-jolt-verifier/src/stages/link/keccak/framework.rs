@@ -2,7 +2,7 @@
 
 use super::{Proof, RoutedClaims, Routing};
 use crate::bitz::bridge::ports::OffsetGather;
-use crate::domain::StageDomain;
+use crate::domain::{clear, StageDomain};
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{StreamPhases, VectorChallenges};
 use crate::proof::stream::{Source, Stream};
@@ -169,16 +169,22 @@ impl<'a> KeccakChain<'a> {
         Ok(())
     }
 
-    pub fn verify_native_stream<'wire, S: Source<'wire>, T: FieldTranscript<F128>>(
+    pub fn verify_native_stream<
+        'wire,
+        S: Source<'wire>,
+        T: FieldTranscript<F128>,
+        D: StageDomain,
+    >(
         &mut self,
         transcript: &mut T,
         phases: &mut StreamPhases,
         stream: &mut Stream<'wire, S>,
+        domain: &mut D,
     ) -> Result<(), BinaryJoltVerifierError> {
         if self.native.is_none() {
             let routing =
                 phases.with(stream, transcript, |t, vectors| self.routing((t, vectors)))?;
-            self.native = Some(routing.verify_stream(transcript, phases, stream)?);
+            self.native = Some(routing.verify_stream(transcript, phases, stream, domain)?);
         }
         Ok(())
     }
@@ -228,7 +234,7 @@ impl<'a> KeccakChain<'a> {
         Ok(early)
     }
 
-    pub(crate) fn draw_records<T: FieldTranscript<F128>, D: StageDomain<Value = F128>>(
+    pub(crate) fn draw_records<T: FieldTranscript<F128>, D: StageDomain>(
         &mut self,
         links: &[EarlyLink<'_>],
         transcript: &mut T,
@@ -247,7 +253,7 @@ impl<'a> KeccakChain<'a> {
             let draw = phases.with(stream, transcript, |t, v| partition.shape.draw_link(t, v))?;
             let [sent] = stream.values()?;
             domain.receive(&keccak_address_event(partition.shape.partition()));
-            let address = domain.private(sent)?;
+            let address = clear(domain.private(sent)?, "Keccak early link")?;
             transcript.append(&sent);
             early.push(partition, link, (address, None), draw)?;
         }

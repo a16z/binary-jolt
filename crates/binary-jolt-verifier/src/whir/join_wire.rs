@@ -215,10 +215,16 @@ impl CommittedOpeningProof {
 fn entrance(schedule: &Schedule, count: usize) -> Option<&Level> {
     schedule.levels().get(count.checked_sub(1)?)
 }
+/// The difficulty of the site that enters level `i`: the batch site after
+/// level `i − 1`, or the entry after a private level 0's mask claim.
 pub(super) fn batch_bits(schedule: &Schedule, i: usize) -> Option<GrindBits> {
-    i.checked_sub(1)
-        .and_then(|i| schedule.levels().get(i))
-        .and_then(|level| level.next_batch_grind_bits)
+    match i.checked_sub(1) {
+        Some(i) => schedule
+            .levels()
+            .get(i)
+            .and_then(|level| level.next_batch_grind_bits),
+        None => schedule.entry_grind_bits(),
+    }
 }
 fn section(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), WhirError> {
     let length = u32::try_from(bytes.len()).map_err(|_| WhirError::LengthOverflow {
@@ -388,6 +394,7 @@ fn read_prefix(
         let nonce = reader.optional_nonce(level.grind_bits)?.value();
         let (leaves, digests) = reader.leaves(level)?;
         prefix.push(WhirLevelProof {
+            mask: None,
             rounds,
             round_nonces,
             batch_nonce,

@@ -27,7 +27,7 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
   Keccak's record phase (`draw_records`), the product preparations, the port parameters
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`),
   then the batch itself with its exit and, for a committed program, the static column point
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941`). Keccak's finish
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1014-1016`). Keccak's finish
   draws nothing.
 * The opening section splits into the column opening or the sheet fold, the auxiliary opening
   and the advice opening. The ledger lists no row for the trace opening.
@@ -120,7 +120,7 @@ def productPreparationRows : List Ledger.Epoch1.Event :=
 
 /-- **The bytecode batch**: its batching, its Sum-check over the bytecode address, its exit and,
 for a committed program, the static column point.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:941` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1014-1016` (`static_columns`) -/
 def memoryBytecodeRows : List Ledger.Epoch1.Event :=
   Ledger.Epoch1.draw (.batching .bytecode)
       (if full.ports.isEmpty && full.base.crossings.isEmpty then .plain else .phase 1)

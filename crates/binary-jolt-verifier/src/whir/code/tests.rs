@@ -4,7 +4,9 @@ use super::{
 };
 use crate::whir::error::{WhirError, WhirPart};
 use crate::whir::sample::sample_value;
-use jolt_field::{Field, One, Zero, F128, F8};
+#[cfg(target_pointer_width = "64")]
+use jolt_field::F8;
+use jolt_field::{Field, One, Zero, F128};
 
 fn word(raw: u64) -> F128 {
     F128::from_raw(u128::from(raw))
@@ -32,7 +34,7 @@ fn code_smallest_literal_words() {
             assert_eq!(output[4], unit(expected[1]));
         }
     }
-    let table = DomainTable::<F128>::new(2, 3).unwrap();
+    let table = DomainTable::<F128>::for_domain(Domain::Clear, 2, 3).unwrap();
     assert_eq!(
         (0..5)
             .map(|x| table.w_hat(1, x).to_raw())
@@ -76,13 +78,14 @@ fn query_weight_matches_direct_equality_sum() {
                     });
                     sum += eq * basis[x * lanes + w];
                 }
-                assert_eq!(weights.at(x as u32), sum);
+                assert_eq!(weights.at(Domain::Clear, x as u32), sum);
             }
         }
     }
 }
 
 // keep: (e) Code and query construction reject out-of-domain dimensions and unsupported shifted points
+#[cfg(target_pointer_width = "64")]
 #[test]
 fn code_dimensions_reject_typed_faults() {
     for (c, d, expected, actual) in [
@@ -91,10 +94,10 @@ fn code_dimensions_reject_typed_faults() {
         (usize::MAX, 32, 32, usize::MAX),
     ] {
         assert!(
-            matches!(DomainTable::<F128>::new(c, d), Err(WhirError::Shape { part: WhirPart::Levels, expected: got_expected, actual: got_actual }) if got_expected == expected && got_actual == actual)
+            matches!(DomainTable::<F128>::for_domain(Domain::Clear, c, d), Err(WhirError::Shape { part: WhirPart::Levels, expected: got_expected, actual: got_actual }) if got_expected == expected && got_actual == actual)
         );
     }
-    let table = DomainTable::<F128>::new(2, 3).unwrap();
+    let table = DomainTable::<F128>::for_domain(Domain::Clear, 2, 3).unwrap();
     assert_eq!(
         table.validate_dimensions(3, 3),
         Err(WhirError::Shape {
@@ -186,7 +189,7 @@ fn polynomial_basis_rank_and_subspace_roots_pin_the_domain() {
         assert_eq!(beta.to_raw().trailing_zeros() as usize, i);
         assert!(!basis[..i].contains(beta));
     }
-    let domain = DomainTable::<F128>::new(6, 7).unwrap();
+    let domain = DomainTable::<F128>::for_domain(Domain::Clear, 6, 7).unwrap();
     for (l, beta) in basis.iter().take(6).enumerate() {
         let subspace =
             |x: F128| (0..1u128 << l).fold(F128::one(), |p, root| p * (x + F128::from_raw(root)));
@@ -448,7 +451,7 @@ fn novel_recurrence_is_the_normalized_subspace_polynomial() {
             at_basis[l] * at_basis[l]
         );
     }
-    let table = DomainTable::<F128>::new(32, 32).unwrap();
+    let table = DomainTable::<F128>::for_domain(Domain::Clear, 32, 32).unwrap();
     // keep: (a) WHIR domain validation accepts both dimensions at the cap
     assert!(table.validate_dimensions(32, 32).is_ok());
     let q: Vec<_> = (0..32u128)
@@ -456,11 +459,14 @@ fn novel_recurrence_is_the_normalized_subspace_polynomial() {
         .map(F128::from_raw)
         .collect();
     let weights = QueryWeights::new(&q).unwrap();
-    for x in [0, 1, 0x8000_0000, 0xdead_beef, u32::MAX] {
-        let expected = q.iter().enumerate().fold(F128::one(), |product, (l, q_l)| {
-            product * (F128::one() + *q_l + *q_l * table.w_hat(l, x))
-        });
-        assert_eq!(weights.at(x), expected, "x={x:#x}");
+    let shifted = DomainTable::<F128>::for_domain(Domain::Shifted, 32, 32).unwrap();
+    for (domain, table) in [(Domain::Clear, &table), (Domain::Shifted, &shifted)] {
+        for x in [0, 1, 0x8000_0000, 0xdead_beef, u32::MAX] {
+            let expected = q.iter().enumerate().fold(F128::one(), |product, (l, q_l)| {
+                product * (F128::one() + *q_l + *q_l * table.coordinate(l, x))
+            });
+            assert_eq!(weights.at(domain, x), expected, "{domain:?} x={x:#x}");
+        }
     }
     let mut seed = 0x2545_f491_u32;
     for _ in 0..64 {

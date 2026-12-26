@@ -25,7 +25,7 @@ use binary_jolt_keccak::{
     Claims, OutputClaim, PermutationStatement, Proof as ReductionProof, Shape,
 };
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 use std::sync::Arc;
 
@@ -190,21 +190,31 @@ impl Routing {
                     draws.vector(GroupKind::DoublePoint { len: 1 })
                 })?);
         }
-        let mut lanes = [F128::zero(); 25];
-        for (corner, (partition, values)) in self.partitions.iter().zip(outputs).enumerate() {
-            let (top, _) = self.factors(&self.instance, partition, corner)?;
-            for (out, value) in lanes.iter_mut().zip(values) {
-                *out += top * value;
-            }
-        }
         PermutationStatement::new(
             self.shape,
             OutputClaim {
                 instance: self.instance.clone(),
-                lanes,
+                lanes: self.joint_lanes(&ClearDomain, outputs)?,
             },
         )
         .map_err(failure)
+    }
+
+    /// The output lanes of the joint instance: each partition's lanes at its
+    /// corner of the top instance coordinates.
+    pub(crate) fn joint_lanes<D: ClaimDomain<F128>>(
+        &self,
+        domain: &D,
+        outputs: &[[D::Value; 25]],
+    ) -> Result<[D::Value; 25], BinaryJoltVerifierError> {
+        let mut lanes = std::array::from_fn(|_| domain.constant(F128::zero()));
+        for (corner, (partition, values)) in self.partitions.iter().zip(outputs).enumerate() {
+            let (top, _) = self.factors(&self.instance, partition, corner)?;
+            for (out, value) in lanes.iter_mut().zip(values) {
+                *out = domain.add(out, &domain.scale(value, top));
+            }
+        }
+        Ok(lanes)
     }
 
     // Two checkpoints and two output flags per partition. Only the short

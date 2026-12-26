@@ -5,10 +5,11 @@ import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Encoding
 /-!
 # Today's protocol as full protocol parts
 
-The epoch-1 protocol is the full configuration with every add-on off. This file writes it as a
-value of `FullProtocolParts`. At a plain shape (`Schedule.PlainShape`: add-on mask 0 to 3, a public
-program, no advice) its verifier after the witness message is the epoch-1 verifier after the sheet
-message, read at the epoch-1 instance of the statement (`plainParts_remainingAt`).
+The epoch-1 protocol is the full configuration with Zbc, Xgf128, Xkeccak and Xbigint off; M and
+Zicclsm may be on. This file writes it as a value of `FullProtocolParts`. At a plain shape
+(`Schedule.PlainShape`: add-on mask 0 to 3, a public program, no advice) its verifier after the
+witness message is the epoch-1 verifier after the sheet message, read at the epoch-1 instance of
+the statement (`plainParts_remainingAt`).
 
 The statement map `toEpoch1` is a parameter: at each shape it is either a map from full public
 statements to epoch-1 instances or `none`.
@@ -17,8 +18,8 @@ statements to epoch-1 instances or `none`.
 
 The epoch-1 verifier draws the member coefficients of the cycle reduction as one challenge, and
 Rust draws them with no prover message between the native coefficients and the family
-coefficients (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168`). The epoch-1 errors
+coefficients (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:306-322`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`). The epoch-1 errors
 price the `k`-th priced draw of a path at row `k` of the compressed ledger, and that ledger lists
 the native row at the position of the joint challenge: the number of rows before the cycle
 reduction. So the joint challenge is the priced draw at that position on every path.
@@ -57,8 +58,9 @@ open BinaryJoltQed.Piop.Composition.Epoch1
 position of a node is `base` plus the number of priced draws above it (`challengeIndex`). Prover
 messages and single-valued challenges take no row. At `base = 0` and `J` the position of the
 joint draw, this is the joint span of the cycle reduction on the whole wire.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family draws) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:306` (the native draw),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131`
+(the family draws) -/
 def jointSpanFrom (base J k : ℕ) (p : OracleProtocolSpec) : SpanMap p := fun n =>
   if unitSpan oracleRoles p n = 1 ∧ base + challengeIndex oracleRoles p n = J then k
   else unitSpan oracleRoles p n

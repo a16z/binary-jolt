@@ -1,13 +1,15 @@
 //! The upstream inputs, the link draws and the advice coverage of the five cycle reductions.
 
-use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
+use jolt_field::{JoltField, Zero, F128};
+use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 use super::ports::PortLinkDraws;
 use super::router_cycle::{
-    RouterCycleBranchInputClaims, RouterCycleCompareInputClaims, RouterCycleMemoryInputClaims,
-    RouterCycleShiftInputClaims, RouterCycleVariantInputClaims,
+    RouterCycleBranchInputClaims, RouterCycleBranchOutputClaims, RouterCycleCompareInputClaims,
+    RouterCycleCompareOutputClaims, RouterCycleMemoryInputClaims, RouterCycleMemoryOutputClaims,
+    RouterCycleShiftInputClaims, RouterCycleShiftOutputClaims, RouterCycleVariantInputClaims,
+    RouterCycleVariantOutputClaims,
 };
 use super::straddle::{StraddleDraws, StraddleValues};
 use super::{
@@ -24,22 +26,70 @@ use crate::stages::spartan::lane::Output as SpartanOuterBatchOutput;
 use crate::statement::CheckedInputs;
 
 /// Verified router-cycle cells consumed by batches `memory.read`, `memory.bytecode` and `reduce.cycles` at low-variable-first points.
-pub struct Output {
+pub struct Output<V = F128> {
     /// Word, kind and committed values consumed by batches `memory.read`, `memory.bytecode` and `reduce.cycles`.
-    pub claims: RouterCyclesBatchOutputClaims<F128>,
+    pub claims: CycleClaims<V>,
     /// Inner-first, cycle-last cell points consumed by batches `memory.read`, `memory.bytecode` and `reduce.cycles`.
     pub points: RouterCyclesBatchOutputPoints<F128>,
-    pub straddle: Option<(StraddleDraws, StraddleValues)>,
+    pub straddle: Option<(StraddleDraws, StraddleValues<V>)>,
     /// The port links' draws, consumed by the Keccak early link and the late
     /// links of `reduce.ports`; empty without port links.
     pub ports: PortLinkDraws,
     /// `inc_link` when a port link owns it, reduced by `BitsReduction.IncLink`.
-    pub port_inc_link: Option<F128>,
+    pub port_inc_link: Option<V>,
     /// Reflected source openings from the Xgf128 gather at the shared router point.
-    pub reflected: Option<[F128; 3]>,
+    pub reflected: Option<[V; 3]>,
 }
 
-impl Output {
+/// The batch's output cells over any value domain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CycleClaims<V = F128> {
+    pub variant: RouterCycleVariantOutputClaims<V>,
+    pub shift: RouterCycleShiftOutputClaims<V>,
+    pub memory: RouterCycleMemoryOutputClaims<V>,
+    pub compare: RouterCycleCompareOutputClaims<V>,
+    pub branch: RouterCycleBranchOutputClaims<V>,
+}
+
+impl<F: JoltField> From<RouterCyclesBatchOutputClaims<F>> for CycleClaims<F> {
+    fn from(claims: RouterCyclesBatchOutputClaims<F>) -> Self {
+        let RouterCyclesBatchOutputClaims {
+            variant,
+            shift,
+            memory,
+            compare,
+            branch,
+        } = claims;
+        Self {
+            variant,
+            shift,
+            memory,
+            compare,
+            branch,
+        }
+    }
+}
+
+impl<F: JoltField> From<CycleClaims<F>> for RouterCyclesBatchOutputClaims<F> {
+    fn from(claims: CycleClaims<F>) -> Self {
+        let CycleClaims {
+            variant,
+            shift,
+            memory,
+            compare,
+            branch,
+        } = claims;
+        Self {
+            variant,
+            shift,
+            memory,
+            compare,
+            branch,
+        }
+    }
+}
+
+impl<V> Output<V> {
     /// Borrows the common cycle point read by batches `memory.read`, `memory.bytecode` and `reduce.cycles`.
     pub fn r_3(&self) -> &[F128] {
         &self.points.branch.branch
@@ -60,22 +110,8 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
     spartan_outer: &SpartanOuterBatchOutput,
     router_slots: &ShortOutput,
 ) -> Result<Inputs, PointsError> {
-    let r_1 = spartan_outer.r_1()?;
-    if r_1.len() != checked.log_T() {
-        return Err(PointsError::Dimension {
-            expected: checked.log_T(),
-            actual: r_1.len(),
-        });
-    }
-    let batch = RouterCyclesBatchSumchecks::with_port_families(
-        checked.layout(),
-        r_1.to_vec(),
-        router_slots.x.clone(),
-        checked.families(),
-        checked.port_links(),
-    )?;
+    let (batch, points) = batch(checked, spartan_outer, router_slots)?;
     let claims = input_values(&router_slots::verify::values(&router_slots.claims));
-    let points = batch.input_points()?;
     Ok(Inputs {
         batch,
         claims,
@@ -107,14 +143,60 @@ pub fn check_advice_coverage(
     values: &RouterCycleValues,
     count_m: F128,
 ) -> Result<(), VerifierError> {
-    let counts: F128 = values.ports.flags.iter().map(|link| link.count).sum();
-    if count_m + counts != values.advice.unwrap_or_default() {
-        return Err(VerifierError::StageClaimSumcheckFailed {
-            stage: "router.cycles".to_owned(),
-            reason: "advice coverage disagrees with Advice(r_3)".to_owned(),
-        });
+    if advice_residual(&ClearDomain, values, count_m) != F128::zero() {
+        return Err(advice_mismatch());
     }
     Ok(())
+}
+
+/// `count_m + Σ_P count_P + Advice(r_3)`, which is zero when advice coverage holds.
+pub(crate) fn advice_residual<D: ClaimDomain<F128>>(
+    domain: &D,
+    values: &RouterCycleValues<D::Value>,
+    count_m: D::Value,
+) -> D::Value {
+    let counts = (values.ports.flags.iter()).fold(count_m, |sum, link| domain.add(&sum, &link.count));
+    match &values.advice {
+        Some(advice) => domain.add(&counts, advice),
+        None => counts,
+    }
+}
+
+pub(crate) fn advice_mismatch() -> VerifierError {
+    VerifierError::StageClaimSumcheckFailed {
+        stage: "router.cycles".to_owned(),
+        reason: "advice coverage disagrees with Advice(r_3)".to_owned(),
+    }
+}
+
+/// The cycle batch and its input points at the upstream points.
+pub(crate) fn batch<S: BitsCommitmentScheme, V>(
+    checked: &CheckedInputs<'_, S>,
+    spartan_outer: &SpartanOuterBatchOutput<V>,
+    router_slots: &ShortOutput<V>,
+) -> Result<
+    (
+        RouterCyclesBatchSumchecks<F128>,
+        RouterCyclesBatchInputPoints<F128>,
+    ),
+    PointsError,
+> {
+    let r_1 = spartan_outer.r_1()?;
+    if r_1.len() != checked.log_T() {
+        return Err(PointsError::Dimension {
+            expected: checked.log_T(),
+            actual: r_1.len(),
+        });
+    }
+    let batch = RouterCyclesBatchSumchecks::with_port_families(
+        checked.layout(),
+        r_1.to_vec(),
+        router_slots.x.clone(),
+        checked.families(),
+        checked.port_links(),
+    )?;
+    let points = batch.input_points()?;
+    Ok((batch, points))
 }
 
 /// Draws the port and straddle link challenges before the first link input.

@@ -1,6 +1,7 @@
 //! Inputs shared by the CPU and device proving backends.
 
 use super::*;
+use crate::bitz::exponent::Stream;
 
 /// Opaque, non-cloneable handle to device-resident prepared rows and views
 /// passed across the prover/device boundary without host `BitsRow` storage.
@@ -396,7 +397,7 @@ impl<'a> SharedBitzAdapter<'a> {
         checked: &CheckedInputs<'_, S>,
         proving: &(impl ProvingBackend + ?Sized),
         transcript: &mut T,
-        mut wire: Option<&mut Output>,
+        (mut wire, sends): Stream<'_>,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         match (self.source, self.chain) {
             (SharedBitzSource::Resident(_), _) => {
@@ -413,7 +414,7 @@ impl<'a> SharedBitzAdapter<'a> {
                         prepared,
                         proving,
                         transcript,
-                        wire.as_deref_mut(),
+                        (wire.as_deref_mut(), &mut *sends),
                         Some((keccak, vectors)),
                     )
                 })
@@ -423,7 +424,7 @@ impl<'a> SharedBitzAdapter<'a> {
                 checked.prepared_integer()?,
                 proving,
                 transcript,
-                wire,
+                (wire, sends),
                 None,
             ),
             (SharedBitzSource::Bigint { rows, witness }, Some(chain)) => {
@@ -435,7 +436,7 @@ impl<'a> SharedBitzAdapter<'a> {
                         witness,
                         proving,
                         transcript,
-                        wire.as_deref_mut(),
+                        (wire.as_deref_mut(), &mut *sends),
                         Some((keccak, vectors)),
                     )
                 })
@@ -443,7 +444,13 @@ impl<'a> SharedBitzAdapter<'a> {
             (SharedBitzSource::Bigint { rows, witness }, None) => {
                 let rows = rows.try_into().map_err(|_| shape())?;
                 IntegerRun::prove_bigint_with_backend_stream(
-                    checked, rows, witness, proving, transcript, wire, None,
+                    checked,
+                    rows,
+                    witness,
+                    proving,
+                    transcript,
+                    (wire, sends),
+                    None,
                 )
             }
         }

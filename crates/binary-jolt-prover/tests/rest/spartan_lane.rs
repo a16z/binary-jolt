@@ -174,7 +174,7 @@ fn verify_lane(
     let mut evidence = Decoded::hosted("spartan.outer", transcript, &proof.rounds, fields);
     let checked = verify(Instance::new(&outer)?, &mut evidence, &mut ClearDomain)?;
     Ok(spartan_lane::Output {
-        claims: spartan_lane::verify::expand(&checked.outputs.claims),
+        claims: spartan_lane::verify::expand(&checked.outputs.claims).into(),
         points: checked.points,
     })
 }

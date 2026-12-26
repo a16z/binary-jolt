@@ -120,7 +120,7 @@ endpoint gives `readSum`, a post-state endpoint gives `afterSum`.
 Unlike `gathersFeedPorts`, nothing is assumed about the increments of inactive records. The
 masked sources are the ones the verifier checks, as it reads increments only under a flag.
 The premise `fits` keeps the live records inside the table, where a pairing reads them.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`, `register_port_gathers_with`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:191`, `PortFamily::plan_write` -/
 theorem gathersFeedPorts_masked (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable)

@@ -91,8 +91,10 @@ def ProductCycleOutput.recordInput {kind : BinaryKind} (o : ProductCycleOutput k
 
 /-- **A hosted member's endpoint in `memory.bytecode`**: the member's point and the output
 claims that the proof sends there.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::HostedEndpoint`,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`m.read_count()`) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::Endpoint`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Sender` (its method `width`
+counts the fields one sender sends: a Keccak partition shares one sent vector among its members;
+the Xbigint record reduction used here is a sender with one member) -/
 structure MemberEndpoint : Type where
   /-- The member's point, least significant coordinate first. -/
   point : List F128

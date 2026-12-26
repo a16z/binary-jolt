@@ -2,6 +2,7 @@
 //! levels the search chooses from.
 
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
+use binary_jolt_verifier::whir::lanes::{prefix_fits, LaneRows};
 use binary_jolt_verifier::whir::params::LevelKind;
 use std::sync::{Arc, OnceLock};
 
@@ -54,39 +55,24 @@ pub struct Lanes {
 }
 
 impl Lanes {
-    /// The lane layout of `2^k` lanes of `2^c` rows with `q` position draws, or `None`
-    /// outside `3 <= k <= min(8, K)` and `c >= 1` or when an extent overflows.
+    /// The verifier's layout law ([`LaneRows::new`]) of `2^k` lanes of `2^c` rows with `q`
+    /// position draws, or `None` outside `3 <= k <= min(8, K)` and `2 <= c <= 32` or when an
+    /// extent overflows.
     pub fn new(k: u32, c: u32, carry: u64, q: u64, last: bool) -> Option<Self> {
-        if !(3..=8).contains(&k) || !(1..=32).contains(&c) || u64::from(k) > 1_u64 << c {
+        if !(3..=8).contains(&k) || !(2..=32).contains(&c) || u64::from(k) > 1_u64 << c {
             return None;
         }
-        let (l, big_k, k64) = (1_u64 << k, 1_u64 << c, u64::from(k));
-        let a_used = carry.checked_add(2)?.div_ceil(l);
-        let r = q
-            .checked_add(u64::from(last) + k64)?
-            .checked_next_multiple_of(k64.next_power_of_two())?;
-        let rk = r.checked_add(k64)?;
-        let main = big_k.checked_add(a_used)?;
-        let (m, p, b) = if last {
-            let h = rk.max(4 * (k64 + 2)).checked_next_power_of_two()?;
-            let b = main.checked_add(h / 2)?.checked_next_multiple_of(h)?;
-            (b - h / 2, h / 2, b)
-        } else {
-            let p = (2 * (k64 + 1)).next_power_of_two();
-            let m = main.checked_next_multiple_of(2 * p)?;
-            let b = m
-                .checked_add(p)?
-                .checked_next_multiple_of(rk.checked_next_power_of_two()?)?;
-            (m, p, b)
-        };
+        let size = |x: u64| usize::try_from(x).ok();
+        let rows = LaneRows::new(k as usize, c as usize, size(carry)?, size(q)?, last)?;
+        let wide = |x: usize| u64::try_from(x).ok();
         Some(Self {
             carry,
-            a_used,
-            m,
-            p,
-            b,
-            r,
-            len: b.checked_add(r)?,
+            a_used: wide(rows.a_used)?,
+            m: wide(rows.m)?,
+            p: wide(rows.p)?,
+            b: wide(rows.b)?,
+            r: wide(rows.r)?,
+            len: wide(rows.coefficients)?,
             last,
             base: None,
         })
@@ -455,10 +441,12 @@ fn body_from_rows(
 
 /// A Johnson fold round and the overflow need the folded degree `D + k - 1` below `n - 1`,
 /// the overflow shortcut `X_{K+t} = W_c X_t` needs every overflow offset `t < k` below
-/// `K`, and the sample evaluator takes flat indices below `2^33`.
-fn johnson_shape(k: u32, c: u32, d: u32, length: u64) -> bool {
+/// `K`, and the sample evaluator takes the flat indices below `N = l K + carry`.
+fn johnson_shape(k: u32, c: u32, d: u32, length: u64, carry: u64) -> bool {
     let (n, big_k) = (1_u64 << d, 1_u64 << c);
-    length + u64::from(k) < n && u64::from(k) <= big_k && length <= (1 << 33) >> k
+    length + u64::from(k) < n
+        && u64::from(k) <= big_k
+        && usize::try_from(carry).is_ok_and(|carry| prefix_fits(k as usize, c as usize, carry))
 }
 
 /// The level of recorded decisions, rebuilt with its recorded interpolation witnesses.
@@ -476,8 +464,10 @@ pub fn level_body(
     witnesses: Option<&[Witness]>,
     lanes: Option<Lanes>,
 ) -> Option<Body> {
-    let length = lanes.as_ref().map_or(1 << c, |lanes| lanes.len);
-    if kind == LevelKind::Johnson && !johnson_shape(k, c, d, length) {
+    let (length, carry) = lanes
+        .as_ref()
+        .map_or((1 << c, 0), |lanes| (lanes.len, lanes.carry));
+    if kind == LevelKind::Johnson && !johnson_shape(k, c, d, length, carry) {
         return None;
     }
     let rows = fold_rows(k, length, d, a0, kind, witnesses)?;
@@ -577,7 +567,7 @@ pub fn level_options(
                 }
             }
             LevelKind::Johnson => {
-                if private.is_none() && !johnson_shape(k, c, d, 1 << c) {
+                if private.is_none() && !johnson_shape(k, c, d, 1 << c, 0) {
                     continue;
                 }
                 let mut seen = Vec::new();

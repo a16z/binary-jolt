@@ -193,7 +193,7 @@ def hostMembers (statement : S) (read : ℕ → F128) (preceding : List (HostedC
 /-- **One target per host coefficient**: the native targets first, then the earlier claims, then
 the port claims.
 
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 def hostTargets {shape : Hosted.NativeShape} (statement : S) (read : ℕ → F128)
     (preceding : List (HostedClaim O)) (nativeTargets : Fin shape.claimCount → F128) :
     Fin (shape.claimCount + (claimShapes preceding ++ portShapes contracts ids).length) → F128 :=

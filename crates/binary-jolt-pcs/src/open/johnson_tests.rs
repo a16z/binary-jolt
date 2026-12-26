@@ -6,18 +6,25 @@
 //! Opening proofs over synthetic Johnson schedules,
 //! `docs/book/src/02-commitment.md`.
 
-use super::open_with_schedule;
-use super::test_support::{challenge_tape, Claim, Recorded, RecordedExt, Words};
-use crate::commit::commit_with_schedule;
+use super::test_support::{challenge_tape, packed_rows, Claim, Recorded, RecordedExt, Words};
+use super::{open_stream, open_with_schedule, WireOutput as Output};
+use crate::backend::CommitPlan;
+use crate::commit::{
+    commit_private_lanes, commit_with_extras, commit_with_schedule, CommitMessage,
+};
 use binary_jolt_verifier::commitment::BitsGeometry;
+use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::fold::RoundRecord;
+use binary_jolt_verifier::whir::lanes::Lanes;
 use binary_jolt_verifier::whir::params::{
-    LevelKind, OpeningParameters, Queries, Schedule, OOD_SAMPLES,
+    CommitmentDescriptor, LevelKind, OpeningParameters, OracleContext, Queries, Schedule,
+    OOD_SAMPLES,
 };
+use binary_jolt_verifier::whir::sample::{sample_value, PaddedSamples};
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirLevelMessage, WhirOpeningProof};
 use binary_jolt_verifier::whir::WhirBits;
-use jolt_field::{One, F128};
+use jolt_field::{One, Zero, F128};
 use jolt_transcript::{FieldTranscript, ScriptedTranscript};
 
 struct Opened {
@@ -110,18 +117,21 @@ impl Opened {
 }
 
 pub(super) fn schedule(t: usize, levels: &[(usize, usize, usize)], johnson: &[usize]) -> Schedule {
+    counted(t, levels, johnson, Queries::All)
+}
+
+fn counted(
+    t: usize,
+    levels: &[(usize, usize, usize)],
+    johnson: &[usize],
+    queries: Queries,
+) -> Schedule {
     let levels: Vec<_> = levels
         .iter()
-        .map(|&(k, c, d)| (k, c, d, Queries::All, None))
+        .map(|&(k, c, d)| (k, c, d, queries, None))
         .collect();
-    let geometry = BitsGeometry { log_rows: t };
-    let residual = Schedule::from_levels(geometry, &levels).unwrap().res();
-    let parameters = OpeningParameters {
-        bridge_grind_bits: None,
-        closing_grind_bits: vec![None; residual],
-    };
     johnson.iter().fold(
-        Schedule::from_levels_with_parameters(geometry, &levels, parameters).unwrap(),
+        Schedule::from_levels(BitsGeometry { log_rows: t }, &levels).unwrap(),
         |schedule, &index| schedule.with_johnson_level(index).unwrap(),
     )
 }
@@ -166,6 +176,276 @@ fn johnson_levels_open_verify_and_round_trip_the_wire() {
             WhirOpeningProof::read_with_schedule(&bytes, &opened.schedule),
             Some(opened.proof.clone())
         );
+    }
+}
+
+// keep: (a) a synthetic commitment on the shifted domain opens and verifies
+// there, and a verifier on the clear domain rejects its proof
+#[test]
+fn shifted_commitments_verify_only_on_their_domain() {
+    let three = [(4, 8, 10), (3, 5, 9), (2, 3, 6)];
+    for (levels, johnson) in [
+        (&three[..], &[1, 2][..]),
+        (&[(5, 7, 8), (3, 4, 7)], &[0, 1]),
+    ] {
+        let clear = schedule(11, levels, johnson);
+        let shifted = clear.clone().with_shifted_domain();
+        let opened = Opened::new(shifted, 0x3c6e_f372_fe94_f82b);
+        opened.verify(&opened.proof, opened.initial.fork()).unwrap();
+        let mismatched = Opened {
+            schedule: clear,
+            ..opened
+        };
+        assert!(mismatched
+            .verify(&mismatched.proof, mismatched.initial.fork())
+            .is_err());
+    }
+}
+
+// keep: (e) private lane dimensions follow the layout law from the carry, and
+// the layout, transition and level-0 lane checks reject the rest (the review
+// examples)
+#[test]
+fn private_lanes_follow_the_layout_law() {
+    let two = counted(11, &[(5, 7, 8), (3, 4, 7)], &[0, 1], Queries::Count(4));
+    let lanes = two.clone().with_private_lanes(0).unwrap().private_lanes();
+    let dimensions = lanes
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|l| (l.carry(), l.coefficients()));
+    assert_eq!(dimensions.collect::<Vec<_>>(), [(0, 208), (80, 72)]);
+    let one = counted(4, &[(3, 2, 6)], &[0], Queries::Count(1)).with_private_lanes(0);
+    let rows = Words(5).rows(4);
+    let extras = Words(6).elements(4 * 8).into();
+    let request = commit_private_lanes(
+        BitsGeometry { log_rows: 4 },
+        one.unwrap(),
+        &rows,
+        extras,
+        &mut Recorded::new(b"one"),
+    );
+    let expected = WhirError::Shape {
+        part: WhirPart::LaneValues,
+        expected: 36 * 8,
+        actual: 4 * 8,
+    };
+    assert_eq!(request.err(), Some(expected));
+    let flat = counted(7, &[(3, 5, 6), (3, 2, 6)], &[0, 1], Queries::Count(1));
+    let narrow = counted(
+        11,
+        &[(4, 8, 10), (3, 5, 9), (2, 3, 6)],
+        &[0, 1, 2],
+        Queries::Count(4),
+    );
+    let all = counted(11, &[(5, 7, 8), (3, 4, 7)], &[0, 1], Queries::All);
+    let exact = counted(11, &[(5, 7, 8), (3, 4, 7)], &[1], Queries::Count(4));
+    let wide = counted(11, &[(6, 6, 8)], &[0], Queries::Count(4));
+    for (schedule, carry, level) in [
+        (wide, 0, 0),
+        (two, 4096, 0),
+        (flat, 0, 1),
+        (narrow, 0, 2),
+        (all, 0, 0),
+        (exact, 0, 0),
+    ] {
+        let error = schedule.with_private_lanes(carry).err();
+        assert_eq!(error, Some(WhirError::InvalidSchedule { level }));
+    }
+    let top = counted(32, &[(3, 30, 31)], &[0], Queries::Count(1));
+    assert!(top.clone().with_private_lanes(0).is_ok());
+    let error = top.with_private_lanes(1).err();
+    assert_eq!(error, Some(WhirError::InvalidSchedule { level: 0 }));
+}
+
+// keep: (b) the commit table covers a later level whose transform span exceeds
+// level 0's
+#[test]
+fn private_commit_tables_cover_every_level_span() {
+    let geometry = BitsGeometry { log_rows: 7 };
+    let levels = [
+        (3, 5, 8, Queries::Count(1), None),
+        (3, 2, 7, Queries::Count(50), None),
+    ];
+    let johnson = Schedule::from_levels(geometry, &levels)
+        .unwrap()
+        .with_johnson_level(0)
+        .unwrap()
+        .with_johnson_level(1)
+        .unwrap();
+    let wide = johnson.with_private_lanes(0).unwrap();
+    assert_eq!(wide.transform_logs().unwrap(), [6, 7]);
+    let plan = CommitPlan::new(geometry, OracleContext::Geometry(wide)).unwrap();
+    assert!(plan.domain().unwrap().validate_dimensions(7, 7).is_ok());
+}
+
+// keep: (e) private samples match a reference on scripted pad draws, and
+// every opening entrance refuses a private commitment or join tail first
+#[test]
+fn private_commitments_pad_their_samples_and_openings_refuse_them() {
+    let geometry = BitsGeometry { log_rows: 11 };
+    let levels = [(5, 7, 8), (3, 4, 7)];
+    let shapes: Vec<_> = levels
+        .iter()
+        .map(|&(k, c, d)| (k, c, d, Queries::Count(4), None))
+        .collect();
+    let parameters = OpeningParameters {
+        bridge_grind_bits: GrindBits::new(7),
+        closing_grind_bits: vec![None; counted(11, &levels, &[], Queries::All).res()],
+    };
+    let clear = Schedule::from_levels_with_parameters(geometry, &shapes, parameters)
+        .unwrap()
+        .with_johnson_level(0)
+        .unwrap()
+        .with_johnson_level(1)
+        .unwrap();
+    let private = clear.clone().with_private_lanes(5).unwrap();
+    let descriptor = |schedule| CommitmentDescriptor::try_from(schedule).unwrap();
+    assert!(!descriptor(&private).compatible_with(&descriptor(&clear)));
+    let uncarried = clear.clone().with_private_lanes(0).unwrap();
+    let uncarried = descriptor(&uncarried);
+    assert_eq!(uncarried.coefficients, descriptor(&private).coefficients);
+    assert!(!uncarried.compatible_with(&descriptor(&private)));
+    let plan = CommitPlan::new(geometry, OracleContext::Geometry(private.clone())).unwrap();
+    let encoding = plan.encoding().unwrap();
+    let mut rng = Words(0x5be0_cd19_137e_2179);
+    let rows = rng.rows(11);
+    let extras = rng.elements(encoding.extra_positions() * encoding.lanes());
+    let message = CommitMessage::Packed(&rows);
+    let encoded = commit_with_extras(
+        encoding,
+        Lanes::Shifted,
+        plan.hash_suite(),
+        message,
+        &extras,
+    );
+    let initial = Recorded::new(b"whir_private");
+    let draws = rng.elements(8);
+    let [z1, z2, a, b, j00, j01, j10, j11] = draws[..] else {
+        panic!("eight draws")
+    };
+    assert_ne!(j01, j10);
+    let scripted = |pads: &[F128]| {
+        let script = [&[z1, z2][..], pads].concat();
+        ScriptedTranscript::with_script(initial.fork(), script)
+    };
+    let pads = [a, b, a, b, j00, j01, j10, j11];
+    let commit = |pads: &[F128]| {
+        let extras = extras.clone().into();
+        commit_private_lanes(
+            geometry,
+            private.clone(),
+            &rows,
+            extras,
+            &mut scripted(pads),
+        )
+    };
+    let (commitment, state) = commit(&pads).unwrap();
+    assert_eq!(&commitment.root, encoded.unwrap().1.root());
+    // `N = l·K + carry = 2^(5+7) + 5`, then the pads `R_1, R_2`.
+    let n = (1 << 12) + 5;
+    let flat: Vec<_> = packed_rows(&rows)
+        .into_iter()
+        .chain(extras.clone())
+        .collect();
+    let mut prefix = flat[..n].to_vec();
+    prefix.resize(n.next_power_of_two(), F128::zero());
+    let matrix = [[j00, j01], [j10, j11]];
+    let expected: Vec<_> = [z1, z2]
+        .into_iter()
+        .zip(matrix)
+        .map(|(z, [p, q])| sample_value(z, &prefix).unwrap() + p * flat[n] + q * flat[n + 1])
+        .collect();
+    assert_eq!(commitment.samples, expected);
+    assert_eq!(commit(&[a, b].repeat(8)).err(), Some(WhirError::Transcript));
+    let rows_only = commit_with_schedule(geometry, private.clone(), &rows, &mut initial.fork());
+    assert!(matches!(
+        rows_only.err(),
+        Some(WhirError::Shape {
+            part: WhirPart::LaneValues,
+            ..
+        })
+    ));
+    let verified = || {
+        let schedule = private.clone();
+        let mut transcript = scripted(&pads);
+        WhirBits::verify_commit_with_schedule(geometry, schedule, &commitment, &mut transcript)
+            .unwrap()
+    };
+    let verifier = verified();
+    assert_eq!(verifier.sample_point(), [z1, z2]);
+    assert_eq!(verifier.pads().map(PaddedSamples::matrix), Some(matrix));
+    let claim = Claim::new(&rows, rng.elements(11), rng.elements(8));
+    let refused = Some(WhirError::UnsupportedExtras { level: 0 });
+    let mut transcript = initial.fork();
+    let opened = open_with_schedule(private.clone(), state, &claim.opening(), &mut transcript);
+    assert_eq!(opened.err(), refused);
+    let (_, state) = commit(&pads).unwrap();
+    let overridden = open_with_schedule(clear.clone(), state, &claim.opening(), &mut transcript);
+    assert_eq!(overridden.err(), refused);
+    let mut output = Output::logged();
+    let (_, state) = commit(&pads).unwrap();
+    let streamed = open_stream(state, &claim.opening(), &mut transcript, &mut output);
+    assert_eq!(streamed.err(), refused);
+    assert_eq!(transcript.events().len(), initial.events().len());
+    assert_eq!(output.position(), 0);
+    let proof = Opened::new(clear, 0x1f83_d9ab_fb41_bd6b).proof;
+    let owned = WhirBits::verify_opening_with_schedule(
+        private.clone(),
+        verifier,
+        &claim.opening(),
+        &proof,
+        &mut initial.fork(),
+    );
+    assert_eq!(owned.err(), refused);
+    let opening = claim.opening();
+    let borrowed = WhirBits::verify_opening_bytes(verified(), &opening, &[], &mut initial.fork());
+    assert_eq!(borrowed.err(), refused);
+    #[cfg(feature = "test-utils")]
+    {
+        use super::join_tests::Fixture;
+        use binary_jolt_arith::Configuration;
+        use binary_jolt_verifier::commitment::CommittedInput;
+        use binary_jolt_verifier::whir::{join::CommittedOpeningProof, join_schedule::Selection};
+        let join = Fixture::new(6, 3);
+        let (_, proof, _) = join.prove(join.selection());
+        let (static_state, statics) = (join.static_state(), join.static_opening());
+        let joined = WhirBits::verify_committed_with_selection(
+            verified(),
+            &static_state,
+            &opening,
+            &statics,
+            &proof,
+            (join.selection(), None),
+            &mut initial.fork(),
+        );
+        assert_eq!(joined.err(), refused);
+        let (commitment, mut proof, _) = join.prove(join.selection());
+        let Selection::Join(mut tailed) = join.selection() else {
+            panic!("a join")
+        };
+        let tail = counted(4, &[(3, 2, 6)], &[0], Queries::Count(1));
+        tailed.tail = tail.with_private_lanes(0).unwrap();
+        tailed.bridge = GrindBits::new(7);
+        let CommittedOpeningProof::Joined(unground) = &mut proof else {
+            panic!("a joined proof")
+        };
+        unground.bridge_nonce = None;
+        let tailed = join.verify(&commitment, &proof, Some(Selection::Join(tailed)));
+        assert_eq!(tailed.err(), refused);
+        let compact = CommittedInput::Compact {
+            bytes: &[],
+            configuration: Configuration::RV64I,
+        };
+        let compact = WhirBits::verify_committed(
+            verified(),
+            &static_state,
+            &opening,
+            &statics,
+            compact,
+            &mut initial.fork(),
+        );
+        assert_eq!(compact.err(), refused);
     }
 }
 

@@ -133,6 +133,7 @@ version = "0.2.0"
 dependencies = [
  "binary-jolt-keccak-f",
  "jolt-field",
+ "jolt-transcript",
 ]
 
 [[package]]

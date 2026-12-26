@@ -35,7 +35,7 @@ into a shared batch. The advice batch runs its own Sum-check with no batching co
 Rust's hosted batch with its one member
 (`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs::verify_stream`), and the
 hosted batch draws one batching coefficient for each member
-(`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream`). The ledger charges that
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`). The ledger charges that
 draw as the image batch's batching row. Their outputs go to the host's own value batch, as parts
 of the genesis term (`stream.rs::verify`, `:85`, `:88`). No add-on reads them.
 

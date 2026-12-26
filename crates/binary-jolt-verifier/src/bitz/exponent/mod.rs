@@ -25,6 +25,7 @@ use self::{
     batch::Batch,
     claims::BitClaim,
     gkr::{verify_forest, ForestClaim},
+    proof::ExponentSend,
 };
 #[cfg(feature = "test-utils")]
 use crate::chains::Chains;
@@ -34,6 +35,7 @@ use crate::{
         plan::{Level, Levels},
         tensor::CoefficientTensor,
     },
+    domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::GrindBits,
     points::{equality_table, PointsError},
@@ -48,7 +50,7 @@ use binary_jolt_keccak::{verify_head, verify_tail, Claims, PermutationStatement,
 use core::cell::RefCell;
 use jolt_field::F128;
 use jolt_sumcheck::SumcheckError;
-use jolt_transcript::{FieldTranscript, Transcript, VerificationError};
+use jolt_transcript::{ClearDomain, FieldTranscript, Transcript, VerificationError};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -277,22 +279,23 @@ pub fn verify_joint_chains<T: FieldTranscript<F128>>(
 ) -> Result<(Vec<BitClaim>, Claims), BitzError> {
     let batch = Batch::new(input.levels);
     let mut reader = Stream::new(bitz_proof, 0);
-    let (root, tensors) =
-        open_root(input, partials, &mut reader, transcript)?.ok_or(BitzError::AbsentFamily)?;
+    let (root, tensors) = open_root(input, partials, (&mut reader, &mut ClearDomain), transcript)?
+        .ok_or(BitzError::AbsentFamily)?;
     let (mut adapter, claim) =
         verify_head(transcript, statement, keccak_proof, plan.ticked_keccak())?;
     let (leaf, claim) = gkr::verify_chains(
         batch,
         plan,
         root,
-        &RefCell::new(&mut reader),
+        (&RefCell::new(&mut reader), &mut ClearDomain),
         &mut adapter,
         claim,
         Some(tick_proof),
     )?;
-    let opened = bind_leaves(batch, &mut reader, leaf, tensors, adapter.transcript())?;
+    let reads = (&mut reader, &mut ClearDomain);
+    let opened = bind_leaves(batch, reads, leaf, tensors, adapter.transcript())?;
     reader.finish().map_err(BitzError::wire)?;
-    let claims = verify_tail(adapter, claim)?;
+    let claims = verify_tail(adapter, claim, &mut ClearDomain)?;
     let bit_claims = opened.bit_claims(input, partials)?;
     Ok((bit_claims, claims))
 }
@@ -304,7 +307,8 @@ pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
     transcript: &mut T,
 ) -> Result<Option<OpenedLeaves<'q>>, BitzError> {
     let mut reader = Stream::new(proof, 0);
-    let Some((root, tensors)) = open_root(input, partials, &mut reader, transcript)? else {
+    let reads = (&mut reader, &mut ClearDomain);
+    let Some((root, tensors)) = open_root(input, partials, reads, transcript)? else {
         return if proof.is_empty() {
             Ok(None)
         } else {
@@ -312,8 +316,14 @@ pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
         };
     };
     let batch = Batch::new(input.levels);
-    let leaf = verify_forest(batch, root, &mut reader, transcript)?;
-    let opened = bind_leaves(batch, &mut reader, leaf, tensors, transcript)?;
+    let leaf = verify_forest(batch, root, (&mut reader, &mut ClearDomain), transcript)?;
+    let opened = bind_leaves(
+        batch,
+        (&mut reader, &mut ClearDomain),
+        leaf,
+        tensors,
+        transcript,
+    )?;
     reader
         .finish()
         .map_err(|_| BitzError::Decode(ProofDecodeError::TrailingBytes))?;
@@ -323,7 +333,7 @@ pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
 pub(super) fn open_root<'q, T: FieldTranscript<F128>>(
     input: &PublicInput<'_, 'q>,
     partials: &[u128],
-    reader: &mut Stream<'_>,
+    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
     transcript: &mut T,
 ) -> Result<Option<(ForestClaim, Vec<CoefficientTensor<'q>>)>, BitzError> {
     let Some(terminal) = input.levels.terminal() else {
@@ -347,6 +357,7 @@ pub(super) fn open_root<'q, T: FieldTranscript<F128>>(
     let asserted_roots = reader
         .vector(batch.asserted_root_count())
         .map_err(BitzError::wire)?;
+    ExponentSend::Roots.receive(domain, asserted_roots.len());
     batch.bind_roots(transcript, &asserted_roots)?;
     let terminal_columns = columns
         .get(..usize::from(terminal.column_log()))
@@ -366,7 +377,7 @@ pub(super) fn open_root<'q, T: FieldTranscript<F128>>(
 
 pub(super) fn bind_leaves<'q, T: FieldTranscript<F128>>(
     batch: Batch<'_>,
-    reader: &mut Stream<'_>,
+    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
     leaf: ForestClaim,
     tensors: Vec<CoefficientTensor<'q>>,
     transcript: &mut T,
@@ -374,6 +385,7 @@ pub(super) fn bind_leaves<'q, T: FieldTranscript<F128>>(
     let leaves = reader
         .vector(batch.forest_count())
         .map_err(BitzError::wire)?;
+    ExponentSend::Leaves.receive(domain, leaves.len());
     batch.bind_leaves(transcript, &leaves)?;
     batch.check_leaf_claim(&leaf.point, &leaves, leaf.value)?;
     Ok(OpenedLeaves {

@@ -376,8 +376,8 @@ def bootstrap_cpu(manifest, root, staged, commands):
     order = ("session_vectors.json", "generated_mul_schedule.rs", "digest_vectors.json", "wire-sha3.bin")
     # The verifier embeds these inputs even in their own writers.
     embedded = {
-        "lane_routes.bin", "soundness_generated.rs", "zk_generated.rs", "block-key.bin",
-        "registration_descriptor.json",
+        "lane_routes.bin", "soundness_generated.rs", "zk_generated.rs", "zk_schedule_generated.rs",
+        "block-key.bin", "registration_descriptor.json",
     }
     early = {}
     for artifact in manifest.select("cpu"):

@@ -365,8 +365,14 @@ private theorem staged_test (stmt : p.host.Statement)
     (err := cycleWeightError p.source (Ledger.nodeError loss)) (MemoryCarry.cost p) cost prices
     first ?_) zero (fun _ _ ok => ok)
   intro tr result passed
-  have kept : result.2.2 = d := CrossingRegistration.cycle_data p.source stmt d tr
-  have slot : p.source.slotPoint result.2.1 = x := slot_of_passed p d stmt tr passed
+  have kept : result.2.2 = d := by
+    have k := CrossingRegistration.cycle_data p.source stmt d tr
+    dsimp only [result] at k ⊢
+    exact k
+  have slot : p.source.slotPoint result.2.1 = x := by
+    have k := slot_of_passed p d stmt tr (by dsimp only [result] at passed ⊢; exact passed)
+    dsimp only [result, x] at k ⊢
+    exact k
   rw [kept]
   refine Checked.weaken (at_return p result.2.1 d empty q value (MemoryCarry.follows p result.2.1))
     ?_ (fun _ _ ok => ok)

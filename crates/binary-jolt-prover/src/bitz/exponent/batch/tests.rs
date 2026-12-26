@@ -44,7 +44,7 @@ use binary_jolt_verifier::{
     whir::WhirBits,
 };
 use jolt_poly::{eval_round_wire, WireFormat};
-use jolt_transcript::{Encoding, Transcript, TranscriptEvent};
+use jolt_transcript::{ClearDomain, Encoding, Transcript, TranscriptEvent};
 use std::{cell::RefCell, iter::Peekable, slice::Iter};
 use ticks::{Command, Front, Mix, Op, Plan, Step, Writer as Destination};
 
@@ -734,7 +734,7 @@ fn shared_ticks_match_the_cpu_prover() {
         assert_eq!(cmd.keccak.map(usize::from), tick.keccak);
         if tick.bitz.is_none() {
             assert!(matches!(cmd.op, Op::KeccakLayer { .. }));
-            k = k.verify_layer(&mut adapter).unwrap();
+            k = k.verify_layer(&mut adapter, &mut ClearDomain).unwrap();
             adapter.check_error().unwrap();
             k_writer.check(&mut checks, adapter.transcript());
             continue;
@@ -846,7 +846,7 @@ fn shared_ticks_match_the_cpu_prover() {
     let _normalized = leaves.normalize_endpoints(Default::default()).unwrap();
     checks.check(adapter.transcript());
     assert_eq!(commands.next().unwrap().op, Op::KeccakTail);
-    let claims = verify_tail(adapter, k).unwrap();
+    let claims = verify_tail(adapter, k, &mut ClearDomain).unwrap();
     k_writer.check(&mut checks, &replay);
     assert_eq!(k_writer.fields, native.reduction.messages.len());
     assert_eq!(k_writer.nonce_bytes, native.reduction.nonces.len());

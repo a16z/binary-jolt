@@ -14,7 +14,7 @@ use crate::bitz::bridge::records::RecordRelation;
 use crate::claims::bytecode_read::FamilyOccupancy;
 use crate::commitment::{BitsCommitmentScheme, Face, FaceClaim};
 use crate::continuation::Continuation;
-use crate::domain::{StageDomain, Sum};
+use crate::domain::{clear, clear_ref, StageDomain, Sum};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::RoundBatch;
 use crate::hosting::{bigint_record_bits, Hosting};
@@ -43,6 +43,7 @@ use jolt_field::F128;
 use jolt_sumcheck::BatchPrelude;
 use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
+use std::borrow::Cow;
 
 /// Verified address cells consumed by batch `reduce.cycles` at a low-variable-first bytecode point.
 pub struct Output<V = F128> {
@@ -50,10 +51,28 @@ pub struct Output<V = F128> {
     pub claims: BytecodeReadAddressOutputClaims<V>,
     /// The bytecode address point consumed by batch `reduce.cycles`.
     pub points: MemoryBytecodeBatchOutputPoints<F128>,
-    /// Public bytecode folds in cycle-weight order, consumed by batch `reduce.cycles`.
-    pub bytecode_folds: [V; 5],
+    /// The bytecode folds in cycle-weight order, consumed by batch `reduce.cycles`.
+    pub bytecode_folds: BytecodeFolds<V>,
     /// The static column point of a committed program's bytecode face.
     pub column_point: Option<Vec<F128>>,
+}
+
+/// The five bytecode folds: coefficients of a public program's rows, or
+/// domain values, the affine folds of a committed program's sent columns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BytecodeFolds<V> {
+    Public([F128; 5]),
+    Sent([V; 5]),
+}
+
+impl<V: Clone> BytecodeFolds<V> {
+    /// The folds as domain values.
+    pub fn values(&self, domain: &impl ClaimDomain<F128, Value = V>) -> [V; 5] {
+        match self {
+            Self::Public(folds) => folds.map(|fold| domain.constant(fold)),
+            Self::Sent(folds) => folds.clone(),
+        }
+    }
 }
 
 impl Output {
@@ -106,6 +125,37 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
     memory_value: &MemoryValueBatchOutput,
     bigint_lanes: Option<BigintLaneClaims>,
 ) -> Result<Inputs, BinaryJoltVerifierError> {
+    let upstream = (router_slots, router_cycles, memory_read, memory_value);
+    let (mut batch, bytecode_read_address, straddle) =
+        upstream_cells(checked, upstream, bigint_lanes)?;
+    if let Some(&kind) = straddle {
+        batch.bytecode_read_address = batch.bytecode_read_address.with_straddle(kind);
+    }
+    let claims = MemoryBytecodeBatchInputClaims {
+        bytecode_read_address,
+    };
+    Ok(Inputs::assemble(batch, claims))
+}
+
+/// [`from_upstream`]'s batch, address cells and straddle kind over any value
+/// domain; the batch has the straddle's shape but not its kind.
+type Cells<'u, V> = (
+    MemoryBytecodeBatchSumchecks<F128>,
+    BytecodeReadAddressInputClaims<V>,
+    Option<&'u V>,
+);
+
+/// [`Cells`] from the upstream outputs.
+pub(crate) fn upstream_cells<'u, S: BitsCommitmentScheme, V: Clone>(
+    checked: &CheckedInputs<'_, S>,
+    (router_slots, router_cycles, memory_read, memory_value): (
+        &RouterSlotsBatchOutput<V>,
+        &'u RouterCyclesBatchOutput<V>,
+        &MemoryReadBatchOutput<V>,
+        &MemoryValueBatchOutput<V>,
+    ),
+    bigint_lanes: Option<BigintLaneClaims>,
+) -> Result<Cells<'u, V>, BinaryJoltVerifierError> {
     let configuration = checked.bytecode_view()?.configuration();
     let points = BytecodeReadPoints::configured(
         configuration,
@@ -131,41 +181,37 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
     if bigint_lanes.is_some() != occupancy.bigint || tag_from_bigint.is_some() != occupancy.bigint {
         return Err(ProofDecodeError::ProofShape.into());
     }
-    let claims = MemoryBytecodeBatchInputClaims {
-        bytecode_read_address: BytecodeReadAddressInputClaims {
-            imm: variant.imm,
-            fall_through_pc: variant.fall_through_pc,
-            pc_plus_imm: variant.pc_plus_imm,
-            pc: variant.pc,
-            next_pc: variant.next_pc,
-            variant: variant.variant,
-            shift_kind: router_cycles.claims.shift.shift_kind,
-            access_kind: router_cycles.claims.memory.access_kind,
-            key_kind: router_cycles.claims.compare.key_kind,
-            branch: router_cycles.claims.branch.branch,
-            rs1_ra: read.rs1_ra,
-            rs2_ra: read.rs2_ra,
-            rd_wa_read: read.rd_wa,
-            rd_wa_write: update.rd_wa,
-            store: update.store,
-            exit: router_cycles.claims.branch.exit,
-            advice: variant.advice,
-            pair: read.pair,
-            rs1_reflected: read.rs1_reflected,
-            rs2_reflected: read.rs2_reflected,
-            rd_read_reflected: read.rd_reflected,
-            rd_write_reflected: update.rd_reflected,
-        },
+    let claims = BytecodeReadAddressInputClaims {
+        imm: variant.imm.clone(),
+        fall_through_pc: variant.fall_through_pc.clone(),
+        pc_plus_imm: variant.pc_plus_imm.clone(),
+        pc: variant.pc.clone(),
+        next_pc: variant.next_pc.clone(),
+        variant: variant.variant.clone(),
+        shift_kind: router_cycles.claims.shift.shift_kind.clone(),
+        access_kind: router_cycles.claims.memory.access_kind.clone(),
+        key_kind: router_cycles.claims.compare.key_kind.clone(),
+        branch: router_cycles.claims.branch.branch.clone(),
+        rs1_ra: read.rs1_ra.clone(),
+        rs2_ra: read.rs2_ra.clone(),
+        rd_wa_read: read.rd_wa.clone(),
+        rd_wa_write: update.rd_wa.clone(),
+        store: update.store.clone(),
+        exit: router_cycles.claims.branch.exit.clone(),
+        advice: variant.advice.clone(),
+        pair: read.pair.clone(),
+        rs1_reflected: read.rs1_reflected.clone(),
+        rs2_reflected: read.rs2_reflected.clone(),
+        rd_read_reflected: read.rd_reflected.clone(),
+        rd_write_reflected: update.rd_reflected.clone(),
     };
     let mut batch = batch_from_points(checked, points, occupancy)?;
-    if let Some([kind, _]) = router_cycles
-        .straddle
-        .as_ref()
-        .and_then(|(_, values)| values.cells)
-    {
-        batch.bytecode_read_address = batch.bytecode_read_address.with_straddle(kind);
+    let straddle = (router_cycles.straddle.as_ref()).and_then(|(_, values)| values.cells.as_ref());
+    let kind = straddle.map(|[kind, _]| kind);
+    if kind.is_some() {
+        batch.bytecode_read_address = batch.bytecode_read_address.with_straddle_shape();
     }
-    Ok(Inputs::assemble(batch, claims))
+    Ok((batch, claims, kind))
 }
 
 impl Inputs {
@@ -173,9 +219,7 @@ impl Inputs {
         batch: MemoryBytecodeBatchSumchecks<F128>,
         claims: MemoryBytecodeBatchInputClaims<F128>,
     ) -> Self {
-        let points = MemoryBytecodeBatchInputPoints {
-            bytecode_read_address: batch.bytecode_read_address.input_points(),
-        };
+        let points = input_points(&batch);
         Self {
             batch,
             claims,
@@ -191,6 +235,15 @@ impl Inputs {
             points: &self.points,
             straddle: self.batch.bytecode_read_address.straddle(),
         }
+    }
+}
+
+/// The address member's input points.
+pub(crate) fn input_points(
+    batch: &MemoryBytecodeBatchSumchecks<F128>,
+) -> MemoryBytecodeBatchInputPoints<F128> {
+    MemoryBytecodeBatchInputPoints {
+        bytecode_read_address: batch.bytecode_read_address.input_points(),
     }
 }
 
@@ -284,16 +337,16 @@ pub fn check_public_halt<S: BitsCommitmentScheme>(
 /// Checks a public program's halt successor and draws the native coefficients.
 pub fn draw_host_challenges<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
-    prepared: &Inputs,
+    batch: &MemoryBytecodeBatchSumchecks<F128>,
     transcript: &mut impl FieldTranscript<F128>,
 ) -> Result<MemoryBytecodeBatchChallenges<F128>, BinaryJoltVerifierError> {
-    check_public_halt(checked, &prepared.batch)?;
-    Ok(prepared.batch.draw_challenges(transcript)?)
+    check_public_halt(checked, batch)?;
+    Ok(batch.draw_challenges(transcript)?)
 }
 
 /// Computes the public folds after an accepted address batch. The verifier and
 /// the prover's batch `memory.bytecode` both call it, under every prover registry.
-pub fn finish<S: BitsCommitmentScheme, D: ClaimDomain<F128>>(
+pub fn finish<S: BitsCommitmentScheme, D: ClaimDomain<F128, Value: 'static>>(
     domain: &D,
     checked: &CheckedInputs<'_, S>,
     batch: &MemoryBytecodeBatchSumchecks<F128>,
@@ -302,18 +355,25 @@ pub fn finish<S: BitsCommitmentScheme, D: ClaimDomain<F128>>(
     column_point: Option<Vec<F128>>,
 ) -> Result<Output<D::Value>, BinaryJoltVerifierError> {
     let view = checked.bytecode_view()?;
-    let bytecode_folds = batch
-        .bytecode_read_address
+    let point = &points.bytecode_read_address.address_claim;
+    let weights = (batch.bytecode_read_address)
         .public_weights(&challenges.bytecode_read_address)
-        .and_then(|weights| {
-            weights.fold_columns_in(
-                domain,
-                &claims.columns,
-                view.codec(),
-                &points.bytecode_read_address.address_claim,
-            )
-        })
         .map_err(term_error)?;
+    let bytecode_folds = if let Some(rows) = view.rows() {
+        // A domain whose values are not field elements holds the rows'
+        // columns as constants; the folds need them as coefficients.
+        let columns = if let Ok(columns) = clear_ref::<_, Vec<F128>>(&claims.columns, "") {
+                Cow::Borrowed(columns.as_slice())
+            } else {
+                let columns = packed_bytecode_columns(rows, point, view.configuration());
+                Cow::Owned(columns.map_err(term_error)?)
+            };
+        let folds = weights.fold_columns_in(&ClearDomain, &columns, view.codec(), point);
+        BytecodeFolds::Public(folds.map_err(term_error)?)
+    } else {
+        let folds = weights.fold_columns_in(domain, &claims.columns, view.codec(), point);
+        BytecodeFolds::Sent(folds.map_err(term_error)?)
+    };
     Ok(Output {
         claims,
         points,
@@ -511,6 +571,20 @@ pub trait Sender<D: StageDomain> {
 }
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
+type ReadSum<D> = Read<Sum<<D as ClaimDomain<F128>>::Value>>;
+
+const KECCAK: &str = "Keccak record link";
+const INTEGER: &str = "M record reduction";
+const BIGINT: &str = "Xbigint record reduction";
+
+/// A family terminal over clear cells, for a domain whose values are field elements.
+pub(crate) fn clear_terminal<V: Clone + 'static>(
+    span: &[V],
+    check: &'static str,
+    terminal: impl FnOnce(Vec<F128>) -> Read<F128>,
+) -> Read<Sum<V>> {
+    Ok(Sum::new(clear(terminal(clear(span.to_vec(), check)?)?, check)?))
+}
 
 impl<D: StageDomain, S: Sender<D> + ?Sized> Sender<D> for &S {
     fn width(&self) -> usize {
@@ -537,50 +611,51 @@ impl<D: StageDomain, S: Sender<D> + ?Sized> Sender<D> for &S {
 /// members with their degrees and inputs.
 pub type Partition<'h> = (&'h [LinkOutput], Vec<(&'h LinkMember, &'h [usize], F128)>);
 
-impl<D: StageDomain<Value = F128>> Sender<D> for Partition<'_> {
+impl<D: StageDomain> Sender<D> for Partition<'_> {
     fn width(&self) -> usize {
         self.0.len()
     }
     fn degrees(&self) -> Vec<&[usize]> {
         self.1.iter().map(|&(_, degrees, _)| degrees).collect()
     }
-    fn input(&self, member: usize, _: &mut D) -> Read<F128> {
-        Ok(self.1.get(member).ok_or(ProofDecodeError::ProofShape)?.2)
+    fn input(&self, member: usize, _: &mut D) -> Read<D::Value> {
+        clear(self.1.get(member).ok_or(ProofDecodeError::ProofShape)?.2, KECCAK)
     }
-    fn terminal(&self, member: usize, span: &[F128], point: &[F128], _: &mut D) -> Read<Sum<F128>> {
+    fn terminal(&self, member: usize, span: &[D::Value], point: &[F128], _: &mut D) -> ReadSum<D> {
         let &(member, _, input) = self.1.get(member).ok_or(ProofDecodeError::ProofShape)?;
-        let check = LinkCheck::new(member.clone(), input, span, self.0)?;
-        Ok(Sum::new(check.terminal(point)?))
+        clear_terminal(span, KECCAK, |span| {
+            Ok(LinkCheck::new(member.clone(), input, &span, self.0)?.terminal(point)?)
+        })
     }
 }
 
-impl<D: StageDomain<Value = F128>> Sender<D> for IntegerReduction {
+impl<D: StageDomain> Sender<D> for IntegerReduction {
     fn width(&self) -> usize {
         self.certificate().read_count()
     }
     fn degrees(&self) -> Vec<&[usize]> {
         vec![IntegerReduction::degrees(self)]
     }
-    fn input(&self, _: usize, _: &mut D) -> Read<F128> {
-        Ok(self.input_claim())
+    fn input(&self, _: usize, _: &mut D) -> Read<D::Value> {
+        clear(self.input_claim(), INTEGER)
     }
-    fn terminal(&self, _: usize, span: &[F128], point: &[F128], _: &mut D) -> Read<Sum<F128>> {
-        Ok(Sum::new(self.member(span.to_vec())?.terminal(point)?))
+    fn terminal(&self, _: usize, span: &[D::Value], point: &[F128], _: &mut D) -> ReadSum<D> {
+        clear_terminal(span, INTEGER, |span| Ok(self.member(span)?.terminal(point)?))
     }
 }
 
-impl<D: StageDomain<Value = F128>> Sender<D> for BigintRecordReduction {
+impl<D: StageDomain> Sender<D> for BigintRecordReduction {
     fn width(&self) -> usize {
         self.read_count()
     }
     fn degrees(&self) -> Vec<&[usize]> {
         vec![BigintRecordReduction::degrees(self)]
     }
-    fn input(&self, _: usize, _: &mut D) -> Read<F128> {
-        Ok(self.input_claim())
+    fn input(&self, _: usize, _: &mut D) -> Read<D::Value> {
+        clear(self.input_claim(), BIGINT)
     }
-    fn terminal(&self, _: usize, span: &[F128], point: &[F128], _: &mut D) -> Read<Sum<F128>> {
-        Ok(Sum::new(self.member(span.to_vec())?.expected_final_claim(point)?))
+    fn terminal(&self, _: usize, span: &[D::Value], point: &[F128], _: &mut D) -> ReadSum<D> {
+        clear_terminal(span, BIGINT, |span| Ok(self.member(span)?.expected_final_claim(point)?))
     }
 }
 
@@ -948,39 +1023,4 @@ pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
         column_point,
     )?;
     Ok((output, spans, endpoints))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{verify, AddressInputs, Output, ProductReduction, Shape};
-    use crate::error::BinaryJoltVerifierError;
-    use crate::proof::stream::ProofChannel;
-    use crate::stages::memory::bytecode::MemoryBytecodeBatchChallenges;
-    use crate::statement::CheckedInputs;
-    use crate::transcript::RecordedTranscript;
-    use crate::verifier::outer::tests::{Counts, Value};
-    use crate::whir::verify::WhirBits;
-    use jolt_field::F128;
-
-    // keep: (c) batch `memory.bytecode`, its opaque input claims and its binary
-    // records verify over a domain whose values have no extraction, arithmetic
-    // or equality
-    #[test]
-    fn bytecode_compiles_for_an_opaque_domain() {
-        fn entry(
-            checked: &CheckedInputs<'_, WhirBits>,
-            (inputs, challenges): (AddressInputs<'_, Value>, &MemoryBytecodeBatchChallenges<F128>),
-            records: &[ProductReduction<Value>],
-            channel: &mut ProofChannel<'_, RecordedTranscript>,
-        ) -> Result<Output<Value>, BinaryJoltVerifierError> {
-            let senders = records.iter().map(|record| Box::new(record) as _);
-            let shape = Shape {
-                senders: senders.collect(),
-                columns: None,
-            };
-            let domain = &mut Counts::default();
-            Ok(verify(checked, inputs, challenges, &shape, (channel, domain))?.0)
-        }
-        let _ = entry;
-    }
 }

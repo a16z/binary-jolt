@@ -95,7 +95,7 @@ fn folds(cases: &mut Vec<Value>, rng: &mut StdRng) {
 // The small-domain oracle also supplies the position guard from
 // whir/code/tests.rs::final_code_evaluation_literal_and_shape.
 fn code(c: usize, d: usize, xs: &[usize], g: &[F128]) -> Result<Vec<String>, WhirError> {
-    let table = DomainTable::<F128>::new(c, d)?;
+    let table = DomainTable::<F128>::for_domain(Domain::Clear, c, d)?;
     let full = if d <= 8 {
         Some(encode_by_definition(g, c, d, 1)?)
     } else {
@@ -143,7 +143,7 @@ fn codes(cases: &mut Vec<Value>, rng: &mut StdRng) {
             "overflow",
             format!("{c}_{n}"),
             json!({"c":c,"x":x,"h":fields(&h)}),
-            outcome(overflow_correction(c, &h, Domain::Clear, x).map(element)),
+            outcome(overflow_correction(1 << c, &h, Domain::Clear, x).map(element)),
         ));
     }
     let literal = [1, 2, 4, 8].map(F128::from_raw);

@@ -303,35 +303,36 @@ open Transcript
 
 ",
     );
-    for id in u8::MIN..=u8::MAX {
-        let set = ParameterSet::new(id);
+    // The clear catalogue, in id order. Global uniqueness across catalogues is checked
+    // downstream, so sets outside this list are not probed here.
+    const LEGACY: [(u8, SetRole); 10] = [
+        (1, SetRole::Trace),
+        (2, SetRole::Trace),
+        (3, SetRole::Trace),
+        (4, SetRole::Trace),
+        (5, SetRole::Trace),
+        (6, SetRole::Trace),
+        (7, SetRole::Auxiliary),
+        (8, SetRole::Auxiliary),
+        (9, SetRole::Auxiliary),
+        (10, SetRole::Auxiliary),
+    ];
+    for (id, role) in LEGACY {
+        let set = ParameterSet::new(id)?;
         let trace = ParameterSet::trace(id);
-        match id {
-            1..=6 => {
-                let trace = trace?;
-                if trace != set? || trace.role() != SetRole::Trace || trace.id() != id {
-                    return Err(format!("wrong trace role for {id}").into());
-                }
-                writeln!(
-                    out,
-                    "/-- Public schedules for set {id} in row exponent order. -/"
-                )?;
-                writeln!(out, "private def rows{id} : Vector Schedule 32 := #v[")?;
-                for t in 1..=32 {
-                    writeln!(out, "  {},", schedule_literal(trace, t)?)?;
-                }
-                out.push_str("]\n\n");
+        if set.id() != id || set.role() != role || trace.is_ok() != (role == SetRole::Trace) {
+            return Err(format!("wrong role for parameter set {id}").into());
+        }
+        if role == SetRole::Trace {
+            writeln!(
+                out,
+                "/-- Public schedules for set {id} in row exponent order. -/"
+            )?;
+            writeln!(out, "private def rows{id} : Vector Schedule 32 := #v[")?;
+            for t in 1..=32 {
+                writeln!(out, "  {},", schedule_literal(set, t)?)?;
             }
-            7..=10 => {
-                let set = set?;
-                if trace.is_ok() || set.id() != id || set.role() != SetRole::Auxiliary {
-                    return Err(format!("wrong auxiliary role for {id}").into());
-                }
-            }
-            _ if set.is_ok() || trace.is_ok() => {
-                return Err(format!("unexpected parameter set {id}").into());
-            }
-            _ => {}
+            out.push_str("]\n\n");
         }
     }
     out.push_str(

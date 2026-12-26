@@ -277,7 +277,7 @@ round point. A false claim survives the round with `k` variables left with proba
 its degree over the field size. The proposition `P` rides along unchanged. The side condition
 `M` on the challenge list may become true at no more than three challenges per round, as
 `CarriesThroughRounds` says.
-`crates/binary-jolt-verifier/src/stages/hosted.rs::reduce_stream` -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` -/
 theorem pairRounds_certificate (carry : CarriesThroughRounds M) :
     let S := Summand.sumOf (pairMembers config oracle bitsOf hooks reads p r₃ τ γ draws)
     let n := config.logKRam + config.logT

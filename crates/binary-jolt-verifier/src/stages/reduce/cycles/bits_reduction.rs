@@ -39,8 +39,11 @@ pub struct BitsReduction<F: JoltField> {
     weights: [Vec<(usize, F)>; 5],
     pos_zero: [F; 2],
     bridge: Vec<(usize, F)>,
-    straddle: Vec<BitsColumnClaim<F>>,
+    /// The straddle columns' supports, and their values when the domain is clear.
+    straddle: (Vec<Support<F>>, Option<Vec<F>>),
 }
+
+type Support<F> = Vec<(usize, F)>;
 
 impl<F: JoltField> BitsReduction<F> {
     /// Checks equal cycle widths and the short-slot point width, returning `PointsError` on mismatch.
@@ -155,7 +158,7 @@ impl<F: JoltField> BitsReduction<F> {
             weights,
             pos_zero,
             bridge: Vec::new(),
-            straddle: Vec::new(),
+            straddle: (Vec::new(), None),
         })
     }
 
@@ -181,9 +184,9 @@ impl<F: JoltField> BitsReduction<F> {
         self
     }
 
-    pub(crate) fn with_straddle(mut self, columns: Vec<BitsColumnClaim<F>>) -> Self {
-        self.symbolic.straddled = !columns.is_empty();
-        self.straddle = columns;
+    pub(crate) fn with_straddle(mut self, supports: Vec<Vec<(usize, F)>>, values: Option<Vec<F>>) -> Self {
+        self.symbolic.straddled = !supports.is_empty();
+        self.straddle = (supports, values);
         self
     }
 
@@ -411,21 +414,23 @@ impl<F: JoltField> ConcreteSumcheck<F> for BitsReduction<F> {
             .map_err(VerifierError::from)?;
         challenges.bridge = self.is_bridged().then(&mut draw).transpose()?;
         if self.symbolic.straddled {
+            let (supports, values) = &self.straddle;
             let coefficients = transcript
-                .challenge_vector(self.straddle.len())
+                .challenge_vector(supports.len())
                 .map_err(|_| VerifierError::TranscriptRejected)?;
             let mut claim = BitsColumnClaim {
                 support: Vec::new(),
-                value: F::zero(),
+                value: values.as_ref().map(|values| {
+                    (values.iter().zip(&coefficients))
+                        .fold(F::zero(), |sum, (&value, &coefficient)| sum + coefficient * value)
+                }),
             };
-            for (column, &coefficient) in self.straddle.iter().zip(&coefficients) {
+            for (support, &coefficient) in supports.iter().zip(&coefficients) {
                 claim.support.extend(
-                    column
-                        .support
+                    support
                         .iter()
                         .map(|&(index, weight)| (index, coefficient * weight)),
                 );
-                claim.value += coefficient * column.value;
             }
             challenges.straddle = Some(claim);
             challenges.straddle_coefficients = coefficients;
@@ -481,7 +486,7 @@ impl<F: JoltField> ConcreteSumcheck<F> for BitsReduction<F> {
             DerivedId::BitsReduction(BitsReductionDerived::StraddleColumns) => challenges
                 .straddle
                 .as_ref()
-                .map(|claim| claim.value)
+                .and_then(|claim| claim.value)
                 .ok_or(VerifierError::MissingStageClaimDerived { id: (*id).into() }),
             _ => Err(VerifierError::MissingStageClaimDerived { id: (*id).into() }),
         }
@@ -532,24 +537,18 @@ mod tests {
     use super::*;
     use crate::public::routes::{source_list, RouteTensors, SourceWord, ROUTERS};
     use crate::transcript::recorded_fixture;
-    use jolt_field::{One, Zero, F128};
+    use jolt_field::{One, F128};
 
     // keep: (d) the straddle coefficients follow the native, increment and bridge draws
     #[test]
     fn straddle_coefficients_follow_the_existing_bits_draws() {
         let layout = Layout::new(20, 20, 0).unwrap();
         let one = F128::one();
-        let claims = (0..1)
-            .map(|column| BitsColumnClaim {
-                support: vec![(column, one)],
-                value: F128::zero(),
-            })
-            .collect();
         let reduction = BitsReduction::new(&layout, vec![one; 2], vec![one; 2], vec![one; 17])
             .unwrap()
             .with_inc_link()
             .with_bridge(vec![(0, one)])
-            .with_straddle(claims);
+            .with_straddle(vec![vec![(0, one)]], None);
         let mut transcript = recorded_fixture(b"straddle-bits");
         let mut expected = recorded_fixture(b"straddle-bits");
         let draws = reduction.draw_challenges(&mut transcript).unwrap();

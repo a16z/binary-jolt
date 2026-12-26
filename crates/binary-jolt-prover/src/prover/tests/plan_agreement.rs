@@ -5,7 +5,7 @@ use super::sends::{
 };
 use super::{admit, zbc_singleton};
 use crate::commitment::driver::BitsCommitmentDriver;
-use crate::continuation::{chunk_execution, committed_program};
+use crate::continuation::{chunk_execution, committed_program, ChunkWitness};
 use crate::plane::BinaryJoltWitness;
 use crate::prover::ProverPreprocessing;
 use crate::stages::memory::advice::prove_stream;
@@ -50,6 +50,7 @@ use binary_jolt_verifier::verifier::{
     outer_groups, outer_plan, replay_bytes_in, replay_chunk_bytes, verify, Chunk, OuterMember,
     VerifyRequest,
 };
+use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{Zero, F128};
 use jolt_transcript::{ClearDomain, ProverState, Transcript};
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
@@ -629,18 +630,23 @@ fn advice_bindings_send_what_the_verifier_reads() {
     check_reads(&expected, &offsets, &unpad);
 }
 
+/// The chunks of 20 `addi` and `jolt_success` at `log_T` 4.
+pub(super) fn addi_chunks() -> (ProverPreprocessing<WhirBits>, Vec<ChunkWitness>) {
+    let mut words = vec![asm::addi(5, 0, 1); 20];
+    words.push(asm::jolt_success());
+    let (preprocessing, statement, facts) = committed_program(&words, Configuration::RV64I, None);
+    let (log_T, parameters) = (TraceExponent::literal::<4>(), Default::default());
+    let chunks = chunk_execution(&preprocessing, &statement, log_T, &facts, None, &parameters);
+    (preprocessing, chunks.unwrap().chunks)
+}
+
 // keep: (c) each chunk sends its present snapshot vector under its fixed
 // ordinal, the first chunk's output with occurrence 1 and nothing at 0, and the
 // first chunk's read and value batches, without a final RAM claim, send what
 // their plans read
 #[test]
 fn snapshots_send_what_the_chunk_verifier_reads() {
-    let mut words = vec![asm::addi(5, 0, 1); 20];
-    words.push(asm::jolt_success());
-    let (preprocessing, statement, facts) = committed_program(&words, Configuration::RV64I, None);
-    let (log_T, parameters) = (TraceExponent::literal::<4>(), Default::default());
-    let chunks = chunk_execution(&preprocessing, &statement, log_T, &facts, None, &parameters);
-    let chunks = chunks.unwrap().chunks;
+    let (preprocessing, chunks) = addi_chunks();
     assert_eq!(chunks.len(), 2);
     for (chunk, occurrence) in chunks.iter().zip([1, 0]) {
         let (action, mut event) = snapshot_event(occurrence == 0);

@@ -15,8 +15,13 @@ rounds (`routerSlotsRows_split_of_open`).
 
 This file certifies that batch from the split soundness of the epoch-1 handoff
 (`SlotHandoff.BatchSound`): the lane pair is charged for a false native part, the mix for a
-false state after the lane pair, and the rounds at their own rows. The step before the join
-must be this script, with its wire and its draws (`PrefixHandoff.OpenShape`).
+false state after the lane pair, and the rounds at their own rows. The certificate is
+conditional: it assumes that the step before the join, which the configuration supplies as
+`d.link.pre`, is this script with its wire and its draws (`PrefixHandoff.OpenShape`), the
+gathers' registered sum, the handoff's laws `sums` and `terminal`, and an end condition that
+implies a true batch output (`BatchOutputHolds`). No assembled host here chooses this branch:
+the schedule step at `router.slots` runs whichever branch its caller selects
+(`Schedule.JoinSlots.slotStep`).
 
 The script runs the prefix rounds, so it is Rust's batch only when some gather is read: with no
 gather Rust runs the native rounds instead
@@ -34,8 +39,9 @@ gather Rust runs the native rounds instead
 * `batchProtocolSpec_eq_laneMix`: the wire of the slot batch with gathers is the two draws
   followed by the rounds.
 * `laneMixRows_price`: rows with two nodes of one loss each price the two draws.
-* `Schedule.SlotHandoff.PrefixHandoff.checked_open`: the batch is certified at the rows of
-  `router.slots` from the gathered part and the native slot claims.
+* `Schedule.SlotHandoff.PrefixHandoff.checked_open`: with no closing gather, if the step before
+  the join is `openBatch`, it is certified at the rows of `router.slots` from the gathered part
+  and the native slot claims.
 -/
 
 noncomputable section
@@ -203,17 +209,25 @@ theorem checked_openBatch {laneRows rounds : List Ledger.Full.Event}
       · exact Checked.of_holds holds
       · exact Checked.impossible fun _ accepts => holds accepts
 
-/-- **Without a closing gather the step before the join is certified at the rows of
-`router.slots`**, from the gathered part and the native slot claims to any end condition that a
-true batch output gives. The rows are the lane row and the mix row at one loss each, then the
-rows of the rounds (`routerSlotsRows_split_of_open`); the rounds are the epoch-1 prefix, sound
-at the rows of the rounds (`batchSound`).
+/-- **Without a closing gather, if the step before the join is `openBatch`, it is certified at
+the rows of `router.slots`**, from the gathered part and the native slot claims to any end
+condition `post` that implies a true batch output. This certifies the case with no closing
+gather under four assumptions: the configured `d.link.pre` is `openBatch` (`shape`), the
+registered sum (`registered`), the handoff's laws `sums` and `terminal` (fields of `p`), and
+`output`. It says nothing about which branch an assembled host runs. The rows are the lane row
+and the mix row at one loss each, then the rows of the rounds (`routerSlotsRows_split_of_open`);
+the rounds are the epoch-1 prefix, sound at the rows of the rounds (`batchSound`).
 
 Why each premise is there:
 * `noClosing`: no gather closes the slot inputs, so the batch draws its own lane pair and mix.
-* `shape`: the step before the join is the lane pair, the mix and the handoff's rounds.
+* `shape`: the step before the join, which the configuration supplies, is the lane pair, the
+  mix and the handoff's rounds (`OpenShape`).
 * `registered`: the gathers' registered sum gives the gathered part.
-* `output`: a true batch output at the stored output gives the end condition.
+* `output`: the end condition implies a true batch output (`BatchOutputHolds`) at every stored
+  output and data, so `post` must be at least as strong as `BatchOutputHolds`. The choice
+  `post = True` meets `output` only when every stored output and data, including a wrong
+  terminal claim, is in the batch's output language. The handoff's laws `sums` and `terminal`
+  (the batch's identity and final check under its routing) make that output language sound.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` -/
 theorem checked_open (full : FullShape) (noClosing : full.base.gathered = false)
     (shape : p.OpenShape) (registered : ∀ y sigma lambdas, p.Gathered data y sigma lambdas →

@@ -39,13 +39,13 @@ open Router.Slots.Virtual (RamSide OffsetWeight)
 def maxTerms : ℕ := 64
 
 /-- **The key of a weight**: its provider and pointer offset, Rust's map key.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:86`, `OffsetGather::add_port_weight` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:94`, `OffsetGather::add_port_weight` -/
 def weightKey (w : OffsetWeight) : ℕ × ℕ :=
   (w.provider, w.offset)
 
 /-- **The weights one side adds, in order**, before Rust merges them: each endpoint of that side
 adds its weights scaled by its coefficient. `mergedSideGather` merges exactly this list.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:174`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:182`, `register_port_gathers_with` -/
 def sideWeights (side : RamSide) (pairs : List (F128 × Endpoint)) : List OffsetWeight :=
   (pairs.filter fun ce => decide (ce.2.side = side)).flatMap fun ce =>
     ce.2.weights.map (scaleWeight ce.1)
@@ -268,7 +268,7 @@ theorem ramSideWeights_keyTerms_le_two (keccak : KeccakShape)
 
 /-- **Rust's term limit never fires on the Keccak RAM gathers**: every key stays within 64
 terms, so `add_port_weight` never returns `TermLimit` for them.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:86`, `OffsetGather::add_port_weight` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:94`, `OffsetGather::add_port_weight` -/
 theorem ramSideWeights_keyTerms_le_maxTerms (keccak : KeccakShape)
     (tables : Fin keccak.partitions.length → RecordTable) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (r : RamOpenings keccak) (coefficients : List F128)

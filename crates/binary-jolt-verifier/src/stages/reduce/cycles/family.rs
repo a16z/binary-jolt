@@ -833,12 +833,12 @@ impl TensorRead {
 /// One linear target on one or more owner views. A combined read keeps one
 /// coefficient even when its views occupy different placement rectangles.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TensorClaim {
+pub struct TensorClaim<V = F128> {
     pub reads: Vec<TensorRead>,
-    pub value: F128,
+    pub value: V,
 }
 
-impl TensorClaim {
+impl<V> TensorClaim<V> {
     pub fn check(&self, log_rows: usize) -> Result<(), BinaryJoltVerifierError> {
         if self.reads.is_empty() {
             return Err(failure("a tensor claim has no linear reads"));

@@ -13,6 +13,7 @@
 use super::claims::SourceId;
 use super::weights::WORD_BITS;
 use super::{draw, failure};
+use crate::domain::StageDomain;
 use crate::points::equality_table;
 use crate::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
 use binary_jolt_arith::Layout;
@@ -133,12 +134,13 @@ impl ReadPlan {
     /// Draws one `γ_k` per read and returns `Σ_k γ_k values_k` with its sparse
     /// column support: `(y, γ eq(r_bit, y))` for each increment column `y`,
     /// `(c, γ)` for a column read. Without reads it draws nothing.
-    pub fn column_claim<T: FieldTranscript<F128>>(
+    pub fn column_claim<T: FieldTranscript<F128>, D: StageDomain>(
         &self,
-        values: &[F128],
+        domain: &D,
+        values: &[D::Value],
         r_bit: &[F128],
         transcript: &mut T,
-    ) -> Result<Option<BitsColumnClaim<F128>>, VerifierError> {
+    ) -> Result<Option<BitsColumnClaim<F128, D::Value>>, VerifierError> {
         if self.reads.is_empty() {
             return Ok(None);
         }
@@ -150,8 +152,8 @@ impl ReadPlan {
         }
         let bits = equality_table(r_bit).map_err(|error| failure(error.to_string()))?;
         let mut support = Vec::new();
-        let mut value = F128::default();
-        for (read, &read_value) in self.reads.iter().zip(values) {
+        let mut value = domain.constant(F128::default());
+        for (read, read_value) in self.reads.iter().zip(values) {
             let gamma = draw(transcript)?;
             match *read {
                 Read::Inc => support.extend(
@@ -161,7 +163,7 @@ impl ReadPlan {
                 ),
                 Read::Column(column) => support.push((column, gamma)),
             }
-            value += gamma * read_value;
+            value = domain.add_scaled(&value, read_value, gamma);
         }
         Ok(Some(BitsColumnClaim { support, value }))
     }

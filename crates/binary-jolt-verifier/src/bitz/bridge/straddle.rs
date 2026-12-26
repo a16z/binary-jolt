@@ -7,6 +7,7 @@ use super::reads::ReadPlan;
 use super::weights::{Omega, OmegaTensor, PointSlice, TableBits, MAX_TERMS};
 use super::{draw, failure};
 use crate::admission::descriptor::Certificate;
+use crate::domain::StageDomain;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{PhaseSite, VectorChallenges};
 use crate::points::{eq_index, equality_table};
@@ -174,20 +175,26 @@ impl ValuePoint {
     }
 
     /// Checks the arithmetic `values` and binds the `sent` fields.
-    pub fn register<T: FieldTranscript<F128>>(
+    pub fn register<D: StageDomain, T: FieldTranscript<F128>>(
         self,
+        domain: &mut D,
         geometry: &PortGeometry,
-        values: &[F128],
+        values: &[D::Value],
         sent: &[F128],
-        transcript: &mut T,
-        vectors: &mut impl VectorChallenges<T>,
-    ) -> ResultOf<Registration> {
-        if values.len() != 3 + self.slot || values.iter().copied().sum::<F128>() != F128::default()
-        {
-            return Err(failure("misaligned value identity").into());
+        (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
+    ) -> ResultOf<Registration<D::Value>> {
+        let misaligned = || BinaryJoltVerifierError::from(failure("misaligned value identity"));
+        if values.len() != 3 + self.slot {
+            return Err(misaligned());
         }
+        let sum = (values.iter()).fold(domain.constant(F128::default()), |sum, value| {
+            domain.add(&sum, value)
+        });
+        domain
+            .check_zero(sum)
+            .map_err(|error| D::error(error, misaligned))?;
         transcript.append(&Fields128::new(sent, sent.len()).map_err(|e| failure(e.to_string()))?);
-        let (&trace_value, ports) = values.split_first().ok_or(SHAPE)?;
+        let (trace_value, ports) = values.split_first().ok_or(SHAPE)?;
         let [trace, low, high] = self.terms;
         let (provider, committed) = if self.slot == 0 {
             (PortProvider::StraddleLoad, Vec::new())
@@ -196,7 +203,7 @@ impl ValuePoint {
                 geometry,
                 &self.records,
                 &self.theta,
-                *values.last().ok_or(SHAPE)?,
+                values.last().ok_or(SHAPE)?.clone(),
             )?;
             (PortProvider::StraddleStore, vec![claim])
         };
@@ -216,19 +223,19 @@ impl ValuePoint {
                 draws.gather_lambdas::<3>()
             })?;
         let (mut trace, committed) = MixedClaim::register_with(
+            domain,
             vec![MixedClaim {
                 trace,
-                trace_value,
+                trace_value: trace_value.clone(),
                 committed,
             }],
             m,
             || Ok(lambda),
         )?;
-        let mut ram = OffsetGather::new(SourceId::RamPre);
-        for (offset, ((omega, coefficient), &value)) in
-            [low, high].into_iter().zip([lo, hi]).zip(ports).enumerate()
-        {
-            ram.value += coefficient * value;
+        let terms = [low, high].into_iter().zip([lo, hi]).zip(ports);
+        let mut ram = OffsetGather::with_value(SourceId::RamPre, domain.constant(F128::default()));
+        for (offset, ((omega, coefficient), value)) in terms.enumerate() {
+            ram.value = domain.add_scaled(&ram.value, value, coefficient);
             ram.add_straddle_weight(provider, offset, coefficient, Cow::Owned(omega))?;
         }
         Ok(Registration {
@@ -248,12 +255,12 @@ impl ValuePoint {
 }
 
 /// The full committed increment, including the allocated ranks beyond the live prefix.
-pub fn delta_claim(
+pub fn delta_claim<V>(
     geometry: &PortGeometry,
     records: &[F128],
     theta: &[F128],
-    value: F128,
-) -> ResultOf<TensorClaim> {
+    value: V,
+) -> ResultOf<TensorClaim<V>> {
     if geometry.family.lowering.straddle_family() != Some(Family::StraddleStore)
         || theta.len() != 7
         || records.len() != geometry.family.records
@@ -270,25 +277,22 @@ pub fn delta_claim(
     Ok(TensorClaim { reads, value })
 }
 
-pub struct Registration {
+pub struct Registration<V = F128> {
     pub slot: usize,
-    pub trace: SourceGather,
-    pub ram: OffsetGather,
+    pub trace: SourceGather<V>,
+    pub ram: OffsetGather<V>,
     pub geometry: ProviderGeometry,
-    pub committed: Vec<TensorClaim>,
+    pub committed: Vec<TensorClaim<V>>,
 }
 
 #[derive(Default)]
-pub struct Straddles(pub Vec<Registration>);
+pub struct Straddles<V = F128>(pub Vec<Registration<V>>);
 
-impl Straddles {
-    pub fn plan(&self) -> ReadPlan {
-        ReadPlan::straddle(self.0.len())
-    }
-    pub fn traces(&self) -> Vec<SourceGather> {
+impl<V: Clone> Straddles<V> {
+    pub fn traces(&self) -> Vec<SourceGather<V>> {
         self.0.iter().map(|r| r.trace.clone()).collect()
     }
-    pub fn claims(&mut self) -> Vec<TensorClaim> {
+    pub fn claims(&mut self) -> Vec<TensorClaim<V>> {
         self.0
             .iter_mut()
             .flat_map(|r| std::mem::take(&mut r.committed))
@@ -296,19 +300,27 @@ impl Straddles {
     }
     pub fn bind(
         &self,
-        outputs: &[F128],
+        domain: &impl StageDomain<Value = V>,
+        outputs: &[V],
         transcript: &mut impl FieldTranscript<F128>,
-    ) -> ResultOf<Bound> {
+    ) -> ResultOf<Bound<V>> {
         let (weights, reads) = outputs.split_at_checked(self.0.len()).ok_or(SHAPE)?;
         let mut traces = Vec::new();
-        for (registration, &weight) in self.0.iter().zip(weights) {
+        for (registration, weight) in self.0.iter().zip(weights) {
             let beta = draw(transcript)?;
-            traces.push((registration.trace.omega.clone().scaled(beta), weight * beta));
+            let omega = registration.trace.omega.clone().scaled(beta);
+            traces.push((omega, domain.scale(weight, beta)));
         }
         if !reads.is_empty() {
             return Err(SHAPE.into());
         }
         Ok(Bound { traces })
+    }
+}
+
+impl<V> Straddles<V> {
+    pub fn plan(&self) -> ReadPlan {
+        ReadPlan::straddle(self.0.len())
     }
     pub fn prefix<'a>(
         &'a self,
@@ -336,8 +348,8 @@ impl Straddles {
 }
 
 #[derive(Default)]
-pub struct Bound {
-    traces: Vec<(Omega, F128)>,
+pub struct Bound<V = F128> {
+    traces: Vec<(Omega, V)>,
 }
 
 #[cfg(test)]

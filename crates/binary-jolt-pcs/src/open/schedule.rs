@@ -179,7 +179,11 @@ impl Program {
         Ok(program)
     }
 
+    /// Every opening program walks each schedule it opens, so this refuses a
+    /// private one ([`Schedule::check_clear_opening`]) before the program
+    /// runs.
     fn walk(&mut self, schedule: &Schedule, entrance: Option<usize>) -> Result<(), WhirError> {
+        schedule.check_clear_opening()?;
         let mut previous: Option<&Level> = None;
         for (index, level) in schedule.levels().iter().enumerate() {
             if level.fold_grind_bits.len() != level.k {

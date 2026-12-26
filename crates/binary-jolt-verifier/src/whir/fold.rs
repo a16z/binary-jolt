@@ -275,8 +275,9 @@ pub(super) struct LeafFold {
 
 impl LeafFold {
     /// Each opened leaf folded through its level's rounds at its point on
-    /// `domain`, plus the overflow correction `H_i` of a Johnson level there:
-    /// the query claim `c_x` on the next message.
+    /// `domain`, plus the overflow correction `H_i` of a Johnson level with
+    /// lanes of `coefficients` there: the query claim `c_x` on the next
+    /// message.
     #[expect(
         clippy::indexing_slicing,
         reason = "rounds.len() <= MAX_NORMALIZED_ROUNDS bounds fixed ratio buffers"
@@ -286,7 +287,7 @@ impl LeafFold {
         rounds: &[FoldChallenges],
         positions: &[usize],
         leaves: LeafView<'_>,
-        c: usize,
+        coefficients: usize,
         domain: Domain,
         overflow: &[OpeningElement],
     ) -> Result<Vec<OpeningElement>, WhirError> {
@@ -303,7 +304,7 @@ impl LeafFold {
         }
         let width = leaves.width / 2;
         check_fold_width(rounds.len(), width)?;
-        let overflow_prefix = OverflowScratch::prepare_prefix(c, overflow.len())?;
+        let overflow_prefix = OverflowScratch::prepare_prefix(coefficients, overflow.len())?;
         let mut offsets = [OpeningElement::zero(); MAX_NORMALIZED_ROUNDS];
         let mut slopes = [OpeningElement::zero(); MAX_NORMALIZED_ROUNDS];
         let scale = normalize(rounds, &mut offsets, &mut slopes);
@@ -371,9 +372,13 @@ impl LeafFold {
                 value
             } else {
                 value
-                    + self
-                        .overflow
-                        .evaluate_prepared(c, overflow, overflow_prefix, domain, x)?
+                    + self.overflow.evaluate_prepared(
+                        coefficients,
+                        overflow,
+                        overflow_prefix,
+                        domain,
+                        x,
+                    )?
             });
         }
         Ok(values)
@@ -522,7 +527,7 @@ mod tests {
                     let expected = fold_leaf(&mut lanes.clone(), &rounds, z).unwrap();
                     assert_eq!(
                         scratch
-                            .folded_leaf_view(&rounds, &[11], view, 0, domain, &[])
+                            .folded_leaf_view(&rounds, &[11], view, 1, domain, &[])
                             .unwrap(),
                         [expected]
                     );

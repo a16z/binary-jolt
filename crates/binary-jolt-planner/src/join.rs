@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::error::WhirError;
 use binary_jolt_verifier::whir::params::{CommitmentDescriptor, LevelKind, ParameterSet};
 use rayon::prelude::*;
@@ -21,7 +22,6 @@ use crate::exact::{bits_for, Bytes, Dyadic};
 use crate::levels::Level;
 use crate::phases::{positions_error, Phase, Site, OOD_SAMPLES};
 use crate::row::{Role, Row, RowId};
-use crate::search::trace_parameter_sets;
 #[cfg(feature = "test-utils")]
 use crate::{certificate::Certified, report::ReportError};
 #[cfg(feature = "test-utils")]
@@ -127,6 +127,17 @@ impl TryFrom<&Row> for CommitmentDescriptor {
             c: level.c as usize,
             d: level.d as usize,
             commit_samples: bytes / Self::SAMPLE_BYTES,
+            domain: if level.lanes.is_some() {
+                Domain::Shifted
+            } else {
+                Domain::Clear
+            },
+            coefficients: usize::try_from(level.length()).map_err(|_| INVALID)?,
+            carry: level
+                .lanes
+                .as_ref()
+                .map_or(Ok(0), |lanes| usize::try_from(lanes.carry))
+                .map_err(|_| INVALID)?,
         })
     }
 }
@@ -565,8 +576,15 @@ fn select(
     }
 }
 
-/// Every committed opening, using one row per trace shape and every compatible source.
-pub fn committed_openings(traces: &[Row], statics: &[Row], sets: &[ParameterSet]) -> Vec<Opening> {
+/// The committed openings of the configured `sets`, using one row per trace shape. Sources
+/// and join tails come from `tails` alone, in its order; `traces` holds a row for every set of
+/// `sets` and `tails`.
+pub fn committed_openings(
+    traces: &[Row],
+    statics: &[Row],
+    sets: &[ParameterSet],
+    tails: &[ParameterSet],
+) -> Vec<Opening> {
     let trace_parts: Vec<_> = traces
         .par_iter()
         .map(|row| {
@@ -578,7 +596,6 @@ pub fn committed_openings(traces: &[Row], statics: &[Row], sets: &[ParameterSet]
         .collect();
     let trace_parts: Traces = trace_parts.into_iter().collect();
     let static_parts: Vec<_> = statics.par_iter().map(Parts::new).collect();
-    let tails = trace_parameter_sets();
     let mut jobs = Vec::new();
     for &set in sets {
         for t in TRACE_EXPONENTS.rev() {
@@ -588,6 +605,6 @@ pub fn committed_openings(traces: &[Row], statics: &[Row], sets: &[ParameterSet]
         }
     }
     jobs.par_iter()
-        .map(|&(t, set, b_s, i)| select(&trace_parts, &static_parts[i], (t, set, b_s), &tails))
+        .map(|&(t, set, b_s, i)| select(&trace_parts, &static_parts[i], (t, set, b_s), tails))
         .collect()
 }

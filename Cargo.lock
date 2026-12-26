@@ -755,6 +755,7 @@ dependencies = [
 name = "binary-jolt-zk-prover"
 version = "0.1.0"
 dependencies = [
+ "binary-jolt-prover",
  "binary-jolt-verifier",
  "binary-jolt-zk-common",
  "binary-jolt-zk-verifier",

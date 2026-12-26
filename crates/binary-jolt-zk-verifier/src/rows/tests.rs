@@ -1,6 +1,6 @@
-use super::{Counting, Recording};
+use super::{Counting, Recorded, Recording};
 use binary_jolt_verifier::{domain::StageDomain, ClaimDomain};
-use binary_jolt_zk_common::rows::{affine_batch, Counter, Event, Recorded, RowError};
+use binary_jolt_zk_common::rows::{affine_batch, Counter, Event, RowError};
 use binary_jolt_zk_common::{
     Action, AffineRow, Encoding, EventId, Message, PadIndex, ResidualVar, F128,
 };
@@ -171,8 +171,8 @@ fn swapped_definition_is_rejected() {
 }
 
 // keep: (e) an obligation takes its identity from a producer on the tape,
-// with ordinals per producer, and a skipped event takes a tape ordinal but
-// no pads.
+// with ordinals per producer, recording must register exactly the planned
+// obligations, and a skipped event takes a tape ordinal but no pads.
 #[test]
 fn obligations_come_from_producers() {
     let mut counting = Counting::default();
@@ -191,16 +191,25 @@ fn obligations_come_from_producers() {
     let mut recording = Recording::new(&plan).unwrap();
     let order = Err(RowError::Order { ordinal: 0 });
     assert_eq!(recording.open(&event(0), Action::Send), order);
-    recording.open(&event(0), Action::Skip).unwrap();
-    recording.open(&event(1), Action::Send).unwrap();
-    assert_eq!(
-        recording.read(PadIndex(0), f(1)),
-        Ok(AffineRow::masked(f(1), PadIndex(0)))
-    );
-    for pad in 1..3 {
-        assert!(recording.read(PadIndex(pad), f(1)).is_ok());
-    }
+    let ready = || {
+        let mut recording = Recording::new(&plan).unwrap();
+        recording.open(&event(0), Action::Skip).unwrap();
+        recording.open(&event(1), Action::Send).unwrap();
+        let first = recording.read(PadIndex(0), f(1));
+        assert_eq!(first, Ok(AffineRow::masked(f(1), PadIndex(0))));
+        for pad in 1..3 {
+            assert!(recording.read(PadIndex(pad), f(1)).is_ok());
+        }
+        recording
+    };
     let claim = || AffineRow::constant(f(1));
+    let mut omitted = ready();
+    for producer in [1, 1] {
+        assert!(omitted.oblige(&event(producer), claim()).is_ok());
+    }
+    let last = Err(RowError::Missing(plan.obligations[2].clone()));
+    assert_eq!(omitted.finish(), last);
+    let mut recording = ready();
     let missing = Err(RowError::Missing(plan.obligations[0].clone()));
     assert_eq!(recording.oblige(&event(0), claim()).map(|_| ()), missing);
     let unproduced = Err(RowError::Unproduced(Event::from(&event(2))));
@@ -211,5 +220,46 @@ fn obligations_come_from_producers() {
         .map(|id| (id.producer().occurrence, id.ordinal()))
         .collect();
     assert_eq!(ids, [(1, 0), (1, 1), (0, 0)]);
+    let extra = Err(RowError::Count {
+        counter: Counter::Obligations,
+        planned: 3,
+        recorded: 4,
+    });
+    assert_eq!(recording.oblige(&event(1), claim()).map(|_| ()), extra);
     assert!(recording.finish().is_ok());
+}
+
+// keep: (c) on a known tape the steps give each send the pads after the
+// previous send's, an absorb none, and the recording pass reads those pads,
+// so reversed or reordered numbering fails.
+#[test]
+fn steps_number_the_sends_in_tape_order() {
+    let tape = [
+        (Action::Send, 2, 0..2),
+        (Action::Absorb, 1, 2..2),
+        (Action::Send, 3, 2..5),
+    ];
+    let id = |i, width| EventId { width, ..event(i) };
+    let mut counting = Counting::default();
+    for (occurrence, (action, width, _)) in tape.iter().enumerate() {
+        counting.event(&id(occurrence, *width), *action);
+        for _ in 0..width * usize::from(*action == Action::Send) {
+            counting.private(f(0)).unwrap();
+        }
+    }
+    let plan = counting.finish().unwrap();
+    let mut steps = plan.steps();
+    let mut recording = Recording::new(&plan).unwrap();
+    for (ordinal, (action, width, pads)) in tape.into_iter().enumerate() {
+        let event_id = id(ordinal, width);
+        let step = steps.next().unwrap().unwrap();
+        let expected = (ordinal, &Event::from(&event_id), action, pads.clone());
+        assert_eq!((step.ordinal, step.event, step.action, step.pads), expected);
+        recording.open(&event_id, action).unwrap();
+        for pad in pads {
+            let row = recording.private(f(1)).unwrap();
+            assert_eq!(variables(&row), [ResidualVar::Pad(PadIndex(pad))]);
+        }
+    }
+    assert!(steps.next().is_none());
 }

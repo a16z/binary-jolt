@@ -5,7 +5,7 @@
 
 use super::{
     challenge::ClaimCoefficients,
-    code::QueryWeights,
+    code::{Domain, QueryWeights},
     error::{try_vec, WhirError, WhirPart},
     field::OpeningElement,
     sample::sample_weight,
@@ -15,6 +15,7 @@ use jolt_field::Zero;
 pub(super) struct ClaimBatch {
     pub(super) offset: usize,
     pub(super) c: usize,
+    pub(super) domain: Domain,
     pub(super) positions: Vec<usize>,
     pub(super) values: Vec<OpeningElement>,
     /// Univariate samples `(z, ĝ(z))` of the next level's message.
@@ -53,7 +54,9 @@ impl ClaimBatch {
         let terms = self.positions.iter().map(|&x| {
             queries
                 .as_ref()
-                .map_or_else(OpeningElement::zero, |queries| queries.at(x as u32))
+                .map_or_else(OpeningElement::zero, |queries| {
+                    queries.at(self.domain, x as u32)
+                })
         });
         Ok(ClaimCoefficients::weighted_sum(lambda, terms)
             + ClaimCoefficients::weighted_sum(gamma, samples.into_iter()))

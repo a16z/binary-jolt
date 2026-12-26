@@ -268,6 +268,8 @@ fn trace_source<'a>(
     oracle: Current<'a>,
     opening: &BitsOpening<'_>,
 ) -> Result<Source<'a>, WhirError> {
+    // An override schedule must not open a private commitment either.
+    core.context.schedule().check_clear_opening()?;
     let point = trace_point(core.geometry, opening)?;
     let schedule = context.schedule();
     let _ = schedule.validate_geometry(core.geometry)?;
@@ -324,7 +326,7 @@ fn opening_table(schedule: &Schedule) -> Result<DomainTable, WhirError> {
         expected: 1,
         actual: 0,
     })?;
-    let table = DomainTable::new(first.c, first.d)?;
+    let table = DomainTable::for_domain(schedule.domain(), first.c, first.d)?;
     for level in schedule.levels() {
         table.validate_dimensions(level.c, level.d)?;
     }

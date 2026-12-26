@@ -214,8 +214,8 @@ structure Host extends HostObjects where
   draws as several consecutive ledger rows, with no prover message between them, takes all of
   them: the member coefficients of the cycle reduction take the native row and one row per family
   group with a claim. Every other priced challenge takes one row (`unitSpan`).
-  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:204` (the native draw),
-  `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:168` (the family
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:306` (the native draw),
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs:124-131` (the family
   draws) -/
   wireSpan : ∀ s, SpanMap (wire s)
   /-- The ledger rows reserved for the add-ons' exchanges at a position, in add-on order. -/

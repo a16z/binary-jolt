@@ -24,15 +24,13 @@ open Reduce.Cycles (TableView CanonicalClaimsHold sheetZero pointOf AddedColumnC
 open Configured.LinkProof (adjust)
 open private MemberFields.ram_history from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Fields
-open private low_bits from
+open private low_bits bridge_mle from
   BinaryJoltQed.Piop.Composition.Proofs.Interfaces
 open private CrossingRegistration.cycle_value CrossingRegistration.cycle_wire
   CrossingRegistration.empty_ports from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
 open private IntegerHost.noGroups from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerHost
-open private bridge_mle from
-  BinaryJoltQed.Piop.Composition.Proofs.Interfaces
 open private MemberLive.native_fields from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Live
 open private MemberCorrection.corrected from
