@@ -153,7 +153,7 @@ structure KeccakParts (H : HostObjects) where
     List (Reduce.Cycles.TensorClaim (H.table s))
   /-- **A routed claim of the native chain as a tensor claim** over the table of `reduce.cycles`:
   the reads of the corner's committed checkpoint or flag columns at the claim's point.
-  `crates/binary-jolt-verifier/src/stages/link/keccak.rs:219` (`flag_claims`), `:295`
+  `crates/binary-jolt-verifier/src/stages/link/keccak.rs:229` (`flag_claims`), `:305`
   (`checkpoint_claim`) -/
   routedClaim : (s : Shape) → RoutedClaim (keccak s) → Reduce.Cycles.TensorClaim (H.table s)
   /-- **The Keccak term of the advice coverage equation** at a cycle point: the partitions'
@@ -186,7 +186,7 @@ def cycleClaims (s : Shape) (i : H.Instance s) (e : Option (NativeRouted (C.kecc
 
 /-- **The protocol of the exchange before `spartan.outer`**: the native chain, then the empty
 step that returns the host's transcript. Rust fixes the GKR's packing and product points
-(`crates/binary-jolt-keccak-gkr/src/transcript.rs:37`, `product_point`). -/
+(`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point`). -/
 abbrev nativeSpec (s : Shape) : OracleProtocolSpec :=
   FreeM.append (nativeChainSpec (C.keccak s) ghashParams) fun _ => OracleProtocolSpec.done
 
@@ -217,7 +217,7 @@ def nativeEvents (s : Shape) : List Ledger.Full.Event :=
 /-- **The rows price the exchange before `spartan.outer` exactly.** The native chain is priced by
 `nativeChain_exactlyPricedBy`, and the empty step after it draws nothing. Rust draws the product
 point from a set of $2^{128} - 2^{64}$ elements, so the GKR's product draws are priced.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:37` (`product_point`) -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:126` (`product_point`) -/
 theorem native_exactlyPricedBy (s : Shape) :
     ExactlyPricedBy (C.nativeEvents s) (C.nativeSpec s) := by
   have run := ExactlyPricedBy.append

@@ -317,7 +317,7 @@ piece's endpoint holds on `bits` and every auxiliary claim holds on the committe
 claims are in `exponentClaimsLanguage`. This is `claims_of_endpoints` with its `bound` premise
 discharged by `planXbigintLayout_binds`.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:645-687` (`bigint_original`),
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:250-334` (`normalize_endpoints`) -/
+`crates/binary-jolt-verifier/src/bitz/leaves.rs:262-346` (`normalize_endpoints`) -/
 theorem planClaims_of_endpoints {schedule : ExponentSchedule base.system.logBits}
     {claims : ExponentClaims ((planXbigintLayout capacities counts widenMask
       base.system.logBits).toSplitSources region pad) schedule}

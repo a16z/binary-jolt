@@ -55,7 +55,7 @@ smaller start of the two advice segments. Both start inside the I/O region, at o
 `RAM_START_ADDRESS` minus the region's size. That size is a power of two below `2^31`.
 
 Why it matters: the RAM window then starts above the platform's low addresses.
-`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_public_memory_bounds` -/
+`crates/binary-jolt-verifier/src/statement.rs::Statement::check_device` -/
 theorem Transcript.MemoryLayout.canonical_lowestAddress_ge {m layout : MemoryLayout}
     (hc : m.canonical = .ok layout) : 2 ^ 30 ≤ layout.lowestAddress := by
   unfold MemoryLayout.canonical at hc

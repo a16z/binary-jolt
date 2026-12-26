@@ -9,7 +9,7 @@ The verifier uses it twice. The product check adds the ι term to its projection
 `projection + iotaTerm step claim * ∑ i, claim.mu i = claim.value`. The ι term weights the
 round constant of each segment by the segment point. The vector's value at the product point `s`
 starts the pack sum-check.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:117` (`layer_prologue`)
+`crates/binary-jolt-keccak-gkr/src/verify.rs:122` (`layer_prologue`)
 
 The pieces fit as follows.
 * `packedProduct` is the honest vector, an explicit term. It packs the two products of each χ
@@ -278,7 +278,7 @@ The claim is read on the states after the round.
 
 The premise `hproject` says that projecting the product of two packed bit vectors gives their
 bitwise products, weighted by `mu`. `projectProduct_embedding` proves it for a correct packing.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:378` (`VerificationClaim::layer_prologue`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:506` (`VerificationClaim::layer_prologue`) -/
 theorem packedProduct_check
     (hproject : ∀ (mu : Fin 16 → F) (a b : Fin 16 → ZMod 2),
       projectProduct rmfe mu
@@ -306,7 +306,7 @@ position coordinates. This is the relation `PackHolds` before the first round.
 The premise `hcorrect` says the packing is correct. The premise `heval` says that evaluating a
 packed bit vector at `s` gives its bits weighted by `instanceWeights`. `polyEval_embedding`
 proves it.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:378` (`VerificationClaim::layer_prologue`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:506` (`VerificationClaim::layer_prologue`) -/
 theorem packedProduct_eval (hcorrect : rmfe.Correct)
     (heval : ∀ (a : Fin 16 → ZMod 2) (s : F),
       polyEval (fun i : Fin rmfe.embedBits => bitValue (rmfe.embedding a i.val)) s =

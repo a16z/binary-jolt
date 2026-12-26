@@ -141,7 +141,7 @@ theorem polynomialX_pow_ne_one {n : ℕ} (hpos : 0 < n) (hlt : n < 64) :
 /-- The word tail of Rust's parameters is defined: $1 + X^{2^k} \neq 0$ for every $k < 6$.
 Every theorem of `Piop/Keccak/` that assumes `params.WordTailDefined` applies to `ghashParams`.
 Rust inverts these factors when it builds the tail
-(`crates/binary-jolt-keccak-gkr/src/claims.rs:49`, `WORD_TAIL`). -/
+(`crates/binary-jolt-keccak-gkr/src/claims.rs:51`, `WORD_TAIL`). -/
 theorem wordTailDefined : ghashParams.WordTailDefined := by
   intro k h
   have hzero : 1 + polynomialX ^ 2 ^ k.val = 0 := h

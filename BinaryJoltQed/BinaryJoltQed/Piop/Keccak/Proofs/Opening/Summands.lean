@@ -49,7 +49,7 @@ def slotEval (shape : Shape) (t : ℕ → Fin 25 → F) (s : Fin shape.slotLog �
 /-- **Bit slice `z` of the boundary table.** It evaluates bit `z` of every lane of the
 segment starts at the instance point `p` and the slot point `s`. The close of the tail sends
 these 64 values as its slices.
-`crates/binary-jolt-keccak-gkr/src/claims.rs:81`, `slice_claim` -/
+`crates/binary-jolt-keccak-gkr/src/claims.rs:91`, `slice_claim` -/
 def boundarySlice (shape : Shape) (start : States) (p : Fin shape.nLog → F)
     (s : Fin shape.slotLog → F) (z : Fin 64) : F :=
   slotEval shape (fun m l =>

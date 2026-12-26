@@ -49,7 +49,7 @@ open.
 * `report` gives the four honest children at a point. `term` is what the verifier computes.
 * `closing` draws the two-coordinate child selector and forms the next claim.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`) -/
 structure BitzLayerSteps (O : OracleBundle) (X : Type) {bits : ℕ}
     (schedule : ExponentSchedule bits) (layer : ℕ) where
   /-- The layer run alone, with the integer protocol's messages. -/
@@ -81,7 +81,7 @@ draws the selector and costs `2 / 2 ^ 128`.
 
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:362` (`Tick::verify`, the opening),
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:443` (`Tick::verify`, the closing),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:258` (`verify_layer`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:265` (`verify_layer`) -/
 def bitzLayer {layer : ℕ} (steps : BitzLayerSteps O X schedule layer) : Layer O X where
   aloneSpec := layerProtocolSpec schedule layer
   alone := steps.alone
@@ -110,7 +110,7 @@ Read the premises as follows.
 * `sound` says each layer is sound between the claims before and after it. A stream must carry
   this fact; this file does not prove it.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:294` (`verify_chains`) -/
 def bitzStream (steps : ∀ layer, BitzLayerSteps O X schedule layer)
     (language : ℕ → Set (X × O.Data))
     (sound : ∀ i, i < schedule.layerCount →

@@ -59,7 +59,7 @@ theorem lanePointOf_wordClaim (point : Fin shape.nLog → F) (lanes : Fin 5 → 
 
 omit [Fintype F] [DecidableEq F] [CharP F 2] in
 /-- **The output opening's lane coordinates are the head's lane point.**
-`crates/binary-jolt-keccak-gkr/src/claims.rs:73` (`output_claim`) -/
+`crates/binary-jolt-keccak-gkr/src/claims.rs:80` (`output_claim`) -/
 theorem lanePointOf_outputOpening (output : OutputClaim shape F)
     (head : HeadChallenges shape F) :
     lanePointOf (outputOpening params output head) = head.2 :=
@@ -140,7 +140,7 @@ errors `keccakGkrRoundError` at its nodes.
 The output table enters only through `actual`, at the written lanes. The lanes past the widths
 are bound to the permutation of the starts through the segment part alone
 (`keccakGkr_segments_rbrSound`).
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`) -/
 theorem keccakGkr_lanes_rbrSound (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) {ι : Type} (width : ι → ℕ) (claimed : ι → Fin 25 → F)
     (actual : ι → KeccakTables → Fin 25 → F) :

@@ -71,7 +71,7 @@ three and four share exponent two.
 Why each premise: `capacity_pos` holds because the header admits only positive capacities, so
 each occupied partition has an entry. `cornerLog_eq` is Rust's exponent rule, the bit width of
 `capacity - 1`, which is `clog2`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:537`, `Routing::partition`;
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:547`, `Routing::partition`;
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/record.rs:119`,
 `KeccakPortShape::records`;
 `crates/binary-jolt-arith/src/family/capacity/entries.rs:110`, `RecordType::has_count` -/
@@ -99,8 +99,8 @@ theorem CornerRecords.capacity_le (g : CornerRecords keccak entries)
 /-- **The record tables of the corners.** Corner `c`'s table has the partition's local exponent
 as its record exponent, the admitted capacity as its length, and each record's own cycle as its
 pointer. Rust's table length is the partition geometry's `capacity`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:501`, `Routing::new`;
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:537`, `Routing::partition` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:511`, `Routing::new`;
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:547`, `Routing::partition` -/
 def CornerRecords.tables (g : CornerRecords keccak entries) (c : Fin keccak.partitions.length) :
     RecordTable :=
   ⟨cornerLog keccak c, cornerCapacity keccak entries c, fun n => (g.records c n).cycle⟩
@@ -146,7 +146,7 @@ returns `claims`. Rust then passes the same output messages to the finish.
 
 How to read it: the head and the layers are not checked here. `head`, `committed` and `claim`
 are their results, which the tail reads.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:577`, `Routing::verify` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:587`, `Routing::verify` -/
 structure NativeTail (keccak : KeccakShape) (params : Piop.Keccak.Params F128) where
   /-- The `KeccakLow` draw. -/
   low : Fin keccak.low → F128

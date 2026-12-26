@@ -109,7 +109,7 @@ def boundaryPoint {keccak : KeccakShape}
 always gives two segments. Both boundary openings pass the split check with their targets.
 Rust also checks the counts of checkpoints and flags. The types here fix the checkpoint count.
 They always hold two short flags, which are unread padding when no short partition is occupied.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:330`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:340`, `Routing::finish` -/
 structure CheckedSplit (keccak : KeccakShape) (claims : Piop.Keccak.Claims (gkrShape keccak) F128)
     where
   /-- The split values. -/

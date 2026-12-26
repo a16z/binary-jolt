@@ -48,9 +48,9 @@ open BinaryJoltQed.Full.Epoch1 (RecordEntries)
 /-- **One claim that the routing pass hands to the committed columns.** A checkpoint claim says
 that corner `c`'s committed checkpoint columns, read at the opening's record, lane and bit
 coordinates, give `value` plus the padding of the records past the capacity
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim`). A flag
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim`). A flag
 claim says that corner `c`'s committed flag `k`, read at `record`, is `value`
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:219`, `Routing::flag_claims`). -/
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:229`, `Routing::flag_claims`). -/
 inductive RoutedClaim (keccak : KeccakShape) where
   /-- Corner `c`'s checkpoint value at an opening. -/
   | checkpoint (c : Fin keccak.partitions.length) (o : OpeningPoint keccak) (value : F128)
@@ -61,7 +61,7 @@ inductive RoutedClaim (keccak : KeccakShape) where
 variable {keccak : KeccakShape} {entries : RecordEntries}
 
 /-- **The two flag claims of corner `c`** at `record`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:219`, `Routing::flag_claims` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:229`, `Routing::flag_claims` -/
 def flagPair (c : Fin keccak.partitions.length) (record : Fin (cornerLog keccak c) → F128)
     (flags : Fin 2 → F128) : List (RoutedClaim keccak) :=
   [.flag c record 0 (flags 0), .flag c record 1 (flags 1)]

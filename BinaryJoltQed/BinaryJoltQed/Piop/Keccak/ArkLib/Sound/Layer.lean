@@ -185,7 +185,7 @@ The honest prover `honest` plays no part: soundness is a property of the verifie
 
 `chain_rbr` gives the bound at each challenge. The rest places these bounds along the
 composition of `keccakLayerWith`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 theorem keccakLayerWith_sound
     (honest : LayerState shape F → KeccakTables → LayerProver shape F params.rmfe.productBits) :
     (oracleVerifier (keccakLayerWith params k honest)).rbrSoundnessUsing
@@ -229,7 +229,7 @@ include hcorrect in
 layer reaches a true claim at level `k + 1` with the errors `layerRoundError` at its nodes. The
 side condition on the tables is carried through unchanged. It is `keccakLayerWith_sound` for the
 honest prover of the whole reduction.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 theorem keccakLayer_sound (output : OutputClaim shape F) (head : HeadChallenges shape F) :
     (oracleVerifier (keccakLayer params output head k)).rbrSoundnessUsing
       (layerLanguage side k) (layerLanguage side (k.val + 1))

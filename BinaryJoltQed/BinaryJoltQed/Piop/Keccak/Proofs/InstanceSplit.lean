@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Keccak.Proofs.Claim
 
 The native Keccak statement claims output lanes at the instance point `(low, top)`. The verifier
 draws the low coordinates, the prover then sends the partitions' outputs, and the verifier draws
-the partition coordinate (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130`,
+the partition coordinate (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:227-238`,
 `Routing::verify_stream`; `crates/binary-jolt-verifier/src/stages/link/keccak.rs:170`,
 `Routing::native_statement`). `instance_lift` bounds a false chain at one uniform point. A
 round-by-round certificate needs one bound per draw, and this file gives them.
@@ -87,7 +87,7 @@ theorem append_collision {L T n : ℕ} (h : L + T = n) (low : Fin L → F) {f g 
 
 /-- **The two lane tables that one comparison of the output claim relates**: a segment's end and
 the next segment's start, or the last segment's end and the output table.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`) -/
 def ChainPair (shape : Shape) (start : States) (outputs : ℕ → BitState)
     (a b : ℕ → BitState) : Prop :=
   (∃ m, m + 1 < shape.segments ∧ a = (fun inst => levelStates shape start 0 inst m) ∧

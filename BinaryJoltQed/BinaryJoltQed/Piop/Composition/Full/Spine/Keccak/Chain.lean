@@ -133,7 +133,7 @@ and the verifier draws the partition coordinate (`statementStep`). The GKR runs 
 statement on the tables `view` reads (`gkrOnHost`), the finish reads and checks the split values
 (`honestSplit` gives the honest ones), and `ramDrop` draws the RAM coefficients and drops the GKR
 tables.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`),
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:227-238` (`verify_stream`),
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::register_ram` -/
 def nativeChain (view : OracleMap O (keccakTables (gkrShape keccak) F128))
@@ -247,7 +247,7 @@ theorem ramDrop_routed_checked {T : OracleBundle} (logT : ℕ)
 /-- **The GKR on the host's data keeps the host's data and the viewed tables.** The Keccak GKR
 reads its tables and hands them on unchanged (`keccakGkr_keepsData`), so its run on the host's
 data ends with the host's data beside the tables it viewed.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`, which reads the tables only through
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`, which reads the tables only through
 openings) -/
 theorem gkrOnHost_keepsTables [SampleableType params.productPoints]
     (view : OracleMap O (keccakTables (gkrShape keccak) F128))
@@ -260,7 +260,7 @@ theorem gkrOnHost_keepsTables [SampleableType params.productPoints]
 on the host's data passes on `tr`, its claims are those of a native tail with the same low draw
 and outputs: the transcript decodes into an accepting run of the GKR verifier
 (`Piop.Keccak.exists_reduction_of_eval`), and `NativeTail.ofReduction` reads its tail.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:577` (`Routing::verify`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:587` (`Routing::verify`) -/
 theorem gkrOnHost_nativeTail [SampleableType params.productPoints]
     (view : OracleMap O (keccakTables (gkrShape keccak) F128))
     (top : Fin keccak.top.toNat → F128) (d : O.Data) (tr)
@@ -324,7 +324,7 @@ This is what binds the output lanes that no RAM endpoint reads: the GKR's segmen
 (`Piop.Keccak.keccakGkr_segments_rbrSound`), not the output opening. The premises: the packing
 is correct and the word tail is defined, and closed RAM endpoints and true routed claims make
 the boundary openings true (`TailCertifiesSegments`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:170-208` (`Routing::native_statement`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:170-201` (`Routing::native_statement`) -/
 theorem afterStatement_segments_checked [SampleableType params.productPoints]
     (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) (view : OracleMap O (keccakTables (gkrShape keccak) F128))
@@ -399,7 +399,7 @@ finish, then $1/q$ at the RAM draw.
 The premises: the packing is correct and the word tail is defined, closed RAM endpoints and true
 routed claims make the boundary openings true (`TailCertifiesSegments`) and bind the written
 lanes at the head's lane point (`OutputHalfWritten`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:330-451` (`Routing::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:340-461` (`Routing::finish`) -/
 theorem afterStatement_checked [SampleableType params.productPoints]
     (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) (view : OracleMap O (keccakTables (gkrShape keccak) F128))
@@ -443,7 +443,7 @@ The premises: distinct words have distinct packed values, the packing is correct
 tail is defined (`keccakGkr_rbrSound`), and closed RAM endpoints and true routed claims make a
 native tail's boundary openings true (`TailCertifiesSegments`) and bind its written lanes at the
 head's lane point (`OutputHalfWritten`).
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:227-238` (`verify_stream`) -/
 theorem nativeChain_checked [SampleableType params.productPoints]
     (hwords : params.WordsInjective) (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) (view : OracleMap O (keccakTables (gkrShape keccak) F128))

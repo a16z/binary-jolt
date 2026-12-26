@@ -51,7 +51,7 @@ theorem keccakSplitLayer_keepsData (k : Fin shape.depth) :
 /-- **The Keccak stream with split openings on a larger bundle** `J`. Each layer reads the
 Keccak tables through `route`. Its messages, challenges, checks and errors are those of
 `keccakSplitStream`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:344` (`verify_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:372` (`verify_layer`) -/
 def widenedKeccakSplitStream : SplitStream J (LayerState shape F128) :=
   (keccakSplitStream params hcorrect).widen route fun v hv => by
     obtain ⟨k, rfl⟩ := List.mem_ofFn.mp hv

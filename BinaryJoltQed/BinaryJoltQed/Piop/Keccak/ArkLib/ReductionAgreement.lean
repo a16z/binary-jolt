@@ -35,7 +35,7 @@ variable {F : Type} [Field F] [DecidableEq F] (params : Params F) {shape : Shape
 
 /-- **The messages of a reduction transcript**: the committed scalar, the messages of every
 layer and the messages of the tail.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def gkrMessages (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) :
     ReductionMessages shape F params.rmfe.productBits where
   committed := valuesOf shape.middleCount (gkrParts params tr).2.1
@@ -45,7 +45,7 @@ def gkrMessages (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) :
 
 /-- **The challenges of a reduction transcript**: the head challenges, the challenges of every
 layer and the challenges of the tail.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def gkrChallenges (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) :
     ReductionChallenges shape F :=
   ((gkrParts params tr).1.1, chainChallenges params (gkrParts params tr).2.2,
@@ -54,7 +54,7 @@ def gkrChallenges (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) :
 
 /-- **The transcript of one layer run.** The product point must lie in `params.productPoints`,
 the only points that the script draws.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 def encodeLayer (messages : LayerMessages shape F params.rmfe.productBits)
     (challenges : LayerChallenges shape F) (drawn : challenges.1 ∈ params.productPoints) :
     OracleTranscript (layerProtocolSpec params shape) :=
@@ -85,7 +85,7 @@ theorem layerChallenges_encodeLayer (messages : LayerMessages shape F params.rmf
 
 /-- **The transcript of a whole run.** Every product point must lie in `params.productPoints`.
 It inverts `gkrMessages` and `gkrChallenges`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def encodeReduction (messages : ReductionMessages shape F params.rmfe.productBits)
     (challenges : ReductionChallenges shape F) (drawn : ProductPointsDrawn params challenges) :
     OracleTranscript (keccakGkrProtocolSpec params shape) :=
@@ -130,7 +130,7 @@ Read the proof as the three parts in a row. The head gives the first layer state
 (`acceptedOutput_keccakGkr_of_layers`). The layers run as `verifyChain`
 (`acceptedOutput_keccakLayers`). The tail runs as `verifyTail` (`acceptedOutput_keccakTail`),
 whose premise holds because the committed scalar is zero for one segment.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 theorem acceptedOutput_keccakGkr (output : OutputClaim shape F) (d)
     (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) :
     acceptedOutput ((keccakGkr params shape output).eval d tr) =
@@ -193,7 +193,7 @@ decoding of its encoded transcript (`encodeReduction`).
 The first fact ties acceptance to the messages and challenges that `tr` carries, in order. The
 second says that every run with drawn product points arises this way. The product point premise
 is there because the script draws `s` from `params.productPoints` only.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def KeccakGkrVerifierMatches (shape : Shape) : Prop :=
   (∀ (output : OutputClaim shape F) (tables : KeccakTables)
       (tr : OracleTranscript (keccakGkrProtocolSpec params shape)),
@@ -207,7 +207,7 @@ def KeccakGkrVerifierMatches (shape : Shape) : Prop :=
 /-- **The ArkLib verifier of the Keccak GKR is `verifyReduction`.** Every transcript accepts
 alike with its decoded run, whose product points the script drew from `params.productPoints`.
 Every run with such product points is the decoding of its encoded transcript.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 theorem keccakGkrVerifierMatches : KeccakGkrVerifierMatches params shape :=
   ⟨fun output tables tr =>
       ⟨fun _ => layerChallenges_mem params _, acceptsAlike_decoded params output tables tr⟩,
