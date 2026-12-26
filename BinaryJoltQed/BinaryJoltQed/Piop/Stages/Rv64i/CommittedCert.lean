@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Rv64iCert
+import BinaryJoltQed.Piop.Stages.Rv64i.Cert
 import BinaryJoltQed.Piop.Stages.Tail.CommittedCert
 
 /-!
@@ -43,7 +43,7 @@ The first three lines are the front chain (`frontChain`), the rest the committed
 `memory.value`. The verifier's checks are those of these stages in this order
 (`eval_rv64iCommitted`). `spartan.outer`, `router.slots`, `router.cycles`, `memory.read`,
 `memory.value`, `reduce.cycles` and `open.columns` make the checks of the public mode
-(`Rv64iCert.lean`), with these differences:
+(`Rv64i/Cert.lean`), with these differences:
 
 * `memory.image` runs after `memory.read`, at its point `(a_ram, p)`: the prover sends
   `v = RamInitialImage`; the verifier draws `β`, runs `m` rounds of degree two to `u`, receives
@@ -109,7 +109,7 @@ These caveats bound what this certificate says.
   (`crates/binary-jolt-verifier/src/preprocessing.rs:62-69`,
   `VerifierPreprocessing::committed`). A key that decodes is not trusted by that alone
   (`crates/binary-jolt-prover/src/key.rs:333-334`).
-* **The commitment openings stay outside the model.** As in `Rv64iCert.lean`, `TableAgrees`
+* **The commitment openings stay outside the model.** As in `Rv64i/Cert.lean`, `TableAgrees`
   (the trace view and the bit table read the same committed data) is a hypothesis, and
   `open.columns` and the static openings check their claims against ideal oracles (`TraceOracle`,
   `StaticFaceOracle`). Rust opens the trace claim and the two face claims in one WHIR call
@@ -121,7 +121,7 @@ These caveats bound what this certificate says.
   (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:289-295`). The stage models
   one segment with no continuation: a chunk that receives a memory snapshot skips `memory.image`,
   and a chunk that passes its state on skips the halt check.
-* **Some caveats of `Rv64iCert.lean` carry over.** Grinding and the wire format sit below the
+* **Some caveats of `Rv64i/Cert.lean` carry over.** Grinding and the wire format sit below the
   model; `TableAgrees` also forces every sheet-0 cell of the committed data to be 0 or 1; on the
   plain shape `open.columns` never queries the oracle of the committed table; and the
   configuration is plain RV64I, with no advice, exit cell, Keccak, port or product family. The

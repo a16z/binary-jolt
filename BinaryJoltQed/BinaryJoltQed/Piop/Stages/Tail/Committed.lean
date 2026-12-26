@@ -8,7 +8,8 @@ import BinaryJoltQed.Piop.Stages.Memory.Bytecode.CommittedCert
 For a committed program the verifier holds no bytecode row and no image word: it holds the
 committed metadata and the commitment to the static table. The tail then differs from the public
 tail (`Piop/Stages/Tail.lean`) in four places. As the public tail, it covers a single segment
-with no continuation, where `memory.image` always runs (`stream.rs:57`).
+with no continuation, where `memory.image` always runs
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:57`).
 
 * `memory.image` runs between `memory.read` and `memory.value`, and `memory.value` reads the
   initial memory `RamInitialInput + v` with the image value `v` that `memory.image` sends. The

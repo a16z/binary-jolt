@@ -1,11 +1,11 @@
-import BinaryJoltQed.Piop.Stages.Rv64iCommittedCert
+import BinaryJoltQed.Piop.Stages.Rv64i.CommittedCert
 import BinaryJoltQed.Piop.Stages.Sail.Cert
 
 /-!
 # Soundness of the committed RV64I PIOP for halting Sail runs
 
 This file carries the Sail bridge of the plain RV64I PIOP (`Piop/Stages/Sail/Cert.lean`) to the
-PIOP of a committed program (`rv64iCommittedStage`, `Piop/Stages/Rv64iCommittedCert.lean`). The
+PIOP of a committed program (`rv64iCommittedStage`, `Piop/Stages/Rv64i/CommittedCert.lean`). The
 input claims of the committed PIOP are those of the public mode, `Rv64iPre`
 (`rv64iCommittedStage_pre`), so every consequence of `Rv64iPre` carries over unchanged: the
 ideal trace of the decoding lemma and, at an admitted context that matches an epoch-1 instance
@@ -44,7 +44,7 @@ a key derived locally or supplied by that pipeline
   the obligation that the key's digest is the digest of the instance's program, so that the rows
   `StaticEncodes` names are the instance's. Neither exists yet, so this file states no such
   theorem.
-* The caveats of `Piop/Stages/Sail/Cert.lean` and `Piop/Stages/Rv64iCommittedCert.lean` carry
+* The caveats of `Piop/Stages/Sail/Cert.lean` and `Piop/Stages/Rv64i/CommittedCert.lean` carry
   over: the bound excludes the soundness error of the WHIR opening, the stage models one segment
   with no continuation, and grinding and the wire format sit below the model.
 

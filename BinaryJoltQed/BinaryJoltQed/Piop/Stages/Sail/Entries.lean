@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Rv64iSailCert
+import BinaryJoltQed.Piop.Stages.Rv64i.SailCert
 import BinaryJoltQed.Protocol.Constraints.Encoding
 import BinaryJoltQed.Protocol.Constraints.Equations
 import BinaryJoltQed.Protocol.Constraints.Lemmas

@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Rv64iCert
+import BinaryJoltQed.Piop.Stages.Rv64i.Cert
 import BinaryJoltQed.Protocol.Correspondence.SpartanRouting
 
 /-!

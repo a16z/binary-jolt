@@ -2302,9 +2302,9 @@ import BinaryJoltQed.Piop.Stages.Router.SlotsRoute
 import BinaryJoltQed.Piop.Stages.Router.TailSeam
 import BinaryJoltQed.Piop.Stages.Router.ToCycles
 import BinaryJoltQed.Piop.Stages.Router.ToTail
-import BinaryJoltQed.Piop.Stages.Rv64iCert
-import BinaryJoltQed.Piop.Stages.Rv64iCommittedCert
-import BinaryJoltQed.Piop.Stages.Rv64iSailCert
+import BinaryJoltQed.Piop.Stages.Rv64i.Cert
+import BinaryJoltQed.Piop.Stages.Rv64i.CommittedCert
+import BinaryJoltQed.Piop.Stages.Rv64i.SailCert
 import BinaryJoltQed.Piop.Stages.Sail.Admit
 import BinaryJoltQed.Piop.Stages.Sail.BaseStart
 import BinaryJoltQed.Piop.Stages.Sail.Cert
