@@ -2270,6 +2270,7 @@ import BinaryJoltQed.Piop.Stages.Examples.DrawThenSumcheck
 import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
 import BinaryJoltQed.Piop.Stages.Examples.LongHostedGroup
 import BinaryJoltQed.Piop.Stages.Examples.SumcheckThenCycles
+import BinaryJoltQed.Piop.Stages.Examples.TwoHostedGroups
 import BinaryJoltQed.Piop.Stages.HostedBatch
 import BinaryJoltQed.Piop.Stages.HostedBatchCert
 import BinaryJoltQed.Piop.Stages.Keeps

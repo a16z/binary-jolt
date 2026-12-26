@@ -2301,6 +2301,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
 | [`Piop/Stages/Examples/LongHostedGroup.lean`](BinaryJoltQed/Piop/Stages/Examples/LongHostedGroup.lean) | Example: a batch hosting a longer group with a member of no variables | hand-written |
 | [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
+| [`Piop/Stages/Examples/TwoHostedGroups.lean`](BinaryJoltQed/Piop/Stages/Examples/TwoHostedGroups.lean) | Example: a deferred hosted member, a side family of a group, and two groups in turn | hand-written |
 | [`Piop/Stages/HostedBatch.lean`](BinaryJoltQed/Piop/Stages/HostedBatch.lean) | A batch extended by hosted members | hand-written |
 | [`Piop/Stages/HostedBatchCert.lean`](BinaryJoltQed/Piop/Stages/HostedBatchCert.lean) | A batch extended by hosted members is certified | hand-written |
 | [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
