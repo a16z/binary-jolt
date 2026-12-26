@@ -2288,6 +2288,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/BatchCert.lean`](BinaryJoltQed/Piop/Stages/BatchCert.lean) | A batch of Sum-checks is certified | hand-written |
 | [`Piop/Stages/BatchSide.lean`](BinaryJoltQed/Piop/Stages/BatchSide.lean) | A side family on a batch: an identity reduced to the batch point | hand-written |
 | [`Piop/Stages/Beside.lean`](BinaryJoltQed/Piop/Stages/Beside.lean) | A stage under a claim about the committed data | hand-written |
+| [`Piop/Stages/ColFold.lean`](BinaryJoltQed/Piop/Stages/ColFold.lean) | The column point of the direct opening and its trace claim | hand-written |
+| [`Piop/Stages/ColFoldCert.lean`](BinaryJoltQed/Piop/Stages/ColFoldCert.lean) | The column point and the direct opening up to its trace claim are certified | hand-written |
 | [`Piop/Stages/Cycles/Defs.lean`](BinaryJoltQed/Piop/Stages/Cycles/Defs.lean) | The records of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Mirror.lean`](BinaryJoltQed/Piop/Stages/Cycles/Mirror.lean) | The mirror identities of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Reduce.lean`](BinaryJoltQed/Piop/Stages/Cycles/Reduce.lean) | The final cycle reduction `reduce.cycles` as a draw and a batch | hand-written |
@@ -2326,6 +2328,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Rv64iCert.lean`](BinaryJoltQed/Piop/Stages/Rv64iCert.lean) | The certificate of the plain RV64I PIOP | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
+| [`Piop/Stages/SheetFold.lean`](BinaryJoltQed/Piop/Stages/SheetFold.lean) | The sheet fold of the direct opening | hand-written |
+| [`Piop/Stages/SheetFoldCert.lean`](BinaryJoltQed/Piop/Stages/SheetFoldCert.lean) | The sheet fold is certified | hand-written |
 | [`Piop/Stages/SoundAt.lean`](BinaryJoltQed/Piop/Stages/SoundAt.lean) | Soundness at one input | hand-written |
 | [`Piop/Stages/Spartan/Outer.lean`](BinaryJoltQed/Piop/Stages/Spartan/Outer.lean) | Spartan's outer Sum-check `spartan.outer` as a draw and a batch | hand-written |
 | [`Piop/Stages/Spartan/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Spartan/OuterCert.lean) | The certificate of `spartan.outer` | hand-written |

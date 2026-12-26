@@ -2257,6 +2257,8 @@ import BinaryJoltQed.Piop.Stages.Batch
 import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.BatchSide
 import BinaryJoltQed.Piop.Stages.Beside
+import BinaryJoltQed.Piop.Stages.ColFold
+import BinaryJoltQed.Piop.Stages.ColFoldCert
 import BinaryJoltQed.Piop.Stages.Cycles.Defs
 import BinaryJoltQed.Piop.Stages.Cycles.Mirror
 import BinaryJoltQed.Piop.Stages.Cycles.Reduce
@@ -2295,6 +2297,8 @@ import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Piop.Stages.Rv64iCert
 import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Seq
+import BinaryJoltQed.Piop.Stages.SheetFold
+import BinaryJoltQed.Piop.Stages.SheetFoldCert
 import BinaryJoltQed.Piop.Stages.SoundAt
 import BinaryJoltQed.Piop.Stages.Spartan.Outer
 import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
