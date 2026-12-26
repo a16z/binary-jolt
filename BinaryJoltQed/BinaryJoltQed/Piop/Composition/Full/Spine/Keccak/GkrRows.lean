@@ -412,7 +412,7 @@ than the GKR's own analysis, so nothing is lost but the slack of the head, the p
 the selector rounds.
 
 The premises are those of `nativeChain_checked`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:191-200` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:186-194` (`read_body`) -/
 theorem nativeChain_checked_ledger (hwords : ghashParams.WordsInjective)
     (hcorrect : ghashParams.rmfe.Correct)
     (htail : ghashParams.WordTailDefined) (tables : Fin keccak.partitions.length → RecordTable)

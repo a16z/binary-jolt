@@ -258,7 +258,7 @@ def coefficientPairs (endpoints : List Endpoint) (coefficients : Fin endpoints.l
 /-- **The two Keccak RAM gathers**, pre-state first. Endpoint `i` takes coefficient `i`. These
 are the Keccak gathers that `router.slots` receives.
 `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:177`, `register_port_gathers`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:112`, `RoutedClaims::register_ram` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:132-141`, `RoutedClaims::register_ram` -/
 def registerGathers (sources : RamSources bundle) (endpoints : List Endpoint)
     (coefficients : Fin endpoints.length → F128) : List (RoutedGather bundle) :=
   [sideGather sources .pre (coefficientPairs endpoints coefficients),
@@ -301,7 +301,8 @@ def incrementWord (record : Ports.KeccakPortRecord) (lane : ℕ) : Word :=
 /-- **The output word of the written port at lane `lane`**: the old word in `ram` XOR the record's
 own increment. This is the port-local output word of the access, as `PortAccess.readAfter`
 defines it. It is not the RAM after the cycle when another access of that cycle writes the word.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185`, `register_port_gathers_with` -/
+The record's increment is the old word XOR the word the call writes
+(`crates/binary-jolt-arith/src/records.rs:176-180`, `KeccakRecord::from_ports_with_output`). -/
 def writtenWord (p : Partition) (record : Ports.KeccakPortRecord) (ram : Ports.Ram) (lane : ℕ) :
     Word :=
   portWordAt p record ram (writerIndex p) lane ^^^ incrementWord record lane

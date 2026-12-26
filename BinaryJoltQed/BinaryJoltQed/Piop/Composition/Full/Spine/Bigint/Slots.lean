@@ -15,7 +15,7 @@ The Xbigint registration leaves four gathers, in this order
    scaled by its gather coefficient.
 
 The verifier hands all four to `router.slots` after the binary products' gathers and before
-Keccak's (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:243-245`,
+Keccak's (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:234-236`,
 `prefix_claims`). One provider of `router.cycles`, the Xbigint cycle member, reads all four: it
 requires one coefficient per gather
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`). The RAM
@@ -149,7 +149,7 @@ def provider {logT : ℕ} (load store : Bool)
 
 /-- **The Xbigint entry of the slot registrations**: one provider that reads all four gathers,
 next to each other in slot order.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:243-245`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:234-236`
 (`prefix_claims`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def registrations {logT : ℕ} (load store : Bool)

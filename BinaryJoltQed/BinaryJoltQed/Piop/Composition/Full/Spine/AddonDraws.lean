@@ -42,7 +42,8 @@ open Schedule (Addon)
 /-- **The host values before `spartan.outer`, with the Xbigint registration draws.**
 
 Why an `Option`: Rust registers Xbigint only when the shape places Xbigint classes.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:186` (`register`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+`:174-180` (`register`) -/
 structure AddonFrontDraws (s : Shape) : Type extends FrontDraws s where
   /-- The Xbigint registration draws, if the shape has Xbigint classes. -/
   bigintRegistration : Option BigintRegistrationDraws
