@@ -9,7 +9,7 @@ times an increment word. A record with both flags clear adds nothing to these su
 increment. A prover may commit such a record with any increment, and those sums still balance.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:183`,
 `PortFamily::plan_write`;
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:516`, `Builder::selector`
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:446-453`, `Builder::selector`
 
 Two readings of the increment differ on such a record. A commitment opening of the increment
 column returns the raw committed word, with no flag factor.
@@ -61,7 +61,7 @@ variable {bundle : Interactive.OracleBundle}
 it is unchanged. Otherwise its increments are cleared. The port check reads the increment column
 only through the product of a flavour flag and an increment word.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:191`, `PortFamily::plan_write`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:516`, `Builder::selector` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:446-453`, `Builder::selector` -/
 def maskInactive (sponge : Bool) (record : KeccakPortRecord) : KeccakPortRecord :=
   match record.flavour? sponge with
   | some _ => record
