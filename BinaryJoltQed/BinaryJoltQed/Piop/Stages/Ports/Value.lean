@@ -36,11 +36,13 @@ declared.
 * `ValuePortsOutput`, `valuePortsOutputLanguage`: the claims after it.
 * `portValuePolynomial`, `portValueTerm`: the port part of each member's polynomial and term.
 * `valuePortsBatchAt`, `valuePortsDrawAt`, `memoryValuePortsStageAt`: the batch, the draw of
-  `(γ_v, γ_f)` and the stage.
+  `(γ_v, γ_f)` and the stage; `memoryValuePortsStage`: the stage of a public program;
+  `memoryValuePortsTranscriptAt`: its transcript.
 
 ## Main statements
 
 * `memoryValuePortsStageAt_errBound`: the error of the stage is `(4t + 2) / |F|`.
+* `eval_memoryValuePortsAt`: the verifier's checks on a full transcript, in transcript order.
 
 ## References
 
@@ -230,5 +232,57 @@ theorem memoryValuePortsStageAt_errBound {I : Type} (view : I → ValueInput adm
     nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
   push_cast [div_eq_mul_inv]
   ring
+
+/-- **The transcript of `memory.value` with port writes**, in transcript order: the RAM
+coefficients `γ`, the batching coefficients `β`, the rounds and the sent values, the native ones
+then the port write values. -/
+def memoryValuePortsTranscriptAt {I : Type} (view : I → ValueInput admitted × F128)
+    (γ : Fin 2 → F128) (β : ValueMember → F128)
+    (rounds : OracleTranscript (valuePortsBatchAt admitted bitsOf H view).roundsSpec)
+    (values : ValueValues) (wa : Fin H.writers → F128) :
+    OracleTranscript (memoryValuePortsStageAt admitted bitsOf H view).spec :=
+  (valuePortsDrawAt admitted bitsOf H view).seqTranscript
+    (valuePortsBatchAt admitted bitsOf H view).stage ⟨γ, ⟨⟩⟩
+    ((valuePortsBatchAt admitted bitsOf H view).transcript β rounds (values, wa))
+
+/-- **The verifier's checks of `memory.value` with port writes**, in transcript order: those of
+`eval_memoryValueAt`, with the port term `(γ_v ℓ + γ_f) Σ_P wa_P` added to the RAM part of the
+terminal check, and the port write values `wa` in the output claims. The register part carries
+its port term, which is zero. -/
+theorem eval_memoryValuePortsAt {I : Type} (view : I → ValueInput admitted × F128) (z : I)
+    (d : O.Data) (γ : Fin 2 → F128) (β : ValueMember → F128)
+    (rounds : OracleTranscript (valuePortsBatchAt admitted bitsOf H view).roundsSpec)
+    (rdWa store inc ramRa : F128) (wa : Fin H.writers → F128) :
+    ((memoryValuePortsStageAt admitted bitsOf H view).script z).eval d
+        (memoryValuePortsTranscriptAt admitted bitsOf H view γ β rounds
+          ⟨rdWa, store, inc, ramRa⟩ wa) =
+      let x := (view z).1
+      let ι := (view z).2
+      let γ_v := γ 0
+      let γ_f := γ 1
+      let claim := β .registers * x.registersVal +
+        β .ram * (γ_v * (x.ramVal + ι) + γ_f * (x.ramFinal + ι))
+      let tr := (valuePortsBatchAt admitted bitsOf H view).decode claim rounds
+      let r₅ := (valuePortsBatchAt admitted bitsOf H view).point tr
+      let v' := (valuePortsBatchAt admitted bitsOf H view).finalValue claim tr
+      let ℓ := lt r₅ x.r₄
+      let w := protectionWeightAt x.γp x.aRam
+      ((valuePortsBatchAt admitted bitsOf H view).roundChecks claim tr ++
+          [⟨"terminal", decide (v' =
+            β .registers * (ℓ * rdWa * inc + ℓ * rdWa * store * inc + 0) +
+            β .ram * (γ_v * ℓ * ramRa * store * inc + γ_f * ramRa * store * inc +
+              γ_v * w * eq x.r₄ r₅ * store * inc + (γ_v * ℓ + γ_f) * ∑ i, wa i))⟩],
+        ⟨⟨x.aRam, x.p, r₅, ⟨rdWa, store, inc, ramRa⟩⟩, wa⟩, d) := by
+  have split (f : (valuePortsBatchAt admitted bitsOf H view).Member → F128) :
+      ∑ m, f m = f .registers + f .ram :=
+    ValueMember.sum_univ f
+  dsimp -zeta only [memoryValuePortsStageAt, valuePortsDrawAt, memoryValuePortsTranscriptAt]
+  refine (eval_drawStage_seq (valuePortsBatchAt admitted bitsOf H view) _ z d γ β rounds _).trans ?_
+  simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, split,
+    (valuePortsBatchAt admitted bitsOf H view).expected_of_full (fun _ => rfl) rfl _ _ β
+      (⟨rdWa, store, inc, ramRa⟩, wa),
+    show (valuePortsBatchAt admitted bitsOf H view).deferred = none from rfl, ne_eq,
+    not_true_eq_false, false_or, Option.map_none]
+  rfl
 
 end BinaryJoltQed.Piop.Stages
