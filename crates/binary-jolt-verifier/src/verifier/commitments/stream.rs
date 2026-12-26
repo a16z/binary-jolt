@@ -14,14 +14,14 @@ use crate::{
             slots::{self, SlotsShape},
             straddle::{straddle_value_event, Straddles, ValuePoint},
         },
-        front::{self, FrontError, IntegerFront, BITZ},
-        leaves::AuxiliaryEndpoint,
+        front::{self, FrontError, IntegerFront},
+        leaves::{AuxiliaryEndpoint, BoundPiece},
         plan::BitzVersion,
         prepared::ArithmeticShape,
         sparse::SparsePrologue,
     },
     commitment::{BitsCommitmentScheme, BitsGeometry},
-    domain::{clear, clear_ref, require_clear, StageDomain},
+    domain::{clear, clear_ref, StageDomain},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{GrindBits, StreamPhases},
     proof::{
@@ -136,9 +136,6 @@ pub(in crate::verifier) fn read_body<
     let config = checked.layout().configuration();
     let (mut front, shape) = if config.xbigint() {
         let shape = checked.bigint_arithmetic();
-        if shape.is_some() {
-            require_clear::<D::Value>(BITZ)?;
-        }
         let front = shape
             .map(|shape| {
                 front::verify_arithmetic_stream(
@@ -153,9 +150,6 @@ pub(in crate::verifier) fn read_body<
         (front, shape)
     } else if config.m() {
         let prepared = checked.prepared_integer()?;
-        if prepared.arithmetic().is_some() {
-            require_clear::<D::Value>(BITZ)?;
-        }
         let front = front::verify_prepared_stream(
             families,
             prepared,
@@ -362,24 +356,37 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
         let grind = (bits != 0).then(|| GrindBits::new(bits));
         let grind = grind.map(|grind| grind.ok_or(ProofDecodeError::GrindingDifficulty { bits }));
         let nonce = channel.stream.nonce(grind.transpose()?)?.map(u64::from);
-        let decoder = front.decoder.iter();
-        let prologue = SparsePrologue::verify(
+        let decoder = (front.decoder.iter())
+            .map(|bound| {
+                let value = domain.import("sparse members", bound.value)?;
+                let piece = bound.piece.clone();
+                Ok(BoundPiece { piece, value })
+            })
+            .collect::<Read<Vec<_>>>()?;
+        let prologue = SparsePrologue::verify_in(
             &shape.layout,
             &shape.sparse,
-            decoder,
+            decoder.iter(),
             nonce,
             &mut channel.transcript,
+            &*domain,
         );
         (Some(front), Some(prologue.map_err(FrontError::from)?))
     } else {
         (None, None)
     };
+    let claims;
     let auxiliary = match front.as_deref() {
         Some(front) => match &front.auxiliary {
             Some(committed) => {
-                let claims: &Vec<AuxiliaryEndpoint<D::Value>> =
-                    clear_ref(&front.normalized.auxiliary, "auxiliary endpoints")?;
-                let draw = AuxDraw::new(committed.source(), claims, &mut channel.transcript);
+                claims = (front.normalized.auxiliary.iter())
+                    .map(|endpoint| {
+                        let value = domain.import("auxiliary endpoints", endpoint.value)?;
+                        let terms = endpoint.terms.clone();
+                        Ok(AuxiliaryEndpoint { terms, value })
+                    })
+                    .collect::<Read<Vec<_>>>()?;
+                let draw = AuxDraw::new(committed.source(), &claims, &mut channel.transcript);
                 Some(draw.map_err(FrontError::from)?)
             }
             None if front.normalized.auxiliary.is_empty() => None,
@@ -388,12 +395,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
         None => None,
     };
     let shape = OuterShape {
-        sparse: match &prologue {
-            Some(prologue) => {
-                clear_ref::<_, SparsePrologue<D::Value>>(prologue, "sparse members")?.members()
-            }
-            None => &[],
-        },
+        sparse: prologue.as_ref().map_or(&[], SparsePrologue::members),
         auxiliary: auxiliary.as_ref(),
         records,
     };
@@ -402,6 +404,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     // shape order: sparse, auxiliary, then products.
     let mut hosted = checked.endpoints.iter().zip(&checked.outputs.hosted);
     if let (Some(front), Some(prologue)) = (front.as_deref_mut(), &prologue) {
+        let prologue: &SparsePrologue = clear_ref(prologue, "sparse endpoints")?;
         let mut points = Vec::new();
         let mut values = Vec::new();
         for (member, (endpoint, fields)) in prologue.members().iter().zip(hosted.by_ref()) {

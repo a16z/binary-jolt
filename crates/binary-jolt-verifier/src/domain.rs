@@ -1,5 +1,10 @@
 //! Private stage values and their original transcript messages.
 
+mod prime;
+
+pub use prime::{PrimeDomain, PrimeWork};
+
+use crate::bitz::front::BITZ;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::field::add_product;
 use crate::ids::{ChallengeId, DerivedId, FamilyExpr, OpeningId};
@@ -91,6 +96,18 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
 
     /// Notes a planned skip or absorb in tape order; it takes no read.
     fn step(&mut self, _event: &EventId<'_>, _action: Action) {}
+
+    /// Runs `work` over the prime-field domain that replays the BitZ front
+    /// beside this one. A domain whose values are not field elements has none.
+    fn prime<W: PrimeWork>(&mut self, work: W) -> Read<W::Output> {
+        require_clear::<Self::Value>(BITZ)?;
+        Ok(work.run(&mut ClearDomain))
+    }
+
+    /// A value of the clear BitZ front where a stage check consumes it.
+    fn import(&mut self, check: &'static str, value: F128) -> Read<Self::Value> {
+        clear(value, check)
+    }
 
     fn record_scalar(&self, _label: &'static str, _value: &Self::Value) {}
     fn record_fields(&self, _label: &'static str, _values: &[Self::Value]) {}

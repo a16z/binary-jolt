@@ -35,7 +35,7 @@ use jolt_sumcheck::{
     prove_single_with, PaddingError, ProveRounds, ProverRoundChannel, SingleFormat, SingleInstance,
     SingleReduction, SumcheckError,
 };
-use jolt_transcript::{FieldTranscript, PrivateChannel, ProverTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, PrivateChannel, ProverTranscript};
 use thiserror::Error;
 
 use crate::bitz::witness::PackedLogical;
@@ -332,7 +332,7 @@ where
         .challenge_vector(claim_count)
         .map_err(|_| ProverError::Transcript)?;
     let input_claim = batched_claim(
-        fq,
+        (fq, &ClearDomain),
         layout,
         &block_weights(fq, layout, &rho),
         &lambdas,

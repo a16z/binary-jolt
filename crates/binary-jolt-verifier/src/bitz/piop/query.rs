@@ -7,6 +7,7 @@ use binary_jolt_integer::{ProofPrime, Residue};
 
 use super::claims::{block_constant, eq_at_index, recipe};
 use super::layout::{Block, IntegerLayout};
+use crate::domain::PrimeDomain;
 
 /// `eq(rho_high, offset >> log_capacity)`: the zerocheck point's weight on a
 /// whole block, which the block's low coordinates sum away.
@@ -113,20 +114,28 @@ pub(super) fn times<'q>(
 }
 
 /// `v = sum_f lambda_f (claim_f - const_f(rho))`, the bit query's input, with
-/// `weights` from [`block_weights`].
-pub fn batched_claim<'q>(
-    fq: &ProofPrime<'q>,
+/// `weights` from [`block_weights`]. The clear domain's arithmetic reads the
+/// modulus lease that `fq` came from.
+pub fn batched_claim<'q, P: PrimeDomain<'q>>(
+    (fq, domain): (&ProofPrime<'q>, &P),
     layout: &IntegerLayout,
     weights: &[Option<Residue<'q>>],
     lambdas: &[Residue<'q>],
-    claims: &[Residue<'q>],
-) -> Residue<'q> {
-    let claimed = lambdas
-        .iter()
-        .zip(claims)
-        .fold(fq.zero(), |sum, (&lambda, &claim)| {
-            recipe::accumulate(sum, lambda, claim, |x, y| fq.mul(x, y), |x, y| fq.add(x, y))
-        });
+    claims: &[P::Value],
+) -> P::Value {
+    let claimed =
+        lambdas
+            .iter()
+            .zip(claims)
+            .fold(domain.constant(fq.zero()), |sum, (&lambda, claim)| {
+                recipe::accumulate(
+                    sum,
+                    lambda,
+                    claim.clone(),
+                    |l, x| domain.scale(&x, l),
+                    |x, y| domain.add(&x, &y),
+                )
+            });
     layout
         .blocks()
         .iter()
@@ -141,7 +150,7 @@ pub fn batched_claim<'q>(
                     constant,
                     weight,
                     |x, y| fq.mul(x, y),
-                    |x, y| fq.sub(x, y),
+                    |x, mass| domain.sub(&x, &domain.constant(mass)),
                 )
             }
         })
