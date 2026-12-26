@@ -299,7 +299,7 @@ The registration step must end in the batch's state after the lane pair and the 
 stored (`BatchSound.afterMix`): it draws them, and its closing gather's two vectors carry the
 batch's bounds at those draws. The rounds step then ends in the batch's end condition.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
-registrations, and line 245, the slot batch) -/
+registrations, and line 266, the slot batch) -/
 theorem block_checkedAt (reg : Step I B σ) (setPre : σ → d.link.Pre → σ) (data : B.Data)
     {gathered native : d.host.Outer → (Fin d.view.logRecords → F128) → (Fin 5 → F128) → Prop}
     {post : d.link.Pre → B.Data → Prop} {finish : σ → Prop}

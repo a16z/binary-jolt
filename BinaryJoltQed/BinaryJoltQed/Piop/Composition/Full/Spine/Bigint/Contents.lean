@@ -39,9 +39,9 @@ registration and the record phase are gated by `occupied`, and the front by `fro
   system and the prime source (tied to the ledger's front by `agrees`), the bits on the bundle,
   the transcript after the head, and the tail's exchange. The tail is the auxiliary commitment,
   whose oracle the host's bundle does not hold, and the exponent forest, which shares ticks with
-  the Keccak GKR (`front.rs:389` to `:406`). Its spec and rows are definitions of the forest and
-  the Keccak side of the ticks (`FrontTail`). Its result `Fronted` holds the normalized endpoints
-  that the registration reads
+  the Keccak GKR (`front.rs:468` and `:409`, the shared ticks at `:536`). Its spec and rows are
+  definitions of the forest and the Keccak side of the ticks (`FrontTail`). Its result `Fronted`
+  holds the normalized endpoints that the registration reads
   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:179`).
 * The derivation of the advice claims and the Booleans of the shape checks, as in
   `registrationExchange` and `recordsExchange`.

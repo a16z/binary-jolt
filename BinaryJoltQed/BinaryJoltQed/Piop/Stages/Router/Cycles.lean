@@ -86,8 +86,8 @@ read; `Tables.select` multiplies the same factors on Boolean selector indices. T
 read the 18 values at the slices of `x` that their members read, in the two-part form
 `twoPartValue` of `memory.read`. RV64I has no port link, no straddle link and no advice, so the
 batch has no draw before its coefficients
-(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`, lines 203-235) and
-its coverage check is trivial: the residual `advice_residual` (lines 152-164) is `count_m` plus
+(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links`, lines 192-224) and
+its coverage check is trivial: the residual `advice_residual` (lines 141-152) is `count_m` plus
 the port flag counts plus the advice value, and without port classes the verifier checks that it
 is zero at `count_m = 0`
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, lines 782-784,

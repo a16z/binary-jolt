@@ -88,7 +88,7 @@ variable {admitted : Admitted}
 `r₁` of `spartan.outer`, the slot point `x` and the five sent folds, in router order. Rust reads
 `r₁` from `spartan.outer` and `x` and the folds from the output of `router.slots`
 (`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`, lines 106-120,
-which reads `r₁` in `batch`, line 184, and `input_values`, lines 122-139); `router.slots` carries
+which reads `r₁` in `batch`, line 173, and `input_values`, lines 122-139); `router.slots` carries
 the same `r₁` in its output record. -/
 def RouterSlotsOutput.cyclesInput (z : RouterSlotsOutput admitted) :
     RouterCyclesInput admitted where
