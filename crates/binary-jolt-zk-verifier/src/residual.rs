@@ -8,7 +8,7 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::{phase_bits, GrindBits};
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::sumcheck::round;
-use binary_jolt_verifier::transcript::SessionTranscript;
+use binary_jolt_verifier::transcript::{absorb_send, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::verifier::{replay_stages_in, Bytes, Single, VerifyRequest};
 use binary_jolt_verifier::{ClearDomain, WireFormat};
 use binary_jolt_zk_common::residual::{eq_table, mask_term, row_variables, Cells, Tables, DEGREE};
@@ -17,7 +17,6 @@ use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use thiserror::Error;
 
 use crate::rows::{Plan, Recorded, Resolved};
-use crate::tag::{absorb_send, absorb_tag};
 use crate::Recording;
 
 /// Draws of each covered coordinate before the sampler gives up.
@@ -527,8 +526,27 @@ pub fn conclude(bound: Bound) -> Result<(ResidualProof, Opening), ResidualError>
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "a panic is how a test fails")]
 mod tests {
-    use super::{Grinds, ResidualError, Site};
+    use super::{absorb_send, draw, Grinds, ResidualError, Site};
     use binary_jolt_verifier::grinding::GrindBits;
+    use binary_jolt_verifier::transcript::{recorded_fixture, BinaryJoltTranscript};
+    use binary_jolt_zk_common::F128;
+
+    // keep: (d) the formats spec's probe of the S2 binary residual endpoint,
+    // with an empty send before it that absorbs nothing.
+    #[test]
+    fn endpoint_send_matches_the_fixture() {
+        let mut tape = recorded_fixture(b"residual");
+        absorb_send(&mut tape, &[]);
+        absorb_send(&mut tape, &[1, 2, 3].map(F128::from_raw));
+        let frame: [u8; 120] = tape.absorbed().concat().try_into().unwrap();
+        let id: [u8; 32] = std::array::from_fn(|i| i as u8);
+        let next = draw(&mut BinaryJoltTranscript::new(&id.into(), &frame)).unwrap();
+        let want = hex::decode("41828d350d56f2f782d2d5ce34bc042e").unwrap();
+        assert_eq!(
+            next,
+            F128::from_raw(u128::from_le_bytes(want.try_into().unwrap()))
+        );
+    }
 
     // keep: (c) the residual's difficulties follow the S2 phase checks, and a shape above the cap refuses
     #[test]

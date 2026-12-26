@@ -20,6 +20,7 @@ use crate::grinding::RoundBatch;
 use crate::hosting::{bigint_record_bits, Hosting};
 use crate::points::PointsError;
 use crate::program::Program;
+use crate::proof::stream::{Channel, Source};
 use crate::public::bytecode::{packed_bytecode_columns, BytecodeView, HaltSuccessor};
 use crate::stages::engine::{self, Batch, Endpoint, Evidence, Hosted, Instance, Members, Wire};
 use crate::stages::link::binary::gf::RecordReduction as ProductReduction;
@@ -33,13 +34,13 @@ use crate::stages::reduce::ports::PortFamilies;
 use crate::stages::router::cycles::Output as RouterCyclesBatchOutput;
 use crate::stages::router::slots::Output as RouterSlotsBatchOutput;
 use crate::stages::wire::Part;
-use crate::statement::{CheckedInputs, FamilyDescriptor};
-use crate::transcript::{absorb, static_columns, PaddedBytes, Word};
+use crate::statement::{check_final_pc, CheckedInputs, FamilyDescriptor};
+use crate::transcript::{absorb, absorb_send, absorb_tag, static_columns, Word};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::keccak::KeccakPartition;
-use binary_jolt_arith::SHEET_COLUMNS;
-use binary_jolt_transcript::event::{Action, EventId};
-use jolt_field::F128;
+use binary_jolt_arith::{Grid, SHEET_COLUMNS};
+use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
+use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::BatchPrelude;
 use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
@@ -350,16 +351,107 @@ pub fn draw_host_challenges<S: BitsCommitmentScheme>(
     Ok(batch.draw_challenges(transcript)?)
 }
 
-/// `Tag(shape)` then `W(final_pc)`, in place of the private endpoint vector
-/// (`specs/zk-formats.md`, "Temporary public halt").
+/// `Tag(shape)` then `W(final_pc)`, after the endpoint vector
+/// (`specs/zk-formats.md`, "Temporary public halt"). The envelope still exposes the PC
+/// that the endpoint lanes carry as bits.
 fn bind_halt_envelope(
     transcript: &mut impl FieldTranscript<F128>,
     final_pc: u64,
 ) -> Result<(), BinaryJoltVerifierError> {
-    const SHAPE: &[u8] = b"binary-jolt/zk/shape/v1";
-    absorb(transcript, &PaddedBytes::new(SHAPE, SHAPE.len() as u64)?);
+    absorb_tag(transcript, "shape");
     absorb(transcript, &Word::new(final_pc, u64::MAX)?);
     Ok(())
+}
+
+/// The endpoint of a zero-knowledge row: the final PC bits `f` and the bits `h` of its
+/// bytecode index, each low first. The prover derives both from the test envelope's PC, and
+/// the verifier checks only that each lane is a bit until the endpoint lookup binds them.
+pub struct HaltEndpoint<V> {
+    pub f: Vec<V>,
+    pub h: Vec<V>,
+}
+
+/// The endpoint vector of a zero-knowledge row, `64 + n` fields; a clear row sends none.
+fn endpoint_event<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+) -> Result<Option<EventId<'static>>, BinaryJoltVerifierError> {
+    if !checked.is_zero_knowledge() {
+        return Ok(None);
+    }
+    Ok(Some(EventId {
+        stage: "memory.endpoint",
+        message: Message::Input,
+        member: 0,
+        occurrence: 0,
+        encoding: Encoding::Vector,
+        width: 64 + checked.bytecode_view()?.log_K(),
+    }))
+}
+
+/// The prover's clear endpoint lanes: the bits of the PC that the batch checks, then the
+/// bits of its bytecode index.
+pub fn endpoint_bits<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+) -> Result<Vec<F128>, BinaryJoltVerifierError> {
+    let (final_pc, view) = (checked.halt_pc()?, checked.bytecode_view()?);
+    let grid = Grid::for_configuration(view.pc_base(), view.extent(), view.configuration());
+    let index = check_final_pc(&grid, view.log_K(), final_pc)? as u64;
+    let bits = |word: u64, width| (0..width).map(move |l| F128::from_raw(u128::from(word >> l & 1)));
+    Ok(bits(final_pc, 64).chain(bits(index, view.log_K())).collect())
+}
+
+/// The verifier's [`exchange_endpoint`], which decodes the wire fields through its domain.
+pub(crate) fn receive_endpoint<'a, S: BitsCommitmentScheme, D: StageDomain>(
+    checked: &CheckedInputs<'_, S>,
+    channel: &mut Channel<'a, impl Source<'a>, impl FieldTranscript<F128>>,
+    domain: &mut D,
+) -> Result<Option<HaltEndpoint<D::Value>>, BinaryJoltVerifierError> {
+    let stream = &mut channel.stream;
+    exchange_endpoint(checked, &mut channel.transcript, domain, |event| {
+        let sent = stream.vector(event.width)?;
+        Ok((sent.clone(), sent))
+    })
+}
+
+/// Exchanges a zero-knowledge row's endpoint vector before the `memory.bytecode` inputs.
+/// `exchange` returns the lanes that `domain` reads and the wire fields, which the transcript
+/// binds as `New(stage-send, V)`; the prover passes its clear lanes, the verifier the wire
+/// fields. Checks `v(v + 1) = 0` on each lane in order.
+pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
+    checked: &CheckedInputs<'_, S>,
+    transcript: &mut impl FieldTranscript<F128>,
+    domain: &mut D,
+    exchange: impl FnOnce(
+        &EventId<'_>,
+    ) -> Result<(Vec<F128>, Vec<F128>), BinaryJoltVerifierError>,
+) -> Result<Option<HaltEndpoint<D::Value>>, BinaryJoltVerifierError> {
+    let Some(event) = endpoint_event(checked)? else {
+        return Ok(None);
+    };
+    let (lanes, sent) = exchange(&event)?;
+    if lanes.len() != event.width || sent.len() != event.width {
+        return Err(ProofDecodeError::ProofShape.into());
+    }
+    absorb_send(transcript, &sent);
+    domain.receive(&event);
+    let mut f = domain.private_vector(lanes)?.values;
+    let (zero, one) = (domain.constant(F128::zero()), domain.constant(F128::one()));
+    for lane in &f {
+        let flipped = domain.add(lane, &one);
+        domain
+            .product_into(lane.clone(), flipped, zero.clone())
+            .map_err(|error| {
+                D::error(error, || {
+                    VerifierError::StageClaimSumcheckFailed {
+                        stage: event.stage.to_owned(),
+                        reason: "an endpoint lane is not a bit".to_owned(),
+                    }
+                    .into()
+                })
+            })?;
+    }
+    let h = f.split_off(64);
+    Ok(Some(HaltEndpoint { f, h }))
 }
 
 /// Computes the public folds after an accepted address batch. The verifier and

@@ -105,6 +105,8 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
 
     record!(stage("memory.bytecode"));
     let bytecode_error = |error| in_batch(error, "memory.bytecode");
+    let _endpoint = memory_bytecode::verify::receive_endpoint(checked, channel, &mut *domain)
+        .map_err(bytecode_error)?;
     let upstream = (&router.slots, &cycles.output, &read, &value);
     let lanes = cycles.bigint_values.as_ref().map(|b| b.lane_claims());
     let (batch, claims, straddle) =

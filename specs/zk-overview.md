@@ -623,7 +623,7 @@ in [Introduction](../docs/book/src/00-scope.md) and update the roadmap and guide
 
 The shared components of the first M2 wave have landed on main: the seed and its labelled
 streams (`crates/binary-jolt-zk-prover/src/seed.rs::Streams`), the tag framing
-(`crates/binary-jolt-zk-verifier/src/tag.rs::tag`), the send contract
+(`crates/binary-jolt-verifier/src/transcript/tag.rs::tag`), the send contract
 (`crates/binary-jolt-transcript/src/event.rs::Sends`), checked linear requests
 (`crates/binary-jolt-arith/src/linear.rs::LinearEquations`), the driver split
 (`crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`), the three
