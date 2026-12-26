@@ -4,6 +4,7 @@
     reason = "test helpers assert transcript grammar"
 )]
 
+pub(crate) use super::private::packed_rows;
 use binary_jolt_transcript::ScriptedLaneInspection;
 use binary_jolt_transcript::StockKeccakInspection;
 use binary_jolt_verifier::commitment::{BitsGeometry, BitsOpening, FaceClaim};
@@ -13,7 +14,6 @@ use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::whir::fold::{FoldForm, RoundRecord};
 use binary_jolt_verifier::whir::merkle::Leaves;
 use binary_jolt_verifier::whir::params::{LevelKind, Queries, Schedule};
-pub(crate) use super::private::packed_rows;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::{protocol_tag, session_id, FieldTranscript, TranscriptEvent};
 use rayon::ThreadPoolBuilder;
