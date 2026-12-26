@@ -2274,6 +2274,8 @@ import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode
 import BinaryJoltQed.Piop.Stages.Memory.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Memory.BytecodeCycles
+import BinaryJoltQed.Piop.Stages.Memory.Image
+import BinaryJoltQed.Piop.Stages.Memory.ImageShift
 import BinaryJoltQed.Piop.Stages.Memory.Mirror
 import BinaryJoltQed.Piop.Stages.Memory.Read
 import BinaryJoltQed.Piop.Stages.Memory.ReadCert
