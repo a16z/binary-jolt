@@ -1,9 +1,9 @@
 //! Conversion at the boundary with placement engines that still take domain exponents.
 use super::*;
 use crate::{admission::descriptor::DomainError, bitz::bigint::BigintHeader};
-use binary_jolt_arith::family::capacity::{Declared, RecordEntries, RecordEntry, RecordType};
-#[cfg(any(test, feature = "shape-replay"))]
-use binary_jolt_arith::family::capacity::{Reservation, Reservations};
+use binary_jolt_arith::family::capacity::{
+    Declared, RecordEntries, RecordEntry, RecordType, Reservation, Reservations,
+};
 use std::borrow::Cow;
 
 /// The slot projection remains for schedules and pinned images. Only the
@@ -80,19 +80,17 @@ impl Declarations {
 /// An entry type of the declarations that a header binds.
 pub(crate) trait HeaderEntry: Declared {
     fn declarations(records: Arc<RecordEntries<Self>>) -> Declarations;
-    fn entries(records: &RecordEntries<Self>) -> Entries<'_>;
-    /// Refuses, before any port is built, the declarations whose ports read live counts.
-    fn check_ports(_records: &RecordEntries<Self>) -> Result<(), BinaryJoltVerifierError> {
-        Ok(())
-    }
+    /// The view that admission reads, or the refusal, before any port is built, of the
+    /// declarations whose ports read live counts.
+    fn entries(records: &RecordEntries<Self>) -> Result<Entries<'_>, BinaryJoltVerifierError>;
 }
 
 impl HeaderEntry for RecordEntry {
     fn declarations(records: Arc<RecordEntries>) -> Declarations {
         Declarations::Clear(records)
     }
-    fn entries(records: &RecordEntries) -> Entries<'_> {
-        Entries::Clear(records)
+    fn entries(records: &RecordEntries) -> Result<Entries<'_>, BinaryJoltVerifierError> {
+        Ok(Entries::Clear(records))
     }
 }
 
@@ -109,23 +107,14 @@ impl HeaderEntry for Reservation {
             Err(_) => Declarations::Reserved(records),
         }
     }
-    fn entries(records: &Reservations) -> Entries<'_> {
-        Entries::Reserved(records)
-    }
     /// Straddle tiles come from live counts.
-    fn check_ports(records: &Reservations) -> Result<(), BinaryJoltVerifierError> {
-        let straddle = |r: &Reservation| {
-            matches!(
-                r.ty().family(),
-                FamilyKind::StraddleLoad | FamilyKind::StraddleStore
-            )
-        };
-        if records.iter().any(straddle) {
+    fn entries(records: &Reservations) -> Result<Entries<'_>, BinaryJoltVerifierError> {
+        if records.iter().any(|r| r.ty().straddle_index().is_some()) {
             return Err(BinaryJoltVerifierError::HiddenValue {
                 check: "straddle live counts",
             });
         }
-        Ok(())
+        Ok(Entries::Reserved(records))
     }
 }
 
@@ -235,6 +224,7 @@ impl Flags {
         (capacity - 1).bit_width() as u8 + 1
     }
 
+    #[cfg(test)]
     pub(crate) fn entries(
         self,
         counts: &BigintHeader,
@@ -243,39 +233,64 @@ impl Flags {
         self.with_arithmetic(counts, capacities, None)
     }
 
+    /// Each type in ID order with its capacity, integer ones from `capacities`.
+    fn capacities(
+        self,
+        capacities: &BigintHeader,
+    ) -> impl Iterator<Item = Option<(RecordType, u32)>> + '_ {
+        let mut integer = capacities.integer_counts.iter().chain(&capacities.counts);
+        (self.0.into_iter().enumerate()).map(move |(id, native)| {
+            let ty = RecordType::from_id(id as u8)?;
+            let capacity = if ty.is_integer() {
+                (*integer.next()?).try_into().ok()?
+            } else {
+                native
+            };
+            Some((ty, capacity))
+        })
+    }
+
+    /// The capacities alone, for the checks that read no live count.
+    pub(crate) fn reservations(
+        self,
+        capacities: &BigintHeader,
+    ) -> Result<Reservations, ProofDecodeError> {
+        let entries = (self.capacities(capacities))
+            .filter(|class| !matches!(class, Some((_, 0))))
+            .map(|class| class.and_then(|(ty, capacity)| Reservation::new(ty, capacity).ok()));
+        (entries.collect::<Option<Vec<_>>>())
+            .and_then(|entries| Reservations::new(entries).ok())
+            .ok_or_else(|| DomainError::Declarations.into())
+    }
+
     fn with_arithmetic(
         self,
         counts: &BigintHeader,
         capacities: &BigintHeader,
         original: Option<&Declarations>,
     ) -> Result<RecordEntries, ProofDecodeError> {
+        #[cfg(any(test, feature = "test-utils"))]
+        crate::proof::header_probe::record_reconstruction();
         let clear = original.map(Declarations::clear).transpose();
         let original = clear.map_err(|_| ProofDecodeError::ProofShape)?;
-        let mut classes = capacities
-            .integer_counts
-            .iter()
-            .chain(&capacities.counts)
-            .zip(counts.integer_counts.iter().chain(&counts.counts));
+        let mut live = counts.integer_counts.iter().chain(&counts.counts);
         let mut entries = Vec::new();
-        for (id, native) in self.0.into_iter().enumerate() {
-            let ty = RecordType::from_id(id as u8).ok_or(DomainError::Declarations)?;
-            let (capacity, live) = if ty.is_integer() {
-                let (&capacity, &live) = classes.next().ok_or(DomainError::Declarations)?;
-                (capacity, Some(live))
+        for class in self.capacities(capacities) {
+            let (ty, capacity) = class.ok_or(DomainError::Declarations)?;
+            let live = if ty.is_integer() {
+                Some(*live.next().ok_or(DomainError::Declarations)?)
             } else {
                 let count = original
                     .and_then(|records| records.get(ty))
                     .and_then(|entry| entry.count());
-                (
-                    u64::from(native),
-                    ty.has_count().then_some(u64::from(count.unwrap_or(native))),
-                )
+                ty.has_count()
+                    .then_some(u64::from(count.unwrap_or(capacity)))
             };
             if capacity != 0 || live.is_some_and(|count| count != 0) {
                 entries.push(
                     RecordEntry::new(
                         ty,
-                        capacity.try_into().map_err(|_| DomainError::Declarations)?,
+                        capacity,
                         live.map(u32::try_from)
                             .transpose()
                             .map_err(|_| DomainError::Declarations)?,

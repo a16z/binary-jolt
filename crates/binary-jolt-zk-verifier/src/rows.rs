@@ -96,6 +96,7 @@ pub fn plan<S: BitsCommitmentScheme>(
         statement,
         (log_T, log_K_ram),
         reservations.clone(),
+        None,
         &mut counting,
     )?;
     Ok(counting.finish()?)

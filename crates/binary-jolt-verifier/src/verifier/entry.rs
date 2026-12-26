@@ -1,4 +1,6 @@
 use super::MerkleScratch;
+#[cfg(any(test, feature = "shape-replay"))]
+use crate::advice::ShapeAdvice;
 use crate::{
     advice::{AdviceError, AdvicePolicy, CheckedAdvisedExecution},
     commitment::BitsCommitmentScheme,
@@ -357,23 +359,25 @@ pub fn replay_stages_in<'a, T: SessionTranscript, S: BitsCommitmentScheme, D: St
     super::verify_stages_in::<S, T, D>(&checked, header.execution_stream(), domain)
 }
 
-/// The stages of an unadvised Single proof that reserves `records` at
-/// `log_T` and `log_K_ram`, over `domain`, from no proof byte: every byte the
-/// stages read is zero and every challenge comes from a shape transcript, so
-/// the run fixes only what the shape fixes. It accepts nothing.
+/// The stages of a Single proof that reserves `records` at `log_T` and
+/// `log_K_ram`, advised by `advice` if present, over `domain`, from no proof
+/// byte: every byte the stages read is zero and every challenge comes from a
+/// shape transcript, so the run fixes only what the shape fixes. It accepts
+/// nothing.
 #[cfg(any(test, feature = "shape-replay"))]
 pub fn replay_shape_in<S: BitsCommitmentScheme, D: StageDomain>(
     preprocessing: &VerifierPreprocessing<S>,
     statement: &Statement,
     dimensions: (TraceExponent, u8),
     records: Reservations,
+    advice: Option<ShapeAdvice>,
     domain: &mut D,
 ) -> Result<(), BinaryJoltVerifierError> {
     use crate::error::ProofDecodeError;
     use binary_jolt_transcript::LaneKeccak;
     use jolt_transcript::ShapeTranscript;
     let (header, checked) =
-        crate::proof::shape_header(preprocessing, statement, dimensions, records)?;
+        crate::proof::shape_header(preprocessing, statement, dimensions, records, advice)?;
     let bound = usize::try_from(header.byte_bound()).map_err(|_| ProofDecodeError::Length)?;
     let zeros = vec![0; bound];
     let header = header.with_body(&zeros)?;
