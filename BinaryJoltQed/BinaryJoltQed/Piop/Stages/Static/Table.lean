@@ -75,8 +75,8 @@ inductive StaticFace
 
 /-- **The dimensions of the static table**: `b = log K_bytecode` and `m = log_image_words`, with
 `m ≥ 2` because a row holds four words.
-`crates/binary-jolt-verifier/src/commitment.rs:48-51, 92-100` (`StaticGeometry`,
-`check_image_words`) -/
+`crates/binary-jolt-verifier/src/commitment.rs:48-51` (`StaticGeometry`) and
+`crates/binary-jolt-verifier/src/commitment.rs:92-100` (`check_image_words`) -/
 structure StaticShape where
   /-- `b`, the bytecode row exponent. -/
   logKBytecode : ℕ
