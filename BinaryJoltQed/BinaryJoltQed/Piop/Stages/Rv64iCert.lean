@@ -315,10 +315,10 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
   dsimp only
   rw [List.append_assoc, List.append_assoc]
 
-/-- **The input claims of the plain RV64I PIOP**, about the committed bit table `bitsOf d`: the
-lane residual vanishes at every row and cycle, the PC of cycle 0 is the entry PC, the final RAM
-agrees with the public outputs, no store changes a protected word, every chunk is one-hot, and
-the final row of the public program is valid. -/
+/-- **The input claims of the plain RV64I PIOP**: five claims about the committed bit table
+`bitsOf d` (the lane residual vanishes at every row and cycle, the PC of cycle 0 is the entry PC,
+the final RAM agrees with the public outputs, no store changes a protected word, every chunk is
+one-hot) and one about the public program (its final row is valid). -/
 def Rv64iPre (bitsOf : O.Data → BitTable admitted) (d : O.Data) : Prop :=
   OuterResidualVanishes (bitsOf d) ∧
     EntryPc admitted.widths (fieldTable (bitsOf d)) admitted.pub ∧
