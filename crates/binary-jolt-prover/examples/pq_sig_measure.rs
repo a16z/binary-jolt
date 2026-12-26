@@ -6,6 +6,8 @@
 //! `DIR` holds `input.bin` (public claims), `advice.bin` (untrusted signatures), and `expected.bin` (digest),
 //! as `pq-sig-inputs` writes them. The run uses the smaller I/O region that holds them: 8 MiB for `lean-agg.elf` and
 //! the SLH-DSA guests, 64 MiB for `lean-agg-large.elf`.
+//! With `--stream`, trace and profile count source rows without allocating a padded execution.
+//! This checks the output but makes no claim that a single proof admits the trace length.
 //! `PQ_SIG_SPANS=1` prints each prover span's time on stderr.
 //! Programs run with untrusted advice under RV64IM+Zicclsm+Xkeccak (configuration mask 19), or under the configuration
 //! that `--configuration-mask MASK` names. The registration row is admitted under the release policy, or under the
@@ -16,7 +18,7 @@
 mod process;
 
 use binary_jolt_arith::Configuration;
-use binary_jolt_isa::{DecodeMode, PortFixture};
+use binary_jolt_isa::{DecodeMode, PortCall, PortFixture};
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
     optimized::source::SourcePreparation,
@@ -112,11 +114,13 @@ fn main() -> Result<()> {
             .init();
     }
     let mut args = std::env::args().skip(1);
+    let mut stream = false;
     let mut experimental = false;
     let mut configuration = RV64IM_ZICCLSM_XKECCAK;
     let mut positional = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--stream" => stream = true,
             "--experimental" => experimental = true,
             "--configuration-mask" => {
                 let mask = args
@@ -132,7 +136,7 @@ fn main() -> Result<()> {
     let [command, elf, dir] = positional.as_slice() else {
         return Err(
             "usage: pq_sig_measure <trace|prove|profile> ELF DIR [--experimental] \
-                    [--configuration-mask MASK]"
+                    [--configuration-mask MASK] [--stream]"
                 .into(),
         );
     };
@@ -148,6 +152,10 @@ fn main() -> Result<()> {
         experimental,
     )?;
     match command.as_str() {
+        "trace" | "profile" if stream => {
+            prepared.stream(&elf, &input, &advice, &expected, command == "profile")
+        }
+        "prove" if stream => Err("--stream supports only trace and profile".into()),
         "trace" => trace(&prepared, &elf, &input, &advice, &expected),
         "prove" => prove(&prepared, &elf, &input, &advice, &expected),
         "profile" => profile(&prepared, &elf, &input, &advice, &expected),
@@ -293,15 +301,13 @@ impl Prepared {
         Ok(())
     }
 
-    fn timed_trace(
+    fn source(
         &self,
         elf: &[u8],
         input: &[u8],
         advice: &[u8],
-    ) -> Result<(TraceOutput<Execution>, f64)> {
-        let start = Instant::now();
+    ) -> Result<(SourceTracerBackend, JoltProgram, TraceInputs)> {
         let bytecode = self.preprocessing.bytecode();
-        let image = self.preprocessing.image();
         let memory = MemoryLayout::try_new(&self.memory_config)?;
         let backend = SourceTracerBackend::for_bytecode(bytecode, DecodeMode::Strict)
             .with_protected_words(self.protected.clone())
@@ -316,6 +322,74 @@ impl Prepared {
             Vec::new(),
             self.memory_config,
         );
+        Ok((backend, program, inputs))
+    }
+
+    #[expect(
+        clippy::print_stdout,
+        reason = "one JSON record or one line per executed PC"
+    )]
+    fn stream(
+        &self,
+        elf: &[u8],
+        input: &[u8],
+        advice: &[u8],
+        expected: &[u8],
+        histogram: bool,
+    ) -> Result<()> {
+        let start = Instant::now();
+        let (backend, program, inputs) = self.source(elf, input, advice)?;
+        let mut counts = BTreeMap::<u64, u64>::new();
+        let mut keccak_calls = 0u64;
+        let mut straddles = 0u64;
+        let output = backend.try_execute_keccak_observed_with_ports(
+            &program,
+            inputs,
+            |_, row, second| {
+                if histogram {
+                    *counts.entry(row.pc()).or_default() += 1;
+                }
+                straddles += u64::from(second.is_some());
+                Ok(())
+            },
+            |port| keccak_calls += u64::from(matches!(port.call, PortCall::Keccak(_))),
+        )?;
+        check_output(&output.device.outputs, output.device.panic, expected)?;
+        let cycles = output.dimensions.trace_length;
+        if histogram {
+            if counts.values().sum::<u64>() != cycles as u64 {
+                return Err("source histogram length mismatch".into());
+            }
+            for (pc, count) in counts {
+                println!("{pc:x} {count}");
+            }
+        } else {
+            println!(
+                "{}",
+                json!({
+                    "stream": true, "configuration_mask": self.configuration.mask(),
+                    "cycles": cycles, "log_T": cycles.max(2).ilog2() + u32::from(!cycles.max(2).is_power_of_two()),
+                    "keccak_calls": keccak_calls, "straddle_calls": straddles,
+                    "public_input_bytes": input.len(), "advice_bytes": advice.len(),
+                    "trace_s": start.elapsed().as_secs_f64(), "peak_rss_bytes": process::peak_rss()?,
+                })
+            );
+        }
+        Ok(())
+    }
+
+    fn timed_trace(
+        &self,
+        elf: &[u8],
+        input: &[u8],
+        advice: &[u8],
+    ) -> Result<(TraceOutput<Execution>, f64)> {
+        let start = Instant::now();
+        let bytecode = self.preprocessing.bytecode();
+        let image = self.preprocessing.image();
+        let (backend, program, inputs) = self.source(elf, input, advice)?;
+        let fixture = PortFixture::new(bytecode.configuration().source_profile())
+            .ok_or("missing Keccak port fixture")?;
         let output = Execution::trace_ports_with_straddles(
             &backend,
             &program,

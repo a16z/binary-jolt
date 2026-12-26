@@ -103,3 +103,26 @@ lists its changes. `BinaryJoltQed/BinaryJoltQed/Refinement/M.lean` adapts jolt-q
 division and value lemmas for the M extension and is also under Apache-2.0 only.
 [Folder licence](BinaryJoltQed/BinaryJoltQed/Hart/README.md) ·
 [Apache licence](LICENSE-APACHE)
+
+## FAEST reference implementation
+
+The FAEST v3 verifier benchmark guests under
+`crates/binary-jolt-prover/benches/guests/pq-sig/guest/src/faest/` and their known-answer
+fixtures under `crates/binary-jolt-prover/benches/guests/pq-sig/guest/tests/fixtures/faest/`
+take precomputed CRT and VOLE tables, field constants, known-answer test vectors, and
+verifier logic from [faest-ref](https://github.com/faest-sign/faest-ref) at two tagged
+revisions:
+
+- `v3.1.1` (`33f1f7c8c106cddc7a495e7bb49f0ea118b18061`): verifier logic (`faest_impl.c`,
+  `vole_hash.c`, `bavc.c`, `vole.c`, `leaf_hash.c`, `faest_aes.c.in`, `aes.c`, `instances.c`),
+  field constants (`fields_constants.c`, `faest_aes.c.in`), and primary known-answer vectors
+  (`tests/faest_tvs.hpp`).
+- `v3.0.0` (`ebefcbd8adda5faf447ef3dba5103794d17b4281`): precomputed CRT and VOLE tables
+  (`tables/pregenerated/tables_*.h`) and secondary known-answer vectors (`tests/faest_tvs.hpp`).
+
+faest-ref is licensed under the MIT License and carries
+"Copyright (c) 2023-2026 Sebastian Ramacher, AIT Austrian Institute of Technology"
+(`v3.0.0` carries "Copyright (c) 2023 Sebastian Ramacher, AIT Austrian Institute of Technology").
+[FAEST reference MIT licence](crates/binary-jolt-prover/benches/guests/pq-sig/guest/src/faest/LICENSE-faest-ref) ·
+[v3.1.1 tree](https://github.com/faest-sign/faest-ref/tree/33f1f7c8c106cddc7a495e7bb49f0ea118b18061) ·
+[v3.0.0 tree](https://github.com/faest-sign/faest-ref/tree/ebefcbd8adda5faf447ef3dba5103794d17b4281)

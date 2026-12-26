@@ -33,3 +33,51 @@ path = "src/bin/slh-dsa-shake-128s.rs"
 [[bin]]
 name = "slh-dsa-sha2-128s"
 path = "src/bin/slh-dsa-sha2-128s.rs"
+
+[[bin]]
+name = "faest-128s"
+path = "src/bin/faest-128s.rs"
+
+[[bin]]
+name = "faest-em128s"
+path = "src/bin/faest-em128s.rs"
+
+[[bin]]
+name = "faest-128f"
+path = "src/bin/faest-128f.rs"
+
+[[bin]]
+name = "faest-em128f"
+path = "src/bin/faest-em128f.rs"
+
+[[bin]]
+name = "faest-192s"
+path = "src/bin/faest-192s.rs"
+
+[[bin]]
+name = "faest-em192s"
+path = "src/bin/faest-em192s.rs"
+
+[[bin]]
+name = "faest-192f"
+path = "src/bin/faest-192f.rs"
+
+[[bin]]
+name = "faest-em192f"
+path = "src/bin/faest-em192f.rs"
+
+[[bin]]
+name = "faest-256s"
+path = "src/bin/faest-256s.rs"
+
+[[bin]]
+name = "faest-em256s"
+path = "src/bin/faest-em256s.rs"
+
+[[bin]]
+name = "faest-256f"
+path = "src/bin/faest-256f.rs"
+
+[[bin]]
+name = "faest-em256f"
+path = "src/bin/faest-em256f.rs"

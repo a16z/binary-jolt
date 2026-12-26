@@ -4,13 +4,13 @@
 //! big-endian counter, 40 chain values and the path. The digest `Keccak-256(R | P | root | FRAME | M)` names the
 //! bottom leaf and the FORS leaves; FORS recovers a key, which each layer signs in turn up to the root.
 
+#[cfg(not(target_os = "none"))]
+use lean_sphincs::SIG_SIZE;
 use lean_sphincs::internals::{
     ADRS_CHAIN, ADRS_ENCODING, ADRS_FORS_ROOTS, ADRS_FORS_TREE, ADRS_TREE, ADRS_WOTS_PK, CHAIN_LEN,
     COUNTER_LEN, FORS_HEIGHT, FORS_TREES, FRAME, H, LAYER_HEIGHTS, MD_BYTES, N, PREFIX_LEN,
     TARGET_SUM, V,
 };
-#[cfg(not(target_os = "none"))]
-use lean_sphincs::SIG_SIZE;
 use lean_sphincs::{MESSAGE_LEN, PUB_KEY_SIZE};
 
 use core::mem::MaybeUninit;
