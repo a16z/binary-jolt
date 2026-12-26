@@ -40,8 +40,8 @@ open BinaryJoltQed.Spec.Full.Epoch1 (Frame noRows)
 
 variable {cfg : Bytecode.Configuration} (frame : Frame) (memory : ℕ → BitVec 64)
 
-/-- The public memory bounds put the RAM window above the I/O region, at the layout's lowest
-address.
+/-- The public memory bounds start the RAM window at the layout's lowest address, at or above
+the base of the platform I/O region.
 `crates/binary-jolt-verifier/src/statement.rs::Statement::check_device` -/
 private theorem frameWindow :
     frame.lowestAddress.toNat = frame.memoryLayout.lowestAddress ∧
