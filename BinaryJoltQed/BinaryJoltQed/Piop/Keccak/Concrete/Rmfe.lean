@@ -152,7 +152,7 @@ theorem packing_check : packing.check = true := by
 /-- The verifier's packing is correct: each embedding has at most 24 coefficients, and the
 projection of a product of embeddings is the AND of the embedded bits. Every theorem of
 `Piop/Keccak/` that assumes `params.rmfe.Correct` applies to it
-(`crates/binary-jolt-keccak-gkr/src/verify.rs:30`, `RMFE_EMBED`). -/
+(`crates/binary-jolt-keccak-gkr/src/verify.rs:35`, `RMFE_EMBED`). -/
 theorem packing_correct : packing.Correct :=
   packing.correct_of_check packing_check
 

@@ -36,7 +36,7 @@ variable {shape : Shape} (params : Params F128) [SampleableType params.productPo
 
 /-- **Layer `k` of the Keccak GKR with its split opening.** The layer is `chainLayer params k`.
 The split opening is `layerSplitOpening params k`: the product message, then the product point.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:117` (`layer_prologue`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:122` (`layer_prologue`) -/
 def keccakSplitLayer (k : Fin shape.depth) :
     SplitLayer (keccakTables shape F128) (LayerState shape F128) :=
   ⟨chainLayer params k, layerSplitOpening params k⟩
@@ -52,7 +52,7 @@ theorem keccakSplitLayer_sound (k : Fin shape.depth) :
 
 /-- **The Keccak stream with split openings.** Its layers are `keccakSplitLayer params k` for
 `k < depth`, in protocol order. Its languages are those of `keccakStream`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:344` (`verify_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:372` (`verify_layer`) -/
 def keccakSplitStream : SplitStream (keccakTables shape F128) (LayerState shape F128) where
   layers := List.ofFn (keccakSplitLayer params)
   language := streamLanguage shape

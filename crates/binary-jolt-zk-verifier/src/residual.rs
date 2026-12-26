@@ -3,25 +3,30 @@
 //! prove. Each equation is an affine row `b + ⟨a, p⟩ = 0`, and the residual
 //! cells follow the stage sends and intermediate slots (`Cells`).
 
+use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::sumcheck::round;
 use binary_jolt_verifier::transcript::SessionTranscript;
+use binary_jolt_verifier::verifier::{replay_stages_in, Bytes, Single, VerifyRequest};
 use binary_jolt_verifier::{ClearDomain, WireFormat};
-use binary_jolt_zk_common::residual::{eq_table, mask_term, row_variables, Tables, DEGREE};
+use binary_jolt_zk_common::residual::{eq_table, mask_term, row_variables, Cells, Tables, DEGREE};
 use binary_jolt_zk_common::rows::{affine_batch, combine, ObligationId, RowError};
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use thiserror::Error;
 
-use crate::rows::{Recorded, Resolved};
+use crate::rows::{Plan, Recorded, Resolved};
 use crate::tag::{absorb_send, absorb_tag};
+use crate::Recording;
 
 /// Draws of each covered coordinate before the sampler gives up.
 pub const COVER_ATTEMPTS: usize = 4;
 
 const ONE: F128 = F128::from_raw(1);
 
-/// The transmitted fields, from the intermediate block to the endpoint.
+/// The transmitted fields, from the intermediate block to the endpoint, and
+/// the grinding nonces.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResidualProof {
     pub intermediates: Vec<F128>,
@@ -32,6 +37,117 @@ pub struct ResidualProof {
     pub endpoint: [F128; 3],
     /// One nonce for each positive grinding site, in event order.
     pub nonces: Vec<u64>,
+}
+
+impl ResidualProof {
+    /// The segment length of `recorded`'s shape under `grinds`.
+    pub fn len(recorded: &Recorded, grinds: &Grinds) -> usize {
+        let bytes = |piece| match piece {
+            Piece::Intermediates => 16 * recorded.definitions().len(),
+            Piece::MaskSum => 16,
+            Piece::Round => 16 * DEGREE,
+            Piece::Endpoint => 48,
+            Piece::Nonce => 8,
+        };
+        pieces(recorded, grinds).map(bytes).sum()
+    }
+
+    /// Reads the residual segment of `recorded`'s shape under `grinds`, which
+    /// starts at offset `at` and must end where the segment ends.
+    pub fn read(
+        segment: &[u8],
+        at: usize,
+        recorded: &Recorded,
+        grinds: &Grinds,
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let mut stream = Stream::new(segment, at);
+        let mut proof = Self {
+            intermediates: Vec::new(),
+            mask_sum: F128::default(),
+            rounds: Vec::new(),
+            endpoint: [F128::default(); 3],
+            nonces: Vec::new(),
+        };
+        for piece in pieces(recorded, grinds) {
+            match piece {
+                Piece::Intermediates => {
+                    proof.intermediates = stream.vector(recorded.definitions().len())?;
+                }
+                Piece::MaskSum => [proof.mask_sum] = stream.values()?,
+                Piece::Round => proof.rounds.push(stream.values()?),
+                Piece::Endpoint => proof.endpoint = stream.values()?,
+                Piece::Nonce => proof.nonces.push(stream.word()?),
+            }
+        }
+        stream.finish()?;
+        Ok(proof)
+    }
+
+    /// The slot, round and nonce counts of `recorded`'s shape under `grinds`.
+    pub fn check(&self, recorded: &Recorded, grinds: &Grinds) -> Result<(), ResidualError> {
+        recorded.check_slots(&self.intermediates)?;
+        let (expected, got) = (recorded.cells().k, self.rounds.len());
+        if got != expected {
+            return Err(ResidualError::Rounds { expected, got });
+        }
+        let (expected, got) = (grinds.nonces(recorded), self.nonces.len());
+        if got != expected {
+            return Err(ResidualError::Nonces { expected, got });
+        }
+        Ok(())
+    }
+
+    /// The bytes that [`Self::read`] reads, once the counts fit.
+    pub fn to_bytes(&self, recorded: &Recorded, grinds: &Grinds) -> Result<Vec<u8>, ResidualError> {
+        self.check(recorded, grinds)?;
+        let mut bytes = Vec::new();
+        let (mut rounds, mut nonces) = (self.rounds.iter(), self.nonces.iter());
+        for piece in pieces(recorded, grinds) {
+            let fields = match piece {
+                Piece::Intermediates => &self.intermediates[..],
+                Piece::MaskSum => &[self.mask_sum][..],
+                Piece::Round => rounds.next().map_or(&[][..], |round| &round[..]),
+                Piece::Endpoint => &self.endpoint[..],
+                Piece::Nonce => {
+                    bytes.extend(
+                        nonces
+                            .next()
+                            .into_iter()
+                            .flat_map(|nonce| nonce.to_le_bytes()),
+                    );
+                    continue;
+                }
+            };
+            bytes.extend(fields.iter().flat_map(|field| field.to_raw().to_le_bytes()));
+        }
+        Ok(bytes)
+    }
+}
+
+/// An item of the residual segment, which follows the event order of [`bind`]
+/// with each nonce at its grinding site.
+#[derive(Clone, Copy)]
+enum Piece {
+    Intermediates,
+    MaskSum,
+    Round,
+    Endpoint,
+    Nonce,
+}
+
+fn pieces<'a>(recorded: &'a Recorded, grinds: &'a Grinds) -> impl Iterator<Item = Piece> + 'a {
+    let nonce = move |site| grinds.at(site, recorded).map(|_| Piece::Nonce);
+    let rounds = (0..recorded.cells().k)
+        .flat_map(move |round| [Some(Piece::Round), nonce(Site::Round(round))]);
+    let head = [
+        Some(Piece::Intermediates),
+        nonce(Site::Rho),
+        nonce(Site::Tau),
+        Some(Piece::MaskSum),
+        nonce(Site::Epsilon),
+    ];
+    let tail = rounds.chain([Some(Piece::Endpoint)]);
+    head.into_iter().chain(tail).flatten()
 }
 
 /// An equation of the residual suffix of the opening list, in list order.
@@ -146,12 +262,8 @@ impl Grinds {
 
     /// The number of nonces a residual proof of this shape carries.
     pub fn nonces(&self, recorded: &Recorded) -> usize {
-        let rounds = (0..recorded.cells().k).map(Site::Round);
-        [Site::Rho, Site::Tau, Site::Epsilon]
-            .into_iter()
-            .chain(rounds)
-            .filter(|&site| self.at(site, recorded).is_some())
-            .count()
+        let pieces = pieces(recorded, self);
+        pieces.filter(|piece| matches!(piece, Piece::Nonce)).count()
     }
 }
 
@@ -177,14 +289,16 @@ pub trait Side<T> {
     fn nonce(&mut self, transcript: &T, bits: GrindBits) -> Result<Option<u64>, ResidualError>;
 }
 
-/// The bound residual: its proof, the resolved relation and every draw.
+/// The bound residual: its proof, the resolved relation and every draw. Only
+/// [`bind`] builds one, so its draws fit the recorded shape.
 pub struct Bound {
-    pub proof: ResidualProof,
-    pub resolved: Resolved,
-    pub rho: F128,
-    pub tau: Vec<F128>,
-    pub epsilon: F128,
-    pub alpha: Vec<F128>,
+    proof: ResidualProof,
+    cells: Cells,
+    resolved: Resolved,
+    rho: F128,
+    tau: Vec<F128>,
+    epsilon: F128,
+    alpha: Vec<F128>,
 }
 
 /// The one event order of the residual, for the prover and the verifier.
@@ -244,6 +358,7 @@ pub fn bind<T: SessionTranscript, S: Side<T>>(
             endpoint,
             nonces,
         },
+        cells: recorded.cells(),
         resolved,
         rho,
         tau,
@@ -297,28 +412,35 @@ pub fn verify<T: SessionTranscript>(
     grinds: &Grinds,
     transcript: &mut T,
 ) -> Result<Opening, ResidualError> {
-    recorded.check_slots(&proof.intermediates)?;
-    let cells = recorded.cells();
-    if proof.rounds.len() != cells.k {
-        return Err(ResidualError::Rounds {
-            expected: cells.k,
-            got: proof.rounds.len(),
-        });
-    }
-    let expected = grinds.nonces(recorded);
-    if proof.nonces.len() != expected {
-        let got = proof.nonces.len();
-        return Err(ResidualError::Nonces { expected, got });
-    }
+    proof.check(recorded, grinds)?;
     let mut reader = Reader { proof, nonces: 0 };
     let bound = bind(recorded, grinds, &mut reader, transcript)?;
+    Ok(conclude(bound)?.1)
+}
+
+/// The rows that the stages of `request` record against `plan`, with the
+/// transcript through the last draw before the openings and the stream at the
+/// first byte after the stages, where the residual starts. It accepts nothing.
+pub fn record_stages<'a, T: SessionTranscript, S: BitsCommitmentScheme>(
+    request: VerifyRequest<S, Bytes<'a, S>, Single>,
+    plan: &Plan,
+) -> Result<(Recorded, T, Stream<'a>), ResidualError> {
+    let mut recording = Recording::new(plan)?;
+    let (transcript, stream) = replay_stages_in(request, &mut recording)?;
+    Ok((recording.finish()?, transcript, stream))
+}
+
+/// The bound residual's proof and the equations that the opening must prove,
+/// the same for the prover and the verifier.
+pub fn conclude(bound: Bound) -> Result<(ResidualProof, Opening), ResidualError> {
     let Bound {
+        proof,
+        cells,
         resolved,
         rho,
         tau,
         epsilon,
         alpha,
-        ..
     } = bound;
     let relation = &resolved.relation;
     let zero = AffineRow::constant(F128::default());
@@ -356,7 +478,7 @@ pub fn verify<T: SessionTranscript>(
     });
     combined.terms.push((pad(cells.target()), q));
     let mask_sum = |i, e| mask_term(i, e, cells.k, &[]).iter().skip(1).copied().sum();
-    Ok(Opening {
+    let opening = Opening {
         equations: [
             (Equation::AffineBatch, affine_batch(&relation.affine, rho)),
             (Equation::MaskSum, masks(proof.mask_sum, &mask_sum)),
@@ -372,5 +494,6 @@ pub fn verify<T: SessionTranscript>(
             (Equation::Combined, combined),
         ],
         obligations: resolved.obligations,
-    })
+    };
+    Ok((proof, opening))
 }

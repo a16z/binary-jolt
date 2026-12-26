@@ -35,8 +35,8 @@ open BF128Ghash Polynomial
 Entry `i` of `embed` is the embedding of unit vector `i`, as a bit mask of coefficients. Entry `k`
 of `project` is the mask of product coefficients whose parity is output bit `k`. The masks are
 the verifier's constants, an independent copy of the prover's table in `rmfe.rs:74`.
-(`crates/binary-jolt-keccak-gkr/src/verify.rs:30`, `RMFE_EMBED`;
-`crates/binary-jolt-keccak-gkr/src/verify.rs:34`, `RMFE_PROJECT`;
+(`crates/binary-jolt-keccak-gkr/src/verify.rs:35`, `RMFE_EMBED`;
+`crates/binary-jolt-keccak-gkr/src/verify.rs:39`, `RMFE_PROJECT`;
 `crates/binary-jolt-keccak-gkr/src/rmfe.rs:19`, `EMBED_BITS`.) -/
 def packing : Rmfe where
   embedBits := 24
@@ -58,16 +58,16 @@ the subfield of order $2^{64}$, which contains every proper subfield. Rust draws
 points and keeps the first one outside that subfield. It rejects if all four lie inside. If the
 draws are independent and uniform, an accepted point is uniform on this set. The set alone does
 not bound the chance that all four draws fail
-(`crates/binary-jolt-keccak-gkr/src/transcript.rs:33`, `PRODUCT_REDRAWS`;
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:37`, `product_point`). -/
+(`crates/binary-jolt-keccak-gkr/src/transcript.rs:122`, `PRODUCT_REDRAWS`;
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point`). -/
 noncomputable def productPoints : Finset ConcreteBF128Ghash :=
   Finset.univ.filter fun s => s ^ 2 ^ 64 ≠ s
 
 /-- The parameters of the Keccak GKR that Rust fixes: the verifier's packing, the word basis $X$,
 and the product points outside the subfield of order $2^{64}$. The field is the GHASH field
-(`crates/binary-jolt-keccak-gkr/src/verify.rs:30`, `RMFE_EMBED`;
-`crates/binary-jolt-keccak-gkr/src/claims.rs:49`, `WORD_TAIL`;
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:37`, `product_point`). -/
+(`crates/binary-jolt-keccak-gkr/src/verify.rs:35`, `RMFE_EMBED`;
+`crates/binary-jolt-keccak-gkr/src/claims.rs:51`, `WORD_TAIL`;
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point`). -/
 noncomputable def ghashParams : Params ConcreteBF128Ghash where
   rmfe := packing
   wordBasis := polynomialX

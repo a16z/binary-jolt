@@ -141,9 +141,9 @@ other input is an unproved fact named after its field; what each needs:
   providers as that provider.
 * `advice`: the slots' advice term is the host's coverage term for Xbigint, the live-record
   count of the classes (`MemberClass.trueCount_eq` gives it at a one-hot pointer).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:187`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:186`
 (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:757`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:748`
 (`RegisteredBigint::prepare`), `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`
 (the abort) -/
 def proof (C : BigintParts H.toHostObjects) (replay : C.Replay) (support : SupportFlags)

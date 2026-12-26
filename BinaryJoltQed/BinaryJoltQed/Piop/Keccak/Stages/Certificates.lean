@@ -18,24 +18,24 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
 `verify_exponent`, routing at `bitz/front.rs:505`, head at `bitz/front.rs:514`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
-   `stages/link/keccak.rs:490` (`Routing::joint`).
+   `stages/link/keccak.rs:500` (`Routing::joint`).
 2. **Statement.** The prover sends 25 output lanes and 2 flags per partition. One phase draws the
    partition coordinate (`KeccakTop`) when both partitions are occupied.
-   `stages/link/keccak/stream.rs:132` (`Routing::read_statement`),
+   `stages/link/keccak/stream.rs:240` (`Routing::read_statement`),
    `stages/link/keccak.rs:170` (`Routing::native_statement`).
 3. **The GKR.** The head draws the initial point and absorbs the first scalar. Each of the 12
    layers absorbs and checks its product, draws the product point, runs its cubic rounds, absorbs
    and checks its terminals and draws its coefficient. The tail runs the middle and input slot
    rounds, checks the middle word and the slices, and draws the slice vector.
-   `stages/link/keccak/stream.rs:100` (`verify_reduction_stream`),
-   `binary-jolt-keccak/src/wrapper.rs:376` (`verify_stream`),
-   `binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`), `:378`
-   (`VerificationClaim::layer_prologue`), `:404` (`VerificationClaim::layer_term`), `:459`
+   `stages/link/keccak/stream.rs:193` (`verify_reduction_stream`),
+   `binary-jolt-keccak/src/wrapper.rs:394` (`verify_stream`),
+   `binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`), `:506`
+   (`VerificationClaim::layer_prologue`), `:534` (`VerificationClaim::layer_term`), `:430`
    (`VerificationClaim::verify_tail`).
 4. **Finish.** The prover sends the middle and input boundary targets and, with a short
    partition, the input short flags. The verifier absorbs them and checks each boundary split.
-   It makes no draw. `stages/link/keccak/stream.rs:158` (`NativeStatement::finish`),
-   `stages/link/keccak.rs:330` (`Routing::finish`), check at `stages/link/keccak.rs:425`.
+   It makes no draw. `stages/link/keccak/stream.rs:282` (`NativeStatement::finish`),
+   `stages/link/keccak.rs:340` (`Routing::finish`), check at `stages/link/keccak.rs:435-437`.
 5. **RAM gathers.** One plain draw of one coefficient per RAM endpoint, two plus one per
    partition. It registers the two RAM gathers. `stages/link/keccak.rs:106`
    (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:175` (`register_port_gathers`).
@@ -46,9 +46,9 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
    exit reads the providers. The router's gather sum must close, which tests stage 5.
    `stages/engine.rs::verify`, `stages/engine/prefix.rs::reduce`.
 7. **Cycle stage.** The link phase draws, per Keccak flag family, its port coefficients and
-   then its record point `r_link` (`stages/router/cycles/ports.rs:161`,
-   `PortLinks::push_groups`; `r_link` at `:202`). The port inputs are absorbed, and the cycle
-   batch runs. `verifier/lanes.rs:714` (`RouterSession::read_cycles`).
+   then its record point `r_link` (`stages/router/cycles/ports.rs:162`,
+   `PortLinks::push_groups`; `r_link` at `:203`). The port inputs are absorbed, and the cycle
+   batch runs. `verifier/lanes.rs:707-709` (`RouterSession::read_cycles`).
 
 **Memory.**
 

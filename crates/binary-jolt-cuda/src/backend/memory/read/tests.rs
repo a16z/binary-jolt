@@ -387,7 +387,7 @@ impl ProvingBackend for Probe<'_> {
             }
             assert_eq!(share, ra[usize::from(reserved) + slot]);
         }
-        assert_eq!(target, memory.target);
+        assert_eq!(Some(target), memory.target);
         if self.device.is_none() {
             let (plan, _, port_families) = checked.families().staged_ports().unwrap();
             let rules = rules_for_test(&plan, &port_families).unwrap();

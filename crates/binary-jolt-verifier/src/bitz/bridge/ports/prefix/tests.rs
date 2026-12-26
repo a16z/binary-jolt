@@ -206,10 +206,10 @@ fn prefix_parts_match_literal_record_and_lane_sums() {
     let mut read = RamReadPorts::new(RamPortPlan::default());
     read.memory = Some(RamMemoryRead {
         fold: F128::from_raw(0x9e37),
-        target: memory,
+        target: Some(memory),
         words: Vec::new(),
     });
-    assert_eq!(read.targets(), F128::from_raw(0x9e37) * memory);
+    assert_eq!(read.targets(), Some(F128::from_raw(0x9e37) * memory));
 }
 
 // keep: (d) after the prefix rounds the transcript absorbs c_native, then c_mem, then each c_{Δ,c} in class order

@@ -39,7 +39,7 @@ committed checkpoint columns. The claim reads the record, lane and bit coordinat
 opening. Its value is the checkpoint value plus the dead record's padding times the mass of the
 records past the capacity. The opening stage certifies these claims. With the GKR's segment-1
 starts laid out as the committed checkpoints, the claims give this equation.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:295`, `Routing::checkpoint_claim`,
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:305`, `Routing::checkpoint_claim`,
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:421`, `Routing::finish` -/
 def CheckpointSideOpened (keccak : KeccakShape) (start : States)
     (point : Fin (keccak.instanceLog + 12) → F128) (targets : BoundaryTargets keccak) : Prop :=

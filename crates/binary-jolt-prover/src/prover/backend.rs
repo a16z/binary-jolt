@@ -51,7 +51,7 @@ use binary_jolt_arith::{BitsRow, Bytecode, Configuration, ROW_WORDS};
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_kernels::memory::RamPortEvents;
 pub use binary_jolt_transcript::event::{ClearSends, Sends};
-use binary_jolt_transcript::schedule::Output;
+pub use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::advice::{reduction::AdviceReductionProof, AdviceError, AdviceRegion};
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
 #[cfg(not(target_os = "zkvm"))]
@@ -155,7 +155,7 @@ pub trait ProvingBackend {
 
     /// Receives every element a stream method sends, in order, before it is
     /// written and bound. A clear proof uses [`ClearSends`].
-    type Sink: Sends<F128>;
+    type Sink: StageSink;
 
     /// The oracle of a trace that the scheme committed on the CPU.
     fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> Self::Oracle<S>;
@@ -993,6 +993,22 @@ pub trait ProvingBackend {
     }
 }
 
+/// A send sink with one step between the last stage send and the opening.
+pub trait StageSink: Sends<F128> {
+    /// Writes and binds what follows the stage sends, on the proof's own
+    /// transcript and wire. The clear sink writes and binds nothing.
+    fn conclude<T: PreparedTranscript>(
+        &mut self,
+        transcript: &mut T,
+        wire: &mut Output,
+    ) -> Result<(), BinaryJoltProverError> {
+        let _ = (transcript, wire);
+        Ok(())
+    }
+}
+
+impl StageSink for ClearSends {}
+
 /// The CPU proof session. It holds no state and runs every batch's CPU stage.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CpuBackend;
@@ -1030,7 +1046,7 @@ impl<E> Clone for SinkBackend<E> {
 
 impl<E> Copy for SinkBackend<E> {}
 
-impl<E: Sends<F128>> ProvingBackend for SinkBackend<E> {
+impl<E: StageSink> ProvingBackend for SinkBackend<E> {
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
     type Sink = E;

@@ -13,40 +13,40 @@ All paths are under `crates/binary-jolt-verifier/src/`.
 1. **Arithmetic front** (host: the front). With Xbigint on, the BitZ front runs at
    `BitzVersion::XBIGINT` over the M and Xbigint classes. It draws the prime and the front's
    challenges. Keccak's shared ticks may interleave with its draws.
-   `verifier/commitments/stream.rs::read_body`, `:135-147`,
+   `verifier/commitments/stream.rs::read_body`, `:139-154`,
    `bitz/front.rs::verify_arithmetic_stream`.
 2. **Advice claims** (host: the Xbigint registration). The verifier derives the advice claims of
    the Xbigint classes from the front's normalized values. It draws nothing.
-   `verifier/commitments/stream.rs::read_body`, `:165` (`advice_claims_with_plan`).
+   `verifier/commitments/stream.rs::read_body`, `:175` (`advice_claims_with_plan`).
 3. **Registration** (host: the Xbigint registration). The `BigintRegistration` phase draws one
    record point per class. Then one coefficient per native endpoint, then two per class for
    the membership gathers. It checks that every class has port tiles.
-   `verifier/commitments/stream.rs::read_body`, `:176`, `bitz/bridge/bigint.rs:319`
+   `verifier/commitments/stream.rs::read_body`, `:186`, `bitz/bridge/bigint.rs:319`
    (`RegisteredBigint::register`), draws at `bitz/bridge/bigint.rs:324`, `:371` and `:388`.
 4. **Sparse prologue** (host: `spartan.outer`). The outer batch hosts the front's sparse
    prologue. Its draws are the outer batch's.
    `verifier/commitments/stream.rs::outer_stream`.
 5. **Slot gathers** (host: `router.slots`). The registration's gathers join the slot batch's
    gathers. The slot batch checks them with its shared draws.
-   `verifier/commitments/stream.rs::read_body`, `:226` (`prefix_claims`).
+   `verifier/commitments/stream.rs::read_body`, `:244` (`prefix_claims`).
 6. **Cycle member** (host: `router.cycles`). The pending claim gives each part, Xbigint's among
    them, the prefix's one coefficient repeated once per gather of the part, with a zero residual
-   (`verifier/lanes.rs::PrefixContinuation::new`, `:81-87`). Then
-   `verifier/lanes.rs::PrefixContinuation::traced`, `:110-117`, adds the trace share of the
+   (`verifier/lanes.rs::PrefixContinuation::new`, `:86-92`). Then
+   `verifier/lanes.rs::PrefixContinuation::traced`, `:129-135`, adds the trace share of the
    residual to one part: to Xbigint's whenever Xbigint is present. The Xbigint part forms one
    cycle member. The port links of the classes enter here too.
    `bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`, `verifier/lanes.rs::Gather::pairs`.
 7. **Record phase** (host: the Xbigint records). The verifier checks the coverage count and that
    the obsolete lane values are zero. The `BigintRecord` phase draws the pushed-weight
    coefficients, then per class one coefficient and the record reduction's draws.
-   `verifier/lanes.rs::RouterSession::read_cycles`, `:698`,
+   `verifier/lanes.rs::RouterSession::read_cycles`, `:745-749`,
    `bitz/bridge/bigint.rs::RegisteredBigint::prepare`.
 8. **Increment read** (host: the Xbigint records). When the cycle stage sends the increment, one
    coefficient reads it as a `RamPost` column claim.
-   `verifier/lanes.rs::RouterSession::read_cycles`, `:706`,
+   `verifier/lanes.rs::RouterSession::read_cycles`, `:750`,
    `bitz/bridge/bigint.rs::increment_claim`.
 9. **Advice coverage** (host: the coverage stage). The coverage equation has one term per
-   Xbigint class. `verifier/lanes.rs::RouterSession::read_cycles`, `:728`
+   Xbigint class. `verifier/lanes.rs::RouterSession::read_cycles`, `:775`
    (`read_coverage`).
 10. **Port reads** (host: `memory.read`). Every Xbigint class is its own RAM port family. The
     read batch draws the port families' protection challenges.

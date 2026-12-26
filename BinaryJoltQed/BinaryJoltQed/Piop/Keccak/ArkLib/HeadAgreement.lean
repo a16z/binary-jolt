@@ -35,13 +35,13 @@ variable {F : Type}
 
 /-- **The vector of a values transcript.** For a positive length it is the message; for length
 zero it is the empty vector, as no move happens.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:292`, `start` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:315`, `start` -/
 def valuesOf : (count : ℕ) → OracleTranscript (valuesProtocolSpec F count) → Fin count → F
   | 0, _ => Fin.elim0
   | _ + 1, t => t.1
 
 /-- **The values transcript of a vector.** It inverts `valuesOf` (`valuesOf_valuesTranscript`).
-`crates/binary-jolt-keccak-gkr/src/verify.rs:292`, `start` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:315`, `start` -/
 def valuesTranscript : (count : ℕ) → (Fin count → F) →
     OracleTranscript (valuesProtocolSpec F count)
   | 0, _ => ⟨⟩
@@ -82,7 +82,7 @@ variable {F : Type} [Field F] [DecidableEq F] (params : Params F) {shape : Shape
 
 /-- **The three parts of a reduction transcript**: the head draw, the committed scalar and the
 layers with the tail, in the order the proof sends them.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def gkrParts (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) :
     OracleTranscript (headProtocolSpec shape F) ×
       OracleTranscript (valuesProtocolSpec F shape.middleCount) ×
@@ -93,7 +93,7 @@ def gkrParts (tr : OracleTranscript (keccakGkrProtocolSpec params shape)) :
 
 /-- **A reduction transcript from its three parts.** It inverts `gkrParts`
 (`gkrParts_gkrTranscript`).
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def gkrTranscript (head : OracleTranscript (headProtocolSpec shape F))
     (committed : OracleTranscript (valuesProtocolSpec F shape.middleCount))
     (layers : OracleTranscript (layersProtocolSpec params shape)) :
@@ -118,7 +118,7 @@ scalar and the rest of the transcript.
 Read the first layer state as `verifyReduction` builds it: no challenges recorded yet and the
 claim `firstClaim`. The premise quantifies over the oracle data because the head steps pass the
 tables on unchanged, and the layers run on them.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:292`, `start` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:315`, `start` -/
 theorem acceptedOutput_keccakGkr_of_layers (output : OutputClaim shape F)
     (layers : HeadChallenges shape F → F → OracleTranscript (layersProtocolSpec params shape) →
       Option (Claims shape F))

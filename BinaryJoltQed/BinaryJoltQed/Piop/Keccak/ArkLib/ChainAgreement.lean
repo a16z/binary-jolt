@@ -49,7 +49,7 @@ theorem bind_eq_map_bind {β γ δ : Type} (proj : β → γ) (g : γ → Option
   cases o <;> rfl
 
 /-- **The messages of every layer** of a loop transcript `tr`, as `layerMessages` decodes them.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 def chainMessages {q : OracleProtocolSpec}
     (tr : OracleTranscript
       (repeatProtocolSpec (fun _ => layerProtocolSpec params shape) shape.depth q))
@@ -58,7 +58,7 @@ def chainMessages {q : OracleProtocolSpec}
 
 /-- **The challenges of every layer** of a loop transcript `tr`, as `layerChallenges` decodes
 them. Each product point lies in `params.productPoints`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 def chainChallenges {q : OracleProtocolSpec}
     (tr : OracleTranscript
       (repeatProtocolSpec (fun _ => layerProtocolSpec params shape) shape.depth q))
@@ -84,7 +84,7 @@ transcript.
 Read `honest` as the layer provers; they change only the prover's messages. The premise on
 `tail` is there because the loop records the layer challenges in its state, and `verifyChain`
 keeps only the claim.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 theorem acceptedOutput_keccakLayers {Out : OracleBundle} {R StmtOut : Type}
     {q : OracleProtocolSpec}
     (honest : Fin shape.depth → LayerState shape F → KeccakTables →

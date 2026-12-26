@@ -210,7 +210,7 @@ instruction set `I`. Everything in it is public. The program behind a committed 
 count and the advice bytes are not. The frame matches the shape's dimensions, a committed key's
 metadata and the advice region of the memory layout. A committed key's lowest address is the
 layout's, and its image starts above the public I/O region.
-`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_public_memory_bounds`,
+`crates/binary-jolt-verifier/src/statement.rs::Statement::check_device`,
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish`,
 `crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::new` -/
 structure Instance (I : InstructionSet) (oracle : CommittedOracle I) (s : Shape) where
@@ -227,7 +227,7 @@ structure Instance (I : InstructionSet) (oracle : CommittedOracle I) (s : Shape)
     key.toProgramMetadata = frame.metadata ∧ key.extent.toNat = frame.extent
   /-- A committed key's lowest address is the memory layout's, the lower advice start.
   Rust's `LowestAddressMismatch` check passes.
-  `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_public_memory_bounds` -/
+  `crates/binary-jolt-verifier/src/statement.rs::Statement::check_device` -/
   keyLowestAddress : ∀ key, s.index = .committed key →
     key.lowestAddress.toNat = frame.memoryLayout.lowestAddress
   /-- A committed key's image starts at or above the RAM word of `RAM_START_ADDRESS`, so the

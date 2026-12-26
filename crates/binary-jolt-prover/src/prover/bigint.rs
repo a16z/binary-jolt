@@ -536,7 +536,7 @@ pub(super) fn prove_with_input<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
     A: ProverAdvice,
-    E: Sends<F128>,
+    E: StageSink,
 >(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
@@ -599,7 +599,7 @@ pub(super) fn prove_fresh<
     T: PreparedTranscript,
     A: ProverAdvice,
     D: DigitWord,
-    E: Sends<F128>,
+    E: StageSink,
 >(
     preprocessing: &ProverPreprocessing<S>,
     backend: &BinaryJoltBackend<F128, D>,
@@ -630,7 +630,7 @@ pub(super) fn prove_checked<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
-    E: Sends<F128>,
+    E: StageSink,
 >(
     preprocessing: &ProverPreprocessing<S>,
     (checked, log_K_ram, trace, family): (
@@ -666,7 +666,7 @@ pub(super) fn prove_checked_in<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
-    E: Sends<F128>,
+    E: StageSink,
 >(
     mut execution: ProofExecution,
     preprocessing: &ProverPreprocessing<S>,

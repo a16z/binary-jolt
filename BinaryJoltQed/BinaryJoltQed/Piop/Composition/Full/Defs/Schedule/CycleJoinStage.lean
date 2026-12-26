@@ -51,7 +51,7 @@ of type `I`, reads the committed oracles `B` and passes values of type `σ` betw
 * `exit` is the port exit: the claims sent after the gather residual, checked later.
 
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, `:106`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, `:129`
 (the port exit's `trace` call) -/
 structure CycleJoinStage (I : Type) (B : OracleBundle) (σ : Type) : Type 1 where
   /-- The binary view of the committed oracles. -/

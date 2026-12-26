@@ -4,7 +4,7 @@ import BinaryJoltQed.Piop.Keccak.ArkLib.Reduction
 # The Keccak GKR hands its tables on unchanged
 
 The Keccak GKR verifier reads the committed tables only through openings that later protocols
-discharge (`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify`). As a script, every
+discharge (`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify`). As a script, every
 step of `keccakGkr` outputs the oracles it received. This file proves that the run of the
 script ends with the tables it started from, on every transcript.
 
@@ -120,7 +120,7 @@ theorem keccakTail_keepsData (output : OutputClaim shape F) (head : HeadChalleng
 
 /-- **The Keccak GKR keeps its tables.** On every committed tables `t` and transcript, the run
 of `keccakGkr` ends with `t`: the verifier reads the tables only through its output openings.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241` (`verify`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`) -/
 theorem keccakGkr_keepsData (shape : Shape) (claim : OutputClaim shape F) :
     KeepsData (keccakGkr params shape claim) :=
   KeepsData.bind (drawChallenge_keepsData _ _) fun _ =>

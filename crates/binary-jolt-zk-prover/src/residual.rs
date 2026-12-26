@@ -8,9 +8,9 @@ use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_zk_common::residual::{mask_term, Cells, Tables, DEGREE};
 use binary_jolt_zk_common::rows::{Counter, RowError};
 use binary_jolt_zk_common::{AffineRow, Encoding, EventId, Message, PadIndex, Sends, F128};
-use binary_jolt_zk_verifier::residual::{bind, cover, Grinds, Side};
+use binary_jolt_zk_verifier::residual::{bind, conclude, cover, Grinds, Side};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded, Resolved};
-use binary_jolt_zk_verifier::{ResidualError, ResidualProof};
+use binary_jolt_zk_verifier::{Opening, ResidualError, ResidualProof};
 
 use crate::seed::{Session, StreamError};
 
@@ -60,8 +60,9 @@ pub fn intermediates(recorded: &Recorded, pads: &[F128]) -> Result<Vec<F128>, Re
 }
 
 /// Sends, binds and returns the residual's fields, grinding at each positive
-/// site of `grinds`. `cells` comes from [`cells`]. The fields are already
-/// hidden, so `sends` adds no pad, and the proof carries what it returns.
+/// site of `grinds`, with the equations that the opening must prove. `cells`
+/// comes from [`cells`]. The fields are already hidden, so `sends` adds no
+/// pad, and the proof carries what it returns.
 pub fn prove<T: PreparedTranscript, S: Sends<F128>>(
     recorded: &Recorded,
     pads: &[F128],
@@ -69,7 +70,7 @@ pub fn prove<T: PreparedTranscript, S: Sends<F128>>(
     grinds: &Grinds,
     transcript: &mut T,
     sends: &mut S,
-) -> Result<ResidualProof, ResidualError> {
+) -> Result<(ResidualProof, Opening), ResidualError> {
     let planned = recorded.cells().count();
     let Some((masks, &[xi_a, xi_b, pi_c])) = cells.split_last_chunk::<3>() else {
         return Err(cell_count(planned, cells.len()));
@@ -87,7 +88,7 @@ pub fn prove<T: PreparedTranscript, S: Sends<F128>>(
         tables: None,
         sends,
     };
-    Ok(bind(recorded, grinds, &mut prover, transcript)?.proof)
+    conclude(bind(recorded, grinds, &mut prover, transcript)?)
 }
 
 struct Prover<'a, S> {

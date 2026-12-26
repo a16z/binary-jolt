@@ -52,7 +52,7 @@ pub(super) struct FamilyEnd<'a, V = F128> {
     tables: Rc<RefCell<PortTables>>,
     endpoint: OnceCell<CompiledEnd>,
     record_equalities: OnceCell<Vec<OnceCell<F128>>>,
-    link: Option<FamilyLink<'a, V>>,
+    link: Option<&'a FamilyLink<'a, V>>,
     keep_functionals: bool,
 }
 
@@ -285,17 +285,7 @@ fn link_target<V: Clone>(member: &MemberPlan, link: &FamilyLink<'_, V>) -> Resul
     }
 }
 
-#[cfg(test)]
-pub(super) fn family_checks<'a>(
-    families: &'a [FamilyInput<'a>],
-    fields: RamPortFields,
-    ends: &'a [FamilyEnd<'a>],
-    plans: &'a [Arc<FamilyPlan>],
-) -> Result<Vec<FamilyCheck<'a>>, VerifierError> {
-    family_checks_with_degrees(families, fields, ends, plans, None, &ClearDomain)
-}
-
-fn family_checks_with_degrees<'a, D: StageDomain>(
+pub(super) fn family_checks<'a, D: StageDomain>(
     families: &'a [FamilyInput<'a, D::Value>],
     fields: RamPortFields,
     ends: &'a [FamilyEnd<'a, D::Value>],
@@ -451,9 +441,9 @@ pub(super) fn with_port_members<D: StageDomain, R>(
     }
     let mut ends = family_ends(geometries, points, sent, groups, keep_functionals);
     for (end, link) in ends.iter_mut().zip(links) {
-        end.link.clone_from(link);
+        end.link = link.as_ref();
     }
-    let checks = family_checks_with_degrees(
+    let checks = family_checks(
         families,
         fields,
         &ends,

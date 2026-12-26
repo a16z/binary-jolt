@@ -21,10 +21,10 @@ mod reduce;
 #[cfg(all(feature = "observe-openings", not(target_os = "zkvm")))]
 pub use entry::{observe_openings, ObservedProof};
 #[cfg(any(test, feature = "test-utils"))]
-pub use entry::{replay_bytes, replay_bytes_in, replay_chunk_bytes, replay_stages_in};
+pub use entry::{replay_bytes, replay_bytes_in, replay_chunk_bytes};
 pub use entry::{
-    verify, ByteAdmission, Bytes, Chunk, ChunkReceipt, PinnedChunkBytes, ProofSource,
-    RequiredSingle, Role, Single, Staged, VerifiedChunk, VerifyRequest,
+    replay_stages_in, verify, ByteAdmission, Bytes, Chunk, ChunkReceipt, PinnedChunkBytes,
+    ProofSource, RequiredSingle, Role, Single, Staged, VerifiedChunk, VerifyRequest,
 };
 mod sheet_fold;
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
@@ -34,7 +34,7 @@ use crate::{
     commitment::BitsCommitmentScheme,
     domain::StageDomain,
     error::BinaryJoltVerifierError,
-    proof::{ExecutionStream, Header},
+    proof::{stream::Stream, ExecutionStream, Header},
     stages::{link::keccak_port::link::LinkGeometry, reduce::cycles::family::TensorClaim},
     statement::CheckedInputs,
     transcript::SessionTranscript,
@@ -96,19 +96,18 @@ fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Val
 }
 
 /// Every batch of `header`'s body over `domain`, through the last draw
-/// before the openings.
-#[cfg(any(test, feature = "test-utils"))]
-fn verify_stages_in<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
+/// before the openings, and the stream at the first byte after the stages.
+fn verify_stages_in<'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
-    header: &Header<'_>,
+    header: &Header<'wire>,
     domain: &mut D,
-) -> Result<T, BinaryJoltVerifierError> {
+) -> Result<(T, Stream<'wire>), BinaryJoltVerifierError> {
     let geometry = checked.keccak_link_geometry()?;
     let body = header.execution_stream();
     let (router, cycles, memory, integer) =
         verify_stages::<S, T, D>(checked, body, None, &geometry, domain)?;
     let stages = openings::finish_stages(checked, router, cycles, memory, integer, domain)?;
-    Ok(stages.into_transcript())
+    Ok(stages.into_parts())
 }
 
 /// The batches of `body` over `domain` from the trace commitment through the

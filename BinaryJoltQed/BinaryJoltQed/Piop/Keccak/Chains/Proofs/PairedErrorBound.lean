@@ -335,7 +335,7 @@ parameters.** The partner stream `first` has layers whose costs are bounded:
 Then along every execution the chain's errors sum to at most `pairedChainBound`. Each shared tick
 charges the larger of the two layers' degrees in each round, and `1 / 2 ^ 128` for the two
 coefficients.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
 theorem keccakPaired_pathError_le (hparams : params = ghashParams)
     (first : LayerStream (keccakTables shape F128) X) {alone opening closing : ℝ≥0∞} {R D : ℕ}

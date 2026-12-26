@@ -85,7 +85,7 @@ fn program(configuration: Configuration, mode: ProgramMode, body: &[u32]) -> Pre
 fn reaches_the_openings(prepared: &Prepared) {
     let (proof, _) = prove(prepared, &mut ClearSends);
     let mut opaque = Opaque::default();
-    let hidden =
+    let (hidden, _) =
         replay_stages_in::<RecordedTranscript, _, _>(request(prepared, &proof), &mut opaque)
             .unwrap();
     let full =
@@ -166,7 +166,7 @@ fn stages_run_over_an_opaque_domain() {
             rv64i.with(Addon::Zicclsm),
             committed,
             &straddle,
-            Some("memory port target"),
+            Some("port terminals"),
         ),
     ];
     for (configuration, mode, body, hidden) in rows {

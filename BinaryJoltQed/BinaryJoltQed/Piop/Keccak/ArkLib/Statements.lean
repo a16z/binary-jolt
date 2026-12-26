@@ -44,7 +44,7 @@ probability for four independent uniform draws from a finite field `F` and any s
 `(|sub| / |F|) ^ 4`. It becomes `(2 ^ 64 / 2 ^ 128) ^ 4` at each product point under two
 assumptions. Rust's four draws must be independent and uniform on `F`, and the cardinalities must
 be `|F| = 2 ^ 128` and `|sub| = 2 ^ 64`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def KeccakGkrComplete : Prop :=
   ∀ {F : Type} [Field F] [DecidableEq F] [CharP F 2] (params : Params F) (shape : Shape),
     params.rmfe.Correct → params.WordTailDefined →
@@ -69,7 +69,7 @@ It has characteristic two because the round updates use that `1 + 1 = 0`. The pa
 correct (`params.rmfe.Correct`) for the product check to bind the layer claim. The word tail must
 be defined (`params.WordTailDefined`) for the word claims to describe the tables. The two
 samplers draw the field elements and the product points.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:241`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
 def KeccakGkrKnowledgeSound : Prop :=
   ∀ {F : Type} [Field F] [Fintype F] [DecidableEq F] [CharP F 2] [SampleableType F]
     (params : Params F) (shape : Shape) [SampleableType params.productPoints],

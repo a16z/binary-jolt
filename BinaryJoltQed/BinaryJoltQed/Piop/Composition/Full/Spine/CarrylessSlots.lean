@@ -24,9 +24,9 @@ exchanges and the member lists of `SlotContents`.
 
 `gatedContents` empties all of it where the Zbc flag is off or the carry-less family has no
 records: the verifier registers a product only for a product endpoint in the proof
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:214-221`), and reads
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:231-238`), and reads
 its cycles only for a registered product
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:465`).
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:755`).
 
 ## What the slots cannot compute
 
@@ -317,8 +317,8 @@ def semantics
 
 /-- **Where the carry-less slots run**: Zbc is on and the carry-less family has records. Only
 there does the verifier register the product and read its cycles.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:214-221`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:465` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:231-238`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:755` -/
 def runs (s : Shape) : Bool :=
   Addon.zbc.enabled s.configuration && familyOccupied s .carrylessMultiply
 

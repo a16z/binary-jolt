@@ -1,44 +1,62 @@
-//! A real stage proof, clear and padded, against the rows its replay records.
+//! Real stage proofs, clear and hiding, against the rows their replays record
+//! and the residual that the hiding proof carries.
 
-use crate::pads::{pads, Padding};
-use crate::residual::{cells, intermediates, prove};
+use crate::hiding::Hiding;
+use crate::pads::pads;
+use crate::residual::{cells, intermediates};
 use crate::seed::{Seed, Streams};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
+use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
-use binary_jolt_prover::prover::{self, prove_with_sends, ProverPreprocessing};
-use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program};
+use binary_jolt_prover::prover::backend::Output;
+use binary_jolt_prover::prover::wire_log::{capture, Item, FIELD_KINDS};
+use binary_jolt_prover::prover::{self, prove_with_sends, ProverPreprocessing, StageSink};
+use binary_jolt_prover::test_programs::{
+    asm, program_fixture, program_words_fixture_with_facts, Program,
+};
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
 use binary_jolt_verifier::domain::StageDomain;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::statement::Statement;
-use binary_jolt_verifier::transcript::RecordedTranscript;
-use binary_jolt_verifier::verifier::{replay_stages_in, ByteAdmission, Single, VerifyRequest};
+use binary_jolt_verifier::transcript::{PreparedTranscript, RecordedTranscript};
+use binary_jolt_verifier::verifier::{
+    replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
+};
 use binary_jolt_verifier::ClearDomain;
 use binary_jolt_zk_common::rows::Event;
 use binary_jolt_zk_common::{ClearSends, EventId, Role, Sends, F128};
-use binary_jolt_zk_verifier::residual::{draw, verify, Grinds};
+use binary_jolt_zk_verifier::residual::{self, record_stages, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
-use binary_jolt_zk_verifier::{Counting, Recording};
+use binary_jolt_zk_verifier::{Counting, Opening, ResidualError, ResidualProof};
 use std::borrow::Cow;
 
-/// The stages of `proof` over `domain`, through the last draw before the openings.
-fn replay<D: StageDomain>(
-    preprocessing: &ProverPreprocessing<TransparentBits>,
-    statement: &Statement,
-    proof: &[u8],
-    domain: &mut D,
-) -> RecordedTranscript {
+type Fixture<'a> = (&'a ProverPreprocessing<TransparentBits>, &'a Statement);
+
+fn request<'a>(
+    (preprocessing, statement): Fixture<'a>,
+    proof: &'a [u8],
+) -> VerifyRequest<TransparentBits, Bytes<'a, TransparentBits>, Single> {
     let verifier = preprocessing.verifier();
     let admission = ByteAdmission::Execution;
-    let request = VerifyRequest::bytes(verifier, statement, proof, admission, Single::default());
-    replay_stages_in::<RecordedTranscript, _, _>(request, domain).unwrap()
+    VerifyRequest::bytes(verifier, statement, proof, admission, Single::default())
+}
+
+/// The stages of `proof` over `domain`, through the last draw before the
+/// openings, and the offset of the first byte after them.
+fn replay<D: StageDomain>(
+    fixture: Fixture<'_>,
+    proof: &[u8],
+    domain: &mut D,
+) -> (RecordedTranscript, usize) {
+    let (transcript, stream) = replay_stages_in(request(fixture, proof), domain).unwrap();
+    (transcript, stream.position())
 }
 
 /// The proof of `witness` with every send passed through `sends`.
-fn prove_through<E: Sends<F128>>(
-    (preprocessing, statement): (&ProverPreprocessing<TransparentBits>, &Statement),
+fn prove_through<E: StageSink>(
+    (preprocessing, statement): Fixture<'_>,
     witness: &BinaryJoltWitness,
     sends: &mut E,
 ) -> Vec<u8> {
@@ -46,18 +64,17 @@ fn prove_through<E: Sends<F128>>(
     prove_with_sends(preprocessing, statement, witness, &backend, sends).unwrap()
 }
 
-/// The rows of `proof` recorded against `plan`, and the transcript after them.
+/// The rows of `proof` recorded against `plan`, the transcript after them and
+/// the offset of the first byte after the stages.
 fn record(
-    (preprocessing, statement): (&ProverPreprocessing<TransparentBits>, &Statement),
+    fixture: Fixture<'_>,
     plan: &Plan,
     proof: &[u8],
-) -> (Recorded, RecordedTranscript) {
-    let mut recording = Recording::new(plan).unwrap();
-    let transcript = replay(preprocessing, statement, proof, &mut recording);
-    let recorded = recording.finish().unwrap();
+) -> (Recorded, RecordedTranscript, usize) {
+    let (recorded, transcript, stream) = record_stages(request(fixture, proof), plan).unwrap();
     let relation = recorded.relation();
     assert!(!relation.affine.is_empty() && !relation.products.is_empty());
-    (recorded, transcript)
+    (recorded, transcript, stream.position())
 }
 
 /// The rows that fail at `pads`, with the intermediates those pads give.
@@ -73,9 +90,26 @@ fn false_rows(recorded: &Recorded, pads: &[F128]) -> usize {
         .count()
 }
 
-/// Logs each send with its fields and what `sink` returns for them, and
-/// passes every skip and absorb on to `sink`.
-struct Log<S>(S, Vec<(Event, Vec<F128>, Vec<F128>)>);
+/// Whether every residual equation of `opening` holds at `private`.
+fn holds(opening: &Opening, private: &[F128]) -> bool {
+    let zero = F128::from_raw(0);
+    (opening.equations.iter()).all(|(_, row)| row.evaluate(private, &[]).unwrap() == zero)
+}
+
+/// The sponge lanes and absorb cursor of `transcript`.
+fn sponge<T: PreparedTranscript>(transcript: &T) -> ([u64; 25], usize) {
+    let pow = transcript.prepare_pow().unwrap();
+    (*pow.lanes(), pow.nonce_word_index())
+}
+
+/// Logs each send with its fields and what `sink` returns for them, passes
+/// every skip and absorb on to `sink`, and keeps the sponge state after the
+/// sink concludes.
+struct Log<S>(
+    S,
+    Vec<(Event, Vec<F128>, Vec<F128>)>,
+    Option<([u64; 25], usize)>,
+);
 
 impl<S: Sends<F128>> Sends<F128> for Log<S> {
     fn send<'f>(&mut self, event: &EventId<'_>, fields: &'f [F128]) -> Cow<'f, [F128]> {
@@ -91,51 +125,63 @@ impl<S: Sends<F128>> Sends<F128> for Log<S> {
     }
 }
 
-// keep: (c) on public RV64I the clear sink keeps the clear bytes, and the
-// shape replay plans the pads that the recorder adds: the padded proof sends
-// the same events, each field plus the next nonzero pad, replays to the same
-// plan, records rows that hold at its pads and a residual that verifies, and
-// fails a row once a pad changes. Zero pads on the clear proof hold too.
-#[test]
-fn padded_stage_proof_records_rows_that_hold() {
-    let words = vec![asm::addi(5, 0, 1), asm::jolt_success()];
-    let (statement, preprocessing, witness, _) = program_words_fixture_with_facts(
-        Program::ShiftXor,
-        1,
-        words,
-        0,
-        ProgramMode::Public,
-        Default::default(),
-    );
-    let fixture = (&preprocessing, &statement);
+impl<S: StageSink> StageSink for Log<S> {
+    fn conclude<T: PreparedTranscript>(
+        &mut self,
+        transcript: &mut T,
+        wire: &mut Output,
+    ) -> Result<(), BinaryJoltProverError> {
+        self.0.conclude(transcript, wire)?;
+        self.2 = Some(sponge(transcript));
+        Ok(())
+    }
+}
+
+/// Proves `witness` clear and hiding, checks the hiding proof against the
+/// clear one, and returns the first auxiliary pad index.
+fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness) -> usize {
+    let (preprocessing, statement) = fixture;
     let backend = BinaryJoltBackend::optimized();
-    let mut clear = Log(ClearSends, Vec::new());
-    let proof = prove_through(fixture, &witness, &mut clear);
-    assert_eq!(
-        proof,
-        prover::prove(&preprocessing, &statement, &witness, &backend).unwrap()
-    );
-    let replayed = replay(&preprocessing, &statement, &proof, &mut ClearDomain);
+    let mut clear = Log(ClearSends, Vec::new(), None);
+    let (proof, mut clear_items) = capture(|| prove_through(fixture, witness, &mut clear));
+    let clear_items = clear_items.pop().unwrap();
+    let clear_proof = prover::prove(preprocessing, statement, witness, &backend).unwrap();
+    assert_eq!(proof, clear_proof);
+    let (replayed, at) = replay(fixture, &proof, &mut ClearDomain);
     let mut counting = Counting::default();
-    let counted = replay(&preprocessing, &statement, &proof, &mut counting);
+    let (counted, _) = replay(fixture, &proof, &mut counting);
     let plan = counting.finish().unwrap();
-    let (rows, recorded) = record(fixture, &plan, &proof);
+    let (rows, recorded, _) = record(fixture, &plan, &proof);
     assert_eq!(
         [counted.events(), recorded.events()],
         [replayed.events(); 2]
     );
     let layout = plan.layout().unwrap();
-    assert_eq!(layout.auxiliary.start, 381);
     let zeros = vec![F128::from_raw(0); layout.num_pads];
     assert_eq!(false_rows(&rows, &zeros), 0);
 
     let streams = Streams::new(Seed::new([7; 32]), DescriptorDigest([0; 32]));
     let mut session = streams.session(Role::Single, 0).unwrap();
     let pads = pads(&plan, &mut session).unwrap();
-    let mut padded = Log(Padding::new(&plan, &pads), Vec::new());
-    let padded_proof = prove_through(fixture, &witness, &mut padded);
-    let Log(padding, padded) = padded;
-    padding.finish().unwrap();
+    let cells = cells(&plan, &session).unwrap();
+    let bits = GrindBits::new(8);
+    let grinds = Grinds {
+        rho: bits,
+        tau: bits,
+        epsilon: bits,
+        round: bits,
+    };
+    let sink = Hiding::new(
+        (preprocessing.verifier(), statement),
+        &plan,
+        (&pads, &cells),
+        grinds,
+    );
+    let mut hiding = Log(sink, Vec::new(), None);
+    let (hidden, mut hidden_items) = capture(|| prove_through(fixture, witness, &mut hiding));
+    let mut hidden_items = hidden_items.pop().unwrap();
+    let Log(sink, padded, state) = hiding;
+    let claims = sink.finish().unwrap();
     let events = |log: &[(Event, _, _)]| log.iter().map(|(e, ..)| e.clone()).collect::<Vec<_>>();
     assert_eq!(events(&padded), events(&clear.1));
     let zero = F128::from_raw(0);
@@ -152,28 +198,96 @@ fn padded_stage_proof_records_rows_that_hold() {
     }
     assert_eq!(base, layout.auxiliary.start);
 
+    // The clear row caps a proof at the clear length, which the residual
+    // segment overruns, so the replays read the stages through a view of that
+    // length and the verifier reads the residual from the bytes after them.
+    let admitted = &hidden[..proof.len()];
     let mut recount = Counting::default();
-    let mut verifier = replay(&preprocessing, &statement, &padded_proof, &mut recount);
+    let _ = replay(fixture, admitted, &mut recount);
     assert_eq!(recount.finish().unwrap(), plan);
-    let (rows, mut prover) = record(fixture, &plan, &padded_proof);
+    let (rows, stages, stage_end) = record(fixture, &plan, admitted);
+    assert_eq!(stage_end, at);
     assert_eq!(false_rows(&rows, &pads), 0);
-    let cells = cells(&plan, &session).unwrap();
-    let bits = GrindBits::new(8);
-    let grinds = Grinds {
-        rho: bits,
-        tau: bits,
-        epsilon: bits,
-        round: bits,
-    };
-    let residual = prove(&rows, &pads, &cells, &grinds, &mut prover, &mut ClearSends).unwrap();
-    let opening = verify(&rows, &residual, &grinds, &mut verifier).unwrap();
-    assert_eq!(draw(&mut prover).unwrap(), draw(&mut verifier).unwrap());
-    let private = [&pads[..], &cells].concat();
-    for (_, equation) in &opening.equations {
-        assert_eq!(equation.evaluate(&private, &[]).unwrap(), zero);
-    }
-
-    let mut changed = pads;
+    let mut changed = pads.clone();
     changed[0] += F128::from_raw(1);
     assert!(false_rows(&rows, &changed) > 0);
+
+    let end = at + ResidualProof::len(&rows, &grinds);
+    let verify = |bytes: &[u8], mut transcript: RecordedTranscript| {
+        let residual = ResidualProof::read(&bytes[at..end], at, &rows, &grinds)?;
+        let opening = residual::verify(&rows, &residual, &grinds, &mut transcript)?;
+        Ok::<_, ResidualError>((opening, transcript))
+    };
+    let (opening, verifier) = verify(&hidden, stages).unwrap();
+    assert_eq!(opening, claims);
+    assert_eq!(Some(sponge(&verifier)), state);
+    let private = [&pads[..], &cells].concat();
+    assert!(holds(&opening, &private));
+
+    // The hiding proof keeps the clear layout and the clear trace rows, its
+    // stage field spans hold exactly the logged sends, and it adds the
+    // residual segment where the stages end. Its fields differ from the clear
+    // proof's from the first padded send on, since the challenges differ.
+    let segment = end - at;
+    let residual = (hidden_items.iter()).position(|item| item.label == "binary-residual");
+    let residual = hidden_items.remove(residual.unwrap());
+    assert_eq!(residual.range, at..end);
+    let hidden_layout = hidden_items.iter().map(|item| {
+        let shift = if item.range.start >= at { segment } else { 0 };
+        (item.label, item.range.start - shift..item.range.end - shift)
+    });
+    let clear_layout = clear_items
+        .iter()
+        .map(|item| (item.label, item.range.clone()));
+    assert!(hidden_layout.eq(clear_layout));
+    let trace = |items: &[Item], bytes: &[u8]| {
+        let rows = items.iter().filter(|item| item.label == "trace.rows");
+        rows.map(|item| bytes[item.range.clone()].to_vec())
+            .collect::<Vec<_>>()
+    };
+    let rows_written = trace(&hidden_items, &hidden);
+    assert_ne!(rows_written, Vec::<Vec<u8>>::new());
+    assert_eq!(rows_written, trace(&clear_items, &proof));
+    let stage_fields = (hidden_items.iter())
+        .filter(|item| item.range.end <= at && FIELD_KINDS.contains(&item.kind))
+        .flat_map(|item| &hidden[item.range.clone()]);
+    let logged = padded.iter().flat_map(|(_, _, output)| output);
+    assert!(stage_fields
+        .copied()
+        .eq(logged.flat_map(|x| x.to_raw().to_le_bytes())));
+
+    let sites = [Site::Rho, Site::Tau].into_iter();
+    let before = sites
+        .filter(|&site| grinds.at(site, &rows).is_some())
+        .count();
+    let mut tampered = hidden.clone();
+    tampered[at + 16 * rows.definitions().len() + 8 * before] ^= 1;
+    let rejected = verify(&tampered, record(fixture, &plan, admitted).1);
+    assert!(matches!(rejected, Err(ResidualError::Grind(Site::Epsilon))));
+    layout.auxiliary.start
+}
+
+// keep: (c) on public and committed RV64I the clear sink keeps the clear
+// bytes, and the shape replay plans the pads that the recorder adds: the
+// hiding proof sends the same events, each field plus the next nonzero pad,
+// replays to the same plan and records rows that hold at its pads and fail
+// once a pad changes. Its own residual leaves the prover and the verifier at
+// one sponge state with the same claims, which hold at the pads and cells,
+// its bytes differ from the clear proof in the padded fields and the
+// residual segment, and a changed residual message is rejected.
+#[test]
+fn hiding_stage_proofs_carry_their_residual() {
+    let words = vec![asm::addi(5, 0, 1), asm::jolt_success()];
+    let (statement, preprocessing, witness, _) = program_words_fixture_with_facts(
+        Program::ShiftXor,
+        1,
+        words,
+        0,
+        ProgramMode::Public,
+        Default::default(),
+    );
+    let auxiliary = hiding_proof_matches_clear((&preprocessing, &statement), &witness);
+    assert_eq!(auxiliary, 381);
+    let (statement, preprocessing, witness) = program_fixture(Program::ByteCopy, 7);
+    let _ = hiding_proof_matches_clear((&preprocessing, &statement), &witness);
 }

@@ -768,6 +768,8 @@ prices. Never fall back to a clear row.
    `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::r_log_cap_for`
    at `n`. Do not truncate at `n`. Recompute `b` and the pad rectangle.
    Start with exponents `n` and `ceil(log2 L) + ceil(log2(b+136))`.
+   Here `E` is the largest equation count of one reserved class, not the
+   clear request's sum over classes, and `m` is the request's record exponent.
 2. At exponent `t` either stop or choose an integer
    `8 <= s <= min(r_max,t-1)`, append it to that block's list and continue
    at `t-s+7`. The first pad split must also have `s >= ceil(log2 L)`.
@@ -775,8 +777,13 @@ prices. Never fall back to a clear row.
    If the two stops are `t_X,t_Y`, set
    `r = ceil(log2(2^t_X + 2^t_Y))`. Keep exactly one terminal column
    and require `max(X concatenated with Y and [r]) = r_max`.
+   Since `r = max(t_X,t_Y) + 1`, both stops are below `r_max`, and the pad
+   block always splits at least once.
    Apply these constraints before pruning. A generated frontier must
-   reproduce exhaustive selection including ties.
+   reproduce exhaustive selection including ties. Without a pad block, as in
+   the offline replay, the witness stop is the terminal column and `r = t_X`.
+   Restricting the generator to that stop before pruning reproduces the
+   replay's minima.
 3. Use the fixed-prime test, interval order and projection price of
    `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::choose`.
    Extend its site list with the residual and power batch. For each site
@@ -789,6 +796,8 @@ prices. Never fall back to a clear row.
    `crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource::admissible`
    to check all sites at the fixed modulus or lower interval endpoint,
    including the reduced support. Reject a choice that exceeds a grind limit.
+   As in the clear selector, such a rejection skips that `r_max` only.
+   Compare sampled charges as exact rationals.
 4. Run the counting pass in [S4, Pad region sizing](zk-hidden-shape.md#pad-region-sizing)
    with this geometry, including bridge products and shared events.
    Require the checked offsets above. Apply [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection)
@@ -896,6 +905,32 @@ and continuation caches by the entire request, role, model and catalogue.
 Reject mismatches and keep the clear frontier separate, as required by
 `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::check_execution_model`.
 
+**Readings in the offline caller.** The offline caller
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/zk.rs::zk_candidates` prices steps 1 to 3
+with the table above and reads it as follows.
+
+- `S` counts the pieces of `X0`, then `X1..Xf`, `P0..Ph` and `K`: the `X0` pieces plus `D+2`.
+  The `X0` piece count comes from S4 and is an input until S4 exists.
+- `a = max(a_0, ceil(log2(128P+r)))` is the first trial capacity of step 4. `P` counts the
+  committed partial columns of both blocks, and `a_0` is the least auxiliary bit capacity
+  exponent that S3 supports. `a_0` is an input until S3 exists.
+- The GKR row exponent `d` is the least even exponent that covers every forest: the largest
+  nonterminal row exponent and `ceil(log2(R+r))` for the merged column. `c` is the largest
+  nonterminal column exponent, `v = ceil(log2(2D+1))`, and the layer count is `d/2`.
+- `J` and `T_e` are request inputs, the same for every tuple of a request. A constant `J` is a
+  temporary input until the S7 event replay exists, and `T_e` until the sparse checks exist.
+- Until step 4 exists, the caller orders by the provisional key, the key without `score`, `B`,
+  `Z` and the S3 rank. It prunes witness lists and keeps the least provisional key for each
+  value of `r_max`, both stops, both list lengths, `c`, `d/2` and `a`. Both reductions are exact
+  only for the provisional key. Step 4 also reads the partial count `P`, which the sizing in
+  [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection) uses. Step 4
+  must therefore select again with `P` in the key and must not take these reduced candidates
+  as final. For example, at 512 MULW records with floor 17 and `Y = [8,8,8,8,8,8]`, the witness
+  lists `[8,8,8,8,8,8,9]` and `[8,9,8,8,8,8,8]` share the class and the work, but `P` is 632 or
+  508, which leaves 391 or 515 whole padding cells and needs 9 or 10 draws.
+- The shortened key and the record-law precondition describe this offline entry only. The
+  entry does not check the record law, and a future caller must enforce it, as admission does.
+
 **Independent selector vectors (c).** Use the worked MUL geometry under the
 Xbigint model with only M reserved. Restrict this component test to two
 pad chains and no witness splits. Stub the external prices with test
@@ -948,8 +983,10 @@ opcodes, then 10 Xbigint flavours).
   secp256k1 MulMod `3 * 2^22`.
 - **P25** and **P26** take the integer capacities of the two distinct vectors in
   `crates/binary-jolt-prover/src/continuation/run_profiles_generated.rs::RUN_PROFILES`
-  (by `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::id`) at trace
-  exponents 23 and 24.
+  (by `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::id`). Three
+  exponents describe each vector. The source profiles sit at trace exponents 25 and 26. The
+  replay binds the vectors at trace exponents 23 and 24, the smallest that cover their reserved
+  records, and they land at logical exponents `n` 32 and 33.
 
 Use committed SHA3-256 descriptors and the smallest positive trace exponent covering the total
 reserved records. Bind each vector three ways: empty, sparse (one live record per reserved class)

@@ -426,8 +426,8 @@ parameter.
 * `draws`, `present`: the link phase is present exactly when the link groups draw a coordinate,
   and it draws as many field elements as they do.
 
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`, `:228` (the link
-draws) and `:236` (the hosted members) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`, `:620-624`
+(the link draws) and `:662` (the hosted members) -/
 structure CycleShapeMatch (stage : CycleStage O) (full : FullShape) : Prop where
   /-- One round per cycle variable. -/
   logT : stage.admitted.logT = full.base.logT

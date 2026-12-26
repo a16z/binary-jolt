@@ -1101,6 +1101,12 @@ remains. Steps 5 and 6 are new work.
 5. **Integrate on CPU.** First compare resolved rows with the clear verifier
    in a test-only finalizer. Then verify the residual and discharge the list
    through S3. Keep the public ZK entry closed until that finalization works.
+   The prover runs the residual after the last stage send through
+   `crates/binary-jolt-prover/src/prover/backend.rs::StageSink::conclude`. The
+   verifier records the rows with
+   `crates/binary-jolt-zk-verifier/src/residual.rs::record_stages` and then
+   verifies the residual segment on the same transcript. Both return the
+   opening list, which no opening consumes yet.
 6. **Integrate on CUDA.** Keep the stage kernels' clear arithmetic. If the
    device advances the transcript, provide pads before its absorb or return
    the draw to the host. Check the transmitted vector against the receipt and

@@ -12,7 +12,7 @@ pub(crate) struct TraceSource<'a, D: DigitWord> {
 }
 
 /// `E` is the sink of every sent element.
-pub(crate) trait DriverBackend<S: BitsCommitmentDriver, E: Sends<F128> = ClearSends>:
+pub(crate) trait DriverBackend<S: BitsCommitmentDriver, E: StageSink = ClearSends>:
     Copy
 {
     type Backend: ProvingBackend<Sink = E>;

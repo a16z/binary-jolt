@@ -33,8 +33,9 @@ use binary_jolt_verifier::stages::memory::bytecode::verify::{self as verify6a, S
 use binary_jolt_verifier::stages::memory::bytecode::{
     BytecodeReadPoints, MemoryBytecodeBatchInputClaims,
 };
-use binary_jolt_verifier::stages::memory::read::ports::RamMemoryWord;
-use binary_jolt_verifier::stages::memory::read::ports::RamReadPorts;
+use binary_jolt_verifier::stages::memory::read::ports::{
+    RamMemoryRead, RamMemoryWord, RamReadPorts,
+};
 use binary_jolt_verifier::stages::reduce::ports::{OldWord, Selector, WordSource};
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::recorded_fixture;
@@ -631,7 +632,7 @@ fn omitting_the_auxiliary_source_rejects() {
     let key = Key::xbigint();
     let (ported, _, _) = honest(&key, &two_classes(), 0, |_| {});
     let mut read = RamReadPorts::new(ported.checked.port_plan().clone());
-    let error = read.read_memory(None).unwrap_err();
+    let error = read.read_memory(None::<RamMemoryRead<F128>>).unwrap_err();
     assert!(error.to_string().contains("reads virtually"), "{error}");
 }
 

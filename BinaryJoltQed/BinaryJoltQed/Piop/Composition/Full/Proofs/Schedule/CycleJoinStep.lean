@@ -134,7 +134,7 @@ Why each premise is there:
 * `errors`: the rows give the router steps' errors `CycleStage.joinErrors`.
 * `joined_merge`: the value passed on records the router steps' output, read by `joined`.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, `:106`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, `:129`
 (`PortExit::trace`) -/
 theorem cycleJoinStep_checkedAt (link : host.CycleJoin stage)
     (sent : link.Pre → PortedClaims
@@ -187,7 +187,7 @@ exit in `hPre` is that of `d.withPortedExit` over the run's tables.
 
 The premises are those of `cycleJoinStep_checkedAt`, read at the stage `d`.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, `:106`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, `:129`
 (`PortExit::trace`) -/
 theorem Schedule.CycleJoinStage.toStep_checkedAt
     (d : Schedule.CycleJoinStage I (committedBundle s) σ)

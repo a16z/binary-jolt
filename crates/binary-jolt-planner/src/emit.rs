@@ -418,31 +418,11 @@ pub(crate) fn parse_row(
     let recorded = field(value, "levels")?
         .as_array()
         .ok_or_else(|| bad("levels is not a list"))?;
-    let carry = match id {
-        RowId::Private { carry, .. } => Some(carry),
-        _ => None,
-    };
-    let mut levels = recorded
-        .iter()
-        .enumerate()
-        .map(|(i, v)| {
-            let level = parse_level(v)?;
-            // Only a private row's last level records a base pair.
-            if v.get("base").is_some() && (carry.is_none() || i + 1 < recorded.len()) {
-                return Err(bad("a base record outside a private row's last level"));
-            }
-            Ok(level)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    if let Some(carry) = carry {
-        let base = recorded.last().and_then(|v| v.get("base"));
-        lay_out(&mut levels, carry, base)?;
-    }
-    Ok(RecordedRow {
+    let mut row = RecordedRow {
         id,
         mu,
         role,
-        levels,
+        levels: recorded.iter().map(parse_level).collect::<Result<_, _>>()?,
         closing_g: smalls(value, "closing_g")?,
         bytes: pair(value, "bytes")?,
         seconds: pair(value, "seconds")?,
@@ -455,7 +435,23 @@ pub(crate) fn parse_row(
             ),
         },
         commit_sample_bytes: uint(value, "commit_sample_bytes")?,
-    })
+    };
+    let carry = match id {
+        RowId::Private { carry, .. } => Some(carry),
+        _ => None,
+    };
+    // Only a private row's last level records a base pair, checked after every field.
+    let misplaced = |(i, v): (usize, &Value)| {
+        v.get("base").is_some() && (carry.is_none() || i + 1 < recorded.len())
+    };
+    if recorded.iter().enumerate().any(misplaced) {
+        return Err(bad("a base record outside a private row's last level"));
+    }
+    if let Some(carry) = carry {
+        let base = recorded.last().and_then(|v| v.get("base"));
+        lay_out(&mut row.levels, carry, base)?;
+    }
+    Ok(row)
 }
 
 /// The lanes of a private row's levels: level 0 carries `carry` fields, each later level

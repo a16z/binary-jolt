@@ -13,7 +13,7 @@ instances past every corner, start from the zero state.
 
 On this table the layout `InputLayout` holds at every point whose input flags are the committed
 flags read at the point's record coordinates. Those reads are what Rust's flag claims assert
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:219`, `Routing::flag_claims`): at the input
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:229`, `Routing::flag_claims`): at the input
 opening the short flags (`:414`), and at the middle opening the output flags, claimed at the
 output record point (`:445`), which a native tail makes the middle record point.
 
@@ -95,7 +95,7 @@ def CornerRecords.inputStates (g : CornerRecords keccak entries) (ramAt : ℕ �
 /-- **The committed read of corner `c`'s flag `k`** at a record point: $\sum_{j < B}
 \mathrm{eq}(\rho, j)\, f_k(j)$ over the records below the capacity $B$. The dead record's flags
 are zero, so the records past the capacity add nothing.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:219`, `Routing::flag_claims` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:229`, `Routing::flag_claims` -/
 def CornerRecords.flagRead (g : CornerRecords keccak entries) (c : Fin keccak.partitions.length)
     (record : Fin (cornerLog keccak c) → F128) (k : Fin 2) : F128 :=
   ∑ j ∈ Finset.range (g.capacity c), eqIndex record j * flagBit (g.records c j) k
@@ -104,7 +104,7 @@ def CornerRecords.flagRead (g : CornerRecords keccak entries) (c : Fin keccak.pa
 
 Why it is a premise: the opening stage certifies the routed claims against the committed flag
 columns.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:219`, `Routing::flag_claims` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:229`, `Routing::flag_claims` -/
 def RoutedFlagsHold (g : CornerRecords keccak entries) (routed : List (RoutedClaim keccak)) :
     Prop :=
   ∀ c record k value, RoutedClaim.flag c record k value ∈ routed → g.flagRead c record k = value

@@ -79,7 +79,7 @@ def linearPolynomial (frame : LayerFrame shape F) (shift : ℕ) :
 
 /-- **The position weights of a layer as a polynomial** in the position variables. Its value is
 `weightsAt frame.weights`.
-`crates/binary-jolt-keccak-gkr/src/verify/weights.rs:32` (`Weights::at_point`) -/
+`crates/binary-jolt-keccak-gkr/src/verify/weights.rs:34` (`Weights::at_point`) -/
 def weightsPolynomial (frame : LayerFrame shape F) :
     MvPolynomial (Fin (shape.yVars + localVars)) F :=
   ∑ j : Fin 1600, onLocal (bitPolynomial localVars j.val) * C (frame.weights j)
@@ -89,7 +89,7 @@ pack and segment point, times the layer polynomial: the weights times
 `κ · u0 + (κ + u1) · u2`. Here `κ` is the sum of the instance weights at the product point.
 The tick checks its value at the final point against the reported terminal values.
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:428` (`Tick::verify`),
-`crates/binary-jolt-keccak-gkr/src/verify.rs:179` (`layer_term`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:186` (`layer_term`) -/
 def layerSummand (frame : LayerFrame shape F) : MvPolynomial (Fin (shape.yVars + localVars)) F :=
   let kappa := ∑ i, instanceWeights frame.rmfe frame.productPoint i
   onPack (pointPolynomial frame.point) *

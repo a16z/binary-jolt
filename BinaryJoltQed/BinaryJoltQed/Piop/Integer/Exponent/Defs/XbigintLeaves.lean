@@ -98,7 +98,7 @@ def XbigintLeafClass.initialWeight : XbigintLeafClass → XbigintLeafWeight
   | .native .. => .offsets []
 
 /-- **A bound Xbigint piece**: its class, its compiled weight and the value the prover bound.
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:202-205` (`BoundPiece`) -/
+`crates/binary-jolt-verifier/src/bitz/leaves.rs:214-217` (`BoundPiece`) -/
 structure XbigintBoundLeaf where
   /-- The class. -/
   leafClass : XbigintLeafClass
@@ -111,7 +111,7 @@ structure XbigintBoundLeaf where
 (`crates/binary-jolt-verifier/src/bitz/leaves.rs::AdviceKind::Bigint`,
 `crates/binary-jolt-verifier/src/bitz/leaves.rs::AdviceEndpoint`);
 a native endpoint keeps the class, its side, one weight per word offset and
-its value (`crates/binary-jolt-verifier/src/bitz/leaves.rs:419-424`, `BigintNativeEndpoint`). -/
+its value (`crates/binary-jolt-verifier/src/bitz/leaves.rs:431-436`, `BigintNativeEndpoint`). -/
 inductive XbigintEndpoint
   /-- An advice endpoint. -/
   | advice (ordinal firstBit : ℕ) (bits : XbigintTableBits) (weight : XbigintWeight)
@@ -202,7 +202,7 @@ a true endpoint (`XbigintEndpoint.Holds`) gives the piece's claim on the logical
 (`XbigintBoundLeaf.PieceClaim`). It is the Xbigint counterpart of what
 `CompiledSourceSumEq` gives the M-extension classes; the leaf step joins the pieces' claims into
 the claim of the original table.
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:250-334` (`normalize_endpoints`),
+`crates/binary-jolt-verifier/src/bitz/leaves.rs:262-346` (`normalize_endpoints`),
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:581` (`original`) -/
 def XbigintEndpointsGivePieces : Prop :=
   ∀ (logBits : ℕ) (position : ℕ → ℕ → ℕ → Option (Fin (2 ^ logBits)))

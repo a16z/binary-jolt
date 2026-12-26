@@ -18,16 +18,18 @@ families (`PortFamiliesOf`). This file reduces each law to one fact per componen
   (`shapePortFamilies_rows`). The port contracts are the shape's families when each named
   family's contract has its row (`portFamiliesOf_shape`).
 
-The per-component facts (`AddonHostsInventory`, `ContractHasRow`) stay premises: Lean has no
-Keccak early, Xbigint record, Keccak port or Xbigint port claims yet, and the crossing contracts
-are not tied to the ledger's degree table.
+The per-component facts (`AddonHostsInventory`, `ContractHasRow`) stay premises here. The
+crossing contracts have their rows (`crossingContract_hasRow_shape`), and the Keccak early claims
+are supplied (`XkeccakPart`), but no result identifies the Keccak members with the inventory, and
+Lean has no Xbigint record claims among the add-on parts and no Keccak or Xbigint port contract
+yet.
 
 Rust: `stages/memory/bytecode/verify.rs::Shape` (its senders: Keccak, integer, binary,
 bigint, then the ports),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:187-196` (the senders in that order),
 `crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`
 (`rounds`: GF before CL, positive capacity only),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:205` (`draw_parameters`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:225-230` (`draw_parameters`,
 one slice per family).
 
 ## Main definitions
@@ -117,8 +119,9 @@ theorem addonMembersOf_of_inventory (full : FullShape)
 /-- **A family's contract draws and hosts as its row says**: as many parameters as the row's
 groups, and members with the row's degree lists.
 
-Unproved for any concrete contract: Lean has no Keccak or Xbigint port contract yet, and the
-crossing contracts are not tied to the ledger's degree table.
+Proved for the crossing contracts at the rows of a shape's occupied crossing families
+(`crossingContract_hasRow_shape`). Unproved for Keccak and Xbigint families: Lean has no Keccak
+or Xbigint port contract yet.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::family_parameter_groups`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members` -/
 def ContractHasRow (contract : PortFamilyContract O (BytecodeStatement host))

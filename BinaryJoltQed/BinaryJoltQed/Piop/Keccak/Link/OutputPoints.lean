@@ -56,7 +56,7 @@ def permuteOutput (records : ℕ) (point : List F128) : Option (List F128) :=
 /-- **Rust's local point of a partition**: the first `records` coordinates of the opening, then
 its coordinates from `nLog` on. `nLog` is the joint instance exponent. Rust fails when either
 slice is out of range.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:281`, `Routing::partition_point` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:291`, `Routing::partition_point` -/
 def partitionPoint (nLog records : ℕ) (opening : List F128) : Option (List F128) :=
   if records ≤ opening.length ∧ nLog ≤ opening.length then
     some (opening.take records ++ opening.drop nLog)

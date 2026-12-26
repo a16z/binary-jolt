@@ -153,7 +153,7 @@ variable (P : FullProtocolParts) (L : HostLayout)
 /-- **The parts run the layout `L` at the shape `s`.** The fields are the premises of
 `fullPathErrorLe_of_reduction` at `s`; the module docstring reads them.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:306-322` (the joint draw) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:301`, `:306-317` (the joint draw) -/
 structure HostedAt (s : Shape) : Prop where
   /-- The stage `reduce.cycles` is the cycle reduction at the layout's dimensions. -/
   batch : ReductionBatchHasShape (L.view s) (L.shape s) (P.ledger s) (P.batches s)

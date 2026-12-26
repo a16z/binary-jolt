@@ -9,6 +9,13 @@ use super::PlanError;
 use crate::grinding::policy::BITZ_PRIME_MAX_BITS;
 use num_bigint::BigUint;
 
+#[cfg(any(test, feature = "fixture-generation"))]
+mod zk;
+#[cfg(any(test, feature = "fixture-generation"))]
+pub use zk::Charge;
+#[cfg(any(test, feature = "fixture-generation"))]
+pub(super) use zk::ZkSites;
+
 /// A version-published fixed prime `q0 = k*2^64 + 1` with its Proth witness.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ProthPrime {
@@ -68,6 +75,45 @@ pub struct FqGrind {
     pub inner: u8,
 }
 
+/// One post-q challenge site: its loss `c`, its multiplicity, and whether its challenge
+/// excludes zero and one, which leaves support `q - 2` instead of `q`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Site {
+    pub loss: u64,
+    pub count: u64,
+    pub reduced: bool,
+}
+
+impl Site {
+    const fn new(loss: u64, count: u64) -> Self {
+        Self {
+            loss,
+            count,
+            reduced: false,
+        }
+    }
+
+    /// P4 at modulus `q`: the least `g >= 0` with `2^g S >= 2^128 c` for support `S`.
+    fn grind(self, q: u128) -> Result<u8, PlanError> {
+        let support = if self.reduced {
+            q.checked_sub(2).ok_or(PlanError::Overflow)?
+        } else {
+            q
+        };
+        exact_q_grind(self.loss, support)
+    }
+}
+
+/// `sum count * 2^g(q)` over `sites` at modulus `q`, so a site with `g = 0` counts 1.
+fn fixed_charge(sites: impl IntoIterator<Item = Site>, q: u128) -> Result<u128, PlanError> {
+    sites.into_iter().try_fold(0u128, |acc, site| {
+        let g = site.grind(q)?;
+        shl_exact(u128::from(site.count), u32::from(g))
+            .and_then(|work| acc.checked_add(work))
+            .ok_or(PlanError::Overflow)
+    })
+}
+
 impl FqSites {
     pub(crate) fn new(log_records: u8, log_N: u8, guards: bool) -> Self {
         let m = u64::from(log_records);
@@ -86,6 +132,10 @@ impl FqSites {
             (1, 1),
             (2, self.inner_rounds),
         ]
+    }
+
+    fn list(self) -> [Site; 4] {
+        self.sites().map(|(loss, count)| Site::new(loss, count))
     }
 
     /// Loss, multiplicity and live bits of every P4 site, in transcript order.
@@ -119,12 +169,7 @@ impl FqSites {
     /// with `g = 0` (the joint draw when `m = 0` without guards) counts 1, as in
     /// [`Self::expected_work`].
     fn fixed_work(self, q0: u128) -> Result<u128, PlanError> {
-        self.sites().iter().try_fold(0u128, |acc, &(c, count)| {
-            let g = exact_q_grind(c, q0)?;
-            shl_exact(u128::from(count), u32::from(g))
-                .and_then(|work| acc.checked_add(work))
-                .ok_or(PlanError::Overflow)
-        })
+        fixed_charge(self.list(), q0)
     }
 
     /// `sum count * E[2^g(q)]` for q uniform on `[L,U)`, `U = 2^(128-r)`, `L = (eighths/8) U`.
@@ -215,6 +260,27 @@ impl PrimeSource {
         r_max: u8,
         sites: FqSites,
     ) -> Result<(Self, Ratio), PlanError> {
+        Self::choose_by(
+            defect_bits,
+            r_max,
+            |q0| Ok(Ratio::integer(sites.fixed_work(q0)?)),
+            |eighths, _, _, projection| {
+                sites
+                    .expected_work(r_max, eighths)?
+                    .checked_add_integer(projection)
+            },
+        )
+    }
+
+    /// P3's fixed-prime test, interval order and projection price, with the first least
+    /// charge winning. `sampled` receives the interval and the projection price `2^g`
+    /// (zero without a projection grind).
+    fn choose_by<W: PartialOrd>(
+        defect_bits: u32,
+        r_max: u8,
+        fixed: impl FnOnce(u128) -> Result<W, PlanError>,
+        mut sampled: impl FnMut(u8, u128, u128, u128) -> Result<W, PlanError>,
+    ) -> Result<(Self, W), PlanError> {
         let index = usize::from(r_max)
             .checked_sub(1)
             .ok_or(PlanError::Overflow)?;
@@ -226,23 +292,22 @@ impl PrimeSource {
                 q0,
                 witness: proth.witness,
             };
-            return Ok((source, Ratio::integer(sites.fixed_work(q0)?)));
+            return Ok((source, fixed(q0)?));
         }
         let row = INTERVALS.get(index).ok_or(PlanError::Overflow)?;
         let high = 1u128 << (128 - u32::from(r_max));
-        let mut best: Option<(Ratio, Self)> = None;
+        let mut best: Option<(W, Self)> = None;
         for (&eighths, constants) in INTERVAL_EIGHTHS.iter().zip(row) {
             let low = high / 8 * u128::from(eighths);
             let projection_grind =
                 projection_grind(defect_bits, r_max, eighths, constants.prime_count_floor)?;
-            let expected = sites.expected_work(r_max, eighths)?;
             let projection = if projection_grind == 0 {
                 0
             } else {
                 shl_exact(1, u32::from(projection_grind)).ok_or(PlanError::Overflow)?
             };
-            let work = expected.checked_add_integer(projection)?;
-            if best.is_none_or(|(least, _)| work < least) {
+            let work = sampled(eighths, low, high, projection)?;
+            if best.as_ref().is_none_or(|(least, _)| work < *least) {
                 let source = Self::Sampled {
                     r_max,
                     eighths,
@@ -339,6 +404,10 @@ impl PrimeSource {
     /// The smallest admitted q needs the most Fq bits. The projection and every present
     /// Fq site must meet the BitZ prime policy before P5 considers this source's schedules.
     pub fn admissible(self, sites: FqSites) -> Result<bool, PlanError> {
+        self.admits(sites.list())
+    }
+
+    fn admits(self, sites: impl IntoIterator<Item = Site>) -> Result<bool, PlanError> {
         let (q, projection_bits) = match self {
             Self::Fixed { q0, .. } => (q0, 0),
             Self::Sampled {
@@ -350,8 +419,8 @@ impl PrimeSource {
         if projection_bits > BITZ_PRIME_MAX_BITS {
             return Ok(false);
         }
-        for (coefficient, count) in sites.sites() {
-            if count != 0 && u32::from(exact_q_grind(coefficient, q)?) > BITZ_PRIME_MAX_BITS {
+        for site in sites {
+            if site.count != 0 && u32::from(site.grind(q)?) > BITZ_PRIME_MAX_BITS {
                 return Ok(false);
             }
         }

@@ -30,7 +30,7 @@ variable {F : Type} [Field F] [DecidableEq F] (params : Params F) {shape : Shape
 
 /-- **The four parts of a layer transcript**: the opening, the pack and segment rounds, the
 position rounds and the close, in the order the proof sends them.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 def layerParts (tr : OracleTranscript (layerProtocolSpec params shape)) :
     OracleTranscript (openLayerProtocolSpec params) ×
       OracleTranscript (roundsProtocolSpec (Fin 2 → F) F shape.yVars) ×
@@ -43,7 +43,7 @@ def layerParts (tr : OracleTranscript (layerProtocolSpec params shape)) :
 
 /-- **A layer transcript from its four parts.** It inverts `layerParts`
 (`layerParts_layerTranscript`).
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 def layerTranscript (opening : OracleTranscript (openLayerProtocolSpec params))
     (packs : OracleTranscript (roundsProtocolSpec (Fin 2 → F) F shape.yVars))
     (positions : OracleTranscript (roundsProtocolSpec (Fin 3 → F) F localVars))
@@ -73,7 +73,7 @@ theorem layerTranscript_layerParts (tr : OracleTranscript (layerProtocolSpec par
 
 /-- **The messages of a layer transcript**: the product coefficients, the round coefficients and
 the three terminal values.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 def layerMessages (tr : OracleTranscript (layerProtocolSpec params shape)) :
     LayerMessages shape F params.rmfe.productBits where
   product := (layerParts params tr).1.1
@@ -83,7 +83,7 @@ def layerMessages (tr : OracleTranscript (layerProtocolSpec params shape)) :
 
 /-- **The challenges of a layer transcript**: the product point `s`, the pack and segment point,
 the local point and `β`. The product point is drawn from `params.productPoints`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 def layerChallenges (tr : OracleTranscript (layerProtocolSpec params shape)) :
     LayerChallenges shape F :=
   ((layerParts params tr).1.2.1.val, roundChallenges (layerParts params tr).2.1,
@@ -99,7 +99,7 @@ theorem layerChallenges_mem (tr : OracleTranscript (layerProtocolSpec params sha
 
 /-- **The opening accepts iff the product check holds.** It outputs the product coefficients and
 the product point of the transcript.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:117`, `layer_prologue` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:122`, `layer_prologue` -/
 theorem acceptedOutput_openLayer {S : Type} (k : Fin shape.depth) (claim : Claim shape F)
     (honest : (keccakTables shape F).Data → Fin params.rmfe.productBits → F) (x : S) (d)
     (t : OracleTranscript (openLayerProtocolSpec params)) :
@@ -110,7 +110,7 @@ theorem acceptedOutput_openLayer {S : Type} (k : Fin shape.depth) (claim : Claim
 
 /-- **The close accepts iff the terminal check holds.** It outputs the layer state with the
 challenges of layer `k` recorded and the next claim.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 theorem acceptedOutput_closeLayer {S : Type} (state : LayerState shape F) (k : Fin shape.depth)
     (s : F) (pack : Fin shape.yVars → F) (localPoint : Fin localVars → F) (value : F)
     (honest : (keccakTables shape F).Data → Fin 3 → F) (x : S) (d)
@@ -137,7 +137,7 @@ carries the next claim of `verifyLayer`.
 
 Read `Option.map` as: `none` stays `none`, and a next claim becomes the next layer state. The
 honest prover `honest` changes only the prover's messages, so it does not enter.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:349`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
 theorem acceptedOutput_keccakLayerWith (k : Fin shape.depth)
     (honest : LayerState shape F → KeccakTables → LayerProver shape F params.rmfe.productBits)
     (state : LayerState shape F) (d) (tr : OracleTranscript (layerProtocolSpec params shape)) :

@@ -33,7 +33,7 @@ variable {shape : Shape} (params : Params F128) [SampleableType params.productPo
 
 The premise of `LayerStream.widen` holds since every step of a Keccak layer returns its input
 data (`chainLayer_keepsData`).
-`crates/binary-jolt-keccak-gkr/src/verify.rs:344` (`verify_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:372` (`verify_layer`) -/
 def widenedKeccakStream : LayerStream J (LayerState shape F128) :=
   (keccakStream params hcorrect).widen route fun u hu => by
     obtain ⟨k, rfl⟩ := List.mem_ofFn.mp hu

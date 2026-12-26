@@ -412,7 +412,7 @@ than the GKR's own analysis, so nothing is lost but the slack of the head, the p
 the selector rounds.
 
 The premises are those of `nativeChain_checked`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:174-178` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:193-202` (`read_body`) -/
 theorem nativeChain_checked_ledger (hwords : ghashParams.WordsInjective)
     (hcorrect : ghashParams.rmfe.Correct)
     (htail : ghashParams.WordTailDefined) (tables : Fin keccak.partitions.length → RecordTable)
@@ -442,7 +442,7 @@ field and the packing proved. Its scope is that of `nativeChain_checked_ghash`: 
 with at least one occupied partition (`nonempty`) and the corner records `g` taken as inputs,
 not recovered from the checkpoint and flag tables. Relative to those records the remaining RAM
 condition is `named`: the RAM sources name the records' port words.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:121-130` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:227-238` (`verify_stream`) -/
 theorem nativeChain_checked_ledger_of_records {entries : RecordEntries}
     (g : CornerRecords keccak entries) (nonempty : keccak.partitions ≠ [])
     (ramAt : ℕ → Ports.Ram)

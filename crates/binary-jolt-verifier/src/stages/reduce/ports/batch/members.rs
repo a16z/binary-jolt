@@ -179,7 +179,10 @@ pub(super) fn member_target<D: StageDomain>(
     let link = || bound.link.as_ref().ok_or_else(missing);
     let add_term = |sum: D::Value, coefficient: Option<F128>, value: &Option<D::Value>| {
         Ok(match coefficient {
-            Some(coefficient) => domain.add(&sum, &domain.scale(&present(value)?, coefficient)),
+            Some(coefficient) => {
+                let value = value.as_ref().ok_or_else(missing)?;
+                domain.add(&sum, &domain.scale(value, coefficient))
+            }
             None => sum,
         })
     };

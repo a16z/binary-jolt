@@ -98,8 +98,8 @@ def taggedTerm (l : ℕ) :
 * `report` is the four children at the round point. `term` is `eq(ζ, r) · ∏_h v_h`.
 * `closing` is `memberClosing`, with its output tagged `l + 1`.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:258` (`verify_layer`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:265` (`verify_layer`) -/
 def taggedLayerSteps (l : ℕ) : BitzLayerSteps J (TaggedLayerState s a) a l where
   alone := Chains.atIndex l (fallbackState s a l) (widenStep route (exponentLayer s a p l))
   Claim := Option (LayerState a l)
@@ -205,7 +205,7 @@ theorem taggedLayer_sound (l : ℕ) (hl : l < a.layerCount) :
 /-- **The BitZ layers as a stream** on the larger bundle `J`, for the integer sources `s`, the
 schedule `a` and the query point `p`. Layer `l` has the steps `taggedLayerSteps` and the claims
 `taggedLanguage l` before it.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:287` (`verify_chains`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:294` (`verify_chains`) -/
 def taggedBitzStream : LayerStream J (TaggedLayerState s a) :=
   bitzStream a (taggedLayerSteps s a p route) (taggedLanguage s a p route)
     fun l hl => taggedLayer_sound s a p route l hl
