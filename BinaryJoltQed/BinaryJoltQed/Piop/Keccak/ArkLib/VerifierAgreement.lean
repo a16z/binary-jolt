@@ -39,7 +39,7 @@ variable {F : Type} [Field F] [DecidableEq F] (params : Params F) {shape : Shape
 
 /-- **The product points of a run lie in the script's challenge set.** Every layer's product
 point `s` is in `params.productPoints`. The script draws `s` only from that set.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:130`, `product_point` -/
 def ProductPointsDrawn (challenges : ReductionChallenges shape F) : Prop :=
   ∀ k, (challenges.2.1 k).1 ∈ params.productPoints
 

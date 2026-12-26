@@ -197,7 +197,7 @@ Read `p k` as the round-`k` message: the coefficients of `1` and `x ^ 2`. It may
 earlier challenges through `prefixOf`. `f` must have degree at most two in each variable, so
 that each round polynomial is a quadratic. The field has characteristic two, because the
 verifier recovers the coefficient of `x` from the claim.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:245`, `sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:278`, `sumcheck` -/
 theorem TailQuadratic.complete [CharP F 2] (hf : TailQuadratic f) {v : F}
     (hv : v = ∑ b : Fin (2 ^ n), f (bitPoint F n b.val)) :
     ∃ p : Fin n → (Fin n → F) → Fin 2 → F, ∀ r : Fin n → F,
@@ -304,7 +304,7 @@ factor affine in each variable, and let `v` be its true Boolean sum. Then `produ
 the final check against every challenge vector `r`. It is an explicit witness for
 `TailQuadratic.complete`. The field has characteristic two, because the verifier recovers the
 coefficient of `x` from the claim.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:245`, `sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:278`, `sumcheck` -/
 theorem productProver_complete [CharP F 2] {A B : ι → (Fin n → F) → F}
     (hA : ∀ j, TailLinear (A j)) (hB : ∀ j, TailLinear (B j)) {v : F}
     (hv : v = ∑ b : Fin (2 ^ n), ∑ j, A j (bitPoint F n b.val) * B j (bitPoint F n b.val))
@@ -394,7 +394,7 @@ prover `p` passes the final check `foldRounds ... v = f r` for at most a `2 * n 
 challenge vectors `r`. Each round costs at most `2 / |F|`, the bound of
 `tailRound_collision`. `f` must have degree at most two in each variable, and the field has
 characteristic two, as in `TailQuadratic.complete`.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:245`, `sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:278`, `sumcheck` -/
 theorem TailQuadratic.sound [Fintype F] [DecidableEq F] [CharP F 2]
     (hf : TailQuadratic f) {v : F} (hv : v ≠ ∑ b : Fin (2 ^ n), f (bitPoint F n b.val))
     (p : Fin n → (Fin n → F) → Fin 2 → F) :

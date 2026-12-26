@@ -173,7 +173,7 @@ Then the whole is certified from a true output claim on the viewed tables. The e
 GKR's, then none for the finish, then the rest's.
 
 `honest` gives the honest prover's split values; soundness does not depend on it.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:281` (`NativeStatement::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:301` (`NativeStatement::finish`) -/
 theorem RunsGkr.finish_checked (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) {keccak : KeccakShape}
     {boundary : OracleMap O (keccakTables (gkrShape keccak) F128)}

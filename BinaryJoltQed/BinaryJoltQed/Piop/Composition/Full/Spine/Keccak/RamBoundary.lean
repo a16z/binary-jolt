@@ -246,7 +246,7 @@ theorem afterStatement_checked_of_records [SampleableType params.productPoints]
 committed columns, and both RAM premises proved: `TailCertifiesSegments.of_reads` and
 `OutputHalfWritten.of_tables`. The premises left are those of
 `afterStatement_checked_of_records`, with distinct words packing to distinct values.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:226-237` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:243-254` (`verify_stream`) -/
 theorem nativeChain_checked_of_records [SampleableType params.productPoints]
     {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ [])
@@ -363,7 +363,7 @@ takes them as `keccakRecords`, `committedCorners`). Relative to those records th
 condition is `named`: the RAM sources name the records' port words. The output-half lemma for
 the empty case (`OutputHalfWritten.of_empty`) is a separate fact and does not give this
 chain.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:226-237` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:243-254` (`verify_stream`) -/
 theorem nativeChain_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ []) (ramAt : ℕ → Ports.Ram)
     (honestOutputs : (Fin keccak.low → F128) → O.Data → NativeOutputs keccak)

@@ -27,7 +27,7 @@ The pieces fit as follows.
 * `pack_error`, `position_error`: soundness of one round.
 
 Each round is `Transcript::sumcheck_round`
-(`crates/binary-jolt-keccak-gkr/src/transcript.rs:117`).
+(`crates/binary-jolt-keccak-gkr/src/transcript.rs:249`).
 -/
 
 namespace BinaryJoltQed.Piop.Keccak

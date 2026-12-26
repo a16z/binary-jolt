@@ -121,11 +121,11 @@ structure KeccakParts (H : HostObjects) where
   /-- The partitions' record tables, which give the RAM endpoints of the routing pass. -/
   tables : (s : Shape) → Fin (keccak s).partitions.length → RecordTable
   /-- The honest prover's partition outputs at the low coordinates.
-  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:140-143` -/
+  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:273-282` -/
   honestOutputs : (s : Shape) → (Fin (keccak s).low → F128) → (H.Bundle s).Data →
     NativeOutputs (keccak s)
   /-- The honest prover's split values after the GKR.
-  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:164-181` -/
+  `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:311-336` -/
   honestSplit : (s : Shape) → Claims (gkrShape (keccak s)) F128 →
     ((H.Bundle s).sum (keccakTables (gkrShape (keccak s)) F128)).Data → SplitTargets (keccak s)
   /-- The host's transcript after the native chain and the RAM draw. The host's transcript type
@@ -187,7 +187,7 @@ def cycleClaims (s : Shape) (i : H.Instance s) (e : Option (NativeRouted (C.kecc
 
 /-- **The protocol of the exchange before `spartan.outer`**: the native chain, then the empty
 step that returns the host's transcript. Rust fixes the GKR's packing and product points
-(`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point`). -/
+(`crates/binary-jolt-keccak-gkr/src/transcript.rs:130`, `product_point`). -/
 abbrev nativeSpec (s : Shape) : OracleProtocolSpec :=
   FreeM.append (nativeChainSpec (C.keccak s) ghashParams) fun _ => OracleProtocolSpec.done
 
@@ -218,7 +218,7 @@ def nativeEvents (s : Shape) : List Ledger.Full.Event :=
 /-- **The rows price the exchange before `spartan.outer` exactly.** The native chain is priced by
 `nativeChain_exactlyPricedBy`, and the empty step after it draws nothing. Rust draws the product
 point from a set of $2^{128} - 2^{64}$ elements, so the GKR's product draws are priced.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:126` (`product_point`) -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:130` (`product_point`) -/
 theorem native_exactlyPricedBy (s : Shape) :
     ExactlyPricedBy (C.nativeEvents s) (C.nativeSpec s) := by
   have run := ExactlyPricedBy.append

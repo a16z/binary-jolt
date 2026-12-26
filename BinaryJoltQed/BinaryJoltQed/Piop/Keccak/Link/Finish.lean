@@ -8,7 +8,7 @@ After the GKR, the prover sends the split values of the two boundary openings: a
 and one checkpoint per partition for each, then the two short-partition flags. The verifier
 checks that the GKR claims have a middle opening and that both openings pass the split check
 `SplitHolds`. It draws nothing. Rust reads the values in `NativeStatement::finish`
-(`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:157-184`) and checks them in
+(`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:301-340`) and checks them in
 `Routing::finish` (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:370-472`).
 
 ## Main statements
