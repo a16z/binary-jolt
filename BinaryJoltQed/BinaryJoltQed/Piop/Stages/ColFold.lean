@@ -110,7 +110,7 @@ def BitsClaim.Holds (c : BitsClaim view) (d : O.Data) : Prop :=
 
 /-- **The trace claim of the column point `ρ_col`**, from the state after the sheet fold: its row
 point, `ρ_col`, and the partials of its 256 columns at `ρ_7`.
-`crates/binary-jolt-verifier/src/commitment.rs:293-318` (`BitsOpening::claim`) -/
+`crates/binary-jolt-verifier/src/commitment.rs:294-318` (`BitsOpening::claim`) -/
 def bitsClaimOf (x : SheetFoldState admitted 0) (ρ : Fin 8 → F128) : BitsClaim view :=
   ⟨sheetRowPoint view x, ρ, columnPartials x.columns (ρ 7)⟩
 
