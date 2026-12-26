@@ -28,7 +28,8 @@ earlier stage, about the witness or about the public program:
   (`routerSlotsDeferredStage`), and `router.cycles` passes it on
   (`routerCyclesDeferredStage_post`);
 * the membership term: it holds iff the final row of the public program is a valid row
-  (`FinalRowValid`). It depends only on public data. Admission checks that the final PC indexes
+  (`FinalRowValid`). It depends on the public program and on the final PC of the admitted proof
+  header (`Admitted.pubAt`), not on the committed data. Admission checks that the final PC indexes
   a row, so the final row exists, but not that this row is valid: the term does not hold for
   every admitted statement.
 
@@ -50,7 +51,7 @@ earlier stage, about the witness or about the public program:
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
-  (lines 184-194) takes the fetched claims and `NextPC` from the output of `router.cycles`.
+  (lines 185-195) takes the fetched claims and `NextPC` from the output of `router.cycles`.
 * `BytecodeReadAddress::new`, at
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:47-74`, forms
   the entry claim `lift(entry, p)` (line 64) and the final-PC term `(∏_i r₃ᵢ) lift(final, p)`
@@ -256,7 +257,7 @@ sends**: at the input that the tail builds from `x` and any outputs `y`, `z` of 
 `ShiftKind`, `AccessKind`, `KeyKind`, `Branch` holds iff the claim of that name in `x.fetched` is
 the field of that name of `routerOpenings` at `(x, r₃)`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
-(lines 184-194) -/
+(lines 185-195) -/
 theorem bytecodeTerm_router_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     let b := bytecodeInputOf x y z
@@ -284,7 +285,7 @@ theorem bytecodeTerm_router_iff (x : TailInput view shape) (y : ReadStageOutput 
 /-- **The next term holds iff the `NextPC` claim is the opening that `router.cycles` sends**, at
 the input that the tail builds from `x` and any outputs `y`, `z` of the memory stages. The final-PC
 term of the claim cancels the final-PC term of the true value for every witness.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells` (line 189),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells` (line 190),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
 (lines 65-71) -/
 theorem bytecodeTerm_next_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
@@ -328,7 +329,7 @@ theorem bytecodeTerm_kappa_iff (x : TailInput view shape) (y : ReadStageOutput a
 `memory.bytecode` reads at `r₃` (`Imm`, `FallThroughPC`, `PCPlusImm`, `PC`, `NextPC`, `Variant`,
 `ShiftKind`, `AccessKind`, `KeyKind`, `Branch`) is the value of that name in `v`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
-(lines 184-194) -/
+(lines 185-195) -/
 structure FetchedAgree (c : Claims) (v : Values) : Prop where
   /-- `Imm`. -/
   imm : c.imm = v.imm
@@ -356,8 +357,9 @@ structure FetchedAgree (c : Claims) (v : Values) : Prop where
 and value groups holds iff the fetched claims of `router.cycles` are its openings, the first
 cycle fetches the entry PC at `p`, and the final row is valid. The first is a claim about the
 values that `router.cycles` sends. `EntryAt` is the claim that `router.slots` binds at `x` and
-`router.cycles` passes on (`routerCyclesDeferredStage_post`). `FinalRowValid` depends only on the
-public program. -/
+`router.cycles` passes on (`routerCyclesDeferredStage_post`). `FinalRowValid` depends on the public
+program and on the final PC of the admitted proof header, which `Admitted.pubAt` places in the
+public rows (`Verifier/Admit.lean`), and not on the committed data. -/
 theorem bytecodeTerms_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     (∀ t, t.group ≠ some .read → t.group ≠ some .value →

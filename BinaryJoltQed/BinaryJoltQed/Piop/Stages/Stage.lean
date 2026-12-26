@@ -87,10 +87,13 @@ which it speaks, so `Stage.Cert.soundAt_beside` covers the runs in which it is f
 form, where each stage passed the untouched claims on in a record, the fact had to be a field of
 every record between the two stages.
 
-Every stage has one fixed oracle bundle `O`, so a stage cannot commit an oracle. Binary Jolt has no
-stage that commits after the first stage starts: the verifier reads the one trace commitment at
+Every stage reads and returns the same oracle bundle `O`. That alone does not forbid oracle
+messages: the protocol spec of a stage may still contain oracle messages that live only inside the
+stage. The eight stage scripts of the RV64I PIOP (`rv64iStage`) contain none, only public messages
+and challenges, and every run of each keeps the committed data (`Stage.Cert.keeps`). Binary Jolt has
+no stage that commits after the first stage starts: the verifier reads the one trace commitment at
 the start of the execution body
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:117`, `read_body`), and in the
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:115`, `read_body`), and in the
 protocol the witness message is the only oracle message and comes first
 (`Composition.Full.withMessage`). The folded oracles of the WHIR opening belong to the commitment
 scheme, not to a stage.
@@ -138,11 +141,12 @@ statements `x` at the data `d` with `C x d`, with the empty prover state. -/
 def holdsAt (C : In → O.Data → Prop) (d : O.Data) : Set ((In × O.Data) × Unit) :=
   {z | z.1.2 = d ∧ C z.1.1 d}
 
-/-- **The certificate of a stage.** Every run keeps the committed data. From input claims true of
-a table `d`, every honest run accepts with output claims true of `d`. The verifier is
-round-by-round sound from `Pre` to `Post` with the error `err`: from false input claims, a run
-ends with true output claims only if some challenge `c` turns the claims true, which has
-probability at most `err c`. Along every run the errors sum to at most `errBound`. -/
+/-- **The certificate of a stage.** Every run keeps the committed data. From input claims true of a
+table `d`, every honest run accepts with output claims true of `d`. The verifier is round-by-round
+sound from `Pre` to `Post` with the error `err`: from false input claims, an accepting run ends with
+true output claims only if some challenge `c` turns the claims true, which has probability at most
+`err c`; a rejected run may end with any output claims. Along every run the errors sum to at most
+`errBound`. -/
 structure Stage.Cert (s : Stage O In Out) : Prop where
   /-- Every run, accepting or not, outputs the committed data it was given. The verifier's
   evaluation `(s.script x).eval d tr` on the transcript `tr` is the triple of its checks, its
@@ -239,11 +243,11 @@ theorem Stage.Cert.soundAt {s : Stage O In Out} (c : s.Cert) (x : In) (d : O.Dat
     SoundAt (s.script x) d (s.Pre x d) s.Post s.err :=
   SoundAt.of_sound c.sound id fun _ h => h
 
-/-- **A stage beside the rest of the scope.** Let `rest` be a fact about the committed data, such
-as the claims in scope that the stage does not read. From false input claims or a false `rest`,
-a run of a certified stage ends with true output claims and a true `rest` only through a bad
-challenge of the stage. If `rest` is false it stays false, because the stage keeps the data, and
-no run ends with it true. -/
+/-- **A stage beside the rest of the scope.** Let `rest` be a fact about the committed data, such as
+the claims in scope that the stage does not read. From false input claims or a false `rest`, an
+accepting run of a certified stage ends with true output claims and a true `rest` only through a bad
+challenge of the stage. If `rest` is false it stays false, because the stage keeps the data, and no
+run ends with it true. -/
 theorem Stage.Cert.soundAt_beside {s : Stage O In Out} (c : s.Cert) (rest : O.Data → Prop)
     (x : In) (d : O.Data) :
     SoundAt (s.script x) d (s.Pre x d ∧ rest d) (fun y e => s.Post y e ∧ rest e) s.err := by

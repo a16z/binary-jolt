@@ -50,8 +50,9 @@ last line that checks a condition and outputs the claims.
 * `CompleteAt.challenge`: completeness of a challenge, from completeness at every value.
 * `drawStage_cert`: the one-draw stage is certified with the error of its draw.
 * `sendStage_cert`: the one-send stage is certified with no error.
-* `CompleteAt.send`, `completeAt_finish_check`, `soundAt_done`: completeness of a message from
-  the honest prover and of a last check, and soundness of a last line.
+* `CompleteAt.send`, `completeAt_finish_check`, `completeAt_finish`, `soundAt_done`: completeness
+  of a message from the honest prover, of a last check and of any last verifier computation, and
+  soundness of a last line.
 
 ## Implementation notes
 
@@ -302,6 +303,22 @@ theorem completeAt_finish_check {A : Type} {name : String}
   rw [Choreo.jointRunAux_finish, mem_support_pure_iff] at hobs
   subst hobs
   exact ⟨rfl, h⟩
+
+/-- A verifier's last computation, with no message before it, is complete when its checks pass
+and its output holds. -/
+theorem completeAt_finish {A : Type}
+    {s : Choreo .oracle (.base O) O Unit Unit A OracleProtocolSpec.done}
+    {m : OracleMap (Choreo.OracleScope.base O).bundle O} {dec : Choreo.VerifierComp (.base O) A}
+    (hs : s = Choreo.finish (m := .oracle) (Q := Unit) m dec) {d : O.Data}
+    {post : A → O.Data → Prop} (h : (s.eval d ⟨⟩).1.all Choreo.VerifierCheck.holds = true)
+    (hp : post (s.eval d ⟨⟩).2.1 (s.eval d ⟨⟩).2.2) : CompleteAt s d post := by
+  subst hs
+  intro obs hobs
+  rw [Choreo.jointRunAux_finish, mem_support_pure_iff] at hobs
+  subst hobs
+  rw [Choreo.eval] at h hp
+  simp only [h, Bool.and_true, ite_true, true_and]
+  exact hp
 
 /-- Soundness of the last line of a block: a false state stays false unless the checks pass and
 the output claims hold. -/

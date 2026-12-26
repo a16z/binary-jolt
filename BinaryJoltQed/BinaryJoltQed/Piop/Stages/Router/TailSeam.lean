@@ -8,10 +8,10 @@ On plain RV64I the tail reads only the output `y` of `router.cycles`: the slot p
 cycle point `r₃` and the 18 sent values. Its input is `tailInputOf mirror y`, at the shape with no
 added column claim and no family (`plainRv64iShape`). This file proves that the claims before the
 tail (`TailInputHolds`) are exactly the output claims of `router.cycles` with the claims it binds
-at `r₃` (`routerCyclesDeferredStage`) together with the validity of the final row of the public
-program (`FinalRowValid`).
+at `r₃` (`routerCyclesDeferredStage`) together with the claim that the final row of the public
+program is the halt that the statement's panic bit claims (`FinalRowHalts`).
 
-The claims match one for one:
+The claims match as follows:
 
 * the four read claims of `memory.read`, the ten fetched claims of `memory.bytecode` and the four
   router claims of `reduce.cycles` are the 18 sent values, which the output claims say are the
@@ -19,7 +19,9 @@ The claims match one for one:
 * `P(x_{0:6}, r₃) = 0`, `OutputsAt` and the restricted RAM and bytecode mirror claims are output
   claims of the same form;
 * the entry and membership terms of `memory.bytecode` are `EntryAt` and `FinalRowValid`
-  (`bytecodeTerms_iff`);
+  (`bytecodeTerms_iff`), and `FinalRowHalts` implies `FinalRowValid`
+  (`finalRowValid_of_finalRowHalts`);
+* `FinalRowHalts` is the claim of the halt check of `memory.bytecode`;
 * the mirror identity of `Pos_δ` in `reduce.cycles` is the vanishing of its batched residual at
   `r₃` and the digit point `x_{6+3δ : 9+3δ}` (`posDigitPoint_eq_slice`), which is
   `PosMirrorAtCycle`. Neither memory stage tests the position chunks. The other chunks that
@@ -39,8 +41,9 @@ them reads those outputs.
 
 * `routerCyclesFeedsTail_tailInputOf`: the tail input carries the output of `router.cycles`.
 * `posDigitPoint_eq_slice`: the digit point of `Pos_δ` is `x_{6+3δ : 9+3δ}`.
+* `finalRowValid_of_finalRowHalts`: the claimed halt implies that the final row is valid.
 * `routerCyclesDeferred_post_iff_tailPre`: the output claims of `router.cycles` with its deferred
-  claims, and the validity of the final row, are the claims before the tail.
+  claims, and the claimed halt, are the claims before the tail.
 
 ## References
 
@@ -86,7 +89,7 @@ the 18 sent values of `y`. The fields `rs1Ra` to `store` of the fetched claims a
 fills them from `memory.read` and `memory.value` (`bytecodeInputOf`). The read values feed
 `memory.read`, the fetched claims `memory.bytecode` and the router claims `reduce.cycles`:
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
-(lines 184-194) and
+(lines 185-195) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` (lines 171-279) -/
 def tailInputOf (mirror : MirrorSet admitted.widths) (y : RouterCyclesOutput admitted) :
     TailInput view (plainRv64iShape mirror) where
@@ -318,8 +321,17 @@ private theorem tableAt_eq_twoPartValue {n m : ℕ} (u : Fin n → F128) (r : Fi
     (T : Fin (2 ^ n) → Fin (2 ^ m) → F128) : tableAt u r T = twoPartValue u r T :=
   rfl
 
-/-- **The output claims of `router.cycles` with the claims it binds at `r₃`, and the validity of
-the final row, are exactly the claims before the plain RV64I tail**, at the tail input
+/-- **The claimed halt implies that the final row is valid**: `FinalRowHalts` names the final row
+and asks that it be valid. So the membership term of `memory.bytecode` holds whenever the halt
+check passes. -/
+theorem finalRowValid_of_finalRowHalts
+    (halts : FinalRowHalts admitted.widths admitted.pub admitted.statement.panic) :
+    FinalRowValid admitted :=
+  let ⟨_, f, final, valid, _⟩ := halts
+  ⟨f, final, valid⟩
+
+/-- **The output claims of `router.cycles` with the claims it binds at `r₃`, and the claimed halt
+of the final row, are exactly the claims before the plain RV64I tail**, at the tail input
 `tailInputOf mirror y`, when the two readings of the committed data agree:
 
 * the 18 sent values are the factors at `(x, r₃)` exactly when the read claims of `memory.read`,
@@ -327,14 +339,17 @@ the final row, are exactly the claims before the plain RV64I tail**, at the tail
 * `P(x_{0:6}, r₃) = 0` and `OutputsAt` are the claims `protectedWrites` and `outputs` of
   `memory.read`, and the restricted mirror claims are those of `memory.read` and
   `memory.bytecode`;
-* `EntryAt` and `FinalRowValid` are the entry and membership terms (`bytecodeTerms_iff`);
+* `EntryAt` is the entry term, and `FinalRowValid`, which `FinalRowHalts` implies
+  (`finalRowValid_of_finalRowHalts`), is the membership term (`bytecodeTerms_iff`);
+* `FinalRowHalts` is the claim of the halt check of `memory.bytecode` (`TailInputHolds.halts`);
 * `PosMirrorAtCycle` is the mirror identity of `Pos₀` and `Pos₁` (`mirrorSum_positionChunk_iff`),
   and the identities of the other untested chunks, of one bit, hold on every bit table.
 
 The tail has no added column claim and no tensor claim on this shape. -/
 theorem routerCyclesDeferred_post_iff_tailPre (agree : TableAgrees view bitsOf)
     (mirror : MirrorSet admitted.widths) (y : RouterCyclesOutput admitted) (d : O.Data) :
-    (routerCyclesDeferredStage admitted bitsOf).Post y d ∧ FinalRowValid admitted ↔
+    (routerCyclesDeferredStage admitted bitsOf).Post y d ∧
+        FinalRowHalts admitted.widths admitted.pub admitted.statement.panic ↔
       TailInputHolds view (plainRv64iShape mirror) bitsOf (tailInputOf mirror y) d := by
   have px (r z b) : pointOf (cycleInputOf (tailInputOf (view := view) mirror y) r z b).base.x =
       y.x := pointOf_ofFn y.x
@@ -343,7 +358,7 @@ theorem routerCyclesDeferred_post_iff_tailPre (agree : TableAgrees view bitsOf)
   obtain ⟨vb, p₀, p₁, sb⟩ := routerOpenings_cycleFields (bitsOf d) y.x y.r₃
   rw [routerCyclesDeferredStage_post]
   constructor
-  · rintro ⟨⟨⟨values, ⟨ram, bc⟩, prot, pos⟩, entry, outputs⟩, final⟩
+  · rintro ⟨⟨⟨values, ⟨ram, bc⟩, prot, pos⟩, entry, outputs⟩, halts⟩
     rw [← values] at vb p₀ p₁ sb
     refine ⟨⟨⟨congrArg Values.rs1 values, congrArg Values.rs2 values,
         congrArg Values.rdPre values, congrArg Values.ramRead values, prot, outputs⟩, ram⟩,
@@ -352,8 +367,10 @@ theorem routerCyclesDeferred_post_iff_tailPre (agree : TableAgrees view bitsOf)
           congrArg Values.pcPlusImm values, congrArg Values.pc values,
           congrArg Values.nextPC values, congrArg Values.variant values,
           congrArg Values.shiftKind values, congrArg Values.accessKind values,
-          congrArg Values.keyKind values, congrArg Values.branch values⟩, entry, final⟩,
-      bc, fun r z b => ⟨?_, ?_, ?_, ?_, fun i => i.elim0, fun i => i.elim0, fun k h₁ h₂ => ?_⟩⟩
+          congrArg Values.keyKind values, congrArg Values.branch values⟩, entry,
+          finalRowValid_of_finalRowHalts halts⟩,
+      bc, halts,
+      fun r z b => ⟨?_, ?_, ?_, ?_, fun i => i.elim0, fun i => i.elim0, fun k h₁ h₂ => ?_⟩⟩
     · rw [px, pr, agree d, tableAt_eq_twoPartValue]
       exact vb
     · rw [px, pr, agree d, tableAt_eq_twoPartValue]
@@ -367,12 +384,12 @@ theorem routerCyclesDeferred_post_iff_tailPre (agree : TableAgrees view bitsOf)
       · exact mirrorSum_oneBit agree _ d k (digitWidth_eq_one_of_untested _ hc h₁ h₂)
       · obtain ⟨δ, hδ⟩ := eq_positionChunk_of_not_lt _ hc
         exact (mirrorSum_positionChunk_iff bitsOf agree mirror y r z b d k δ hδ).2 (pos δ)
-  · rintro ⟨⟨⟨rs1, rs2, rdPre, ramRead, prot, outputs⟩, ram⟩, bytecode, bc, cycles⟩
+  · rintro ⟨⟨⟨rs1, rs2, rdPre, ramRead, prot, outputs⟩, ram⟩, bytecode, bc, halts, cycles⟩
     let r : ReadStageOutput admitted := ⟨⟨0, 0, 0, 0, ⟨0, 0, 0, 0, 0, 0, 0⟩⟩, 0⟩
     let z : ValueOutput admitted := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩⟩
     let b : BytecodeOutput admitted :=
       ⟨bytecodeInputOf (tailInputOf (view := view) mirror y) r z, 0, 0, 0⟩
-    obtain ⟨f, entry, final⟩ := (bytecodeTerms_iff _ r z _).1 (bytecode r z)
+    obtain ⟨f, entry, -⟩ := (bytecodeTerms_iff _ r z _).1 (bytecode r z)
     obtain ⟨variantBits, pos₀, pos₁, shouldBranch, -, -, mirrorClaims⟩ := cycles r z b
     rw [px, pr, agree d, tableAt_eq_twoPartValue] at variantBits pos₀ pos₁
     rw [pr, agree d] at shouldBranch
@@ -380,7 +397,7 @@ theorem routerCyclesDeferred_post_iff_tailPre (agree : TableAgrees view bitsOf)
         (variantBits.trans vb.symm) f.variant f.shiftKind (pos₀.trans p₀.symm)
         (pos₁.trans p₁.symm) ramRead f.accessKind f.keyKind f.branch
         (shouldBranch.trans sb.symm),
-      ⟨ram, bc⟩, prot, fun δ => ?_⟩, entry, outputs⟩, final⟩
+      ⟨ram, bc⟩, prot, fun δ => ?_⟩, entry, outputs⟩, halts⟩
     obtain ⟨k, hk⟩ := exists_mirrorIndex_positionChunk mirror δ
     obtain ⟨n₁, n₂⟩ := positionChunk_untested (admitted := admitted) δ
     exact (mirrorSum_positionChunk_iff bitsOf agree mirror y r z b d k δ hk).1

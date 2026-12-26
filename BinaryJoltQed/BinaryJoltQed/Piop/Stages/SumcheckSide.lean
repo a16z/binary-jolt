@@ -242,13 +242,13 @@ theorem scheduledSound (schedule : Fin n → ℕ) (side : O.Data → ι → MvPo
 
 end SumcheckSide
 
-/-- **The Sum-check with a degree schedule is sound for a side family**: let `h_i` be polynomials
-of the committed data in the rounds' variables, of degree at most `degree j` in each variable
-`X_j`. For every summand `g` and every sum claim `c`, from some `h_i` nonzero, a run ends with
+/-- **The Sum-check with a degree schedule is sound for a side family**: let `h_i` be polynomials of
+the committed data in the rounds' variables, of degree at most `degree j` in each variable `X_j`.
+For every summand `g` and every sum claim `c`, from some `h_i` nonzero, an accepting run ends with
 every `h_i` of the output data zero at the point of the challenges only through a bad challenge of
-some round `j`, with probability at most `degree j / |F|`, the error of the Sum-check in that
-round. Unlike `soundAt_sumcheckWithSchedule`, it needs no `1 ≤ degree j`, so it joins any
-Sum-check at that Sum-check's errors. -/
+some round `j`, with probability at most `degree j / |F|`, the error of the Sum-check in that round.
+Unlike `soundAt_sumcheckWithSchedule`, it needs no `1 ≤ degree j`, so it joins any Sum-check at that
+Sum-check's errors. -/
 theorem soundAt_sumcheckWithSchedule_side {O : OracleBundle} {n : ℕ} {ι : Type}
     {g : O.Data → MvPolynomial (Fin n) F128} {degree : Fin n → ℕ}
     (side : O.Data → ι → MvPolynomial (Fin n) F128)
