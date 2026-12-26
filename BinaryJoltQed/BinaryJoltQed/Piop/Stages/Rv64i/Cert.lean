@@ -486,9 +486,10 @@ def rustMirrorSet (widths : Layout.ChunkWidths) : MirrorSet widths where
 /-- **The plain RV64I PIOP is certified at the mirror set Rust tests** (`rustMirrorSet`):
 `rv64i_cert` at that set, so the script of `reduce.cycles` tests exactly the chunks that Rust's
 chunk-mirror member tests. It fixes only the mirror set: the trace view `view` stays a generic
-`TableView`, so the statement covers every sheet count that a view allows. The admitted plain
-RV64I table is the one-sheet view `baseView` (`logTraceSheets = logCommittedSheets = 0`), on which
-`reduce.cycles` sends the `256` column values of sheet 0 and the `s` term of the error is zero.
+`TableView`, so the statement covers every sheet count that a view allows. At a view with one
+sheet (`logTraceSheets = logCommittedSheets = 0`), `reduce.cycles` sends the `256` column values
+of sheet 0 and the `s` term of the error is zero; Rust's plain RV64I layout has `s = 0` (module
+docstring).
 Its input claims include `FinalRowHalts`, the condition under which
 Rust's halt check passes, so its completeness covers the honest runs that Rust's halt check
 accepts. Its verifier makes every draw that Rust's makes before the opening of the trace

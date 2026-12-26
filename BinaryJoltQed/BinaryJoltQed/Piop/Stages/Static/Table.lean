@@ -18,9 +18,11 @@ commitment to one static table, made offline. The table has 256 Boolean columns 
 The verifier opens a face at a row point of `b` coordinates (bytecode) or `m - 2` coordinates
 (image) (`StaticGeometry::embed`, `crates/binary-jolt-verifier/src/commitment.rs:150-186`).
 
-This file defines the data a committed verifier may read (`CommittedMeta`), the table
+This file defines the data a committed stage script may read (`CommittedMeta`), the table
 (`StaticTable`) with the multilinear extension of its columns (`staticFaceColumns`), and the
-relation `StaticEncodes` that says a table is the honest key of an admitted program.
+relation `StaticEncodes` that says a table holds the rows and the image of an admitted program,
+as the table of the honest key does. `StaticEncodes` constrains the table contents only, not the
+serialized key, its static commitment or its program digest.
 
 ## Main definitions
 
@@ -31,8 +33,8 @@ relation `StaticEncodes` that says a table is the honest key of an admitted prog
 * `StaticTable`, `StaticTable.rows`, `staticFaceColumns`: the table, the Boolean rows of a face
   and the multilinear extension of a face's columns at a row point.
 * `imageRowWord`: the RAM word `image_start + 4 r + w` stored as word `w` of image row `r`.
-* `StaticEncodes`: the table is the honest key: its bytecode face is the packed sheet of the
-  admitted rows and its image face holds the admitted image words.
+* `StaticEncodes`: the table is the table of the honest key: its bytecode face is the packed
+  sheet of the admitted rows and its image face holds the admitted image words.
 
 ## Main statements
 
@@ -54,10 +56,23 @@ The fields of `CommittedMeta` are those of `ProgramMetadata` that a single-segme
 verifier reads (the PC base, entry PC, lowest address, image start, and the geometry through
 `widths` and `logImageWords`), and those of the statement and the header (`log T`, the final PC,
 `panic`, the I/O words, the inputs and outputs, the protected RAM words). The profile, the
-extent and the family entries of `ProgramMetadata` are left out: on RV64I without continuations
-the extent enters the verifier only through the protected words, which `Admitted` keeps already
-computed. No script reads `outputs` yet: the I/O check of `memory.read` reads the output words
-through `Admitted.pub.valIo` (`Piop/Stages/Memory/Read.lean:643`), which admission builds from the
+extent and the family entries of `ProgramMetadata` are left out. On RV64I without continuations the
+stage formulas modeled here, which run after admission, read the extent only through the protected
+words, which `Admitted` keeps already computed. Rust reads the extent in three checks that no stage
+script here models: the code range of the statement
+(`crates/binary-jolt-verifier/src/statement.rs:118-125`, `CodeOutsideRam`), and
+`Bytecode::check_aperture` in the bytecode read relation
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:56-58`) and in the
+bytecode geometry (`crates/binary-jolt-verifier/src/public/bytecode.rs:574`). None of them reads a
+prover message or a challenge, so leaving them out of the stage scripts does not change the modeled
+error. Public admission makes the code range check from the extent of the trusted program
+(`Verifier/Admit.lean:712-714`), and `TrustedProgram.ofRows` makes the aperture check when it lowers
+the rows (`crates/binary-jolt-arith/src/bytecode/lower.rs:396`). A committed program key makes the
+aperture check when it validates its metadata (`crates/binary-jolt-verifier/src/key.rs:247-257`),
+and Rust's code range check reads the extent of that metadata. `CommittedMeta` does not carry the
+extent, so an admission of a committed program built on it would have to take both checks from the
+key. No script reads `outputs` yet: the I/O check of `memory.read` reads the output words through
+`Admitted.pub.valIo` (`Piop/Stages/Memory/Read.lean:643`), which admission builds from the
 statement's outputs (`Verifier/Admit.lean:494-496`).
 -/
 
@@ -97,9 +112,11 @@ def StaticShape.rowBits (shape : StaticShape) : StaticFace → ℕ
   | .bytecode => shape.logKBytecode
   | .image => shape.logImageWords - 2
 
-/-- **The data a committed-program verifier reads**: the metadata of the program key, the
-statement and the header, with no bytecode rows and no image words.
-`crates/binary-jolt-verifier/src/key.rs:193-204` (`ProgramMetadata`) -/
+/-- **The data a committed stage script reads**: the fields of the program key's metadata that
+the modeled stages use, and fields of the statement and the header, with no bytecode rows and no
+image words. It leaves out the profile, the extent and the family entries of `ProgramMetadata`
+(`crates/binary-jolt-verifier/src/key.rs:193-204`), which the Rust verifier also reads (module
+docstring). -/
 structure CommittedMeta where
   /-- `log T`, the trace exponent of the header. -/
   logT : ℕ
@@ -217,13 +234,16 @@ def imageRowWord (adm : Admitted) (r : Fin (2 ^ (adm.program.logImageWords - 2))
     Fin (2 ^ adm.logKRam) :=
   ⟨adm.program.imageStart + 4 * r.val + w.val, imageRowWord_lt adm r w⟩
 
-/-- **The table is the honest key of the admitted program.** Row `k` of the bytecode face is the
-packed sheet row `k` of the admitted rows, and column `64 w + i` of image row `r` is bit `i` of
-the image word at RAM word `image_start + 4 r + w`. Rust packs a row of four words lane by lane,
-lane `ℓ` in bit `ℓ % 64` of word `ℓ / 64` (`crates/binary-jolt-arith/src/codec.rs:288`); the key
-fills the bytecode face with the encoded rows and the image face with the image words
-(`fill_static_rows`, `crates/binary-jolt-prover/src/key.rs:464-484`). The relation holds for
-every committed data `d`: the key is fixed before the proof. -/
+/-- **The table is the table of the honest key of the admitted program.** Row `k` of the bytecode
+face is the packed sheet row `k` of the admitted rows, and column `64 w + i` of image row `r` is bit
+`i` of the image word at RAM word `image_start + 4 r + w`. Rust packs a row of four words lane by
+lane, lane `ℓ` in bit `ℓ % 64` of word `ℓ / 64` (`crates/binary-jolt-arith/src/codec.rs:288`); the
+key fills the bytecode face with the encoded rows and the image face with the image words
+(`fill_static_rows`, `crates/binary-jolt-prover/src/key.rs:464-484`). The relation holds for every
+committed data `d`: the key is fixed before the proof. It speaks of the ideal table that the static
+oracle reads, not of the serialized key: it does not fix the key's static commitment, its program
+digest or its metadata words, which the key digest binds
+(`crates/binary-jolt-verifier/src/key.rs:293-305`, `write_key`). -/
 structure StaticEncodes (admitted : Admitted) {O : OracleBundle}
     (staticOf : O.Data → StaticTable admitted.committedMeta.shape) : Prop where
   /-- The bytecode face is the packed sheet of the admitted rows. -/
