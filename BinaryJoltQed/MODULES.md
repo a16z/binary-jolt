@@ -2335,6 +2335,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Router/Cycles.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles.lean) | The RV64I stage `router.cycles` | hand-written |
 | [`Piop/Stages/Router/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/Router/CyclesCert.lean) | The certificate of `router.cycles` | hand-written |
 | [`Piop/Stages/Router/Mirror.lean`](BinaryJoltQed/Piop/Stages/Router/Mirror.lean) | The mirror residuals at the cycle point of `router.cycles` | hand-written |
+| [`Piop/Stages/Router/Slots.lean`](BinaryJoltQed/Piop/Stages/Router/Slots.lean) | The RV64I stage `router.slots` | hand-written |
+| [`Piop/Stages/Router/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/Router/SlotsCert.lean) | The certificate of `router.slots` | hand-written |
+| [`Piop/Stages/Router/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Router/SlotsRoute.lean) | The route algebra of `router.slots` | hand-written |
 | [`Piop/Stages/Router/ToTail.lean`](BinaryJoltQed/Piop/Stages/Router/ToTail.lean) | From the output claims of `router.cycles` to the input claims of the tail | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |

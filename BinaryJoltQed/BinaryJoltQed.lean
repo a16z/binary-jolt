@@ -2303,6 +2303,9 @@ import BinaryJoltQed.Piop.Stages.OpeningsCert
 import BinaryJoltQed.Piop.Stages.Router.Cycles
 import BinaryJoltQed.Piop.Stages.Router.CyclesCert
 import BinaryJoltQed.Piop.Stages.Router.Mirror
+import BinaryJoltQed.Piop.Stages.Router.Slots
+import BinaryJoltQed.Piop.Stages.Router.SlotsCert
+import BinaryJoltQed.Piop.Stages.Router.SlotsRoute
 import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Seq
