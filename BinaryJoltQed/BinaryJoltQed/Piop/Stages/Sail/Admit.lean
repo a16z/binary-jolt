@@ -307,7 +307,7 @@ private theorem admitChecks_layoutWidths {st : Verifier.Statement} {hdr : Verifi
     rfl
 
 /-- Base admission takes its chunk widths from `Verifier.admitLayout`. -/
-private theorem admitBase_layoutWidths {cfg : Configuration} {statement : ConfiguredStatement cfg}
+theorem admitBase_layoutWidths {cfg : Configuration} {statement : ConfiguredStatement cfg}
     {logT logKRam : ℕ} {finalPc : UInt64} {base : BaseAdmitted cfg}
     (accepted : Spec.admitBase statement logT logKRam finalPc = .ok base) :
     (Verifier.admitLayout logT statement.program.logKBytecode logKRam
