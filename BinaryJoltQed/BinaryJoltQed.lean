@@ -2271,10 +2271,13 @@ import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
 import BinaryJoltQed.Piop.Stages.Examples.SumcheckThenCycles
 import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Memory.Block
+import BinaryJoltQed.Piop.Stages.Memory.Bytecode.ColumnFolds
+import BinaryJoltQed.Piop.Stages.Memory.Bytecode.Committed
+import BinaryJoltQed.Piop.Stages.Memory.Bytecode.CommittedCert
+import BinaryJoltQed.Piop.Stages.Memory.Bytecode.Halt
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode
 import BinaryJoltQed.Piop.Stages.Memory.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Memory.BytecodeCycles
-import BinaryJoltQed.Piop.Stages.Memory.BytecodeHalt
 import BinaryJoltQed.Piop.Stages.Memory.Mirror
 import BinaryJoltQed.Piop.Stages.Memory.Read
 import BinaryJoltQed.Piop.Stages.Memory.ReadCert

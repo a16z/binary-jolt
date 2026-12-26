@@ -2303,9 +2303,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
+| [`Piop/Stages/Memory/Bytecode/ColumnFolds.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/ColumnFolds.lean) | The folds from the bytecode columns are the true folds | hand-written |
+| [`Piop/Stages/Memory/Bytecode/Committed.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/Committed.lean) | The bytecode stage `memory.bytecode` for a committed program | hand-written |
+| [`Piop/Stages/Memory/Bytecode/CommittedCert.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/CommittedCert.lean) | The certificate of committed `memory.bytecode` | hand-written |
+| [`Piop/Stages/Memory/Bytecode/Halt.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/Halt.lean) | The packed halt term of `memory.bytecode` for a committed program | hand-written |
 | [`Piop/Stages/Memory/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCert.lean) | `memory.bytecode` is certified | hand-written |
 | [`Piop/Stages/Memory/BytecodeCycles.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCycles.lean) | From `memory.bytecode` to the address claim of `reduce.cycles` | hand-written |
-| [`Piop/Stages/Memory/BytecodeHalt.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeHalt.lean) | The packed halt term of `memory.bytecode` for a committed program | hand-written |
 | [`Piop/Stages/Memory/Mirror.lean`](BinaryJoltQed/Piop/Stages/Memory/Mirror.lean) | The mirror residuals of a chunk in the rounds of a batch | hand-written |
 | [`Piop/Stages/Memory/Read.lean`](BinaryJoltQed/Piop/Stages/Memory/Read.lean) | The memory read stage `memory.read` as a draw and a batch | hand-written |
 | [`Piop/Stages/Memory/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ReadCert.lean) | `memory.read` is certified | hand-written |
