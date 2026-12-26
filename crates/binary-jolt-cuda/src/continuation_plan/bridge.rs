@@ -204,6 +204,7 @@ impl IntegerBridgeCapacity {
         let phases = PhaseTable::for_phases(membership_phase(placement))?;
         let mut membership = VectorProver::for_statement(phases.planned_phases());
         let bridge = RegisteredCoverage::register(
+            &ClearDomain,
             placement,
             &normalized.native,
             (&mut transcript, &mut membership),
@@ -546,7 +547,7 @@ pub(crate) fn arithmetic_endpoints_with(
         .iter()
         .map(|member| &point[rounds - member.degrees().len()..]);
     Ok((
-        leaves.normalize_endpoints(prologue.register(points, &endpoints)?)?,
+        leaves.normalize_endpoints(prologue.register(points, &endpoints, &ClearDomain)?)?,
         prologue,
     ))
 }

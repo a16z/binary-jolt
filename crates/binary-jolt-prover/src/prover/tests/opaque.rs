@@ -349,7 +349,7 @@ fn stops_at<P: for<'q> PrimeDomain<'q> + Default>(
 // M's integer PIOP checks hold at its sent residues
 #[test]
 fn stages_run_over_an_opaque_domain() {
-    const M: &str = "sparse endpoints";
+    const M: &str = "M record reduction";
     let plain = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
     let zbc = [
         asm::auipc(20, 0),
@@ -403,7 +403,13 @@ fn stages_run_over_an_opaque_domain() {
             End::ColumnDraw,
             Some((1001, 31, 64)),
         ),
-        (rv64i.with(Addon::M), public, &mul, End::Hidden(M), None),
+        (
+            rv64i.with(Addon::M),
+            public,
+            &mul,
+            End::Hidden(M),
+            Some((131, 14, 28)),
+        ),
     ];
     for (configuration, mode, body, end, counts) in rows {
         let prepared = program(configuration, mode, body);
@@ -432,7 +438,7 @@ fn stages_run_over_an_opaque_domain() {
                 (opaque.prime, opaque.imports),
                 (recorded.prime.tally(), recorded.imports),
             ];
-            assert_eq!(counts, [(tally, 2); 2]);
+            assert_eq!(counts, [(tally, 10); 2]);
         }
     }
 }

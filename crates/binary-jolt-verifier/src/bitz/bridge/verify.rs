@@ -9,7 +9,7 @@ use crate::domain::StageDomain;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::MOpcode;
 use jolt_field::F128;
-use jolt_transcript::{ClearDomain, FieldTranscript};
+use jolt_transcript::FieldTranscript;
 use jolt_verifier::VerifierError;
 
 /// The compact tensor codec's field count and encoded length, before the
@@ -66,17 +66,18 @@ pub(super) fn register_claim<'a, D: StageDomain>(
     Ok(())
 }
 
-pub(super) fn combine_gathers<'a, T: FieldTranscript<F128>>(
-    endpoints: impl Iterator<Item = (Option<MOpcode>, &'a VirtualBitClaim)>,
+pub(super) fn combine_gathers<'a, D: StageDomain, T: FieldTranscript<F128>>(
+    domain: &D,
+    endpoints: impl Iterator<Item = (Option<MOpcode>, &'a VirtualBitClaim<D::Value>)>,
     placement: &RecordPlacement,
     budgets: &[(SourceId, TermBudget)],
     transcript: &mut T,
-) -> Result<Vec<SourceGather>, VerifierError> {
-    let mut gathers = SourceGather::allocate(&ClearDomain, budgets)?;
+) -> Result<Vec<SourceGather<D::Value>>, VerifierError> {
+    let mut gathers = SourceGather::allocate(domain, budgets)?;
     let index = SourceIndex::new(gathers.iter().map(|g| g.source))?;
     for (opcode, endpoint) in endpoints {
         register_claim(
-            &ClearDomain,
+            domain,
             &mut gathers,
             &index,
             std::iter::once((endpoint.source, &endpoint.omega)),
