@@ -24,14 +24,17 @@ where `ShiftEq(a_ram, start, j) = eq(a_ram, start + j)` (`shiftTable`) and
 variables `u = (u_0, u_1, u_row)`.
 
 The block `memoryImage` is two stages in sequence, the second itself the batch and then the draw
-of the column point:
+of the column point. No check reads the carried claim, so the block runs the stages beside the
+trivial claim `True`, and `memoryImageStage` has the messages, the script and the errors of these
+stages (`memoryImageBase`) at every carried claim:
 
 ```
 protocol
   input x
-  run v ← fun _ => (imageSendStage cm staticOf Carried).script x
+  run v ← fun _ => (imageSendStage cm staticOf fun _ _ _ => True).script x
   run e, oracles o ← fun _ =>
-    ((imageBatchStage cm staticOf Carried).seq (imageDrawStage cm staticOf Carried) id).script v
+    ((imageBatchStage cm staticOf fun _ _ _ => True).seq
+      (imageDrawStage cm staticOf fun _ _ _ => True) id).script v
   output e, oracles o
 ```
 
@@ -49,8 +52,8 @@ protocol
 * `imageWordWeight`, `imageTerm`: the word weights and the terminal term of Rust.
 * `imageWordTable`, `trueImageEval`, `imageSummand`: the image words of the table at the bit
   point, the true image value and the member's polynomial.
-* `imageBatch`, `imageSendStage`, `imageBatchStage`, `imageDrawStage`, `memoryImageStage`: the
-  batch and the stages.
+* `imageBatch`, `imageSendStage`, `imageBatchStage`, `imageDrawStage`, `memoryImageBase`,
+  `memoryImageStage`: the batch and the stages.
 * `memoryImage`, `memoryImageTranscript`: the block and its transcript.
 
 ## Main statements
@@ -255,6 +258,13 @@ def imageDrawStage : Stage O (ImageColumns cm) (ImageOutput cm) :=
     (fun y d => Carried y.input y.claim d ∧ y.opening.Holds staticOf d)
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
+/-- **The stages of `memory.image` beside no carried claim**: its messages, checks and errors,
+which `memoryImageStage` keeps at every carried claim. -/
+def memoryImageBase : Stage O (ImageInput cm) (ImageOutput cm) :=
+  (imageSendStage cm staticOf fun _ _ _ => True).seq
+    ((imageBatchStage cm staticOf fun _ _ _ => True).seq
+      (imageDrawStage cm staticOf fun _ _ _ => True) id) id
+
 /-- **`memory.image`**, from `Carried` at the true image value to `Carried` at the sent value and
 the true face claim of the image face. With `start = image_start`, `m = log_image_words` and the
 point `(a_ram, r_bit)` of `memory.read`:
@@ -273,32 +283,29 @@ point `(a_ram, r_bit)` of `memory.read`:
 The error is `1 / |F|` at `β`, `2 / |F|` at each of the `m` rounds and `1 / |F|` at `ρ_col`
 (`memoryImageStage_errBound`). -/
 def memoryImageStage : Stage O (ImageInput cm) (ImageOutput cm) :=
-  (imageSendStage cm staticOf Carried).seq
-    ((imageBatchStage cm staticOf Carried).seq (imageDrawStage cm staticOf Carried) id) id
+  { memoryImageBase cm staticOf with
+    Pre x d := Carried x (trueImageEval cm (staticOf d) x) d
+    Post y d := Carried y.input y.claim d ∧ y.opening.Holds staticOf d }
 
 /-- **The block of `memory.image`**: the send of `RamInitialImage`, then the batch and the draw
-of the column point. -/
+of the column point (the script in the module docstring). -/
 def memoryImage : Choreo.OracleScript (ImageInput cm) O (ImageOutput cm) O
-    (memoryImageStage cm staticOf Carried).spec Unit Unit :=
-  protocol
-    input x
-    run v ← fun _ => (imageSendStage cm staticOf Carried).script x
-    run e, oracles o ← fun _ =>
-      ((imageBatchStage cm staticOf Carried).seq (imageDrawStage cm staticOf Carried) id).script v
-    output e, oracles o
+    (memoryImageBase cm staticOf).spec Unit Unit :=
+  (memoryImageBase cm staticOf).script
 
 /-- **The block is the script of the stage** `memoryImageStage`, by definition. -/
 theorem memoryImage_eq_script :
-    memoryImage cm staticOf Carried = (memoryImageStage cm staticOf Carried).script :=
+    memoryImage cm staticOf = (memoryImageStage cm staticOf Carried).script :=
   rfl
 
 /-- **The transcript of `memory.image`**, in transcript order: the sent value `v`, the batching
 coefficient `β`, the rounds, the sent columns and the column point `ρ_col`. -/
 def memoryImageTranscript (v : F128) (β : Unit → F128)
     (rounds : OracleTranscript (imageBatch cm staticOf).roundsSpec) (cols : Fin 256 → F128)
-    (ρ : Fin 8 → F128) : OracleTranscript (memoryImageStage cm staticOf Carried).spec :=
-  (imageSendStage cm staticOf Carried).seqTranscript _ ⟨v, ⟨⟩⟩
-    ((imageBatchStage cm staticOf Carried).seqTranscript (imageDrawStage cm staticOf Carried)
+    (ρ : Fin 8 → F128) : OracleTranscript (memoryImageBase cm staticOf).spec :=
+  (imageSendStage cm staticOf fun _ _ _ => True).seqTranscript _ ⟨v, ⟨⟩⟩
+    ((imageBatchStage cm staticOf fun _ _ _ => True).seqTranscript
+      (imageDrawStage cm staticOf fun _ _ _ => True)
       ((imageBatch cm staticOf).transcript β rounds cols) ⟨ρ, ⟨⟩⟩)
 
 /-- The expected final value of the batch is `β imageTerm`: one member, with a full window. -/
@@ -310,7 +317,8 @@ private theorem imageBatch_expected (x : WithValue (ImageInput cm) F128)
 
 /-- On `ρ_col` the draw checks nothing and outputs `imageOutputOf`. -/
 private theorem eval_imageDraw (z : ImageColumns cm) (d : O.Data) (ρ : Fin 8 → F128) :
-    ((imageDrawStage cm staticOf Carried).script z).eval d ⟨ρ, ⟨⟩⟩ = ([], imageOutputOf cm z ρ, d) :=
+    ((imageDrawStage cm staticOf Carried).script z).eval d ⟨ρ, ⟨⟩⟩ =
+      ([], imageOutputOf cm z ρ, d) :=
   rfl
 
 /-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryImageStage`). On the
@@ -322,8 +330,7 @@ the round checks of the rounds from `β v` (each coefficient of `X` recovered fr
 theorem eval_memoryImage (x : ImageInput cm) (d : O.Data) (v : F128) (β : Unit → F128)
     (rounds : OracleTranscript (imageBatch cm staticOf).roundsSpec) (cols : Fin 256 → F128)
     (ρ : Fin 8 → F128) :
-    (memoryImage cm staticOf Carried x).eval d
-        (memoryImageTranscript cm staticOf Carried v β rounds cols ρ) =
+    (memoryImage cm staticOf x).eval d (memoryImageTranscript cm staticOf v β rounds cols ρ) =
       let B := imageBatch cm staticOf
       let claim := β () * v
       let tr := B.decode claim rounds
@@ -331,10 +338,10 @@ theorem eval_memoryImage (x : ImageInput cm) (d : O.Data) (v : F128) (β : Unit 
       let v' := B.finalValue claim tr
       (B.roundChecks claim tr ++ [⟨"terminal", decide (v' = β () * imageTerm cm x u cols)⟩],
         ⟨x, v, ⟨imageRowPoint u, ρ, columnPartials cols (ρ 7)⟩⟩, d) := by
-  rw [memoryImage_eq_script]
+  rw [show memoryImage cm staticOf = (memoryImageBase cm staticOf).script from rfl]
   erw [Stage.eval_seq]
-  erw [show ((imageSendStage cm staticOf Carried).script x).eval d ⟨v, ⟨⟩⟩ = ([], ⟨x, v⟩, d)
-    from rfl]
+  erw [show ((imageSendStage cm staticOf fun _ _ _ => True).script x).eval d ⟨v, ⟨⟩⟩ =
+    ([], ⟨x, v⟩, d) from rfl]
   dsimp only
   erw [Stage.eval_seq]
   erw [Batch.eval_stage]
@@ -357,8 +364,8 @@ theorem memoryImageStage_errBound :
   have degree (j) : (imageBatch cm staticOf).degree j = 2 := rfl
   have rounds : (imageBatch cm staticOf).rounds = cm.logImageWords :=
     Nat.add_sub_cancel' cm.imageGeTwo
-  simp only [memoryImageStage, Stage.seq, imageSendStage, sendStage, imageBatchStage,
-    Stage.besideKept, imageDrawStage, drawMapStage, Batch.stage, BatchSpec.errBound, degree,
+  simp only [memoryImageStage, memoryImageBase, Stage.seq, imageSendStage, sendStage,
+    imageBatchStage, Stage.besideKept, imageDrawStage, drawMapStage, Batch.stage, BatchSpec.errBound, degree,
     Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds, nsmul_eq_mul, Nat.cast_ofNat,
     ENNReal.coe_div q, zero_add]
   push_cast [div_eq_mul_inv]
