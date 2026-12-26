@@ -8,6 +8,7 @@ use crate::{
     grinding::GrindBits,
     proof::stream::{Channel, Source},
     stages::{append_output_values, hosted::PrefixExit},
+    transcript::absorb_send,
 };
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use jolt_verifier::VerifierError;
@@ -27,6 +28,7 @@ struct Reduction<V> {
     point: Vec<F128>,
     claim: V,
     coefficients: Vec<F128>,
+    encoding: Encoding,
 }
 
 impl<V> Reduction<V> {
@@ -39,6 +41,7 @@ impl<V> Reduction<V> {
             point,
             claim,
             coefficients: Vec::new(),
+            encoding: Encoding::ScheduledRound,
         })
     }
 }
@@ -51,7 +54,27 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
         claimed_sum: D::Value,
         domain: &mut D,
     ) -> Read<(Vec<F128>, D::Value)> {
+        self.reduce_framed_in(
+            stage,
+            Encoding::ScheduledRound,
+            degrees,
+            claimed_sum,
+            domain,
+        )
+    }
+
+    /// Reads rounds that bind as scheduled rounds, or as `New(stage-send, V)`
+    /// when `encoding` is [`Encoding::Vector`].
+    pub fn reduce_framed_in<D: StageDomain>(
+        &mut self,
+        stage: &str,
+        encoding: Encoding,
+        degrees: &DegreeSchedule,
+        claimed_sum: D::Value,
+        domain: &mut D,
+    ) -> Read<(Vec<F128>, D::Value)> {
         let mut state = Reduction::new(degrees.num_rounds(), claimed_sum)?;
+        state.encoding = encoding;
         self.reduce_window(stage, &mut state, degrees.degrees(), domain)?;
         Ok((state.point, state.claim))
     }
@@ -147,7 +170,11 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
                 .try_reserve_exact(width)
                 .map_err(|_| ProofDecodeError::Length)?;
             coefficients.extend(fields.lanes().map(F128::from_raw));
-            append_scheduled_round(&mut self.transcript, coefficients);
+            if matches!(state.encoding, Encoding::Vector) {
+                absorb_send(&mut self.transcript, coefficients);
+            } else {
+                append_scheduled_round(&mut self.transcript, coefficients);
+            }
             self.transcript
                 .check_public_grind(bits, nonce.map(u64::from))
                 .map_err(|_| {
@@ -164,7 +191,7 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
                 message: Message::Round,
                 member: 0,
                 occurrence: state.point.len(),
-                encoding: Encoding::ScheduledRound,
+                encoding: state.encoding,
                 width,
             });
             let sent = domain.coefficients(coefficients)?;

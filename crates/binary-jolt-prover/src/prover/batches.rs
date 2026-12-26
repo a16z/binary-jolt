@@ -28,6 +28,7 @@ use binary_jolt_verifier::stages::reduce::ports::LateInputs;
 use jolt_prover::ProverError;
 use jolt_transcript::ClearDomain;
 pub(crate) mod gf;
+mod lookup;
 pub(super) mod openings;
 
 pub(crate) mod family_inputs;
@@ -528,6 +529,7 @@ fn prove_from_outer<
     let bigint_lanes = bigint.lane_claims();
     #[cfg(not(target_os = "zkvm"))]
     let mut prepared_ports = None;
+    let mut endpoint = None;
     let mut staged = || {
         tracing::info_span!("rv64i.take_bytecode")
             .in_scope(|| kernels.apply_state(TakeBytecode))
@@ -535,13 +537,12 @@ fn prove_from_outer<
         step!("memory.bytecode");
         observe("memory.bytecode");
         let result = tracing::info_span!("rv64i.memory.bytecode").in_scope(|| {
-            let _endpoint =
-                exchange_endpoint(checked, &mut transcript, &mut ClearDomain, |event| {
-                    let lanes = endpoint_bits(checked)?;
-                    let sent = sends.send(event, &lanes).into_owned();
-                    wire.fields("endpoint", &sent);
-                    Ok((lanes, sent))
-                })?;
+            endpoint = exchange_endpoint(checked, &mut transcript, &mut ClearDomain, |event| {
+                let lanes = endpoint_bits(checked)?;
+                let sent = sends.send(event, &lanes).into_owned();
+                wire.fields("endpoint", &sent);
+                Ok((lanes, sent))
+            })?;
             let stage = proving.memory_bytecode_stream(
                 checked,
                 kernels,
@@ -948,6 +949,8 @@ fn prove_from_outer<
         }
     };
     drop(sheet_fold);
+    let rows = &preprocessing.statics.rows;
+    lookup::prove(checked, endpoint, rows, (&mut transcript, &mut wire), sends)?;
     sends.conclude(&mut transcript, &mut wire)?;
     step!("request");
     let request = OpeningRequest {
