@@ -49,7 +49,10 @@ The certificate models the stage verifier only, so the statement inherits the bo
   statement and header carry the instance's fields (`StatementMatchesInstance`, the shape's trace
   and RAM exponents and the instance's final PC): the theorem does not model how the verifier
   obtains its statement from preprocessing or decodes its header. `Verifier.admit` accepts them
-  when the trace exponent is at most 28 (`admit_ofInstance`);
+  when the trace exponent is at most 28 (`admit_ofInstance`). The converse is open: the prover
+  chooses the header, and `Verifier.admit` checks none of `PublicDomain`, `PlacementAdmitted`
+  and `SourceProgram`, so no lemma shows that every statement and header it accepts carry an
+  RV64I instance;
 * `TableAgrees`, that the trace view and the bit table read the same committed data, is a
   premise about the layout of the commitment and is not proved here. It makes every committed
   bit column the image of a Boolean table, so the theorem covers only such commitments.
@@ -158,7 +161,7 @@ data (`TableAgrees`). If `i` has no halting Sail run, the stage verifier over th
 context is round-by-round sound with the error bound of `rv64iStage_haltingSailRun_sound`:
 admission makes the context match the instance (`admit_matchesInstance`).
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
-theorem rv64iStage_haltingSailRun_sound_of_admit {s : Shape} {hcfg : s.configuration = .rv64i}
+theorem rv64iStage_haltingSailRun_sound_of_admit {s : Shape} (hcfg : s.configuration = .rv64i)
     {i : Instance s} {st : Verifier.Statement} {hdr : Verifier.Decode.Header} {adm : Admitted}
     (hs : StatementMatchesInstance i st) (ht : hdr.logT.toNat = s.logT)
     (hr : hdr.logKRam = s.logKRam) (hf : hdr.finalPc = i.finalPc)

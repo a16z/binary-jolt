@@ -200,7 +200,7 @@ private theorem digestRows_eq (listed : SourceProgram .rv64i base src) :
 /-- **The two digest preimages agree at RV64I.** The outer SHA3-256 input the instance hashes
 for its source listing is the one `Verifier.BytecodeRows.publicDigest` hashes for the rows read
 back from the packed encoding. -/
-private theorem epochOnePublic_eq (listed : SourceProgram .rv64i base src) :
+theorem epochOnePublic_eq (listed : SourceProgram .rv64i base src) :
     Spec.ProgramCheck.epochOnePublic base.statement.program (sourceListing base src) =
       Verifier.ProgramDigest.publicPreimage .rv64i
         (Verifier.ProgramDigest.programPreimage .rv64i base.lowestAddress
