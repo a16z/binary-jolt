@@ -36,6 +36,8 @@ three parts as `threePartValue`. On the cube of `m + n` variables the two-part t
   rules for reading tables at points.
 * `eval_MLE`: the multilinear extension of a table on the cube is the table read at a point.
 * `mleAt_lt`, `mleAt_ite_lt`: the comparison tables read at a point.
+* `mleAt_append_slice`, `mleAt_append_mul`, `mleAt_append_mul₃`: a table on slices of its index,
+  read at a concatenated point, is read slice by slice; `Tables.slice_slice` composes slices.
 * `cubeSum_add`, `cubeSum_list_sum`, `degreeOf_list_sum_le`: the sum over the cube is additive,
   and a sum of polynomials has at most their largest degree.
 * `prob_mleAt_eq_zero_le`, `prob_dot_eq`, `prob_affine_zero`: a nonzero table vanishes at a
@@ -328,6 +330,79 @@ theorem degreeOf_list_sum_le (ps : List (MvPolynomial (Fin n) F128)) (k : Fin n)
     exact (degreeOf_add_le k _ _).trans (max_le hp (ih hps))
 
 end Parts
+
+/-! ## Tables on slices of their index -/
+
+section Slices
+
+variable {m n : ℕ}
+
+/-- **A slice of a slice is a slice**: bits `a, …, a + b - 1` of the slice `x_{l:l+w}` are bits
+`l + a, …, l + a + b - 1` of `x`, when they lie inside the slice (`a + b ≤ w`). -/
+theorem _root_.BinaryJoltQed.Protocol.Tables.slice_slice (x l w a b : ℕ) (h : a + b ≤ w) :
+    Tables.slice (Tables.slice x l w) a b = Tables.slice x (l + a) b := by
+  apply Fin.ext
+  show x / 2 ^ l % 2 ^ w / 2 ^ a % 2 ^ b = x / 2 ^ (l + a) % 2 ^ b
+  rw [show w = a + (w - a) by omega, pow_add, Nat.mod_mul_right_div_self,
+    Nat.mod_mod_of_dvd _ (pow_dvd_pow 2 (by omega : b ≤ w - a)), Nat.div_div_eq_div_mul,
+    ← pow_add]
+
+/-- **Reading a table on two slices of its index splits the point**: the table
+`j ↦ f(j_{0:m}, j_{m:m+n})` on `m + n` variables, read at `x ‖ y`, is `f` read at `y` in its
+high part and then at `x` in its low part. The selector tables of `router.cycles` and the word
+tables of its sources are tables of this form, on slices of the slot point. -/
+theorem mleAt_append_slice {F : Type} [Field F] [CharP F 2] (x : Fin m → F) (y : Fin n → F)
+    (f : Fin (2 ^ m) → Fin (2 ^ n) → F) :
+    mleAt (Fin.append x y) (fun j => f (Tables.slice j 0 m) (Tables.slice j m n)) =
+      mleAt x fun a => mleAt y (f a) := by
+  have hIndex (v : Fin (m + n) → Fin 2) :
+      (BooleanTable.index v).val = (BooleanTable.index (BooleanTable.low v)).val +
+        2 ^ m * (BooleanTable.index (BooleanTable.high v)).val := by
+    simp only [BooleanTable.index, finFunctionFinEquiv_apply, BooleanTable.low, BooleanTable.high]
+    rw [Fin.sum_univ_add]
+    simp only [Fin.val_castAdd, Fin.val_natAdd, pow_add, mul_left_comm _ (2 ^ m), ← Finset.mul_sum]
+  have hTable (j : Fin (2 ^ (m + n))) :
+      f (Tables.slice j 0 m) (Tables.slice j m n) =
+        (BooleanTable.ofTwo m n f).eval (finFunctionFinEquiv.symm j) := by
+    obtain ⟨v, rfl⟩ := finFunctionFinEquiv.surjective j
+    erw [Equiv.symm_apply_apply]
+    change f (Tables.slice (BooleanTable.index v) 0 m) (Tables.slice (BooleanTable.index v) m n) =
+      f (BooleanTable.index (BooleanTable.low v)) (BooleanTable.index (BooleanTable.high v))
+    have lo := (BooleanTable.index (BooleanTable.low v)).isLt
+    have hi := (BooleanTable.index (BooleanTable.high v)).isLt
+    congr 1 <;> apply Fin.ext <;> simp only [Tables.slice, hIndex v]
+    · rw [pow_zero, Nat.div_one, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt lo]
+    · rw [Nat.add_mul_div_left _ _ (Nat.two_pow_pos m), Nat.div_eq_of_lt lo, zero_add,
+        Nat.mod_eq_of_lt hi]
+  simp_rw [hTable]
+  exact Exec.BooleanTable.extension_ofTwo f x y
+
+/-- **A product of tables on two slices of the index** reads at `x ‖ y` as the product of the
+first read at `x` and the second read at `y`. -/
+theorem mleAt_append_mul (x : Fin m → F128) (y : Fin n → F128) (f : Fin (2 ^ m) → F128)
+    (g : Fin (2 ^ n) → F128) :
+    mleAt (Fin.append x y) (fun j => f (Tables.slice j 0 m) * g (Tables.slice j m n)) =
+      mleAt x f * mleAt y g :=
+  (mleAt_append_slice x y fun a b => f a * g b).trans (by
+    simp only [mleAt_const_mul, mleAt_mul_const])
+
+/-- **A product of tables on three slices of the index** reads at `(x ‖ y) ‖ z` as the product
+of the three tables read at `x`, `y` and `z`. -/
+theorem mleAt_append_mul₃ {a b c : ℕ} (x : Fin a → F128) (y : Fin b → F128) (z : Fin c → F128)
+    (f : Fin (2 ^ a) → F128) (g : Fin (2 ^ b) → F128) (k : Fin (2 ^ c) → F128) :
+    mleAt (Fin.append (Fin.append x y) z) (fun j =>
+      f (Tables.slice j 0 a) * g (Tables.slice j a b) * k (Tables.slice j (a + b) c)) =
+      mleAt x f * mleAt y g * mleAt z k := by
+  let fg : Fin (2 ^ (a + b)) → F128 := fun u => f (Tables.slice u 0 a) * g (Tables.slice u a b)
+  calc _ = mleAt (Fin.append (Fin.append x y) z) (fun j =>
+        fg (Tables.slice j 0 (a + b)) * k (Tables.slice j (a + b) c)) := by
+        refine congrArg _ (funext fun j => ?_)
+        simp only [fg, Tables.slice_slice j 0 (a + b) 0 a (by omega),
+          Tables.slice_slice j 0 (a + b) a b le_rfl, Nat.zero_add]
+    _ = mleAt (Fin.append x y) fg * mleAt z k := mleAt_append_mul _ z fg k
+    _ = _ := congrArg (· * mleAt z k) (mleAt_append_mul x y f g)
+
+end Slices
 
 /-! ## The draws -/
 
