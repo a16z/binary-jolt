@@ -65,9 +65,10 @@ def addressWeight (address : F128) (set : Bool) : F128 :=
 
 /-- **One step of the carry automaton**, at address bit `bit` with address coordinate `address`.
 For each incoming carry and offset bit, the sum is the start bit plus the offset bit plus the
-carry. The new weight of carry `destination` adds the old weight, the offset weight and the
-address weight of every sum with that outgoing carry. A sum is at most `3`, so its carry is `0`
-or `1`. `crates/binary-jolt-verifier/src/public/image_init.rs:17-38` -/
+carry. The step adds the product of the old weight of the incoming carry, the offset weight and
+the address weight of the sum's low bit to the new weight of the sum's carry `destination`. A
+sum is at most `3`, so its carry is `0` or `1`.
+`crates/binary-jolt-verifier/src/public/image_init.rs:17-38` -/
 def shiftStep (start : ℕ) (u : Fin m → F128) (bit : ℕ) (address : F128)
     (carry : Fin 2 → F128) : Fin 2 → F128 :=
   fun destination => ∑ incoming : Fin 2, ∑ offsetBit : Fin 2,

@@ -39,14 +39,22 @@ protocol
   output ⟨y, v, z⟩, oracles o
 ```
 
-The image line runs the one script `memoryImage`, whose messages and checks do not depend on the
-claim it carries; soundness and completeness pick that claim from the output `y` of `memory.read`
-(`memoryImage_bindScope`, `memoryImage_bindComplete`). The claim that `memory.image` carries
-(`readImageCarried`) is the input claims of `memory.value` at the sent value: from the true image
-value they are the identities of `memory.read`'s value claims at `M̃₀(a_ram, p)`, for an honest
-key (`StaticEncodes`). Its error is the sum
-`(4a + 3t + 1) / |F| + (2m + 2) / |F| + (4t + 2) / |F| = (4a + 2m + 7t + 5) / |F|` of the errors of
-the three stages.
+* The first `run` is `memory.read` on the input claims `x`; `y` is its output.
+* The second `run` is `memory.image` at the address point and the bit point of `y`
+  (`imageInputOfRead`); `v` is its output, whose field `v.claim` is the sent value
+  `RamInitialImage`.
+* The third `run` is `memory.value` on the value claims of `y` at
+  `ι = RamInitialInput(a_ram, p) + v.claim` (`valueViewOfImage`); `z` is its output, and
+  `oracles o` is the committed data, which the block passes on unchanged.
+* The output line keeps the three outputs (`MemoryReadImageValueOutput`).
+
+The input claims of the block are those of `memory.read` (`ReadValueInputHolds`), as in
+`Memory/Block.lean`. Its output claims (`MemoryReadImageValueOutput.Holds`) are the claims of
+`memory.read` that the later stages do not read (`UntouchedReadClaims`), the openings of
+`memory.value` at `(a_ram, p, r₅)`, and the face claim of the image face, which the static
+opening checks later. For an honest key (`StaticEncodes`) the block is certified with error
+`(4a + 3t + 1) / |F| + (2m + 2) / |F| + (4t + 2) / |F| = (4a + 2m + 7t + 5) / |F|`, the sum of
+the errors of the three stages.
 
 ## Main definitions
 
@@ -61,12 +69,26 @@ the three stages.
 ## Main statements
 
 * `initialMemoryAt_eq_input_add_image`: `M̃₀ = RamInitialInput + RamInitialImage`.
-* `readImageCarried_true_iff`: at the true image value the carried claim is the identities of
-  `memory.read`'s value claims.
+* `readImageCarried_iff`, `readImageCarried_true_iff`: the carried claim at a sent value, and at
+  the true image value the identities of `memory.read`'s value claims.
+* `memoryReadImageValue_eq_bind`: the block is the three `run` lines and the output line, by
+  `rfl`.
 * `eval_memoryReadImageValue`: the checks of the three stages in order, with `memory.value` at
-  `ι = RamInitialInput + v`.
-* `memoryReadImageValue_cert`, `memoryReadImageValueStage_errBound`: for an honest key the block
-  is certified with error `(4a + 2m + 7t + 5) / |F|`.
+  `ι = RamInitialInput + v.claim`.
+* `soundAt_memoryReadImageValue`, `completeAt_memoryReadImageValue`, `memoryReadImageValue_cert`,
+  `memoryReadImageValueStage_errBound`: for an honest key the block is sound, complete and
+  certified with error `(4a + 2m + 7t + 5) / |F|`.
+
+## Implementation notes
+
+The image line runs the one script `memoryImage`, whose messages and checks do not depend on the
+claim it carries. Soundness and completeness pick that claim from the output `y` of
+`memory.read` (`memoryImage_bindScope`, `memoryImage_bindComplete`): it is `readImageCarried`,
+the input claims of `memory.value` at the sent value. At the true image value these are the
+identities of the value claims of `memory.read` at `M̃₀(a_ram, p)`, for an honest key
+(`readImageCarried_true_iff`). `readImageCarried` is irreducible, so that matching the block
+against the certificate of `memory.image` does not unfold it. As in `Memory/Block.lean`, the
+block is its own `Stage` and not `Stage.seq`, because it keeps the outputs of all three stages.
 
 ## References
 
@@ -94,8 +116,9 @@ open scoped ENNReal Interactive.Choreo.ProtocolNotation
 /-! ## The initial memory -/
 
 /-- **The input word at RAM word `k`**, zero outside the input segment, from the committed
-metadata: Rust's `input_words` with its zero words, the word that `Admitted.inputWord` reads from
-the statement. `crates/binary-jolt-verifier/src/statement.rs::input_words` -/
+metadata: the input word at every RAM word (Rust's `input_words` lists only the nonzero
+ones), the word that `Admitted.inputWord` reads from the statement.
+`crates/binary-jolt-verifier/src/statement.rs::input_words` -/
 def CommittedMeta.inputWord (cm : CommittedMeta) (k : ℕ) : UInt64 :=
   if cm.io.inputIndex ≤ k ∧ k < cm.io.inputIndex + wordCount cm.inputs then
     wordLE cm.inputs (k - cm.io.inputIndex)
@@ -146,7 +169,8 @@ def imageInputOfRead (y : ReadOutput admitted) : ImageInput admitted.committedMe
   ⟨y.aRam, y.p⟩
 
 /-- **The input of `memory.value`**: the value claims of `memory.read` (`valueInputOfRead`)
-beside `ι = RamInitialInput(a_ram, p) + v`, with `v` the image value sent in `memory.image`. -/
+beside `ι = RamInitialInput(a_ram, p) + v.claim`, with `v.claim` the image value
+`RamInitialImage` that the prover sent in `memory.image`. -/
 def valueViewOfImage (y : ReadOutput admitted) (v : ImageOutput admitted.committedMeta) :
     ValueInput admitted × F128 :=
   (valueInputOfRead y, inputMemoryAtMeta admitted.committedMeta y.aRam y.p + v.claim)

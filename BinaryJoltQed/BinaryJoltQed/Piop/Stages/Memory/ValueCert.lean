@@ -4,11 +4,13 @@ import BinaryJoltQed.Piop.Stages.Memory.Value
 /-!
 # `memory.value` is certified
 
-This file proves that the stage `memoryValueStage` is perfectly complete and round-by-round
-sound, from the identities of the claims of `memory.read` (`valueInputLanguage`) to the
-openings at `r₅` (`valueOutputLanguage`). The error is `1 / |F|` at the draw of
-`(γ_v, γ_f)`, `1 / |F|` at the batching coefficients and `4 / |F|` at each of the `t` rounds: in
-total `(4t + 2) / |F|` (`memoryValueStage_errBound`).
+This file proves that the stage `memoryValueStageAt` is perfectly complete and round-by-round
+sound at every initial memory `ι` given beside the claims, from the identities of the claims of
+`memory.read` at `ι` (`valueInputLanguageAt`) to the openings at `r₅` (`valueOutputLanguage`).
+The public stage `memoryValueStage` is the case `ι = M̃₀(a_ram, p)`, with the identities
+`valueInputLanguage`. The error is `1 / |F|` at the draw of `(γ_v, γ_f)`, `1 / |F|` at the
+batching coefficients and `4 / |F|` at each of the `t` rounds: in total `(4t + 2) / |F|`
+(`memoryValueStageAt_errBound`).
 
 The draw charges `1 / |F|` because a failed RAM identity leaves a nonzero pair of RAM errors that
 `(γ_v, γ_f)` must cancel. The batch needs only the member facts: each member's polynomial has
@@ -116,7 +118,7 @@ private theorem eval_ram {I : Type} (view : I → ValueInput admitted × F128)
   ring
 
 variable (admitted) in
-/-- **The members of `valueBatch` satisfy `MemberFacts`.** No member defers, the claims are
+/-- **The members of `valueBatchAt` satisfy `MemberFacts`.** No member defers, the claims are
 the sums by the definition of `Pre`, and true output claims say that the sent values are the
 true openings. Each member's polynomial has degree at most four in each cycle variable, and at
 the batch point `r₅` it is its term at the true openings. -/

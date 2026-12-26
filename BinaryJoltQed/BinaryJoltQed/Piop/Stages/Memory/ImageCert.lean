@@ -25,6 +25,7 @@ words.
 
 * `cubeSum_imageSummand`, `imageTerm_honest`: the member's sum over the cube and its value at the
   batch point.
+* `mleAt_imageWordTable`: the extension of the image words splits over the 256 lanes of a row.
 * `imageBatch_memberFacts`: the member facts of the batch.
 * `imageSendStage_cert`, `imageBatchStage_cert`, `imageDrawStage_cert`, `memoryImageStage_cert`:
   the stages are certified; the error of `memory.image` is `(2m + 2) / |F|`

@@ -17,9 +17,11 @@ when its identities hold, sums over the cycles `j ∈ {0,1}ᵗ` (`valueInputLang
 
 The stage reduces them to claims at a fresh cycle point `r₅`: the sent values are
 `RdWa(a_reg, r₅)`, `Store(r₅)`, `Inc(p, r₅)` and `RamRa(a_ram, r₅)` (`valueOutputLanguage`).
-This file covers RV64I with a public program: no continuation (so no register snapshots, and
-Rust's register coefficients are `(1, 0)`), no private advice genesis in the RAM claims, no pair
-writes (`rd_reflected`, `inc_hi`) and no port write tables (`port_wa` is empty).
+This file covers RV64I with no continuation (so no register snapshots, and Rust's register
+coefficients are `(1, 0)`), no private advice genesis in the RAM claims, no pair writes
+(`rd_reflected`, `inc_hi`) and no port write tables (`port_wa` is empty). A public program
+computes `ι = M̃₀(a_ram, p)` itself (`memoryValueStage`). A committed program takes `ι` from the
+image value sent in `memory.image` (`memoryValueStageAt`, run in `Memory/BlockCommitted.lean`).
 
 The block `memoryValue` is two stages in sequence:
 
@@ -38,7 +40,7 @@ protocol
 * The output `e` is the claims that the sent values are the openings at `r₅` (the points above),
   and `oracles o` passes the committed data on unchanged.
 
-`memoryValueStage` lists the verifier's steps and the error. If an identity fails, the member
+`memoryValueStageAt` lists the verifier's steps and the error. If an identity fails, the member
 claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 
 ## Main definitions
@@ -81,6 +83,11 @@ the rounds Rust's events are `(Send, 4 + pair)`, `(Skip, 2)` and `(Send, writers
 `rdWa, store, inc`, then the `pair` pair-write values (`pair = 0` here), then `ramRa`, skips the
 RAM member's copies of `Store` and `Inc`, which put nothing on the transcript, and sends the port
 write values (none here). Here the sent values are one message.
+
+The `At` forms take their input through a map `view : I → ValueInput admitted × F128` to the
+claims of `memory.read` and the initial memory `ι`. The public stage keeps its input type
+`ValueInput admitted` with `view = initialView`, and the committed block passes the pair itself,
+with `view = id`.
 
 ## Interface with memory.read
 
@@ -372,7 +379,7 @@ variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 the claims `valueClaimAt` about the polynomials `valuePolynomial`, at the batch point `r₅`. Its
 input claims are those of `memory.read` beside an initial memory `ι`, read through `view`. The
 honest prover sends the openings at `r₅` (`valueOpenings`), the terms are those of step 5 of
-`memoryValueStage` in Rust's order, and the output claims are `valueOutputLanguage`.
+`memoryValueStageAt` in Rust's order, and the output claims are `valueOutputLanguage`.
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Prepared` (lines 350-359) and
 its `impl Batch for Prepared` (lines 416-581);
 the degrees,
@@ -462,7 +469,7 @@ def memoryValueStage : Stage O (ValueInput admitted) (ValueOutput admitted) :=
   memoryValueStageAt admitted bitsOf initialView
 
 /-- **The error of `memory.value`** is `(4t + 2) / |F|`: `1 / |F|` at `(γ_v, γ_f)`
-(`valueDraw`), `1 / |F|` at `β` and `4 / |F|` at each of the `t` rounds of degree four. -/
+(`valueDrawAt`), `1 / |F|` at `β` and `4 / |F|` at each of the `t` rounds of degree four. -/
 theorem memoryValueStageAt_errBound {I : Type} (view : I → ValueInput admitted × F128) :
     (memoryValueStageAt admitted bitsOf view).errBound =
       (4 * admitted.logT + 2 : ℝ≥0∞) / Fintype.card F128 := by
@@ -512,7 +519,7 @@ def memoryValueTranscript (γ : Fin 2 → F128) (β : ValueMember → F128)
     OracleTranscript (memoryValueStage admitted bitsOf).spec :=
   memoryValueTranscriptAt admitted bitsOf initialView γ β rounds values
 
-/-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryValueStage`). On the
+/-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryValueStageAt`). On the
 draws `γ = (γ_v, γ_f)` and `β`, the rounds and the sent values, the verifier makes the round
 checks of the rounds `gᵢ`, `rᵢ`, with each coefficient of `X` recovered from its target
 (`decode`), from the combined claim; they give `r₅` and `v'`. It then makes the terminal check

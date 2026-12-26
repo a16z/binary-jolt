@@ -67,13 +67,13 @@ protocol
 ## Implementation notes
 
 The sent value is a claim about the static table, which the verifier reads only through the
-openings at the end. A stage whose input claims say nothing would prove nothing: from true input
-claims no run could start from false ones. So the stage carries a claim `Carried x v d` about the
-sent value `v` that a later stage checks: its input claims are `Carried x (trueImageEval x) d`,
-and its output claims are `Carried x v d` with the true face claim. Read with the claims of
-`memory.value` as `Carried`, a run from false claims of `memory.value` at the true image value
-ends with true claims only through a bad challenge: a false sent value fails the batch, and a
-true one leaves the claims of `memory.value` false.
+openings at the end. If the input claims of the stage were `True`, they could never be false,
+and its soundness would say nothing. So the stage carries a claim `Carried x v d` about the sent
+value `v` for a later stage to check: its input claims are `Carried x (trueImageEval x) d`, and
+its output claims are `Carried x v d` and the true face claim. In the committed block, `Carried`
+is the input claims of `memory.value` at `v`. If they are false at the true image value, a run
+ends with true output claims only through a bad challenge: a false sent value fails the batch,
+and the true one leaves the claims of `memory.value` false.
 
 The batch point has `2 + (m - 2)` coordinates, the two word coordinates first and then the row
 coordinates of the image face (`StaticShape.rowBits`), so the row point is a suffix of the batch
@@ -84,11 +84,11 @@ multilinear extension of `shiftTable`.
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:71-108` (`from_upstream`): the
-  point `(a_ram, r_bit)`, `start` and `m`; lines 129-167 (`Image::parts`, `inputs`, `outputs`):
-  one sent value before the coefficient and 256 after the rounds; lines 245-274 (`finish`): the
-  draw of `ρ_col` and the face claim at `u[2..]`.
-* `crates/binary-jolt-verifier/src/stages/engine.rs:700-722`: the sent inputs, then one coefficient
-  per member.
+  point `(a_ram, r_bit)`, `start` and `m`; lines 129-167 (`parts`, `inputs` and `outputs` of
+  `impl Batch for Inputs`): one sent value before the coefficient and 256 after the rounds;
+  lines 245-274 (`finish`): the draw of `ρ_col` and the face claim at `u[2..]`.
+* `crates/binary-jolt-verifier/src/stages/engine.rs:706-728` (`verify`): the sent inputs, then
+  one coefficient per member.
 * `crates/binary-jolt-verifier/src/stages/memory/image/mod.rs:203-223` (`geometry_for_image`): one
   member on `m` rounds of degree two (`ImageInitEvalSymbolic::degree`,
   `crates/binary-jolt-verifier/src/claims/image_init.rs:90-92`).
@@ -118,7 +118,7 @@ the final point of `memory.read`.
 structure ImageInput where
   /-- The RAM address point `a_ram`. -/
   aRam : Fin (Tables.logKRam cm.widths) → F128
-  /-- The bit point `r_bit`. -/
+  /-- The bit point `r_bit`, which `memory.read` and `memory.value` call `p`. -/
   rBit : Fin 6 → F128
 
 /-- **The claims after the batch of `memory.image`**: the point, the sent value
@@ -239,8 +239,10 @@ def imageSendStage : Stage O (ImageInput cm) (WithValue (ImageInput cm) F128) :=
     (fun x d => Carried x (trueImageEval cm (staticOf d) x) d)
     fun y d => (imageBatch cm staticOf).Pre y d ∧ Carried y.claims y.value d
 
-/-- **The batch of `memory.image` beside the carried claim** about the point and the sent value,
-which the batch passes on. -/
+/-- **The batch of `memory.image` beside the carried claim**: the messages, checks and error of
+`imageBatch`. Input claims: the sent value is the sum of `imageSummand`, and `Carried` at the
+point and the sent value. Output claims: the sent columns are the columns of the image face at
+`u_row`, and `Carried`, which the batch passes on unchanged. -/
 def imageBatchStage : Stage O (WithValue (ImageInput cm) F128) (ImageColumns cm) :=
   (imageBatch cm staticOf).stage.besideKept (fun y => (y.claims, y.value))
     (fun z => (z.input, z.claim)) fun k d => Carried k.1 k.2 d
@@ -250,8 +252,11 @@ claim is `staticFaceClaimOf` of the claimed columns. -/
 def imageOutputOf (z : ImageColumns cm) (ρ : Fin 8 → F128) : ImageOutput cm :=
   ⟨z.input, z.claim, staticFaceClaimOf z.columns ρ⟩
 
-/-- **The draw of the column point** `ρ_col` of the image face, beside the carried claim. It
-charges `1 / |F|`. `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:266`
+/-- **The draw of the column point** `ρ_col` of the image face, beside the carried claim. Input
+claims: the claimed columns are the columns of the image face at `u_row`, and `Carried`. Output
+claims: `Carried`, and the face claim `(u_row, ρ_col, c_i + ρ_7 (c_i + c_{128+i}))` of the image
+face (`imageOutputOf`). It charges `1 / |F|`.
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:266`
 (`static_columns(transcript, Face::Image)`) -/
 def imageDrawStage : Stage O (ImageColumns cm) (ImageOutput cm) :=
   drawMapStage (Fin 8 → F128) (imageOutputOf cm)
