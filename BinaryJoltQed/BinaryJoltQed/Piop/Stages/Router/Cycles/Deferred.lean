@@ -182,7 +182,7 @@ private theorem cycleMirrorCoeff_chunk_zero_iff (bits : BitTable admitted)
     (c : Fin (Layout.constraintChunks admitted.widths).length) :
     (∀ s, cycleMirrorCoeff bits ⟨c, s⟩ = 0) ↔ ∀ j, ∃ v, ∀ w,
       Tables.mirrorChunk admitted.widths (fieldTable bits) c w j = if w = v then 1 else 0 := by
-  simp only [cycleMirrorCoeff, MLE_eq_zero_iff]
+  simp only [cycleMirrorCoeff, MLE_eq_zero_iff, bitsField_eq_fieldTable]
   rw [forall_comm]
   refine (forall_congr' fun j => (?_ : _ ↔ ∃ u,
     mirrorFamily admitted.widths (fieldTable bits) c j = OneHotMirror.indicator u)).trans
