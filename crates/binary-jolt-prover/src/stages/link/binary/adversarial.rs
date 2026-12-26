@@ -589,7 +589,7 @@ mod empty_family {
                     checked.log_K_bytecode(),
                     points.clone(),
                     prepared.preprocessing.program().metadata().entry_pc,
-                    witness.final_pc(),
+                    Some(witness.final_pc()),
                     configuration,
                     witness.bytecode().extent(),
                 )

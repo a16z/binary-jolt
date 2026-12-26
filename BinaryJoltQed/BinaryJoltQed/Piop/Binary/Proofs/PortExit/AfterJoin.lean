@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Composition.Full.MemoryStream.Carried
 Rust runs `memory.read`, then `memory.image`, the advice reduction and the continuation requests,
 then `memory.value`, right after `router.cycles`.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:45`
-(`memory_read::verify`), `:57` (`memory_image::verify`), `:67` (`advice::reduction`), `:71`
+(`memory_read::verify`), `:57` (`memory_image::verify`), `:65` (`advice::reduction`), `:71`
 (`continuation::requests_with`) and `:87` (`memory_value::verify`).
 This file writes the step after the join as the pair read batch followed by the memory stream
 (`Composition.Full.MemoryStream.memoryStream`), and proves

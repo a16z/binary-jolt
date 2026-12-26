@@ -66,7 +66,7 @@ inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bit
     Xbigint records and the port families. It checks the Keccak residual against the increments
     and the early members' sums. The batch reads the early members' values after its rounds.
     `verifier/memory/stream.rs::verify`, `:179` (`prepare_ports_stream`), `:187-196` (the hosted
-    inputs, early members first), `:207` (the batch).
+    inputs, early members first), `:208` (the batch).
 
 **Cycle reduction and openings.**
 

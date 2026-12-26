@@ -65,7 +65,7 @@ product's record exponent, the bit width of its capacity minus one.
 10. **`memory.bytecode`** (host stage). The batch runs one record member per product
     (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:194`). At its end
     the member's output claims become tensor claims, with the packed claim of $h$
-    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:228-231`;
+    (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:229-232`;
     `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::ProductClaims::finish`).
 11. **`reduce.cycles`** (host stage). It reduces the products' tensor claims with every other
     family claim (`crates/binary-jolt-verifier/src/verifier/openings.rs:93`).

@@ -77,7 +77,7 @@ and checks it before it draws `τ`
 (`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer`, line 75;
 `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::phase`, lines 64-75). It also reads a
 grinding nonce with each round message and checks it before the round challenge
-(`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 166-184). This
+(`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 162-184). This
 model omits these grinding nonces. No prover message falls between `τ` and `β`: the nonce of `τ`
 comes before `τ`, and the round nonces come after `β`
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 726 and 735). The batch's claim

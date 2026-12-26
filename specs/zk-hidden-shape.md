@@ -96,9 +96,8 @@ continuations come first. Later, recursion uses ZK at the last step over non-ZK 
       cycle, a missing call, wrong instruction or offset, an inactive nonzero pointer, a changed dummy
       value or increment, and a changed mirror or padding read. Exercise the relation with recomputed
       commitments as well as byte tampering.
-- [ ] **(e)** Verify the M5-9 fixture only through the experimental test entry. Reject a missing
-      or substituted envelope PC and any attempt to supply it in admitted proof bytes. Reject
-      the test envelope on production entry and a release row without the M6-7 private halt.
+- [ ] **(e)** Verify the M5-9 fixture only through the experimental test entry, with the final PC
+      only in the endpoint lanes. Reject a release row without the M6-7 private halt.
 - [ ] **(e)** In each program mode reject an unhalted prefix, an unrelated valid halt, a wrong panic
       bit, a bad text index, a state change after halt or a return to execution after a stall. Accept a
       single proof at entry halt and at the cycle bound. Check S6's package fixtures for entry halt
@@ -464,14 +463,12 @@ intermediates. Match every read to direct evaluation and check the same weights 
 
 #### Private halt and advice
 
-**Release gate.** No admitted ZK proof carries a public `final_pc`. Under
-[S7, Policy and certification](zk-formats.md#policy-and-certification), the first integrated
-proof (M5-9) runs only under the experimental policy. Its test verifier receives the final PC
-in a test-only envelope outside the proof bytes. Both sides bind that value to the transcript
-at the private endpoint vector's site before the `memory.bytecode` batch draws. The verifier
-checks the successor and halt against that PC. This disclosure is a leak of the experimental
-route alone. Production entry rejects the envelope. Require the private halt below (M6-7)
-before admitting any release ZK row.
+**Release gate.** No admitted ZK proof carries a public `final_pc`. The verifier reads the final
+PC only in the endpoint lanes. `memory.bytecode` checks it as the last successor, and the
+endpoint lookup below checks its index, PC and halt.
+Under [S7, Policy and certification](zk-formats.md#policy-and-certification), the first
+integrated proof (M5-9) runs only under the experimental policy, and release requires the
+private halt below (M6-7).
 
 **Halt.** For Single and Last let `f` be the final PC bits and `h` the private bytecode index
 bits. Keep the entry and every successor equation. Replace the public `FinalPc` term in
@@ -480,7 +477,8 @@ by the same word lift applied to `f`, times `eq(r_3,T−1)` at the cycle challen
 last successor equals the private endpoint even with no stalls. Move the committed route's
 `EqFinal` halt term and the public test in
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` into the
-same private lookup below. Do not reveal the index to the static opening.
+same private lookup below. Do not reveal the index to the static opening. On such a row the
+address claim has no `κ` summand on either route, and the batch still draws `κ`.
 
 For bytecode index `k` define `V(k)` to be one if the checked PC from
 `crates/binary-jolt-arith/src/bytecode/grid.rs::Grid::pc_at` passes

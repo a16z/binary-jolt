@@ -33,7 +33,7 @@ The segment is the step `s` of `checked_ported_through_opening`: take `keeps` fr
 This segment differs from Rust in what the value stage reads. Rust runs `memory.image` and the
 advice reduction between the two batches, and the value stage takes the image claim and the
 advice evaluation as its genesis term
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:57`, `:67`, `:92`,
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:57`, `:65`, `:92`,
 `:95`). `readThenValue` has neither
 step and no genesis term. `BinaryHost.CycleJoin.StreamAfter` is the model that follows Rust: the
 read batch, then `Composition.Full.MemoryStream.memoryStream`. No theorem relates the two.

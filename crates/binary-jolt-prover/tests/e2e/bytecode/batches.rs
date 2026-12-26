@@ -543,7 +543,7 @@ fn public_bytecode_tables_reject_mismatched_configurations() {
             bytecode.log_K(),
             points,
             RAM_START_ADDRESS,
-            RAM_START_ADDRESS,
+            Some(RAM_START_ADDRESS),
             configuration,
             bytecode.extent(),
         )

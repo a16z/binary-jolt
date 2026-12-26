@@ -59,7 +59,7 @@ All paths are under `crates/binary-jolt-verifier/src/`.
     (`draw_parameters`).
 12. **Bytecode members** (host: `memory.bytecode`). The batch hosts the Xbigint record members and
     the Xbigint port families. Each record member's endpoint gives its tensor claims.
-    `verifier/memory/stream.rs::verify`, `:195-196`, `:236` (`verifier_claims`).
+    `verifier/memory/stream.rs::verify`, `:195-196`, `:237` (`verifier_claims`).
 13. **Family claims** (host: `reduce.cycles`). The Xbigint tensor claims join the family group
     with family code 6. The port claims join the Xbigint claims.
     `verifier/reduce.rs::family_claims`, `stages/reduce/ports/batch/claims.rs::PortClaims::join`,

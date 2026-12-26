@@ -477,7 +477,7 @@ def rust : Stage → String
     "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::" ++
       "prepare_ports_stream, :205"
   | memoryBytecode => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :179"
-  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :252"
+  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :253"
   | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :93"
   | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :120"
   | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :130"

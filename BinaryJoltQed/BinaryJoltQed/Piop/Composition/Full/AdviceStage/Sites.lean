@@ -21,7 +21,7 @@ The batch is `verify_stream` (`crates/binary-jolt-verifier/src/advice/reduction.
 1. The prover's evaluation is read and absorbed (`reduction.rs:327-330`).
 2. Sum-check runs over the advice words, one round per word variable, each of degree two
    (`reduction.rs:331`, `reduction.rs:332-333`). Each round grinds by the generic round law
-   `round_pow_bits` at its width (`crates/binary-jolt-verifier/src/sumcheck/stream.rs:153`).
+   `round_pow_bits` at its width (`crates/binary-jolt-verifier/src/sumcheck/stream.rs:149`).
 3. The 256 column values are read (`reduction.rs:334-337`), checked and absorbed (`finish`,
    `reduction.rs:298-304`).
 4. The eight column coordinates are one plain draw, with no nonce (`reduction.rs::finish`).

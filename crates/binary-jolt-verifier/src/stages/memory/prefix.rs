@@ -63,8 +63,7 @@ pub fn verify_stream<'a, T: FieldTranscript<F128>, D: StageDomain>(
     let (tau, coefficients) = draw(&mut channel.transcript, variables)?;
     let schedule = DegreeSchedule::binary_uniform(variables, DEGREE);
     let zero = domain.constant(F128::zero());
-    let (point, claim) =
-        channel.reduce_framed_in(STAGE, Encoding::Vector, &schedule, zero, domain)?;
+    let (point, claim) = channel.reduce_framed_in(STAGE, true, &schedule, zero, domain)?;
     let sent = channel.stream.values::<LANES>()?;
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&Numbered::new(STAGE).next(Message::Output, Encoding::Vector, LANES));

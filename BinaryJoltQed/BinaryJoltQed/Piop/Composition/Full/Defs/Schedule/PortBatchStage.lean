@@ -33,7 +33,7 @@ step's wire and script are the port batch's own (`scheduledPortBatchSpec_false`,
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (after the batch
 absorbs its output values: `static_columns(evidence.transcript(), Face::Bytecode)` when the
 program has a key, `:1122-1124`), which the port batch's `run` closure calls
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:207`).
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:208`).
 
 ## Main definitions
 

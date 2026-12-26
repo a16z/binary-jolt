@@ -12,7 +12,7 @@ Each entry gives the input, the line where Rust produces it, the line where Rust
 the host record that carries it.
 
 Binary products (Xgf128 and the carry-less product):
-* the table data: the prover's commitment; read at `verifier/memory/stream.rs::verify`, `:230`
+* the table data: the prover's commitment; read at `verifier/memory/stream.rs::verify`, `:231`
   (`finish`); no host record.
 * $r_{\mathrm{bit}}$: `verifier/lanes.rs::RouterSession::read_cycles`, `:736`; read at
   `verifier/memory/stream.rs::verify`, `:155`; `BytecodeDraws.bitPoint`.
@@ -21,7 +21,7 @@ Binary products (Xgf128 and the carry-less product):
 * $r_5$: `stages/memory/value/verify.rs::Output::r_5`, `:42`; read at
   `verifier/memory/stream.rs::verify`, `:155`; `BytecodeDraws.writePoint`.
 * the record draw: `bitz/bridge/coverage/gf.rs::RegisteredProduct::prepare`; read at
-  `verifier/memory/stream.rs::verify`, `:230`; `AddonBytecodeDraws.recordDraw`.
+  `verifier/memory/stream.rs::verify`, `:231`; `AddonBytecodeDraws.recordDraw`.
 
 Keccak partitions:
 * $r_{\mathrm{link}}$ and $\alpha_{\mathrm{lane}}$: `stages/router/cycles/verify.rs:141`; read
