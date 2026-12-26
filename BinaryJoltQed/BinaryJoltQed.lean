@@ -2317,11 +2317,12 @@ import BinaryJoltQed.Piop.Stages.Static.Table
 import BinaryJoltQed.Piop.Stages.Sumcheck
 import BinaryJoltQed.Piop.Stages.SumcheckSide
 import BinaryJoltQed.Piop.Stages.TableEval
+import BinaryJoltQed.Piop.Stages.Tail.Committed
+import BinaryJoltQed.Piop.Stages.Tail.CommittedCert
+import BinaryJoltQed.Piop.Stages.Tail.CommittedClaims
 import BinaryJoltQed.Piop.Stages.Tail
 import BinaryJoltQed.Piop.Stages.TailCert
 import BinaryJoltQed.Piop.Stages.TailClaims
-import BinaryJoltQed.Piop.Stages.TailCommitted
-import BinaryJoltQed.Piop.Stages.TailCommittedClaims
 import BinaryJoltQed.Piop.Stages.Window
 import BinaryJoltQed.Piop.Straddle.BitMap
 import BinaryJoltQed.Piop.Straddle.Defs.Columns

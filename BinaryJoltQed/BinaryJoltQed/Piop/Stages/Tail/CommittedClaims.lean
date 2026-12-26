@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.TailClaims
-import BinaryJoltQed.Piop.Stages.TailCommitted
+import BinaryJoltQed.Piop.Stages.Tail.Committed
 
 /-!
 # The claims that the stages of the committed RV64I tail pass to `reduce.cycles`
@@ -13,7 +13,7 @@ other input claims of `reduce.cycles` do not read the folds and are those of the
 
 `committedCycleInputClaims_iff` uses this to prove, in both directions, that the input claims of
 `reduce.cycles` are the claims that the memory stages leave and the claims that no stage of the
-tail leaves. `rv64iCommittedTail_cert` (`Piop/Stages/TailCommittedCert.lean`) consumes it.
+tail leaves. `rv64iCommittedTail_cert` (`Piop/Stages/Tail/CommittedCert.lean`) consumes it.
 
 ## Main definitions
 

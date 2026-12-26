@@ -78,7 +78,7 @@ error of `open.columns`. The static openings draw nothing and add no error.
   stage and the five stage scripts bound in order.
 * `eval_rv64iCommittedTail`: the verifier's checks on a full transcript, in transcript order.
 * `rv64iCommittedTailStage_errBound`: the error is the sum of the stage errors.
-* `rv64iCommittedTail_cert` (`Piop/Stages/TailCommittedCert.lean`): the tail is certified.
+* `rv64iCommittedTail_cert` (`Piop/Stages/Tail/CommittedCert.lean`): the tail is certified.
 
 ## References
 
