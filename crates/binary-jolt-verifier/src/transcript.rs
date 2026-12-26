@@ -18,7 +18,10 @@ use crate::{
     statement::CheckedInputs,
     whir::params::ParameterSet,
 };
-use binary_jolt_arith::{family::capacity::RecordEntries, Configuration, LOG_SHEET_COLUMNS};
+use binary_jolt_arith::{
+    family::capacity::{Declared, RecordEntries},
+    Configuration, LOG_SHEET_COLUMNS,
+};
 use common::jolt_device::MemoryLayout;
 use jolt_field::F128;
 use jolt_transcript::{FieldTranscript, VerificationError};
@@ -30,8 +33,12 @@ pub fn bind_derived_clear_hook<T: jolt_transcript::Transcript, F>(_transcript: &
 
 impl PayloadBuffer {
     /// Append the complete checked declaration list, including context-only
-    /// integer counts. The length word is present even for a family-free key.
-    pub fn push_records(&mut self, records: &RecordEntries) -> Result<(), PayloadError> {
+    /// integer counts, or reservations without them (`V` of `specs/zk-formats.md`).
+    /// The length word is present even for a family-free key.
+    pub fn push_records<E: Declared>(
+        &mut self,
+        records: &RecordEntries<E>,
+    ) -> Result<(), PayloadError> {
         for word in records.statement_words() {
             self.push(&Word::new(word, u64::MAX)?);
         }
@@ -75,7 +82,9 @@ pub fn statement_digest<S: BitsCommitmentScheme>(
 /// The `commit` instance in transcript inventory order: the statement, the
 /// program or key digest, `final_pc`, the continuation block when present,
 /// then the registration digest for registered configurations without M or Xbigint,
-/// and the sparse record declarations.
+/// and the sparse record declarations. On a shape row the declarations are the
+/// reservation words in the clear record position, and the shape transcript
+/// does not absorb the instance.
 pub(crate) fn statement_instance<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
 ) -> Result<PayloadBuffer, PayloadError> {
@@ -113,6 +122,11 @@ pub(crate) fn statement_instance<S: BitsCommitmentScheme>(
         if let Some(digest) = checked.families().registration_digest() {
             instance.push(&Digest256(digest.0));
         }
+    }
+    #[cfg(any(test, feature = "shape-replay"))]
+    if let Some(reserved) = checked.families().reservations() {
+        instance.push_records(reserved)?;
+        return Ok(instance);
     }
     instance.push_records(
         checked

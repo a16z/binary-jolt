@@ -328,6 +328,15 @@ impl FamilyDescriptor {
         })
     }
 
+    /// The bound reservations of a shape header, which carry no live counts.
+    #[cfg(any(test, feature = "shape-replay"))]
+    pub(crate) fn reservations(&self) -> Option<&Reservations> {
+        match self.declarations.as_ref()? {
+            Declarations::Reserved(records) => Some(records),
+            Declarations::Clear(_) => None,
+        }
+    }
+
     fn clear_declarations(&self) -> Option<&RecordEntries> {
         let clear = self.declarations.as_ref().map(Declarations::clear);
         clear.and_then(Result::ok).map(Arc::as_ref)
