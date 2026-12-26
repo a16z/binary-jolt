@@ -500,7 +500,8 @@ mod tests {
         assert!(view.committed().eq(owned.committed()));
     }
 
-    // keep: (d, e) native Keccak consumes exactly its inline grinds and fields before the split
+    // keep: (d, e) native Keccak consumes exactly its inline grinds and fields before the split;
+    // (b) a domain's rejected read wins over the round nonce it leaves unread
     #[test]
     #[expect(
         clippy::unwrap_used,
@@ -509,11 +510,67 @@ mod tests {
     fn native_keccak_stream_matches_component_and_leaves_split_unread() {
         use binary_jolt_keccak::{prove_with_backend_stream, OutputClaim};
         use binary_jolt_transcript::LaneKeccak;
+        use binary_jolt_verifier::domain::StageDomain;
         use binary_jolt_verifier::{
             error::ProofDecodeError, proof::stream::Stream,
             stages::link::keccak::verify_reduction_stream,
         };
-        use jolt_transcript::{prover_transcript, verifier_transcript};
+        use jolt_transcript::{
+            prover_transcript, verifier_transcript, ClaimDomain, ClaimMismatch, ClearDomain,
+        };
+        use std::borrow::Cow;
+
+        struct Rejects;
+        impl ClaimDomain<F128> for Rejects {
+            type Value = F128;
+            type Error = ClaimMismatch;
+            fn constant(&self, value: F128) -> F128 {
+                value
+            }
+            fn add(&self, lhs: &F128, rhs: &F128) -> F128 {
+                *lhs + *rhs
+            }
+            fn scale(&self, value: &F128, scale: F128) -> F128 {
+                *value * scale
+            }
+            fn define_auxiliary(&mut self, value: F128) -> Result<F128, ClaimMismatch> {
+                Ok(value)
+            }
+            fn product(&mut self, x: F128, y: F128) -> Result<F128, ClaimMismatch> {
+                Ok(x * y)
+            }
+            fn products_into(
+                &mut self,
+                first: (F128, F128),
+                rest: Vec<(F128, F128)>,
+                target: F128,
+            ) -> Result<(), ClaimMismatch> {
+                ClearDomain.products_into(first, rest, target)
+            }
+            fn check_zero(&mut self, value: F128) -> Result<(), ClaimMismatch> {
+                ClaimDomain::<F128>::check_zero(&mut ClearDomain, value)
+            }
+        }
+        impl StageDomain for Rejects {
+            fn private(&mut self, wire: F128) -> Result<F128, BinaryJoltVerifierError> {
+                Ok(wire)
+            }
+            fn error(
+                _: ClaimMismatch,
+                mismatch: impl FnOnce() -> BinaryJoltVerifierError,
+            ) -> BinaryJoltVerifierError {
+                mismatch()
+            }
+            fn coefficients<'a>(
+                &mut self,
+                wire: &'a [F128],
+            ) -> Result<Cow<'a, [F128]>, BinaryJoltVerifierError> {
+                match wire.len() {
+                    2 => Err(BinaryJoltVerifierError::HiddenValue { check: "round" }),
+                    _ => Ok(Cow::Borrowed(wire)),
+                }
+            }
+        }
 
         let shape = Shape::new(9, 12).unwrap();
         let inputs = [[0x00ab_cdef_u64; 25]];
@@ -547,11 +604,22 @@ mod tests {
         let mut verifier = verify();
         let mut stream = Stream::new(&bytes, 64);
         assert_eq!(
-            verify_reduction_stream(&mut verifier, &statement, &mut stream).unwrap(),
+            verify_reduction_stream(&mut verifier, &statement, &mut stream, &mut ClearDomain)
+                .unwrap(),
             claims
         );
         assert_eq!(stream.position(), 64 + end);
         assert_eq!(stream.word().unwrap(), 21);
+        let result = verify_reduction_stream(
+            &mut verify(),
+            &statement,
+            &mut Stream::new(&bytes, 64),
+            &mut Rejects,
+        );
+        assert!(matches!(
+            result,
+            Err(BinaryJoltVerifierError::HiddenValue { check: "round" })
+        ));
         stream.finish().unwrap();
         let expected: F128 = prover.challenge().unwrap();
         let observed: F128 = verifier.challenge().unwrap();
@@ -565,8 +633,9 @@ mod tests {
             if at == 0 {
                 bad = u64::MAX.to_le_bytes().to_vec();
             }
+            let mut stream = Stream::new(&bad, 64);
             let result =
-                verify_reduction_stream(&mut verify(), &statement, &mut Stream::new(&bad, 64));
+                verify_reduction_stream(&mut verify(), &statement, &mut stream, &mut ClearDomain);
             assert!(
                 matches!(result, Err(BinaryJoltVerifierError::Wire { at: offset, error: cause })
                 if offset == 64 + at && cause == error)

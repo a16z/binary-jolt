@@ -2,7 +2,7 @@ use binary_jolt_keccak::{
     gkr_schedule_with_ticks, prove_ticked_tail, verify_head, verify_tail, Challenger,
 };
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::{FieldTranscript, Transcript};
+use jolt_transcript::{ClearDomain, FieldTranscript, Transcript};
 
 use super::{bjk_host_resident, bytes_field, field_bytes, host, native, sponge, EndState, Fixture};
 
@@ -56,7 +56,9 @@ pub(super) fn compare_shared(
         verify_head(&mut replay, &f.statement, &proof, ticked).unwrap();
     for _ in 0..shape.depth() - ticks {
         prover.prove_layer(&mut cpu).unwrap();
-        verifier = verifier.verify_layer(&mut adapter).unwrap();
+        verifier = verifier
+            .verify_layer(&mut adapter, &mut ClearDomain)
+            .unwrap();
     }
     for tick in 0..ticks {
         let row = trace.map(|rows| &rows[tick]);
@@ -151,7 +153,10 @@ pub(super) fn compare_shared(
     let (expected, claims) = prove_ticked_tail(&mut cpu, &schedule, prover).unwrap();
     assert_eq!(proof.messages, expected.messages);
     assert_eq!(proof.nonces, expected.nonces);
-    assert_eq!(verify_tail(adapter, verifier).unwrap(), claims);
+    assert_eq!(
+        verify_tail(adapter, verifier, &mut ClearDomain).unwrap(),
+        claims
+    );
     assert_eq!(f.claims(), claims);
     let end = sponge(&EndState::capture(&cpu).unwrap());
     assert_eq!(sponge(&EndState::capture(&replay).unwrap()), end);

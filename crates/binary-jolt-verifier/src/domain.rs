@@ -24,6 +24,9 @@ pub struct Bound<V> {
 /// A private read consumes one sent field, including scheduled zeros. Aliases
 /// clone a value instead. Only the original message may enter the transcript.
 pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
+    /// The values are the wire's field elements, with reads and arithmetic unchanged.
+    const WIRE_VALUES: bool = false;
+
     fn private(&mut self, wire: F128) -> Read<Self::Value>;
 
     /// Preserve the stage's mismatch error for clear comparisons.
@@ -96,6 +99,8 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
 }
 
 impl StageDomain for ClearDomain {
+    const WIRE_VALUES: bool = true;
+
     fn private(&mut self, wire: F128) -> Read<F128> {
         Ok(wire)
     }

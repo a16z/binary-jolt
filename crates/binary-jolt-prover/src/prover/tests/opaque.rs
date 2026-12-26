@@ -16,11 +16,13 @@ use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 #[derive(Clone)]
 struct Hidden;
 
-/// Counts the wire values it reads and the products it takes.
+/// Counts the wire values it reads, its auxiliary products and the product
+/// pairs of its terminal checks.
 #[derive(Default)]
 struct Opaque {
     reads: usize,
-    products: usize,
+    auxiliary: usize,
+    pairs: usize,
 }
 
 impl ClaimDomain<F128> for Opaque {
@@ -39,7 +41,7 @@ impl ClaimDomain<F128> for Opaque {
         Ok(value)
     }
     fn product(&mut self, x: Hidden, _: Hidden) -> Result<Hidden, ()> {
-        self.products += 1;
+        self.auxiliary += 1;
         Ok(x)
     }
     fn products_into(
@@ -48,7 +50,7 @@ impl ClaimDomain<F128> for Opaque {
         rest: Vec<(Hidden, Hidden)>,
         _: Hidden,
     ) -> Result<(), ()> {
-        self.products += 1 + rest.len();
+        self.pairs += 1 + rest.len();
         Ok(())
     }
     fn check_zero(&mut self, _: Hidden) -> Result<(), ()> {
@@ -95,18 +97,16 @@ fn reaches_the_openings(prepared: &Prepared) {
         .map(|draw| draw.event + 1);
     assert_eq!(column_point, Some(end));
     assert_eq!(hidden.events(), &full.events()[..end]);
-    assert!(opaque.reads > 0 && opaque.products > 0);
+    assert!(opaque.reads > 0 && opaque.auxiliary + opaque.pairs > 0);
 }
 
 /// Replays the stages of an honest proof of `prepared` over an opaque domain
 /// and checks that they stop with `HiddenValue` at `check`.
-fn stops_at(prepared: &Prepared, check: &str) {
+fn stops_at(prepared: &Prepared, check: &str) -> Opaque {
     let (proof, _) = prove(prepared, &mut ClearSends);
-    let mut error = replay_stages_in::<RecordedTranscript, _, _>(
-        request(prepared, &proof),
-        &mut Opaque::default(),
-    )
-    .err();
+    let mut opaque = Opaque::default();
+    let mut error =
+        replay_stages_in::<RecordedTranscript, _, _>(request(prepared, &proof), &mut opaque).err();
     while let Some(BinaryJoltVerifierError::Batch { source, .. }) = error {
         error = Some(*source);
     }
@@ -114,12 +114,14 @@ fn stops_at(prepared: &Prepared, check: &str) {
         matches!(&error, Some(BinaryJoltVerifierError::HiddenValue { check: c }) if *c == check),
         "{error:?}"
     );
+    opaque
 }
 
 // keep: (c) honest public and committed proofs with no clear-only family,
 // and a proof with Zbc and Xgf128 product records, reach the openings over an
 // opaque domain; a proof with a clear-only family stops the replay with
-// `HiddenValue` at that family's first clear check
+// `HiddenValue` at that family's first clear check, and a Keccak port records
+// each GKR layer's terminal as one pair with no auxiliary slot
 #[test]
 fn stages_run_over_an_opaque_domain() {
     let plain = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
@@ -158,7 +160,7 @@ fn stages_run_over_an_opaque_domain() {
             rv64i.with(Addon::Xkeccak),
             public,
             &keccak,
-            Some("Keccak links"),
+            Some("Keccak split"),
         ),
         (
             rv64i.with(Addon::Zicclsm),
@@ -171,7 +173,12 @@ fn stages_run_over_an_opaque_domain() {
         let prepared = program(configuration, mode, body);
         match hidden {
             None => reaches_the_openings(&prepared),
-            Some(check) => stops_at(&prepared, check),
+            Some(check) => {
+                let opaque = stops_at(&prepared, check);
+                if check == "Keccak split" {
+                    assert_eq!((opaque.auxiliary, opaque.pairs), (0, 12));
+                }
+            }
         }
     }
 }

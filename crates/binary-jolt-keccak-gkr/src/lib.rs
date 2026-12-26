@@ -125,7 +125,7 @@ pub use shape::Shape;
 #[cfg(feature = "test-utils")]
 pub use transcript::test_challenger::TestChallenger;
 use transcript::PRODUCT_REDRAWS;
-pub use transcript::{Challenger, GKR_DOMAIN};
+pub use transcript::{Challenger, Values, GKR_DOMAIN};
 /// Maximum number of draws for one filtered product point.
 pub const MAX_PRODUCT_DRAWS: usize = 1 + PRODUCT_REDRAWS;
 pub use verify::{verify, verify_head, verify_head_stream, VerificationClaim};
