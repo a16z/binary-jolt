@@ -2302,6 +2302,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
 | [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
+| [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The block `memory.read`, `memory.image`, `memory.value` of a committed program | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
 | [`Piop/Stages/Memory/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCert.lean) | `memory.bytecode` is certified | hand-written |
 | [`Piop/Stages/Memory/BytecodeCycles.lean`](BinaryJoltQed/Piop/Stages/Memory/BytecodeCycles.lean) | From `memory.bytecode` to the address claim of `reduce.cycles` | hand-written |

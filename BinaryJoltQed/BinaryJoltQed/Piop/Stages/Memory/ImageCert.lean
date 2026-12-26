@@ -29,6 +29,9 @@ words.
 * `imageSendStage_cert`, `imageBatchStage_cert`, `imageDrawStage_cert`, `memoryImageStage_cert`:
   the stages are certified; the error of `memory.image` is `(2m + 2) / |F|`
   (`memoryImageStage_errBound`).
+* `memoryImageBase_cert`, `memoryImage_keeps`, `memoryImage_bindScope`,
+  `memoryImage_bindComplete`, `memoryImageBase_errBound`: the script `memoryImage` in a block,
+  beside a carried claim that the block picks, possibly from an earlier output.
 * `Admitted.image_mem_window`, `Admitted.imageRam_eq_zero`: the image words lie in the window.
 * `trueImageEval_eq_imageRam`: for an honest key, the true image value is the initial image read
   at `(a_ram, r_bit)`.
@@ -245,6 +248,50 @@ sent value and the true face claim of the image face, with error `(2m + 2) / |F|
 theorem memoryImageStage_cert : (memoryImageStage cm staticOf Carried).Cert :=
   (imageSendStage_cert cm staticOf Carried).seq ((imageBatchStage_cert cm staticOf Carried).seq
     (imageDrawStage_cert cm staticOf Carried) fun _ _ => Iff.rfl) fun _ _ => Iff.rfl
+
+/-- **The stages of `memory.image` beside no carried claim are certified**, with the messages,
+checks and errors of `memoryImageStage` at every carried claim. -/
+theorem memoryImageBase_cert : (memoryImageBase cm staticOf).Cert :=
+  (imageSendStage_cert cm staticOf _).seq ((imageBatchStage_cert cm staticOf _).seq
+    (imageDrawStage_cert cm staticOf _) fun _ _ => Iff.rfl) fun _ _ => Iff.rfl
+
+/-- **`memory.image` keeps the committed data** on every transcript. -/
+theorem memoryImage_keeps (x : ImageInput cm) (d : O.Data)
+    (tr : OracleTranscript (memoryImageBase cm staticOf).spec) :
+    ((memoryImage cm staticOf x).eval d tr).2.2 = d :=
+  (memoryImageBase_cert cm staticOf).keeps x d tr
+
+/-- **Soundness of the `run` line of `memory.image`** beside the carried claim `Carried`, followed
+by the rest `k` of a block (`Stage.Cert.bindScope` for `memoryImageStage`). A block whose carried
+claim depends on an earlier output runs the one script `memoryImage` and picks `Carried` here.
+The arguments are named so that the script is matched without unfolding the stages. -/
+theorem memoryImage_bindScope {B : Type} {q : OracleProtocolSpec} [Choreo.HasUniformChallenges q]
+    {x : ImageInput cm} {d : O.Data} {pre frame : Prop}
+    {k : ImageOutput cm → Choreo .oracle (.base O) O Unit Unit B q} {post : B → O.Data → Prop}
+    {cost : ChallengeNode oracleRoles q → ℝ≥0∞}
+    (hPre : Carried x (trueImageEval cm (staticOf d) x) d ∧ frame → pre)
+    (hk : ∀ y, SoundAt (k y) d
+      ((Carried y.input y.claim d ∧ y.opening.Holds staticOf d) ∧ frame) post cost) :
+    SoundAt ((memoryImage cm staticOf x).bind k) d pre post
+      ((memoryImageBase cm staticOf).errThen cost) :=
+  (memoryImageStage_cert cm staticOf Carried).bindScope (x := x) (k := k) (cost := cost) hPre hk
+
+/-- **Completeness of the `run` line of `memory.image`** beside the carried claim `Carried`,
+followed by the rest `k` of a block (`Stage.Cert.bindComplete` for `memoryImageStage`). -/
+theorem memoryImage_bindComplete {B : Type} {q : OracleProtocolSpec} {x : ImageInput cm}
+    {d : O.Data} {k : ImageOutput cm → Choreo .oracle (.base O) O Unit Unit B q}
+    {post : B → O.Data → Prop} (pre : Carried x (trueImageEval cm (staticOf d) x) d)
+    (hk : ∀ y, Carried y.input y.claim d ∧ y.opening.Holds staticOf d →
+      CompleteAt (k y) d post) :
+    CompleteAt ((memoryImage cm staticOf x).bind k) d post :=
+  (memoryImageStage_cert cm staticOf Carried).bindComplete (x := x) (k := k) pre hk
+
+/-- **The error of `memory.image` beside no carried claim** is `(2m + 2) / |F|`
+(`memoryImageStage_errBound`). -/
+theorem memoryImageBase_errBound :
+    (memoryImageBase cm staticOf).errBound =
+      (2 * cm.logImageWords + 2 : ℝ≥0∞) / Fintype.card F128 :=
+  memoryImageStage_errBound cm staticOf fun _ _ _ => True
 
 /-! ## The honest key -/
 

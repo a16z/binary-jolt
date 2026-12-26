@@ -89,12 +89,12 @@ multilinear extension of `shiftTable`.
   draw of `ρ_col` and the face claim at `u[2..]`.
 * `crates/binary-jolt-verifier/src/stages/engine.rs:700-722`: the sent inputs, then one coefficient
   per member.
-* `crates/binary-jolt-verifier/src/stages/memory/image/mod.rs:202-223` (`geometry_for_image`): one
+* `crates/binary-jolt-verifier/src/stages/memory/image/mod.rs:203-223` (`geometry_for_image`): one
   member on `m` rounds of degree two (`ImageInitEvalSymbolic::degree`,
   `crates/binary-jolt-verifier/src/claims/image_init.rs:90-92`).
 * `crates/binary-jolt-verifier/src/claims/image_init.rs:93-116`: the input claim `RamInitialImage`
   and the terminal `ShiftEq · ∑_ℓ WordWeight(ℓ) · ImageColumn(ℓ)`, with `ShiftEq` and the word
-  weights of `crates/binary-jolt-verifier/src/stages/memory/image/mod.rs:146-176` (`leaves`).
+  weights of `crates/binary-jolt-verifier/src/stages/memory/image/mod.rs:147-176` (`leaves`).
 -/
 
 noncomputable section
@@ -133,7 +133,8 @@ structure ImageColumns where
 
 /-- **The output of `memory.image`**: the point, the sent value `RamInitialImage`, which
 `memory.value` reads, and the face claim of the image face.
-`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:267-273` (`Output`) -/
+`crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:35-41` (`Output`), which
+`finish` (lines 245-274) builds -/
 structure ImageOutput where
   /-- The point `(a_ram, r_bit)`. -/
   input : ImageInput cm
@@ -365,7 +366,8 @@ theorem memoryImageStage_errBound :
   have rounds : (imageBatch cm staticOf).rounds = cm.logImageWords :=
     Nat.add_sub_cancel' cm.imageGeTwo
   simp only [memoryImageStage, memoryImageBase, Stage.seq, imageSendStage, sendStage,
-    imageBatchStage, Stage.besideKept, imageDrawStage, drawMapStage, Batch.stage, BatchSpec.errBound, degree,
+    imageBatchStage, Stage.besideKept, imageDrawStage, drawMapStage, Batch.stage,
+    BatchSpec.errBound, degree,
     Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds, nsmul_eq_mul, Nat.cast_ofNat,
     ENNReal.coe_div q, zero_add]
   push_cast [div_eq_mul_inv]
