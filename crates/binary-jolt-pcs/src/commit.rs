@@ -18,8 +18,6 @@ use binary_jolt_transcript::schedule::{
 };
 #[cfg(any(test, feature = "test-utils"))]
 use binary_jolt_verifier::whir::merkle::{DigestLanes, Leaves};
-#[cfg(all(test, feature = "test-utils"))]
-use binary_jolt_verifier::whir::{code::Domain, lanes::LaneDimensions};
 use binary_jolt_verifier::{
     commitment::{
         linear::{EquationError, LinearEquations},
@@ -28,7 +26,7 @@ use binary_jolt_verifier::{
     hash_suite::HashSuite,
     whir::{
         challenge::append_elements,
-        code::DomainTable,
+        code::{Domain, DomainTable},
         error::{checked_product, WhirError, WhirPart},
         join_schedule::Selection,
         lanes::Lanes,
@@ -50,6 +48,8 @@ pub(crate) struct CommitCore<R> {
     pub(crate) suite: HashSuite,
     /// The commit sample points `z_1, z_2`; empty when level zero is exact.
     pub(crate) sample_points: Vec<F128>,
+    /// The points and pad matrix of private commit samples.
+    pub(crate) pads: Option<Box<PaddedSamples>>,
     pub(crate) geometry: BitsGeometry,
     pub(crate) context: OracleContext,
 }
@@ -59,15 +59,9 @@ pub struct ProverState<R = Arc<[[u64; 4]]>> {
     pub(crate) core: CommitCore<R>,
     pub(crate) codeword: Option<Vec<F128>>,
     pub(crate) tree: MerkleTree,
-    /// The base mask `m_star` of a private tree that is its schedule's last.
-    #[cfg_attr(
-        not(any(test, feature = "test-utils")),
-        expect(
-            dead_code,
-            reason = "the opening program reads the base mask at integration"
-        )
-    )]
-    pub(crate) base_mask: Option<Vec<F128>>,
+    /// A private commit's tree and the lanes' coefficients past their
+    /// messages, in the encoder's position-major order.
+    pub(crate) private: Option<Box<(PrivateTree, Arc<[F128]>)>>,
 }
 
 impl ProverState {
@@ -338,7 +332,7 @@ pub(crate) fn commit_with_plan_deferred_skip<T: FieldTranscript<F128>>(
             core,
             codeword: None,
             tree,
-            base_mask: None,
+            private: None,
         },
     ))
 }
@@ -539,7 +533,7 @@ fn commit_lanes<T: FieldTranscript<F128>>(
     let input = OwnedCommitInput::with_extras(
         CommitPlan::new(geometry, OracleContext::Geometry(schedule))?,
         rows,
-        extras,
+        Arc::clone(&extras),
     )?;
     let mask = tree.as_ref().is_some_and(|tree| tree.base_mask.is_some());
     if (tree.is_some(), mask) != (masked, masked && last) {
@@ -548,20 +542,33 @@ fn commit_lanes<T: FieldTranscript<F128>>(
     let mut spans = Spans::default();
     let observer = &mut |event| spans.observe(event);
     let (commitment, mut state) = commit_on_host(input, tree.as_ref(), transcript, observer)?;
-    state.base_mask = tree.and_then(|tree| tree.base_mask);
+    state.private = tree.map(|tree| Box::new((tree, extras)));
     Ok((commitment, state))
 }
 
-/// The codeword and tagged tree of a later private level over its flat
-/// `values` (`t = l·s + u`) on `2^d` points.
-#[cfg(all(test, feature = "test-utils"))]
+/// The codeword and tagged tree of private level `i` of `schedule` over its
+/// flat `values` (`t = l·s + u`), after checking their length and that the
+/// tree carries a base mask of `D` coefficients exactly when it is the last.
 pub(crate) fn commit_private_level(
-    lanes: &LaneDimensions,
-    d: usize,
+    (schedule, i): (&Schedule, usize),
     suite: HashSuite,
     values: &[F128],
     tree: &PrivateTree,
 ) -> Result<(Vec<F128>, MerkleTree), WhirError> {
+    let invalid = WhirError::InvalidSchedule { level: i };
+    let lanes = schedule.private_level(i)?.ok_or(invalid.clone())?;
+    let d = schedule.levels().get(i).ok_or(invalid)?.d;
+    let last = i + 1 == schedule.levels().len();
+    if values.len() != lanes.values() {
+        return Err(WhirError::Shape {
+            part: WhirPart::LaneValues,
+            expected: lanes.values(),
+            actual: values.len(),
+        });
+    }
+    if tree.base_mask.as_ref().map(Vec::len) != last.then_some(lanes.coefficients()) {
+        return Err(WhirError::UnsupportedExtras { level: i });
+    }
     let width = lanes.values() / lanes.coefficients();
     let main = lanes.coefficients() - lanes.extra();
     let geometry = EncoderGeometry::new(main, lanes.extra(), width, 1 << d)?;
@@ -640,7 +647,7 @@ fn commit_host_through<B: CommitBackend, T: FieldTranscript<F128>, O: FnMut(Even
             core: core.into_host()?,
             codeword: Some(codeword),
             tree,
-            base_mask: None,
+            private: None,
         },
     ))
 }
@@ -827,6 +834,7 @@ impl CommitCore<CommitRows> {
             rows: Arc::clone(self.rows.host()?),
             suite: self.suite,
             sample_points: self.sample_points,
+            pads: self.pads,
             geometry: self.geometry,
             context: self.context,
         })
@@ -968,7 +976,7 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
     } = producer;
     let oracle = oracle.ok_or(WhirError::Transcript)?;
     let root = values.read_digest(0).map_err(|_| WhirError::Transcript)?;
-    let (points, samples) = match (prefix, evaluate) {
+    let (points, samples, pads) = match (prefix, evaluate) {
         (Some(prefix), Some(evaluate)) => {
             observer(Event::Start(Phase::CommitSample));
             let pads = PaddedSamples::draw(transcript, prefix)?;
@@ -976,9 +984,9 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
             let main = evaluate(commands, &rows, &points)?;
             let samples = padded_answers(main, extras, plan.message_len()?, &pads);
             append_elements(transcript, &samples)?;
-            (points.to_vec(), samples)
+            (points.to_vec(), samples, Some(Box::new(pads)))
         }
-        (None, _) => (records.squeezed, records.computed),
+        (None, _) => (records.squeezed, records.computed, None),
         (Some(_), None) => return Err(WhirError::Transcript.into()),
     };
     if plan.commit_samples() != 0 {
@@ -994,6 +1002,7 @@ fn finish<T: FieldTranscript<F128>, C, R, H, E: From<WhirError>>(
             rows,
             suite: plan.hash_suite(),
             sample_points: points,
+            pads,
             geometry: plan.geometry(),
             context: context.clone(),
         },

@@ -1,5 +1,6 @@
 //! Transcript-coupled verification of the WHIR opening (`docs/book/src/02-commitment.md`).
 
+pub use self::body::close::PrivateClaim;
 use self::body::{Entry, OpeningBody, Walk};
 use super::claim_batch::ClaimBatch;
 use super::field::{OpeningElement, OpeningField};
@@ -10,7 +11,7 @@ use super::{
     error::{try_vec, WhirError, WhirPart, WhirPhase},
     fold::{FoldChallenges, FoldForm, RoundRecord},
     join::{CommittedOpeningProof, JoinContext},
-    merkle::{Digest, MerkleScratch},
+    merkle::{Digest, MerkleScratch, TreeTag},
     params::{Level, LevelKind, OracleContext, ParameterSet, Schedule, TraceContext, TraceOpening},
     sample::PaddedSamples,
     wire::{
@@ -86,10 +87,10 @@ impl WhirVerifierState {
         self.samples.iter().map(|&(z, _)| z).collect()
     }
 
-    /// Refuses an opening of `schedule` against this state when either has
-    /// private lanes ([`Schedule::check_clear_opening`]). Every opening
-    /// entrance calls this before it reads a proof byte or touches the
-    /// transcript.
+    /// Refuses a clear opening of `schedule` against this state when either
+    /// has private lanes ([`Schedule::check_clear_opening`]). Every clear
+    /// opening entrance calls this before it reads a proof byte or touches
+    /// the transcript.
     pub(super) fn check_clear_opening(&self, schedule: &Schedule) -> Result<(), WhirError> {
         self.context.schedule().check_clear_opening()?;
         schedule.check_clear_opening()
@@ -641,6 +642,39 @@ impl WhirBits {
         transcript: &mut T,
     ) -> Result<(), WhirError> {
         Self::opening(schedule, state, opening, proof, transcript)
+    }
+
+    /// Verifies a private opening of `state` whose trees carry `tags`, one
+    /// per level: checks the bridge site, draws `η`, takes the packing claim
+    /// that `packing` forms from `η`, then walks every level and the masked
+    /// close. A clear opening refuses a private schedule
+    /// ([`Schedule::check_clear_opening`]).
+    pub fn verify_private_opening<'a, T, M>(
+        state: WhirVerifierState,
+        proof: &WhirOpeningProof,
+        tags: &[TreeTag],
+        packing: impl FnOnce(F128) -> PrivateClaim<'a, M>,
+        transcript: &mut T,
+    ) -> Result<(), WhirError>
+    where
+        T: FieldTranscript<F128>,
+        M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
+    {
+        let schedule = state.context.schedule();
+        WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
+        let mut body = OpeningBody::owned(schedule, &state, proof)?;
+        let bits = body.bridge_bits();
+        check_site(
+            transcript,
+            bits,
+            proof.bridge_nonce,
+            WhirPhase::Bridge,
+            0,
+            0,
+        )?;
+        let claim = packing(draw_element(transcript)?);
+        let entry = body.entry(transcript)?;
+        body.run_private(transcript, entry, claim, tags)
     }
 
     fn commit_with_context<T: FieldTranscript<F128>>(

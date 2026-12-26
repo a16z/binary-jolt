@@ -289,7 +289,7 @@ fn validate_leaf_bounds(
                 part: WhirPart::Digests,
             })?
     };
-    if digests.len() > maximum {
+    if digests.len() > maximum || u32::try_from(digests.len()).is_err() {
         return Err(WhirError::Shape {
             part: WhirPart::Digests,
             expected: maximum,

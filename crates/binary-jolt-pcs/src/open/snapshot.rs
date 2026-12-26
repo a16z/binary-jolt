@@ -10,7 +10,7 @@ pub(crate) fn open_snapshot_pair<T: PreparedTranscript>(
         core,
         codeword,
         tree,
-        base_mask: _,
+        private: _,
     } = state;
     let oracle = Current::Host(Oracle::level_zero(&core, codeword, tree)?);
     Ok(open_snapshot_pair_impl(

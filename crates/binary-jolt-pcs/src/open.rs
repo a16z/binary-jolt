@@ -36,6 +36,7 @@ mod body;
 mod closing;
 mod engine;
 mod numeric;
+mod private;
 mod schedule;
 mod sink;
 mod stream;
@@ -55,6 +56,7 @@ use sink::test_closing;
 
 #[cfg(feature = "test-utils")]
 pub use crate::rounds::{affine_level, AffineFolds, AffineResponse};
+pub use private::{open_private, FreshLevel};
 
 /// Builds the common host and retained-oracle opening schedule.
 pub fn open_schedule(schedule: &Schedule) -> Result<TranscriptSchedule, WhirError> {
@@ -188,6 +190,7 @@ impl CommitCore<CommitRows> {
             rows,
             suite: self.suite,
             sample_points: self.sample_points,
+            pads: self.pads,
             geometry: self.geometry,
             context: self.context,
         })
@@ -225,7 +228,7 @@ fn open_host<T: PreparedTranscript, D: Destination>(
         core,
         codeword,
         tree,
-        base_mask: _,
+        private: _,
     } = state;
     let oracle = Current::Host(Oracle::level_zero(&core, codeword, tree)?);
     Ok(open_impl(

@@ -1,7 +1,5 @@
 //! Full-proof adapters for explicitly selected WHIR test schedules.
 
-pub use super::body::close::{MaskedTail, Transition};
-use super::body::{Entry, MaskSite, Walk};
 use super::{join::CommittedEvidence, WhirBits, WhirStaticState, WhirVerifierState};
 use crate::admission::{wire_bound::BackendWireBound, AdmissionError};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -14,14 +12,12 @@ use crate::{
         StaticGeometry, StaticOpening,
     },
     whir::{
-        error::{WhirError, WhirPart},
-        fold::RoundRecord,
+        error::WhirError,
         join::{CommittedOpeningProof, JoinContext},
         join_schedule::Selection,
-        mask::level_claim,
         merkle::MerkleScratch,
-        params::{Level, ParameterSet, Schedule, TraceContext, TraceOpening},
-        wire::{validate_rounds, StaticOpeningProof, WhirCommitment, WhirOpeningProof},
+        params::{ParameterSet, Schedule, TraceContext, TraceOpening},
+        wire::{StaticOpeningProof, WhirCommitment, WhirOpeningProof},
     },
 };
 use binary_jolt_arith::Configuration;
@@ -360,80 +356,4 @@ impl<const JOIN: bool, const LOW_GRIND: bool> BitsCommitmentScheme
     ) -> Result<(), WhirError> {
         WhirBits::verify_opening(setup, state, opening, proof, transcript)
     }
-}
-
-/// The claim after level 0's private entry from `sigma` with mask claim
-/// `mask` and entry nonce `nonce`, then its fold rounds over `records`, which
-/// have no grind. Every opening entrance refuses private lanes, so prover
-/// conformance tests reach the entry here.
-pub fn private_entry_claim<T: FieldTranscript<F128>>(
-    state: &WhirVerifierState,
-    transcript: &mut T,
-    sigma: F128,
-    entry: (F128, Option<u32>),
-    records: &[RoundRecord],
-) -> Result<F128, WhirError> {
-    Ok(private_walk(state, transcript, sigma, entry, records)?.sigma)
-}
-
-/// A later private level's evidence: its predecessor's transition, then its
-/// mask claim, batch nonce and fold records, which have no grind.
-pub struct LaterLevel<'a> {
-    pub transition: Transition<'a>,
-    pub mask: F128,
-    pub nonce: Option<u32>,
-    pub records: &'a [RoundRecord],
-}
-
-/// [`private_entry_claim`]'s walk of a private schedule over level 0's exact
-/// fold `records` and each `later` level, then its masked close over `tail`
-/// with `bridge` as the main weight.
-pub fn private_close<T: FieldTranscript<F128>>(
-    state: &WhirVerifierState,
-    transcript: &mut T,
-    (sigma, entry): (F128, (F128, Option<u32>)),
-    records: &[RoundRecord],
-    later: Vec<LaterLevel<'_>>,
-    tail: MaskedTail<'_>,
-    bridge: impl FnOnce(&[F128]) -> Result<F128, WhirError>,
-) -> Result<(), WhirError> {
-    let schedule = state.context.schedule();
-    let levels = schedule.levels().len();
-    WhirCommitment::check_length(WhirPart::Levels, levels, later.len() + 1)?;
-    validate_rounds(level(schedule, 0)?, records)?;
-    let mut walk = private_walk(state, transcript, sigma, entry, records)?;
-    for (i, later) in (1..).zip(later) {
-        let level = level(schedule, i)?;
-        validate_rounds(level, later.records)?;
-        walk.transition(transcript, schedule, i - 1, later.transition)?;
-        walk.enter(transcript, schedule, i, Some(later.mask), later.nonce)?;
-        let nonces = vec![None; later.records.len()];
-        walk.fold(transcript, level, i, later.records, &nonces)?;
-    }
-    walk.close_masked(transcript, schedule, tail, bridge)
-}
-
-fn private_walk<T: FieldTranscript<F128>>(
-    state: &WhirVerifierState,
-    transcript: &mut T,
-    sigma: F128,
-    (mask, nonce): (F128, Option<u32>),
-    records: &[RoundRecord],
-) -> Result<Walk, WhirError> {
-    let schedule = state.context.schedule();
-    let mask = level_claim(schedule.masked(), 0, Some(mask))?.map(|claim| MaskSite {
-        claim,
-        bits: schedule.entry_grind_bits(),
-        nonce,
-    });
-    let entry = Entry::draw(state, transcript, mask)?;
-    let mut walk = Walk::new(state, schedule, entry, sigma)?;
-    let nonces = vec![None; records.len()];
-    walk.fold(transcript, level(schedule, 0)?, 0, records, &nonces)?;
-    Ok(walk)
-}
-
-fn level(schedule: &Schedule, i: usize) -> Result<&Level, WhirError> {
-    let level = schedule.levels().get(i);
-    level.ok_or(WhirError::InvalidSchedule { level: i })
 }

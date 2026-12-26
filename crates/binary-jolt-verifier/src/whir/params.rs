@@ -308,14 +308,8 @@ impl TryFrom<&Schedule> for CommitmentDescriptor {
     fn try_from(schedule: &Schedule) -> Result<Self, Self::Error> {
         let invalid = WhirError::InvalidSchedule { level: 0 };
         let level = schedule.levels().first().ok_or(invalid.clone())?;
-        let (coefficients, carry) = match schedule.private_lanes()? {
-            Some(lanes) => {
-                let first = lanes.first();
-                (
-                    first.map(LaneDimensions::coefficients),
-                    first.map(LaneDimensions::carry),
-                )
-            }
+        let (coefficients, carry) = match schedule.private_level(0)? {
+            Some(lanes) => (Some(lanes.coefficients()), Some(lanes.carry())),
             None => (
                 u32::try_from(level.c)
                     .ok()
@@ -885,7 +879,7 @@ impl Schedule {
 
     /// The layout checks of a private schedule ([`Self::private_lanes`]).
     pub fn check_lanes(&self) -> Result<(), WhirError> {
-        self.private_lanes().map(drop)
+        self.private_level(0).map(drop)
     }
 
     /// Each level's transform span: `c`, or `log2 pow2ceil(D)` for private lanes.
@@ -900,16 +894,13 @@ impl Schedule {
     /// layout checks: its commit samples then weigh the carried fields and
     /// the two pads ([`PaddedSamples`](super::sample::PaddedSamples)).
     pub fn sample_prefix(&self) -> Result<Option<SamplePrefix>, WhirError> {
-        let lanes = self.private_lanes()?;
-        Ok(lanes
-            .as_deref()
-            .and_then(<[_]>::first)
-            .map(LaneDimensions::prefix))
+        Ok(self.private_level(0)?.map(|lanes| lanes.prefix()))
     }
 
-    /// Refuses to open private lanes until the opening sends the mask claim
-    /// of their entry. Every opening calls this before it reads a proof byte
-    /// or touches the transcript.
+    /// Refuses private lanes at a clear opening, which starts from a bits
+    /// opening and not from a packing claim; a private schedule opens through
+    /// `WhirBits::verify_private_opening`. Every clear opening calls this
+    /// before it reads a proof byte or touches the transcript.
     pub fn check_clear_opening(&self) -> Result<(), WhirError> {
         match self.lanes {
             Lanes::Clear => Ok(()),

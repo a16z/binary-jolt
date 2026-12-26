@@ -13,6 +13,7 @@ use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::whir::fold::{FoldForm, RoundRecord};
 use binary_jolt_verifier::whir::merkle::Leaves;
 use binary_jolt_verifier::whir::params::{LevelKind, Queries, Schedule};
+pub(crate) use super::private::packed_rows;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::{protocol_tag, session_id, FieldTranscript, TranscriptEvent};
 use rayon::ThreadPoolBuilder;
@@ -233,13 +234,6 @@ impl Claim {
             columns: &self.values,
         }
     }
-}
-
-/// The packed message: two field elements per row, low words first.
-pub(crate) fn packed_rows(rows: &[[u64; 4]]) -> Vec<F128> {
-    rows.iter()
-        .flat_map(|row| [packed([row[0], row[1]]), packed([row[2], row[3]])])
-        .collect()
 }
 
 pub(crate) fn packed(words: [u64; 2]) -> F128 {
