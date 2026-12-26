@@ -1072,13 +1072,13 @@ remains. Steps 5 and 6 are new work.
    and drives stages through
    `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. On main
    the claim recorder, the stream recorder, the hosted recorder over it and the slot and cycle routers
-   send through `Sends`. The remaining direct writers still need connecting. They
-   include the shared BitZ and Keccak tick in [Order of events](#order-of-events),
-   which writes through
-   `crates/binary-jolt-prover/src/bitz/exponent/wire.rs::Messages::fields` after a
-   clear recorder has drawn its challenge. Route each through the same contract
-   before its challenge, preserve Binary Jolt's scheduled widths, and consume no
-   randomness on the clear path. The ZK
+   send through `Sends`. The BitZ exponent messages, including the shared BitZ
+   and Keccak tick in [Order of events](#order-of-events), send through
+   `crates/binary-jolt-prover/src/bitz/exponent/wire.rs::Messages::send` before
+   their challenges, and the verifier's BitZ readers receive the same events. The
+   Keccak wrapper's lanes, flags and split and the Keccak GKR schedule still write
+   directly. Route each through the same contract before its challenge, preserve
+   Binary Jolt's scheduled widths, and consume no randomness on the clear path. The ZK
    prover's seed streams are `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
 3. **Check the driver split (M2).** The prover driver
    `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`

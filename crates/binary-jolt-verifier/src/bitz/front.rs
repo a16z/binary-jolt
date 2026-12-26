@@ -13,7 +13,10 @@ pub use super::prepared::plan_records;
 use super::{
     auxiliary::{self, AuxCommitted, AuxError},
     bridge::weights::{Omega, TableBits},
-    exponent::{self, batch::Batch, claims::planned_claim_tables, BitzError, PublicInput},
+    exponent::{
+        self, batch::Batch, claims::planned_claim_tables, proof::ExponentSend, BitzError,
+        PublicInput,
+    },
     leaves::{self, AdviceKind, BoundPiece, LeavesError, NormalizedLeaves},
     piop::{LayoutError, PiopError},
     plan::{BitzPlan, BitzVersion, PlanError},
@@ -24,6 +27,7 @@ use super::{
 };
 use crate::{
     chains::Chains,
+    domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{StreamPhases, VectorChallenges, VectorVerifier},
     proof::stream::Stream,
@@ -38,6 +42,7 @@ use binary_jolt_arith::integer::UpperCells;
 use binary_jolt_integer::LeaseError;
 use binary_jolt_keccak::{Adapter, VerificationClaim};
 use jolt_field::{Zero, F128};
+use jolt_transcript::ClearDomain;
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -303,7 +308,7 @@ fn empty_front(families: &FamilyDescriptor) -> Result<IntegerFront, FrontError> 
 pub fn verify_prepared_stream<T: SessionTranscript>(
     families: &FamilyDescriptor,
     prepared: &PreparedInteger,
-    stream: &mut Stream<'_>,
+    reads: (&mut Stream<'_>, &mut impl StageDomain),
     transcript: &mut T,
     chains: Option<(Chains<'_>, &mut KeccakChain<'_>, &mut StreamPhases)>,
 ) -> Result<IntegerFront, BinaryJoltVerifierError> {
@@ -313,7 +318,7 @@ pub fn verify_prepared_stream<T: SessionTranscript>(
     if shape.layout.is_bigint() {
         return Err(FrontError::Shape.into());
     }
-    verify_arithmetic_stream(shape, prepared.version(), stream, transcript, chains)
+    verify_arithmetic_stream(shape, prepared.version(), reads, transcript, chains)
 }
 
 pub(crate) fn verify_arithmetic<B: AsRef<[u8]>, T: SessionTranscript>(
@@ -362,7 +367,7 @@ pub(crate) fn verify_arithmetic<B: AsRef<[u8]>, T: SessionTranscript>(
             input,
             auxiliary,
             &arithmetic.partials,
-            (&mut reader, Some(&arithmetic.splits)),
+            (&mut reader, &mut ClearDomain, Some(&arithmetic.splits)),
             transcript,
             chains.map(|(plan, chain, vectors)| (plan, chain, PhaseInput::Component(vectors))),
         )
@@ -372,7 +377,7 @@ pub(crate) fn verify_arithmetic<B: AsRef<[u8]>, T: SessionTranscript>(
 pub fn verify_arithmetic_stream<T: SessionTranscript>(
     shape: &ArithmeticShape,
     version: &BitzVersion,
-    stream: &mut Stream<'_>,
+    (stream, domain): (&mut Stream<'_>, &mut impl StageDomain),
     transcript: &mut T,
     chains: Option<(Chains<'_>, &mut KeccakChain<'_>, &mut StreamPhases)>,
 ) -> Result<IntegerFront, BinaryJoltVerifierError> {
@@ -399,7 +404,7 @@ pub fn verify_arithmetic_stream<T: SessionTranscript>(
                 input,
                 auxiliary,
                 &partials,
-                (stream, None),
+                (stream, domain, None),
                 transcript,
                 chains.map(|(plan, chain, phases)| {
                     (
@@ -427,12 +432,12 @@ enum PhaseInput<'a, V> {
     Stream(&'a mut StreamPhases),
 }
 
-fn verify_exponent<T: SessionTranscript>(
+fn verify_exponent<T: SessionTranscript, D: StageDomain>(
     shape: &ArithmeticShape,
     input: PublicInput<'_, '_>,
     auxiliary: Option<AuxCommitted>,
     partials: &[u128],
-    (reader, component_splits): (&mut Stream<'_>, Option<&[F128]>),
+    (reader, domain, component_splits): (&mut Stream<'_>, &mut D, Option<&[F128]>),
     transcript: &mut T,
     chains: Option<(
         Chains<'_>,
@@ -443,7 +448,7 @@ fn verify_exponent<T: SessionTranscript>(
     let ArithmeticShape { layout, leaves, .. } = shape;
     let batch = Batch::new(input.levels);
     let keccak_error = |error| FrontError::Keccak(Box::new(error));
-    let finish = |opened, reader: &mut Stream<'_>, transcript: &mut T| {
+    let finish = |opened, (reader, domain): (&mut Stream<'_>, &mut D), transcript: &mut T| {
         let (terms, value) = if let Some(opened) = opened {
             let coefficients =
                 leaves::draw_combination(&planned_claim_tables(input.levels), transcript)?;
@@ -460,6 +465,7 @@ fn verify_exponent<T: SessionTranscript>(
             splits
         } else {
             sent = reader.vector(leaves.split_count).map_err(BitzError::wire)?;
+            ExponentSend::Splits.receive(domain, sent.len());
             &sent
         };
         let bound = compiled.bind(splits, transcript)?;
@@ -469,7 +475,8 @@ fn verify_exponent<T: SessionTranscript>(
     };
     let opened = if let Some((plan, chain, vectors)) = chains {
         let (root, tensors) =
-            exponent::open_root(&input, partials, reader, transcript)?.ok_or(FrontError::Shape)?;
+            exponent::open_root(&input, partials, (&mut *reader, &mut *domain), transcript)?
+                .ok_or(FrontError::Shape)?;
         let run = |mut adapter: Adapter<'_, T>,
                    claim: VerificationClaim<'_>,
                    cursor: &RefCell<&mut Stream<'_>>,
@@ -478,7 +485,7 @@ fn verify_exponent<T: SessionTranscript>(
                 batch,
                 plan,
                 root,
-                cursor,
+                (cursor, &mut *domain),
                 &mut adapter,
                 claim,
                 ticks,
@@ -487,12 +494,12 @@ fn verify_exponent<T: SessionTranscript>(
                 let mut bitz = exponent::gkr::borrow_cursor(cursor)?;
                 let opened = Some(exponent::bind_leaves(
                     batch,
-                    &mut bitz,
+                    (&mut bitz, &mut *domain),
                     leaf,
                     tensors,
                     adapter.transcript(),
                 )?);
-                finish(opened, &mut bitz, adapter.transcript())?
+                finish(opened, (&mut bitz, &mut *domain), adapter.transcript())?
             };
             #[cfg(feature = "test-utils")]
             T::trial_keccak_middle(&mut adapter, &claim);
@@ -563,16 +570,19 @@ fn verify_exponent<T: SessionTranscript>(
             decoder,
             auxiliary,
         });
-    } else if let Some((root, tensors)) = exponent::open_root(&input, partials, reader, transcript)?
+    } else if let Some((root, tensors)) =
+        exponent::open_root(&input, partials, (&mut *reader, &mut *domain), transcript)?
     {
-        let leaf = exponent::gkr::verify_forest(batch, root, reader, transcript)?;
+        let reads = (&mut *reader, &mut *domain);
+        let leaf = exponent::gkr::verify_forest(batch, root, reads, transcript)?;
+        let reads = (&mut *reader, &mut *domain);
         Some(exponent::bind_leaves(
-            batch, reader, leaf, tensors, transcript,
+            batch, reads, leaf, tensors, transcript,
         )?)
     } else {
         None
     };
-    let (normalized, decoder) = finish(opened, reader, transcript)?;
+    let (normalized, decoder) = finish(opened, (reader, domain), transcript)?;
     Ok(IntegerFront {
         normalized,
         decoder,

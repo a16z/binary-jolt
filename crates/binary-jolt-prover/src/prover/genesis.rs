@@ -328,11 +328,11 @@ pub(super) fn prove_checked_execution<S: BitsCommitmentProver>(
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
     let trace = admission.trace(witness)?;
     if checked.layout().configuration().xbigint() {
-        return bigint::prove_checked::<S, BinaryJoltTranscript, u64>(
+        return bigint::prove_checked::<S, BinaryJoltTranscript, u64, _>(
             preprocessing,
             (checked, admission.log_K_ram(), trace, admission.family()),
             backend,
-            proving,
+            (proving, &mut ClearSends),
             parameters,
             advice,
             observe,
@@ -341,14 +341,14 @@ pub(super) fn prove_checked_execution<S: BitsCommitmentProver>(
     }
     let execution = ProofExecution::new(preparation);
     if checked.layout().configuration().m() {
-        return execution::bridged::prove_integer_checked_in::<S, BinaryJoltTranscript, u64>(
+        return execution::bridged::prove_integer_checked_in::<S, BinaryJoltTranscript, u64, _>(
             preprocessing,
             checked,
             witness,
             trace,
             admission.family(),
             backend,
-            proving,
+            (proving, &mut ClearSends),
             parameters,
             execution,
             advice,

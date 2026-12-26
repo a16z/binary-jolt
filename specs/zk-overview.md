@@ -318,12 +318,11 @@ on the verifier side. Enable `masking-prover` only for proving.
   `crates/binary-jolt-prover/src/prover/backend.rs::ProvingBackend`. On main the
   stream recorder (`crates/binary-jolt-prover/src/recorder.rs::StreamRecorder`), the
   hosted recorder over it and the slot and cycle routers pass their sends through
-  `crates/binary-jolt-transcript/src/event.rs::Sends`. Other paths still write field
-  bytes directly. The BitZ exponent tick, which Keccak shares, takes its challenge from
-  a clear recorder and then writes its compressed coefficients through
-  `crates/binary-jolt-prover/src/bitz/exponent/wire.rs::Messages::fields`. Connecting
-  these direct writers to `Sends` is work to do, and the shared tick must send its
-  coefficients before its challenge is drawn. Transform each scheduled send once in
+  `crates/binary-jolt-transcript/src/event.rs::Sends`, and so do the BitZ exponent
+  messages, through `crates/binary-jolt-prover/src/bitz/exponent/wire.rs::Messages::send`.
+  The BitZ exponent tick, which Keccak shares, sends its compressed coefficients before
+  its challenge is drawn. The Keccak wrapper and the Keccak GKR schedule still write
+  field bytes directly, and connecting them to `Sends` is work to do. Transform each scheduled send once in
   `Sends` before writing or absorbing it. Keep the seed unused on the clear path.
 - **Commitment implementation.** Checked general linear requests
   (`crates/binary-jolt-verifier/src/commitment.rs::LinearOpeningRequest` over

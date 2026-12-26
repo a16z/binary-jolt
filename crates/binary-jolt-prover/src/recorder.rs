@@ -7,8 +7,8 @@ use binary_jolt_transcript::{
 use jolt_field::F128;
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{
-    grind_round, ClearSumcheckRecorder, CompressedSumcheckProof, RecordedSumcheck, RoundEncoding,
-    SumcheckError, SumcheckRecorder,
+    compressed_wire, grind_round, ClearSumcheckRecorder, CompressedSumcheckProof, RecordedSumcheck,
+    RoundEncoding, SumcheckError, SumcheckRecorder,
 };
 use jolt_transcript::{FieldTranscript, ProverTranscript, Transcript};
 use jolt_verifier::VerifierError;
@@ -344,7 +344,6 @@ pub struct StreamRecorder<'a, E = ClearSends> {
     output: &'a mut Output,
     steps: &'a mut Steps,
     sends: &'a mut E,
-    coefficients: Vec<F128>,
     nonce: Vec<u64>,
 }
 
@@ -354,7 +353,6 @@ impl<'a, E: Sends<F128>> StreamRecorder<'a, E> {
             output,
             steps,
             sends,
-            coefficients: Vec::new(),
             nonce: Vec::new(),
         }
     }
@@ -433,25 +431,9 @@ impl<E: Sends<F128>> SumcheckRecorder<F128> for StreamRecorder<'_, E> {
                 },
             ));
         }
-        let terms = polynomial.coefficients();
-        if let Some(got) = terms
-            .iter()
-            .rposition(|c| *c != F128::default())
-            .filter(|&i| i > degree)
-        {
-            return Err(SumcheckError::DegreeBoundExceeded { got, max: degree });
-        }
         // The preceding claim determines the linear term, even for degree one.
-        self.coefficients.clear();
-        self.coefficients
-            .try_reserve_exact(degree)
-            .map_err(|_| SumcheckError::DegreeOverflow { degree })?;
-        self.coefficients
-            .push(terms.first().copied().unwrap_or_default());
-        self.coefficients
-            .extend(terms.iter().skip(2).take(degree - 1).copied());
-        self.coefficients.resize(degree, F128::default());
-        let sent = self.sends.send(&event, &self.coefficients);
+        let coefficients = compressed_wire(polynomial, degree)?;
+        let sent = self.sends.send(&event, &coefficients);
         self.output.fields(label, &sent);
         append_scheduled_round(transcript, &sent);
 

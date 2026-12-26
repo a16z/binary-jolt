@@ -22,7 +22,7 @@ pub use backend::{
 pub use backend::{IntegerRun, SharedBitzAdapter, SharedBitzSource};
 pub mod bigint;
 pub(crate) mod execution;
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(test)]
 use admission::admit;
 use admission::AdmittedFamily;
 pub use admission::{admit_resident_statement, ResidentAdmissionSpec, WitnessAdmission};
@@ -552,13 +552,13 @@ pub fn prove_with_parameters<S: BitsCommitmentDriver>(
     backend: &BinaryJoltBackend<F128>,
     parameters: &S::TraceParameters,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    prove_inner::<S, BinaryJoltTranscript>(
+    prove_inner::<S, BinaryJoltTranscript, _>(
         preprocessing,
         statement,
         witness,
         None,
         backend,
-        CpuBackend,
+        (CpuBackend, &mut ClearSends),
         parameters,
         SourcePreparation::Cpu,
         |_| {},
@@ -581,7 +581,7 @@ pub fn prove_with_transcript<S: BitsCommitmentDriver, T: PreparedTranscript>(
         witness,
         None,
         backend,
-        CpuBackend,
+        (CpuBackend, &mut ClearSends),
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         |_| {},
@@ -600,13 +600,13 @@ pub fn prove_observed<S: BitsCommitmentDriver>(
     backend: &BinaryJoltBackend,
     observe: impl FnMut(&'static str),
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    prove_inner::<S, BinaryJoltTranscript>(
+    prove_inner::<S, BinaryJoltTranscript, _>(
         preprocessing,
         statement,
         witness,
         None,
         backend,
-        CpuBackend,
+        (CpuBackend, &mut ClearSends),
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         observe,
@@ -624,13 +624,11 @@ pub fn prove_with_sends<S: BitsCommitmentProver, E: Sends<F128>>(
     backend: &BinaryJoltBackend,
     sends: &mut E,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    let (checked, log_K_ram, trace, family) = admit(preprocessing, statement, witness)?;
-    prove_typed::<S, BinaryJoltTranscript, u64, E>(
+    prove_inner::<S, BinaryJoltTranscript, E>(
         preprocessing,
-        checked,
-        log_K_ram,
-        trace,
-        family,
+        statement,
+        witness,
+        None,
         backend,
         (&SinkBackend::default(), sends),
         &preprocessing.registered_parameters()?,

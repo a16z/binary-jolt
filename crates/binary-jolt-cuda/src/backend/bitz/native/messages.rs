@@ -4,7 +4,7 @@
 use binary_jolt_integer::Modulus;
 use binary_jolt_kernels::round::eq::eq_table;
 pub(super) use binary_jolt_prover::bitz::exponent::Messages as ForestWriter;
-use binary_jolt_transcript::schedule::Output;
+use binary_jolt_transcript::{event::ClearSends, schedule::Output};
 use binary_jolt_verifier::{
     bitz::{
         exponent::{
@@ -12,7 +12,7 @@ use binary_jolt_verifier::{
             batch::{Batch, BatchLayer, GrindSite, ARITY, ARITY_LOG},
             bind_terminal_partials,
             gkr::{child_point, combine_children},
-            proof::ProofWriter,
+            proof::{ExponentSend, ProofWriter},
             terminal_root, PublicInput,
         },
         generator::RowBases,
@@ -215,7 +215,8 @@ pub(super) fn forest_head(
     let batch = Batch::new(&plan.schedule.levels);
     let mut wire = Messages(messages);
     let mut component = ProofWriter::default();
-    let mut writer = ForestWriter::new(&mut component, Some(output));
+    let mut clear = ClearSends;
+    let mut writer = ForestWriter::new(&mut component, Some(output), &mut clear);
 
     bind_terminal_partials(transcript, partials).map_err(device_error)?;
     let root_bits = batch.root_grind_bits::<BinaryJoltTranscript>()?;
@@ -229,8 +230,7 @@ pub(super) fn forest_head(
         .map_err(|_| BitzError::ScheduleReceipt)?;
 
     let roots = wire.values(batch.asserted_root_count())?;
-    writer.fields("bitz.roots", roots);
-    batch.bind_roots(transcript, roots)?;
+    batch.bind_roots(transcript, &writer.send(ExponentSend::Roots, roots))?;
     let slot_bits = batch.slot_grind_bits::<BinaryJoltTranscript>()?;
     let slot_nonce = (slot_bits != 0).then(|| wire.nonce()).transpose()?;
     writer.nonce(slot_bits, slot_nonce)?;
@@ -275,10 +275,15 @@ pub(super) fn forest_unshared_layer(
         bind_derived_clear_hook(transcript, &claim);
     }
     let mut bound = Vec::with_capacity(parent_vars);
+    let index = layer.index();
     for round in 0..parent_vars {
         let coeffs = wire.values(ARITY)?;
-        writer.fields("bitz.round", coeffs);
-        transcript.append_private(coeffs);
+        let message = ExponentSend::Round {
+            layer: index,
+            round,
+            joint: false,
+        };
+        transcript.append_private(&writer.send(message, coeffs));
         let bits = layer.round_grind_bits::<BinaryJoltTranscript>(round)?;
         let nonce = (bits != 0).then(|| wire.nonce()).transpose()?;
         writer.nonce(bits, nonce)?;
@@ -292,10 +297,10 @@ pub(super) fn forest_unshared_layer(
         );
     }
     let children = wire.values(ARITY)?;
-    writer.fields("bitz.children", children);
+    let sent = writer.send(ExponentSend::Children { layer: index }, children);
     absorb(
         transcript,
-        &Fields128::new(children, ARITY).map_err(device_error)?,
+        &Fields128::new(&sent, ARITY).map_err(device_error)?,
     );
     let child_bits = layer.child_grind_bits::<BinaryJoltTranscript>()?;
     let child_nonce = (child_bits != 0).then(|| wire.nonce()).transpose()?;

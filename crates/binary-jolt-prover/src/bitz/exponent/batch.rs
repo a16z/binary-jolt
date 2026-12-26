@@ -1,6 +1,6 @@
 #[cfg(not(target_os = "zkvm"))]
 use super::wire::TickRecorder;
-use super::{BitzProof, BitzProveError, BitzWitness, ExponentProver, Messages, Output};
+use super::{BitzProof, BitzProveError, BitzWitness, ExponentProver, Messages, Stream};
 #[cfg(not(target_os = "zkvm"))]
 use crate::{
     bitz::front::error,
@@ -15,13 +15,14 @@ use binary_jolt_kernels::product_tree::{
     CpuForestLayers, ProductTreeError,
 };
 use binary_jolt_kernels::round::eq::eq_table;
+use binary_jolt_transcript::{event::Sends, schedule::Output};
 use binary_jolt_verifier::{
     bitz::{
         exponent::{
             batch::{Batch, ARITY, ARITY_LOG},
             bind_terminal_partials,
             gkr::{child_point, combine_children, product, ForestClaim},
-            proof::ProofWriter,
+            proof::{ExponentSend, ProofWriter},
             terminal_root, BitzError, PublicInput,
         },
         generator::{partial_bases, RowBases},
@@ -59,6 +60,7 @@ pub(super) fn prove<T: FieldTranscript<F128> + ProverTranscript>(
     witness: &BitzWitness<'_>,
     transcript: &mut T,
     output: Option<&mut Output>,
+    sends: &mut dyn Sends<F128>,
 ) -> Result<BitzProof, BitzProveError> {
     let rows = if input.levels.is_empty() {
         Vec::new()
@@ -69,7 +71,7 @@ pub(super) fn prove<T: FieldTranscript<F128> + ProverTranscript>(
         input,
         witness.terminal_partials(),
         &rows,
-        (transcript, output),
+        (transcript, output, sends),
         |requests, padded_rows, columns| cpu_forests(witness, requests, padded_rows, columns),
     )
 }
@@ -122,8 +124,8 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
     witness: &BitzWitness<'_>,
     (chain, vectors): (&mut KeccakChain<'_>, &mut VectorProver),
     transcript: &mut T,
-    mut output: Option<&mut Output>,
-    finish: impl FnOnce(BitzProof, &mut T, Option<&mut Output>) -> Result<R, BinaryJoltProverError>,
+    (mut output, sends): Stream<'_>,
+    finish: impl FnOnce(BitzProof, &mut T, Stream<'_>) -> Result<R, BinaryJoltProverError>,
 ) -> Result<R, BinaryJoltProverError> {
     let rows = row_bases(input, &input.level_tensors().map_err(error)?);
     let partials = witness.terminal_partials();
@@ -133,7 +135,7 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
         input,
         partials,
         &rows,
-        (transcript, output.as_deref_mut()),
+        (transcript, output.as_deref_mut(), &mut *sends),
         |requests, padded, columns| cpu_forests(witness, requests, padded, columns),
     )
     .map_err(error)?
@@ -151,13 +153,13 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
                 &rows,
                 head,
                 plan,
-                (transcript, None),
+                (transcript, None, &mut *sends),
                 Some((keccak, ticks)),
             )
             .map_err(error)?;
             #[cfg(all(test, feature = "test-utils"))]
             tests::observe(|trace| trace.leaves(transcript, &proof));
-            finish(proof, transcript, keccak.wire())
+            finish(proof, transcript, (keccak.wire(), &mut *sends))
         },
     )
 }
@@ -189,7 +191,7 @@ pub(super) fn prove_with_forests<'r, T, F>(
     input: &PublicInput<'_, '_>,
     partials: &[u128],
     rows: &'r [RowBases],
-    (transcript, mut output): (&mut T, Option<&mut Output>),
+    (transcript, mut output, sends): (&mut T, Option<&mut Output>, &mut dyn Sends<F128>),
     make_forests: impl FnOnce(
         Vec<ForestRequest<'r>>,
         usize,
@@ -205,7 +207,7 @@ where
         input,
         partials,
         rows,
-        (transcript, output.as_deref_mut()),
+        (transcript, output.as_deref_mut(), &mut *sends),
         make_forests,
     )?
     else {
@@ -221,7 +223,7 @@ where
         rows,
         head,
         plan,
-        (transcript, output),
+        (transcript, output, sends),
         #[cfg(not(target_os = "zkvm"))]
         None,
     )
@@ -233,7 +235,7 @@ fn forest_head<'r, T, F>(
     input: &PublicInput<'_, '_>,
     partials: &[u128],
     rows: &'r [RowBases],
-    (transcript, mut output): (&mut T, Option<&mut Output>),
+    (transcript, mut output, sends): (&mut T, Option<&mut Output>, &mut dyn Sends<F128>),
     make_forests: impl FnOnce(
         Vec<ForestRequest<'r>>,
         usize,
@@ -255,7 +257,7 @@ where
     }
     bind_terminal_partials(transcript, partials).map_err(BitzError::from)?;
     let mut component = ProofWriter::default();
-    let mut writer = Messages::new(&mut component, output);
+    let mut writer = Messages::new(&mut component, output, sends);
     let columns = draw_point(
         batch.column_log(),
         batch.root_grind_bits::<T>()?,
@@ -298,8 +300,7 @@ where
     {
         return Err(BitzError::LayerProduct { layer: 0 }.into());
     }
-    writer.fields("bitz.roots", &roots);
-    batch.bind_roots(transcript, &roots)?;
+    batch.bind_roots(transcript, &writer.send(ExponentSend::Roots, &roots))?;
     let slot_point = draw_point(
         batch.slot_log(),
         batch.slot_grind_bits::<T>()?,
@@ -325,7 +326,7 @@ fn prove_layers<T, F>(
         },
     ): ForestHead<F>,
     plan: Chains<'_>,
-    (transcript, mut output): (&mut T, Option<&mut Output>),
+    (transcript, mut output, sends): (&mut T, Option<&mut Output>, &mut dyn Sends<F128>),
     #[cfg(not(target_os = "zkvm"))] mut keccak: Option<(
         &mut CpuClaim<'_, '_, '_>,
         &mut ProofWriter,
@@ -368,7 +369,14 @@ where
             .as_mut()
             .filter(|_| tick.keccak.is_some())
             .map(|(keccak, ticks)| {
-                prove_tick(tick, &mut prover, &point, claim, keccak, ticks, transcript)
+                prove_tick(
+                    (tick, layer.index()),
+                    &mut prover,
+                    &point,
+                    claim,
+                    (keccak, ticks, &mut *sends),
+                    transcript,
+                )
             })
             .transpose()?;
         #[cfg(target_os = "zkvm")]
@@ -380,6 +388,7 @@ where
                 #[cfg(not(target_os = "zkvm"))]
                 &mut keccak,
             ),
+            &mut *sends,
         );
         let (bound, output_claim) = if let Some(bound) = shared {
             (bound, None)
@@ -387,7 +396,7 @@ where
             let instance = layer.instance(&point, claim)?;
             let (point, value) = prove_layer(
                 &mut prover,
-                instance.as_ref(),
+                (instance.as_ref(), layer.index()),
                 claim,
                 &mut messages,
                 transcript,
@@ -403,7 +412,7 @@ where
             }
             .into());
         }
-        absorb_children(&children, &mut messages, transcript)?;
+        absorb_children(&children, layer.index(), &mut messages, transcript)?;
         #[cfg(not(target_os = "zkvm"))]
         if let Some((keccak, _)) = keccak.as_mut().filter(|_| tick.keccak.is_some()) {
             keccak
@@ -422,6 +431,7 @@ where
                     #[cfg(not(target_os = "zkvm"))]
                     &mut keccak,
                 ),
+                &mut *sends,
             ),
             transcript,
         )?;
@@ -437,16 +447,16 @@ where
     }
     let leaves = forests.iter().map(BatchedForest::claim).collect::<Vec<_>>();
     batch.check_leaf_claim(&point, &leaves, claim)?;
-    Messages::new(
+    let mut messages = Messages::new(
         &mut writer,
         layer_output(
             &mut output,
             #[cfg(not(target_os = "zkvm"))]
             &mut keccak,
         ),
-    )
-    .fields("bitz.leaves", &leaves);
-    batch.bind_leaves(transcript, &leaves)?;
+        sends,
+    );
+    batch.bind_leaves(transcript, &messages.send(ExponentSend::Leaves, &leaves))?;
     let claims = batch.bit_claims(&point, &leaves, partials, rows)?;
     Ok(BitzProof {
         bytes: writer.finish(),
@@ -470,7 +480,7 @@ fn layer_output<'a>(
 
 fn prove_layer<T, L>(
     prover: &mut BatchedLayer<'_, L>,
-    instance: Option<&SingleInstance<F128>>,
+    (instance, layer): (Option<&SingleInstance<F128>>, usize),
     claim: F128,
     writer: &mut Messages<'_>,
     transcript: &mut T,
@@ -492,6 +502,7 @@ where
     };
     let mut channel = ExponentProver {
         writer: writer.borrow(),
+        layer,
         transcript,
         grind,
     };
@@ -501,12 +512,15 @@ where
 
 #[cfg(not(target_os = "zkvm"))]
 fn prove_tick<T, L>(
-    tick: Tick,
+    (tick, layer): (Tick, usize),
     prover: &mut BatchedLayer<'_, L>,
     point: &[F128],
     claim: F128,
-    keccak: &mut CpuClaim<'_, '_, '_>,
-    writer: &mut ProofWriter,
+    (keccak, writer, sends): (
+        &mut CpuClaim<'_, '_, '_>,
+        &mut ProofWriter,
+        &mut dyn Sends<F128>,
+    ),
     transcript: &mut T,
 ) -> Result<Vec<F128>, BitzProveError>
 where
@@ -533,7 +547,7 @@ where
             rounds: tick.keccak_rounds(),
             equality: None,
         };
-        let mut recorder = TickRecorder::new(Messages::new(writer, out));
+        let mut recorder = TickRecorder::new(Messages::new(writer, out, &mut *sends), layer);
         let proved = prove_batch(
             &prelude,
             &mut [&mut bitz, &mut member],
@@ -559,11 +573,12 @@ where
 
 fn absorb_children<T: FieldTranscript<F128>>(
     children: &BatchedChildren,
+    layer: usize,
     writer: &mut Messages<'_>,
     transcript: &mut T,
 ) -> Result<(), BitzError> {
-    writer.fields("bitz.children", &children.combined);
-    absorb(transcript, &Fields128::new(&children.combined, ARITY)?);
+    let sent = writer.send(ExponentSend::Children { layer }, &children.combined);
+    absorb(transcript, &Fields128::new(&sent, ARITY)?);
     Ok(())
 }
 
