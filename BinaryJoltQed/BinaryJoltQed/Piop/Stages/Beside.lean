@@ -7,7 +7,7 @@ Some input claims of a stage are not output claims of the stage before it but fa
 committed data, such as the claim of `router.cycles` that every chunk of the witness is one-hot,
 which `router.slots` does not output. Such a fact `Inv` cannot pass through `Stage.Cert.seq`,
 whose link asks that the second stage's input claims hold exactly when the first stage's output
-claims do. Instead it enters the input claim of the block: `s.assuming Inv` is the stage `s` with
+claims do. Instead it enters the input claims of the block: `s.assuming Inv` is the stage `s` with
 the input claims `s.Pre x d ∧ Inv d`.
 
 `s.assuming Inv` is not certified from a certificate of `s` alone. Let `s` have no messages, the
@@ -15,7 +15,8 @@ input and output claims `True` and error zero, and let `Inv` be `False`: the inp
 `s.assuming Inv` are false, and every run ends with true output claims. The stage is certified
 when `Inv` also enters its output claims (`Stage.beside`, `Stage.Cert.beside`): every run keeps
 the committed data, so a false `Inv` stays false. In a sequence the output claims need not carry
-`Inv` when the second stage's input claims imply it (`Stage.Cert.seq_assuming`).
+`Inv` when the second stage's input claims hold exactly when the first stage's output claims and
+`Inv` do (`Stage.Cert.seq_assuming`).
 
 ## Main definitions
 
@@ -26,9 +27,9 @@ the committed data, so a false `Inv` stays false. In a sequence the output claim
 ## Main statements
 
 * `Stage.Cert.beside`: a certified stage is certified beside any claim about the committed data.
-* `Stage.Cert.seq_assuming`: two certified stages in sequence are certified under a claim about
-  the committed data that the first stage's output claims and that claim give the second stage's
-  input claims, and that the second stage's input claims imply.
+* `Stage.Cert.seq_assuming`: two certified stages in sequence are certified under a claim `Inv`
+  about the committed data when the first stage's output claims and `Inv` give the second stage's
+  input claims, and the second stage's input claims give back both.
 -/
 
 noncomputable section
