@@ -85,7 +85,7 @@ fn program(configuration: Configuration, mode: ProgramMode, body: &[u32]) -> Pre
 fn reaches_the_openings(prepared: &Prepared) {
     let (proof, _) = prove(prepared, &mut ClearSends);
     let mut opaque = Opaque::default();
-    let hidden =
+    let (hidden, _) =
         replay_stages_in::<RecordedTranscript, _, _>(request(prepared, &proof), &mut opaque)
             .unwrap();
     let full =

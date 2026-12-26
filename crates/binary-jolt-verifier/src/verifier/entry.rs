@@ -5,7 +5,7 @@ use crate::{
     domain::StageDomain,
     error::BinaryJoltVerifierError,
     preprocessing::VerifierPreprocessing,
-    proof::{admit_request, staged_stream, StreamAdmission},
+    proof::{admit_request, staged_stream, stream::Stream, StreamAdmission},
     snapshot::SnapshotRequest,
     statement::{CheckedInputs, PinnedIntegerRecipe, Statement},
     transcript::{BinaryJoltVerifierTranscript, SessionTranscript},
@@ -336,12 +336,13 @@ pub fn replay_bytes_in<
     Ok(transcript)
 }
 
-#[cfg(any(test, feature = "test-utils"))]
-/// [`replay_bytes`] over any `domain`, through the last draw before the openings.
-pub fn replay_stages_in<T: SessionTranscript, S: BitsCommitmentScheme, D: StageDomain>(
-    request: VerifyRequest<S, Bytes<'_, S>, Single>,
+/// The stages of a single proof over `domain`, through the last draw before
+/// the openings, with the stream at the first byte after them. It reads no
+/// opening and accepts nothing by itself.
+pub fn replay_stages_in<'a, T: SessionTranscript, S: BitsCommitmentScheme, D: StageDomain>(
+    request: VerifyRequest<S, Bytes<'a, S>, Single>,
     domain: &mut D,
-) -> Result<T, BinaryJoltVerifierError> {
+) -> Result<(T, Stream<'a>), BinaryJoltVerifierError> {
     let source = request.source;
     let (header, checked) = admit_request(
         source.bytes,

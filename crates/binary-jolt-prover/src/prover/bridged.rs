@@ -53,7 +53,7 @@ pub fn prove_with_integer_transcript<S: BitsCommitmentProver, T: PreparedTranscr
 pub(crate) fn prove_integer_admitted<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
-    E: Sends<F128>,
+    E: StageSink,
 >(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
@@ -99,7 +99,7 @@ pub(in crate::prover) fn prove_integer_checked<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
-    E: Sends<F128>,
+    E: StageSink,
 >(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S::Scheme>,
@@ -134,7 +134,7 @@ pub(in crate::prover) fn prove_integer_checked_in<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
-    E: Sends<F128>,
+    E: StageSink,
 >(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S::Scheme>,

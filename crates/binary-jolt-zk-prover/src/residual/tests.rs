@@ -2,6 +2,7 @@ use super::{cells, prove};
 use crate::seed::{Seed, Streams};
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
 use binary_jolt_verifier::domain::StageDomain;
+use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::transcript::{
     absorb, recorded_fixture, PaddedBytes, RecordedTranscript, SessionTranscript,
@@ -125,7 +126,7 @@ fn honest_residual_opens() {
             shift: f(shift),
             ..Tape::default()
         };
-        let proof = prove(&recorded, &pads, &cells, &grinds, &mut prover, &mut tape).unwrap();
+        let (proof, _) = prove(&recorded, &pads, &cells, &grinds, &mut prover, &mut tape).unwrap();
         let mut verifier = transcript();
         let opening = verify(&recorded, &proof, &grinds, &mut verifier).unwrap();
         assert_eq!(draw(&mut prover).unwrap(), draw(&mut verifier).unwrap());
@@ -156,7 +157,7 @@ fn honest_residual_opens() {
 #[test]
 fn tampered_residual_fails() {
     let (recorded, pads, cells) = setup(6);
-    let proof = prove(
+    let (proof, _) = prove(
         &recorded,
         &pads,
         &cells,
@@ -248,10 +249,11 @@ fn grind<T: SessionTranscript>(transcript: &mut T, bits: u32, nonce: Option<u64>
     transcript.check_public_grind(bits, nonce).unwrap();
 }
 
-// keep: (d) the residual transcript follows the event list of the spec,
-// written out here, at mixed difficulties, also with no slot and one row,
-// where `τ` is priced but absent; wrong nonce and pad counts fail before any
-// transcript effect.
+// keep: (d) the residual transcript and its segment bytes follow the event
+// list of the spec, written out here, at mixed difficulties, also with no slot
+// and one row, where `τ` is priced but absent and the segment opens with the
+// `ρ` nonce; a short or long segment fails to decode, and wrong nonce and pad
+// counts fail before any transcript effect.
 #[test]
 fn transcript_follows_the_event_list() {
     let grinds = Grinds {
@@ -264,29 +266,58 @@ fn transcript_follows_the_event_list() {
         let (recorded, pads, cells) = setup(lanes);
         let mut prover = transcript();
         let mut tape = Tape::default();
-        let proof = prove(&recorded, &pads, &cells, &grinds, &mut prover, &mut tape).unwrap();
+        let (proof, _) = prove(&recorded, &pads, &cells, &grinds, &mut prover, &mut tape).unwrap();
         let mut replay = transcript();
         let mut nonces = proof.nonces.iter().copied();
+        let mut wire: Vec<Vec<u8>> = Vec::new();
+        let le = |fields: &[F128]| {
+            fields
+                .iter()
+                .flat_map(|x| x.to_raw().to_le_bytes())
+                .collect()
+        };
+        let mut nonce = |wire: &mut Vec<Vec<u8>>| {
+            let nonce = nonces.next();
+            wire.push(nonce.unwrap().to_le_bytes().to_vec());
+            nonce
+        };
         label(&mut replay, "intermediates");
         send(&mut replay, &proof.intermediates);
-        grind(&mut replay, 3, nonces.next());
+        wire.push(le(&proof.intermediates));
+        grind(&mut replay, 3, nonce(&mut wire));
         let _ = draw(&mut replay).unwrap();
         if tau > 0 {
-            grind(&mut replay, 2, nonces.next());
+            grind(&mut replay, 2, nonce(&mut wire));
         }
         for _ in 0..tau {
             let _ = draw(&mut replay).unwrap();
         }
         label(&mut replay, "binary-residual");
         send(&mut replay, &[proof.mask_sum]);
+        wire.push(le(&[proof.mask_sum]));
         let _ = draw(&mut replay).unwrap();
         for (round, message) in proof.rounds.iter().enumerate() {
             send(&mut replay, message);
-            grind(&mut replay, 1, nonces.next());
+            wire.push(le(message));
+            grind(&mut replay, 1, nonce(&mut wire));
             let _ = round_challenge(&mut replay, round).unwrap();
         }
         send(&mut replay, &proof.endpoint);
+        wire.push(le(&proof.endpoint));
         assert_eq!(nonces.next(), None);
+        let bytes = wire.concat();
+        assert_eq!(proof.to_bytes(&recorded, &grinds), bytes);
+        let read = |segment: &[u8]| ResidualProof::read(segment, 0, &recorded, &grinds);
+        assert_eq!(read(&bytes).unwrap(), proof);
+        let len = bytes.len();
+        let decode_error = |result| match result {
+            Err(BinaryJoltVerifierError::Wire { at, error }) => Some((at, error)),
+            _ => None,
+        };
+        let short = decode_error(read(&bytes[..len - 8]));
+        assert_eq!(short, Some((len - 48, ProofDecodeError::Truncated)));
+        let long = decode_error(read(&[&bytes[..], &[0; 8]].concat()));
+        assert_eq!(long, Some((len, ProofDecodeError::TrailingBytes)));
         let mut verifier = transcript();
         let opening = verify(&recorded, &proof, &grinds, &mut verifier).unwrap();
         assert_eq!(

@@ -16,7 +16,7 @@ use crate::stages::link::keccak::framework::KeccakChain;
 pub use backend::{
     BoundSourcePayload, ClearSends, CpuBackend, CpuKernels, FrontTicket, FrontTicketKey,
     FrontTicketMeta, LinearTraceRequest, ProvingBackend, ResidentRowHandle, SinkBackend,
-    SourceTicket, SourceTicketBinding, TraceCommit, TraceOpeningRequest, TraceRows,
+    SourceTicket, SourceTicketBinding, StageSink, TraceCommit, TraceOpeningRequest, TraceRows,
 };
 #[cfg(not(target_os = "zkvm"))]
 pub use backend::{IntegerRun, SharedBitzAdapter, SharedBitzSource};
@@ -64,7 +64,6 @@ use binary_jolt_keccak::{EventSchedule, Shape};
 use binary_jolt_kernels::product_tree::ProductRoundInterpolation;
 #[cfg(feature = "test-utils")]
 use binary_jolt_pcs::open::fault::HostClosingWork;
-use binary_jolt_transcript::event::Sends;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::key::ProgramKey;
 #[cfg(feature = "test-utils")]
@@ -617,7 +616,7 @@ pub fn prove_observed<S: BitsCommitmentDriver>(
 /// Proves on the CPU with every sent element passed through `sends`, which
 /// returns what the proof writes and the transcript binds.
 #[cfg(any(test, feature = "test-utils"))]
-pub fn prove_with_sends<S: BitsCommitmentProver, E: Sends<F128>>(
+pub fn prove_with_sends<S: BitsCommitmentProver, E: StageSink>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
@@ -760,7 +759,7 @@ fn proof_preamble<S: BitsCommitmentDriver, T: PreparedTranscript>(
     clippy::too_many_arguments,
     reason = "the admitted inputs of `prove_inner`, passed through unchanged"
 )]
-fn prove_typed<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord, E: Sends<F128>>(
+fn prove_typed<S: BitsCommitmentDriver, T: PreparedTranscript, D: DigitWord, E: StageSink>(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S::Scheme>,
     log_K_ram: u8,
@@ -797,7 +796,7 @@ fn prove_in_execution<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
-    E: Sends<F128>,
+    E: StageSink,
 >(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S::Scheme>,
@@ -846,7 +845,7 @@ fn prove_in_execution_with<
     S: BitsCommitmentDriver,
     T: PreparedTranscript,
     D: DigitWord,
-    E: Sends<F128>,
+    E: StageSink,
 >(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S::Scheme>,
