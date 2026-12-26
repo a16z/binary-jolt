@@ -161,12 +161,10 @@ impl<V> FamilyClaims<V> {
         }
         (out, deferred_out, draw_schedule)
     }
-}
 
-impl FamilyClaims {
     pub fn extend_bigint(
         &mut self,
-        claims: Vec<TensorClaim>,
+        claims: Vec<TensorClaim<V>>,
     ) -> Result<(), BinaryJoltVerifierError> {
         if claims.is_empty()
             || self
@@ -180,7 +178,7 @@ impl FamilyClaims {
         Ok(())
     }
 
-    pub fn extend_keccak(&mut self, claims: RoutedClaims) -> Result<(), BinaryJoltVerifierError> {
+    pub fn extend_keccak(&mut self, claims: RoutedClaims<V>) -> Result<(), BinaryJoltVerifierError> {
         if self
             .groups
             .iter()
@@ -191,7 +189,9 @@ impl FamilyClaims {
         self.groups.push((FamilyKind::Keccak.code(), claims.claims));
         Ok(())
     }
+}
 
+impl FamilyClaims {
     pub fn ordered(mut self) -> Vec<TensorClaim> {
         self.groups.sort_by_key(|(kind, _)| *kind);
         let mut out = Vec::new();

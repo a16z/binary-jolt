@@ -365,7 +365,7 @@ private theorem row_affine (shared : SharedPoints geometry.ports)
 
 /-- **A sent field is a tensor claim on the committed cells**: every read is affine in the cells
 of a row, so the field's value is the sum of the cell weights against the committed bits.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with` -/
 theorem fieldOutputs_eq_cells (shared : SharedPoints geometry.ports)
     (params : Parameters geometry family)
     (table : Vertex (geometry.recordBits family) → Row geometry family)

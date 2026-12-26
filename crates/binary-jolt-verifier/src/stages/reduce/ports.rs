@@ -22,7 +22,7 @@ pub use batch::verify_linked_batch;
 pub use batch::PortContribution;
 pub use batch::{
     draw_parameters, family_members, late_links, member_targets, parameter_groups,
-    segment_variables, tensor_claims, FamilyBound, FamilyCheck, FamilyDraws, FamilyInput, FamilyLink,
+    segment_variables, FamilyBound, FamilyCheck, FamilyDraws, FamilyInput, FamilyLink,
     FamilyLinks, Held, LateInputs, LateLink, LinkSelector, LinkTerm, PortBatchInputs, PortClaims,
     PortEndpoint, PortFamilies, PortGeometry, PortLink, PortSchedule, VirtualView,
 };

@@ -25,7 +25,7 @@ would both read such a record. The masked identity alone does not rule this case
 `GroupFlags` port member does: it forces the product of the two flags to zero on every record,
 up to that member's soundness error. Only with that result do the Lean records match the
 verified flags.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:271`,
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:266-269`,
 `KeccakPortShape::members` (`RecordRelation::GroupFlags`)
 
 This module masks the increments of the inactive records. The masked records satisfy

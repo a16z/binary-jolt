@@ -22,10 +22,10 @@ Rust keeps a block when one of its local weights is not zero
 A flag is read with weight one on its column of the two-column flag segment
 (`stages/link/keccak_port/link/claims.rs::KeccakPortShape::link_claims`, `:38`).
 
-`tensor_claims` then lifts a block's local weights to the committed cells and adds a public
+`tensor_claims_with` then lifts a block's local weights to the committed cells and adds a public
 correction to the claimed value
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims`). Both are
-linear in the local weights. This file takes the lift as a pair of linear maps per block.
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`).
+Both are linear in the local weights. This file takes the lift as a pair of linear maps per block.
 
 ## How to read the model
 
@@ -211,7 +211,7 @@ def earlyReadOf {cycles columns : ℕ}
 At every record point $r$, `f r` is $\sum_x \mathrm{eq}(r, x) \cdot f(x)$ over the record
 vertices $x$. So `f` is the multilinear extension of its values on the cube.
 
-Why Rust's lifts have this form. `tensor_claims` weighs each committed record by the endpoint's
+Why Rust's lifts have this form. `tensor_claims_with` weighs each committed record by the endpoint's
 equality weight at that record. The correction is the endpoint's equality mass on the public zero
 records, times the read's weight on their stored indicators.
 

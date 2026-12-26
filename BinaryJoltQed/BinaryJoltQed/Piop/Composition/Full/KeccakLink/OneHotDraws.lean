@@ -25,7 +25,7 @@ commitment and the member's check.
 4. The bytecode reduction checks the `OneHot` member, whose summand is
    $\mathrm{eq}(r_{\rm link}, x) \cdot (\sum_u \beta_u (A_u \bar A_u + c_u) + \text{padding})$ and
    whose claimed sum is zero
-   (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:245-269`).
+   (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:240-264`).
 
 ## The argument
 
@@ -369,7 +369,7 @@ reduction are those records' columns at the reduced point. `portBatchTestsOneHot
 (`Schedule.portBatchScript_tests`), and hosts the member at target zero.
 
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:184-196` (the early inputs),
-`:201` (the batch), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:269`
+`:201` (the batch), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:240-264`
 (the `OneHot` member) -/
 def PortBatchTestsOneHot {O M : OracleBundle} {A : Type} {p : OracleProtocolSpec}
     [Choreo.HasUniformChallenges p] {n : ℕ} (sum : (Fin n → F128) → F128)

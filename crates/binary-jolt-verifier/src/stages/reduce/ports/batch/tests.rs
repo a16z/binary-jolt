@@ -777,15 +777,12 @@ fn deferred_suffix_correction_matches_materialized_with_shared_segment_blocks() 
         .collect();
     let record = vec![F128::one(), F128::one()];
     let endpoint_fields = geometry.family.endpoint(&reads, &pts, &lane).unwrap();
-    let materialized = tensor_claims(
-        &geometry,
-        PortEndpoint {
-            fields: endpoint_fields,
-            values: sent.clone(),
-            record: record.clone(),
-        },
-    )
-    .unwrap();
+    let endpoint = PortEndpoint {
+        fields: endpoint_fields,
+        values: sent.clone(),
+        record: record.clone(),
+    };
+    let materialized = tensor_claims_with(&geometry, endpoint, false, &ClearDomain).unwrap();
     let (end, _, _) = geometry.family.endpoint_values_for_verifier(reads, &plan).unwrap();
     let deferred = DeferredPortFamily::from_deferred(&geometry, end, sent, record, &ClearDomain).unwrap();
     let materialized_values: Vec<F128> = materialized.iter().map(|c| c.value).collect();

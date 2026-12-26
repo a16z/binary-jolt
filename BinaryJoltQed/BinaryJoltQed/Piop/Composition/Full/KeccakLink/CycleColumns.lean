@@ -16,9 +16,9 @@ weights of its aux read, and subtracts the read's constant.
   `PackedPointer::segments`). They tile the pointer's committed indicators.
 * On block `b`, local column `l` takes the layout weight of indicator `start + l`
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:282`, `block_weights_with`).
-* `tensor_claims` places local weight `l` on the record's cell of indicator `start + l`, weighed
-  by the endpoint's equality weight at the record, with no correction for a Keccak partition
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`, `tensor_claims`).
+* `tensor_claims_with` places local weight `l` on the record's cell of indicator `start + l`,
+  weighed by the endpoint's equality weight at the record, with no correction for a Keccak partition
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`, `tensor_claims_with`).
 * An affine pointer's layout columns are its committed indicators, after the three flag columns
   (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:111`, `affine_digits`).
 
@@ -211,7 +211,7 @@ local weight `l` on the record's cell of indicator `start + l`, and an affine po
 indicator `j` on column `3 + j`.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:50` (in `link_claims`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims_with`) -/
 theorem cornerLinkInputs_pointerColumn (data : (committedBundle s).Data)
     {o : Fin (keccakCycleShape logT).wire} {aux : EarlyAuxRead}
     (output : (keccakCycleReads point draws).output o = .pointer aux)

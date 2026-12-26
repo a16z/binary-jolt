@@ -77,7 +77,7 @@ partition's `GroupFlags` member. Both members have the record bits as window, so
 their point.
 
 `LinkCheck::terminal`,
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:334` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:326` -/
 theorem readingClaim_termAgrees (terms : List (EarlyTerm P.wire)) (target : F128)
     (flagsIndex : ℕ) (data : O.Data) {n : ℕ} (point : Fin n → F128) (nativeValues : List F128)
     (blocks : List (List F128))

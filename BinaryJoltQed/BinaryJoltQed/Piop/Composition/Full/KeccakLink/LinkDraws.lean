@@ -203,7 +203,7 @@ premises `affine` and `coefficient` discharged by the parse. It takes any sum th
 `linkOneHotForm` of the parsed block, with each certified chunk's combination at `(r, point)` as
 its mirror coefficient's factor (`form`, `combination`). `keccakOneHotSum_parse` proves both for
 the `OneHot` member as Rust builds it.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:253-266` (the
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:245-258` (the
 `OneHot` member),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws` -/
 theorem cornerMirrorBlock_checked_parsed {O M : OracleBundle} {A : Type}

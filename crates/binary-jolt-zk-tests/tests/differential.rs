@@ -36,7 +36,6 @@ use binary_jolt_prover::test_programs::{
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::domain::StageDomain;
-use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::inspect;
@@ -363,11 +362,10 @@ fn shape_plans_the_proofs_of_its_programs() {
 
 // keep: (c) a native Keccak proof (RV64I with Xkeccak, one Keccak call) is
 // planned over the value domain through its wrapper, GKR, routing and Keccak
-// links, and the plan stops at the first check that still needs a clear value:
-// the reduction stage's join of the Keccak and Xbigint claims.
+// links and the reduction stage's join of the Keccak and Xbigint claims, to
+// the end of the stages.
 #[test]
-fn native_keccak_plan_stops_at_the_joined_claims() {
-    const STOP: &str = "Keccak and Xbigint claims";
+fn native_keccak_plan_runs_through_the_stages() {
     let config = Configuration::RV64I.with(Addon::Xkeccak);
     let row = bigint_fixture::descriptor_with_configuration(config).encode();
     let admission = Admission::admit(DescriptorPolicy::experimental(), &row).unwrap();
@@ -375,17 +373,6 @@ fn native_keccak_plan_stops_at_the_joined_claims() {
     let fixture = (&keccak.preprocessing, &keccak.statement);
     let backend = BinaryJoltBackend::optimized();
     let proof = prover::prove(fixture.0, fixture.1, &keccak.witness, &backend).unwrap();
-    let stop = shape_plan(fixture, &proof);
-    let hidden =
-        |e: &_| matches!(e, BinaryJoltVerifierError::HiddenValue { check } if *check == STOP);
-    assert!(
-        matches!(
-            &stop,
-            Err(ResidualError::Transcript(BinaryJoltVerifierError::Batch {
-                batch: "reduce.cycles",
-                source,
-            })) if hidden(source)
-        ),
-        "{stop:?}"
-    );
+    let plan = shape_plan(fixture, &proof);
+    assert!(plan.is_ok(), "{plan:?}");
 }
