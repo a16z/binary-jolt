@@ -1,6 +1,7 @@
 //! Binary protocol sessions and their exact positional preambles.
 
 mod session;
+mod tag;
 #[cfg(feature = "prover")]
 pub use session::PreparedTranscript;
 pub use session::{
@@ -8,6 +9,7 @@ pub use session::{
     Integers128, PaddedBytes, Payload, PayloadBuffer, PayloadError, ProgramMode, ProtocolTag,
     Session, SessionTranscript, Word,
 };
+pub use tag::{absorb_send, absorb_tag, tag};
 
 use crate::{
     admission::descriptor::{DescriptorDigest, ENVELOPE_VERSION},

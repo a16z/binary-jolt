@@ -303,7 +303,9 @@ fn write_entrance_prefix(
                 write_elements(out, overflow);
                 write_elements(out, values);
             }
-            WhirLevelMessage::Final { .. } => return Err(WhirError::JoinFormatMismatch),
+            WhirLevelMessage::Final { .. } | WhirLevelMessage::Base(_) => {
+                return Err(WhirError::JoinFormatMismatch)
+            }
         }
         write_nonce(out, level.grind_bits, evidence.nonce);
         write_leaves(out, &evidence.leaves, &evidence.digests)?;

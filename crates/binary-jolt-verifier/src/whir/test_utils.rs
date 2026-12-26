@@ -1,6 +1,6 @@
 //! Full-proof adapters for explicitly selected WHIR test schedules.
 
-pub use super::body::close::MaskedTail;
+pub use super::body::close::{MaskedTail, Transition};
 use super::body::{Entry, MaskSite, Walk};
 use super::{join::CommittedEvidence, WhirBits, WhirStaticState, WhirVerifierState};
 use crate::admission::{wire_bound::BackendWireBound, AdmissionError};
@@ -14,19 +14,18 @@ use crate::{
         StaticGeometry, StaticOpening,
     },
     whir::{
-        claim_batch::ClaimBatch,
-        error::WhirError,
+        error::{WhirError, WhirPart},
         fold::RoundRecord,
         join::{CommittedOpeningProof, JoinContext},
         join_schedule::Selection,
         mask::level_claim,
         merkle::MerkleScratch,
-        params::{ParameterSet, Schedule, TraceContext, TraceOpening},
+        params::{Level, ParameterSet, Schedule, TraceContext, TraceOpening},
         wire::{validate_rounds, StaticOpeningProof, WhirCommitment, WhirOpeningProof},
     },
 };
 use binary_jolt_arith::Configuration;
-use jolt_field::{Zero, F128};
+use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
 /// Selects the best admitted join (`JOIN = true`) or two-recursion fallback
@@ -377,24 +376,40 @@ pub fn private_entry_claim<T: FieldTranscript<F128>>(
     Ok(private_walk(state, transcript, sigma, entry, records)?.sigma)
 }
 
-/// [`private_entry_claim`]'s walk of a one-level private schedule over its
-/// exact fold `records`, then its masked close over `tail` with `bridge` as
-/// the main weight.
+/// A later private level's evidence: its predecessor's transition, then its
+/// mask claim, batch nonce and fold records, which have no grind.
+pub struct LaterLevel<'a> {
+    pub transition: Transition<'a>,
+    pub mask: F128,
+    pub nonce: Option<u32>,
+    pub records: &'a [RoundRecord],
+}
+
+/// [`private_entry_claim`]'s walk of a private schedule over level 0's exact
+/// fold `records` and each `later` level, then its masked close over `tail`
+/// with `bridge` as the main weight.
 pub fn private_close<T: FieldTranscript<F128>>(
     state: &WhirVerifierState,
     transcript: &mut T,
     (sigma, entry): (F128, (F128, Option<u32>)),
     records: &[RoundRecord],
+    later: Vec<LaterLevel<'_>>,
     tail: MaskedTail<'_>,
     bridge: impl FnOnce(&[F128]) -> Result<F128, WhirError>,
 ) -> Result<(), WhirError> {
     let schedule = state.context.schedule();
-    let level = schedule.levels().first();
-    validate_rounds(
-        level.ok_or(WhirError::InvalidSchedule { level: 0 })?,
-        records,
-    )?;
+    let levels = schedule.levels().len();
+    WhirCommitment::check_length(WhirPart::Levels, levels, later.len() + 1)?;
+    validate_rounds(level(schedule, 0)?, records)?;
     let mut walk = private_walk(state, transcript, sigma, entry, records)?;
+    for (i, later) in (1..).zip(later) {
+        let level = level(schedule, i)?;
+        validate_rounds(level, later.records)?;
+        walk.transition(transcript, schedule, i - 1, later.transition)?;
+        walk.enter(transcript, schedule, i, Some(later.mask), later.nonce)?;
+        let nonces = vec![None; later.records.len()];
+        walk.fold(transcript, level, i, later.records, &nonces)?;
+    }
     walk.close_masked(transcript, schedule, tail, bridge)
 }
 
@@ -413,36 +428,12 @@ fn private_walk<T: FieldTranscript<F128>>(
     });
     let entry = Entry::draw(state, transcript, mask)?;
     let mut walk = Walk::new(state, schedule, entry, sigma)?;
-    let level = schedule
-        .levels()
-        .first()
-        .ok_or(WhirError::InvalidSchedule { level: 0 })?;
-    walk.fold(transcript, level, 0, records, &vec![None; records.len()])?;
+    let nonces = vec![None; records.len()];
+    walk.fold(transcript, level(schedule, 0)?, 0, records, &nonces)?;
     Ok(walk)
 }
 
-/// The claim after level `i` of a private schedule enters from `sigma` with
-/// mask claim `mask` and batch nonce `nonce`, over a deferred batch of one
-/// query claim and one sample answer, so that it moves by
-/// `λ·query + γ·sample + ε·μ`.
-pub fn private_level_claim<T: FieldTranscript<F128>>(
-    state: &WhirVerifierState,
-    transcript: &mut T,
-    i: usize,
-    sigma: F128,
-    (mask, nonce): (F128, Option<u32>),
-    (query, sample): (F128, F128),
-) -> Result<F128, WhirError> {
-    let schedule = state.context.schedule();
-    let mut walk = Walk::new(state, schedule, Entry::default(), sigma)?;
-    walk.pending = Some(ClaimBatch {
-        offset: 0,
-        c: 0,
-        domain: schedule.domain(),
-        positions: vec![0],
-        values: vec![query],
-        samples: vec![(F128::zero(), sample)],
-    });
-    walk.enter(transcript, schedule, i, Some(mask), nonce)?;
-    Ok(walk.sigma)
+fn level(schedule: &Schedule, i: usize) -> Result<&Level, WhirError> {
+    let level = schedule.levels().get(i);
+    level.ok_or(WhirError::InvalidSchedule { level: i })
 }

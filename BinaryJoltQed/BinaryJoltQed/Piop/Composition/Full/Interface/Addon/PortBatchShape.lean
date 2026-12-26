@@ -18,9 +18,9 @@ The full shape fixes four things, as the Rust verifier computes them.
   one input), then `crates/binary-jolt-verifier/src/stages/engine.rs::verify`, `:724-728` and
   `:735` (the coefficients and the rounds), then
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::outputs`,
-  `:900-907` (the address claim, then the static columns).
+  `:1007-1015` (the address claim, then the static columns).
 * Whether the stage draws the static column point: exactly for a committed program.
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1011-1013`
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1121-1123`
   (`static_columns` when the program has a key).
 * The members before the ports: the Keccak early members, the M record member, the product
   members and the Xbigint record members, in host order (`addonMembers`).
@@ -81,7 +81,7 @@ open Schedule (AddonClaims BytecodeStatement ScheduledPortBatchOutput)
 variables, of degree two in each, and one reported value, the address claim. The address window
 is nonempty: the program table has at least two rows.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Bytecode::new` (one input),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:897` (the address claim) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1007-1008` (the address claim) -/
 def bytecodeNativeShape (full : FullShape) (bytecode : 0 < full.base.logKBytecode) :
     Hosted.NativeShape where
   claimCount := 1
@@ -312,7 +312,7 @@ theorem portBatchHasShape : PortBatchHasShape full d.toStage where
 parameters and the batch, for both kinds of program, with no shape premise.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:225-230`
 (`draw_parameters`),
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1011-1013` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1121-1123` (`static_columns`) -/
 theorem scheduledPortBatch_exactlyPricedBy :
     ExactlyPricedBy (FullShape.stageRows full .portParameters ++
         FullShape.stageRows full .memoryBytecode)

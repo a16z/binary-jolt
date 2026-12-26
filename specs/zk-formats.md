@@ -480,9 +480,11 @@ refuses before the proof body until the resource fields are complete too
 **Temporary public halt.** Run M5-9 only under `DescriptorPolicy::experimental()`.
 Its test verifier takes the final program counter (PC) in a test-only
 envelope outside the proof bytes. Pass the proof and a separate
-`W(final_pc)` to that verifier. At
-the private halt endpoint in [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order),
-absorb `Tag(shape)` then that word in place of the private endpoint vector.
+`W(final_pc)` to that verifier. While this envelope exists, absorb `Tag(shape)`
+and then that word after the private endpoint vector of
+[S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order),
+an exception to the tag order of [Events, randomness and grinding](#events-randomness-and-grinding)
+that ends when cut 4 of the private halt removes the envelope.
 Check the public halt against the program and panic flag. This test exposes
 the PC and returns only a test verdict. No admitted ZK proof carries the
 final PC. Release requires the M6-7 private halt in
@@ -652,8 +654,8 @@ have no length or padding. Booleans are words 0 or 1. `F` is the raw 16-byte
 little-endian polynomial-basis field encoding. Use `H` for the admitted suite's
 32-byte digest. `D(x)` is the literal ASCII `binary-jolt/zk/` followed by the
 listed suffix `x` and `/v1`, with no length or terminator. `Tag(x) = P(D(x))`.
-Main implements this framing as `crates/binary-jolt-zk-verifier/src/tag.rs::tag` over
-`crates/binary-jolt-zk-common/src/codes.rs::domain`.
+Main implements this framing as `crates/binary-jolt-verifier/src/transcript/tag.rs::tag` over
+`crates/binary-jolt-transcript/src/event.rs::domain`.
 Compare a derived value against any copy on the wire before using it. Reject any
 range error, unknown discriminant, unexpected field or noncanonical fill.
 

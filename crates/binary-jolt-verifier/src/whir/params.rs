@@ -361,7 +361,7 @@ pub struct Level {
 }
 
 impl Level {
-    pub(super) fn query_capacity(&self) -> Option<usize> {
+    pub fn query_capacity(&self) -> Option<usize> {
         self.query_capacity_with(None)
     }
 
@@ -790,6 +790,31 @@ impl Schedule {
         self.lanes.domain()
     }
 
+    /// The last level of a private schedule with its index and lanes, found
+    /// without allocating.
+    pub fn last_private(&self) -> Result<(usize, &Level, LaneDimensions), WhirError> {
+        let i = self.levels.len().saturating_sub(1);
+        let lanes = self.private_level(i)?;
+        self.levels
+            .get(i)
+            .zip(lanes)
+            .map(|(level, lanes)| (i, level, lanes))
+            .ok_or(WhirError::InvalidSchedule { level: i })
+    }
+
+    /// Level `i`'s lane dimensions after the layout checks, found without
+    /// allocating, or `None` when every lane holds exactly its message.
+    pub fn private_level(&self, i: usize) -> Result<Option<LaneDimensions>, WhirError> {
+        match self.lanes {
+            Lanes::Clear => Ok(None),
+            #[cfg(any(test, feature = "test-utils"))]
+            Lanes::Shifted => Ok(None),
+            Lanes::Private { carry, .. } => {
+                LaneDimensions::private_level(&self.levels, carry, i).map(Some)
+            }
+        }
+    }
+
     /// Every level's lane dimensions after the layout checks, or `None` when
     /// every lane holds exactly its message.
     pub fn private_lanes(&self) -> Result<Option<Vec<LaneDimensions>>, WhirError> {
@@ -919,6 +944,15 @@ impl Schedule {
         self
     }
 
+    /// The same private schedule with base difficulty `bits`.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn with_base_grind_bits(mut self, bits: Option<GrindBits>) -> Self {
+        if let Lanes::Private { base, .. } = &mut self.lanes {
+            *base = bits;
+        }
+        self
+    }
+
     /// The same synthetic schedule's clear lanes on the shifted domain, an
     /// encoder and opening fixture with no private layout.
     #[cfg(any(test, feature = "test-utils"))]
@@ -944,10 +978,11 @@ impl Schedule {
         &self.levels
     }
 
-    /// Visits a full clear opening or the prefix ending with `entrance`'s folds.
-    /// Batch sites use the index of the level being entered, and a private
-    /// level 0's entry is the batch site of level 0. A private walk omits the
-    /// masked close's base site ([`Self::base_grind_bits`]).
+    /// Visits a full opening or the prefix ending with `entrance`'s folds.
+    /// Batch sites use the index of the level being entered, a private level
+    /// 0's entry is the batch site of level 0, and a private last level's base
+    /// site ([`Self::base_grind_bits`]) is the batch site of level `R` before
+    /// its positions.
     pub fn grind_sites(
         &self,
         bridge: bool,
@@ -981,15 +1016,17 @@ impl Schedule {
                     .copied()
                     .enumerate()
                     .map(move |(round, bits)| grind(WhirPhase::Fold, index, round, bits));
-                let mut end = [None; 3];
+                let mut end = [None; 4];
                 if entrance != Some(index) {
                     let samples = self.samples_after(index);
                     let next = self.levels.get(index + 1);
+                    let base = self.masked() && next.is_none();
                     end = [
                         (samples != 0).then_some(OpeningSite::Samples {
                             level: index,
                             count: samples,
                         }),
+                        base.then(|| grind(WhirPhase::Batch, index + 1, 0, self.base_grind_bits())),
                         matches!(level.queries, Queries::Count(_)).then_some(grind(
                             WhirPhase::Positions,
                             index,

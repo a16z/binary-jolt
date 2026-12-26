@@ -16,6 +16,7 @@ use crate::ntt::EncoderGeometry;
 use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::whir::base::BaseClose;
 use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::fold::FoldChallenges;
@@ -101,7 +102,8 @@ impl Opened {
         self.tampered_proof(|proof| {
             let level = &mut proof.levels[level];
             let (WhirLevelMessage::Intermediate { overflow, .. }
-            | WhirLevelMessage::Final { overflow, .. }) = &mut level.message;
+            | WhirLevelMessage::Final { overflow, .. }
+            | WhirLevelMessage::Base(BaseClose { overflow, .. })) = &mut level.message;
             change(&mut level.rounds, overflow);
         })
     }

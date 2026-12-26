@@ -8,6 +8,7 @@ use crate::commitment::{BitsGeometry, StaticGeometry};
 use crate::grinding::{GrindBits, PhaseTable};
 use crate::stages::link::binary::descriptor::KeccakRecordShape;
 use crate::whir::{
+    base::BaseClose,
     fold::FoldForm,
     join::{CommittedOpeningProof, JoinContext},
     join_schedule::Selection,
@@ -140,11 +141,16 @@ impl OpeningWireBound {
                 bound.nonce(bits)?;
             }
             bound.fields(count(level.overflow_len())?)?;
-            if index + 1 == schedule.levels().len() {
-                bound.fields(power_of_two(schedule.res())?)?;
-            } else {
+            if index + 1 < schedule.levels().len() {
                 bound.add_bytes(32)?;
                 bound.fields(count(schedule.samples_after(index))?)?;
+            } else if schedule.masked() {
+                let coefficients = BaseClose::coefficients(schedule);
+                let coefficients = coefficients.ok_or(WireBoundError::OpeningEncoding)?;
+                bound.fields(sum(count(coefficients)?, 3)?)?;
+                bound.nonce(schedule.base_grind_bits())?;
+            } else {
+                bound.fields(power_of_two(schedule.res())?)?;
             }
             bound.nonce(level.grind_bits)?;
             bound.merkle(level, None)?;
