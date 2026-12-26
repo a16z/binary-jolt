@@ -44,10 +44,10 @@ constants (`endpoint.rs::endpoint_values_for_verifier`).
 * What `pipeline.rs::PortBatchInputs::new` does with it. Nothing: it builds the fields,
   points and bounds before the members run.
 * Where it goes. `PortClaims::new_fused`
-  (`stages/reduce/ports/batch/claims.rs::PortClaims::new_fused`, called at `verifier/reduce.rs:104`)
-  turns a deferred end into a `DeferredPortFamily` (`claims.rs:163`). A Keccak family's goes to
-  `deferred_keccak` (`claims.rs:170`). An Xbigint or straddle family's becomes a sentinel tensor
-  claim (`stages/reduce/cycles/family.rs::RecordWindows::deferred_sentinel`).
+  (`stages/reduce/ports/batch/claims.rs::PortClaims::new_fused`, called in
+  `verifier/reduce.rs::family_claims`) turns a deferred end into a `DeferredPortFamily` of its
+  family's kind. `family_claims` registers every such family after its kind's tensor claims
+  (`stages/reduce/cycles/family/claims.rs::FamilyClaims::extend_deferred`).
 * What the cycle reduction's terminal adds. Its family terminal adds
   $\sum_i \gamma_i\, w_i(r)$ over the deferred families' claims (`evaluate_deferred_ports`,
   `stages/reduce/cycles/family/terminal/evaluate.rs:64`). Here $w_i(r)$ is the weight of claim

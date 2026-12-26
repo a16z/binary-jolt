@@ -4,6 +4,7 @@
 use super::super::endpoint::{DeferredEnd, EndpointPlan, SegmentWeights};
 use super::super::family::{Functional, PortError};
 use super::geometry::PortGeometry;
+use crate::domain::StageDomain;
 use crate::error::BinaryJoltVerifierError;
 use crate::field::{add_product, dot};
 use crate::stages::reduce::cycles::family::{
@@ -36,10 +37,10 @@ fn eq_bit(bit: bool, x: F128) -> F128 {
 /// One admitted port family whose endpoint claims are evaluated directly at
 /// `reduce.cycles`' terminal instead of compiling per-field `TensorClaim`s.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DeferredPortFamily {
+pub(crate) struct DeferredPortFamily<V = F128> {
     geometry: PortGeometry,
     end: DeferredEnd,
-    values: Vec<F128>,
+    values: Vec<V>,
     record: Vec<F128>,
     capacity: u64,
     scales: Vec<F128>,
@@ -47,12 +48,13 @@ pub(crate) struct DeferredPortFamily {
     max_row_end: u64,
 }
 
-impl DeferredPortFamily {
+impl<V> DeferredPortFamily<V> {
     pub(crate) fn from_deferred(
         geometry: &PortGeometry,
         end: DeferredEnd,
-        mut values: Vec<F128>,
+        mut values: Vec<V>,
         record: Vec<F128>,
+        domain: &impl StageDomain<Value = V>,
     ) -> Result<Self, PortError> {
         let invalid = || PortError::Geometry("a segment read outside its rectangle");
         let groups = &end.0.groups;
@@ -202,7 +204,7 @@ impl DeferredPortFamily {
                         }
                     }
                     if !dead.is_zero() {
-                        *value = add_product(*value, suffix, dead);
+                        *value = domain.add_scaled(value, &domain.constant(dead), suffix);
                     }
                 }
             }
@@ -224,13 +226,16 @@ impl DeferredPortFamily {
         self.values.len()
     }
 
-    pub(crate) fn values(&self) -> &[F128] {
+    pub(crate) fn values(&self) -> &[V] {
         &self.values
     }
 
     /// Materializes fused `TensorClaim`s for families that still flow through
     /// `Vec<TensorClaim>` (e.g., straddles or bigint).
-    pub(crate) fn materialize_claims(&self) -> Result<Vec<TensorClaim>, PortError> {
+    pub(crate) fn materialize_claims(&self) -> Result<Vec<TensorClaim<V>>, PortError>
+    where
+        V: Clone,
+    {
         let invalid = || PortError::Geometry("a segment read outside its rectangle");
         let family = &self.geometry.family;
         let reads = &self.end.0.reads;
@@ -239,7 +244,7 @@ impl DeferredPortFamily {
             .ok_or_else(invalid)?;
         let missing_bits = PortError::Geometry("a bit point of six coordinates");
         let mut claims = Vec::with_capacity(self.values.len());
-        for (group, &value) in groups.fields().zip(&self.values) {
+        for (group, value) in groups.fields().zip(&self.values) {
             let (pieces, _) = if let Functional::Word(form) = *group.first {
                 family.word_reads(
                     form,
@@ -280,7 +285,7 @@ impl DeferredPortFamily {
             }
             claims.push(TensorClaim {
                 reads: tensor_reads,
-                value,
+                value: value.clone(),
             });
         }
         Ok(claims)
@@ -944,8 +949,8 @@ impl DeferredScratch {
 }
 
 /// Evaluates all deferred port families in one pass with shared `CycleTables` and scratch.
-pub(in crate::stages::reduce) fn evaluate_deferred_ports(
-    deferred: &[DeferredPortFamily],
+pub(in crate::stages::reduce) fn evaluate_deferred_ports<V>(
+    deferred: &[DeferredPortFamily<V>],
     gammas: &[F128],
     cycle: &[F128],
     cycle_tables: &mut CycleTables,

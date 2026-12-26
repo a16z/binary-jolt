@@ -15,7 +15,7 @@ fn claim(value: u128) -> TensorClaim {
 // keep: (e) port claims join their kind's prefix claims, which then register once each in key order; a port group without its prefix rejects
 #[test]
 fn port_claims_complete_keccak_and_xbigint_groups_in_order() {
-    let ports = PortClaims {
+    let mut ports = PortClaims {
         keccak: vec![claim(20), claim(21)],
         bigint: vec![claim(60)],
         ..PortClaims::default()

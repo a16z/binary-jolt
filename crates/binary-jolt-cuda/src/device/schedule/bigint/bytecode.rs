@@ -1230,7 +1230,7 @@ pub fn close_bigint_claims(
                 .map_err(BinaryJoltVerifierError::from)?,
         );
     }
-    let port_claims =
+    let mut port_claims =
         PortClaims::new(port_families, port_endpoints).map_err(BinaryJoltVerifierError::from)?;
     let (keccak, bigint) = port_claims
         .join(
