@@ -214,53 +214,51 @@ fn bigint_fixture_weight_matches_the_dense_weight() {
         IntegerLayout::from_bigint_plan(&mul, &mulmod, &slots.layout).unwrap(),
         IntegerLayout::new_bigint(511).unwrap(),
     ] {
-        Modulus::new(Q)
-            .unwrap()
-            .with_lease(|fq| {
-                let mut draws = Draws(13);
-                let rho = draws.residues(&fq, layout.log_slots());
-                let lambdas = draws.residues(&fq, 3 * layout.equation_slots());
-                let r = draws.residues(&fq, layout.log_bits());
-                let mut dense = vec![fq.zero(); 1 << layout.log_bits()];
-                for rectangle in layout.rectangles() {
-                    let block = &layout.blocks()[rectangle.block];
-                    let table = rectangle_coefficients(&fq, &layout, rectangle, &lambdas);
-                    for (slot, row) in dense[rectangle.offset as usize..]
-                        .chunks_exact_mut(table.len())
-                        .take(1 << block.log_capacity)
-                        .enumerate()
-                    {
-                        let weight = eq_at_index(&fq, &rho, block.offset + slot as u64);
-                        for (column, &coefficient) in row.iter_mut().zip(&table) {
-                            *column = fq.mul(weight, coefficient);
-                        }
+        Modulus::with_lease(&Modulus::new(Q).unwrap(), |fq| {
+            let mut draws = Draws(13);
+            let rho = draws.residues(&fq, layout.log_slots());
+            let lambdas = draws.residues(&fq, 3 * layout.equation_slots());
+            let r = draws.residues(&fq, layout.log_bits());
+            let mut dense = vec![fq.zero(); 1 << layout.log_bits()];
+            for rectangle in layout.rectangles() {
+                let block = &layout.blocks()[rectangle.block];
+                let table = rectangle_coefficients(&fq, &layout, rectangle, &lambdas);
+                for (slot, row) in dense[rectangle.offset as usize..]
+                    .chunks_exact_mut(table.len())
+                    .take(1 << block.log_capacity)
+                    .enumerate()
+                {
+                    let weight = eq_at_index(&fq, &rho, block.offset + slot as u64);
+                    for (column, &coefficient) in row.iter_mut().zip(&table) {
+                        *column = fq.mul(weight, coefficient);
                     }
                 }
-                let weights = block_weights(&fq, &layout, &rho);
-                let constants = layout.blocks().iter().fold(fq.zero(), |sum, block| {
-                    let constant = block_constant(&fq, &layout, block, &lambdas);
-                    (0..1 << block.log_capacity).fold(sum, |sum, i| {
-                        fq.sub(
-                            sum,
-                            fq.mul(eq_at_index(&fq, &rho, block.offset + i), constant),
-                        )
-                    })
-                });
-                assert_eq!(
-                    batched_claim(
-                        (&fq, &ClearDomain),
-                        &layout,
-                        &weights,
-                        &lambdas,
-                        &vec![fq.zero(); lambdas.len()]
-                    ),
-                    constants
-                );
-                assert_eq!(
-                    coefficient_at(&fq, &layout, &weights, &rho, &lambdas, &r),
-                    multilinear_at(&fq, dense, &r)
-                );
-            })
-            .unwrap();
+            }
+            let weights = block_weights(&fq, &layout, &rho);
+            let constants = layout.blocks().iter().fold(fq.zero(), |sum, block| {
+                let constant = block_constant(&fq, &layout, block, &lambdas);
+                (0..1 << block.log_capacity).fold(sum, |sum, i| {
+                    fq.sub(
+                        sum,
+                        fq.mul(eq_at_index(&fq, &rho, block.offset + i), constant),
+                    )
+                })
+            });
+            assert_eq!(
+                batched_claim(
+                    (&fq, &ClearDomain),
+                    &layout,
+                    &weights,
+                    &lambdas,
+                    &vec![fq.zero(); lambdas.len()]
+                ),
+                constants
+            );
+            assert_eq!(
+                coefficient_at(&fq, &layout, &weights, &rho, &lambdas, &r),
+                multilinear_at(&fq, dense, &r)
+            );
+        })
+        .unwrap();
     }
 }
