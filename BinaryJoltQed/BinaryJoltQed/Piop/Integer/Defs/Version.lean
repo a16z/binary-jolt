@@ -15,7 +15,7 @@ version. The class catalogue, the class layout and the front dimensions take the
 
 | Quantity | Default | Xbigint | Rust | Lean today |
 |---|---|---|---|---|
-| Which version runs | otherwise | Xbigint configured and registered | `crates/binary-jolt-verifier/src/statement/registration.rs:63` (`bitz_version`), `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:136-169` | `ConfiguredLayout.supported` requires `xbigint = false` (`Piop/Integer/Defs/Configured.lean`) |
+| Which version runs | otherwise | Xbigint configured and registered | `crates/binary-jolt-verifier/src/statement/registration.rs:63` (`bitz_version`), `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:136-163` | `ConfiguredLayout.supported` requires `xbigint = false` (`Piop/Integer/Defs/Configured.lean`) |
 | Work budget `W_BITZ` | 262,144 | 131,072 | `crates/binary-jolt-verifier/src/bitz/plan/version.rs:86-97,175-177` | `workBudget` (`Piop/Integer/Defs/PrimePlan.lean`), read by `PrimeSchedule.reservation_le`, `PrimeSchedule.initialWork` and `Planner.Feasible`; the meter model `newMeter` (`Piop/Integer/Proofs/SamplerCursor.lean`) writes 262,144 |
 | Largest row exponent | tiers 9, 10, 11, 12 by `log N` | 12 | `crates/binary-jolt-verifier/src/bitz/plan/version.rs:203-215` (`r_log_cap_for`) | `Planner.rowLogCap` (`Piop/Integer/Defs/Planner.lean`) |
 | First score entry (P5 cost) | bytes plus work, level and symbol terms | bytes alone | `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs:335-347` (`cost`) | `Planner.score` (`Piop/Integer/Defs/Planner.lean`) |

@@ -19,7 +19,7 @@ Paths are under `crates/binary-jolt-verifier/src/`.
 4. The GKR runs on its own messages and challenges. It ends with the three openings.
 5. The verifier absorbs every split value (`stages/link/keccak.rs:378-380`, `Routing::finish`). The
    endpoints' points, weights and values are now functions of absorbed messages and draws.
-6. It registers the RAM endpoints at once (`verifier/commitments/stream.rs:200`). It draws one
+6. It registers the RAM endpoints at once (`verifier/commitments/stream.rs:194`). It draws one
    coefficient per endpoint, endpoint by endpoint, and reads no message in between
    (`bitz/bridge/ports.rs:192-197`, `register_port_gathers_with`).
 
@@ -29,7 +29,7 @@ So every endpoint and the committed data are fixed when the first coefficient is
 
 Later stages register more gathers, such as the products and the integer coverage, and draw their
 values after step 6. Each gather is its own claim in the list the slot stage checks
-(`verifier/commitments/stream.rs:243-245,270-278`). The slot stage draws its mixing coefficients
+(`verifier/commitments/stream.rs:237-239,264-277`). The slot stage draws its mixing coefficients
 after every gather is registered (`stages/engine.rs::verify`, `stages/engine/prefix.rs::reduce`).
 Its own soundness covers a false gather. So the Keccak draw must make one event unlikely: that both
 Keccak gathers close. `registerGathers_batch_each` bounds it with `other = 0`.

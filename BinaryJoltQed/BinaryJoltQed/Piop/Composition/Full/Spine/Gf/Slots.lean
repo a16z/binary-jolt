@@ -228,7 +228,7 @@ def semantics
   replay s on i d core ids := replay s on i d core (ids on).1
 
 /-- **Where the Xgf128 slots run**: Xgf128 is on and the Xgf128 family has records.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:231-238`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:223-230`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:755` -/
 def runs (s : Shape) : Bool :=
   Addon.xgf128.enabled s.configuration && familyOccupied s .gfMultiply
