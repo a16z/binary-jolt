@@ -4,7 +4,9 @@
     reason = "a panic fails the test, and the fixture offsets lie inside the header"
 )]
 
+use super::instance::Inputs;
 use super::{inspect, session_id, verify, AdviceFrame, Context, EntryError, Header};
+use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::{
     Addon, Bytecode, BytecodeRow, Configuration, Layout, Variant, INSTRUCTION_BYTES,
 };
@@ -20,6 +22,7 @@ use binary_jolt_verifier::{
     continuation::Continuation,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     format::{FormatError, ProofKind},
+    hash_suite::HashSuite,
     key::{FamilyEntry, ProgramMetadata},
     preprocessing::VerifierPreprocessing,
     program::PublicProgram,
@@ -46,7 +49,18 @@ fn row(
     scope: ContinuationScope,
     edit: impl FnOnce(&mut DescriptorFields),
 ) -> RegistrationDescriptor {
-    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    row_of(
+        Configuration::RV64I.with(Addon::M).with(Addon::Xbigint),
+        scope,
+        edit,
+    )
+}
+
+fn row_of(
+    configuration: Configuration,
+    scope: ContinuationScope,
+    edit: impl FnOnce(&mut DescriptorFields),
+) -> RegistrationDescriptor {
     let mut fields = rows::fixture(configuration, 2).unwrap().fields().clone();
     fields.commitment_backend = 3;
     fields.parameter_set = 128;
@@ -136,9 +150,10 @@ fn with_context<T>(
     knobs: &Knobs,
     check: impl FnOnce(&Context<'_>) -> T,
 ) -> T {
+    let program = program(&knobs.statement);
     let mut metadata = ProgramMetadata {
         families: FamilyEntry::of(row.fields().configuration),
-        ..program(&knobs.statement).metadata().clone()
+        ..program.metadata().clone()
     };
     for family in &mut metadata.families {
         family.n_max = knobs.n_max;
@@ -146,6 +161,7 @@ fn with_context<T>(
     check(&Context {
         row,
         metadata: &metadata,
+        program: program.digest(),
         statement: &knobs.statement,
         policy: knobs.policy,
         horizon_max: knobs.horizon_max,
@@ -436,7 +452,7 @@ fn each_field_and_bound_has_its_own_rejection() {
     assert_eq!(failure(refusal), unscheduled);
 }
 
-// keep: (a) a bare public RV64I header with no reservations has the spec's session ID and reaches the refusal; a RAM below the I/O region and a count above its enabled types fail first, and neither the routed row nor its clear twin has a ZK context under a clear scheme
+// keep: (a) a bare public RV64I header with no reservations has the spec's session ID, ends its instance with R || W(0) and reaches the refusal; a RAM below the I/O region and a count above its enabled types fail first, and neither the routed row nor its clear twin has a ZK context under a clear scheme
 #[test]
 fn bare_rv64i_reaches_the_refusal() {
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
@@ -456,6 +472,10 @@ fn bare_rv64i_reaches_the_refusal() {
     with_context(&row, &Knobs::default(), |context| {
         let refusal = verify(&bytes, context);
         assert_eq!(failure(refusal), format!("{:?}", EntryError::Unscheduled));
+        let header = inspect(&bytes, context).unwrap();
+        let instance = Inputs::single(context, &header).instance().unwrap();
+        let r_v = [row.digest().0.to_vec(), words(&[0])].concat();
+        assert!(instance.into_bytes().ends_with(&r_v));
         bytes[42] = row.fields().sizes.ram_bits.trailing_zeros() as u8;
         let small = verify(&bytes, context);
         assert_eq!(failure(small), of(BinaryJoltVerifierError::IoRangeTooLarge));
@@ -473,4 +493,94 @@ fn bare_rv64i_reaches_the_refusal() {
         let backend = DomainError::Context("commitment backend");
         assert_eq!(context.err(), Some(backend));
     }
+}
+
+fn words(values: &[u64]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// `Tag(x)` of `specs/zk-formats.md`, written from its formula.
+fn tag(x: &str) -> Vec<u8> {
+    let mut out = words(&[x.len() as u64 + 18]);
+    out.extend(format!("binary-jolt/zk/{x}/v1").bytes());
+    out.resize(out.len().next_multiple_of(8), 0);
+    out
+}
+
+// keep: (d) the spec's independent codec vector for t = 3, without the advice fields
+#[test]
+fn single_instance_matches_the_spec_vector() {
+    let mut device = JoltDevice::default();
+    device.memory_layout.max_untrusted_advice_size = 256;
+    let statement = Statement {
+        continuation: None,
+        device,
+    };
+    let entry = |id, capacity| Reservation::new(RecordType::from_id(id).unwrap(), capacity);
+    let reservations = Reservations::new([entry(6, 1).unwrap(), entry(19, 1).unwrap()]).unwrap();
+    let nonce: [u8; 16] = core::array::from_fn(|i| i as u8);
+    let inputs = Inputs {
+        nonce: &nonce,
+        dimensions: [12, 5, 12, 0, 0],
+        statement: &statement,
+        program: &[0x22; 32],
+        registration: [0x11; 32],
+        configuration: Configuration::RV64I.with(Addon::M).with(Addon::Xbigint),
+        suite: HashSuite::Sha3_256,
+        reservations: &reservations,
+    };
+    let placement = "924f820c65392315d53b413f82a9296353a6822d1179abe66fcb8f2e7c3c0c53";
+    let mut layout = [0; 18];
+    layout[4] = 256;
+    let expected = [
+        nonce.to_vec(),
+        words(&[8, 0, 12, 5, 12, 0, 0]),
+        words(&layout),
+        words(&[0, 0, 0]),
+        vec![0x22; 32],
+        words(&[0, 2, 0x106, 0x113]),
+        vec![0x11; 32],
+        tag("p7"),
+        hex::decode(placement).unwrap(),
+        tag("bitz/xbigint"),
+        words(&[1, 160_000, 3]),
+    ];
+    assert_eq!(inputs.instance().unwrap().into_bytes(), expected.concat());
+}
+
+// keep: (d) the entry fills the instance from the header: the nonce, then V, R and B, with a placement over U != V
+#[test]
+fn single_instance_reads_the_header() {
+    let zbc = Configuration::RV64I
+        .with(Addon::M)
+        .with(Addon::Xbigint)
+        .with(Addon::Zbc);
+    let row = row_of(zbc, SingleOnly, |_| {});
+    let mut bytes = header(&row);
+    bytes[44..54].copy_from_slice(&[3, 1, 0, 0, 0, 6, 1, 0, 0, 0]);
+    let instance = with_context(&row, &Knobs::default(), |context| {
+        let header = inspect(&bytes, context).unwrap();
+        Inputs::single(context, &header)
+            .instance()
+            .unwrap()
+            .into_bytes()
+    });
+    let (r, v) = (row.digest().0.to_vec(), words(&[2, 0x103, 0x106]));
+    let dimensions = words(&[1, LOG_T.into(), LOG_K_RAM.into(), 1]);
+    let preimage = [
+        tag("placement"),
+        r.clone(),
+        dimensions,
+        v.clone(),
+        words(&[1, 0x106]),
+    ];
+    let placement = row.hash_suite().digest(&preimage.concat()).to_vec();
+    let b = [
+        tag("p7"),
+        placement,
+        tag("bitz/xbigint"),
+        words(&[1, 160_000, 1]),
+    ];
+    let tail = [v, r, b.concat()].concat();
+    assert!(instance.starts_with(&[0x77; 16]) && instance.ends_with(&tail));
 }

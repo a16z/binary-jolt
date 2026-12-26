@@ -649,7 +649,7 @@ fn every_stream_role_rejects_a_malformed_prefix_identically() {
     ));
 }
 
-// keep: (e) a shape header reserves capacities without live counts, refuses every clear read of them and binds them as V
+// keep: (e) a shape header reserves capacities without live counts, refuses every clear read of them
 #[test]
 fn shape_header_reserves_without_live_counts() {
     let configuration = (Configuration::RV64I.with(Addon::M).with(Addon::Zbc)).with(Addon::Zicclsm);
@@ -698,12 +698,4 @@ fn shape_header_reserves_without_live_counts() {
             DomainError::Resource("live cycles")
         ))
     ));
-    let instance = crate::transcript::statement_instance(&checked)
-        .unwrap()
-        .into_bytes();
-    let words: Vec<u8> = [2u64, 0x803, 0x806]
-        .iter()
-        .flat_map(|w| w.to_le_bytes())
-        .collect();
-    assert_eq!((instance.len(), &instance[248..]), (272, &words[..]));
 }
