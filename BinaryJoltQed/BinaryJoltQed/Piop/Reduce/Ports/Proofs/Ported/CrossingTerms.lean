@@ -43,7 +43,7 @@ crossing input read from the statement by `input`.
 Read `S` as the statement of a batch that may also host ported families. At `S = Input
 geometry` and `input = id` this is `zicclsmContract` itself (`crossingContract_id`).
 
-`reduce/ports/batch/carrier.rs::family_checks_with_degrees` -/
+`reduce/ports/batch/carrier.rs::family_checks` -/
 def crossingContract (geometry : Geometry) (family : StraddleFamily)
     (view : O.Data → Tables geometry) (input : S → Input geometry) :
     General.PortFamilyContract O S where
@@ -67,7 +67,7 @@ variable (geometry : Geometry) (family : StraddleFamily) (view : O.Data → Tabl
 /-- **The family's first claim is its `LinkWeights` claim.** This is the member that sends the
 family's fields.
 
-`reduce/ports/batch/carrier.rs::family_checks_with_degrees` -/
+`reduce/ports/batch/carrier.rs::family_checks` -/
 theorem crossing_claims_head (statement : S)
     (slice : Fin (crossingContract geometry family view input).drawCount → F128) (first : ℕ) :
     ∃ rest, (crossingContract geometry family view input).claims statement slice first =
