@@ -7,14 +7,18 @@ import BinaryJoltQed.Piop.Stages.Openings
 
 This file proves that `columnOpeningStage` is perfectly complete and round-by-round sound, from
 the output claims of `reduce.cycles` (`CycleOutputClaims`) to nothing pending, with the error of
-`columnOpeningStage_errBound`, and with no hypothesis beyond the input claims and the oracle's
-agreement with the committed table, which `ColumnOracle` and `BitsClaimOracle` carry.
+`columnOpeningStage_errBound`, and with no hypothesis beyond the input claims and the agreement
+of the two oracles with the committed data: `ColumnOracle` answers the multilinear extension of
+the committed table, and `BitsClaimOracle` the partials of the packed trace rows. Without growth
+sheets an oracle of the packed committed rows is an oracle of the packed trace rows
+(`BitsClaimOracle.ofCommitted`).
 
 **Without a deferred family** the check that the endpoint is absent costs nothing and starts
 the sheet fold from the claims `C_y = Trace(r₆, y)` (`sheetFoldHolds_start`). The sheet fold and
-the draw of the column point charge `1 / |F|` per draw, `(s + 1) / |F|` in all
-(`bitsFoldStage_cert`), and end with the trace claim. The oracle of the packed trace rows
-answers the true partials, so the last check rejects every false trace claim and costs nothing.
+the draw of the column point charge `1 / |F|` per draw, `(s + 1) / |F|` in all, with
+`s = log P_T` (`bitsFoldStage_cert`), and end with the trace claim. The oracle of the packed
+trace rows answers the true partials, so the last check rejects every false trace claim and
+costs nothing.
 
 **With a deferred family** the check that the endpoint is present costs nothing. The mixed claim
 minus its true value is
@@ -25,6 +29,11 @@ Sum-check sums over the column cube to the true value of the mixed claim
 (`cubeSum_openingSummand`), so the batch's certificate (`Batch.stage_cert`) gives `1 / |F|` at
 `α` and `2 / |F|` at each round. The last check against the oracle rejects every false value
 `a`.
+
+## Main definitions
+
+* `CommittedBitsOracle`, `BitsClaimOracle.ofCommitted`: the oracle of the packed committed rows,
+  and the oracle of the packed trace rows it gives without growth sheets.
 
 ## Main statements
 
@@ -124,6 +133,31 @@ theorem bitsClaimCheck_cert (oracle : BitsClaimOracle view) :
     have h := accept _ (List.mem_singleton.mpr rfl)
     simp only [decide_eq_true_eq] at h
     exact fun i => (h i).symm
+
+/-- **The oracle of the packed committed rows**, the table that the WHIR opening authenticates. A
+query at a row point `u` of `log T + log P_C` coordinates and a coordinate `h` answers the 128
+partials at `h` of the packed committed rows at `u` (`foldedCommittedColumns`).
+`crates/binary-jolt-verifier/src/commitment.rs:270-290` (`BitsClaim`) -/
+structure CommittedBitsOracle where
+  /-- The query at a row point and a column coordinate. -/
+  query : (Fin (admitted.logT + view.logCommittedSheets) → F128) → F128 → O.Query
+  /-- How the verifier reads the 128 partials from the oracle's answer to the query. -/
+  read : ∀ q, O.spec q → Fin 128 → F128
+  /-- The answer is the partials of the packed committed rows. -/
+  agrees : ∀ d u h i, read (query u h) (O.answer d (query u h)) i =
+    columnPartials (foldedCommittedColumns view u d) h i
+
+variable {view} in
+/-- **Without growth sheets an oracle of the committed rows is an oracle of the trace rows.**
+When the trace sheets are all the committed sheets (`log P_T = log P_C`), the oracle of the
+packed committed rows, queried at the same row point, answers the partials of the packed trace
+rows (`foldedTrueColumns_eq_committed`). -/
+def BitsClaimOracle.ofCommitted (hNoGrow : view.logTraceSheets = view.logCommittedSheets)
+    (oracle : CommittedBitsOracle view) : BitsClaimOracle view where
+  query u h := oracle.query (u ∘ Fin.cast (by rw [hNoGrow])) h
+  read := oracle.read
+  agrees d u h i := (oracle.agrees d _ h i).trans (congrArg (columnPartials · h i)
+    (funext fun j => (foldedTrueColumns_eq_committed view hNoGrow u d j).symm))
 
 /-! ## Without a deferred family -/
 
