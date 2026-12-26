@@ -3,7 +3,7 @@
 //! reconstructed mask evaluation `g(x')`, and the tagged tuple authenticates.
 
 use super::code::{final_code, Domain};
-use super::error::{try_vec, WhirError, WhirPart};
+use super::error::{checked_product, try_vec, WhirError, WhirPart};
 use super::field::OpeningElement;
 use super::fold::{FoldChallenges, LeafFold};
 use super::merkle::{verify_tagged_multiproof, Digest, DigestLanes, Leaves, TreeTag};
@@ -42,8 +42,8 @@ impl BaseCase<'_> {
     /// `g(x') = (P_(m*)(x') + b_star h_star X_D(x') + (1+a_star) v_bar(x))
     /// / (a_star + b_star x')` at each position, which inverts the base fold
     /// `m* = (1+a_star) m_f + (a_star I + b_star N_D) m_star`. A zero
-    /// denominator rejects its position.
-    pub fn masks(
+    /// denominator rejects its position. `values` holds one value per position.
+    fn masks(
         &self,
         fold: &LevelFold<'_>,
         depth: usize,
@@ -90,6 +90,28 @@ pub fn private_leaf_values(
     fold: &LevelFold<'_>,
     base: Option<&BaseCase<'_>>,
 ) -> Result<Vec<OpeningElement>, WhirError> {
+    let words = u32::try_from(fold.rounds.len())
+        .ok()
+        .and_then(|k| 1usize.checked_shl(k)?.checked_mul(2))
+        .ok_or(WhirError::LengthOverflow {
+            part: WhirPart::Leaves,
+        })?;
+    if leaves.width() != words {
+        return Err(WhirError::Shape {
+            part: WhirPart::Leaves,
+            expected: words,
+            actual: leaves.width(),
+        });
+    }
+    let affine = fold.rounds.iter();
+    let affine = affine.filter(|round| matches!(round, FoldChallenges::Affine { .. }));
+    if fold.overflow.len() != affine.clone().count() {
+        return Err(WhirError::Shape {
+            part: WhirPart::Overflow,
+            expected: affine.count(),
+            actual: fold.overflow.len(),
+        });
+    }
     let values = LeafFold::default().folded_leaf_view(
         fold.rounds,
         positions,
@@ -108,8 +130,13 @@ pub fn private_leaf_values(
     let tuples = base
         .map(|base| {
             let masks = base.masks(fold, depth, positions, &values)?;
-            let width = leaves.width() + 2;
-            let mut lanes = try_vec(WhirPart::Leaves, width.saturating_mul(masks.len()))?;
+            let width = words.checked_add(2).ok_or(WhirError::LengthOverflow {
+                part: WhirPart::Leaves,
+            })?;
+            let mut lanes = try_vec(
+                WhirPart::Leaves,
+                checked_product(WhirPart::Leaves, &[width, masks.len()])?,
+            )?;
             for (leaf, mask) in leaves.iter().zip(&masks) {
                 let raw = mask.to_raw();
                 lanes.extend(leaf.iter().copied().chain([raw as u64, (raw >> 64) as u64]));
@@ -120,7 +147,7 @@ pub fn private_leaf_values(
         })
         .transpose()?;
     let opened = tuples.as_ref().unwrap_or(leaves);
-    let bytes = opened.width() * 8;
+    let bytes = checked_product(WhirPart::Leaves, &[opened.width(), 8])?;
     verify_tagged_multiproof(
         suite, root, depth, bytes, tag, positions, opened, digests, level,
     )?;
@@ -134,10 +161,13 @@ pub fn private_leaf_values(
     reason = "tests index fixed-length vectors"
 )]
 mod tests {
-    use super::{BaseCase, LevelFold};
+    use super::{private_leaf_values, BaseCase, LevelFold, TaggedRoot};
+    use crate::hash_suite::HashSuite;
     use crate::whir::code::{Domain, DomainTable};
-    use crate::whir::error::WhirError;
+    use crate::whir::error::{WhirError, WhirPart};
     use crate::whir::field::OpeningElement as F;
+    use crate::whir::fold::FoldChallenges;
+    use crate::whir::merkle::{Leaves, TreeTag};
     use crate::whir::projection::Projection;
     use jolt_field::{One, Zero};
 
@@ -196,5 +226,61 @@ mod tests {
         let pole = b * domain.point::<F>(17).unwrap();
         let rejected = base(pole).masks(&fold, 6, &positions, &values);
         assert_eq!(rejected, Err(WhirError::FinalCodeMismatch { position: 17 }));
+    }
+
+    // keep: (e) a leaf wider than its level's `2·2^k` words, a huge width on
+    // an empty opening, missing overflow and a missing leaf all reject
+    #[test]
+    fn private_leaves_reject_malformed_openings() {
+        let (tag, root) = (TreeTag([0; 11]), [0; 32]);
+        let tree = TaggedRoot {
+            suite: HashSuite::Sha3_256,
+            root: &root,
+            depth: 6,
+            tag: &tag,
+            level: 0,
+        };
+        let rounds = [FoldChallenges::Affine {
+            a: element(1),
+            b: element(2),
+        }; 5];
+        let fold = |rounds, overflow| LevelFold {
+            rounds,
+            coefficients: 40,
+            domain: Domain::Shifted,
+            overflow,
+        };
+        let check = |positions: &[usize], leaves: Leaves, fold: &LevelFold<'_>, base| {
+            private_leaf_values(&tree, positions, (&leaves, &[]), fold, base)
+        };
+        let shape = |part, expected, actual| {
+            Err(WhirError::Shape {
+                part,
+                expected,
+                actual,
+            })
+        };
+        let overflow = [F::zero(); 5];
+        let full = fold(&rounds, &overflow);
+        let wide = Leaves::new(vec![0; 65], 65).unwrap();
+        assert_eq!(
+            check(&[17], wide, &full, None),
+            shape(WhirPart::Leaves, 64, 65)
+        );
+        let huge = Leaves::new(Vec::new(), usize::MAX).unwrap();
+        let huge = check(&[], huge, &full, None);
+        assert_eq!(huge, shape(WhirPart::Leaves, 64, usize::MAX));
+        let leaf = Leaves::new(vec![0; 64], 64).unwrap();
+        let missing = check(&[17], leaf, &fold(&rounds, &[]), None);
+        assert_eq!(missing, shape(WhirPart::Overflow, 5, 0));
+        let pole = BaseCase {
+            a: F::zero(),
+            b: F::zero(),
+            masked: &[F::zero(); 40],
+            h: F::zero(),
+        };
+        let empty = Leaves::new(Vec::new(), 2).unwrap();
+        let unmatched = check(&[17], empty, &fold(&[], &[]), Some(&pole));
+        assert_eq!(unmatched, shape(WhirPart::Leaves, 1, 0));
     }
 }

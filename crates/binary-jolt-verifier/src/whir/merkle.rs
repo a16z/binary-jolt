@@ -233,12 +233,13 @@ pub fn hash_node_in<const DOMAIN: u8>(left: &Digest, right: &Digest) -> Digest {
     ))
 }
 
-/// The identity prefix shared by every leaf of one private tree, as
-/// little-endian lanes: `Tag(leaf) || nonce || W(role, side, object, c, level)`.
-/// The zero-knowledge layer builds it, and [`hash_tagged_leaf`] appends the
-/// position and the leaf.
+/// The identity prefix shared by every leaf of one private tree, as eleven
+/// little-endian lanes: `Tag(leaf)` padded to 32 bytes, the creating
+/// session's 16-byte nonce, then `W(role, side, object, c, level)`. The
+/// zero-knowledge layer builds it, and [`hash_tagged_leaf`] appends the
+/// position and the leaf, so every leaf input is longer than a node's.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TreeTag(pub Vec<u64>);
+pub struct TreeTag(pub [u64; 11]);
 
 /// The digest of leaf `position` of a private tree: `tag`, the position as
 /// one lane, then the leaf lanes (each field low lane first, any appended
@@ -476,6 +477,7 @@ pub fn verify_multiproof(
         positions,
         (leaves.view(), digests),
         level,
+        None,
     )
 }
 
@@ -497,17 +499,16 @@ pub fn verify_tagged_multiproof(
     digests: &[DigestLanes],
     level: usize,
 ) -> Result<(), WhirError> {
-    let hints = (leaves.view(), digests);
-    let scratch = &mut MerkleScratch::default();
-    let tag = Some(tag);
-    match suite {
-        HashSuite::Sha3_256 => verify_multiproof_in::<SHA3_DOMAIN>(
-            scratch, root, depth, leaf_bytes, positions, hints, level, tag,
-        ),
-        HashSuite::Keccak256 => verify_multiproof_in::<KECCAK_DOMAIN>(
-            scratch, root, depth, leaf_bytes, positions, hints, level, tag,
-        ),
-    }
+    MerkleScratch::default().verify_multiproof_view(
+        suite,
+        root,
+        depth,
+        leaf_bytes,
+        positions,
+        (leaves.view(), digests),
+        level,
+        Some(tag),
+    )
 }
 
 /// Two Merkle frontiers reused by the openings of one verification.
@@ -593,9 +594,10 @@ impl MerkleScratch {
         Ok(())
     }
 
+    /// A clear tree without `tag`, a private tree under it.
     #[expect(
         clippy::too_many_arguments,
-        reason = "Merkle geometry and its evidence"
+        reason = "Merkle geometry, its evidence and a private tree's tag"
     )]
     pub(super) fn verify_multiproof_view(
         &mut self,
@@ -606,15 +608,16 @@ impl MerkleScratch {
         positions: &[usize],
         hints: (LeafView<'_>, SiblingView<'_>),
         level: usize,
+        tag: Option<&TreeTag>,
     ) -> Result<(), WhirError> {
         #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
         let _phase = Span::enter(RowPhase::Merkle);
         match suite {
             HashSuite::Sha3_256 => verify_multiproof_in::<SHA3_DOMAIN>(
-                self, root, depth, leaf_bytes, positions, hints, level, None,
+                self, root, depth, leaf_bytes, positions, hints, level, tag,
             ),
             HashSuite::Keccak256 => verify_multiproof_in::<KECCAK_DOMAIN>(
-                self, root, depth, leaf_bytes, positions, hints, level, None,
+                self, root, depth, leaf_bytes, positions, hints, level, tag,
             ),
         }
     }

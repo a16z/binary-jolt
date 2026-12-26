@@ -179,6 +179,7 @@ fn multiproofs_accept_and_reject_every_tamper_in(suite: HashSuite) {
                 &positions,
                 (opened.view(), proof),
                 5,
+                None,
             )
         };
         let rejected = Err(WhirError::MerkleAuthentication { level: 5 });
@@ -235,10 +236,11 @@ fn multiproofs_accept_and_reject_every_tamper_in(suite: HashSuite) {
 // position as one lane and its field lanes, in that order
 #[test]
 fn tagged_leaves_hash_tag_position_and_values() {
-    let lanes = [7u64, 9, 5, 0x0102, 0x0304];
-    let bytes: Vec<u8> = lanes.iter().flat_map(|lane| lane.to_le_bytes()).collect();
+    let tag = TreeTag(std::array::from_fn(|i| 2 * i as u64 + 7));
+    let lanes = tag.0.iter().chain(&[5, 0x0102, 0x0304]);
+    let bytes: Vec<u8> = lanes.flat_map(|lane| lane.to_le_bytes()).collect();
     for suite in [HashSuite::Sha3_256, HashSuite::Keccak256] {
-        let tagged = hash_tagged_leaf(suite, &TreeTag(vec![7, 9]), 5, [0x0102, 0x0304]);
+        let tagged = hash_tagged_leaf(suite, &tag, 5, [0x0102, 0x0304]);
         assert_eq!(tagged, hash_leaf(suite, &bytes));
     }
 }

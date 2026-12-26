@@ -12,6 +12,7 @@ use crate::backend::CommitPlan;
 use crate::commit::{
     commit_private_lanes, commit_with_extras, commit_with_schedule, CommitMessage, PrivateTree,
 };
+use crate::ntt::EncoderGeometry;
 use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
@@ -129,7 +130,7 @@ pub(super) fn schedule(t: usize, levels: &[(usize, usize, usize)], johnson: &[us
 
 fn untagged() -> PrivateTree {
     PrivateTree {
-        tag: TreeTag(Vec::new()),
+        tag: TreeTag([0; 11]),
         base_mask: None,
     }
 }
@@ -299,7 +300,7 @@ fn private_commit_tables_cover_every_level_span() {
 // that mask exactly when the level-zero tree is the last
 #[test]
 fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
-    let tag = TreeTag(vec![3, 1, 4]);
+    let tag = TreeTag([3; 11]);
     for (t, levels, q) in [(4, &[(3, 2, 6)][..], 1), (11, &[(5, 7, 8), (3, 4, 7)], 4)] {
         let geometry = BitsGeometry { log_rows: t };
         let ids: Vec<_> = (0..levels.len()).collect();
@@ -374,14 +375,21 @@ fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
                 level: 0,
             };
             let base = last.then_some(&base);
-            private_leaf_values(&root, &positions, (&leaves, &digests), &fold, base).map(drop)
+            private_leaf_values(&root, &positions, (&leaves, &digests), &fold, base)
         };
+        let single = EncoderGeometry::new(logical, extra, 1, encoding.code_positions()).unwrap();
+        let (head, tail) = prover.message.split_at(logical);
+        let message = CommitMessage::Native(head);
+        let (folded, _) = commit_with_extras(single, Lanes::Shifted, suite, message, tail).unwrap();
+        let v_bar = positions.map(|x| folded[x]).to_vec();
         let (masked, failed) = (
             fold_masked(&mask),
             Err(WhirError::MerkleAuthentication { level: 0 }),
         );
-        assert_eq!(check(&tag, &masked), Ok(()));
-        assert_eq!(check(&TreeTag(vec![3, 1, 5]), &masked), failed);
+        assert_eq!(check(&tag, &masked), Ok(v_bar));
+        let mut wrong = tag.0;
+        wrong[10] ^= 1;
+        assert_eq!(check(&TreeTag(wrong), &masked), failed);
         if last {
             let mut other = mask.clone();
             other[0] += F128::one();

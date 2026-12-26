@@ -696,10 +696,8 @@ fn encode_private_on_host(
             let (head, tail) = mask.split_at(single.message_len().min(mask.len()));
             single.encode_padded(CommitMessage::Native(head), tail)
         });
-        Ok::<_, WhirError>((
-            encoder.encode_padded(message, extras)?,
-            appended.transpose()?,
-        ))
+        let appended = appended.transpose()?;
+        Ok::<_, WhirError>((encoder.encode_padded(message, extras)?, appended))
     })?;
     let (lanes, suite) = (encoder.lanes(), encoder.hash_suite());
     let tree = measure::run(observer, Phase::LevelZeroTree, || {

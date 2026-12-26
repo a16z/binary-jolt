@@ -562,6 +562,7 @@ impl Walk {
             positions,
             hints,
             i,
+            None,
         )?;
         let coefficients = u32::try_from(level.c)
             .ok()

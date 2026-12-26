@@ -90,7 +90,7 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         let initial = Recorded::new(b"private_entry");
         let mut prover = initial.fork();
         let tree = PrivateTree {
-            tag: TreeTag(Vec::new()),
+            tag: TreeTag([0; 11]),
             base_mask: last.then(|| Words(1).elements(d)),
         };
         let (commitment, _) = commit_private_lanes(
