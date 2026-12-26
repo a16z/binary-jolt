@@ -64,8 +64,8 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 /-! ## The halt term -/
 
 /-- **The bit where the register part of a coefficient starts**: one bit for the halt lane and 32
-for the low immediate word. `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:9-10`
-(`OPERANDS_SHIFT`) -/
+for the low immediate word.
+`crates/binary-jolt-verifier/src/public/bytecode/halt.rs::OPERANDS_SHIFT` -/
 def haltOperandShift : ℕ := 33
 
 /-- **The coefficient of lane code `code`** as a 64-bit word: `2^code` below 33 (code 0 is the
@@ -104,8 +104,8 @@ theorem rv64i_selector_haltVariant (panic : Bool) :
 plus the low immediate lanes `138 + i` times `2^(i+1)`, plus the `rs1` lanes `45 + i` and the
 `rs2` lanes `76 + i` of name `i + 1` times `(i + 1) · 2^33`, in the order of Rust's lane list.
 `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:68-91` (`HaltSuccessor::columns`),
-summed by `crates/binary-jolt-verifier/src/claims/bytecode_read.rs:472-508` (`output_value`,
-`membership`) -/
+summed by `crates/binary-jolt-verifier/src/claims/bytecode_read.rs:472-493` (`output_value`) and
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:495-508` (`membership`) -/
 def committedHaltTerm (panic : Bool) (cols : Fin 256 → F128) : F128 :=
   cols ⟨haltSelector panic, by have := haltSelector_lt panic; omega⟩ +
     ∑ i : Fin 32, cols ⟨138 + i.val, by omega⟩ * haltCoefficient (i.val + 1) +

@@ -73,13 +73,13 @@ of the batch read the admitted rows; they are the prover's.
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`
-  (lines 261-309) builds the batch with `with_halt_check`
+  (lines 261-307) builds the batch with `with_halt_check`
   (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:159-162`).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
   (lines 268-297): the membership term at the address point.
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 349-383)
   computes the folds from the sent columns (lines 372-373).
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1005-1030)
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1005-1026)
   draws the column point of the bytecode face (line 1015).
 -/
 
@@ -290,7 +290,7 @@ degree two. The prover sends `z_bc` and the 256 columns `c`, and the term is
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
 (lines 268-297), with the halt term of
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
-(lines 495-508) -/
+(lines 472-493) -/
 def bytecodeCommittedBatch : Batch O (WithValue (BytecodeInput admitted) (BytecodeTerm → F128))
     (BytecodeCommittedBatchOut admitted) where
   Member := Unit
@@ -338,7 +338,7 @@ def bytecodeColumnOutput (y : BytecodeCommittedBatchOut admitted) (ρ : Fin 8 �
 It checks nothing. From true batch claims the output claims hold at every `ρ_col`. A false
 column makes the face claim true with probability at most `1 / |F|`; with true columns a false
 `z_bc` is not the address claim with the true folds.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1005-1030),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1005-1026),
 which draws `ρ_col` at line 1015 -/
 def bytecodeStaticColDrawStage :
     Stage O (BytecodeCommittedBatchOut admitted) (BytecodeCommittedOutput admitted) :=
