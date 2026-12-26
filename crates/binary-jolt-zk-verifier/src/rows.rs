@@ -12,7 +12,7 @@
 //! A failed read still returns a value, so both domains keep their first
 //! error, and `finish` reports it.
 
-use crate::residual::ResidualError;
+use crate::residual::{ResidualError, Shape};
 use binary_jolt_arith::family::capacity::Reservations;
 use binary_jolt_arith::TraceExponent;
 use binary_jolt_verifier::advice::ShapeAdvice;
@@ -75,6 +75,17 @@ impl Plan {
     pub fn layout(&self) -> Result<PadLayout, RowError> {
         let sends = (self.steps()).try_fold(0, |_, step| step.map(|step| step.pads.end))?;
         PadLayout::new(sends, self.definitions.len()).map_err(|_| RowError::Overflow)
+    }
+
+    /// The counts that size the residual segment before any proof value is
+    /// decoded.
+    pub fn shape(&self) -> Shape {
+        Shape {
+            slots: self.definitions.len(),
+            affine: self.affine,
+            products: self.products.len(),
+            k: self.rounds(),
+        }
     }
 }
 
@@ -414,6 +425,7 @@ impl<'p> Recording<'p> {
             definitions: self.definitions,
             obligations: self.obligations,
             cells,
+            shape: plan.shape(),
         })
     }
 
@@ -578,9 +590,16 @@ pub struct Recorded {
     definitions: Vec<usize>,
     obligations: Vec<(ObligationId, AffineRow<F128>)>,
     cells: Cells,
+    shape: Shape,
 }
 
 impl Recorded {
+    /// The plan's [`Plan::shape`], whose counts [`Recording::finish`] checks
+    /// exactly.
+    pub fn shape(&self) -> Shape {
+        self.shape
+    }
+
     pub fn relation(&self) -> &ResidualRelation<F128> {
         &self.relation
     }
