@@ -3,7 +3,7 @@ use super::versions::{
 };
 use super::{
     contains, DomainError, RecordDomain, RecordKey, RegistrationDescriptor, GF128_SLOT,
-    INTEGER_SLOT, KECCAK_SLOT, ZBC_SLOT, ZICCLSM_SLOT,
+    INTEGER_SLOT, KECCAK_SLOT, ZBC_SLOT, ZICCLSM_SLOT, ZK_BACKEND,
 };
 use crate::admission::bounds::CompilationBound;
 use crate::admission::Dimensions;
@@ -86,6 +86,18 @@ impl RegistrationDescriptor {
         mode: ProgramMode,
     ) -> Result<(), DomainError> {
         if S::BACKEND_ID != Some(self.fields.commitment_backend) {
+            return Err(DomainError::Context("commitment backend"));
+        }
+        self.validate_metadata_restrictions(metadata, mode)
+    }
+
+    /// [`Self::validate_metadata`] for a ZkWhir row, whose backend no clear scheme names.
+    pub fn validate_zk_metadata(
+        &self,
+        metadata: &ProgramMetadata,
+        mode: ProgramMode,
+    ) -> Result<(), DomainError> {
+        if self.fields.commitment_backend != ZK_BACKEND {
             return Err(DomainError::Context("commitment backend"));
         }
         self.validate_metadata_restrictions(metadata, mode)

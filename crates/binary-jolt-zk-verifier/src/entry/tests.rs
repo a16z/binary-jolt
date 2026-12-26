@@ -5,24 +5,38 @@
 )]
 
 use super::{inspect, session_id, verify, AdviceFrame, Context, EntryError, Header};
-use binary_jolt_arith::{Addon, Configuration};
+use binary_jolt_arith::{
+    Addon, Bytecode, BytecodeRow, Configuration, Layout, Variant, INSTRUCTION_BYTES,
+};
 use binary_jolt_verifier::{
-    admission::descriptor::{
-        rows, ContinuationScope, DescriptorFields, DomainError, RegistrationDescriptor,
+    admission::{
+        descriptor::{
+            rows, ContinuationScope, DescriptorFields, DescriptorPolicy, DomainError,
+            RegistrationDescriptor,
+        },
+        Admission,
     },
     advice::{AdviceError, AdvicePolicy},
     continuation::Continuation,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     format::{FormatError, ProofKind},
-    key::FamilyEntry,
+    key::{FamilyEntry, ProgramMetadata},
+    preprocessing::VerifierPreprocessing,
+    program::PublicProgram,
     snapshot::SnapshotIdentity,
     statement::Statement,
+    whir::WhirBits,
 };
 use binary_jolt_zk_common::Role;
-use common::jolt_device::{JoltDevice, MemoryConfig};
+use common::{
+    constants::RAM_START_ADDRESS,
+    jolt_device::{JoltDevice, MemoryConfig},
+};
 use ContinuationScope::{SingleAdvised, SingleOnly};
 
 const LOG_T: u8 = 12;
+/// A RAM of 256 words holds the knobs' I/O region and the program image above it.
+const LOG_K_RAM: u8 = 8;
 const FRAME: AdviceFrame = AdviceFrame {
     component_set: 200,
     answers: 2,
@@ -49,7 +63,7 @@ fn header(row: &RegistrationDescriptor) -> Vec<u8> {
     let mut out = Vec::new();
     ProofKind::ZkExecution.write(&mut out);
     out.extend(row.digest().0);
-    out.extend([LOG_T, row.fields().sizes.ram_bits.trailing_zeros() as u8]);
+    out.extend([LOG_T, LOG_K_RAM]);
     out.extend([2, 6, 1, 0, 0, 0, 19, 1, 0, 0, 0]);
     if row.fields().continuation_scope == SingleAdvised {
         out.extend(1u32.to_le_bytes());
@@ -100,19 +114,38 @@ impl Default for Knobs {
     }
 }
 
+/// A public RV64I program of one no-op row at the RAM start, under the
+/// statement's layout.
+fn program(statement: &Statement) -> PublicProgram {
+    let lowest = statement.device.memory_layout.get_lowest_address();
+    let layout =
+        Layout::new_with_configuration(4, LOG_K_RAM.into(), lowest, Configuration::RV64I).unwrap();
+    let noop = BytecodeRow {
+        variant: Some(Variant::NOOP),
+        pc: RAM_START_ADDRESS,
+        fall_through_pc: RAM_START_ADDRESS + INSTRUCTION_BYTES,
+        pc_plus_imm: RAM_START_ADDRESS,
+        ..BytecodeRow::default()
+    };
+    let bytecode = Bytecode::with_rows_for_test(vec![noop], &layout);
+    PublicProgram::new(&bytecode, Vec::new(), RAM_START_ADDRESS).unwrap()
+}
+
 fn with_context<T>(
     row: &RegistrationDescriptor,
     knobs: &Knobs,
     check: impl FnOnce(&Context<'_>) -> T,
 ) -> T {
-    let mut families = FamilyEntry::of(row.fields().configuration);
-    for family in &mut families {
+    let mut metadata = ProgramMetadata {
+        families: FamilyEntry::of(row.fields().configuration),
+        ..program(&knobs.statement).metadata().clone()
+    };
+    for family in &mut metadata.families {
         family.n_max = knobs.n_max;
     }
     check(&Context {
         row,
-        families: &families,
-        lowest_address: knobs.statement.device.memory_layout.get_lowest_address(),
+        metadata: &metadata,
         statement: &knobs.statement,
         policy: knobs.policy,
         horizon_max: knobs.horizon_max,
@@ -403,13 +436,11 @@ fn each_field_and_bound_has_its_own_rejection() {
     assert_eq!(failure(refusal), unscheduled);
 }
 
-// keep: (a) a bare public RV64I header with no reservations has the spec's session ID and reaches the refusal, and a count above its enabled types fails before any identifier
+// keep: (a) a bare public RV64I header with no reservations has the spec's session ID and reaches the refusal; a RAM below the I/O region and a count above its enabled types fail first, and the admitted clear twin has no ZK context
 #[test]
 fn bare_rv64i_reaches_the_refusal() {
-    let mut fields = rows::fixture(Configuration::RV64I, 1)
-        .unwrap()
-        .fields()
-        .clone();
+    let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
+    let mut fields = clear.fields().clone();
     fields.commitment_backend = 3;
     fields.parameter_set = 128;
     let row = RegistrationDescriptor::from_fields_unchecked(fields);
@@ -422,9 +453,22 @@ fn bare_rv64i_reaches_the_refusal() {
     bytes[43] = 0;
     bytes.truncate(60);
     bytes.resize(64, 0);
-    let refusal = with_context(&row, &Knobs::default(), |context| verify(&bytes, context));
-    assert_eq!(failure(refusal), format!("{:?}", EntryError::Unscheduled));
-    bytes[43] = 1;
-    let count = run(&bytes[..44], &row, &Knobs::default());
-    assert_eq!(failure(count), invalid(DomainError::Declarations));
+    with_context(&row, &Knobs::default(), |context| {
+        let refusal = verify(&bytes, context);
+        assert_eq!(failure(refusal), format!("{:?}", EntryError::Unscheduled));
+        bytes[42] = row.fields().sizes.ram_bits.trailing_zeros() as u8;
+        let small = verify(&bytes, context);
+        assert_eq!(failure(small), of(BinaryJoltVerifierError::IoRangeTooLarge));
+        (bytes[42], bytes[43]) = (LOG_K_RAM, 1);
+        let count = inspect(&bytes[..44], context);
+        assert_eq!(failure(count), invalid(DomainError::Declarations));
+    });
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &clear.encode()).unwrap();
+    let knobs = Knobs::default();
+    let program = program(&knobs.statement);
+    let preprocessing = VerifierPreprocessing::<WhirBits>::public(program, (), &admission);
+    let (statement, policy) = (&knobs.statement, knobs.policy);
+    let context = Context::new(&preprocessing, &clear.digest(), statement, policy, 4);
+    let backend = DomainError::Context("commitment backend");
+    assert_eq!(context.err(), Some(backend));
 }

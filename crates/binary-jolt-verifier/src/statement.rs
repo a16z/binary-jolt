@@ -64,7 +64,7 @@ use crate::{
     error::BinaryJoltVerifierError,
     grinding::{PhaseTable, PlannedPhase},
     hosting::Hosting,
-    key::FamilyEntry,
+    key::{FamilyEntry, ProgramMetadata},
     preprocessing::VerifierPreprocessing,
     program::ProgramShape,
     stages::link::{binary::descriptor as binary_descriptor, pointer::PointerLayout},
@@ -84,6 +84,48 @@ pub struct Statement {
 }
 
 impl Statement {
+    /// Checks the device, then that the public I/O, the program image and the code lie in
+    /// a RAM of `2^log_K_ram` words, the image above the I/O region.
+    pub fn check_memory(
+        &self,
+        metadata: &ProgramMetadata,
+        log_K_ram: u8,
+    ) -> Result<(), BinaryJoltVerifierError> {
+        self.check_device(metadata.lowest_address, log_K_ram)?;
+        let ram_K = 1_u64 << log_K_ram;
+        let memory = &self.device.memory_layout;
+        let image_floor = memory
+            .remapped_word_address(RAM_START_ADDRESS)
+            .map_err(BinaryJoltVerifierError::PublicIo)?;
+        memory
+            .validate_io_segments()
+            .map_err(BinaryJoltVerifierError::PublicIo)?;
+        let io_end = memory
+            .remapped_word_address(memory.input_start)
+            .and_then(|_| memory.remapped_word_address(memory.output_end))
+            .map_err(BinaryJoltVerifierError::PublicIo)?;
+        if io_end > ram_K {
+            return Err(BinaryJoltVerifierError::IoRangeTooLarge);
+        }
+        let start = metadata.image_start;
+        if start < image_floor {
+            return Err(BinaryJoltVerifierError::ImageInsideIo { index: start });
+        }
+        if u128::from(start) + (1_u128 << metadata.geometry.log_image_words()) > u128::from(ram_K) {
+            return Err(BinaryJoltVerifierError::ImageOutsideRam { index: start });
+        }
+        // RAM protection covers only words inside the domain, so code outside it would be writable.
+        let grid = metadata.grid();
+        let code_end = code_ram_end(memory.get_lowest_address(), &grid);
+        if code_end.is_none_or(|end| end > ram_K) {
+            return Err(BinaryJoltVerifierError::CodeOutsideRam {
+                pc_base: metadata.pc_base,
+                extent: metadata.extent,
+            });
+        }
+        Ok(())
+    }
+
     /// Checks the device against the program's lowest address: empty advice,
     /// a canonical layout, the RAM exponent within the layout, and public
     /// inputs and outputs within their maxima.
@@ -679,40 +721,8 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         final_pc: u64,
     ) -> Result<(), BinaryJoltVerifierError> {
         let metadata = preprocessing.program().metadata();
-        statement.check_device(metadata.lowest_address, log_K_ram)?;
-        let device = &statement.device;
-        let ram_K = 1_u64 << log_K_ram;
-        let image_floor = device
-            .memory_layout
-            .remapped_word_address(RAM_START_ADDRESS)
-            .map_err(BinaryJoltVerifierError::PublicIo)?;
-        let memory = &device.memory_layout;
-        memory
-            .validate_io_segments()
-            .map_err(BinaryJoltVerifierError::PublicIo)?;
-        let io_end = memory
-            .remapped_word_address(memory.input_start)
-            .and_then(|_| memory.remapped_word_address(memory.output_end))
-            .map_err(BinaryJoltVerifierError::PublicIo)?;
-        if io_end > ram_K {
-            return Err(BinaryJoltVerifierError::IoRangeTooLarge);
-        }
-        let start = metadata.image_start;
-        if start < image_floor {
-            return Err(BinaryJoltVerifierError::ImageInsideIo { index: start });
-        }
-        if u128::from(start) + (1_u128 << metadata.geometry.log_image_words()) > u128::from(ram_K) {
-            return Err(BinaryJoltVerifierError::ImageOutsideRam { index: start });
-        }
-        // RAM protection covers only words inside the domain, so code outside it would be writable.
+        statement.check_memory(metadata, log_K_ram)?;
         let grid = metadata.grid();
-        let code_end = code_ram_end(memory.get_lowest_address(), &grid);
-        if code_end.is_none_or(|end| end > ram_K) {
-            return Err(BinaryJoltVerifierError::CodeOutsideRam {
-                pc_base: metadata.pc_base,
-                extent: metadata.extent,
-            });
-        }
         if let Some(block) = &statement.continuation {
             block.check_boundaries(log_T, log_K_ram, metadata.entry_pc, &grid)?;
         }

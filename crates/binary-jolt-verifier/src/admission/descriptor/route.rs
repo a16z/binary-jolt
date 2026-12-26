@@ -38,7 +38,7 @@ impl DescriptorFields {
     }
 
     pub(super) fn classify_route(&self) -> Option<Route> {
-        // No ZkWhir set has a published schedule yet, so no ZK row has a route.
+        // No ZK row has a route until its schedule records are complete.
         if self.commitment_backend == ZK_BACKEND {
             return None;
         }

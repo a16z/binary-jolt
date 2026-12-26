@@ -12,6 +12,11 @@ mod production;
 mod route;
 mod soundness;
 pub use soundness::{Certificate, RecordBound, SOUNDNESS_CERTIFICATE};
+#[expect(
+    dead_code,
+    reason = "admission reads the schedule once the manifest carries complete records"
+)]
+mod component_map;
 pub mod rows;
 mod versions;
 

@@ -1,8 +1,7 @@
 //! The checked entry of a zero-knowledge execution proof. It reads the kind-8
 //! header in wire order, checks each field against the trusted row and
 //! schedule as it reads it, derives the session identifiers and refuses before
-//! the body: no ZkWhir set has a published schedule, so nothing bounds the
-//! proof or frames its trace commitment yet.
+//! the body, which no reader checks yet.
 
 #![expect(
     non_snake_case,
@@ -15,12 +14,15 @@ use binary_jolt_arith::{
 };
 use binary_jolt_verifier::{
     admission::descriptor::{
-        contains, envelope, ContinuationScope, DomainError, RegistrationDescriptor,
+        contains, envelope, ContinuationScope, DescriptorDigest, DomainError,
+        RegistrationDescriptor,
     },
     advice::{AdviceError, AdvicePolicy, AdviceRegion},
+    commitment::BitsCommitmentScheme,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     format::{read_reservations, FormatError, ProofKind},
-    key::FamilyEntry,
+    key::ProgramMetadata,
+    preprocessing::VerifierPreprocessing,
     proof::{
         admit_declarations, at_field, format_error, padded, read_advice_binding, read_ram_exponent,
         read_trace_exponent,
@@ -41,9 +43,9 @@ const FIELD_BYTES: usize = 16;
 pub enum EntryError {
     #[error(transparent)]
     Verifier(#[from] BinaryJoltVerifierError),
-    /// The row has no published schedule, so its proof bound, its trace
-    /// commitment and, on an advised row, its advice commitment are unknown.
-    #[error("the zero-knowledge row has no published schedule")]
+    /// No reader checks the body yet, and on an advised row no schedule
+    /// frames the advice commitment.
+    #[error("the zero-knowledge body has no reader yet")]
     Unscheduled,
 }
 
@@ -60,17 +62,49 @@ pub struct AdviceFrame {
     pub answers: usize,
 }
 
-/// The trusted inputs of one entry: the admitted row, the program's family
-/// keys and lowest address, the statement, the caller's advice policy and
-/// horizon limit and, on an advised row, the schedule's frame.
+/// The trusted inputs of one entry: the admitted row, the program's metadata,
+/// the statement, the caller's advice policy and horizon limit and, on an
+/// advised row, the schedule's frame. Only [`Context::new`] builds one, so the
+/// row's restrictions have accepted the program.
 pub struct Context<'a> {
-    pub row: &'a RegistrationDescriptor,
-    pub families: &'a [FamilyEntry],
-    pub lowest_address: u64,
-    pub statement: &'a Statement,
-    pub policy: AdvicePolicy,
-    pub horizon_max: u32,
-    pub advice: Option<AdviceFrame>,
+    row: &'a RegistrationDescriptor,
+    metadata: &'a ProgramMetadata,
+    statement: &'a Statement,
+    policy: AdvicePolicy,
+    horizon_max: u32,
+    advice: Option<AdviceFrame>,
+}
+
+impl<'a> Context<'a> {
+    /// The context of the row `digest` that `preprocessing` admitted. The row's
+    /// restrictions must accept the program. No schedule has an advice role
+    /// yet, so no row has a frame.
+    pub fn new<S: BitsCommitmentScheme>(
+        preprocessing: &'a VerifierPreprocessing<S>,
+        digest: &DescriptorDigest,
+        statement: &'a Statement,
+        policy: AdvicePolicy,
+        horizon_max: u32,
+    ) -> Result<Self, DomainError> {
+        let row = preprocessing.admission().resolve_row(digest)?;
+        if preprocessing
+            .descriptor_digest()
+            .is_some_and(|selected| selected != *digest)
+        {
+            return Err(DomainError::Context("key registration"));
+        }
+        let program = preprocessing.program();
+        let metadata = program.metadata();
+        row.validate_zk_metadata(metadata, program.mode())?;
+        Ok(Self {
+            row,
+            metadata,
+            statement,
+            policy,
+            horizon_max,
+            advice: None,
+        })
+    }
 }
 
 /// The advised fields: the horizon, the carried execution digest, the advice
@@ -178,7 +212,7 @@ pub fn inspect<'a>(bytes: &'a [u8], context: &Context<'_>) -> Result<Header<'a>,
         return Err(invalid(DomainError::Dimension("RAM")));
     }
     let statement = context.statement;
-    statement.check_device(context.lowest_address, log_K_ram)?;
+    statement.check_memory(context.metadata, log_K_ram)?;
     row.validate_statement_caps(statement, None, None)
         .map_err(invalid)?;
     let configuration = row.fields().configuration;
@@ -190,7 +224,7 @@ pub fn inspect<'a>(bytes: &'a [u8], context: &Context<'_>) -> Result<Header<'a>,
             invalid(DomainError::Declarations)
         }
     })?;
-    admit_declarations(row, log_T, context.families, &reservations)?;
+    admit_declarations(row, log_T, &context.metadata.families, &reservations)?;
     let advice = if advised {
         let (fields, tail) = read_advised(rest, total, context)?;
         rest = tail;
@@ -227,7 +261,8 @@ fn read_advised<'a>(
 ) -> Result<(AdvisedHeader<'a>, &'a [u8]), EntryError> {
     let layout = &context.statement.device.memory_layout;
     let mut start = 0;
-    for width in [4, 32, 8] {
+    let widths = [size_of::<u32>(), size_of::<[u8; 32]>(), size_of::<u64>()];
+    for width in widths {
         if bytes.len() < start + width {
             return Err(truncated(total - bytes.len() + start));
         }
@@ -238,7 +273,7 @@ fn read_advised<'a>(
     if horizon > context.horizon_max {
         return Err(invalid(DomainError::Resource("execution horizon")));
     }
-    let (capacity, rest) = split::<8>(rest, total)?;
+    let (capacity, rest) = split::<{ size_of::<u64>() }>(rest, total)?;
     let capacity = u64::from_le_bytes(*capacity);
     if capacity != layout.max_untrusted_advice_size {
         return Err(BinaryJoltVerifierError::from(AdviceError::Region).into());
@@ -268,8 +303,8 @@ fn read_advised<'a>(
     Ok((fields, rest))
 }
 
-/// Checks every field before the body, then refuses: no ZkWhir row has a
-/// published schedule, so the body cannot be read.
+/// Checks every field before the body, then refuses: no reader checks the
+/// body yet.
 pub fn verify(bytes: &[u8], context: &Context<'_>) -> Result<Infallible, EntryError> {
     let _checked = inspect(bytes, context)?;
     Err(EntryError::Unscheduled)
