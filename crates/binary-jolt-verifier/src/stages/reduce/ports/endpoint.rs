@@ -18,6 +18,9 @@ use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::sync::Arc;
 
+/// The sent field and the public constant of each endpoint value.
+pub(super) type Constants = Vec<(usize, F128)>;
+
 /// One segment's part of a field: its local linear weights, after the
 /// public constant is removed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -543,33 +546,29 @@ impl PortFamily {
             .collect()
     }
 
-    /// Verifier fast path: computes functional values directly from `reads`
-    /// without materializing per-field `SegmentRead` vectors.
+    /// Verifier fast path: each endpoint value's sent field and public
+    /// constant, without materializing per-field `SegmentRead` vectors, and
+    /// the number of sent fields.
     pub(super) fn endpoint_values_for_verifier(
         &self,
         reads: PortReads,
         admitted: &Arc<EndpointPlan>,
-        sent: &[F128],
-    ) -> Result<(DeferredEnd, Vec<F128>), PortError> {
+    ) -> Result<(DeferredEnd, Constants, usize), PortError> {
         let groups = if admitted.linked() == reads.linked() {
             Arc::clone(admitted)
         } else {
             Arc::new(self.grouped(&reads.plan)?)
         };
-        if groups.len() != sent.len() {
-            return Err(PortError::Geometry("one sent value per endpoint field"));
-        }
-        let mut values = Vec::with_capacity(groups.len() + groups.aliases.len());
-        for (group, &sent_value) in groups.fields().zip(sent) {
-            let constant = reads.constant(self, *group.first)?;
-            values.push(sent_value + constant);
+        let mut constants = Vec::with_capacity(groups.len() + groups.aliases.len());
+        for (field, group) in groups.fields().enumerate() {
+            constants.push((field, reads.constant(self, *group.first)?));
             for &key in group.aliases {
-                let constant = reads.constant(self, key)?;
-                values.push(sent_value + constant);
+                constants.push((field, reads.constant(self, key)?));
             }
         }
+        let width = groups.len();
         let deferred = DeferredEnd(Arc::new(DeferredPortEnd { reads, groups }));
-        Ok((deferred, values))
+        Ok((deferred, constants, width))
     }
 
     pub(super) fn word_reads(
