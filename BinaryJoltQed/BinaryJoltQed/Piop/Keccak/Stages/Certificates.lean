@@ -35,10 +35,10 @@ inside the integer front instead (`verifier/commitments/stream.rs:119`, `bitz/fr
 4. **Finish.** The prover sends the middle and input boundary targets and, with a short
    partition, the input short flags. The verifier absorbs them and checks each boundary split.
    It makes no draw. `stages/link/keccak/stream.rs:281` (`NativeStatement::finish`),
-   `stages/link/keccak.rs:348` (`Routing::finish`), check at `stages/link/keccak.rs:435-437`.
+   `stages/link/keccak.rs:348` (`Routing::finish`), check at `stages/link/keccak.rs:446-450`.
 5. **RAM gathers.** One plain draw of one coefficient per RAM endpoint, two plus one per
    partition. It registers the two RAM gathers. `stages/link/keccak.rs:112`
-   (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:175` (`register_port_gathers`).
+   (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:177` (`register_port_gathers`).
 
 **Router.** These are host stages that carry Xkeccak terms.
 
