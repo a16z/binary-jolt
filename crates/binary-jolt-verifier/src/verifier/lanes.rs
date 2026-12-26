@@ -164,12 +164,11 @@ impl<V: Clone + 'static> CycleSession<V> {
         bigint: Option<&'a RegisteredBigint>,
         hash: Option<&'a [OffsetGather; 2]>,
         straddles: &'a Straddles<V>,
-        deltas: Option<&Vec<V>>,
+        deltas: &[V],
         families: &FamilyDescriptor,
     ) -> Read<Option<PortPrefix<'a, V>>> {
         let placement = families.bigint_placement();
         let providers = placement.map_or(0, |p| p.ported().count());
-        let deltas = deltas.map_or(&[][..], Vec::as_slice);
         let (bigint_deltas, hash_deltas) = deltas
             .split_at_checked(providers)
             .ok_or(ProofDecodeError::ProofShape)?;

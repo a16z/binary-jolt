@@ -5,15 +5,17 @@ use super::family::{CyclePoint, Functional, Pointer, PortError, PortFamily, Sele
 use super::members::{PortColumn, PortMember};
 use super::reads::{PortShape, ReadPlan};
 use crate::bitz::bridge::ports::PortView;
-use crate::field::add_product;
 use crate::stages::link::pointer::{MirrorSink, MirrorSource};
 use crate::stages::link::record::{
-    ColumnScope, ProductTerm, RecordCheck, RecordCheckError, RecordGeometry, RecordRelation,
+    ColumnScope, ProductTerm, RecordCheck, RecordGeometry, RecordRelation,
 };
-use jolt_field::{One, Zero, F128};
+use jolt_field::F128;
 use std::num::{NonZeroU16, NonZeroUsize};
 use std::ops::Range;
 use std::sync::Arc;
+
+mod terminal;
+pub(super) use terminal::Shared;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Coefficient {
@@ -43,6 +45,14 @@ impl Coefficient {
 enum Product {
     Single(Coefficient, Range<usize>),
     Run(usize),
+    /// `coefficient · prefix · C_end`, the carry into chunk `end` of a chain.
+    Carry(Coefficient, Range<usize>, CarryEnd),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct CarryEnd {
+    chain: usize,
+    end: usize,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,7 +79,9 @@ pub(super) struct MemberPlan {
     runs: Vec<ProductRun>,
     heads: Vec<Vec<usize>>,
     head_matrices: Vec<Vec<[[Option<usize>; 2]; 2]>>,
-    term_count: usize,
+    /// Per carry chain, each generating chunk `s` with its factors
+    /// `G_s, P_{s+1}, …`; `C_c` sums their prefixes that end before `c`.
+    chains: Vec<Vec<(usize, Range<usize>)>>,
 }
 
 impl MemberPlan {
@@ -94,7 +106,9 @@ impl MemberPlan {
 
     pub(super) fn compact_coefficients(&self) -> impl Iterator<Item = Coefficient> + '_ {
         self.terms.iter().flat_map(|term| match term {
-            Product::Single(coefficient, _) => [Some(*coefficient), None].into_iter().flatten(),
+            Product::Single(coefficient, _) | Product::Carry(coefficient, ..) => {
+                [Some(*coefficient), None].into_iter().flatten()
+            }
             Product::Run(index) => {
                 let run = self.runs.get(*index);
                 let first = run.map(|run| run.coefficient);
@@ -102,99 +116,6 @@ impl MemberPlan {
                 [first, second].into_iter().flatten()
             }
         })
-    }
-
-    /// Evaluates the member expression using 2x2 carry-matrix DP for every
-    /// `ProductRun` head instead of expanding all carry paths.
-    pub(super) fn evaluate_compact(
-        &self,
-        values: &[F128],
-        coefficients: &[F128],
-    ) -> Result<F128, RecordCheckError> {
-        let value_at = |column: usize| -> Result<F128, RecordCheckError> {
-            values.get(column).copied().ok_or(RecordCheckError::Column {
-                column,
-                columns: values.len(),
-            })
-        };
-        let mut port_heads = Vec::with_capacity(self.head_matrices.len());
-        for matrices in &self.head_matrices {
-            if matrices.is_empty() {
-                port_heads.push(F128::zero());
-                continue;
-            }
-            let mut state = [F128::one(), F128::zero()];
-            for entries in matrices {
-                let mut next = [F128::zero(); 2];
-                for (input, row) in state.into_iter().zip(*entries) {
-                    if input.is_zero() {
-                        continue;
-                    }
-                    for (output, entry) in next.iter_mut().zip(row) {
-                        if let Some(column) = entry {
-                            *output = add_product(*output, input, value_at(column)?);
-                        }
-                    }
-                }
-                state = next;
-            }
-            port_heads.push(state[0]);
-        }
-        let mut coeffs = coefficients.iter().copied();
-        let mut sum = F128::zero();
-        for term in &self.terms {
-            match term {
-                Product::Single(_, range) => {
-                    let mut product = coeffs.next().ok_or_else(|| RecordCheckError::Terms {
-                        expected: self.compact_term_count(),
-                        actual: coefficients.len(),
-                    })?;
-                    let factors = self
-                        .factors
-                        .get(range.clone())
-                        .ok_or(RecordCheckError::Size)?;
-                    for &column in factors {
-                        product *= value_at(column)?;
-                    }
-                    sum += product;
-                }
-                Product::Run(index) => {
-                    let run = self.runs.get(*index).ok_or(RecordCheckError::Size)?;
-                    let head_val = port_heads
-                        .get(run.port)
-                        .copied()
-                        .ok_or(RecordCheckError::Size)?;
-                    let mut prefix_val = coeffs.next().ok_or_else(|| RecordCheckError::Terms {
-                        expected: self.compact_term_count(),
-                        actual: coefficients.len(),
-                    })?;
-                    for &column in self
-                        .factors
-                        .get(run.prefix.clone())
-                        .ok_or(RecordCheckError::Size)?
-                    {
-                        prefix_val *= value_at(column)?;
-                    }
-                    if let Some(protected) = &run.protected {
-                        let mut prot_val =
-                            coeffs.next().ok_or_else(|| RecordCheckError::Terms {
-                                expected: self.compact_term_count(),
-                                actual: coefficients.len(),
-                            })?;
-                        for &column in self
-                            .factors
-                            .get(protected.clone())
-                            .ok_or(RecordCheckError::Size)?
-                        {
-                            prot_val *= value_at(column)?;
-                        }
-                        prefix_val += prot_val;
-                    }
-                    sum = add_product(sum, prefix_val, head_val);
-                }
-            }
-        }
-        Ok(sum)
     }
 
     pub(super) fn products(
@@ -208,21 +129,28 @@ impl MemberPlan {
         degrees_only: bool,
     ) -> impl Iterator<Item = (Coefficient, (&[usize], &[usize]))> + Clone {
         self.terms.iter().flat_map(move |term| {
-            let (single, run) = match term {
-                Product::Single(coefficient, range) => (Some((*coefficient, range)), None),
-                Product::Run(run) => (None, self.runs.get(*run)),
+            let (single, run, carry) = match term {
+                Product::Single(coefficient, range) => (Some((*coefficient, range)), None, None),
+                Product::Run(run) => (None, self.runs.get(*run), None),
+                Product::Carry(coefficient, range, end) => (None, None, Some((*coefficient, range, end))),
             };
             let protected = usize::from(run.is_some_and(|run| run.protected.is_some()));
             // All paths have exactly one read from each chunk, with the same
             // scope. One path per prefix suffices for the degree calculation.
-            let paths = if degrees_only {
-                1
-            } else {
-                run.map_or(1, |run| run.paths)
+            let paths = match (run, carry) {
+                (Some(run), _) if !degrees_only => run.paths,
+                (_, Some((_, _, end))) => self.chains.get(end.chain).map_or(0, Vec::len),
+                _ => 1,
             };
             (0..(paths << protected)).filter_map(move |i| {
                 if let Some((coefficient, range)) = single {
                     return Some((coefficient, (self.factors.get(range.clone())?, &[][..])));
+                }
+                if let Some((coefficient, prefix, end)) = carry {
+                    let (start, factors) = self.chains.get(end.chain)?.get(i)?;
+                    let length = end.end.checked_sub(*start).filter(|&length| length > 0)?;
+                    let tail = self.factors.get(factors.clone())?.get(..length)?;
+                    return Some((coefficient, (self.factors.get(prefix.clone())?, tail)));
                 }
                 let run = run?;
                 let (coefficient, prefix) = if i & protected == 0 {
@@ -392,6 +320,7 @@ pub(super) struct Builder<'a> {
     runs: Vec<ProductRun>,
     heads: Vec<Vec<usize>>,
     head_matrices: Vec<Vec<[[Option<usize>; 2]; 2]>>,
+    chains: Vec<Vec<(usize, Range<usize>)>>,
     cycle_factors: [Option<Range<usize>>; 3],
     #[cfg(test)]
     legacy: bool,
@@ -412,6 +341,7 @@ impl<'a> Builder<'a> {
             runs: Vec::new(),
             heads: vec![Vec::new(); reads.ports.len()],
             head_matrices: vec![Vec::new(); reads.ports.len()],
+            chains: Vec::new(),
             cycle_factors: [None, None, None],
             #[cfg(test)]
             legacy: reads.legacy,
@@ -554,6 +484,34 @@ impl<'a> Builder<'a> {
         self.factors.extend_from_slice(tail);
         self.terms
             .push(Product::Single(coefficient, start..self.factors.len()));
+    }
+
+    /// Stores a carry chain from each generating chunk, at most one per
+    /// chunk, with its factor columns, and returns its index.
+    pub(super) fn chain(
+        &mut self,
+        starts: impl IntoIterator<Item = (usize, Vec<usize>)>,
+    ) -> Result<usize, PortError> {
+        let mut chain: Vec<(usize, Range<usize>)> = Vec::new();
+        for (start, factors) in starts {
+            if chain.iter().any(|(known, _)| *known == start) {
+                return Err(PortError::Geometry("one carry chain start per chunk"));
+            }
+            let first = self.factors.len();
+            self.factors.extend(factors);
+            chain.push((start, first..self.factors.len()));
+        }
+        self.chains.push(chain);
+        Ok(self.chains.len() - 1)
+    }
+
+    /// `coefficient · prefix · C_end` over chain `chain`, expanded into one
+    /// product per generating chunk before `end`.
+    pub(super) fn carry(&mut self, coefficient: Coefficient, prefix: &[usize], chain: usize, end: usize) {
+        let start = self.factors.len();
+        self.factors.extend_from_slice(prefix);
+        let end = CarryEnd { chain, end };
+        self.terms.push(Product::Carry(coefficient, start..self.factors.len(), end));
     }
 
     fn cycle_prefix(&mut self, point: CyclePoint) {
@@ -724,16 +682,11 @@ impl<'a> Builder<'a> {
             openings: self.openings,
             scopes: self.scopes,
             factors: self.factors,
-            term_count: self.terms.len() - self.runs.len()
-                + self
-                    .runs
-                    .iter()
-                    .map(|run| run.paths * (1 + usize::from(run.protected.is_some())))
-                    .sum::<usize>(),
             terms: self.terms,
             runs: self.runs,
             heads: self.heads,
             head_matrices: self.head_matrices,
+            chains: self.chains,
             degrees: Arc::default(),
             record_degree: 1,
         };

@@ -173,7 +173,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
         router.bigint.as_ref(),
         router.hash.as_ref(),
         &router.straddles,
-        deltas,
+        deltas.map_or(&[][..], Vec::as_slice),
         families,
     )?;
     #[cfg(feature = "test-utils")]

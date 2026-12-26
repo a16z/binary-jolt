@@ -424,7 +424,7 @@ Apply this rule at all of the following sites.
   trace values private.
 
 **Port traversal.** In
-`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan::evaluate_compact` start the
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder/terminal.rs::MemberPlan::evaluate_in` start the
 carry state at `(1,0)`. For each matrix in order form `next[j] = Σ_i state[i] M[i,j]` over all
 structurally present entries. Remove the `input.is_zero()` skip for hidden states. Only absent entries
 and the public initial state permit simplification. Use the same traversal for counting, proving and

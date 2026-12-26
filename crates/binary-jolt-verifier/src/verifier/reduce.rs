@@ -73,6 +73,10 @@ pub(super) fn in_batch(
 /// The family claims in kind order. The binary families' claims are domain
 /// values; the M, Keccak, Xbigint and port claims are field elements, which
 /// only a clear domain reaches.
+#[expect(
+    clippy::type_complexity,
+    reason = "each family's claims as its stage hands them over"
+)]
 fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     checked: &CheckedInputs<'_, S>,
     integer_claims: Option<Vec<TensorClaim>>,
@@ -80,7 +84,7 @@ fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     binary_claims: Option<Vec<TensorClaim<V>>>,
     keccak_chain: Option<KeccakChain<'_>>,
     bigint: Option<Vec<TensorClaim>>,
-    port_endpoints: Option<(Vec<PortEndpoint>, Vec<TensorClaim<V>>)>,
+    port_endpoints: Option<(Vec<PortEndpoint<V>>, Vec<TensorClaim<V>>)>,
 ) -> Result<Option<FamilyClaims<V>>, BinaryJoltVerifierError> {
     const M: &str = "M record reduction";
     let mut claims = None::<FamilyClaims<V>>;
@@ -112,6 +116,7 @@ fn family_claims<S: BitsCommitmentScheme, V: 'static>(
     let ports = port_endpoints
         .map(|(endpoints, delta)| {
             let delta: Vec<TensorClaim> = clear(delta, PORTS)?;
+            let endpoints: Vec<PortEndpoint> = clear(endpoints, PORTS)?;
             let ports = PortClaims::new_fused(checked.port_families().families(), endpoints)
                 .map_err(VerifierError::from)?;
             Ok::<_, BinaryJoltVerifierError>((ports, delta))

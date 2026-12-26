@@ -649,7 +649,7 @@ each side. Preserve the order of sums and factors. Fold a product chain
 from the left. Attach a public scale on a pending pair to the right operand.
 Keep the two operand positions even when the field is commutative. Do not
 sort, deduplicate, distribute across terms or merge common products. Reuse
-only declared aliases.
+only declared aliases. The port terminals below are the one exception.
 
 At each operation that needs an affine result, visit its pending pairs in
 order. For each pair reserve the next slot `j`, its pad at relative index
@@ -677,9 +677,14 @@ public weight needs `max(d − 2, 0)` intermediate sends at a terminal equality.
 
 Two cases fix the traversal and the endpoint encoding.
 
-- In `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan::evaluate_compact`,
-  visit every structurally present carry edge, even when the incoming hidden
-  value is zero. Simplify only the public initial state and absent edges.
+- For the port terminals, the factored expression of
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/builder/terminal.rs::MemberPlan::evaluate_in`
+  is the definition on both sides. It computes each port's head, each cycle
+  product and each carry once per family, keyed by the sent values they
+  read, and visits the monomials as a trie over their lowest-ranked factors,
+  with each node's children in rank order. Visit every structurally present
+  carry edge, even when the incoming hidden value is zero. Simplify only the
+  public initial state and absent edges.
 - In `crates/binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs::PointerCertificate::bigint_claims_with`,
   a hidden digit would enter a mirror's opening weights. Use the split
   reads from [S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products).
