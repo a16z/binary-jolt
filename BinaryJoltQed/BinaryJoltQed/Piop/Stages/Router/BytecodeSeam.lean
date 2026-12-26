@@ -1,4 +1,5 @@
 import BinaryJoltQed.Exec.FetchedOpenings
+import BinaryJoltQed.Piop.Stages.Router.Slots.DeferredDefs
 import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Protocol.SheetReading
 
@@ -22,7 +23,8 @@ earlier stage, about the witness or about the public program:
   PC, with weight `eq(r₃, T − 1) = ∏_i r₃ᵢ` (paper, `eq:piop-next`). The final-PC term of the
   claimed value cancels that difference for every witness;
 * the entry term: it holds iff the PC fetched at cycle zero, read at `p = x_{0:6}`, is the entry
-  PC read at `p` (`EntryAt`). No earlier stage tests this; it is a condition on the witness;
+  PC read at `p` (`EntryAt`, defined with the deferred slot claims). It is a condition on the
+  witness;
 * the membership term: it holds iff the final row of the public program is a valid row
   (`FinalRowValid`). It depends only on public data. Admission checks that the final PC indexes
   a row, so the final row exists, but not that this row is valid: the term does not hold for
@@ -30,7 +32,6 @@ earlier stage, about the witness or about the public program:
 
 ## Main definitions
 
-* `EntryAt`: the PC fetched at cycle zero is the entry PC, at the bit point of a slot point.
 * `FinalRowValid`: the final row of the public program is valid.
 * `FetchedAgree`: the fetched claims of `router.cycles` are its openings.
 
@@ -74,16 +75,6 @@ variable {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
   {shape : CycleBatchShape admitted}
 
 /-! ## The entry and membership conditions -/
-
-/-- **The first cycle fetches the entry PC, read at the bit point** `p = x_{0:6}` of the slot
-point `x`: `PC(p, 0) = lift(entry, p)`. The entry claim of `memory.bytecode` is this equation;
-no other stage tests it.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
-(line 64) -/
-def EntryAt (x : Fin 17 → F128) (bits : BitTable admitted) : Prop :=
-  (mleAt (slice x 0 6) fun i =>
-      Tables.pc admitted.widths (fieldTable bits) admitted.pub i ⟨0, Nat.two_pow_pos _⟩) =
-    lift admitted.pub.entry (slice x 0 6)
 
 variable (admitted) in
 /-- **The final row of the public program is valid**: the final PC indexes a row `f`, and `f`
@@ -309,9 +300,9 @@ input that the tail builds from `x` and any outputs `y`, `z` of the memory stage
 theorem bytecodeTerm_entry_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     claimedValue (bytecodeInputOf x y z) .entry =
-        termTrueValue (bytecodeInputOf x y z) bits .entry ↔ EntryAt x.x bits := by
+        termTrueValue (bytecodeInputOf x y z) bits .entry ↔ EntryAt admitted x.x bits := by
   rw [termTrueValue_entry]
-  exact eq_comm
+  rfl
 
 /-- **The membership term holds iff the final row is valid** (`FinalRowValid`), at the input that
 the tail builds from `x` and any outputs `y`, `z` of the memory stages. The claim is one; the true
@@ -367,7 +358,7 @@ theorem bytecodeTerms_iff (x : TailInput view shape) (y : ReadStageOutput admitt
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     (∀ t, t.group ≠ some .read → t.group ≠ some .value →
         claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) bits t) ↔
-      FetchedAgree x.fetched (routerOpenings bits x.x x.r₃) ∧ EntryAt x.x bits ∧
+      FetchedAgree x.fetched (routerOpenings bits x.x x.r₃) ∧ EntryAt admitted x.x bits ∧
         FinalRowValid admitted := by
   obtain ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇, h₈, h₉⟩ := bytecodeTerm_router_iff x y z bits
   have hn := bytecodeTerm_next_iff x y z bits
