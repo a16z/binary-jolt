@@ -128,7 +128,6 @@ pub(in crate::verifier) fn read_body<
     let mut keccak = if tables.is_empty() {
         None
     } else {
-        require_clear::<D::Value>("Keccak links")?;
         Some(KeccakChain::from_layout(tables, geometry)?)
     };
     let plan = checked.chains()?;
@@ -193,7 +192,12 @@ pub(in crate::verifier) fn read_body<
     };
     let hash = if let Some(chain) = &mut keccak {
         chain
-            .verify_native_stream(&mut channel.transcript, &mut phases, &mut channel.stream)
+            .verify_native_stream(
+                &mut channel.transcript,
+                &mut phases,
+                &mut channel.stream,
+                domain,
+            )
             .map_err(|error| in_batch(error, "prepare_hosts"))?;
         Some(chain.register_ram(&mut channel.transcript)?)
     } else {

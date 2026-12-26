@@ -503,8 +503,8 @@ fn verify_exponent<T: SessionTranscript, D: StageDomain>(
             };
             #[cfg(feature = "test-utils")]
             T::trial_keccak_middle(&mut adapter, &claim);
-            let claims =
-                binary_jolt_keccak::verify_tail(adapter, claim).map_err(BitzError::from)?;
+            let claims = binary_jolt_keccak::verify_tail(adapter, claim, &mut ClearDomain)
+                .map_err(BitzError::from)?;
             Ok::<_, FrontError>((normalized, decoder, claims))
         };
         let (normalized, decoder, routed) = match vectors {
@@ -543,7 +543,7 @@ fn verify_exponent<T: SessionTranscript, D: StageDomain>(
                     .with(reader, transcript, |t, vectors| chain.routing((t, vectors)))
                     .map_err(keccak_error)?;
                 let native = routing
-                    .read_statement(transcript, phases, reader)
+                    .read_statement(transcript, phases, reader, &mut ClearDomain)
                     .map_err(keccak_error)?;
                 let cursor = RefCell::new(&mut *reader);
                 let mut keccak = NativeReader::new(&cursor);
@@ -552,6 +552,7 @@ fn verify_exponent<T: SessionTranscript, D: StageDomain>(
                     &native.statement,
                     &mut keccak,
                     plan.ticked_keccak(),
+                    &mut ClearDomain,
                 )
                 .map_err(BitzError::from)
                 .map_err(FrontError::from)

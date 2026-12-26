@@ -14,7 +14,7 @@ use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::points::eq;
 use binary_jolt_verifier::transcript::RecordedTranscript;
 use jolt_field::F128;
-use jolt_transcript::TranscriptEvent;
+use jolt_transcript::{ClearDomain, TranscriptEvent};
 
 use crate::keccak_gkr::KeccakGkrBackend;
 
@@ -324,7 +324,7 @@ where
             match rec {
                 RecordedLayer::Lone { .. } => {
                     v_claim = v_claim
-                        .verify_layer(&mut ch)
+                        .verify_layer(&mut ch, &mut ClearDomain)
                         .map_err(|e| JointError::Producer(format!("{e:?}")))?;
                 }
                 RecordedLayer::Shared {

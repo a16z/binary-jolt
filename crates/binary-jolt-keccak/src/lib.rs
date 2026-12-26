@@ -28,7 +28,7 @@ pub use binary_jolt_keccak_gkr::{
 #[cfg(feature = "prover")]
 pub use binary_jolt_keccak_gkr::{BoundaryView, ProveError, Witness};
 pub use binary_jolt_keccak_gkr::{
-    Challenger, Claims, Opening, OutputClaim, Shape, VerificationClaim, VerifierError,
+    Challenger, Claims, Opening, OutputClaim, Shape, Values, VerificationClaim, VerifierError,
     MAX_PRODUCT_DRAWS,
 };
 pub use schedule::{

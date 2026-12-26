@@ -295,7 +295,7 @@ pub fn verify_joint_chains<T: FieldTranscript<F128>>(
     let reads = (&mut reader, &mut ClearDomain);
     let opened = bind_leaves(batch, reads, leaf, tensors, adapter.transcript())?;
     reader.finish().map_err(BitzError::wire)?;
-    let claims = verify_tail(adapter, claim)?;
+    let claims = verify_tail(adapter, claim, &mut ClearDomain)?;
     let bit_claims = opened.bit_claims(input, partials)?;
     Ok((bit_claims, claims))
 }

@@ -8,7 +8,9 @@ use binary_jolt_keccak_gkr::{
     gkr_schedule_with_ticks as build_schedule, BackendError, BoundaryView, GkrSchedule, ProveError,
     ProverBackend, ProvingClaim, TranscriptPolicy, Witness,
 };
-use binary_jolt_keccak_gkr::{Challenger, Claims, OutputClaim, Shape, VerifierError, GKR_DOMAIN};
+use binary_jolt_keccak_gkr::{
+    Challenger, Claims, OutputClaim, Shape, Values, VerifierError, GKR_DOMAIN,
+};
 #[cfg(feature = "prover")]
 use binary_jolt_transcript::schedule::{Failure, Op, Output, RunRecords};
 use jolt_field::{Zero, F128};
@@ -65,9 +67,20 @@ impl Display for Error {
 impl StdError for Error {}
 
 /// The caller admits the shape and binds the trace commitment before sampling the instance point.
-pub struct PermutationStatement {
+pub struct PermutationStatement<V = F128> {
     shape: Shape,
     output: OutputClaim,
+    values: [V; 25],
+}
+
+impl<V> PermutationStatement<V> {
+    fn bind<T: FieldTranscript<F128>>(&self, transcript: &mut T) {
+        transcript.append(&LABEL_FRAME);
+        transcript.append_bytes(WRAPPER_LABEL);
+        for value in &self.output.instance {
+            transcript.append(value);
+        }
+    }
 }
 
 impl PermutationStatement {
@@ -76,7 +89,20 @@ impl PermutationStatement {
         if shape.depth() != 12 || output.instance.len() != shape.n_log() {
             return Err(Error::Shape);
         }
-        Ok(Self { shape, output })
+        Ok(Self {
+            shape,
+            values: output.lanes,
+            output,
+        })
+    }
+
+    /// The statement whose bound output lanes a value domain holds as `values`.
+    pub fn with_values<V>(self, values: [V; 25]) -> PermutationStatement<V> {
+        PermutationStatement {
+            shape: self.shape,
+            output: self.output,
+            values,
+        }
     }
 
     #[cfg(feature = "prover")]
@@ -113,14 +139,6 @@ impl PermutationStatement {
             .prove_head_stream(transcript, backend, &self.output, wire)
             .map_err(cpu_error)
     }
-
-    fn bind<T: FieldTranscript<F128>>(&self, transcript: &mut T) {
-        transcript.append(&LABEL_FRAME);
-        transcript.append_bytes(WRAPPER_LABEL);
-        for value in &self.output.instance {
-            transcript.append(value);
-        }
-    }
 }
 
 /// GKR messages and little-endian u64 nonces in schedule order.
@@ -150,9 +168,9 @@ enum Input<'a> {
     Stream(&'a mut dyn StreamReader),
 }
 
-pub struct Adapter<'a, T> {
+pub struct Adapter<'a, T, V = F128> {
     transcript: &'a mut T,
-    statement: &'a PermutationStatement,
+    statement: &'a PermutationStatement<V>,
     events: &'a [Event],
     at: usize,
     input: Input<'a>,
@@ -161,11 +179,11 @@ pub struct Adapter<'a, T> {
     error: Option<Error>,
 }
 
-impl<'a, T: FieldTranscript<F128>> Adapter<'a, T> {
+impl<'a, T: FieldTranscript<F128>, V> Adapter<'a, T, V> {
     #[cfg(test)]
     fn new(
         transcript: &'a mut T,
-        statement: &'a PermutationStatement,
+        statement: &'a PermutationStatement<V>,
         nonces: ReplayNonces<'a>,
     ) -> Result<Self, Error> {
         Self::with_ticks(transcript, statement, Input::Component(nonces), 0)
@@ -173,7 +191,7 @@ impl<'a, T: FieldTranscript<F128>> Adapter<'a, T> {
 
     fn with_ticks(
         transcript: &'a mut T,
-        statement: &'a PermutationStatement,
+        statement: &'a PermutationStatement<V>,
         input: Input<'a>,
         ticked: u32,
     ) -> Result<Self, Error> {
@@ -245,7 +263,7 @@ impl<'a, T: FieldTranscript<F128>> Adapter<'a, T> {
     }
 }
 
-impl<T: FieldTranscript<F128>> Challenger for Adapter<'_, T> {
+impl<T: FieldTranscript<F128>, V> Challenger for Adapter<'_, T, V> {
     fn read_fields(&mut self, fields: &mut [F128]) -> Result<(), VerifierError> {
         if self.error.is_some() {
             return Err(VerifierError::Truncated);
@@ -372,33 +390,40 @@ pub fn verify<T: FieldTranscript<F128>>(
     finish(adapter, result)
 }
 
-/// Consume a native reduction in place. The caller reads the split next.
-pub fn verify_stream<T: FieldTranscript<F128>>(
+/// Consume a native reduction in place over `domain`. The caller reads the split next.
+pub fn verify_stream<T: FieldTranscript<F128>, D: Values>(
     transcript: &mut T,
-    statement: &PermutationStatement,
+    statement: &PermutationStatement<D::Value>,
     reader: &mut impl StreamReader,
-) -> Result<Claims, Error> {
-    let (mut adapter, mut claim) = verify_head_stream(transcript, statement, reader, 0)?;
+    domain: &mut D,
+) -> Result<Claims<D::Value>, Error> {
+    let (mut adapter, mut claim) = verify_head_stream(transcript, statement, reader, 0, domain)?;
     for _ in 0..statement.shape.depth() {
-        let result = claim.verify_layer(&mut adapter);
+        let result = claim.verify_layer(&mut adapter, domain);
         adapter.check_error()?;
         claim = result.map_err(Error::Verify)?;
     }
-    verify_tail(adapter, claim)
+    verify_tail(adapter, claim, domain)
 }
 
+/// The adapter and the claim after a native head.
+pub type Head<'a, T, V = F128> = (Adapter<'a, T, V>, VerificationClaim<'a, V>);
+
 /// Read the initial native claim before any shared or standalone layers.
-pub fn verify_head_stream<'a, T: FieldTranscript<F128>>(
+pub fn verify_head_stream<'a, T: FieldTranscript<F128>, D: Values>(
     transcript: &'a mut T,
-    statement: &'a PermutationStatement,
+    statement: &'a PermutationStatement<D::Value>,
     reader: &'a mut impl StreamReader,
     ticked: u32,
-) -> Result<(Adapter<'a, T>, VerificationClaim<'a>), Error> {
+    domain: &mut D,
+) -> Result<Head<'a, T, D::Value>, Error> {
     let mut adapter = Adapter::with_ticks(transcript, statement, Input::Stream(reader), ticked)?;
     let claim = binary_jolt_keccak_gkr::verify_head_stream(
         &mut adapter,
+        domain,
         statement.shape,
         &statement.output,
+        &statement.values,
     );
     adapter.check_error()?;
     Ok((adapter, claim.map_err(Error::Verify)?))
@@ -410,7 +435,7 @@ pub fn verify_head<'a, T: FieldTranscript<F128>>(
     statement: &'a PermutationStatement,
     proof: &'a Proof,
     ticked: u32,
-) -> Result<(Adapter<'a, T>, VerificationClaim<'a>), Error> {
+) -> Result<Head<'a, T>, Error> {
     let mut adapter = checked_adapter(transcript, statement, proof, ticked)?;
     let claim = binary_jolt_keccak_gkr::verify_head(
         &mut adapter,
@@ -444,18 +469,19 @@ fn checked_adapter<'a, T: FieldTranscript<F128>>(
 }
 
 /// Finish the openings and check that all wrapper events and nonces were used.
-pub fn verify_tail<T: FieldTranscript<F128>>(
-    mut adapter: Adapter<'_, T>,
-    claim: VerificationClaim<'_>,
-) -> Result<Claims, Error> {
-    let result = claim.verify_tail(&mut adapter);
+pub fn verify_tail<T: FieldTranscript<F128>, D: Values>(
+    mut adapter: Adapter<'_, T, D::Value>,
+    claim: VerificationClaim<'_, D::Value>,
+    domain: &mut D,
+) -> Result<Claims<D::Value>, Error> {
+    let result = claim.verify_tail(&mut adapter, domain);
     finish(adapter, result)
 }
 
-fn finish<T: FieldTranscript<F128>>(
-    adapter: Adapter<'_, T>,
-    result: Result<Claims, VerifierError>,
-) -> Result<Claims, Error> {
+fn finish<T: FieldTranscript<F128>, V>(
+    adapter: Adapter<'_, T, V>,
+    result: Result<Claims<V>, VerifierError>,
+) -> Result<Claims<V>, Error> {
     adapter.check_error()?;
     let claims = result.map_err(Error::Verify)?;
     adapter.finish()?;

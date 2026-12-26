@@ -28,9 +28,9 @@ use jolt_sumcheck::{
     round_pow_bits, single::visit_single_rounds, BindScalarClaim, RoundSpec, SingleFormat,
     SingleInstance, SumcheckError, VerifierRoundChannel,
 };
-#[cfg(feature = "test-utils")]
-use jolt_transcript::ClearDomain;
-use jolt_transcript::{grind_bits_for_loss, FieldTranscript, PrivateChannel, SECURITY_BITS};
+use jolt_transcript::{
+    grind_bits_for_loss, ClearDomain, FieldTranscript, PrivateChannel, SECURITY_BITS,
+};
 use std::borrow::Cow;
 use std::cell::{RefCell, RefMut};
 
@@ -327,7 +327,7 @@ pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>>(
                 )?;
             }
             (None, Some(_)) => {
-                let claim = keccak.verify_layer(adapter);
+                let claim = keccak.verify_layer(adapter, &mut ClearDomain);
                 adapter.check_error()?;
                 keccak = claim.map_err(KeccakError::Verify)?;
             }

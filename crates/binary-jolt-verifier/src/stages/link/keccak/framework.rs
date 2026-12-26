@@ -169,16 +169,22 @@ impl<'a> KeccakChain<'a> {
         Ok(())
     }
 
-    pub fn verify_native_stream<'wire, S: Source<'wire>, T: FieldTranscript<F128>>(
+    pub fn verify_native_stream<
+        'wire,
+        S: Source<'wire>,
+        T: FieldTranscript<F128>,
+        D: StageDomain,
+    >(
         &mut self,
         transcript: &mut T,
         phases: &mut StreamPhases,
         stream: &mut Stream<'wire, S>,
+        domain: &mut D,
     ) -> Result<(), BinaryJoltVerifierError> {
         if self.native.is_none() {
             let routing =
                 phases.with(stream, transcript, |t, vectors| self.routing((t, vectors)))?;
-            self.native = Some(routing.verify_stream(transcript, phases, stream)?);
+            self.native = Some(routing.verify_stream(transcript, phases, stream, domain)?);
         }
         Ok(())
     }
