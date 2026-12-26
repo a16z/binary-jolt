@@ -224,14 +224,17 @@ impl PortClaims {
         mut keccak: Option<RoutedClaims>,
         mut bigint: Option<Vec<TensorClaim>>,
     ) -> Result<(Option<RoutedClaims>, Option<Vec<TensorClaim>>), PortError> {
-        let missing = || PortError::Geometry("port claims without their family's claims");
         let defers = |kind| self.deferred.iter().any(|(known, _)| *known == kind);
-        if !self.keccak.is_empty() || defers(FamilyKind::Keccak) {
-            let routed = keccak.as_mut().ok_or_else(missing)?;
+        let needs_keccak = !self.keccak.is_empty() || defers(FamilyKind::Keccak);
+        let needs_bigint = !self.bigint.is_empty() || defers(FamilyKind::Bigint);
+        if (needs_keccak && keccak.is_none()) || (needs_bigint && bigint.is_none()) {
+            return Err(PortError::Geometry("port claims without their family's claims"));
+        }
+        if let Some(routed) = keccak.as_mut() {
             routed.claims.append(&mut self.keccak);
         }
-        if !self.bigint.is_empty() || defers(FamilyKind::Bigint) {
-            bigint.as_mut().ok_or_else(missing)?.append(&mut self.bigint);
+        if let Some(bigint) = bigint.as_mut() {
+            bigint.append(&mut self.bigint);
         }
         Ok((keccak, bigint))
     }

@@ -23,7 +23,6 @@ fn port_claims_complete_keccak_and_xbigint_groups_in_order() {
     let keccak = RoutedClaims {
         claims: vec![claim(2)],
         ram: Vec::new(),
-        deferred_ports: Vec::new(),
     };
     let (keccak, bigint) = ports
         .clone()

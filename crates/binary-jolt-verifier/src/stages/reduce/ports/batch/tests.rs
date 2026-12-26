@@ -26,7 +26,7 @@ use crate::stages::router::cycles::ports::PortLinks;
 use crate::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::keccak::KeccakPartition;
-use binary_jolt_arith::{Addon, Configuration, Layout};
+use binary_jolt_arith::{Addon, Configuration, FamilyKind, Layout};
 use jolt_field::{Zero, F128};
 use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain, ScriptedTranscript, TranscriptEvent};
 use std::sync::Arc;
@@ -556,7 +556,6 @@ fn deferred_port_evaluation_matches_materialized_terminal_plan() {
 
 fn check_deferred_terminal(span_logs: &[u32], log_t: usize) {
     use super::deferred::{evaluate_deferred_ports, DeferredPortFamily};
-    use crate::stages::link::keccak::RoutedClaims;
     use crate::stages::reduce::cycles::family::terminal::{CycleTables, TerminalOutput};
     use crate::stages::reduce::cycles::family::{FamilyClaims, FamilyMember};
     use binary_jolt_arith::SHEET_COLUMNS;
@@ -589,13 +588,7 @@ fn check_deferred_terminal(span_logs: &[u32], log_t: usize) {
     let total_rows = row.next_power_of_two().max(1u64 << log_t);
     let log_sheets = (total_rows.trailing_zeros() as usize) - log_t;
     let mut deferred_claims = FamilyClaims::default();
-    deferred_claims
-        .extend_keccak(RoutedClaims {
-            claims: Vec::new(),
-            deferred_ports: vec![deferred.clone()],
-            ram: Vec::new(),
-        })
-        .unwrap();
+    deferred_claims.extend_deferred([(FamilyKind::Keccak, deferred.clone())]);
 
     let materialized_member =
         FamilyMember::draw(claims, log_t, log_sheets, log_sheets, &mut transcript()).unwrap();
@@ -719,7 +712,6 @@ fn port_plan_cache_recomputes_parameters_for_differing_record_widths() {
 #[test]
 fn deferred_suffix_correction_matches_materialized_with_shared_segment_blocks() {
     use super::deferred::DeferredPortFamily;
-    use crate::stages::link::keccak::RoutedClaims;
     use crate::stages::reduce::cycles::family::{FamilyClaims, FamilyMember};
     use binary_jolt_arith::family::capacity::spans;
     use binary_jolt_arith::SHEET_COLUMNS;
@@ -803,13 +795,7 @@ fn deferred_suffix_correction_matches_materialized_with_shared_segment_blocks() 
     let total_rows = row.next_power_of_two().max(1u64 << log_t);
     let log_sheets = (total_rows.trailing_zeros() as usize) - log_t;
     let mut deferred_claims = FamilyClaims::default();
-    deferred_claims
-        .extend_keccak(RoutedClaims {
-            claims: Vec::new(),
-            deferred_ports: vec![deferred],
-            ram: Vec::new(),
-        })
-        .unwrap();
+    deferred_claims.extend_deferred([(FamilyKind::Keccak, deferred)]);
     let materialized_member = FamilyMember::draw(
         materialized,
         log_t,

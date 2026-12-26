@@ -333,10 +333,9 @@ fn stops_at<P: for<'q> PrimeDomain<'q> + Default>(
     opaque
 }
 
-// keep: (c) honest proofs without a clear-only family, including straddle port
-// claims, reach the openings over an opaque domain, others stop at their first
-// clear check; the Keccak and straddle proofs pin their read, auxiliary and pair
-// counts, and M's integer PIOP checks hold at its sent residues
+// keep: (c) each proof below reaches the openings over an opaque domain or
+// stops with `HiddenValue` at its first clear check, at the pinned counts, and
+// M's integer PIOP checks hold at its sent residues
 #[test]
 fn stages_run_over_an_opaque_domain() {
     const M: &str = "sparse endpoints";

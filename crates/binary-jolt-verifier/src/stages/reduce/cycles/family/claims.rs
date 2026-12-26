@@ -189,8 +189,6 @@ impl FamilyClaims {
             return Err(failure("duplicate Keccak tensor registration"));
         }
         self.groups.push((FamilyKind::Keccak.code(), claims.claims));
-        let deferred = claims.deferred_ports.into_iter();
-        self.extend_deferred(deferred.map(|family| (FamilyKind::Keccak, family)));
         Ok(())
     }
 
