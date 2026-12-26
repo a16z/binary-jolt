@@ -71,8 +71,8 @@ inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bit
 **Cycle reduction and openings.**
 
 11. **Family claims.** `KeccakChain::finish` hands the Keccak claims to the port join, and they
-    join the cycle reduction (`verifier/reduce.rs:111`, `:129`, `extend_keccak`). Their family
-    coefficients are drawn in kind order, Keccak second.
+    join the cycle reduction (`verifier/reduce.rs:112`, `:127`, `:131`, `extend_keccak`). Their
+    family coefficients are drawn in kind order, Keccak second.
     `stages/reduce/cycles/family/claims.rs::FamilyClaims::split_ordered`.
 12. **Openings.** The Keccak claims become tensor claims of the cycle reduction. No opening
     is specific to Xkeccak.

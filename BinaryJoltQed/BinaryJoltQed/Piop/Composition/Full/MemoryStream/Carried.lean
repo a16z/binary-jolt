@@ -56,7 +56,7 @@ theorem valueStep_keeps (view : UpstreamView s.value R) (pair : Bool) (record : 
 
 /-- **The memory stream keeps the oracle data.** The image and advice steps keep it
 (`prefix_eval_facts`), and so does the value stage (`valueStep_keeps`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:55`, `:87` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:55`, `:63`, `:87` -/
 theorem memoryStream_keeps (view : UpstreamView s.value R) (hasImage hasAdvice pair : Bool)
     (record : R) (d : s.value.Oracle.Data)
     (tr : OracleTranscript (streamSpec s hasImage hasAdvice pair)) :

@@ -26,9 +26,9 @@ yet.
 
 Rust: `stages/memory/bytecode/verify.rs::Shape` (its senders: Keccak, integer, binary,
 bigint, then the ports),
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:187-196` (the senders in that order),
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`
-(`rounds`: GF before CL, positive capacity only),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:191-196` (the senders in that order),
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds` (GF before CL, positive capacity
+only),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:225-230` (`draw_parameters`,
 one slice per family).
 
