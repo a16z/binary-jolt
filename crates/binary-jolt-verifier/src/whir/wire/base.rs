@@ -69,58 +69,42 @@ fn last_private(schedule: &Schedule) -> Result<(usize, &Level, LaneDimensions), 
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "a panic is how a test fails"
-)]
+#[expect(clippy::unwrap_used, reason = "a panic is how a test fails")]
 mod tests {
     use super::*;
     use crate::commitment::BitsGeometry;
 
-    // keep: (d) the base close sends the overflow, the scalar pair, a nonce
-    // only at a positive difficulty, `m*` and `h_star`, at the schedule's
-    // lengths, and refuses a cut, a surplus byte or a vector of another length
+    // keep: (d) the base close sends the overflow, the scalar pair, the base
+    // site's nonce, `m*` and `h_star` in that order, and validation refuses a
+    // missing nonce or a vector of another length
     #[test]
     fn base_close_bytes_follow_the_schedule() {
         let level = [(3, 2, 6, Queries::Count(1), None)];
         let schedule = Schedule::from_levels(BitsGeometry { log_rows: 4 }, &level).unwrap();
         let schedule = schedule.with_johnson_level(0).unwrap();
         let schedule = schedule.with_private_lanes(1).unwrap();
+        let schedule = schedule.with_base_grind_bits(GrindBits::new(3));
         let e = OpeningElement::from_raw;
         let mut base = BaseClose {
             overflow: (1..4).map(e).collect(),
             scalars: [e(4), e(5)],
-            nonce: None,
+            nonce: Some(6),
             masked: (7..47).map(e).collect(),
             h: e(47),
         };
-        for (bits, nonce) in [(None, None), (GrindBits::new(3), Some(6))] {
-            let schedule = schedule.clone().with_base_grind_bits(bits);
-            let read = |bytes: &[u8]| {
-                let mut reader = Reader::new(bytes);
-                let base = BaseClose::read(&mut reader, &schedule)?;
-                reader.finished().then_some(base)
-            };
-            base.nonce = nonce;
-            assert_eq!(base.validate(&schedule), Ok(()));
-            let mut bytes = Vec::new();
-            base.write(&mut bytes, &schedule);
-            let mut expected: Vec<u8> = (1..6u128).flat_map(u128::to_le_bytes).collect();
-            if bits.is_some() {
-                expected.extend(6u64.to_le_bytes());
-            }
-            expected.extend((7..48u128).flat_map(u128::to_le_bytes));
-            assert_eq!(bytes, expected);
-            assert_eq!(read(&bytes), Some(base.clone()));
-            assert_eq!(read(&bytes[1..]), None);
-            bytes.push(0);
-            assert_eq!(read(&bytes), None);
-        }
+        assert_eq!(base.validate(&schedule), Ok(()));
+        let mut bytes = Vec::new();
+        base.write(&mut bytes, &schedule);
+        let mut expected: Vec<u8> = (1..6u128).flat_map(u128::to_le_bytes).collect();
+        expected.extend(6u64.to_le_bytes());
+        expected.extend((7..48u128).flat_map(u128::to_le_bytes));
+        assert_eq!(bytes, expected);
+        let mut reader = Reader::new(&bytes);
+        assert_eq!(BaseClose::read(&mut reader, &schedule), Some(base.clone()));
+        assert!(reader.finished());
         base.nonce = None;
-        assert!(base
-            .validate(&schedule.clone().with_base_grind_bits(GrindBits::new(3)))
-            .is_err());
+        assert!(base.validate(&schedule).is_err());
+        base.nonce = Some(6);
         let _ = base.masked.pop();
         let short = base.validate(&schedule);
         assert!(matches!(

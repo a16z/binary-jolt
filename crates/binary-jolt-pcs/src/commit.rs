@@ -18,6 +18,8 @@ use binary_jolt_transcript::schedule::{
 };
 #[cfg(any(test, feature = "test-utils"))]
 use binary_jolt_verifier::whir::merkle::{DigestLanes, Leaves};
+#[cfg(all(test, feature = "test-utils"))]
+use binary_jolt_verifier::whir::{code::Domain, lanes::LaneDimensions};
 use binary_jolt_verifier::{
     commitment::{
         linear::{EquationError, LinearEquations},
@@ -554,13 +556,12 @@ fn commit_lanes<T: FieldTranscript<F128>>(
 /// `values` (`t = l·s + u`) on `2^d` points.
 #[cfg(all(test, feature = "test-utils"))]
 pub(crate) fn commit_private_level(
-    lanes: &binary_jolt_verifier::whir::lanes::LaneDimensions,
+    lanes: &LaneDimensions,
     d: usize,
     suite: HashSuite,
     values: &[F128],
     tree: &PrivateTree,
 ) -> Result<(Vec<F128>, MerkleTree), WhirError> {
-    use binary_jolt_verifier::whir::code::Domain;
     let width = lanes.values() / lanes.coefficients();
     let main = lanes.coefficients() - lanes.extra();
     let geometry = EncoderGeometry::new(main, lanes.extra(), width, 1 << d)?;

@@ -251,12 +251,8 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             let lanes = positions.iter().flat_map(|&x| &code[x * l..(x + 1) * l]);
             let lanes = lanes.flat_map(|v| [v.to_raw() as u64, (v.to_raw() >> 64) as u64]);
             let leaves = Leaves::new(lanes.collect(), 2 * l).unwrap();
-            (
-                nonce,
-                tree.multiproof(&positions, i).unwrap(),
-                leaves,
-                positions,
-            )
+            let digests = tree.multiproof(&positions, i).unwrap();
+            (nonce, digests, leaves, positions)
         };
         let code = committed.codeword.as_ref().unwrap();
         let (mut fold, mut last_code, mut last_tree) = ((overflow, rounds), code, &committed.tree);
@@ -308,14 +304,8 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
         let i = levels.len() - 1;
         let (level, dense) = (&schedule.levels()[i], &mut round_state);
         let mask = base_mask.as_deref().unwrap();
-        let base = bind_base(
-            &mut prover,
-            &schedule,
-            mask,
-            dense,
-            (fold.0.clone(), &fold.1),
-        );
-        let base = base.unwrap();
+        let fold = (fold.0, &fold.1[..]);
+        let base = bind_base(&mut prover, &schedule, mask, dense, fold).unwrap();
         assert!(base.nonce.is_some());
         let (nonce, digests, leaves, _) = open(&mut prover, i, last_code, last_tree);
         let bits = &schedule.parameters().closing_grind_bits;
@@ -379,10 +369,8 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             close(&base, (&changed, &records, carried, F128::zero())),
             Err(WhirError::ClosingIdentityMismatch)
         );
-        assert_eq!(
-            close(&base, (&closing, &records, carried, F128::one())).is_err(),
-            !last
-        );
+        let answered = close(&base, (&closing, &records, carried, F128::one()));
+        assert_eq!(answered.is_err(), !last);
         let tampers: [fn(&mut BaseClose); 5] = [
             |base| base.scalars[0] += F128::one(),
             |base| base.scalars[1] += F128::one(),
