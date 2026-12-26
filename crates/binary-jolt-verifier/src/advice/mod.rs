@@ -118,6 +118,28 @@ impl AdviceRegion {
         })
     }
 
+    /// The region `row` admits for `byte_length` bytes of advice. A zero-knowledge row keeps
+    /// the length hidden: its geometry, session and execution payload take the capacity
+    /// `A = max_untrusted_advice_size` in its place.
+    pub fn admitted(
+        layout: &MemoryLayout,
+        row: &RegistrationDescriptor,
+        byte_length: u64,
+    ) -> Result<Self, AdviceError> {
+        let capacity = layout.max_untrusted_advice_size;
+        if byte_length == 0 || byte_length > capacity {
+            return Err(AdviceError::Region);
+        }
+        Self::new(
+            layout,
+            if row.hides_advice_length() {
+                capacity
+            } else {
+                byte_length
+            },
+        )
+    }
+
     pub(crate) fn aligned_capacity_words(
         start_word: u64,
         capacity_bytes: u64,

@@ -137,3 +137,10 @@ impl DescriptorFields {
         }
     }
 }
+
+impl RegistrationDescriptor {
+    /// A zero-knowledge row hides the advice length and sizes its advice by capacity.
+    pub(crate) fn hides_advice_length(&self) -> bool {
+        self.fields.commitment_backend == ZK_BACKEND
+    }
+}

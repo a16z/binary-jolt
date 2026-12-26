@@ -523,8 +523,10 @@ without another opening.
 Let `z_i` be the private prefix bit for byte `i`. Require a nonempty prefix on advised rows.
 Zero every inactive byte and every extra packing word. Pack words little-endian. Map exactly
 the capacity words to initial RAM and use zero weight outside the region. Use capacity in
-`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight` and remove the partial-word
-branch in `crates/binary-jolt-verifier/src/advice/reduction.rs::finish`. Return only successful
+`crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight`. The region's size is then `A`,
+a power of two of at least eight bytes, so
+`crates/binary-jolt-verifier/src/advice/reduction.rs::finish` never takes its partial-word
+branch, which clear rows keep. Return only successful
 verification, never the length returned by
 `crates/binary-jolt-verifier/src/verifier/entry.rs::RequiredSingle`.
 
