@@ -135,8 +135,8 @@ theorem slotsBatch_memberFacts : (slotsBatch admitted bitsOf).MemberFacts :=
 with no hypothesis: the routing identity and the multilinearity of the route weight and of the
 fold are proved in `Router/SlotsRoute.lean`. From true values of `A`, `B′`, `C″` at `(ρ₁, r₁)`
 every honest run accepts with the true folds at `x`, and from false values a run ends with true
-fold claims only through a bad draw of `c` or a bad challenge of the batch. The input and output claims are those of
-`routerSlotsStage_pre` and `routerSlotsStage_post`. -/
+fold claims only through a bad draw of `c` or a bad challenge of the batch. The input and output
+claims are those of `routerSlotsStage_pre` and `routerSlotsStage_post`. -/
 theorem routerSlotsStage_cert : (routerSlotsStage admitted bitsOf).Cert :=
   Stage.Cert.seq (input := id) (slotsDraw_cert admitted bitsOf)
     ((slotsBatch admitted bitsOf).stage_cert (slotsBatch_memberFacts admitted bitsOf))

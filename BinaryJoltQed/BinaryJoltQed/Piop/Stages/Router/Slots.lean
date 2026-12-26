@@ -66,7 +66,8 @@ protocol
 
 The model covers RV64I with a public program: no gather, no straddle record and no M. There Rust
 runs the batch as an ordinary batch, not in prefix mode
-(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, the rounds at line 725). The batch's own challenges `c_A`, `c_B`
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, the rounds at line 725). The batch's
+own challenges `c_A`, `c_B`
 (`crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortChallenges`, lines
 25-34) are drawn when the batch reads its input claims (`engine.rs::verify`, line 697), before
 the coefficient `β` (line 715); this model draws them as one challenge in `F²`. Rust reads a
