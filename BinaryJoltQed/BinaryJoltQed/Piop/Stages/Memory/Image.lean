@@ -289,10 +289,17 @@ def memoryImageStage : Stage O (ImageInput cm) (ImageOutput cm) :=
     Post y d := Carried y.input y.claim d ∧ y.opening.Holds staticOf d }
 
 /-- **The block of `memory.image`**: the send of `RamInitialImage`, then the batch and the draw
-of the column point (the script in the module docstring). -/
+of the column point (the script in the module docstring). The stages run beside the trivial
+carried claim `True`, which no check reads. -/
 def memoryImage : Choreo.OracleScript (ImageInput cm) O (ImageOutput cm) O
     (memoryImageBase cm staticOf).spec Unit Unit :=
-  (memoryImageBase cm staticOf).script
+  protocol
+    input x
+    run v ← fun _ => (imageSendStage cm staticOf fun _ _ _ => True).script x
+    run e, oracles o ← fun _ =>
+      ((imageBatchStage cm staticOf fun _ _ _ => True).seq
+        (imageDrawStage cm staticOf fun _ _ _ => True) id).script v
+    output e, oracles o
 
 /-- **The block is the script of the stage** `memoryImageStage`, by definition. -/
 theorem memoryImage_eq_script :
