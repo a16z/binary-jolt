@@ -60,9 +60,9 @@ impl TerminalPlan {
                 )?;
             }
         }
-        if !member.deferred_keccak.is_empty() {
+        if !member.deferred_ports.is_empty() {
             sum += evaluate_deferred_ports(
-                &member.deferred_keccak,
+                &member.deferred_ports,
                 &member.deferred_gammas,
                 cycle,
                 &mut cycle_tables,

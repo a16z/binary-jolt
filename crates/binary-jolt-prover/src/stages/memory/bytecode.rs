@@ -292,10 +292,7 @@ where
     MemoryBytecodeBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
 {
     let Inputs { batch, .. } = &inputs;
-    verify::check_public_halt(checked, batch)?;
-    let challenges = batch
-        .draw_challenges(transcript)
-        .map_err(BinaryJoltVerifierError::from)?;
+    let challenges = verify::draw_host_challenges(checked, batch, transcript)?;
     let committed = checked.preprocessing().key().is_some();
     let plan = self::steps(checked, &inputs, &challenges, groups)?;
     let recorder = host(transcript, kernels, steps.insert(plan))?;

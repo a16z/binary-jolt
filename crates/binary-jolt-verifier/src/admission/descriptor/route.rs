@@ -121,8 +121,7 @@ impl RegistrationDescriptor {
         self.fields.permits_chunk_roles()
     }
 
-    /// A zero-knowledge row hides the advice length and sizes its advice by capacity.
-    pub(crate) fn hides_advice_length(&self) -> bool {
+    pub(crate) fn is_zero_knowledge(&self) -> bool {
         self.fields.commitment_backend == ZK_BACKEND
     }
 }

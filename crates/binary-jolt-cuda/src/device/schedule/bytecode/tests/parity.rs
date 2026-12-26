@@ -465,10 +465,7 @@ impl ProvingBackend for Probe {
             inputs.bigint_lanes,
         )?;
         let batch = &admitted.batch;
-        verify::check_public_halt(checked, batch)?;
-        let challenges = batch
-            .draw_challenges(transcript)
-            .map_err(BinaryJoltVerifierError::from)?;
+        let challenges = verify::draw_host_challenges(checked, batch, transcript)?;
         let mut prelude = tape();
         prelude.duplex_sponge_state = transcript
             .integer_prover_transcript()

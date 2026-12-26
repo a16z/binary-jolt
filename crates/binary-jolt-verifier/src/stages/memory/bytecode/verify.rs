@@ -35,7 +35,7 @@ use crate::stages::router::cycles::Output as RouterCyclesBatchOutput;
 use crate::stages::router::slots::Output as RouterSlotsBatchOutput;
 use crate::stages::wire::Part;
 use crate::statement::{CheckedInputs, FamilyDescriptor};
-use crate::transcript::static_columns;
+use crate::transcript::{absorb, static_columns, PaddedBytes, Word};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::SHEET_COLUMNS;
@@ -272,6 +272,7 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
         .into());
     }
     let view = checked.bytecode_view()?;
+    let final_pc = checked.halt_pc()?;
     let mut batch = MemoryBytecodeBatchSumchecks {
         bytecode_read_address: BytecodeReadAddress::new(
             view.pc_base(),
@@ -281,7 +282,7 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
             checked
                 .continuation()
                 .and_then(Continuation::pc_out)
-                .unwrap_or(checked.final_pc()),
+                .unwrap_or(final_pc),
             view.configuration(),
             view.extent(),
         )?
@@ -300,7 +301,7 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
                 batch.bytecode_read_address =
                     batch
                         .bytecode_read_address
-                        .with_cut(checked.final_pc(), t_c, pc_out)?;
+                        .with_cut(final_pc, t_c, pc_out)?;
             }
         }
     }
@@ -329,20 +330,37 @@ pub fn check_public_halt<S: BitsCommitmentScheme>(
             })
     {
         return Err(BinaryJoltVerifierError::FinalPcNotHalt {
-            final_pc: checked.final_pc(),
+            final_pc: checked.halt_pc()?,
         });
     }
     Ok(())
 }
 
-/// Checks a public program's halt successor and draws the native coefficients.
+/// Binds a zero-knowledge row's envelope PC, checks a public program's halt
+/// successor and draws the native coefficients. The prover and the verifier
+/// both call it.
 pub fn draw_host_challenges<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     batch: &MemoryBytecodeBatchSumchecks<F128>,
     transcript: &mut impl FieldTranscript<F128>,
 ) -> Result<MemoryBytecodeBatchChallenges<F128>, BinaryJoltVerifierError> {
+    if checked.is_zero_knowledge() {
+        bind_halt_envelope(transcript, checked.halt_pc()?)?;
+    }
     check_public_halt(checked, batch)?;
     Ok(batch.draw_challenges(transcript)?)
+}
+
+/// `Tag(shape)` then `W(final_pc)`, in place of the private endpoint vector
+/// (`specs/zk-formats.md`, "Temporary public halt").
+fn bind_halt_envelope(
+    transcript: &mut impl FieldTranscript<F128>,
+    final_pc: u64,
+) -> Result<(), BinaryJoltVerifierError> {
+    const SHAPE: &[u8] = b"binary-jolt/zk/shape/v1";
+    absorb(transcript, &PaddedBytes::new(SHAPE, SHAPE.len() as u64)?);
+    absorb(transcript, &Word::new(final_pc, u64::MAX)?);
+    Ok(())
 }
 
 /// Computes the public folds after an accepted address batch. The verifier and

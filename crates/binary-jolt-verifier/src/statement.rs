@@ -200,6 +200,9 @@ pub struct CheckedInputs<'a, S: BitsCommitmentScheme> {
     io: Arc<PublicIoMemory>,
     input_words: Option<SparseInputWords>,
     final_pc: u64,
+    /// The final PC of the experimental route's test envelope on a zero-knowledge row.
+    #[cfg(any(test, feature = "test-utils"))]
+    halt_envelope: Option<u64>,
     families: FamilyDescriptor,
     structural_hosting: OnceLock<Result<Hosting, ProofDecodeError>>,
     admitted_registration: Option<RegistrationDescriptor>,
@@ -786,6 +789,8 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
             io: Arc::new(io),
             input_words,
             final_pc,
+            #[cfg(any(test, feature = "test-utils"))]
+            halt_envelope: None,
             families,
             structural_hosting: OnceLock::new(),
             admitted_registration: None,
@@ -961,6 +966,34 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
     /// that it names a valid bytecode row.
     pub fn final_pc(&self) -> u64 {
         self.final_pc
+    }
+
+    /// The final PC whose successor and halt batch `memory.bytecode` checks: the header's on a
+    /// clear row, and on a zero-knowledge row the test envelope's, which no production build has.
+    pub fn halt_pc(&self) -> Result<u64, BinaryJoltVerifierError> {
+        if !self.is_zero_knowledge() {
+            return Ok(self.final_pc);
+        }
+        #[cfg(any(test, feature = "test-utils"))]
+        if let Some(final_pc) = self.halt_envelope {
+            return Ok(final_pc);
+        }
+        Err(BinaryJoltVerifierError::HaltEnvelope)
+    }
+
+    pub(crate) fn is_zero_knowledge(&self) -> bool {
+        (self.admitted_registration.as_ref()).is_some_and(RegistrationDescriptor::is_zero_knowledge)
+    }
+
+    /// These inputs with the final PC of the experimental route's envelope, outside the proof
+    /// bytes (`specs/zk-formats.md`, "Temporary public halt"). Only a zero-knowledge row takes one.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn with_halt_envelope(mut self, final_pc: u64) -> Result<Self, BinaryJoltVerifierError> {
+        if !self.is_zero_knowledge() {
+            return Err(BinaryJoltVerifierError::HaltEnvelope);
+        }
+        self.halt_envelope = Some(final_pc);
+        Ok(self)
     }
 
     /// The family descriptor `commit` binds, with the validated exponents.

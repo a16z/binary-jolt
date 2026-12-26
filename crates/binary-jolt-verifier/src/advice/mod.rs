@@ -140,7 +140,7 @@ impl AdviceRegion {
         row: &RegistrationDescriptor,
         byte_length: u64,
     ) -> Result<Self, AdviceError> {
-        Self::sized(layout, byte_length, row.hides_advice_length())
+        Self::sized(layout, byte_length, row.is_zero_knowledge())
     }
 
     pub(crate) fn aligned_capacity_words(

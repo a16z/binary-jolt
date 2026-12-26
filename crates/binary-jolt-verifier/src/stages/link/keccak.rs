@@ -16,7 +16,7 @@ use crate::grinding::{GroupKind, PhaseGroups, PhaseSite, VectorChallenges};
 use crate::points::{eq_index, equality_table, WordLift};
 use crate::stages::link::binary::descriptor::KeccakRecordShape;
 use crate::stages::reduce::cycles::family::{RecordPieces, TensorClaim, Window};
-use crate::stages::reduce::ports::{DeferredPortFamily, PortGeometry, WordSegment};
+use crate::stages::reduce::ports::{PortGeometry, WordSegment};
 use binary_jolt_arith::family::capacity::spans;
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::family::segments::MAX_LOG_ROWS;
@@ -115,7 +115,6 @@ pub struct Proof {
 pub struct RoutedClaims<V = F128> {
     pub(crate) claims: Vec<TensorClaim<V>>,
     pub(crate) ram: Vec<PortGatherEndpoint<V>>,
-    pub(crate) deferred_ports: Vec<DeferredPortFamily>,
 }
 
 impl<V> RoutedClaims<V> {
@@ -490,7 +489,6 @@ impl Routing {
         Ok(RoutedClaims {
             claims: routed,
             ram,
-            deferred_ports: Vec::new(),
         })
     }
 
