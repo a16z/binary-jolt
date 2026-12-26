@@ -70,7 +70,7 @@ variable {admitted : Admitted} {O : OracleBundle} {bitsOf : O.Data → BitTable 
 
 /-- On a table with one-hot chunks, every constraint chunk of every cycle is one-hot as a
 Boolean vector. -/
-private theorem constraintChunks_oneHot {bits : BitTable admitted}
+theorem constraintChunks_oneHot {bits : BitTable admitted}
     (hot : ChunksOneHot admitted.widths (fieldTable bits)) (j : Fin (2 ^ admitted.logT)) :
     ∀ c ∈ Layout.constraintChunks admitted.widths, Tables.OneHot (bits j) c.1 c.2 := by
   refine Run.Sound.oneHot_of_chunksOneHot admitted.widths bits (fun c j => ?_) j
