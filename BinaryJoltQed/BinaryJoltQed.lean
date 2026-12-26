@@ -2296,6 +2296,7 @@ import BinaryJoltQed.Piop.Stages.Rv64iCert
 import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.SheetFold
+import BinaryJoltQed.Piop.Stages.SheetFoldCert
 import BinaryJoltQed.Piop.Stages.SoundAt
 import BinaryJoltQed.Piop.Stages.Spartan.Outer
 import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
