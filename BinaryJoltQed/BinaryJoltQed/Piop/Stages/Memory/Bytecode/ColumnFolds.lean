@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode.Committed
 import BinaryJoltQed.Verifier.Stages.Memory.Bytecode.Folds
 
@@ -14,7 +13,7 @@ Each field that a term reads is a linear reading of the packed lanes (`Protocol.
 so its extension at `a_bc` is the reading of the columns at `a_bc`; on an encoded row the reading
 is the field (`sheetReading_imm` and the like). The PC and the fall-through PC come from the
 carry recurrence (`Exec.pcLift_eq`). The proof uses the linearity lemmas of the sheet readings of
-`Verifier/Stages/Memory/Bytecode/Folds.lean`, which are private there.
+`Verifier/Stages/Memory/Bytecode/Folds.lean`, restated here because they are private there.
 
 ## Main statements
 
@@ -32,13 +31,91 @@ open BinaryJoltQed.Protocol.Tables (BytecodeGroup ofBool)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
-open private BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_imm
-  BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_pcImm
-  BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_variant
-  BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_kind
-  BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_flag
-  BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_register
-  from BinaryJoltQed.Verifier.Stages.Memory.Bytecode.Folds
+/-! ### Linearity of the sheet readings
+
+The extension at a row point commutes with each linear sheet reading. These restate the
+private lemmas of `Verifier/Stages/Memory/Bytecode/Folds.lean`. -/
+
+section Linearity
+
+variable {F : Type} [Field F]
+
+private theorem colMle_add {n : Nat} (u : Fin n → F) (f g : Fin (2 ^ n) → F) :
+    EvalContext.mleAt u (fun k => f k + g k) =
+      EvalContext.mleAt u f + EvalContext.mleAt u g := by
+  simp only [EvalContext.mleAt, mul_add, Finset.sum_add_distrib]
+
+private theorem colMle_scale {n : Nat} (u : Fin n → F) (c : F) (f : Fin (2 ^ n) → F) :
+    EvalContext.mleAt u (fun k => c * f k) = c * EvalContext.mleAt u f := by
+  simp only [EvalContext.mleAt, Finset.mul_sum, mul_left_comm]
+
+private theorem colMle_zero {n : Nat} (u : Fin n → F) :
+    EvalContext.mleAt u (fun _ => 0) = 0 := by
+  simp [EvalContext.mleAt]
+
+private theorem colMle_ite {n : Nat} (u : Fin n → F) (p : Prop) [Decidable p]
+    (f g : Fin (2 ^ n) → F) :
+    EvalContext.mleAt u (fun k => if p then f k else g k) =
+      if p then EvalContext.mleAt u f else EvalContext.mleAt u g := by
+  by_cases h : p
+  · simp only [ite_eq_left h]
+  · simp only [ite_eq_right h]
+
+private theorem colMle_sum {n m : Nat} (u : Fin n → F) (f : Fin m → Fin (2 ^ n) → F) :
+    EvalContext.mleAt u (fun k => ∑ i, f i k) = ∑ i, EvalContext.mleAt u (f i) := by
+  simp only [EvalContext.mleAt, Finset.mul_sum]
+  exact Finset.sum_comm
+
+variable {b : Nat} (u : Fin b → F) (row : Fin (2 ^ b) → Fin 256 → F)
+
+private theorem colMle_sheet_lane (j : Nat) :
+    EvalContext.mleAt u (fun k => SheetReading.lane (row k) j) =
+      SheetReading.lane (fun y => EvalContext.mleAt u (fun k => row k y)) j := by
+  by_cases h : j < 256
+  · simp only [SheetReading.lane, dite_eq_left h]
+  · simp only [SheetReading.lane, dite_eq_right h, colMle_zero]
+
+/-- A column evaluation commutes with each linear sheet reading. -/
+private theorem colMle_sheet_imm (lowest : BitVec 64) (j : Fin 64) :
+    EvalContext.mleAt u (fun k => SheetReading.imm lowest (row k) j) =
+      SheetReading.imm lowest (fun y => EvalContext.mleAt u (fun k => row k y)) j := by
+  simp only [SheetReading.imm, SheetReading.Configured.imm, SheetReading.Configured.flag,
+    colMle_sheet_lane, colMle_add, colMle_scale,
+    colMle_sum, colMle_ite, colMle_zero]
+
+private theorem colMle_sheet_pcImm (base : BitVec 64) (j : Fin 64) :
+    EvalContext.mleAt u (fun k => SheetReading.pcImm base (row k) j) =
+      SheetReading.pcImm base (fun y => EvalContext.mleAt u (fun k => row k y)) j := by
+  simp only [SheetReading.pcImm, SheetReading.Configured.pcImm, SheetReading.Configured.valid,
+    colMle_sheet_lane, colMle_add, colMle_scale,
+    colMle_sum, colMle_ite]
+
+private theorem colMle_sheet_variant (j : Fin (2 ^ 6)) :
+    EvalContext.mleAt u (fun k => SheetReading.variant (row k) j) =
+      SheetReading.variant (fun y => EvalContext.mleAt u (fun k => row k y)) j := by
+  simp only [SheetReading.variant, SheetReading.Configured.variant,
+    colMle_sheet_lane, colMle_ite, colMle_zero]
+
+private theorem colMle_sheet_kind (digit : Bytecode.Variant → Option Nat) (j : Nat) :
+    EvalContext.mleAt u (fun k => SheetReading.kind digit (row k) j) =
+      SheetReading.kind digit (fun y => EvalContext.mleAt u (fun k => row k y)) j := by
+  simp only [SheetReading.kind, SheetReading.Configured.kind,
+    colMle_sheet_lane, colMle_sum, colMle_ite, colMle_zero]
+
+private theorem colMle_sheet_flag (flag : Bytecode.Variant → Bool) :
+    EvalContext.mleAt u (fun k => SheetReading.flag flag (row k)) =
+      SheetReading.flag flag (fun y => EvalContext.mleAt u (fun k => row k y)) := by
+  simp only [SheetReading.flag, SheetReading.Configured.flag,
+    colMle_sheet_lane, colMle_sum, colMle_ite, colMle_zero]
+
+private theorem colMle_sheet_register (start : Nat) (j : Fin (2 ^ 5)) :
+    EvalContext.mleAt u (fun k => SheetReading.register start (row k) j) =
+      SheetReading.register start (fun y => EvalContext.mleAt u (fun k => row k y)) j := by
+  simp only [SheetReading.register, SheetReading.Configured.register,
+    SheetReading.Configured.valid, colMle_sheet_lane, colMle_add, colMle_sum,
+    colMle_ite]
+
+end Linearity
 
 section Readings
 
@@ -105,40 +182,40 @@ theorem foldsFromColumnsMeta_eq_bytecodeFold {O : OracleBundle}
       (SheetReading.imm admitted.committedMeta.lowestAddress.toBitVec
       (fun y => mleAt aBc fun k => row k y)) = mleAt aBc (termRow x .imm) :=
     weightedReading_mleAt aBc row _ _ (fun k j => (admitted.pub.imm k).getLsbD j.val)
-      (BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_imm aBc row _)
+      (colMle_sheet_imm aBc row _)
       (sheetReading_imm _ _ enc)
   have hPcImm : weightedReading (fun j : Fin 64 => eq (slice x.x 0 6) (bits j))
       (SheetReading.pcImm admitted.committedMeta.pcBase.toBitVec
       (fun y => mleAt aBc fun k => row k y)) = mleAt aBc (termRow x .pcPlusImm) :=
     weightedReading_mleAt aBc row _ _ (fun k j => (admitted.pub.pcImm k).getLsbD j.val)
-      (BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_pcImm aBc row _)
+      (colMle_sheet_pcImm aBc row _)
       (sheetReading_pcImm _ _ enc)
   have hVariant : weightedReading (fun j => eq (slice x.x 10 6) (bits j))
       (SheetReading.variant (fun y => mleAt aBc fun k => row k y)) =
         mleAt aBc (termRow x .variant) :=
     weightedReading_mleAt aBc row _ _ admitted.pub.variant
-      (BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_variant aBc row)
+      (colMle_sheet_variant aBc row)
       (sheetReading_variant _ _ enc)
   have hShift : weightedReading (n := 2 ^ 3) (fun j => eq (slice x.x 12 3) (bits j))
       (fun j => SheetReading.kind shiftDigit (fun y => mleAt aBc fun k => row k y) j.val) =
         mleAt aBc (termRow x .shiftKind) :=
     weightedReading_mleAt aBc row _ (fun c j => SheetReading.kind shiftDigit c j.val)
       admitted.pub.shiftKind
-      (fun j => BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_kind aBc row _ j.val)
+      (fun j => colMle_sheet_kind aBc row _ j.val)
       (sheetReading_shiftKind _ _ enc)
   have hAccess : weightedReading (n := 2 ^ 4) (fun j => eq (slice x.x 11 4) (bits j))
       (fun j => SheetReading.kind accessDigit (fun y => mleAt aBc fun k => row k y) j.val) =
         mleAt aBc (termRow x .accessKind) :=
     weightedReading_mleAt aBc row _ (fun c j => SheetReading.kind accessDigit c j.val)
       admitted.pub.accessKind
-      (fun j => BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_kind aBc row _ j.val)
+      (fun j => colMle_sheet_kind aBc row _ j.val)
       (sheetReading_accessKind _ _ enc)
   have hKey : weightedReading (n := 2 ^ 3) (fun j => eq (slice x.x 14 3) (bits j))
       (fun j => SheetReading.kind keyDigit (fun y => mleAt aBc fun k => row k y) j.val) =
         mleAt aBc (termRow x .keyKind) :=
     weightedReading_mleAt aBc row _ (fun c j => SheetReading.kind keyDigit c j.val)
       admitted.pub.keyKind
-      (fun j => BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_kind aBc row _ j.val)
+      (fun j => colMle_sheet_kind aBc row _ j.val)
       (sheetReading_keyKind _ _ enc)
   have hReg (start : ℕ) (f : Fin (2 ^ admitted.logKBytecode) → Fin (2 ^ 5) → Bool)
       (hf : ∀ k j, SheetReading.register start (row k) j = ofBool (f k j)) :
@@ -149,14 +226,14 @@ theorem foldsFromColumnsMeta_eq_bytecodeFold {O : OracleBundle}
           mleAt aBc (fun k => mleAt (registerPoint x.aRam) fun u => ofBool (f k u)) := by
     rw [registerPoint_eq_slice]
     exact weightedReading_mleAt aBc row _ _ f
-      (BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_register aBc row start) hf
+      (colMle_sheet_register aBc row start) hf
   have hBranch : SheetReading.flag isBranch (fun y => mleAt aBc fun k => row k y) =
       mleAt aBc (termRow x .branch) := by
-    rw [← BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_flag aBc row]
+    rw [← colMle_sheet_flag aBc row]
     exact congrArg (mleAt aBc) (funext (sheetReading_branch _ _ enc))
   have hStore : SheetReading.flag isStore (fun y => mleAt aBc fun k => row k y) =
       mleAt aBc (termRow x .store) := by
-    rw [← BinaryJoltQed.Verifier.Stages.Memory.Bytecode.mle_sheet_flag aBc row]
+    rw [← colMle_sheet_flag aBc row]
     exact congrArg (mleAt aBc) (funext (sheetReading_store _ _ enc))
   have hPc : Exec.pcLift (fun j => eq (slice x.x 0 6) (bits j))
       (Array.ofFn (n := Tables.logKBytecode admitted.committedMeta.widths) aBc)
