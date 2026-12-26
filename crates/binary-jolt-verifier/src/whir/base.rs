@@ -8,14 +8,11 @@ use super::error::WhirError;
 use super::field::OpeningElement;
 use super::fold::FoldChallenges;
 use super::lanes::LaneDimensions;
-use super::mask::{absorb_labelled, ATTEMPTS};
+use super::mask::ATTEMPTS;
 use super::projection::Projection;
+use crate::transcript::absorb_new;
 use jolt_field::{Field, One, Zero, F128};
 use jolt_transcript::FieldTranscript;
-
-/// `D(base-scalars)` and `D(base-vector)` of `specs/zk-formats.md`.
-const SCALARS: &[u8] = b"binary-jolt/zk/base-scalars/v1";
-const VECTOR: &[u8] = b"binary-jolt/zk/base-vector/v1";
 
 /// What the prover sends at the base case: the last level's overflow, the
 /// scalars `μ_star = ⟨m_star, w_f⟩` and `e_star = ⟨N_D(m_star), w_f⟩`, the
@@ -37,7 +34,8 @@ pub fn bind_scalars<T: FieldTranscript<F128>>(
     scalars: [OpeningElement; 2],
 ) -> Result<(), WhirError> {
     append_elements(transcript, overflow)?;
-    absorb_labelled(transcript, SCALARS, scalars)
+    absorb_new(transcript, "base-scalars", scalars);
+    Ok(())
 }
 
 /// Binds `New(base-vector, m* ‖ h_star)`.
@@ -45,8 +43,8 @@ pub fn bind_vector<T: FieldTranscript<F128>>(
     transcript: &mut T,
     masked: &[OpeningElement],
     h: OpeningElement,
-) -> Result<(), WhirError> {
-    absorb_labelled(transcript, VECTOR, masked.iter().copied().chain([h]))
+) {
+    absorb_new(transcript, "base-vector", masked.iter().copied().chain([h]));
 }
 
 /// Draws `(a_star, b_star)` as complete candidates, at most [`ATTEMPTS`],

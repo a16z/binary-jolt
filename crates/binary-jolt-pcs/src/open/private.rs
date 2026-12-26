@@ -7,7 +7,6 @@ use super::Oracle;
 use crate::base::{bind_base, close_main};
 use crate::commit::{commit_private_level, PrivateTree, ProverState};
 use crate::entry::{enter_private_level, grind};
-use crate::merkle::MerkleTree;
 use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::transcript::{absorb, Digest256};
 use binary_jolt_verifier::whir::challenge::{append_elements, draw_element, draw_positions};
@@ -15,10 +14,9 @@ use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::field::pack;
 use binary_jolt_verifier::whir::fold::{FoldChallenges, RoundRecord};
 use binary_jolt_verifier::whir::lanes::LaneDimensions;
-use binary_jolt_verifier::whir::merkle::{DigestLanes, Leaves};
 use binary_jolt_verifier::whir::sample::PaddedSamples;
 use binary_jolt_verifier::whir::wire::{WhirLevelMessage, WhirLevelProof, WhirOpeningProof};
-use jolt_field::{CanonicalBytes, Zero, F128};
+use jolt_field::{Zero, F128};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
 
 /// A later private level's tree and fresh fields: its two sample pads, then
@@ -30,11 +28,31 @@ pub struct FreshLevel {
     pub seeds: Vec<F128>,
 }
 
+/// Opens private commitments jointly: each member in source order through
+/// `open_member`, with the weight that `packing` forms from the member's
+/// index and `η`.
+pub fn open_private<T: FieldTranscript<F128> + ProverTranscript>(
+    members: Vec<(ProverState, Vec<FreshLevel>)>,
+    mut packing: impl FnMut(usize, F128) -> Result<Vec<F128>, WhirError>,
+    transcript: &mut T,
+) -> Result<Vec<WhirOpeningProof>, WhirError> {
+    let mut members = members.into_iter().enumerate();
+    members.try_fold(Vec::new(), |mut proofs, (j, (state, later))| {
+        proofs.push(open_member(
+            state,
+            later,
+            |eta| packing(j, eta),
+            transcript,
+        )?);
+        Ok(proofs)
+    })
+}
+
 /// Opens a private commitment: grinds the bridge site, draws `η`, takes the
 /// weight `w` that `packing` forms from `η` on level 0's first `N` flat
 /// coefficients (zero on the fresh fields past them), then runs every level,
 /// committing level `i + 1` from `later[i]`.
-pub fn open_private<T: FieldTranscript<F128> + ProverTranscript>(
+fn open_member<T: FieldTranscript<F128> + ProverTranscript>(
     state: ProverState,
     later: Vec<FreshLevel>,
     packing: impl FnOnce(F128) -> Result<Vec<F128>, WhirError>,
@@ -133,7 +151,9 @@ pub fn open_private<T: FieldTranscript<F128> + ProverTranscript>(
         };
         let nonce = grind(transcript, level.grind_bits)?;
         positions = draw_positions(transcript, level)?;
-        let (leaves, digests) = open_leaves(&oracle, 1 << level.k, &positions, i)?;
+        let (_, code, tree) = &oracle;
+        let leaves = Oracle::encode_leaves(code, positions.iter().copied(), level.leaf_bytes)?;
+        let digests = tree.multiproof(&positions, i)?;
         proofs.push(WhirLevelProof {
             mask: Some(entry.mask),
             rounds,
@@ -201,17 +221,4 @@ fn lay_out(
         }
     }
     Ok(values)
-}
-
-/// The `l` lanes of the oracle's codeword at each of `positions` and their
-/// multiproof in level `i`'s tree.
-fn open_leaves(
-    (_, code, tree): &(PrivateTree, Vec<F128>, MerkleTree),
-    l: usize,
-    positions: &[usize],
-    i: usize,
-) -> Result<(Leaves, Vec<DigestLanes>), WhirError> {
-    let leaf_bytes = l * F128::NUM_BYTES;
-    let leaves = Oracle::encode_leaves(code, positions.iter().copied(), leaf_bytes)?;
-    Ok((leaves, tree.multiproof(positions, i)?))
 }

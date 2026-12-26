@@ -1096,6 +1096,10 @@ Use one running claim from packing through closing. The current
 selects between a two-source join and two recursions. Neither selection
 defines this many-source reduction. The following is a proposed
 synchronized entrance for M5, subject to P2 and fresh certification.
+Until it lands, a joined private opening opens its members in source
+order in one transcript, each with its own bridge site, η, packing
+claim and walk, checks each member's shape before that member's draws,
+and refuses bytes left after the last member.
 
 1. Require a common entrance width `k` for the sources. Each private
    source has its own `K,D,n,Q` and a nonfinal layout. Fix the static

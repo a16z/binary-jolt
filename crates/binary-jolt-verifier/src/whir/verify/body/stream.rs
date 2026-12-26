@@ -1,7 +1,11 @@
 //! The ordinary WHIR body consumes proof messages in transcript order.
 
+use super::close::Private;
 use super::*;
-use crate::{sponge::extend_lanes, whir::wire::Reader};
+use crate::{
+    sponge::extend_lanes,
+    whir::{base::BaseClose, wire::Reader},
+};
 use bytemuck::Pod;
 
 const MALFORMED: WhirError = WhirError::JoinFormatMismatch;
@@ -69,6 +73,41 @@ impl<'a> OpeningReader<'a> {
         })
     }
 
+    /// Level `i`'s message: the next root, overflow and answers, or at the
+    /// last level the final values or a private schedule's base close.
+    fn message(
+        &mut self,
+        schedule: &Schedule,
+        level: &Level,
+        i: usize,
+    ) -> Result<WhirLevelMessage, WhirError> {
+        let (reader, overflow) = (&mut self.messages, level.overflow_len());
+        let message = if i + 1 < schedule.levels().len() {
+            WhirLevelMessage::Intermediate {
+                root: reader.digest().ok_or(MALFORMED)?,
+                overflow: reader
+                    .elements(WhirPart::Overflow, overflow)
+                    .ok_or(MALFORMED)?,
+                values: reader
+                    .elements(WhirPart::LaneValues, schedule.samples_after(i))
+                    .ok_or(MALFORMED)?,
+            }
+        } else if schedule.masked() {
+            WhirLevelMessage::Base(BaseClose::read(reader, schedule).ok_or(MALFORMED)?)
+        } else {
+            let values = WhirOpeningProof::final_count(schedule).ok_or(MALFORMED)?;
+            WhirLevelMessage::Final {
+                values: reader
+                    .elements(WhirPart::FinalValues, values)
+                    .ok_or(MALFORMED)?,
+                overflow: reader
+                    .elements(WhirPart::Overflow, overflow)
+                    .ok_or(MALFORMED)?,
+            }
+        };
+        Ok(message)
+    }
+
     fn complete<T: FieldTranscript<F128>>(
         &mut self,
         walk: &mut Walk,
@@ -79,48 +118,9 @@ impl<'a> OpeningReader<'a> {
         scratch: &mut MerkleScratch,
     ) -> Result<Option<Vec<OpeningElement>>, WhirError> {
         self.enter(walk, schedule, level, i, transcript)?;
-        let reader = &mut self.messages;
-        let message = if i + 1 == schedule.levels().len() {
-            WhirLevelMessage::Final {
-                values: reader
-                    .elements(
-                        WhirPart::FinalValues,
-                        WhirOpeningProof::final_count(schedule).ok_or(MALFORMED)?,
-                    )
-                    .ok_or(MALFORMED)?,
-                overflow: reader
-                    .elements(WhirPart::Overflow, level.overflow_len())
-                    .ok_or(MALFORMED)?,
-            }
-        } else {
-            WhirLevelMessage::Intermediate {
-                root: reader.digest().ok_or(MALFORMED)?,
-                overflow: reader
-                    .elements(WhirPart::Overflow, level.overflow_len())
-                    .ok_or(MALFORMED)?,
-                values: reader
-                    .elements(WhirPart::LaneValues, schedule.samples_after(i))
-                    .ok_or(MALFORMED)?,
-            }
-        };
+        let message = self.message(schedule, level, i)?;
         walk.complete(transcript, level, i, &message, scratch, move |transcript| {
-            let nonce = self
-                .messages
-                .optional_nonce(level.grind_bits)
-                .ok_or(MALFORMED)?
-                .value();
-            let Self { messages, hints } = self;
-            let (leaf_count, leaf_bytes, digest_bytes) = network_hint_bytes(messages, level)?;
-            let positions = Walk::positions(transcript, level, i, nonce)?;
-            let hints = network_hints(
-                level,
-                leaf_count,
-                leaf_bytes,
-                digest_bytes,
-                &mut hints.leaves,
-                &mut hints.siblings,
-            )?;
-            Ok((positions, hints))
+            self.queries(transcript, level, i)
         })?;
         Ok(match message {
             WhirLevelMessage::Final { values, .. } => Some(values),
@@ -150,24 +150,13 @@ impl OpeningBody<'_, '_> {
                 final_values = values;
             }
         }
+        let site = RoundSite {
+            phase: WhirPhase::Closing,
+            level: schedule.levels().len(),
+        };
         for (i, &bits) in schedule.parameters().closing_grind_bits.iter().enumerate() {
-            let record = reader.messages.record(FoldForm::Scalar).ok_or(MALFORMED)?;
-            let nonce = reader
-                .messages
-                .optional_nonce(bits)
-                .ok_or(MALFORMED)?
-                .value();
-            let _challenge = walk.round(
-                record,
-                nonce,
-                bits,
-                transcript,
-                &RoundSite {
-                    phase: WhirPhase::Closing,
-                    level: schedule.levels().len(),
-                },
-                i,
-            )?;
+            let (record, nonce) = reader.closing(i, bits)?;
+            let _challenge = walk.round(record, nonce, bits, transcript, &site, i)?;
         }
         if !reader.messages.finished() {
             return Err(MALFORMED);
@@ -181,6 +170,52 @@ impl OpeningBody<'_, '_> {
             return Err(WhirError::ClosingIdentityMismatch);
         }
         Ok(())
+    }
+}
+
+impl Private for OpeningReader<'_> {
+    fn level<T: FieldTranscript<F128>>(
+        &mut self,
+        walk: &mut Walk,
+        schedule: &Schedule,
+        level: &Level,
+        i: usize,
+        transcript: &mut T,
+    ) -> Result<WhirLevelMessage, WhirError> {
+        self.enter(walk, schedule, level, i, transcript)?;
+        self.message(schedule, level, i)
+    }
+
+    fn queries<T: FieldTranscript<F128>>(
+        &mut self,
+        transcript: &mut T,
+        level: &Level,
+        i: usize,
+    ) -> Result<LevelQueries<'_>, WhirError> {
+        let nonce = self.messages.optional_nonce(level.grind_bits);
+        let nonce = nonce.ok_or(MALFORMED)?.value();
+        let Self { messages, hints } = self;
+        let (leaf_count, leaf_bytes, digest_bytes) = network_hint_bytes(messages, level)?;
+        let positions = Walk::positions(transcript, level, i, nonce)?;
+        let hints = network_hints(
+            level,
+            leaf_count,
+            leaf_bytes,
+            digest_bytes,
+            &mut hints.leaves,
+            &mut hints.siblings,
+        )?;
+        Ok((positions, hints))
+    }
+
+    fn closing(
+        &mut self,
+        _j: usize,
+        bits: Option<GrindBits>,
+    ) -> Result<(RoundRecord, Option<u32>), WhirError> {
+        let record = self.messages.record(FoldForm::Scalar).ok_or(MALFORMED)?;
+        let nonce = self.messages.optional_nonce(bits).ok_or(MALFORMED)?;
+        Ok((record, nonce.value()))
     }
 }
 

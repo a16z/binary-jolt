@@ -6,7 +6,7 @@ use super::code::{final_code, Domain};
 use super::error::{checked_product, try_vec, WhirError, WhirPart};
 use super::field::OpeningElement;
 use super::fold::{FoldChallenges, FoldForm, LeafFold};
-use super::merkle::{Digest, DigestLanes, Leaves, MerkleScratch, TreeTag};
+use super::merkle::{Digest, DigestLanes, LeafView, Leaves, MerkleScratch, TreeTag};
 use super::projection::overflow_correction;
 use crate::hash_suite::HashSuite;
 use jolt_field::{Field, One, Zero};
@@ -86,7 +86,7 @@ impl BaseCase<'_> {
 pub fn private_leaf_values(
     tree: &TaggedRoot<'_>,
     positions: &[usize],
-    (leaves, digests): (&Leaves, &[DigestLanes]),
+    (leaves, digests): (LeafView<'_>, &[DigestLanes]),
     fold: &LevelFold<'_>,
     base: Option<&BaseCase<'_>>,
 ) -> Result<Vec<OpeningElement>, WhirError> {
@@ -96,11 +96,11 @@ pub fn private_leaf_values(
         .ok_or(WhirError::LengthOverflow {
             part: WhirPart::Leaves,
         })?;
-    if leaves.width() != words {
+    if leaves.width != words {
         return Err(WhirError::Shape {
             part: WhirPart::Leaves,
             expected: words,
-            actual: leaves.width(),
+            actual: leaves.width,
         });
     }
     if let Some(round) = fold
@@ -124,7 +124,7 @@ pub fn private_leaf_values(
     let values = LeafFold::default().folded_leaf_view(
         fold.rounds,
         positions,
-        leaves.view(),
+        leaves,
         fold.coefficients,
         fold.domain,
         fold.overflow,
@@ -155,9 +155,9 @@ pub fn private_leaf_values(
             })
         })
         .transpose()?;
-    let opened = tuples.as_ref().unwrap_or(leaves);
-    let bytes = checked_product(WhirPart::Leaves, &[opened.width(), 8])?;
-    let hints = (opened.view(), digests);
+    let opened = tuples.as_ref().map_or(leaves, Leaves::view);
+    let bytes = checked_product(WhirPart::Leaves, &[opened.width, 8])?;
+    let hints = (opened, digests);
     MerkleScratch::default().verify_multiproof_view(
         suite,
         root,
@@ -269,7 +269,7 @@ mod tests {
             overflow,
         };
         let check = |positions: &[usize], leaves: Leaves, fold: &LevelFold<'_>, base| {
-            private_leaf_values(&tree, positions, (&leaves, &[]), fold, base)
+            private_leaf_values(&tree, positions, (leaves.view(), &[]), fold, base)
         };
         let shape = |part, expected, actual| {
             Err(WhirError::Shape {

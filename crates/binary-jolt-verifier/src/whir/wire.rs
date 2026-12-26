@@ -687,6 +687,16 @@ impl WhirOpeningProof {
         Ok(())
     }
 
+    /// [`Self::write_for_schedule`] in the transcript order of a stream,
+    /// without the leaf and digest counts that its reader derives from the
+    /// drawn positions.
+    #[cfg(feature = "test-utils")]
+    pub fn write_ordered(&self, out: &mut Vec<u8>, schedule: &Schedule) -> Result<(), WhirError> {
+        self.write_for_schedule(&mut Vec::new(), schedule)?;
+        self.write_body(out, schedule, false);
+        Ok(())
+    }
+
     pub(crate) fn write_with_schedule(&self, out: &mut Vec<u8>, schedule: Option<&Schedule>) {
         let Some(schedule) = schedule else {
             return;

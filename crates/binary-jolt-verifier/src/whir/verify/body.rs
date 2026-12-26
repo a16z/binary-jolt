@@ -45,7 +45,7 @@ impl Entry {
         mask: Option<MaskSite>,
     ) -> Result<Self, WhirError> {
         if let Some(site) = &mask {
-            absorb_claim(transcript, site.claim)?;
+            absorb_claim(transcript, site.claim);
             check_site(transcript, site.bits, site.nonce, WhirPhase::Batch, 0, 0)?;
         }
         let gamma = if state.samples.is_empty() {
@@ -87,7 +87,6 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         input: &'a mut Stream<'wire>,
     ) -> Result<Self, WhirError> {
-        state.check_clear_opening(schedule)?;
         let first = schedule.validate_geometry(state.geometry)?;
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
@@ -102,18 +101,8 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         })
     }
 
+    /// A private schedule's sampled paths are bounded here, before any draw.
     pub(super) fn new(
-        schedule: &'a Schedule,
-        state: &'a WhirVerifierState,
-        proof: &'a WhirOpeningProof,
-    ) -> Result<Self, WhirError> {
-        state.check_clear_opening(schedule)?;
-        Self::owned(schedule, state, proof)
-    }
-
-    /// [`Self::new`] of a clear or a private schedule. A private schedule's
-    /// sampled paths are bounded here, before any draw.
-    pub(super) fn owned(
         schedule: &'a Schedule,
         state: &'a WhirVerifierState,
         proof: &'a WhirOpeningProof,
@@ -154,7 +143,6 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         bytes: &'a [u8],
     ) -> Result<Self, WhirError> {
-        state.check_clear_opening(schedule)?;
         WhirOpeningProof::first_pass(bytes, schedule).ok_or(WhirError::JoinFormatMismatch)?;
         Self::borrowed_checked(schedule, state, bytes)
     }
@@ -164,7 +152,6 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         bytes: &'a [u8],
     ) -> Result<Self, WhirError> {
-        state.check_clear_opening(schedule)?;
         let first = schedule.validate_geometry(state.geometry)?;
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
@@ -386,7 +373,7 @@ impl Walk {
         };
         let mask = level_claim(schedule.masked(), i, mask)?;
         if let Some(claim) = mask {
-            absorb_claim(transcript, claim)?;
+            absorb_claim(transcript, claim);
         }
         check_site(
             transcript,

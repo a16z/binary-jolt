@@ -1,7 +1,8 @@
 //! Drawn positions determine the exact rows and missing siblings on the wire.
 
+use super::close::Private;
 use super::*;
-use crate::whir::{merkle::sibling_count, params::Queries};
+use crate::whir::{base::BaseClose, merkle::sibling_count, params::Queries};
 
 const MALFORMED: WhirError = WhirError::JoinFormatMismatch;
 
@@ -90,6 +91,40 @@ impl Messages<'_, '_> {
         )
     }
 
+    /// Level `i`'s message: the next root, overflow and answers, or at the
+    /// last level the final values or a private schedule's base close.
+    fn message(
+        &mut self,
+        schedule: &Schedule,
+        level: &Level,
+        i: usize,
+    ) -> Result<WhirLevelMessage, WhirError> {
+        let (input, wire) = (&mut *self.input, WhirError::wire);
+        let overflow = level.overflow_len();
+        Ok(if i + 1 < schedule.levels().len() {
+            WhirLevelMessage::Intermediate {
+                root: input.digest().map_err(wire)?,
+                overflow: input.vector(overflow).map_err(wire)?,
+                values: input.vector(schedule.samples_after(i)).map_err(wire)?,
+            }
+        } else if schedule.masked() {
+            let masked = BaseClose::coefficients(schedule).ok_or(MALFORMED)?;
+            WhirLevelMessage::Base(BaseClose {
+                overflow: input.vector(overflow).map_err(wire)?,
+                scalars: input.values::<2>().map_err(wire)?,
+                nonce: input.nonce(schedule.base_grind_bits()).map_err(wire)?,
+                masked: input.vector(masked).map_err(wire)?,
+                h: input.values::<1>().map_err(wire)?[0],
+            })
+        } else {
+            let values = WhirOpeningProof::final_count(schedule).ok_or(MALFORMED)?;
+            WhirLevelMessage::Final {
+                values: input.vector(values).map_err(wire)?,
+                overflow: input.vector(overflow).map_err(wire)?,
+            }
+        })
+    }
+
     pub(in crate::whir::verify) fn complete<T: FieldTranscript<F128>>(
         &mut self,
         walk: &mut Walk,
@@ -100,35 +135,9 @@ impl Messages<'_, '_> {
         scratch: &mut MerkleScratch,
     ) -> Result<Option<Vec<OpeningElement>>, WhirError> {
         self.enter(walk, schedule, level, i, transcript)?;
-        let message = if i + 1 == schedule.levels().len() {
-            WhirLevelMessage::Final {
-                values: self
-                    .input
-                    .vector(WhirOpeningProof::final_count(schedule).ok_or(MALFORMED)?)
-                    .map_err(WhirError::wire)?,
-                overflow: self
-                    .input
-                    .vector(level.overflow_len())
-                    .map_err(WhirError::wire)?,
-            }
-        } else {
-            WhirLevelMessage::Intermediate {
-                root: self.input.digest().map_err(WhirError::wire)?,
-                overflow: self
-                    .input
-                    .vector(level.overflow_len())
-                    .map_err(WhirError::wire)?,
-                values: self
-                    .input
-                    .vector(schedule.samples_after(i))
-                    .map_err(WhirError::wire)?,
-            }
-        };
+        let message = self.message(schedule, level, i)?;
         walk.complete(transcript, level, i, &message, scratch, move |transcript| {
-            let nonce = self.nonce(level.grind_bits)?;
-            let positions = Walk::positions(transcript, level, i, nonce)?;
-            let hints = self.hints(level, &positions, None)?;
-            Ok((positions, hints))
+            self.queries(transcript, level, i)
         })?;
         Ok(match message {
             WhirLevelMessage::Final { values, .. } => Some(values),
@@ -178,5 +187,39 @@ impl Messages<'_, '_> {
             return Err(WhirError::ClosingIdentityMismatch);
         }
         Ok(())
+    }
+}
+
+impl Private for Messages<'_, '_> {
+    fn level<T: FieldTranscript<F128>>(
+        &mut self,
+        walk: &mut Walk,
+        schedule: &Schedule,
+        level: &Level,
+        i: usize,
+        transcript: &mut T,
+    ) -> Result<WhirLevelMessage, WhirError> {
+        self.enter(walk, schedule, level, i, transcript)?;
+        self.message(schedule, level, i)
+    }
+
+    fn queries<T: FieldTranscript<F128>>(
+        &mut self,
+        transcript: &mut T,
+        level: &Level,
+        i: usize,
+    ) -> Result<LevelQueries<'_>, WhirError> {
+        let nonce = self.nonce(level.grind_bits)?;
+        let positions = Walk::positions(transcript, level, i, nonce)?;
+        let hints = self.hints(level, &positions, None)?;
+        Ok((positions, hints))
+    }
+
+    fn closing(
+        &mut self,
+        _j: usize,
+        bits: Option<GrindBits>,
+    ) -> Result<(RoundRecord, Option<u32>), WhirError> {
+        self.record(FoldForm::Scalar, bits)
     }
 }
