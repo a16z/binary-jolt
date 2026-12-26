@@ -40,8 +40,8 @@ $2 \max(b, M + 1) + M (d + e)$ over the $\max(b, M + 1)$ rounds.
 * `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`
   (lines 33-85) and `parameter_groups` (lines 92-103): the port draw and its relations, one per
   family.
-* `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/tests.rs`,
-  `unequal_record_windows_align_at_their_ends` (lines 225-258): the members' lane and record
+* `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/tests.rs:229-259`
+  (`unequal_record_windows_align_at_their_ends`): the members' lane and record
   degree bounds and tail alignment.
 -/
 
@@ -130,7 +130,8 @@ most $d + e + 2$, for the $d$ cycle chunks and $e$ base chunks of the family's p
 a fact about Rust's computed degree vectors that no proof here establishes; Rust's test asserts
 the record bound and the bound three on lane variables for other port families.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_access` (lines 131-156),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/tests.rs` (lines 236-245) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/tests.rs:236-245`
+-/
 structure DegreeBounds (d e : ℕ) : Prop where
   /-- The lane variable of a member that spans the lane cube has degree at most two. -/
   lane : ∀ m k, m.1.2.lanes = true → k.val = 0 → P.degree m k ≤ 2

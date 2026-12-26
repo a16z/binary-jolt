@@ -16,7 +16,7 @@ lines 33-85).
 A family's members, in Rust's order, are `LinkWeights`, `LinkCount`, `LinkTable`, `OneHot`,
 `PortAccess`, `PortWrite` (stores only), `PortBounds` and `PortOneHot`: seven for loads and
 eight for stores (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::members`,
-lines 93-105; `straddle/members.rs`, lines 13-19). A straddle family has one port of two words,
+lines 93-105; `straddle/members.rs:13-19`). A straddle family has one port of two words,
 so its lane cube has $\nu = 1$ variable
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/direction/straddle.rs::straddle`,
 lines 37-49; `direction.rs::lane_bits`, lines 235-242). `LinkWeights`, `PortAccess` and
@@ -39,8 +39,8 @@ The draw is sound up to $(M + 1)/|F|$ for every $M \ge 0$: when a member's gap i
 polynomial, it vanishes at the draw with probability at most $(m_P + 1)/|F|$.
 
 The exact column products of the eight relations are not written out here: a
-`StraddlePortModel` gives each member's polynomial, its per-variable degree bound (Rust's
-`MemberPlan::degrees_for`, `builder.rs`, lines 89-97), its terminal from the endpoint values and
+`StraddlePortModel` gives each member's polynomial, its per-variable degree bound
+(`builder.rs::MemberPlan::degrees_for`), its terminal from the endpoint values and
 its gap, with the identities between them.
 
 ## Main definitions
@@ -70,7 +70,7 @@ variable (occ : ZicclsmOccupancy)
 
 /-- The record dimension of slot `s`, when its family is declared: slot `false` is the load
 family and slot `true` the store family, Rust's straddle slot `usize::from(kind == StraddleStore)`
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs`, line 92). -/
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:92`). -/
 def slot : Bool → Option ℕ
   | false => occ.load
   | true => occ.store
@@ -117,14 +117,14 @@ instance : Fintype Relation :=
     .portOneHot}, fun r => by cases r <;> simp⟩
 
 /-- Whether the relation spans the lane cube, as Rust's `finish(relation, lanes)` sets it
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs`, line 135;
-`members.rs`, lines 155, 213, 282 and 355). -/
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:135`;
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:155`, `:213`, `:282`, `:355`). -/
 def Relation.lanes : Relation → Bool
   | .linkWeights | .portAccess | .portWrite => true
   | .linkCount | .linkTable | .oneHot | .portBounds | .portOneHot => false
 
 /-- Whether slot `s` has the relation: only the store family writes, so only it has
-`PortWrite` (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs`, line 103). -/
+`PortWrite` (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:103`). -/
 def Relation.inSlot (s : Bool) : Relation → Bool
   | .portWrite => s
   | .linkWeights | .linkCount | .linkTable | .oneHot | .portAccess | .portBounds
@@ -193,7 +193,8 @@ structure DrawCounts where
 writing family, the record point `τ_P`, the one `η` of its port and the base mirror coefficients.
 No straddle family draws `μ′`.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`
-(lines 46-81); `members.rs::parameters` (lines 112-119) -/
+(lines 46-81);
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::parameters` -/
 def FamilyDraw (counts : DrawCounts) (s : Bool) : Type :=
   Fin (counts.cycle s) ⊕ Fin s.toNat ⊕ Fin (occ.dim s) ⊕ Fin 1 ⊕ Fin (counts.base s)
 
@@ -254,8 +255,8 @@ its terminal from the endpoint values; and each member's gap, its claim minus th
 polynomial, as a polynomial in the port draw. The last four fields are the identities between
 them that the column products satisfy.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan` (lines 69-97),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::FamilyCheck::terminal`
-(lines 188-240), `batch/members.rs::member_targets` (lines 155-160) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:188-250`
+(`FamilyCheck::terminal`), `batch/members.rs::member_targets` (lines 155-160) -/
 structure StraddlePortModel (occ : ZicclsmOccupancy) (counts : DrawCounts) (O : OracleBundle)
     (In : Type) where
   /-- The endpoint fields of each declared family. -/
@@ -320,7 +321,7 @@ def EndpointsHold (y : Endpoints P.Field) (d : O.Data) : Prop :=
 /-- **The degree of round `j` of the group**: the largest degree bound of a member variable bound
 in round `j`, and `1`, the degree of an idle factor, when none is. Rust's
 `HostSchedule::merge_widths` over the members' degree vectors
-(`crates/binary-jolt-verifier/src/stages/hosted.rs`, lines 95-119). -/
+(`crates/binary-jolt-verifier/src/stages/hosted.rs:95-119`). -/
 def roundDegree (j : Fin (occ.M + 1)) : ℕ :=
   max 1 (Finset.univ.sup fun m : Member occ => Finset.univ.sup fun k : Fin m.len =>
     if m.window.coords k = j then P.degree m k else 0)
@@ -346,7 +347,7 @@ the merged degree bound. No port member defers its terminal. The prover sends ea
 endpoint fields once, and every member's terminal reads them. The output claims are the endpoint
 claims at the batch point.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members`
-(lines 428-489), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs` (line 196) -/
+(lines 428-489), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:196` -/
 def straddlePortGroup (P : StraddlePortModel occ counts O In) :
     HostedGroup O (WithValue In (PortsDraw occ counts)) (Endpoints P.Field) where
   Member := Member occ
