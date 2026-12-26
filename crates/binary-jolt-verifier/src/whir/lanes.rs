@@ -95,6 +95,31 @@ impl LaneRows {
     }
 }
 
+/// `μ` of the version-1 private single trace at `log_T`: the `t_enc + 1` variables of
+/// the cutoff `t_enc = max(log_T, 16)` (`specs/zk-whir.md`, "Version 1 trace cutoff").
+pub const fn private_trace_mu(log_T: u32) -> u32 {
+    if log_T > 16 {
+        log_T + 1
+    } else {
+        17
+    }
+}
+
+/// The public fields a version-1 public private single carries at level 0: the shape
+/// cells of its `shape_bits` shape bits, `363 + 18 log_T` public pads, an assumed
+/// allowance of 70 residual cells and the 129 bridge fields (`specs/zk-whir.md`,
+/// "Ordinary layout"). Provisional until S4's hosts are recounted.
+pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
+    shape_bits
+        .div_ceil(128)
+        .checked_add(562 + 18 * u64::from(log_T))
+}
+
+/// [`private_carry`] at the `65 + 2^log_T` shape bits of a public RV64I trace.
+pub fn private_trace_carry(log_T: u32) -> Option<u64> {
+    private_carry(log_T, 1u64.checked_shl(log_T)?.checked_add(65)?)
+}
+
 /// `pow2ceil(D)`: the span a transform zero-extends a lane of `D`
 /// coefficients to, or `None` when it overflows.
 pub fn transform_span(coefficients: usize) -> Option<usize> {
@@ -150,7 +175,7 @@ impl LaneDimensions {
     /// carrying the previous level's `E`, after the layout checks. Level 0
     /// keeps the initial lane cap, and each later level continues the chain
     /// `c_i + k_i = c_(i−1)` and shrinks.
-    pub(super) fn private(levels: &[Level], carry: usize) -> Result<Vec<Self>, WhirError> {
+    pub(crate) fn private(levels: &[Level], carry: usize) -> Result<Vec<Self>, WhirError> {
         if levels.is_empty() {
             return Err(WhirError::InvalidSchedule { level: 0 });
         }

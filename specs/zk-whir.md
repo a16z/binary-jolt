@@ -1270,7 +1270,28 @@ fold form, sample count, `Q`, agreement thresholds, list bounds, interpolation
 witnesses, all grinding bits and retry caps. Include closing rounds, permissible
 predecessors and successors, source maps, byte ceilings, expected bytes,
 work, memory and the error ledger. Store actual dimensions for each rate.
-Unassigned or incomplete records fail admission. Require the component
+For set 128's single public RV64I trace, version 1 names a record by
+`(set, role, t, level)`, where the role is the opening role `trace` and `t` is
+`log_T`, and lists its permissible predecessors and successors by these IDs.
+Its logical and padded dimensions are `log_T+1` and `μ` variables at level 0
+and `k+c` at a transition. Its level-0 carry is provisional: version 1 takes it from the
+verifier's private trace carry law, which stays provisional until S4's hosts are
+recounted, and the records are regenerated when that law is fixed. It writes
+the encoding `coset-32` (lanes on `β_32 + S_d`), the tag rule `leaf-trace`
+(the private leaf tag with the trace object and side zero), the fold form
+`affine`, or `affine-base` where the level draws the base pair, and the
+model `none` for a row without integer extensions.
+A record has two tiers of fields, checked at different points.
+**Shape fields** (identity, suites, versions, dimensions, rate or shrink,
+encoding, tag rule, fold form, lane values, sample counts, grinding bits and
+neighbours) are complete and checked before any route, the experimental one
+included. **Resource fields** (retry caps, source maps, byte ceilings, expected
+bytes, work, memory and the error ledger) are complete and checked before the
+entry accepts a proof body under any policy, and before any release route.
+Until the resource fields exist, the experimental route serves only so that
+tests can build the row, the preprocessing and the context, and the entry
+refuses before it reads the body. An unassigned record, or one whose shape
+fields are incomplete, fails admission. Require the component
 map in [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators)
 to return the fixed fields in [BitZ and source selection](#bitz-and-source-selection)
 at key creation and the static query mode and count from the selected

@@ -878,7 +878,6 @@ fn zk_pairs_are_recognized_but_unrouted() {
     let unrouted = DomainError::Format(FormatError::UnsupportedPolicy);
     let unknown = DomainError::Unknown;
     for (backend, set, error) in [
-        (3, 128, unrouted.clone()),
         (3, 129, unrouted.clone()),
         (3, 130, unrouted.clone()),
         (3, 131, unrouted),
@@ -891,6 +890,36 @@ fn zk_pairs_are_recognized_but_unrouted() {
     ] {
         assert_refused(&zk_row(Configuration::RV64I, backend, set), error);
     }
+}
+
+// keep: (e) only the experimental policy routes the scheduled ZK row: release, capped continuations, mixed policies, another experimental cap and public construction refuse it
+#[test]
+fn only_the_experimental_policy_routes_the_scheduled_zk_row() {
+    let bytes = zk_row(Configuration::RV64I, 3, 128).encode();
+    let admitted = DescriptorPolicy::experimental().admit(&bytes).unwrap();
+    assert_eq!(admitted.descriptor().route, Some(Route::Single));
+    let mixed = DescriptorPolicy {
+        catalogue: CataloguePolicy::TestUnlisted,
+        ..DescriptorPolicy::release()
+    };
+    let recapped = DescriptorPolicy {
+        catalogue: CataloguePolicy::TestUnlisted,
+        ..DescriptorPolicy::with_continuations(1)
+    };
+    for policy in [
+        DescriptorPolicy::release(),
+        TEST_CONTINUATIONS,
+        mixed,
+        recapped,
+    ] {
+        assert_eq!(policy.admit(&bytes), Err(AdmissionError::RouteUndefined));
+    }
+    let unrouted = Err(FormatError::UnsupportedPolicy.into());
+    assert_eq!(
+        RegistrationDescriptor::new(admitted.fields().clone()),
+        unrouted
+    );
+    assert_eq!(RegistrationDescriptor::decode(&bytes), unrouted);
 }
 
 // keep: (e) a ZK single never takes the clear M chunk exception, so a present-only record domain stays valid

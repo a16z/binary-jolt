@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use binary_jolt_arith::LOG_T_MAX;
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
+use binary_jolt_verifier::whir::lanes::private_carry;
 use binary_jolt_verifier::whir::params::LevelKind;
 use binary_jolt_verifier::whir::params::{ParameterSet, MAX_DOMAIN_VARIABLES};
 use num::bigint::BigUint;
@@ -383,22 +384,23 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
     d as usize <= MAX_DOMAIN_VARIABLES
 }
 
-/// The fields a public private single carries at level 0 (S3, One alignment): its shape
-/// cells, the clear census count of `363 + 18 log T` public pads, an allowance of 70
-/// residual cells and the 129-field bridge. Provisional until S4's hosts are recounted.
-pub(crate) fn ordinary_carry(t: u32) -> u64 {
-    single_shape_bits(t, PRICED_BYTECODE_EXPONENT).div_ceil(128) + 562 + 18 * u64::from(t)
+/// The level-0 carry of a public private single, from its shape bits at the priced bytecode
+/// exponent.
+fn ordinary_carry(t: u32) -> Option<u64> {
+    private_carry(t, single_shape_bits(t, PRICED_BYTECODE_EXPONENT))
 }
 
 /// Every row of the manifest of `candidates`, in manifest order: trace-role rows by
 /// (t, set), statics by `b_s`, snapshots by `s`; or, for the zero-knowledge list, one
-/// private trace row per `log T` at its ordinary carry.
+/// private trace row per `log T` at its ordinary carry, which every `log T <= 28` has.
 pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
     if candidates.zk_set().is_some() {
         return (1..=u32::from(LOG_T_MAX))
-            .map(|t| RowId::Private {
-                t,
-                carry: ordinary_carry(t),
+            .filter_map(|t| {
+                Some(RowId::Private {
+                    t,
+                    carry: ordinary_carry(t)?,
+                })
             })
             .collect();
     }
@@ -542,7 +544,7 @@ mod tests {
         assert_eq!(padding_draws(15, 17, 127), [(false, 16), (true, 0)]);
         assert_eq!(padding_draws(16, 17, 0), []);
         for t in [11, 12, 15, 16] {
-            let row = search_private_row(t, ordinary_carry(t)).unwrap();
+            let row = search_private_row(t, ordinary_carry(t).unwrap()).unwrap();
             let level0 = &row.levels[0].level;
             assert_eq!(level0.k + level0.c, 17, "t={t}");
             let (phases, _) = entry_phases(level0, 0, None, row.id);

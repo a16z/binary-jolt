@@ -4,6 +4,7 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 
 use std::sync::Arc;
 
+use binary_jolt_verifier::whir::lanes::private_trace_mu;
 use binary_jolt_verifier::whir::params::{ParameterSet, SetRole};
 
 use crate::cost::Seconds;
@@ -103,7 +104,7 @@ impl RowId {
     pub(crate) fn mu(self) -> u32 {
         match self {
             RowId::Trace { t, .. } | RowId::AuxiliaryPricing { t, .. } => t + 1,
-            RowId::Private { t, .. } => t.max(16) + 1,
+            RowId::Private { t, .. } => private_trace_mu(t),
             RowId::Static { b_s } => b_s + 1,
             RowId::Snapshot { s } => s + 1,
         }

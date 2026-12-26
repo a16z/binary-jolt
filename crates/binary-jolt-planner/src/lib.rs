@@ -28,6 +28,8 @@ mod rust_table;
 mod search;
 #[cfg(feature = "test-utils")]
 pub mod sweeps;
+#[cfg(any(test, feature = "test-utils"))]
+mod zk_records;
 
 pub use candidates::{Candidates, CandidatesError, LEGACY_IDS, ZK_TRACE_SET};
 pub use certificate::{check, check_zk, Certified, CertifiedZk};
