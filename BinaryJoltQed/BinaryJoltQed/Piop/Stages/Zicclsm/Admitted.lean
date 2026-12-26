@@ -2,6 +2,7 @@ import BinaryJoltQed.Constraints.Run.Defs.Routes
 import BinaryJoltQed.Piop.Stages.Cycles.Reduce
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
+import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 
 /-!
 # The admitted Zicclsm instance and its input claims
@@ -11,18 +12,23 @@ straddle family is declared, Rust chooses the bytecode and RAM chunk counts join
 straddle segments, among the layouts of one trace sheet. The straddle records sit in rectangles
 of the committed table, in sheet 0's spare columns or in growth sheets above the trace.
 
-The input claims `ZicclsmPre` have two parts. The native part is the RV64I precondition read
-with the mask-2 lane routes, with the record counts in the Variant router's sources and the store
-records' increments in the RAM history. The straddle part says that the decoded tables are in
-range, that every live record agrees with the key words of its cycle, and that the records cover
-the crossing cycles. When no family is declared the straddle part holds vacuously and the native
-part is the configured precondition with no records (`zicclsmPre_iff_of_any_eq_false`).
+The input claims `ZicclsmPre` read the straddle rows decoded from the committed cells
+(`Zicclsm/Rows.lean`). The native part is the RV64I precondition read with the mask-2 lane
+routes, with the record counts in the Variant router's sources and the store records' increments
+in the RAM history. The straddle part says that the decoded tables are in range, that every live
+record agrees with the key words of its cycle, that the records cover the crossing cycles, and
+that the pointer digits of every live record are one-hot. When no family is declared the
+straddle part holds vacuously and the native part is the configured precondition with no records
+(`zicclsmPre_iff_of_any_eq_false`).
 
 ## Main definitions
 
 * `zicclsmConfiguration`: the configuration of mask 2.
-* `StraddleRect`, `ZicclsmPlacement`: a placed rectangle and the placement of the families.
-* `ZicclsmAdmitted`: the admitted instance; it coerces to its `StageLayout`.
+* `statementPublicRows`: the public rows of a statement, as `Verifier.Admitted.pubAt` builds them.
+* `ZicclsmAdmitted`: the admitted instance; it coerces to its `StageLayout`, and its public rows
+  are those of its statement (`ZicclsmAdmitted.pub_eq`).
+* `ZicclsmAdmitted.straddleRowsOf`, `StraddleDigitsOneHot`: the decoded straddle rows of the
+  committed data and the one-hot condition on their digits.
 * `StraddleReading`, `ZicclsmAdmitted.readingOf`: the record counts and increments that the
   native relations read, from the decoded rows.
 * `ZicclsmNativePre`, `ZicclsmStraddlePre`, `ZicclsmPre`: the input claims.
@@ -47,7 +53,7 @@ open BinaryJoltQed.Bytecode (Configuration)
 open BinaryJoltQed.Protocol.Tables (LaneRouter PublicRows ofBool)
 open BinaryJoltQed.Records.PublicTiles (Census)
 open BinaryJoltQed.Piop.Straddle (Family Table Projected)
-open BinaryJoltQed.Verifier (Statement protectedWordsOf)
+open BinaryJoltQed.Verifier (PublicIo Statement protectedWordsOf wordCount wordLE)
 open BinaryJoltQed.Verifier.Decode (Header)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
@@ -56,43 +62,54 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 abbrev zicclsmConfiguration : Configuration :=
   { Configuration.rv64i with zicclsm := true }
 
-/-! ## The placement -/
+/-! ## The public rows of a statement -/
 
-/-- **A placed rectangle**: the `2^{logColumns}` in-sheet columns from `column` by the
-`2^{logRows}` table rows from `row`. The committed table has `P_C · T` rows of 256 columns,
-sheet-major: table row `y` is cycle `y mod T` of committed sheet `⌊y / T⌋`.
-`crates/binary-jolt-arith/src/family/segments.rs::Rect` (lines 56-64; layout at lines 4-6) -/
-structure StraddleRect where
-  /-- The first in-sheet column. -/
-  column : ℕ
-  /-- The first table row. -/
-  row : ℕ
-  /-- The number of column bits. -/
-  logColumns : ℕ
-  /-- The number of row bits. -/
-  logRows : ℕ
-  deriving DecidableEq, Repr
+section PublicRows
 
-/-- The rectangle holds table cell `(column, row)`.
-`crates/binary-jolt-arith/src/family/segments.rs::Rect::contains` (lines 77-81) -/
-def StraddleRect.Contains (rect : StraddleRect) (column row : ℕ) : Prop :=
-  rect.column ≤ column ∧ column < rect.column + 2 ^ rect.logColumns ∧
-    rect.row ≤ row ∧ row < rect.row + 2 ^ rect.logRows
+variable (statement : Statement) (io : PublicIo)
 
-/-- **The straddle placement**: the number of committed sheet bits `log P_C` and the rectangles
-of each family's segments, in key order. Rust takes them from the descriptor's placement after
-the Keccak and binary families' rectangles.
-`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles`
-(lines 60-82), `placed_straddles` (lines 111-135) -/
-structure ZicclsmPlacement where
-  /-- `log P_C`, the committed sheet bits. -/
-  logCommittedSheets : ℕ
-  /-- The rectangles of each family. -/
-  rects : Family → List StraddleRect
+/-- The image word of the statement's program at RAM word `k`, zero off the image. -/
+def statementImageWord (k : ℕ) : UInt64 :=
+  match statement.program.image.find? (·.1.toNat = k) with
+  | some (_, v) => v
+  | none => 0
 
-/-- The decoded rows of the straddle tables of one committed data: the row of each rank of each
-family. -/
-abbrev StraddleRows : Type := Family → ℕ → Projected
+/-- The input word at RAM word `k`, zero outside the input segment.
+`crates/binary-jolt-verifier/src/statement.rs::input_words` -/
+def statementInputWord (k : ℕ) : UInt64 :=
+  if io.inputIndex ≤ k ∧ k < io.inputIndex + wordCount statement.inputs then
+    wordLE statement.inputs (k - io.inputIndex)
+  else 0
+
+/-- The output word at RAM word `k`, zero outside the output segment. -/
+def statementOutputWord (k : ℕ) : UInt64 :=
+  if io.outputIndex ≤ k ∧ k < io.outputIndex + wordCount statement.outputs then
+    wordLE statement.outputs (k - io.outputIndex)
+  else 0
+
+/-- **The public rows of a statement**: the program's packed rows with the final PC, the initial
+RAM image XOR the inputs, the I/O mask and the I/O words. This is `Verifier.Admitted.pubAt` read
+from the statement, the final PC and the I/O indices alone
+(`Verifier.Admitted.pub_eq_statementPublicRows`).
+`crates/binary-jolt-verifier/src/public/bytecode.rs::packed_columns` (lines 33-83) -/
+def statementPublicRows (finalPc : UInt64) (a b : ℕ) : PublicRows a b :=
+  { (statement.program.rows.withRam statement.program.pcBase #[] default
+      statement.program.entryPc finalPc).toRows a b with
+    initialRam := fun k => (statementImageWord statement k.val).toBitVec ^^^
+      (statementInputWord statement io k.val).toBitVec
+    ioMask := fun k => decide (io.maskStart ≤ k.val ∧ k.val < io.maskEnd)
+    valIo := fun k =>
+      (if io.inputIndex ≤ k.val ∧ k.val < io.inputIndex + wordCount statement.inputs then
+        statementInputWord statement io k.val
+      else statementOutputWord statement io k.val).toBitVec }
+
+/-- The mask-0 admitted public rows are the public rows of the admitted statement. -/
+theorem _root_.BinaryJoltQed.Verifier.Admitted.pub_eq_statementPublicRows
+    (adm : Verifier.Admitted) :
+    adm.pub = statementPublicRows adm.statement adm.io adm.header.finalPc _ _ :=
+  rfl
+
+end PublicRows
 
 /-! ## The admitted instance -/
 
@@ -145,6 +162,14 @@ structure ZicclsmAdmitted where
   placement : ZicclsmPlacement
   /-- An absent family has no rectangle (`placed_straddles`, lines 117-122). -/
   rects_eq_nil : ∀ family, occupancy.records family = none → placement.rects family = []
+  /-- The I/O mask and segment word indices. -/
+  io : PublicIo
+  /-- `io` is the record `PublicIoMemory::new` builds from the statement
+  (`crates/binary-jolt-verifier/src/statement.rs:774`). -/
+  ioOf : PublicIo.of statement.memoryLayout statement.inputs statement.outputs = .ok io
+  /-- The public rows are those of the statement, with the header's final PC. -/
+  pub_eq : pub = statementPublicRows statement io header.finalPc layout.logKRam
+    layout.logKBytecode
 
 namespace ZicclsmAdmitted
 
@@ -399,33 +424,53 @@ end Straddle
 
 variable (adm : ZicclsmAdmitted) {O : OracleBundle}
 
+/-- **The decoded straddle rows of committed data `d`**: each rank of each family read back from
+its pointer and increment cells in the placed rectangles (`decodedRows`).
+`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_geometries`
+(lines 84-108) -/
+def ZicclsmAdmitted.straddleRowsOf (view : TableView adm.layout O) (d : O.Data) : StraddleRows :=
+  decodedRows adm.placement adm.ranks adm.layout.logKRam view d
+
+/-- **The digits of every live record are one-hot**: every digit of the cycle and base pointers
+of a live rank of a declared family sets at most one indicator. `StraddleTablesValid` reads the
+decoded pointers; this is the condition under which a decoded digit is the value of its one set
+indicator. -/
+def StraddleDigitsOneHot (view : TableView adm.layout O) (d : O.Data) : Prop :=
+  ∀ family m, adm.occupancy.records family = some m → ∀ g < (adm.census family).live,
+    DecodedOneHot adm.placement adm.ranks adm.layout.logKRam view d family g
+
 /-- **The input claims of the Zicclsm PIOP** at committed data `d`: the native claims on the bit
-table `bitsOf d` with the reading of the decoded rows `rowsOf d`, and the straddle claims on
-those rows. -/
-def ZicclsmPre (bitsOf : O.Data → adm.layout.BitTable) (rowsOf : O.Data → StraddleRows)
+table `bitsOf d` with the reading of the decoded rows `adm.straddleRowsOf view d`, the straddle
+claims on those rows, and the one-hot condition on their digits. -/
+def ZicclsmPre (view : TableView adm.layout O) (bitsOf : O.Data → adm.layout.BitTable)
     (d : O.Data) : Prop :=
-  ZicclsmNativePre adm (bitsOf d) (adm.readingOf (rowsOf d)) ∧
-    ZicclsmStraddlePre adm (bitsOf d) (rowsOf d)
+  ZicclsmNativePre adm (bitsOf d) (adm.readingOf (adm.straddleRowsOf view d)) ∧
+    ZicclsmStraddlePre adm (bitsOf d) (adm.straddleRowsOf view d) ∧
+    StraddleDigitsOneHot adm view d
+
+/-- With no declared family no family is declared at any dimension. -/
+theorem ZicclsmAdmitted.records_ne_some_of_any_eq_false (h : adm.occupancy.any = false)
+    (family : Family) (m : ℕ) : adm.occupancy.records family ≠ some m := by
+  obtain ⟨hl, hs⟩ := adm.records_eq_none_of_any_eq_false h
+  cases family <;>
+    simp only [ZicclsmOccupancy.records, hl, hs, ne_eq, reduceCtorEq, not_false_eq_true]
 
 /-- **With no declared family the straddle claims hold** for any decoded rows: each quantifies
 over the declared families, and coverage is claimed only when one is declared. -/
 theorem zicclsmStraddlePre_of_any_eq_false (h : adm.occupancy.any = false)
-    (bits : adm.layout.BitTable) (rows : StraddleRows) : ZicclsmStraddlePre adm bits rows := by
-  obtain ⟨hl, hs⟩ := adm.records_eq_none_of_any_eq_false h
-  have none : ∀ family m, adm.occupancy.records family ≠ some m := by
-    intro family m
-    cases family <;>
-      simp only [ZicclsmOccupancy.records, hl, hs, ne_eq, reduceCtorEq, not_false_eq_true]
-  exact ⟨fun family m hm => absurd hm (none family m),
-    fun family m hm => absurd hm (none family m), fun hany => absurd (h.symm.trans hany) Bool.false_ne_true⟩
+    (bits : adm.layout.BitTable) (rows : StraddleRows) : ZicclsmStraddlePre adm bits rows :=
+  ⟨fun family m hm => absurd hm (adm.records_ne_some_of_any_eq_false h family m),
+    fun family m hm => absurd hm (adm.records_ne_some_of_any_eq_false h family m),
+    fun hany => absurd (h.symm.trans hany) Bool.false_ne_true⟩
 
 /-- **With no declared family `ZicclsmPre` is `ConfiguredPre`**: the RV64I precondition read
 with the mask-2 routes of an absent load family and no records. -/
 theorem zicclsmPre_iff_of_any_eq_false (h : adm.occupancy.any = false)
-    (bitsOf : O.Data → adm.layout.BitTable) (rowsOf : O.Data → StraddleRows) (d : O.Data) :
-    ZicclsmPre adm bitsOf rowsOf d ↔ ConfiguredPre adm (bitsOf d) := by
+    (view : TableView adm.layout O) (bitsOf : O.Data → adm.layout.BitTable) (d : O.Data) :
+    ZicclsmPre adm view bitsOf d ↔ ConfiguredPre adm (bitsOf d) := by
   rw [ZicclsmPre, adm.readingOf_of_any_eq_false h, zicclsmNativePre_zero_iff]
-  exact and_iff_left (zicclsmStraddlePre_of_any_eq_false adm h _ _)
+  exact and_iff_left ⟨zicclsmStraddlePre_of_any_eq_false adm h _ _,
+    fun family m hm => absurd hm (adm.records_ne_some_of_any_eq_false h family m)⟩
 
 /-- With no declared family the routes are those of an absent load family. -/
 theorem zicclsmRoutes_of_any_eq_false (h : adm.occupancy.any = false) :

@@ -2340,6 +2340,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLinkBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
+import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Straddle.BitMap
 import BinaryJoltQed.Piop.Straddle.Defs.Columns
 import BinaryJoltQed.Piop.Straddle.Defs.Executable
