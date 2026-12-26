@@ -220,7 +220,7 @@ joint layout hold and the schedule admits every prime of the source, the honest 
 with true pending claims except with the sampler's abort probability.
 
 The one layout premise, `fits`, says every M capacity is below $2^{32}$. Rust's admission
-rejects any larger capacity (`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:125-137`,
+rejects any larger capacity (`crates/binary-jolt-verifier/src/bitz/plan/layout.rs:125-135`,
 `Layout::record_entries`, `u32::try_from`). It does not restrict the prime source. The source
 premise `hadm` (`schedule.AdmitsSource source`) asks that a fixed prime be admitted by the
 schedule, or that a sampled interval end at most at $2^{128 - \max_k r_k}$. The error is the

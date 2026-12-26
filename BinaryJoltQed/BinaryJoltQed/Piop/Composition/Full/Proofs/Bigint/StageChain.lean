@@ -46,8 +46,8 @@ All paths are under `crates/binary-jolt-verifier/src/`.
    `verifier/lanes.rs::RouterSession::read_cycles`, `:749`,
    `bitz/bridge/bigint.rs::increment_claim`.
 9. **Advice coverage** (host: the coverage stage). The coverage equation has one term per
-   Xbigint class. `verifier/lanes.rs::RouterSession::read_cycles`, `:772`
-   (`read_coverage`).
+   Xbigint class. `verifier/lanes.rs::RouterSession::read_cycles`, `:772` (`read_coverage`, with
+   M records), `:784` (`check_port_advice_coverage`, without).
 10. **Port reads** (host: `memory.read`). Every Xbigint class is its own RAM port family. The
     read batch draws the port families' protection challenges.
     `stages/memory/read/ports.rs::RamPortPlan::of_configuration`,
@@ -272,8 +272,8 @@ def host : BigintPart → Stage
   | bytecodeMembers => .memoryBytecode
   | familyClaims => .reduceCycles
 
-/-- **Where Rust runs the part**, as a file, the item that holds the line, and the line. The
-module docstring gives the function names and the draws. -/
+/-- **Where Rust runs the part**, as a file, the item that holds the line, and the line (one per
+branch where the part branches). The module docstring gives the function names and the draws. -/
 def rust : BigintPart → String
   | front => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :141"
   | adviceClaims =>
@@ -289,7 +289,7 @@ def rust : BigintPart → String
     "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare, :473"
   | incrementRead => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim, :538"
   | adviceCoverage =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :772"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :772, :784"
   | portReads =>
     "crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::" ++
       "RamPortPlan::of_configuration, :86"

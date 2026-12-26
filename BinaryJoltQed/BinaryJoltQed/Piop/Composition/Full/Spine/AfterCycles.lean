@@ -122,7 +122,7 @@ How to read it: one partition reads one vector of link outputs. Every link check
 partition shares it. Rust finishes the Keccak chain from these at `reduce.cycles`.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::EarlyMembers::senders`,
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Partition::terminal`,
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:101` (`KeccakChain::finish`) -/
+`crates/binary-jolt-verifier/src/verifier/reduce.rs:112` (`KeccakChain::finish`) -/
 structure KeccakReduceEnd : Type where
   /-- The link outputs of each partition. -/
   partitionValues : List (List F128)

@@ -54,7 +54,7 @@ Read `s.keccakClaims portClaims`. The parameter `portClaims` counts the Keccak p
 tensor claims and deferred claim values. Rust appends them in `PortClaims::join`. No Lean layer
 computes them from the shape yet.
 
-`crates/binary-jolt-verifier/src/verifier/reduce.rs:121` (`extend_keccak`),
+`crates/binary-jolt-verifier/src/verifier/reduce.rs:131` (`extend_keccak`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::join`,
 `stages/reduce/cycles/family/claims.rs::FamilyClaims::split_ordered` -/
 def Shape.keccakClaims (s : Shape) (portClaims : ℕ) : ℕ :=

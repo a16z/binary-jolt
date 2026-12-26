@@ -29,7 +29,7 @@ instance productPoints_nonempty : Nonempty ghashParams.productPoints := by
 /-- **The uniform draw of a product point.** The verifier draws the product point uniformly
 from the field elements outside the subfield of order $2^{64}$. This models Rust's accepted
 point: the first of at most four uniform draws that lands outside the subfield.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:126` (`product_point`) -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:130` (`product_point`) -/
 instance uniformProductPoint : SampleableType ghashParams.productPoints :=
   SampleableType.ofFintype _
 

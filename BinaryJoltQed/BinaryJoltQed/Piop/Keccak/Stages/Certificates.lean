@@ -14,27 +14,28 @@ Without shared ticks, `KeccakChain::verify_native_stream` runs stages 1 to 4
 (`stages/link/keccak/framework.rs::KeccakChain::verify_native_stream`). Then
 `KeccakChain::register_ram` runs stage 5
 (`stages/link/keccak/framework.rs::KeccakChain::register_ram`). With shared ticks, stages 1 to 4 run
-inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bitz/front.rs:430`
-`verify_exponent`, routing at `bitz/front.rs:505`, head at `bitz/front.rs:514`).
+inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bitz/front.rs:469`
+`verify_exponent`, routing at `bitz/front.rs:568-569`, head at `bitz/front.rs:576`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
    `stages/link/keccak.rs:534` (`Routing::joint`).
 2. **Statement.** The prover sends 25 output lanes and 2 flags per partition. One phase draws the
    partition coordinate (`KeccakTop`) when both partitions are occupied.
-   `stages/link/keccak/stream.rs:239` (`Routing::read_statement`),
+   `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:256` (`Routing::read_statement`),
    `stages/link/keccak.rs:196` (`Routing::native_statement`).
 3. **The GKR.** The head draws the initial point and absorbs the first scalar. Each of the 12
    layers absorbs and checks its product, draws the product point, runs its cubic rounds, absorbs
    and checks its terminals and draws its coefficient. The tail runs the middle and input slot
    rounds, checks the middle word and the slices, and draws the slice vector.
-   `stages/link/keccak/stream.rs:192` (`verify_reduction_stream`),
-   `binary-jolt-keccak/src/wrapper.rs:394` (`verify_stream`),
+   `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:209` (`verify_reduction_stream`),
+   `crates/binary-jolt-keccak/src/wrapper.rs:409` (`verify_stream`),
    `binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`), `:506`
    (`VerificationClaim::layer_prologue`), `:534` (`VerificationClaim::layer_term`), `:430`
    (`VerificationClaim::verify_tail`).
 4. **Finish.** The prover sends the middle and input boundary targets and, with a short
    partition, the input short flags. The verifier absorbs them and checks each boundary split.
-   It makes no draw. `stages/link/keccak/stream.rs:281` (`NativeStatement::finish`),
+   It makes no draw.
+   `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:301` (`NativeStatement::finish`),
    `stages/link/keccak.rs:370` (`Routing::finish`), check at `stages/link/keccak.rs:468-472`.
 5. **RAM gathers.** One plain draw of one coefficient per RAM endpoint, two plus one per
    partition. It registers the two RAM gathers. `stages/link/keccak.rs:131`
@@ -70,8 +71,8 @@ inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bit
 **Cycle reduction and openings.**
 
 11. **Family claims.** `KeccakChain::finish` hands the Keccak claims to the port join, and they
-    join the cycle reduction (`verifier/reduce.rs:111`, `:129`, `extend_keccak`). Their family
-    coefficients are drawn in kind order, Keccak second.
+    join the cycle reduction (`verifier/reduce.rs:112`, `:127`, `:131`, `extend_keccak`). Their
+    family coefficients are drawn in kind order, Keccak second.
     `stages/reduce/cycles/family/claims.rs::FamilyClaims::split_ordered`.
 12. **Openings.** The Keccak claims become tensor claims of the cycle reduction. No opening
     is specific to Xkeccak.

@@ -16,10 +16,10 @@ claims of the batch are `earlyClaims` of its partitions, and this file proves th
 
 After a partition's link block draw, the prover sends the address
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`:248-251`). The batch does not follow at once: the other partitions' draws and the steps before the
+`:278-281`). The batch does not follow at once: the other partitions' draws and the steps before the
 batch come between
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`:246`, the loop over partitions;
+`:276`, the loop over partitions;
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:143-206`). With both
 partitions occupied, the second partition's block draw lies between the first partition's address
 and the batch. So `afterBlock` is the address, any steps that keep the committed data, then
@@ -156,7 +156,7 @@ How to read it: `between` stands for the other partitions' link draws and the st
 batch, which no module writes as one script. The theorems below need only that they keep the
 committed data.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`:248-251` (the address), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`:278-281` (the address), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
 `:186-206` (the batch's inputs) -/
 def afterBlock {n : ℕ} {B : Type} {q : OracleProtocolSpec}
     (address : (Fin n → F128) → Unit → O.Data → OracleComp unifSpec ((_ : F128) × Unit))

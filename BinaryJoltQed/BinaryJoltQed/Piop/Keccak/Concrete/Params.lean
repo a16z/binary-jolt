@@ -58,8 +58,8 @@ the subfield of order $2^{64}$, which contains every proper subfield. Rust draws
 points and keeps the first one outside that subfield. It rejects if all four lie inside. If the
 draws are independent and uniform, an accepted point is uniform on this set. The set alone does
 not bound the chance that all four draws fail
-(`crates/binary-jolt-keccak-gkr/src/transcript.rs:122`, `PRODUCT_REDRAWS`;
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point`). -/
+(`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `PRODUCT_REDRAWS`;
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:130`, `product_point`). -/
 noncomputable def productPoints : Finset ConcreteBF128Ghash :=
   Finset.univ.filter fun s => s ^ 2 ^ 64 ≠ s
 
@@ -67,7 +67,7 @@ noncomputable def productPoints : Finset ConcreteBF128Ghash :=
 and the product points outside the subfield of order $2^{64}$. The field is the GHASH field
 (`crates/binary-jolt-keccak-gkr/src/verify.rs:35`, `RMFE_EMBED`;
 `crates/binary-jolt-keccak-gkr/src/claims.rs:51`, `WORD_TAIL`;
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point`). -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:130`, `product_point`). -/
 noncomputable def ghashParams : Params ConcreteBF128Ghash where
   rmfe := packing
   wordBasis := polynomialX

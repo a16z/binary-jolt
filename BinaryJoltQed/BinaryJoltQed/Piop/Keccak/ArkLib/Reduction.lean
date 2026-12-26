@@ -33,7 +33,7 @@ The verifier never queries the tables: its output claims are openings that later
 discharge against the same tables.
 
 -- NOTE: Rust draws the product point `s` again while it lies in a proper subfield, and fails after
--- four draws (`crates/binary-jolt-keccak-gkr/src/transcript.rs:126`, `product_point`). Here `s` is
+-- four draws (`crates/binary-jolt-keccak-gkr/src/transcript.rs:130`, `product_point`). Here `s` is
 -- uniform on `productPoints`, as in `layerSpace`.
 -/
 
@@ -109,7 +109,7 @@ variable {M : Type} {n : ℕ}
 sends the coefficients `honest tables i point`. The verifier draws `x` and sets coordinate `i` of
 the point to `x`. It updates the value to `step i coefficients x value`. The honest prover reads
 the point so far, whose coordinates from `i` on are still zero.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:216`, `Transcript::sumcheck_round` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:249`, `Transcript::sumcheck_round` -/
 def sumcheckRound (step : Fin n → M → F → F → F) (honest : B.Data → Fin n → (Fin n → F) → M)
     (i : Fin n) :
     Choreo.OracleScript ((Fin n → F) × F) B ((Fin n → F) × F) B (roundProtocolSpec M F) :=
@@ -121,7 +121,7 @@ def sumcheckRound (step : Fin n → M → F → F → F) (honest : B.Data → Fi
 
 /-- **`n` sum-check rounds** from the claimed value `start`. It outputs the point of the `n`
 challenges and the final running value.
-`crates/binary-jolt-keccak-gkr/src/transcript.rs:245`, `sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/transcript.rs:278`, `sumcheck` -/
 def sumcheckRounds (n : ℕ) (step : Fin n → M → F → F → F)
     (honest : B.Data → Fin n → (Fin n → F) → M) :
     Choreo.OracleScript F B ((Fin n → F) × F) B (roundsProtocolSpec M F n) :=

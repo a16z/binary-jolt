@@ -29,9 +29,9 @@ Keccak partitions:
 * $z_{\mathrm{link}}$, the weights and the count:
   `stages/router/cycles/ports/values.rs::FlagLinkValues`; read at `statement/keccak.rs:131`;
   `AddonCycleDraws.keccakFlags`.
-* the address: sent at `stages/link/keccak/framework.rs:248`; read at `:65`
+* the address: sent at `stages/link/keccak/framework.rs:278`; read at `:65`
   (`early_members`); `BytecodeDraws.keccakLinks`.
-* the padding coefficients: `stages/link/keccak/framework.rs:247` (`draw_records`); read at
+* the padding coefficients: `stages/link/keccak/framework.rs:277` (`draw_records`); read at
   `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; `BytecodeDraws.keccakLinks`.
 * $r_3$ and the aux reads: `verifier/lanes.rs::RouterSession::read_cycles`, `:737`; read at
   `stages/link/keccak_port/link.rs:293`; `BytecodeDraws.cyclePoint`.
