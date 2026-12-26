@@ -437,22 +437,22 @@ theorem all_nodup : all.Nodup := by
 docstring of each constructor gives the called function's name too. -/
 def rust : Stage → String
   | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace, :79"
-  | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :151"
-  | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :139"
+  | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :153"
+  | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :141"
   | bigintRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :176"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :178"
   | keccakNative =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :185"
-  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :187"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :187"
+  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :194"
   | spartanOuter =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :192"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :199"
   | mRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :210"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :217"
   | productRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :218"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :227"
   | crossingValues =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :239"
-  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :254"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :248"
+  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :264"
   | routerCycles =>
     "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :664"
   | crossingWeights =>

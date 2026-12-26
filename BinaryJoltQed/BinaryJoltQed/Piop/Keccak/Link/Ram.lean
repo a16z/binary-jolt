@@ -302,7 +302,7 @@ def incrementWord (record : Ports.KeccakPortRecord) (lane : ℕ) : Word :=
 own increment. This is the port-local output word of the access, as `PortAccess.readAfter`
 defines it. It is not the RAM after the cycle when another access of that cycle writes the word.
 The record's increment is the old word XOR the word the call writes
-(`crates/binary-jolt-arith/src/records.rs:176-180`, `KeccakRecord::from_ports_with_output`). -/
+(`crates/binary-jolt-arith/src/records.rs:177-181`, `KeccakRecord::from_ports_with_output`). -/
 def writtenWord (p : Partition) (record : Ports.KeccakPortRecord) (ram : Ports.Ram) (lane : ℕ) :
     Word :=
   portWordAt p record ram (writerIndex p) lane ^^^ incrementWord record lane

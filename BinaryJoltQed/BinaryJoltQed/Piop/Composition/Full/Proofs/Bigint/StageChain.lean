@@ -275,14 +275,14 @@ def host : BigintPart → Stage
 /-- **Where Rust runs the part**, as a file, the item that holds the line, and the line. The
 module docstring gives the function names and the draws. -/
 def rust : BigintPart → String
-  | front => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :139"
+  | front => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :141"
   | adviceClaims =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :165"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :167"
   | registration =>
     "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register, :319"
   | sparsePrologue =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :192"
-  | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :226"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :199"
+  | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :235"
   | cycleMember =>
     "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs, :432"
   | recordPhase =>
