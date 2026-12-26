@@ -510,7 +510,7 @@ mod tests {
         });
         // The small vectors also go through the offline entry: M only, InvMod only and mixed.
         if log_N <= 14 {
-            assert!(!zk_candidates(&shape, &base, &OPEN).unwrap().is_empty());
+            assert_ne!(zk_candidates(&shape, &base, &OPEN).unwrap().len(), 0);
         }
         match plan {
             Ok(plan) => (log_N, Some(plan.unwrap().schedule.work)),
