@@ -1024,4 +1024,3 @@ pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
     )?;
     Ok((output, spans, endpoints))
 }
-

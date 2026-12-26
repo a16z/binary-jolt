@@ -280,7 +280,11 @@ pub fn from_upstream<S: BitsCommitmentScheme, V: Clone + 'static>(
 
 
 /// The drawn family member with the values of its deferred port terms.
-type DrawnMember<V> = (FamilyMember<V>, Vec<V>);
+pub struct DrawnMember<V> {
+    pub member: FamilyMember<V>,
+    /// The values of the member's deferred port terms, in term order.
+    pub deferred: Vec<V>,
+}
 
 type Drawn<V> = Option<(ReduceCyclesBatchChallenges<F128>, FamilyMember<V>)>;
 
@@ -372,7 +376,10 @@ pub fn verify_in<S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
             let (_, deferred) = member.input_terms_split();
             let values = deferred.map(|(_, value)| clear(value, "deferred port values"));
             let values = values.collect::<Result<_, BinaryJoltVerifierError>>()?;
-            Ok::<_, BinaryJoltVerifierError>((member, values))
+            Ok::<_, BinaryJoltVerifierError>(DrawnMember {
+                member,
+                deferred: values,
+            })
         })
         .transpose()?;
     verify_drawn(&shape, evidence, inputs, &challenges, family, domain)
@@ -390,10 +397,15 @@ pub fn verify_drawn<D: StageDomain, E: Evidence<D>>(
 ) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
     let shape_error = || BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape);
     let host = match (&family, shape.family.as_deref()) {
-        (Some((member, values)), Some(degrees))
-            if member.degrees() == degrees && values.len() == member.input_terms_split().1.count() =>
+        (Some(DrawnMember { member, deferred }), Some(degrees))
+            if member.degrees() == degrees
+                && deferred.len() == member.input_terms_split().1.count() =>
         {
-            Some(FamilyHost { member, degrees, values })
+            Some(FamilyHost {
+                member,
+                degrees,
+                values: deferred,
+            })
         }
         (None, None) => None,
         _ => return Err(shape_error()),
@@ -411,7 +423,7 @@ pub fn verify_drawn<D: StageDomain, E: Evidence<D>>(
     } = engine::verify(Instance::new(&declared)?, evidence, domain)?;
     let point = (points.bits_reduction.columns.first().cloned()).ok_or_else(shape_error)?;
     let deferred = match (family, <[_; 1]>::try_from(endpoints)) {
-        (Some((member, _)), Ok([endpoint])) => member.defer(endpoint)?,
+        (Some(DrawnMember { member, .. }), Ok([endpoint])) => member.defer(endpoint)?,
         (None, Err(endpoints)) if endpoints.is_empty() => None,
         _ => return Err(shape_error()),
     };

@@ -48,17 +48,17 @@ pub enum LinkSelector {
 
 /// A linked family's late link and the targets its early proofs bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FamilyLink<'a> {
+pub struct FamilyLink<'a, V = F128> {
     pub link: &'a PortLink,
     /// `LinkAddr`'s target: Keccak's bound share, or a class's whole `z_{link,c}`.
-    pub target: F128,
+    pub target: V,
     /// An Xbigint class's `w_c = W_c(r_3)`, `LinkWeights`'s target.
-    pub weight: Option<F128>,
+    pub weight: Option<V>,
 }
 
 /// Per family in key order, a linked family's link; `None` for a family
 /// without a link.
-pub type FamilyLinks<'a> = [Option<FamilyLink<'a>>];
+pub type FamilyLinks<'a, V = F128> = [Option<FamilyLink<'a, V>>];
 
 impl PortLink {
     /// Class `c`'s link: `E = eq(r_{link,c}, g)` and one

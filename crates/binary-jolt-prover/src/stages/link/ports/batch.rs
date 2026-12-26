@@ -34,6 +34,7 @@ use carrier::{Carrier, CarrierBody, FamilySend};
 use jolt_field::{Zero, F128};
 #[cfg(feature = "test-utils")]
 use jolt_prover::ProverError;
+use jolt_transcript::ClearDomain;
 use jolt_transcript::FieldTranscript;
 #[cfg(feature = "test-utils")]
 use jolt_transcript::ProverTranscript;
@@ -240,7 +241,7 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
         let virtual_fold = bound.virtual_view.map_or(F128::zero(), |view| view.fold);
         let built =
             family_members(family, &reads, draws, virtual_fold, fields).map_err(super::port)?;
-        let targets = member_targets(family, draws, bound).map_err(super::port)?;
+        let targets = member_targets(family, draws, bound, &ClearDomain).map_err(super::port)?;
         let link = (link.as_ref())
             .map_or(Ok(Vec::new()), |link| {
                 family.link_members(&reads, points, link)

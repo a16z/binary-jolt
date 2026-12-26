@@ -46,7 +46,9 @@ use binary_jolt_verifier::stages::reduce::cycles::columns::{self, ColumnsClaim};
 use binary_jolt_verifier::stages::reduce::cycles::family::{
     FamilyMember, TensorClaim, TensorRead, Window, FAMILY_DEGREE,
 };
-use binary_jolt_verifier::stages::reduce::cycles::verify::{verify_drawn, ReductionShape};
+use binary_jolt_verifier::stages::reduce::cycles::verify::{
+    verify_drawn, DrawnMember, ReductionShape,
+};
 use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::transcript::{preamble, recorded_fixture, RecordedTranscript};
 use binary_jolt_verifier::verifier::SheetFold;
@@ -556,7 +558,10 @@ fn verify(fixture: &Fixture, proved: &Proved, tamper: Tamper) -> Result<Run, Str
         &mut evidence,
         inputs,
         &challenges,
-        Some((member.clone(), terms.collect())),
+        Some(DrawnMember {
+            member: member.clone(),
+            deferred: terms.collect(),
+        }),
         &mut ClearDomain,
     )
     .map_err(at(REDUCE))?;

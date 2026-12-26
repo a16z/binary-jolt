@@ -127,6 +127,16 @@ pub struct StraddleFamilyValues<V = F128> {
 }
 
 impl<V: Clone> StraddleValues<V> {
+    pub fn bound(&self, family: Family) -> Option<StraddleBound<V>> {
+        let index = Family::ALL.iter().position(|&other| other == family)?;
+        let value = self.families.get(index)?.as_ref()?;
+        Some(StraddleBound {
+            weights: value.weight.clone(),
+            count: value.count.clone(),
+            link: value.link.clone(),
+        })
+    }
+
     /// Each occupied family's terminal pairs over the domain, in
     /// [`Family::ALL`] order; the first reads the shared code and address pair.
     pub fn pairs<D: StageDomain<Value = V>>(
@@ -161,9 +171,7 @@ impl<V: Clone> StraddleValues<V> {
         }
         Ok(pairs)
     }
-}
 
-impl<V: Clone> StraddleValues<V> {
     pub(crate) fn column_claims(
         &self,
         layout: &Layout,
@@ -185,18 +193,5 @@ impl<V: Clone> StraddleValues<V> {
             });
         }
         Ok(claims)
-    }
-}
-
-impl StraddleValues {
-
-    pub fn bound(&self, family: Family) -> Option<StraddleBound> {
-        let index = Family::ALL.iter().position(|&other| other == family)?;
-        let value = self.families.get(index)?.as_ref()?;
-        Some(StraddleBound {
-            weights: value.weight,
-            count: value.count,
-            link: value.link,
-        })
     }
 }
