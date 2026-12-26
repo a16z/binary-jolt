@@ -5,11 +5,15 @@ import BinaryJoltQed.Piop.Stages.Tail.Committed
 # The claims that the stages of the committed RV64I tail pass to `reduce.cycles`
 
 In the committed tail `reduce.cycles` reads the folds `h_e` that committed `memory.bytecode`
-computed from the prover-sent static columns (`committedCycleRecordOf`). Its address claim
-`z_bc = ∑_q eq(a_bc, q) ∑_j W_bc(j) BcRa(q, j)`, with `W_bc = ∑_e h_e E_e`, is then the claim
-`z_bc = ∑_e h_e R̃_e(a_bc)` that committed `memory.bytecode` leaves with the same folds
-(`bytecodeAddressSum_eq_addressClaimWithFolds`), whether or not the sent columns are true. The
-other input claims of `reduce.cycles` do not read the folds and are those of the public tail.
+computed from the prover-sent static columns (`committedCycleRecordOf`). Its address claim is
+`z_bc = ∑_q eq(a_bc, q) ∑_j W_bc(j) BcRa(q, j)`, with the read-address table `BcRa` of the
+bytecode (`Tables.bcRa`) and the cycle weight `W_bc(j) = ∑_e h_e E_e(j)` (`bytecodeWeight`),
+where `E_e` is the cycle weight of the bytecode group `e` (`Tables.bytecodeCycleWeight`). The
+weighted table of group `e` is `R_e[q] = ∑_j E_e(j) BcRa(q, j)` (`bytecodeReadTable`), so the
+address claim is the claim `z_bc = ∑_e h_e R̃_e(a_bc)` that committed `memory.bytecode` leaves
+with the same folds (`bytecodeAddressSum_eq_addressClaimWithFolds`), whether or not the sent
+columns are true. The other input claims of `reduce.cycles` do not read the folds and are those
+of the public tail.
 
 `committedCycleInputClaims_iff` uses this to prove, in both directions, that the input claims of
 `reduce.cycles` are the claims that the memory stages leave and the claims that no stage of the
@@ -36,7 +40,7 @@ tail leaves. `rv64iCommittedTail_cert` (`Piop/Stages/Tail/CommittedCert.lean`) c
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
-  (lines 171-279) reads the claims of the memory stages, and the sent folds at lines 184-189.
+  (lines 171-279) reads the claims of the memory stages, and the sent folds at lines 185-188.
 -/
 
 noncomputable section
@@ -172,7 +176,7 @@ structure CommittedCycleClaimsOfMemory (x : TailInput view shape) (y : ReadStage
   router : RouterCycleClaims view shape (committedCycleInputOf x y z b) d
   /-- The address claim of committed `memory.bytecode`, with its output folds. -/
   address : b.zBc = addressClaimWithFolds b.input b.aBc b.folds bits
-  /-- The bytecode mirror claim at `r₃` and `a_bc`. -/
+  /-- The bytecode mirror claim at `r₃` and `a_bc`, from committed `memory.bytecode`. -/
   bytecodeMirror : BytecodeMirrorPending admitted x.r₃ b.aBc bits
   /-- `RamRa(a_ram, r₄)`, from `memory.read`. -/
   ramRaRead : y.openings.values.ramRa =

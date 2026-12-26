@@ -7,7 +7,8 @@ import BinaryJoltQed.Piop.Stages.Memory.Bytecode.CommittedCert
 
 For a committed program the verifier holds no bytecode row and no image word: it holds the
 committed metadata and the commitment to the static table. The tail then differs from the public
-tail (`Piop/Stages/Tail.lean`) in four places:
+tail (`Piop/Stages/Tail.lean`) in four places. As the public tail, it covers a single segment
+with no continuation, where `memory.image` always runs (`stream.rs:57`).
 
 * `memory.image` runs between `memory.read` and `memory.value`, and `memory.value` reads the
   initial memory `RamInitialInput + v` with the image value `v` that `memory.image` sends. The
@@ -15,7 +16,11 @@ tail (`Piop/Stages/Tail.lean`) in four places:
 * `memory.bytecode` is the committed stage `memoryBytecodeCommittedStage`: the prover sends the
   static bytecode columns at `a_bc`, and the verifier computes the folds `h_e` from them.
 * `reduce.cycles` reads these folds, the prover-sent ones, in its cycle record
-  (`committedCycleRecordOf`), never folds computed from the program.
+  (`committedCycleRecordOf`), never folds computed from the program. The verifier compares the
+  sent columns with the static table only at the end of the tail, in the static opening of the
+  bytecode face (`b.opening`); until then `reduce.cycles` reduces its address claim with the
+  sent folds, whether or not the columns are true (`committedCycleInputClaims_iff`,
+  `Piop/Stages/Tail/CommittedClaims.lean`).
 * After `open.columns` the verifier checks the face claims of the bytecode face and the image face
   against the static commitment (`staticOpeningsStage`).
 
@@ -73,23 +78,36 @@ error of `open.columns`. The static openings draw nothing and add no error.
 
 ## Main statements
 
-* `eval_staticOpenings`: the static openings check the two face claims they are given.
+* `staticOpenings_eq_bind`, `eval_staticOpenings`, `staticOpeningsStage_errBound`: the static
+  openings are two `run` lines, check the two face claims they are given and add no error.
 * `rv64iCommittedTail_eq_script`, `rv64iCommittedTail_eq_bind`: the block is the script of the
   stage and the five stage scripts bound in order.
 * `eval_rv64iCommittedTail`: the verifier's checks on a full transcript, in transcript order.
 * `rv64iCommittedTailStage_errBound`: the error is the sum of the stage errors.
 * `rv64iCommittedTail_cert` (`Piop/Stages/Tail/CommittedCert.lean`): the tail is certified.
 
+## Implementation notes
+
+Rust opens the trace claim and the two face claims together, in one call of
+`verify_trace_stream` at the end of `open`
+(`crates/binary-jolt-verifier/src/verifier/openings.rs`, lines 187-194). The model stands an
+oracle for each opening, `TraceOracle` for the trace and `StaticFaceOracle` for the static
+commitment, and checks the two face claims in a stage of their own after `open.columns`. That
+stage draws nothing, so its place changes no challenge and its error is zero; the WHIR proof of
+the joint opening is outside the model, as for the trace. The claims that the stages pass to
+`reduce.cycles` are proved in `Piop/Stages/Tail/CommittedClaims.lean`, and the certificate is in
+`Piop/Stages/Tail/CommittedCert.lean`.
+
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 30-271) runs
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 30-272) runs
   `memory.read` (lines 44-56), `memory.image` (57-62), `memory.value` (83-106) and
-  `memory.bytecode` (108-230).
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:60-75` (`BytecodeFolds`) and
-  `finish` (lines 365-376): a committed program outputs the folds of the sent columns as
-  `BytecodeFolds::Sent`, which
+  `memory.bytecode` (108-244).
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:60-66` (`BytecodeFolds`) and
+  `finish` (lines 349-383): a committed program outputs the folds of the sent columns as
+  `BytecodeFolds::Sent` (lines 373-376), which
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
-  (lines 184-189) passes to the cycle record.
+  (lines 185-188) passes to the cycle record.
 * `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 155-197) opens the trace
   claim together with the static face claims, which `request` (lines 270-283) gathers from the
   output of `memory.bytecode` and of `memory.image`.
@@ -117,7 +135,7 @@ the outputs `y`, `z`, `b` of `memory.read`, `memory.value` and committed `memory
 `cycleRecordOf`, but the folds `h_e` are the folds `b.folds` that the verifier computed from the
 prover-sent static columns, in the group order router, read, value, entry, next.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
-(lines 171-279; the sent folds at lines 184-189) -/
+(lines 171-279; the sent folds at lines 185-188) -/
 def committedCycleRecordOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (b : BytecodeCommittedOutput admitted) : CycleRecord admitted where
   claims :=
@@ -181,10 +199,11 @@ theorem staticOpenings_eq_bind
         ((staticFaceCheckStage staticOracle .image).script c.2).bind fun u => outputLine u :=
   rfl
 
-/-- **The checks of the static openings**: on their one transcript, the check that the partials
-of the bytecode face at the row point and `ρ_7` of `c.1` are its claimed partials, and then the
-same check for the image face and `c.2` (`eval_staticFaceCheck`). These are the only face
-claims that the verifier queries. -/
+/-- **The checks of the static openings**: on their one transcript, the check that the 128
+partials of the true bytecode face at the row point of `c.1` and at `ρ_7`, the last coordinate
+of the column point `ρ_col` of `c.1`, are the claimed partials of `c.1`, and then the same check
+for the image face and `c.2` (`eval_staticFaceCheck`). These are the only face claims that the
+verifier queries. -/
 theorem eval_staticOpenings (c : StaticFaceClaim shape .bytecode × StaticFaceClaim shape .image)
     (d : O.Data) :
     ((staticOpeningsStage staticOracle).script c).eval d
@@ -226,9 +245,9 @@ variable (view shape) (bitsOf : O.Data → BitTable admitted)
 
 /-- **The claims before the committed tail**, about the committed data `d`, read as the bit table
 `bitsOf d` by the memory stages and as the table `view` by the cycle stages. They are those of the
-public tail (`TailInputHolds`) with the membership term of `memory.bytecode` left out: committed
-`memory.bytecode` tests the halt itself, and on the honest key its membership claim is the
-claimed halt (`bytecodeCommittedInputHolds_iff`).
+public tail (`TailInputHolds`) with the membership term `κ` of `memory.bytecode` left out: in
+committed `memory.bytecode` `κ` reads the halt table of the static rows, and on the honest key its
+claim is the claimed halt `FinalRowHalts`, which stays (`bytecodeCommittedInputHolds_iff`).
 
 * the claims of `memory.read` at `readInputOf x` (`ReadValueInputHolds`);
 * the terms of `memory.bytecode` outside the read and value groups and other than the membership
@@ -242,7 +261,8 @@ claimed halt (`bytecodeCommittedInputHolds_iff`).
 structure CommittedTailInputHolds (x : TailInput view shape) (d : O.Data) : Prop where
   /-- The claims of `memory.read`. -/
   read : ReadValueInputHolds (readInputOf x) (bitsOf d)
-  /-- The terms of `memory.bytecode` that no stage of the tail leaves, other than `κ`. -/
+  /-- The terms of `memory.bytecode` that no stage of the tail leaves, other than the membership
+  term `κ`. -/
   bytecode : ∀ y z t, t.group ≠ some .read → t.group ≠ some .value → t ≠ .kappa →
     claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) (bitsOf d) t
   /-- The bytecode mirror claim at `r₃`. -/
