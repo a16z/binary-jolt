@@ -1,7 +1,7 @@
 //! Binary protocol sessions and their exact positional preambles.
 
 mod session;
-mod tag;
+pub(crate) mod tag;
 #[cfg(feature = "prover")]
 pub use session::PreparedTranscript;
 pub use session::{
@@ -9,7 +9,6 @@ pub use session::{
     Integers128, PaddedBytes, Payload, PayloadBuffer, PayloadError, ProgramMode, ProtocolTag,
     Session, SessionTranscript, Word,
 };
-pub(crate) use tag::absorb_new;
 pub use tag::{absorb_send, absorb_tag, tag};
 
 use crate::{

@@ -157,26 +157,6 @@ impl Private for Messages<'_, '_> {
 }
 
 impl Messages<'_, '_> {
-    pub(in crate::whir::verify) fn complete<T: FieldTranscript<F128>>(
-        &mut self,
-        walk: &mut Walk,
-        schedule: &Schedule,
-        level: &Level,
-        i: usize,
-        transcript: &mut T,
-        scratch: &mut MerkleScratch,
-    ) -> Result<Option<Vec<OpeningElement>>, WhirError> {
-        let at = At { schedule, level, i };
-        let message = self.level(walk, at, transcript)?;
-        walk.complete(transcript, level, i, &message, scratch, move |transcript| {
-            self.queries(transcript, at)
-        })?;
-        Ok(match message {
-            WhirLevelMessage::Final { values, .. } => Some(values),
-            WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Base(_) => None,
-        })
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "opening state, transcript and bridge weights"

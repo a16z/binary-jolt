@@ -145,28 +145,6 @@ impl Private for OpeningReader<'_> {
     }
 }
 
-impl OpeningReader<'_> {
-    fn complete<T: FieldTranscript<F128>>(
-        &mut self,
-        walk: &mut Walk,
-        schedule: &Schedule,
-        level: &Level,
-        i: usize,
-        transcript: &mut T,
-        scratch: &mut MerkleScratch,
-    ) -> Result<Option<Vec<OpeningElement>>, WhirError> {
-        let at = At { schedule, level, i };
-        let message = self.level(walk, at, transcript)?;
-        walk.complete(transcript, level, i, &message, scratch, move |transcript| {
-            self.queries(transcript, at)
-        })?;
-        Ok(match message {
-            WhirLevelMessage::Final { values, .. } => Some(values),
-            WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Base(_) => None,
-        })
-    }
-}
-
 impl OpeningBody<'_, '_> {
     #[expect(clippy::too_many_arguments, reason = "opening session and its scratch")]
     pub(super) fn run_streamed<T: FieldTranscript<F128>>(

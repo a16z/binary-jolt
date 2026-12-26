@@ -7,7 +7,7 @@ use super::challenge::draw_element;
 use super::error::{WhirError, WhirPart};
 use super::field::OpeningElement;
 use super::sample::sample_coordinates;
-use crate::transcript::absorb_new;
+use crate::transcript::tag::absorb_new;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::FieldTranscript;
 

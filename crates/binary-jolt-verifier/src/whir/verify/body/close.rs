@@ -14,14 +14,14 @@ use std::borrow::Borrow;
 
 /// Level `i` of `schedule`.
 #[derive(Clone, Copy)]
-pub(super) struct At<'a> {
-    pub(super) schedule: &'a Schedule,
-    pub(super) level: &'a Level,
-    pub(super) i: usize,
+pub(in crate::whir::verify) struct At<'a> {
+    pub(in crate::whir::verify) schedule: &'a Schedule,
+    pub(in crate::whir::verify) level: &'a Level,
+    pub(in crate::whir::verify) i: usize,
 }
 
 /// A round's record and its nonce.
-pub(super) type Round = (RoundRecord, Option<u32>);
+pub(in crate::whir::verify) type Round = (RoundRecord, Option<u32>);
 
 /// The packing claim a private opening starts from (`specs/zk-whir.md`,
 /// "Affine opening at a private level"): its target `σ`, level 0's weights on
@@ -34,7 +34,7 @@ pub struct PrivateClaim<'a, M> {
 }
 
 /// A private opening's evidence in transcript order, as each reader holds it.
-pub(super) trait Private {
+pub(in crate::whir::verify) trait Private {
     type Message: Borrow<WhirLevelMessage>;
 
     /// Enters the level and reads its folds, then its message.
@@ -55,6 +55,31 @@ pub(super) trait Private {
 
     /// Closing round `j`'s record and nonce.
     fn closing(&mut self, j: usize, bits: Option<GrindBits>) -> Result<Round, WhirError>;
+
+    /// Reads clear level `i` and its queries, and returns the final values at
+    /// the last level.
+    fn complete<T: FieldTranscript<F128>>(
+        &mut self,
+        walk: &mut Walk,
+        schedule: &Schedule,
+        level: &Level,
+        i: usize,
+        transcript: &mut T,
+        scratch: &mut MerkleScratch,
+    ) -> Result<Option<Vec<OpeningElement>>, WhirError>
+    where
+        Self: Private<Message = WhirLevelMessage>,
+    {
+        let at = At { schedule, level, i };
+        let message = self.level(walk, at, transcript)?;
+        walk.complete(transcript, level, i, &message, scratch, move |transcript| {
+            self.queries(transcript, at)
+        })?;
+        Ok(match message {
+            WhirLevelMessage::Final { values, .. } => Some(values),
+            WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Base(_) => None,
+        })
+    }
 }
 
 fn owned(proof: &WhirOpeningProof, i: usize) -> Result<&WhirLevelProof, WhirError> {
@@ -99,8 +124,7 @@ impl<'p> Private for &'p WhirOpeningProof {
 }
 
 impl OpeningBody<'_, '_> {
-    /// Walks a private opening from level 0's folds under one tag per tree:
-    /// each nonfinal level's transition, then the masked close.
+    /// Walks a private opening from level 0's folds under one tag per tree.
     pub(in crate::whir::verify) fn run_private<T, M>(
         self,
         transcript: &mut T,
@@ -303,13 +327,7 @@ impl Walk {
         let (level, i) = (at.level, at.i);
         let lanes = *self.lanes(i)?;
         let closing = &at.schedule.parameters().closing_grind_bits;
-        if closing.len() != level.c {
-            return Err(WhirError::Shape {
-                part: WhirPart::Rounds,
-                expected: level.c,
-                actual: closing.len(),
-            });
-        }
+        WhirCommitment::check_length(WhirPart::Rounds, level.c, closing.len())?;
         let BaseClose {
             overflow,
             scalars: [mu, e],

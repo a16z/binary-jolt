@@ -10,7 +10,7 @@ use super::fold::FoldChallenges;
 use super::lanes::LaneDimensions;
 use super::mask::ATTEMPTS;
 use super::projection::Projection;
-use crate::transcript::absorb_new;
+use crate::transcript::tag::absorb_new;
 use jolt_field::{Field, One, Zero, F128};
 use jolt_transcript::FieldTranscript;
 

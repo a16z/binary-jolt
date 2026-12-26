@@ -19,7 +19,7 @@ use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::lanes::LaneRows;
 use binary_jolt_verifier::whir::mask::MaskWeight;
 use binary_jolt_verifier::whir::merkle::TreeTag;
-use binary_jolt_verifier::whir::params::{Queries, Schedule};
+use binary_jolt_verifier::whir::params::{OpeningParameters, Queries, Schedule};
 use binary_jolt_verifier::whir::verify::{Evidence, PrivateClaim};
 use binary_jolt_verifier::whir::wire::{WhirLevelMessage, WhirOpeningProof};
 use binary_jolt_verifier::whir::WhirBits;
@@ -68,13 +68,21 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         (11, &[(5, 7, 8), (3, 4, 7)], 5, 4),
     ] {
         let geometry = BitsGeometry { log_rows: t };
+        let site = GrindBits::new(BASE_BITS).filter(|_| levels.len() > 1);
         let shapes: Vec<_> = levels
             .iter()
-            .map(|&(k, c, d)| (k, c, d, Queries::Count(q), None))
+            .map(|&(k, c, d)| (k, c, d, Queries::Count(q), site))
             .collect();
+        let mut closing = vec![site; levels[levels.len() - 1].1 - 1];
+        closing.push(None);
+        let parameters = OpeningParameters {
+            bridge_grind_bits: None,
+            closing_grind_bits: closing,
+        };
         let batch = |i: usize| GrindBits::new(BATCH_BITS).filter(|_| i + 1 < levels.len());
+        let schedule = Schedule::from_levels_with_parameters(geometry, &shapes, parameters);
         let schedule = (0..levels.len())
-            .fold(Schedule::from_levels(geometry, &shapes).unwrap(), |s, i| {
+            .fold(schedule.unwrap(), |s, i| {
                 let folds = vec![GrindBits::new(FOLD_BITS); levels[i].0];
                 let s = s.with_johnson_level(i).unwrap();
                 s.with_level_grinding(i, folds, batch(i)).unwrap()
@@ -301,11 +309,19 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         surplus.closing_rounds.push([F128::zero(); 2]);
         let entry = |wire: &[u8]| [&wire[..24], &bound.to_le_bytes(), &wire[32..]].concat();
         let (mut counted, long) = (bytes.clone(), [&bytes[..], &[0]].concat());
-        counted[bytes
-            .iter()
-            .zip(&ordered)
-            .position(|(a, b)| a != b)
-            .unwrap()] ^= 1;
+        let first = &proof.levels[0];
+        let message = match &first.message {
+            WhirLevelMessage::Intermediate {
+                overflow, values, ..
+            } => 32 + 16 * (overflow.len() + values.len()),
+            WhirLevelMessage::Base(base) => 16 * (base.overflow.len() + base.masked.len() + 3) + 8,
+            WhirLevelMessage::Final { values, overflow } => 16 * (values.len() + overflow.len()),
+        };
+        let rounds = first.rounds.iter().map(|r| 16 * r.values().len() + 8);
+        let hint = 32 + rounds.sum::<usize>() + message + 8 * usize::from(first.nonce.is_some());
+        let count = (first.leaves.len() as u32).to_le_bytes();
+        assert_eq!(counted[hint..hint + 4], count);
+        counted[hint..hint + 4].fill(0);
         let (entry_bytes, entry_ordered) = (entry(&bytes), entry(&ordered));
         let mut streams = [&entry_ordered[..], &ordered[..8]].map(|data| Stream::new(data, 0));
         let [at_bound, short] = &mut streams;

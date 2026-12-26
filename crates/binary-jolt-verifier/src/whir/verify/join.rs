@@ -1,6 +1,6 @@
 //! Verification of the authenticated slice reset and its single WHIR tail.
 
-use super::body::ordered::Messages;
+use super::body::{close::Private, ordered::Messages};
 use super::*;
 use crate::transcript::{absorb, Digest256};
 use crate::whir::{

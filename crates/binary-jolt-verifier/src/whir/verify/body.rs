@@ -77,7 +77,8 @@ pub enum Evidence<'a, 'wire> {
     Stream(&'a mut Stream<'wire>),
     /// A decoded proof, whose counts are checked before any draw.
     Owned(&'a WhirOpeningProof),
-    /// Exactly the [`WhirOpeningProof::write_for_schedule`] bytes.
+    /// The network bytes, with a count before each level's leaves and
+    /// digests, and nothing after the opening.
     Borrowed(&'a [u8]),
 }
 
