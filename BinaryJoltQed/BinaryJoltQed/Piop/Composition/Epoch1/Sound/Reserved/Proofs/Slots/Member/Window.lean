@@ -121,7 +121,7 @@ private theorem priced (m : MJoin v) (source : IntegerSource m p)
     rw [List.append_nil] at price
     exact price)
   dsimp only at cert
-  rw [width, shape, time, deg, column_opening_window i frame, frame] at cert
+  rw [width, shape, column_opening_window i frame, time, deg, frame] at cert
   exact cert
 
 include frame admitted in

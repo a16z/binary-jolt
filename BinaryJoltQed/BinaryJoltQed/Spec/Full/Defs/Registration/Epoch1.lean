@@ -242,6 +242,12 @@ structure Registration where
   continuationScope : ContinuationScope
 
 /-- The row accepts the record roles of continuation chunks.
+
+This mirrors Rust only on rows of backend 1, the only backend `Registration.valid` admits. Rust
+also refuses the M and Xbigint chunk exception of a single-only row on the zero-knowledge backend
+3; this definition does not test the backend, so on a backend-3 single-only row with M or
+Xbigint it returns `true` where Rust returns `false`
+(`crates/binary-jolt-verifier/src/admission/descriptor/route.rs:108-115`).
 `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::DescriptorFields::permits_chunk_roles` -/
 def Registration.permitsChunkRoles (r : Registration) : Bool :=
   match r.continuationScope with
@@ -249,10 +255,17 @@ def Registration.permitsChunkRoles (r : Registration) : Bool :=
   | .singleOnly => r.configuration.m || r.configuration.xbigint
   | .singleAdvised => false
 
-/-- The WHIR parameter set is 1, or the backend is WHIR and the set is the registered set 5.
+/-- The commitment backend supports the parameter set. The set must fit in a `u8`. Backend 1
+(WHIR) accepts set 1 or the registered set 5, backend 2 accepts set 1, backend 3 (the
+zero-knowledge WHIR backend) accepts the sets of `zkSets`, and every other backend is refused.
 `crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::supported_set` -/
 def Registration.supportedSet (r : Registration) : Bool :=
-  r.parameterSet == 1 || (r.commitmentBackend == 1 && r.parameterSet == registeredSet)
+  decide (r.parameterSet < 256) &&
+    match r.commitmentBackend with
+    | 1 => r.parameterSet == 1 || r.parameterSet == registeredSet
+    | 2 => r.parameterSet == 1
+    | 3 => zkSets.contains r.parameterSet
+    | _ => false
 
 /-- One record domain passes the descriptor checks. Crossing classes have the trace ceiling.
 `crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::RegistrationDescriptor::check_parameters` -/
@@ -292,6 +305,11 @@ def Registration.recordForm (r : Registration) : RecordForm :=
       .declared
 
 /-- `DescriptorFields::classify_route`. `none` rejects the descriptor.
+
+This mirrors Rust only on rows of backend 1, the only backend `Registration.valid` admits. Rust
+gives no row of the zero-knowledge backend 3 a route; this definition does not test the backend,
+so on a backend-3 row it returns the route of the scope where Rust returns `none`
+(`crates/binary-jolt-verifier/src/admission/descriptor/route.rs:40-44`).
 `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::DescriptorFields::classify_route` -/
 def Registration.route (r : Registration) : Option Route :=
   match r.continuationScope with

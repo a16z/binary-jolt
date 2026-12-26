@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.Ledger
 
 /-!
@@ -12,7 +11,7 @@ namespace BinaryJoltQed.Piop.Integer
 
 open ExponentSchedule Spec
 
-open private checkedSchedule from BinaryJoltQed.Spec.Defs.Plan
+open Spec.BitzPlanner (checkedSchedule)
 
 /-- The protocol parser uses the same terminal level and the same row exponents as
 the checked chain. The level equality supplies its final check on the bit counts. -/

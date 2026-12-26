@@ -346,6 +346,20 @@ private theorem folds_at (occ : Occupancy) (points : Points admitted)
       mle_ite x, mle_zero x]
     rfl
 
+/-- **The five public folds at a point are the extensions of the fold tables.** Each group's
+fold at the bytecode address point `x` is the multilinear extension of its fold table at `x`.
+It is the private `folds_at`, made public for later modules.
+
+How to read it. `configuredFoldsAt` is what the verifier computes from the column readings.
+`configuredFoldTable` is the table of one group, and `mleAt x` its extension at `x`.
+
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
+theorem configuredFoldsAt_eq_foldTables (occ : Occupancy) (points : Points admitted)
+    (γ : Fin (17 + addedDraws native occ) → F128) (x : Fin admitted.logKBytecode → F128) :
+    configuredFoldsAt admitted native occ points γ x =
+      fun e => mleAt x (configuredFoldTable admitted native occ points γ e) :=
+  folds_at native occ points γ x
+
 end Columns
 
 /-- The five folds reconstructed from columns agree with the configured row extensions. -/

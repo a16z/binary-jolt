@@ -19,7 +19,7 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedCompleteness.LocalAdvice
 open Spec Integer Integer.Records
 open Integer.Records.Admission
 open private Admission.shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
-open private rank_lookup opcode_mem from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open private rank_lookup from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
 open private filtered_range_index from BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
 open private LocalPacking.counts LocalPacking.upper_entry LocalPacking.half_width
   LocalPacking.integer_dimensions LocalPacking.rank_entry LocalPacking.rank_bound from
@@ -50,7 +50,7 @@ private theorem rank_record_eq (rank : ℕ) :
     have allocation := admitted.2.2.2.2.2.2.1
     have time := admitted.2.2.2.1
     have capacity : p.capacity op ≤ (MOpcode.all.map p.capacity).sum :=
-      List.le_sum_of_mem (List.mem_map.mpr ⟨_, opcode_mem _, rfl⟩)
+      List.le_sum_of_mem (List.mem_map.mpr ⟨_, MOpcode.mem_all _, rfl⟩)
     exact lt_of_le_of_lt ((allocation.1 op).trans (capacity.trans allocation.2.1))
       (Nat.pow_lt_pow_right (by decide) (by omega))
   unfold ConfiguredLayout.rankRecord RecordPlacement.atRank

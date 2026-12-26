@@ -109,8 +109,6 @@ private theorem same_bind {I J O : OracleBundle} {X Y : Type} {s t : OracleProto
 
 open private Memory.Read.mapped_rounds Memory.Read.native_certificate from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Assembly
-open private Memory.Read.sendValues_certificate from
-  BinaryJoltQed.Piop.Memory.Read.Proofs.Report
 
 private theorem stable_bind {I J O : OracleBundle} {X Y : Type} {s t : OracleProtocolSpec}
     {first : Script I J X s} {next : X → Script J O Y t}

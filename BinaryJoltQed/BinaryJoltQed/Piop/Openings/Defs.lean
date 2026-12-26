@@ -45,7 +45,7 @@ def columnPoint (y : Fin 256) : Fin 8 → F128 :=
 /-- Column `y` of the RV64I row as a trace column of `baseView`, which has one sheet of 256
 columns. -/
 def baseColumn {admitted : Admitted} (y : Fin 256) : Fin (baseView admitted).traceColumns :=
-  Fin.cast (by simp [Reduce.Cycles.TableView.traceColumns, baseView]) y
+  Fin.cast (by simp [Reduce.Cycles.SizedTable.traceColumns, baseView]) y
 
 /-- The witness oracle as one oracle slot. Its bundle is `bitsOracle admitted`. The protocol
 notation reads the answer type of a query from the slot. -/

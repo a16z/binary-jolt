@@ -28,14 +28,14 @@ theorem sampledSchedule_eq (agree : PrimeAgreement stage plan cursor schedule)
     (sampled : plan.prime = .sampled choice) :
     sampledSchedule plan stage.plan.system cursor = schedule := by
   obtain ⟨system, -, rank, reservation, entry, prime⟩ := agree
-  obtain ⟨_, _, _, _, budget, _, bounded⟩ := schedule
+  obtain ⟨_, _, chosen, _, budget, _, bounded⟩ := schedule
   rw [sampled] at prime
   split at prime
   · exact absurd prime (by simp)
+  obtain rfl := Spec.BitzPrime.sampled.inj prime
   subst system rank reservation entry
-  simp only [sampledSchedule, sampled, PrimeSchedule.mk.injEq, true_and, and_true,
-    Nat.min_eq_left budget, Nat.min_eq_left bounded.1, Nat.min_eq_left bounded.2]
-  exact (Spec.BitzPrime.sampled.inj prime).symm
+  simp only [sampledSchedule, sampled, workBudget, Nat.min_eq_left budget,
+    Nat.min_eq_left bounded.1, Nat.min_eq_left bounded.2]
 
 /-- **The meter of a sampled plan is the meter of its selected schedule.** Under
 `PrimeAgreement`, the meter `sampledWork` computed from the plan, the system and the cursor is

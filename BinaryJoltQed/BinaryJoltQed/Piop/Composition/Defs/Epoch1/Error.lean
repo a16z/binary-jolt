@@ -10,8 +10,8 @@ defines the error of each challenge of `binaryJoltReduction s` and the total err
 bounds every path. The Rust verifier does not read this ledger. It sets the grinding bits of
 each squeeze phase from its own loss rule, in `PlanEntry::priced`. There `loss` takes the
 largest sum of group losses over the relations of the phase
-(`crates/binary-jolt-verifier/src/grinding/phase.rs:201`). Then `price` turns that loss into
-grinding bits (`crates/binary-jolt-verifier/src/grinding/phase.rs:220`,
+(`crates/binary-jolt-verifier/src/grinding/phase.rs::loss`). Then `price` turns that loss into
+grinding bits (`crates/binary-jolt-verifier/src/grinding/phase.rs::price`,
 `crates/binary-jolt-verifier/src/grinding.rs::PlanEntry::priced`). No theorem in this
 development relates that rule to the ledger.
 

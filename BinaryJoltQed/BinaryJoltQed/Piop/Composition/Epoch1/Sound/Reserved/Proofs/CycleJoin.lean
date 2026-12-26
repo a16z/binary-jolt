@@ -126,7 +126,7 @@ theorem suffix_rows_at_reader (m : MJoin v) (source : IntegerSource m p)
     congrArg addressShape admitted
   have moved := cert _ _ rd rp val
   dsimp only at moved
-  rw [width, shape, time, deg, column_opening_window i frame, frame] at moved
+  rw [width, shape, column_opening_window i frame, time, deg, frame] at moved
   exact moved
 
 include frame admitted fit in

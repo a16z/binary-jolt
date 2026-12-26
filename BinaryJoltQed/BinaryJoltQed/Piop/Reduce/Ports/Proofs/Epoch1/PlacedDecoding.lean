@@ -19,8 +19,6 @@ open BinaryJoltQed.Spec (PointerIndicator pointerIndicators straddleWidths readP
   readDigits straddleSum)
 open BinaryJoltQed.Spec.Epoch1 (PlacedHeader)
 open BinaryJoltQed.Verifier.Transcript (F128)
-open private indicator_length from
-  BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Materialization
 
 private theorem read_placed_pointer (n x : ℕ) (read : PointerIndicator → Bool)
     (bound : x < 2 ^ n) (encoded : (fun i => read (placedIndicator n i)) = encodedPointer n x) :

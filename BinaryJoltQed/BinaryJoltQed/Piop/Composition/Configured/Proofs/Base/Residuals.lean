@@ -20,7 +20,6 @@ open private checked_value from
 open private port_protection from BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Read
 open private projected_read_point from BinaryJoltQed.Piop.Composition.Proofs.Honest.Memory
 open private word_bit_slice from BinaryJoltQed.Piop.Composition.Proofs.Honest.ReadInput
-open private Read.sound_of_certificates from BinaryJoltQed.Piop.Memory.Read.Proofs.Security
 
 variable {s : Spec.Shape} {B : OracleBundle} {a : Verifier.Admitted}
   {g : PortGeometry} {plan : PortPlan} {v : Reduce.Cycles.TableView a B}

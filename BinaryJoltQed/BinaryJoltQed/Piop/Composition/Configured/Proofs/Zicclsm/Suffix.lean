@@ -26,7 +26,7 @@ theorem final_geometry (inst : Spec.Instance s) (rows : NativeRows inst n)
     FinalGeometry s v := by
   refine ⟨rows.1, rows.2.1.trans (header_widths inst), single, ?_⟩
   intro grows
-  rw [TableView.grows, single, sheets, decide_eq_true_eq] at grows
+  rw [SizedTable.grows, single, sheets, decide_eq_true_eq] at grows
   simp only [ScheduleInputs.ofShape, native_sheets inst, ite_eq_left grows, columnRounds, sheets]
 
 theorem ram_size (inst : Spec.Instance s) (rows : NativeRows inst n) :

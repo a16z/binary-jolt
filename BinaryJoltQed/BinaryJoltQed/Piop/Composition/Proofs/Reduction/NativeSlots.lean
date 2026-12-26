@@ -236,14 +236,21 @@ open private eval_last interpolate_fold interpolate_weight sum_weight transpose_
   fold_padded combine_factors control_weight remove_control sum_lanes from
   BinaryJoltQed.Piop.Router.Slots.Proofs.Interpolation
 
-/-- The router weights and the five folds interpolate at the verifier's slot point. -/
-theorem placed_terminal : source.routing.FinalValueMatches := by
+variable (placement) (native : Memory.Bytecode.NativeConfiguration admitted)
+
+/-- **The final check of the placed routing.** The router weights and the five folds of the
+routing of `placement` and `native` (`Placement.routing`) interpolate at the verifier's slot
+point. It holds for every native configuration over the placement, whatever providers the cycle
+host registers.
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream` -/
+theorem placedRouting_terminal : (placement.routing native).FinalValueMatches := by
   intro data st
-  let routing := source.routing
+  let routing := placement.routing native
   have weights (r : Router) : eval st.point (MLE' (weightCube routing st r)) =
-      st.batchingCoefficient * routing.routeWeight st.input.rowPoint st.laneCoefficients st.point r := by
+      st.batchingCoefficient *
+        routing.routeWeight st.input.rowPoint st.laneCoefficients st.point r := by
     simp only [MLE', Function.comp_def, weightCube, Equiv.symm_apply_apply]
-    exact interpolate_weight source.routes _ _ r st.point _
+    exact interpolate_weight (placement.routes native) _ _ r st.point _
   change (slotResidual routing data st).eval Fin.elim0 = _
   simp only [slotResidual, sumRouters, CPoly.CMvPolynomial.eval_add, CPoly.CMvPolynomial.eval_mul,
     eval_last, weights, interpolate_fold, mul_add, mul_assoc]
@@ -252,18 +259,18 @@ theorem placed_terminal : source.routing.FinalValueMatches := by
 /-- A single router's cube sum is the cycle-weighted contribution of its tensor. -/
 private theorem router_contribution (input : Input ⟨admitted.logT⟩)
     (data : oracles.bundle.Data) (coeff : Fin 2 → F128) (r : Router) :
-    let routing := source.routing
-    let routes := source.routes
+    let routing := placement.routing native
+    let routes := placement.routes native
     (∑ v, routing.routeWeight input.rowPoint coeff (cubePoint v) r *
       routing.foldValue data input.cyclePoint (cubePoint v) r) =
       ∑ t, cycleWeight input.cyclePoint t * ∑ c, EvalContext.laneWeight input.rowPoint
         (coeff 0) (coeff 1) theta c.val * ∑ s, ∑ h,
           Protocol.Tables.ofBool (routes.route r.toLane c s h) *
-            Constraints.Run.Epoch1.source admitted.widths (fieldTable (source.trace data))
-              (source.rows data) source.native.pub source.native.configuration.zicclsm
+            Constraints.Run.Epoch1.source admitted.widths (fieldTable (placement.sheetTrace data))
+              (placement.rows data) native.pub native.configuration.zicclsm
               routes.straddleLoad r.toLane s t *
-            Protocol.Tables.select admitted.widths (fieldTable (source.trace data))
-              source.native.pub r.toLane h t := by
+            Protocol.Tables.select admitted.widths (fieldTable (placement.sheetTrace data))
+              native.pub r.toLane h t := by
   intro routing routes
   refine (sum_weight routes input.rowPoint coeff r
     (fun v => routing.foldValue data input.cyclePoint (cubePoint v) r)).trans ?_
@@ -272,23 +279,28 @@ private theorem router_contribution (input : Input ⟨admitted.logT⟩)
     Finset.sum_congr rfl fun h _ => ?_
   exact congrArg (_ * ·) (fold_padded routing data input.cyclePoint r s h)
 
-/-- Combine the column expansion with the five transposed route sums. -/
-theorem placed_initial :
-    source.routing.SumsToClaim := by
+/-- **The identity of the placed routing.** A true slot input of the routing of `placement` and
+`native` has its claim equal to the routers' cube sum: the column expansion of the three lane
+factors of the routed witness is the sum of the five transposed route sums. It holds for every
+native configuration over the placement, whatever providers the cycle host registers.
+`crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream` -/
+theorem placedRouting_initial : (placement.routing native).SumsToClaim := by
   intro input data coeff truth
-  let Z := source.routed data
-  let w := fun c : Fin 448 => EvalContext.laneWeight input.rowPoint (coeff 0) (coeff 1) theta c.val
-  let routes := source.routes
+  let Z := placement.routed native data
+  let w := fun c : Fin 448 =>
+    EvalContext.laneWeight input.rowPoint (coeff 0) (coeff 1) theta c.val
+  let routes := placement.routes native
   let part := fun (r : Protocol.Tables.LaneRouter) (c : Fin 448) (t : Fin (2 ^ admitted.logT)) =>
     ∑ s, ∑ h, Protocol.Tables.ofBool (routes.route r c s h) *
-      Constraints.Run.Epoch1.source admitted.widths (fieldTable (source.trace data))
-        (source.rows data) source.native.pub source.native.configuration.zicclsm
+      Constraints.Run.Epoch1.source admitted.widths (fieldTable (placement.sheetTrace data))
+        (placement.rows data) native.pub native.configuration.zicclsm
         routes.straddleLoad r s t *
-      Protocol.Tables.select admitted.widths (fieldTable (source.trace data)) source.native.pub r h t
+      Protocol.Tables.select admitted.widths (fieldTable (placement.sheetTrace data)) native.pub
+        r h t
   have factors : input.valueA = factorAt input (Protocol.Tables.laneA Z) ∧
       input.valueB = factorAt input (Protocol.Tables.laneB theta Z) ∧
       input.valueC = factorAt input (Protocol.Tables.laneC theta Z) := by
-    simpa only [inputLanguage, Set.mem_ofPred_eq, CycleSource.routing, Prod.mk.injEq,
+    simpa only [inputLanguage, Set.mem_ofPred_eq, Placement.routing, Prod.mk.injEq,
       outer_factor_at, Z] using truth
   have initial : slotClaim input coeff = ∑ t, cycleWeight input.cyclePoint t *
       ∑ c, w c * ∑ r, part r c t := by
@@ -299,11 +311,22 @@ theorem placed_initial :
   rw [initial]
   simp only [sum_lanes, sumRouters, mul_add, Finset.sum_add_distrib]
   exact congrArg₂ (· + ·) (congrArg₂ (· + ·) (congrArg₂ (· + ·) (congrArg₂ (· + ·)
-    (router_contribution source input data coeff .variant).symm
-    (router_contribution source input data coeff .shift).symm)
-    (router_contribution source input data coeff .memory).symm)
-    (router_contribution source input data coeff .compare).symm)
-    (router_contribution source input data coeff .branch).symm
+    (router_contribution placement native input data coeff .variant).symm
+    (router_contribution placement native input data coeff .shift).symm)
+    (router_contribution placement native input data coeff .memory).symm)
+    (router_contribution placement native input data coeff .compare).symm)
+    (router_contribution placement native input data coeff .branch).symm
+
+variable {placement}
+
+/-- The router weights and the five folds interpolate at the verifier's slot point. -/
+theorem placed_terminal : source.routing.FinalValueMatches :=
+  placedRouting_terminal placement source.native
+
+/-- Combine the column expansion with the five transposed route sums. -/
+theorem placed_initial :
+    source.routing.SumsToClaim :=
+  placedRouting_initial placement source.native
 
 end Interpolation
 

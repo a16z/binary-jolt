@@ -326,7 +326,7 @@ theorem suffix_at_reader (fit : BridgeShape p) (frame : p.frame = i.frame)
     congrArg addressShape admitted
   have cert := suffix_tests m s y d goal batches c front access _ _ rd rp val vp (wire := wire) h
   dsimp only at cert
-  rw [width, shape, time, deg, column_opening_window i frame, frame] at cert
+  rw [width, shape, column_opening_window i frame, time, deg, frame] at cert
   exact cert
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedNative.MemorySuffix

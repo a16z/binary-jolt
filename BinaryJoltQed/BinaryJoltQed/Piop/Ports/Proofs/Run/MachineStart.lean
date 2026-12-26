@@ -1,4 +1,5 @@
 import BinaryJoltQed.Spec.Proofs.InitialState
+import BinaryJoltQed.Piop.Composition.Full.Program.Proofs.LayoutBounds
 
 /-!
 # Sail initialization and code protection at the checked base
@@ -17,8 +18,6 @@ open BinaryJoltQed.Protocol.Tables (PublicRows)
 open BinaryJoltQed.Run (initialState pc_of_rowIndex)
 open BinaryJoltQed.Rv64i (CodeWord Program Reg Represents State Word)
 open BinaryJoltQed.Spec (initialDevice initialMemory ramByteAddress ramImage ramWindow wordByte)
-open private canonicalFloor from BinaryJoltQed.Spec.Proofs.InitialState
-open private valid_before_extent code_interval from BinaryJoltQed.Verifier.CodeCoverage.Proof
 
 variable {cfg : Bytecode.Configuration}
 
@@ -52,7 +51,7 @@ private theorem checkedWindow (base : Spec.BaseAdmitted cfg)
     · cases memory
     exact ⟨not_not.mp (by assumption), _, rfl, not_not.mp (by assumption)⟩
   obtain ⟨origin, layout, hc, words⟩ := checked
-  have h := canonicalFloor hc
+  have h := BinaryJoltQed.Verifier.Transcript.MemoryLayout.canonical_lowestAddress_ge hc
   simp only [Verifier.Transcript.MemoryLayout.words, List.cons.injEq] at words
   refine ⟨origin, ?_⟩
   rw [origin]
@@ -183,14 +182,16 @@ theorem startAndCodeOfBase (b : Spec.BaseAdmitted cfg) (src : Program)
   let program := b.statement.program
   have size : program.rows.flags.size = 2 ^ b.logKBytecode :=
     program.sized.2.2.2.2.2.2.2.2.2
-  have he := valid_before_extent program.rows k.val (by rw [size]; exact k.isLt) stored.valid
+  have he := BinaryJoltQed.Verifier.BytecodeRows.lt_extent_of_valid program.rows k.val
+    (by rw [size]; exact k.isLt) stored.valid
   have aperture : b.pub.PcRangeFits := ⟨program.pcRange.aligned, program.pcRange.fits⟩
   have hfit := aperture.fits
   have hpc : pc.toNat = program.pcBase.toNat + 4 * k.val := by
     rw [← pc_of_rowIndex aperture hk, PublicRows.pc, BitVec.toNat_add, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     rfl
-  refine code_interval _ _ _ _ b.protectedOf word (pc.toNat + byte) ?_ ?_ ?_
+  refine BinaryJoltQed.Verifier.protectedWordsOf_covers_code _ _ _ _ b.protectedOf word
+    (pc.toNat + byte) ?_ ?_ ?_
   · change program.pcBase.toNat ≤ _
     omega
   · change _ < program.pcBase.toNat + 4 * program.rows.extent

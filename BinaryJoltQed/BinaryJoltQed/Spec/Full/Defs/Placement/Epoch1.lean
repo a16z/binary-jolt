@@ -263,12 +263,6 @@ def integerReserved (entries : RecordEntries) : ℕ :=
 def bigintReserved (entries : RecordEntries) : ℕ :=
   ((List.finRange 10).map fun flavour => entries.capacityOf (.bigint flavour)).sum
 
-/-- The M and Xbigint classes with a positive capacity, which the planner treats as present.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::present_classes` -/
-def presentClasses (entries : RecordEntries) : ℕ :=
-  ((List.finRange 13).filter fun opcode => 0 < entries.capacityOf (.m opcode)).length +
-    ((List.finRange 10).filter fun flavour => 0 < entries.capacityOf (.bigint flavour)).length
-
 /-- The capacity header: each M and Xbigint count is raised to its capacity. The placement and
 the plan read only capacities, so they serve every count that fits them.
 `crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::bigint_capacities` -/
@@ -324,8 +318,11 @@ def classSegmentsOf (placement : Placement) (mirrors : Mirrors) (logT logKRam lo
       bigintPortSegments flavour capacity (placement.widths logKBytecode logKRam).ram
 
 /-- The binary family `gf` of the entries and its run of rectangles in segment order. It is `none`
-when the family is absent or the run is incomplete.
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::place` -/
+when the family is absent, when the Keccak segments fail on the selected native layout
+(`keccakSegmentsOn`), or when the run is incomplete. Rust's `RetainedShape::new` fails in the
+Keccak case too, through `build_keccak`.
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::place`,
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs::RetainedShape::new` -/
 def binaryRectsOf (placement : Placement) (logT logKRam logKBytecode : ℕ)
     (entries : RecordEntries) (gf : Bool) : Option (BinaryFamily × List Rect) := do
   let family ← (binaryFamilies entries).find? (·.gf == gf)

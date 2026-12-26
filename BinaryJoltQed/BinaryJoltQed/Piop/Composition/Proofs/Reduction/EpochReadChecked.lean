@@ -220,8 +220,6 @@ theorem slot_checks (g : Reduce.Ports.PortGeometry)
 
 section Restriction
 
-open private cubic_bound from BinaryJoltQed.Piop.Memory.Read.Proofs.Rounds
-
 variable (S : Summand F128 3) (coords : ∀ k, S.Stmt k → List F128)
   (step : ∀ k z (x : S.Stmt (k + 1)), coords k (S.fixStmt z x) = coords (k + 1) x ++ [z])
   (P : List F128 → Prop) (carry : CarriesThroughRounds P)
@@ -236,7 +234,7 @@ private theorem restrict_round (k : ℕ) (x : F128 × S.Stmt (k + 1))
   refine ⟨.messageKeep fun _ => ?_⟩
   refine .oracleChallenge (fun z => P (coords k (S.fixStmt z x))) (fun bad => ?_)
     fun _ => .done fun hn h => hn h.2
-  apply cubic_bound
+  apply BinaryJoltQed.Piop.Memory.Read.prob_le_of_ncard_le 3
   simp only [step]
   exact carry.bound _ bad
 

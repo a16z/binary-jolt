@@ -204,10 +204,10 @@ def traceCounts : ProviderKind → List ℕ
 
 end ProviderKind
 
-/-- **A provider of the join**, one `CycleGather` or the Xbigint cycle member in Rust: its kind,
-the gathers it registered in the slot prefix, and how its terminal computes each trace product's
-source value from the native openings and the reported trailing values. The kind fixes the
-trailing values.
+/-- **A provider of the join**, one source of the joined gather in Rust (M, a product or Xbigint):
+its kind, the gathers it registered in the slot prefix, and how its terminal computes each trace
+product's source value from the native openings and the reported trailing values. The kind fixes
+the trailing values.
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 structure Provider (bundle : OracleBundle) (logT : ℕ) where
@@ -634,6 +634,10 @@ structure Registered (bundle : OracleBundle) (logT : ℕ) (families : Families) 
   bigint_kind : bigint.map Provider.kind = families.bigintKind
   /-- Each binary product and Xbigint registers the fixed sources of its kind. -/
   fixed : ∀ p ∈ products ++ bigint.toList, p.Fixed families.load.isSome families.store.isSome
+  /-- **Each binary product pushes its gathers only to the cycle join**: every product of its
+  gathers is a trace product, so none reaches a port field.
+  `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register` -/
+  products_trace : ∀ p ∈ products, ∀ g ∈ p.gathers, ∀ q ∈ g.products, q.route = Route.trace
   /-- **Xbigint's pushed weights belong to the classes in order**: the `i`-th `Advice` and `Imm`
   trace products are on class `i`'s record table. Rust also requires each weight's word offset to
   be zero; a `Product` pushes its weight at offset zero, so the model has no offset.
@@ -874,6 +878,7 @@ def Registered.crossingOnly {logT : ℕ} (load store : Option (CrossingGather bu
   bigint := none
   bigint_kind := rfl
   fixed := by simp
+  products_trace := by simp
   bigint_classes := by simp
   hash := []
   hash_length := rfl

@@ -50,9 +50,9 @@ open Spec (BitzPlan BitzLayout BitzPrime BitzLevel selectedPlan rowLogCap reserv
   frontierProductLimit productAllowance frontierReservation sumLimit liveTotal primaryTotal)
 open BinaryJoltQed.Piop.Integer.Records (MLayout MOpcode Block liveBlocks p1Layout
   optimalWidenMask slotSpansWith)
-open private Candidate Candidate.plan priceSchedule bestSchedule samplerCharge levelChains
-  scaledWork scheduleCost ScheduleCost.reservation frontProducts sparseCost layoutClasses
-  from BinaryJoltQed.Spec.Defs.Plan
+open Spec.BitzPlanner (Candidate Candidate.plan priceSchedule bestSchedule samplerCharge
+  levelChains scaledWork scheduleCost ScheduleCost.reservation frontProducts sparseCost
+  layoutClasses)
 open private maxLimit opcodeBounds sparseBounds productLimit
   from BinaryJoltQed.Spec.Proofs.SharedPlan
 
@@ -242,7 +242,7 @@ private theorem best_covers {kind : BitzLayout} {layout : MLayout} {plan : BitzP
   have cost := cost_within slots census.1 census.2 front chain
   have room := frontierReservation bits member cap
   unfold productAllowance at room
-  unfold AllowanceCovers workBudget
+  rw [AllowanceCovers, show workBudget = 262144 from rfl]
   omega
 
 /-- **Every plan selected for admitted capacities leaves room for one sampler attempt**, given

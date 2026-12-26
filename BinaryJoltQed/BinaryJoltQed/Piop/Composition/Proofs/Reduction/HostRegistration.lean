@@ -74,6 +74,7 @@ private theorem providers (g : Geometry) {t : ℕ} (m : Join.Provider bundle t)
       bigint := none
       bigint_kind := rfl
       fixed := by simp
+      products_trace := by simp
       bigint_classes := by simp [Option.mem_def]
       hash := []
       hash_length := rfl

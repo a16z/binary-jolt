@@ -79,7 +79,7 @@ theorem list_projects (data : B.Data) (single : v.logTraceSheets = 0)
     exact mirrors k
   · intro claim member
     obtain ⟨i, rfl⟩ := List.mem_iff_get.mp member
-    have width : v.traceColumns = 256 := by simp [TableView.traceColumns, single]
+    have width : v.traceColumns = 256 := by simp [SizedTable.traceColumns, single]
     refine (columns i).trans ?_
     change (∑ j, Protocol.eq (pointOf base.r₃) (Protocol.bits j) *
       ∑ y, (input.added i).columnWeight y * v.traceRow data j y) = _

@@ -9,7 +9,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Reduction.ProjectedRead
 
 Without a writer the first pass through memory retains the corrected RAM
 opening. Once the key identities are available, every virtual accessor
-points at a load. Its native store selector vanishes. The full read
+points at a load. Its native store selector vanishes, so the full read
 claim and the port exit follow on the same sheets.
 -/
 

@@ -23,7 +23,7 @@ namespace BinaryJoltQed.Piop.Integer
 
 open Interactive BinaryJoltQed.Piop.Integer.Records
 open Protocol.Layout (usedColumns)
-open private rank_record rank_none record_rank opcode_mem from
+open private rank_record rank_none record_rank from
   BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
 open private HonestPlacement.selected HonestPlacement.recordFacts from
   BinaryJoltQed.Piop.Integer.Proofs.Placement

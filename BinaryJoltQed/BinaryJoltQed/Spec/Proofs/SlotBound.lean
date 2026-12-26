@@ -14,7 +14,7 @@ namespace BinaryJoltQed.Spec
 open Verifier
 open Piop.Integer.Records (MOpcode MLayout Block liveBlocks slotSpansWith dyadicRanges
   dyadicExponents)
-open private Candidate Candidate.plan priceSchedule bestSchedule from BinaryJoltQed.Spec.Defs.Plan
+open BitzPlanner
 
 /-- Strict increase of adjacent IDs is equivalent to increasing order on all pairs. -/
 theorem increasingIds (xs : List ℕ) :

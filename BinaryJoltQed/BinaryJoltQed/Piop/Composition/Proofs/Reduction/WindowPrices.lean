@@ -146,7 +146,7 @@ theorem column_prices (v : TableView a O) :
     BinaryDraws (openColumnsProtocolSpec v) (columnRows v.traceColumns (columnRounds v)) ∧
     price (s := openColumnsProtocolSpec v) (columnRows v.traceColumns (columnRounds v)) =
       openColumnsRoundError v := by
-  have pos : 0 < v.traceColumns := by unfold TableView.traceColumns; positivity
+  have pos : 0 < v.traceColumns := by unfold SizedTable.traceColumns; positivity
   refine ⟨.vector pos (.scalar (rounds_draws _)), ?_⟩
   let delta : Row := (v.traceColumns, ⟨.draw (.challenges .columns) 0, .binary 1⟩)
   let scale : Row := (1, ⟨.draw (.batching .columns) 0, .binary 1⟩)

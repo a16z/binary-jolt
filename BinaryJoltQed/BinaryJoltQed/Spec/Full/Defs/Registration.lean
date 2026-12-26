@@ -124,9 +124,10 @@ def maxAdviceLogWords : ℕ := 22
 `crates/binary-jolt-verifier/src/advice/mod.rs::MIN_LOG_WORDS` -/
 def minAdviceLogWords : ℕ := 5
 
-/-- `NODE_ADVICE_BYTES`, the advice cap of the Node row.
+/-- `NODE_ADVICE_BYTES`, the advice cap of the Node row: $2^{23}$ bytes, or 8 MiB. It differs from
+the advice table limit $2^{\mathrm{maxAdviceLogWords}}$, which counts words.
 `crates/binary-jolt-verifier/src/join/union.rs::NODE_ADVICE_BYTES` -/
-def nodeAdviceBytes : ℕ := 2 ^ 22
+def nodeAdviceBytes : ℕ := 2 ^ 23
 
 /-- `KeccakRecordShape::MAX_RECORDS`, the largest record exponent of a Keccak partition.
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor/keccak.rs::KeccakRecordShape::MAX_RECORDS` -/
@@ -214,6 +215,11 @@ def maxExecutionChunkBits : ℕ := 6
 /-- `DEFAULT_SET_ID`, the WHIR trace parameter set that a registered row may name besides set 1.
 `crates/binary-jolt-verifier/src/whir/params.rs::DEFAULT_SET_ID` -/
 def registeredSet : ℕ := 5
+
+/-- `ZK_SETS`, the WHIR parameter sets that the zero-knowledge backend (backend 3, `ZK_BACKEND`)
+allocates. Recognizing a set enables no route.
+`crates/binary-jolt-verifier/src/admission/descriptor/zk_generated.rs::ZK_SETS` -/
+def zkSets : List ℕ := [128, 129, 130, 131]
 
 /-- `NODE_TRACE_MAX_LOG`, the largest trace exponent of the Node row.
 `crates/binary-jolt-verifier/src/join/union.rs::NODE_TRACE_MAX_LOG` -/
@@ -537,6 +543,10 @@ def StatementCaps.max : StatementCaps where
 def StatementCaps.node : StatementCaps :=
   { StatementCaps.max with chunkCountMax := 1, adviceBytesMax := nodeAdviceBytes }
 
+-- keep: the Node row admits an advice region of 8 MiB and rejects the next power of two, 16 MiB.
+example : 8 * 2 ^ 20 ≤ StatementCaps.node.adviceBytesMax ∧
+    ¬ 16 * 2 ^ 20 ≤ StatementCaps.node.adviceBytesMax := by decide
+
 /-- `StatementCaps::check`: every cap is within `StatementCaps::MAX`, and the chunk cap is
 positive. Both scopes have the same chunk ceiling.
 `crates/binary-jolt-verifier/src/admission/descriptor/production.rs::StatementCaps::check` -/
@@ -583,10 +593,17 @@ def Registration.permitsChunkRoles (r : Registration) : Bool :=
   | .singleOnly => r.configuration.m || r.configuration.xbigint
   | .singleAdvised => false
 
-/-- The WHIR parameter set is 1, or the backend is WHIR and the set is the registered set 5.
+/-- The commitment backend supports the parameter set. The set must fit in a `u8`. Backend 1
+(WHIR) accepts set 1 or the registered set 5, backend 2 accepts set 1, backend 3 (the
+zero-knowledge WHIR backend) accepts the sets of `zkSets`, and every other backend is refused.
 `crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::supported_set` -/
 def Registration.supportedSet (r : Registration) : Bool :=
-  r.parameterSet == 1 || (r.commitmentBackend == 1 && r.parameterSet == registeredSet)
+  decide (r.parameterSet < 256) &&
+    match r.commitmentBackend with
+    | 1 => r.parameterSet == 1 || r.parameterSet == registeredSet
+    | 2 => r.parameterSet == 1
+    | 3 => zkSets.contains r.parameterSet
+    | _ => false
 
 /-- `NativePolicy::implementation_limit`. With M, one sheet of digits of at most 5 bits. Without
 M, digits of at most 6 bits and as many sheets as the committed rows leave above the least trace.

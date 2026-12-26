@@ -1,5 +1,4 @@
 import BinaryJoltQed.Spec.Proofs.Frontier
-import Batteries.Tactic.OpenPrivate
 
 /-!
 # Choosing a prime and schedule when M records share one block of slots
@@ -12,10 +11,7 @@ namespace BinaryJoltQed.Spec
 
 open Piop.Integer hiding choosePrime
 open Piop.Integer.Records (MLayout Block)
-open private frontier checkedSchedule levelChains scaledWork levelWork auxiliaryCost
-  primeCost scheduleCost ScheduleCost.reservation samplerCharge choosePrime projectionBits primeSites
-  frontProducts sparseCost layoutClasses Candidate Candidate.plan priceSchedule bestSchedule
-  from BinaryJoltQed.Spec.Defs.Plan
+open BitzPlanner
 
 /-- At these dimensions every choice of prime source passes the grind checks. -/
 private theorem primeValid {layout : MLayout} (bound : layout.logBound ≤ 128)

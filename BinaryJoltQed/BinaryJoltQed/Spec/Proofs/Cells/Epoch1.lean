@@ -14,6 +14,7 @@ witness gives that bit, and a cell that is not named reads as zero in every witn
 ## Main results
 
 * `crossingCells_length`: the cell count of each crossing piece.
+* `mem_crossingCells`: the crossing cells of both families, by kind.
 * `PlacedHeader.blocks_fit`: the named cells fit the admitted rectangles.
 * `PlacedHeader.readPlaced`, `PlacedHeader.readRecord_of_not_mem`: readback.
 * `PlacedHeader.placeRecords_native`: the native columns are the native table.
@@ -283,6 +284,33 @@ private theorem memIndicators (bits ranks : ℕ) (cell : ℕ → PointerIndicato
     rw [← flattenSpans digit] at inside
     obtain ⟨block, hb, entry⟩ := List.mem_flatten.mp inside
     exact ⟨digit, hd, block, hb, g, hg, d, entry, rfl⟩
+
+/-- **The crossing cells of both families, by kind.** A cell lies in some family's crossing pieces
+exactly when it names a rank below that family's ranks: an increment bit of a store, or an
+indicator of the cycle or base pointer.
+
+Read `ranks f` as the physical ranks of family `f`. The epoch-1 placement and the full placement
+both lay out these pieces, loads before stores.
+
+`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles` -/
+theorem _root_.BinaryJoltQed.Spec.Epoch1.mem_crossingCells (logT logKRam : ℕ)
+    (ranks : Piop.Straddle.Family → ℕ) (x : CrossingCell) :
+    x ∈ (Piop.Straddle.Family.all.flatMap fun f => crossingCells logT logKRam (ranks f) f).flatten ↔
+      ∃ f : Piop.Straddle.Family,
+        ((f = .store ∧ ∃ g < ranks f, ∃ bit < 128, CrossingCell.delta g bit = x) ∨
+        (∃ g < ranks f, ∃ d ∈ (pointerIndicators (straddleWidths logT)).flatten,
+          CrossingCell.cycle f g d = x)) ∨
+        (∃ g < ranks f, ∃ d ∈ (pointerIndicators (straddleWidths logKRam)).flatten,
+          CrossingCell.base f g d = x) := by
+  have all (f : Piop.Straddle.Family) : f ∈ Piop.Straddle.Family.all := by cases f <;> decide
+  simp only [memPieces, all, true_and]
+  apply exists_congr
+  intro f
+  simp only [crossingCells, List.flatMap_append, List.flatten_append, List.mem_append,
+    memIndicators]
+  cases f <;> simp only [↓reduceIte, reduceCtorEq, List.flatMap_cons, List.flatMap_nil,
+    List.append_nil, List.flatten_nil, List.not_mem_nil, memGrid, List.mem_range, true_and,
+    false_and]
 
 private theorem memCrossing (x : CrossingCell) :
     RecordCell.crossing x ∈ frame.blocks.flatten ↔ ∃ f : Piop.Straddle.Family,
