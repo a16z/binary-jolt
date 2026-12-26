@@ -634,6 +634,8 @@ The masked final vector `m*` below consumes no further randomness
 
 Hash the tuple under the component's admitted suite with the tag from
 [S7, Root spacing and private leaves](zk-formats.md#root-spacing-and-private-leaves).
+The tree tag is a fixed prefix of eleven 64-bit words: `Tag(leaf)` padded
+to 32 bytes, the 16-byte nonce and the five words of `W`.
 Require the original identity, nonce, role, level and position on replay.
 Use no salts (unreviewed outside analysis, P9). Separate leaf inputs from
 node inputs. Retain ordered left and right child hashing. A path
@@ -1162,7 +1164,9 @@ g(x') = (P_(m*)(x') + b_star h_star X_D(x') + (1+a_star)v_bar(x))
 σ* = (1+a_star)σ_f + a_star μ_star + b_star e_star
 ```
 
-Reject an invalid denominator or path. No `g` evaluation travels on the
+Reject an invalid denominator or path. A zero denominator cannot occur
+after the restricted draw of `(a_star, b_star)`, but the verifier still
+rejects it with a typed error. No `g` evaluation travels on the
 wire. Subtract `⟨m*[K:D],w_f[K:D]⟩` from `σ*`. Run the book's scalar
 closing rounds over the `c` main variables of `m*`, sending only `u_0,u_2`
 and using the round update with `b=0`. At the resulting point require

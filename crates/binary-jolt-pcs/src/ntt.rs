@@ -849,6 +849,15 @@ impl<'a> Encoder<'a, F128> {
         })
     }
 
+    /// The same code over one lane, which encodes a base mask of one lane's
+    /// coefficients.
+    pub(crate) fn single_lane(&self) -> Result<Self, WhirError> {
+        let geometry = &self.geometry;
+        let (logical, extra) = (geometry.logical_positions(), geometry.extra_positions());
+        let single = EncoderGeometry::new(logical, extra, 1, geometry.code_positions())?;
+        Self::for_geometry(self.table, single, self.suite)
+    }
+
     /// For each transform layer `l < c`, the constants `b_{l,i} = Ŵ_l(2^(l+1+i))`
     /// for `i < d-l-1`. A run whose first position is `r·2^(l+1)` uses the sum
     /// of `b_{l,i}` over the set bits `i` of `r`, which is `Ŵ_l(r·2^(l+1))`.

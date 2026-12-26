@@ -45,12 +45,13 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
         actual,
     };
     let samples = samples.ok_or(shape(WhirPart::CommitSamples, 2, 0))?;
-    let prefix = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+    let size = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+    let prefix = size(samples.prefix());
     if samples.prefix() != lanes.prefix().get() {
         return Err(shape(
             WhirPart::CommitSamples,
-            prefix(lanes.prefix().get()),
-            prefix(samples.prefix()),
+            size(lanes.prefix().get()),
+            prefix,
         ));
     }
     for len in [message.len(), weight.len()] {
@@ -67,7 +68,7 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
         .transpose()
         .map_err(|_| WhirError::Transcript)?;
     let gamma = draw_element(transcript)?;
-    add_samples(weight, samples, gamma)?;
+    add_samples(weight, samples, prefix, gamma)?;
     let epsilon = draw_nonzero(transcript)?;
     for (t, omega) in lanes.mask().entries() {
         *weight
@@ -84,13 +85,17 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
 
 /// Adds `γ^(j+1)` times sample `j`'s functional: `X_t(z_j)` on the flat
 /// prefix `t < N`, then `J[j][h]` on the pad at `N + h`.
-fn add_samples(weight: &mut [F128], samples: &PaddedSamples, gamma: F128) -> Result<(), WhirError> {
+fn add_samples(
+    weight: &mut [F128],
+    samples: &PaddedSamples,
+    prefix: usize,
+    gamma: F128,
+) -> Result<(), WhirError> {
     let shape = WhirError::Shape {
         part: WhirPart::CommitSamples,
-        expected: usize::try_from(samples.prefix()).unwrap_or(usize::MAX),
+        expected: prefix,
         actual: weight.len(),
     };
-    let prefix = usize::try_from(samples.prefix()).map_err(|_| shape.clone())?;
     let (main, pads) = weight.split_at_mut_checked(prefix).ok_or(shape.clone())?;
     let pads = pads.get_mut(..2).ok_or(shape)?;
     let variables = prefix.next_power_of_two().trailing_zeros() as usize;
