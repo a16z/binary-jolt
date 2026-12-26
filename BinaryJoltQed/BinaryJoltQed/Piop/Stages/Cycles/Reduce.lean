@@ -35,15 +35,16 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   `∑_j eq(r₃, j) Chunk_c(u_c, j) Flip_c(u_c, j) = ∏_p u_{c,p} (1 + u_{c,p})`. Rust tests these
   identities only here, at digit points drawn earlier
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`, lines
-  20-24). For a RAM chunk of `ramMirrorChunks`, `u_c` is a slice of `a_ram` and the identity is
-  the claim `RamMirrorPending` that `memory.read` leaves when `Bits₀` is the committed bit table
-  (`ramMirror_iff_pending`). For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the
-  address rounds of `memory.bytecode`, and the identity is the claim `BytecodeMirrorPending`
-  that `memory.bytecode` leaves (`bytecodeMirror_iff_pending`, `Memory/BytecodeCycles.lean`).
-  For a `Pos` chunk `u_c` is a position slot of `x_s`, drawn by `router.slots`, which no stage of
-  `Piop/Stages/` models yet. The identity at every chunk follows from the claim
-  `ChunkMirrorsRestricted` that `router.cycles` leaves at `r₃` from its input claim that every
-  chunk is one-hot (`Router/ToTail.lean`).
+  20-24). For a RAM chunk of `ramMirrorChunks`, `u_c` is a slice of `a_ram` and the identity is the
+  claim `RamMirrorPending` that `memory.read` leaves when `Bits₀` is the committed bit table
+  (`ramMirror_iff_pending`). For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the address
+  rounds of `memory.bytecode`, and the identity is the claim `BytecodeMirrorPending` that
+  `memory.bytecode` leaves (`bytecodeMirror_iff_pending`, `Memory/BytecodeCycles.lean`). For a `Pos`
+  chunk `u_c` is a position slot of `x_s`, drawn by `router.slots`, and the identity is the claim
+  `PosMirrorAtCycle` that `router.cycles` binds at `r₃` (`routerCyclesDeferred_post_iff_tailPre`,
+  `Router/TailSeam.lean`). The identity at every chunk follows from the claim
+  `ChunkMirrorsRestricted` that `router.cycles` leaves at `r₃` from its input claim that every chunk
+  is one-hot (`Router/ToTail.lean`).
 
 The block `cycleReduction` is two stages in sequence:
 

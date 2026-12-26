@@ -303,8 +303,8 @@ theorem columnBatch_memberFacts : (columnBatch view shape).MemberFacts := by
 
 /-- **The opening with a deferred family is certified**, with the error of its draws:
 `1 / |F|` at `δ`, `1 / |F|` at `α` and `2 / |F|` at each round. Each `run` line of the block
-`deferredOpening` passes true claims on to the next, and from false claims a line ends with true
-claims only through a bad challenge of its own stage. -/
+`deferredOpening` passes true claims on to the next, and from false claims an accepting run of a
+line ends with true claims only through a bad challenge of its own stage. -/
 theorem deferredOpeningStage_cert (hD : familyDeferred view shape = true)
     (oracle : ColumnOracle view) : (deferredOpeningStage view shape oracle).Cert := by
   have c₁ := endpointPresent_cert view shape hD

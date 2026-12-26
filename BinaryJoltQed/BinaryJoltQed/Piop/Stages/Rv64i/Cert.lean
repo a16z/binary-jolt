@@ -93,9 +93,10 @@ claim about the public program and the statement:
   (condition (O));
 * `ProtectedStoresKeep`: no store changes a protected word;
 * `ChunksOneHot`: every chunk of the table is one-hot at every cycle (the other part of (R));
-* `FinalRowHalts`: the final PC of the public program indexes a valid row, and that row is the
-  halt that the statement's panic bit claims (`SUCCESS` or `EBREAK`, low immediate word zero,
-  equal source register indices). It also states that the PC range fits
+* `FinalRowHalts`: the final PC, which the proof header gives before the stages begin, indexes a
+  valid row of the public program, and that row is the halt that the statement's panic bit claims
+  (`SUCCESS` or `EBREAK`, low immediate word zero, equal source register indices; `rowOf` lowers
+  both halts with zero source registers). It also states that the PC range fits
   (`PublicRows.PcRangeFits`), which admission gives (`Admitted.pcRange`). It does not depend on
   the committed data.
 
@@ -137,14 +138,16 @@ These caveats bound what this certificate says.
 * **Two public checks of `memory.bytecode` are left out.** Rust's checks `check_aperture` and
   `check_final_pc`, which it makes before the draw of `γ`, are left out (`Memory/Bytecode.lean`).
   They read no prover message and no challenge, so the soundness bound holds for Rust.
-  `check_final_pc` rejects only runs whose final row does not exist, which `FinalRowHalts`
-  excludes. `check_aperture` tests a condition on the geometry of the public program (aligned
-  base, at most `2^b` rows, no wrap), which completeness for Rust also needs; admission gives its
-  PC range part (`Admitted.pcRange`). The model runs Rust's halt check `check_public_halt` where
-  Rust runs it, right before the draw of `γ`, and assumes `FinalRowHalts`, the condition under
-  which it passes (`haltCheck_iff`;
-  `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:18-23`). So soundness and
-  completeness both carry over for the halt check.
+  `check_final_pc` rejects only runs whose final row does not exist, which `FinalRowHalts` excludes.
+  `check_aperture` tests a condition on the geometry of the public program (aligned base, at most
+  `2^b` rows, no wrap), which completeness for Rust also needs; admission gives its PC range part
+  (`Admitted.pcRange`). The model runs Rust's halt check `check_public_halt` where Rust runs it,
+  right before the draw of `γ`. It tests the row at the final PC of the proof header
+  (`crates/binary-jolt-verifier/src/statement.rs:976-985`, `halt_pc`), which is fixed before the
+  stages begin, so it reads no message and no challenge of the stages. The model assumes
+  `FinalRowHalts`, the condition under which it passes (`haltCheck_iff`;
+  `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:18-23`). So soundness and completeness
+  both carry over for the halt check.
 * **The commitment opening stays outside the model.** `open.columns` runs every draw that Rust
   makes up to the trace claim (the sheet challenges `π` and `ρ_col`,
   `crates/binary-jolt-verifier/src/verifier/openings.rs:129-142`) and checks the claim against
@@ -482,7 +485,11 @@ def rustMirrorSet (widths : Layout.ChunkWidths) : MirrorSet widths where
 
 /-- **The plain RV64I PIOP is certified at the mirror set Rust tests** (`rustMirrorSet`):
 `rv64i_cert` at that set, so the script of `reduce.cycles` tests exactly the chunks that Rust's
-chunk-mirror member tests. Its input claims include `FinalRowHalts`, the condition under which
+chunk-mirror member tests. It fixes only the mirror set: the trace view `view` stays a generic
+`TableView`, so the statement covers every sheet count that a view allows. The admitted plain
+RV64I table is the one-sheet view `baseView` (`logTraceSheets = logCommittedSheets = 0`), on which
+`reduce.cycles` sends the `256` column values of sheet 0 and the `s` term of the error is zero.
+Its input claims include `FinalRowHalts`, the condition under which
 Rust's halt check passes, so its completeness covers the honest runs that Rust's halt check
 accepts. Its verifier makes every draw that Rust's makes before the opening of the trace
 commitment, the sheet challenges and `ρ_col` included, so the only draws outside the model are

@@ -249,9 +249,9 @@ def memoryReadValueStage : Stage O (ReadInput admitted) (MemoryReadValueOutput a
 
 /-! ## Soundness and completeness -/
 
-/-- **The block is sound**: from false claims before the block, a run ends with true claims after
-it only through a bad challenge of `memory.read` or of `memory.value`. If a value claim of
-`memory.read` is false, the input claims of `memory.value` are false and `memory.value` catches
+/-- **The block is sound**: from false claims before the block, an accepting run ends with true
+claims after it only through a bad challenge of `memory.read` or of `memory.value`. If a value claim
+of `memory.read` is false, the input claims of `memory.value` are false and `memory.value` catches
 it; the untouched claims ride past `memory.value`, which keeps the data. -/
 theorem soundAt_memoryReadValue (x : ReadInput admitted) (d : O.Data) :
     SoundAt (memoryReadValue admitted bitsOf x) d (ReadValueInputHolds x (bitsOf d))

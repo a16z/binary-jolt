@@ -188,8 +188,8 @@ theorem valueDraw_cert : (valueDraw admitted bitsOf).Cert :=
 variable (admitted) in
 /-- **`memory.value` is certified**, with the error `(4t + 2) / |F|` of
 `memoryValueStageAt_errBound`: from true identities every honest run accepts with the true
-openings at `r₅`, and from false identities a run ends with true openings only through a bad
-draw of `(γ_v, γ_f)` or a bad challenge of the batch. -/
+openings at `r₅`, and from false identities an accepting run ends with true openings only through
+a bad draw of `(γ_v, γ_f)` or a bad challenge of the batch. -/
 theorem memoryValueStageAt_cert {I : Type} (view : I → ValueInput admitted × F128) :
     (memoryValueStageAt admitted bitsOf view).Cert :=
   (valueDrawAt_cert admitted bitsOf view).seq

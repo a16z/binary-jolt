@@ -172,8 +172,8 @@ theorem bytecodeAddressStage_cert : (bytecodeAddressStage admitted bitsOf).Cert 
 /-- **`memory.bytecode` is certified** for the RV64I public program, with the error of
 `memoryBytecodeStage_errBound`: from true input claims, the claimed halt included, every honest
 run passes the halt check and accepts with the true address claim and bytecode mirror residuals
-that vanish at `a_bc`, and from false input claims a run ends with true output claims only
-through a bad draw of `γ` or a bad challenge of the batch. A false `FinalRowHalts` fails the
+that vanish at `a_bc`, and from false input claims an accepting run ends with true output claims
+only through a bad draw of `γ` or a bad challenge of the batch. A false `FinalRowHalts` fails the
 halt check on every run. -/
 theorem memoryBytecodeStage_cert : (memoryBytecodeStage admitted bitsOf).Cert :=
   Stage.Cert.seq (input := id) (haltCheckStage_cert admitted bitsOf)

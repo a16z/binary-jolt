@@ -74,11 +74,13 @@ The model covers RV64I with a public program: no gather, no straddle record and 
 runs the batch as an ordinary batch, not in prefix mode
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, the rounds at line 735). The batch's
 own challenges `c_A`, `c_B`
-(`crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortChallenges`, lines
-25-34) are drawn when the batch reads its input claims (`engine.rs::verify`, line 707), before
-the coefficient `β` (line 726); this model draws them as one challenge in `F²`. Rust reads a
-grinding nonce with each round message (`sumcheck/stream.rs::Channel::reduce_window`, lines
-166-184), which this model omits, as in `spartan.outer`.
+(`crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortChallenges`, lines 25-34)
+are drawn before the batch starts
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:212`), and this model draws them as
+one challenge in `F²`. `engine.rs::verify` then reads the prepared input claims (line 707) and draws
+the coefficient `β` (line 726). Rust reads a grinding nonce with each round message
+(`sumcheck/stream.rs::Channel::reduce_window`, lines 166-184), which this model omits, as in
+`spartan.outer`.
 
 Rust's member term is `∑_ρ RouteWeight(ρ)(x) · fold_ρ`
 (`RouterShortLaneSymbolic::output_expression` at
@@ -312,7 +314,7 @@ variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 false values, the drawn claim holds with probability at most `1 / |F|`: by the slot-routing
 identity its two sides differ by `c_A (az − A) + c_B (bz − B′) + (cz − C″)`, a nonzero affine
 function of `c`.
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (line 707) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:212` -/
 def slotsDraw : Stage O (SpartanOuterOutput admitted)
     (WithValue (SpartanOuterOutput admitted) (Fin 2 → F128)) :=
   drawStage (Fin 2 → F128) (fun y d => y.values = outerTrueValues (bitsOf d) y.ρ₁ y.r₁)

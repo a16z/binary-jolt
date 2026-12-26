@@ -66,14 +66,14 @@ protocol
 
 ## Implementation notes
 
-The sent value is a claim about the static table, which the verifier reads only through the
-openings at the end. If the input claims of the stage were `True`, they could never be false,
-and its soundness would say nothing. So the stage carries a claim `Carried x v d` about the sent
-value `v` for a later stage to check: its input claims are `Carried x (trueImageEval x) d`, and
-its output claims are `Carried x v d` and the true face claim. In the committed block, `Carried`
-is the input claims of `memory.value` at `v`. If they are false at the true image value, a run
-ends with true output claims only through a bad challenge: a false sent value fails the batch,
-and the true one leaves the claims of `memory.value` false.
+The sent value is a claim about the static table, which the verifier reads only through the openings
+at the end. If the input claims of the stage were `True`, they could never be false, and its
+soundness would say nothing. So the stage carries a claim `Carried x v d` about the sent value `v`
+for a later stage to check: its input claims are `Carried x (trueImageEval x) d`, and its output
+claims are `Carried x v d` and the true face claim. In the committed block, `Carried` is the input
+claims of `memory.value` at `v`. If they are false at the true image value, an accepting run ends
+with true output claims only through a bad challenge: a false sent value fails the batch, and the
+true one leaves the claims of `memory.value` false.
 
 The batch point has `2 + (m - 2)` coordinates, the two word coordinates first and then the row
 coordinates of the image face (`StaticShape.rowBits`), so the row point is a suffix of the batch

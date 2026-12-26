@@ -397,11 +397,13 @@ def claimedValue (x : BytecodeInput admitted) : BytecodeTerm → F128
   | .next => x.claims.nextPC + (∏ i, x.r₃ i) * lift admitted.pub.final (slice x.x 0 6)
   | .kappa => 1
 
-/-- **The input claims hold** for the witness `bits`: every term's claimed value is its true
-value. The fetched and next conjuncts restate claims that earlier stages leave, but no theorem
-derives them from those stages' outputs yet; the entry conjunct is a condition on the witness
-that only this stage tests; the membership conjunct depends only on public data (module
-docstring). -/
+/-- **The input claims hold** for the witness `bits`: every term's claimed value is its true value.
+The fetched and next conjuncts restate claims that earlier stages leave: `bytecodeTerms_iff`
+(`Router/BytecodeSeam.lean`) shows that they hold exactly when the values that `router.cycles` sends
+are the true openings (`FetchedAgree`), and the completeness proof of the tail derives them from the
+outputs of the memory stages (`completeAt_rv64iTail`, `TailCert.lean`). The entry conjunct is a
+condition on the witness that only this stage tests; the membership conjunct depends only on the
+public program and the final PC of the admitted proof header (module docstring). -/
 def BytecodeInputHolds (x : BytecodeInput admitted) (bits : BitTable admitted) : Prop :=
   ∀ t, claimedValue x t = termTrueValue x bits t
 

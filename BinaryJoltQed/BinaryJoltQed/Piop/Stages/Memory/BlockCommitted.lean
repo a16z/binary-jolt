@@ -345,9 +345,9 @@ def memoryReadImageValueStage :
 
 variable {staticOf}
 
-/-- **The block is sound** for an honest key: from false claims before the block, a run ends with
-true claims after it only through a bad challenge of one of the three stages. If a value claim of
-`memory.read` is false, the carried claim at the true image value is false
+/-- **The block is sound** for an honest key: from false claims before the block, an accepting run
+ends with true claims after it only through a bad challenge of one of the three stages. If a value
+claim of `memory.read` is false, the carried claim at the true image value is false
 (`readImageCarried_true_iff`); `memory.image` then ends with a false carried claim or catches a
 false image value, and from a false carried claim `memory.value` catches the false claim. -/
 theorem soundAt_memoryReadImageValue (encodes : StaticEncodes admitted staticOf)

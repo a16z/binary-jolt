@@ -28,7 +28,8 @@ earlier stage, about the witness or about the public program:
   (`routerSlotsDeferredStage`), and `router.cycles` passes it on
   (`routerCyclesDeferredStage_post`);
 * the membership term: it holds iff the final row of the public program is a valid row
-  (`FinalRowValid`). It depends only on public data. Admission checks that the final PC indexes
+  (`FinalRowValid`). It depends on the public program and on the final PC of the admitted proof
+  header (`Admitted.pubAt`), not on the committed data. Admission checks that the final PC indexes
   a row, so the final row exists, but not that this row is valid: the term does not hold for
   every admitted statement.
 
@@ -356,8 +357,9 @@ structure FetchedAgree (c : Claims) (v : Values) : Prop where
 and value groups holds iff the fetched claims of `router.cycles` are its openings, the first
 cycle fetches the entry PC at `p`, and the final row is valid. The first is a claim about the
 values that `router.cycles` sends. `EntryAt` is the claim that `router.slots` binds at `x` and
-`router.cycles` passes on (`routerCyclesDeferredStage_post`). `FinalRowValid` depends only on the
-public program. -/
+`router.cycles` passes on (`routerCyclesDeferredStage_post`). `FinalRowValid` depends on the public
+program and on the final PC of the admitted proof header, which `Admitted.pubAt` places in the
+public rows (`Verifier/Admit.lean`), and not on the committed data. -/
 theorem bytecodeTerms_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     (∀ t, t.group ≠ some .read → t.group ≠ some .value →
