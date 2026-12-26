@@ -60,7 +60,8 @@ a memory claim, which the output claims pass on. `Examples/PrefixBatchExits.lean
   of its input and output claims.
 * `PrefixBatchSpec.combinedClaim`, `PrefixBatch.headPoly`, `PrefixBatch.tailPoly`: the combined
   claim and the polynomials of the head and of the tail.
-* `PrefixBatch.script`, `PrefixBatch.stage`: the batch as a script and as a stage.
+* `PrefixBatch.script`, `PrefixBatch.stage`: the batch as a script and as a stage;
+  `PrefixBatch.afterHead` and `PrefixBatch.afterTail` are its parts after each Sum-check.
 * `PrefixBatchSpec.rbrError`, `PrefixBatchSpec.errBound`: the error of each challenge and their
   sum.
 
@@ -323,10 +324,6 @@ theorem headDeg_pos (j : Fin B.exit) : 1 ≤ B.headDeg j :=
 theorem tailDeg_pos (k : Fin B.tail) : 1 ≤ B.tailDeg k :=
   B.degNat_pos _
 
-/-- The head point `r_h`: the first `exit` coordinates of the batch point. -/
-def headPoint (r : Fin (B.exit + B.tail) → F128) : Fin B.exit → F128 :=
-  fun j => r (Fin.castAdd B.tail j)
-
 /-- The messages and challenges of the head rounds. -/
 abbrev headSpec : OracleProtocolSpec :=
   Hosted.scheduledSumcheckProtocolSpec (Finset.univ.sup B.headDeg) (degreeLeft B.headDeg) B.exit
@@ -402,23 +399,37 @@ def tailPoly (x : In) (β : F128) (r : Fin B.exit → F128) (d : O.Data) :
     MvPolynomial (Fin B.tail) F128 :=
   MvPolynomial.C β * atHead r (B.natSummand x d)
 
+/-- **The end of the batch after the tail**, at the head claim `h`, the exit message `ex` and the
+tail claim `t`: the prover sends the values `sent`, the verifier checks `v' = β t_N` at the batch
+point `r = (r_h, r_t)` and outputs the output claims with the residual `v_head − c_native`. -/
+def afterTail (x : In) (c : Fin 2 → F128) (h : EvalClaim B.exit) (ex : B.SentExit)
+    (t : EvalClaim B.tail) :
+    Choreo .oracle (.base O) O Unit Unit Out
+      (OracleProtocolSpec.message B.SentOut fun _ => .done) :=
+  Choreo.send B.SentOut
+    (fun _ d => pure ⟨B.honestOut x (Fin.append h.point t.point) d, ()⟩) fun sent =>
+    checkThenOutput "terminal"
+      (decide (t.value = c 0 * B.natTerm x (Fin.append h.point t.point) sent))
+      (B.makeOutput x (Fin.append h.point t.point) (c 0) (c 1) ex sent
+        (h.value - B.nativeClaim ex))
+
+/-- **The batch after the head**, at the head claim `h`: the prover sends the exit message `ex`,
+and the tail Sum-check over `β N(r_h, ·)` reduces `c_native` to the tail claim. -/
+def afterHead (x : In) (c : Fin 2 → F128) (h : EvalClaim B.exit) :
+    Choreo .oracle (.base O) O Unit Unit Out B.exitThenTailSpec :=
+  Choreo.send B.SentExit (fun _ d => pure ⟨B.honestExit x h.point (c 0) d, ()⟩) fun ex =>
+    (sumcheckWithSchedule (B.tailPoly x (c 0) h.point) B.tailDeg ⟨B.nativeClaim ex⟩).bind
+      (B.afterTail x c h ex)
+
 /-- **The prefix batch.** The verifier draws `c = (β, α)`; the head Sum-check over the head
 polynomial reduces the combined claim to `P(r_h) = v_head`, named `h`; the prover sends the exit
 message `ex`; the tail Sum-check over `β N(r_h, ·)` reduces `c_native` to `β N(r_h, r_t) = v'`,
 named `t`; the prover sends the values `sent`; the verifier checks `v' = β t_N` and outputs the
-output claims with the residual `v_head − c_native`. -/
+output claims with the residual `v_head − c_native` (`afterHead`, `afterTail`). -/
 def script : Choreo.OracleScript In O Out O B.spec Unit Unit := fun x =>
   Choreo.challenge (Fin 2 → F128) fun c =>
-    (sumcheckWithSchedule (B.headPoly x c) B.headDeg ⟨B.combinedClaim x c⟩).bind fun h =>
-      Choreo.send B.SentExit (fun _ d => pure ⟨B.honestExit x h.point (c 0) d, ()⟩) fun ex =>
-        (sumcheckWithSchedule (B.tailPoly x (c 0) h.point) B.tailDeg
-            ⟨B.nativeClaim ex⟩).bind fun t =>
-          Choreo.send B.SentOut
-            (fun _ d => pure ⟨B.honestOut x (Fin.append h.point t.point) d, ()⟩) fun sent =>
-            checkThenOutput "terminal"
-              (decide (t.value = c 0 * B.natTerm x (Fin.append h.point t.point) sent))
-              (B.makeOutput x (Fin.append h.point t.point) (c 0) (c 1) ex sent
-                (h.value - B.nativeClaim ex))
+    (sumcheckWithSchedule (B.headPoly x c) B.headDeg ⟨B.combinedClaim x c⟩).bind
+      (B.afterHead x c)
 
 /-- **The prefix batch as a stage**, from the input claims `B.Pre` to the output claims `B.Post`,
 run by `B.script`, with the errors `rbrError` and the total `errBound`. `PrefixBatch.stage_cert`
