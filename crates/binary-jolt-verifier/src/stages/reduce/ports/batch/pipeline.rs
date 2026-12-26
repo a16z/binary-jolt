@@ -9,7 +9,7 @@ use super::late::{late_links, LateInputs, LateLink};
 use super::members::{FamilyBound, VirtualView};
 use crate::bitz::bridge::ports::{PortPrefix, PortView, PortWeights};
 use crate::commitment::BitsCommitmentScheme;
-use crate::domain::{clear, StageDomain};
+use crate::domain::StageDomain;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{StreamPhases, VectorChallenges};
 use crate::proof::stream::ProofChannel;
@@ -23,9 +23,6 @@ use binary_jolt_arith::straddle::Family;
 use jolt_field::F128;
 use jolt_transcript::{ClearDomain, FieldTranscript};
 use std::cell::OnceCell;
-
-/// The prefix's values are clear until the prefix runs over the domain.
-const PREFIX: &str = "port prefix";
 
 /// What batch `reduce.ports` reads from the RAM batches: the RAM port
 /// fields, the opening points and each occupied family's bound values, in
@@ -42,7 +39,7 @@ impl<'a, V: Clone + 'static> PortBatchInputs<'a, V> {
     pub fn new<S: BitsCommitmentScheme, D: StageDomain<Value = V>>(
         checked: &CheckedInputs<'_, S>,
         (read, value): (&'a ReadOutput<V>, &'a ValueOutput<V>),
-        prefix: Option<&'a PortPrefix<'_>>,
+        prefix: Option<&'a PortPrefix<'_, V>>,
         (r_bit, router): (&[F128], Option<&RouterOutput<V>>),
         domain: &D,
     ) -> Result<Self, BinaryJoltVerifierError> {
@@ -95,7 +92,7 @@ impl<'a, V: Clone + 'static> PortBatchInputs<'a, V> {
                         let slot = usize::from(kind == Family::StraddleStore);
                         let (omega, target) = weights.trace.as_ref().ok_or_else(missing)?;
                         let link = bound.link.as_mut().ok_or_else(missing)?;
-                        link.weights = domain.add(&link.weights, &clear(*target, PREFIX)?);
+                        link.weights = domain.add(&link.weights, target);
                         *points
                             .straddle
                             .as_mut()
@@ -108,7 +105,7 @@ impl<'a, V: Clone + 'static> PortBatchInputs<'a, V> {
                         pushed: weights,
                     });
                     if family.lowering.increment_residual() {
-                        bound.residual = Some(clear(weights.delta, PREFIX)?);
+                        bound.residual = Some(weights.delta.clone());
                     }
                 }
                 Ok(bound)
@@ -196,7 +193,7 @@ pub(crate) fn prepare_ports_stream<
 >(
     checked: &CheckedInputs<'_, S>,
     (read, value): (&ReadOutput<D::Value>, &ValueOutput<D::Value>),
-    prefix: Option<&PortPrefix<'_>>,
+    prefix: Option<&PortPrefix<'_, D::Value>>,
     (r_bit, late, router): (
         &[F128],
         LateInputs<'_, D::Value>,
@@ -255,7 +252,7 @@ pub(crate) fn prepare_ports_stream<
     Ok((result, Some(endpoints)))
 }
 
-impl PushedWeight for PortWeights<'_> {
+impl<V> PushedWeight for PortWeights<'_, V> {
     fn evaluate(&self, port: usize, view: PortView, point: &[F128]) -> Result<F128, PortError> {
         self.evaluate_pushed(port, view, point)
     }

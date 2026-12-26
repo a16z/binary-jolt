@@ -515,7 +515,7 @@ impl Chunk {
                         memory.fold * weight * at(address, call.cycle);
                 }
             }
-            assert_eq!(memory.target, target);
+            assert_eq!(memory.target, Some(target));
         }
         let view = self.trace().plane_view();
         let bit_weights = binary_jolt_verifier::points::equality_table(r_bit).unwrap();

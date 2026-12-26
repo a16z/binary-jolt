@@ -166,7 +166,7 @@ fn stages_run_over_an_opaque_domain() {
             rv64i.with(Addon::Zicclsm),
             committed,
             &straddle,
-            Some("memory port target"),
+            Some("port terminals"),
         ),
     ];
     for (configuration, mode, body, hidden) in rows {

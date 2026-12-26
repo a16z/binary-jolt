@@ -398,12 +398,12 @@ impl RegisteredBigint {
         Ok(Self { gathers })
     }
 
-    pub fn port_prefix<'a>(
+    pub fn port_prefix<'a, V: Clone>(
         &'a self,
         placement: &BigintPlacement,
-        pending: &'a PendingCycleClaim,
-        deltas: &[F128],
-    ) -> Result<Option<PortPrefix<'a>>, PortError> {
+        pending: &'a PendingCycleClaim<impl Sized>,
+        deltas: &[V],
+    ) -> Result<Option<PortPrefix<'a, V>>, PortError> {
         let shape = PortError::Geometry("port weights disagree with the bridge prefix");
         if self.gathers.len() != pending.alphas.len() {
             return Err(shape);

@@ -217,7 +217,7 @@ def PortMembersPositiveDegrees : Prop :=
       ∀ round, 0 < member.degrees round
 
 /-- **No port member defers its final claim.**
-`reduce/ports/batch/carrier.rs::family_checks_with_degrees` -/
+`reduce/ports/batch/carrier.rs::family_checks` -/
 def PortMembersNoDeferral : Prop :=
   ∀ {O : OracleBundle} (geometry : PortGeometry)
     (reads : (family : StraddleFamily) → PointerReads geometry family)

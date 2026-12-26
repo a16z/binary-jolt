@@ -298,6 +298,31 @@ impl<V: Clone> Straddles<V> {
             .flat_map(|r| std::mem::take(&mut r.committed))
             .collect()
     }
+    pub fn prefix<'a>(
+        &'a self,
+        domain: &impl StageDomain<Value = V>,
+        r_bit: &'a [F128],
+        alpha: F128,
+        bound: &Bound<V>,
+    ) -> ResultOf<Option<PortPrefix<'a, V>>> {
+        let zeros = vec![domain.constant(F128::default()); self.0.len()];
+        let mut prefix = PortPrefix::new(
+            self.0.iter().map(|r| r.geometry.clone()),
+            self.0.iter().map(|r| (&r.ram, alpha)),
+            r_bit,
+            &zeros,
+        )?;
+        if bound.traces.len() != self.0.len() {
+            return Err(SHAPE.into());
+        }
+        for (registration, trace) in self.0.iter().zip(&bound.traces) {
+            prefix
+                .as_mut()
+                .ok_or(SHAPE)?
+                .attach(registration.geometry.provider.family(), trace.clone())?;
+        }
+        Ok(prefix)
+    }
     pub fn bind(
         &self,
         domain: &impl StageDomain<Value = V>,
@@ -321,29 +346,6 @@ impl<V: Clone> Straddles<V> {
 impl<V> Straddles<V> {
     pub fn plan(&self) -> ReadPlan {
         ReadPlan::straddle(self.0.len())
-    }
-    pub fn prefix<'a>(
-        &'a self,
-        r_bit: &'a [F128],
-        alpha: F128,
-        bound: &Bound,
-    ) -> ResultOf<Option<PortPrefix<'a>>> {
-        let mut prefix = PortPrefix::new(
-            self.0.iter().map(|r| r.geometry.clone()),
-            self.0.iter().map(|r| (&r.ram, alpha)),
-            r_bit,
-            &[],
-        )?;
-        if bound.traces.len() != self.0.len() {
-            return Err(SHAPE.into());
-        }
-        for (registration, trace) in self.0.iter().zip(&bound.traces) {
-            prefix
-                .as_mut()
-                .ok_or(SHAPE)?
-                .attach(registration.geometry.provider.family(), trace.clone())?;
-        }
-        Ok(prefix)
     }
 }
 

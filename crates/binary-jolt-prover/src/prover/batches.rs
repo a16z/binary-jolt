@@ -411,7 +411,7 @@ fn prove_from_outer<
         ),
         scalar
             .registrations
-            .prefix(r_bit, scalar.alpha, &scalar.bound)?,
+            .prefix(&ClearDomain, r_bit, scalar.alpha, &scalar.bound)?,
     )
     .as_ref()
     .map(PortPrefix::to_owned);

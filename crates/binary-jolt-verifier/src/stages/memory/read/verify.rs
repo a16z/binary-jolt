@@ -18,7 +18,7 @@ use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{
     register_read_coefficients, GroupKind, PhaseGroups, PhaseSite, StreamPhases, VectorChallenges,
 };
-use crate::domain::{affine, affine_with, cell, clear, terminal, Factor, StageDomain, Sum};
+use crate::domain::{affine, affine_with, cell, terminal, Factor, StageDomain, Sum};
 use crate::ids::{
     ChallengeId, DerivedId, FamilyExpr, OpeningId, ReadCheckingDerived, RelationId,
     VirtualPolynomial,
@@ -123,7 +123,7 @@ pub struct Inputs {
 pub fn finish_read<const INSTALL_MEMORY: bool, T: FieldTranscript<F128>>(
     checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
     batch: &mut MemoryReadBatchSumchecks<F128>,
-    memory: Option<RamMemoryRead<F128>>,
+    memory: Option<RamMemoryRead<F128, impl Into<Option<F128>>>>,
     transcript: &mut T,
     vectors: &mut impl VectorChallenges<T>,
 ) -> Result<(MemoryReadBatchChallenges<F128>, RamProtection), BinaryJoltVerifierError> {
@@ -158,7 +158,7 @@ impl RamProtection {
     fn draw<const INSTALL_MEMORY: bool, T: FieldTranscript<F128>>(
         checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
         read: &mut RamReadChecking<F128>,
-        memory_read: Option<RamMemoryRead<F128>>,
+        memory_read: Option<RamMemoryRead<F128, impl Into<Option<F128>>>>,
         transcript: &mut T,
         vectors: &mut impl VectorChallenges<T>,
     ) -> Result<Self, BinaryJoltVerifierError> {
@@ -235,12 +235,24 @@ impl RamProtection {
     /// The output of `read`, with the protection weight `γ C(a_ram)` at its
     /// RAM address point.
     pub fn output<V>(
-        mut self,
+        self,
         read: &RamReadChecking<F128>,
         claims: ReadClaims<V>,
         points: MemoryReadBatchOutputPoints<F128>,
     ) -> Result<Output<V>, BinaryJoltVerifierError> {
-        let log_K_ram = read.a();
+        let ports = read.ports().output_metadata();
+        self.output_with(read.a(), ports, claims, points)
+    }
+
+    /// [`Self::output`] for a caller done with its relation, which moves the
+    /// ports instead of copying them.
+    fn output_with<V>(
+        mut self,
+        log_K_ram: usize,
+        ports: RamReadPorts<F128>,
+        claims: ReadClaims<V>,
+        points: MemoryReadBatchOutputPoints<F128>,
+    ) -> Result<Output<V>, BinaryJoltVerifierError> {
         for &coordinate in ram_address(&points, log_K_ram).map_err(term_error)? {
             self.mask.bind_low(coordinate);
         }
@@ -248,7 +260,7 @@ impl RamProtection {
             log_K_ram,
             claims,
             points,
-            ports: read.ports().output_metadata(),
+            ports,
             protection_weight: self.gamma * self.mask.at_suffix(0),
         })
     }
@@ -393,9 +405,11 @@ pub fn verify_stream<
         &mut channel.stream,
         &mut channel.transcript,
         |transcript, vectors| {
-            let memory = (router_slots.memory.clone())
-                .map(|memory| clear(memory, "memory port target"))
-                .transpose()?;
+            let memory = (router_slots.memory.as_ref()).map(|_| RamMemoryRead {
+                fold: F128::zero(),
+                target: None,
+                words: Vec::new(),
+            });
             finish_read::<true, _>(checked, &mut batch, memory, transcript, vectors)
         },
     )?;
@@ -405,9 +419,10 @@ pub fn verify_stream<
         points,
         ..
     } = engine::verify(Instance::new(&declared)?, channel, domain)?;
-    let batch = &mut batch;
+    let read = &mut batch.ram_read_checking;
+    let ports = std::mem::take(read.ports_mut());
     Ok(VerifiedRead {
-        output: protection.output(&batch.ram_read_checking, claims, points)?,
+        output: protection.output_with(read.a(), ports, claims, points)?,
         input_evaluation: batch
             .ram_output_check
             .as_mut()
@@ -500,7 +515,7 @@ impl ReadInputs {
         Self {
             registers: claims.registers_read_checking.clone(),
             ram_read_value: claims.ram_read_checking.ram_read_value,
-            c_mem: memory.map(|memory| memory.target),
+            c_mem: memory.and_then(|memory| memory.target),
         }
     }
 }
