@@ -39,8 +39,9 @@ claims as they stand.
 
 ## Implementation notes
 
-The replay does not reach a halting Sail run in this file. Eight files under
-`Piop/Stages/Sail/` continue it.
+The replay does not reach a halting Sail run in this file. Seven files under
+`Piop/Stages/Sail/` continue it, and `Widths.lean` beside them proves a fact about chunk widths
+that the end-to-end theorem does not use.
 
 * `Entries.lean` proves from `Rv64iPre` the ideal constraint entries of every batch
   (`rv64iPre_constraintEquations`), including the router cycle entries: register reads and
@@ -62,10 +63,11 @@ The replay does not reach a halting Sail run in this file. Eight files under
 * `Widths.lean` proves that the chunk widths of an RV64I instance's base admission are those of
   its placement (`baseWidths_eq_shapeWidths`), so the widths of a matching admitted context are
   too (`AdmittedMatchesInstance.widths_eq_shapeWidths`).
-* `Cert.lean` holds the end-to-end theorem: it assembles these into `Spec.Epoch1.HaltingSailRun`
-  (`rv64iPre_haltingSailRun`) and proves that the plain RV64I PIOP is round-by-round sound
-  whenever the instance has no halting Sail run (`rv64iStage_haltingSailRun_sound`), also at the
-  context `Verifier.admit` builds (`rv64iStage_haltingSailRun_sound_of_admit`).
+* `Cert.lean` holds the end-to-end theorem and uses every file above except `Widths.lean`. It
+  derives `Spec.Epoch1.HaltingSailRun` from the input claims (`rv64iPre_haltingSailRun`) and
+  proves that the plain RV64I PIOP is round-by-round sound whenever the instance has no halting
+  Sail run (`rv64iStage_haltingSailRun_sound`), also at the context `Verifier.admit` builds
+  (`rv64iStage_haltingSailRun_sound_of_admit`).
 
 ## References
 

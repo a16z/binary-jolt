@@ -48,12 +48,13 @@ statement about the window and the public rows across this equality once, so the
 statements need no cast.
 
 `admittedOfInstance` does not come from `Verifier.admit`, which a valid instance need not pass:
-`Verifier.admit` caps the trace exponent at 28 while `Spec.admitBase` admits up to 31. The digest
-of `Verifier.TrustedProgram` hashes the rows read back from the encoding and the instance's
-digest hashes its source listing; at RV64I the two hash the same bytes (`rv64i_programDigest_eq`,
-`Piop/Stages/Sail/Admit.lean`). The stage layer does not read the commitment bytes of the header,
-so the context takes empty ones. Below the cap, `Verifier.admit` accepts the instance and builds
-a matching context (`admit_ofInstance`).
+`Verifier.admit` caps the trace exponent at 28 while `Spec.admitBase` admits up to 31. When the
+trace exponent is at most 28, `Verifier.admit` accepts the instance and builds a matching
+context (`admit_ofInstance`, `Piop/Stages/Sail/Admit.lean`). The context takes the digest that
+its rows, image and metadata determine. That digest hashes the rows read back from the encoding
+and the instance's digest hashes its source listing, but at RV64I the two hash the same bytes
+(`rv64i_programDigest_eq`). The stage layer does not read the commitment bytes of the header, so
+the context takes empty ones.
 -/
 
 open Sail Sail.ConcurrencyInterfaceV1 LeanRV64D LeanRV64D.Functions

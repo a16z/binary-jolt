@@ -23,11 +23,11 @@ run fits every record capacity, stops at the declared final PC on the selected h
 instruction, and ends in a state that holds the public outputs.
 
 This file holds the end-to-end theorem of the Sail bridge. It assembles the files beside it under
-`Piop/Stages/Sail/`, whose map is in `Piop/Stages/Rv64iSailCert.lean`: the instance link
-(`InstanceLink.lean`) gives the program and start facts, the core lift (`CoreLift.lean`) gives an
-admissible Sail run from the input claims, `FitsCapacity.lean` shows that the run fits every
-record capacity, and `Admit.lean` shows that the context `Verifier.admit` builds matches the
-instance.
+`Piop/Stages/Sail/` other than `Widths.lean`; their map is in `Piop/Stages/Rv64iSailCert.lean`.
+The instance link (`InstanceLink.lean`) gives the program and start facts, the core lift
+(`CoreLift.lean`) gives an admissible Sail run from the input claims, `FitsCapacity.lean` shows
+that the run fits every record capacity, and `Admit.lean` shows that the context
+`Verifier.admit` builds matches the instance.
 
 The configuration must be `RV64I`. With M or Zicclsm, a valid instance has rows and accesses that
 the plain RV64I PIOP does not constrain.

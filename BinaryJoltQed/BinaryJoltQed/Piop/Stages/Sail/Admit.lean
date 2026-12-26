@@ -251,25 +251,25 @@ instance program's bytecode exponent, PC base, entry PC, lowest address, packed 
 and its device has the instance's memory layout, inputs, outputs and panic bit. The digest and
 the extent are not listed: `Verifier.TrustedProgram` determines them from these fields. -/
 structure StatementMatchesInstance (i : Instance s) (st : Verifier.Statement) : Prop where
-  /-- The bytecode exponent. -/
+  /-- The statement's bytecode exponent is the instance's. -/
   logKBytecode : st.program.logKBytecode = i.statement.program.logKBytecode
-  /-- The PC of row 0. -/
+  /-- The statement's PC of row 0 is the instance's. -/
   pcBase : st.program.pcBase = i.statement.program.pcBase
-  /-- The entry PC. -/
+  /-- The statement's entry PC is the instance's. -/
   entryPc : st.program.entryPc = i.statement.program.entryPc
-  /-- The lowest RAM byte address. -/
+  /-- The statement's lowest RAM byte address is the instance's. -/
   lowestAddress : st.program.lowestAddress = i.statement.program.lowestAddress
-  /-- The packed rows. -/
+  /-- The statement's packed rows are the instance's. -/
   rows : st.program.rows = i.statement.program.rows
-  /-- The nonzero image words. -/
+  /-- The statement's nonzero image words are the instance's. -/
   image : st.program.image = i.statement.program.image
-  /-- The memory layout. -/
+  /-- The statement's memory layout is the instance's. -/
   memoryLayout : st.memoryLayout = i.statement.memoryLayout
-  /-- The public inputs. -/
+  /-- The statement's public inputs are the instance's. -/
   inputs : st.inputs = i.statement.inputs
-  /-- The public outputs. -/
+  /-- The statement's public outputs are the instance's. -/
   outputs : st.outputs = i.statement.outputs
-  /-- The panic bit. -/
+  /-- The statement's panic bit is the instance's. -/
   panic : st.panic = i.statement.panic
 
 /-- **A matching statement is the instance's statement read at RV64I**, and its digest is the
@@ -329,8 +329,7 @@ header that carry an RV64I instance's statement (`StatementMatchesInstance`), th
 and RAM exponents and the instance's final PC. Then the admitted context matches the instance
 (`AdmittedMatchesInstance`): its statement is the instance's read at RV64I, its chunk widths and
 I/O indices are the base's, and its trace exponent and final PC are the instance's. No bound on
-the trace exponent is needed: admission checked it.
-`crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
+the trace exponent is needed: admission checked it. -/
 theorem admit_matchesInstance {i : Instance s} {st : Verifier.Statement}
     {hdr : Verifier.Decode.Header} {adm : Admitted} (hs : StatementMatchesInstance i st)
     (ht : hdr.logT.toNat = s.logT) (hr : hdr.logKRam = s.logKRam) (hf : hdr.finalPc = i.finalPc)
