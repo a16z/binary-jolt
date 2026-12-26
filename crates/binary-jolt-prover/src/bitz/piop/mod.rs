@@ -26,8 +26,9 @@ use binary_jolt_kernels::fold::DenseFoldError;
 use binary_jolt_kernels::packed::PackedError;
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::bitz::piop::{
-    batched_claim, block_weights, draw_bits, IntegerLayout, LayoutError, LogicalBitQuery,
-    OuterChallenges, PiopError, PiopProof, SumcheckWire, INNER_DEGREE, OUTER_DEGREE,
+    batched_claim, block_weights, draw_bits, require_lease, IntegerLayout, LayoutError,
+    LogicalBitQuery, OuterChallenges, PiopError, PiopProof, SumcheckWire, INNER_DEGREE,
+    OUTER_DEGREE,
 };
 use binary_jolt_verifier::transcript::{absorb, Integers128};
 use jolt_poly::{Point, UnivariatePoly};
@@ -297,6 +298,7 @@ where
     T: FieldTranscript<Residue<'q>> + ProverTranscript,
     E: From<ProverError>,
 {
+    require_lease(fq).map_err(ProverError::from)?;
     let claim_count = 3 * layout.equation_slots();
     let zerocheck_span =
         tracing::info_span!("bitz.zerocheck", variables = layout.log_slots()).entered();

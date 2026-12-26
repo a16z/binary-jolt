@@ -35,7 +35,9 @@ pub use layout::{
 };
 pub use query::{batched_claim, block_weight, block_weights};
 pub(crate) use verify::verify_stream;
-pub use verify::{draw_bits, verify, OuterChallenges, PiopSend, INNER_DEGREE, OUTER_DEGREE};
+pub use verify::{
+    draw_bits, require_lease, verify, OuterChallenges, PiopSend, INNER_DEGREE, OUTER_DEGREE,
+};
 pub use weight::coefficient_at;
 pub(crate) use weight::RectanglePlan;
 pub use wire::{PiopProof, SumcheckWire};

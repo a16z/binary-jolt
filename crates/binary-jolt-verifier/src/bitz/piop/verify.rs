@@ -34,7 +34,7 @@ pub fn draw_bits<'q, T: FieldTranscript<Residue<'q>>>(loss: usize) -> Result<u32
 
 /// Fails unless this thread leases `fq`'s modulus, which the clear domain's
 /// operators read.
-pub(super) fn require_lease(fq: &ProofPrime<'_>) -> Result<(), PiopError> {
+pub fn require_lease(fq: &ProofPrime<'_>) -> Result<(), PiopError> {
     let leased = Residue::modulus() == fq.modulus().value();
     leased.then_some(()).ok_or(PiopError::Lease)
 }
@@ -110,7 +110,8 @@ impl<'q> OuterChallenges<'q> {
 ///
 /// The transcript must already bind q (step `spartan.integer-prime`), and the
 /// caller must hold the modulus lease `fq` came from: the
-/// sumcheck verifier uses the field operators, which read it.
+/// sumcheck verifier uses the field operators, which read it. Without it,
+/// `verify` fails with [`PiopError::Lease`] before any draw.
 ///
 /// Schedule: grind at loss [`IntegerLayout::outer_draw_loss`];
 /// draw `tau || eta`; the normalized degree-2 zerocheck from claim 0 (see [`super::rounds`]); absorb the `3E`
@@ -240,6 +241,7 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
     transcript: &mut T,
     domain: &mut P,
 ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+    require_lease(fq)?;
     let log_slots = layout.log_slots();
     let outer_rounds = layout.zerocheck_rounds();
     let claim_count = 3 * layout.equation_slots();
