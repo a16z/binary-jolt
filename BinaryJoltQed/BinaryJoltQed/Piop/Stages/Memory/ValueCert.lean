@@ -51,26 +51,26 @@ variable {admitted : Admitted}
 
 section Members
 
-variable (x : WithValue (ValueInput admitted) (Fin 2 → F128)) (bits : BitTable admitted)
+variable (x : ValueInput admitted) (γ : Fin 2 → F128) (bits : BitTable admitted)
 
 /-- The register polynomial sums to the right side of the register identity. -/
-private theorem cubeSum_registers :
-    Hosted.cubeSum (valuePolynomial x bits .registers) =
-      ∑ j, lt (Protocol.bits j) x.claims.r₄ * writeAddressTable bits x.claims.aRam j *
-        (1 + storeTable bits j) * incrementTable bits x.claims.p j := by
+theorem cubeSum_valuePolynomial_registers :
+    Hosted.cubeSum (valuePolynomial ⟨x, γ⟩ bits .registers) =
+      ∑ j, lt (Protocol.bits j) x.r₄ * writeAddressTable bits x.aRam j *
+        (1 + storeTable bits j) * incrementTable bits x.p j := by
   simp only [valuePolynomial, cubeSum_onePartProd, registerFactors, List.map_cons, List.map_nil,
     List.prod_cons, List.prod_nil, mul_one, mul_assoc]
 
 /-- The RAM polynomial sums to `γ_v S_v + γ_f S_f`, where `S_v` and `S_f` are the right sides of
 the RAM value identity and the final RAM identity. -/
-private theorem cubeSum_ram :
-    Hosted.cubeSum (valuePolynomial x bits .ram) =
-      x.value 0 * ∑ j, (lt (Protocol.bits j) x.claims.r₄ * ramAddressTable bits x.claims.aRam j *
-          storeTable bits j * incrementTable bits x.claims.p j +
-        protectionWeightAt x.claims.γp x.claims.aRam * eq x.claims.r₄ (Protocol.bits j) *
-          storeTable bits j * incrementTable bits x.claims.p j) +
-      x.value 1 * ∑ j, ramAddressTable bits x.claims.aRam j * storeTable bits j *
-        incrementTable bits x.claims.p j := by
+theorem cubeSum_valuePolynomial_ram :
+    Hosted.cubeSum (valuePolynomial ⟨x, γ⟩ bits .ram) =
+      γ 0 * ∑ j, (lt (Protocol.bits j) x.r₄ * ramAddressTable bits x.aRam j *
+          storeTable bits j * incrementTable bits x.p j +
+        protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j) *
+          storeTable bits j * incrementTable bits x.p j) +
+      γ 1 * ∑ j, ramAddressTable bits x.aRam j * storeTable bits j *
+        incrementTable bits x.p j := by
   simp only [valuePolynomial, cubeSum_add, cubeSum_onePartProd, ramWriteFactors,
     protectionFactors, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
     Finset.mul_sum, ← Finset.sum_add_distrib]
@@ -143,8 +143,8 @@ private theorem pre_of_inputLanguage {I : Type} (view : I → ValueInput admitte
     (valueBatchAt admitted bitsOf view).Pre ⟨z, γ⟩ d := by
   obtain ⟨registers, ramValue, ramFinal⟩ := h
   rintro (_ | _)
-  · exact registers.trans (cubeSum_registers ⟨(view z).1, γ⟩ (bitsOf d)).symm
-  · refine Eq.trans ?_ (cubeSum_ram ⟨(view z).1, γ⟩ (bitsOf d)).symm
+  · exact registers.trans (cubeSum_valuePolynomial_registers (view z).1 γ (bitsOf d)).symm
+  · refine Eq.trans ?_ (cubeSum_valuePolynomial_ram (view z).1 γ (bitsOf d)).symm
     change γ 0 * ((view z).1.ramVal + _) + γ 1 * ((view z).1.ramFinal + _) = _
     rw [ramValue, ramFinal]
 
@@ -160,14 +160,15 @@ private theorem prob_pre_le {I : Type} (view : I → ValueInput admitted × F128
     valueClaimAt view ⟨z, γ⟩ m - Hosted.cubeSum (valuePolynomial ⟨(view z).1, γ⟩ (bitsOf d) m)
   refine (prEvent_mono _ _ (fun γ => ∀ m, r m γ = 0) fun γ pre m => sub_eq_zero.mpr (pre m)).trans
     (prob_forall_affine_zero r (fun m γ δ t => ?_) fun zero => h ?_)
-  · cases m <;> simp only [r, valueClaimAt, cubeSum_registers, cubeSum_ram, Pi.add_apply,
-      Pi.smul_apply, smul_eq_mul, Pi.zero_apply] <;> ring
+  · cases m <;> simp only [r, valueClaimAt, cubeSum_valuePolynomial_registers,
+      cubeSum_valuePolynomial_ram, Pi.add_apply, Pi.smul_apply, smul_eq_mul, Pi.zero_apply] <;>
+      ring
   · have registers := sub_eq_zero.mp (zero .registers 0)
     have value := sub_eq_zero.mp (zero .ram ![1, 0])
     have final := sub_eq_zero.mp (zero .ram ![0, 1])
-    simp only [valueClaimAt, cubeSum_registers, cubeSum_ram, Matrix.cons_val_zero,
-      Matrix.cons_val_one, Matrix.cons_val_fin_one, one_mul, zero_mul, add_zero,
-      zero_add] at registers value final
+    simp only [valueClaimAt, cubeSum_valuePolynomial_registers, cubeSum_valuePolynomial_ram,
+      Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_fin_one, one_mul, zero_mul,
+      add_zero, zero_add] at registers value final
     exact ⟨registers, value, final⟩
 
 variable (admitted) in

@@ -24,6 +24,9 @@ claims, the terms and the error of `memoryValueStageAt`.
 * `valuePortsDrawAt_cert`: the draw of `(γ_v, γ_f)` is certified with error `1 / |F|`.
 * `memoryValuePortsStageAt_cert`, `memoryValuePortsStage_cert`: `memory.value` with port writes is
   certified.
+* `valuePortsInputLanguage_iff`: the identities are the openings of the value tables with port
+  writes; `valuePortsInputLanguageAt_iff_shifted`: at every `ι` they are the native identities of
+  the claims shifted by the port sums.
 * `memoryValuePortsStageAt_pre_iff`, `memoryValuePortsStageAt_post_iff`,
   `valuePortsBatchAt_term_eq`, `valuePortsBatchAt_pre_iff`, `memoryValuePortsStageAt_errBound_eq`:
   with no writer the stage has the claims, terms and error of `memoryValueStageAt`.
@@ -49,29 +52,6 @@ section Sums
 
 variable (x : ValueInput admitted) (γ : Fin 2 → F128) (bits : BitTable admitted)
   (wa : Fin (2 ^ admitted.logT) → F128)
-
-/-- The native register polynomial sums to the right side of the register identity. -/
-theorem cubeSum_valuePolynomial_registers :
-    Hosted.cubeSum (valuePolynomial ⟨x, γ⟩ bits .registers) =
-      ∑ j, lt (Protocol.bits j) x.r₄ * writeAddressTable bits x.aRam j *
-        (1 + storeTable bits j) * incrementTable bits x.p j := by
-  simp only [valuePolynomial, cubeSum_onePartProd, registerFactors, List.map_cons, List.map_nil,
-    List.prod_cons, List.prod_nil, mul_one, mul_assoc]
-
-/-- The native RAM polynomial sums to `γ_v N_v + γ_f N_f`, with `N_v` and `N_f` the native sums
-of the RAM value and the final RAM identities. -/
-theorem cubeSum_valuePolynomial_ram :
-    Hosted.cubeSum (valuePolynomial ⟨x, γ⟩ bits .ram) =
-      γ 0 * ∑ j, (lt (Protocol.bits j) x.r₄ * ramAddressTable bits x.aRam j *
-          storeTable bits j * incrementTable bits x.p j +
-        protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j) *
-          storeTable bits j * incrementTable bits x.p j) +
-      γ 1 * ∑ j, ramAddressTable bits x.aRam j * storeTable bits j *
-        incrementTable bits x.p j := by
-  simp only [valuePolynomial, cubeSum_add, cubeSum_onePartProd, ramWriteFactors,
-    protectionFactors, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
-    Finset.mul_sum, ← Finset.sum_add_distrib]
-  exact Finset.sum_congr rfl fun _ _ => by ring
 
 /-- The port part of the RAM polynomial sums to `γ_v ∑_j lt(j, r₄) WA(j) + γ_f ∑_j WA(j)`. -/
 theorem cubeSum_portValuePolynomial_ram :
@@ -302,5 +282,83 @@ theorem memoryValuePortsStageAt_errBound_eq {I : Type} (view : I → ValueInput 
   rw [memoryValuePortsStageAt_errBound, memoryValueStageAt_errBound]
 
 end Stage
+
+/-! ## The identities as openings -/
+
+section Openings
+
+variable (bitsOf : O.Data → BitTable admitted)
+  (H : PortMemoryHooks O admitted.logKRam admitted.logT)
+
+/-- In characteristic two, moving the port sum `c` across the identity. -/
+private theorem add_eq_add_iff_add_add_eq (a ι s c : F128) : a + ι = s + c ↔ a + c + ι = s := by
+  constructor
+  · intro h
+    rw [add_right_comm, h, add_assoc, CharTwo.add_self_eq_zero, add_zero]
+  · intro h
+    rw [← h, add_right_comm a c ι, add_assoc _ c c, CharTwo.add_self_eq_zero, add_zero]
+
+/-- **The identities with port writes are the native identities of the shifted claims**: they
+hold at `(x, ι)` exactly when the native identities (`valueInputLanguageAt`) hold at `ι` for
+the claims whose `RamVal` and `RamFinal` are shifted by the port sums `∑_j lt(j, r₄) WA(j)` and
+`∑_j WA(j)`. -/
+theorem valuePortsInputLanguageAt_iff_shifted (y : ValueInput admitted × F128) (d : O.Data) :
+    (y, d) ∈ valuePortsInputLanguageAt bitsOf H ↔
+      (({ y.1 with
+          ramVal := y.1.ramVal + ∑ j, lt (Protocol.bits j) y.1.r₄ *
+            portWriteTable H d y.1.aRam y.1.p j
+          ramFinal := y.1.ramFinal + ∑ j, portWriteTable H d y.1.aRam y.1.p j }, y.2),
+        bitsOf d) ∈ valueInputLanguageAt admitted := by
+  simp only [valuePortsInputLanguageAt, valueInputLanguageAt, Set.mem_ofPred_eq,
+    RamValuePortsIdentityAt, RamFinalPortsIdentityAt, RamValueIdentityAt, RamFinalIdentityAt]
+  exact and_congr Iff.rfl (and_congr (add_eq_add_iff_add_add_eq _ _ _ _)
+    (add_eq_add_iff_add_add_eq _ _ _ _))
+
+/-- The RAM history with port writes opens as the native opening plus the port writes before
+`r₄`, `∑_j lt(j, r₄) WA(a_ram, p, j)`. -/
+theorem mleAt_portRamVal (d : O.Data)
+    (native : Fin (2 ^ admitted.logKRam) → Fin 64 → Fin (2 ^ admitted.logT) → F128)
+    (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128) (r₄ : Fin admitted.logT → F128) :
+    (mleAt aRam fun k => mleAt p fun i => mleAt r₄ fun j => portRamVal H native d k i j) =
+      (mleAt aRam fun k => mleAt p fun i => mleAt r₄ fun j => native k i j) +
+        ∑ j, lt (Protocol.bits j) r₄ * portWriteTable H d aRam p j := by
+  simp only [portRamVal, portWriteTable, mleAt_add, mleAt_sum, mleAt_mul_const, mleAt_ite_lt,
+    mleAt_const_mul]
+
+/-- The final RAM with port writes opens as the native opening plus every port write,
+`∑_j WA(a_ram, p, j)`. -/
+theorem mleAt_portRamFinal (d : O.Data) (native : Fin (2 ^ admitted.logKRam) → Fin 64 → F128)
+    (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128) :
+    (mleAt aRam fun k => mleAt p fun i => portRamFinal H native d k i) =
+      (mleAt aRam fun k => mleAt p fun i => native k i) +
+        ∑ j, portWriteTable H d aRam p j := by
+  simp only [portRamFinal, portWriteTable, mleAt_add, mleAt_sum]
+
+/-- **The identities with port writes are the openings of the value tables with port writes.**
+At the public initial memory `ι = M̃₀(a_ram, p)` the identities hold exactly when `RegistersVal`
+is the opening of the register value table, and `RamVal` and `RamFinal` are the openings at
+`(a_ram, p, r₄)` and `(a_ram, p)` of the RAM history with port writes (`portRamVal`) over the
+protected RAM value table and of the final RAM with port writes (`portRamFinal`). These are the
+tables that `memory.read` with ports reads. With no writer `portRamVal` and `portRamFinal` are
+the native tables, and this is `valueInputLanguage_iff`. -/
+theorem valuePortsInputLanguage_iff (x : ValueInput admitted) (d : O.Data) :
+    (initialView x, d) ∈ valuePortsInputLanguageAt bitsOf H ↔
+      (x.registersVal = mleAt (registerPoint x.aRam) fun k => mleAt x.p fun i =>
+          mleAt x.r₄ fun j =>
+            Tables.regVal admitted.widths (fieldTable (bitsOf d)) admitted.pub k i j) ∧
+        (x.ramVal = mleAt x.aRam fun k => mleAt x.p fun i => mleAt x.r₄ fun j =>
+          portRamVal H (Tables.protectedRamVal admitted.widths (fieldTable (bitsOf d))
+            admitted.pub admitted.protectedWords x.γp) d k i j) ∧
+        x.ramFinal = mleAt x.aRam fun k => mleAt x.p fun i =>
+          portRamFinal H (Tables.ramFinal admitted.widths (fieldTable (bitsOf d)) admitted.pub)
+            d k i := by
+  rw [mleAt_portRamVal, mleAt_portRamFinal, ← CharTwo.add_eq_iff_eq_add,
+    ← CharTwo.add_eq_iff_eq_add]
+  exact (valuePortsInputLanguageAt_iff_shifted bitsOf H (initialView x) d).trans
+    (valueInputLanguage_iff { x with
+      ramVal := x.ramVal + ∑ j, lt (Protocol.bits j) x.r₄ * portWriteTable H d x.aRam x.p j
+      ramFinal := x.ramFinal + ∑ j, portWriteTable H d x.aRam x.p j } (bitsOf d))
+
+end Openings
 
 end BinaryJoltQed.Piop.Stages

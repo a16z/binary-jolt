@@ -51,10 +51,10 @@ declared.
   `output_expression` (lines 300-310); `input_expression` (lines 251-284) has no port term.
 * `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationOutputClaims`
   (lines 64-74): `port_wa`, the opening `WA_P(a_ram, r_bit, r₅)` of each writer in plan order.
-* `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs`: the port plan of the RAM member
-  (line 176), the sent values with `port_wa` last (`ValueClaims::cells`, lines 328-338, and
-  `Prepared::claims`, lines 397-403) and the event `(Send, writers)` after the skipped RAM `Store`
-  and `Inc` (`Prepared::parts`, lines 426-436).
+* `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:176`: the port plan of the RAM
+  member (`from_upstream_with_evaluators`), the sent values with `port_wa` last
+  (`ValueClaims::cells`, lines 328-338, and `Prepared::claims`, lines 397-403) and the event
+  `(Send, writers)` after the skipped RAM `Store` and `Inc` (`Prepared::parts`, lines 426-436).
 * `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::fields`
   (lines 204-212): `value_writers` is the number of writing families.
 -/
