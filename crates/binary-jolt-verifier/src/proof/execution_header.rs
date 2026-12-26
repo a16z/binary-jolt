@@ -28,7 +28,7 @@ use crate::{
     format::{FormatError, PendingRecords, ProofKind, RecordBlock},
     key::FamilyEntry,
     preprocessing::VerifierPreprocessing,
-    statement::records::Flags,
+    statement::records::{Flags, HeaderEntry},
     statement::{BigintSchedule, CheckedInputs, IntegerHeader, Statement},
 };
 use binary_jolt_arith::{
@@ -38,11 +38,11 @@ use binary_jolt_arith::{
 use common::jolt_device::MemoryLayout;
 use std::sync::Arc;
 
-pub(super) struct NativeExecutionHeader {
+pub(super) struct NativeExecutionHeader<E = RecordEntry> {
     pub(super) log_T: TraceExponent,
     pub(super) log_K_ram: u8,
     pub(super) final_pc: u64,
-    pub(super) records: Arc<RecordEntries>,
+    pub(super) records: Arc<RecordEntries<E>>,
     pub(super) exponents: FamilyExponents,
     counts: Option<BigintHeader>,
     capacities: BigintHeader,
@@ -58,7 +58,8 @@ pub(super) struct RegisteredHeader<R = PendingRecords> {
     pub(super) log_K_ram: u8,
     pub(super) records: R,
     pub(super) exponents: FamilyExponents,
-    pub(super) counts: BigintHeader,
+    /// Absent when an integer reservation carries no live count.
+    pub(super) counts: Option<BigintHeader>,
     pub(super) capacities: BigintHeader,
     pub(super) final_pc: u64,
 }
@@ -126,14 +127,14 @@ impl RegisteredHeaderLayout {
     }
 
     /// The fields of a header that declares `records` and ends at `final_pc`.
-    pub(super) fn declared<R>(
+    pub(super) fn declared<R, E: Declared>(
         &self,
         log_K_ram: u8,
         records: R,
         final_pc: u64,
     ) -> Result<RegisteredHeader<R>, ProofDecodeError>
     where
-        for<'r> &'r R: IntoIterator<Item = &'r RecordEntry>,
+        for<'r> &'r R: IntoIterator<Item = &'r E>,
     {
         let flags = Flags::from_records(&records);
         let (counts, capacities) = Self::classes((&records).into_iter())?;
@@ -150,37 +151,26 @@ impl RegisteredHeaderLayout {
 
     // Native tiles read their counts directly from the retained record block.
     // The arithmetic planners also need dense census and capacity vectors.
-    fn classes<'e>(
-        entries: impl Iterator<Item = &'e RecordEntry>,
-    ) -> Result<(BigintHeader, BigintHeader), ProofDecodeError> {
+    fn classes<'e, E: Declared + 'e>(
+        entries: impl Iterator<Item = &'e E>,
+    ) -> Result<(Option<BigintHeader>, BigintHeader), ProofDecodeError> {
         #[cfg(any(test, feature = "test-utils"))]
         super::header_probe::record_class_header();
-        let mut counts = BigintHeader {
+        let mut capacities = BigintHeader {
             counts: Default::default(),
             integer_counts: Default::default(),
         };
-        let mut capacities = counts;
-        for entry in entries {
-            if let Some(count) = entry.count() {
-                let count = u64::from(count);
-                let slots = match entry.ty() {
-                    RecordType::M(op) => counts
-                        .integer_counts
-                        .get_mut(op as usize)
-                        .zip(capacities.integer_counts.get_mut(op as usize)),
-                    RecordType::Bigint(f) => counts
-                        .counts
-                        .get_mut(usize::from(f.index()))
-                        .zip(capacities.counts.get_mut(usize::from(f.index()))),
-                    RecordType::GfMultiply(_)
-                    | RecordType::Keccak(_)
-                    | RecordType::CarrylessMultiply(_)
-                    | RecordType::StraddleLoad(_)
-                    | RecordType::StraddleStore(_) => continue,
-                };
-                let (live, capacity) = slots.ok_or(ProofDecodeError::ProofShape)?;
-                *live = count;
-                *capacity = u64::from(entry.capacity());
+        let mut counts = Some(capacities);
+        for &entry in entries {
+            let ty = entry.reservation().ty();
+            if !ty.is_integer() {
+                continue;
+            }
+            *class(&mut capacities, ty)? = u64::from(entry.reservation().capacity());
+            if let Some((live, count)) = counts.as_mut().zip(entry.live_count()) {
+                *class(live, ty)? = u64::from(count);
+            } else {
+                counts = None;
             }
         }
         Ok((counts, capacities))
@@ -204,6 +194,19 @@ impl RegisteredHeaderLayout {
         out.extend(pc.to_le_bytes());
         Ok(())
     }
+}
+
+fn class(header: &mut BigintHeader, ty: RecordType) -> Result<&mut u64, ProofDecodeError> {
+    match ty {
+        RecordType::M(op) => header.integer_counts.get_mut(op as usize),
+        RecordType::Bigint(f) => header.counts.get_mut(usize::from(f.index())),
+        RecordType::GfMultiply(_)
+        | RecordType::Keccak(_)
+        | RecordType::CarrylessMultiply(_)
+        | RecordType::StraddleLoad(_)
+        | RecordType::StraddleStore(_) => None,
+    }
+    .ok_or(ProofDecodeError::ProofShape)
 }
 
 pub(super) fn check_execution_route<S: BitsCommitmentScheme>(
@@ -334,15 +337,15 @@ pub fn admit_declarations<E: Declared>(
     Ok(())
 }
 
-fn admit_fields<S: BitsCommitmentScheme, R>(
+fn admit_fields<S: BitsCommitmentScheme, R, E: HeaderEntry>(
     header: RegisteredHeader<R>,
     preprocessing: &VerifierPreprocessing<S>,
     statement: &Statement,
     row: &RegistrationDescriptor,
     advised: bool,
     kind: ProofKind,
-    finish: impl FnOnce(R) -> Result<RecordEntries, ProofDecodeError>,
-) -> Result<NativeExecutionHeader, BinaryJoltVerifierError> {
+    finish: impl FnOnce(R) -> Result<RecordEntries<E>, ProofDecodeError>,
+) -> Result<NativeExecutionHeader<E>, BinaryJoltVerifierError> {
     let arithmetic = matches!(kind, ProofKind::Integer | ProofKind::Bigint);
     if arithmetic {
         CheckedInputs::check_header_continuation(
@@ -370,7 +373,9 @@ fn admit_fields<S: BitsCommitmentScheme, R>(
         &records,
     )?;
     if arithmetic {
-        preprocessing.check_bigint_single(row, statement, header.log_T, &header.counts, advised)?;
+        // Reservations without live counts are checked at their capacities.
+        let counts = header.counts.as_ref().unwrap_or(&header.capacities);
+        preprocessing.check_bigint_single(row, statement, header.log_T, counts, advised)?;
     }
     Ok(NativeExecutionHeader {
         log_T: header.log_T,
@@ -378,7 +383,7 @@ fn admit_fields<S: BitsCommitmentScheme, R>(
         final_pc: header.final_pc,
         exponents: header.exponents,
         records: Arc::new(records),
-        counts: arithmetic.then_some(header.counts),
+        counts: header.counts.filter(|_| arithmetic),
         capacities: header.capacities,
     })
 }

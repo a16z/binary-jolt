@@ -15,6 +15,8 @@ use crate::{
 };
 #[cfg(any(test, feature = "shape-replay"))]
 use crate::{program::Program, public::bytecode::HaltSuccessor};
+#[cfg(any(test, feature = "shape-replay"))]
+use binary_jolt_arith::family::capacity::{Reservation, Reservations};
 
 type ResultOf<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -25,8 +27,8 @@ struct Advice {
 }
 
 /// The inspected statement data does not authenticate the proof body.
-pub struct Header<'a, Budget = u64> {
-    native: NativeExecutionHeader,
+pub struct Header<'a, Budget = u64, E = RecordEntry> {
+    native: NativeExecutionHeader<E>,
     advice: Option<Advice>,
     offset: usize,
     body: &'a [u8],
@@ -34,7 +36,18 @@ pub struct Header<'a, Budget = u64> {
     parameter_set: u8,
 }
 
-impl<Budget> Header<'_, Budget> {
+impl<Budget, E> Header<'_, Budget, E> {
+    pub fn records(&self) -> &RecordEntries<E> {
+        &self.native.records
+    }
+
+    pub fn into_records(self) -> RecordEntries<E>
+    where
+        E: Clone,
+    {
+        Arc::unwrap_or_clone(self.native.records)
+    }
+
     pub fn log_T(&self) -> TraceExponent {
         self.native.log_T
     }
@@ -45,14 +58,6 @@ impl<Budget> Header<'_, Budget> {
 
     pub fn final_pc(&self) -> u64 {
         self.native.final_pc
-    }
-
-    pub fn records(&self) -> &RecordEntries {
-        &self.native.records
-    }
-
-    pub fn into_records(self) -> RecordEntries {
-        Arc::unwrap_or_clone(self.native.records)
     }
 
     pub fn exponents(&self) -> &[u8] {
@@ -86,7 +91,7 @@ pub(crate) struct ExecutionStream<'a, 'wire> {
     pub(crate) advice: Option<AdvisedExecutionBinding<'a>>,
 }
 
-impl<'a> Header<'a> {
+impl<'a, E> Header<'a, u64, E> {
     pub(crate) fn execution_stream(&self) -> ExecutionStream<'_, 'a> {
         ExecutionStream {
             stream: self.stream(),
@@ -105,7 +110,7 @@ impl<'a> Header<'a> {
 
     /// This header over `body`, which must fit its bound.
     #[cfg(any(test, feature = "shape-replay"))]
-    pub(crate) fn with_body(self, body: &[u8]) -> ResultOf<Header<'_>> {
+    pub(crate) fn with_body(self, body: &[u8]) -> ResultOf<Header<'_, u64, E>> {
         check_length(self.offset + body.len(), self.bound)?;
         let Self {
             native,
@@ -388,7 +393,7 @@ pub(crate) fn admit_request<'a, 's, S: BitsCommitmentScheme>(
         .admit(preprocessing, statement)
 }
 
-/// The admitted header of an unadvised Single proof that declares `records`
+/// The admitted header of an unadvised Single proof that reserves `records`
 /// at `log_T` and `log_K_ram`, with an empty body. It reads no proof byte.
 /// Its final PC is the first halt of a public program, which every value that
 /// passes the public halt check would replace, or a committed program's entry.
@@ -397,8 +402,8 @@ pub(crate) fn shape_header<'s, S: BitsCommitmentScheme>(
     preprocessing: &'s VerifierPreprocessing<S>,
     statement: &'s Statement,
     (log_T, log_K_ram): (TraceExponent, u8),
-    records: RecordEntries,
-) -> ResultOf<(Header<'static>, CheckedInputs<'s, S>)> {
+    records: Reservations,
+) -> ResultOf<(Header<'static, u64, Reservation>, CheckedInputs<'s, S>)> {
     if statement.continuation.is_some() {
         return Err(BinaryJoltVerifierError::ContinuationRequiresJoin);
     }
@@ -543,12 +548,12 @@ pub(crate) fn read_header<'a, 's, S: BitsCommitmentScheme>(
     })
 }
 
-impl<'a> Header<'a, Pending> {
+impl<'a, E: HeaderEntry> Header<'a, Pending, E> {
     pub(crate) fn admit<'s, S: BitsCommitmentScheme>(
         self,
         preprocessing: &'s VerifierPreprocessing<S>,
         statement: &'s Statement,
-    ) -> ResultOf<(Header<'a>, CheckedInputs<'s, S>)> {
+    ) -> ResultOf<(Header<'a, u64, E>, CheckedInputs<'s, S>)> {
         let Header {
             native,
             advice,
@@ -624,7 +629,7 @@ impl<'s, S: BitsCommitmentScheme> CheckedInputs<'s, S> {
     }
 }
 
-impl NativeExecutionHeader {
+impl<E: HeaderEntry> NativeExecutionHeader<E> {
     fn bind_counts<'s, S: BitsCommitmentScheme>(
         &self,
         mut checked: CheckedInputs<'s, S>,
@@ -632,7 +637,7 @@ impl NativeExecutionHeader {
         if let Some(counts) = &self.counts {
             checked = checked.bind_shape_counts(counts, &self.capacities)?;
         }
-        checked.bind_records(Arc::clone(&self.records))?;
+        checked.bind_records(E::declarations(Arc::clone(&self.records)))?;
         Ok(checked)
     }
 
@@ -645,7 +650,8 @@ impl NativeExecutionHeader {
         advised: bool,
         recipe: Option<PinnedIntegerRecipe>,
     ) -> ResultOf<CheckedInputs<'s, S>> {
-        let Some(counts) = self.counts.as_ref() else {
+        E::check_ports(&self.records)?;
+        if !matches!(kind, ProofKind::Integer | ProofKind::Bigint) {
             if recipe.is_some() {
                 return Err(ProofDecodeError::ProofShape.into());
             }
@@ -656,7 +662,7 @@ impl NativeExecutionHeader {
                 self.log_K_ram,
                 NativeRecords {
                     exponents: self.exponents.as_ref(),
-                    entries: Some(&self.records),
+                    entries: Some(E::entries(&self.records)),
                 },
                 self.final_pc,
                 Some(row),
@@ -668,26 +674,32 @@ impl NativeExecutionHeader {
                 families,
                 Some(row),
             );
-        };
-        if recipe.is_some() && !PinnedIntegerRecipe::supports_records(self.records.iter()) {
-            return Err(ProofDecodeError::ProofShape.into());
         }
+        let recipe = match (recipe, &self.counts) {
+            (Some(recipe), Some(counts))
+                if PinnedIntegerRecipe::supports_records(self.records.iter()) =>
+            {
+                Some((recipe, counts))
+            }
+            (Some(_), _) => return Err(ProofDecodeError::ProofShape.into()),
+            (None, _) => None,
+        };
         let integer = IntegerHeader {
             log_T: self.log_T,
             log_K_ram: self.log_K_ram,
             native: NativeRecords {
                 exponents: self.exponents.as_ref(),
-                entries: Some(&self.records),
+                entries: Some(E::entries(&self.records)),
             },
             final_pc: self.final_pc,
             counts: &self.capacities.integer_counts,
         };
-        if let (ProofKind::Bigint, Some(pinned)) = (kind, recipe.as_ref()) {
+        if let (ProofKind::Bigint, Some((pinned, counts))) = (kind, &recipe) {
             pinned.check_bigint(statement, counts, &integer, row)?;
         }
         #[cfg(any(test, feature = "test-utils"))]
         crate::proof::header_probe::record_count_geometry();
-        if let Some(recipe) = recipe {
+        if let Some((recipe, counts)) = recipe {
             if kind == ProofKind::Integer {
                 return CheckedInputs::of_pinned_integer_header(
                     preprocessing,

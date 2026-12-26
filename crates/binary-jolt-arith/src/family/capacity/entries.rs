@@ -227,6 +227,9 @@ impl RecordEntry {
 /// A declared record type: its reservation and, in a clear header, its live count.
 pub trait Declared: Copy {
     fn reservation(self) -> Reservation;
+    fn live_count(self) -> Option<u32> {
+        None
+    }
 }
 
 impl Declared for Reservation {
@@ -238,6 +241,9 @@ impl Declared for Reservation {
 impl Declared for RecordEntry {
     fn reservation(self) -> Reservation {
         self.reservation
+    }
+    fn live_count(self) -> Option<u32> {
+        self.count
     }
 }
 
@@ -286,6 +292,11 @@ impl<E: Declared> RecordEntries<E> {
             .binary_search_by_key(&ty.id(), |e| e.reservation().ty.id())
             .ok()
             .and_then(|i| self.0.get(i))
+    }
+
+    /// The reservations alone, without live counts.
+    pub fn reservations(&self) -> Reservations {
+        RecordEntries(self.iter().map(|entry| entry.reservation()).collect())
     }
 
     /// Capacities of public classes add to the family's reservation.

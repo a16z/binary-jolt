@@ -13,9 +13,8 @@
 //! error, and `finish` reports it.
 
 use crate::residual::ResidualError;
-use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry, Reservations};
+use binary_jolt_arith::family::capacity::Reservations;
 use binary_jolt_arith::TraceExponent;
-use binary_jolt_verifier::admission::descriptor::DomainError;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
 use binary_jolt_verifier::statement::Statement;
@@ -80,10 +79,11 @@ impl Plan {
 
 /// The plan of an unadvised Single proof of `preprocessing`'s program that
 /// reserves `reservations` at `log_T` and `log_K_ram`: the counting pass over
-/// the verifier's own stages, from no proof byte and no sampled value. Every
-/// reserved type but Keccak has a live count, which the stages read, so its
-/// reservation fails. Keccak passes that check, but nonempty ports still need
-/// clear values, and counting fails on them with `HiddenValue`.
+/// the verifier's own stages, from no proof byte and no sampled value. A
+/// stage that still reads a live count, or another clear value, fails with
+/// `HiddenValue`. Before any stage, the statement preamble refuses a counted
+/// reservation with `Transcript(FamilyProtocol)`, because it absorbs clear
+/// record words.
 #[expect(non_snake_case, reason = "protocol dimensions keep their names")]
 pub fn plan<S: BitsCommitmentScheme>(
     preprocessing: &VerifierPreprocessing<S>,
@@ -91,16 +91,12 @@ pub fn plan<S: BitsCommitmentScheme>(
     (log_T, log_K_ram): (TraceExponent, u8),
     reservations: &Reservations,
 ) -> Result<Plan, ResidualError> {
-    let declared = (reservations.iter()).map(|r| RecordEntry::new(r.ty(), r.capacity(), None));
-    let records = (declared.collect::<Result<Vec<_>, _>>())
-        .and_then(RecordEntries::new)
-        .map_err(|_| BinaryJoltVerifierError::InvalidHeader(DomainError::Declarations))?;
     let mut counting = Counting::default();
     replay_shape_in(
         preprocessing,
         statement,
         (log_T, log_K_ram),
-        records,
+        reservations.clone(),
         &mut counting,
     )?;
     Ok(counting.finish()?)
