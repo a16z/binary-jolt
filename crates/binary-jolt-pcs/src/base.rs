@@ -23,22 +23,16 @@ pub(crate) fn bind_base<T: FieldTranscript<F128> + ProverTranscript>(
     dense: &mut RoundState,
     (overflow, rounds): (Vec<F128>, &[FoldChallenges]),
 ) -> Result<BaseClose, WhirError> {
-    let (i, level) = (
-        schedule.levels().len().saturating_sub(1),
-        schedule.levels().last(),
-    );
-    let lanes = schedule
-        .private_lanes()?
-        .and_then(|lanes| lanes.get(i).copied());
-    let (level, lanes) = level
-        .zip(lanes)
-        .ok_or(WhirError::InvalidSchedule { level: i })?;
-    if mask.len() != dense.message.len() {
-        return Err(WhirError::Shape {
-            part: WhirPart::FinalValues,
-            expected: dense.message.len(),
-            actual: mask.len(),
-        });
+    let (_, level, lanes) = schedule.last_private()?;
+    let coefficients = lanes.coefficients();
+    for len in [mask.len(), dense.message.len(), dense.weight.len()] {
+        if len != coefficients {
+            return Err(WhirError::Shape {
+                part: WhirPart::FinalValues,
+                expected: coefficients,
+                actual: len,
+            });
+        }
     }
     let (projected, h) = project(mask)?;
     let inner = |v: &[F128]| v.iter().zip(&dense.weight).map(|(&v, &w)| v * w).sum();

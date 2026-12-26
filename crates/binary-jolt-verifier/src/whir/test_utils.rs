@@ -14,7 +14,6 @@ use crate::{
         StaticGeometry, StaticOpening,
     },
     whir::{
-        claim_batch::ClaimBatch,
         error::{WhirError, WhirPart},
         fold::RoundRecord,
         join::{CommittedOpeningProof, JoinContext},
@@ -26,7 +25,7 @@ use crate::{
     },
 };
 use binary_jolt_arith::Configuration;
-use jolt_field::{Zero, F128};
+use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
 /// Selects the best admitted join (`JOIN = true`) or two-recursion fallback
@@ -437,31 +436,4 @@ fn private_walk<T: FieldTranscript<F128>>(
 fn level(schedule: &Schedule, i: usize) -> Result<&Level, WhirError> {
     let level = schedule.levels().get(i);
     level.ok_or(WhirError::InvalidSchedule { level: i })
-}
-
-/// The claim after level `i` of a private schedule enters from `sigma` with
-/// mask claim `mask` and batch nonce `nonce`, over a deferred batch of one
-/// query claim and one sample answer, so that it moves by
-/// `λ·query + γ·sample + ε·μ`.
-pub fn private_level_claim<T: FieldTranscript<F128>>(
-    state: &WhirVerifierState,
-    transcript: &mut T,
-    i: usize,
-    sigma: F128,
-    (mask, nonce): (F128, Option<u32>),
-    (query, sample): (F128, F128),
-) -> Result<F128, WhirError> {
-    let schedule = state.context.schedule();
-    let mut walk = Walk::new(state, schedule, Entry::default(), sigma)?;
-    walk.pending = Some(ClaimBatch {
-        offset: 0,
-        c: 0,
-        domain: schedule.domain(),
-        positions: vec![0],
-        values: vec![query],
-        samples: vec![(F128::zero(), sample)],
-        pads: None,
-    });
-    walk.enter(transcript, schedule, i, Some(mask), nonce)?;
-    Ok(walk.sigma)
 }

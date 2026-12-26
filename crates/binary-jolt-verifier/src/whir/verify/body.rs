@@ -22,7 +22,6 @@ pub(super) struct RoundSite {
 
 /// Level 0's entry: `γ_0` over the commit samples and, at a private level,
 /// `(ε, μ)` of its mask claim.
-#[cfg_attr(feature = "test-utils", derive(Default))]
 pub(super) struct Entry {
     gamma: OpeningElement,
     mask: Option<(OpeningElement, OpeningElement)>,
@@ -349,7 +348,7 @@ impl Walk {
                 positions: Vec::new(),
                 values: Vec::new(),
                 samples,
-                pads: state.pads().cloned(),
+                pads: state.pads().cloned().map(Box::new),
             };
             walk.sigma += claims.combination(OpeningElement::zero(), entry.gamma);
             walk.batches
@@ -622,7 +621,7 @@ impl Walk {
         root: Digest,
         samples: Vec<(OpeningElement, OpeningElement)>,
         (positions, values): (Vec<usize>, Vec<OpeningElement>),
-        pads: Option<PaddedSamples>,
+        pads: Option<Box<PaddedSamples>>,
     ) {
         self.root = root;
         self.pending = Some(ClaimBatch {

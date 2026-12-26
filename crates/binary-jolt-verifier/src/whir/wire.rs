@@ -669,14 +669,20 @@ impl WhirOpeningProof {
 }
 
 impl WhirOpeningProof {
-    /// Checked encoding for synthetic schedules that carry no production certificate.
+    /// Checked encoding for synthetic schedules that carry no production
+    /// certificate. A private schedule's proof must also meet its scanner's
+    /// leaf and digest counts.
     #[cfg(feature = "test-utils")]
     pub fn write_for_schedule(
         &self,
         out: &mut Vec<u8>,
         schedule: &Schedule,
     ) -> Result<(), WhirError> {
-        self.validate(schedule)?;
+        if schedule.masked() {
+            super::join::validate_opening_shape(self, schedule)?;
+        } else {
+            self.validate(schedule)?;
+        }
         self.write_with_schedule(out, Some(schedule));
         Ok(())
     }

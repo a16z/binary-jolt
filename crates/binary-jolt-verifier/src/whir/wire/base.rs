@@ -3,14 +3,13 @@
 //! from the schedule.
 
 use super::*;
-use crate::whir::lanes::LaneDimensions;
 
 impl BaseClose {
     /// Checks the close against the last level of a private `schedule`: its
     /// `k` overflow fields, `D` fields of `m*`, and the nonce of its base
     /// site.
     pub(crate) fn validate(&self, schedule: &Schedule) -> Result<(), WhirError> {
-        let (i, level, lanes) = last_private(schedule)?;
+        let (i, level, lanes) = schedule.last_private()?;
         validate_overflow(level, &self.overflow)?;
         let bits = schedule.base_grind_bits();
         validate_nonce(bits, self.nonce, WhirPhase::Batch, i + 1, 0)?;
@@ -31,12 +30,12 @@ impl BaseClose {
     /// The number `D` of `m*` coefficients at the last level of a private
     /// `schedule`.
     pub(crate) fn coefficients(schedule: &Schedule) -> Option<usize> {
-        Some(last_private(schedule).ok()?.2.coefficients())
+        Some(schedule.last_private().ok()?.2.coefficients())
     }
 
     /// Skips [`Self::write`]'s fields without allocating, reading the nonce.
     pub(super) fn skip(reader: &mut Reader<'_>, schedule: &Schedule) -> Option<()> {
-        let (_, level, lanes) = last_private(schedule).ok()?;
+        let (_, level, lanes) = schedule.last_private().ok()?;
         reader.skip(16usize.checked_mul(level.overflow_len().checked_add(2)?)?)?;
         let _ = reader.optional_nonce(schedule.base_grind_bits())?;
         reader.skip(16usize.checked_mul(lanes.coefficients().checked_add(1)?)?)
@@ -44,7 +43,7 @@ impl BaseClose {
 
     /// Reads [`Self::write`]'s fields at the lengths of a private `schedule`.
     pub(super) fn read(reader: &mut Reader<'_>, schedule: &Schedule) -> Option<Self> {
-        let (_, level, lanes) = last_private(schedule).ok()?;
+        let (_, level, lanes) = schedule.last_private().ok()?;
         Some(Self {
             overflow: reader.elements(WhirPart::Overflow, level.overflow_len())?,
             scalars: reader.pair()?,
@@ -53,19 +52,6 @@ impl BaseClose {
             h: reader.element()?,
         })
     }
-}
-
-/// The last level of a private schedule, with its index and lanes.
-fn last_private(schedule: &Schedule) -> Result<(usize, &Level, LaneDimensions), WhirError> {
-    let i = schedule.levels().len().saturating_sub(1);
-    let level = schedule.levels().get(i);
-    let lanes = schedule
-        .private_lanes()?
-        .and_then(|lanes| lanes.get(i).copied());
-    level
-        .zip(lanes)
-        .map(|(level, lanes)| (i, level, lanes))
-        .ok_or(WhirError::InvalidSchedule { level: i })
 }
 
 #[cfg(test)]

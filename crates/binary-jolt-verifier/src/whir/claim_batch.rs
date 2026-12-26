@@ -21,7 +21,7 @@ pub(super) struct ClaimBatch {
     /// Univariate samples `(z, ĝ(z))` of the next level's message.
     pub(super) samples: Vec<(OpeningElement, OpeningElement)>,
     /// The pads of a private root's samples.
-    pub(super) pads: Option<PaddedSamples>,
+    pub(super) pads: Option<Box<PaddedSamples>>,
 }
 
 impl ClaimBatch {

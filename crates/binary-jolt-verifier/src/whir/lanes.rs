@@ -178,10 +178,34 @@ impl LaneDimensions {
     /// keeps the initial lane cap, and each later level continues the chain
     /// `c_i + k_i = c_(i−1)` and shrinks.
     pub(crate) fn private(levels: &[Level], carry: usize) -> Result<Vec<Self>, WhirError> {
+        let mut out = try_vec(WhirPart::Levels, levels.len())?;
+        Self::chain(levels, carry, |lanes| out.push(lanes))?;
+        Ok(out)
+    }
+
+    /// Level `i`'s dimensions in [`Self::private`]'s checked chain, without
+    /// allocating.
+    pub(crate) fn private_level(
+        levels: &[Level],
+        carry: usize,
+        i: usize,
+    ) -> Result<Self, WhirError> {
+        let mut found = None;
+        let mut j = 0;
+        Self::chain(levels, carry, |lanes| {
+            if j == i {
+                found = Some(lanes);
+            }
+            j += 1;
+        })?;
+        found.ok_or(WhirError::InvalidSchedule { level: i })
+    }
+
+    /// Visits every level's dimensions in order after its layout checks.
+    fn chain(levels: &[Level], carry: usize, mut visit: impl FnMut(Self)) -> Result<(), WhirError> {
         if levels.is_empty() {
             return Err(WhirError::InvalidSchedule { level: 0 });
         }
-        let mut out = try_vec(WhirPart::Levels, levels.len())?;
         let mut carry = carry;
         let mut previous: Option<&Level> = None;
         for (i, level) in levels.iter().enumerate() {
@@ -195,9 +219,9 @@ impl LaneDimensions {
                 .ok_or(WhirError::InvalidSchedule { level: i })?;
             carry = lanes.extra();
             previous = Some(level);
-            out.push(lanes);
+            visit(lanes);
         }
-        Ok(out)
+        Ok(())
     }
 
     /// The level's [`LaneRows`] when it folds `3 ≤ k ≤ min(8, K)` variables

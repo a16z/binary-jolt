@@ -78,7 +78,7 @@ impl Walk {
             evidence.root,
             samples,
             (positions, values),
-            Some(pads),
+            Some(Box::new(pads)),
         );
         Ok(())
     }

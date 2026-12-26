@@ -381,8 +381,9 @@ fn borrowed_opening_prefix_excludes_trailing_bytes() {
 }
 
 // keep: (e) a private level's mask claim precedes its entry site's nonce on
-// the wire, which rejects its absence, and validation types a missing or
-// spurious claim
+// the wire, which rejects its absence, validation types a missing or
+// spurious claim, and the checked writer refuses the leaf and digest counts
+// that the scanner refuses
 #[test]
 fn private_levels_send_one_mask_claim_each() {
     let mut random = Random(0x3c6e_f372_fe94_f82b);
@@ -431,6 +432,18 @@ fn private_levels_send_one_mask_claim_each() {
     missing.levels[1].mask = None;
     assert_eq!(missing.validate(&private), count(1, 1, 0));
     assert_eq!(proof.validate(&clear), count(0, 0, 1));
+    let mut empty = proof.clone();
+    let width = empty.levels[0].leaves.width();
+    empty.levels[0].leaves = Leaves::new(Vec::new(), width).unwrap();
+    let mut excess = proof.clone();
+    let digests = &mut excess.levels[1].digests;
+    digests.resize(3 * private.levels()[1].d + 1, digests[0]);
+    for (refused, part) in [(empty, WhirPart::Leaves), (excess, WhirPart::Digests)] {
+        let mut out = Vec::new();
+        let written = refused.write_for_schedule(&mut out, &private);
+        assert!(matches!(written, Err(WhirError::Shape { part: p, .. }) if p == part));
+        assert!(out.is_empty());
+    }
 
     // A positive bridge nonce leads, and positive entry and batch sites put
     // one u64 nonce right after each `μ`.

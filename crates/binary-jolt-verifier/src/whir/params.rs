@@ -361,7 +361,7 @@ pub struct Level {
 }
 
 impl Level {
-    pub(super) fn query_capacity(&self) -> Option<usize> {
+    pub fn query_capacity(&self) -> Option<usize> {
         self.query_capacity_with(None)
     }
 
@@ -788,6 +788,31 @@ impl Schedule {
     /// The evaluation domain of every level's code.
     pub fn domain(&self) -> Domain {
         self.lanes.domain()
+    }
+
+    /// The last level of a private schedule with its index and lanes, found
+    /// without allocating.
+    pub fn last_private(&self) -> Result<(usize, &Level, LaneDimensions), WhirError> {
+        let i = self.levels.len().saturating_sub(1);
+        let lanes = self.private_level(i)?;
+        self.levels
+            .get(i)
+            .zip(lanes)
+            .map(|(level, lanes)| (i, level, lanes))
+            .ok_or(WhirError::InvalidSchedule { level: i })
+    }
+
+    /// Level `i`'s lane dimensions after the layout checks, found without
+    /// allocating, or `None` when every lane holds exactly its message.
+    pub fn private_level(&self, i: usize) -> Result<Option<LaneDimensions>, WhirError> {
+        match self.lanes {
+            Lanes::Clear => Ok(None),
+            #[cfg(any(test, feature = "test-utils"))]
+            Lanes::Shifted => Ok(None),
+            Lanes::Private { carry, .. } => {
+                LaneDimensions::private_level(&self.levels, carry, i).map(Some)
+            }
+        }
     }
 
     /// Every level's lane dimensions after the layout checks, or `None` when
