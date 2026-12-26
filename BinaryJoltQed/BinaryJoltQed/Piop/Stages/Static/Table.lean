@@ -1,0 +1,228 @@
+import BinaryJoltQed.Piop.Stages.Stage
+import BinaryJoltQed.Protocol.Catalogue.Semantics
+import BinaryJoltQed.Verifier.Admit
+
+/-!
+# The committed static table and the metadata of a committed program
+
+In committed mode the verifier does not hold the program. It holds a program key: the metadata
+of the program (`ProgramMetadata`, `crates/binary-jolt-verifier/src/key.rs:193-204`) and a WHIR
+commitment to one static table, made offline. The table has 256 Boolean columns and two faces
+(`StaticGeometry`, `Face`, `crates/binary-jolt-verifier/src/commitment.rs:47-58`):
+
+* the bytecode face, one packed bytecode row per PC row, `2^b` rows with `b = log K_bytecode`;
+* the image face, four 64-bit image words per row from `image_start`, `2^(m-2)` rows with
+  `m = log_image_words`; word `w` of a row occupies columns `64 w … 64 w + 63`, bit `i` of the
+  word in column `64 w + i`.
+
+The verifier opens a face at a row point of `b` coordinates (bytecode) or `m - 2` coordinates
+(image) (`StaticGeometry::embed`, `crates/binary-jolt-verifier/src/commitment.rs:150-186`).
+
+This file defines the data a committed verifier may read (`CommittedMeta`), the table
+(`StaticTable`) with the multilinear extension of its columns (`staticFaceColumns`), and the
+relation `StaticEncodes` that says a table is the honest key of an admitted program.
+
+## Main definitions
+
+* `StaticFace`, `StaticShape`, `StaticShape.rowBits`: the two faces, the dimensions of the table
+  and the number of row coordinates of each face.
+* `CommittedMeta`, `Admitted.committedMeta`: the metadata and statement fields of a committed
+  program, without its bytecode rows or image words.
+* `StaticTable`, `StaticTable.rows`, `staticFaceColumns`: the table, the Boolean rows of a face
+  and the multilinear extension of a face's columns at a row point.
+* `imageRowWord`: the RAM word `image_start + 4 r + w` stored as word `w` of image row `r`.
+* `StaticEncodes`: the table is the honest key: its bytecode face is the packed sheet of the
+  admitted rows and its image face holds the admitted image words.
+
+## Main statements
+
+* `imageRowWord_lt`: the words of the image face lie in RAM.
+* `committedMeta_rowBits_image`: the image face has `m - 2` row coordinates.
+
+## Implementation notes
+
+A committed verifier script should take `CommittedMeta`, never `Admitted`: `Admitted` holds the
+public rows (`Admitted.pub`) and the image (`Admitted.program.image`), which the committed
+verifier does not have. Only the claims of a stage and its soundness theorem take `Admitted`,
+through `StaticEncodes`.
+
+The fields of `CommittedMeta` are those of `ProgramMetadata` that a single-segment RV64I
+verifier reads (the PC base, entry PC, lowest address, image start, and the geometry through
+`widths` and `logImageWords`), and those of the statement and the header (`log T`, the final PC,
+`panic`, the I/O words, the inputs and outputs, the protected RAM words). The profile, the
+extent and the family entries of `ProgramMetadata` are left out: on RV64I without continuations
+the extent enters the verifier only through the protected words, which `Admitted` keeps already
+computed. Next to the RAM bounds, the record keeps `outputs`, which the I/O check of
+`memory.read` reads.
+-/
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive
+open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
+open BinaryJoltQed.Protocol.EvalContext (mleAt)
+open Tables (ofBool)
+open Layout (ChunkWidths)
+
+/-- **A face of the static table**: the bytecode rows or the image words.
+`crates/binary-jolt-verifier/src/commitment.rs:54-58` (`Face`) -/
+inductive StaticFace
+  /-- The packed bytecode rows. -/
+  | bytecode
+  /-- The image words, four per row. -/
+  | image
+  deriving DecidableEq
+
+/-- **The dimensions of the static table**: `b = log K_bytecode` and `m = log_image_words`, with
+`m ≥ 2` because a row holds four words.
+`crates/binary-jolt-verifier/src/commitment.rs:48-51, 92-100` (`StaticGeometry`,
+`check_image_words`) -/
+structure StaticShape where
+  /-- `b`, the bytecode row exponent. -/
+  logKBytecode : ℕ
+  /-- `m`, the image word exponent. -/
+  logImageWords : ℕ
+  /-- `MIN_LOG_IMAGE_WORDS = LOG_ROW_WORDS = 2`. -/
+  imageGeTwo : 2 ≤ logImageWords
+
+/-- **The row coordinates of a face**: `b` for the bytecode face, `m - 2` for the image face,
+whose rows hold four words. These are the row-point lengths that `StaticGeometry::embed`
+checks. `crates/binary-jolt-verifier/src/commitment.rs:154-162` -/
+def StaticShape.rowBits (shape : StaticShape) : StaticFace → ℕ
+  | .bytecode => shape.logKBytecode
+  | .image => shape.logImageWords - 2
+
+/-- **The data a committed-program verifier reads**: the metadata of the program key, the
+statement and the header, with no bytecode rows and no image words.
+`crates/binary-jolt-verifier/src/key.rs:193-204` (`ProgramMetadata`) -/
+structure CommittedMeta where
+  /-- `log T`, the trace exponent of the header. -/
+  logT : ℕ
+  /-- The chunk widths; they give `log K_ram` and `b = log K_bytecode`. -/
+  widths : ChunkWidths
+  /-- `lowest_address`, the lowest RAM byte address. -/
+  lowestAddress : UInt64
+  /-- `pc_base`, the PC of bytecode row 0. -/
+  pcBase : UInt64
+  /-- `entry_pc`, the PC of the first cycle. -/
+  entryPc : UInt64
+  /-- The header's `final_pc`. -/
+  finalPc : UInt64
+  /-- `image_start`, the RAM word of image row 0, word 0. -/
+  imageStart : ℕ
+  /-- `m = log_image_words`. -/
+  logImageWords : ℕ
+  /-- `m ≥ 2` (`StaticGeometry::check_image_words`). -/
+  imageGeTwo : 2 ≤ logImageWords
+  /-- The image region ends by `2^(log K_ram)` words (`ImageOutsideRam`). -/
+  imageInRam : imageStart + 2 ^ logImageWords ≤ 2 ^ Tables.logKRam widths
+  /-- `check_final_pc` passed. -/
+  finalChecked : FinalPcChecked pcBase (Tables.logKBytecode widths) finalPc
+  /-- `device.panic`. -/
+  panic : Bool
+  /-- The I/O mask and segment word indices. -/
+  io : PublicIo
+  /-- `device.inputs`. -/
+  inputs : ByteArray
+  /-- `device.outputs`. -/
+  outputs : ByteArray
+  /-- The protected RAM word intervals `[s, e)` that `memory.read` weights. -/
+  protectedWords : List (ℕ × ℕ)
+
+/-- The dimensions of the static table of a committed program. -/
+def CommittedMeta.shape (cm : CommittedMeta) : StaticShape :=
+  ⟨Tables.logKBytecode cm.widths, cm.logImageWords, cm.imageGeTwo⟩
+
+/-- `m ≥ 2` for an admitted program: `log_image_words` is at least `MIN_LOG_IMAGE_WORDS`
+(`logImageWordsOf`). -/
+theorem two_le_logImageWords (p : TrustedProgram) : 2 ≤ p.logImageWords :=
+  le_max_right _ _
+
+/-- **The committed metadata of an admitted program**: its fields read from the statement, the
+header and the trusted program, leaving out the rows and the image. -/
+def _root_.BinaryJoltQed.Verifier.Admitted.committedMeta (adm : Admitted) : CommittedMeta where
+  logT := adm.logT
+  widths := adm.widths
+  lowestAddress := adm.lowestAddress
+  pcBase := adm.program.pcBase
+  entryPc := adm.program.entryPc
+  finalPc := adm.finalPc
+  imageStart := adm.program.imageStart
+  logImageWords := adm.program.logImageWords
+  imageGeTwo := two_le_logImageWords adm.program
+  imageInRam := adm.imageInRam
+  finalChecked := by rw [adm.bytecode]; exact adm.finalChecked
+  panic := adm.statement.panic
+  io := adm.io
+  inputs := adm.statement.inputs
+  outputs := adm.statement.outputs
+  protectedWords := adm.protectedWords
+
+/-- The image face of an admitted program's table has `m - 2` row coordinates. -/
+theorem committedMeta_rowBits_image (adm : Admitted) :
+    adm.committedMeta.shape.rowBits .image = adm.program.logImageWords - 2 :=
+  rfl
+
+/-- **The static table**: the Boolean rows of the bytecode face, `2^b` rows, and of the image
+face, `2^(m-2)` rows, of 256 columns each. Rust stores both faces in one table of `2^(b_s)` rows
+with the face as the highest row bit (`StaticGeometry::face_offset`,
+`crates/binary-jolt-verifier/src/commitment.rs:139-144`) and zero rows past each face; a face
+opening fixes the padding coordinates to zero (`embed`, `commitment.rs:181-184`), so it reads
+only these rows. -/
+structure StaticTable (shape : StaticShape) where
+  /-- Row `k` of the bytecode face. -/
+  bytecode : Fin (2 ^ shape.logKBytecode) → Fin 256 → Bool
+  /-- Row `r` of the image face. -/
+  image : Fin (2 ^ (shape.logImageWords - 2)) → Fin 256 → Bool
+
+/-- The rows of a face. -/
+def StaticTable.rows {shape : StaticShape} (tbl : StaticTable shape) :
+    (face : StaticFace) → Fin (2 ^ shape.rowBits face) → Fin 256 → Bool
+  | .bytecode => tbl.bytecode
+  | .image => tbl.image
+
+/-- **The columns of a face at a row point** `u`: column `c` is `∑_k eq(u, k) T_face(k, c)`, the
+multilinear extension of the face's column `c`. These are the 256 values a stage claims before
+the face opening (`FaceClaim::columns`, `crates/binary-jolt-verifier/src/commitment.rs:189-203`). -/
+def staticFaceColumns {shape : StaticShape} (tbl : StaticTable shape) (face : StaticFace)
+    (u : Fin (shape.rowBits face) → F128) (c : Fin 256) : F128 :=
+  mleAt u fun k => ofBool (tbl.rows face k c)
+
+/-- Word `w` of image row `r` is a RAM word: `image_start + 4 r + w < 2^(log K_ram)`. -/
+theorem imageRowWord_lt (adm : Admitted) (r : Fin (2 ^ (adm.program.logImageWords - 2)))
+    (w : Fin 4) : adm.program.imageStart + 4 * r.val + w.val < 2 ^ adm.logKRam := by
+  have hm : 2 ^ adm.program.logImageWords = 4 * 2 ^ (adm.program.logImageWords - 2) := by
+    obtain ⟨j, hj⟩ := Nat.exists_eq_add_of_le' (two_le_logImageWords adm.program)
+    rw [hj, Nat.add_sub_cancel]
+    ring
+  have : adm.program.imageStart + 2 ^ adm.program.logImageWords ≤ 2 ^ adm.logKRam :=
+    adm.imageInRam
+  have := r.isLt
+  have := w.isLt
+  omega
+
+/-- **The RAM word stored as word `w` of image row `r`**: `image_start + 4 r + w`. The key puts
+image word `index` at row `(index - image_start) / 4`, word `(index - image_start) % 4`.
+`crates/binary-jolt-prover/src/key.rs:475-480` -/
+def imageRowWord (adm : Admitted) (r : Fin (2 ^ (adm.program.logImageWords - 2))) (w : Fin 4) :
+    Fin (2 ^ adm.logKRam) :=
+  ⟨adm.program.imageStart + 4 * r.val + w.val, imageRowWord_lt adm r w⟩
+
+/-- **The table is the honest key of the admitted program.** Row `k` of the bytecode face is the
+packed sheet row `k` of the admitted rows, and column `64 w + i` of image row `r` is bit `i` of
+the image word at RAM word `image_start + 4 r + w`. Rust packs a row of four words lane by lane,
+lane `ℓ` in bit `ℓ % 64` of word `ℓ / 64` (`crates/binary-jolt-arith/src/codec.rs:288`); the key
+fills the bytecode face with the encoded rows and the image face with the image words
+(`fill_static_rows`, `crates/binary-jolt-prover/src/key.rs:464-484`). The relation holds for
+every committed data `d`: the key is fixed before the proof. -/
+structure StaticEncodes (admitted : Admitted) {O : OracleBundle}
+    (staticOf : O.Data → StaticTable admitted.committedMeta.shape) : Prop where
+  /-- The bytecode face is the packed sheet of the admitted rows. -/
+  bytecode : ∀ d k c, (staticOf d).bytecode k c =
+    packedSheet admitted.lowestAddress.toBitVec admitted.pub k c
+  /-- The image face holds the admitted image words, bit `i` of word `w` in column `64 w + i`. -/
+  image : ∀ d r (w : Fin 4) (i : Fin 64),
+    (staticOf d).image r ⟨64 * w.val + i.val, by omega⟩ =
+      (admitted.imageRam (imageRowWord admitted r w)).getLsbD i.val
+
+end BinaryJoltQed.Piop.Stages

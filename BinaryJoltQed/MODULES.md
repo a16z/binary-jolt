@@ -2334,6 +2334,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Spartan/Outer.lean`](BinaryJoltQed/Piop/Stages/Spartan/Outer.lean) | Spartan's outer Sum-check `spartan.outer` as a draw and a batch | hand-written |
 | [`Piop/Stages/Spartan/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Spartan/OuterCert.lean) | The certificate of `spartan.outer` | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |
+| [`Piop/Stages/Static/Table.lean`](BinaryJoltQed/Piop/Stages/Static/Table.lean) | The committed static table and the metadata of a committed program | hand-written |
 | [`Piop/Stages/Sumcheck.lean`](BinaryJoltQed/Piop/Stages/Sumcheck.lean) | The Sum-check as a stage | hand-written |
 | [`Piop/Stages/SumcheckSide.lean`](BinaryJoltQed/Piop/Stages/SumcheckSide.lean) | A side family on the Sum-check: an identity reduced to the point of the challenges | hand-written |
 | [`Piop/Stages/TableEval.lean`](BinaryJoltQed/Piop/Stages/TableEval.lean) | Tables at field points, and the draws that test them | hand-written |

@@ -2303,6 +2303,7 @@ import BinaryJoltQed.Piop.Stages.SoundAt
 import BinaryJoltQed.Piop.Stages.Spartan.Outer
 import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
 import BinaryJoltQed.Piop.Stages.Stage
+import BinaryJoltQed.Piop.Stages.Static.Table
 import BinaryJoltQed.Piop.Stages.Sumcheck
 import BinaryJoltQed.Piop.Stages.SumcheckSide
 import BinaryJoltQed.Piop.Stages.TableEval
