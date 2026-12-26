@@ -2304,6 +2304,15 @@ import BinaryJoltQed.Piop.Stages.Router.ToCycles
 import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Piop.Stages.Rv64iCert
 import BinaryJoltQed.Piop.Stages.Rv64iCommittedCert
+import BinaryJoltQed.Piop.Stages.Rv64iSailCert
+import BinaryJoltQed.Piop.Stages.Sail.Admit
+import BinaryJoltQed.Piop.Stages.Sail.BaseStart
+import BinaryJoltQed.Piop.Stages.Sail.Cert
+import BinaryJoltQed.Piop.Stages.Sail.CoreLift
+import BinaryJoltQed.Piop.Stages.Sail.Entries
+import BinaryJoltQed.Piop.Stages.Sail.FitsCapacity
+import BinaryJoltQed.Piop.Stages.Sail.InstanceLink
+import BinaryJoltQed.Piop.Stages.Sail.Widths
 import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.SheetFold

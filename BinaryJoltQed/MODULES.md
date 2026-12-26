@@ -2335,6 +2335,15 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Router/ToTail.lean`](BinaryJoltQed/Piop/Stages/Router/ToTail.lean) | From the output claims of `router.cycles` to the input claims of the tail | hand-written |
 | [`Piop/Stages/Rv64iCert.lean`](BinaryJoltQed/Piop/Stages/Rv64iCert.lean) | The certificate of the plain RV64I PIOP | hand-written |
 | [`Piop/Stages/Rv64iCommittedCert.lean`](BinaryJoltQed/Piop/Stages/Rv64iCommittedCert.lean) | The certificate of the committed RV64I PIOP | hand-written |
+| [`Piop/Stages/Rv64iSailCert.lean`](BinaryJoltQed/Piop/Stages/Rv64iSailCert.lean) | From the input claims of the plain RV64I PIOP to the ideal trace | hand-written |
+| [`Piop/Stages/Sail/Admit.lean`](BinaryJoltQed/Piop/Stages/Sail/Admit.lean) | Verifier admission of a plain RV64I public instance | hand-written |
+| [`Piop/Stages/Sail/BaseStart.lean`](BinaryJoltQed/Piop/Stages/Sail/BaseStart.lean) | The Sail start state and the protection of the code at an admitted base | hand-written |
+| [`Piop/Stages/Sail/Cert.lean`](BinaryJoltQed/Piop/Stages/Sail/Cert.lean) | Soundness of the plain RV64I PIOP for halting Sail runs | hand-written |
+| [`Piop/Stages/Sail/CoreLift.lean`](BinaryJoltQed/Piop/Stages/Sail/CoreLift.lean) | From the input claims of the plain RV64I PIOP to an admissible Sail run | hand-written |
+| [`Piop/Stages/Sail/Entries.lean`](BinaryJoltQed/Piop/Stages/Sail/Entries.lean) | From the input claims of the plain RV64I PIOP to the ideal constraint entries | hand-written |
+| [`Piop/Stages/Sail/FitsCapacity.lean`](BinaryJoltQed/Piop/Stages/Sail/FitsCapacity.lean) | A plain RV64I run fits every record capacity | hand-written |
+| [`Piop/Stages/Sail/InstanceLink.lean`](BinaryJoltQed/Piop/Stages/Sail/InstanceLink.lean) | The admitted context of a plain RV64I public instance | hand-written |
+| [`Piop/Stages/Sail/Widths.lean`](BinaryJoltQed/Piop/Stages/Sail/Widths.lean) | Chunk widths of a plain RV64I instance | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
 | [`Piop/Stages/SheetFold.lean`](BinaryJoltQed/Piop/Stages/SheetFold.lean) | The sheet fold of the direct opening | hand-written |
