@@ -346,8 +346,8 @@ impl BoundLeaves {
     }
 }
 
-impl NormalizedLeaves {
-    pub fn append_sparse(&mut self, endpoints: SparseEndpoints) -> Result<(), LeavesError> {
+impl<V> NormalizedLeaves<V> {
+    pub fn append_sparse(&mut self, endpoints: SparseEndpoints<V>) -> Result<(), LeavesError> {
         for endpoint in endpoints.native {
             if endpoint.claim.source.shape() == SourceShape::Scalar
                 && !endpoint.claim.omega.is_scalar()
@@ -367,26 +367,26 @@ impl NormalizedLeaves {
 /// The sparse members' verified primitive outputs, including advice, Pos and
 /// flag endpoints from the claims that close incoming Q/G values.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SparseEndpoints {
-    pub native: Vec<PrimitiveEndpoint>,
-    pub advice: Vec<AdviceEndpoint>,
-    pub positions: Vec<PositionDigitEndpoint>,
+pub struct SparseEndpoints<V = F128> {
+    pub native: Vec<PrimitiveEndpoint<V>>,
+    pub advice: Vec<AdviceEndpoint<V>>,
+    pub positions: Vec<PositionDigitEndpoint<V>>,
 }
 
 /// A sparse digit-point endpoint. Its one-hot view is expanded through
 /// seven stored indicators and the affine zero term by the primitive source's
 /// `native_value`, at the bridge's existing word-bit point.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PositionDigitEndpoint {
+pub struct PositionDigitEndpoint<V = F128> {
     pub opcode: MOpcode,
     pub digit: Below<2>,
     pub record_point: Vec<F128>,
     pub digit_point: [F128; 3],
-    pub value: F128,
+    pub value: V,
 }
 
-impl PositionDigitEndpoint {
-    pub fn normalize(self) -> Result<PrimitiveEndpoint, LeavesError> {
+impl<V> PositionDigitEndpoint<V> {
+    pub fn normalize(self) -> Result<PrimitiveEndpoint<V>, LeavesError> {
         let mut table = equality_table(&self.digit_point).map_err(|_| LeavesError::Dimension)?;
         table.resize(64, F128::default());
         let tensor = OmegaTensor::new(0, self.record_point, TableBits::Word, table)
@@ -404,9 +404,19 @@ impl PositionDigitEndpoint {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PrimitiveEndpoint {
+pub struct PrimitiveEndpoint<V = F128> {
     pub opcode: MOpcode,
-    pub claim: VirtualBitClaim,
+    pub claim: VirtualBitClaim<V>,
+}
+
+impl<V> PrimitiveEndpoint<V> {
+    pub fn try_map<W, E>(
+        self,
+        f: impl FnOnce(V) -> Result<W, E>,
+    ) -> Result<PrimitiveEndpoint<W>, E> {
+        let (opcode, claim) = (self.opcode, self.claim.try_map(f)?);
+        Ok(PrimitiveEndpoint { opcode, claim })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -420,10 +430,21 @@ pub enum AdviceKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AdviceEndpoint {
+pub struct AdviceEndpoint<V = F128> {
     pub kind: AdviceKind,
     pub omega: Omega,
-    pub value: F128,
+    pub value: V,
+}
+
+impl<V> AdviceEndpoint<V> {
+    pub fn try_map<W, E>(self, f: impl FnOnce(V) -> Result<W, E>) -> Result<AdviceEndpoint<W>, E> {
+        let (kind, omega) = (self.kind, self.omega);
+        Ok(AdviceEndpoint {
+            kind,
+            omega,
+            value: f(self.value)?,
+        })
+    }
 }
 
 /// One value and a compact weight for each public cycle offset it covers.
@@ -442,10 +463,10 @@ pub struct AuxiliaryEndpoint<V = F128> {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NormalizedLeaves {
-    pub native: Vec<PrimitiveEndpoint>,
-    pub advice: Vec<AdviceEndpoint>,
-    pub auxiliary: Vec<AuxiliaryEndpoint>,
+pub struct NormalizedLeaves<V = F128> {
+    pub native: Vec<PrimitiveEndpoint<V>>,
+    pub advice: Vec<AdviceEndpoint<V>>,
+    pub auxiliary: Vec<AuxiliaryEndpoint<V>>,
     pub bigint_native: Vec<BigintNativeEndpoint>,
 }
 

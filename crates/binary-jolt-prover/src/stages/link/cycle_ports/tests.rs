@@ -15,8 +15,9 @@ use binary_jolt_verifier::proof::RouterCycleValues;
 use binary_jolt_verifier::stages::append_output_values;
 use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::router::cycles::ports::{
-    check_port_advice_coverage, ClassLinkValues, FlagLinkValues, PortLinkValues, PortLinks,
+    ClassLinkValues, FlagLinkValues, PortLinkValues, PortLinks,
 };
+use binary_jolt_verifier::stages::router::cycles::verify::check_advice_coverage;
 use binary_jolt_verifier::stages::router::cycles::verify_alone;
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use jolt_field::{One, Zero, F128};
@@ -137,7 +138,7 @@ impl Run {
     }
 
     fn coverage(&self) -> Result<(), VerifierError> {
-        check_port_advice_coverage(&self.router, F128::zero(), None)
+        check_advice_coverage(&self.router, F128::zero())
     }
 }
 

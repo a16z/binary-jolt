@@ -71,8 +71,8 @@ pub(super) fn in_batch(
     }
 }
 
-/// The family claims. The binary, Keccak and port claims are domain values;
-/// the M and Xbigint prefixes need an `F128` carrier.
+/// The family claims. The binary, Keccak, port and M advice claims are domain
+/// values; the M record and Xbigint prefixes need an `F128` carrier.
 #[expect(
     clippy::type_complexity,
     clippy::too_many_arguments,
@@ -81,7 +81,7 @@ pub(super) fn in_batch(
 fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     integer_claims: Option<Vec<TensorClaim>>,
-    arithmetic_claims: Option<Vec<TensorClaim>>,
+    arithmetic_claims: Option<Vec<TensorClaim<D::Value>>>,
     binary_claims: Option<Vec<TensorClaim<D::Value>>>,
     keccak_chain: Option<KeccakChain<'_, D::Value>>,
     bigint: Option<Vec<TensorClaim>>,
@@ -102,7 +102,7 @@ fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
     if let Some(extra) = arithmetic_claims.filter(|claims| !claims.is_empty()) {
         claims
             .get_or_insert_default()
-            .extend_integer_advice(clear(extra, M)?)?;
+            .extend_integer_advice(extra)?;
     }
     if let Some(extra) = binary_claims {
         claims

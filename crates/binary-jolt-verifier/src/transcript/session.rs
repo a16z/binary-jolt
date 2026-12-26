@@ -746,6 +746,7 @@ impl SessionTranscript for RecordedTranscript {
         layout: &IntegerLayout,
         proof: &PiopProof,
     ) -> Result<LogicalBitQuery<'q>, PiopError> {
+        piop::require_lease(fq)?;
         self.record_prime(fq.modulus().value());
         let native: &mut BinaryJoltTranscript = BorrowMut::borrow_mut(self);
         piop::verify(fq, layout, proof, native)
@@ -757,6 +758,7 @@ impl SessionTranscript for RecordedTranscript {
         stream: &mut Stream<'_>,
         domain: &mut P,
     ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+        piop::require_lease(fq)?;
         self.record_prime(fq.modulus().value());
         let native: &mut BinaryJoltTranscript = BorrowMut::borrow_mut(self);
         piop::verify_stream(fq, layout, stream, native, domain)

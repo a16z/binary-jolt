@@ -28,7 +28,7 @@ use jolt_field::{One, Zero, F128};
 use jolt_poly::CompressedPoly;
 use jolt_sumcheck::CompressedSumcheckProof;
 use jolt_transcript::{
-    protocol_tag, prover_transcript, verifier_transcript, FieldTranscript, Keccak,
+    protocol_tag, prover_transcript, verifier_transcript, ClearDomain, FieldTranscript, Keccak,
     ProverTranscript, ScriptedTranscript, Transcript, TranscriptEvent, VerifierTranscript,
 };
 use std::error::Error;
@@ -278,6 +278,7 @@ fn prove_sparse<T: FieldTranscript<F128> + ProverTranscript>(
     let registered = prologue.register(
         outcomes.iter().map(|outcome| outcome.point.as_slice()),
         &endpoints,
+        &ClearDomain,
     )?;
     Ok((
         SparseRecording {
@@ -333,6 +334,7 @@ fn verify_sparse<T: FieldTranscript<F128>>(
     Ok(prologue.register(
         endpoints.iter().map(|endpoint| endpoint.point.as_slice()),
         &proof.endpoints,
+        &ClearDomain,
     )?)
 }
 

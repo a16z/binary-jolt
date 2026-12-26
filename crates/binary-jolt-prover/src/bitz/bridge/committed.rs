@@ -205,6 +205,7 @@ impl G2Run {
             None => (None, ReadColumns::default()),
         };
         let registered = RegisteredCoverage::register(
+            &ClearDomain,
             placement,
             endpoints.map_or(&[][..], |(values, _)| values),
             transcript,
@@ -620,27 +621,25 @@ impl G2Run {
         let Some(m) = &mut self.integer else {
             return Ok(());
         };
-        let coverage = m
-            .registered
-            .write_coverage(
-                |fields| {
-                    if fields.is_empty() {
-                        return Vec::new();
-                    }
-                    let sent = sends.send(&integer_coverage_event(), fields).into_owned();
-                    wire.fields("integer.coverage", &sent);
-                    sent
-                },
-                &m.coverage,
-                values,
-                transcript,
-            )
-            .map_err(error)?;
+        let coverage = m.registered.write_coverage(
+            |fields| {
+                if fields.is_empty() {
+                    return Vec::new();
+                }
+                let sent = sends.send(&integer_coverage_event(), fields).into_owned();
+                wire.fields("integer.coverage", &sent);
+                sent
+            },
+            &m.coverage,
+            values,
+            transcript,
+        )?;
         let r_bit = m
             .pending
             .as_ref()
             .map_or(&[][..], |pending| pending.r_bit.as_slice());
         let reductions = m.registered.prepare(
+            &ClearDomain,
             &m.weights,
             coverage,
             r_bit,
