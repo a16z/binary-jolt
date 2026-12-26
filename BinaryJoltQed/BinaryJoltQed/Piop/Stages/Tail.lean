@@ -292,8 +292,8 @@ variable (view shape) in
 * the bytecode mirror claim at `r₃` (`BytecodeMirrorRestricted`), which `router.cycles` leaves
   from its one-hot input claim (`bytecodeMirrorRestricted_of_post`);
 * the claimed halt (`FinalRowHalts`): the final row of the public program is the halt that the
-  statement's panic bit claims, which the halt check of `memory.bytecode` tests. It reads no
-  committed data;
+  statement's panic bit claims, which the halt check of `memory.bytecode` tests. This claim
+  does not depend on the committed data;
 * the claims of `reduce.cycles` that no stage of the tail leaves (`RouterCycleClaims`), which
   depend only on `x` and the data. -/
 structure TailInputHolds (x : TailInput view shape) (d : O.Data) : Prop where

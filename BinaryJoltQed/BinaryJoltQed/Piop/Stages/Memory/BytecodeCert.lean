@@ -152,9 +152,9 @@ theorem bytecodeDraw_cert : (bytecodeDraw admitted bitsOf).Cert := by
   exact prob_le_of_not_imp bad (fun _ h => h.2) fun h =>
     (prEvent_mono _ _ _ fun _ h => h.1).trans (bytecodeDraw_bound admitted x (bitsOf d) h)
 
-/-- **The halt check is certified** with error zero: on a true `FinalRowHalts` the check passes
-(`haltCheck_iff`) and passes on the other input claims, and a passed check gives
-`FinalRowHalts` (`haltCheck_sound`). -/
+/-- **The halt check is certified** with error zero: on a true `FinalRowHalts` the check succeeds
+(`haltCheck_iff`) and the stage forwards the other input claims unchanged, and a successful check
+gives `FinalRowHalts` (`haltCheck_sound`). -/
 theorem haltCheckStage_cert : (haltCheckStage admitted bitsOf).Cert :=
   checkStage_cert
     (fun _ _ ⟨holds, mirror, halts⟩ => ⟨(haltCheck_iff admitted).2 halts, holds, mirror⟩)

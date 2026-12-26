@@ -11,7 +11,7 @@ tail (`TailInputHolds`) are exactly the output claims of `router.cycles` with th
 at `r₃` (`routerCyclesDeferredStage`) together with the claim that the final row of the public
 program is the halt that the statement's panic bit claims (`FinalRowHalts`).
 
-The claims match one for one:
+The claims match as follows:
 
 * the four read claims of `memory.read`, the ten fetched claims of `memory.bytecode` and the four
   router claims of `reduce.cycles` are the 18 sent values, which the output claims say are the

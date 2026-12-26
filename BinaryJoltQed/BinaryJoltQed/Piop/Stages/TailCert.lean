@@ -110,10 +110,10 @@ theorem columnOpeningStage_post_true (u : Unit) (d : O.Data) :
   split <;> trivial
 
 /-- **The tail is complete**: from the claims before the tail, every honest run accepts and
-keeps the committed data. Each stage runs on true input claims: those of `memory.bytecode` are
+keeps the committed data. Each stage runs on true input claims. Those of `memory.bytecode` are
 the terms of the tail input, the openings of the memory stages (`termTrueValue_rs1Ra` and after)
-and the claimed halt, so its halt check passes, and those of `reduce.cycles` are the claims that
-the memory stages leave (`cycleInputClaims_iff`). The `True` in the postcondition is the `Post`
+and the claimed halt, so its halt check passes. Those of `reduce.cycles` are the claims that the
+memory stages leave (`cycleInputClaims_iff`). The `True` in the postcondition is the `Post`
 of `open.columns`. -/
 theorem completeAt_rv64iTail (agrees : TableAgrees view bitsOf) {x : TailInput view shape}
     {d : O.Data} (pre : TailInputHolds view shape bitsOf x d) :

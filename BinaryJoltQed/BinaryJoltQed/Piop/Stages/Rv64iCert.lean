@@ -79,7 +79,7 @@ The first three lines are the front chain (`frontChain`), the last five the tail
   checks `Trace(r₆, y) = C_y` (`eval_columnOpeningStage`).
 
 The input claims (`Rv64iPre`) are five claims about the committed bit table `bitsOf d` and one
-claim about the public program:
+claim about the public program and the statement:
 
 * `OuterResidualVanishes`: `A[i, j] B′[i, j] + C″[i, j] = 0` at every lane row `i` and cycle `j`,
   the lane relation of every cycle. With the per-cycle relation (`lem:piop-lane`) it is the part
@@ -91,21 +91,23 @@ claim about the public program:
 * `ChunksOneHot`: every chunk of the table is one-hot at every cycle (the other part of (R));
 * `FinalRowHalts`: the final PC of the public program indexes a valid row, and that row is the
   halt that the statement's panic bit claims (`SUCCESS` or `EBREAK`, low immediate word zero,
-  equal source register indices). It reads no committed data.
+  equal source register indices). It also states that the PC range fits
+  (`PublicRows.PcRangeFits`), which admission gives (`Admitted.pcRange`). It does not depend on
+  the committed data.
 
 `spartan.outer` tests `OuterResidualVanishes`. `router.slots` binds `EntryPc`, `OutputsAgree`,
 `ProtectedStoresKeep` and the one-hot claim of the position chunks at its slot point `x`
 (`Router/Slots/Deferred.lean`). `router.cycles` binds the protected-write claim
 `P(x_{0:6}, r₃) = 0`, the position mirror claim `PosMirrorAtCycle` and the one-hot claim of the
-tested address chunks at its cycle point `r₃` (`Router/Cycles/Deferred.lean`). A chunk of one bit
-is one-hot on every bit table, so the one-hot claims of the position chunks and of the tested
-address chunks together are `ChunksOneHot` (`chunksOneHot_iff_pos_and_address`). Admission checks
-only that the final row exists, not that it is valid or a halt. The halt check of
-`memory.bytecode` tests `FinalRowHalts`, so the claim enters at the seam into the tail
+tested address chunks at its cycle point `r₃` (`Router/Cycles/Deferred.lean`). A chunk of one bit is
+one-hot on every bit table, so the one-hot claims of the position chunks and of the tested address
+chunks together are `ChunksOneHot` (`chunksOneHot_iff_pos_and_address`). Admission checks only that
+the final row exists, not that it is valid or a halt. The halt check of `memory.bytecode` tests
+`FinalRowHalts`, so the claim enters at the seam into the tail
 (`routerCyclesDeferred_post_iff_tailPre`). The membership term of the bytecode batch, which Rust
-also runs, tests the part of it that the identity needs, that the final row is valid
-(`finalRowValid_of_finalRowHalts`). The output claim is `True`: `open.columns` closes every
-claim against the column oracle.
+also runs, tests the weaker claim that the final row is valid (`FinalRowValid`, which follows from
+`FinalRowHalts` by `finalRowValid_of_finalRowHalts`). The output claim is `True`: `open.columns`
+closes every claim against the column oracle.
 
 The error is the sum of the eight stage errors (`rv64iStage_errBound`),
 
@@ -122,17 +124,17 @@ the columns directly with error zero.
 
 These caveats bound what this certificate says.
 
-* **Two public checks of `memory.bytecode` are left out.** The model runs Rust's halt check
-  `check_public_halt` where Rust runs it, right before the draw of `γ`, and assumes
-  `FinalRowHalts`, the condition under which it passes (`haltCheck_iff`;
+* **Two public checks of `memory.bytecode` are left out.** Rust's checks `check_aperture` and
+  `check_final_pc`, which it makes before the draw of `γ`, are left out (`Memory/Bytecode.lean`).
+  They read no prover message and no challenge, so the soundness bound holds for Rust.
+  `check_final_pc` rejects only runs whose final row does not exist, which `FinalRowHalts`
+  excludes. `check_aperture` tests a condition on the geometry of the public program (aligned
+  base, at most `2^b` rows, no wrap), which completeness for Rust also needs; admission gives its
+  PC range part (`Admitted.pcRange`). The model runs Rust's halt check `check_public_halt` where
+  Rust runs it, right before the draw of `γ`, and assumes `FinalRowHalts`, the condition under
+  which it passes (`haltCheck_iff`;
   `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:13-18`). So soundness and
-  completeness both carry over for the halt check. Rust's two other checks before that draw,
-  `check_aperture` and `check_final_pc`, are left out (`Memory/Bytecode.lean`). They read no
-  prover message and no challenge, so the soundness bound holds for Rust. `check_final_pc` rejects
-  only runs whose final row does not exist, which `FinalRowHalts` excludes. `check_aperture` is a
-  condition on the geometry of the public program (aligned base, at most `2^b` rows, no wrap),
-  which completeness for Rust also needs; admission gives its PC range part
-  (`Admitted.pcRange`).
+  completeness both carry over for the halt check.
 * **The error excludes the commitment opening.** `open.columns` checks the claims against an
   ideal column oracle. Rust still folds the sheets with challenges `π` and draws the column point
   `ρ_col` on the direct path
@@ -228,8 +230,8 @@ variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
 `open.columns` on the plain RV64I shape at the input `tailInputOf mirror y` built from the output
 `y` of `router.cycles`. The input claims are `Rv64iPre` (`rv64iStage_pre`): those of the front
 chain and the claim that the final row of the public program is the halt that the statement's
-panic bit claims. The output claim is `True`. The
-verifier's checks are those of the eight stages in transcript order (`eval_rv64i`).
+panic bit claims. The output claim is `True`. The verifier's checks are those of the eight stages
+in transcript order (`eval_rv64i`).
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
 def rv64iStage : Stage O SpartanOuterInput Unit :=
   ((frontChain admitted bitsOf).seq (rv64iTailStage admitted view (plainRv64iShape mirror) bitsOf

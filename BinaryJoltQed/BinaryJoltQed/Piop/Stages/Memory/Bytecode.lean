@@ -3,11 +3,13 @@ import BinaryJoltQed.Piop.Stages.Openings
 import BinaryJoltQed.Verifier.Stages.Memory.Bytecode
 
 /-!
-# The bytecode stage `memory.bytecode` as a draw and a batch
+# The bytecode stage `memory.bytecode`: a halt check, a draw and a batch
 
 `memory.bytecode` reduces the claims about fields fetched from the public program, which
 `router.cycles`, `memory.read` and `memory.value` leave at their cycle points, to one claim
-`z_bc` at a bytecode address point `a_bc`, which `reduce.cycles` checks. Each fetched field at
+`z_bc` at a bytecode address point `a_bc`, which `reduce.cycles` checks. Before the reduction
+the verifier checks that the final row of the public program is the halt that the statement's
+panic bit claims (`haltCheckStage`). Each fetched field at
 cycle `j` is `∑_k BcRa[k, j] ρ(k)` for a public row function `ρ` read at a field point, where
 `BcRa[k, j]` is one exactly when cycle `j` fetches row `k`. The field point is the bit point
 `p = x_{0:6}` of the slot point `x` of `router.slots`, and `lift(w, p)` is the 64-bit word `w`
@@ -41,15 +43,15 @@ The fetched and next conjuncts restate the claims that `router.cycles`, `memory.
 (`completeAt_rv64iTail`, `Piop/Stages/TailCert.lean`). The entry conjunct is the claim of no
 earlier stage: it is a condition on the witness, that the first cycle fetches the entry row, which
 only this stage tests. The membership conjunct is the claim of no earlier stage either: it depends
-only on public data, the public program and the final PC. Beside these claims the stage reads
-`FinalRowHalts`, that the final row is the claimed halt, a claim on the public program and the
-statement that only the halt check tests. The mirror claim
-`BytecodeMirrorRestricted` is left by `router.cycles` from its input claim that every chunk is
-one-hot (`bytecodeMirrorRestricted_of_post`, `Router/ToTail.lean`). Rust's `memory.bytecode` reads
-no mirror claim, and Rust tests the bytecode chunks only in `reduce.cycles` (`ChunkMirror`), which
-consumes the pending claim `BytecodeMirrorPending` that this stage leaves. The claim is true when
-the tested bytecode chunks are one-hot at every cycle, since the residual is then the zero
-polynomial (`OneHotMirror.batchedResidual_eq_zero_iff`; `bytecode_selectors` in
+only on public data, the public program and the final PC. Besides these claims the stage assumes
+`FinalRowHalts`: the final row is the halt that the statement's panic bit claims. This claim
+depends only on the public program and the statement, and only the halt check tests it in full.
+The mirror claim `BytecodeMirrorRestricted` is left by `router.cycles` from its input claim that
+every chunk is one-hot (`bytecodeMirrorRestricted_of_post`, `Router/ToTail.lean`). Rust's
+`memory.bytecode` reads no mirror claim, and Rust tests the bytecode chunks only in `reduce.cycles`
+(`ChunkMirror`), which consumes the pending claim `BytecodeMirrorPending` that this stage leaves.
+The claim is true when the tested bytecode chunks are one-hot at every cycle, since the residual is
+then the zero polynomial (`OneHotMirror.batchedResidual_eq_zero_iff`; `bytecode_selectors` in
 `Piop/Composition/Proofs/Honest/Selectors.lean` derives the same statement,
 `Bytecode.BytecodeMirrorsVanish`, from `ChunksOneHot`). A tested chunk that is not one-hot passes it
 at a uniform `r₃` with probability at most `log T / |F|` (`prob_bytecodeMirrorRestricted_le`,
@@ -76,9 +78,10 @@ protocol
   output y, oracles o
 ```
 
-The stage runs the batch with its mirror side (`Batch.stageWithSide`); the side adds no message
-and no check, so its script is the batch's script and the block is the stage's script by `rfl`
-(`memoryBytecode_eq_script`).
+The address reduction runs the batch with its mirror side (`Batch.stageWithSide`). The side
+adds no message and no check, so its script is the batch's script. The first display is the
+script of `memoryBytecodeStage` and the second is the script of `bytecodeAddressStage`, both by
+`rfl` (`memoryBytecode_eq_script`, `bytecodeAddress_eq_script`).
 
 * `x` is the input record `BytecodeInput`, the points and claimed values above; `o` is the
   committed data, which `memory.bytecode` passes on unchanged; `y` is the output
@@ -86,7 +89,8 @@ and no check, so its script is the batch's script and the block is the stage's s
 * The first `run` is the public halt check `haltCheckStage`: the verifier checks that the final
   row `f` is the halt that the statement's panic bit claims (`haltCheck`, which holds exactly
   when `FinalRowHalts` does, `haltCheck_iff`), and passes `x` on as `checked`. It reads only the
-  public program and the statement, so it draws nothing and adds no error.
+  public program and the statement, and it draws nothing. It passes exactly when
+  `FinalRowHalts` holds, so it adds no error.
 * The draw `bytecodeDraw` draws the coefficients `γ_t` of the terms, which combine the claims
   into one, `c_in = ∑_t γ_t c_t` (`inputClaim`).
 * The batch `bytecodeBatch` has one member over the `b` address rounds of degree two: its
@@ -122,17 +126,20 @@ binary, bigint and port families).
 * `bytecodeFold`, `trueAddressClaim`, `BytecodePost`: the folds and the true output claim.
 * `eqFinalAt`: `eq(f, ·)` at the final row `f`, the weight of the membership term.
 * `haltCheckStage`: the public halt check.
-* `bytecodeDraw`, `bytecodeBatch`, `bytecodeMirror`, `bytecodeAddressStage`: the draw, the batch,
-  the mirror side and the address reduction, the draw and then the batch.
-* `memoryBytecodeStage`, `memoryBytecode`: the stage, the halt check and then the address
-  reduction, and its block.
+* `bytecodeDraw`, `bytecodeBatch`, `bytecodeMirror`: the draw of `γ`, the batch and its mirror
+  side.
+* `bytecodeAddressStage`: the address reduction, the draw and then the batch.
+* `bytecodeAddress`: the block of `bytecodeAddressStage` in the `protocol` notation.
+* `memoryBytecodeStage`: the stage, the halt check and then the address reduction.
+* `memoryBytecode`: the block of `memoryBytecodeStage` in the `protocol` notation.
 * `bytecodeAddressTranscript`, `bytecodeTranscript`: full transcripts of the address reduction
   and of the block, for `eval_bytecodeAddressStage` and `eval_memoryBytecode`.
 
 ## Main statements
 
 * `memoryBytecodeStage_errBound`: the error is `(2b + 2) / |F|`; the halt check adds none.
-* `memoryBytecode_eq_script`: the block is the script of the stage.
+* `memoryBytecode_eq_script`, `bytecodeAddress_eq_script`: each block is the script of its
+  stage, by `rfl`.
 * `eval_bytecodeAddressStage`, `eval_memoryBytecode`: the verifier's checks on a full transcript
   of the address reduction and of the block.
 
@@ -148,22 +155,27 @@ Fiat–Shamir and plays no part in the interactive soundness. Rust's polynomial 
 terms by cycle weight, `∑_e H̃_e R̃_e + γ_κ eq̃(f, ·) Ã_κ` with `H_e = ∑_{t ∈ e} γ_t ρ_t`; since
 the multilinear extension is linear this is the polynomial `g`.
 
-Before the draw Rust makes three checks on public data. The model makes the third and omits the
-first two. The bytecode aperture is valid: an aligned base, an extent of at most `2^b` rows and
-a PC range that does not wrap (`Bytecode::check_aperture`, which `BytecodeReadAddress::new`
-calls first). The final PC is an aligned PC that indexes a row of the program (`check_final_pc`,
-which `BytecodeReadAddress::new` calls next). When the proof's role has no output (a single
-proof or the last chunk), the final row is the halt row of the kind that the panic bit selects
-(`check_public_halt`, the halt check `haltCheckStage`, right before the draw of `γ` as in Rust).
-On the admitted path the program is public and the role is a single proof, so Rust always runs
-the halt check. The two omitted checks read no prover message and no challenge, so Rust accepts
-a subset of the transcripts that the model accepts, and a soundness bound for the model bounds
-Rust. `check_final_pc` adds no condition for completeness: it rejects only runs whose membership
-claim is false. A final PC that it rejects has no final row (`PublicRows.finalRow` is `none`,
-which mirrors `check_final_pc` for RV64I), so `eqFinalAt` is zero, the true value of the
-membership term is zero and its claim `1 = 0` already fails. `check_aperture` adds the condition
-on the public program that its geometry is valid. The membership term stays in the batch, as
-Rust still runs it: it tests that the final row is valid, which `FinalRowHalts` implies.
+Before the draw of `γ` Rust makes three checks on public data:
+
+1. the bytecode aperture is valid: an aligned base, an extent of at most `2^b` rows and a PC
+   range that does not wrap (`Bytecode::check_aperture`, which `BytecodeReadAddress::new` calls
+   first);
+2. the final PC is an aligned PC that indexes a row of the program (`check_final_pc`, which
+   `BytecodeReadAddress::new` calls next);
+3. when the proof's role has no output (a single proof or the last chunk), the final row is the
+   halt row of the kind that the panic bit selects (`check_public_halt`).
+
+The model makes the third check as the stage `haltCheckStage`, at the same place as Rust, right
+before the draw of `γ`. On the admitted path the program is public and the role is a single proof,
+so Rust always makes this check. The model omits the first two checks. The two omitted checks read
+no prover message and no challenge, so Rust accepts a subset of the transcripts that the model
+accepts, and a soundness bound for the model bounds Rust. `check_final_pc` adds no condition for
+completeness: it rejects only runs whose membership claim is false. A final PC that it rejects has
+no final row (`PublicRows.finalRow` is `none`, which mirrors `check_final_pc` for RV64I), so
+`eqFinalAt` is zero, the true value of the membership term is zero and its claim `1 = 0` already
+fails. `check_aperture` adds the condition on the public program that its geometry is valid. The
+membership term stays in the batch, as Rust still runs it: it tests that the final row is valid,
+which `FinalRowHalts` implies.
 
 ## References
 
@@ -506,7 +518,8 @@ def bytecodeDraw : Stage O (BytecodeInput admitted)
 /-- **The public halt check** of `memory.bytecode`: the verifier checks that the final row of the
 public program is the halt that the statement's panic bit claims (`haltCheck`), and passes the
 input record on. It reads only public data: no prover message and no challenge. Its input claims
-are those of the draw and `FinalRowHalts`; its output claims are those of the draw. A false
+are `BytecodeInputHolds`, `BytecodeMirrorRestricted` and `FinalRowHalts`. Its output claims are
+the first two, which are the input claims of the draw. A false
 `FinalRowHalts` fails the check (`haltCheck_iff`), so the check adds no error.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
 (lines 311-335), which `draw_host_challenges` (lines 338-345) runs right before the draw of `γ` -/
@@ -517,9 +530,12 @@ def haltCheckStage : Stage O (BytecodeInput admitted) (BytecodeInput admitted) :
       FinalRowHalts admitted.widths admitted.pub admitted.statement.panic)
     fun x d => BytecodeInputHolds x (bitsOf d) ∧ BytecodeMirrorRestricted admitted x.r₃ (bitsOf d)
 
-/-- **The address reduction of `memory.bytecode`**: the draw of `γ` (`bytecodeDraw`), then the
-batch with its mirror side, from the input claims and `BytecodeMirrorRestricted` to the true
-address claim and `BytecodeMirrorPending`. -/
+/-- **The address reduction of `memory.bytecode`** (steps 2-7 of `memoryBytecodeStage`): the
+verifier draws `γ` (`bytecodeDraw`), then runs the batch with its mirror side. It draws `β`, runs
+the `b` rounds, receives `z_bc` and checks
+`v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))`. It goes from `BytecodeInputHolds` and
+`BytecodeMirrorRestricted` to the true address claim `BytecodePost` and
+`BytecodeMirrorPending`. -/
 def bytecodeAddressStage : Stage O (BytecodeInput admitted) (BytecodeOutput admitted) :=
   (bytecodeDraw admitted bitsOf).seq ((bytecodeBatch admitted bitsOf).stageWithSide
     (bytecodeMirror admitted bitsOf)) id
@@ -540,9 +556,10 @@ true address claim (`BytecodePost`) and `BytecodeMirrorPending`:
 7. It outputs `z_bc` at `a_bc` with `γ`, from which it computes the folds (`bytecodeFold`).
 
 The mirror claim, which `router.cycles` leaves and `reduce.cycles` tests in the end, adds no
-message and no check. Rust's two other checks on public data before step 2 (`check_aperture`,
-`check_final_pc`) are omitted and keep soundness. `check_aperture` adds a condition for
-completeness; `check_final_pc` rejects only runs whose membership claim is false (module
+message and no check. Rust also makes two checks on public data before step 1, when it builds
+the batch (`check_aperture`, `check_final_pc`). The model omits them, and soundness for the model
+still bounds Rust. Completeness for Rust also needs the condition that `check_aperture` tests;
+`check_final_pc` rejects only runs whose membership claim is false (module
 docstring). The error is `0` at the halt check, `1 / |F|` at `γ`, `1 / |F|` at `β` and `2 / |F|`
 at each of the `b` rounds (`memoryBytecodeStage_errBound`). -/
 def memoryBytecodeStage : Stage O (BytecodeInput admitted) (BytecodeOutput admitted) :=
@@ -562,8 +579,8 @@ theorem memoryBytecodeStage_errBound : (memoryBytecodeStage admitted bitsOf).err
   push_cast [div_eq_mul_inv]
   ring
 
-/-- **The block of `memory.bytecode`**: the halt check, then the address reduction, the draw of
-`γ` and the batch. -/
+/-- **The block of `memory.bytecode`**: the halt check, then the address reduction (the draw of
+`γ` and then the batch). -/
 def memoryBytecode : Choreo.OracleScript (BytecodeInput admitted) O (BytecodeOutput admitted) O
     (memoryBytecodeStage admitted bitsOf).spec Unit Unit :=
   protocol
@@ -575,6 +592,21 @@ def memoryBytecode : Choreo.OracleScript (BytecodeInput admitted) O (BytecodeOut
 /-- **The block is the script of the stage**, by definition. -/
 theorem memoryBytecode_eq_script :
     memoryBytecode admitted bitsOf = (memoryBytecodeStage admitted bitsOf).script :=
+  rfl
+
+/-- **The block of the address reduction**: the draw of `γ`, then the batch. The mirror side of
+the batch adds no message and no check, so the batch's script stands for it. -/
+def bytecodeAddress : Choreo.OracleScript (BytecodeInput admitted) O (BytecodeOutput admitted) O
+    (bytecodeAddressStage admitted bitsOf).spec Unit Unit :=
+  protocol
+    input checked
+    run drawn ← fun _ => (bytecodeDraw admitted bitsOf).script checked
+    run y, oracles o ← fun _ => (bytecodeBatch admitted bitsOf).stage.script drawn
+    output y, oracles o
+
+/-- **The block of the address reduction is the script of its stage**, by definition. -/
+theorem bytecodeAddress_eq_script :
+    bytecodeAddress admitted bitsOf = (bytecodeAddressStage admitted bitsOf).script :=
   rfl
 
 /-- **The transcript of the address reduction**: `γ`, `β`, the rounds and `z_bc`. -/
@@ -627,7 +659,7 @@ coefficient of `X` recovered from its target (`decode`), which give `a_bc` and `
 terminal check, and the output `z_bc` at `a_bc` with `γ`. Because each coefficient of `X` is
 recovered from the target, the round checks pass on every transcript
 (`roundChecks_decodeRounds`), so the halt check and the terminal check are the tests. Rust's
-other checks on public data before step 2 are omitted (module docstring).
+other checks on public data before step 1 are omitted (module docstring).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
 (lines 311-335) makes the halt check, and `native_terminal` (lines 944-960) the terminal check,
 with the term of
