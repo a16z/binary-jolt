@@ -137,7 +137,8 @@ theorem bitsClaimCheck_cert (oracle : BitsClaimOracle view) :
 /-- **The oracle of the packed committed rows**, the table that the WHIR opening authenticates. A
 query at a row point `u` of `log T + log P_C` coordinates and a coordinate `h` answers the 128
 partials at `h` of the packed committed rows at `u` (`foldedCommittedColumns`).
-`crates/binary-jolt-verifier/src/commitment.rs:270-290` (`BitsClaim`) -/
+`crates/binary-jolt-verifier/src/commitment.rs:270-276` (`BitsClaim`) and its length check
+`crates/binary-jolt-verifier/src/commitment.rs:279-290` -/
 structure CommittedBitsOracle where
   /-- The query at a row point and a column coordinate. -/
   query : (Fin (admitted.logT + view.logCommittedSheets) → F128) → F128 → O.Query
