@@ -2,6 +2,7 @@
 //! Calls verifier-owned and prover-owned formulas and dispatches numerical reductions to
 //! `cuda/device/bigint/`.
 
+use std::convert::identity;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -50,8 +51,9 @@ use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 use binary_jolt_verifier::stages::reduce::ports::{
     member_targets, FamilyBound, FamilyDraws, PortFamily,
 };
-use binary_jolt_verifier::stages::router::cycles::ports::{ClassLink, ClassLinkDraw};
-use binary_jolt_verifier::stages::router::cycles::verify::check_advice_coverage;
+use binary_jolt_verifier::stages::router::cycles::ports::{
+    check_port_advice_coverage, ClassLink, ClassLinkDraw,
+};
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{One, Zero, F128};
@@ -353,8 +355,13 @@ pub fn verify_advice_coverage(
     placement: &BigintPlacement,
     cycle: &BigintCycleValues,
 ) -> Result<(), BigintScheduleError> {
-    check_advice_coverage(router_values, count_m + cycle.class_counts(placement))
-        .map_err(BinaryJoltVerifierError::from)?;
+    let classes = Some((placement, cycle));
+    check_port_advice_coverage(
+        &mut ClearDomain,
+        (router_values, count_m),
+        classes,
+        identity,
+    )?;
     Ok(())
 }
 

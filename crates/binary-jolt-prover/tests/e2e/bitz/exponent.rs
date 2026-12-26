@@ -559,6 +559,28 @@ fn verifier_products_match_the_cost_formula() {
     }
 }
 
+// keep: (c) a MULW and Keccak proof has shared ticks; its count pins the
+// clear verifier's products, those of the shared ticks included.
+#[cfg(feature = "binary-mul-count")]
+#[test]
+fn shared_ticks_keep_the_clear_products() {
+    use super::support::RV64IM;
+    use super::support::{checked, execution, population::Population, prove as prove_program};
+    use binary_jolt_arith::Addon;
+    use binary_jolt_verifier::program::ProgramMode;
+    let prepared = Population::new(RV64IM.with(Addon::Xkeccak), ProgramMode::Public).prepare();
+    let proof = prove_program(&prepared);
+    assert!(checked(&prepared, &proof)
+        .chains()
+        .unwrap()
+        .has_shared_ticks());
+    execution(&prepared, &proof).unwrap();
+    let _ = F128::take_multiplication_counts();
+    execution(&prepared, &proof).unwrap();
+    let measured = F128::take_multiplication_counts().iter().sum::<u64>();
+    assert_eq!(measured, 58155, "shared-tick proof products {measured}");
+}
+
 #[cfg(feature = "binary-mul-count")]
 fn expected_products(levels: &[(u8, u8)], terminal: &[u128]) -> u64 {
     let pairs = (levels.len() - 1) as u64;

@@ -36,12 +36,12 @@ open MvPolynomial
 variable {F : Type} [Field F] {shape : Shape}
 
 /-- The pack and segment coordinates of a point of a layer's rounds: the first `yVars`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:420` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:400` (`Tick::verify`) -/
 def tickPack (z : Fin (shape.yVars + localVars) → F) : Fin shape.yVars → F :=
   fun j => z (Fin.castAdd localVars j)
 
 /-- The position coordinates of a point of a layer's rounds: the last eleven.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:420` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:400` (`Tick::verify`) -/
 def tickLocal (z : Fin (shape.yVars + localVars) → F) : Fin localVars → F :=
   fun j => z (Fin.natAdd shape.yVars j)
 
@@ -88,7 +88,7 @@ def weightsPolynomial (frame : LayerFrame shape F) :
 pack and segment point, times the layer polynomial: the weights times
 `κ · u0 + (κ + u1) · u2`. Here `κ` is the sum of the instance weights at the product point.
 The tick checks its value at the final point against the reported terminal values.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:428` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:404` (`Tick::verify`),
 `crates/binary-jolt-keccak-gkr/src/verify.rs:186` (`layer_term`) -/
 def layerSummand (frame : LayerFrame shape F) : MvPolynomial (Fin (shape.yVars + localVars)) F :=
   let kappa := ∑ i, instanceWeights frame.rmfe frame.productPoint i

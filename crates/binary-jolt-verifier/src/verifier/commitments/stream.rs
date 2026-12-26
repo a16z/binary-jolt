@@ -15,7 +15,7 @@ use crate::{
             straddle::{straddle_value_event, Straddles, ValuePoint},
         },
         front::{self, FrontError, IntegerFront},
-        leaves::{AdviceKind, AuxiliaryEndpoint, BoundPiece, NormalizedLeaves, SparseEndpoints},
+        leaves::{NormalizedLeaves, SparseEndpoints},
         plan::BitzVersion,
         prepared::ArithmeticShape,
         sparse::SparsePrologue,
@@ -163,10 +163,11 @@ pub(in crate::verifier) fn read_body<
     };
     let (bigint, bigint_claims) = if families.has_bigint_records() {
         let front = front.as_ref().ok_or(FrontError::Shape)?;
+        let normalized: &NormalizedLeaves = clear_ref(&front.normalized, "Xbigint endpoints")?;
         let placement = families.bigint_placement().ok_or(FrontError::Shape)?;
         let claims = advice_claims_with_plan(
             checked.bigint_layout().ok_or(FrontError::Shape)?,
-            &front.normalized,
+            normalized,
             placement,
             checked.bigint_advice.as_deref(),
         )
@@ -175,7 +176,7 @@ pub(in crate::verifier) fn read_body<
             &mut channel.stream,
             &mut channel.transcript,
             |t, vectors| {
-                RegisteredBigint::register(placement, &front.normalized.bigint_native, (t, vectors))
+                RegisteredBigint::register(placement, &normalized.bigint_native, (t, vectors))
             },
         )?;
         (Some(registered), Some(claims))
@@ -297,12 +298,15 @@ pub(in crate::verifier) fn read_body<
     })
 }
 
-/// Registers the M coverage over `domain` from the front's endpoints, which
-/// cross into it as `"front endpoints"`, followed by the sparse members'.
+/// Registers the M coverage over `domain` from the front's endpoints, followed
+/// by the sparse members'.
 #[expect(clippy::type_complexity, reason = "the coverage and the advice claims")]
 fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
-    leaves: Option<(NormalizedLeaves, Option<SparseEndpoints<D::Value>>)>,
+    leaves: Option<(
+        NormalizedLeaves<D::Value>,
+        Option<SparseEndpoints<D::Value>>,
+    )>,
     channel: &mut ProofChannel<'_, T>,
     phases: &mut StreamPhases,
     domain: &mut D,
@@ -318,21 +322,7 @@ fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomai
         .integer_placement()
         .ok_or(FrontError::Shape)?;
     let leaves = leaves
-        .map(|(front, sparse)| {
-            let mut import = |value| domain.import("front endpoints", value);
-            let native = front.native.into_iter().map(|e| e.try_map(&mut import));
-            let native = native.collect::<Read<_>>()?;
-            let advice = front.advice.into_iter();
-            let advice = advice.filter(|e| matches!(e.kind, AdviceKind::M(_)));
-            let advice = advice.map(|e| e.try_map(&mut import));
-            let advice = advice.collect::<Read<_>>()?;
-            let (auxiliary, bigint_native) = (Vec::new(), Vec::new());
-            let mut leaves = NormalizedLeaves {
-                native,
-                advice,
-                auxiliary,
-                bigint_native,
-            };
+        .map(|(mut leaves, sparse)| {
             if let Some(sparse) = sparse {
                 leaves.append_sparse(sparse).map_err(FrontError::from)?;
             }
@@ -376,7 +366,7 @@ fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomai
 )]
 fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     log_T: usize,
-    arithmetic: Option<(&mut IntegerFront, &ArithmeticShape)>,
+    arithmetic: Option<(&mut IntegerFront<D::Value>, &ArithmeticShape)>,
     records: &RecordEntries,
     channel: &mut Channel<'a, S, T>,
     phases: &mut StreamPhases,
@@ -392,12 +382,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
         let grind = (bits != 0).then(|| GrindBits::new(bits));
         let grind = grind.map(|grind| grind.ok_or(ProofDecodeError::GrindingDifficulty { bits }));
         let nonce = channel.stream.nonce(grind.transpose()?)?.map(u64::from);
-        let decoder = (std::mem::take(&mut front.decoder).into_iter())
-            .map(|BoundPiece { piece, value }| {
-                let value = domain.import("sparse members", value)?;
-                Ok(BoundPiece { piece, value })
-            })
-            .collect::<Read<Vec<_>>>()?;
+        let decoder = std::mem::take(&mut front.decoder);
         let prologue = SparsePrologue::verify_in(
             &shape.layout,
             &shape.sparse,
@@ -414,12 +399,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     let auxiliary = match front.as_deref_mut() {
         Some(front) => match &front.auxiliary {
             Some(committed) => {
-                claims = (std::mem::take(&mut front.normalized.auxiliary).into_iter())
-                    .map(|AuxiliaryEndpoint { terms, value }| {
-                        let value = domain.import("auxiliary endpoints", value)?;
-                        Ok(AuxiliaryEndpoint { terms, value })
-                    })
-                    .collect::<Read<Vec<_>>>()?;
+                claims = std::mem::take(&mut front.normalized.auxiliary);
                 let draw = AuxDraw::new(committed.source(), &claims, &mut channel.transcript);
                 Some(draw.map_err(FrontError::from)?)
             }

@@ -13,6 +13,7 @@ use binary_jolt_verifier::bitz::{
     plan::{Level, Levels},
     tensor::CoefficientTensor,
 };
+use jolt_transcript::ClearDomain;
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -56,7 +57,7 @@ impl<'x> BitzWitness<'x> {
                     &table[..live_words],
                     PartialOutput::Terminal(&mut *partials),
                 );
-                input.check_target(*level, tensor, partials)?;
+                input.check_target(*level, tensor, partials, &mut ClearDomain)?;
             } else {
                 let (table, words) = store.nonterminal_io(index, bits)?;
                 let live = level_partials(

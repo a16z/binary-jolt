@@ -15,13 +15,14 @@ use binary_jolt_verifier::proof::RouterCycleValues;
 use binary_jolt_verifier::stages::append_output_values;
 use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::router::cycles::ports::{
-    ClassLinkValues, FlagLinkValues, PortLinkValues, PortLinks,
+    check_port_advice_coverage, ClassLinkValues, FlagLinkValues, PortLinkValues, PortLinks,
 };
-use binary_jolt_verifier::stages::router::cycles::verify::check_advice_coverage;
 use binary_jolt_verifier::stages::router::cycles::verify_alone;
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use jolt_field::{One, Zero, F128};
+use jolt_transcript::ClearDomain;
 use jolt_verifier::VerifierError;
+use std::convert::identity;
 use trace::{
     draws, f, links, r_bit, record_sums, trace_sums, Case, CLASS_CYCLES, KECCAK_CYCLES, LOG_T,
 };
@@ -137,8 +138,9 @@ impl Run {
         }
     }
 
-    fn coverage(&self) -> Result<(), VerifierError> {
-        check_advice_coverage(&self.router, F128::zero())
+    fn coverage(&self) -> Result<(), BinaryJoltVerifierError> {
+        let values = (&self.router, F128::zero());
+        check_port_advice_coverage(&mut ClearDomain, values, None, identity)
     }
 }
 
@@ -151,9 +153,9 @@ fn sent(values: &PortLinkValues) -> Vec<F128> {
         .collect()
 }
 
-fn assert_rejected(result: &Result<(), VerifierError>, expected: &str) {
+fn assert_rejected(result: &Result<(), BinaryJoltVerifierError>, expected: &str) {
     assert!(
-        matches!(result, Err(VerifierError::StageClaimSumcheckFailed { reason, .. }) if reason == expected),
+        matches!(result, Err(BinaryJoltVerifierError::Verifier(VerifierError::StageClaimSumcheckFailed { reason, .. })) if reason == expected),
         "{result:?}"
     );
 }

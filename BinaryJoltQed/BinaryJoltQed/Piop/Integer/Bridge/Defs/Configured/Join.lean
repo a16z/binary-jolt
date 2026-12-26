@@ -191,7 +191,7 @@ structure PortLinks (admitted : Admitted) (B : OracleBundle) (Stmt : Type) (flag
     PortLinkCells flags flavours classes incOwned → Fin count → F128
 
 /-- **The count of each flag family**, read from its cells in the port opening.
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::check_advice_coverage` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
 def PortLinks.flagCount {admitted : Admitted} {B : OracleBundle} {Stmt : Type}
     {flags classes : ℕ} {flavours : Fin flags → ℕ} {incOwned : Bool}
     (ports : PortLinks admitted B Stmt flags classes flavours incOwned)

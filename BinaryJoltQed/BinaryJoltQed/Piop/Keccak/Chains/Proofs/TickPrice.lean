@@ -71,7 +71,7 @@ theorem scheduledRounds_pathError_le_sum {rounds : ℕ} (bound : ℕ) (schedule 
 Then the tick charges at most `openU + openV + 1 / |F| + ∑ j, d_j / |F| + closeU + closeV`.
 Here `d_j` is the degree of batched round `j` (`tickSchedule`). The term `1 / |F|` is the draw
 of the two coefficients.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:366` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341` (`Tick::verify`, `alpha_b`, `alpha_k`) -/
 theorem tick_pathError_le_rounds (u : Layer O X) (v : Layer O Y)
     {openU openV closeU closeV : ℝ≥0∞}
     (hopenU : ∀ path, ∑ node ∈ challengeNodesOn oracleRoles u.openSpec path,
@@ -204,7 +204,7 @@ degrees at most `D`. The layer `v` costs what a Keccak layer with Rust's paramet
 Then the tick costs at most `pairedTickRoundsBound K opening closing R D`. Each batched round is
 charged its own degree, as in Rust. A Keccak layer meets the premises on `v` on its own bundle
 and on a larger one.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
 theorem tick_pathError_le_pairedTickRoundsBound (u : Layer O X) (v : Layer O Y)
     {opening closing : ℝ≥0∞} {R D K : ℕ}
@@ -237,7 +237,7 @@ theorem tick_pathError_le_pairedTickRoundsBound (u : Layer O X) (v : Layer O Y)
 The partner layer `u` has opening and closing costs at most `opening` and `closing`, at most `R`
 rounds, and degrees at most `D`. Then the tick with Keccak layer `k` costs at most
 `pairedTickRoundsBound`. Each batched round is charged its own degree, as in Rust.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
 theorem keccakTick_pathError_le_rounds (hparams : params = ghashParams)
     (u : Layer (keccakTables shape F128) X) {opening closing : ℝ≥0∞} {R D : ℕ}

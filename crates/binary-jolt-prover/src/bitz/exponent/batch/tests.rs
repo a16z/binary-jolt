@@ -677,7 +677,9 @@ fn shared_ticks_match_the_cpu_prover() {
     };
     let weights = root_weights(&point, levels.terminal().unwrap().left()).unwrap();
     let terminal = terminal_root(&weights, &captured.partials);
-    let mut claim = batch.root_claim(&slots, &roots, terminal).unwrap();
+    let mut claim = batch
+        .root_claim(&ClearDomain, &slots, &roots, terminal)
+        .unwrap();
     point.extend(slots);
     assert_eq!(
         trace.head.unwrap(),
@@ -823,7 +825,9 @@ fn shared_ticks_match_the_cpu_prover() {
     assert_eq!(cmd.op, Op::Leaves);
     assert_eq!(cmd.op.channel(), Some(Channel::Public));
     let leaves = bitz.send(cmd, &captured.exponent);
-    batch.check_leaf_claim(&point, &leaves, claim).unwrap();
+    batch
+        .check_leaf_claim(&mut ClearDomain, &point, &leaves, claim)
+        .unwrap();
     batch.bind_leaves(adapter.transcript(), &leaves).unwrap();
     checks.check(adapter.transcript());
     let (live, claims) = trace.leaves.unwrap();

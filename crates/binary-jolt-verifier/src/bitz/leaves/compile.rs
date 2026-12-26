@@ -702,13 +702,13 @@ pub(super) fn borrowed_claim(
     claim(layout, levels, &classes, terms, value)
 }
 
-fn claim<R: AsRef<[F128]> + Into<Vec<F128>>, C: AsRef<[F128]> + Into<Vec<F128>>>(
+fn claim<R: AsRef<[F128]> + Into<Vec<F128>>, C: AsRef<[F128]> + Into<Vec<F128>>, V>(
     layout: &IntegerLayout,
     levels: &Levels,
     classes: &[PieceClass],
     terms: impl IntoIterator<Item = Term<R, C>>,
-    value: F128,
-) -> Result<CompiledClaim, LeavesError> {
+    value: V,
+) -> Result<CompiledClaim<V>, LeavesError> {
     let mut pieces = classes.iter().copied().map(Piece::new).collect::<Vec<_>>();
     let mut constant = F128::zero();
     let auxiliary = levels.aux_layout();
@@ -776,13 +776,13 @@ fn merge_term<'a>(
     }
 }
 
-pub(super) fn from_combined_terms(
+pub(super) fn from_combined_terms<V>(
     layout: &IntegerLayout,
     levels: &Levels,
     classes: &[PieceClass],
     mut terms: Vec<TensorTerm>,
-    value: F128,
-) -> Result<CompiledClaim, LeavesError> {
+    value: V,
+) -> Result<CompiledClaim<V>, LeavesError> {
     // Batch::combine_opened emits terms in table order. The preceding
     // level's right leaf and this level's left leaf can have the same point.
     terms.dedup_by(|next, previous| {
