@@ -73,7 +73,7 @@ input point, and its advice part is `some e` for the batch's evaluation $e$.
 
 Why it holds: the advice step starts the batch at the read point (`adviceInput`), and the value
 stage reads its advice part from the record (`streamSource`). Rust passes both directly.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:67`, `:95` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:65`, `:95` -/
 theorem adviceStep_valueReadsAdvice (view : UpstreamView s.value R) (record : StreamRecord s R)
     (d : s.value.Oracle.Data) (tr : OracleTranscript (adviceSpec s true)) :
     let after := ((adviceStep view true record).eval d tr).2.1

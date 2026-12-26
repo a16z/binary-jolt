@@ -275,8 +275,7 @@ pub fn finish<T: FieldTranscript<F128>, D: StageDomain>(
         .ok_or(AdviceReductionError::Claim)?;
     let weights = word_weights(low, bit)?;
     let weighted = |lanes: usize| {
-        let terms = weights.iter().zip(columns).enumerate();
-        terms
+        (weights.iter().zip(columns).enumerate())
             .filter(|(lane, _)| lane % 64 < lanes)
             .fold(domain.constant(F128::zero()), |sum, (_, (&w, c))| {
                 domain.add_scaled(&sum, c, w)
@@ -471,9 +470,8 @@ mod tests {
         let b: Vec<_> = (11..17).map(field).collect();
         let c: [F128; SHEET_COLUMNS] = std::array::from_fn(|i| field(i as u128 + 31));
         let weights = word_weights(u.split_at_checked(LOG_ROW_WORDS).unwrap().0, &b).unwrap();
-        let terms = || weights.iter().zip(&c).enumerate();
         let lanes = |bits| {
-            terms()
+            (weights.iter().zip(&c).enumerate())
                 .filter(move |(l, _)| l % 64 < bits)
                 .map(|(_, (&w, &c))| w * c)
         };

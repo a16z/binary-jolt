@@ -1,7 +1,7 @@
 //! Each batch checks its terminal before binding its output cells.
 use super::{
-    advice, continuation, memory_bytecode, memory_image, memory_read, memory_value, AdvisedRam,
-    LateInputs, Memory, TensorClaim, VerifiedRead,
+    advice, continuation, memory_bytecode, memory_image, memory_prefix, memory_read, memory_value,
+    AdvisedRam, LateInputs, Memory, TensorClaim, VerifiedRead,
 };
 use crate::stages::memory::read::verify::ReadInputs;
 use crate::{
@@ -60,13 +60,13 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
         .map_err(|error| in_batch(error, "memory.image"))?;
     let address = read.a_ram().map_err(|_| ProofDecodeError::ProofShape)?;
     record!(read_points(&read, address));
-    let advice_eval = binding
-        .filter(|_| router.genesis.is_some())
-        .map(|advice| {
-            let region = advice.identity.region();
-            advice::reduction::verify_stream(&region, address, r_bit, channel, domain)
-        })
-        .transpose()?;
+    let region = (binding.filter(|_| router.genesis.is_some())).map(|a| a.identity.region());
+    let advice_eval = match &region {
+        Some(region) => Some(advice::reduction::verify_stream(
+            region, address, r_bit, channel, domain,
+        )?),
+        None => None,
+    };
     let requests =
         continuation::requests_with(checked, address, r_bit, &mut channel.transcript, |input| {
             let sent = channel.stream.vector(256)?;
@@ -262,6 +262,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
             ports,
             advice_eval,
             endpoint,
+            prefix: memory_prefix::host(checked, region),
         },
         router.coverage.as_ref().map(|_| integer),
     ))

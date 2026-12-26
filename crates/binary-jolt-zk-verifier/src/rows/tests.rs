@@ -1,5 +1,5 @@
 use super::{Counting, Recorded, Recording};
-use binary_jolt_verifier::{domain::StageDomain, ClaimDomain};
+use binary_jolt_verifier::{domain::StageDomain, transcript::recorded_fixture, ClaimDomain};
 use binary_jolt_zk_common::rows::{affine_batch, Counter, Event, RowError};
 use binary_jolt_zk_common::{
     Action, AffineRow, Encoding, EventId, Message, PadIndex, ResidualVar, F128,
@@ -262,4 +262,43 @@ fn steps_number_the_sends_in_tape_order() {
         }
     }
     assert!(steps.next().is_none());
+}
+
+/// The advice reduction's terminal check over `domain` with zero columns, whose
+/// honest terminal is zero.
+fn finish_advice<D: StageDomain>(domain: &mut D, terminal: F128) {
+    use binary_jolt_verifier::advice::{reduction::finish, AdviceRegion};
+    let region = AdviceRegion::opening_domain().next().unwrap();
+    let n = usize::from(region.log_words());
+    let columns = std::array::from_fn(|_| domain.constant(f(0)));
+    let (terminal, mut transcript) = (domain.constant(terminal), recorded_fixture(b"finish"));
+    let (address, point) = (vec![f(3); n], vec![f(5); n]);
+    let _ = finish(
+        &region,
+        &address,
+        &[f(7); 6],
+        &point,
+        terminal,
+        &columns,
+        &[],
+        &mut transcript,
+        domain,
+    )
+    .unwrap();
+}
+
+// keep: (e) over the recording domain a wrong advice terminal passes the reduction
+// and records its nonzero residual for the residual proof
+#[test]
+fn a_wrong_advice_terminal_records_a_nonzero_residual() {
+    let mut counting = Counting::default();
+    finish_advice(&mut counting, f(0));
+    let plan = counting.finish().unwrap();
+    let affine = |terminal| {
+        let mut recording = Recording::new(&plan).unwrap();
+        finish_advice(&mut recording, terminal);
+        recording.finish().unwrap().relation.affine
+    };
+    assert_eq!(affine(f(0)), [AffineRow::constant(f(0))]);
+    assert_eq!(affine(f(1)), [AffineRow::constant(f(1))]);
 }
