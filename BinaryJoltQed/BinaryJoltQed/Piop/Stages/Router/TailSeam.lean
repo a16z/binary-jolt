@@ -20,13 +20,15 @@ The claims match one for one:
   claims of the same form;
 * the entry and membership terms of `memory.bytecode` are `EntryAt` and `FinalRowValid`
   (`bytecodeTerms_iff`);
-* the mirror identity of `Pos_δ` that `reduce.cycles` tests is the vanishing of its batched
-  residual at `r₃` and the digit point `x_{6+3δ : 9+3δ}` (`posDigitPoint_eq_slice`), which is
-  `PosMirrorAtCycle`. The other untested chunks have one-bit digits, and their identities hold on
-  every bit table.
+* the mirror identity of `Pos_δ` in `reduce.cycles` is the vanishing of its batched residual at
+  `r₃` and the digit point `x_{6+3δ : 9+3δ}` (`posDigitPoint_eq_slice`), which is
+  `PosMirrorAtCycle`. Neither memory stage tests the position chunks. The other chunks that
+  neither memory stage tests (the *untested* chunks of `TailClaims.lean`) have one-bit digits, and
+  their identities hold on every bit table.
 
 The claims of the tail that range over the outputs of the memory stages are instantiated, in the
-backward direction, at outputs with every value zero: none of them reads those outputs.
+direction from `TailInputHolds` to the output claims, at outputs with every value zero: none of
+them reads those outputs.
 
 ## Main definitions
 
@@ -45,10 +47,11 @@ backward direction, at outputs with every value zero: none of them reads those o
 * `sections/04_piop.tex` of the paper, subsection "Routers" (`sec:piop-routers`), and the one-hot
   mirror identity of §4.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
-  (lines 171-279): `reduce.cycles` reads `x`, `r₃` and the router values of `router.cycles`; it
-  forms no straddle, IncLink or bridge claim on plain RV64I (lines 221-240, 263).
-* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:156`: the family member is
-  present only with live family records.
+  (lines 171-279): `reduce.cycles` reads `x` from `router.slots` (lines 207, 219) and `r₃` and
+  the router values from `router.cycles` (lines 180, 247-260); in the model `router.cycles` passes
+  `x` on. It forms no straddle, IncLink or bridge claim on plain RV64I (lines 221-240, 263).
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::ReductionShape::new`
+  (line 156): the family member is present only with live family records.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
   (lines 67-77): the digit point of `Pos_δ` is its slice of `x`.
 * `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706): Rust tests
@@ -73,13 +76,17 @@ variable {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
 /-- **The cycle batch shape of plain RV64I**: the mirror set `mirror`, no added column claim and
 no family. Rust forms the straddle, IncLink and bridge claims only with Zicclsm, ports or a
 bridge (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`,
-lines 221-240 and 263), and the family member only with live family records (line 156). -/
+lines 221-240 and 263), and the family member only with live family records
+(`ReductionShape::new`, line 156). -/
 def plainRv64iShape (mirror : MirrorSet admitted.widths) : CycleBatchShape admitted :=
-  ⟨mirror, 0, none⟩
+  { mirror, addedCount := 0, familyCount := none }
 
 /-- **The tail input from the output `y` of `router.cycles`**: the slot point, the cycle point and
 the 18 sent values of `y`. The fields `rs1Ra` to `store` of the fetched claims are zero: the tail
-fills them from `memory.read` and `memory.value` (`bytecodeInputOf`).
+fills them from `memory.read` and `memory.value` (`bytecodeInputOf`). The read values feed
+`memory.read`, the fetched claims `memory.bytecode` and the router claims `reduce.cycles`:
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
+(lines 184-194) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream` (lines 171-279) -/
 def tailInputOf (mirror : MirrorSet admitted.widths) (y : RouterCyclesOutput admitted) :
     TailInput view (plainRv64iShape mirror) where
@@ -164,8 +171,8 @@ private theorem digitPoint_positionChunk (record : CycleRecord admitted) (δ : F
     first | rfl | exact absurd this (Nat.not_lt.mpr (Nat.le_add_left 3 n))
 
 /-- **The digit point of `Pos_δ` in the cycle record of the tail input is `x_{6+3δ : 9+3δ}`**,
-the slice of the slot point of `router.cycles`, whatever the outputs `r`, `z`, `b` of the memory
-stages.
+the slice of the slot point `x` that `router.cycles` passes on, whatever the outputs `r`, `z`,
+`b` of the memory stages.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
 (lines 67-77) -/
 theorem posDigitPoint_eq_slice (mirror : MirrorSet admitted.widths)

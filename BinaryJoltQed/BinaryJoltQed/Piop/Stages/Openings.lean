@@ -110,7 +110,7 @@ WHIR commitment and its opening proof is outside this model. In particular:
 * Without a deferred family, Rust does not open each column: it folds the sheets of `C` with
   challenges `π` (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold`,
   lines 38-53), draws a column point `ρ_col`
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs:140`) and opens the trace commitment
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs:139`) and opens the trace commitment
   at the folded point. Those draws belong to the commitment opening, so here the verifier
   queries every trace column at `r₆` and draws nothing.
 * With a deferred family, Rust's prover sends the column partials after the rounds and the

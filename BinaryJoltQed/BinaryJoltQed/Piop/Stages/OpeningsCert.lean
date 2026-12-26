@@ -15,7 +15,7 @@ verifier accepts exactly when the endpoint is absent and every `C_y` is true. Th
 case is zero because the model queries each column at its Boolean point. Rust instead folds the
 sheets with challenges `π` and draws a column point `ρ_col`
 (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold`, lines 38-53, and
-`crates/binary-jolt-verifier/src/verifier/openings.rs:140`), and the compiler that replaces the
+`crates/binary-jolt-verifier/src/verifier/openings.rs:139`), and the compiler that replaces the
 oracle by the commitment opening must account for those draws.
 
 **With a deferred family** the check that the endpoint is present costs nothing. The mixed claim
@@ -296,7 +296,7 @@ theorem columnOpeningStage_cert (oracle : ColumnOracle view) :
 deferred family it is zero: the model queries each trace column at its Boolean point and draws
 nothing, while Rust on that path folds the sheets with challenges `π` and draws the column point
 `ρ_col` (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold`, lines 38-53,
-and `crates/binary-jolt-verifier/src/verifier/openings.rs:140`). The model leaves those draws to
+and `crates/binary-jolt-verifier/src/verifier/openings.rs:139`). The model leaves those draws to
 the commitment opening, so the compiler that replaces the oracle must account for them. -/
 theorem columnOpeningStage_errBound (oracle : ColumnOracle view) :
     (columnOpeningStage view shape oracle).errBound =
