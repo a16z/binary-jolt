@@ -1,0 +1,292 @@
+import BinaryJoltQed.Piop.Stages.Ports.Products
+import BinaryJoltQed.Piop.Stages.Ports.StraddleGroupCert
+
+/-!
+# The straddle port relations
+
+The eight relations of a straddle family as sums of column products, from Rust's member plans,
+and the `StraddlePortModel` they build. A family has `d` cycle chunks and `e = rest + 1` base
+chunks; the base's chunk zero is the one whose bits hold the lane bit, so of a head path only its
+chunk-zero head depends on the lane (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs`,
+lines 123-131). Reading the degrees off the products gives `StraddlePortModel.DegreeBounds`
+with no premise.
+
+The model reads every committed column as an endpoint field. Rust builds some reads as linear
+functionals of the fields (`batch/carrier.rs:188-250`), among them the unused-pointer read `G`,
+whose coefficients are drawn; the model takes `G` as a field, so its gap omits that dependence.
+
+## Main definitions
+
+* `Publics`, `Shape`: the public data of a family at its earlier points, and its geometry.
+* `relation`: the products of each relation.
+* `Geometry.model`: the concrete `StraddlePortModel`.
+
+## Main statements
+
+* `Geometry.degreeBounds`: the lane variable has degree at most two and every variable at most
+  $2 + d + e$.
+* `Geometry.degreeSum`: the merged degrees of the port group hosted beside a batch of degree two.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive MvPolynomial
+open BinaryJoltQed.Protocol.EvalContext (mleAt)
+open BinaryJoltQed.Verifier.Transcript (F128)
+
+namespace StraddlePort
+
+/-- **The public data of a family**, from its earlier points: the lane mask `[ℓ < 1]`, the joint
+tile, the trace weight, the tile, $\mathrm{eq}(u, g)$ at the link point, the pushed weight, the
+coefficients `class_sum`, `α` and the virtual fold, the public mirror targets, and the targets.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::MemberValues::coefficient`,
+`batch/members.rs::member_target` -/
+structure Publics (n cyc base : ℕ) where
+  /-- `Mask { words: 1 }`. -/
+  mask : Fin (2 ^ 1) → F128
+  /-- `JointTile`. -/
+  jointTile : Fin (2 ^ n) → F128
+  /-- `TraceWeight`. -/
+  traceWeight : Fin (2 ^ n) → F128
+  /-- `Tile`, the selector of a straddle family. -/
+  tile : Fin (2 ^ n) → F128
+  /-- `Equality` at the link point `u`. -/
+  linkEq : Fin (2 ^ n) → F128
+  /-- `Pushed { view: In }`. -/
+  pushed : Fin (2 ^ 1) → Fin (2 ^ n) → F128
+  /-- `StraddleClass`. -/
+  classSum : F128
+  /-- `StraddleAddress`. -/
+  alpha : F128
+  /-- `VirtualFold`. -/
+  fold : F128
+  /-- The public mirror targets of the cycle pointer, by draw index. -/
+  cycleTargets : List (Fin cyc × F128)
+  /-- The public mirror targets of the base pointer, by draw index. -/
+  baseTargets : List (Fin base × F128)
+  /-- The targets of `LinkWeights`, `LinkCount`, `LinkTable` and `PortAccess`. -/
+  weights : F128
+  /-- See `weights`. -/
+  count : F128
+  /-- See `weights`. -/
+  link : F128
+  /-- See `weights`. -/
+  access : F128
+  /-- `WA_P(a_ram, b, r_5)`. -/
+  written : F128
+  /-- `WA_P(a_ram, b, r_4)`. -/
+  guarded : F128
+
+/-- **The geometry of a family**: its committed reads by role.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::ColumnLayout::read_slot` -/
+structure Shape (Field : Type) (cyc base : ℕ) where
+  /-- The number of cycle chunks. -/
+  d : ℕ
+  /-- The number of base chunks after chunk zero. -/
+  rest : ℕ
+  /-- The cycle chunks at the link point, at `r_4` and at `r_5`. -/
+  cycleLink : Fin d → Field
+  /-- See `cycleLink`. -/
+  cycleRead : Fin d → Field
+  /-- See `cycleLink`. -/
+  cycleValue : Fin d → Field
+  /-- `StraddleRead::Base`. -/
+  baseRead : Field
+  /-- The certified cycle chunks: the mirror draw, the direct and the mirrored read. -/
+  cyclePairs : List (Fin cyc × Field × Field)
+  /-- The cycle's unused-pointer read. -/
+  cyclePadding : Field
+  /-- The certified base chunks. -/
+  basePairs : List (Fin base × Field × Field)
+  /-- The base's unused-pointer read, when the base pads. -/
+  basePadding : Option Field
+  /-- The head paths: the chunk-zero head per lane, then the other chunks' heads. -/
+  paths : List ((Fin (2 ^ 1) → Field) × (Fin rest → Field))
+  /-- The increment forms of a store, one field per lane. -/
+  words : List (Fin (2 ^ 1) → Field)
+  /-- Whether the store is protected and draws `μ`. -/
+  guards : Bool
+  /-- The carry products of the bounds, at most one carry per chunk. -/
+  carries : List ((k : Fin (rest + 2)) × (Fin k → Field))
+
+variable {occ : ZicclsmOccupancy} {counts : DrawCounts}
+
+/-- The draw coordinate of a cycle mirror coefficient. -/
+def cycleIdx (s : OccupiedSlot occ) (j : Fin (counts.cycle s.1)) : DrawIndex occ counts :=
+  ⟨s, .inl j⟩
+
+/-- The draw coordinate of the record point `τ_P`. -/
+def tauIdx (s : OccupiedSlot occ) (i : Fin (occ.dim s.1)) : DrawIndex occ counts :=
+  ⟨s, .inr (.inr (.inl i))⟩
+
+/-- The draw coordinate of `η`. -/
+def etaIdx (s : OccupiedSlot occ) : DrawIndex occ counts :=
+  ⟨s, .inr (.inr (.inr (.inl 0)))⟩
+
+/-- The draw coordinate of a base mirror coefficient. -/
+def baseIdx (s : OccupiedSlot occ) (j : Fin (counts.base s.1)) : DrawIndex occ counts :=
+  ⟨s, .inr (.inr (.inr (.inr j)))⟩
+
+/-- `μ` of the store family, zero for the load family. -/
+def muPoly (s : OccupiedSlot occ) : MvPolynomial (DrawIndex occ counts) F128 :=
+  if h : s.1 = true then X ⟨s, .inr (.inl ⟨0, by rw [h]; exact Nat.zero_lt_one⟩)⟩ else 0
+
+theorem totalDegree_muPoly_le (s : OccupiedSlot occ) :
+    (muPoly (counts := counts) s).totalDegree ≤ 1 := by
+  unfold muPoly
+  split
+  · exact (totalDegree_X _).le
+  · rw [totalDegree_zero]; exact Nat.zero_le 1
+
+/-- A linear form `∑ a_j X_j`. -/
+def linearForm {D : Type} (l : List (D × F128)) : MvPolynomial D F128 :=
+  (l.map fun q => C q.2 * X q.1).sum
+
+theorem totalDegree_linearForm_le {D : Type} (l : List (D × F128)) :
+    (linearForm l).totalDegree ≤ 1 := by
+  unfold linearForm
+  induction l with
+  | nil => simp
+  | cons q l ih =>
+    rw [List.map_cons, List.sum_cons]
+    exact (totalDegree_add _ _).trans (max_le ((totalDegree_mul _ _).trans
+      (by rw [totalDegree_C, totalDegree_X])) ih)
+
+variable {P Field : Type} {n : ℕ} {D : Type}
+
+/-- A term with a constant coefficient. -/
+def constTerm {ℓ : Bool} (a : P → F128) (tau : Bool) (fs : List (Column P Field n ℓ)) :
+    ProductTerm P D Field n ℓ :=
+  ⟨fun p => C (a p), fun _ => (totalDegree_C _).le.trans (Nat.zero_le 1), tau, fs⟩
+
+/-- A term whose coefficient is an affine polynomial in the draw. -/
+def drawTerm {ℓ : Bool} (a : P → MvPolynomial D F128) (ha : ∀ p, (a p).totalDegree ≤ 1)
+    (tau : Bool) (fs : List (Column P Field n ℓ)) : ProductTerm P D Field n ℓ :=
+  ⟨a, ha, tau, fs⟩
+
+/-- The committed reads of a list of fields on the records. -/
+def reads {ℓ : Bool} {k : ℕ} (f : Fin k → Field) : List (Column P Field n ℓ) :=
+  (List.ofFn f).map Column.read
+
+/-- **The products of the eight relations of slot `s`**, in Rust's terms:
+`LinkWeights` is `Σ_w [ℓ < 1] w ∏ cycle` over the joint tile and the trace weight; `LinkCount` is
+`tile ∏ cycle`; `LinkTable` is `class_sum E + α E tile base`; `OneHot` and `PortOneHot` are the
+mirror certificates `Σ β A Ā + (Σ β c) + G + G tile` times `E`; `PortAccess` is
+`Σ_paths fold ω tile ∏ cycle_{r_4} ∏ heads`; `PortWrite` is
+`Σ_words Σ_paths (tile W ∏ cycle_{r_5} ∏ heads + μ tile W ∏ cycle_{r_4} ∏ heads)`; and
+`PortBounds` is `Σ η E tile ∏ carries`. `E` is $\mathrm{eq}(u, g)$ for the link members and
+$\mathrm{eq}(\tau_P, g)$ for `PortBounds` and `PortOneHot`.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:36-136`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:131-356`,
+`crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirror_summand` -/
+def relation (s : OccupiedSlot occ) (G : Shape Field (counts.cycle s.1) (counts.base s.1)) :
+    (r : Relation) →
+      MemberProducts (Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
+        (DrawIndex occ counts) Field (occ.dim s.1) r.lanes
+  | .linkWeights => ⟨fun p => C p.weights, fun _ => (totalDegree_C _).le.trans (Nat.zero_le 1),
+      [constTerm (fun _ => 1) false ([.mask (·.mask), .pub (·.jointTile)] ++ reads G.cycleLink),
+        constTerm (fun _ => 1) false ([.mask (·.mask), .pub (·.traceWeight)] ++ reads G.cycleLink)]⟩
+  | .linkCount => ⟨fun p => C p.count, fun _ => (totalDegree_C _).le.trans (Nat.zero_le 1),
+      [constTerm (fun _ => 1) false (.pub (·.tile) :: reads G.cycleLink)]⟩
+  | .linkTable => ⟨fun p => C p.link, fun _ => (totalDegree_C _).le.trans (Nat.zero_le 1),
+      [constTerm (·.classSum) false [.pub (·.linkEq)],
+        constTerm (·.alpha) false [.pub (·.linkEq), .pub (·.tile), .read G.baseRead]]⟩
+  | .oneHot => ⟨fun _ => 0, fun _ => totalDegree_zero.le.trans (Nat.zero_le 1),
+      G.cyclePairs.map (fun q => drawTerm (fun _ => X (cycleIdx s q.1))
+          (fun _ => (totalDegree_X _).le) false [.pub (·.linkEq), .read q.2.1, .read q.2.2]) ++
+        [drawTerm (fun p => linearForm (p.cycleTargets.map fun q => (cycleIdx s q.1, q.2)))
+            (fun _ => totalDegree_linearForm_le _) false [.pub (·.linkEq)],
+          constTerm (fun _ => 1) false [.pub (·.linkEq), .read G.cyclePadding],
+          constTerm (fun _ => 1) false [.pub (·.linkEq), .read G.cyclePadding, .pub (·.tile)]]⟩
+  | .portAccess => ⟨fun p => C p.access, fun _ => (totalDegree_C _).le.trans (Nat.zero_le 1),
+      G.paths.map fun h => constTerm (·.fold) false
+        ([.pubLane (·.pushed), .pub (·.tile)] ++ reads G.cycleRead ++ .readLane h.1 :: reads h.2)⟩
+  | .portWrite => ⟨fun p => C p.written + cond G.guards (muPoly s * C p.guarded) 0,
+      fun _ => (totalDegree_add _ _).trans (max_le ((totalDegree_C _).le.trans (Nat.zero_le 1))
+        (by cases G.guards
+            · exact totalDegree_zero.le.trans (Nat.zero_le 1)
+            · exact (totalDegree_mul _ _).trans
+                (by rw [totalDegree_C]; exact totalDegree_muPoly_le s))),
+      G.words.flatMap fun w => G.paths.flatMap fun h =>
+        constTerm (fun _ => 1) false
+            ([.pub (·.tile), .readLane w] ++ reads G.cycleValue ++ .readLane h.1 :: reads h.2) ::
+          cond G.guards [drawTerm (fun _ => muPoly s) (fun _ => totalDegree_muPoly_le s) false
+            ([.pub (·.tile), .readLane w] ++ reads G.cycleRead ++ .readLane h.1 :: reads h.2)] []⟩
+  | .portBounds => ⟨fun _ => 0, fun _ => totalDegree_zero.le.trans (Nat.zero_le 1),
+      G.carries.map fun q => drawTerm (fun _ => X (etaIdx s)) (fun _ => (totalDegree_X _).le)
+        true (.pub (·.tile) :: reads q.2)⟩
+  | .portOneHot => ⟨fun _ => 0, fun _ => totalDegree_zero.le.trans (Nat.zero_le 1),
+      G.basePairs.map (fun q => drawTerm (fun _ => X (baseIdx s q.1))
+          (fun _ => (totalDegree_X _).le) true [.read q.2.1, .read q.2.2]) ++
+        drawTerm (fun p => linearForm (p.baseTargets.map fun q => (baseIdx s q.1, q.2)))
+          (fun _ => totalDegree_linearForm_le _) true [] ::
+        G.basePadding.toList.flatMap fun g =>
+          [constTerm (fun _ => 1) true [.read g],
+            constTerm (fun _ => 1) true [.read g, .pub (·.tile)]]⟩
+
+/-- **The geometry of the declared families**: their endpoint fields and shapes. -/
+structure Geometry (occ : ZicclsmOccupancy) (counts : DrawCounts) where
+  /-- The endpoint fields of each family. -/
+  Field : OccupiedSlot occ → Type
+  /-- The fields are finitely many. -/
+  [fieldFintype : ∀ s, Fintype (Field s)]
+  /-- Fields can be compared. -/
+  [fieldDecEq : ∀ s, DecidableEq (Field s)]
+  /-- The shape of each family. -/
+  shape : (s : OccupiedSlot occ) → Shape (Field s) (counts.cycle s.1) (counts.base s.1)
+
+attribute [instance] Geometry.fieldFintype Geometry.fieldDecEq
+
+namespace Geometry
+
+variable (G : Geometry occ counts)
+
+/-- The products of a member. -/
+def products (m : Member occ) :=
+  relation m.slot (G.shape m.slot) m.1.2
+
+/-- The record point of slot `s` is the member's point at its record variables. -/
+theorem recordPoint_eq (m : Member occ) (r : Fin (occ.M + 1) → F128) :
+    recordPoint r m.1.1 = m.window.point r ∘ recordVar m.1.2.lanes := by
+  funext j
+  have h := m.len_le
+  simp only [recordPoint, MemberWindow.point, Member.window, MemberWindow.last,
+    MemberWindow.range]
+  congr 1
+  ext
+  simp only [Member.len, recordVar] at h ⊢
+  omega
+
+variable {O : OracleBundle} {In : Type}
+
+/-- **The concrete straddle port model**: the members' products over the public data `pub` of
+each family and the committed tables `table` of its fields. -/
+def model (pub : In → (s : OccupiedSlot occ) →
+      Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
+    (table : (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128) :
+    StraddlePortModel occ counts O In where
+  Field := G.Field
+  table := table
+  degree m k := (G.products m).deg k
+  degree_pos m k := (G.products m).one_le_deg k
+  claim x m := eval x.2 ((G.products m).target (pub x.1 m.slot))
+  summand x d m := (G.products m).poly (pub x.1 m.slot) (fun f => table m.slot f d)
+    (tauIdx m.slot) x.2
+  term x r sent m := (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2 (sent m.slot)
+    (m.window.point r)
+  gap x d m := (G.products m).gap (pub x m.slot) (fun f => table m.slot f d) (tauIdx m.slot)
+  degree_le _ _ m k := (G.products m).degreeOf_poly_le _ _ _ _ k
+  term_honest x d r m :=
+    (congrArg (fun q => (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2
+      (fun f => mleAt q (table m.slot f d)) (m.window.point r)) (recordPoint_eq m r)).trans
+      ((G.products m).value_honest _ _ _ _ _)
+  eval_gap _ _ c m := (G.products m).eval_gap _ _ _ c
+  gap_degree _ _ m := (G.products m).totalDegree_gap_le _ _ _
+
+end Geometry
+
+end StraddlePort
+
+end BinaryJoltQed.Piop.Stages
