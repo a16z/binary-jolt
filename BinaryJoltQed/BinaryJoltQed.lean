@@ -2303,6 +2303,7 @@ import BinaryJoltQed.Piop.Stages.Router.TailSeam
 import BinaryJoltQed.Piop.Stages.Router.ToCycles
 import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Piop.Stages.Rv64iCert
+import BinaryJoltQed.Piop.Stages.Rv64iCommittedCert
 import BinaryJoltQed.Piop.Stages.Scope
 import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.SheetFold
