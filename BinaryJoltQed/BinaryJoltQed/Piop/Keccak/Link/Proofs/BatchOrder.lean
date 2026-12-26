@@ -12,8 +12,8 @@ first two. It does not give a nonzero `other`, so the bound applies with `other 
 Paths are under `crates/binary-jolt-verifier/src/`.
 
 1. The trace commitments are absorbed. They fix the RAM sources
-   (`stages/link/keccak.rs:117`, `Routing`).
-2. The verifier draws the `KeccakLow` point (`stages/link/keccak.rs:505`, `Routing::joint`).
+   (`stages/link/keccak.rs:124`, `Routing`).
+2. The verifier draws the `KeccakLow` point (`stages/link/keccak.rs:518`, `Routing::joint`).
 3. It absorbs the output lanes and flags, then draws the `KeccakTop` point when both partitions
    are occupied (`stages/link/keccak.rs:182`, `Routing::native_statement`).
 4. The GKR runs on its own messages and challenges. It ends with the three openings.
@@ -21,7 +21,7 @@ Paths are under `crates/binary-jolt-verifier/src/`.
    endpoints' points, weights and values are now functions of absorbed messages and draws.
 6. It registers the RAM endpoints at once (`verifier/commitments/stream.rs:159`). It draws one
    coefficient per endpoint, endpoint by endpoint, and reads no message in between
-   (`bitz/bridge/ports.rs:184`, `register_port_gathers_with`).
+   (`bitz/bridge/ports.rs:188`, `register_port_gathers_with`).
 
 So every endpoint and the committed data are fixed when the first coefficient is drawn.
 
