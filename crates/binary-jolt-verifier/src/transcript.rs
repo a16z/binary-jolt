@@ -9,7 +9,8 @@ pub use session::{
     Integers128, PaddedBytes, Payload, PayloadBuffer, PayloadError, ProgramMode, ProtocolTag,
     Session, SessionTranscript, Word,
 };
-pub use tag::{absorb_new, absorb_send, absorb_tag, tag};
+pub(crate) use tag::absorb_new;
+pub use tag::{absorb_send, absorb_tag, tag};
 
 use crate::{
     admission::descriptor::{DescriptorDigest, ENVELOPE_VERSION},

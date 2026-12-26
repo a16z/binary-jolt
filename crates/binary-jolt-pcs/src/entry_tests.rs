@@ -20,8 +20,8 @@ use binary_jolt_verifier::whir::lanes::LaneRows;
 use binary_jolt_verifier::whir::mask::MaskWeight;
 use binary_jolt_verifier::whir::merkle::TreeTag;
 use binary_jolt_verifier::whir::params::{Queries, Schedule};
-use binary_jolt_verifier::whir::verify::{PrivateClaim, PrivateProofs};
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirLevelMessage, WhirOpeningProof};
+use binary_jolt_verifier::whir::verify::{Evidence, PrivateClaim};
+use binary_jolt_verifier::whir::wire::{WhirLevelMessage, WhirOpeningProof};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{Field, One, Ring, Zero, F128};
 use std::cell::Cell;
@@ -57,9 +57,9 @@ fn basis_values(points: &[F128]) -> Vec<[F128; 33]> {
 // `γ·s_1 + γ²·s_2 + ε·ω` and refuses samples, slices and positions of another
 // layout before it touches the transcript; the opening program then opens one
 // and two private levels through the wire, after the clear codeword release;
-// every reader verifies them, two commitments open jointly, and the verifier
-// refuses tampers, a proof count or bytes off the member list and, before any
-// draw, a sampled path past its bound
+// the three proof forms verify with equal events and refuse, before any draw,
+// an entry nonce at its bound, a bad count, short and surplus data; the
+// verifier refuses tampers and, before any draw, a sampled path past its bound
 #[test]
 fn private_openings_match_the_verifier_and_the_spec_weights() {
     let mut previous = None;
@@ -102,24 +102,18 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
             .collect();
         let initial = Recorded::new(b"private_entry");
         let tags: Vec<_> = (0..levels.len() as u64).map(|i| TreeTag([i; 11])).collect();
-        let commit = |members: usize| {
+        let commit = || {
+            let tree = PrivateTree {
+                tag: tags[0].clone(),
+                base_mask: last.then(|| Words(1).elements(d)),
+            };
+            let (schedule, extras) = (schedule.clone(), extras.clone().into());
             let mut prover = initial.fork();
-            let committed: Vec<_> = (0..members)
-                .map(|_| {
-                    let tree = PrivateTree {
-                        tag: tags[0].clone(),
-                        base_mask: last.then(|| Words(1).elements(d)),
-                    };
-                    let (schedule, extras) = (schedule.clone(), extras.clone().into());
-                    let committed =
-                        commit_private_lanes(geometry, schedule, &words, extras, tree, &mut prover);
-                    committed.unwrap()
-                })
-                .collect();
-            (committed, prover)
+            let committed =
+                commit_private_lanes(geometry, schedule, &words, extras, tree, &mut prover);
+            (committed.unwrap(), prover)
         };
-        let (mut committed, prover) = commit(1);
-        let (commitment, mut committed) = committed.remove(0);
+        let ((commitment, mut committed), prover) = commit();
         committed.defer_codeword();
         let verified = || {
             let mut verifier = initial.fork();
@@ -252,9 +246,7 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
             Ok(weight)
         };
         let mut prover = prover;
-        let members = vec![(committed, fresh(&mut rng))];
-        let proof = open_private(members, |_, eta| packing(eta), &mut prover).unwrap();
-        let proof = proof.into_iter().next().unwrap();
+        let proof = open_private(committed, fresh(&mut rng), packing, &mut prover).unwrap();
         assert!(proof.bridge_nonce.is_some() && proof.levels[0].round_nonces[0].is_some());
         let mut bytes = Vec::new();
         proof.write_for_schedule(&mut bytes, &schedule).unwrap();
@@ -264,26 +256,10 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         );
         let main = start[..l << c].iter().enumerate();
         let (called, quiet) = (Cell::new(false), Cell::new(false));
-        let joined = |commitments: &[WhirCommitment],
-                      proofs: PrivateProofs<'_, '_>,
-                      carried: &[F128],
-                      tags: &[TreeTag]| {
-            let mut verifier = initial.fork();
-            let members: Vec<_> = commitments
-                .iter()
-                .map(|commitment| {
-                    let schedule = schedule.clone();
-                    let state = WhirBits::verify_commit_with_schedule(
-                        geometry,
-                        schedule,
-                        commitment,
-                        &mut verifier,
-                    );
-                    (state.unwrap(), tags)
-                })
-                .collect();
+        let run = |evidence: Evidence<'_, '_>, carried: &[F128], tags: &[TreeTag]| {
+            let (state, mut verifier) = verified();
             let before = verifier.events().to_vec();
-            let claim = |_, eta| {
+            let claim = |eta| {
                 called.set(true);
                 let main = main.clone();
                 let bridge = move |q: &[F128]| {
@@ -296,62 +272,56 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
                     main: bridge,
                 }
             };
-            let verdict = WhirBits::verify_private_opening(&members, proofs, claim, &mut verifier);
+            let verdict =
+                WhirBits::verify_private_opening(state, evidence, tags, claim, &mut verifier);
             quiet.set(verifier.events() == before);
-            verdict
+            (verdict, verifier.events().to_vec())
         };
-        let single = std::slice::from_ref(&commitment);
         let verify = |proof: &WhirOpeningProof, carried: &[F128], tags: &[TreeTag]| {
-            joined(
-                single,
-                PrivateProofs::Owned(std::slice::from_ref(proof)),
-                carried,
-                tags,
-            )
+            run(Evidence::Owned(proof), carried, tags).0
         };
         let carried = &start[l << c..prefix];
         let mut ordered = Vec::new();
         proof.write_ordered(&mut ordered, &schedule).unwrap();
         let mut stream = Stream::new(&ordered, 0);
-        for proofs in [
-            PrivateProofs::Owned(std::slice::from_ref(&proof)),
-            PrivateProofs::Bytes(&bytes),
-            PrivateProofs::Stream(&mut stream),
-        ] {
-            assert_eq!(joined(single, proofs, carried, &tags), Ok(()));
-        }
+        let forms = [
+            Evidence::Owned(&proof),
+            Evidence::Borrowed(&bytes),
+            Evidence::Stream(&mut stream),
+        ];
+        let runs: Vec<_> = forms
+            .into_iter()
+            .map(|evidence| run(evidence, carried, &tags))
+            .collect();
+        assert!(runs.iter().all(|run| run.0.is_ok() && run.1 == runs[0].1));
         assert!(stream.finish().is_ok());
-        let (committed, mut prover) = commit(2);
-        let (commitments, states): (Vec<_>, Vec<_>) = committed.into_iter().unzip();
-        let members = states.into_iter().map(|state| (state, fresh(&mut rng)));
-        let proofs = open_private(members.collect(), |_, eta| packing(eta), &mut prover).unwrap();
-        let mut both = Vec::new();
-        for proof in &proofs {
-            proof.write_for_schedule(&mut both, &schedule).unwrap();
-        }
-        let (malformed, long) = (
-            Err(WhirError::JoinFormatMismatch),
-            [&both[..], &[0]].concat(),
-        );
-        for (proofs, verdict) in [
-            (PrivateProofs::Owned(&proofs), Ok(())),
-            (PrivateProofs::Bytes(&both), Ok(())),
-            (
-                PrivateProofs::Bytes(&both[..both.len() - 1]),
-                malformed.clone(),
-            ),
-            (PrivateProofs::Bytes(&long), malformed.clone()),
+        let bound = 1u64 << (ENTRY_BITS + 7);
+        let (mut nonce, mut surplus) = (proof.clone(), proof.clone());
+        nonce.levels[0].batch_nonce = Some(bound as u32);
+        surplus.closing_rounds.push([F128::zero(); 2]);
+        let entry = |wire: &[u8]| [&wire[..24], &bound.to_le_bytes(), &wire[32..]].concat();
+        let (mut counted, long) = (bytes.clone(), [&bytes[..], &[0]].concat());
+        counted[bytes
+            .iter()
+            .zip(&ordered)
+            .position(|(a, b)| a != b)
+            .unwrap()] ^= 1;
+        let (entry_bytes, entry_ordered) = (entry(&bytes), entry(&ordered));
+        let mut streams = [&entry_ordered[..], &ordered[..8]].map(|data| Stream::new(data, 0));
+        let [at_bound, short] = &mut streams;
+        for evidence in [
+            Evidence::Owned(&nonce),
+            Evidence::Borrowed(&entry_bytes),
+            Evidence::Stream(at_bound),
+            Evidence::Borrowed(&counted),
+            Evidence::Stream(short),
+            Evidence::Owned(&surplus),
+            Evidence::Borrowed(&long),
         ] {
-            assert_eq!(joined(&commitments, proofs, carried, &tags), verdict);
+            called.set(false);
+            let refused = run(evidence, carried, &tags).0.is_err();
+            assert!(refused && quiet.get() && !called.get());
         }
-        let short = joined(
-            &commitments,
-            PrivateProofs::Owned(&proofs[1..]),
-            carried,
-            &tags,
-        );
-        assert!(short == malformed && quiet.get());
-        assert_eq!(verify(&proof, carried, &tags), Ok(()));
         let refused = verify(&proof, carried, &tags[1..]);
         assert!(matches!(
             refused,
@@ -406,11 +376,10 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         }
 
         let opened = |later: Vec<FreshLevel>, weight: usize| {
-            let (mut committed, mut prover) = commit(1);
+            let ((_, committed), mut prover) = commit();
             let one_hot = (0..weight).map(|i| F128::from_raw((i + 1 == weight).into()));
-            let packing = |_, _| Ok(one_hot.clone().collect());
-            let members = vec![(committed.remove(0).1, later)];
-            open_private(members, packing, &mut prover).err()
+            let packing = |_| Ok(one_hot.collect());
+            open_private(committed, later, packing, &mut prover).err()
         };
         assert_eq!(
             opened(fresh(&mut rng), prefix + 1),

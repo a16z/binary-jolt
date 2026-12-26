@@ -6,7 +6,6 @@ use super::*;
 use crate::whir::{
     code::Domain,
     fold::LeafFold,
-    join::validate_opening_shape,
     lanes::LaneDimensions,
     mask::{absorb_claim, draw_nonzero, level_claim, MaskWeight},
     merkle::{DigestLanes, HintScratch, LeafView, MerkleScratch, SiblingView},
@@ -70,9 +69,15 @@ pub(super) struct OpeningBody<'a, 'wire> {
     proof: Evidence<'a, 'wire>,
 }
 
-enum Evidence<'a, 'wire> {
+/// An opening's proof in one of its three forms.
+pub enum Evidence<'a, 'wire> {
+    /// The messages in transcript order, read from the caller's stream: the
+    /// opening reads exactly its own fields, and the caller checks where the
+    /// section ends.
     Stream(&'a mut Stream<'wire>),
+    /// A decoded proof, whose counts are checked before any draw.
     Owned(&'a WhirOpeningProof),
+    /// Exactly the [`WhirOpeningProof::write_for_schedule`] bytes.
     Borrowed(&'a [u8]),
 }
 
@@ -120,11 +125,7 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
                 }
             })?;
         state.context.validate_parameters(proof.parameters)?;
-        if schedule.masked() {
-            validate_opening_shape(proof, schedule)?;
-        } else {
-            proof.validate(schedule)?;
-        }
+        proof.check_shape(schedule)?;
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
             schedule.commit_samples(),
@@ -189,6 +190,13 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         &mut self,
         transcript: &mut T,
     ) -> Result<Entry, WhirError> {
+        let mask = self.mask_site()?;
+        Entry::draw(self.state, transcript, mask)
+    }
+
+    /// Reads and checks level 0's mask claim and entry nonce when the lanes
+    /// are private.
+    pub(super) fn mask_site(&mut self) -> Result<Option<MaskSite>, WhirError> {
         let (masked, bits) = (self.schedule.masked(), self.schedule.entry_grind_bits());
         let (claim, nonce) = match &mut self.proof {
             Evidence::Owned(proof) => proof
@@ -204,8 +212,8 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
             }
             Evidence::Stream(_) | Evidence::Borrowed(_) => (None, None),
         };
-        let mask = level_claim(masked, 0, claim)?.map(|claim| MaskSite { claim, bits, nonce });
-        Entry::draw(self.state, transcript, mask)
+        let mask = level_claim(masked, 0, claim)?;
+        Ok(mask.map(|claim| MaskSite { claim, bits, nonce }))
     }
 
     /// Walks every level from the first fold of level 0, then checks

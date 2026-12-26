@@ -1,6 +1,6 @@
 //! Transcript-coupled verification of the WHIR opening (`docs/book/src/02-commitment.md`).
 
-pub use self::body::close::PrivateClaim;
+pub use self::body::{close::PrivateClaim, Evidence};
 use self::body::{Entry, OpeningBody, Walk};
 use super::claim_batch::ClaimBatch;
 use super::field::{OpeningElement, OpeningField};
@@ -57,16 +57,6 @@ pub struct WhirVerifierState {
     /// clear state stays small.
     pads: Option<Box<PaddedSamples>>,
     context: OracleContext,
-}
-
-/// The proofs of a joined private opening, one per member in source order.
-pub enum PrivateProofs<'a, 'wire> {
-    Owned(&'a [WhirOpeningProof]),
-    /// The members' [`WhirOpeningProof::write_for_schedule`] bytes, end to end.
-    Bytes(&'a [u8]),
-    /// The members' messages in transcript order, read from the caller's
-    /// stream, which keeps its next section.
-    Stream(&'a mut Stream<'wire>),
 }
 
 /// Exact static face geometry and the reusable authenticated level-zero state.
@@ -655,55 +645,39 @@ impl WhirBits {
         Self::opening(schedule, state, opening, proof, transcript)
     }
 
-    /// Verifies a joined private opening. For each member in source order, a
-    /// state whose trees carry its tags, one per level, it checks the bridge
-    /// site, draws `η`, takes the packing claim that `packing` forms from the
-    /// member's index and `η`, then walks every level and the masked close.
-    /// It refuses a clear schedule before the member's first draw, and a
-    /// clear opening refuses a private one ([`Schedule::check_clear_opening`]).
+    /// Verifies a private opening of `state` whose trees carry `tags`, one
+    /// per level: checks the bridge site, draws `η`, takes the packing claim
+    /// that `packing` forms from `η`, then walks every level and the masked
+    /// close. It refuses a clear schedule and a malformed entry before any
+    /// draw, and a clear opening refuses a private one
+    /// ([`Schedule::check_clear_opening`]).
     pub fn verify_private_opening<'a, T, M>(
-        members: &[(WhirVerifierState, &[TreeTag])],
-        mut proofs: PrivateProofs<'_, '_>,
-        mut packing: impl FnMut(usize, F128) -> PrivateClaim<'a, M>,
+        state: WhirVerifierState,
+        evidence: Evidence<'_, '_>,
+        tags: &[TreeTag],
+        packing: impl FnOnce(F128) -> PrivateClaim<'a, M>,
         transcript: &mut T,
     ) -> Result<(), WhirError>
     where
         T: FieldTranscript<F128>,
         M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
     {
-        let malformed = WhirError::JoinFormatMismatch;
-        if matches!(proofs, PrivateProofs::Owned(proofs) if proofs.len() != members.len()) {
-            return Err(malformed);
+        let schedule = state.context.schedule();
+        if !schedule.masked() {
+            return Err(WhirError::InvalidSchedule { level: 0 });
         }
-        for (j, (state, tags)) in members.iter().enumerate() {
-            let schedule = state.context.schedule();
-            if !schedule.masked() {
-                return Err(WhirError::InvalidSchedule { level: 0 });
-            }
-            WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
-            let mut body = match &mut proofs {
-                PrivateProofs::Owned(proofs) => {
-                    OpeningBody::new(schedule, state, proofs.get(j).ok_or(malformed.clone())?)?
-                }
-                PrivateProofs::Bytes(rest) => {
-                    let bytes = *rest;
-                    let span = WhirOpeningSpan::read_prefix(bytes, schedule);
-                    let span = span.ok_or(malformed.clone())?.as_bytes();
-                    *rest = bytes.get(span.len()..).unwrap_or_default();
-                    OpeningBody::borrowed_checked(schedule, state, span)?
-                }
-                PrivateProofs::Stream(input) => OpeningBody::streamed(schedule, state, input)?,
-            };
-            let (bits, nonce) = (body.bridge_bits(), body.bridge_nonce()?);
-            check_site(transcript, bits, nonce, WhirPhase::Bridge, 0, 0)?;
-            let claim = packing(j, draw_element(transcript)?);
-            let entry = body.entry(transcript)?;
-            body.run_private(transcript, entry, claim, tags)?;
-        }
-        match proofs {
-            PrivateProofs::Bytes(rest) if !rest.is_empty() => Err(malformed),
-            PrivateProofs::Owned(_) | PrivateProofs::Bytes(_) | PrivateProofs::Stream(_) => Ok(()),
-        }
+        WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
+        let mut body = match evidence {
+            Evidence::Owned(proof) => OpeningBody::new(schedule, &state, proof)?,
+            Evidence::Borrowed(bytes) => OpeningBody::borrowed(schedule, &state, bytes)?,
+            Evidence::Stream(input) => OpeningBody::streamed(schedule, &state, input)?,
+        };
+        let (bits, nonce) = (body.bridge_bits(), body.bridge_nonce()?);
+        let mask = body.mask_site()?;
+        check_site(transcript, bits, nonce, WhirPhase::Bridge, 0, 0)?;
+        let claim = packing(draw_element(transcript)?);
+        let entry = Entry::draw(&state, transcript, mask)?;
+        body.run_private(transcript, entry, claim, tags)
     }
 
     fn commit_with_context<T: FieldTranscript<F128>>(

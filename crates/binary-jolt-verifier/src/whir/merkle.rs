@@ -409,7 +409,7 @@ impl Leaves {
         self.lanes.chunks_exact(self.width)
     }
 
-    pub fn view(&self) -> LeafView<'_> {
+    pub(super) fn view(&self) -> LeafView<'_> {
         LeafView {
             lanes: &self.lanes,
             width: self.width,
@@ -418,10 +418,9 @@ impl Leaves {
     }
 }
 
-/// Borrowed [`Leaves`].
 #[derive(Clone, Copy)]
-pub struct LeafView<'a> {
-    lanes: &'a [u64],
+pub(super) struct LeafView<'a> {
+    pub(super) lanes: &'a [u64],
     pub(super) width: usize,
     pub(super) count: usize,
 }

@@ -33,7 +33,7 @@ use binary_jolt_verifier::whir::private_leaves::{
     private_leaf_values, BaseCase, LevelFold, TaggedRoot,
 };
 use binary_jolt_verifier::whir::sample::{sample_value, PaddedSamples};
-use binary_jolt_verifier::whir::verify::{PrivateClaim, PrivateProofs};
+use binary_jolt_verifier::whir::verify::{Evidence, PrivateClaim};
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirLevelMessage, WhirOpeningProof};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{One, Zero, F128};
@@ -381,7 +381,7 @@ fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
                 level: 0,
             };
             let base = last.then_some(&base);
-            private_leaf_values(&root, &positions, (leaves.view(), &digests), &fold, base)
+            private_leaf_values(&root, &positions, (leaves.lanes(), &digests), &fold, base)
         };
         let single = EncoderGeometry::new(logical, extra, 1, encoding.code_positions()).unwrap();
         let (head, tail) = prover.message.split_at(logical);
@@ -525,7 +525,7 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
         &mut transcript,
     );
     let (events, called) = (transcript.events().to_vec(), Cell::new(false));
-    let packing = |_, _| {
+    let packing = |_| {
         called.set(true);
         let main = |_: &[F128]| Ok(F128::zero());
         PrivateClaim {
@@ -535,11 +535,8 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
         }
     };
     let state = state.unwrap();
-    let (members, proofs) = (
-        &[(state, &[][..])],
-        PrivateProofs::Owned(std::slice::from_ref(&proof)),
-    );
-    let entered = WhirBits::verify_private_opening(members, proofs, packing, &mut transcript);
+    let owned = Evidence::Owned(&proof);
+    let entered = WhirBits::verify_private_opening(state, owned, &[], packing, &mut transcript);
     assert_eq!(entered, Err(WhirError::InvalidSchedule { level: 0 }));
     assert!(transcript.events() == events && !called.get());
     let owned = WhirBits::verify_opening_with_schedule(

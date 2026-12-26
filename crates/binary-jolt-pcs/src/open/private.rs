@@ -28,31 +28,11 @@ pub struct FreshLevel {
     pub seeds: Vec<F128>,
 }
 
-/// Opens private commitments jointly: each member in source order through
-/// `open_member`, with the weight that `packing` forms from the member's
-/// index and `η`.
-pub fn open_private<T: FieldTranscript<F128> + ProverTranscript>(
-    members: Vec<(ProverState, Vec<FreshLevel>)>,
-    mut packing: impl FnMut(usize, F128) -> Result<Vec<F128>, WhirError>,
-    transcript: &mut T,
-) -> Result<Vec<WhirOpeningProof>, WhirError> {
-    let mut members = members.into_iter().enumerate();
-    members.try_fold(Vec::new(), |mut proofs, (j, (state, later))| {
-        proofs.push(open_member(
-            state,
-            later,
-            |eta| packing(j, eta),
-            transcript,
-        )?);
-        Ok(proofs)
-    })
-}
-
 /// Opens a private commitment: grinds the bridge site, draws `η`, takes the
 /// weight `w` that `packing` forms from `η` on level 0's first `N` flat
 /// coefficients (zero on the fresh fields past them), then runs every level,
 /// committing level `i + 1` from `later[i]`.
-fn open_member<T: FieldTranscript<F128> + ProverTranscript>(
+pub fn open_private<T: FieldTranscript<F128> + ProverTranscript>(
     state: ProverState,
     later: Vec<FreshLevel>,
     packing: impl FnOnce(F128) -> Result<Vec<F128>, WhirError>,

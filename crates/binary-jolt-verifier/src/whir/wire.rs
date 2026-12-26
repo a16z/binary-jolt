@@ -406,6 +406,16 @@ impl WhirOpeningProof {
             .map(TraceContext::into_schedule)
     }
 
+    /// A private schedule bounds its sampled paths; any other takes
+    /// [`Self::validate`].
+    pub(crate) fn check_shape(&self, schedule: &Schedule) -> Result<(), WhirError> {
+        if schedule.masked() {
+            super::join::validate_opening_shape(self, schedule)
+        } else {
+            self.validate(schedule)
+        }
+    }
+
     pub(crate) fn validate(&self, schedule: &Schedule) -> Result<(), WhirError> {
         WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), self.levels.len())?;
         validate_nonce(
@@ -678,11 +688,7 @@ impl WhirOpeningProof {
         out: &mut Vec<u8>,
         schedule: &Schedule,
     ) -> Result<(), WhirError> {
-        if schedule.masked() {
-            super::join::validate_opening_shape(self, schedule)?;
-        } else {
-            self.validate(schedule)?;
-        }
+        self.check_shape(schedule)?;
         self.write_with_schedule(out, Some(schedule));
         Ok(())
     }
@@ -692,7 +698,7 @@ impl WhirOpeningProof {
     /// drawn positions.
     #[cfg(feature = "test-utils")]
     pub fn write_ordered(&self, out: &mut Vec<u8>, schedule: &Schedule) -> Result<(), WhirError> {
-        self.write_for_schedule(&mut Vec::new(), schedule)?;
+        self.check_shape(schedule)?;
         self.write_body(out, schedule, false);
         Ok(())
     }
