@@ -21,8 +21,9 @@ impl Schedule {
             }
         }
         self.parameters.bridge_grind_bits = cap_grinding(self.parameters.bridge_grind_bits, cap);
-        if let Lanes::Private { entry, .. } = &mut self.lanes {
+        if let Lanes::Private { entry, base, .. } = &mut self.lanes {
             *entry = cap_grinding(*entry, cap);
+            *base = cap_grinding(*base, cap);
         }
         for bits in &mut self.parameters.closing_grind_bits {
             *bits = cap_grinding(*bits, cap);

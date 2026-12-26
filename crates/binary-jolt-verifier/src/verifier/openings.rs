@@ -18,7 +18,7 @@ use crate::proof::stream::{ProofChannel, Stream};
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use crate::proof::stream::{ProofReads, ReadSection};
 use crate::stages::{
-    memory::image as memory_image,
+    memory::{bytecode as memory_bytecode, image as memory_image},
     reduce::cycles::{
         columns::{self, ColumnsClaim},
         family::TensorClaim,
@@ -74,8 +74,8 @@ pub(super) fn verify_stream<
     open(checked, stages, scratch)
 }
 
-/// `reduce.cycles` and the column continuation or sheet fold, through the
-/// last draw before the openings.
+/// `reduce.cycles`, the column continuation or sheet fold and a zero-knowledge
+/// row's endpoint lookup, through the last draw before the openings.
 pub(super) fn finish_stages<
     'wire,
     S: BitsCommitmentScheme,
@@ -141,6 +141,7 @@ pub(super) fn finish_stages<
             columns: folded.columns.into_owned(),
         }
     };
+    memory_bytecode::lookup::verify_stream(checked, memory.endpoint.take(), &mut channel, domain)?;
     Ok(Stages {
         channel,
         state,

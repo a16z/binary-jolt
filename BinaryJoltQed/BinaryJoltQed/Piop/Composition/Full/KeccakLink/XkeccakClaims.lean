@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Addon.ShapeAddons
 
 Rust registers, for each occupied Keccak partition, five early members of the bytecode
 reduction: `LinkWeights`, `LinkCount`, `LinkTable`, `OneHot` and `GroupFlags`. The last two
-have target zero (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-207`,
+have target zero (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:240-269`,
 in `members`;
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortLinkDraw::input_terms`,
 `:65-66`). The library models that list as `earlyClaims` of the partitions. So the Xkeccak add-on's
@@ -16,11 +16,11 @@ claims of the batch are `earlyClaims` of its partitions, and this file proves th
 
 After a partition's link block draw, the prover sends the address
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`:248-251`). The batch does not follow at once: the other partitions' draws and the steps before the
+`:278-281`). The batch does not follow at once: the other partitions' draws and the steps before the
 batch come between
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`:246`, the loop over partitions;
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:136-200`). With both
+`:276`, the loop over partitions;
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:143-206`). With both
 partitions occupied, the second partition's block draw lies between the first partition's address
 and the batch. So `afterBlock` is the address, any steps that keep the committed data, then
 `portBatchScript`. That run tests both members, with no premise on the members' sums.
@@ -64,7 +64,7 @@ theorem exists_claims_subset_earlyClaimsFrom {P : EarlyPartition O} :
 
 /-- **A partition's `OneHot` member is hosted at target zero.** Its sum over the record cube is
 `EarlyPartition.oneHotSum`.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:202` (`OneHot`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:240-264` (`OneHot`) -/
 theorem earlyClaims_hosts_oneHot {P : EarlyPartition O} {ps : List (EarlyPartition O)}
     (mem : P ∈ ps) (d : O.Data) :
     ∃ c ∈ earlyClaims ps, c.target = 0 ∧
@@ -76,7 +76,7 @@ theorem earlyClaims_hosts_oneHot {P : EarlyPartition O} {ps : List (EarlyPartiti
 /-- **A partition's `GroupFlags` member is hosted at target zero.** When the partition's flag
 columns are the flag bits of corner `c` (`Binary.FlagColumnsMatch`), its sum over the record
 cube is the corner's group-flags sum.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:204-207`
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:266-269`
 (`GroupFlags`) -/
 theorem earlyClaims_hosts_groupFlags {P : EarlyPartition O} {ps : List (EarlyPartition O)}
     (mem : P ∈ ps) {keccak : KeccakShape}
@@ -156,8 +156,8 @@ How to read it: `between` stands for the other partitions' link draws and the st
 batch, which no module writes as one script. The theorems below need only that they keep the
 committed data.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`:248-251` (the address), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
-`:184-200` (the batch's inputs) -/
+`:278-281` (the address), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`:186-206` (the batch's inputs) -/
 def afterBlock {n : ℕ} {B : Type} {q : OracleProtocolSpec}
     (address : (Fin n → F128) → Unit → O.Data → OracleComp unifSpec ((_ : F128) × Unit))
     (between : (Fin n → F128) → F128 → Choreo .oracle (.base O) O Unit Unit B q)
@@ -236,7 +236,7 @@ Why `built` is there: the statements `st` are parameters of the run, so nothing 
 partitions to the block.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::EarlyMembers::push`, `:65`
-(`early_members`), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:202`
+(`early_members`), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:240-264`
 (`OneHot`) -/
 theorem afterBlock_testsOneHot
     (lawful : ∀ st d, BatchLawful contracts ids st ((Ak).preceding st).length d)
@@ -264,7 +264,7 @@ theorem afterBlock_testsOneHot
 Why `sums` is there: the partition's prefix coefficient is the block's entry `values i`, its
 record point is `r` and the records are corner `c`'s committed table, so its group-flags sum is
 the one that `Keccak.Stages.PortBatchTestsGroupFlags` names.
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:204-207` (`GroupFlags`)
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:266-269` (`GroupFlags`)
 -/
 theorem afterBlock_testsGroupFlags
     (lawful : ∀ st d, BatchLawful contracts ids st ((Ak).preceding st).length d)

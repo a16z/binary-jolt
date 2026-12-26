@@ -47,10 +47,10 @@ impl ProvingBackend for CountingShards {
         events: &RamPortEvents,
         channels: (&mut T, &mut VectorProver),
         wire: &mut Output,
-        _sends: &mut Self::Sink,
+        sends: &mut Self::Sink,
     ) -> Result<(KeccakNativeProof, RoutedClaims), KeccakProverError> {
         let _ = self.0.fetch_add(1, Ordering::Relaxed);
-        prove_link_shards_stream(partitions, events, channels, wire)
+        prove_link_shards_stream(partitions, events, channels, (wire, sends))
     }
 }
 

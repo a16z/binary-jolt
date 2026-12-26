@@ -47,7 +47,7 @@
       "count": 1
     },
     {
-      "function": "<binary_jolt_verifier::grinding::vector::stream::StreamPhases>::with::<&[u64], spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, binary_jolt_verifier::bitz::bridge::straddle::ValuePoint, binary_jolt_verifier::verifier::commitments::stream::read_body<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#9}>",
+      "function": "<binary_jolt_verifier::grinding::vector::stream::StreamPhases>::with::<&[u64], spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, binary_jolt_verifier::bitz::bridge::straddle::ValuePoint, binary_jolt_verifier::verifier::commitments::stream::read_body<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>::{closure#10}>",
       "word": "0xc0001073",
       "count": 1
     },
@@ -312,7 +312,7 @@
       "count": 1
     },
     {
-      "function": "binary_jolt_verifier::bitz::front::advice_claims::{closure#4}",
+      "function": "binary_jolt_verifier::bitz::front::advice_claims::<jolt_algebra::binary::f128::F128>::{closure#4}",
       "word": "0xc0001073",
       "count": 1
     },
@@ -357,7 +357,7 @@
       "count": 1
     },
     {
-      "function": "binary_jolt_verifier::verifier::commitments::stream::register_integer::<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>>",
+      "function": "binary_jolt_verifier::verifier::commitments::stream::register_integer::<binary_jolt_verifier::whir::verify::WhirBits, spongefish::narg_verifier::VerifierState<binary_jolt_transcript::lane::LaneKeccak>, jolt_transcript::claim_domain::ClearDomain>",
       "word": "0xc0001073",
       "count": 1
     },

@@ -158,11 +158,7 @@ where
             inputs.memory_value,
             inputs.bigint_lanes,
         )?;
-        verify::check_public_halt(checked, &admitted.batch)?;
-        let challenges = admitted
-            .batch
-            .draw_challenges(transcript)
-            .map_err(BinaryJoltVerifierError::from)?;
+        let challenges = verify::draw_host_challenges(checked, &admitted.batch, transcript)?;
         (admitted, challenges)
     };
     let translation = Translation::new(checked, &admitted, &challenges)?;

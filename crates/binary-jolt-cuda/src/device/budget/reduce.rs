@@ -254,11 +254,14 @@ pub(crate) fn placed_reduce_program(
                 }
                 outputs.push(read.constant());
             }
-            early_claims.extend(
-                shape
-                    .finish_link(&link_geom, &cycle, &draw, &endpoints, &outputs)
-                    .map_err(BinaryJoltVerifierError::from)?,
-            );
+            early_claims.extend(shape.finish_link(
+                &link_geom,
+                &cycle,
+                &draw,
+                &endpoints,
+                &outputs,
+                &mut ClearDomain,
+            )?);
             tables.push(
                 link_geom
                     .routing(shape)

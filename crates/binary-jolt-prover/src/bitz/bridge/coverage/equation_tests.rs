@@ -133,8 +133,13 @@ fn membership(
     let mut transcript = recorded_fixture(b"g2-fresh-membership");
     let plan = PhaseTable::for_phases(membership_phase(&placement)).unwrap();
     let mut membership = VectorProver::for_statement(plan.planned_phases());
-    let registered =
-        RegisteredCoverage::register(&placement, &[], (&mut transcript, &mut membership)).unwrap();
+    let registered = RegisteredCoverage::register(
+        &ClearDomain,
+        &placement,
+        &[],
+        (&mut transcript, &mut membership),
+    )
+    .unwrap();
     let mut pairs = Vec::new();
     let mut targets = Vec::new();
     let pointers = super::super::committed::unified_pointers(&records, &placement).unwrap();
@@ -195,8 +200,13 @@ fn coverage(declared: &[(u64, MOpcode, u64)]) -> Result<(), BinaryJoltVerifierEr
     let mut transcript = recorded_fixture(b"g2-fresh-coverage");
     let plan = PhaseTable::for_phases(membership_phase(&placement)).unwrap();
     let mut membership = VectorProver::for_statement(plan.planned_phases());
-    let registered =
-        RegisteredCoverage::register(&placement, &[], (&mut transcript, &mut membership)).unwrap();
+    let registered = RegisteredCoverage::register(
+        &ClearDomain,
+        &placement,
+        &[],
+        (&mut transcript, &mut membership),
+    )
+    .unwrap();
     let r_bit = vec![F128::zero(); 6];
     let r_3 = (31..31 + LOG_T as u128)
         .map(F128::from_raw)
@@ -234,6 +244,7 @@ fn coverage(declared: &[(u64, MOpcode, u64)]) -> Result<(), BinaryJoltVerifierEr
         })
         .collect::<Vec<F128>>();
     let bound = check_coverage(
+        &mut ClearDomain,
         &placement,
         (&contributions, &contributions),
         (&advice_values(native.advice(&r_3)), None),
@@ -241,6 +252,7 @@ fn coverage(declared: &[(u64, MOpcode, u64)]) -> Result<(), BinaryJoltVerifierEr
     )?;
     registered
         .prepare(
+            &ClearDomain,
             &pushed,
             bound,
             &r_bit,

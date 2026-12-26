@@ -16,7 +16,8 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
 * The front belongs to `bigint.front` under Xbigint and to `m.front` otherwise. When the exponent
   forest and the Keccak chain share ticks, the chain runs inside the front, and `keccak.native`
   draws nothing.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:146`, `:161`.
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
+  `:141-147`, `:153-159`.
 * The slot section splits into the M registration, the product registrations, the crossing values
   and `router.slots` (`FullShape.slotEvents_eq`).
 * The cycle section splits into `router.cycles`, the crossing weights, the Xbigint records, the
@@ -27,7 +28,7 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
   Keccak's record phase (`draw_records`), the product preparations, the port parameters
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`),
   then the batch itself with its exit and, for a committed program, the static column point
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1014-1016`). Keccak's finish
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1122-1124`). Keccak's finish
   draws nothing.
 * The opening section splits into the column opening or the sheet fold, the auxiliary opening
   and the advice opening. The ledger lists no row for the trace opening.
@@ -72,7 +73,7 @@ def mRegistrationRows : List Ledger.Epoch1.Event :=
       Ledger.Epoch1.plainLinear .gather (bridge.endpointCount + 2)
 
 /-- **The registration of each occupied binary product**: its gather point and coefficients.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:235`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:223-230`
 (`RegisteredProduct::register`) -/
 def productRegistrationRows : List Ledger.Epoch1.Event :=
   full.base.products.flatMap fun (product, dims) =>
@@ -82,7 +83,7 @@ def productRegistrationRows : List Ledger.Epoch1.Event :=
 
 /-- **The crossing values**: for each occupied crossing family, the value point, the identity
 check, the absorbed terms and the gather.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:260`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:242-261`
 (`ValuePoint::draw`) -/
 def crossingValuesRows : List Ledger.Epoch1.Event :=
   full.base.crossings.flatMap fun (family, records) =>
@@ -94,7 +95,7 @@ def crossingValuesRows : List Ledger.Epoch1.Event :=
 
 /-- **M's pointer certificate**: for a reserved M table, the absorbed coverage, the record
 coefficients and the column reads.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:780` (`prepare`)
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:776` (`prepare`)
 -/
 def pointerCertificateRows : List Ledger.Epoch1.Event :=
   full.base.reserved.toList.flatMap fun bridge =>
@@ -120,7 +121,7 @@ def productPreparationRows : List Ledger.Epoch1.Event :=
 
 /-- **The bytecode batch**: its batching, its Sum-check over the bytecode address, its exit and,
 for a committed program, the static column point.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1014-1016` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1122-1124` (`static_columns`) -/
 def memoryBytecodeRows : List Ledger.Epoch1.Event :=
   Ledger.Epoch1.draw (.batching .bytecode)
       (if full.ports.isEmpty && full.base.crossings.isEmpty then .plain else .phase 1)
@@ -132,7 +133,7 @@ def memoryBytecodeRows : List Ledger.Epoch1.Event :=
       Ledger.Epoch1.draw (.staticColumns .bytecode) (.phase 1) [group (.columnPoint 8) 0] else [])
 
 /-- **The column opening**, when the records outgrow the trace sheets.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:68` (`columns::verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:120` (`columns::verify_stream`) -/
 def columnOpeningRows : List Ledger.Epoch1.Event :=
   if full.grows then
     Ledger.Epoch1.plainLinear (.challenges .columns) full.base.traceColumns ++
@@ -143,7 +144,7 @@ def columnOpeningRows : List Ledger.Epoch1.Event :=
   else []
 
 /-- **The sheet fold and its column point**, when the cycle reduction closes on its own.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:77` (`SheetFold::new`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:130` (`SheetFold::fold`) -/
 def sheetFoldOpeningRows : List Ledger.Epoch1.Event :=
   if full.grows then []
   else

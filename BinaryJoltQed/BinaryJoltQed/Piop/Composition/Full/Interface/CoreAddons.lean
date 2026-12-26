@@ -44,9 +44,9 @@ meant for M and Zicclsm, whose checks are host stages. Rust checks M in the inte
 and its registration
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`. It
 checks Zicclsm's crossing families in the crossing values
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:260`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:242-261`
 (`ValuePoint::draw`) and the crossing weights
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:740`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:739`
 (`Straddles::bind`). -/
 def CoreChecksAddon (H : HostObjects) (a : Addon) (s : Shape) : Prop :=
   a.enabled s.configuration = true → ∀ i d, H.CoreIdentities s i d →

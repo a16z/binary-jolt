@@ -16,7 +16,7 @@ use crate::grinding::{GroupKind, PhaseGroups, PhaseSite, VectorChallenges};
 use crate::points::{eq_index, equality_table, WordLift};
 use crate::stages::link::binary::descriptor::KeccakRecordShape;
 use crate::stages::reduce::cycles::family::{RecordPieces, TensorClaim, Window};
-use crate::stages::reduce::ports::{DeferredPortFamily, PortGeometry, WordSegment};
+use crate::stages::reduce::ports::{PortGeometry, WordSegment};
 use binary_jolt_arith::family::capacity::spans;
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::family::segments::MAX_LOG_ROWS;
@@ -25,6 +25,7 @@ use binary_jolt_arith::records::KeccakRecord;
 use binary_jolt_keccak::{
     Claims, OutputClaim, PermutationStatement, Proof as ReductionProof, Shape,
 };
+use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered};
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
@@ -70,6 +71,16 @@ impl SplitTargets {
             _ => None,
         }
     }
+
+    /// The one event that sends every split field, in the order of `values`.
+    pub fn event(
+        partitions: usize,
+        short: bool,
+    ) -> Result<EventId<'static>, BinaryJoltVerifierError> {
+        let width = Self::field_count(partitions, short)
+            .ok_or_else(|| failure("Keccak split partition inventory"))?;
+        Ok(Numbered::new("keccak.split").next(Message::Output, Encoding::Claims, width))
+    }
 }
 
 impl<V> SplitTargets<V> {
@@ -78,6 +89,15 @@ impl<V> SplitTargets<V> {
             .values()
             .chain(self.inputs.values())
             .chain(self.input_short_flags.iter().flatten())
+    }
+
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        let (middle, inputs) = (&mut self.middle, &mut self.inputs);
+        std::iter::once(&mut middle.input)
+            .chain(&mut middle.checkpoints)
+            .chain(std::iter::once(&mut inputs.input))
+            .chain(&mut inputs.checkpoints)
+            .chain(self.input_short_flags.iter_mut().flatten())
     }
 }
 
@@ -95,7 +115,6 @@ pub struct Proof {
 pub struct RoutedClaims<V = F128> {
     pub(crate) claims: Vec<TensorClaim<V>>,
     pub(crate) ram: Vec<PortGatherEndpoint<V>>,
-    pub(crate) deferred_ports: Vec<DeferredPortFamily>,
 }
 
 impl<V> RoutedClaims<V> {
@@ -209,11 +228,14 @@ impl Routing {
 
     /// The output lanes of the joint instance: each partition's lanes at its
     /// corner of the top instance coordinates.
-    pub(crate) fn joint_lanes<D: ClaimDomain<F128>>(
+    pub fn joint_lanes<D: ClaimDomain<F128>>(
         &self,
         domain: &D,
         outputs: &[[D::Value; 25]],
     ) -> Result<[D::Value; 25], BinaryJoltVerifierError> {
+        if outputs.len() != self.partitions.len() {
+            return Err(failure("Keccak output partition inventory"));
+        }
         let mut lanes = std::array::from_fn(|_| domain.constant(F128::zero()));
         for (corner, (partition, values)) in self.partitions.iter().zip(outputs).enumerate() {
             let (top, _) = self.factors(&self.instance, partition, corner)?;
@@ -470,7 +492,6 @@ impl Routing {
         Ok(RoutedClaims {
             claims: routed,
             ram,
-            deferred_ports: Vec::new(),
         })
     }
 

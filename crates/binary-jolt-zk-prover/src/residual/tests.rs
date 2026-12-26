@@ -205,26 +205,36 @@ fn tampered_residual_fails() {
     let mut short = proof.clone();
     let _ = short.rounds.pop();
     let mut untouched = transcript();
-    let rounds = verify(&recorded, &short, &Grinds::default(), &mut untouched);
-    assert!(matches!(
+    let rounds = verify(&recorded, &short, &Grinds::default(), &mut untouched).map(drop);
+    for rounds in [
         rounds,
-        Err(ResidualError::Rounds {
-            expected: 2,
-            got: 1
-        })
-    ));
+        short.to_bytes(&recorded, &Grinds::default()).map(drop),
+    ] {
+        assert!(matches!(
+            rounds,
+            Err(ResidualError::Rounds {
+                expected: 2,
+                got: 1
+            })
+        ));
+    }
     assert_eq!(
         draw(&mut untouched).unwrap(),
         draw(&mut transcript()).unwrap()
     );
     short.intermediates.push(f(0));
-    let slots = verify(&recorded, &short, &Grinds::default(), &mut transcript());
+    let slots = verify(&recorded, &short, &Grinds::default(), &mut transcript()).map(drop);
     let count = RowError::Count {
         counter: Counter::Slots,
         planned: 1,
         recorded: 2,
     };
-    assert!(matches!(slots, Err(ResidualError::Rows(error)) if error == count));
+    for slots in [
+        slots,
+        short.to_bytes(&recorded, &Grinds::default()).map(drop),
+    ] {
+        assert!(matches!(slots, Err(ResidualError::Rows(error)) if error == count));
+    }
 }
 
 /// Absorbs `P(D(x))` from the primitives.
@@ -333,10 +343,12 @@ fn transcript_follows_the_event_list() {
             let mut wrong = proof.clone();
             wrong.nonces.resize(got, 0);
             let mut untouched = transcript();
-            let result = verify(&recorded, &wrong, &grinds, &mut untouched);
-            assert!(
-                matches!(result, Err(ResidualError::Nonces { expected: e, got: g }) if (e, g) == (expected, got))
-            );
+            let result = verify(&recorded, &wrong, &grinds, &mut untouched).map(drop);
+            for result in [result, wrong.to_bytes(&recorded, &grinds).map(drop)] {
+                assert!(
+                    matches!(result, Err(ResidualError::Nonces { expected: e, got: g }) if (e, g) == (expected, got))
+                );
+            }
             assert_eq!(draw(&mut untouched).unwrap(), fresh);
         }
         let mut untouched = transcript();

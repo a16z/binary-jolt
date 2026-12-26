@@ -18,3 +18,4 @@ thiserror.workspace = true
 binary-jolt-verifier = { workspace = true, features = ["test-utils"] }
 common.workspace = true
 hex.workspace = true
+sha2.workspace = true

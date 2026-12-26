@@ -280,6 +280,7 @@ switch verifiers. The table lists allowed direct project dependencies for each n
 | `binary-jolt-zk-common` | Plain shape inputs, layout, event numbering and row types, catalogue, domains, the session, side, object and stream codes of the seed interface, and error inputs | `binary-jolt-arith`, `binary-jolt-transcript`, `jolt-zk`, `jolt-field` |
 | `binary-jolt-zk-verifier` | Counting and recording, layout cache, residual verifier, `ZkWhir`, checked ZK verification entry, and the tag framing `Tag(x)` of S7 | `binary-jolt-zk-common`, `binary-jolt-verifier` |
 | `binary-jolt-zk-prover` | Local driver, seed and its labelled streams, seeded proving entry, padding recorder, witnesses, residual prover, commitments and openings | `binary-jolt-zk-common`, `binary-jolt-zk-verifier`, `binary-jolt-prover`, `binary-jolt-pcs`, `binary-jolt-verifier`, `jolt-field` |
+| `binary-jolt-zk-tests` | The downstream home of the integration tests: zero-knowledge proofs of traced guests, checked against their clear proofs and residuals. It is test-only, and nothing depends on it | The three ZK crates, `binary-jolt-prover`, `binary-jolt-verifier`, `binary-jolt-pcs`, `binary-jolt-trace`, `binary-jolt-isa`, `tracer`, `jolt-field`, `binary-jolt-arith`, `common` |
 
 Two groups of types that the clear crates' own traits name live in existing crates,
 because no existing crate may depend on a ZK crate. The linear equations
@@ -622,7 +623,7 @@ in [Introduction](../docs/book/src/00-scope.md) and update the roadmap and guide
 
 The shared components of the first M2 wave have landed on main: the seed and its labelled
 streams (`crates/binary-jolt-zk-prover/src/seed.rs::Streams`), the tag framing
-(`crates/binary-jolt-zk-verifier/src/tag.rs::tag`), the send contract
+(`crates/binary-jolt-verifier/src/transcript/tag.rs::tag`), the send contract
 (`crates/binary-jolt-transcript/src/event.rs::Sends`), checked linear requests
 (`crates/binary-jolt-arith/src/linear.rs::LinearEquations`), the driver split
 (`crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`), the three

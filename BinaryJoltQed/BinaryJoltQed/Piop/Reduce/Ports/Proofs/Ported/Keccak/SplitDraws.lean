@@ -16,11 +16,11 @@ In Rust's order these are:
 * the router's cycle batch (`stages/router/cycles/verify.rs::draw_links`, `:152`;
   `verifier.rs::verify_body`, `:94`);
 * `memory.read`, then `memory.image` when the geometry is static and the role has no input
-  (`verifier/memory/stream.rs::verify`, `:44`, `:54-56`);
-* the advice reduction when advice is bound, and the continuation requests (`:62-68`, `:69-70`);
-* `memory.value`, then the bytecode host's challenges (`:80`, `:110-112`).
+  (`verifier/memory/stream.rs::verify`, `:45`, `:55-57`);
+* the advice reduction when advice is bound, and the continuation requests (`:63-69`, `:70-71`);
+* `memory.value`, then the bytecode host's challenges (`:87`, `:116-118`).
 
-Then `draw_records` draws the Keccak link's block (`verifier/memory/stream.rs::verify`, `:120`).
+Then `draw_records` draws the Keccak link's block (`verifier/memory/stream.rs::verify`, `:130`).
 
 ## Why the stages keep the state
 

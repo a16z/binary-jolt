@@ -15,7 +15,8 @@ mod pipeline;
 #[cfg(any(test, feature = "test-utils"))]
 pub use carrier::verify_linked_batch;
 pub use carrier::{FamilyCheck, FamilyInput, Held, PortEndpoint};
-pub use claims::{tensor_claims, PortClaims};
+pub(crate) use claims::tensor_claims_with;
+pub use claims::PortClaims;
 pub(in crate::stages::reduce) use deferred::evaluate_deferred_ports;
 pub(crate) use deferred::DeferredPortFamily;
 pub use draws::{draw_parameters, parameter_groups, FamilyDraws};

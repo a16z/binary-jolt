@@ -1,5 +1,10 @@
 //! Private stage values and their original transcript messages.
 
+mod prime;
+
+pub use prime::{PrimeDomain, PrimeWork};
+
+use crate::bitz::front::BITZ;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::field::add_product;
 use crate::ids::{ChallengeId, DerivedId, FamilyExpr, OpeningId};
@@ -91,6 +96,19 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
 
     /// Notes a planned skip or absorb in tape order; it takes no read.
     fn step(&mut self, _event: &EventId<'_>, _action: Action) {}
+
+    /// Runs `work` over the prime-field domain that replays the BitZ front
+    /// beside this one. By default, a domain whose values are `F128` runs it
+    /// over [`ClearDomain`], and any other stops with `HiddenValue`.
+    fn prime<W: PrimeWork>(&mut self, work: W) -> Read<W::Output> {
+        require_clear::<Self::Value>(BITZ)?;
+        Ok(work.run(&mut ClearDomain))
+    }
+
+    /// A value of the clear BitZ front where a stage check consumes it.
+    fn import(&mut self, check: &'static str, value: F128) -> Read<Self::Value> {
+        clear(value, check)
+    }
 
     fn record_scalar(&self, _label: &'static str, _value: &Self::Value) {}
     fn record_fields(&self, _label: &'static str, _values: &[Self::Value]) {}
@@ -224,6 +242,38 @@ impl<V: Clone> Sum<V> {
         y: V,
     ) -> Read<()> {
         domain.accumulate(self, x, y)
+    }
+
+    /// Adds `weight` times the product of `factors`, folded from the left with
+    /// the scale on the last factor (`specs/zk-pads-and-residual.md`,
+    /// "Intermediate products").
+    pub fn add_chain<D: StageDomain<Value = V>>(
+        &mut self,
+        domain: &mut D,
+        mut factors: impl DoubleEndedIterator<Item = V>,
+        weight: F128,
+    ) -> Read<()> {
+        let Some(last) = factors.next_back() else {
+            self.affine = domain.add(&self.affine, &domain.constant(weight));
+            return Ok(());
+        };
+        let Some(mut left) = factors.next() else {
+            self.add_scaled(domain, &last, weight);
+            return Ok(());
+        };
+        for factor in factors {
+            left = domain.product(left, factor).map_err(|error| {
+                D::error(error, || {
+                    VerifierError::StageClaimSumcheckFailed {
+                        stage: "terminal".to_owned(),
+                        reason: "invalid intermediate product".to_owned(),
+                    }
+                    .into()
+                })
+            })?;
+        }
+        let right = domain.scale(&last, weight);
+        self.add_product(domain, left, right)
     }
 
     pub fn scale(mut self, domain: &impl StageDomain<Value = V>, weight: F128) -> Self {
@@ -407,29 +457,51 @@ pub(crate) fn terminal_with<D: StageDomain>(
                 }
             }
         }
-        let Some(last) = private.pop() else {
-            sum.affine = domain.add(&sum.affine, &domain.constant(weight));
-            continue;
-        };
-        let mut factors = private.into_iter();
-        match factors.next() {
-            None => sum.add_scaled(domain, &last, weight),
-            Some(mut left) => {
-                for factor in factors {
-                    left = domain.product(left, factor).map_err(|error| {
-                        D::error(error, || {
-                            VerifierError::StageClaimSumcheckFailed {
-                                stage: "terminal".to_owned(),
-                                reason: "invalid intermediate product".to_owned(),
-                            }
-                            .into()
-                        })
-                    })?;
-                }
-                let right = domain.scale(&last, weight);
-                sum.add_product(domain, left, right)?;
-            }
-        }
+        sum.add_chain(domain, private.into_iter(), weight)?;
     }
     Ok(sum)
+}
+
+/// Counts the products a terminal defines; its values carry no data.
+pub(crate) struct Tally(pub(crate) usize);
+
+impl ClaimDomain<F128> for Tally {
+    type Value = ();
+    type Error = Infallible;
+
+    fn constant(&self, _: F128) {}
+
+    fn add(&self, (): &(), (): &()) {}
+
+    fn scale(&self, (): &(), _: F128) {}
+
+    fn define_auxiliary(&mut self, (): ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn product(&mut self, (): (), (): ()) -> Result<(), Infallible> {
+        self.0 += 1;
+        Ok(())
+    }
+
+    fn products_into(&mut self, _: ((), ()), _: Vec<((), ())>, (): ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn check_zero(&mut self, (): ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+}
+
+impl StageDomain for Tally {
+    fn private(&mut self, _: F128) -> Read<()> {
+        Ok(())
+    }
+
+    fn error(
+        error: Infallible,
+        _: impl FnOnce() -> BinaryJoltVerifierError,
+    ) -> BinaryJoltVerifierError {
+        match error {}
+    }
 }

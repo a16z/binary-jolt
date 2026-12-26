@@ -480,9 +480,11 @@ refuses before the proof body until the resource fields are complete too
 **Temporary public halt.** Run M5-9 only under `DescriptorPolicy::experimental()`.
 Its test verifier takes the final program counter (PC) in a test-only
 envelope outside the proof bytes. Pass the proof and a separate
-`W(final_pc)` to that verifier. At
-the private halt endpoint in [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order),
-absorb `Tag(shape)` then that word in place of the private endpoint vector.
+`W(final_pc)` to that verifier. While this envelope exists, absorb `Tag(shape)`
+and then that word after the private endpoint vector of
+[S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order),
+an exception to the tag order of [Events, randomness and grinding](#events-randomness-and-grinding)
+that ends when cut 4 of the private halt removes the envelope.
 Check the public halt against the program and panic flag. This test exposes
 the PC and returns only a test verdict. No admitted ZK proof carries the
 final PC. Release requires the M6-7 private halt in
@@ -652,8 +654,8 @@ have no length or padding. Booleans are words 0 or 1. `F` is the raw 16-byte
 little-endian polynomial-basis field encoding. Use `H` for the admitted suite's
 32-byte digest. `D(x)` is the literal ASCII `binary-jolt/zk/` followed by the
 listed suffix `x` and `/v1`, with no length or terminator. `Tag(x) = P(D(x))`.
-Main implements this framing as `crates/binary-jolt-zk-verifier/src/tag.rs::tag` over
-`crates/binary-jolt-zk-common/src/codes.rs::domain`.
+Main implements this framing as `crates/binary-jolt-verifier/src/transcript/tag.rs::tag` over
+`crates/binary-jolt-transcript/src/event.rs::domain`.
 Compare a derived value against any copy on the wire before using it. Reject any
 range error, unknown discriminant, unexpected field or noncanonical fill.
 
@@ -756,12 +758,12 @@ repeating the sample draws in the consuming session.
 
    This is the common execution digest, also the run binding for flat proofs.
    It includes neither a chunk index nor any cut, seal or claimed advice length.
-   Reject a different carried digest. Define `Ablock = E || M || J(advice)`.
+   Reject a different carried digest. The zero-knowledge entry rejects it as `crates/binary-jolt-verifier/src/advice/execution.rs::AdvisedExecutionError::Binding`. In E, `n_max` is the horizon that the advised header declares, and the `advice_set` of M is the component set of the advice commitment, which J also carries. Define `Ablock = E || M || J(advice)`.
    On a bare path omit the entire block, including E. No presence byte is needed.
 3. Execution instance = `proof_nonce || W(8,role) || S || W(c) || Q || cuts ||
    native_R || V || integer_R || B || Ablock`. For configurations without
    integer extensions, `native_R = R` and `integer_R` is empty. For M or
-   Xbigint interchange those two fields. `B` is the model block below. The
+   Xbigint interchange those two fields. In `W(8,role)`, 8 is the kind byte of the execution header, and `role` is the session role code. For a Single, S takes `log_T` and `log_ram` from the header and the other dimensions from the program metadata. `B` is the model block below. The
    `cuts` field is empty except in a flat package. The common statement S uses
    genesis data throughout the run. These positions preserve the relative order
    of `crates/binary-jolt-verifier/src/bitz/placement.rs::commit_preamble` and
@@ -796,7 +798,7 @@ subsequence of integer reservations encoded like V with its own count. Define
 
 `B = Tag(p7) || placement || Tag(bitz/model) || W(terminal_columns,cap,t)`.
 
-Substitute `m` or `xbigint` for `model`. This digest commits to the complete
+Substitute `m` or `xbigint` for `model`. Write `terminal_columns = 1`, the one terminal column of S5, and `cap` as 262,144 for m and 160,000 for xbigint. Write `placement_rule_version` as `crates/binary-jolt-arith/src/family/planner.rs::PLACEMENT_RULE_VERSION`, and `log_ram` as the header's `log_ram` byte. This digest commits to the complete
 public inputs for deterministic record placement under the registered rule. Use
 the checked capacity-only layout required by [S4, Admission and header](zk-hidden-shape.md#admission-and-header).
 For empty integer placement use `U = W(0)` even when binary classes are present.

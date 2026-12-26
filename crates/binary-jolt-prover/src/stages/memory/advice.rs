@@ -15,7 +15,7 @@ use jolt_field::{Zero, F128};
 use jolt_sumcheck::{
     grind_round, prove_single, prove_single_with, ProverRoundChannel, SumcheckError,
 };
-use jolt_transcript::{FieldTranscript, ProverTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 
 pub fn prove<T: FieldTranscript<F128> + ProverTranscript>(
     region: &AdviceRegion,
@@ -40,6 +40,7 @@ pub fn prove<T: FieldTranscript<F128> + ProverTranscript>(
         &columns,
         &columns,
         transcript,
+        &mut ClearDomain,
     )?;
     Ok((
         AdviceReductionProof {
@@ -151,6 +152,7 @@ pub fn prove_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>
         &columns,
         &sent,
         transcript,
+        &mut ClearDomain,
     )?;
     Ok((evaluation, claim))
 }
@@ -202,7 +204,6 @@ mod tests {
         transcript::recorded_fixture,
     };
     use binary_jolt_transcript::event::ClearSends;
-    use jolt_transcript::ClearDomain;
 
     // keep: (d) A nonzero Genesis reduction binds its input, grinds, and columns in verifier order.
     #[test]

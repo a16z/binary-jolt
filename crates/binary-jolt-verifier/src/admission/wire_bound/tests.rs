@@ -238,16 +238,24 @@ pub(crate) fn maximal_opening(schedule: &Schedule, parameters: ParameterSet) -> 
             } else {
                 leaves * level.d
             };
-            let message = if index + 1 == schedule.levels().len() {
-                WhirLevelMessage::Final {
-                    values: vec![F128::zero(); 1 << schedule.res()],
-                    overflow: vec![F128::zero(); level.overflow_len()],
-                }
-            } else {
+            let message = if index + 1 < schedule.levels().len() {
                 WhirLevelMessage::Intermediate {
                     root: [0; 32],
                     overflow: vec![F128::zero(); level.overflow_len()],
                     values: vec![F128::zero(); schedule.samples_after(index)],
+                }
+            } else if let Some(coefficients) = BaseClose::coefficients(schedule) {
+                WhirLevelMessage::Base(BaseClose {
+                    overflow: vec![F128::zero(); level.overflow_len()],
+                    scalars: [F128::zero(); 2],
+                    nonce: nonce(schedule.base_grind_bits()),
+                    masked: vec![F128::zero(); coefficients],
+                    h: F128::zero(),
+                })
+            } else {
+                WhirLevelMessage::Final {
+                    values: vec![F128::zero(); 1 << schedule.res()],
+                    overflow: vec![F128::zero(); level.overflow_len()],
                 }
             };
             WhirLevelProof {
@@ -287,7 +295,8 @@ fn backend_wire_bound_matches_maximal_encodings_from_real_codec() {
         .and_then(|schedule| schedule.with_johnson_level(0)?.with_johnson_level(1))
         .and_then(|schedule| schedule.with_private_lanes(0))
         .unwrap()
-        .with_entry_grind_bits(GrindBits::new(3));
+        .with_entry_grind_bits(GrindBits::new(3))
+        .with_base_grind_bits(GrindBits::new(2));
     let first = ParameterSet::new(1).unwrap();
     for (schedule, parameters) in [(1, 1), (22, 1), (22, 2), (22, 3), (22, 4), (22, 5), (22, 6)]
         .into_iter()

@@ -94,7 +94,7 @@ class VerifierStageTest(unittest.TestCase):
             self.frame("verifier/outer.rs",
                        "let checked = engine::verify(Instance::new(&outer)?, channel, domain)?;"),
             self.frame("verifier/commitments/stream.rs",
-                       "let (outer, auxiliary, product) = outer_stream("),
+                       "let (outer, auxiliary, product, sparse) = outer_stream("),
             self.frame("verifier.rs",
                        "let mut router = commitments::stream::read_body(checked, body, common, geometry, domain)?;"),
         ]

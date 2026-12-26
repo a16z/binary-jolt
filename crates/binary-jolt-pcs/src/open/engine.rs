@@ -420,7 +420,7 @@ impl super::ProverState {
             core,
             codeword,
             tree,
-            base_mask: _,
+            private: _,
         } = self;
         let oracle = Current::Host(Oracle::level_zero(&core, codeword, tree)?);
         let mut spans = crate::measure::Spans::default();

@@ -163,7 +163,7 @@ variable {O : OracleBundle} {shape : NativeShape}
 /-- The final address claim opens on the native suffix. Each occupied family's
 shared block opens as scalar products on the physical sheets, including all
 allocated ranks. There is no preceding record on this branch.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with` -/
 def AddressOpenings (f : PlacedHeader) (bits : O.Data → PlacedBits f)
     (native : NativePart O shape) (input : Reduce.Ports.Epoch1.Input (.ofPlaced f))
     (draws : Draws (.ofPlaced f)) (data : O.Data)

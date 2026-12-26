@@ -180,9 +180,9 @@ fn validate_prefix_level(
         WhirLevelMessage::Intermediate {
             overflow, values, ..
         } if values.len() == schedule.samples_after(i) => validate_overflow(level, overflow),
-        WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Final { .. } => {
-            Err(WhirError::JoinFormatMismatch)
-        }
+        WhirLevelMessage::Intermediate { .. }
+        | WhirLevelMessage::Final { .. }
+        | WhirLevelMessage::Base(_) => Err(WhirError::JoinFormatMismatch),
     }
 }
 
@@ -253,6 +253,10 @@ pub(crate) fn validate_opening_shape(
     proof.validate(schedule)?;
     for (level, evidence) in schedule.levels().iter().zip(&proof.levels) {
         validate_leaf_bounds(level, &evidence.leaves, &evidence.digests, None)?;
+        let part = WhirPart::Digests;
+        if schedule.masked() && u32::try_from(evidence.digests.len()).is_err() {
+            return Err(WhirError::LengthOverflow { part });
+        }
     }
     Ok(())
 }

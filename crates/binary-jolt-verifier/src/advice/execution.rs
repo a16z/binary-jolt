@@ -137,11 +137,11 @@ impl CheckedAdvisedExecution {
         if genesis.continuation.is_some() {
             return Err(AdvisedExecutionError::Genesis);
         }
-        row.validate_statement_caps(genesis, Some(identity.region().byte_length()), Some(n_max))?;
+        let region = identity.region();
+        row.validate_statement_caps(genesis, Some(region.byte_length()), Some(n_max))?;
         Self::check_context(checked, row, parameter_set)?;
-        let length = identity.region().byte_length();
-        if identity.region() != AdviceRegion::admitted(&genesis.device.memory_layout, row, length)?
-        {
+        let layout = &genesis.device.memory_layout;
+        if region != AdviceRegion::admitted(layout, row, region.byte_length())? {
             return Err(AdviceError::Region.into());
         }
         let program = checked.preprocessing().program();

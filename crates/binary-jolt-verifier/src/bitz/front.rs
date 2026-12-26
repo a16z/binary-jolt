@@ -18,7 +18,7 @@ use super::{
         PublicInput,
     },
     leaves::{self, AdviceKind, BoundPiece, LeavesError, NormalizedLeaves},
-    piop::{LayoutError, PiopError},
+    piop::{IntegerLayout, LayoutError, LogicalBitQuery, PiopError},
     plan::{BitzPlan, BitzVersion, PlanError},
     prepared::{select_records, ArithmeticShape, PreparedInteger},
     prime::{self, PrimeError},
@@ -27,7 +27,7 @@ use super::{
 };
 use crate::{
     chains::Chains,
-    domain::{clear, StageDomain},
+    domain::{clear, PrimeDomain, PrimeWork, StageDomain},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{StreamPhases, VectorChallenges, VectorVerifier},
     proof::stream::Stream,
@@ -39,7 +39,7 @@ use crate::{
 use binary_jolt_arith::family::pointer::packed::RecordSpan;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::UpperCells;
-use binary_jolt_integer::LeaseError;
+use binary_jolt_integer::{LeaseError, ProofPrime};
 use binary_jolt_keccak::{Adapter, VerificationClaim};
 use jolt_field::{Zero, F128};
 use jolt_transcript::ClearDomain;
@@ -93,10 +93,10 @@ pub fn plan(families: &FamilyDescriptor) -> Result<Option<BitzPlan>, FrontError>
 /// `UpperCells::Segment` or from its word's odd cells under `UpperCells::InWord`.
 /// A narrow interleaved word reads only its even cells. Its odd cells have
 /// zero weight.
-pub fn advice_claims(
+pub fn advice_claims<V: Clone>(
     placement: &RecordPlacement,
-    normalized: &NormalizedLeaves,
-) -> Result<Vec<TensorClaim>, FrontError> {
+    normalized: &NormalizedLeaves<V>,
+) -> Result<Vec<TensorClaim<V>>, FrontError> {
     if !normalized
         .advice
         .iter()
@@ -217,7 +217,7 @@ pub fn advice_claims(
         }
         out.push(TensorClaim {
             reads: claim,
-            value: endpoint.value,
+            value: endpoint.value.clone(),
         });
     }
     Ok(out)
@@ -398,7 +398,12 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
     let modulus = prime::verify_stream(transcript, schedule, version, stream)?;
     modulus
         .with_lease(|fq| {
-            let query = transcript.integer_query_stream(&fq, &shape.layout, stream)?;
+            let query = domain.prime(Query {
+                fq: &fq,
+                layout: &shape.layout,
+                stream: &mut *stream,
+                transcript: &mut *transcript,
+            })??;
             let tensor =
                 leaves::query_tensor(&fq, &shape.layout, &query).map_err(FrontError::from)?;
             let auxiliary = auxiliary::commit_stream(shape.auxiliary.clone(), stream, transcript)?;
@@ -438,6 +443,23 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
 }
 
 type ExponentChains<'c, 'b, 'k, V, P> = (Chains<'c>, &'b mut KeccakChain<'k, V>, PhaseInput<'b, P>);
+
+/// The PIOP over the stage domain's prime-field domain.
+struct Query<'a, 'q, 'wire, T> {
+    fq: &'a ProofPrime<'q>,
+    layout: &'a IntegerLayout,
+    stream: &'a mut Stream<'wire>,
+    transcript: &'a mut T,
+}
+
+impl<'q, T: SessionTranscript> PrimeWork for Query<'_, 'q, '_, T> {
+    type Output = Result<LogicalBitQuery<'q>, BinaryJoltVerifierError>;
+
+    fn run<P: for<'r> PrimeDomain<'r>>(self, prime: &mut P) -> Self::Output {
+        self.transcript
+            .integer_query_stream(self.fq, self.layout, self.stream, prime)
+    }
+}
 
 enum PhaseInput<'a, V> {
     Component(&'a mut V),

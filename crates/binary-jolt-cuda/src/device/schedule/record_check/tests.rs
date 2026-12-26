@@ -15,6 +15,7 @@ use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::proof::RouterCycleValues;
 use binary_jolt_verifier::transcript::recorded_fixture;
 use jolt_field::F128;
+use jolt_transcript::ClearDomain;
 use std::ptr;
 
 use crate::bitz::certificate::ScheduledPacket;
@@ -87,7 +88,8 @@ fn fixture_counts(
     let phases = PhaseTable::for_phases(membership_phase(&placement)).unwrap();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
     let registered =
-        RegisteredCoverage::register(&placement, &[], (&mut tape, &mut vectors)).unwrap();
+        RegisteredCoverage::register(&ClearDomain, &placement, &[], (&mut tape, &mut vectors))
+            .unwrap();
     let phases =
         PhaseTable::for_phases(pointer_phase(&placement, registered.gathers().len())).unwrap();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
@@ -108,6 +110,7 @@ fn fixture_counts(
         })
         .collect::<Vec<_>>();
     let bound = check_coverage(
+        &mut ClearDomain,
         &placement,
         (&[coverage], &[coverage]),
         (&advice_values(coverage), None),
@@ -115,7 +118,14 @@ fn fixture_counts(
     )
     .unwrap();
     let [reduction] = registered
-        .prepare(&pushed, bound, &r_bit, &r_cycles, (&mut tape, &mut vectors))
+        .prepare(
+            &ClearDomain,
+            &pushed,
+            bound,
+            &r_bit,
+            &r_cycles,
+            (&mut tape, &mut vectors),
+        )
         .unwrap()
         .try_into()
         .unwrap();

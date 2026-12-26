@@ -6,7 +6,7 @@ import BinaryJoltQed.Spec.Full.Epoch1.Admission
 
 A raw shape can have any trace exponent, but an admitted descriptor has at most 32
 (`ExponentRange.trace`, the bound of the Lean catalogue). Rust's decoder is stricter: it rejects
-a trace exponent above 31 (`crates/binary-jolt-verifier/src/proof.rs:333`, which calls
+a trace exponent above 31 (`crates/binary-jolt-verifier/src/proof.rs:348`, which calls
 `crates/binary-jolt-arith/src/trace_exponent.rs:48-53`, `TraceExponent::try_from`, with
 `LOG_T_MAX = 31` at `crates/binary-jolt-arith/src/lib.rs:51`). Both bounds exclude 33. Two
 families of premises ask for an admitted descriptor with the trace exponent of every shape they

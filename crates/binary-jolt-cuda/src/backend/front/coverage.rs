@@ -16,7 +16,7 @@ use binary_jolt_verifier::grinding::VectorChallenges;
 use binary_jolt_verifier::stages::link::keccak_port::KeccakPortShape;
 use binary_jolt_verifier::stages::reduce::cycles::family::{TensorClaim, TensorRead};
 use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 
 use super::registration::MRegistrationPlan;
 use super::setup::{FrontError, ProviderCheck, ZHistoryExpectation};
@@ -83,7 +83,7 @@ pub(crate) fn register_resident_m_coverage<T: FieldTranscript<F128>>(
     remaining_staging_bytes: u64,
     transcript: (&mut T, &mut impl VectorChallenges<T>),
 ) -> Result<ResidentMCoverage, FrontError> {
-    let registered = RegisteredCoverage::register(placement, endpoints, transcript)
+    let registered = RegisteredCoverage::register(&ClearDomain, placement, endpoints, transcript)
         .map_err(|_| FrontError::RegistrationOrder)?;
     let plan = MRegistrationPlan::build(
         placement,

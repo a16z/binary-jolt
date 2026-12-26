@@ -138,6 +138,8 @@ pub enum WhirError {
     },
     #[error("level {level} Merkle authentication failed")]
     MerkleAuthentication { level: usize },
+    #[error("level {level} positions are empty, repeated, unsorted or outside the domain")]
+    Positions { level: usize },
     #[error("final code mismatch at position {position}")]
     FinalCodeMismatch { position: usize },
     #[error("closing identity mismatch")]

@@ -222,7 +222,7 @@ def fieldRead (shared : SharedPoints geometry.ports) (parameters : Parameters ge
 row with only that cell set, times the record equality at the endpoint, on an allocated rank.
 Every read is affine in the cells, so the field's sent value is the sum of these weights against
 the committed bits.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs::RecordPieces::new` -/
 def fieldWeight (shared : SharedPoints geometry.ports) (parameters : Parameters geometry family)
     (point : Fin (geometry.recordBits family + 1) → F128)

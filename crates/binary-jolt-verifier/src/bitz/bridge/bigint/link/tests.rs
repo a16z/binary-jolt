@@ -17,12 +17,14 @@ use crate::stages::router::cycles::ports::{
     check_port_advice_coverage, ClassLink, ClassLinkValues, PortLinkValues, PortLinks, PortRegister,
 };
 use crate::stages::router::cycles::sent_outputs;
+use crate::stages::router::cycles::verify::advice_mismatch;
 use crate::transcript::recorded_fixture;
 use binary_jolt_arith::family::segments::{Placement, Rect};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::{Addon, Configuration, Layout};
 use binary_jolt_isa::BigintFlavour;
 use jolt_field::{One, Zero, F128};
+use jolt_transcript::ClearDomain;
 
 const LOG_T: usize = 4;
 /// Every fixture record's call pointer.
@@ -160,8 +162,12 @@ fn class_counts_close_the_shared_advice_coverage_equation() {
         count_m + eq_index(&r_3, BASE).unwrap() + cycle.coverage[1],
     );
     let bridge = Some((&classes, &cycle));
-    check_port_advice_coverage(&honest, count_m, bridge).unwrap();
-    assert!(check_port_advice_coverage(&honest, count_m, None).is_err());
+    let check = |classes| {
+        let mismatch = || advice_mismatch().into();
+        check_port_advice_coverage(&mut ClearDomain, (&honest, count_m), classes, mismatch)
+    };
+    check(bridge).unwrap();
+    assert!(check(None).is_err());
 }
 
 // keep: (b) the M table's coverage check adds the port-mode classes' count_c to count_M, so a key with both closes Advice(r_3) only with both
@@ -179,6 +185,7 @@ fn m_coverage_adds_the_port_mode_class_counts() {
     let check = |bridge| {
         let mut transcript = recorded_fixture(b"rf-m-coverage");
         check_coverage(
+            &mut ClearDomain,
             &m_table,
             (&[count_m], &[count_m]),
             (&honest, bridge),

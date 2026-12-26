@@ -540,7 +540,7 @@ fn components(bytes: &[u8], log: &[Item]) -> (Captured, NativeProof) {
             "bitz.splits" => captured.splits = stream.vector(span.len() / 16).unwrap(),
             "keccak.output_lanes" => output_lanes.push(stream.values().unwrap()),
             "keccak.output_flags" => output_flags.push(stream.values().unwrap()),
-            "computed" | "round" if !output_flags.is_empty() => {
+            "keccak.gkr" if !output_flags.is_empty() => {
                 reduction
                     .messages
                     .extend(stream.vector(span.len() / 16).unwrap());

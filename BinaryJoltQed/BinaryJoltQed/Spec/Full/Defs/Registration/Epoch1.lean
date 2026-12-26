@@ -247,7 +247,7 @@ This mirrors Rust only on rows of backend 1, the only backend `Registration.vali
 also refuses the M and Xbigint chunk exception of a single-only row on the zero-knowledge backend
 3; this definition does not test the backend, so on a backend-3 single-only row with M or
 Xbigint it returns `true` where Rust returns `false`
-(`crates/binary-jolt-verifier/src/admission/descriptor/route.rs:129-136`).
+(`crates/binary-jolt-verifier/src/admission/descriptor/route.rs:134-141`).
 `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::DescriptorFields::permits_chunk_roles` -/
 def Registration.permitsChunkRoles (r : Registration) : Bool :=
   match r.continuationScope with
@@ -309,7 +309,7 @@ def Registration.recordForm (r : Registration) : RecordForm :=
 This mirrors Rust only on rows of backend 1, the only backend `Registration.valid` admits. Rust
 gives no row of the zero-knowledge backend 3 a route; this definition does not test the backend,
 so on a backend-3 row it returns the route of the scope where Rust returns `none`
-(`crates/binary-jolt-verifier/src/admission/descriptor/route.rs:40-44`).
+(`crates/binary-jolt-verifier/src/admission/descriptor/route.rs:44-48`).
 `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::DescriptorFields::classify_route` -/
 def Registration.route (r : Registration) : Option Route :=
   match r.continuationScope with

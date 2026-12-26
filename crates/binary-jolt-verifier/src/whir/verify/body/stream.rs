@@ -124,7 +124,7 @@ impl<'a> OpeningReader<'a> {
         })?;
         Ok(match message {
             WhirLevelMessage::Final { values, .. } => Some(values),
-            WhirLevelMessage::Intermediate { .. } => None,
+            WhirLevelMessage::Intermediate { .. } | WhirLevelMessage::Base(_) => None,
         })
     }
 }

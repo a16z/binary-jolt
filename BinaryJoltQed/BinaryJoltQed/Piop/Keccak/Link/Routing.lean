@@ -51,7 +51,7 @@ def eqIndex {n : ℕ} (point : Fin n → F128) (index : ℕ) : F128 :=
 /-- **The corner factor of a partition**: the equality factor of the partition coordinates at
 the partition's position `corner`. With one partition there is no coordinate, and the factor
 is one.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:261`, `Routing::factors` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:283`, `Routing::factors` -/
 def topFactor {m : ℕ} (top : Fin m → F128) (corner : ℕ) : F128 :=
   eqIndex top corner
 
@@ -61,7 +61,7 @@ factor is the product of $1 + r_i$ over those high coordinates.
 
 Rust takes `eq_index(low[records..], 0)` and fails when `records` exceeds the low coordinates.
 The partition geometry rules that case out, and here the product is then simply empty.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:261`, `Routing::factors` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:283`, `Routing::factors` -/
 def extensionFactor {n : ℕ} (low : Fin n → F128) (records : ℕ) : F128 :=
   ∏ i : Fin n, if records ≤ i.val then 1 + low i else 1
 
@@ -137,7 +137,7 @@ theorem low_add_top (keccak : KeccakShape) :
 
 /-- **The GKR shape of the joint statement**: $2^n$ instances for the joint exponent $n$, and
 segments of 12 rounds.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:160`, `Routing::work_shape` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:179`, `Routing::work_shape` -/
 def gkrShape (keccak : KeccakShape) : Piop.Keccak.Shape where
   nLog := keccak.instanceLog
   depth := Ledger.Full.keccakDepth
@@ -147,14 +147,14 @@ def gkrShape (keccak : KeccakShape) : Piop.Keccak.Shape where
 
 /-- **The joint instance point**: the low coordinates, then the partition coordinate when both
 partitions are occupied.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:194`, `Routing::native_statement` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:213-218`, `Routing::native_statement` -/
 def instancePoint (keccak : KeccakShape) (low : Fin keccak.low → F128)
     (top : Fin keccak.top.toNat → F128) : Fin keccak.instanceLog → F128 :=
   fun i => Fin.append low top (Fin.cast (low_add_top keccak).symm i)
 
 /-- **The prover's per-partition output messages**: 25 output lanes and 2 output flags per
 occupied partition, at the joint instance point. Partitions come short first.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:85`, `Proof` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:105`, `Proof` -/
 structure NativeOutputs (keccak : KeccakShape) where
   /-- The output lanes of each partition. -/
   lanes : Fin keccak.partitions.length → Fin 25 → F128
@@ -163,14 +163,14 @@ structure NativeOutputs (keccak : KeccakShape) where
 
 /-- **The absorbed output messages**, in transcript order: per partition its 25 lanes, then its
 2 flags. The verifier absorbs them before it draws the partition coordinate.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:189`, `Routing::native_statement` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:208-212`, `Routing::native_statement` -/
 def outputMessages {keccak : KeccakShape} (outputs : NativeOutputs keccak) : List F128 :=
   (List.finRange keccak.partitions.length).flatMap fun c =>
     List.ofFn (outputs.lanes c) ++ List.ofFn (outputs.flags c)
 
 /-- **The joint output lanes**: each lane is the sum over partitions of the corner factor times
 that partition's lane.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:200`, `Routing::native_statement` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:231-247`, `Routing::joint_lanes` -/
 def jointLanes {keccak : KeccakShape} (top : Fin keccak.top.toNat → F128)
     (outputs : NativeOutputs keccak) : Fin 25 → F128 :=
   fun lane => ∑ c : Fin keccak.partitions.length, topFactor top c.val * outputs.lanes c lane
@@ -178,7 +178,7 @@ def jointLanes {keccak : KeccakShape} (top : Fin keccak.top.toNat → F128)
 /-- **The native statement of the Keccak GKR.** It claims the joint output lanes at the joint
 instance point. `low` is the `KeccakLow` draw. `top` is the `KeccakTop` draw, empty unless both
 partitions are occupied.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:177`, `Routing::native_statement` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:196`, `Routing::native_statement` -/
 def nativeStatement (keccak : KeccakShape) (low : Fin keccak.low → F128)
     (top : Fin keccak.top.toNat → F128) (outputs : NativeOutputs keccak) :
     Piop.Keccak.OutputClaim (gkrShape keccak) F128 :=

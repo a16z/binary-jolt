@@ -7,10 +7,11 @@ use binary_jolt_arith::{keccak::KeccakPartition, records::KeccakRecord};
 use binary_jolt_keccak::{
     BackendError, BackendProofError, BoundaryView, Claims, CpuBackend, Error as ReductionError,
     PermutationStatement, Proof as ReductionProof, ProveError, ProverBackend, ProvingClaim, Shape,
-    Witness,
+    Witness, SEND_STAGE,
 };
 use binary_jolt_kernels::memory::RamPortEvents;
-use binary_jolt_transcript::schedule::Output;
+use binary_jolt_transcript::event::Sends;
+use binary_jolt_transcript::schedule::{Output, Stage, Target};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
 use binary_jolt_verifier::stages::link::keccak::{
@@ -135,7 +136,7 @@ pub fn prove_link_shards_stream<T>(
     partitions: &[PortPartition<'_>],
     events: &RamPortEvents,
     (transcript, vectors): (&mut T, &mut VectorProver),
-    wire: &mut Output,
+    (wire, sends): (&mut Output, &mut dyn Sends<F128>),
 ) -> Result<(Proof, RoutedClaims), KeccakProverError>
 where
     T: ProverTranscript + FieldTranscript<F128>,
@@ -145,7 +146,7 @@ where
         events,
         (
             transcript,
-            ShardDraws::<VectorProver>::Stream(vectors, wire),
+            ShardDraws::<VectorProver>::Stream(vectors, wire, sends),
         ),
         CpuShards,
     )
@@ -197,7 +198,11 @@ where
 
 pub enum ShardDraws<'a, V> {
     Component(&'a mut V),
-    Stream(&'a mut VectorProver, &'a mut Output),
+    Stream(
+        &'a mut VectorProver,
+        &'a mut Output,
+        &'a mut dyn Sends<F128>,
+    ),
 }
 
 type Lanes = [F128; 25];
@@ -283,7 +288,7 @@ pub(crate) fn prove_link_shards_with<T, R, B: ShardBackend>(
         &mut T,
         &PermutationStatement,
         &mut B::Kernel<'_>,
-        Option<&mut Output>,
+        Box<dyn Target + '_>,
     ) -> Result<(ReductionProof, Claims, R), KeccakProverError>,
 ) -> Result<(Proof, RoutedClaims, R), KeccakProverError>
 where
@@ -296,7 +301,7 @@ where
         .map_err(BinaryJoltVerifierError::from)?;
     let mut routing = match &mut draws {
         ShardDraws::Component(vectors) => Routing::joint(tables, (transcript, *vectors))?,
-        ShardDraws::Stream(vectors, out) => {
+        ShardDraws::Stream(vectors, out, _) => {
             let mut phases =
                 vectors.writing(|nonce| out.append("keccak.low", "nonce", &nonce.to_le_bytes()));
             Routing::joint(tables, (transcript, &mut phases))?
@@ -338,21 +343,34 @@ where
             routing.native_statement(&output_lanes, &output_flags, (transcript, vectors))?,
             None,
         ),
-        ShardDraws::Stream(vectors, out) => {
-            for (lanes, flags) in output_lanes.iter().zip(&output_flags) {
-                out.fields("keccak.output_lanes", lanes);
-                out.fields("keccak.output_flags", flags);
+        ShardDraws::Stream(vectors, out, sends) => {
+            let (mut lanes, mut flags) = (Vec::new(), Vec::new());
+            for (member, clear) in output_lanes.iter().zip(&output_flags).enumerate() {
+                let [lane_event, flag_event] = binary_jolt_keccak::output_events(member);
+                let shape = || failure("Keccak output send width");
+                let lane = <[F128; 25]>::try_from(&*sends.send(&lane_event, clear.0));
+                let flag = <[F128; 2]>::try_from(&*sends.send(&flag_event, clear.1));
+                let (lane, flag) = (lane.map_err(|_| shape())?, flag.map_err(|_| shape())?);
+                out.fields("keccak.output_lanes", &lane);
+                out.fields("keccak.output_flags", &flag);
+                lanes.push(lane);
+                flags.push(flag);
             }
             let statement = {
                 let mut phases = vectors
                     .writing(|nonce| out.append("keccak.top", "nonce", &nonce.to_le_bytes()));
-                routing.native_statement(&output_lanes, &output_flags, (transcript, &mut phases))?
+                routing.native_statement(&lanes, &flags, (transcript, &mut phases))?
             };
-            (statement, Some(out))
+            let statement =
+                statement.with_values(routing.joint_lanes(&ClearDomain, &output_lanes)?);
+            (statement, Some((out, sends)))
         }
     };
-    let (reduction, claims, result) =
-        prove(transcript, &statement, &mut backend, wire.as_deref_mut())?;
+    let target: Box<dyn Target + '_> = match &mut wire {
+        Some((out, sends)) => Box::new(Stage::new(out, *sends, SEND_STAGE)),
+        None => Box::new(()),
+    };
+    let (reduction, claims, result) = prove(transcript, &statement, &mut backend, target)?;
     drop(backend);
     let middle = claims
         .middle
@@ -379,13 +397,21 @@ where
             .map(|(table, eval)| eval.flags(&claims.inputs.point[..table.shape.record_bits()]))
             .transpose()?,
     };
-    if let Some(out) = wire {
-        for value in split.values() {
+    let mut bound = split.clone();
+    if let Some((out, sends)) = wire {
+        let event = SplitTargets::event(partitions.len(), split.input_short_flags.is_some())?;
+        let clear = split.values().copied().collect::<Vec<_>>();
+        let sent = sends.send(&event, &clear);
+        if sent.len() != event.width {
+            return Err(failure("Keccak split send width").into());
+        }
+        for (slot, value) in bound.values_mut().zip(sent.iter()) {
             out.fields("keccak.split", std::slice::from_ref(value));
+            *slot = *value;
         }
     }
     let native = (&claims, &output_lanes[..], &output_flags[..]);
-    let claims = routing.finish(&mut ClearDomain, native, (&split, &split), transcript)?;
+    let claims = routing.finish(&mut ClearDomain, native, (&bound, &split), transcript)?;
     Ok((
         Proof {
             output_lanes,
@@ -510,6 +536,7 @@ mod tests {
     )]
     fn native_keccak_stream_matches_component_and_leaves_split_unread() {
         use binary_jolt_keccak::{prove_with_backend_stream, OutputClaim};
+        use binary_jolt_transcript::event::ClearSends;
         use binary_jolt_transcript::LaneKeccak;
         use binary_jolt_verifier::domain::StageDomain;
         use binary_jolt_verifier::{
@@ -585,7 +612,7 @@ mod tests {
             &mut prover,
             &statement,
             &mut witness.cpu_backend().unwrap(),
-            Some(&mut wire),
+            Box::new(Stage::new(&mut wire, &mut ClearSends, SEND_STAGE)),
         )
         .unwrap();
         let verify = || verifier_transcript::<LaneKeccak>(&[0x19; 32], &12_u64, &[]);

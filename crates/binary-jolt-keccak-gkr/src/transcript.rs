@@ -1,5 +1,6 @@
 //! Field messages and challenges use the caller's transcript implementation.
 use crate::{Shape, VerifierError, F128};
+use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered};
 use jolt_field::Ring;
 use jolt_transcript::{ClaimDomain, ClearDomain};
 use std::borrow::Cow;
@@ -7,12 +8,14 @@ use std::borrow::Cow;
 /// The values the reduction's checks run over: field elements in the clear,
 /// or handles that a check may add, scale by public values and multiply.
 pub trait Values: ClaimDomain<F128> {
-    /// The values of fields the prover sent; the transcript observes the fields.
+    /// The values of fields the prover sent under the identities `events`, in
+    /// order; the transcript observes the fields.
     ///
     /// # Errors
     /// The domain's rejection of the read.
     fn sent<'a, const N: usize>(
         &mut self,
+        events: &[EventId<'_>],
         wire: &'a [F128; N],
     ) -> Result<Cow<'a, [Self::Value; N]>, VerifierError>;
 
@@ -38,6 +41,7 @@ pub trait Values: ClaimDomain<F128> {
 impl Values for ClearDomain {
     fn sent<'a, const N: usize>(
         &mut self,
+        _: &[EventId<'_>],
         wire: &'a [F128; N],
     ) -> Result<Cow<'a, [F128; N]>, VerifierError> {
         Ok(Cow::Borrowed(wire))
@@ -153,26 +157,39 @@ pub fn require(ok: bool, e: VerifierError) -> Result<(), VerifierError> {
         Err(e)
     }
 }
+/// The stage label of the reduction's sends: each round is one event, and
+/// each other field is one claim event.
+pub const SEND_STAGE: &str = "keccak.gkr";
+
+/// The unread component messages, if any, and the identities already used.
+pub(crate) type Cursor<'proof> = (Option<&'proof [F128]>, Numbered<'static>);
+
+pub(crate) fn cursor(messages: Option<&[F128]>) -> Cursor<'_> {
+    (messages, Numbered::new(SEND_STAGE))
+}
+
 pub(crate) struct Transcript<'ch, 'proof, 'd, D> {
     pub(crate) ch: &'ch mut dyn Challenger,
     pub(crate) domain: &'d mut D,
     messages: Option<&'proof [F128]>,
+    events: Numbered<'static>,
 }
 impl<'ch, 'proof, 'd, D: Values> Transcript<'ch, 'proof, 'd, D> {
     pub fn new(
         ch: &'ch mut dyn Challenger,
         domain: &'d mut D,
-        messages: Option<&'proof [F128]>,
+        (messages, events): Cursor<'proof>,
     ) -> Self {
         Self {
             ch,
             domain,
             messages,
+            events,
         }
     }
 
-    pub fn remaining(&self) -> Option<&'proof [F128]> {
-        self.messages
+    pub fn remaining(&self) -> Cursor<'proof> {
+        (self.messages, self.events)
     }
     pub fn sample(&mut self) -> F128 {
         self.ch.sample()
@@ -187,6 +204,14 @@ impl<'ch, 'proof, 'd, D: Values> Transcript<'ch, 'proof, 'd, D> {
     /// Component proofs lend their fields. Only the byte stream needs scratch space.
     pub fn with_scalars<const N: usize, R>(
         &mut self,
+        consume: impl FnOnce(&mut dyn Challenger, &mut D, &[D::Value; N]) -> Result<R, VerifierError>,
+    ) -> Result<R, VerifierError> {
+        self.read(false, consume)
+    }
+
+    fn read<const N: usize, R>(
+        &mut self,
+        round: bool,
         consume: impl FnOnce(&mut dyn Challenger, &mut D, &[D::Value; N]) -> Result<R, VerifierError>,
     ) -> Result<R, VerifierError> {
         let mut decoded;
@@ -204,7 +229,15 @@ impl<'ch, 'proof, 'd, D: Values> Transcript<'ch, 'proof, 'd, D> {
         for &field in fields {
             self.ch.observe(field);
         }
-        let values = self.domain.sent(fields)?;
+        let events = &mut self.events;
+        let values = if round {
+            let event = events.next(Message::Round, Encoding::Claims, N);
+            self.domain.sent(&[event], fields)
+        } else {
+            let claims: [_; N] =
+                std::array::from_fn(|_| events.next(Message::Output, Encoding::Claims, 1));
+            self.domain.sent(&claims, fields)
+        }?;
         consume(self.ch, self.domain, &values)
     }
     pub fn finish(self) -> Result<(), VerifierError> {
@@ -235,8 +268,8 @@ impl<'ch, 'proof, 'd, D: Values> Transcript<'ch, 'proof, 'd, D> {
             Ok((x, domain.add(&domain.scale(&high, x), value)))
         };
         match count {
-            3 => self.with_scalars::<2, _>(|ch, domain, fields| evaluate(ch, domain, fields)),
-            4 => self.with_scalars::<3, _>(|ch, domain, fields| evaluate(ch, domain, fields)),
+            3 => self.read::<2, _>(true, |ch, domain, fields| evaluate(ch, domain, fields)),
+            4 => self.read::<3, _>(true, |ch, domain, fields| evaluate(ch, domain, fields)),
             _ => Err(VerifierError::Shape),
         }
     }

@@ -50,8 +50,8 @@ structure KeccakRamDraw : Type where
 
 /-- **The two Keccak RAM gathers**, pre-state first. Each gather adds the endpoints on its side,
 each scaled by its coefficient. `router.slots` receives both as prefix claims.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:187` (`register_ram`)
-and `:229` (`prefix_claim`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:194` (`register_ram`)
+and `:239` (`prefix_claim`) -/
 def KeccakRamDraw.gathers {bundle : Interactive.OracleBundle} (d : KeccakRamDraw)
     (sources : RamSources bundle) : List (RoutedGather bundle) :=
   Keccak.Link.registerGathers sources d.endpoints d.coefficients
@@ -101,7 +101,7 @@ theorem KeccakLinkDraw.values_length (d : KeccakLinkDraw) :
 that the prover sends and the verifier absorbs. The address is the partition's early port
 address, which `reduce` later reads.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:40` (`keccak_addresses`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:36` (`keccak_addresses`) -/
 structure KeccakPartitionLink (s : Shape) : Type where
   /-- The record link draw. -/
   draw : KeccakLinkDraw

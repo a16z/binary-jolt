@@ -3,7 +3,7 @@ use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{clear, StageDomain};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::stages::{
-    link::keccak::{framework::KeccakChain, RoutedClaims},
+    link::keccak::framework::KeccakChain,
     reduce::{
         cycles::{
             family::{FamilyClaims, TensorClaim},
@@ -71,9 +71,8 @@ pub(super) fn in_batch(
     }
 }
 
-/// The family claims in kind order. The binary and port claims are domain
-/// values; the M, Keccak and Xbigint claims are field elements, which only a
-/// clear domain reaches.
+/// The family claims. The binary, Keccak, port and M advice claims are domain
+/// values; the M record and Xbigint prefixes need an `F128` carrier.
 #[expect(
     clippy::type_complexity,
     clippy::too_many_arguments,
@@ -82,7 +81,7 @@ pub(super) fn in_batch(
 fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     integer_claims: Option<Vec<TensorClaim>>,
-    arithmetic_claims: Option<Vec<TensorClaim>>,
+    arithmetic_claims: Option<Vec<TensorClaim<D::Value>>>,
     binary_claims: Option<Vec<TensorClaim<D::Value>>>,
     keccak_chain: Option<KeccakChain<'_, D::Value>>,
     bigint: Option<Vec<TensorClaim>>,
@@ -103,7 +102,7 @@ fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
     if let Some(extra) = arithmetic_claims.filter(|claims| !claims.is_empty()) {
         claims
             .get_or_insert_default()
-            .extend_integer_advice(clear(extra, M)?)?;
+            .extend_integer_advice(extra)?;
     }
     if let Some(extra) = binary_claims {
         claims
@@ -121,25 +120,18 @@ fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
             Ok::<_, BinaryJoltVerifierError>(ports)
         })
         .transpose()?;
-    if keccak.is_some() || bigint.is_some() || ports.as_ref().is_some_and(PortClaims::joins) {
-        const JOINED: &str = "Keccak and Xbigint claims";
-        let clear_claims: (
-            Option<FamilyClaims>,
-            Option<PortClaims>,
-            Option<RoutedClaims>,
-        ) = clear((claims, ports, keccak), JOINED)?;
-        let (mut joined, mut clear_ports, keccak) = clear_claims;
-        let (keccak, bigint) = match clear_ports.as_mut() {
-            Some(ports) => ports.join(keccak, bigint)?,
-            None => (keccak, bigint),
-        };
-        if let Some(extra) = keccak {
-            joined.get_or_insert_default().extend_keccak(extra)?;
-        }
-        if let Some(bigint) = bigint {
-            joined.get_or_insert_default().extend_bigint(bigint)?;
-        }
-        (claims, ports) = clear((joined, clear_ports), JOINED)?;
+    let bigint = bigint
+        .map(|bigint| clear(bigint, "Xbigint claims"))
+        .transpose()?;
+    let (keccak, bigint) = match ports.as_mut() {
+        Some(ports) => ports.join(keccak, bigint)?,
+        None => (keccak, bigint),
+    };
+    if let Some(extra) = keccak {
+        claims.get_or_insert_default().extend_keccak(extra)?;
+    }
+    if let Some(bigint) = bigint {
+        claims.get_or_insert_default().extend_bigint(bigint)?;
     }
     if let Some(ports) = ports {
         claims

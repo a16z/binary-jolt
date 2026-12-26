@@ -17,14 +17,7 @@ use std::collections::BTreeMap;
 
 /// One claim per sent field. Only full pointers store nonzero indicators
 /// for the public zero records beyond capacity.
-pub fn tensor_claims(
-    geometry: &PortGeometry,
-    endpoint: PortEndpoint,
-) -> Result<Vec<TensorClaim>, PortError> {
-    tensor_claims_with(geometry, endpoint, false, &ClearDomain)
-}
-
-fn tensor_claims_with<D: StageDomain>(
+pub(crate) fn tensor_claims_with<D: StageDomain>(
     geometry: &PortGeometry,
     endpoint: PortEndpoint<D::Value>,
     fused: bool,
@@ -124,6 +117,9 @@ fn tensor_claims_with<D: StageDomain>(
         .collect()
 }
 
+/// The Keccak and Xbigint prefix claims, each with its port claims once joined.
+type Joined<V> = (Option<RoutedClaims<V>>, Option<Vec<TensorClaim<V>>>);
+
 /// The port tensor claims of each memory-family kind, families in key order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortClaims<V = F128> {
@@ -208,30 +204,25 @@ impl<V> PortClaims<V> {
         delta
     }
 
-    /// Whether some claims join the Keccak or Xbigint claims.
-    pub(crate) fn joins(&self) -> bool {
-        let joined = |(kind, _): &(_, _)| *kind != FamilyKind::StraddleLoad;
-        !self.keccak.is_empty() || !self.bigint.is_empty() || self.deferred.iter().any(joined)
-    }
-}
-
-impl PortClaims {
     /// Appends each kind's port claims to its prefix claims (the Keccak
     /// records and shard, the Xbigint advice and bridge), which must exist,
     /// so the kind registers once in [`FamilyClaims`](crate::stages::reduce::cycles::family::FamilyClaims).
     pub fn join(
         &mut self,
-        mut keccak: Option<RoutedClaims>,
-        mut bigint: Option<Vec<TensorClaim>>,
-    ) -> Result<(Option<RoutedClaims>, Option<Vec<TensorClaim>>), PortError> {
-        let missing = || PortError::Geometry("port claims without their family's claims");
+        mut keccak: Option<RoutedClaims<V>>,
+        mut bigint: Option<Vec<TensorClaim<V>>>,
+    ) -> Result<Joined<V>, PortError> {
         let defers = |kind| self.deferred.iter().any(|(known, _)| *known == kind);
-        if !self.keccak.is_empty() || defers(FamilyKind::Keccak) {
-            let routed = keccak.as_mut().ok_or_else(missing)?;
+        let needs_keccak = !self.keccak.is_empty() || defers(FamilyKind::Keccak);
+        let needs_bigint = !self.bigint.is_empty() || defers(FamilyKind::Bigint);
+        if (needs_keccak && keccak.is_none()) || (needs_bigint && bigint.is_none()) {
+            return Err(PortError::Geometry("port claims without their family's claims"));
+        }
+        if let Some(routed) = keccak.as_mut() {
             routed.claims.append(&mut self.keccak);
         }
-        if !self.bigint.is_empty() || defers(FamilyKind::Bigint) {
-            bigint.as_mut().ok_or_else(missing)?.append(&mut self.bigint);
+        if let Some(bigint) = bigint.as_mut() {
+            bigint.append(&mut self.bigint);
         }
         Ok((keccak, bigint))
     }

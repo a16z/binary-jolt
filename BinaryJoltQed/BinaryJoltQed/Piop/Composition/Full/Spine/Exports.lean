@@ -77,8 +77,8 @@ structure BigintLaneClaims : Type where
 
 How to read the column claim: Rust stores a sparse support of column weights. The Lean claim
 stores the weight of every trace column, zero off the support.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:751`, `:768`,
-`:783` (`merge_columns` calls), `crates/binary-jolt-verifier/src/verifier/bigint.rs::merge_columns`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:750`, `:767`,
+`:779` (`merge_columns` calls), `crates/binary-jolt-verifier/src/verifier/bigint.rs::merge_columns`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`lane_claims`) -/
 inductive CycleExport (s : Shape) : Type
   /-- A product's count, bound into the advice residual. -/
@@ -90,7 +90,7 @@ inductive CycleExport (s : Shape) : Type
 
 /-- **An early port address**: a field element, such as a Keccak call's address. The port
 families fix the order of the list.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:40` (`keccak_addresses`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:36` (`keccak_addresses`) -/
 abbrev PortAddress (_s : Shape) : Type :=
   F128
 

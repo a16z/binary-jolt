@@ -183,7 +183,6 @@ impl<F: OpeningField> RoundState<F> {
 
     /// [`RoundState::run_affine_level`] over `D = rows` rows, in blocks of
     /// about `block_len` values.
-    #[cfg(any(test, feature = "test-utils"))]
     pub(crate) fn run_affine_blocks(
         &mut self,
         rows: usize,

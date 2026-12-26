@@ -230,7 +230,7 @@ pub struct GatherReads {
 }
 
 impl GatherReads {
-    pub fn coverage(m: &RegisteredCoverage, plan: Option<&ReadPlan>) -> Self {
+    pub fn coverage<V>(m: &RegisteredCoverage<V>, plan: Option<&ReadPlan>) -> Self {
         Self::integer(vec![m.gathers().len(), plan.map_or(0, ReadPlan::len)])
     }
 

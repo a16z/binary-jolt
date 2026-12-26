@@ -16,7 +16,7 @@ use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 pub struct FamilyMember<V = F128> {
     pub(super) claims: Vec<TensorClaim<V>>,
     pub(super) gammas: Vec<F128>,
-    pub(super) deferred_keccak: Vec<DeferredPortFamily<V>>,
+    pub(super) deferred_ports: Vec<DeferredPortFamily<V>>,
     pub(super) deferred_gammas: Vec<F128>,
     pub(super) log_t: usize,
     pub(super) log_committed_sheets: usize,
@@ -85,22 +85,22 @@ impl<V> FamilyMember<V> {
             ));
         }
         let Some(plan) = plan else {
-            let (ordered, deferred_keccak, draw_schedule) = claims.split_ordered();
+            let (ordered, deferred_ports, draw_schedule) = claims.split_ordered();
             let terminal = TerminalPlan::new(&ordered, log_t, log_committed_sheets)?;
             return Self::bind(
                 ordered,
                 terminal,
-                deferred_keccak,
+                deferred_ports,
                 &draw_schedule,
                 dimensions,
                 transcript,
             );
         };
-        let (claims, terminal, deferred_keccak, draw_schedule) = plan.bind(claims)?;
+        let (claims, terminal, deferred_ports, draw_schedule) = plan.bind(claims)?;
         Self::bind(
             claims,
             terminal,
-            deferred_keccak,
+            deferred_ports,
             &draw_schedule,
             dimensions,
             transcript,
@@ -110,12 +110,12 @@ impl<V> FamilyMember<V> {
     fn bind<T: FieldTranscript<F128>>(
         claims: Vec<TensorClaim<V>>,
         terminal: TerminalPlan,
-        deferred_keccak: Vec<DeferredPortFamily<V>>,
+        deferred_ports: Vec<DeferredPortFamily<V>>,
         draw_schedule: &[(usize, usize)],
         (log_t, log_committed_sheets, log_trace_sheets): (usize, usize, usize),
         transcript: &mut T,
     ) -> Result<Self, BinaryJoltVerifierError> {
-        let deferred_count: usize = deferred_keccak
+        let deferred_count: usize = deferred_ports
             .iter()
             .map(DeferredPortFamily::claim_count)
             .sum();
@@ -132,7 +132,7 @@ impl<V> FamilyMember<V> {
         Ok(Self {
             claims,
             gammas,
-            deferred_keccak,
+            deferred_ports,
             deferred_gammas,
             log_t,
             log_committed_sheets,
@@ -185,14 +185,10 @@ impl<V> FamilyMember<V> {
     /// The input terms `(γ_i, v_i)`: the tensor claims, then the deferred
     /// port values.
     pub fn input_terms(&self) -> impl Iterator<Item = (F128, &V)> + '_ {
-        let deferred = (self.deferred_keccak.iter()).scan(0usize, |offset, fam| {
-            let (start, values) = (*offset, fam.values());
-            *offset += values.len();
-            let gammas = self.deferred_gammas.get(start..start + values.len());
-            Some(gammas.unwrap_or_default().iter().copied().zip(values))
-        });
         let claims = self.claims.iter().map(|claim| &claim.value);
-        (self.gammas.iter().copied().zip(claims)).chain(deferred.flatten())
+        let deferred = self.deferred_ports.iter().flat_map(DeferredPortFamily::values);
+        (self.gammas.iter().copied().zip(claims))
+            .chain(self.deferred_gammas.iter().copied().zip(deferred))
     }
 
     /// `Ω` at a table cell, `Σ_i γ_i ω̂_i`.
@@ -207,7 +203,7 @@ impl<V> FamilyMember<V> {
             .map(|(claim, &gamma)| gamma * claim.lifted_at_cell(column, row))
             .sum();
         let mut offset = 0usize;
-        for fam in &self.deferred_keccak {
+        for fam in &self.deferred_ports {
             let count = fam.claim_count();
             if let Some(gammas) = self.deferred_gammas.get(offset..offset + count) {
                 if let Ok(claims) = fam.materialize_claims() {

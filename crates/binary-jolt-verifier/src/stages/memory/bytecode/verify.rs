@@ -20,12 +20,12 @@ use crate::grinding::RoundBatch;
 use crate::hosting::{bigint_record_bits, Hosting};
 use crate::points::PointsError;
 use crate::program::Program;
+use crate::proof::stream::{Channel, Source};
 use crate::public::bytecode::{packed_bytecode_columns, BytecodeView, HaltSuccessor};
 use crate::stages::engine::{self, Batch, Endpoint, Evidence, Hosted, Instance, Members, Wire};
 use crate::stages::link::binary::gf::RecordReduction as ProductReduction;
 use crate::stages::link::binary::{self, BinaryRecordShape};
-use crate::stages::link::keccak_port::link::{LinkCheck, LinkMember, LinkOutput, LINK_MEMBER_COUNT};
-use crate::stages::link::keccak::framework::RECORD_LINK;
+use crate::stages::link::keccak_port::link::{LinkMember, LinkOutput, LINK_MEMBER_COUNT};
 use crate::stages::link::keccak_port::KeccakPortShape;
 use crate::stages::link::record::RecordRelation as Relation;
 use crate::stages::memory::read::Output as MemoryReadBatchOutput;
@@ -34,13 +34,13 @@ use crate::stages::reduce::ports::PortFamilies;
 use crate::stages::router::cycles::Output as RouterCyclesBatchOutput;
 use crate::stages::router::slots::Output as RouterSlotsBatchOutput;
 use crate::stages::wire::Part;
-use crate::statement::{CheckedInputs, FamilyDescriptor};
-use crate::transcript::static_columns;
+use crate::statement::{check_final_pc, CheckedInputs, FamilyDescriptor};
+use crate::transcript::{absorb, absorb_send, absorb_tag, static_columns, Word};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::keccak::KeccakPartition;
-use binary_jolt_arith::SHEET_COLUMNS;
-use binary_jolt_transcript::event::{Action, EventId};
-use jolt_field::F128;
+use binary_jolt_arith::{Grid, SHEET_COLUMNS};
+use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
+use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::BatchPrelude;
 use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
@@ -272,6 +272,7 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
         .into());
     }
     let view = checked.bytecode_view()?;
+    let final_pc = checked.halt_pc()?;
     let mut batch = MemoryBytecodeBatchSumchecks {
         bytecode_read_address: BytecodeReadAddress::new(
             view.pc_base(),
@@ -281,7 +282,7 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
             checked
                 .continuation()
                 .and_then(Continuation::pc_out)
-                .unwrap_or(checked.final_pc()),
+                .unwrap_or(final_pc),
             view.configuration(),
             view.extent(),
         )?
@@ -300,7 +301,7 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
                 batch.bytecode_read_address =
                     batch
                         .bytecode_read_address
-                        .with_cut(checked.final_pc(), t_c, pc_out)?;
+                        .with_cut(final_pc, t_c, pc_out)?;
             }
         }
     }
@@ -329,20 +330,129 @@ pub fn check_public_halt<S: BitsCommitmentScheme>(
             })
     {
         return Err(BinaryJoltVerifierError::FinalPcNotHalt {
-            final_pc: checked.final_pc(),
+            final_pc: checked.halt_pc()?,
         });
     }
     Ok(())
 }
 
-/// Checks a public program's halt successor and draws the native coefficients.
+/// Binds a zero-knowledge row's envelope PC, checks a public program's halt
+/// successor and draws the native coefficients. The prover and the verifier
+/// both call it.
 pub fn draw_host_challenges<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     batch: &MemoryBytecodeBatchSumchecks<F128>,
     transcript: &mut impl FieldTranscript<F128>,
 ) -> Result<MemoryBytecodeBatchChallenges<F128>, BinaryJoltVerifierError> {
+    if checked.is_zero_knowledge() {
+        bind_halt_envelope(transcript, checked.halt_pc()?)?;
+    }
     check_public_halt(checked, batch)?;
     Ok(batch.draw_challenges(transcript)?)
+}
+
+/// `Tag(shape)` then `W(final_pc)`, after the endpoint vector
+/// (`specs/zk-formats.md`, "Temporary public halt"). The envelope still exposes the PC
+/// that the endpoint lanes carry as bits.
+fn bind_halt_envelope(
+    transcript: &mut impl FieldTranscript<F128>,
+    final_pc: u64,
+) -> Result<(), BinaryJoltVerifierError> {
+    absorb_tag(transcript, "shape");
+    absorb(transcript, &Word::new(final_pc, u64::MAX)?);
+    Ok(())
+}
+
+/// The endpoint of a zero-knowledge row: the final PC bits `f` and the bits `h` of its
+/// bytecode index, each low first. The prover derives both from the test envelope's PC, and
+/// the endpoint lookup binds them.
+pub struct HaltEndpoint<V> {
+    pub f: [V; 64],
+    pub h: Vec<V>,
+}
+
+/// The endpoint vector of a zero-knowledge row, `64 + n` fields; a clear row sends none.
+fn endpoint_event<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+) -> Result<Option<EventId<'static>>, BinaryJoltVerifierError> {
+    if !checked.is_zero_knowledge() {
+        return Ok(None);
+    }
+    Ok(Some(EventId {
+        stage: "memory.endpoint",
+        message: Message::Input,
+        member: 0,
+        occurrence: 0,
+        encoding: Encoding::Vector,
+        width: 64 + checked.bytecode_view()?.log_K(),
+    }))
+}
+
+/// The prover's clear endpoint lanes: the bits of the PC that the batch checks, then the
+/// bits of its bytecode index.
+pub fn endpoint_bits<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+) -> Result<Vec<F128>, BinaryJoltVerifierError> {
+    let (final_pc, view) = (checked.halt_pc()?, checked.bytecode_view()?);
+    let grid = Grid::for_configuration(view.pc_base(), view.extent(), view.configuration());
+    let index = check_final_pc(&grid, view.log_K(), final_pc)? as u64;
+    let bits = |word: u64, width| (0..width).map(move |l| F128::from_raw(u128::from(word >> l & 1)));
+    Ok(bits(final_pc, 64).chain(bits(index, view.log_K())).collect())
+}
+
+/// The verifier's [`exchange_endpoint`], which decodes the wire fields through its domain.
+pub(crate) fn receive_endpoint<'a, S: BitsCommitmentScheme, D: StageDomain>(
+    checked: &CheckedInputs<'_, S>,
+    channel: &mut Channel<'a, impl Source<'a>, impl FieldTranscript<F128>>,
+    domain: &mut D,
+) -> Result<Option<HaltEndpoint<D::Value>>, BinaryJoltVerifierError> {
+    let stream = &mut channel.stream;
+    exchange_endpoint(checked, &mut channel.transcript, domain, |event| {
+        let sent = stream.vector(event.width)?;
+        Ok((sent.clone(), sent))
+    })
+}
+
+/// Exchanges a zero-knowledge row's endpoint vector before the `memory.bytecode` inputs.
+/// `exchange` returns the lanes that `domain` reads and the wire fields, which the transcript
+/// binds as `New(stage-send, V)`; the prover passes its clear lanes, the verifier the wire
+/// fields. Checks `v(v + 1) = 0` on each lane in order.
+pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
+    checked: &CheckedInputs<'_, S>,
+    transcript: &mut impl FieldTranscript<F128>,
+    domain: &mut D,
+    exchange: impl FnOnce(
+        &EventId<'_>,
+    ) -> Result<(Vec<F128>, Vec<F128>), BinaryJoltVerifierError>,
+) -> Result<Option<HaltEndpoint<D::Value>>, BinaryJoltVerifierError> {
+    let Some(event) = endpoint_event(checked)? else {
+        return Ok(None);
+    };
+    let (lanes, sent) = exchange(&event)?;
+    if lanes.len() != event.width || sent.len() != event.width {
+        return Err(ProofDecodeError::ProofShape.into());
+    }
+    absorb_send(transcript, &sent);
+    domain.receive(&event);
+    let mut f = domain.private_vector(lanes)?.values;
+    let (zero, one) = (domain.constant(F128::zero()), domain.constant(F128::one()));
+    for lane in &f {
+        let flipped = domain.add(lane, &one);
+        domain
+            .product_into(lane.clone(), flipped, zero.clone())
+            .map_err(|error| {
+                D::error(error, || {
+                    VerifierError::StageClaimSumcheckFailed {
+                        stage: event.stage.to_owned(),
+                        reason: "an endpoint lane is not a bit".to_owned(),
+                    }
+                    .into()
+                })
+            })?;
+    }
+    let h = f.split_off(64);
+    let f = f.try_into().map_err(|_| ProofDecodeError::ProofShape)?;
+    Ok(Some(HaltEndpoint { f, h }))
 }
 
 /// Computes the public folds after an accepted address batch. The verifier and
@@ -554,8 +664,8 @@ impl Group {
 
 /// A family that batch `memory.bytecode` hosts: members that share one sent
 /// span, each with its degrees, its input claim and its terminal over the
-/// span. The Keccak, integer, bigint and port families evaluate in the clear,
-/// so they host only for a domain whose values are field elements.
+/// span. The integer and bigint families evaluate in the clear, so they
+/// host only for a domain whose values are field elements.
 pub trait Sender<D: StageDomain> {
     /// The fields the family sends.
     fn width(&self) -> usize;
@@ -609,9 +719,9 @@ impl<D: StageDomain, S: Sender<D> + ?Sized> Sender<D> for &S {
 
 /// One Keccak partition: its sent outputs in wire order and its early
 /// members with their degrees and inputs.
-pub type Partition<'h> = (&'h [LinkOutput], Vec<(&'h LinkMember, &'h [usize], F128)>);
+pub type Partition<'h, V = F128> = (&'h [LinkOutput], Vec<(&'h LinkMember, &'h [usize], V)>);
 
-impl<D: StageDomain> Sender<D> for Partition<'_> {
+impl<D: StageDomain> Sender<D> for Partition<'_, D::Value> {
     fn width(&self) -> usize {
         self.0.len()
     }
@@ -619,13 +729,11 @@ impl<D: StageDomain> Sender<D> for Partition<'_> {
         self.1.iter().map(|&(_, degrees, _)| degrees).collect()
     }
     fn input(&self, member: usize, _: &mut D) -> Read<D::Value> {
-        clear(self.1.get(member).ok_or(ProofDecodeError::ProofShape)?.2, RECORD_LINK)
+        Ok(self.1.get(member).ok_or(ProofDecodeError::ProofShape)?.2.clone())
     }
-    fn terminal(&self, member: usize, span: &[D::Value], point: &[F128], _: &mut D) -> ReadSum<D> {
-        let &(member, _, input) = self.1.get(member).ok_or(ProofDecodeError::ProofShape)?;
-        clear_terminal(span, RECORD_LINK, |span| {
-            Ok(LinkCheck::new(member.clone(), input, &span, self.0)?.terminal(point)?)
-        })
+    fn terminal(&self, member: usize, span: &[D::Value], point: &[F128], domain: &mut D) -> ReadSum<D> {
+        let (member, ..) = self.1.get(member).ok_or(ProofDecodeError::ProofShape)?;
+        member.terminal_in((self.0, span), point, domain)
     }
 }
 

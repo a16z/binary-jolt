@@ -123,7 +123,7 @@ structure Endpoint where
 /-- **The point of a boundary opening**: the low and partition instance coordinates, then 5 lane
 and 6 bit coordinates. Rust also reads a segment selector between lanes and bits. The selector
 enters only the boundary split check, which belongs to the GKR finish.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:376`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:410-424`, `Routing::finish` -/
 structure OpeningPoint (keccak : KeccakShape) where
   /-- The low instance coordinates. -/
   low : Fin keccak.low → F128
@@ -163,7 +163,7 @@ def inputConstants (keccak : KeccakShape) (o : OpeningPoint keccak)
 /-- **The input endpoint of one boundary opening**, on the pre-state source. Its value is the
 virtual input target plus every corner's constants. Its weights are every corner's input weights,
 corner by corner. `flags` are the input flags of each corner.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:401`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:433-459`, `Routing::finish` -/
 def inputEndpoint (keccak : KeccakShape) (tables : Fin keccak.partitions.length → RecordTable)
     (o : OpeningPoint keccak) (target : F128)
     (flags : Fin keccak.partitions.length → Fin 2 → F128) : Endpoint where
@@ -174,7 +174,7 @@ def inputEndpoint (keccak : KeccakShape) (tables : Fin keccak.partitions.length 
 /-- **The points of the output opening at each corner**, after Rust permutes the opening into
 the partition's record order: the record and bit coordinates per corner, and the shared lane
 coordinates.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:442`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:478-485`, `Routing::finish` -/
 structure OutputPoint (keccak : KeccakShape) where
   /-- The record coordinates of each corner. -/
   record : Fin keccak.partitions.length → ℕ → F128
@@ -206,7 +206,7 @@ def outputEndpoint (keccak : KeccakShape) (tables : Fin keccak.partitions.length
 /-- **The RAM claims after the GKR**: the middle and input opening points with their virtual
 input targets, the short partition's input flags, and the output points. The short flags are
 zero when no short partition is occupied.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:58`, `SplitTargets` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:59`, `SplitTargets` -/
 structure RamOpenings (keccak : KeccakShape) where
   /-- The middle opening's point. -/
   middle : OpeningPoint keccak
@@ -224,7 +224,7 @@ structure RamOpenings (keccak : KeccakShape) where
 /-- **The RAM endpoints in Rust's order**: the middle input endpoint, the input endpoint, then
 one output endpoint per corner. The middle opening's input flags are the output flags. The input
 opening's flags are the short flags on a short corner and zero on a sponge corner.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:371`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:406-491`, `Routing::finish` -/
 def ramEndpoints (keccak : KeccakShape) (tables : Fin keccak.partitions.length → RecordTable)
     (low : Fin keccak.low → F128) (outputs : NativeOutputs keccak) (r : RamOpenings keccak) :
     List Endpoint :=
@@ -241,7 +241,7 @@ def scaleWeight (coefficient : F128) (w : OffsetWeight) : OffsetWeight :=
 
 /-- **The gather of one source side**: the endpoints on that side, each scaled by its
 coefficient. Its share is the sum of the scaled values.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:190-216`, `register_port_gathers_with` -/
 def sideGather (sources : RamSources bundle) (side : RamSide)
     (pairs : List (F128 × Endpoint)) : RoutedGather bundle :=
   let own := pairs.filter fun ce => decide (ce.2.side = side)
@@ -250,7 +250,7 @@ def sideGather (sources : RamSources bundle) (side : RamSide)
 
 /-- **Each endpoint with its own coefficient.** Rust draws one coefficient per endpoint. So the
 coefficients are a function on the endpoint positions, and no endpoint goes without one.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:188`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:192-197`, `register_port_gathers_with` -/
 def coefficientPairs (endpoints : List Endpoint) (coefficients : Fin endpoints.length → F128) :
     List (F128 × Endpoint) :=
   List.ofFn fun i => (coefficients i, endpoints[i])
@@ -258,7 +258,7 @@ def coefficientPairs (endpoints : List Endpoint) (coefficients : Fin endpoints.l
 /-- **The two Keccak RAM gathers**, pre-state first. Endpoint `i` takes coefficient `i`. These
 are the Keccak gathers that `router.slots` receives.
 `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:177`, `register_port_gathers`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:112`, `RoutedClaims::register_ram` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:131-140`, `RoutedClaims::register_ram` -/
 def registerGathers (sources : RamSources bundle) (endpoints : List Endpoint)
     (coefficients : Fin endpoints.length → F128) : List (RoutedGather bundle) :=
   [sideGather sources .pre (coefficientPairs endpoints coefficients),
@@ -301,7 +301,8 @@ def incrementWord (record : Ports.KeccakPortRecord) (lane : ℕ) : Word :=
 /-- **The output word of the written port at lane `lane`**: the old word in `ram` XOR the record's
 own increment. This is the port-local output word of the access, as `PortAccess.readAfter`
 defines it. It is not the RAM after the cycle when another access of that cycle writes the word.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:185`, `register_port_gathers_with` -/
+The record's increment is the old word XOR the word the call writes
+(`crates/binary-jolt-arith/src/records.rs:177-181`, `KeccakRecord::from_ports_with_output`). -/
 def writtenWord (p : Partition) (record : Ports.KeccakPortRecord) (ram : Ports.Ram) (lane : ℕ) :
     Word :=
   portWordAt p record ram (writerIndex p) lane ^^^ incrementWord record lane

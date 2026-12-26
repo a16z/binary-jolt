@@ -111,7 +111,7 @@ structure XbigintBoundLeaf where
 (`crates/binary-jolt-verifier/src/bitz/leaves.rs::AdviceKind::Bigint`,
 `crates/binary-jolt-verifier/src/bitz/leaves.rs::AdviceEndpoint`);
 a native endpoint keeps the class, its side, one weight per word offset and
-its value (`crates/binary-jolt-verifier/src/bitz/leaves.rs:431-436`, `BigintNativeEndpoint`). -/
+its value (`crates/binary-jolt-verifier/src/bitz/leaves.rs:452-457`, `BigintNativeEndpoint`). -/
 inductive XbigintEndpoint
   /-- An advice endpoint. -/
   | advice (ordinal firstBit : ℕ) (bits : XbigintTableBits) (weight : XbigintWeight)

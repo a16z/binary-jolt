@@ -103,6 +103,8 @@ pub(super) struct Offsets {
     pub(super) sent: Vec<Vec<F128>>,
 }
 
+impl StageSink for Offsets {}
+
 impl Sends<F128> for Offsets {
     fn send<'f>(&mut self, event: &EventId<'_>, fields: &'f [F128]) -> Cow<'f, [F128]> {
         self.log

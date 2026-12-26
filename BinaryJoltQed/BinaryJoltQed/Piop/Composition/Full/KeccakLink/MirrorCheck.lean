@@ -35,7 +35,7 @@ record point $r_{\mathrm{link}}$, and the separation of the chunks by the mirror
 $\beta_u$. A chunk of one bit has no mirror; it is one-hot when its committed cell is a bit
 (`exists_affineOneHot_of_width_one`).
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178` (in `members`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:240-264` (in `members`),
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:618` (`MirrorCertificate::residual`)
 
 ## Main definitions

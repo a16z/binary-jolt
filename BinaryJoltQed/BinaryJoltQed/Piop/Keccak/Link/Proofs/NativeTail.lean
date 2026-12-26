@@ -108,7 +108,7 @@ theorem NativeTail.output_eq (run : NativeTail keccak params) :
 
 /-- **The checked output record point is the joint instance point.** Every corner reads the
 native `KeccakLow` and `KeccakTop` draws from the output opening.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:203`, `Routing::native_statement` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:222`, `Routing::native_statement` -/
 theorem checkedOutput_record (run : NativeTail keccak params)
     (split : CheckedSplit keccak run.claims) (c : Fin keccak.partitions.length) (i : ℕ)
     (hi : i < keccak.instanceLog) :

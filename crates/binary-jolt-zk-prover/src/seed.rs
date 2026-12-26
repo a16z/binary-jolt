@@ -8,8 +8,8 @@ mod session;
 mod tests;
 
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
+use binary_jolt_verifier::transcript::tag;
 use binary_jolt_zk_common::{CutObject, Object, Role, Side, Stream, SEED_LABEL};
-use binary_jolt_zk_verifier::tag;
 use jolt_field::F128;
 use shake::digest::{ExtendableOutput, Update, XofReader};
 use shake::Shake256;

@@ -1,19 +1,9 @@
 //! The labels and codes that zero-knowledge sessions, private trees and the
-//! prover's seed streams write as words: `D(x)`, the session roles, the side
-//! and object codes of private trees, and the stream suffixes.
-
-const DOMAIN_PREFIX: &[u8] = b"binary-jolt/zk/";
-const DOMAIN_VERSION: &[u8] = b"/v1";
+//! prover's seed streams write as words: the session roles, the side and
+//! object codes of private trees, and the stream suffixes.
 
 /// The suffix of the seed's own label `Tag(seed)`.
 pub const SEED_LABEL: &str = "seed";
-
-/// `D(suffix)`: the ASCII bytes `binary-jolt/zk/`, `suffix` and `/v1`, with no
-/// length or terminator. `Tag(x)` frames this label with the transcript's
-/// padded-bytes encoding.
-pub fn domain(suffix: &str) -> Vec<u8> {
-    [DOMAIN_PREFIX, suffix.as_bytes(), DOMAIN_VERSION].concat()
-}
 
 /// A session role of the ZK registry. Codes 0 to 3 are the execution roles of
 /// the clear continuation registry; the others exist only in the ZK registry.
@@ -188,7 +178,8 @@ impl Stream {
 
 #[cfg(test)]
 mod tests {
-    use super::{domain, Object, Role, Side, Stream};
+    use super::{Object, Role, Side, Stream};
+    use crate::domain;
 
     // keep: (d) the role, side and object words are pinned by the formats spec and enter every stream and leaf preimage.
     #[test]

@@ -109,16 +109,16 @@ fn fixture(
 
 fn identity(statement: &Statement) -> AdviceIdentity {
     let region = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
+    AdviceIdentity::new(region, commitment(region)).unwrap()
+}
+
+fn commitment(region: AdviceRegion) -> WhirCommitment {
     let schedule = Schedule::public_trace(region.geometry(), region.parameters().unwrap()).unwrap();
-    AdviceIdentity::new(
-        region,
-        WhirCommitment {
-            parameters: region.parameters().unwrap(),
-            root: [0; 32],
-            samples: vec![F128::zero(); schedule.commit_samples()],
-        },
-    )
-    .unwrap()
+    WhirCommitment {
+        parameters: region.parameters().unwrap(),
+        root: [0; 32],
+        samples: vec![F128::zero(); schedule.commit_samples()],
+    }
 }
 
 // keep: (e) rejects oversized or unscoped advice contexts

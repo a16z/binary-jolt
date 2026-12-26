@@ -408,10 +408,22 @@ fn indicator_one_hot<D: StageDomain>(
 /// `v_live = Σ_{t,b} W(t,b) S(t,b)` on a native source, after the caller has
 /// subtracted its known dummy-record contribution.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VirtualBitClaim {
+pub struct VirtualBitClaim<V = F128> {
     pub source: SourceId,
     pub omega: Omega,
-    pub value: F128,
+    pub value: V,
+}
+
+impl<V> VirtualBitClaim<V> {
+    pub fn try_map<W, E>(self, f: impl FnOnce(V) -> Result<W, E>) -> Result<VirtualBitClaim<W>, E> {
+        let (source, omega) = (self.source, self.omega);
+        let value = f(self.value)?;
+        Ok(VirtualBitClaim {
+            source,
+            omega,
+            value,
+        })
+    }
 }
 
 /// One endpoint split before slot routing. The trace terms use global record

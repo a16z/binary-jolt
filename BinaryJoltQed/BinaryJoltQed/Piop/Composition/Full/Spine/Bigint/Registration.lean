@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
 
 With Xbigint records in the proof, the verifier runs two parts of the Xbigint add-on right after
 the arithmetic front, in the host stage of the Xbigint registration
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:172-192`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:164-184`).
 
 1. **Advice claims.** The verifier derives one tensor claim per Xbigint advice endpoint of the
    front, from the front's normalized values and the committed placement
@@ -75,7 +75,7 @@ variable {O : OracleBundle} {R : Type}
 derivation succeeded and passes its claims on. `claims` is the result of the derivation:
 `none` when Rust's `advice_claims_with_plan` returns an error. `fallback` is the output after a
 failed check, which no accepting run reaches.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:175`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:167-173`,
 `crates/binary-jolt-verifier/src/bitz/bigint/reads.rs::advice_claims_with_plan` -/
 def adviceClaimsExchange {Out : Type} (claims : Option Out) (fallback : Out) :
     StageExchange O R Out OracleProtocolSpec.done where

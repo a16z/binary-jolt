@@ -41,14 +41,14 @@ pub enum OpeningSite {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct LevelParameters {
-    k: usize,
-    c: usize,
-    d: usize,
-    queries: Queries,
-    grind_bits: Option<GrindBits>,
-    fold_bits: &'static [u8],
-    next_batch_bits: u8,
+pub(crate) struct LevelParameters {
+    pub(crate) k: usize,
+    pub(crate) c: usize,
+    pub(crate) d: usize,
+    pub(crate) queries: Queries,
+    pub(crate) grind_bits: Option<GrindBits>,
+    pub(crate) fold_bits: &'static [u8],
+    pub(crate) next_batch_bits: u8,
 }
 
 /// Phase and sampling configuration bound by the opening context.
@@ -308,14 +308,8 @@ impl TryFrom<&Schedule> for CommitmentDescriptor {
     fn try_from(schedule: &Schedule) -> Result<Self, Self::Error> {
         let invalid = WhirError::InvalidSchedule { level: 0 };
         let level = schedule.levels().first().ok_or(invalid.clone())?;
-        let (coefficients, carry) = match schedule.private_lanes()? {
-            Some(lanes) => {
-                let first = lanes.first();
-                (
-                    first.map(LaneDimensions::coefficients),
-                    first.map(LaneDimensions::carry),
-                )
-            }
+        let (coefficients, carry) = match schedule.private_level(0)? {
+            Some(lanes) => (Some(lanes.coefficients()), Some(lanes.carry())),
             None => (
                 u32::try_from(level.c)
                     .ok()
@@ -361,7 +355,7 @@ pub struct Level {
 }
 
 impl Level {
-    pub(super) fn query_capacity(&self) -> Option<usize> {
+    pub fn query_capacity(&self) -> Option<usize> {
         self.query_capacity_with(None)
     }
 
@@ -596,7 +590,7 @@ impl OracleContext {
 }
 
 /// Decodes the difficulty of a generated WHIR schedule site.
-pub(super) fn schedule_grind_bits(bits: u8) -> Result<Option<GrindBits>, WhirError> {
+pub(crate) fn schedule_grind_bits(bits: u8) -> Result<Option<GrindBits>, WhirError> {
     if bits == 0 {
         return Ok(None);
     }
@@ -790,6 +784,31 @@ impl Schedule {
         self.lanes.domain()
     }
 
+    /// The last level of a private schedule with its index and lanes, found
+    /// without allocating.
+    pub fn last_private(&self) -> Result<(usize, &Level, LaneDimensions), WhirError> {
+        let i = self.levels.len().saturating_sub(1);
+        let lanes = self.private_level(i)?;
+        self.levels
+            .get(i)
+            .zip(lanes)
+            .map(|(level, lanes)| (i, level, lanes))
+            .ok_or(WhirError::InvalidSchedule { level: i })
+    }
+
+    /// Level `i`'s lane dimensions after the layout checks, found without
+    /// allocating, or `None` when every lane holds exactly its message.
+    pub fn private_level(&self, i: usize) -> Result<Option<LaneDimensions>, WhirError> {
+        match self.lanes {
+            Lanes::Clear => Ok(None),
+            #[cfg(any(test, feature = "test-utils"))]
+            Lanes::Shifted => Ok(None),
+            Lanes::Private { carry, .. } => {
+                LaneDimensions::private_level(&self.levels, carry, i).map(Some)
+            }
+        }
+    }
+
     /// Every level's lane dimensions after the layout checks, or `None` when
     /// every lane holds exactly its message.
     pub fn private_lanes(&self) -> Result<Option<Vec<LaneDimensions>>, WhirError> {
@@ -799,6 +818,37 @@ impl Schedule {
             Lanes::Shifted => Ok(None),
             Lanes::Private { carry, .. } => LaneDimensions::private(&self.levels, carry).map(Some),
         }
+    }
+
+    /// A private trace opening from the admitted zero-knowledge records: their levels and
+    /// closing difficulties under the checks of every generated schedule, level 0's lanes
+    /// carrying `carry` fields, and the `[entry, base]` difficulties.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub(crate) fn private_trace<'a>(
+        mu: usize,
+        rows: impl ExactSizeIterator<Item = (LevelKind, &'a LevelParameters)> + Clone,
+        closing_bits: &[u8],
+        carry: usize,
+        [entry, base]: [u8; 2],
+    ) -> Result<Self, WhirError> {
+        let mut schedule = Self::from_rows(mu, rows, 0, closing_bits)?;
+        schedule.lanes = Lanes::Private {
+            carry,
+            entry: schedule_grind_bits(entry)?,
+            base: schedule_grind_bits(base)?,
+        };
+        schedule.check_lanes()?;
+        Ok(schedule)
+    }
+
+    /// The difficulty of a private last level's base site, after its folds and before the
+    /// pair `(a_star, b_star)`: `WhirPhase::Batch` at level `R`, round 0. A clear schedule
+    /// has no such site.
+    pub fn base_grind_bits(&self) -> Option<GrindBits> {
+        let Lanes::Private { base, .. } = self.lanes else {
+            return None;
+        };
+        base
     }
 
     /// Whether every level sends a mask claim: the lanes are private.
@@ -829,7 +879,7 @@ impl Schedule {
 
     /// The layout checks of a private schedule ([`Self::private_lanes`]).
     pub fn check_lanes(&self) -> Result<(), WhirError> {
-        self.private_lanes().map(drop)
+        self.private_level(0).map(drop)
     }
 
     /// Each level's transform span: `c`, or `log2 pow2ceil(D)` for private lanes.
@@ -844,16 +894,13 @@ impl Schedule {
     /// layout checks: its commit samples then weigh the carried fields and
     /// the two pads ([`PaddedSamples`](super::sample::PaddedSamples)).
     pub fn sample_prefix(&self) -> Result<Option<SamplePrefix>, WhirError> {
-        let lanes = self.private_lanes()?;
-        Ok(lanes
-            .as_deref()
-            .and_then(<[_]>::first)
-            .map(LaneDimensions::prefix))
+        Ok(self.private_level(0)?.map(|lanes| lanes.prefix()))
     }
 
-    /// Refuses to open private lanes until the opening sends the mask claim
-    /// of their entry. Every opening calls this before it reads a proof byte
-    /// or touches the transcript.
+    /// Refuses private lanes at a clear opening, which starts from a bits
+    /// opening and not from a packing claim; a private schedule opens through
+    /// `WhirBits::verify_private_opening`. Every clear opening calls this
+    /// before it reads a proof byte or touches the transcript.
     pub fn check_clear_opening(&self) -> Result<(), WhirError> {
         match self.lanes {
             Lanes::Clear => Ok(()),
@@ -868,7 +915,11 @@ impl Schedule {
     #[cfg(any(test, feature = "test-utils"))]
     pub fn with_private_lanes(self, carry: usize) -> Result<Self, WhirError> {
         let schedule = Self {
-            lanes: Lanes::Private { carry, entry: None },
+            lanes: Lanes::Private {
+                carry,
+                entry: None,
+                base: None,
+            },
             ..self
         };
         schedule.check_lanes()?;
@@ -880,6 +931,15 @@ impl Schedule {
     pub fn with_entry_grind_bits(mut self, bits: Option<GrindBits>) -> Self {
         if let Lanes::Private { entry, .. } = &mut self.lanes {
             *entry = bits;
+        }
+        self
+    }
+
+    /// The same private schedule with base difficulty `bits`.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn with_base_grind_bits(mut self, bits: Option<GrindBits>) -> Self {
+        if let Lanes::Private { base, .. } = &mut self.lanes {
+            *base = bits;
         }
         self
     }
@@ -910,8 +970,10 @@ impl Schedule {
     }
 
     /// Visits a full opening or the prefix ending with `entrance`'s folds.
-    /// Batch sites use the index of the level being entered, and a private
-    /// level 0's entry is the batch site of level 0.
+    /// Batch sites use the index of the level being entered, a private level
+    /// 0's entry is the batch site of level 0, and a private last level's base
+    /// site ([`Self::base_grind_bits`]) is the batch site of level `R` before
+    /// its positions.
     pub fn grind_sites(
         &self,
         bridge: bool,
@@ -945,15 +1007,17 @@ impl Schedule {
                     .copied()
                     .enumerate()
                     .map(move |(round, bits)| grind(WhirPhase::Fold, index, round, bits));
-                let mut end = [None; 3];
+                let mut end = [None; 4];
                 if entrance != Some(index) {
                     let samples = self.samples_after(index);
                     let next = self.levels.get(index + 1);
+                    let base = self.masked() && next.is_none();
                     end = [
                         (samples != 0).then_some(OpeningSite::Samples {
                             level: index,
                             count: samples,
                         }),
+                        base.then(|| grind(WhirPhase::Batch, index + 1, 0, self.base_grind_bits())),
                         matches!(level.queries, Queries::Count(_)).then_some(grind(
                             WhirPhase::Positions,
                             index,

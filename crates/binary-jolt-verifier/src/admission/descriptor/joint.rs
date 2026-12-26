@@ -257,7 +257,7 @@ impl RegistrationDescriptor {
         let flags = native.flags()?;
         if flags.is_partial() {
             // The height alone overstates the reservation of a partial native table.
-            let records = flags.entries(header, header)?;
+            let records = flags.reservations(header)?;
             self.check_capacities(dimensions.trace_bits, &records)
                 .map_err(BinaryJoltVerifierError::InvalidHeader)?;
         } else {

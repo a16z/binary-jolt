@@ -1,7 +1,5 @@
 //! Full-proof adapters for explicitly selected WHIR test schedules.
 
-pub use super::body::close::MaskedTail;
-use super::body::{Entry, MaskSite, Walk};
 use super::{join::CommittedEvidence, WhirBits, WhirStaticState, WhirVerifierState};
 use crate::admission::{wire_bound::BackendWireBound, AdmissionError};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -14,19 +12,16 @@ use crate::{
         StaticGeometry, StaticOpening,
     },
     whir::{
-        claim_batch::ClaimBatch,
         error::WhirError,
-        fold::RoundRecord,
         join::{CommittedOpeningProof, JoinContext},
         join_schedule::Selection,
-        mask::level_claim,
         merkle::MerkleScratch,
         params::{ParameterSet, Schedule, TraceContext, TraceOpening},
-        wire::{validate_rounds, StaticOpeningProof, WhirCommitment, WhirOpeningProof},
+        wire::{StaticOpeningProof, WhirCommitment, WhirOpeningProof},
     },
 };
 use binary_jolt_arith::Configuration;
-use jolt_field::{Zero, F128};
+use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
 /// Selects the best admitted join (`JOIN = true`) or two-recursion fallback
@@ -361,88 +356,4 @@ impl<const JOIN: bool, const LOW_GRIND: bool> BitsCommitmentScheme
     ) -> Result<(), WhirError> {
         WhirBits::verify_opening(setup, state, opening, proof, transcript)
     }
-}
-
-/// The claim after level 0's private entry from `sigma` with mask claim
-/// `mask` and entry nonce `nonce`, then its fold rounds over `records`, which
-/// have no grind. Every opening entrance refuses private lanes, so prover
-/// conformance tests reach the entry here.
-pub fn private_entry_claim<T: FieldTranscript<F128>>(
-    state: &WhirVerifierState,
-    transcript: &mut T,
-    sigma: F128,
-    entry: (F128, Option<u32>),
-    records: &[RoundRecord],
-) -> Result<F128, WhirError> {
-    Ok(private_walk(state, transcript, sigma, entry, records)?.sigma)
-}
-
-/// [`private_entry_claim`]'s walk of a one-level private schedule over its
-/// exact fold `records`, then its masked close over `tail` with `bridge` as
-/// the main weight.
-pub fn private_close<T: FieldTranscript<F128>>(
-    state: &WhirVerifierState,
-    transcript: &mut T,
-    (sigma, entry): (F128, (F128, Option<u32>)),
-    records: &[RoundRecord],
-    tail: MaskedTail<'_>,
-    bridge: impl FnOnce(&[F128]) -> Result<F128, WhirError>,
-) -> Result<(), WhirError> {
-    let schedule = state.context.schedule();
-    let level = schedule.levels().first();
-    validate_rounds(
-        level.ok_or(WhirError::InvalidSchedule { level: 0 })?,
-        records,
-    )?;
-    let mut walk = private_walk(state, transcript, sigma, entry, records)?;
-    walk.close_masked(transcript, schedule, tail, bridge)
-}
-
-fn private_walk<T: FieldTranscript<F128>>(
-    state: &WhirVerifierState,
-    transcript: &mut T,
-    sigma: F128,
-    (mask, nonce): (F128, Option<u32>),
-    records: &[RoundRecord],
-) -> Result<Walk, WhirError> {
-    let schedule = state.context.schedule();
-    let mask = level_claim(schedule.masked(), 0, Some(mask))?.map(|claim| MaskSite {
-        claim,
-        bits: schedule.entry_grind_bits(),
-        nonce,
-    });
-    let entry = Entry::draw(state, transcript, mask)?;
-    let mut walk = Walk::new(state, schedule, entry, sigma)?;
-    let level = schedule
-        .levels()
-        .first()
-        .ok_or(WhirError::InvalidSchedule { level: 0 })?;
-    walk.fold(transcript, level, 0, records, &vec![None; records.len()])?;
-    Ok(walk)
-}
-
-/// The claim after level `i` of a private schedule enters from `sigma` with
-/// mask claim `mask` and batch nonce `nonce`, over a deferred batch of one
-/// query claim and one sample answer, so that it moves by
-/// `λ·query + γ·sample + ε·μ`.
-pub fn private_level_claim<T: FieldTranscript<F128>>(
-    state: &WhirVerifierState,
-    transcript: &mut T,
-    i: usize,
-    sigma: F128,
-    (mask, nonce): (F128, Option<u32>),
-    (query, sample): (F128, F128),
-) -> Result<F128, WhirError> {
-    let schedule = state.context.schedule();
-    let mut walk = Walk::new(state, schedule, Entry::default(), sigma)?;
-    walk.pending = Some(ClaimBatch {
-        offset: 0,
-        c: 0,
-        domain: schedule.domain(),
-        positions: vec![0],
-        values: vec![query],
-        samples: vec![(F128::zero(), sample)],
-    });
-    walk.enter(transcript, schedule, i, Some(mask), nonce)?;
-    Ok(walk.sigma)
 }

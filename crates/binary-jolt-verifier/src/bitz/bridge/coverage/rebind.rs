@@ -83,7 +83,11 @@ fn run(
     tape.append(&Fields128::new(comparison.values(), 8).unwrap());
     let endpoint = point(sparse.members()[0].degrees().len());
     let extra = sparse
-        .register([endpoint.as_slice()].into_iter(), &[comparison])
+        .register(
+            [endpoint.as_slice()].into_iter(),
+            &[comparison],
+            &ClearDomain,
+        )
         .unwrap();
     assert_eq!(
         extra
@@ -102,7 +106,8 @@ fn run(
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
     let start = tape.draws().len();
     let registered =
-        RegisteredCoverage::register(placement, &native, (&mut tape, &mut vectors)).unwrap();
+        RegisteredCoverage::register(&ClearDomain, placement, &native, (&mut tape, &mut vectors))
+            .unwrap();
     let after = tape.draws().len();
     assert_eq!(after - start, 22 + prepared.gather_draws());
     assert_eq!(prepared.gather_draws(), native.len() + 2);
@@ -118,6 +123,7 @@ fn run(
     // The certificate input uses the clear count; the transcript binds the sent one.
     let (count, sent) = (F128::from_raw(37), [F128::from_raw(41)]);
     let coverage = check_coverage(
+        &mut ClearDomain,
         placement,
         (&[count], &sent),
         (&router(None, count), None),
@@ -129,6 +135,7 @@ fn run(
     assert_eq!(tape.events().last(), message.events().last());
     let mut reductions = registered
         .prepare(
+            &ClearDomain,
             &pushed,
             coverage,
             &point(6),
