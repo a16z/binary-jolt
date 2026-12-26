@@ -1,12 +1,69 @@
-//! Zero-knowledge BitZ candidates, steps 1 to 3 of `specs/zk-bitz.md` ("Planner and
-//! admission"): for each `r_max`, the pad block, the prime source with its charge `G`, and the
-//! split lists of the witness and pad blocks under step 2's constraints. Step 4 prices and
-//! selects the tuples. Until it exists, the witness frontier is the clear generator under the
-//! one-column stop rule (`generate::terminal_candidates`), which only the clear pricing prunes.
+//! Zero-knowledge BitZ candidates (`specs/zk-bitz.md`, "Planner and admission"): steps 1 to 3
+//! with the scaled work of "Scaled work". Step 4 does not exist yet, so neither do the key's
+//! score, bytes `B`, symbols `Z` and S3 rank, and [`zk_candidates`] orders by its other fields.
 
-use super::super::geometry::{merged_rows, Level, PadBlock};
+use std::collections::BTreeMap;
+
+use super::super::geometry::{ceil_log2, merged_rows, Level, PadBlock, PARTIAL_ROW_LOG};
+use super::super::layout::Present;
 use super::super::prime::{Charge, PrimeSource, ZkSites};
-use super::{fq_sends, BitzVersion, FqSites, PlanError, ScheduleRequest};
+use super::super::{present_for, schedule_request, IntegerShape};
+use super::{expected_charge, fq_sends, weigh, BitzVersion, Counts, FqSites, PlanError};
+use super::{Pricing, ScheduleRequest};
+
+/// The counts of the zero-knowledge price that no Rust code derives yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZkInputs {
+    /// The work cap in units: provisionally 160,000 with Xbigint and 262,144 without.
+    pub work_cap: u64,
+    /// `J`, the verifier permutations of the S7 event-table replay.
+    pub permutations: u64,
+    /// The least auxiliary bit capacity exponent that S3 supports.
+    pub aux_floor: u8,
+    /// The pieces of `X0`: `leaves/compile/sizes.rs::original_sizes` under S4 capacities.
+    pub witness_pieces: u64,
+    /// `T_e`, the sparse endpoint values.
+    pub sparse_endpoints: u64,
+}
+
+/// The nonterminal row exponents of one block and the exponent it stops at.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Splits {
+    pub rows: Vec<u8>,
+    pub stop: u8,
+}
+
+/// A priced step 2 tuple.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkCandidate {
+    pub r_max: u8,
+    pub source: PrimeSource,
+    /// The grind charge `G`.
+    pub charge: Charge,
+    pub witness: Splits,
+    pub pad: Splits,
+    /// The merged terminal column has `2^r` rows.
+    pub r: u8,
+    /// The auxiliary bit capacity exponent `a`.
+    pub aux_log_capacity: u8,
+    /// `U_s`, zero at a fixed prime.
+    pub sampler_work: u64,
+    pub work: u64,
+}
+
+/// The priced zero-knowledge candidates of a reservation in key order, or none without
+/// reserved records. The caller checks the record law first, as admission does.
+pub fn zk_candidates(
+    shape: &IntegerShape,
+    version: &BitzVersion,
+    inputs: &ZkInputs,
+) -> Result<Vec<ZkCandidate>, PlanError> {
+    let present = present_for(shape, version)?;
+    if present.is_empty() {
+        return Ok(Vec::new());
+    }
+    ZkRequest::new(&present, version)?.candidates(version, inputs, true)
+}
 
 /// The clear P5 inputs of a reservation and `E`, the most equations of one reserved record.
 #[derive(Clone, Copy, Debug)]
@@ -24,22 +81,16 @@ pub(in crate::bitz::plan) struct Bucket {
     pub charge: Charge,
 }
 
-/// The nonterminal row exponents of one block and the exponent it stops at.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::bitz::plan) struct Splits {
-    pub rows: Vec<u8>,
-    pub stop: u8,
-}
-
-/// A step 2 tuple: both blocks' splits and the merged terminal column of `2^r` rows.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::bitz::plan) struct Tuple {
-    pub witness: Splits,
-    pub pad: Splits,
-    pub r: u8,
-}
-
 impl ZkRequest {
+    fn new(present: &[Present], version: &BitzVersion) -> Result<Self, PlanError> {
+        let (_, request) = schedule_request(present, version)?;
+        let equations = present.iter().map(|p| p.descriptor.fq_rows).max();
+        Ok(Self {
+            request,
+            equations: u64::from(equations.ok_or(PlanError::Overflow)?),
+        })
+    }
+
     /// `L = Q + 10`: the clear integer PIOP's sends with `E` triples, the residual pairs and
     /// the batch send `(a, d)`.
     pub fn sends(&self) -> Result<u64, PlanError> {
@@ -75,50 +126,320 @@ impl ZkRequest {
         }
         Ok(buckets)
     }
-}
 
-impl Bucket {
-    /// Step 2's tuples over `witness`: every pad split list, one terminal column, and
-    /// `max(X ++ Y ++ [r]) = r_max`.
-    pub fn tuples(&self, witness: &[Splits]) -> Result<Vec<Tuple>, PlanError> {
-        let pads = block_splits(self.pad.start, self.pad.least_split, self.r_max);
-        let mut tuples = Vec::new();
-        for x in witness {
-            for y in &pads {
-                let r = merged_rows(x.stop, Some(y.stop))?;
-                let rows = x.rows.iter().chain(&y.rows).copied();
-                if rows.chain([r]).max() == Some(self.r_max) {
-                    tuples.push(Tuple {
-                        witness: x.clone(),
-                        pad: y.clone(),
+    /// The least-key tuple within the work cap of every class that step 4 can price
+    /// differently, in key order. With `prune` the witness lists come from their frontier,
+    /// otherwise from every split list.
+    pub fn candidates(
+        &self,
+        version: &BitzVersion,
+        inputs: &ZkInputs,
+        prune: bool,
+    ) -> Result<Vec<ZkCandidate>, PlanError> {
+        let pricing = Pricing::new(&version.weights)?;
+        let cap = weigh(pricing.scale, inputs.work_cap)?;
+        let fixed = self.fixed_work(inputs, &pricing)?;
+        let mut best = BTreeMap::new();
+        for bucket in self.buckets(version)? {
+            let sampler_work = expected_charge(bucket.source, version)?;
+            let fixed = fixed
+                .checked_add(weigh(pricing.scale, sampler_work)?)
+                .ok_or(PlanError::Overflow)?;
+            let (r_max, pad) = (bucket.r_max, bucket.pad);
+            let pads = Chain::block(pad.start, pad.least_split, r_max, &pricing, None)?;
+            let partials: Vec<u64> = pads.iter().map(|y| y.partials).collect();
+            let pruned = prune.then_some(partials.as_slice());
+            let witness = Chain::block(self.request.log_N, 0, r_max, &pricing, pruned)?;
+            for x in &witness {
+                for y in &pads {
+                    let r = merged_rows(x.splits.stop, y.splits.stop)?;
+                    if x.max_row.max(y.max_row).max(r) != r_max {
+                        continue;
+                    }
+                    let (scaled, shape) = tuple_work(x, y, r, version, inputs, &pricing)?;
+                    let scaled = scaled.checked_add(fixed).ok_or(PlanError::Overflow)?;
+                    if scaled > cap {
+                        continue;
+                    }
+                    let candidate = ZkCandidate {
+                        r_max,
+                        source: bucket.source,
+                        charge: bucket.charge.clone(),
+                        witness: x.splits.clone(),
+                        pad: y.splits.clone(),
                         r,
-                    });
+                        aux_log_capacity: shape.a,
+                        sampler_work,
+                        work: pricing.units(scaled)?,
+                    };
+                    let class = (r_max, shape, x.splits.stop, y.splits.stop);
+                    let slot = best.entry(class).or_insert_with(|| candidate.clone());
+                    if candidate.key() < slot.key() {
+                        *slot = candidate;
+                    }
                 }
             }
         }
-        Ok(tuples)
+        let mut out: Vec<ZkCandidate> = best.into_values().collect();
+        out.sort_by(|a, b| a.key().cmp(&b.key()));
+        Ok(out)
+    }
+
+    /// The scaled work every tuple pays: the integer front end, the residual and its
+    /// endpoints, the affine batch, the late batch, the sparse endpoints and `J`.
+    fn fixed_work(&self, inputs: &ZkInputs, pricing: &Pricing) -> Result<u128, PlanError> {
+        // Residual folds, the indicator tree, `E` weighted triples, two endpoints of `E + 1`
+        // products and the public product; then `5(L + 1)` for the affine batch.
+        let residual = self
+            .equations
+            .checked_mul(3)
+            .map(|e| e + 2 * ZkSites::RESIDUAL_ROUNDS + 18);
+        let batch = self.sends()?.checked_add(1).and_then(|l| l.checked_mul(5));
+        let late = self.request.late.map_or(0, |late| late.elements());
+        let counts = Counts {
+            h: sum([late, inputs.sparse_endpoints])?,
+            fq: sum([
+                self.request.fq_multiplications,
+                residual.ok_or(PlanError::Overflow)?,
+                batch.ok_or(PlanError::Overflow)?,
+            ])?,
+            rounds: inputs.permutations,
+            ..Counts::default()
+        };
+        counts.work(pricing)
     }
 }
 
-/// Every split list of a block of `2^start` terms with row exponents at most `r_max`, the
-/// first at least `least`.
-pub(in crate::bitz::plan) fn block_splits(start: u8, least: u8, r_max: u8) -> Vec<Splits> {
-    fn walk(t: u8, least: u8, r_max: u8, rows: &mut Vec<u8>, out: &mut Vec<Splits>) {
-        out.push(Splits {
-            rows: rows.clone(),
-            stop: t,
-        });
-        for s in least..=r_max {
-            if let Some(next) = Level::split(t, s, least, r_max) {
-                rows.push(s);
-                walk(next, 0, r_max, rows, out);
-                let _ = rows.pop();
-            }
+impl ZkCandidate {
+    /// The key of `specs/zk-bitz.md` without its step 4 fields. One `r_max` has one source,
+    /// so the source ordinal never decides.
+    fn key(&self) -> impl Ord + '_ {
+        let (x, y) = (&self.witness.rows, &self.pad.rows);
+        let key = (self.work, &self.charge, x.len() + y.len());
+        (key, x.len(), x, y.len(), y, self.r, self.r_max)
+    }
+}
+
+/// One block's split list with the scaled work of its splits, its committed partial columns,
+/// and its largest row and column exponents (zero without splits).
+#[derive(Clone, Debug)]
+pub(in crate::bitz::plan) struct Chain {
+    pub splits: Splits,
+    work: u128,
+    partials: u64,
+    max_row: u8,
+    max_column: u8,
+}
+
+impl Chain {
+    fn stop(t: u8) -> Self {
+        Self {
+            splits: Splits {
+                rows: Vec::new(),
+                stop: t,
+            },
+            work: 0,
+            partials: 0,
+            max_row: 0,
+            max_column: 0,
         }
     }
-    let mut out = Vec::new();
-    walk(start, least, r_max, &mut Vec::new(), &mut out);
-    out
+
+    /// The split lists of a block of `2^start` terms whose first split has at least `least`
+    /// rows. With `pads`, the pad lists' partial-column counts, [`frontier`] drops the lists
+    /// that cannot win; without, every list stays.
+    fn block(
+        start: u8,
+        least: u8,
+        r_max: u8,
+        pricing: &Pricing,
+        pads: Option<&[u64]>,
+    ) -> Result<Vec<Self>, PlanError> {
+        // `rest[t]` holds the lists from `2^t` terms after a first split. Their columns sum
+        // below `2^(t-7)`, the split's own column, so with a pad list of `p` columns they
+        // change the block's top bit only by carrying into that column.
+        let mut rest = Vec::with_capacity(usize::from(start));
+        for t in 0..start {
+            let options = Self::extend(t, 0, r_max, false, &rest, pricing)?;
+            let unit = 1u64.checked_shl(u32::from(t.saturating_sub(PARTIAL_ROW_LOG)));
+            let unit = unit.ok_or(PlanError::Overflow)?;
+            let carries = pads.map(|pads| pads.iter().map(|p| unit - p % unit).collect());
+            rest.push(frontier(options, carries));
+        }
+        let options = Self::extend(start, least, r_max, true, &rest, pricing)?;
+        let powers = |p: u64| (0..u64::BITS).filter_map(move |k| (1u64 << k).checked_sub(p));
+        Ok(frontier(
+            options,
+            pads.map(|pads| pads.iter().copied().flat_map(powers).collect()),
+        ))
+    }
+
+    /// Stopping at `2^t` terms, or one split by step 2 followed by a list of `rest`.
+    fn extend(
+        t: u8,
+        least: u8,
+        r_max: u8,
+        first: bool,
+        rest: &[Vec<Self>],
+        pricing: &Pricing,
+    ) -> Result<Vec<Self>, PlanError> {
+        let mut out = vec![Self::stop(t)];
+        for s in least..=r_max {
+            let Some(next) = Level::split(t, s, least, r_max) else {
+                continue;
+            };
+            let work = split_work(s, first, pricing)?;
+            let columns = 1u64
+                .checked_shl(u32::from(t - s))
+                .ok_or(PlanError::Overflow)?;
+            for tail in rest.get(usize::from(next)).ok_or(PlanError::Overflow)? {
+                let mut rows = vec![s];
+                rows.extend(&tail.splits.rows);
+                out.push(Self {
+                    splits: Splits {
+                        rows,
+                        stop: tail.splits.stop,
+                    },
+                    work: work.checked_add(tail.work).ok_or(PlanError::Overflow)?,
+                    partials: columns
+                        .checked_add(tail.partials)
+                        .ok_or(PlanError::Overflow)?,
+                    max_row: s.max(tail.max_row),
+                    max_column: (t - s).max(tail.max_column),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// The fields other than work, partials and rows that a tuple's key and work read.
+    fn group(&self) -> (u8, usize, u8, u8) {
+        let Splits { rows, stop } = &self.splits;
+        (*stop, rows.len(), self.max_row, self.max_column)
+    }
+}
+
+/// Drops a list when a smaller row list of its group has no more work and crosses no more
+/// `thresholds` of the partial-column count. The thresholds are where a tuple's auxiliary
+/// exponent `a`, or a prepended split's carry, can change. A tuple's work does not decrease with
+/// either, and the key compares row lists after it, so the dropped list loses with every pad
+/// list. The relation survives prepending a split, so pruning suffixes is also exact. Without
+/// thresholds every list stays.
+fn frontier(mut chains: Vec<Chain>, thresholds: Option<Vec<u64>>) -> Vec<Chain> {
+    let Some(mut thresholds) = thresholds else {
+        return chains;
+    };
+    thresholds.sort_unstable();
+    let crossed = |chain: &Chain| thresholds.partition_point(|&t| t <= chain.partials);
+    chains.sort_unstable_by(|a, b| (a.group(), &a.splits.rows).cmp(&(b.group(), &b.splits.rows)));
+    let mut kept: Vec<(Chain, usize)> = Vec::with_capacity(chains.len());
+    let mut start = 0;
+    for chain in chains {
+        if kept
+            .last()
+            .is_none_or(|(last, _)| last.group() != chain.group())
+        {
+            start = kept.len();
+        }
+        let rank = crossed(&chain);
+        let mut group = kept.iter().skip(start);
+        if !group.any(|(k, kr)| k.work <= chain.work && *kr <= rank) {
+            kept.push((chain, rank));
+        }
+    }
+    kept.into_iter().map(|(chain, _)| chain).collect()
+}
+
+/// The price table's split row: `3N + 3*128 + 3 + 2(N-u)` binary products, `u` prime products
+/// and `u + [first]` exponentiations for `N = 2^s`, `u = N` at a block's first split and
+/// `N/128` after it.
+fn split_work(s: u8, first: bool, pricing: &Pricing) -> Result<u128, PlanError> {
+    let n = 1u64.checked_shl(u32::from(s)).ok_or(PlanError::Overflow)?;
+    let u = if first { n } else { n >> PARTIAL_ROW_LOG };
+    let counts = Counts {
+        h: 3 * n + 3 * (1 << PARTIAL_ROW_LOG) + 3 + 2 * (n - u),
+        fq: u,
+        exps: u + u64::from(first),
+        ..Counts::default()
+    };
+    counts.work(pricing)
+}
+
+/// What step 4 can price besides a tuple's rows and stops: both list lengths, the GKR column
+/// variables and layers, and the auxiliary capacity exponent `a`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Shape {
+    lens: (usize, usize),
+    columns: u64,
+    layers: u64,
+    a: u8,
+}
+
+/// The scaled work a tuple adds to its blocks' splits, and its shape: the merged column, the
+/// GKR of both blocks, and the split values, gammas and host rounds.
+fn tuple_work(
+    x: &Chain,
+    y: &Chain,
+    r: u8,
+    version: &BitzVersion,
+    inputs: &ZkInputs,
+    pricing: &Pricing,
+) -> Result<(u128, Shape), PlanError> {
+    let lens = (x.splits.rows.len(), y.splits.rows.len());
+    let rows = 1u64.checked_shl(u32::from(r)).ok_or(PlanError::Overflow)?;
+    let leaves = rows + u64::from(r);
+    let levels = (lens.0 + lens.1) as u64;
+    // `F = 2D + 1` forests over `c` column and `v` slot variables, and `d/2` layers with
+    // `d` the least even row exponent covering every forest.
+    let c = u64::from(x.max_column.max(y.max_column));
+    let v = u64::from(ceil_log2(u128::from(2 * levels + 1))?);
+    let d = x.max_row.max(y.max_row).max(ceil_log2(u128::from(leaves))?);
+    let layers = u64::from(d.div_ceil(2));
+    let rounds = layers * (c + v) + layers * layers.saturating_sub(1);
+    let partials = x
+        .partials
+        .checked_add(y.partials)
+        .ok_or(PlanError::Overflow)?;
+    let bits = u128::from(partials) * 128 + u128::from(r);
+    let a = inputs.aux_floor.max(ceil_log2(bits)?);
+    // Split values are the pieces of `X0`, then `X1..Xf`, `P0..Ph` and `K`: `D + 2` more.
+    // `D + 1` gammas, two products per host round and 128 hosted partials follow.
+    let gkr = version.gkr_round_h[1]
+        .checked_mul(rounds)
+        .zip(version.gkr_layer_h[1].checked_mul(layers));
+    let (gkr_rounds, gkr_layers) = gkr.ok_or(PlanError::Overflow)?;
+    let h = [
+        3 * leaves + 2 + u64::from(r) - 1,
+        gkr_rounds,
+        gkr_layers,
+        inputs.witness_pieces,
+        2 * levels + 3 + 2 * u64::from(a) + 128,
+    ];
+    let counts = Counts {
+        h: sum(h)?,
+        fq: rows,
+        exps: rows + 2,
+        ..Counts::default()
+    };
+    let work = counts
+        .work(pricing)?
+        .checked_add(x.work)
+        .and_then(|w| w.checked_add(y.work));
+    let shape = Shape {
+        lens,
+        columns: c,
+        layers,
+        a,
+    };
+    Ok((work.ok_or(PlanError::Overflow)?, shape))
+}
+
+/// The checked sum of `counts`.
+fn sum<const K: usize>(counts: [u64; K]) -> Result<u64, PlanError> {
+    counts
+        .iter()
+        .try_fold(0u64, |acc, &x| acc.checked_add(x))
+        .ok_or(PlanError::Overflow)
 }
 
 #[cfg(test)]
@@ -129,19 +450,18 @@ pub(in crate::bitz::plan) fn block_splits(start: u8, least: u8, r_max: u8) -> Ve
     reason = "the vectors index the fixed catalogue; a missing plan or other planner error fails the test"
 )]
 mod tests {
-    use super::super::generate::terminal_candidates;
+    use super::super::generate::candidates;
     use super::super::Tail;
     use super::*;
     use crate::bitz::plan::catalog::IntegerClass;
-    use crate::bitz::plan::layout::Present;
     use crate::bitz::plan::plan_present;
     use std::collections::BTreeMap;
 
-    type Counts = [u64; IntegerClass::COUNT];
+    type Capacities = [u64; IntegerClass::COUNT];
 
     /// The `log_N` of a capacity vector and the work of its one-column schedule at `budget`.
     fn one_column(
-        counts: &Counts,
+        counts: &Capacities,
         xbigint: bool,
         budget: u64,
         buckets: &mut BTreeMap<(u8, u8), Vec<Tail>>,
@@ -167,8 +487,7 @@ mod tests {
             request.select(version, None, |n, r_max, _| {
                 let bucket = buckets.entry((n, r_max));
                 // Both models share the weights that price a bucket.
-                let tails =
-                    bucket.or_insert_with(|| terminal_candidates(n, r_max, version, true).unwrap());
+                let tails = bucket.or_insert_with(|| candidates(n, r_max, version, true).unwrap());
                 Ok(tails.clone())
             })
         });
@@ -183,33 +502,45 @@ mod tests {
     // population of `specs/zk-bitz.md`: four mixed minima, and fits for the other vectors.
     #[test]
     fn one_column_replay_reproduces_the_offline_minima() {
-        use IntegerClass::{Mul, Mulw, Rem, Secp256k1InvMod, Secp256k1MulMod};
+        use IntegerClass::{Bn254MulMod, Mul, Mulw, P256MulMod, P256ScalarMulMod, Rem};
+        use IntegerClass::{Secp256k1InvMod, Secp256k1MulMod, Secp256k1ScalarMulMod};
         let at = |class: IntegerClass| IntegerClass::ALL.iter().position(|&c| c == class).unwrap();
-        let only = |class, cap| -> Counts {
+        let only = |class, cap| -> Capacities {
             let mut counts = [0; IntegerClass::COUNT];
             counts[at(class)] = cap;
             counts
         };
-        let every = |cap| -> Counts { [cap; IntegerClass::COUNT] };
+        let every = |cap| -> Capacities { [cap; IntegerClass::COUNT] };
         let is_m = |i: usize| IntegerClass::ALL[i].is_m();
-        let mut dm: Counts = std::array::from_fn(|i| u64::from(is_m(i)) * ((1 << 22) - 1));
+        let mut dm: Capacities = std::array::from_fn(|i| u64::from(is_m(i)) * ((1 << 22) - 1));
         dm[at(Rem)] += 1 << 23;
         let k: [u8; IntegerClass::COUNT] = [
             18, 18, 18, 18, 19, 20, 19, 20, 20, 21, 21, 20, 21, 18, 16, 18, 16, 18, 16, 18, 16, 18,
             16,
         ];
-        let split = |s: u8| -> Counts { std::array::from_fn(|i| (1u64 << (k[i] - s)) - 1) };
+        let split = |s: u8| -> Capacities { std::array::from_fn(|i| (1u64 << (k[i] - s)) - 1) };
         let mut near_32 = every((1 << 18) - 1);
         near_32[at(Secp256k1MulMod)] = 685_145;
-        let mut near_33: Counts = std::array::from_fn(|i| match i {
+        let mut near_33: Capacities = std::array::from_fn(|i| match i {
             _ if is_m(i) => (1 << 17) - 1,
-            _ if format!("{:?}", IntegerClass::ALL[i]).ends_with("MulMod") => (1 << 20) - 1,
+            _ if matches!(
+                IntegerClass::ALL[i],
+                Secp256k1MulMod
+                    | Secp256k1ScalarMulMod
+                    | P256MulMod
+                    | P256ScalarMulMod
+                    | Bn254MulMod
+            ) =>
+            {
+                (1 << 20) - 1
+            }
             _ => (1 << 18) - 1,
         });
         near_33[at(Secp256k1MulMod)] = 1_177_918;
         let mut dense = every(511);
         dense[at(Secp256k1MulMod)] += (1 << 24) - (1 << 20);
-        let mut tiles: Counts = std::array::from_fn(|i| if is_m(i) && i < 11 { 1023 } else { 511 });
+        let mut tiles: Capacities =
+            std::array::from_fn(|i| if is_m(i) && i < 11 { 1023 } else { 511 });
         tiles[at(Secp256k1MulMod)] = (1 << 24) - (1 << 15) - 1;
         let mut mix = only(Rem, 1 << 24);
         mix[at(Secp256k1MulMod)] = 3 << 22;
@@ -231,7 +562,19 @@ mod tests {
             (true, 32, near_32),
         ]);
         fitting.push((true, 35, mix));
-        assert_eq!(fitting.len(), 85 + 57 + 51 + 24 - 2);
+        // P25 and P26: the integer capacities of the prover's two distinct `RUN_PROFILES`
+        // vectors, now at trace exponents 25 and 26, in record type order. The verifier
+        // cannot depend on the prover, so the test copies them.
+        let profile = |m: [u64; 13], b: [u64; 10]| -> Capacities {
+            std::array::from_fn(|i| if i < 13 { m[i] } else { b[i - 13] })
+        };
+        let p25_m = [2_621_440, 1, 1, 2_621_440, 1, 8_192, 1, 96, 1, 1, 4, 1, 1];
+        let p25_b = [458_752, 192, 1_536, 192, 5_120, 2, 2, 1, 458_752, 160];
+        let p26_m = [5_242_880, 1, 1, 5_242_880, 1, 16_384, 1, 112, 1, 1, 4, 1, 1];
+        let p26_b = [917_504, 384, 3_072, 384, 5_120, 2, 2, 1, 458_752, 160];
+        fitting.push((true, 32, profile(p25_m, p25_b)));
+        fitting.push((true, 33, profile(p26_m, p26_b)));
+        assert_eq!(fitting.len(), 85 + 57 + 51 + 24);
 
         let mut buckets = BTreeMap::new();
         for (xbigint, n, counts) in &fitting {
@@ -254,37 +597,35 @@ mod tests {
         }
     }
 
-    // keep: (c) Step 2's tuples equal a direct search over every row sequence.
-    #[test]
-    fn tuples_match_a_direct_search() {
-        let request = |log_N| ZkRequest {
-            request: ScheduleRequest {
-                log_N,
-                defect_bits: 64,
-                log_records: 0,
-                fq_rows: 1,
-                fq_multiplications: 0,
-                late: None,
-                guards: false,
-            },
+    fn request(log_N: u8, log_records: u8, defect_bits: u32) -> ZkRequest {
+        let request = ScheduleRequest {
+            log_N,
+            defect_bits,
+            log_records,
+            fq_rows: 1,
+            fq_multiplications: 0,
+            late: None,
+            guards: false,
+        };
+        ZkRequest {
+            request,
             equations: 1,
-        };
-        // The smallest arithmetic needs 28 pads, a 2^13 pad block and a first split of 5 rows.
-        let smallest = request(7);
-        assert_eq!(smallest.sends(), Ok(28));
-        assert_eq!(
-            PadBlock::new(28, 12),
-            Ok(PadBlock {
-                start: 13,
-                least_split: 5
-            })
-        );
-        let r_maxes = |log_N| -> Vec<u8> {
-            let buckets = request(log_N).buckets(&BitzVersion::DEFAULT).unwrap();
-            buckets.iter().map(|bucket| bucket.r_max).collect()
-        };
-        assert_eq!(r_maxes(7), (1..=9).collect::<Vec<_>>());
+        }
+    }
 
+    const OPEN: ZkInputs = ZkInputs {
+        work_cap: u64::MAX,
+        permutations: 0,
+        aux_floor: 0,
+        witness_pieces: 1,
+        sparse_endpoints: 0,
+    };
+
+    // keep: (c) The block frontiers select what every split list selects, ties included, at
+    // fixed and sampled sources and beside a bucket the grind limit rejects. The unpruned
+    // lists are every row sequence of step 2.
+    #[test]
+    fn priced_frontier_matches_exhaustive_selection() {
         // Every sequence of row exponents up to the row limit, kept when each split shrinks
         // its block and the first meets the least split.
         let mut sequences = vec![Vec::new()];
@@ -313,31 +654,123 @@ mod tests {
         };
         // Five splits reach every stop of these pad blocks: 2^13 terms from r_max = 8, and no
         // split below it.
+        let pricing = Pricing::new(&BitzVersion::DEFAULT.weights).unwrap();
+        let lists = |start, least, r_max| {
+            let chains = Chain::block(start, least, r_max, &pricing, None).unwrap();
+            let mut splits: Vec<Splits> = chains.into_iter().map(|c| c.splits).collect();
+            splits.sort();
+            splits
+        };
         for log_N in [7, 8, 9] {
-            for bucket in request(log_N).buckets(&BitzVersion::DEFAULT).unwrap() {
+            for bucket in request(log_N, 0, 64)
+                .buckets(&BitzVersion::DEFAULT)
+                .unwrap()
+            {
                 let (r_max, pad) = (bucket.r_max, bucket.pad);
-                let witness = block_splits(log_N, 0, r_max);
-                let pads = direct(pad.start, pad.least_split, r_max);
-                let mut expected = Vec::new();
-                for x in direct(log_N, 0, r_max) {
-                    for y in pads.iter().cloned() {
-                        let terms = (1u32 << x.stop) + (1 << y.stop);
-                        let r = (0..32u8).find(|&r| 1u32 << r >= terms).unwrap();
-                        let rows = x.rows.iter().chain(&y.rows).chain([&r]);
-                        if rows.max() == Some(&r_max) {
-                            expected.push(Tuple {
-                                witness: x.clone(),
-                                pad: y,
-                                r,
-                            });
-                        }
-                    }
+                for (start, least) in [(log_N, 0), (pad.start, pad.least_split)] {
+                    let mut expected = direct(start, least, r_max);
+                    expected.sort();
+                    assert_eq!(lists(start, least, r_max), expected, "{start} {r_max}");
                 }
-                let mut tuples = bucket.tuples(&witness).unwrap();
-                tuples.sort();
-                expected.sort();
-                assert_eq!(tuples, expected, "{log_N} {r_max}");
             }
         }
+
+        // A defect bound of 4,096 samples every prime at `n = 10`, and the grind limit rejects
+        // `r_max = 11` and 12 under the Xbigint version while lower buckets keep candidates.
+        let sampled = request(10, 2, 4_096)
+            .buckets(&BitzVersion::XBIGINT)
+            .unwrap();
+        assert_eq!(
+            sampled.iter().map(|b| b.r_max).collect::<Vec<_>>(),
+            (1..=10).collect::<Vec<_>>()
+        );
+        assert!(sampled
+            .iter()
+            .all(|b| matches!(b.source, PrimeSource::Sampled { .. })));
+        for (log_N, log_records, defect_bits) in
+            [(7, 0, 64), (10, 2, 4_096), (10, 2, 128), (14, 4, 64)]
+        {
+            let zk = request(log_N, log_records, defect_bits);
+            for aux_floor in [0, 17] {
+                for version in [BitzVersion::DEFAULT, BitzVersion::XBIGINT] {
+                    let inputs = ZkInputs { aux_floor, ..OPEN };
+                    let all =
+                        |inputs: &ZkInputs, prune| zk.candidates(&version, inputs, prune).unwrap();
+                    let exhaustive = all(&inputs, false);
+                    assert_eq!(all(&inputs, true), exhaustive, "{log_N} {log_records}");
+                    let tight = ZkInputs {
+                        work_cap: exhaustive[0].work,
+                        ..inputs
+                    };
+                    assert_eq!(all(&tight, true), all(&tight, false));
+                }
+            }
+        }
+    }
+
+    // keep: (c) The price table reproduces the spec's two selector vectors, and the smallest
+    // reservation, one MULW record, selects an unsplit witness and three pad splits.
+    #[test]
+    fn selector_vectors_and_the_smallest_reservation() {
+        // The selector vectors' stubs: `a = 17`, `J = 100`, four `X0` pieces and a front end of
+        // 100 prime products, for one MUL record without witness splits.
+        let stubs = ZkInputs {
+            work_cap: 160_000,
+            permutations: 100,
+            aux_floor: 17,
+            witness_pieces: 4,
+            sparse_endpoints: 0,
+        };
+        let mut mul = request(8, 0, 64);
+        mul.request.fq_multiplications = 100;
+        let version = BitzVersion::XBIGINT;
+        let pricing = Pricing::new(&version.weights).unwrap();
+        let pad = PadBlock::new(mul.sends().unwrap(), 9).unwrap();
+        let pads = Chain::block(pad.start, pad.least_split, 9, &pricing, None).unwrap();
+        let fixed = mul.fixed_work(&stubs, &pricing).unwrap();
+        for (rows, scaled) in [([9, 9, 8], 732_199), ([8, 9, 9], 639_860)] {
+            let y = pads.iter().find(|y| y.splits.rows == rows).unwrap();
+            let (work, _) = tuple_work(&Chain::stop(8), y, 9, &version, &stubs, &pricing).unwrap();
+            assert_eq!(work + fixed, scaled);
+        }
+
+        let mut shape = IntegerShape {
+            counts: [0; IntegerClass::COUNT],
+            log_T: 1,
+        };
+        shape.counts[IntegerClass::ALL
+            .iter()
+            .position(|&c| c == IntegerClass::Mulw)
+            .unwrap()] = 1;
+        let version = BitzVersion::DEFAULT;
+        let zk = ZkRequest::new(&present_for(&shape, &version).unwrap(), &version).unwrap();
+        let ScheduleRequest {
+            log_N,
+            log_records,
+            guards,
+            ..
+        } = zk.request;
+        assert_eq!((log_N, log_records, guards, zk.equations), (7, 0, false, 1));
+        let inputs = ZkInputs {
+            work_cap: 262_144,
+            ..stubs
+        };
+        let selected = zk_candidates(&shape, &version, &inputs).unwrap().remove(0);
+        let splits = |rows: &[u8], stop| Splits {
+            rows: rows.to_vec(),
+            stop,
+        };
+        assert_eq!(
+            (selected.witness, selected.pad),
+            (splits(&[], 7), splits(&[8, 9, 9], 8))
+        );
+        assert!(matches!(selected.source, PrimeSource::Fixed { .. }));
+        let summary = (
+            selected.r,
+            selected.r_max,
+            selected.aux_log_capacity,
+            selected.work,
+        );
+        assert_eq!(summary, (9, 9, 17, 25_467));
     }
 }

@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 mod cut;
 mod frontier;
 mod generate;
-#[cfg(test)]
+#[cfg(any(test, feature = "fixture-generation"))]
 mod zk;
 pub(crate) use cut::BigintFrontier;
 #[cfg(test)]
@@ -36,6 +36,8 @@ pub(crate) use cut::BigintFrontier;
 mod tests_policy;
 #[cfg(feature = "fixture-generation")]
 pub use generate::{render_frontier, vector_frontiers};
+#[cfg(feature = "fixture-generation")]
+pub use zk::{zk_candidates, Splits, ZkCandidate, ZkInputs};
 
 /// Bytes of one encoded H or Fq element.
 const ELEMENT_BYTES: u64 = 16;
@@ -760,7 +762,7 @@ mod zero_column_tests {
                     // A first row exponent of 8 leaves a terminal table of exponent 9.
                     // Changing the terminal from 8 to 9 removes its column axis and changes P3.
                     let log_N = 10;
-                    let tail = candidates(log_N, r_max, &version)
+                    let tail = candidates(log_N, r_max, &version, false)
                         .unwrap()
                         .into_iter()
                         .find(|tail| tail.rows.exponents().eq([8, r_max]))

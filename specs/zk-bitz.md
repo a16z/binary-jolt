@@ -905,6 +905,26 @@ and continuation caches by the entire request, role, model and catalogue.
 Reject mismatches and keep the clear frontier separate, as required by
 `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::check_execution_model`.
 
+**Readings in the offline caller.** The offline caller
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/zk.rs::zk_candidates` prices steps 1 to 3
+with the table above and reads it as follows.
+
+- `S` counts the pieces of `X0`, then `X1..Xf`, `P0..Ph` and `K`: the `X0` pieces plus `D+2`.
+  The `X0` piece count comes from S4 and is an input until S4 exists.
+- `a = max(a_0, ceil(log2(128P+r)))`, where `P` counts the committed partial columns of both
+  blocks and `a_0` is the least auxiliary bit capacity exponent that S3 supports. `a_0` is an
+  input until S3 exists.
+- The GKR row exponent `d` is the least even exponent that covers every forest: the largest
+  nonterminal row exponent and `ceil(log2(R+r))` for the merged column. `c` is the largest
+  nonterminal column exponent, `v = ceil(log2(2D+1))`, and the layer count is `d/2`.
+- `J` and `T_e` are request inputs, the same for every tuple of a request, until the S7 event
+  replay and the sparse checks exist.
+- Until step 4 exists, the caller orders by the key without `score`, `B`, `Z` and the S3 rank.
+  It assumes that step 4 reads a tuple only through `r_max`, both stops, both list lengths, `c`,
+  `d/2` and `a`, and keeps the least such key for each value of those fields. If step 4 reads
+  more of a tuple, the caller must keep more.
+- The caller does not check the record law. Its callers check it first, as admission does.
+
 **Independent selector vectors (c).** Use the worked MUL geometry under the
 Xbigint model with only M reserved. Restrict this component test to two
 pad chains and no witness splits. Stub the external prices with test
@@ -957,8 +977,8 @@ opcodes, then 10 Xbigint flavours).
   secp256k1 MulMod `3 * 2^22`.
 - **P25** and **P26** take the integer capacities of the two distinct vectors in
   `crates/binary-jolt-prover/src/continuation/run_profiles_generated.rs::RUN_PROFILES`
-  (by `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::id`) at trace
-  exponents 23 and 24.
+  (by `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordType::id`). The
+  profiles now sit at trace exponents 25 and 26, and the vectors land at `n` 32 and 33.
 
 Use committed SHA3-256 descriptors and the smallest positive trace exponent covering the total
 reserved records. Bind each vector three ways: empty, sparse (one live record per reserved class)

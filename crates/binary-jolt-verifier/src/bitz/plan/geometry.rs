@@ -29,20 +29,20 @@ pub(super) const fn max_levels(n: u8) -> usize {
     n.saturating_sub(NONTERMINAL_R_MIN) as usize + 1
 }
 /// Pad bits above the prime-field width `b = 128 - r_max` (`specs/zk-bitz.md`, "Integer pads").
-#[cfg(test)]
+#[cfg(any(test, feature = "fixture-generation"))]
 const PAD_EXTRA_BITS: u64 = 136;
 
 /// The pad block of `specs/zk-bitz.md` ("Reduction to one column"): `L` pads of `b + 136` bits,
 /// the pad index on the low axis, both axes rounded up to powers of two. The first split keeps
 /// the whole pad index in its rows.
-#[cfg(test)]
+#[cfg(any(test, feature = "fixture-generation"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PadBlock {
     pub start: u8,
     pub least_split: u8,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fixture-generation"))]
 impl PadBlock {
     pub(super) fn new(pads: u64, r_max: u8) -> Result<Self, PlanError> {
         let width = 128u64
@@ -57,21 +57,19 @@ impl PadBlock {
     }
 }
 
-/// The merged terminal column's row exponent `ceil(log2(2^t_X + 2^t_Y))`, or `t_X` without a
-/// pad block.
-#[cfg(test)]
-pub(super) fn merged_rows(witness: u8, pad: Option<u8>) -> Result<u8, PlanError> {
+/// The merged terminal column's row exponent `ceil(log2(2^t_X + 2^t_Y))`.
+#[cfg(any(test, feature = "fixture-generation"))]
+pub(super) fn merged_rows(witness: u8, pad: u8) -> Result<u8, PlanError> {
     let terms = |t: u8| 1u128.checked_shl(u32::from(t)).ok_or(PlanError::Overflow);
-    let pad = pad.map_or(Ok(0), terms)?;
     ceil_log2(
         terms(witness)?
-            .checked_add(pad)
+            .checked_add(terms(pad)?)
             .ok_or(PlanError::Overflow)?,
     )
 }
 
-#[cfg(test)]
-fn ceil_log2(x: u128) -> Result<u8, PlanError> {
+#[cfg(any(test, feature = "fixture-generation"))]
+pub(super) fn ceil_log2(x: u128) -> Result<u8, PlanError> {
     x.checked_next_power_of_two()
         .and_then(|p| u8::try_from(p.trailing_zeros()).ok())
         .ok_or(PlanError::Overflow)
@@ -108,7 +106,7 @@ impl Level {
 
     /// A zero-knowledge block split (`specs/zk-bitz.md`, step 2): row exponent `s` with
     /// `least <= s <= r_max` on a block of `2^t` terms continues by the P5 transition.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "fixture-generation"))]
     pub(super) fn split(t: u8, s: u8, least: u8, r_max: u8) -> Option<u8> {
         if (least..=r_max).contains(&s) {
             Self::continuation(t, s)

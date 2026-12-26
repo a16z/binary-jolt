@@ -275,15 +275,10 @@ fn candidates_with_suffixes(
     .collect())
 }
 
-#[cfg(test)]
-pub(super) fn candidates(n: u8, r_max: u8, version: &BitzVersion) -> Result<Vec<Tail>, PlanError> {
-    terminal_candidates(n, r_max, version, false)
-}
-
 /// The unpruned bucket, with `one_column` restricting every terminal level to one column:
 /// the zero-knowledge stop rule of `specs/zk-bitz.md`, step 2, applied before pruning.
 #[cfg(test)]
-pub(super) fn terminal_candidates(
+pub(super) fn candidates(
     n: u8,
     r_max: u8,
     version: &BitzVersion,
@@ -383,7 +378,9 @@ impl ScheduleRequest {
         &self,
         version: &BitzVersion,
     ) -> Result<Option<Schedule>, PlanError> {
-        self.select(version, None, |n, r_max, _| candidates(n, r_max, version))
+        self.select(version, None, |n, r_max, _| {
+            candidates(n, r_max, version, false)
+        })
     }
 }
 
@@ -694,7 +691,7 @@ mod tests {
             });
             assert_eq!(
                 request.select(&version, None, |n, r_max, _| {
-                    terminal_candidates(n, r_max, &version, true)
+                    candidates(n, r_max, &version, true)
                 }),
                 one_column,
                 "one column {log_N}, {version:?}"
@@ -738,7 +735,7 @@ mod tests {
                 .unwrap()
         };
         let expected = select(exhaustive_candidates(11, 9, &free));
-        let actual = select(candidates(11, 9, &free).unwrap());
+        let actual = select(candidates(11, 9, &free, false).unwrap());
         assert!(expected
             .levels
             .as_slice()
@@ -759,7 +756,7 @@ mod tests {
         for r_max in 1..=n.min(version.r_log_cap_for(n)) {
             let _ = unpruned
                 .entry((n, r_max))
-                .or_insert_with(|| candidates(n, r_max, version).unwrap());
+                .or_insert_with(|| candidates(n, r_max, version, false).unwrap());
             let _ = pruned
                 .entry((n, r_max))
                 .or_insert_with(|| frontier_bucket(n, r_max, version, &pricing).unwrap());
