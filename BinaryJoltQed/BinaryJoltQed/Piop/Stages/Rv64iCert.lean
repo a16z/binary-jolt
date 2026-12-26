@@ -60,8 +60,9 @@ The first three lines are the front chain (`frontChain`), the last five the tail
   `v' = β_reg (ℓ · rdWa · inc + ℓ · rdWa · store · inc) + β_ram (γ_v ℓ · ramRa · store · inc
   + γ_f · ramRa · store · inc + γ_v w_p eq(r₄, r₅) · store · inc)` (`eval_memoryValue`), with
   `ℓ = lt(r₅, r₄)` and the protection weight `w_p = γ_p C̃(a_ram)`.
-* `memory.bytecode`: the verifier draws the term coefficients `γ_t` and `β`, runs `b` rounds of
-  degree two to `a_bc`, receives `z_bc`, and checks
+* `memory.bytecode`: the verifier checks that the final row of the public program is the halt
+  that the statement's panic bit claims (`haltCheck`), draws the term coefficients `γ_t` and `β`,
+  runs `b` rounds of degree two to `a_bc`, receives `z_bc`, and checks
   `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))` (`eval_memoryBytecode`). Here `f` is the
   final row of the public program (the row of the final PC), `γ_κ` is the coefficient of the
   membership term, and `col_y` is the multilinear extension of the variant lane `y` of the packed
@@ -88,8 +89,9 @@ claim about the public program:
   (condition (O));
 * `ProtectedStoresKeep`: no store changes a protected word;
 * `ChunksOneHot`: every chunk of the table is one-hot at every cycle (the other part of (R));
-* `FinalRowValid`: the final PC of the public program indexes a valid row. It reads no committed
-  data.
+* `FinalRowHalts`: the final PC of the public program indexes a valid row, and that row is the
+  halt that the statement's panic bit claims (`SUCCESS` or `EBREAK`, low immediate word zero,
+  equal source register indices). It reads no committed data.
 
 `spartan.outer` tests `OuterResidualVanishes`. `router.slots` binds `EntryPc`, `OutputsAgree`,
 `ProtectedStoresKeep` and the one-hot claim of the position chunks at its slot point `x`
@@ -98,9 +100,11 @@ claim about the public program:
 tested address chunks at its cycle point `r₃` (`Router/Cycles/Deferred.lean`). A chunk of one bit
 is one-hot on every bit table, so the one-hot claims of the position chunks and of the tested
 address chunks together are `ChunksOneHot` (`chunksOneHot_iff_pos_and_address`). Admission checks
-only that the final row exists, not that it is valid. The membership term of `memory.bytecode`
-tests `FinalRowValid`, so the claim enters at the seam into the tail
-(`routerCyclesDeferred_post_iff_tailPre`). The output claim is `True`: `open.columns` closes every
+only that the final row exists, not that it is valid or a halt. The halt check of
+`memory.bytecode` tests `FinalRowHalts`, so the claim enters at the seam into the tail
+(`routerCyclesDeferred_post_iff_tailPre`). The membership term of the bytecode batch, which Rust
+also runs, tests the part of it that the identity needs, that the final row is valid
+(`finalRowValid_of_finalRowHalts`). The output claim is `True`: `open.columns` closes every
 claim against the column oracle.
 
 The error is the sum of the eight stage errors (`rv64iStage_errBound`),
@@ -112,22 +116,23 @@ The error is the sum of the eight stage errors (`rv64iStage_errBound`),
 
 for `a = log K_ram`, `b = log K_bc`, `t = log T` and the cycle degree
 `D = max(3, 1 + m_bc, 1 + m_ram)` (`cycleDegree`), for `m_bc` bytecode chunks and `m_ram` RAM
-chunks. On this shape the family does not defer, so `open.columns` opens the columns directly
-with error zero.
+chunks. The halt check draws nothing and adds no error: a false `FinalRowHalts` fails it on every
+run (`haltCheckStage_cert`). On this shape the family does not defer, so `open.columns` opens
+the columns directly with error zero.
 
 These caveats bound what this certificate says.
 
-* **The halt check is not part of it.** Rust's `memory.bytecode` also runs the public check
-  `check_public_halt`, that the final row is the halt the panic bit claims; the stage model leaves
-  it out. The halt check implies `FinalRowValid` (`finalRowValid_of_haltCheck`, through
-  `haltCheck_iff`): the halt row selects a variant, and by the packed-row identities of the
-  trusted program (`TrustedProgram.encoded`) a row that selects a variant is valid. No part of the
-  halt check reads a prover message or a challenge, so Rust's extra check only removes accepting
-  runs, and the soundness bound holds for Rust. Completeness carries over only when the final row
-  is the halt that the panic bit claims (`SUCCESS` or `EBREAK`, low immediate word zero,
-  `rs1 = rs2`; `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:13-18`). A final row that
-  holds `ADDI`, or `SUCCESS` with `rs1 ≠ rs2`, is valid, so this verifier accepts the honest
-  proof, and Rust rejects it.
+* **Two public checks of `memory.bytecode` are left out.** The model runs Rust's halt check
+  `check_public_halt` where Rust runs it, right before the draw of `γ`, and assumes
+  `FinalRowHalts`, the condition under which it passes (`haltCheck_iff`;
+  `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:13-18`). So soundness and
+  completeness both carry over for the halt check. Rust's two other checks before that draw,
+  `check_aperture` and `check_final_pc`, are left out (`Memory/Bytecode.lean`). They read no
+  prover message and no challenge, so the soundness bound holds for Rust. `check_final_pc` rejects
+  only runs whose final row does not exist, which `FinalRowHalts` excludes. `check_aperture` is a
+  condition on the geometry of the public program (aligned base, at most `2^b` rows, no wrap),
+  which completeness for Rust also needs; admission gives its PC range part
+  (`Admitted.pcRange`).
 * **The error excludes the commitment opening.** `open.columns` checks the claims against an
   ideal column oracle. Rust still folds the sheets with challenges `π` and draws the column point
   `ρ_col` on the direct path
@@ -166,7 +171,7 @@ These caveats bound what this certificate says.
 
 ## Main definitions
 
-* `rv64iStage`: the front chain, then the tail, under `FinalRowValid`.
+* `rv64iStage`: the front chain, then the tail, under `FinalRowHalts`.
 * `rv64i`: the block of `rv64iStage`, the front chain and then the tail.
 * `rv64iSpec`: the messages and challenges of the block.
 * `rv64iTranscript`, `frontChainTranscript`: the transcripts of the block and of the front chain,
@@ -183,7 +188,6 @@ These caveats bound what this certificate says.
 * `rv64i_cert`: the stage is certified when the trace view and the bit table read the same
   committed data (`TableAgrees`).
 * `rv64i_cert_rust`: `rv64i_cert` at the mirror set of Rust (`rustMirrorSet`).
-* `finalRowValid_of_haltCheck`: Rust's halt check implies `FinalRowValid`.
 
 ## References
 
@@ -198,7 +202,8 @@ These caveats bound what this certificate says.
   `reduce.cycles` at lines 92-107; on plain RV64I no family defers, so the sheet fold and the
   draw of the column point at lines 129-143 follow).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-  (lines 311-335): the public halt check that the certificate leaves out.
+  (lines 311-335): the public halt check, which `draw_host_challenges` (lines 338-345) runs right
+  before the draw of `γ`.
 * `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold` (lines 38-53): the
   sheet fold of the commitment opening.
 -/
@@ -222,12 +227,14 @@ variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
 (`frontChain`), then the tail `memory.read`, `memory.value`, `memory.bytecode`, `reduce.cycles`,
 `open.columns` on the plain RV64I shape at the input `tailInputOf mirror y` built from the output
 `y` of `router.cycles`. The input claims are `Rv64iPre` (`rv64iStage_pre`): those of the front
-chain and the validity of the final row of the public program. The output claim is `True`. The
+chain and the claim that the final row of the public program is the halt that the statement's
+panic bit claims. The output claim is `True`. The
 verifier's checks are those of the eight stages in transcript order (`eval_rv64i`).
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
 def rv64iStage : Stage O SpartanOuterInput Unit :=
   ((frontChain admitted bitsOf).seq (rv64iTailStage admitted view (plainRv64iShape mirror) bitsOf
-    oracle) (tailInputOf mirror)).assuming fun _ => FinalRowValid admitted
+    oracle) (tailInputOf mirror)).assuming fun _ =>
+    FinalRowHalts admitted.widths admitted.pub admitted.statement.panic
 
 /-- **The messages and challenges of the plain RV64I PIOP**: those of the front chain, then those
 of the tail and the output line. -/
@@ -371,7 +378,8 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
 /-- **The input claims of the plain RV64I PIOP**: five claims about the committed bit table
 `bitsOf d` (the lane residual vanishes at every row and cycle, the PC of cycle 0 is the entry PC,
 the final RAM agrees with the public outputs, no store changes a protected word, every chunk is
-one-hot) and one about the public program (its final row is valid). -/
+one-hot) and one about the public program and the statement (its final row is the halt that the
+panic bit claims). -/
 def Rv64iPre (bitsOf : O.Data → BitTable admitted) (d : O.Data) : Prop :=
   OuterResidualVanishes (bitsOf d) ∧
     EntryPc admitted.widths (fieldTable (bitsOf d)) admitted.pub ∧
@@ -379,10 +387,10 @@ def Rv64iPre (bitsOf : O.Data → BitTable admitted) (d : O.Data) : Prop :=
     ProtectedStoresKeep admitted.widths (fieldTable (bitsOf d)) admitted.pub
       admitted.protectedWords ∧
     ChunksOneHot admitted.widths (fieldTable (bitsOf d)) ∧
-    FinalRowValid admitted
+    FinalRowHalts admitted.widths admitted.pub admitted.statement.panic
 
 /-- **The input claims of `rv64iStage` are `Rv64iPre`**: those of the front chain
-(`frontChain_pre`) and the validity of the final row. -/
+(`frontChain_pre`) and the claimed halt of the final row. -/
 theorem rv64iStage_pre (x : SpartanOuterInput) (d : O.Data) :
     (rv64iStage admitted view mirror bitsOf oracle).Pre x d ↔ Rv64iPre admitted bitsOf d :=
   (and_congr_left' (frontChain_pre admitted bitsOf x d)).trans
@@ -424,7 +432,7 @@ covers the provers whose committed sheet 0 is Boolean, which Rust's bit commitme
 (`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`). The theorem holds for
 every mirror set; `rv64i_cert_rust` states it at the one Rust tests. The front chain is certified
 (`frontChain_cert`), the tail is certified (`rv64iTail_cert`), and the output claims of the front
-chain with `FinalRowValid` are exactly the input claims of the tail
+chain with `FinalRowHalts` are exactly the input claims of the tail
 (`routerCyclesDeferred_post_iff_tailPre`). -/
 theorem rv64i_cert (agrees : TableAgrees view bitsOf) :
     (rv64iStage admitted view mirror bitsOf oracle).Cert :=
@@ -447,22 +455,11 @@ def rustMirrorSet (widths : Layout.ChunkWidths) : MirrorSet widths where
 
 /-- **The plain RV64I PIOP is certified at the mirror set Rust tests** (`rustMirrorSet`):
 `rv64i_cert` at that set, so the script of `reduce.cycles` tests exactly the chunks that Rust's
-chunk-mirror member tests. -/
+chunk-mirror member tests. Its input claims include `FinalRowHalts`, the condition under which
+Rust's halt check passes, so its completeness covers the honest runs that Rust's halt check
+accepts. -/
 theorem rv64i_cert_rust (agrees : TableAgrees view bitsOf) :
     (rv64iStage admitted view (rustMirrorSet admitted.widths) bitsOf oracle).Cert :=
   rv64i_cert admitted view (rustMirrorSet admitted.widths) bitsOf oracle agrees
-
-/-- **Rust's halt check implies that the final row is valid**: `haltCheck`, the model of Rust's
-`check_public_halt` (`Verifier/Stages/Memory/Bytecode/Halt.lean`), holds exactly when the
-final row is the claimed halt (`haltCheck_iff`), and that row is valid. So the certificate, which
-assumes only `FinalRowValid`, covers every statement that passes Rust's halt check.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-(lines 311-335) -/
-theorem finalRowValid_of_haltCheck
-    (halts : Verifier.Stages.Memory.Bytecode.haltCheck admitted = true) :
-    FinalRowValid admitted :=
-  let ⟨_, f, final, valid, _⟩ :=
-    (Verifier.Stages.Memory.Bytecode.haltCheck_iff admitted).mp halts
-  ⟨f, final, valid⟩
 
 end BinaryJoltQed.Piop.Stages

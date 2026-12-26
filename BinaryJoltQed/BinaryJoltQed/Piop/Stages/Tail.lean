@@ -36,8 +36,9 @@ protocol
   (`valueInputOfRead`, `Memory/Block.lean`). Its output `z` holds `r₅` and `rdWa`, `store`, `inc`,
   `ramRa` at `r₅`.
 * `memory.bytecode` runs on the fetched claims: those of `router.cycles` from `x`, `rs1Ra`,
-  `rs2Ra`, `rdWa` at `r₄` from `y` and `rdWa`, `store` at `r₅` from `z` (`bytecodeInputOf`). Its
-  output `b` holds the address point `a_bc`, the coefficients `γ` and the address claim `z_bc`.
+  `rs2Ra`, `rdWa` at `r₄` from `y` and `rdWa`, `store` at `r₅` from `z` (`bytecodeInputOf`). It
+  first checks that the final row of the public program is the claimed halt. Its output `b` holds
+  the address point `a_bc`, the coefficients `γ` and the address claim `z_bc`.
 * `reduce.cycles` runs on the cycle record (`cycleRecordOf`): `z_bc`, `a_bc` and the folds
   `h_e` from `b`, `ramRa` at `r₄` from `y`, `ramRa` and `inc` at `r₅` from `z`, and the router
   claims, the added column claims and the tensor claims from `x` (`cycleInputOf`). Its output `c`
@@ -290,6 +291,9 @@ variable (view shape) in
   the outputs of `memory.read` and `memory.value`, which the statement quantifies over;
 * the bytecode mirror claim at `r₃` (`BytecodeMirrorRestricted`), which `router.cycles` leaves
   from its one-hot input claim (`bytecodeMirrorRestricted_of_post`);
+* the claimed halt (`FinalRowHalts`): the final row of the public program is the halt that the
+  statement's panic bit claims, which the halt check of `memory.bytecode` tests. It reads no
+  committed data;
 * the claims of `reduce.cycles` that no stage of the tail leaves (`RouterCycleClaims`), which
   depend only on `x` and the data. -/
 structure TailInputHolds (x : TailInput view shape) (d : O.Data) : Prop where
@@ -300,6 +304,8 @@ structure TailInputHolds (x : TailInput view shape) (d : O.Data) : Prop where
     claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) (bitsOf d) t
   /-- The bytecode mirror claim at `r₃`. -/
   bytecodeMirror : BytecodeMirrorRestricted admitted x.r₃ (bitsOf d)
+  /-- The final row is the claimed halt, the claim of the halt check of `memory.bytecode`. -/
+  halts : FinalRowHalts admitted.widths admitted.pub admitted.statement.panic
   /-- The claims of `reduce.cycles` that no stage of the tail leaves: the router claims, the
   added column and tensor claims, and the untested mirror identities. -/
   cycles : ∀ y z b, RouterCycleClaims view shape (cycleInputOf x y z b) d

@@ -1,14 +1,16 @@
 import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode
+import BinaryJoltQed.Piop.Stages.OpeningsCert
 
 /-!
 # `memory.bytecode` is certified
 
 This file proves that `memoryBytecodeStage` (the RV64I public program) is perfectly complete and
-round-by-round sound, from the input claims `BytecodeInputHolds` and `BytecodeMirrorRestricted`
-to the true address claim `BytecodePost` and `BytecodeMirrorPending`, with the error of
-`memoryBytecodeStage_errBound`. The mirror claim rides on the batch as a side family
-(`Batch.stageWithSide_cert`), at no extra error.
+round-by-round sound, from the input claims `BytecodeInputHolds`, `BytecodeMirrorRestricted` and
+`FinalRowHalts` to the true address claim `BytecodePost` and `BytecodeMirrorPending`, with the
+error of `memoryBytecodeStage_errBound`. The halt check reads only public data and holds exactly
+when `FinalRowHalts` does (`haltCheck_iff`), so it is certified with error zero. The mirror claim
+rides on the batch as a side family (`Batch.stageWithSide_cert`), at no extra error.
 
 The batch needs only the member facts. Each term of the polynomial is a scaled product of two
 multilinear extensions, so it has degree at most two in each variable. Its sum over the cube is
@@ -25,6 +27,8 @@ which from a false input claim holds with probability at most `1 / |F|` (`prob_a
 * `cubeSum_bytecodeSummand`: the polynomial sums to the combined true values.
 * `bytecodeBatch_memberFacts`: the member of `bytecodeBatch` satisfies `Batch.MemberFacts`.
 * `bytecodeDraw_cert`: the draw of `γ` is certified with error `1 / |F|`.
+* `haltCheckStage_cert`: the halt check is certified with error zero.
+* `bytecodeAddressStage_cert`: the draw of `γ` and the batch are certified.
 * `memoryBytecodeStage_cert`: `memory.bytecode` is certified.
 -/
 
@@ -38,6 +42,7 @@ open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Protocol.Tables (BytecodeGroup)
 open BinaryJoltQed.Verifier (Admitted)
+open BinaryJoltQed.Verifier.Stages.Memory.Bytecode (haltCheck_iff haltCheck_sound)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal
 
@@ -147,15 +152,31 @@ theorem bytecodeDraw_cert : (bytecodeDraw admitted bitsOf).Cert := by
   exact prob_le_of_not_imp bad (fun _ h => h.2) fun h =>
     (prEvent_mono _ _ _ fun _ h => h.1).trans (bytecodeDraw_bound admitted x (bitsOf d) h)
 
-/-- **`memory.bytecode` is certified** for the RV64I public program, with the error of
-`memoryBytecodeStage_errBound`: from true input claims every honest run accepts with the true
-address claim and bytecode mirror residuals that vanish at `a_bc`, and from false input claims a
-run ends with true output claims only through a bad draw of `γ` or a bad challenge of the
-batch. -/
-theorem memoryBytecodeStage_cert : (memoryBytecodeStage admitted bitsOf).Cert :=
+/-- **The halt check is certified** with error zero: on a true `FinalRowHalts` the check passes
+(`haltCheck_iff`) and passes on the other input claims, and a passed check gives
+`FinalRowHalts` (`haltCheck_sound`). -/
+theorem haltCheckStage_cert : (haltCheckStage admitted bitsOf).Cert :=
+  checkStage_cert
+    (fun _ _ ⟨holds, mirror, halts⟩ => ⟨(haltCheck_iff admitted).2 halts, holds, mirror⟩)
+    fun _ _ pass ⟨holds, mirror⟩ => ⟨holds, mirror, haltCheck_sound pass⟩
+
+/-- **The address reduction is certified**: the draw of `γ`, then the batch with its mirror
+side, from the input claims and the mirror claim to the true address claim and the vanishing
+bytecode mirror residuals at `a_bc`. -/
+theorem bytecodeAddressStage_cert : (bytecodeAddressStage admitted bitsOf).Cert :=
   Stage.Cert.seq (input := id) (bytecodeDraw_cert admitted bitsOf)
     ((bytecodeBatch admitted bitsOf).stageWithSide_cert
       (bytecodeBatch_memberFacts admitted bitsOf) _) fun y d =>
     and_congr Iff.rfl (bytecodeMirrorPoly_eq_zero_iff admitted y.claims.r₃ (bitsOf d)).symm
+
+/-- **`memory.bytecode` is certified** for the RV64I public program, with the error of
+`memoryBytecodeStage_errBound`: from true input claims, the claimed halt included, every honest
+run passes the halt check and accepts with the true address claim and bytecode mirror residuals
+that vanish at `a_bc`, and from false input claims a run ends with true output claims only
+through a bad draw of `γ` or a bad challenge of the batch. A false `FinalRowHalts` fails the
+halt check on every run. -/
+theorem memoryBytecodeStage_cert : (memoryBytecodeStage admitted bitsOf).Cert :=
+  Stage.Cert.seq (input := id) (haltCheckStage_cert admitted bitsOf)
+    (bytecodeAddressStage_cert admitted bitsOf) fun _ _ => Iff.rfl
 
 end BinaryJoltQed.Piop.Stages

@@ -78,12 +78,13 @@ theorem memoryValueStage_keeps :
     fun _ _ _ _ _ => rfl) fun _ => rfl
 
 /-- **`memory.bytecode` passes on its input**: on every transcript its output record `b.input` is
-the input it was given. -/
+the input it was given. The halt check passes its input on, and so does the draw. -/
 theorem memoryBytecodeStage_keeps :
     (memoryBytecodeStage admitted bitsOf).Keeps id fun b => b.input :=
-  Stage.Keeps.seq (drawStage_keeps _) ((bytecodeBatch admitted bitsOf).stageWithSide_keeps
-    (bytecodeMirror admitted bitsOf) (f := fun w => w.claims) (g := fun b => b.input)
-    fun _ _ _ _ _ => rfl) fun _ => rfl
+  Stage.Keeps.seq (g₁ := id) (fun _ _ _ => rfl) (Stage.Keeps.seq (drawStage_keeps _)
+    ((bytecodeBatch admitted bitsOf).stageWithSide_keeps (bytecodeMirror admitted bitsOf)
+      (f := fun w => w.claims) (g := fun b => b.input) fun _ _ _ _ _ => rfl) fun _ => rfl)
+    fun _ => rfl
 
 /-! ## The certificate -/
 
@@ -92,12 +93,14 @@ variable {admitted} (view : TableView admitted O) (shape : CycleBatchShape admit
 
 variable {view shape} in
 /-- **The claims before the tail that `memory.read` does not read**: the terms of
-`memory.bytecode` that no stage of the tail leaves, the bytecode mirror claim at `r₃`, and the
-claims of `reduce.cycles` that no stage of the tail leaves, as in `TailInputHolds`. -/
+`memory.bytecode` that no stage of the tail leaves, the bytecode mirror claim at `r₃`, the claimed
+halt that the halt check of `memory.bytecode` tests, and the claims of `reduce.cycles` that no
+stage of the tail leaves, as in `TailInputHolds`. -/
 def TailLaterClaims (x : TailInput view shape) (d : O.Data) : Prop :=
   (∀ y z t, t.group ≠ some .read → t.group ≠ some .value →
       claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) (bitsOf d) t) ∧
     BytecodeMirrorRestricted admitted x.r₃ (bitsOf d) ∧
+    FinalRowHalts admitted.widths admitted.pub admitted.statement.panic ∧
     ∀ y z b, RouterCycleClaims view shape (cycleInputOf x y z b) d
 
 /-- **`open.columns` leaves no claim**: its output claims hold in both cases. -/
@@ -108,9 +111,10 @@ theorem columnOpeningStage_post_true (u : Unit) (d : O.Data) :
 
 /-- **The tail is complete**: from the claims before the tail, every honest run accepts and
 keeps the committed data. Each stage runs on true input claims: those of `memory.bytecode` are
-the terms of the tail input and the openings of the memory stages (`termTrueValue_rs1Ra` and
-after), and those of `reduce.cycles` are the claims that the memory stages leave
-(`cycleInputClaims_iff`). The `True` in the postcondition is the `Post` of `open.columns`. -/
+the terms of the tail input, the openings of the memory stages (`termTrueValue_rs1Ra` and after)
+and the claimed halt, so its halt check passes, and those of `reduce.cycles` are the claims that
+the memory stages leave (`cycleInputClaims_iff`). The `True` in the postcondition is the `Post`
+of `open.columns`. -/
 theorem completeAt_rv64iTail (agrees : TableAgrees view bitsOf) {x : TailInput view shape}
     {d : O.Data} (pre : TailInputHolds view shape bitsOf x d) :
     CompleteAt (rv64iTail admitted view shape bitsOf oracle x) d fun _ e => e = d ∧ True := by
@@ -142,7 +146,7 @@ theorem completeAt_rv64iTail (agrees : TableAgrees view bitsOf) {x : TailInput v
         (termTrueValue_store (bytecodeInputOf x y z) (bitsOf d) (slice x.x 0 6)).symm
     all_goals exact pre.bytecode y z _ nofun nofun
   refine (memoryBytecodeStage_cert admitted bitsOf).bindCompleteKeeps
-    (memoryBytecodeStage_keeps admitted bitsOf) ⟨holds, pre.bytecodeMirror⟩
+    (memoryBytecodeStage_keeps admitted bitsOf) ⟨holds, pre.bytecodeMirror, pre.halts⟩
     fun b post₃ keep₃ => ?_
   have pending : BytecodeMirrorPending admitted x.r₃ b.aBc (bitsOf d) := by
     have h : BytecodeMirrorPending admitted b.input.r₃ b.aBc (bitsOf d) := post₃.2
@@ -173,7 +177,7 @@ theorem soundAt_rv64iTail (agrees : TableAgrees view bitsOf) (x : TailInput view
   rw [rv64iTail_eq_bind]
   refine (memoryReadStage_cert admitted bitsOf).bindScopeKeeps
     (memoryReadStage_keeps admitted bitsOf) (frame := TailLaterClaims bitsOf x d)
-    (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩) fun y keep₁ => ?_
+    (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩) fun y keep₁ => ?_
   refine (memoryValueStage_cert admitted bitsOf).bindScopeKeeps
     (memoryValueStage_keeps admitted bitsOf)
     (frame := UntouchedReadClaims y (bitsOf d) ∧ TailLaterClaims bitsOf x d)
@@ -190,14 +194,14 @@ theorem soundAt_rv64iTail (agrees : TableAgrees view bitsOf) (x : TailInput view
       (z.values.ramRa = (valueOpenings (bitsOf d) y.openings.aRam (slice x.x 0 6) z.r₅).ramRa ∧
         z.values.inc = (valueOpenings (bitsOf d) y.openings.aRam (slice x.x 0 6) z.r₅).inc) ∧
       ∀ y z b, RouterCycleClaims view shape (cycleInputOf x y z b) d)
-    (fun ⟨⟨holds, restricted⟩, ⟨ramRa, ramPending⟩, ⟨ramVal, inc⟩, router⟩ => ?_)
+    (fun ⟨⟨holds, restricted, halts⟩, ⟨ramRa, ramPending⟩, ⟨ramVal, inc⟩, router⟩ => ?_)
     fun b keep₃ => ?_
   · have rd := (holds .rdWaWrite).trans (termTrueValue_rdWaWrite _ _ (slice x.x 0 6))
     have st := (holds .store).trans (termTrueValue_store _ _ (slice x.x 0 6))
     refine ⟨?_, ⟨⟨(holds .rs1Ra).trans (termTrueValue_rs1Ra _ _ _ _),
       (holds .rs2Ra).trans (termTrueValue_rs2Ra _ _ _ _),
       (holds .rdWaRead).trans (termTrueValue_rdWaRead _ _ _ _), ramRa⟩, ramPending⟩,
-      fun _ _ t h₁ h₂ => bytecodeTerm_transport t h₁ h₂ (holds t), restricted, router⟩
+      fun _ _ t h₁ h₂ => bytecodeTerm_transport t h₁ h₂ (holds t), restricted, halts, router⟩
     show z.values = valueOpenings (bitsOf d) z.aRam z.p z.r₅
     rw [hA, hp]
     exact congrArg₂ (fun a c => ValueValues.mk a c z.values.inc z.values.ramRa) rd st |>.trans
