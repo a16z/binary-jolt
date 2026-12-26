@@ -80,7 +80,7 @@ Two caveats bound what this certificate says.
   `verify_stages` (lines 118-145): `spartan.outer` and `router.slots` in
   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 206, 273),
   then `router.cycles` and the memory stages, then `reduce.cycles` and the openings in
-  `crates/binary-jolt-verifier/src/verifier/openings.rs` (lines 92-120).
+  `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 92-120).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
   (lines 311-335): the public halt check that the certificate leaves out.
 * `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold` (lines 38-53): the
