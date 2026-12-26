@@ -442,7 +442,7 @@ fn private_levels_send_one_mask_claim_each() {
         let mut out = Vec::new();
         let written = refused.write_for_schedule(&mut out, &private);
         assert!(matches!(written, Err(WhirError::Shape { part: p, .. }) if p == part));
-        assert!(out.is_empty());
+        assert_eq!(out, b"");
     }
 
     // A positive bridge nonce leads, and positive entry and batch sites put
