@@ -2312,6 +2312,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
 | [`Piop/Stages/Router/BytecodeSeam.lean`](BinaryJoltQed/Piop/Stages/Router/BytecodeSeam.lean) | The terms of `memory.bytecode` that no stage of the tail leaves | hand-written |
 | [`Piop/Stages/Router/Cycles.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles.lean) | The RV64I stage `router.cycles` | hand-written |
+| [`Piop/Stages/Router/Cycles/Deferred.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles/Deferred.lean) | `router.cycles` with the claims it binds at its cycle point | hand-written |
 | [`Piop/Stages/Router/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/Router/CyclesCert.lean) | The certificate of `router.cycles` | hand-written |
 | [`Piop/Stages/Router/Mirror.lean`](BinaryJoltQed/Piop/Stages/Router/Mirror.lean) | The mirror residuals at the cycle point of `router.cycles` | hand-written |
 | [`Piop/Stages/Router/Slots.lean`](BinaryJoltQed/Piop/Stages/Router/Slots.lean) | The RV64I stage `router.slots` | hand-written |
