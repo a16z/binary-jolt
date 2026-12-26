@@ -81,7 +81,7 @@ fn plan_queries(schedule: &Schedule, tape: &mut Tape) -> Result<QueryPositions, 
                 &mut values,
                 &mut QueriesOnly,
                 (&mut Reduction::default(), &mut records),
-                None,
+                &mut (),
             )
             .map_err(|_| WhirError::Transcript)?;
         }

@@ -83,7 +83,7 @@ fn messages(items: &[Item]) -> impl Iterator<Item = usize> + '_ {
         .iter()
         .skip_while(|i| i.label != "keccak.output_flags")
         .take_while(|i| i.label != "keccak.split")
-        .filter(|i| matches!(i.label, "computed" | "round"))
+        .filter(|i| i.label == "keccak.gkr")
         .flat_map(|i| i.range.clone().step_by(16))
 }
 

@@ -863,7 +863,7 @@ fn equality_rounds_send_the_unscaled_cofactor() {
     let messages = &messages[ProofLayout::new(shape).product(0)..];
     let (segment, draws) = ch.samples.split_at(shape.seg_log());
     let (lane, draws) = draws.split_at(LANE_VARS);
-    let claim = first(shape, &output, segment, lane);
+    let claim = first(shape, &output.instance, &output.lanes, segment, lane);
     let (s, rho) = (draws[0], draws[1]);
 
     // T[y][j]: bit j of every instance of pack y before chi, embedded at s.

@@ -11,8 +11,8 @@ use crate::{
     keccak::{along, LANES, LANE_VARS, LOCAL_VARS, RC, ROUNDS, WORD_VARS},
     primitives::multilinear::{dot, eq_table, eq_table_into, multilinear_eval},
     transcript::{
-        check_zero, combine, evaluate, product_point, require, sumcheck, RoundForm, Transcript,
-        Values,
+        check_zero, combine, cursor, evaluate, product_point, require, sumcheck, Cursor, RoundForm,
+        Transcript, Values,
     },
     Challenger, Claims, OutputClaim, Shape, VerifierError, F128,
 };
@@ -268,7 +268,7 @@ pub struct VerificationClaim<'a, V = F128> {
     shape: Shape,
     output: &'a OutputClaim,
     values: &'a [V; LANES],
-    remaining: Option<&'a [F128]>,
+    remaining: Cursor<'a>,
     segment: Vec<F128>,
     lane_point: Vec<F128>,
     lanes: Vec<F128>,
@@ -323,7 +323,7 @@ fn start<'a, D: Values>(
     let instance = &output.instance;
     require(instance.len() == shape.n_log(), VerifierError::Shape)?;
     crate::transcript::bind(ch, shape, &output.lanes);
-    let mut transcript = Transcript::new(ch, domain, messages);
+    let mut transcript = Transcript::new(ch, domain, cursor(messages));
     let segment = transcript.samples(shape.seg_log());
     let point = [&instance[4..], &segment[..]].concat();
     // The first claim combines the output lanes as words: bit z of a word weighs x^z.
@@ -622,7 +622,7 @@ mod tests {
         let mut ch = TestChallenger::new(b"borrowed");
         let messages = [ZERO; PRODUCT_BITS + K_BITS];
         let mut clear = ClearDomain;
-        let mut transcript = Transcript::new(&mut ch, &mut clear, Some(&messages));
+        let mut transcript = Transcript::new(&mut ch, &mut clear, cursor(Some(&messages)));
         transcript
             .with_scalars::<PRODUCT_BITS, _>(|_, _, fields| {
                 assert_eq!(fields.as_ptr(), messages.as_ptr());

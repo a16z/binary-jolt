@@ -11,6 +11,7 @@ use super::{
     OpSink, Output, ProducerInputs, Recorded, ReducedClaim, RoundEncoding, RoundForm, RoundMessage,
     Run, RunRecords, Schedule, ValueRange, Values,
 };
+use crate::event::{Encoding, Message, Numbered, Sends};
 use crate::{prepare_public_grind, LaneKeccak};
 
 #[path = "round.rs"]
@@ -27,7 +28,7 @@ pub fn run_host<R: DuplexSpongeInit<U = u8> + Send>(
     values: &mut Values,
     sink: &mut dyn OpSink,
 ) -> Result<Run, Error> {
-    let (records, _) = run_host_with(schedule, transcript, values, sink, grind_native, None)?;
+    let (records, _) = run_host_with(schedule, transcript, values, sink, grind_native, &mut ())?;
     let end_state = EndState::capture((*transcript).borrow())
         .map_err(|kind| Error::new(schedule.ops.len(), kind))?;
     Ok(Run { records, end_state })
@@ -43,7 +44,7 @@ pub fn run_host_stream<R: DuplexSpongeInit<U = u8> + Send>(
     sink: &mut dyn OpSink,
     out: &mut Output,
 ) -> Result<Run, Error> {
-    let (records, _) = run_host_with(schedule, transcript, values, sink, grind_native, Some(out))?;
+    let (records, _) = run_host_with(schedule, transcript, values, sink, grind_native, out)?;
     let end_state = EndState::capture((*transcript).borrow())
         .map_err(|kind| Error::new(schedule.ops.len(), kind))?;
     Ok(Run { records, end_state })
@@ -57,7 +58,14 @@ pub fn run_host_transcript<T: FieldTranscript<F128> + ProverTranscript>(
     values: &mut Values,
     sink: &mut dyn OpSink,
 ) -> Result<(RunRecords, Option<ReducedClaim>), Error> {
-    run_host_with(schedule, transcript, values, sink, grind_transcript, None)
+    run_host_with(
+        schedule,
+        transcript,
+        values,
+        sink,
+        grind_transcript,
+        &mut (),
+    )
 }
 
 /// Execute the schedule through the caller's transcript and return its records
@@ -69,18 +77,12 @@ pub fn run_host_transcript_stream<T: FieldTranscript<F128> + ProverTranscript>(
     sink: &mut dyn OpSink,
     out: &mut Output,
 ) -> Result<(RunRecords, Option<ReducedClaim>), Error> {
-    run_host_with(
-        schedule,
-        transcript,
-        values,
-        sink,
-        grind_transcript,
-        Some(out),
-    )
+    run_host_with(schedule, transcript, values, sink, grind_transcript, out)
 }
 
-/// Executes a range of operations while retaining the reduction and records.
-/// Resume at the next operation with the same schedule, values, reduction and records.
+/// Executes a range of operations while retaining the reduction and records,
+/// and writes to `target`. Resume at the next operation with the same
+/// schedule, values, reduction, records and target.
 pub fn run_host_segment<T: FieldTranscript<F128> + ProverTranscript>(
     schedule: &Schedule,
     ops: Range<usize>,
@@ -88,7 +90,7 @@ pub fn run_host_segment<T: FieldTranscript<F128> + ProverTranscript>(
     values: &mut Values,
     sink: &mut dyn OpSink,
     state: (&mut Reduction, &mut RunRecords),
-    output: Option<&mut Output>,
+    target: &mut (impl Target + ?Sized),
 ) -> Result<(), Error> {
     let (reduction, records) = state;
     execute_ops(
@@ -102,7 +104,7 @@ pub fn run_host_segment<T: FieldTranscript<F128> + ProverTranscript>(
             grind: grind_transcript,
         },
         reduction,
-        output.map(ReplayOutput::all),
+        target,
     )
 }
 
@@ -127,7 +129,7 @@ pub fn run_host_field<T: FieldTranscript<F128>>(
         values,
         sink,
         |_, _, _, _| Err(Failure::GrindUnavailable),
-        None,
+        &mut (),
     )
 }
 
@@ -148,7 +150,7 @@ fn run_host_with<T: FieldTranscript<F128>>(
     values: &mut Values,
     sink: &mut dyn OpSink,
     grind: HostGrind<T>,
-    output: Option<&mut Output>,
+    target: &mut impl Target,
 ) -> Result<(RunRecords, Option<ReducedClaim>), Error> {
     let mut records = RunRecords::default();
     let reduced = execute(
@@ -160,7 +162,7 @@ fn run_host_with<T: FieldTranscript<F128>>(
             records: &mut records,
             grind,
         },
-        output.map(ReplayOutput::all),
+        target,
     )?;
     Ok((records, reduced))
 }
@@ -212,7 +214,7 @@ pub fn replay<R: DuplexSpongeInit<U = u8> + Send>(
         run,
         proof_round_fields,
         evaluate,
-        None,
+        &mut (),
     )
 }
 
@@ -235,7 +237,7 @@ pub fn replay_stream<R: DuplexSpongeInit<U = u8> + Send>(
         run,
         proof_round_fields,
         evaluate,
-        Some(ReplayOutput::all(out)),
+        out,
     )
 }
 
@@ -251,7 +253,7 @@ pub fn replay_filtered<R: DuplexSpongeInit<U = u8> + Send>(
     run: &Run,
     proof_round_fields: &[F128],
     evaluate: impl FnMut(u32, ProducerInputs<'_>) -> Result<F128, Failure>,
-    (out, mut send): (&mut Output, impl FnMut(FieldSource, u32) -> bool),
+    (out, send): (&mut Output, impl FnMut(FieldSource, u32) -> bool),
 ) -> Result<Option<ReducedClaim>, Mismatch> {
     replay_with(
         schedule,
@@ -260,21 +262,129 @@ pub fn replay_filtered<R: DuplexSpongeInit<U = u8> + Send>(
         run,
         proof_round_fields,
         evaluate,
-        Some(ReplayOutput {
-            out,
-            send: Some(&mut send),
-        }),
+        &mut Filtered(out, send),
     )
 }
 
-struct ReplayOutput<'a> {
-    out: &'a mut Output,
-    send: Option<&'a mut dyn FnMut(FieldSource, u32) -> bool>,
+/// Where an execution writes the fields it binds. The type decides whether a
+/// written vector passes through a send sink: an opening writes to a bare
+/// [`Output`], a stage through [`Stage`], and `()` writes nothing.
+pub trait Target {
+    /// The wire, absent for a run that only advances the transcript.
+    fn wire(&mut self) -> Option<&mut Output>;
+
+    /// Writes the transmitted fields of an absorb whose first slot is `start`
+    /// and returns the fields to bind.
+    fn absorb<'f>(
+        &mut self,
+        source: FieldSource,
+        _start: u32,
+        _encoding: Encoding,
+        fields: &'f [F128],
+    ) -> Cow<'f, [F128]> {
+        if let (FieldSource::Computed, Some(out)) = (source, self.wire()) {
+            out.fields("computed", fields);
+        }
+        Cow::Borrowed(fields)
+    }
+
+    /// Writes one round message and returns the fields to bind.
+    fn round<'f>(&mut self, _encoding: Encoding, fields: &'f [F128]) -> Cow<'f, [F128]> {
+        if let Some(out) = self.wire() {
+            out.fields("round", fields);
+        }
+        Cow::Borrowed(fields)
+    }
 }
 
-impl<'a> ReplayOutput<'a> {
-    fn all(out: &'a mut Output) -> Self {
-        Self { out, send: None }
+impl Target for () {
+    fn wire(&mut self) -> Option<&mut Output> {
+        None
+    }
+}
+
+impl Target for Output {
+    fn wire(&mut self) -> Option<&mut Output> {
+        Some(self)
+    }
+}
+
+/// Writes each absorbed field that the predicate selects by source and slot.
+struct Filtered<'a, F>(&'a mut Output, F);
+
+impl<F: FnMut(FieldSource, u32) -> bool> Target for Filtered<'_, F> {
+    fn wire(&mut self) -> Option<&mut Output> {
+        Some(self.0)
+    }
+
+    fn absorb<'f>(
+        &mut self,
+        source: FieldSource,
+        start: u32,
+        _: Encoding,
+        fields: &'f [F128],
+    ) -> Cow<'f, [F128]> {
+        for (slot, value) in (start..).zip(fields) {
+            if (self.1)(source, slot) {
+                self.0.fields("claim", std::slice::from_ref(value));
+            }
+        }
+        Cow::Borrowed(fields)
+    }
+}
+
+/// A stage's target: each computed absorb and each round passes once through
+/// the send sink under the stage's next identity, and the wire and transcript
+/// take the returned fields.
+pub struct Stage<'a> {
+    out: &'a mut Output,
+    sends: &'a mut dyn Sends<F128>,
+    events: Numbered<'static>,
+}
+
+impl<'a> Stage<'a> {
+    /// Sends through `sends` under identities of `stage`.
+    pub fn new(out: &'a mut Output, sends: &'a mut dyn Sends<F128>, stage: &'static str) -> Self {
+        Self {
+            out,
+            sends,
+            events: Numbered::new(stage),
+        }
+    }
+
+    fn send<'f>(
+        &mut self,
+        message: Message,
+        encoding: Encoding,
+        fields: &'f [F128],
+    ) -> Cow<'f, [F128]> {
+        let event = self.events.next(message, encoding, fields.len());
+        let sent = self.sends.send(&event, fields);
+        self.out.fields(self.events.stage(), &sent);
+        sent
+    }
+}
+
+impl Target for Stage<'_> {
+    fn wire(&mut self) -> Option<&mut Output> {
+        Some(self.out)
+    }
+
+    fn absorb<'f>(
+        &mut self,
+        source: FieldSource,
+        _: u32,
+        encoding: Encoding,
+        fields: &'f [F128],
+    ) -> Cow<'f, [F128]> {
+        match source {
+            FieldSource::Computed => self.send(Message::Output, encoding, fields),
+            FieldSource::Slots => Cow::Borrowed(fields),
+        }
+    }
+
+    fn round<'f>(&mut self, encoding: Encoding, fields: &'f [F128]) -> Cow<'f, [F128]> {
+        self.send(Message::Round, encoding, fields)
     }
 }
 
@@ -287,7 +397,7 @@ fn replay_with<R: DuplexSpongeInit<U = u8> + Send>(
     run: &Run,
     proof_round_fields: &[F128],
     mut evaluate: impl FnMut(u32, ProducerInputs<'_>) -> Result<F128, Failure>,
-    output: Option<ReplayOutput<'_>>,
+    target: &mut impl Target,
 ) -> Result<Option<ReducedClaim>, Mismatch> {
     let mut receipt = Receipt {
         all: run.records.recorded(),
@@ -302,7 +412,7 @@ fn replay_with<R: DuplexSpongeInit<U = u8> + Send>(
             receipt: &mut receipt,
             evaluate: &mut evaluate,
         },
-        output,
+        target,
     )
     .map_err(Mismatch)?;
     if !receipt.is_consumed() {
@@ -340,7 +450,7 @@ fn execute<T: FieldTranscript<F128>>(
     transcript: &mut T,
     values: &mut Values,
     exchange: &mut Exchange<'_, '_, T>,
-    output: Option<ReplayOutput<'_>>,
+    target: &mut impl Target,
 ) -> Result<Option<ReducedClaim>, Error> {
     let mut reduction = Reduction::default();
     execute_ops(
@@ -350,7 +460,7 @@ fn execute<T: FieldTranscript<F128>>(
         values,
         exchange,
         &mut reduction,
-        output,
+        target,
     )?;
     Ok(reduction.claim.map(|value| ReducedClaim {
         value,
@@ -366,12 +476,8 @@ fn execute_ops<T: FieldTranscript<F128>>(
     values: &mut Values,
     exchange: &mut Exchange<'_, '_, T>,
     reduction: &mut Reduction,
-    output: Option<ReplayOutput<'_>>,
+    target: &mut (impl Target + ?Sized),
 ) -> Result<(), Error> {
-    let (mut output, mut send) = match output {
-        Some(ReplayOutput { out, send }) => (Some(out), send),
-        None => (None, None),
-    };
     if values.fields.len() != schedule.values as usize
         || values.digests.len() != schedule.digests as usize
     {
@@ -400,18 +506,12 @@ fn execute_ops<T: FieldTranscript<F128>>(
                             values.set_field(index as u32, value)?;
                         }
                     }
-                    let fields = values.read(range)?;
-                    if let Some(out) = output.as_deref_mut() {
-                        if let Some(select) = send.as_deref_mut() {
-                            for (index, value) in fields.iter().enumerate() {
-                                if select(source, range.start + index as u32) {
-                                    out.fields("claim", std::slice::from_ref(value));
-                                }
-                            }
-                        } else if source == FieldSource::Computed {
-                            out.fields("computed", fields);
-                        }
-                    }
+                    let encoding = match channel {
+                        Channel::Private => Encoding::Vector,
+                        Channel::Public => Encoding::Claims,
+                    };
+                    let sent = target.absorb(source, range.start, encoding, values.read(range)?);
+                    let fields = sent.as_ref();
                     let mut append = |fields: &[F128]| match channel {
                         Channel::Private => transcript.append_private(fields),
                         Channel::Public => transcript.append_values(fields),
@@ -458,13 +558,15 @@ fn execute_ops<T: FieldTranscript<F128>>(
                     };
                     let message = exchange.round(round, form, values)?;
                     message.check_claim(format, claim)?;
-                    if let Some(out) = output.as_deref_mut() {
-                        out.fields("round", &message.compressed);
-                    }
+                    let framing = match encoding {
+                        RoundEncoding::Private => Encoding::ScheduledRound,
+                        RoundEncoding::PublicWords { .. } => Encoding::Claims,
+                    };
+                    let sent = target.round(framing, &message.compressed);
                     match encoding {
-                        RoundEncoding::Private => transcript.append_private(&message.compressed),
+                        RoundEncoding::Private => transcript.append_private(&sent),
                         RoundEncoding::PublicWords { prefix } => {
-                            for field in &message.compressed {
+                            for field in sent.iter() {
                                 exchange.absorb_word(transcript, prefix)?;
                                 transcript.append(field);
                             }
@@ -484,14 +586,14 @@ fn execute_ops<T: FieldTranscript<F128>>(
                         .digests
                         .get_mut(digest as usize)
                         .ok_or(Failure::DigestSlot(digest))? = Some(value);
-                    if let Some(out) = output.as_deref_mut() {
+                    if let Some(out) = target.wire() {
                         out.append("root", "digest", &value);
                     }
                     transcript.append(&value);
                 }
                 Op::Grind { bits, .. } => {
                     let nonce = exchange.grind(transcript, i, bits)?;
-                    if let (Some(out), Some(word)) = (output.as_deref_mut(), nonce) {
+                    if let (Some(out), Some(word)) = (target.wire(), nonce) {
                         out.append("grind", "nonce", &word.to_le_bytes());
                     }
                 }
@@ -553,7 +655,7 @@ fn execute_ops<T: FieldTranscript<F128>>(
                             values,
                             recorded: records.recorded(),
                         };
-                        match output.as_deref_mut() {
+                        match target.wire() {
                             Some(out) => sink.compute_stream(task, inputs, out)?,
                             None => sink.compute(task, inputs)?,
                         }

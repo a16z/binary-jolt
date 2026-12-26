@@ -25,6 +25,7 @@ use binary_jolt_arith::records::KeccakRecord;
 use binary_jolt_keccak::{
     Claims, OutputClaim, PermutationStatement, Proof as ReductionProof, Shape,
 };
+use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered};
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
@@ -70,6 +71,16 @@ impl SplitTargets {
             _ => None,
         }
     }
+
+    /// The one event that sends every split field, in the order of `values`.
+    pub fn event(
+        partitions: usize,
+        short: bool,
+    ) -> Result<EventId<'static>, BinaryJoltVerifierError> {
+        let width = Self::field_count(partitions, short)
+            .ok_or_else(|| failure("Keccak split partition inventory"))?;
+        Ok(Numbered::new("keccak.split").next(Message::Output, Encoding::Claims, width))
+    }
 }
 
 impl<V> SplitTargets<V> {
@@ -78,6 +89,15 @@ impl<V> SplitTargets<V> {
             .values()
             .chain(self.inputs.values())
             .chain(self.input_short_flags.iter().flatten())
+    }
+
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        let (middle, inputs) = (&mut self.middle, &mut self.inputs);
+        std::iter::once(&mut middle.input)
+            .chain(&mut middle.checkpoints)
+            .chain(std::iter::once(&mut inputs.input))
+            .chain(&mut inputs.checkpoints)
+            .chain(self.input_short_flags.iter_mut().flatten())
     }
 }
 
@@ -209,7 +229,7 @@ impl Routing {
 
     /// The output lanes of the joint instance: each partition's lanes at its
     /// corner of the top instance coordinates.
-    pub(crate) fn joint_lanes<D: ClaimDomain<F128>>(
+    pub fn joint_lanes<D: ClaimDomain<F128>>(
         &self,
         domain: &D,
         outputs: &[[D::Value; 25]],

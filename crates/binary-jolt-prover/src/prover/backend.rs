@@ -916,9 +916,9 @@ pub trait ProvingBackend {
         events: &RamPortEvents,
         channels: (&mut T, &mut VectorProver),
         wire: &mut Output,
-        _sends: &mut Self::Sink,
+        sends: &mut Self::Sink,
     ) -> Result<(KeccakNativeProof, RoutedClaims), KeccakProverError> {
-        prove_link_shards_stream(partitions, events, channels, wire)
+        prove_link_shards_stream(partitions, events, channels, (wire, sends))
     }
 
     /// Proves the terminal cycle reduction. Run `families` after the reduce tag,

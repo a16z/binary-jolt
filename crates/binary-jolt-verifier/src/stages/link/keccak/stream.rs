@@ -11,8 +11,9 @@ use crate::{
 };
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_keccak::{
-    Claims, Error, PermutationStatement, StreamReader, Values, VerifierError,
+    output_events, Claims, Error, PermutationStatement, StreamReader, Values, VerifierError,
 };
+use binary_jolt_transcript::event::EventId;
 use jolt_field::F128;
 use jolt_transcript::{ClaimDomain, FieldTranscript};
 use std::borrow::Cow;
@@ -155,9 +156,25 @@ impl<D: StageDomain> ClaimDomain<F128> for Gkr<'_, D> {
 impl<D: StageDomain> Values for Gkr<'_, D> {
     fn sent<'a, const N: usize>(
         &mut self,
+        events: &[EventId<'_>],
         wire: &'a [F128; N],
     ) -> Result<Cow<'a, [D::Value; N]>, VerifierError> {
-        let values = self.domain.coefficients(wire);
+        // A round is one event; each scalar event takes its read before the
+        // next opens. The wire-valued domain reads nothing and borrows.
+        let values = if events.len() == 1 || D::WIRE_VALUES {
+            for event in events {
+                self.domain.receive(event);
+            }
+            self.domain.coefficients(wire)
+        } else {
+            (events.iter().zip(wire))
+                .map(|(event, &field)| {
+                    self.domain.receive(event);
+                    self.domain.private(field)
+                })
+                .collect::<Result<_, _>>()
+                .map(Cow::Owned)
+        };
         match values.map_err(|error| self.latch(error, VerifierError::Truncated))? {
             Cow::Borrowed(values) => values.try_into().map(Cow::Borrowed).ok(),
             Cow::Owned(values) => values.try_into().map(Cow::Owned).ok(),
@@ -253,10 +270,13 @@ impl Routing {
         let mut flags = Vec::with_capacity(partitions);
         let mut lane_values = Vec::with_capacity(partitions);
         let mut flag_values = Vec::with_capacity(partitions);
-        for lane in &mut lanes {
+        for (member, lane) in lanes.iter_mut().enumerate() {
             stream.values_into(lane)?;
             let flag = stream.values::<2>()?;
+            let [lane_event, flag_event] = output_events(member);
+            domain.receive(&lane_event);
             lane_values.push(domain.private_array(*lane)?);
+            domain.receive(&flag_event);
             flag_values.push(domain.private_array(flag)?);
             flags.push(flag);
         }
@@ -289,6 +309,9 @@ impl<V: Clone> NativeStatement<V> {
         D: StageDomain<Value = V>,
     {
         let partitions = self.routing.partitions.len();
+        let short = (self.routing.partitions.iter())
+            .any(|partition| partition.geometry.kind == KeccakPartition::Short);
+        domain.receive(&SplitTargets::event(partitions, short)?);
         let mut boundary = |domain: &mut D| {
             let [input] = stream.values()?;
             let checkpoints = stream.vector(partitions)?;
@@ -300,8 +323,6 @@ impl<V: Clone> NativeStatement<V> {
         };
         let (middle, middle_values) = boundary(domain)?;
         let (inputs, input_values) = boundary(domain)?;
-        let short = (self.routing.partitions.iter())
-            .any(|partition| partition.geometry.kind == KeccakPartition::Short);
         let flags = short.then(|| stream.values::<2>()).transpose()?;
         let wire = SplitTargets {
             middle,

@@ -32,7 +32,7 @@ use crate::PreparedPow;
 
 pub use execute::{
     replay, replay_filtered, replay_stream, run_host, run_host_field, run_host_segment,
-    run_host_stream, run_host_transcript, run_host_transcript_stream, Reduction,
+    run_host_stream, run_host_transcript, run_host_transcript_stream, Reduction, Stage, Target,
 };
 #[cfg(feature = "schedule")]
 pub use extract::{extract, ClaimChannels, ExtractionTranscript, ScheduleRecorder};
