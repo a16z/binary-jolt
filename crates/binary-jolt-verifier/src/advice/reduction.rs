@@ -2,7 +2,7 @@
 
 use super::{AdviceError, AdviceRegion};
 use crate::bitz::proof::wire::{write_nonce, write_values, Reader, WireBound};
-use crate::domain::{clear, StageDomain};
+use crate::domain::StageDomain;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::points::{eq_index, PointsError};
 use crate::proof::stream::ProofChannel;
@@ -16,7 +16,7 @@ use jolt_sumcheck::{
     round_pow_bits, verify_single, DegreeSchedule, SingleFormat, SingleInstance,
     SingleSumcheckProof, SumcheckError,
 };
-use jolt_transcript::{FieldTranscript, VerificationError};
+use jolt_transcript::{ClearDomain, FieldTranscript, VerificationError};
 use thiserror::Error;
 
 pub const DEGREE: usize = 2;
@@ -255,16 +255,17 @@ fn weighted_prefix(address: &[F128], point: &[F128], prefix: u64, domain: u64) -
     clippy::too_many_arguments,
     reason = "the claim, the columns and their wire fields"
 )]
-pub fn finish<T: FieldTranscript<F128>>(
+pub fn finish<T: FieldTranscript<F128>, D: StageDomain>(
     region: &AdviceRegion,
     address: &[F128],
     bit: &[F128],
     point: &[F128],
-    terminal: F128,
-    columns: &[F128; SHEET_COLUMNS],
+    terminal: D::Value,
+    columns: &[D::Value; SHEET_COLUMNS],
     sent: &[F128],
     transcript: &mut T,
-) -> Result<ColumnsClaim, AdviceReductionError> {
+    domain: &mut D,
+) -> Result<ColumnsClaim<D::Value>, AdviceReductionError> {
     validate_points(region, address, bit)?;
     let low = point
         .get(..LOG_ROW_WORDS)
@@ -273,13 +274,17 @@ pub fn finish<T: FieldTranscript<F128>>(
         .get(LOG_ROW_WORDS..)
         .ok_or(AdviceReductionError::Claim)?;
     let weights = word_weights(low, bit)?;
-    let all = weights
-        .iter()
-        .zip(columns)
-        .map(|(&w, &c)| w * c)
-        .sum::<F128>();
+    let weighted = |lanes: usize| {
+        let terms = weights.iter().zip(columns).enumerate();
+        terms
+            .filter(|(lane, _)| lane % 64 < lanes)
+            .fold(domain.constant(F128::zero()), |sum, (_, (&w, c))| {
+                domain.add_scaled(&sum, c, w)
+            })
+    };
+    let all = weighted(64);
     let partial_bits = (region.byte_length() % 8 * 8) as usize;
-    let mut expected = full_weight(region, address, point)? * all;
+    let mut expected = domain.scale(&all, full_weight(region, address, point)?);
     if partial_bits != 0 {
         let index =
             usize::try_from(region.byte_length() / 8).map_err(|_| AdviceReductionError::Claim)?;
@@ -287,18 +292,14 @@ pub fn finish<T: FieldTranscript<F128>>(
             .start_word()
             .checked_add(index as u64)
             .ok_or(AdviceReductionError::Claim)?;
-        let partial = weights
-            .iter()
-            .zip(columns)
-            .enumerate()
-            .filter(|(lane, _)| lane % 64 < partial_bits)
-            .map(|(_, (&w, &c))| w * c)
-            .sum::<F128>();
-        expected += eq_index(point, index)? * eq_index(address, global as usize)? * partial;
+        let partial = weighted(partial_bits);
+        let weight = eq_index(point, index)? * eq_index(address, global as usize)?;
+        expected = domain.add_scaled(&expected, &partial, weight);
     }
-    if terminal != expected {
-        return Err(AdviceReductionError::Claim);
-    }
+    let residual = domain.add(&terminal, &expected);
+    domain
+        .check_zero(residual)
+        .map_err(|_| AdviceReductionError::Claim)?;
     for column in sent {
         transcript.append(column);
     }
@@ -308,9 +309,9 @@ pub fn finish<T: FieldTranscript<F128>>(
         .copied()
         .ok_or(AdviceReductionError::Claim)?;
     let (low_columns, high_columns) = columns.split_at(PARTIALS);
-    let mut partials = [F128::zero(); PARTIALS];
-    for ((partial, &low), &upper) in partials.iter_mut().zip(low_columns).zip(high_columns) {
-        *partial = low + high * (low + upper);
+    let mut partials = std::array::from_fn(|_| domain.constant(F128::zero()));
+    for ((partial, low), upper) in partials.iter_mut().zip(low_columns).zip(high_columns) {
+        *partial = domain.add_scaled(low, &domain.add(low, upper), high);
     }
     Ok(ColumnsClaim::new(column_point, row.to_vec(), partials))
 }
@@ -334,8 +335,7 @@ pub fn verify_stream<T: FieldTranscript<F128>, D: StageDomain>(
     let mut sent = [F128::default(); SHEET_COLUMNS];
     channel.stream.values_into(&mut sent)?;
     domain.receive(&advice_columns_event().1);
-    let columns = clear(domain.private_array(sent)?, STAGE)?;
-    let terminal = clear(terminal, STAGE)?;
+    let columns = domain.private_array(sent)?;
     let claim = finish(
         region,
         address,
@@ -345,9 +345,10 @@ pub fn verify_stream<T: FieldTranscript<F128>, D: StageDomain>(
         &columns,
         &sent,
         &mut channel.transcript,
+        domain,
     )
     .map_err(AdviceError::from)?;
-    Ok((evaluation, clear(claim, STAGE)?))
+    Ok((evaluation, claim))
 }
 
 pub fn verify<T: FieldTranscript<F128>>(
@@ -372,6 +373,7 @@ pub fn verify<T: FieldTranscript<F128>>(
         &proof.columns,
         &proof.columns,
         transcript,
+        &mut ClearDomain,
     )?;
     Ok((proof.evaluation, claim))
 }
@@ -390,14 +392,9 @@ mod tests {
         use crate::{proof::stream::Stream, transcript::recorded_fixture};
         use binary_jolt_transcript::sumcheck::append_scheduled_round;
         use jolt_sumcheck::grind_round;
-        use jolt_transcript::{ClearDomain, Transcript};
+        use jolt_transcript::Transcript;
 
-        let region = AdviceRegion {
-            start_word: 0,
-            capacity_bytes: 256,
-            byte_length: 209,
-            log_words: 5,
-        };
+        let region = REGION;
         let zero = F128::zero();
         let address = [zero; 5];
         let bit = [zero; 6];
@@ -432,6 +429,7 @@ mod tests {
             &[zero; SHEET_COLUMNS],
             &[zero; SHEET_COLUMNS],
             &mut reference,
+            &mut ClearDomain,
         )
         .unwrap();
         let check = |bytes: &[u8]| {
@@ -456,6 +454,42 @@ mod tests {
                 error: ProofDecodeError::Truncated,
             }) if offset == at
         ));
+    }
+
+    const REGION: AdviceRegion = AdviceRegion {
+        start_word: 0,
+        capacity_bytes: 256,
+        byte_length: 209,
+        log_words: 5,
+    };
+
+    // keep: (c) the terminal check weights every lane and the partial word; the claim compresses the columns
+    #[test]
+    fn finish_checks_the_weighted_terminal_and_compresses_the_columns() {
+        let field = |i: u128| F128::from_raw(0x9e37_79b9_7f4a_7c15 * i + 7);
+        let (a, u): (Vec<_>, Vec<_>) = (1..6).map(|i| (field(i), field(i + 20))).unzip();
+        let b: Vec<_> = (11..17).map(field).collect();
+        let c: [F128; SHEET_COLUMNS] = std::array::from_fn(|i| field(i as u128 + 31));
+        let weights = word_weights(u.split_at_checked(LOG_ROW_WORDS).unwrap().0, &b).unwrap();
+        let terms = || weights.iter().zip(&c).enumerate();
+        let lanes = |bits| {
+            terms()
+                .filter(move |(l, _)| l % 64 < bits)
+                .map(|(_, (&w, &c))| w * c)
+        };
+        let partial = eq_index(&u, 26).unwrap() * eq_index(&a, 26).unwrap();
+        let t = full_weight(&REGION, &a, &u).unwrap() * lanes(64).sum::<F128>()
+            + partial * lanes(8).sum::<F128>();
+        let run = |t| {
+            let mut tr = crate::transcript::recorded_fixture(b"advice-finish");
+            finish(&REGION, &a, &b, &u, t, &c, &c, &mut tr, &mut ClearDomain)
+        };
+        let claim = run(t).unwrap();
+        let (high, (low, upper)) = (claim.column_point_high(), c.split_at(PARTIALS));
+        let compressed = low.iter().zip(upper).map(|(&l, &h)| l + high * (l + h));
+        assert!(claim.partials.iter().copied().eq(compressed));
+        let refused = run(t + F128::one());
+        assert!(matches!(refused, Err(AdviceReductionError::Claim)));
     }
 
     // keep: (c) aligned prefix weight against the Boolean cube sum
