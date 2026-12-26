@@ -299,9 +299,10 @@ derives from the 256 folded columns (`BitsOpening::claim`,
 `crates/binary-jolt-verifier/src/commitment.rs:296-318`) carries the same data: the row point,
 the last column coordinate and the 128 partials (`commitment.rs:270-276`), which
 `S::verify_trace_stream` checks (`crates/binary-jolt-verifier/src/verifier/openings.rs:187-194`).
-The answers are those of the packed trace rows, not of the committed table; without growth
-sheets the two agree, and `BitsClaimOracle.ofCommitted` builds this oracle from one of the
-committed table. -/
+The answers are those of the packed trace rows, not of the packed committed rows that the WHIR
+opening authenticates. Without growth sheets the two agree, and `BitsClaimOracle.ofCommitted`
+(`OpeningsCert.lean`) builds this oracle from an oracle of the packed committed rows
+(`CommittedBitsOracle`). -/
 structure BitsClaimOracle where
   /-- The query at a row point and a column coordinate. -/
   query : (Fin (admitted.logT + view.logTraceSheets) → F128) → F128 → O.Query

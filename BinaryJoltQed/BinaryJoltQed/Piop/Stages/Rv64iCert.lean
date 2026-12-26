@@ -150,18 +150,19 @@ These caveats bound what this certificate says.
   `crates/binary-jolt-verifier/src/verifier/openings.rs:129-142`) and checks the claim against
   an ideal oracle of the packed trace rows (`BitsClaimOracle`). The soundness of the WHIR opening
   that replaces the oracle (`openings.rs:187-194`) is not in `rv64iStage_errBound`. On plain
-  RV64I no family is present, so Rust's row point has `log T + log P_T` coordinates
-  (`crates/binary-jolt-verifier/src/verifier/commitments.rs:28-32`), the coordinates of the fold.
-  The oracle answers the partials of the packed trace rows, while WHIR authenticates the packed
-  committed rows. Without growth sheets (`log P_T = log P_C`) `BitsClaimOracle.ofCommitted`
-  builds the first oracle from one of the second (`foldedTrueColumns_eq_committed`). That link is
+  RV64I no family is present, so Rust expects a row point of `log_rows = log T + log P_T`
+  coordinates (`crates/binary-jolt-verifier/src/verifier/commitments.rs:28-32`), the length of
+  the fold's row point. The oracle answers the partials of the packed trace rows, while WHIR
+  authenticates the packed committed rows. Without growth sheets (`log P_T = log P_C`)
+  `BitsClaimOracle.ofCommitted` builds the oracle of the packed trace rows from an oracle of the
+  packed committed rows (`CommittedBitsOracle`, `foldedTrueColumns_eq_committed`). That link is
   a separate definition: `rv64i_cert` takes the oracle of the packed trace rows as given and
   does not use it.
 * **The oracle of the committed table is not queried.** `rv64i_cert` quantifies over a
   `TraceOracle`, which pairs the oracle of the committed table (`ColumnOracle`) with the oracle
   of the packed trace rows (`BitsClaimOracle`), because the tail is stated for every shape. On
   the plain shape the family does not defer, so `open.columns` queries only `oracle.bits`; the
-  column oracle is a hypothesis that this shape never uses.
+  theorem still takes a column oracle as an argument, but this shape never queries it.
 * **Grinding and the wire format sit below the model.** Rust reads and checks a proof-of-work
   nonce before `τ` and with each round message of a sum-check
   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), and
