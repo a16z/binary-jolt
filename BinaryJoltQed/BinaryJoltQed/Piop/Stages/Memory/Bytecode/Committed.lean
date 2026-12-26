@@ -28,14 +28,29 @@ protocol
   output y, oracles o
 ```
 
-It is the script of `memoryBytecodeCommittedStage` by `rfl` (`memoryBytecodeCommitted_eq_script`).
+and the address reduction `bytecodeCommittedAddressStage` is the draw and then the batch:
+
+```
+protocol
+  input x
+  run drawn ← fun _ => (bytecodeCommittedDraw admitted bitsOf staticOf).script x
+  run y, oracles o ← fun _ =>
+    (bytecodeCommittedBatch admitted bitsOf staticOf).stage.script drawn
+  output y, oracles o
+```
+
+The batch runs with its mirror side (`Batch.stageWithSide`), which adds no message and no check.
+The first display is the script of `memoryBytecodeCommittedStage` and the second is the script of
+`bytecodeCommittedAddressStage`, both by `rfl` (`memoryBytecodeCommitted_eq_script`,
+`bytecodeCommittedAddress_eq_script`).
 
 * `x` is the input record `BytecodeInput`, `o` the committed data and `y` the output
   `BytecodeCommittedOutput`.
 * The membership term `κ` has the halt table `H(T_k)` of the static rows `T_k` in place of the
-  lane sum (`staticHaltRow`), and the claim `c_κ = 1`. Its true value is `H(T_f)` at the final
-  row `f`; on the honest key it is one exactly when the final row halts
-  (`committedHaltTerm_eq_one_iff_halts`).
+  lane sum (`staticHaltRow`), and its claimed value is `1`. Its true value is `H(T_f)` at the
+  final row `f`; when the table is the honest key of the program (`StaticEncodes`) it is one
+  exactly when the final row halts (`bytecodeCommittedInputHolds_iff`,
+  `committedHaltTerm_eq_one_iff_halts`).
 * The batch's output claim (`BytecodeCommittedBatchPost`) is that `z_bc` is the true address
   claim and the sent columns are the bytecode face's columns at `a_bc`. A prover that sends
   false columns and shifts `z_bc` to pass the terminal check makes this claim false.
@@ -62,10 +77,18 @@ of the batch read the admitted rows; they are the prover's.
   and its claim.
 * `bytecodeCommittedDraw`, `bytecodeCommittedBatch`, `bytecodeCommittedMirror`,
   `bytecodeStaticColDrawStage`, `memoryBytecodeCommittedStage`: the stages.
+* `bytecodeColumnOutput`: the output of the draw of `ρ_col`.
+* `bytecodeCommittedAddress`, `memoryBytecodeCommitted`: the blocks in the `protocol` notation.
+* `bytecodeCommittedAddressTranscript`, `bytecodeCommittedTranscript`: full transcripts, for the
+  `eval_` theorems.
 
 ## Main statements
 
 * `memoryBytecodeCommittedStage_errBound`: the error is `(2b + 3) / |F|`.
+* `memoryBytecodeCommitted_eq_script`, `bytecodeCommittedAddress_eq_script`: each block is the
+  script of its stage, by `rfl`.
+* `eval_bytecodeCommittedAddressStage`, `eval_memoryBytecodeCommitted`: the verifier's checks on
+  a full transcript of the address reduction and of the block.
 * `eval_bytecodeStaticColDrawStage`: the draw of `ρ_col` checks nothing.
 
 `Memory/Bytecode/CommittedCert.lean` certifies the stage.
@@ -78,7 +101,7 @@ of the batch read the admitted rows; they are the prover's.
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
   (lines 268-297): the membership term at the address point.
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 349-383)
-  computes the folds from the sent columns (lines 372-373).
+  computes the folds from the sent columns (lines 374-375).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1005-1026)
   draws the column point of the bytecode face (line 1015).
 -/
@@ -100,7 +123,7 @@ open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 /-- **The final row of the committed metadata**, `f = (final_pc − pc_base) / 4`, which
 `check_final_pc` admits (`CommittedMeta.finalChecked`).
-`crates/binary-jolt-verifier/src/statement.rs::check_final_pc` -/
+`crates/binary-jolt-verifier/src/statement.rs::check_final_pc` (lines 551-583) -/
 def CommittedMeta.finalRow (cm : CommittedMeta) : Fin (2 ^ Tables.logKBytecode cm.widths) :=
   ⟨(cm.finalPc.toNat - cm.pcBase.toNat) / 4, cm.finalChecked.2.2⟩
 
@@ -171,11 +194,14 @@ def BytecodeCommittedSumHolds (x : WithValue (BytecodeInput admitted) (BytecodeT
 def weightedReading {n : ℕ} (w c : Fin n → F128) : F128 :=
   ∑ j, w j * c j
 
-/-- **The five folds from the 256 sent columns `c` at `a_bc`**, from the metadata only: each
-field of a term is a linear reading of the packed lanes (`SheetReading`), weighted at its point,
-and the PC and fall-through PC come from the carry recurrence over `a_bc` (`Exec.pcLift`). The
-register point is the top five coordinates of `a_ram`. On the true columns these are the folds
-`bytecodeFold` (`foldsFromColumnsMeta_eq_bytecodeFold`).
+/-- **The five folds from the 256 sent columns `c` at `a_bc`**, from the metadata only. Each
+field of a term is a linear reading of the packed lanes (`SheetReading`) at the term's point, as
+in `termRow`: `x` is the slot point of `router.slots` (`BytecodeInput.x`); the word fields `imm`
+and `pc_plus_imm` are weighted by `eq(x_{0:6}, j)`, the variant by `eq(x_{10:16}, j)`, the kinds
+by `eq` at their slices of `x` (shift `x_{12:15}`, access `x_{11:15}`, key `x_{14:17}`), and the
+register fields by `eq` at the register point, the top five coordinates of `a_ram`. The PC and
+the fall-through PC at `x_{0:6}` come from the carry recurrence over `a_bc` (`Exec.pcLift`). On
+the true columns these are the folds `bytecodeFold` (`foldsFromColumnsMeta_eq_bytecodeFold`).
 `crates/binary-jolt-verifier/src/public/bytecode.rs:631-761` (`fold_columns_in`) -/
 def foldsFromColumnsMeta (cm : CommittedMeta) (x : Fin 17 → F128)
     (aRam : Fin (Tables.logKRam cm.widths) → F128) (γ : BytecodeTerm → F128)
@@ -210,8 +236,9 @@ variable (admitted)
 
 /-- **The output of the batch**: the input record, `γ`, the address point `a_bc`, the address
 claim `z_bc` and the 256 sent columns.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:801-809` (the columns that
-the batch sends) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:801-809` counts the columns
+that the batch sends, and `outputs` (lines 900-908 of the same file) reads `z_bc` and the
+columns. -/
 structure BytecodeCommittedBatchOut where
   /-- The input record. -/
   input : BytecodeInput admitted
@@ -287,10 +314,12 @@ def bytecodeCommittedDraw : Stage O (BytecodeInput admitted)
 /-- **The batch of committed `memory.bytecode`**: one member over the `b` address rounds of
 degree two. The prover sends `z_bc` and the 256 columns `c`, and the term is
 `z_bc + γ_κ eq(f, a) H(c)`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::native_terminal`
+(lines 944-960) computes the term with
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
-(lines 268-297), with the halt term of
-`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
-(lines 472-493) -/
+(lines 268-297), which sums the halt term through
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::membership`
+(lines 495-508) -/
 def bytecodeCommittedBatch : Batch O (WithValue (BytecodeInput admitted) (BytecodeTerm → F128))
     (BytecodeCommittedBatchOut admitted) where
   Member := Unit
@@ -360,12 +389,17 @@ def bytecodeCommittedAddressStage :
 
 1. The verifier draws `γ` (`bytecodeCommittedDraw`).
 2. It draws the batching coefficient `β`.
-3. The `b` rounds of degree two run from `β c_in`, ending at `a_bc` with the final value `v'`.
+3. The `b` rounds of degree two run from `β c_in`, ending at `a_bc` with the final value `v'`;
+   `c_in = ∑_t γ_t c_t` is the combined input claim (`inputClaim`), `c_t` being the claimed value
+   of term `t`. In each round the prover sends the round polynomial without its coefficient of
+   `X`, which the verifier recovers from the round's target, so the round checks hold by
+   construction and the terminal check of step 5 is the test.
 4. The prover sends `z_bc` and the 256 columns `c`.
 5. The verifier checks `v' = β (z_bc + γ_κ eq(f, a_bc) H(c))`.
 6. It draws `ρ_col` and outputs the folds from `c` and the face claim of `c` at `ρ_col`.
 
-There is no halt check: the claim `c_κ = 1` is the halt on the honest key. The error is
+There is no halt check: the claimed value of `κ` is `1`, and on the honest key (`StaticEncodes`)
+that claim is the halt (`bytecodeCommittedInputHolds_iff`). The error is
 `(2b + 3) / |F|` (`memoryBytecodeCommittedStage_errBound`). -/
 def memoryBytecodeCommittedStage :
     Stage O (BytecodeInput admitted) (BytecodeCommittedOutput admitted) :=
@@ -405,6 +439,24 @@ theorem memoryBytecodeCommitted_eq_script :
       (memoryBytecodeCommittedStage admitted bitsOf staticOf).script :=
   rfl
 
+/-- **The block of the committed address reduction**: the draw of `γ`, then the batch. The mirror
+side of the batch adds no message and no check, so the batch's script stands for it. -/
+def bytecodeCommittedAddress :
+    Choreo.OracleScript (BytecodeInput admitted) O (BytecodeCommittedBatchOut admitted) O
+      (bytecodeCommittedAddressStage admitted bitsOf staticOf).spec Unit Unit :=
+  protocol
+    input x
+    run drawn ← fun _ => (bytecodeCommittedDraw admitted bitsOf staticOf).script x
+    run y, oracles o ← fun _ =>
+      (bytecodeCommittedBatch admitted bitsOf staticOf).stage.script drawn
+    output y, oracles o
+
+/-- **The block of the committed address reduction is the script of its stage**, by definition. -/
+theorem bytecodeCommittedAddress_eq_script :
+    bytecodeCommittedAddress admitted bitsOf staticOf =
+      (bytecodeCommittedAddressStage admitted bitsOf staticOf).script :=
+  rfl
+
 /-- **The draw of `ρ_col` checks nothing**: on its one challenge it outputs the folds from the
 sent columns and the face claim, and keeps the committed data. -/
 theorem eval_bytecodeStaticColDrawStage (y : BytecodeCommittedBatchOut admitted) (d : O.Data)
@@ -412,5 +464,90 @@ theorem eval_bytecodeStaticColDrawStage (y : BytecodeCommittedBatchOut admitted)
     ((bytecodeStaticColDrawStage admitted bitsOf staticOf).script y).eval d ⟨ρ, ⟨⟩⟩ =
       ([], bytecodeColumnOutput admitted y ρ, d) :=
   rfl
+
+/-- **The transcript of the address reduction**: `γ`, `β`, the rounds, `z_bc` and the 256 columns
+`c`. -/
+def bytecodeCommittedAddressTranscript (γ : BytecodeTerm → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (bytecodeCommittedBatch admitted bitsOf staticOf).roundsSpec)
+    (z : F128) (c : Fin 256 → F128) :
+    OracleTranscript (bytecodeCommittedAddressStage admitted bitsOf staticOf).spec :=
+  (bytecodeCommittedDraw admitted bitsOf staticOf).seqTranscript (input := id)
+    (bytecodeCommittedBatch admitted bitsOf staticOf).stage ⟨γ, ⟨⟩⟩
+    ((bytecodeCommittedBatch admitted bitsOf staticOf).transcript β rounds (z, c))
+
+/-- **The transcript of committed `memory.bytecode`**: `γ`, `β`, the rounds, `z_bc`, the 256
+columns `c` and `ρ_col`. -/
+def bytecodeCommittedTranscript (γ : BytecodeTerm → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (bytecodeCommittedBatch admitted bitsOf staticOf).roundsSpec)
+    (z : F128) (c : Fin 256 → F128) (ρ : Fin 8 → F128) :
+    OracleTranscript (memoryBytecodeCommittedStage admitted bitsOf staticOf).spec :=
+  (bytecodeCommittedAddressStage admitted bitsOf staticOf).seqTranscript (input := id)
+    (bytecodeStaticColDrawStage admitted bitsOf staticOf)
+    (bytecodeCommittedAddressTranscript admitted bitsOf staticOf γ β rounds z c) ⟨ρ, ⟨⟩⟩
+
+/-- **The verifier's checks of the committed address reduction**, in transcript order (steps 1-5
+of `memoryBytecodeCommittedStage`): the round checks of the rounds from `β c_in`, with each
+coefficient of `X` recovered from its target (`decode`), which give `a_bc` and `v'`, then the
+terminal check with the halt term of the sent columns, and the output `(x, γ, a_bc, z_bc, c)`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::native_terminal`
+(lines 944-960) makes the terminal check with
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
+(lines 268-297). -/
+theorem eval_bytecodeCommittedAddressStage (x : BytecodeInput admitted) (d : O.Data)
+    (γ : BytecodeTerm → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (bytecodeCommittedBatch admitted bitsOf staticOf).roundsSpec)
+    (z : F128) (c : Fin 256 → F128) :
+    ((bytecodeCommittedAddressStage admitted bitsOf staticOf).script x).eval d
+        (bytecodeCommittedAddressTranscript admitted bitsOf staticOf γ β rounds z c) =
+      let B := bytecodeCommittedBatch admitted bitsOf staticOf
+      let claim := β () * inputClaim x γ
+      let tr := B.decode claim rounds
+      let a := B.point tr
+      let v' := B.finalValue claim tr
+      (B.roundChecks claim tr ++
+          [⟨"terminal", decide (v' = β () * (z + γ .kappa * eqFinalMeta admitted.committedMeta a *
+            committedHaltTerm admitted.committedMeta.panic c))⟩],
+        ⟨x, γ, a, z, c⟩, d) := by
+  dsimp -zeta only [bytecodeCommittedAddressStage, bytecodeCommittedDraw,
+    bytecodeCommittedAddressTranscript]
+  refine (eval_drawStage_seq (bytecodeCommittedBatch admitted bitsOf staticOf) _ x d γ β rounds
+    (z, c)).trans ?_
+  have one (f : (bytecodeCommittedBatch admitted bitsOf staticOf).Member → F128) :
+      ∑ m, f m = f () :=
+    Fintype.sum_unique (ι := Unit) f
+  simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, one,
+    show (bytecodeCommittedBatch admitted bitsOf staticOf).deferred = none from rfl,
+    ne_eq, not_true_eq_false, false_or, Option.map_none]
+  erw [BatchSpec.expected_of_full _ (fun _ => rfl) rfl, one]
+  rfl
+
+/-- **The verifier's checks of committed `memory.bytecode`**, in transcript order (steps 1-6 of
+`memoryBytecodeCommittedStage`): the round checks of the rounds from `β c_in`, which give `a_bc`
+and `v'`, then the terminal check `v' = β (z_bc + γ_κ eq(f, a_bc) H(c))`, and the output: the folds
+from `c` and the face claim of `c` at `ρ_col` (`bytecodeColumnOutput`). There is no halt check.
+Because each coefficient of `X` is recovered from the target, the round checks pass on every
+transcript (`roundChecks_decodeRounds`), so the terminal check is the test. -/
+theorem eval_memoryBytecodeCommitted (x : BytecodeInput admitted) (d : O.Data)
+    (γ : BytecodeTerm → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (bytecodeCommittedBatch admitted bitsOf staticOf).roundsSpec)
+    (z : F128) (c : Fin 256 → F128) (ρ : Fin 8 → F128) :
+    (memoryBytecodeCommitted admitted bitsOf staticOf x).eval d
+        (bytecodeCommittedTranscript admitted bitsOf staticOf γ β rounds z c ρ) =
+      let B := bytecodeCommittedBatch admitted bitsOf staticOf
+      let claim := β () * inputClaim x γ
+      let tr := B.decode claim rounds
+      let a := B.point tr
+      let v' := B.finalValue claim tr
+      (B.roundChecks claim tr ++
+          [⟨"terminal", decide (v' = β () * (z + γ .kappa * eqFinalMeta admitted.committedMeta a *
+            committedHaltTerm admitted.committedMeta.panic c))⟩],
+        bytecodeColumnOutput admitted ⟨x, γ, a, z, c⟩ ρ, d) := by
+  rw [memoryBytecodeCommitted_eq_script]
+  refine (Stage.eval_seq (bytecodeCommittedAddressStage admitted bitsOf staticOf)
+    (bytecodeStaticColDrawStage admitted bitsOf staticOf) id x d
+    (bytecodeCommittedAddressTranscript admitted bitsOf staticOf γ β rounds z c)
+    ⟨ρ, ⟨⟩⟩).trans ?_
+  rw [eval_bytecodeCommittedAddressStage]
+  exact Prod.ext (List.append_nil _) rfl
 
 end BinaryJoltQed.Piop.Stages
