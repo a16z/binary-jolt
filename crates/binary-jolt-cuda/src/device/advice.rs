@@ -21,6 +21,7 @@ use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript}
 use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
 use jolt_sumcheck::{round_pow_bits, verify_single, SingleSumcheckProof};
+use jolt_transcript::ClearDomain;
 use thiserror::Error;
 
 use crate::device::ffi::{
@@ -424,6 +425,7 @@ impl AdviceLayout {
             &columns,
             &sent,
             transcript,
+            &mut ClearDomain,
         )?;
         Ok((
             AdviceReductionProof {

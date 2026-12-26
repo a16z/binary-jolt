@@ -15,6 +15,7 @@
 use crate::residual::ResidualError;
 use binary_jolt_arith::family::capacity::Reservations;
 use binary_jolt_arith::TraceExponent;
+use binary_jolt_verifier::advice::ShapeAdvice;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
 use binary_jolt_verifier::statement::Statement;
@@ -77,18 +78,19 @@ impl Plan {
     }
 }
 
-/// The plan of an unadvised Single proof of `preprocessing`'s program that
-/// reserves `reservations` at `log_T` and `log_K_ram`: the counting pass over
-/// the verifier's own stages, from no proof byte and no sampled value. A
-/// stage that still reads a clear value fails with `HiddenValue`. A
-/// reservation of Zbc alone ends in `ProofShape` instead, because the
-/// verifier reads the live record counts before the outer stage.
+/// The plan of a Single proof of `preprocessing`'s program that reserves
+/// `reservations` at `log_T` and `log_K_ram`, advised by `advice` if present:
+/// the counting pass over the verifier's own stages, from no proof byte and
+/// no sampled value. A stage that still reads a clear value fails with
+/// `HiddenValue`. A reservation of Zbc alone ends in `ProofShape` instead,
+/// because the verifier reads the live record counts before the outer stage.
 #[expect(non_snake_case, reason = "protocol dimensions keep their names")]
 pub fn plan<S: BitsCommitmentScheme>(
     preprocessing: &VerifierPreprocessing<S>,
     statement: &Statement,
     (log_T, log_K_ram): (TraceExponent, u8),
     reservations: &Reservations,
+    advice: Option<ShapeAdvice>,
 ) -> Result<Plan, ResidualError> {
     let mut counting = Counting::default();
     replay_shape_in(
@@ -96,7 +98,7 @@ pub fn plan<S: BitsCommitmentScheme>(
         statement,
         (log_T, log_K_ram),
         reservations.clone(),
-        None,
+        advice,
         &mut counting,
     )?;
     Ok(counting.finish()?)

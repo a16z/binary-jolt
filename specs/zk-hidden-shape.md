@@ -526,7 +526,10 @@ the capacity words to initial RAM and use zero weight outside the region. Use ca
 `crates/binary-jolt-verifier/src/advice/reduction.rs::full_weight`. The region's size is then `A`,
 a power of two of at least eight bytes, so
 `crates/binary-jolt-verifier/src/advice/reduction.rs::finish` never takes its partial-word
-branch, which clear rows keep. Return only successful
+branch, which clear rows keep. Over the stage domain it checks the terminal as one zero check of
+the terminal plus the columns under the public word, full and partial weights, and the claim it
+compresses reaches the advice opening only as a clear claim until the opening runs privately.
+Return only successful
 verification, never the length returned by
 `crates/binary-jolt-verifier/src/verifier/entry.rs::RequiredSingle`.
 

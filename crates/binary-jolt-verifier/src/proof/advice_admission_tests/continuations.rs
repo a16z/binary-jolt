@@ -314,14 +314,16 @@ fn shape_replay_requires_advice_on_an_advised_key() {
     };
     let dimensions = (BLOCK_TRACE, 25);
     let replay = |advice| {
+        let mut tally = Tally(0);
         crate::verifier::replay_shape_in(
             &preprocessing,
             &statement,
             dimensions,
             Default::default(),
             advice,
-            &mut Tally(0),
+            &mut tally,
         )
+        .map(|()| tally.0)
     };
     assert!(matches!(
         replay(None),
@@ -387,12 +389,7 @@ fn shape_replay_requires_advice_on_an_advised_key() {
             AdvisedExecutionError::Binding
         ))
     ));
-    assert!(matches!(
-        replay(Some(advice(1, digest, capacity))),
-        Err(BinaryJoltVerifierError::HiddenValue {
-            check: "advice.reduction"
-        })
-    ));
+    assert!(matches!(replay(Some(advice(1, digest, capacity))), Ok(23)));
 }
 
 // keep: (e) rejects bare decoding for an advised descriptor

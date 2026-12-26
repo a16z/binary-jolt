@@ -86,7 +86,7 @@ fn shape_plan<S: BitsCommitmentProver>(
     let header = inspect(proof, verifier, statement).unwrap();
     let dimensions = (header.log_T(), header.log_K_ram());
     let reserved = header.records().reservations();
-    plan(verifier, statement, dimensions, &reserved)
+    plan(verifier, statement, dimensions, &reserved, None)
 }
 
 /// The proof of `witness` with every send passed through `sends`.
