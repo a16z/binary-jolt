@@ -455,19 +455,34 @@ impl<F: JoltField> SumcheckChallenges<F, ChallengeId> for BytecodeReadAddressCha
         }
     }
 }
-/// Five address products plus final-PC membership over the public bytecode,
-/// with the configuration's consumer claims.
+/// What the `κ` summand of the address claim checks at the final index.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FinalRow {
+    /// The row is a valid instruction.
+    Valid,
+    /// The row is the halt that the panic bit claims.
+    Halt(bool),
+    /// Nothing: a zero-knowledge row's endpoint lookup checks the row.
+    Lookup,
+}
+
+/// Five address products plus, on a clear row, final-PC membership over the public
+/// bytecode, with the configuration's consumer claims.
 #[derive(Clone)]
 pub struct BytecodeReadAddressSymbolic {
     rounds: usize,
     configuration: Configuration,
-    /// The claimed panic bit when the membership is the halt predicate.
-    pub(crate) halt: Option<bool>,
+    pub(crate) final_row: FinalRow,
     /// Decides which family consumers are present; every family is empty by default.
     pub(crate) occupancy: FamilyOccupancy,
     pub(crate) straddle: bool,
 }
 impl BytecodeReadAddressSymbolic {
+    /// Whether the claim checks the final row, which a zero-knowledge row's lookup checks instead.
+    pub(crate) fn checks_final_row(&self) -> bool {
+        self.final_row != FinalRow::Lookup
+    }
+
     /// Evaluates the terminal formula over either symbolic terms or field values.
     pub(crate) fn output_value<V, E>(
         &self,
@@ -479,6 +494,9 @@ impl BytecodeReadAddressSymbolic {
     where
         V: Add<Output = V> + Mul<Output = V>,
     {
+        if !self.checks_final_row() {
+            return Ok(address_claim);
+        }
         let membership = self.membership(zero, |sum, lane, code| {
             let value = column(lane)?;
             Ok::<V, E>(
@@ -497,7 +515,7 @@ impl BytecodeReadAddressSymbolic {
         zero: V,
         mut add_lane: impl FnMut(V, usize, u8) -> Result<V, E>,
     ) -> Result<V, E> {
-        if let Some(panic) = self.halt {
+        if let FinalRow::Halt(panic) = self.final_row {
             HaltSuccessor::columns(self.configuration, panic)
                 .try_fold(zero, |sum, (lane, code)| add_lane(sum, lane, code))
         } else {
@@ -526,7 +544,7 @@ impl SymbolicSumcheck for BytecodeReadAddressSymbolic {
         Self {
             rounds,
             configuration,
-            halt: None,
+            final_row: FinalRow::Valid,
             occupancy: FamilyOccupancy::EMPTY,
             straddle: false,
         }
@@ -633,7 +651,11 @@ impl SymbolicSumcheck for BytecodeReadAddressSymbolic {
                 * derived(DerivedId::BytecodeReadAddress(
                     BytecodeAddressDerived::FinalPc,
                 ))
-            + challenge(ChallengeId::BytecodeReadAddress(BytecodeChallenge::Kappa))
+            + if self.checks_final_row() {
+                challenge(ChallengeId::BytecodeReadAddress(BytecodeChallenge::Kappa))
+            } else {
+                Expr::zero()
+            }
             + BytecodeConsumer::present(self.configuration, self.occupancy)
                 .into_iter()
                 .filter_map(|(coefficient, claim)| {

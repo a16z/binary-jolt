@@ -35,7 +35,7 @@ use crate::stages::router::cycles::Output as RouterCyclesBatchOutput;
 use crate::stages::router::slots::Output as RouterSlotsBatchOutput;
 use crate::stages::wire::Part;
 use crate::statement::{check_final_pc, CheckedInputs, FamilyDescriptor};
-use crate::transcript::{absorb, absorb_send, absorb_tag, static_columns, Word};
+use crate::transcript::{absorb_send, absorb_tag, static_columns};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Grid, SHEET_COLUMNS};
@@ -100,6 +100,8 @@ pub struct AddressInputs<'a, V> {
     pub claims: &'a BytecodeReadAddressInputClaims<V>,
     pub points: &'a MemoryBytecodeBatchInputPoints<F128>,
     pub straddle: Option<&'a V>,
+    /// A zero-knowledge row's endpoint lanes, which carry the private final PC.
+    pub endpoint: Option<&'a HaltEndpoint<V>>,
 }
 
 impl<V> Clone for AddressInputs<'_, V> {
@@ -118,6 +120,7 @@ pub struct BigintLaneClaims {
 }
 
 /// Converts the upstream outputs and optional bigint lane claims into checked bytecode inputs.
+/// A zero-knowledge row's endpoint term takes the prover's own final PC.
 pub fn from_upstream<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     router_slots: &RouterSlotsBatchOutput,
@@ -131,6 +134,10 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
         upstream_cells(checked, upstream, bigint_lanes)?;
     if let Some(&kind) = straddle {
         batch.bytecode_read_address = batch.bytecode_read_address.with_straddle(kind);
+    }
+    if checked.is_zero_knowledge() {
+        let address = batch.bytecode_read_address;
+        batch.bytecode_read_address = address.with_endpoint(checked.final_pc());
     }
     let claims = MemoryBytecodeBatchInputClaims {
         bytecode_read_address,
@@ -235,6 +242,7 @@ impl Inputs {
             claims: &self.claims.bytecode_read_address,
             points: &self.points,
             straddle: self.batch.bytecode_read_address.straddle(),
+            endpoint: None,
         }
     }
 }
@@ -272,22 +280,26 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
         .into());
     }
     let view = checked.bytecode_view()?;
-    let final_pc = checked.halt_pc()?;
+    let zero_knowledge = checked.is_zero_knowledge();
     let mut batch = MemoryBytecodeBatchSumchecks {
         bytecode_read_address: BytecodeReadAddress::new(
             view.pc_base(),
             view.log_K(),
             points,
             checked.entry_pc(),
-            checked
-                .continuation()
-                .and_then(Continuation::pc_out)
-                .unwrap_or(final_pc),
+            (!zero_knowledge).then(|| {
+                (checked.continuation())
+                    .and_then(Continuation::pc_out)
+                    .unwrap_or(checked.final_pc())
+            }),
             view.configuration(),
             view.extent(),
         )?
         .with_occupancy(occupancy),
     };
+    if zero_knowledge {
+        return Ok(batch);
+    }
     if !checked.role().has_output()
         && matches!(checked.preprocessing().program(), Program::Committed(_))
     {
@@ -301,7 +313,7 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
                 batch.bytecode_read_address =
                     batch
                         .bytecode_read_address
-                        .with_cut(final_pc, t_c, pc_out)?;
+                        .with_cut(checked.final_pc(), t_c, pc_out)?;
             }
         }
     }
@@ -330,42 +342,29 @@ pub fn check_public_halt<S: BitsCommitmentScheme>(
             })
     {
         return Err(BinaryJoltVerifierError::FinalPcNotHalt {
-            final_pc: checked.halt_pc()?,
+            final_pc: checked.final_pc(),
         });
     }
     Ok(())
 }
 
-/// Binds a zero-knowledge row's envelope PC, checks a public program's halt
-/// successor and draws the native coefficients. The prover and the verifier
-/// both call it.
+/// Checks a clear row's public halt successor and draws the native coefficients;
+/// a zero-knowledge row's endpoint lookup checks its halt. The prover and the
+/// verifier both call it.
 pub fn draw_host_challenges<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     batch: &MemoryBytecodeBatchSumchecks<F128>,
     transcript: &mut impl FieldTranscript<F128>,
 ) -> Result<MemoryBytecodeBatchChallenges<F128>, BinaryJoltVerifierError> {
-    if checked.is_zero_knowledge() {
-        bind_halt_envelope(transcript, checked.halt_pc()?)?;
+    if !checked.is_zero_knowledge() {
+        check_public_halt(checked, batch)?;
     }
-    check_public_halt(checked, batch)?;
     Ok(batch.draw_challenges(transcript)?)
 }
 
-/// `Tag(shape)` then `W(final_pc)`, after the endpoint vector
-/// (`specs/zk-formats.md`, "Temporary public halt"). The envelope still exposes the PC
-/// that the endpoint lanes carry as bits.
-fn bind_halt_envelope(
-    transcript: &mut impl FieldTranscript<F128>,
-    final_pc: u64,
-) -> Result<(), BinaryJoltVerifierError> {
-    absorb_tag(transcript, "shape");
-    absorb(transcript, &Word::new(final_pc, u64::MAX)?);
-    Ok(())
-}
-
 /// The endpoint of a zero-knowledge row: the final PC bits `f` and the bits `h` of its
-/// bytecode index, each low first. The prover derives both from the test envelope's PC, and
-/// the endpoint lookup binds them.
+/// bytecode index, each low first. The prover derives both from its final PC, and the
+/// endpoint lookup binds them.
 pub struct HaltEndpoint<V> {
     pub f: [V; 64],
     pub h: Vec<V>,
@@ -388,12 +387,12 @@ fn endpoint_event<S: BitsCommitmentScheme>(
     }))
 }
 
-/// The prover's clear endpoint lanes: the bits of the PC that the batch checks, then the
-/// bits of its bytecode index.
+/// The prover's clear endpoint lanes: the bits of its final PC, then the bits of its
+/// bytecode index.
 pub fn endpoint_bits<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
 ) -> Result<Vec<F128>, BinaryJoltVerifierError> {
-    let (final_pc, view) = (checked.halt_pc()?, checked.bytecode_view()?);
+    let (final_pc, view) = (checked.final_pc(), checked.bytecode_view()?);
     let grid = Grid::for_configuration(view.pc_base(), view.extent(), view.configuration());
     let index = check_final_pc(&grid, view.log_K(), final_pc)? as u64;
     let bits = |word: u64, width| (0..width).map(move |l| F128::from_raw(u128::from(word >> l & 1)));
@@ -415,8 +414,8 @@ pub(crate) fn receive_endpoint<'a, S: BitsCommitmentScheme, D: StageDomain>(
 
 /// Exchanges a zero-knowledge row's endpoint vector before the `memory.bytecode` inputs.
 /// `exchange` returns the lanes that `domain` reads and the wire fields, which the transcript
-/// binds as `New(stage-send, V)`; the prover passes its clear lanes, the verifier the wire
-/// fields. Checks `v(v + 1) = 0` on each lane in order.
+/// binds as `Tag(shape)` then `New(stage-send, V)`; the prover passes its clear lanes, the
+/// verifier the wire fields. Checks `v(v + 1) = 0` on each lane in order.
 pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     transcript: &mut impl FieldTranscript<F128>,
@@ -432,6 +431,7 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     if lanes.len() != event.width || sent.len() != event.width {
         return Err(ProofDecodeError::ProofShape.into());
     }
+    absorb_tag(transcript, "shape");
     absorb_send(transcript, &sent);
     domain.receive(&event);
     let mut f = domain.private_vector(lanes)?.values;
@@ -894,7 +894,7 @@ impl<'h, D: StageDomain> Bytecode<'h, D> {
     ) -> Read<Self> {
         let batch = &inputs.batch.bytecode_read_address;
         let draws = &challenges.bytecode_read_address;
-        let input = batch.input_in(domain, inputs.claims, inputs.straddle, draws)?;
+        let input = batch.input_in(domain, inputs.claims, inputs.straddle, inputs.endpoint, draws)?;
         Ok(Self {
             inputs,
             challenges,
