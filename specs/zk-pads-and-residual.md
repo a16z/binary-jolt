@@ -569,16 +569,46 @@ cover exclusions.
 Keep existing binary phase and round grind sites, including shared rounds
 once. For the new S2 events put a difficulty entry before `ρ`, before a
 nonempty `τ` vector, before `ε` and before each residual round draw, after
-binding the corresponding inputs. No other S2 event adds a site. Each
-admitted schedule supplies the difficulty at every site, with one difficulty
-for all residual round draws because every round message has degree `d`, and
-the residual proof carries one nonce per positive site in event order. Apply
+binding the corresponding inputs. No other S2 event adds a site. The
+difficulty at every site is a law of the residual's counted sizes under the
+phase checks below, not row data: the prover and the verifier compute it from
+the recorded shape before the residual segment, and the admitted schedule stores
+none. One difficulty serves all residual round draws, priced at the worst
+support, since the first two challenges come from `F ∖ {0,1}`. The residual
+proof carries one nonce per positive site in event order. Apply
 [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
 at each site. At positive difficulty require the prover, simulator and every
 accelerator to return the same least passing nonce or abort on exhaustion.
 The verifier checks the bound and predicate before the guarded draw.
 Keep the proof nonce independent of these searches. P6 must justify the
 least-nonce rule (unverified).
+
+**Phase checks (provisional, conditional on P1 and P2).** These charges come
+from an unreviewed outside analysis. P1 must justify them and their composition
+with WHIR and Fiat–Shamir before a release policy admits a zero-knowledge row.
+Write `q_F = |F| = 2^128`, `m_aff` for the counted affine rows, `N` for the
+product rows including the intermediate definitions,
+`ℓ_τ = ceil(log2 max(1,N))`, `k = ceil(log2 max(4,n))` for `n` pairs and
+`d = 4`. Charge each site in units of `1/q_F`.
+
+| Site | Charge | Difficulty |
+|---|---|---|
+| Affine batch `ρ` | `max(m_aff − 1, 0)` | Zero for `m_aff ≤ 2`, else `ceil(log2(m_aff − 1))` |
+| Product-row point `τ`, only for `N > 1` | `ℓ_τ` | Zero for `N = 2`, else `ceil(log2 ℓ_τ)` |
+| Mask multiplier `ε`, over all of `F` | 1 | Zero |
+| Each of the `k` rounds | `d + 1` | `ceil(log2(d + 1)) = 3` |
+
+The round charge covers `d/(q_F − 2)` at `α_1` and `α_2`. The later rounds
+would need only `d` units, and one difficulty for all rounds takes the larger.
+At `N = 2`, `ρ` and `τ` share a squeeze phase on disjoint relations with
+combined loss `max(m_aff − 1, 1)/q_F`. Each site must satisfy
+`error × 2^−g ≤ 2^−128`, computed with
+`crates/binary-jolt-verifier/src/grinding.rs::phase_bits`. A site whose
+difficulty is zero has no nonce. Refuse a shape whose law needs more than
+`crates/binary-jolt-keccak/src/nonce.rs::MAX_GRINDING_BITS` with a typed error
+before reading any residual byte. Compose the residual segment with the stages
+and S3's opening under the book's composition rule and require at least
+127.133 bits of average security.
 
 #### One verifier and three domains
 
@@ -987,6 +1017,7 @@ supply the following inputs to the versioned bound.
   for a cover, and the digit and mirror check spans a later authentication step.
   Pads work with the existing compressed, factored and joint rounds. The cost
   is a generic verifier and a separate proof of its recorded equations.
+- **Weight the affine rows by `eq(ρ,i)`.** Drawing `ceil(log2 max(1,m_aff))` coordinates in place of the powers of one `ρ` would reduce the `ρ` difficulty to `ceil(log2 ceil(log2 m_aff))` bits, but it changes the protocol to save grinding that is small at the row counts our routes record (outside analysis, unverified).
 - **One pair per row.** This needs additional sends when several products share
   a target, as the hand trace of selected products shows (27 versus 47 added
   sends in its example). Keeping each sum intact lets the verifier apply one public
