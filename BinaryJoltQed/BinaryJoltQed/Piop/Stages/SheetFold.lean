@@ -287,7 +287,7 @@ def SheetFoldPost (x : SheetFoldState admitted 0) (d : O.Data) : Prop :=
 /-- **Round `k` of the sheet fold**, the draw of `π_{s-1-k}`: the verifier draws `π`, binds
 sheet bit `k` to it and halves the `2^{8+k+1}` columns to `2^{8+k}` (`foldStep`). From false
 claims a uniform `π` makes the halved claims true with probability at most `1 / |F|`.
-`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs:44-52` -/
+`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs:41-52` -/
 def sheetFoldRound (k : ℕ) :
     Stage O (SheetFoldState admitted (k + 1)) (SheetFoldState admitted k) :=
   drawMapStage F128 (foldStep k) (SheetFoldHolds view (k + 1)) (SheetFoldHolds view k)
