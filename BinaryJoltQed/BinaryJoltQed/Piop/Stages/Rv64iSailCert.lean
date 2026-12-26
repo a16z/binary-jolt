@@ -39,7 +39,7 @@ claims as they stand.
 
 ## Implementation notes
 
-The replay does not reach a halting Sail run in this file. Seven files under
+The replay does not reach a halting Sail run in this file. Eight files under
 `Piop/Stages/Sail/` continue it, and `Widths.lean` beside them proves a fact about chunk widths
 that the end-to-end theorem does not use.
 
@@ -68,6 +68,9 @@ that the end-to-end theorem does not use.
   proves that the plain RV64I PIOP is round-by-round sound whenever the instance has no halting
   Sail run (`rv64iStage_haltingSailRun_sound`), also at the context `Verifier.admit` builds
   (`rv64iStage_haltingSailRun_sound_of_admit`).
+* `Committed.lean` carries `Cert.lean` to the committed RV64I PIOP (`rv64iCommittedStage`), whose
+  input claims are also `Rv64iPre`: the committed stage verifier is round-by-round sound whenever
+  the instance has no halting Sail run (`rv64iCommittedStage_haltingSailRun_sound`).
 
 ## References
 

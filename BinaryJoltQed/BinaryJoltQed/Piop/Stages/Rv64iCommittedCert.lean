@@ -137,6 +137,9 @@ These caveats bound what this certificate says.
   No committed script models it, as in the public mode: it reads no prover message and no
   challenge, and admission gives its alignment and no-wrap conditions (`Admitted.pcRange`,
   `PcRangeFits`), which `CommittedMeta` does not keep.
+* **The Sail bridge is in `Piop/Stages/Sail/Committed.lean`.** With `rv64iCommitted_cert`, it
+  proves the stage round-by-round sound against the instances that have a halting Sail run
+  (`rv64iCommittedStage_haltingSailRun_sound`), but not at the verifier's admission.
 
 ## Main definitions
 
