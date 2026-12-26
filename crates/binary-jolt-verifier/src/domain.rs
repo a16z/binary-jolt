@@ -451,3 +451,47 @@ pub(crate) fn terminal_with<D: StageDomain>(
     }
     Ok(sum)
 }
+
+/// Counts the products a terminal defines; its values carry no data.
+pub(crate) struct Tally(pub(crate) usize);
+
+impl ClaimDomain<F128> for Tally {
+    type Value = ();
+    type Error = Infallible;
+
+    fn constant(&self, _: F128) {}
+
+    fn add(&self, (): &(), (): &()) {}
+
+    fn scale(&self, (): &(), _: F128) {}
+
+    fn define_auxiliary(&mut self, (): ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn product(&mut self, (): (), (): ()) -> Result<(), Infallible> {
+        self.0 += 1;
+        Ok(())
+    }
+
+    fn products_into(&mut self, _: ((), ()), _: Vec<((), ())>, (): ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn check_zero(&mut self, (): ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+}
+
+impl StageDomain for Tally {
+    fn private(&mut self, _: F128) -> Read<()> {
+        Ok(())
+    }
+
+    fn error(
+        error: Infallible,
+        _: impl FnOnce() -> BinaryJoltVerifierError,
+    ) -> BinaryJoltVerifierError {
+        match error {}
+    }
+}

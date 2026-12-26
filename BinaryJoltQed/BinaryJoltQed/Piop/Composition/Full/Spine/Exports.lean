@@ -90,7 +90,7 @@ inductive CycleExport (s : Shape) : Type
 
 /-- **An early port address**: a field element, such as a Keccak call's address. The port
 families fix the order of the list.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:40` (`keccak_addresses`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:36` (`keccak_addresses`) -/
 abbrev PortAddress (_s : Shape) : Type :=
   F128
 

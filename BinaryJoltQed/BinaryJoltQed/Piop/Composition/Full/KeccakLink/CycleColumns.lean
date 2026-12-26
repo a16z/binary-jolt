@@ -210,7 +210,7 @@ Why it holds. The blocks tile the indicators (`keccakCycleBlocks_sum`). Each blo
 local weight `l` on the record's cell of indicator `start + l`, and an affine pointer lays
 indicator `j` on column `3 + j`.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:46` (in `link_claims`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:50` (in `link_claims`),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims`) -/
 theorem cornerLinkInputs_pointerColumn (data : (committedBundle s).Data)
     {o : Fin (keccakCycleShape logT).wire} {aux : EarlyAuxRead}

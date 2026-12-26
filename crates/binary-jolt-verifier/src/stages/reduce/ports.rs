@@ -14,7 +14,8 @@ pub use straddle::*;
 
 pub use batch::prepare_ports;
 pub(in crate::stages::reduce) use batch::evaluate_deferred_ports;
-pub(crate) use batch::{prepare_ports_stream, DeferredPortFamily, PortPlanCache};
+pub(crate) use batch::{prepare_ports_stream, tensor_claims_with, DeferredPortFamily, PortPlanCache};
+pub(crate) use builder::Node;
 #[cfg(any(test, feature = "test-utils"))]
 pub use batch::verify_linked_batch;
 #[cfg(feature = "test-utils")]

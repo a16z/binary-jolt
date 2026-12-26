@@ -2,7 +2,7 @@
 
 use super::{Proof, RoutedClaims, Routing};
 use crate::bitz::bridge::ports::OffsetGather;
-use crate::domain::{clear, StageDomain};
+use crate::domain::StageDomain;
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{StreamPhases, VectorChallenges};
 use crate::proof::stream::{Source, Stream};
@@ -16,11 +16,8 @@ use crate::stages::memory::bytecode::verify as bytecode;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use crate::statement::KeccakPortFamily;
 use jolt_field::F128;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
-use std::any::Any;
-
-pub(crate) const RECORD_LINK: &str = "Keccak record link";
 
 pub fn error(reason: impl ToString) -> VerifierError {
     VerifierError::StageClaimSumcheckFailed {
@@ -29,28 +26,28 @@ pub fn error(reason: impl ToString) -> VerifierError {
     }
 }
 
-struct PartitionHost<'a> {
+struct PartitionHost<'a, V> {
     shape: &'a KeccakPortShape,
     geometry: &'a LinkGeometry,
     prepared: Option<(KeccakPortLinkDraw, usize)>,
-    endpoint: Option<Vec<TensorClaim>>,
+    endpoint: Option<Vec<TensorClaim<V>>>,
 }
 
-pub struct EarlyMembers {
-    pub addresses: Vec<F128>,
-    partitions: Vec<Partition>,
+pub struct EarlyMembers<V = F128> {
+    pub addresses: Vec<V>,
+    partitions: Vec<Partition<V>>,
 }
 
 /// One partition's sent output order and its early members with their degrees and inputs.
-type Partition = (Vec<LinkOutput>, Vec<(LinkMember, Vec<usize>, F128)>);
+type Partition<V> = (Vec<LinkOutput>, Vec<(LinkMember, Vec<usize>, V)>);
 
-impl EarlyMembers {
+impl<V: Clone> EarlyMembers<V> {
     /// Each partition's sent outputs and early members, as batch
     /// `memory.bytecode` hosts them.
-    pub fn senders(&self) -> Vec<bytecode::Partition<'_>> {
+    pub fn senders(&self) -> Vec<bytecode::Partition<'_, V>> {
         (self.partitions.iter())
             .map(|(wire, members)| {
-                let members = members.iter().map(|(m, d, c)| (m, &d[..], *c));
+                let members = members.iter().map(|(m, d, c)| (m, &d[..], c.clone()));
                 (&wire[..], members.collect())
             })
             .collect()
@@ -58,14 +55,14 @@ impl EarlyMembers {
 
     /// Builds the partition's early members and marks it prepared, after
     /// checking a typed record's `outputs` count against the partition.
-    fn push(
+    fn push<D: StageDomain<Value = V>>(
         &mut self,
-        partition: &mut PartitionHost<'_>,
-        link: &EarlyLink<'_>,
-        (address, outputs): (F128, Option<usize>),
+        (partition, link): (&mut PartitionHost<'_, V>, &EarlyLink<'_, V>),
+        (address, outputs): (V, Option<usize>),
         draw: KeccakPortLinkDraw,
+        domain: &D,
     ) -> Result<(), BinaryJoltVerifierError> {
-        let early = partition.shape.early_members(link, address, &draw)?;
+        let early = (partition.shape).early_members(link, address.clone(), &draw, domain)?;
         if outputs.is_some_and(|count| count != partition.shape.link_output_iter().count()) {
             return Err(port::error("Keccak early link dimensions").into());
         }
@@ -81,7 +78,7 @@ impl EarlyMembers {
 }
 
 pub struct KeccakChain<'a, V = F128> {
-    partitions: Vec<PartitionHost<'a>>,
+    partitions: Vec<PartitionHost<'a, V>>,
     native: Option<RoutedClaims<V>>,
     component: Option<&'a KeccakPortProof>,
 }
@@ -124,9 +121,61 @@ impl<'a> KeccakChain<'a> {
         }
         Ok(())
     }
+
+    pub fn finish_host<E>(
+        &mut self,
+        r_3: &[F128],
+        endpoints: &[Endpoint<E>],
+    ) -> Result<(), BinaryJoltVerifierError> {
+        let proof = self
+            .component
+            .ok_or_else(|| error("missing Keccak component"))?;
+        let outputs = proof.records.iter().map(|record| record.outputs.as_slice());
+        self.finish_records((r_3, endpoints), outputs, &mut ClearDomain)
+    }
+
+    /// Protects each record draw and binds the address shares before the
+    /// host inputs, and returns each partition's early members.
+    pub fn prepare_host<T: FieldTranscript<F128>>(
+        &mut self,
+        links: &[EarlyLink<'_>],
+        r_bit: &[F128],
+        r_3: &[F128],
+        transcript: &mut T,
+        vectors: &mut impl VectorChallenges<T>,
+    ) -> Result<EarlyMembers, BinaryJoltVerifierError> {
+        if self.partitions.len() != links.len() {
+            return Err(error("Keccak early link inventory").into());
+        }
+        let proof = self
+            .component
+            .ok_or_else(|| error("missing Keccak component"))?;
+        let mut early = EarlyMembers {
+            addresses: Vec::new(),
+            partitions: Vec::new(),
+        };
+        for ((partition, link), record) in self.partitions.iter_mut().zip(links).zip(&proof.records)
+        {
+            if partition.prepared.is_some() {
+                return Err(error("Keccak record host prepared twice").into());
+            }
+            if link.r_bit != r_bit || link.r_3 != r_3 {
+                return Err(error("Keccak early link at other points").into());
+            }
+            let draw = (partition.shape).open_link(record.address, transcript, vectors)?;
+            let outputs = Some(record.outputs.len());
+            early.push(
+                (partition, link),
+                (record.address, outputs),
+                draw,
+                &ClearDomain,
+            )?;
+        }
+        Ok(early)
+    }
 }
 
-impl<'a, V: Any> KeccakChain<'a, V> {
+impl<'a, V> KeccakChain<'a, V> {
     /// The layout alone determines routing and the number of record hosts.
     pub fn from_layout(
         tables: &'a [KeccakPortFamily],
@@ -206,49 +255,17 @@ impl<'a, V: Any> KeccakChain<'a, V> {
             .register_ram(domain, transcript)
     }
 
-    /// Protects each record draw and binds the address shares before the
-    /// host inputs, and returns each partition's early members.
-    pub fn prepare_host<T: FieldTranscript<F128>>(
+    pub(crate) fn draw_records<T: FieldTranscript<F128>, D: StageDomain<Value = V>>(
         &mut self,
-        links: &[EarlyLink<'_>],
-        r_bit: &[F128],
-        r_3: &[F128],
-        transcript: &mut T,
-        vectors: &mut impl VectorChallenges<T>,
-    ) -> Result<EarlyMembers, BinaryJoltVerifierError> {
-        if self.partitions.len() != links.len() {
-            return Err(error("Keccak early link inventory").into());
-        }
-        let proof = self
-            .component
-            .ok_or_else(|| error("missing Keccak component"))?;
-        let mut early = EarlyMembers {
-            addresses: Vec::new(),
-            partitions: Vec::new(),
-        };
-        for ((partition, link), record) in self.partitions.iter_mut().zip(links).zip(&proof.records)
-        {
-            if partition.prepared.is_some() {
-                return Err(error("Keccak record host prepared twice").into());
-            }
-            if link.r_bit != r_bit || link.r_3 != r_3 {
-                return Err(error("Keccak early link at other points").into());
-            }
-            let draw = (partition.shape).open_link(record.address, transcript, vectors)?;
-            let outputs = Some(record.outputs.len());
-            early.push(partition, link, (record.address, outputs), draw)?;
-        }
-        Ok(early)
-    }
-
-    pub(crate) fn draw_records<T: FieldTranscript<F128>, D: StageDomain>(
-        &mut self,
-        links: &[EarlyLink<'_>],
+        links: &[EarlyLink<'_, V>],
         transcript: &mut T,
         phases: &mut StreamPhases,
         stream: &mut Stream<'_>,
         domain: &mut D,
-    ) -> Result<EarlyMembers, BinaryJoltVerifierError> {
+    ) -> Result<EarlyMembers<V>, BinaryJoltVerifierError>
+    where
+        V: Clone,
+    {
         if self.partitions.len() != links.len() {
             return Err(error("Keccak early link inventory").into());
         }
@@ -260,36 +277,21 @@ impl<'a, V: Any> KeccakChain<'a, V> {
             let draw = phases.with(stream, transcript, |t, v| partition.shape.draw_link(t, v))?;
             let [sent] = stream.values()?;
             domain.receive(&keccak_address_event(partition.shape.partition()));
-            let address = clear(domain.private(sent)?, "Keccak early link")?;
+            let address = domain.private(sent)?;
             transcript.append(&sent);
-            early.push(partition, link, (address, None), draw)?;
+            early.push((partition, link), (address, None), draw, domain)?;
         }
         Ok(early)
     }
 
-    pub fn finish_host<E>(
+    pub(crate) fn finish_records<'v, E, D: StageDomain<Value = V>>(
         &mut self,
-        r_3: &[F128],
-        endpoints: &[Endpoint<E>],
-    ) -> Result<(), VerifierError> {
-        let proof = self
-            .component
-            .ok_or_else(|| error("missing Keccak component"))?;
-        self.finish_records(
-            r_3,
-            endpoints,
-            proof.records.iter().map(|record| record.outputs.as_slice()),
-        )
-    }
-
-    pub(crate) fn finish_records<'v, E>(
-        &mut self,
-        r_3: &[F128],
-        mut endpoints: &[Endpoint<E>],
-        outputs: impl ExactSizeIterator<Item = &'v [F128]>,
-    ) -> Result<(), VerifierError> {
+        (r_3, mut endpoints): (&[F128], &[Endpoint<E>]),
+        outputs: impl ExactSizeIterator<Item = &'v [V]>,
+        domain: &mut D,
+    ) -> Result<(), BinaryJoltVerifierError> {
         if outputs.len() != self.partitions.len() {
-            return Err(error("Keccak record output inventory"));
+            return Err(error("Keccak record output inventory").into());
         }
         for (partition, record) in self.partitions.iter_mut().zip(outputs) {
             let (draw, members) = partition
@@ -305,10 +307,11 @@ impl<'a, V: Any> KeccakChain<'a, V> {
                 draw,
                 records,
                 record,
+                domain,
             )?);
         }
         if !endpoints.is_empty() {
-            return Err(error("Keccak record host endpoint inventory"));
+            return Err(error("Keccak record host endpoint inventory").into());
         }
         Ok(())
     }
@@ -324,7 +327,7 @@ impl<'a, V: Any> KeccakChain<'a, V> {
         let mut native = self
             .native
             .ok_or_else(|| error("Keccak GKR was not completed"))?;
-        native.prepend_record_claims(clear(claims, RECORD_LINK)?);
+        native.prepend_record_claims(claims);
         Ok(native)
     }
 }

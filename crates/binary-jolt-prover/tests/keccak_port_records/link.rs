@@ -37,6 +37,7 @@ use binary_jolt_verifier::stages::router::cycles::ports::FlagLinkDraw;
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
 use jolt_field::{Zero, F128};
 use jolt_sumcheck::CompressedSumcheckProof;
+use jolt_transcript::ClearDomain;
 
 pub fn random_fields(mut state: u128) -> impl Iterator<Item = F128> {
     std::iter::from_fn(move || {
@@ -292,6 +293,7 @@ impl Early {
             &draw,
             &endpoints,
             &proof.proof.outputs,
+            &mut ClearDomain,
         )?;
         native.prepend_record_claims(claims);
         Ok(())

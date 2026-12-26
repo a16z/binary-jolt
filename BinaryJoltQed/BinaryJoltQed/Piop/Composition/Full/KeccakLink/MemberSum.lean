@@ -19,7 +19,7 @@ $$\mathrm{eq}(r_{\rm link}, x) \Big(\sum_{u \text{ certified}} \beta_u A_u(x) \b
   + \sum_u \beta_u \pi(r_u) + \sum_b G_b(x) (1 + Fl_0(x) + Fl_1(x))\Big),$$
 with $A_u$, $\bar A_u$ the cycle and mirrored reads, $\pi$ the mirror target, $G_b$ the padding
 piece of block $b$ and $Fl_f$ the flags
-(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-200`, in
+(`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:245-267`, in
 `members`; `crates/binary-jolt-verifier/src/stages/link/pointer.rs:345-370`,
 `mirror_summand`; `crates/binary-jolt-verifier/src/stages/link/pointer.rs:618-639`,
 `MirrorCertificate::residual`). Its claimed sum is zero.
@@ -234,7 +234,7 @@ def keccakLinkEarlyDraws (logT : ℕ) (draw : LinkDraw (keccakCycleWidths logT).
 the sum at every record vertex of the member's summand, whose columns read the corner's committed
 table. The bytecode reduction tests that it is zero.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-200` (in
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:245-267` (in
 `members`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::KeccakPortLinkDraw::input_terms`,
 `:65` (the target zero) -/
@@ -391,7 +391,7 @@ each continuation is sound from a zero `OneHot` sum, the member as Rust builds i
 No premise about the member's sum remains.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link.rs::parse_link_draws`,
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:178-200` (the `OneHot`
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:245-267` (the `OneHot`
 member) -/
 theorem cornerMirrorBlock_checked_member {O M : OracleBundle} {A : Type}
     {p : OracleProtocolSpec} [Choreo.HasUniformChallenges p]

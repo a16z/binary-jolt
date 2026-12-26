@@ -127,7 +127,7 @@ Why each premise is there. `placed`: the link's flag cells are corner `c`'s. `re
 view reads those cells from the committed sheets. `admittedShape` and `hlogs` build the
 committed corners, as the port exit does.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:38` (in `link_claims`),
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:39` (in `link_claims`),
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/shape.rs:519` (`KeccakPortShape::cell`) -/
 theorem KeccakLinkInputs.flagColumn_eq_keccakFlagBit {s : Shape} (admittedShape : s.IndexCompatible)
     {keccak : KeccakShape} (hlogs : LocalLogsOf keccak s.records)

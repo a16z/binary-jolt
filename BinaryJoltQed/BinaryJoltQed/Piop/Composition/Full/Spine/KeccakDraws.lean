@@ -101,7 +101,7 @@ theorem KeccakLinkDraw.values_length (d : KeccakLinkDraw) :
 that the prover sends and the verifier absorbs. The address is the partition's early port
 address, which `reduce` later reads.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:40` (`keccak_addresses`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/late.rs:36` (`keccak_addresses`) -/
 structure KeccakPartitionLink (s : Shape) : Type where
   /-- The record link draw. -/
   draw : KeccakLinkDraw

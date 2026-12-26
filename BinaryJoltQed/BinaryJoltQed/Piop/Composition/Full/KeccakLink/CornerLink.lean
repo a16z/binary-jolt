@@ -97,7 +97,7 @@ Why each premise is there. `readsFlags`: the view reads the corner's flag cells 
 `admittedShape` and `hlogs` build the committed corners, as the port exit does. The placement
 premise of `KeccakLinkInputs.flagColumn_eq_keccakFlagBit` holds by definition.
 
-`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:38` (in `link_claims`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs:39` (in `link_claims`) -/
 theorem cornerLinkInputs_flagColumn_eq_keccakFlagBit (admittedShape : s.IndexCompatible)
     (hlogs : LocalLogsOf keccak s.records) (data : (committedBundle s).Data)
     (readsFlags : ViewReadsFlagCells keccak c view data)
