@@ -294,11 +294,6 @@ impl<E: Declared> RecordEntries<E> {
             .and_then(|i| self.0.get(i))
     }
 
-    /// The reservations alone, without live counts.
-    pub fn reservations(&self) -> Reservations {
-        RecordEntries(self.iter().map(|entry| entry.reservation()).collect())
-    }
-
     /// Capacities of public classes add to the family's reservation.
     pub fn family_capacity(&self, family: FamilyKind) -> u64 {
         self.iter()
@@ -317,6 +312,11 @@ impl<E: Declared> RecordEntries<E> {
 }
 
 impl RecordEntries {
+    /// The reservations alone, without live counts.
+    pub fn reservations(&self) -> Reservations {
+        RecordEntries(self.iter().map(|entry| entry.reservation()).collect())
+    }
+
     /// Omitted classes contribute no tiles. Wire order within each family
     /// is the catalogue order, including the first class at its original ID.
     pub fn class_tiles(

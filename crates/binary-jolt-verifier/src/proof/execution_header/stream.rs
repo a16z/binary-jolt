@@ -14,7 +14,7 @@ use crate::{
     verifier::ByteAdmission,
 };
 #[cfg(any(test, feature = "shape-replay"))]
-use crate::{program::Program, public::bytecode::HaltSuccessor};
+use crate::{advice::ShapeAdvice, program::Program, public::bytecode::HaltSuccessor};
 #[cfg(any(test, feature = "shape-replay"))]
 use binary_jolt_arith::family::capacity::{Reservation, Reservations};
 
@@ -24,6 +24,31 @@ struct Advice {
     horizon: u32,
     digest: [u8; 32],
     identity: AdviceIdentity,
+}
+
+impl Advice {
+    /// The advice of a shape header, over the region of the capacity `A`.
+    #[cfg(any(test, feature = "shape-replay"))]
+    fn reserved(advice: ShapeAdvice, layout: &MemoryLayout) -> ResultOf<Self> {
+        if !chunk_index_in_horizon(0, advice.n_max) {
+            return Err(AdviceError::Encoding.into());
+        }
+        if advice.capacity != layout.max_untrusted_advice_size {
+            return Err(AdviceError::Region.into());
+        }
+        let region = AdviceRegion::new(layout, advice.capacity)?;
+        Ok(Self {
+            horizon: advice.n_max,
+            digest: advice.digest,
+            identity: AdviceIdentity::new(region, advice.commitment)?,
+        })
+    }
+
+    fn check_caps(&self, row: &RegistrationDescriptor, statement: &Statement) -> ResultOf<()> {
+        let length = self.identity.region().byte_length();
+        row.validate_statement_caps(statement, Some(length), Some(self.horizon))
+            .map_err(|_| AdviceError::Admission.into())
+    }
 }
 
 /// The inspected statement data does not authenticate the proof body.
@@ -393,37 +418,51 @@ pub(crate) fn admit_request<'a, 's, S: BitsCommitmentScheme>(
         .admit(preprocessing, statement)
 }
 
-/// The admitted header of an unadvised Single proof that reserves `records`
-/// at `log_T` and `log_K_ram`, with an empty body. It reads no proof byte.
-/// Its final PC is the first halt of a public program, which every value that
-/// passes the public halt check would replace, or a committed program's entry.
+/// The admitted header of a Single proof that reserves `records` at `log_T` and `log_K_ram`,
+/// advised by `advice` if present, with an empty body. It reads no proof byte. Its final PC
+/// is the first halt of a public program, which every value that passes the public halt check
+/// would replace, or a committed program's entry. Its advice checks follow the order of
+/// `read_header`. It refuses a scoped node, because reservations do not establish live counts.
 #[cfg(any(test, feature = "shape-replay"))]
 pub(crate) fn shape_header<'s, S: BitsCommitmentScheme>(
     preprocessing: &'s VerifierPreprocessing<S>,
     statement: &'s Statement,
     (log_T, log_K_ram): (TraceExponent, u8),
     records: Reservations,
+    advice: Option<ShapeAdvice>,
 ) -> ResultOf<(Header<'static, u64, Reservation>, CheckedInputs<'s, S>)> {
+    let advised = advice.is_some();
+    preprocessing.check_advice_profile(advised)?;
     if statement.continuation.is_some() {
         return Err(BinaryJoltVerifierError::ContinuationRequiresJoin);
     }
-    preprocessing.check_advice_profile(false)?;
+    let layout = &statement.device.memory_layout;
+    let advice = advice
+        .map(|advice| Advice::reserved(advice, layout))
+        .transpose()?;
+    let row = CheckedInputs::package_row(preprocessing, statement, advised, None, None)?
+        .ok_or(DomainError::NotAdmitted)?;
+    if let Some(advice) = &advice {
+        advice.check_caps(&row, statement)?;
+    }
+    if row.is_advised_single() && preprocessing.requires_scoped_node_counts() {
+        let check = "scoped node counts";
+        return Err(BinaryJoltVerifierError::HiddenValue { check });
+    }
+    crate::proof::check_trace_exponent(log_T, Some(&row))?;
     if !crate::proof::ram_exponent_admitted(usize::from(log_K_ram)) {
         return Err(ProofDecodeError::Dimensions.into());
     }
-    let row = CheckedInputs::package_row(preprocessing, statement, false, None, None)?
-        .ok_or(DomainError::NotAdmitted)?;
-    crate::proof::check_trace_exponent(log_T, Some(&row))?;
     let final_pc = halt_pc(preprocessing.program(), statement.device.panic)
         .unwrap_or(preprocessing.program().metadata().entry_pc);
     let header = RegisteredHeaderLayout::new(&row, log_T).declared(log_K_ram, records, final_pc)?;
     let kind = expected_execution_kind(preprocessing);
-    let native = admit_fields(header, preprocessing, statement, &row, false, kind, Ok)?;
+    let native = admit_fields(header, preprocessing, statement, &row, advised, kind, Ok)?;
     let parameter_set =
         u8::try_from(row.fields().parameter_set).map_err(|_| ProofDecodeError::Scheme)?;
     let header = Header {
         native,
-        advice: None,
+        advice,
         offset: 0,
         body: &[],
         parameter_set,
@@ -481,12 +520,7 @@ pub(crate) fn read_header<'a, 's, S: BitsCommitmentScheme>(
         CheckedInputs::package_row(preprocessing, statement, advice.is_some(), common, None)?
             .ok_or(DomainError::NotAdmitted)?;
     if let Some(fields) = &advice {
-        row.validate_statement_caps(
-            statement,
-            Some(fields.identity.region().byte_length()),
-            Some(fields.horizon),
-        )
-        .map_err(|_| AdviceError::Admission)?;
+        fields.check_caps(&row, statement)?;
     }
     let at = bytes.len() - payload.len();
     let prefix = Prefix::read(kind, payload).map_err(|e| at_field(at, e))?;
@@ -650,7 +684,10 @@ impl<E: HeaderEntry> NativeExecutionHeader<E> {
         advised: bool,
         recipe: Option<PinnedIntegerRecipe>,
     ) -> ResultOf<CheckedInputs<'s, S>> {
-        E::check_ports(&self.records)?;
+        let native = NativeRecords {
+            exponents: self.exponents.as_ref(),
+            entries: Some(E::entries(&self.records)?),
+        };
         if !matches!(kind, ProofKind::Integer | ProofKind::Bigint) {
             if recipe.is_some() {
                 return Err(ProofDecodeError::ProofShape.into());
@@ -660,10 +697,7 @@ impl<E: HeaderEntry> NativeExecutionHeader<E> {
                 statement,
                 self.log_T,
                 self.log_K_ram,
-                NativeRecords {
-                    exponents: self.exponents.as_ref(),
-                    entries: Some(E::entries(&self.records)),
-                },
+                native,
                 self.final_pc,
                 Some(row),
             )?;
@@ -687,10 +721,7 @@ impl<E: HeaderEntry> NativeExecutionHeader<E> {
         let integer = IntegerHeader {
             log_T: self.log_T,
             log_K_ram: self.log_K_ram,
-            native: NativeRecords {
-                exponents: self.exponents.as_ref(),
-                entries: Some(E::entries(&self.records)),
-            },
+            native,
             final_pc: self.final_pc,
             counts: &self.capacities.integer_counts,
         };

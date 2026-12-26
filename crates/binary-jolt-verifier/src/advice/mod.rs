@@ -251,6 +251,17 @@ pub(crate) struct CensusAdvice<'a> {
     pub(crate) identity: &'a AdviceIdentity,
 }
 
+/// The advice of a shape replay: the horizon, the clear execution digest, the capacity `A` in
+/// place of a length and the WHIR commitment, without the nonce of the zero-knowledge identity.
+#[cfg(any(test, feature = "shape-replay"))]
+#[derive(Clone, Debug)]
+pub struct ShapeAdvice {
+    pub n_max: u32,
+    pub digest: [u8; 32],
+    pub capacity: u64,
+    pub commitment: WhirCommitment,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdviceIdentity {
     region: AdviceRegion,
