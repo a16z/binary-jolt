@@ -433,8 +433,9 @@ theorem mem_all (st : Stage) : st ∈ all := by
 theorem all_nodup : all.Nodup := by
   decide
 
-/-- **Where Rust runs the stage**, as a file, the item that holds the line, and the line. The
-docstring of each constructor gives the called function's name too. -/
+/-- **Where Rust runs the stage**, as a file, the item that holds the line, and the line (one per
+branch where the stage branches). The docstring of each constructor gives the called function's
+name too. -/
 def rust : Stage → String
   | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace, :79"
   | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :153"

@@ -272,8 +272,8 @@ def host : BigintPart → Stage
   | bytecodeMembers => .memoryBytecode
   | familyClaims => .reduceCycles
 
-/-- **Where Rust runs the part**, as a file, the item that holds the line, and the line. The
-module docstring gives the function names and the draws. -/
+/-- **Where Rust runs the part**, as a file, the item that holds the line, and the line (one per
+branch where the part branches). The module docstring gives the function names and the draws. -/
 def rust : BigintPart → String
   | front => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :141"
   | adviceClaims =>

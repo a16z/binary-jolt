@@ -33,7 +33,7 @@ partitions' early members
 (`crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:215-269`), and the run
 after the block to be the address, steps that keep the data, then `portBatchScript`
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`:248-251`). There `afterBlock_testsOneHot` and `afterBlock_testsGroupFlags` give both premises.
+`:278-281`). There `afterBlock_testsOneHot` and `afterBlock_testsGroupFlags` give both premises.
 -/
 
 noncomputable section

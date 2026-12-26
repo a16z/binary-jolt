@@ -65,7 +65,7 @@ members against them there. A proof therefore needs `post` to include the claim 
 outputs are the evaluations of the committed records at the reduced point.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
-`:248-251` (the address), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
+`:278-281` (the address), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
 `:187-196` (the early inputs), `:207` (the batch, which reads the deferred outputs after its
 rounds), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:266-269`
 (`members`) -/

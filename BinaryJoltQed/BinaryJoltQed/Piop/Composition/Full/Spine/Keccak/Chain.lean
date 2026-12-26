@@ -12,10 +12,11 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun
 
 Before `spartan.outer` the verifier runs the native Keccak chain and then draws the RAM gather
 coefficients (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:186-194`). The
-chain draws the low instance coordinates, reads the partitions' outputs, draws the partition
-coordinate, runs the Keccak GKR, and reads and checks the split values
-(`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:243-254`). The routing pass then
-gives the RAM endpoints (`Routing::finish`,
+chain draws the low instance coordinates
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:240-241`), then reads
+the partitions' outputs, draws the partition coordinate, runs the Keccak GKR, and reads and checks
+the split values (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:243-254`). The
+routing pass then gives the RAM endpoints (`Routing::finish`,
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:370-496`), and the verifier draws one
 coefficient per endpoint (`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:192-197`).
 

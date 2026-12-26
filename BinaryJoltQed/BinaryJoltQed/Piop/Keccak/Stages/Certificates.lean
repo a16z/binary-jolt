@@ -14,8 +14,8 @@ Without shared ticks, `KeccakChain::verify_native_stream` runs stages 1 to 4
 (`stages/link/keccak/framework.rs::KeccakChain::verify_native_stream`). Then
 `KeccakChain::register_ram` runs stage 5
 (`stages/link/keccak/framework.rs::KeccakChain::register_ram`). With shared ticks, stages 1 to 4 run
-inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bitz/front.rs:430`
-`verify_exponent`, routing at `bitz/front.rs:505`, head at `bitz/front.rs:514`).
+inside the integer front instead (`verifier/commitments/stream.rs:131-163`, `bitz/front.rs:469`
+`verify_exponent`, routing at `bitz/front.rs:568-569`, head at `bitz/front.rs:576`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
    `stages/link/keccak.rs:534` (`Routing::joint`).
