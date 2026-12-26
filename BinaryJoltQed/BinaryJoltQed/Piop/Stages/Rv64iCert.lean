@@ -100,21 +100,48 @@ The error is the sum of the eight stage errors (`rv64iStage_errBound`),
 for `a = log K_ram`, `b = log K_bc`, `t = log T` and the cycle degree `D` (`cycleDegree`). On this
 shape the family does not defer, so `open.columns` opens the columns directly with error zero.
 
-Two caveats bound what this certificate says.
+These caveats bound what this certificate says.
 
 * **The halt check is not part of it.** Rust's `memory.bytecode` also runs the public check
-  `check_public_halt`, that the final row halts; the stage model leaves it out. The certificate
-  assumes only `FinalRowValid`, which the halt check implies (`haltCheck_iff`,
-  `Verifier/Stages/Memory/Bytecode/Halt.lean`: the halt row selects a variant, and on admitted
-  rows such a row is valid). No part of the halt check reads a prover message or a challenge, so
-  the soundness bound holds for Rust; for completeness Rust also needs the final row to be the
-  halt row of the claimed panic kind.
+  `check_public_halt`, that the final row is the halt the panic bit claims; the stage model leaves
+  it out. The halt check implies `FinalRowValid` (`finalRowValid_of_haltCheck`, through
+  `haltCheck_iff`): the halt row selects a variant, and by the packed-row identities of the
+  trusted program (`TrustedProgram.encoded`) a row that selects a variant is valid. No part of the
+  halt check reads a prover message or a challenge, so Rust's extra check only removes accepting
+  runs, and the soundness bound holds for Rust. Completeness carries over only when the final row
+  is the halt that the panic bit claims (`SUCCESS` or `EBREAK`, low immediate word zero,
+  `rs1 = rs2`; `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:13-18`). A final row that
+  holds `ADDI`, or `SUCCESS` with `rs1 ≠ rs2`, is valid, so this verifier accepts the honest
+  proof, and Rust rejects it.
 * **The error excludes the commitment opening.** `open.columns` checks the claims against an
   ideal column oracle. Rust still folds the sheets with challenges `π` and draws the column point
   `ρ_col` on the direct path
   (`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, line 139); those draws
   belong to the compiler that replaces the oracle by the commitment opening, and their error is
   not in `rv64iStage_errBound` (`OpeningsCert.lean`).
+* **Grinding and the wire format sit below the model.** Rust reads and checks a proof-of-work
+  nonce before `τ` and with each round message of a sum-check
+  (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), and
+  `phases.finish()`
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs:118`) rejects leftover nonces
+  (`crates/binary-jolt-verifier/src/grinding/vector.rs::VectorVerifier::finish`, lines 460-466).
+  `channel.stream.finish()` (`openings.rs:251`) rejects trailing proof bytes. These checks harden
+  the Fiat-Shamir transform and the proof encoding; the PIOP has no counterpart, and leaving them
+  out does not weaken its soundness (`Spartan/Outer.lean` states the omission of the nonces).
+* **The configuration is plain RV64I.** The model is the `Configuration::RV64I` instance
+  (`crates/binary-jolt-arith/src/configuration.rs:28`), with these consequences in Rust:
+  * `ap()` is false (`crates/binary-jolt-arith/src/configuration/port.rs:43-46`), so
+    `router.cycles` sends no exit cell;
+  * `adv()` is false (`port.rs:49-51`), so there is no advice cell, and the advice-residual check
+    of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:785-794`) is the constant
+    check `0 = 0`;
+  * there is no keccak, port or product family: `keccak_link_geometry`
+    (`crates/binary-jolt-verifier/src/statement/keccak.rs:111-129`) returns an empty list, and the
+    product and integer checks of `memory::stream::verify` pass trivially;
+  * the program is public (`crates/binary-jolt-verifier/src/preprocessing.rs::public`), so the
+    memory image and the static bytecode opening of a committed program do not run;
+  * the role is a single segment (`crates/binary-jolt-verifier/src/continuation.rs::Role`,
+    `Single`; `has_output` at lines 60-62 is false), so no continuation check runs.
 
 ## Main definitions
 
@@ -123,6 +150,7 @@ Two caveats bound what this certificate says.
 * `rv64iTranscript`, `frontChainTranscript`: the transcripts of the block and of the front chain,
   from the transcripts of the stages.
 * `Rv64iPre`: the six input claims.
+* `rustMirrorSet`: the mirror set that Rust tests, the chunks wider than one bit.
 
 ## Main statements
 
@@ -131,7 +159,11 @@ Two caveats bound what this certificate says.
   of the front chain are `eval_frontChain`.
 * `rv64iStage_pre`, `rv64iStage_post`, `rv64iStage_errBound`: the claims and the error.
 * `rv64i_cert`: the stage is certified when the trace view and the bit table read the same
-  committed data (`TableAgrees`).
+  committed data (`TableAgrees`). That hypothesis also forces every sheet-0 cell of every
+  committed data to be 0 or 1, as Rust's bit commitment does
+  (`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`).
+* `rv64i_cert_rust`: `rv64i_cert` at the mirror set of Rust (`rustMirrorSet`).
+* `finalRowValid_of_haltCheck`: Rust's halt check implies `FinalRowValid`.
 
 ## References
 
@@ -364,7 +396,12 @@ theorem rv64iStage_errBound :
   ring
 
 /-- **The plain RV64I PIOP is certified**, with the error `rv64iStage_errBound`, when the trace
-view and the bit table read the same committed data (`TableAgrees`). The front chain is certified
+view and the bit table read the same committed data (`TableAgrees`). The cells of the view are
+arbitrary field elements and the bit table reads each bit as 0 or 1 (`fieldTable`), so
+`TableAgrees` also forces every sheet-0 cell of every committed data to be 0 or 1: soundness
+covers the provers whose committed sheet 0 is Boolean, which Rust's bit commitment enforces
+(`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`). The theorem holds for
+every mirror set; `rv64i_cert_rust` states it at the one Rust tests. The front chain is certified
 (`frontChain_cert`), the tail is certified (`rv64iTail_cert`), and the output claims of the front
 chain with `FinalRowValid` are exactly the input claims of the tail
 (`routerCyclesDeferred_post_iff_tailPre`). -/
@@ -375,5 +412,35 @@ theorem rv64i_cert (agrees : TableAgrees view bitsOf) :
     (fun y d post final =>
       (routerCyclesDeferred_post_iff_tailPre bitsOf agrees mirror y d).mp ⟨post, final⟩)
     fun y d => (routerCyclesDeferred_post_iff_tailPre bitsOf agrees mirror y d).mpr
+
+/-- **The mirror set that Rust tests**: the chunks whose digit width is not one bit. Rust's chunk
+widths lie in `1..=6`, so these are the chunks wider than one bit. The chunk-mirror member keeps a
+chunk exactly when `needs_mirror` holds, which is `bits != 1` for the affine digit zero.
+`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706),
+`crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` (lines 34-36),
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(line 66) -/
+def rustMirrorSet (widths : Layout.ChunkWidths) : MirrorSet widths where
+  chunks := Finset.univ.filter fun c => digitWidth widths c ≠ 1
+  digitWidth_eq_one_of_not_mem c hc := by simpa using hc
+
+/-- **The plain RV64I PIOP is certified at the mirror set Rust tests** (`rustMirrorSet`):
+`rv64i_cert` at that set, so the script of `reduce.cycles` tests exactly the chunks that Rust's
+chunk-mirror member tests. -/
+theorem rv64i_cert_rust (agrees : TableAgrees view bitsOf) :
+    (rv64iStage admitted view (rustMirrorSet admitted.widths) bitsOf oracle).Cert :=
+  rv64i_cert admitted view (rustMirrorSet admitted.widths) bitsOf oracle agrees
+
+/-- **Rust's halt check implies that the final row is valid**: `haltCheck` holds exactly when the
+final row is the claimed halt (`haltCheck_iff`), and that row is valid. So the certificate, which
+assumes only `FinalRowValid`, covers every statement that passes Rust's halt check.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
+(lines 311-335) -/
+theorem finalRowValid_of_haltCheck
+    (halts : Verifier.Stages.Memory.Bytecode.haltCheck admitted = true) :
+    FinalRowValid admitted :=
+  let ⟨_, f, final, valid, _⟩ :=
+    (Verifier.Stages.Memory.Bytecode.haltCheck_iff admitted).mp halts
+  ⟨f, final, valid⟩
 
 end BinaryJoltQed.Piop.Stages
