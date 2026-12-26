@@ -295,8 +295,9 @@ impl<F: JoltField> RamReadPorts<F> {
         &self.plan
     }
 
-    /// The reduction needs the fold and target. Only the RAM kernel reads
-    /// the prover's word weights, so they stay in the input relation.
+    /// The reduction reads the fold from this copy and takes the plan from
+    /// the checked inputs. Only the RAM kernel reads the prover's word
+    /// weights, so they stay in the input relation.
     pub(super) fn output_metadata(&self) -> Self {
         Self {
             plan: self.plan.clone(),

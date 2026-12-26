@@ -240,7 +240,19 @@ impl RamProtection {
         claims: ReadClaims<V>,
         points: MemoryReadBatchOutputPoints<F128>,
     ) -> Result<Output<V>, BinaryJoltVerifierError> {
-        let log_K_ram = read.a();
+        let ports = read.ports().output_metadata();
+        self.output_with(read.a(), ports, claims, points)
+    }
+
+    /// [`Self::output`] for a caller done with its relation, which moves the
+    /// ports instead of copying them.
+    fn output_with<V>(
+        mut self,
+        log_K_ram: usize,
+        ports: RamReadPorts<F128>,
+        claims: ReadClaims<V>,
+        points: MemoryReadBatchOutputPoints<F128>,
+    ) -> Result<Output<V>, BinaryJoltVerifierError> {
         for &coordinate in ram_address(&points, log_K_ram).map_err(term_error)? {
             self.mask.bind_low(coordinate);
         }
@@ -248,7 +260,7 @@ impl RamProtection {
             log_K_ram,
             claims,
             points,
-            ports: read.ports().output_metadata(),
+            ports,
             protection_weight: self.gamma * self.mask.at_suffix(0),
         })
     }
@@ -407,9 +419,10 @@ pub fn verify_stream<
         points,
         ..
     } = engine::verify(Instance::new(&declared)?, channel, domain)?;
-    let batch = &mut batch;
+    let read = &mut batch.ram_read_checking;
+    let ports = std::mem::take(read.ports_mut());
     Ok(VerifiedRead {
-        output: protection.output(&batch.ram_read_checking, claims, points)?,
+        output: protection.output_with(read.a(), ports, claims, points)?,
         input_evaluation: batch
             .ram_output_check
             .as_mut()

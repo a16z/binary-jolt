@@ -177,12 +177,7 @@ impl<V: Clone + 'static> CycleSession<V> {
             .zip(bigint)
             .zip(self.pending.bigint.as_ref())
             .map(|((placement, registered), pending)| {
-                let pending = clear_ref(pending, "Xbigint port prefix")?;
-                Ok::<_, BinaryJoltVerifierError>(registered.port_prefix(
-                    placement,
-                    pending,
-                    bigint_deltas,
-                )?)
+                registered.port_prefix(placement, pending, bigint_deltas)
             })
             .transpose()?
             .flatten();

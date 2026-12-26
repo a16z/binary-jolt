@@ -343,7 +343,8 @@ impl<V> PortWeights<'_, V> {
 pub struct PortPrefix<'a, V = F128>(BTreeMap<usize, PortWeights<'a, V>>);
 
 impl<'a, V: Clone> PortPrefix<'a, V> {
-    /// Each geometry takes the next of `deltas`; a straddle family's is zero.
+    /// Each geometry takes the next of `deltas`. A straddle family has no
+    /// exit residual, so its caller supplies a zero delta for each geometry.
     pub fn new<G: 'a>(
         geometries: impl ExactSizeIterator<Item = PortGeometry>,
         gathers: impl IntoIterator<Item = (&'a OffsetGather<G>, F128)>,
