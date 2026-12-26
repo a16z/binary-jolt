@@ -524,10 +524,18 @@ mod tests {
             mode(check(&zk).err()),
             "manifest: a zero-knowledge manifest; certify it with `check_zk`"
         );
-        let mut kindless: Value = serde_json::from_str(clear).unwrap();
-        kindless["traces"][0]["levels"][0] = serde_json::json!({"base": null});
-        let kindless = parse_manifest(&kindless.to_string(), &Candidates::legacy());
-        assert_eq!(mode(kindless.err()), "manifest: missing kind");
+        let refusal = |edit: &dyn Fn(&mut Value)| {
+            let mut manifest: Value = serde_json::from_str(clear).unwrap();
+            edit(&mut manifest["traces"][0]);
+            mode(parse_manifest(&manifest.to_string(), &Candidates::legacy()).err())
+        };
+        let kindless = |row: &mut Value| row["levels"][0] = serde_json::json!({"base": null});
+        assert_eq!(refusal(&kindless), "manifest: missing kind");
+        let unclosed = |row: &mut Value| {
+            row["levels"][0]["base"] = Value::Null;
+            let _ = row.as_object_mut().unwrap().remove("closing_g");
+        };
+        assert_eq!(refusal(&unclosed), "manifest: missing closing_g");
         let clear = parse_manifest(clear, &Candidates::legacy()).unwrap();
         assert_eq!(
             mode(check_zk(&clear).err()),
