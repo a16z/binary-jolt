@@ -14,26 +14,26 @@ use crate::whir::wire::WhirLevelMessage;
 /// A nonfinal private level's evidence after its folds: the next root, the
 /// level's overflow, the next root's sample answers, this level's tag, the
 /// positions' nonce and the opened tuples.
-pub struct Transition<'a> {
-    pub root: Digest,
-    pub overflow: &'a [OpeningElement],
-    pub answers: [OpeningElement; 2],
-    pub tag: &'a TreeTag,
-    pub nonce: Option<u32>,
-    pub leaves: (&'a Leaves, &'a [DigestLanes]),
+struct Transition<'a> {
+    root: Digest,
+    overflow: &'a [OpeningElement],
+    answers: [OpeningElement; 2],
+    tag: &'a TreeTag,
+    nonce: Option<u32>,
+    leaves: (&'a Leaves, &'a [DigestLanes]),
 }
 
 /// The last private level's evidence after its folds: level 0's initial
 /// weights on its carried fields, the base case, the tree's tag, the final
 /// positions' nonce and tuples, and the closing records with their nonces.
-pub struct MaskedTail<'a> {
-    pub carried: &'a [OpeningElement],
-    pub base: &'a BaseClose,
-    pub tag: &'a TreeTag,
-    pub nonce: Option<u32>,
-    pub leaves: (&'a Leaves, &'a [DigestLanes]),
-    pub rounds: &'a [[OpeningElement; 2]],
-    pub nonces: &'a [Option<u32>],
+struct MaskedTail<'a> {
+    carried: &'a [OpeningElement],
+    base: &'a BaseClose,
+    tag: &'a TreeTag,
+    nonce: Option<u32>,
+    leaves: (&'a Leaves, &'a [DigestLanes]),
+    rounds: &'a [[OpeningElement; 2]],
+    nonces: &'a [Option<u32>],
 }
 
 /// The packing claim a private opening starts from (`specs/zk-whir.md`,
@@ -122,7 +122,7 @@ impl Walk {
     /// overflow, draws the next root's points and pad matrix, binds its
     /// answers, then opens level `i`'s tree and defers the query claims with
     /// the padded samples to the next level's entry.
-    pub(in crate::whir::verify) fn transition<T: FieldTranscript<F128>>(
+    fn transition<T: FieldTranscript<F128>>(
         &mut self,
         transcript: &mut T,
         schedule: &Schedule,
@@ -229,7 +229,7 @@ impl Walk {
 
     /// Closes a private walk after its last level's folds, with `bridge` as
     /// the main weight of the initial claim.
-    pub(in crate::whir::verify) fn close_masked<T: FieldTranscript<F128>>(
+    fn close_masked<T: FieldTranscript<F128>>(
         &mut self,
         transcript: &mut T,
         schedule: &Schedule,

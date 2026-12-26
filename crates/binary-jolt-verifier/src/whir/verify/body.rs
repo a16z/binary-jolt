@@ -6,6 +6,7 @@ use super::*;
 use crate::whir::{
     code::Domain,
     fold::LeafFold,
+    join::validate_opening_shape,
     lanes::LaneDimensions,
     mask::{absorb_claim, draw_nonzero, level_claim, MaskWeight},
     merkle::{DigestLanes, HintScratch, LeafView, MerkleScratch, SiblingView},
@@ -110,7 +111,8 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         Self::owned(schedule, state, proof)
     }
 
-    /// [`Self::new`] of a clear or a private schedule.
+    /// [`Self::new`] of a clear or a private schedule. A private schedule's
+    /// sampled paths are bounded here, before any draw.
     pub(super) fn owned(
         schedule: &'a Schedule,
         state: &'a WhirVerifierState,
@@ -129,7 +131,11 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
                 }
             })?;
         state.context.validate_parameters(proof.parameters)?;
-        proof.validate(schedule)?;
+        if schedule.masked() {
+            validate_opening_shape(proof, schedule)?;
+        } else {
+            proof.validate(schedule)?;
+        }
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
             schedule.commit_samples(),

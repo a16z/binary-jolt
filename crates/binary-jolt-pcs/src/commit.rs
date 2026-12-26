@@ -65,9 +65,12 @@ pub struct ProverState<R = Arc<[[u64; 4]]>> {
 }
 
 impl ProverState {
-    /// Releases level-zero symbols. The opening reencodes the committed rows when it queries them.
+    /// Releases level-zero symbols of a clear commitment. The opening reencodes the committed rows
+    /// when it queries them. A private commitment keeps its symbols, which its opening reads.
     pub fn defer_codeword(&mut self) {
-        self.codeword = None;
+        if self.private.is_none() {
+            self.codeword = None;
+        }
     }
 
     /// [`Schedule::clear_equations`] for this public trace commitment.

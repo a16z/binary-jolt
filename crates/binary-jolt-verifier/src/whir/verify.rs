@@ -647,8 +647,8 @@ impl WhirBits {
     /// Verifies a private opening of `state` whose trees carry `tags`, one
     /// per level: checks the bridge site, draws `η`, takes the packing claim
     /// that `packing` forms from `η`, then walks every level and the masked
-    /// close. A clear opening refuses a private schedule
-    /// ([`Schedule::check_clear_opening`]).
+    /// close. It refuses a clear schedule before any draw, and a clear
+    /// opening refuses a private one ([`Schedule::check_clear_opening`]).
     pub fn verify_private_opening<'a, T, M>(
         state: WhirVerifierState,
         proof: &WhirOpeningProof,
@@ -661,6 +661,9 @@ impl WhirBits {
         M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
     {
         let schedule = state.context.schedule();
+        if !schedule.masked() {
+            return Err(WhirError::InvalidSchedule { level: 0 });
+        }
         WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
         let mut body = OpeningBody::owned(schedule, &state, proof)?;
         let bits = body.bridge_bits();

@@ -253,6 +253,10 @@ pub(crate) fn validate_opening_shape(
     proof.validate(schedule)?;
     for (level, evidence) in schedule.levels().iter().zip(&proof.levels) {
         validate_leaf_bounds(level, &evidence.leaves, &evidence.digests, None)?;
+        let part = WhirPart::Digests;
+        if schedule.masked() && u32::try_from(evidence.digests.len()).is_err() {
+            return Err(WhirError::LengthOverflow { part });
+        }
     }
     Ok(())
 }
@@ -289,7 +293,7 @@ fn validate_leaf_bounds(
                 part: WhirPart::Digests,
             })?
     };
-    if digests.len() > maximum || u32::try_from(digests.len()).is_err() {
+    if digests.len() > maximum {
         return Err(WhirError::Shape {
             part: WhirPart::Digests,
             expected: maximum,

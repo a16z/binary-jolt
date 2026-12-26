@@ -441,28 +441,38 @@ impl Oracle<'_> {
             OracleValues::Shared(values) => *values,
             OracleValues::Deferred(rows) => return rows.leaves(plan),
         };
+        Self::encode_leaves(values, plan.positions(), plan.leaf_bytes())
+    }
+
+    /// The `leaf_bytes`-byte leaves of `values` at `positions`, as the
+    /// little-endian lanes of their canonical bytes.
+    fn encode_leaves(
+        values: &[F128],
+        positions: impl ExactSizeIterator<Item = usize>,
+        leaf_bytes: usize,
+    ) -> Result<Leaves, WhirError> {
         let mut lanes = try_vec(
             WhirPart::Leaves,
-            checked_product(WhirPart::Leaves, &[plan.queries(), plan.leaf_bytes() >> 3])?,
+            checked_product(WhirPart::Leaves, &[positions.len(), leaf_bytes >> 3])?,
         )?;
-        let mut leaf = try_vec(WhirPart::Leaves, plan.leaf_bytes())?;
-        leaf.resize(plan.leaf_bytes(), 0);
-        for position in plan.positions() {
+        let mut leaf = try_vec(WhirPart::Leaves, leaf_bytes)?;
+        leaf.resize(leaf_bytes, 0);
+        for position in positions {
             Self::encode_leaf(values, position, &mut leaf)?;
             let (words, rest) = leaf.as_chunks::<8>();
             if !rest.is_empty() {
                 return Err(WhirError::Shape {
                     part: WhirPart::Leaves,
-                    expected: plan.leaf_bytes().next_multiple_of(8),
-                    actual: plan.leaf_bytes(),
+                    expected: leaf_bytes.next_multiple_of(8),
+                    actual: leaf_bytes,
                 });
             }
             lanes.extend(words.iter().map(|word| u64::from_le_bytes(*word)));
         }
-        Leaves::new(lanes, plan.leaf_bytes() >> 3).ok_or(WhirError::Shape {
+        Leaves::new(lanes, leaf_bytes >> 3).ok_or(WhirError::Shape {
             part: WhirPart::Leaves,
             expected: 8,
-            actual: plan.leaf_bytes(),
+            actual: leaf_bytes,
         })
     }
 
