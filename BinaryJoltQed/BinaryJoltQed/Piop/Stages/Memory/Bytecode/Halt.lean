@@ -27,14 +27,15 @@ of a 64-bit coefficient (`HaltSuccessor::coefficient`, `halt.rs:64-71`, embedded
 * the 32 low immediate lanes, lane `138 + i` with coefficient `2^(i+1)`;
 * the 31 `rs1` lanes and the 31 `rs2` lanes of names `n = 1 … 31`, with coefficient `n · 2^33`.
 
-Field addition is the XOR of coordinates, so on a Boolean row `H` is the field element of the
-64-bit word `[halt] ⊕ 2 imm_{<32} ⊕ 2^33 (rs1 ⊕ rs2)` that Rust's public check compares with one
+Field addition is the XOR of coordinates, so on a Boolean row `H` is the field element of the 64-bit
+word `[halt] ⊕ 2 imm_{<32} ⊕ 2^33 (rs1 ⊕ rs2)` that Rust's public check compares with one
 (`HaltSuccessor::matches_encoded`, `halt.rs:98-104`, which sums the lanes in `packed`,
-`halt.rs:107-118`). On an arbitrary Boolean row `H = 1` does not mean that the row halts: `H`
-reads no other variant lane, and two set `rs1` lanes can cancel an `rs2` lane. On a row of the
+`halt.rs:107-118`). On an arbitrary Boolean row `H = 1` does not mean that the row halts: `H` reads
+no other variant lane, and two set `rs1` lanes can cancel an `rs2` lane. On a valid row of the
 packed sheet of encoded rows (`RowsEncoded`), one variant lane and at most one name lane of each
-register are set, and there `H = 1` is exactly the halt
-(`committedHaltTerm_sheetRow_eq_one_iff`). For an admitted program, at the final row, this is
+register are set, and there `H = 1` is exactly the halt. `RowsEncoded` also admits invalid rows (the
+holes and the padding of the table); their lanes are all zero, so `H = 0` there and no invalid row
+passes (`committedHaltTerm_sheetRow_eq_one_iff`). For an admitted program, at the final row, this is
 `FinalRowHalts` (`committedHaltTerm_eq_one_iff_halts`).
 
 ## Main definitions
