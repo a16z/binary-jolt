@@ -10,10 +10,10 @@ which is `y` itself or a record that reads the same claims under other names. Th
 of `Stage.Cert.seq` says that the claims under the new names are true exactly when the old ones
 are. It holds by definition in `memory.value` and is a lemma about multilinear polynomials in
 `Examples/EvalThenEval.lean`. In Rust,
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 30-271) runs
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-267) runs
 `memory.read` and the stages after it on one transcript channel, and passes the output `read` of
-`memory.read` to `memory.value` (lines 47-56 and 89-106); `memory.image`, the advice reduction and
-the continuation requests run between them (lines 57-82). Inside one stage, the draw followed by
+`memory.read` to `memory.value` (lines 45-54 and 87-104); `memory.image`, the advice reduction and
+the continuation requests run between them (lines 55-80). Inside one stage, the draw followed by
 the batch in `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream`
 (lines 305-314) is the same pattern.
 
@@ -113,9 +113,9 @@ theorem Stage.eval_seq (s₁ : Stage O In Mid) (s₂ : Stage O Mid' Out) (input 
 /-- **Two certified stages in sequence are certified** when the output claims of the first hold
 exactly when the input claims that the second reads from them do. From true input claims every
 honest run of the first stage ends with true output claims, so the second starts from true input
-claims. From false input claims, the first stage ends with true output claims only through a bad
-challenge, and otherwise the second stage starts from false input claims and ends with true
-output claims only through a bad challenge of its own. -/
+claims. From false input claims, an accepting run of the first stage ends with true output claims
+only through a bad challenge, and otherwise the second stage starts from false input claims and
+an accepting run of it ends with true output claims only through a bad challenge of its own. -/
 theorem Stage.Cert.seq {s₁ : Stage O In Mid} {s₂ : Stage O Mid' Out} {input : Mid → Mid'}
     (c₁ : s₁.Cert) (c₂ : s₂.Cert) (link : ∀ y d, s₁.Post y d ↔ s₂.Pre (input y) d) :
     (s₁.seq s₂ input).Cert := by

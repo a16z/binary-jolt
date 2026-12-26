@@ -9,7 +9,7 @@ them to the values `C = Trace(r₆, ·)` of the trace columns at one cycle point
 
 The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gathers them in
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`, lines
-171-279, and the family claims in `draw_family`, lines 291-319):
+171-279, and the family claims in `draw_family`, lines 284-313):
 
 * from `memory.bytecode`, the bytecode address claim `z_bc` (`bytecodeAddressSum`) at the
   address point `a_bc` and the cycle points `r₃, r₄, r₅`, with the folds `h₀, …, h₄`;
@@ -21,29 +21,30 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   IncLink and straddle claims;
 * after the `router.cycles` batch, when the program has integer arithmetic, the bridge claim,
   another added column claim
-  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles`, lines 699-813, passed at
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles`, lines 692-798, passed at
   `crates/binary-jolt-verifier/src/verifier/reduce.rs:38`). The integer arithmetic proofs
   (BitZ: proofs over prime fields that end at weighted claims on trace words) read some committed
   trace columns that no router claim covers; the bridge claim is a random combination of those
   reads and of the bigint increment column at `r₃`;
 * from the integer, arithmetic, binary, Keccak, bigint and port family records, the tensor claims
   `t_i`, which include the deferred Keccak values
-  (`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims`, lines 76-136). No stage
+  (`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims`, lines 81-142). No stage
   of `Piop/Stages/` models those families yet, so no modelled stage leaves the tensor claims:
   that is a known gap;
 * for each chunk `c` of the mirror set, the mirror identity
   `∑_j eq(r₃, j) Chunk_c(u_c, j) Flip_c(u_c, j) = ∏_p u_{c,p} (1 + u_{c,p})`. Rust tests these
   identities only here, at digit points drawn earlier
   (`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror`, lines
-  20-24). For a RAM chunk of `ramMirrorChunks`, `u_c` is a slice of `a_ram` and the identity is
-  the claim `RamMirrorPending` that `memory.read` leaves when `Bits₀` is the committed bit table
-  (`ramMirror_iff_pending`). For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the
-  address rounds of `memory.bytecode`, and the identity is the claim `BytecodeMirrorPending`
-  that `memory.bytecode` leaves (`bytecodeMirror_iff_pending`, `Memory/BytecodeCycles.lean`).
-  For a `Pos` chunk `u_c` is a position slot of `x_s`, drawn by `router.slots`, which no stage of
-  `Piop/Stages/` models yet. The identity at every chunk follows from the claim
-  `ChunkMirrorsRestricted` that `router.cycles` leaves at `r₃` from its input claim that every
-  chunk is one-hot (`Router/ToTail.lean`).
+  20-24). For a RAM chunk of `ramMirrorChunks`, `u_c` is a slice of `a_ram` and the identity is the
+  claim `RamMirrorPending` that `memory.read` leaves when `Bits₀` is the committed bit table
+  (`ramMirror_iff_pending`). For a bytecode chunk `u_c` is a slice of `a_bc`, drawn by the address
+  rounds of `memory.bytecode`, and the identity is the claim `BytecodeMirrorPending` that
+  `memory.bytecode` leaves (`bytecodeMirror_iff_pending`, `Memory/BytecodeCycles.lean`). For a `Pos`
+  chunk `u_c` is a position slot of `x_s`, drawn by `router.slots`, and the identity is the claim
+  `PosMirrorAtCycle` that `router.cycles` binds at `r₃` (`routerCyclesDeferred_post_iff_tailPre`,
+  `Router/TailSeam.lean`). The identity at every chunk follows from the claim
+  `ChunkMirrorsRestricted` that `router.cycles` leaves at `r₃` from its input claim that every chunk
+  is one-hot (`Router/ToTail.lean`).
 
 The block `cycleReduction` is two stages in sequence:
 
@@ -159,27 +160,27 @@ is linked), of the bridge claim and of the straddle claims
 (`crates/binary-jolt-verifier/src/stages/reduce/cycles/bits_reduction.rs:406-436`). Rust's family
 input terms are the tensor claims and then the deferred Keccak values
 (`crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::input_terms`,
-lines 309-312), and `bind` draws their coefficients interleaved by a draw schedule (lines 124-131);
+lines 187-193), and `bind` draws their coefficients interleaved by a draw schedule (lines 124-131);
 here the deferred Keccak values are among the tensor claims `t_i`, with one coefficient of `γ_F`
 each, and since the coefficients are independent and uniform the draw order does not change their
 distribution. The family claims that Rust receives before these draws
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::draw_family`, lines 291-319) are
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::draw_family`, lines 284-313) are
 part of the input `x`. Rust hosts the family member in the engine
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 684-810): its terminal returns
 `None` when `FamilyMember::defers_columns` holds
 (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::FamilyHost::terminal`, lines
-467-479), and the engine then writes the residual in place of the terminal check
+441-453), and the engine then writes the residual in place of the terminal check
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 766-796). Rust's output `Reduced`
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Reduced`, lines 350-355) also
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Reduced`, lines 344-349) also
 carries every member's output points; they are functions of `r₆` and the input points, so
 `CycleOutputClaims` keeps only `r₆`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_in` (lines 359-386)
-  and `verify_drawn` (lines 390-436).
+* `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_in` (lines 353-371)
+  and `verify_drawn` (lines 375-414).
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer`
-  (lines 285-304), the family endpoint `Deferred` (lines 31-36).
+  (lines 279-298), the family endpoint `Deferred` (lines 31-36).
 -/
 
 noncomputable section
@@ -201,7 +202,7 @@ the chunk mirror three. The member degrees are
 `crates/binary-jolt-verifier/src/claims/ram/ra_product.rs:63-65` (`chunks + 1`),
 `crates/binary-jolt-verifier/src/claims/bits_reduction.rs:198-200` (2),
 `crates/binary-jolt-verifier/src/claims/chunk_mirror.rs:101-103` (3) and
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:35` (`FAMILY_DEGREE = 2`); the
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:34` (`FAMILY_DEGREE = 2`); the
 engine reads the degree of each round from the batch's degree schedule at
 `crates/binary-jolt-verifier/src/stages/engine.rs:734`. -/
 abbrev cycleDegree (admitted : Admitted) : ℕ :=
@@ -288,7 +289,7 @@ def columnTable (d : O.Data) (a : Fin view.traceColumns → F128) (j : Fin (2 ^ 
 
 /-- **The members of the batch**, in the order of their batching coefficients; `live` says whether a
 family record is live, and the family member exists only then.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Prepared::inputs` (lines 509-567)
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Prepared::inputs` (lines 483-541)
 gathers the native claims in this order, and
 `crates/binary-jolt-verifier/src/stages/engine.rs::verify` appends the hosted family claim after
 them (lines 711-713). -/
@@ -375,9 +376,9 @@ def claim (x : CycleInput view shape) (θ : CycleCoefficients shape) :
   `ω̂_i(r₆, y) = ∑_j eq(r₆, j) ω_i(j, y)` (`familyTerm`); a deferred family's term is not read.
 The native terms are
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::Prepared::native_terminal`
-(lines 590-661), the family's
+(lines 564-635), the family's
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::FamilyHost::terminal`
-(lines 467-479). -/
+(lines 441-453). -/
 def term (x : CycleInput view shape) (θ : CycleCoefficients shape)
     (r₆ : Fin admitted.logT → F128) (C : Fin view.traceColumns → F128) :
     CycleBatchMember live → F128
@@ -572,7 +573,7 @@ all of them (`MemberWindow.full`), from `CycleSumsHold`. The prover sends the co
 `C = Trace(r₆, ·)`; the terms are `CycleBatchMember.term`; the family defers when the table
 grows (`cycleDeferred`). The output is `r₆`, `C` and, with the residual, the family endpoint
 with the tensor claims, `γ_F` and `β_F`.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_drawn` (lines 390-436) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_drawn` (lines 375-414) -/
 def cycleBatch : Batch O (WithValue (CycleInput view shape) (CycleCoefficients shape))
     (CycleOutput view shape) where
   Member := CycleBatchMember shape.familyCount.isSome

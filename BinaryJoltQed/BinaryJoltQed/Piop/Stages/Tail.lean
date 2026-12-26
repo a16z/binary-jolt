@@ -12,8 +12,8 @@ The tail is the part of the RV64I verifier after the router stages: `memory.read
 public program and no continuation. On the wire other steps can sit between these stages
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`): `memory.image` for a
 committed program, the advice reduction with a genesis and the continuation snapshots
-(lines 54-78), and the Keccak records, product records and port preparation before
-`memory.bytecode` verifies (lines 110-200). This block covers the configuration without them.
+(lines 52-76), and the Keccak records, product records and port preparation before
+`memory.bytecode` verifies (lines 110-197). This block covers the configuration without them.
 The block `rv64iTail` is
 
 ```
@@ -36,21 +36,24 @@ protocol
   (`valueInputOfRead`, `Memory/Block.lean`). Its output `z` holds `r₅` and `rdWa`, `store`, `inc`,
   `ramRa` at `r₅`.
 * `memory.bytecode` runs on the fetched claims: those of `router.cycles` from `x`, `rs1Ra`,
-  `rs2Ra`, `rdWa` at `r₄` from `y` and `rdWa`, `store` at `r₅` from `z` (`bytecodeInputOf`). Its
-  output `b` holds the address point `a_bc`, the coefficients `γ` and the address claim `z_bc`.
+  `rs2Ra`, `rdWa` at `r₄` from `y` and `rdWa`, `store` at `r₅` from `z` (`bytecodeInputOf`). It
+  first checks that the final row of the public program is the claimed halt. Its output `b` holds
+  the address point `a_bc`, the coefficients `γ` and the address claim `z_bc`.
 * `reduce.cycles` runs on the cycle record (`cycleRecordOf`): `z_bc`, `a_bc` and the folds
   `h_e` from `b`, `ramRa` at `r₄` from `y`, `ramRa` and `inc` at `r₅` from `z`, and the router
   claims, the added column claims and the tensor claims from `x` (`cycleInputOf`). Its output `c`
   holds `r₆`, the column values `C` and the family endpoint when the family defers.
-* `open.columns` closes the claims of `c` against the oracle of the committed trace table, and
-  the output line passes on the committed data.
+* `open.columns` closes the claims of `c` against the oracles of the trace commitment
+  (`TraceOracle`): without a deferred family it folds the sheets, draws the column point and
+  checks the trace claim. The output line passes on the committed data.
 
 Each later stage reads claims that several earlier stages make, so each input is built from
 named fields of the earlier outputs, never by position. The error of the block is the sum of the
 five stage errors (`rv64iTailStage_errBound`):
 `(4a + 3t + 1)/|F| + (4t + 2)/|F| + (2b + 2)/|F| + (2 + t·D)/|F| + ε_open`, with `a = log K_ram`,
-`t = log T`, `b = log K_bc`, `D` the cycle degree, and `ε_open` the error of the deferred opening
-when the family defers and zero otherwise.
+`t = log T`, `b = log K_bc`, `D` the cycle degree, and `ε_open` the error of `open.columns`: that
+of the deferred opening when the family defers, and `(s + 1) / |F|` for the sheet fold and the
+column point otherwise, with `s = log P_T`.
 
 ## Main definitions
 
@@ -89,15 +92,15 @@ certificate assumes only `TableAgrees`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) calls
-  `verify_stages` (line 94), which runs `router.cycles` (line 138) and then
-  `memory::stream::verify` (line 142), and then calls `openings::verify_stream` (line 95).
+* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) calls
+  `verify_stages` (line 96), which runs `router.cycles` (line 139) and then
+  `memory::stream::verify` (line 143), and then calls `openings::verify_stream` (line 97).
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` runs `memory.read`
-  (lines 44-56), `memory.value` (83-106) and `memory.bytecode` (`upstream_cells` at line 113,
-  `verify` at line 209).
+  (lines 42-54), `memory.value` (81-104) and `memory.bytecode` (`upstream_cells` at line 113,
+  `verify` at line 207).
 * `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, which
   `openings::verify_stream` calls, runs `reduce.cycles` (lines 93-101) and then `open.columns`
-  (lines 120-144, the deferred and the direct branch).
+  (lines 119-143, the deferred and the direct branch).
 -/
 
 noncomputable section
@@ -121,7 +124,7 @@ variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
 stages of the tail. They are read by
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 120-138) and
+(lines 121-139) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 (lines 171-279). -/
 structure TailInput where
@@ -170,7 +173,7 @@ and the output `z` of `memory.value`: the slot point and `r₃` of `x`, the addr
 and `r₄` of `y`, `r₅` of `z`; the fetched claims of `router.cycles` from `x`, `rs1Ra`, `rs2Ra`,
 `rdWa` at `r₄` from `y`, and `rdWa`, `store` at `r₅` from `z`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 120-138) -/
+(lines 121-139) -/
 def bytecodeInputOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) : BytecodeInput admitted where
   x := x.x
@@ -290,6 +293,9 @@ variable (view shape) in
   the outputs of `memory.read` and `memory.value`, which the statement quantifies over;
 * the bytecode mirror claim at `r₃` (`BytecodeMirrorRestricted`), which `router.cycles` leaves
   from its one-hot input claim (`bytecodeMirrorRestricted_of_post`);
+* the claimed halt (`FinalRowHalts`): the final row of the public program is the halt that the
+  statement's panic bit claims, which the halt check of `memory.bytecode` tests. This claim
+  does not depend on the committed data;
 * the claims of `reduce.cycles` that no stage of the tail leaves (`RouterCycleClaims`), which
   depend only on `x` and the data. -/
 structure TailInputHolds (x : TailInput view shape) (d : O.Data) : Prop where
@@ -300,13 +306,15 @@ structure TailInputHolds (x : TailInput view shape) (d : O.Data) : Prop where
     claimedValue (bytecodeInputOf x y z) t = termTrueValue (bytecodeInputOf x y z) (bitsOf d) t
   /-- The bytecode mirror claim at `r₃`. -/
   bytecodeMirror : BytecodeMirrorRestricted admitted x.r₃ (bitsOf d)
+  /-- The final row is the claimed halt, the claim of the halt check of `memory.bytecode`. -/
+  halts : FinalRowHalts admitted.widths admitted.pub admitted.statement.panic
   /-- The claims of `reduce.cycles` that no stage of the tail leaves: the router claims, the
   added column and tensor claims, and the untested mirror identities. -/
   cycles : ∀ y z b, RouterCycleClaims view shape (cycleInputOf x y z b) d
 
 /-! ## The block -/
 
-variable (admitted view shape) (oracle : ColumnOracle view)
+variable (admitted view shape) (oracle : TraceOracle view)
 
 /-- **The messages and challenges of the tail**: those of the five stages, in order, and the
 output line. -/
@@ -426,9 +434,10 @@ theorem eval_rv64iTail (x : TailInput view shape) (d : O.Data)
 
 /-- **The error of the tail** is the sum of the five stage errors: `(4a + 3t + 1) / |F|` for
 `memory.read`, `(4t + 2) / |F|` for `memory.value`, `(2b + 2) / |F|` for `memory.bytecode`,
-`(2 + t D) / |F|` for `reduce.cycles` and, when the family defers, `(2 + 2 n) / |F|` for the
-deferred opening of `open.columns`, with `a = log K_ram`, `t = log T`, `b = log K_bc`, the cycle
-degree `D` and the `n` rounds of the opening. -/
+`(2 + t D) / |F|` for `reduce.cycles` and, for `open.columns`, `(2 + 2 n) / |F|` for the
+deferred opening when the family defers and `(s + 1) / |F|` for the sheet fold and the column
+point otherwise, with `a = log K_ram`, `t = log T`, `b = log K_bc`, the cycle degree `D`, the `n`
+rounds of the deferred opening and `s = log P_T`. -/
 theorem rv64iTailStage_errBound :
     (rv64iTailStage admitted view shape bitsOf oracle).errBound =
       (4 * admitted.logKRam + 3 * admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 +
@@ -437,7 +446,7 @@ theorem rv64iTailStage_errBound :
         (2 + admitted.logT * cycleDegree admitted : ℝ≥0∞) / Fintype.card F128 +
         if familyDeferred view shape then
           (2 + 2 * openingRounds view : ℝ≥0∞) / Fintype.card F128
-        else 0 := by
+        else (view.logTraceSheets + 1 : ℝ≥0∞) / Fintype.card F128 := by
   rw [show (rv64iTailStage admitted view shape bitsOf oracle).errBound = _ + _ + _ + _ + _ from rfl,
     memoryReadStage_errBound, memoryValueStage_errBound, memoryBytecodeStage_errBound,
     cycleReductionStage_errBound, columnOpeningStage_errBound]
