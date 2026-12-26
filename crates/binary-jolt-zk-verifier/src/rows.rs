@@ -80,10 +80,9 @@ impl Plan {
 /// The plan of an unadvised Single proof of `preprocessing`'s program that
 /// reserves `reservations` at `log_T` and `log_K_ram`: the counting pass over
 /// the verifier's own stages, from no proof byte and no sampled value. A
-/// stage that still reads a live count, or another clear value, fails with
-/// `HiddenValue`. Before any stage, the statement preamble refuses a counted
-/// reservation with `Transcript(FamilyProtocol)`, because it absorbs clear
-/// record words.
+/// stage that still reads a clear value fails with `HiddenValue`. A
+/// reservation of Zbc alone ends in `ProofShape` instead, because the
+/// verifier reads the live record counts before the outer stage.
 #[expect(non_snake_case, reason = "protocol dimensions keep their names")]
 pub fn plan<S: BitsCommitmentScheme>(
     preprocessing: &VerifierPreprocessing<S>,

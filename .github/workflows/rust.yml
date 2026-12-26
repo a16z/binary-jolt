@@ -134,7 +134,7 @@ jobs:
       - name: Clippy Binary Jolt with allocation profiling
         run: >
           cargo clippy --locked --all-targets -p binary-jolt-prover -p binary-jolt-verifier -p binary-jolt-kernels
-          -p binary-jolt-zk-common -p binary-jolt-zk-prover -p binary-jolt-zk-verifier
+          -p binary-jolt-zk-common -p binary-jolt-zk-prover -p binary-jolt-zk-tests -p binary-jolt-zk-verifier
           --features binary-jolt-prover/allocative,binary-jolt-prover/test-utils
       - name: Clippy Binary Jolt without default features
         run: >

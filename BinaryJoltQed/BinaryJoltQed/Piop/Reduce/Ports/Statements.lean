@@ -174,7 +174,7 @@ def BatchInputIff : Prop :=
 tail of the host point for its window. Binary cells let the record view read the same bits
 that the tensor claims weight. The cutoff excludes earlier record members. Native values
 and deferred claims have separate checks.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with` -/
 def PortClaimsHoldIff : Prop :=
   ∀ {O : OracleBundle} {admitted : Verifier.Admitted} {geometry : PortGeometry}
     {view : Cycles.TableView admitted O} (placement : PortPlacement geometry view)
@@ -193,7 +193,7 @@ def PortClaimsHoldIff : Prop :=
 /-- Every reported linear value gives a true tensor claim on the same committed cells.
 Binary cells let the record view read each cell as a bit. The host output language supplies the honest
 values at the common point, including the blocks after any earlier record members.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with` -/
 def PortClaimsTrue : Prop :=
   ∀ {O : OracleBundle} {admitted : Verifier.Admitted} {geometry : PortGeometry}
     {view : Cycles.TableView admitted O} (placement : PortPlacement geometry view)

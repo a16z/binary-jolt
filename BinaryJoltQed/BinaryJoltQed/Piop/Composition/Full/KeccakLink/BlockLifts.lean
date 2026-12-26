@@ -5,19 +5,21 @@ import BinaryJoltQed.Piop.Composition.Full.KeccakLink.CommittedFlags
 # The block lifts of the Keccak early link as Rust computes them
 
 `KeccakLinkInputs.blocks` holds the committed blocks of the cycle segment, with their lifts.
-This file builds them from a Keccak corner's committed cells, as `tensor_claims` does.
+This file builds them from a Keccak corner's committed cells, as `tensor_claims_with` does.
 
 ## What Rust does
 
-* `tensor_claims` weighs each committed record by the endpoint's equality weight at that record.
+* `tensor_claims_with` weighs each committed record by the endpoint's equality weight at that
+  record.
   It puts the block's local weight `l` on the record's cell of committed indicator `start + l`
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`, `tensor_claims`;
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18`, `tensor_claims_with`;
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/pieces.rs:35`, `RecordPieces::new`).
 * It adds a correction only for public zero records that store indicators. Only a pointer that
   is not affine stores any
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/geometry.rs::stored_zero_columns`,
   `:76`). Every pointer of a Keccak partition is affine. So the list of zero columns is empty, and
-  no correction is added (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:54`).
+  no correction is added
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:50`, `:112-114`).
 
 ## Main definitions
 
@@ -53,7 +55,7 @@ def vertexCellLift {width cycles columns : ℕ}
 /-- **The lift at the endpoint `point`**: each record's lift, weighed by the endpoint's equality
 weight at the record's vertex.
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims_with`) -/
 def recordCellLift {recordBits width cycles columns : ℕ}
     (cellOf : ℕ → Fin width → Option (Fin cycles × Fin columns)) (point : Fin recordBits → F128) :
     (Fin width → F128) →ₗ[F128] (Fin cycles → Fin columns → F128) :=
@@ -97,7 +99,7 @@ def cornerCycleCell (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partition
 `2 ^ log`, and its lift. The correction is zero, since the cycle pointer is affine.
 
 `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:213` (`PointerSegment`),
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims`) -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs:18` (`tensor_claims_with`) -/
 def cycleBlockPlace (s : Shape) (keccak : KeccakShape) (c : Fin keccak.partitions.length)
     (recordBits logT logSheets : ℕ) (block : ℕ × ℕ) :
     RecordBlockPlace recordBits (2 ^ logT) (256 * 2 ^ logSheets) where

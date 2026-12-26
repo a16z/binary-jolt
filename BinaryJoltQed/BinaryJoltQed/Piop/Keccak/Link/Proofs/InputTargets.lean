@@ -60,7 +60,7 @@ def InputLayout (g : CornerRecords keccak entries) (ramAt : ℕ → Ports.Ram) (
 /-- **A closed input endpoint's target is segment 0's value.** If the RAM sources name the
 records' port words and segment 0 of `base` follows `InputLayout` at the point, a closed
 pre-state endpoint at that point has target segment 0's value of `base`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:411-415`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:433-437`, `Routing::finish` -/
 theorem inputTarget_eq_of_closed (g : CornerRecords keccak entries) (ramAt : ℕ → Ports.Ram)
     (sources : RamSources bundle) (data : bundle.Data)
     (named : SourcesName keccak g.tables g.records ramAt sources data) (base : States)
@@ -81,8 +81,8 @@ of the pass close.
 
 Why each premise: `named` is the RAM sources' content. The layouts are what `base` must be, as
 `InputLayout` says. `holds` is what the opening stage certifies. Rust passes the output flags as
-the middle opening's input flags (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:435`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:416-450`, `Routing::finish` -/
+the middle opening's input flags (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:457`).
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-472`, `Routing::finish` -/
 theorem CheckedSplit.boundaryHolds_of_closed {claims : Piop.Keccak.Claims (gkrShape keccak) F128}
     (split : CheckedSplit keccak claims) (low : Fin keccak.low → F128)
     (outputs : NativeOutputs keccak) (g : CornerRecords keccak entries) (base : States)

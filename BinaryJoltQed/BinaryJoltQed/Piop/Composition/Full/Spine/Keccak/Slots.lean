@@ -154,7 +154,7 @@ structure KeccakParts (H : HostObjects) where
     List (Reduce.Cycles.TensorClaim (H.table s))
   /-- **A routed claim of the native chain as a tensor claim** over the table of `reduce.cycles`:
   the reads of the corner's committed checkpoint or flag columns at the claim's point.
-  `crates/binary-jolt-verifier/src/stages/link/keccak.rs:236` (`flag_claims`), `:312`
+  `crates/binary-jolt-verifier/src/stages/link/keccak.rs:258` (`flag_claims`), `:334`
   (`checkpoint_claim`) -/
   routedClaim : (s : Shape) → RoutedClaim (keccak s) → Reduce.Cycles.TensorClaim (H.table s)
   /-- **The Keccak term of the advice coverage equation** at a cycle point: the partitions'

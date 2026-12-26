@@ -1,12 +1,30 @@
 //! Real stage proofs, clear and hiding, against the rows their replays record
 //! and the residual that the hiding proof carries.
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a panic is how a test fails"
+)]
 
-use crate::hiding::Hiding;
-use crate::pads::pads;
-use crate::residual::{cells, intermediates};
-use crate::seed::{Seed, Streams};
+#[expect(
+    dead_code,
+    reason = "the shared guest builders serve the prover's tests"
+)]
+#[path = "../../binary-jolt-prover/tests/support/bigint_fixture.rs"]
+mod bigint_fixture;
+#[expect(
+    dead_code,
+    reason = "the shared guest builders serve the prover's tests"
+)]
+#[path = "../../binary-jolt-prover/tests/support/binary_multiply.rs"]
+mod binary_fixture;
+use binary_jolt_trace as segment_replay;
+
+use bigint_fixture::Call;
+use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
+use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
@@ -16,6 +34,7 @@ use binary_jolt_prover::test_programs::{
     asm, program_fixture, program_words_fixture_with_facts, Program,
 };
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
+use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::domain::StageDomain;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::program::ProgramMode;
@@ -26,14 +45,17 @@ use binary_jolt_verifier::verifier::{
     replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
 };
 use binary_jolt_verifier::ClearDomain;
+use binary_jolt_zk_common::residual::DEGREE;
 use binary_jolt_zk_common::rows::Event;
 use binary_jolt_zk_common::{ClearSends, EventId, Role, Sends, F128};
+use binary_jolt_zk_prover::residual::{cells, intermediates};
+use binary_jolt_zk_prover::{pads, Hiding, Seed, Streams};
 use binary_jolt_zk_verifier::residual::{self, record_stages, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{plan, Counting, Opening, ResidualError, ResidualProof};
 use std::borrow::Cow;
 
-type Fixture<'a> = (&'a ProverPreprocessing<TransparentBits>, &'a Statement);
+type Fixture<'a, S = TransparentBits> = (&'a ProverPreprocessing<S>, &'a Statement);
 
 fn request<'a>(
     (preprocessing, statement): Fixture<'a>,
@@ -56,11 +78,15 @@ fn replay<D: StageDomain>(
 }
 
 /// The plan of the shape that the header of `proof` declares.
-fn shape_plan((preprocessing, statement): Fixture<'_>, proof: &[u8]) -> Plan {
+fn shape_plan<S: BitsCommitmentProver>(
+    (preprocessing, statement): Fixture<'_, S>,
+    proof: &[u8],
+) -> Result<Plan, ResidualError> {
     let verifier = preprocessing.verifier();
     let header = inspect(proof, verifier, statement).unwrap();
     let dimensions = (header.log_T(), header.log_K_ram());
-    plan(verifier, statement, dimensions, &Default::default()).unwrap()
+    let reserved = header.records().reservations();
+    plan(verifier, statement, dimensions, &reserved)
 }
 
 /// The proof of `witness` with every send passed through `sends`.
@@ -147,8 +173,12 @@ impl<S: StageSink> StageSink for Log<S> {
 }
 
 /// Proves `witness` clear and hiding, checks the hiding proof against the
-/// clear one, and returns the first auxiliary pad index.
-fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness) -> usize {
+/// clear one, and returns the first auxiliary pad index and the residual's
+/// difficulties at `ρ` and `τ`.
+fn hiding_proof_matches_clear(
+    fixture: Fixture<'_>,
+    witness: &BinaryJoltWitness,
+) -> (usize, [Option<GrindBits>; 2]) {
     let (preprocessing, statement) = fixture;
     let backend = BinaryJoltBackend::optimized();
     let mut clear = Log(ClearSends, Vec::new(), None);
@@ -157,7 +187,7 @@ fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness)
     let clear_proof = prover::prove(preprocessing, statement, witness, &backend).unwrap();
     assert_eq!(proof, clear_proof);
     let (replayed, at) = replay(fixture, &proof, &mut ClearDomain);
-    let plan = shape_plan(fixture, &proof);
+    let plan = shape_plan(fixture, &proof).unwrap();
     let (rows, recorded, _) = record(fixture, &plan, &proof);
     assert_eq!(recorded.events(), replayed.events());
     let layout = plan.layout().unwrap();
@@ -168,18 +198,10 @@ fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness)
     let mut session = streams.session(Role::Single, 0).unwrap();
     let pads = pads(&plan, &mut session).unwrap();
     let cells = cells(&plan, &session).unwrap();
-    let bits = GrindBits::new(8);
-    let grinds = Grinds {
-        rho: bits,
-        tau: bits,
-        epsilon: bits,
-        round: bits,
-    };
     let sink = Hiding::new(
         (preprocessing.verifier(), statement),
         &plan,
         (&pads, &cells),
-        grinds,
     );
     let mut hiding = Log(sink, Vec::new(), None);
     let (hidden, mut hidden_items) = capture(|| prove_through(fixture, witness, &mut hiding));
@@ -216,6 +238,7 @@ fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness)
     changed[0] += F128::from_raw(1);
     assert!(false_rows(&rows, &changed) > 0);
 
+    let grinds = Grinds::of(&rows).unwrap();
     let end = at + ResidualProof::len(&rows, &grinds);
     let verify = |bytes: &[u8], mut transcript: RecordedTranscript| {
         let residual = ResidualProof::read(&bytes[at..end], at, &rows, &grinds)?;
@@ -260,15 +283,19 @@ fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness)
         .copied()
         .eq(logged.flat_map(|x| x.to_raw().to_le_bytes())));
 
-    let sites = [Site::Rho, Site::Tau].into_iter();
+    let sites = [Site::Rho, Site::Tau, Site::Epsilon].into_iter();
     let before = sites
         .filter(|&site| grinds.at(site, &rows).is_some())
         .count();
     let mut tampered = hidden.clone();
-    tampered[at + 16 * rows.definitions().len() + 8 * before] ^= 1;
+    tampered[at + 16 * rows.definitions().len() + 8 * before + 16 * (1 + DEGREE)] ^= 1;
     let rejected = verify(&tampered, record(fixture, &plan, admitted).1);
-    assert!(matches!(rejected, Err(ResidualError::Grind(Site::Epsilon))));
-    layout.auxiliary.start
+    assert!(matches!(
+        rejected,
+        Err(ResidualError::Grind(Site::Round(0)))
+    ));
+    let bits = [Site::Rho, Site::Tau].map(|site| grinds.at(site, &rows));
+    (layout.auxiliary.start, bits)
 }
 
 // keep: (c) on public and committed RV64I the clear sink keeps the clear
@@ -278,7 +305,9 @@ fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness)
 // once a pad changes. Its own residual leaves the prover and the verifier at
 // one sponge state with the same claims, which hold at the pads and cells,
 // its bytes differ from the clear proof in the padded fields and the
-// residual segment, and a changed residual message is rejected.
+// residual segment, and a changed round nonce is rejected. The first proof's
+// 3 affine rows and 22 products give `ρ` 1 bit and `τ` 3, which a swap of
+// the two counts would change.
 #[test]
 fn hiding_stage_proofs_carry_their_residual() {
     let words = vec![asm::addi(5, 0, 1), asm::jolt_success()];
@@ -290,8 +319,11 @@ fn hiding_stage_proofs_carry_their_residual() {
         ProgramMode::Public,
         Default::default(),
     );
-    let auxiliary = hiding_proof_matches_clear((&preprocessing, &statement), &witness);
-    assert_eq!(auxiliary, 381);
+    let (auxiliary, bits) = hiding_proof_matches_clear((&preprocessing, &statement), &witness);
+    assert_eq!(
+        (auxiliary, bits),
+        (381, [GrindBits::new(1), GrindBits::new(3)])
+    );
     let (statement, preprocessing, witness) = program_fixture(Program::ByteCopy, 7);
     let _ = hiding_proof_matches_clear((&preprocessing, &statement), &witness);
 }
@@ -322,8 +354,25 @@ fn shape_plans_the_proofs_of_its_programs() {
             replay(fixture, &proof, &mut ClearDomain).0.events()
         );
         let replayed = counting.finish().unwrap();
-        assert_eq!(replayed, shape_plan(fixture, &proof));
+        assert_eq!(replayed, shape_plan(fixture, &proof).unwrap());
         replayed
     });
     assert_eq!(plans[0], plans[1]);
+}
+
+// keep: (c) a native Keccak proof (RV64I with Xkeccak, one Keccak call) is
+// planned over the value domain through its wrapper, GKR, routing and Keccak
+// links and the reduction stage's join of the Keccak and Xbigint claims, to
+// the end of the stages.
+#[test]
+fn native_keccak_plan_runs_through_the_stages() {
+    let config = Configuration::RV64I.with(Addon::Xkeccak);
+    let row = bigint_fixture::descriptor_with_configuration(config).encode();
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row).unwrap();
+    let keccak = bigint_fixture::trace_configured_calls(6, &[Call::Keccak], config, &admission);
+    let fixture = (&keccak.preprocessing, &keccak.statement);
+    let backend = BinaryJoltBackend::optimized();
+    let proof = prover::prove(fixture.0, fixture.1, &keccak.witness, &backend).unwrap();
+    let plan = shape_plan(fixture, &proof);
+    assert!(plan.is_ok(), "{plan:?}");
 }
