@@ -4,39 +4,89 @@ import BinaryJoltQed.Piop.Stages.TailCert
 /-!
 # The certificate of the plain RV64I PIOP
 
-This file composes the stages of the plain RV64I PIOP into one certified stage
-(`rv64iStage`), from the empty input of `spartan.outer` to nothing pending:
+This file composes the eight stages of the plain RV64I PIOP into one certified stage,
+`rv64iStage`, from the empty input of `spartan.outer` to nothing pending. Its script is the block
+`rv64i` (`rv64i_eq_script`), the front chain and then the tail:
 
 ```
-spartan.outer → router.slots → router.cycles → memory.read → memory.value
-  → memory.bytecode → reduce.cycles → open.columns
+protocol
+  input x
+  run w ← fun _ => (frontChain admitted bitsOf).script x
+  run u, oracles o ← fun _ =>
+    (rv64iTailStage admitted view shape bitsOf oracle).script (tailInputOf mirror w)
+  output u, oracles o
 ```
 
-The first three stages form the front chain (`frontChain`): `spartan.outer` reduces the lane
-relation to the claims `az`, `bz`, `cz` at `(ρ₁, r₁)`; `router.slots` draws the slot point `x`
-and leaves the router folds `Fold_ρ(x)`; `router.cycles` draws the cycle point `r₃` and leaves the
-18 router factors at `(x, r₃)`. The last five stages form the tail (`rv64iTailStage`), run on the
-plain RV64I shape (`plainRv64iShape mirror`: no added column claim, no family) at the input
-`tailInputOf mirror y` built from the output `y` of `router.cycles`.
+with `shape = plainRv64iShape mirror` (no added column claim, no family). Unfolded through
+`frontChain` and `rv64iTail`, the block runs, in transcript order,
 
-The input claims (`Rv64iPre`) are claims about the committed bit table `bitsOf d`:
+```
+  run y ← fun _ => (spartanOuterStage admitted bitsOf).script x
+  run s ← fun _ => (routerSlotsDeferredStage admitted bitsOf).script y
+  run w ← fun _ => (routerCyclesDeferredStage admitted bitsOf).script s.cyclesInput
+  run r ← fun _ => (memoryReadStage admitted bitsOf).script (readInputOf (tailInputOf mirror w))
+  run z ← fun _ => (memoryValueStage admitted bitsOf).script (valueInputOfRead r.openings)
+  run b ← fun _ => (memoryBytecodeStage admitted bitsOf).script
+    (bytecodeInputOf (tailInputOf mirror w) r z)
+  run c ← fun _ => (cycleReductionStage view shape).script
+    (cycleInputOf (tailInputOf mirror w) r z b)
+  run u, oracles o ← fun _ => (columnOpeningStage view shape oracle).script c
+```
 
-* `OuterResidualVanishes`: `A[i, j] B′[i, j] + C″[i, j] = 0` at every row `i` and cycle `j`, the
-  lane relation of every cycle (the claim of `spartan.outer`);
-* `EntryPc`: the PC of cycle 0 is the entry PC of the statement (condition (E) of
-  `lem:piop-replay`);
+The first three lines are the front chain (`frontChain`), the last five the tail
+(`rv64iTailStage`). The verifier's checks are those of the eight stages in this order
+(`eval_rv64i`):
+
+* `spartan.outer`: the verifier draws `τ ∈ F^{6+t}` and `β`, runs `6 + t` rounds of degree three
+  to the point `(ρ₁, r₁)` and the value `v'`, receives `az`, `bz`, `cz`, and checks
+  `v' = β · eq(τ, (ρ₁, r₁)) · (az · bz + cz)` (`eval_spartanOuter`). This reduces the lane
+  relation to the claims that `az`, `bz`, `cz` are `A`, `B′`, `C″` at `(ρ₁, r₁)`.
+* `router.slots`: the verifier draws `c = (c_A, c_B)` and `β`, runs 17 rounds of degree two to
+  the slot point `x`, receives the five folds `f_ρ`, and checks `v' = β ∑_ρ W_ρ(x) · f_ρ`
+  (`eval_routerSlots`). It leaves the claims `f_ρ = Fold_ρ(x)`.
+* `router.cycles`: the verifier draws `β_ρ`, runs `t` rounds of degree five to the cycle point
+  `r₃`, receives the 18 factor values `v`, and checks
+  `v' = eq(r₁, r₃) · ∑_ρ β_ρ Source_ρ Select_ρ` (`eval_routerCycles`). Its output `w` holds `x`,
+  `r₃` and `v`; `tailInputOf mirror w` is the input of the tail.
+* `memory.read`: the verifier draws `τ`, `γ`, `γ_p` and `β`, runs `a + t` rounds of degree three
+  to `(a_ram, r₄)`, receives the seven openings, and makes the terminal check of its batch
+  (`eval_memoryRead`).
+* `memory.value`: the verifier draws `(γ_v, γ_f)` and `β`, runs `t` rounds of degree four to
+  `r₅`, receives `rdWa`, `store`, `inc`, `ramRa` at `r₅`, and makes the terminal check
+  (`eval_memoryValue`).
+* `memory.bytecode`: the verifier draws the term coefficients `γ_t` and `β`, runs `b` rounds of
+  degree two to `a_bc`, receives `z_bc`, and checks
+  `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))` (`eval_memoryBytecode`).
+* `reduce.cycles`: the verifier draws the member coefficients `θ` and `β`, runs `t` rounds of
+  degree `D` to `r₆`, receives the column values `C`, and makes the terminal check
+  (`eval_cycleReduction`).
+* `open.columns`: on this shape no family endpoint is present; the verifier queries the column
+  oracle at `r₆` and the Boolean point of each trace column `y` and checks `Trace(r₆, y) = C_y`
+  (`eval_columnOpeningStage`).
+
+The input claims (`Rv64iPre`) are five claims about the committed bit table `bitsOf d` and one
+claim about the public program:
+
+* `OuterResidualVanishes`: `A[i, j] B′[i, j] + C″[i, j] = 0` at every lane row `i` and cycle `j`,
+  the lane relation of every cycle. With the per-cycle relation (`lem:piop-lane`) it is the part
+  of condition (R) of `lem:piop-replay` that every row holds at every cycle;
+* `EntryPc`: the PC of cycle 0 is the entry PC of the statement (condition (E));
 * `OutputsAgree`: the final RAM agrees with the public outputs at every word of the output mask
   (condition (O));
 * `ProtectedStoresKeep`: no store changes a protected word;
-* `ChunksOneHot`: every chunk of the table is one-hot at every cycle (the first half of (R));
-* `FinalRowValid`: the final PC of the public program indexes a valid row.
+* `ChunksOneHot`: every chunk of the table is one-hot at every cycle (the other part of (R));
+* `FinalRowValid`: the final PC of the public program indexes a valid row. It reads no committed
+  data.
 
-The first five are the claims about the witness that the PIOP tests: `router.slots` binds
-`EntryPc`, `OutputsAgree`, `ProtectedStoresKeep` and the one-hot claim of the position chunks at
-`x`; `router.cycles` binds the protected-write and position claims and the one-hot claim of the
-tested address chunks at `r₃` (`Router/Slots/Deferred.lean`, `Router/Cycles/Deferred.lean`).
-`FinalRowValid` is a claim about the public program alone, which admission does not check and
-the membership term of `memory.bytecode` tests; it enters at the seam into the tail
+`spartan.outer` tests `OuterResidualVanishes`. `router.slots` binds `EntryPc`, `OutputsAgree`,
+`ProtectedStoresKeep` and the one-hot claim of the position chunks at its slot point `x`
+(`Router/Slots/Deferred.lean`). `router.cycles` binds the protected-write claim
+`P(x_{0:6}, r₃) = 0`, the position mirror claim `PosMirrorAtCycle` and the one-hot claim of the
+tested address chunks at its cycle point `r₃` (`Router/Cycles/Deferred.lean`). A chunk of one bit
+is one-hot on every bit table, so the one-hot claims of the position chunks and of the tested
+address chunks together are `ChunksOneHot` (`chunksOneHot_iff_pos_and_address`). Admission checks
+only that the final row exists, not that it is valid. The membership term of `memory.bytecode`
+tests `FinalRowValid`, so the claim enters at the seam into the tail
 (`routerCyclesDeferred_post_iff_tailPre`). The output claim is `True`: `open.columns` closes every
 claim against the column oracle.
 
@@ -47,27 +97,38 @@ The error is the sum of the eight stage errors (`rv64iStage_errBound`),
   = (4a + 2b + (16 + D) t + 69) / |F|
 ```
 
-for `a = log K_ram`, `b = log K_bc`,
-`t = log T` and the cycle degree `D` (`cycleDegree`). On this shape the family does not defer, so
-`open.columns` opens the columns directly with error zero.
+for `a = log K_ram`, `b = log K_bc`, `t = log T` and the cycle degree `D` (`cycleDegree`). On this
+shape the family does not defer, so `open.columns` opens the columns directly with error zero.
 
 Two caveats bound what this certificate says.
 
 * **The halt check is not part of it.** Rust's `memory.bytecode` also runs the public check
   `check_public_halt`, that the final row halts; the stage model leaves it out. The certificate
-  assumes only `FinalRowValid`, which the halt check implies.
+  assumes only `FinalRowValid`, which the halt check implies (`haltCheck_iff`,
+  `Verifier/Stages/Memory/Bytecode/Halt.lean`: the halt row selects a variant, and on admitted
+  rows such a row is valid). No part of the halt check reads a prover message or a challenge, so
+  the soundness bound holds for Rust; for completeness Rust also needs the final row to be the
+  halt row of the claimed panic kind.
 * **The error excludes the commitment opening.** `open.columns` checks the claims against an
   ideal column oracle. Rust still folds the sheets with challenges `π` and draws the column point
-  `ρ_col` on the direct path; those draws belong to the compiler that replaces the oracle by the
-  commitment opening, and their error is not in `rv64iStage_errBound` (`OpeningsCert.lean`).
+  `ρ_col` on the direct path
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, line 139); those draws
+  belong to the compiler that replaces the oracle by the commitment opening, and their error is
+  not in `rv64iStage_errBound` (`OpeningsCert.lean`).
 
 ## Main definitions
 
 * `rv64iStage`: the front chain, then the tail, under `FinalRowValid`.
+* `rv64i`: the block of `rv64iStage`, the front chain and then the tail.
+* `rv64iTranscript`, `frontChainTranscript`: the transcripts of the block and of the front chain,
+  from the transcripts of the stages.
 * `Rv64iPre`: the six input claims.
 
 ## Main statements
 
+* `rv64i_eq_script`: the block is the script of `rv64iStage`, by `rfl`.
+* `eval_rv64i`: the verifier's checks, those of the eight stages in transcript order; the checks
+  of the front chain are `eval_frontChain`.
 * `rv64iStage_pre`, `rv64iStage_post`, `rv64iStage_errBound`: the claims and the error.
 * `rv64i_cert`: the stage is certified when the trace view and the bit table read the same
   committed data (`TableAgrees`).
@@ -75,12 +136,15 @@ Two caveats bound what this certificate says.
 ## References
 
 * `sections/04_piop.tex` of the paper: the stages of §4 and the decoding lemma
-  (`lem:piop-replay`), whose conditions (R), (E), (O) the input claims give with the lane rows.
+  (`lem:piop-replay`), whose conditions (R), (E) and (O) are `ChunksOneHot` with
+  `OuterResidualVanishes` (through `lem:piop-lane`), `EntryPc` and `OutputsAgree`.
 * `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) and
-  `verify_stages` (lines 118-145): `spartan.outer` and `router.slots` in
+  `verify_stages` (lines 119-145): `spartan.outer` and `router.slots` in
   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 206, 273),
   then `router.cycles` and the memory stages, then `reduce.cycles` and the openings in
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 92-120).
+  `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 92-152:
+  `reduce.cycles` at lines 92-107; on plain RV64I no family defers, so the sheet fold and the
+  draw of the column point at lines 129-143 follow).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
   (lines 311-335): the public halt check that the certificate leaves out.
 * `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold` (lines 38-53): the
@@ -95,21 +159,161 @@ open Interactive
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
-open scoped ENNReal
+open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
   (oracle : ColumnOracle view)
 
-/-- **The plain RV64I PIOP**: the front chain `spartan.outer`, `router.slots`, `router.cycles`
-with the claims they bind at `x` and `r₃` (`frontChain`), then the tail `memory.read`,
-`memory.value`, `memory.bytecode`, `reduce.cycles`, `open.columns` on the plain RV64I shape at
-the input `tailInputOf mirror y`, with the validity of the final row of the public program added
-to the input claims.
+/-- **The plain RV64I PIOP**, the eight stages shown in the module docstring: the front chain
+`spartan.outer`, `router.slots`, `router.cycles` with the claims they bind at `x` and `r₃`
+(`frontChain`), then the tail `memory.read`, `memory.value`, `memory.bytecode`, `reduce.cycles`,
+`open.columns` on the plain RV64I shape at the input `tailInputOf mirror y` built from the output
+`y` of `router.cycles`. The input claims are `Rv64iPre` (`rv64iStage_pre`): those of the front
+chain and the validity of the final row of the public program. The output claim is `True`. The
+verifier's checks are those of the eight stages in transcript order (`eval_rv64i`).
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 83-96) -/
 def rv64iStage : Stage O SpartanOuterInput Unit :=
   ((frontChain admitted bitsOf).seq (rv64iTailStage admitted view (plainRv64iShape mirror) bitsOf
     oracle) (tailInputOf mirror)).assuming fun _ => FinalRowValid admitted
+
+/-- **The messages and challenges of the plain RV64I PIOP**: those of the front chain, then those
+of the tail and the output line. -/
+abbrev rv64iSpec : OracleProtocolSpec :=
+  (frontChain admitted bitsOf).spec.append fun _ =>
+    (rv64iTailStage admitted view (plainRv64iShape mirror) bitsOf oracle).specThenOutput
+
+/-- **The plain RV64I PIOP as a block**: the front chain on the empty input, then the tail on the
+input `tailInputOf mirror w` built from the output `w` of `router.cycles`. -/
+def rv64i : Choreo.OracleScript SpartanOuterInput O Unit O
+    (rv64iSpec admitted view mirror bitsOf oracle) Unit Unit :=
+  protocol
+    input x
+    run w ← fun _ => (frontChain admitted bitsOf).script x
+    run u, oracles o ← fun _ =>
+      (rv64iTailStage admitted view (plainRv64iShape mirror) bitsOf oracle).script
+        (tailInputOf mirror w)
+    output u, oracles o
+
+/-- **The block is the script of `rv64iStage`**, by definition. -/
+theorem rv64i_eq_script :
+    rv64i admitted view mirror bitsOf oracle =
+      (rv64iStage admitted view mirror bitsOf oracle).script :=
+  rfl
+
+/-- **The checks of two stages in sequence when the first keeps the committed data**: those of
+`Stage.eval_seq`, with the second stage run on the data `d` the block was given. -/
+theorem Stage.eval_seq_keeps {In Mid Mid' Out : Type} {s₁ : Stage O In Mid} (c₁ : s₁.Cert)
+    (s₂ : Stage O Mid' Out) (input : Mid → Mid') (x : In) (d : O.Data)
+    (tr₁ : OracleTranscript s₁.spec) (tr₂ : OracleTranscript s₂.spec) :
+    ((s₁.seq s₂ input).script x).eval d (s₁.seqTranscript s₂ tr₁ tr₂) =
+      (((s₁.script x).eval d tr₁).1 ++
+          ((s₂.script (input ((s₁.script x).eval d tr₁).2.1)).eval d tr₂).1,
+        ((s₂.script (input ((s₁.script x).eval d tr₁).2.1)).eval d tr₂).2.1,
+        ((s₂.script (input ((s₁.script x).eval d tr₁).2.1)).eval d tr₂).2.2) := by
+  rw [Stage.eval_seq]
+  dsimp only
+  rw [c₁.keeps]
+
+/-- **The transcript of the front chain**: the transcripts of `spartan.outer` (`trOuter`),
+`router.slots` (`trSlots`) and `router.cycles` (`trCycles`), in order. -/
+def frontChainTranscript (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
+    (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)
+    (trCycles : OracleTranscript (routerCyclesDeferredStage admitted bitsOf).spec) :
+    OracleTranscript (frontChain admitted bitsOf).spec :=
+  (outerThenSlotsDeferred admitted bitsOf).seqTranscript (routerCyclesDeferredStage admitted bitsOf)
+    (input := RouterSlotsOutput.cyclesInput)
+    ((spartanOuterStage admitted bitsOf).seqTranscript (routerSlotsDeferredStage admitted bitsOf)
+      (input := id) trOuter trSlots) trCycles
+
+/-- **The verifier's checks of the front chain**, in transcript order: those of `spartan.outer`
+(`eval_spartanOuter`), of `router.slots` on its output (`eval_routerSlots`) and of
+`router.cycles` on the input that `RouterSlotsOutput.cyclesInput` builds from that
+(`eval_routerCycles`). The chain outputs the output of `router.cycles` and keeps the committed
+data. -/
+theorem eval_frontChain (x : SpartanOuterInput) (d : O.Data)
+    (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
+    (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)
+    (trCycles : OracleTranscript (routerCyclesDeferredStage admitted bitsOf).spec) :
+    ((frontChain admitted bitsOf).script x).eval d
+        (frontChainTranscript admitted bitsOf trOuter trSlots trCycles) =
+      let outer := ((spartanOuterStage admitted bitsOf).script x).eval d trOuter
+      let slots := ((routerSlotsDeferredStage admitted bitsOf).script outer.2.1).eval d trSlots
+      let router := ((routerCyclesDeferredStage admitted bitsOf).script
+        slots.2.1.cyclesInput).eval d trCycles
+      (outer.1 ++ (slots.1 ++ router.1), router.2.1, d) := by
+  refine (Stage.eval_seq_keeps (outerThenSlotsDeferred_cert admitted bitsOf)
+    (routerCyclesDeferredStage admitted bitsOf) RouterSlotsOutput.cyclesInput x d _ trCycles).trans
+    ?_
+  rw [show ((outerThenSlotsDeferred admitted bitsOf).script x).eval d _ = _ from
+      Stage.eval_seq_keeps (spartanOuterStage_cert admitted bitsOf)
+        (routerSlotsDeferredStage admitted bitsOf) id x d trOuter trSlots]
+  dsimp only [id]
+  rw [(routerCyclesDeferredStage_cert admitted bitsOf).keeps, List.append_assoc]
+
+/-- **The transcript of the plain RV64I PIOP**: the transcripts of the eight stages, in order
+(`frontChainTranscript`, `rv64iTailTranscript`). -/
+def rv64iTranscript (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
+    (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)
+    (trCycles : OracleTranscript (routerCyclesDeferredStage admitted bitsOf).spec)
+    (trRead : OracleTranscript (memoryReadStage admitted bitsOf).spec)
+    (trValue : OracleTranscript (memoryValueStage admitted bitsOf).spec)
+    (trBytecode : OracleTranscript (memoryBytecodeStage admitted bitsOf).spec)
+    (trReduce : OracleTranscript (cycleReductionStage view (plainRv64iShape mirror)).spec)
+    (trOpen : OracleTranscript (columnOpeningStage view (plainRv64iShape mirror) oracle).spec) :
+    OracleTranscript (rv64iSpec admitted view mirror bitsOf oracle) :=
+  (frontChain admitted bitsOf).seqTranscript
+    (rv64iTailStage admitted view (plainRv64iShape mirror) bitsOf oracle)
+    (input := tailInputOf mirror) (frontChainTranscript admitted bitsOf trOuter trSlots trCycles)
+    (rv64iTailTranscript admitted view (plainRv64iShape mirror) bitsOf oracle trRead trValue
+      trBytecode trReduce trOpen)
+
+/-- **The verifier's checks**, in transcript order: those of `spartan.outer`
+(`eval_spartanOuter`), of `router.slots` on its output (`eval_routerSlots`), of `router.cycles` on
+the input built from that (`eval_routerCycles`), and those of the tail at `tailInputOf mirror w`
+(`eval_rv64iTail`): `memory.read`, `memory.value`, `memory.bytecode`, `reduce.cycles` and
+`open.columns`. The PIOP outputs nothing and keeps the committed data. -/
+theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
+    (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
+    (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)
+    (trCycles : OracleTranscript (routerCyclesDeferredStage admitted bitsOf).spec)
+    (trRead : OracleTranscript (memoryReadStage admitted bitsOf).spec)
+    (trValue : OracleTranscript (memoryValueStage admitted bitsOf).spec)
+    (trBytecode : OracleTranscript (memoryBytecodeStage admitted bitsOf).spec)
+    (trReduce : OracleTranscript (cycleReductionStage view (plainRv64iShape mirror)).spec)
+    (trOpen : OracleTranscript (columnOpeningStage view (plainRv64iShape mirror) oracle).spec) :
+    (rv64i admitted view mirror bitsOf oracle x).eval d
+        (rv64iTranscript admitted view mirror bitsOf oracle trOuter trSlots trCycles trRead trValue
+          trBytecode trReduce trOpen) =
+      let outer := ((spartanOuterStage admitted bitsOf).script x).eval d trOuter
+      let slots := ((routerSlotsDeferredStage admitted bitsOf).script outer.2.1).eval d trSlots
+      let router := ((routerCyclesDeferredStage admitted bitsOf).script
+        slots.2.1.cyclesInput).eval d trCycles
+      let w := tailInputOf (view := view) mirror router.2.1
+      let read := ((memoryReadStage admitted bitsOf).script (readInputOf w)).eval d trRead
+      let value := ((memoryValueStage admitted bitsOf).script
+        (valueInputOfRead read.2.1.openings)).eval d trValue
+      let bytecode := ((memoryBytecodeStage admitted bitsOf).script
+        (bytecodeInputOf w read.2.1 value.2.1)).eval d trBytecode
+      let reduce := ((cycleReductionStage view (plainRv64iShape mirror)).script
+        (cycleInputOf w read.2.1 value.2.1 bytecode.2.1)).eval d trReduce
+      let opening := ((columnOpeningStage view (plainRv64iShape mirror) oracle).script
+        reduce.2.1).eval d trOpen
+      (outer.1 ++ (slots.1 ++ (router.1 ++ (read.1 ++ (value.1 ++ (bytecode.1 ++
+        (reduce.1 ++ opening.1)))))), (), d) := by
+  rw [rv64i_eq_script]
+  refine (Stage.eval_seq_keeps (frontChain_cert admitted bitsOf)
+    (rv64iTailStage admitted view (plainRv64iShape mirror) bitsOf oracle) (tailInputOf mirror) x d
+    _ _).trans ?_
+  have tail (w : TailInput view (plainRv64iShape mirror)) :
+      ((rv64iTailStage admitted view (plainRv64iShape mirror) bitsOf oracle).script w).eval d
+          (rv64iTailTranscript admitted view (plainRv64iShape mirror) bitsOf oracle trRead trValue
+            trBytecode trReduce trOpen) = _ :=
+    eval_rv64iTail admitted view (plainRv64iShape mirror) bitsOf oracle w d trRead trValue
+      trBytecode trReduce trOpen
+  rw [eval_frontChain, tail]
+  dsimp only
+  rw [List.append_assoc, List.append_assoc]
 
 /-- **The input claims of the plain RV64I PIOP**, about the committed bit table `bitsOf d`: the
 lane residual vanishes at every row and cycle, the PC of cycle 0 is the entry PC, the final RAM
