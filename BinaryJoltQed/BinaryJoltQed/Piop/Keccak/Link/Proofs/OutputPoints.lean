@@ -198,7 +198,7 @@ theorem cornerLog_le_low (keccak : KeccakShape) (c : Fin keccak.partitions.lengt
 
 /-- **Rust computes the output points of `outputPointOf`.** For every corner, Rust's bit point and
 record point are those of `outputPointOf`, of lengths 6 and `cornerLog`.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:444`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:456-463`, `Routing::finish` -/
 theorem cornerOutputPoint_outputPointOf (keccak : KeccakShape)
     (opening : Fin (keccak.instanceLog + 11) → F128) (c : Fin keccak.partitions.length) :
     cornerOutputPoint keccak.instanceLog (cornerLog keccak c) (List.ofFn opening) =

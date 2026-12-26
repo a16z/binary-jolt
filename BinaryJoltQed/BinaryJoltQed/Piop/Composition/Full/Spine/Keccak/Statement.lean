@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.TopDraw
 The native Keccak chain starts with two draws around one message
 (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:226-237`, `Routing::verify_stream`).
 The verifier draws the low instance coordinates (`Routing::joint`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:503`). The prover sends each partition's
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:518`). The prover sends each partition's
 output lanes and flags, and the verifier draws the partition coordinate
 (`Routing::read_statement`, `crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:131`;
 `Routing::native_statement`, `crates/binary-jolt-verifier/src/stages/link/keccak.rs:177`). The

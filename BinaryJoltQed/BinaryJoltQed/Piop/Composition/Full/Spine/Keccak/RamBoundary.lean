@@ -16,11 +16,11 @@ once the viewed starts are those read from the RAM. `OutputHalfWritten` asks tha
 post-state endpoints bind each partition's written lanes at the head's lane point. It follows
 from the multilinear identity of the post-state endpoint (`outputEndpoint_residual_written`)
 once the viewed output table holds the words that endpoint reads
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-459`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:453-469`).
 
 Rust commits neither the GKR's segment starts nor its output table. The verifier reduces both to
 RAM endpoints and committed checkpoint claims and adds the dead state's contribution itself
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:395-435`,
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:405-452`,
 `crates/binary-jolt-verifier/src/stages/link/keccak/ram.rs:125-147`). So at Rust's parameters
 the chain is stated on the tables that those reductions read (`CornerRecords.readView`), and the
 viewed starts and output table are definitions, not premises.
@@ -34,8 +34,8 @@ value (`NativeTail.bump_not_both`). Rust binds those lanes through the GKR's seg
 permutation, not through the RAM, and `OutputHalfWritten` asks only for the written lanes.
 
 The middle opening's input endpoint uses the output flags
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:418`), which the prover claims at the
-output opening's record point (`:445`). For a native tail that point is the middle opening's
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:435`), which the prover claims at the
+output opening's record point (`:468`). For a native tail that point is the middle opening's
 record point (`cornerRecordPoint_middle`), so with true routed flag claims the segment 0 read
 from the RAM (`CornerRecords.inputStates`) follows the layout at both boundary points
 (`CornerRecords.layouts_of_routed`).
@@ -91,7 +91,7 @@ opening, so it holds with an occupied short partition.
 What remains unproved: `starts` (the viewed starts are the ones read from the committed records
 and the RAM), `named` (the RAM sources' content, which `honestSources_name` gives for the honest
 sources), and the routed claims, which the opening stage certifies.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:371-436` (`Routing::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:384-452` (`Routing::finish`) -/
 theorem TailCertifiesSegments.of_reads {entries : RecordEntries}
     (g : CornerRecords keccak entries) (nonempty : keccak.partitions ≠ [])
     (ramAt : ℕ → Ports.Ram)
@@ -109,7 +109,7 @@ theorem TailCertifiesSegments.of_reads {entries : RecordEntries}
 /-- **`OutputHalfWritten` holds with no occupied partition**: it asks nothing of a shape with no
 corner. With an occupied partition `OutputHalfWritten.of_tables` proves it from the viewed output
 table.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438` (`Routing::finish`, which builds one
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:453-469` (`Routing::finish`, which builds one
 post-state endpoint per occupied partition) -/
 theorem OutputHalfWritten.of_empty (empty : keccak.partitions = [])
     (routedHold : List (RoutedClaim keccak) → Prop)
@@ -127,10 +127,10 @@ Why each premise: the post-state endpoint's residual is the inverse word scale t
 difference of the two weighted sums (`outputEndpoint_residual_written`). Its bit point is the
 word tail (`checkedOutput_bit`), its record point the prefix of the `KeccakLow` draw
 (`checkedOutput_record`) and its lane point the head's (`checkedOutput_lane`); the routed output
-flag claims give the flag reads (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:458`).
+flag claims give the flag reads (`crates/binary-jolt-verifier/src/stages/link/keccak.rs:468`).
 `htail` makes the word scale invertible. `hdead` asks that Rust's raw reading of the dead output
 words is their packed value; it holds at Rust's parameters (`deadOutputPacked_ghash`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-459` (`Routing::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:453-469` (`Routing::finish`) -/
 theorem OutputHalfWritten.of_tables {entries : RecordEntries} (g : CornerRecords keccak entries)
     (htail : params.WordTailDefined) (hdead : DeadOutputPacked params.wordBasis)
     (ramAt : ℕ → Ports.Ram)
@@ -212,7 +212,7 @@ checkpoints (`starts`), the viewed output table holds the words the post-state e
 (`written`), the RAM sources name the records' port words (`named`), and Rust's raw dead output
 words are packed (`hdead`). At Rust's parameters on the tables read from the records only
 `named` is left (`afterStatement_checked_ghash`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:348-474` (`Routing::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:348-475` (`Routing::finish`) -/
 theorem afterStatement_checked_of_records [SampleableType params.productPoints]
     {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ [])
@@ -292,7 +292,7 @@ theorem deadOutputPacked_ghash : DeadOutputPacked ghashParams.wordBasis :=
 /-- **`OutputHalfWritten` from the viewed output table at Rust's parameters.** This is
 `OutputHalfWritten.of_tables` with the word tail defined (`wordTailDefined`) and the dead output
 words packed (`deadOutputPacked_ghash`).
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-459` (`Routing::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:453-469` (`Routing::finish`) -/
 theorem OutputHalfWritten.of_tables_ghash {entries : RecordEntries}
     (g : CornerRecords keccak entries) (ramAt : ℕ → Ports.Ram)
     (view : OracleMap O (keccakTables (gkrShape keccak) F128))
@@ -319,7 +319,7 @@ partition (`nonempty`) and takes the corner records `g` as inputs. Relative to t
 the RAM premise left is `named`: the RAM sources name the records' port words. Prove it for
 records whose increments the port sums read, such as `maskedRecords`, which clears the
 increments of a record without a flavour.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:348-474` (`Routing::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:348-475` (`Routing::finish`) -/
 theorem afterStatement_checked_ghash {entries : RecordEntries} (g : CornerRecords keccak entries)
     (nonempty : keccak.partitions ≠ []) (ramAt : ℕ → Ports.Ram)
     (top : Fin keccak.top.toNat → F128)

@@ -36,7 +36,7 @@ partition. Both send a checkpoint claim at each of the two openings and two outp
 The short partition also sends two input flag claims.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs::Routing::terminal_count`,
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:460` (the routed claims) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:470-474` (the routed claims) -/
 def keccakRoutedCount (sponge : Bool) : ℕ :=
   if sponge then 4 else 6
 

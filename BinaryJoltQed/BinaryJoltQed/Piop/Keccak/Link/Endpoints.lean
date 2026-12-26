@@ -130,7 +130,7 @@ end Tables
 /-- **The RAM openings at the GKR claims.** The middle and input points come from the claims'
 boundary openings, the output points from the output opening. The targets and the short flags
 are the checked split values.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:376`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:384-402`, `Routing::finish` -/
 def checkedOpenings (keccak : KeccakShape) (claims : Piop.Keccak.Claims (gkrShape keccak) F128)
     (split : CheckedSplit keccak claims) : RamOpenings keccak where
   middle := openingPointOf keccak (boundaryPoint split.middle)
@@ -146,7 +146,7 @@ returns `claims`. Rust then passes the same output messages to the finish.
 
 How to read it: the head and the layers are not checked here. `head`, `committed` and `claim`
 are their results, which the tail reads.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:600`, `Routing::verify` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:600-609`, `Routing::verify` -/
 structure NativeTail (keccak : KeccakShape) (params : Piop.Keccak.Params F128) where
   /-- The `KeccakLow` draw. -/
   low : Fin keccak.low → F128
@@ -176,7 +176,7 @@ tail's openings. The `KeccakLow` draw and the output messages are the tail's own
 and the short flags come from the split values that passed Rust's check.
 
 A checked split exists only with a middle opening, as in Rust: depth 12 always has two segments.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:371`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:384-469`, `Routing::finish` -/
 def checkedEndpoints (keccak : KeccakShape) {params : Piop.Keccak.Params F128}
     {entries : RecordEntries} (records : CornerRecords keccak entries)
     (run : NativeTail keccak params)

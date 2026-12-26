@@ -12,27 +12,27 @@ first two. It does not give a nonzero `other`, so the bound applies with `other 
 Paths are under `crates/binary-jolt-verifier/src/`.
 
 1. The trace commitments are absorbed. They fix the RAM sources
-   (`stages/link/keccak.rs:124`, `Routing`).
+   (`stages/link/keccak.rs:125`, `Routing`).
 2. The verifier draws the `KeccakLow` point (`stages/link/keccak.rs:518`, `Routing::joint`).
 3. It absorbs the output lanes and flags, then draws the `KeccakTop` point when both partitions
    are occupied (`stages/link/keccak.rs:189`, `Routing::native_statement`).
 4. The GKR runs on its own messages and challenges. It ends with the three openings.
 5. The verifier absorbs every split value (`stages/link/keccak.rs:378-380`, `Routing::finish`). The
    endpoints' points, weights and values are now functions of absorbed messages and draws.
-6. It registers the RAM endpoints at once (`verifier/commitments/stream.rs:159`). It draws one
+6. It registers the RAM endpoints at once (`verifier/commitments/stream.rs:200`). It draws one
    coefficient per endpoint, endpoint by endpoint, and reads no message in between
-   (`bitz/bridge/ports.rs:188`, `register_port_gathers_with`).
+   (`bitz/bridge/ports.rs:192-197`, `register_port_gathers_with`).
 
 So every endpoint and the committed data are fixed when the first coefficient is drawn.
 
 ## Why `other` is zero
 
-Later stages register more gathers, such as the products and the integer coverage, and draw
-their values after step 6. Each gather is its own claim in the list the slot stage checks
-(`verifier/commitments/stream.rs:200`). The slot stage draws its mixing coefficients after
-every gather is registered (`stages/engine.rs::verify`, `stages/engine/prefix.rs::reduce`). Its
-own soundness covers a false gather. So the Keccak draw must make one event unlikely: that
-both Keccak gathers close. `registerGathers_batch_each` bounds it with `other = 0`.
+Later stages register more gathers, such as the products and the integer coverage, and draw their
+values after step 6. Each gather is its own claim in the list the slot stage checks
+(`verifier/commitments/stream.rs:243-245,270-278`). The slot stage draws its mixing coefficients
+after every gather is registered (`stages/engine.rs::verify`, `stages/engine/prefix.rs::reduce`).
+Its own soundness covers a false gather. So the Keccak draw must make one event unlikely: that both
+Keccak gathers close. `registerGathers_batch_each` bounds it with `other = 0`.
 
 ## Main statements
 
@@ -57,7 +57,7 @@ probability at most `1/q`.
 
 The endpoints and the data are fixed before the draw, by the transcript order in the module
 introduction. Each gather is checked as its own claim, so no residual of a later gather enters.
-`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:188`, `register_port_gathers_with` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:192-197`, `register_port_gathers_with` -/
 theorem registerGathers_batch_each (logT : ℕ) (sources : RamSources bundle) (data : bundle.Data)
     (endpoints : List Endpoint) (bad : ∃ e ∈ endpoints, e.residual sources data ≠ 0) :
     Pr{let c ← $ᵗ (Fin endpoints.length → F128)}[

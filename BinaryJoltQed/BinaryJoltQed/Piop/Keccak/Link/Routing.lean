@@ -147,7 +147,7 @@ def gkrShape (keccak : KeccakShape) : Piop.Keccak.Shape where
 
 /-- **The joint instance point**: the low coordinates, then the partition coordinate when both
 partitions are occupied.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:194`, `Routing::native_statement` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:194-199`, `Routing::native_statement` -/
 def instancePoint (keccak : KeccakShape) (low : Fin keccak.low → F128)
     (top : Fin keccak.top.toNat → F128) : Fin keccak.instanceLog → F128 :=
   fun i => Fin.append low top (Fin.cast (low_add_top keccak).symm i)
@@ -163,14 +163,14 @@ structure NativeOutputs (keccak : KeccakShape) where
 
 /-- **The absorbed output messages**, in transcript order: per partition its 25 lanes, then its
 2 flags. The verifier absorbs them before it draws the partition coordinate.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:189`, `Routing::native_statement` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:189-193`, `Routing::native_statement` -/
 def outputMessages {keccak : KeccakShape} (outputs : NativeOutputs keccak) : List F128 :=
   (List.finRange keccak.partitions.length).flatMap fun c =>
     List.ofFn (outputs.lanes c) ++ List.ofFn (outputs.flags c)
 
 /-- **The joint output lanes**: each lane is the sum over partitions of the corner factor times
 that partition's lane.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:200`, `Routing::native_statement` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:212-225`, `Routing::joint_lanes` -/
 def jointLanes {keccak : KeccakShape} (top : Fin keccak.top.toNat → F128)
     (outputs : NativeOutputs keccak) : Fin 25 → F128 :=
   fun lane => ∑ c : Fin keccak.partitions.length, topFactor top c.val * outputs.lanes c lane

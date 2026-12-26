@@ -17,7 +17,7 @@ prove.
 
 Why segment 0 stays in `base`: Rust does not open the input states from a Keccak column. It
 hands the input target to a gather of the RAM before each call
-(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:402`, `Routing::finish`).
+(`crates/binary-jolt-verifier/src/stages/link/keccak.rs:411-415`, `Routing::finish`).
 
 ## Main definitions
 
@@ -110,7 +110,7 @@ premise. The GKR's segment starts are `g.checkpointStates base`.
 
 Why each premise: `nonempty`, `middle` and `inputs` are as in `checkedCheckpoints_of_claims`.
 `CornerRecords.checkpointLayout_checkpointStates` supplies the layout.
-`crates/binary-jolt-verifier/src/stages/link/keccak.rs:430`, `Routing::finish` -/
+`crates/binary-jolt-verifier/src/stages/link/keccak.rs:438-440`, `Routing::finish` -/
 theorem checkedCheckpoints_of_committed {keccak : KeccakShape}
     {claims : Piop.Keccak.Claims (gkrShape keccak) F128} (split : CheckedSplit keccak claims)
     (g : CornerRecords keccak entries) (base : States) (nonempty : keccak.partitions ≠ [])
