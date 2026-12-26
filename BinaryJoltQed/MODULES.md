@@ -2327,6 +2327,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Ports/Memory.lean`](BinaryJoltQed/Piop/Stages/Ports/Memory.lean) | The port tables that the RAM checks read | hand-written |
 | [`Piop/Stages/Ports/Records.lean`](BinaryJoltQed/Piop/Stages/Ports/Records.lean) | Committed port records and their RAM writes | hand-written |
 | [`Piop/Stages/Ports/StraddleGroup.lean`](BinaryJoltQed/Piop/Stages/Ports/StraddleGroup.lean) | The straddle port draw and the straddle port group | hand-written |
+| [`Piop/Stages/Ports/StraddleGroupCert.lean`](BinaryJoltQed/Piop/Stages/Ports/StraddleGroupCert.lean) | The straddle port draw and the straddle port group are certified | hand-written |
 | [`Piop/Stages/Router/BytecodeSeam.lean`](BinaryJoltQed/Piop/Stages/Router/BytecodeSeam.lean) | The terms of `memory.bytecode` that no stage of the tail leaves | hand-written |
 | [`Piop/Stages/Router/Cycles.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles.lean) | The RV64I stage `router.cycles` | hand-written |
 | [`Piop/Stages/Router/Cycles/Deferred.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles/Deferred.lean) | `router.cycles` with the claims it binds at its cycle point | hand-written |
