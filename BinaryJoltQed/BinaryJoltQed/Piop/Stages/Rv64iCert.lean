@@ -48,21 +48,34 @@ The first three lines are the front chain (`frontChain`), the last five the tail
   `r₃`, receives the 18 factor values `v`, and checks
   `v' = eq(r₁, r₃) · ∑_ρ β_ρ Source_ρ Select_ρ` (`eval_routerCycles`). Its output `w` holds `x`,
   `r₃` and `v`; `tailInputOf mirror w` is the input of the tail.
-* `memory.read`: the verifier draws `τ`, `γ`, `γ_p` and `β`, runs `a + t` rounds of degree three
-  to `(a_ram, r₄)`, receives the seven openings, and makes the terminal check of its batch
-  (`eval_memoryRead`).
-* `memory.value`: the verifier draws `(γ_v, γ_f)` and `β`, runs `t` rounds of degree four to
-  `r₅`, receives `rdWa`, `store`, `inc`, `ramRa` at `r₅`, and makes the terminal check
-  (`eval_memoryValue`).
+* `memory.read`: the verifier draws `τ ∈ F^a`, `γ = (γ₀, γ₁, γ₂)`, `γ_p` and
+  `β = (β_R, β_M, β_O)`, runs `a + t` rounds of degree three to `(a_ram, r₄)`, receives `rs1Ra`,
+  `rs2Ra`, `rdWa`, `registersVal`, `ramRa`, `ramVal` and `ramFinal`, and checks
+  `v' = β_R s_R e (γ₀ rs1Ra + γ₁ rs2Ra + γ₂ rdWa) registersVal + β_M e ramRa ramVal
+  + β_O s_O eq(τ, a_ram) IoMask(a_ram) (ramFinal + ValIo(a_ram, p))` (`eval_memoryRead`). Here
+  `p = x_{0:6}` is the bit point, `e = eq(r₃, r₄)`, and `s_R = ∏_{j < a−5} (1 − (a_ram)_j)` and
+  `s_O = ∏_{i < t} (1 − (r₄)_i)` are the idle factors of the register and output members.
+* `memory.value`: the verifier draws `(γ_v, γ_f)` and `β = (β_reg, β_ram)`, runs `t` rounds of
+  degree four to `r₅`, receives `rdWa`, `store`, `inc` and `ramRa` at `r₅`, and checks
+  `v' = β_reg (ℓ · rdWa · inc + ℓ · rdWa · store · inc) + β_ram (γ_v ℓ · ramRa · store · inc
+  + γ_f · ramRa · store · inc + γ_v w eq(r₄, r₅) · store · inc)` (`eval_memoryValue`), with
+  `ℓ = lt(r₅, r₄)` and the protection weight `w = γ_p C̃(a_ram)`.
 * `memory.bytecode`: the verifier draws the term coefficients `γ_t` and `β`, runs `b` rounds of
   degree two to `a_bc`, receives `z_bc`, and checks
-  `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))` (`eval_memoryBytecode`).
+  `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))` (`eval_memoryBytecode`). Here `f` is the
+  final row of the public program (the row of the final PC), `γ_κ` is the coefficient of the
+  membership term, and `col_y` is the multilinear extension of the variant lane `y` of the packed
+  rows of the program.
 * `reduce.cycles`: the verifier draws the member coefficients `θ` and `β`, runs `t` rounds of
-  degree `D` to `r₆`, receives the column values `C`, and makes the terminal check
-  (`eval_cycleReduction`).
-* `open.columns`: on this shape no family endpoint is present; the verifier queries the column
-  oracle at `r₆` and the Boolean point of each trace column `y` and checks `Trace(r₆, y) = C_y`
-  (`eval_columnOpeningStage`).
+  degree `D` to `r₆`, receives the column values `C`, one per trace column `y`, and checks
+  `v' = ∑_m β_m term_m(r₆, C)` (`eval_cycleReduction`). The members are the bytecode read and the
+  RAM address, each a cycle weight at `r₆` times the product `∏_c Chunk_c(u_c, C)` of its chunk
+  reads at their digit points `u_c`; the bits reduction, linear in `C`; and the chunk mirror,
+  `eq(r₃, r₆) ∑_k μ_k Chunk_{c_k}(u_{c_k}, C) Flip_{c_k}(u_{c_k}, C)` over the mirror set. This
+  shape has no family member, so the verifier always makes the check.
+* `open.columns`: the verifier checks that no family endpoint is present (on this shape there is
+  none), queries the column oracle at `r₆` and the Boolean point of each trace column `y`, and
+  checks `Trace(r₆, y) = C_y` (`eval_columnOpeningStage`).
 
 The input claims (`Rv64iPre`) are five claims about the committed bit table `bitsOf d` and one
 claim about the public program:
@@ -97,8 +110,10 @@ The error is the sum of the eight stage errors (`rv64iStage_errBound`),
   = (4a + 2b + (16 + D) t + 69) / |F|
 ```
 
-for `a = log K_ram`, `b = log K_bc`, `t = log T` and the cycle degree `D` (`cycleDegree`). On this
-shape the family does not defer, so `open.columns` opens the columns directly with error zero.
+for `a = log K_ram`, `b = log K_bc`, `t = log T` and the cycle degree
+`D = max(3, 1 + m_bc, 1 + m_ram)` (`cycleDegree`), for `m_bc` bytecode chunks and `m_ram` RAM
+chunks. On this shape the family does not defer, so `open.columns` opens the columns directly
+with error zero.
 
 These caveats bound what this certificate says.
 
@@ -122,10 +137,11 @@ These caveats bound what this certificate says.
 * **Grinding and the wire format sit below the model.** Rust reads and checks a proof-of-work
   nonce before `τ` and with each round message of a sum-check
   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), and
-  `phases.finish()`
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs:118`) rejects leftover nonces
-  (`crates/binary-jolt-verifier/src/grinding/vector.rs::VectorVerifier::finish`, lines 460-466).
-  `channel.stream.finish()` (`openings.rs:251`) rejects trailing proof bytes. These checks harden
+  `phases.finish()` (`crates/binary-jolt-verifier/src/verifier/openings.rs:118`;
+  `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::StreamPhases::finish`, lines 24-26,
+  through `PhaseCursor::finish` in `grinding/vector.rs`, lines 142-148) rejects a proof unless
+  every planned grinding phase has run. `channel.stream.finish()` (`openings.rs:251`) rejects
+  trailing proof bytes. These checks harden
   the Fiat-Shamir transform and the proof encoding; the PIOP has no counterpart, and leaving them
   out does not weaken its soundness (`Spartan/Outer.lean` states the omission of the nonces).
 * **The configuration is plain RV64I.** The model is the `Configuration::RV64I` instance
@@ -137,16 +153,22 @@ These caveats bound what this certificate says.
     check `0 = 0`;
   * there is no keccak, port or product family: `keccak_link_geometry`
     (`crates/binary-jolt-verifier/src/statement/keccak.rs:111-129`) returns an empty list, and the
-    product and integer checks of `memory::stream::verify` pass trivially;
-  * the program is public (`crates/binary-jolt-verifier/src/preprocessing.rs::public`), so the
-    memory image and the static bytecode opening of a committed program do not run;
+    product and integer checks of
+    `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (line 30) pass trivially;
+  * the program is public
+    (`crates/binary-jolt-verifier/src/preprocessing.rs::VerifierPreprocessing::public`, line 54), so
+    the memory image and the static bytecode opening of a committed program do not run;
   * the role is a single segment (`crates/binary-jolt-verifier/src/continuation.rs::Role`,
     `Single`; `has_output` at lines 60-62 is false), so no continuation check runs.
+* **The commitment holds bits.** The hypothesis `TableAgrees` of `rv64i_cert` also forces every
+  sheet-0 cell of every committed data to be 0 or 1, as Rust's bit commitment does
+  (`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`).
 
 ## Main definitions
 
 * `rv64iStage`: the front chain, then the tail, under `FinalRowValid`.
 * `rv64i`: the block of `rv64iStage`, the front chain and then the tail.
+* `rv64iSpec`: the messages and challenges of the block.
 * `rv64iTranscript`, `frontChainTranscript`: the transcripts of the block and of the front chain,
   from the transcripts of the stages.
 * `Rv64iPre`: the six input claims.
@@ -159,9 +181,7 @@ These caveats bound what this certificate says.
   of the front chain are `eval_frontChain`.
 * `rv64iStage_pre`, `rv64iStage_post`, `rv64iStage_errBound`: the claims and the error.
 * `rv64i_cert`: the stage is certified when the trace view and the bit table read the same
-  committed data (`TableAgrees`). That hypothesis also forces every sheet-0 cell of every
-  committed data to be 0 or 1, as Rust's bit commitment does
-  (`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`).
+  committed data (`TableAgrees`).
 * `rv64i_cert_rust`: `rv64i_cert` at the mirror set of Rust (`rustMirrorSet`).
 * `finalRowValid_of_haltCheck`: Rust's halt check implies `FinalRowValid`.
 
@@ -302,9 +322,10 @@ def rv64iTranscript (trOuter : OracleTranscript (spartanOuterStage admitted bits
 
 /-- **The verifier's checks**, in transcript order: those of `spartan.outer`
 (`eval_spartanOuter`), of `router.slots` on its output (`eval_routerSlots`), of `router.cycles` on
-the input built from that (`eval_routerCycles`), and those of the tail at `tailInputOf mirror w`
-(`eval_rv64iTail`): `memory.read`, `memory.value`, `memory.bytecode`, `reduce.cycles` and
-`open.columns`. The PIOP outputs nothing and keeps the committed data. -/
+the input built from that (`eval_routerCycles`), and those of the tail (`eval_rv64iTail`) at
+`w = tailInputOf mirror router.2.1`, the input built from the output of `router.cycles`:
+`memory.read`, `memory.value`, `memory.bytecode`, `reduce.cycles` and `open.columns`. The PIOP
+outputs nothing and keeps the committed data. -/
 theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
     (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
     (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)
@@ -419,7 +440,7 @@ chunk exactly when `needs_mirror` holds, which is `bits != 1` for the affine dig
 `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706),
 `crates/binary-jolt-arith/src/mirror.rs::DigitZero::needs_mirror` (lines 34-36),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
-(line 66) -/
+(lines 67-89) -/
 def rustMirrorSet (widths : Layout.ChunkWidths) : MirrorSet widths where
   chunks := Finset.univ.filter fun c => digitWidth widths c ≠ 1
   digitWidth_eq_one_of_not_mem c hc := by simpa using hc
@@ -431,7 +452,8 @@ theorem rv64i_cert_rust (agrees : TableAgrees view bitsOf) :
     (rv64iStage admitted view (rustMirrorSet admitted.widths) bitsOf oracle).Cert :=
   rv64i_cert admitted view (rustMirrorSet admitted.widths) bitsOf oracle agrees
 
-/-- **Rust's halt check implies that the final row is valid**: `haltCheck` holds exactly when the
+/-- **Rust's halt check implies that the final row is valid**: `haltCheck`, the model of Rust's
+`check_public_halt` (`Verifier/Stages/Memory/Bytecode/Halt.lean`), holds exactly when the
 final row is the claimed halt (`haltCheck_iff`), and that row is valid. So the certificate, which
 assumes only `FinalRowValid`, covers every statement that passes Rust's halt check.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
