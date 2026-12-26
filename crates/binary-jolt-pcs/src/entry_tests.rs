@@ -254,7 +254,7 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         let (called, quiet) = (Cell::new(false), Cell::new(false));
         let verify = |proof: &WhirOpeningProof, carried: &[F128], tags: &[TreeTag]| {
             let (state, mut verifier) = verified();
-            let before = verifier.events();
+            let before = verifier.events().to_vec();
             let claim = |eta| {
                 called.set(true);
                 let main = main.clone();
@@ -314,7 +314,8 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         );
         if last {
             let mut long = proof.clone();
-            long.levels[0].digests.push(long.levels[0].digests[0]);
+            let digest = long.levels[0].digests[0];
+            long.levels[0].digests.push(digest);
             called.set(false);
             assert_eq!(
                 verify(&long, carried, &tags),

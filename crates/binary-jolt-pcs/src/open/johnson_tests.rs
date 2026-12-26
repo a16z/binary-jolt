@@ -522,7 +522,7 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
         &opened.commitment,
         &mut transcript,
     );
-    let (events, called) = (transcript.events(), Cell::new(false));
+    let (events, called) = (transcript.events().to_vec(), Cell::new(false));
     let packing = |_| {
         called.set(true);
         let main = |_: &[F128]| Ok(F128::zero());
