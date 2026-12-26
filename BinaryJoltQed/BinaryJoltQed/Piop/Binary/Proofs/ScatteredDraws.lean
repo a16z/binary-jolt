@@ -13,7 +13,7 @@ at no error beyond the one the rounds that draw the point already carry.
 ## Where Rust draws the point
 
 Rust passes `(r_bit, r_3, value.r_5())` to the record reduction
-(`memory/stream.rs::verify`, `:153`). Only
+(`memory/stream.rs::verify`, `:155`). Only
 $r_{\mathrm{bit}}$ and $r_5$ enter the compared values.
 
 * $r_{\mathrm{bit}}$ is six coordinates of the short slot point `slots.x`

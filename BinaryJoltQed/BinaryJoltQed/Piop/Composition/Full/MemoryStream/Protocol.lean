@@ -34,7 +34,7 @@ Two links to the binary product are open: no theorem states them. A host must se
 the presence of the Xgf128 family, and must take `StreamConfig.high` and the record's
 `pairValues.incHi` to be the binary product's high increment. Rust's product preparation reads
 the value stage's own `inc_hi`
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:148`, the `prepare` call),
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:150`, the `prepare` call),
 while the Lean product reads it from the bytecode draws (`Spine.gfHighIncrement`). A stream with
 `pair = false` at an Xgf128 shape, or with another `high` table, still meets
 `memoryStreamChecked`, but it certifies a message stream that differs from Rust's. The binary

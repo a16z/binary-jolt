@@ -54,12 +54,12 @@ All paths are under `crates/binary-jolt-verifier/src/`.
     `verifier/memory/stream.rs::verify`, `:45`.
 11. **Port parameters** (host: the port parameters). The verifier builds the Xbigint port prefix
     from the registration's gathers. It then draws the port families' parameters.
-    `verifier/memory/stream.rs::verify`, `:166` (`port_prefix`),
+    `verifier/memory/stream.rs::verify`, `:168` (`port_prefix`),
     `stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`, `:205`
     (`draw_parameters`).
 12. **Bytecode members** (host: `memory.bytecode`). The batch hosts the Xbigint record members and
     the Xbigint port families. Each record member's endpoint gives its tensor claims.
-    `verifier/memory/stream.rs::verify`, `:193-194`, `:234` (`verifier_claims`).
+    `verifier/memory/stream.rs::verify`, `:195-196`, `:236` (`verifier_claims`).
 13. **Family claims** (host: `reduce.cycles`). The Xbigint tensor claims join the family group
     with family code 6. The port claims join the Xbigint claims.
     `verifier/reduce.rs::family_claims`, `stages/reduce/ports/batch/claims.rs::PortClaims::join`,
@@ -296,7 +296,7 @@ def rust : BigintPart → String
   | portParameters =>
     "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::" ++
       "prepare_ports_stream, :205"
-  | bytecodeMembers => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :193"
+  | bytecodeMembers => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :195"
   | familyClaims => "crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream, :47"
 
 /-- **The hosts of the parts appear in the schedule's order.** Read along `BigintPart.all`, the

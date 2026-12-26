@@ -53,7 +53,7 @@ How to read the dimensions: the read count and the point length come from the re
 The full shape does not give the classes, so both are lists.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::BigintRecordReduction::width`
 (`read_count`, the reads) and
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:232-234`
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:234-236`
 (`verifier_claims`) -/
 structure BigintBytecodeEndpoint : Type where
   /-- The reads that the prover sends for the reduction. -/

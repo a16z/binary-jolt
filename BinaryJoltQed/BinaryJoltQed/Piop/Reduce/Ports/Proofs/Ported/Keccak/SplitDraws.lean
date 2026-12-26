@@ -18,9 +18,9 @@ In Rust's order these are:
 * `memory.read`, then `memory.image` when the geometry is static and the role has no input
   (`verifier/memory/stream.rs::verify`, `:45`, `:55-57`);
 * the advice reduction when advice is bound, and the continuation requests (`:63-69`, `:70-71`);
-* `memory.value`, then the bytecode host's challenges (`:87`, `:114-116`).
+* `memory.value`, then the bytecode host's challenges (`:87`, `:116-118`).
 
-Then `draw_records` draws the Keccak link's block (`verifier/memory/stream.rs::verify`, `:128`).
+Then `draw_records` draws the Keccak link's block (`verifier/memory/stream.rs::verify`, `:130`).
 
 ## Why the stages keep the state
 
