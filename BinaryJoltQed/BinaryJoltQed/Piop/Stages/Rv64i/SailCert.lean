@@ -63,14 +63,16 @@ that the end-to-end theorem does not use.
 * `Widths.lean` proves that the chunk widths of an RV64I instance's base admission are those of
   its placement (`baseWidths_eq_shapeWidths`), so the widths of a matching admitted context are
   too (`AdmittedMatchesInstance.widths_eq_shapeWidths`).
-* `Cert.lean` holds the end-to-end theorem and uses every file above except `Widths.lean`. It
+* `Sail/Cert.lean` holds the end-to-end theorem and uses every file above except `Widths.lean`. It
   derives `Spec.Epoch1.HaltingSailRun` from the input claims (`rv64iPre_haltingSailRun`) and
   proves that the plain RV64I PIOP is round-by-round sound whenever the instance has no halting
   Sail run (`rv64iStage_haltingSailRun_sound`), also at the context `Verifier.admit` builds
   (`rv64iStage_haltingSailRun_sound_of_admit`).
-* `Committed.lean` carries `Cert.lean` to the committed RV64I PIOP (`rv64iCommittedStage`), whose
-  input claims are also `Rv64iPre`: the committed stage verifier is round-by-round sound whenever
-  the instance has no halting Sail run (`rv64iCommittedStage_haltingSailRun_sound`).
+* `Sail/Committed.lean` carries `Sail/Cert.lean` to the committed RV64I PIOP
+  (`rv64iCommittedStage`), whose input claims are also `Rv64iPre`: the committed stage verifier
+  is round-by-round sound whenever the instance has no halting Sail run
+  (`rv64iCommittedStage_haltingSailRun_sound`). It has no version at the verifier's admission,
+  because the model has no admission of a committed program.
 
 ## References
 

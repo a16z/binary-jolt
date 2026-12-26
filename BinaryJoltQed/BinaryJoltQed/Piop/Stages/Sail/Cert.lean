@@ -22,8 +22,9 @@ the instance's Sail start. Each step fetches a listed, aligned instruction that 
 run fits every record capacity, stops at the declared final PC on the selected halt
 instruction, and ends in a state that holds the public outputs.
 
-This file holds the end-to-end theorem of the Sail bridge. It assembles the files beside it under
-`Piop/Stages/Sail/` other than `Widths.lean`; their map is in `Piop/Stages/Rv64i/SailCert.lean`.
+This file holds the end-to-end theorem of the Sail bridge for the plain RV64I PIOP. It assembles
+the files beside it under `Piop/Stages/Sail/` other than `Widths.lean` and `Committed.lean`, which
+carries this theorem to the committed PIOP. Their map is in `Piop/Stages/Rv64i/SailCert.lean`.
 The instance link (`InstanceLink.lean`) gives the program and start facts, the core lift
 (`CoreLift.lean`) gives an admissible Sail run from the input claims, `FitsCapacity.lean` shows
 that the run fits every record capacity, and `Admit.lean` shows that the context

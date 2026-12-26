@@ -138,8 +138,10 @@ These caveats bound what this certificate says.
   challenge, and admission gives its alignment and no-wrap conditions (`Admitted.pcRange`,
   `PcRangeFits`), which `CommittedMeta` does not keep.
 * **The Sail bridge is in `Piop/Stages/Sail/Committed.lean`.** With `rv64iCommitted_cert`, it
-  proves the stage round-by-round sound against the instances that have a halting Sail run
-  (`rv64iCommittedStage_haltingSailRun_sound`), but not at the verifier's admission.
+  proves the stage round-by-round sound whenever the instance has no halting Sail run
+  (`rv64iCommittedStage_haltingSailRun_sound`). It has no analogue of
+  `rv64iStage_haltingSailRun_sound_of_admit`, because the model has no admission of a committed
+  program.
 
 ## Main definitions
 
