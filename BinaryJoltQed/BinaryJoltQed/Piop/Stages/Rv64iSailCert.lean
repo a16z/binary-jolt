@@ -39,14 +39,25 @@ claims as they stand.
 
 ## Implementation notes
 
-The replay does not reach a halting Sail run in this file. The whole-run lemmas that continue it
-take the protocol's ideal constraint entries (`Protocol.ConstraintEquations`), of which the ideal
-trace and the routing are a part, and give a machine run lifted to Sail
-(`Run.sailExtractSoundProtected`). Three steps that join them to `Spec.Epoch1.HaltingSailRun` are
-proved only in the composition of the older library: the router cycle entries (register reads and
-writes, RAM access) from one-hot chunks and the lane relation; the Sail lift as an admissible Sail
-run within the record capacities of the header; and the link between the admitted statement of
-the PIOP (`Verifier.Admitted`) and the public instance of the relation (`Spec.Epoch1.Instance`).
+The replay does not reach a halting Sail run in this file. Six files under
+`Piop/Stages/Sail/` continue it.
+
+* `Entries.lean` proves from `Rv64iPre` the ideal constraint entries of every batch
+  (`rv64iPre_constraintEquations`), including the router cycle entries: register reads and
+  writes, register zero and the RAM access.
+* `BaseStart.lean` proves that the Sail start `Spec.Epoch1.initial base` represents the initial
+  machine state and that every code word is protected (`startAndCodeOfBase`).
+* `InstanceLink.lean` builds the admitted context of an RV64I instance (`admittedOfInstance`)
+  and moves the program facts, the start facts and the admissible-run statement between that
+  context and the instance (`AdmittedMatchesInstance`).
+* `CoreLift.lean` lifts the input claims to an admissible Sail run that halts at the declared
+  final PC (`rv64iPre_admissibleSailRun`), from the program and start facts that
+  `InstanceLink.lean` supplies.
+* `FitsCapacity.lean` proves that such a run fits every record capacity
+  (`fitsCapacity_of_admissibleRv64i`).
+* `Cert.lean` holds the end-to-end theorem: it assembles these into `Spec.Epoch1.HaltingSailRun`
+  (`rv64iPre_haltingSailRun`) and states the round-by-round soundness of the plain RV64I PIOP for
+  the statements whose instance has a halting Sail run (`rv64iStage_haltingSailRun_sound`).
 
 ## References
 

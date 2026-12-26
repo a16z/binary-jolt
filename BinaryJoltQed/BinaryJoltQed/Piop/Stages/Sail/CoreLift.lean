@@ -22,7 +22,8 @@ takes as premises come from the instance (`Piop/Stages/Sail/InstanceLink.lean`).
 
 * `runKeeps_of_protectedStoresKeep`: the protection claim makes the extracted run keep every
   protected word.
-* `sailRun_of_admissible`: the states of an admissible Sail run are the prefixes of the Sail loop.
+* `sailRun_of_retires`: state `j` of a sequence of retiring Sail states from `s₀` is the result of
+  `j` iterations of the Sail loop from `s₀`.
 * `rv64iPre_admissibleSailRun`: the input claims give an admissible Sail run that halts at the
   declared final PC.
 -/
@@ -58,9 +59,10 @@ private theorem ramAt_boolTable {F : Type} [Field F] [CharP F 2] [DecidableEq F]
     Protocol.Tables.store_map, Protocol.Tables.incTable_map]
 
 /-- **The protection claim keeps the protected words.** Under the premises of the extractor,
-if no cycle stores to a protected RAM word (`ProtectedStoresKeep`), then every step of the run
-from the initial machine state within the `2^logT` cycles keeps every protected word: the RAM
-history of a protected word is constant along the extracted trace, which is that run.
+if every store to a protected RAM word has increment zero (`ProtectedStoresKeep`), then every
+step of the run from the initial machine state within the `2^logT` cycles keeps every protected
+word: the RAM history of a protected word is constant along the extracted trace, which is that
+run.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` -/
 theorem runKeeps_of_protectedStoresKeep {F : Type} [Field F] [CharP F 2] [DecidableEq F]
     {logT : ℕ} {widths : ChunkWidths} {bits : Fin (2 ^ logT) → Fin 256 → F}
@@ -85,10 +87,10 @@ theorem runKeeps_of_protectedStoresKeep {F : Type} [Field F] [CharP F 2] [Decida
   rw [ramAt_boolTable hs, ramAt_boolTable hs]
   exact hist j k hk i
 
-/-- **An admissible Sail run is a prefix of the Sail loop.** If a sequence of Sail states starts
-at `s₀` and each state retires one instruction to the next, then state `j` is the result of `j`
-iterations of the Sail loop from `s₀`. -/
-theorem sailRun_of_admissible {n : ℕ} {s : Fin (n + 1) → SailState} {s₀ : SailState}
+/-- **Retiring states follow the Sail loop.** If a sequence of Sail states starts at `s₀` and each
+state retires one instruction to the next, as in an admissible Sail run, then state `j` is the
+result of `j` iterations of the Sail loop from `s₀`. -/
+theorem sailRun_of_retires {n : ℕ} {s : Fin (n + 1) → SailState} {s₀ : SailState}
     (start : s 0 = s₀) (steps : ∀ m : Fin n, SailRetires (s m.castSucc) (s m.succ))
     (j : Fin (n + 1)) : WholeRun.sailRun j.val s₀ = .ok () (s j) := by
   induction j using Fin.induction with
@@ -103,8 +105,8 @@ of the plain RV64I PIOP, and let the program be aligned, list no M instruction a
 valid public row. If every RAM word of the window that holds a code byte is protected, and the
 Sail state `s₀` represents the initial machine state, then there are `n ≤ 2^logT` and Sail
 states `s 0 = s₀, …, s n` that form an admissible Sail run over the admitted window, public
-rows, panic bit and protected words. Each state is a prefix of the Sail loop from `s₀`, and the
-last is at the declared final PC.
+rows, panic bit and protected words. State `s j` is the result of `j` iterations of the Sail loop
+from `s₀`, and the last state is at the declared final PC.
 
 Why it matters: this is the run a public or committed-program relation asks for, from the claims
 the stage layer reduces the verifier's checks to. The code and start premises are facts about
@@ -135,6 +137,6 @@ theorem rv64iPre_admissibleSailRun {prog : Program} {image : ℕ → Option (Bit
   rw [← trace.initial] at rep₀
   obtain ⟨n, hn, s, start, run, -, -⟩ :=
     Machine.Run.lift_trace trace (Nat.two_pow_pos _) final cover kept rep₀
-  exact ⟨n, hn, s, start, run, sailRun_of_admissible start run.steps, run.halts.1⟩
+  exact ⟨n, hn, s, start, run, sailRun_of_retires start run.steps, run.halts.1⟩
 
 end BinaryJoltQed.Piop.Stages

@@ -12,6 +12,12 @@ needs an M record. Every access that the window accepts is aligned to its width,
 crosses a word and no step needs a crossing record. The relation therefore holds for every
 header and every BitZ plan.
 
+The run it applies to is the one that `rv64iPre_admissibleSailRun`
+(`Piop/Stages/Sail/CoreLift.lean`) gives, moved to the instance by
+`AdmittedMatchesInstance.admissibleSailRun_iff`. There the window has Zicclsm off because the
+configuration is `RV64I`, and `instanceSourceFacts` (`Piop/Stages/Sail/InstanceLink.lean`) shows
+that the program lists no M instruction.
+
 ## Main statements
 
 * `integerCount_eq_zero_of_admits`: a program without M has no M step.
@@ -67,9 +73,10 @@ private theorem contained_of_locate {K : ℕ} {w : Window K} (flag : w.zicclsm =
   obtain ⟨-, aligned⟩ := Rv64i.locate_contained w address width index offset hw flag hl
   rcases hw with rfl | rfl | rfl | rfl <;> omega
 
-/-- **An accepted access does not cross a word.** If the state is at a PC whose instruction's
-access a window without Zicclsm accepts, the state has no crossing pair: a load or store reads
-the same base register value as the window check, and the window keeps it inside one word.
+/-- **An accepted access does not cross a word.** If the state's PC holds instruction `i` and a
+window with Zicclsm off accepts the access of `i` from this state, then the state has no crossing
+pair: a load or store reads the same base register value as the window check, and the window
+keeps it inside one word.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::straddle_class` -/
 theorem straddlePairOf_eq_none {K : ℕ} {w : Window K} {prog : Program} {state : SailState}
     {pc : Word} {i : Instr} (flag : w.zicclsm = false) (at_pc : SailPcIs state pc)

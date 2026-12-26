@@ -13,7 +13,8 @@ import BinaryJoltQed.Run.Statements.Common
 trace: one-hot chunks, the lane relation at every cycle, the final RAM outputs and the entry PC.
 The whole-run lemmas that lift a committed table to a machine run take more: the ideal
 constraint entries of every batch, `Protocol.ConstraintEquations`. This file proves them from
-`Rv64iPre`.
+`Rv64iPre`. `rv64iPre_admissibleSailRun` (`Piop/Stages/Sail/CoreLift.lean`) passes these entries
+to the extractor of the whole-run lemmas.
 
 The entries of `router.cycles` (`Protocol.RouterCyclesEntries`) are the new part. On a table with
 one-hot chunks the bytecode chunks select one public row at each cycle. The lane relation makes
@@ -59,9 +60,9 @@ section Table
 variable {bits : BitTable admitted}
 
 /-- At every cycle of a table with one-hot chunks and the lane relation, the bytecode chunks
-select one public row `k`, the row of a source instruction. The fetch of every row function
-reads row `k`, the public row stores the cycle's lane row, and the lane row is the instruction's
-row (`Rv64i.rowOf`). Rust's lowering rejects every other row
+select one public row `k`, the row of a source instruction. Fetching any function of the public
+rows at cycle `j` returns its value at row `k`, the public row stores the cycle's lane row, and
+the lane row is the instruction's row (`Rv64i.rowOf`). Rust's lowering rejects every other row
 (`crates/binary-jolt-arith/src/bytecode/row.rs::BytecodeRow::from_source`). -/
 private theorem selectedSourceRow (R : Type) [CommRing R] [CharP R 2]
     (hot : ChunksOneHot admitted.widths (fieldTable bits))
@@ -298,8 +299,9 @@ theorem rv64iPre_routerCyclesEntries (pre : Rv64iPre admitted bitsOf d)
 (`Protocol.ConstraintEquations`) at every terminal point `r₆`, with the true column evaluations
 as the claimed row. The lane relation, one-hot chunks, outputs and entry PC come from the ideal
 trace, the routing from `rv64iPre_routedWitnessMatches`, the final halt row from `Rv64iPre`, the
-initial memory and the PC successor hold for every table, and a committed bit is `0` or `1`. The
-protected lift adds `ProtectedStoresKeep`, the fourth input claim, separately. -/
+initial memory and the PC successor hold for every table, and a committed bit is `0` or `1`.
+`ProtectedStoresKeep`, the fourth input claim, is not an entry:
+`runKeeps_of_protectedStoresKeep` (`Piop/Stages/Sail/CoreLift.lean`) uses it directly. -/
 theorem rv64iPre_constraintEquations (pre : Rv64iPre admitted bitsOf d)
     (r₆ : Fin admitted.logT → F128) :
     ConstraintEquations admitted.widths (fieldTable (bitsOf d)) admitted.pub

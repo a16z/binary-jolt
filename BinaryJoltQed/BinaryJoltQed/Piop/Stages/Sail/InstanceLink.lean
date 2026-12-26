@@ -13,6 +13,11 @@ of a proved table to a Sail run takes as premises: the source program is aligned
 instruction and lists every valid row, the Sail start represents the initial machine state, and
 every code word is protected.
 
+The lift itself is `rv64iPre_admissibleSailRun` (`Piop/Stages/Sail/CoreLift.lean`), stated over
+an admitted context, and `AdmittedMatchesInstance.admissibleSailRun_iff` moves its conclusion
+back to the form that `Spec.Epoch1.PublicRun` reads. The start facts come from
+`startAndCodeOfBase` (`Piop/Stages/Sail/BaseStart.lean`).
+
 The configuration must be `RV64I`. With M or Zicclsm the configured rows carry `ADVICE` rows
 and crossing accesses that the plain RV64I PIOP does not constrain, so every statement here takes
 `s.configuration = .rv64i` as a premise.
@@ -136,7 +141,7 @@ theorem sourceRows_of_configured_rv64i {cfg : Configuration} (hcfg : cfg = .rv64
 
 /-- **A configured RV64I program as a trusted program.** The fields and checks of
 `Verifier.TrustedProgram` read off a program configured at RV64I. The digest is the one the
-rows, the image and the metadata determine, as preprocessing caches it.
+rows, the image and the metadata determine, which `PublicProgram::new` computes.
 `crates/binary-jolt-verifier/src/program.rs::PublicProgram::new` -/
 def rv64iTrustedProgram {cfg : Configuration} (hcfg : cfg = .rv64i)
     (p : ConfiguredProgram cfg) : Verifier.TrustedProgram where
@@ -170,8 +175,9 @@ def rv64iStatement {cfg : Configuration} (hcfg : cfg = .rv64i) (st : ConfiguredS
 
 variable {s : Shape} (hcfg : s.configuration = .rv64i) (i : Instance s)
 
-/-- **The admitted context of an RV64I instance.** The statement, chunk widths, I/O indices,
-protected words and final PC of the instance's base, with the header's trace and RAM exponents.
+/-- **The admitted context of an RV64I instance.** The statement (read at RV64I), chunk widths, I/O
+indices and protected words of the instance's base, and a header that carries the base's trace
+exponent, RAM exponent and final PC with empty commitment bytes.
 Every admission fact of `Verifier.Admitted` is one that `Spec.admitBase` checked on the base.
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish` -/
 def admittedOfInstance : Admitted where
@@ -203,7 +209,9 @@ def admittedOfInstance : Admitted where
 
 /-- **An admitted context matches an RV64I instance** when it has the instance's statement read
 at RV64I, the base's chunk widths and I/O indices, the shape's trace exponent and the
-instance's final PC. These fields determine every other field the stage layer reads. -/
+instance's final PC. These fields determine the other fields the stage layer reads:
+`AdmittedMatchesInstance.transport`, `lowestAddress_eq`, `panic_eq` and `protectedWords_eq`
+show it for each field used. -/
 structure AdmittedMatchesInstance (adm : Admitted) : Prop where
   /-- The admitted statement is the base's statement read at RV64I. -/
   statement : adm.statement = rv64iStatement hcfg i.base.statement

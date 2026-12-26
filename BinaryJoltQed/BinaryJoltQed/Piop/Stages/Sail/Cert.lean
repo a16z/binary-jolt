@@ -14,6 +14,12 @@ Sail steps of the source program, in the RAM window, that keep every protected w
 record capacity, and stop at the declared final PC. Here `a = log K_ram`, `b = log K_bc`,
 `t = log T`, `s = log P_T` and `D` is the cycle degree.
 
+This file holds the end-to-end theorem of the Sail bridge. It assembles the five files beside it
+under `Piop/Stages/Sail/`, whose map is in `Piop/Stages/Rv64iSailCert.lean`: the instance link
+(`InstanceLink.lean`) gives the program and start facts, the core lift (`CoreLift.lean`) gives an
+admissible Sail run from the input claims, and `FitsCapacity.lean` shows that the run fits every
+record capacity.
+
 The bound is round-by-round soundness. Each challenge has its own error, and the errors along any
 run of the verifier sum to the bound.
 

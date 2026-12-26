@@ -7,12 +7,15 @@ import BinaryJoltQed.Run.Bridge.Program
 # The Sail start state and the protection of the code at an admitted base
 
 A halting public run starts in the Sail state `Spec.Epoch1.initial base`: the program entry
-PC, zero integer registers, empty advice, HTIF disabled and the base's initial RAM image. Two
-facts about this start are needed to lift a proved table of the plain RV64I PIOP to a Sail run.
+PC, zero integer registers, empty advice, HTIF disabled and the base's initial RAM image. The
+lift of a proved table of the plain RV64I PIOP to a Sail run (`rv64iPre_admissibleSailRun` in
+`Piop/Stages/Sail/CoreLift.lean`) takes two facts about this start as premises, and
+`AdmittedMatchesInstance.startFacts` (`Piop/Stages/Sail/InstanceLink.lean`) moves them to the
+admitted context.
 
 * The start represents the machine's initial state over the admitted listing: the PC, the
-  registers and the RAM window agree, the listing is the code in memory, and the window lies
-  above the platform's low addresses.
+  registers and the RAM window agree, the listing is the code in memory, and the RAM window
+  starts at or above `2^30`, the base of the platform's I/O region (`WholeRun.ioRegion`).
 * Every RAM word that holds a byte of a listed instruction is protected, so the RAM checks of
   the protocol keep the code unchanged during the run.
 
@@ -33,8 +36,10 @@ intervals are clipped, and it makes the layout canonical, which puts the lowest 
 
 ## Implementation notes
 
-The three layout bounds are restated here over the definitions of `Verifier.Memory`, so the
-stage layer does not depend on the configured composition proofs, which prove the same facts.
+The three bounds `canonicalLayout_lowestAddress_ge`, `validRow_lt_extent` and
+`codeByte_protectedWord` are proved here from the definitions of `Verifier.Memory`, so that the
+stage layer does not import the configured composition
+(`Piop/Composition/Full/Program/Proofs/LayoutBounds.lean`), which proves the same facts.
 -/
 
 open Sail Sail.ConcurrencyInterfaceV1 LeanRV64D LeanRV64D.Functions
@@ -77,8 +82,8 @@ private theorem layoutIoSize_le {size bytes : ℕ}
 smaller start of the two advice segments. Both start inside the I/O region, at or above
 `RAM_START_ADDRESS` minus the region's size, and that size is a power of two below `2^31`.
 
-Why it matters: the RAM window then starts above the platform's low addresses, where Sail
-keeps its device registers.
+Why it matters: the RAM window then starts at or above `WholeRun.ioRegion.base = 2^30`, as
+`Represents` requires.
 `crates/binary-jolt-verifier/src/statement.rs::Statement::check_device` -/
 theorem canonicalLayout_lowestAddress_ge {m layout : Verifier.Transcript.MemoryLayout}
     (hc : m.canonical = .ok layout) : 2 ^ 30 ≤ layout.lowestAddress := by
@@ -162,8 +167,7 @@ memory map of the base holds the byte `ramImage base a`: byte `b` of initial RAM
 address `lowestAddress + 8 w + b`, and no byte outside the RAM window.
 
 Why it matters: the Sail run fetches and loads from this map, and the protocol's RAM checks
-read the same bytes as the public initial RAM words.
-`crates/binary-jolt-verifier/src/statement.rs::Statement::check_device` -/
+read the same bytes as the public initial RAM words. -/
 theorem baseInitialMemory_get? (base : Spec.BaseAdmitted cfg) (a : ℕ) :
     (initialMemory base).get? a = ramImage base a := by
   rw [Std.ExtHashMap.get?_eq_getElem?]
@@ -262,8 +266,8 @@ private theorem baseResetRegisters (base : Spec.BaseAdmitted cfg) (r : Reg) :
       (by unfold Step.Overlaid; decide))]
     rfl
 
-/-- The start represents the machine's initial state over the listing, given that the window
-lies above the platform's I/O region. -/
+/-- The start represents the machine's initial state over the listing, given that the RAM window
+starts at or above the base of the platform's I/O region. -/
 private theorem baseRepresents (base : Spec.BaseAdmitted cfg) (src : Program)
     (listed : Spec.SourceProgram cfg base src)
     (floor : WholeRun.ioRegion.base.toNat ≤ base.lowestAddress.toNat) :
