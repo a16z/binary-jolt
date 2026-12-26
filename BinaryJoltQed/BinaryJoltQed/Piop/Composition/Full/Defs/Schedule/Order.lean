@@ -462,9 +462,9 @@ def rust : Stage → String
   | productReads =>
     "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :760"
   | coverage =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :774"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :772"
   | pointerCertificate =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :779"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :776"
   | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :45"
   | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :57"
   | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :67"

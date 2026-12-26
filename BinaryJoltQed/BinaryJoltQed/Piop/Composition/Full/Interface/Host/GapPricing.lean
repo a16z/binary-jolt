@@ -15,9 +15,9 @@ Rust's order (`crates/binary-jolt-verifier/src/verifier/lanes.rs:739-786`,
 2. the Xbigint records: the record phase, then the increment's column coefficient when the cycle
    stage sends the increment (`:747`, `:749`);
 3. the product reads: for each occupied binary product, the prover's count, then the product's
-   column-read coefficients (`:755-770`);
+   column-read coefficients (`:754-769`);
 4. the coverage check, which draws nothing (with M, `:772`, `read_coverage`; without M, `:782-784`,
-   `advice_residual`);
+   `check_port_advice_coverage`);
 5. M's pointer certificate: the prover's coverage contribution, then one vector of certificate
    and column-read coefficients (`:772`, `read_coverage`; `:776`, `prepare`; `:778`,
    `column_claim`).
