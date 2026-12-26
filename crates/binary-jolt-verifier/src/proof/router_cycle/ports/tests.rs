@@ -11,7 +11,7 @@ use crate::stages::router::cycles::ports::{
     check_port_advice_coverage, ClassLink, ClassLinkValues, FlagLink, FlagLinkValues, IncOwner,
     PortLinkValues, PortLinks,
 };
-use crate::stages::router::cycles::verify::check_advice_coverage;
+use crate::stages::router::cycles::verify::{advice_mismatch, check_advice_coverage};
 use crate::stages::router::cycles::verify_alone;
 use crate::stages::router::cycles::RouterCyclesBatchSumchecks;
 use crate::transcript::recorded_fixture;
@@ -19,6 +19,7 @@ use binary_jolt_arith::{Addon, Configuration, Layout};
 use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
 use jolt_field::F128;
 use jolt_sumcheck::CompressedSumcheckProof;
+use jolt_transcript::ClearDomain;
 use jolt_transcript::{Encoding, TranscriptEvent};
 use jolt_verifier::VerifierError;
 
@@ -340,7 +341,11 @@ fn advice_coverage_adds_one_count_per_port_family() {
     let count_p = ports.flags[0].count;
     let mut honest = router(None, count_m + count_p);
     honest.ports = ports;
-    check_port_advice_coverage(&honest, count_m, None).unwrap();
+    let check = |values: &RouterCycleValues| {
+        let mismatch = || advice_mismatch().into();
+        check_port_advice_coverage(&mut ClearDomain, (values, count_m), None, mismatch)
+    };
+    check(&honest).unwrap();
 
     let rejected = |result: Result<(), VerifierError>| {
         matches!(
@@ -354,7 +359,5 @@ fn advice_coverage_adds_one_count_per_port_family() {
     assert!(rejected(check_advice_coverage(&missing, count_m)));
     let mut altered = honest;
     altered.ports.flags[0].count += F128::from_raw(1);
-    assert!(rejected(check_port_advice_coverage(
-        &altered, count_m, None
-    )));
+    assert!(check(&altered).is_err());
 }

@@ -93,10 +93,10 @@ pub fn plan(families: &FamilyDescriptor) -> Result<Option<BitzPlan>, FrontError>
 /// `UpperCells::Segment` or from its word's odd cells under `UpperCells::InWord`.
 /// A narrow interleaved word reads only its even cells. Its odd cells have
 /// zero weight.
-pub fn advice_claims(
+pub fn advice_claims<V: Clone>(
     placement: &RecordPlacement,
-    normalized: &NormalizedLeaves,
-) -> Result<Vec<TensorClaim>, FrontError> {
+    normalized: &NormalizedLeaves<V>,
+) -> Result<Vec<TensorClaim<V>>, FrontError> {
     if !normalized
         .advice
         .iter()
@@ -217,7 +217,7 @@ pub fn advice_claims(
         }
         out.push(TensorClaim {
             reads: claim,
-            value: endpoint.value,
+            value: endpoint.value.clone(),
         });
     }
     Ok(out)

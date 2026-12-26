@@ -1,4 +1,5 @@
 use super::*;
+use jolt_transcript::ClearDomain;
 
 impl IntegerRun {
     /// Replay the placed writer's nonce and draws once, before the joint outer batch.
@@ -287,6 +288,7 @@ impl IntegerRun {
             .register(
                 sparse.iter().map(|outcome| fields(outcome).0),
                 &arithmetic.sparse_endpoints,
+                &ClearDomain,
             )
             .map_err(error)?;
         host.normalized.append_sparse(endpoints).map_err(error)?;

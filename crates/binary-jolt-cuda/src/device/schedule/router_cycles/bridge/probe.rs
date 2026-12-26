@@ -20,6 +20,7 @@ use jolt_field::F128;
 
 use super::{MappedGatherDirectory, Shape};
 use crate::continuation_plan::bridge::arithmetic_endpoints;
+use jolt_transcript::ClearDomain;
 
 struct Projection {
     families: FamilyDescriptor,
@@ -50,6 +51,7 @@ impl Projection {
             let phases = PhaseTable::for_phases(membership_phase(placement)).unwrap();
             let mut vectors = VectorProver::for_statement(phases.planned_phases());
             let bridge = RegisteredCoverage::register(
+                &ClearDomain,
                 placement,
                 &leaves.native,
                 (&mut transcript, &mut vectors),

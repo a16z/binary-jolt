@@ -16,6 +16,7 @@ use binary_jolt_verifier::grinding::{PhaseTable, VectorProver};
 use binary_jolt_verifier::points::eq_index;
 use binary_jolt_verifier::transcript::recorded_fixture;
 use jolt_field::{One, Zero, F128};
+use jolt_transcript::ClearDomain;
 use jolt_verifier::VerifierError;
 use std::ops::Range;
 
@@ -199,9 +200,13 @@ fn tiles_reading_one_bit_table_share_its_word_sums() {
     let mut transcript = recorded_fixture(b"projection-shared-rows");
     let plan = PhaseTable::for_phases(membership_phase(&placement)).unwrap();
     let mut membership = VectorProver::for_statement(plan.planned_phases());
-    let registered =
-        RegisteredCoverage::register(&placement, &[endpoint], (&mut transcript, &mut membership))
-            .unwrap();
+    let registered = RegisteredCoverage::register(
+        &ClearDomain,
+        &placement,
+        &[endpoint],
+        (&mut transcript, &mut membership),
+    )
+    .unwrap();
     let gather = registered
         .gathers()
         .iter()

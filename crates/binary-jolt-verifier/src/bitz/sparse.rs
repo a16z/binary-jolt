@@ -31,7 +31,7 @@ use thiserror::Error;
 
 use super::bridge::weights::Omega;
 use super::bridge::weights::MAX_TERMS;
-use super::leaves::{BoundPiece, PieceClass, PieceWeight, SparseEndpoints};
+use super::leaves::{BoundPiece, PieceClass, PieceWeight, PrimitiveEndpoint, SparseEndpoints};
 use super::piop::{Block, ClassKind, IntegerLayout, RecordCounts};
 use super::plan::IntegerClass as CatalogClass;
 use crate::points::{eq, eq_index};
@@ -67,6 +67,23 @@ impl<V> EndpointValues<V> {
             Self::Decoder(v) => v,
         }
     }
+
+    /// The seven comparison values `l, r, rk, d0, d1, k, z`, and the sign of
+    /// `rs2` for a signed target.
+    pub fn comparison_values(
+        &self,
+        target: LessThan,
+    ) -> Result<(&[V; 7], Option<&V>), SparseError> {
+        match (self, target) {
+            (Self::Comparison(v), LessThan::Divisor) => Ok((v, None)),
+            (Self::SignedComparison([v @ .., sign]), LessThan::SignedDivisor) => {
+                Ok((v, Some(sign)))
+            }
+            (Self::Comparison(_) | Self::SignedComparison(_) | Self::Decoder(_), _) => {
+                Err(SparseError::Shape)
+            }
+        }
+    }
 }
 
 impl EndpointValues {
@@ -88,18 +105,6 @@ impl EndpointValues {
         match target {
             LessThan::Divisor => Self::Comparison([l, r, rk, d0, d1, k, z]),
             LessThan::SignedDivisor => Self::SignedComparison(values),
-        }
-    }
-
-    pub fn comparison_values(&self, target: LessThan) -> Result<[F128; 8], SparseError> {
-        match (self, target) {
-            (Self::Comparison([l, r, rk, d0, d1, k, z]), LessThan::Divisor) => {
-                Ok([*l, *r, *rk, *d0, *d1, *k, *z, F128::zero()])
-            }
-            (Self::SignedComparison(v), LessThan::SignedDivisor) => Ok(*v),
-            (Self::Comparison(_) | Self::SignedComparison(_) | Self::Decoder(_), _) => {
-                Err(SparseError::Shape)
-            }
         }
     }
 }
@@ -644,7 +649,7 @@ impl<V: Clone> SparseMember<V> {
 #[derive(Clone, Debug)]
 pub struct SparsePrologue<V = F128> {
     members: Vec<SparseMember<V>>,
-    sign_extensions: SparseEndpoints,
+    sign_extensions: Vec<PrimitiveEndpoint<V>>,
 }
 
 impl SparsePrologue {
@@ -728,7 +733,7 @@ impl<V: Clone> SparsePrologue<V> {
         }
         let mut members = Vec::new();
         let mut shapes = geometry.members.iter();
-        let mut sign_extensions = SparseEndpoints::default();
+        let mut sign_extensions = Vec::new();
         for (_, &block) in layout.m_blocks() {
             let block = MemberBlock::from_block(layout, block)?;
             let opcode = block.opcode;
@@ -803,12 +808,9 @@ impl<V: Clone> SparsePrologue<V> {
                 let xi = transcript
                     .challenge_vector(6)
                     .map_err(|_| SparseError::Transcript)?;
-                sign_extensions.native.push(endpoints::sign_extension(
-                    opcode,
-                    extension.sign_bit,
-                    &tau,
-                    &xi,
-                )?);
+                let zero = domain.constant(F128::zero());
+                let extension = (opcode, extension.sign_bit);
+                sign_extensions.push(endpoints::sign_extension(extension, &tau, &xi, zero)?);
             }
         }
         if shapes.next().is_some() {
@@ -823,20 +825,25 @@ impl<V: Clone> SparsePrologue<V> {
     pub fn members(&self) -> &[SparseMember<V>] {
         &self.members
     }
-}
 
-impl SparsePrologue {
-    pub fn register<'a>(
+    /// The members' endpoints over `domain`, after the sign-extension claims.
+    pub fn register<'a, D: StageDomain<Value = V>>(
         &self,
         points: impl ExactSizeIterator<Item = &'a [F128]>,
-        endpoints: &[EndpointValues],
-    ) -> Result<SparseEndpoints, SparseError> {
+        endpoints: &[EndpointValues<V>],
+        domain: &D,
+    ) -> Result<SparseEndpoints<V>, SparseError> {
         if points.len() != self.members.len() || endpoints.len() != self.members.len() {
             return Err(SparseError::Shape);
         }
-        let mut out = self.sign_extensions.clone();
+        let mut out = SparseEndpoints {
+            native: self.sign_extensions.clone(),
+            advice: Vec::new(),
+            positions: Vec::new(),
+        };
         for ((member, endpoint), point) in self.members.iter().zip(endpoints).zip(points) {
-            if std::mem::discriminant(&member.shape.endpoint) != std::mem::discriminant(endpoint) {
+            // The three variants have distinct widths.
+            if member.shape.endpoint.values().len() != endpoint.values().len() {
                 return Err(SparseError::Shape);
             }
             let MemberPoint {
@@ -844,7 +851,7 @@ impl SparsePrologue {
                 position,
                 record,
             } = member.points(point)?;
-            endpoints::register(member, bit, position, record, endpoint, &mut out)?;
+            endpoints::register((domain, member), bit, position, record, endpoint, &mut out)?;
         }
         Ok(out)
     }
@@ -876,7 +883,7 @@ pub(crate) fn planned_native_sources(
                 kind: MemberKind::Comparison(relation),
             };
             endpoints::register(
-                &member,
+                (&ClearDomain, &member),
                 &[F128::zero(); 6],
                 &[F128::zero(); 6],
                 &record,
@@ -897,7 +904,7 @@ pub(crate) fn planned_native_sources(
                 kind: MemberKind::Decoder(weights),
             };
             endpoints::register(
-                &member,
+                (&ClearDomain, &member),
                 &vec![F128::zero(); member.shape.bit_rounds()],
                 &[F128::zero(); 6],
                 &record,
@@ -906,12 +913,10 @@ pub(crate) fn planned_native_sources(
             )?;
         }
         if let Some(extension) = class.sign_extension() {
-            out.native.push(endpoints::sign_extension(
-                opcode,
-                extension.sign_bit,
-                &record,
-                &[F128::zero(); 6],
-            )?);
+            let extension = (opcode, extension.sign_bit);
+            let endpoint =
+                endpoints::sign_extension(extension, &record, &[F128::zero(); 6], F128::zero());
+            out.native.push(endpoint?);
         }
     }
     for position in out.positions {

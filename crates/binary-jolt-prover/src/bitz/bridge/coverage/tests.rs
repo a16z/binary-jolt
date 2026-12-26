@@ -21,6 +21,7 @@ use binary_jolt_verifier::stages::engine::{HostedOnly, Member};
 use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::transcript::recorded_fixture;
 use jolt_field::{One, Zero, F128};
+use jolt_transcript::ClearDomain;
 
 fn committed(
     records: &IntegerRecords,
@@ -35,7 +36,8 @@ fn committed(
     let plan = PhaseTable::for_phases(membership_phase(placement)).unwrap();
     let mut membership = VectorProver::for_statement(plan.planned_phases());
     let registered =
-        RegisteredCoverage::register(placement, &[], (&mut base, &mut membership)).unwrap();
+        RegisteredCoverage::register(&ClearDomain, placement, &[], (&mut base, &mut membership))
+            .unwrap();
     let cov = records
         .cycles(MOpcode::MUL)
         .iter()
@@ -66,6 +68,7 @@ fn committed(
         })
         .collect::<Vec<_>>();
     let bound = check_coverage(
+        &mut ClearDomain,
         placement,
         (&[cov], &[cov]),
         (&super::advice_values(cov), None),
@@ -74,6 +77,7 @@ fn committed(
     .unwrap();
     let mut reductions = registered
         .prepare(
+            &ClearDomain,
             &pushed,
             bound,
             &r_bit,

@@ -30,7 +30,7 @@ fn repeated_endpoints_keep_their_own_translation_limits() {
     use crate::bitz::bridge::verify::combine_gathers;
     use crate::transcript::recorded_fixture;
     use binary_jolt_arith::{Addon, Configuration, Layout};
-    use jolt_transcript::ScriptedTranscript;
+    use jolt_transcript::{ClearDomain, ScriptedTranscript};
 
     let layout =
         Layout::new_with_configuration(4, 5, 0, Configuration::RV64I.with(Addon::M)).unwrap();
@@ -58,6 +58,7 @@ fn repeated_endpoints_keep_their_own_translation_limits() {
             ScriptedTranscript::with_script(recorded_fixture(b"endpoint terms"), draws.clone());
         let composition = SourceComposition::of(claims.iter().map(|claim| claim.source));
         let gathers = combine_gathers(
+            &ClearDomain,
             ops.iter().copied().map(Some).zip(&claims),
             placement,
             &[(SourceId::Rs2Value, budget)],
