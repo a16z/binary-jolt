@@ -28,8 +28,10 @@ Two more claims, `EntryAt` and `OutputsAt`, read only `x`. The rounds of `router
 on unchanged, so these claims pass beside the stage (`Stage.besideKept`).
 
 The stage `routerCyclesDeferredStage` runs the script of `routerCyclesStage`
-(`routerCyclesDeferredStage_script`), which the block `routerCycles` writes as
-(`routerCycles_eq_script`), with `B = routerCyclesBatch admitted bitsOf`:
+(`routerCyclesDeferredStage_script`). The block `routerCycles` writes it as follows
+(`routerCycles_eq_script`), with `B = routerCyclesBatch admitted bitsOf`. The code writes the
+terminal check as `B.Terminal c e.point β e.value v`, which is the equation shown
+(`eval_routerCycles`, as in `Router/Cycles.lean`):
 
 ```
 protocol
