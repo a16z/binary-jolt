@@ -1,4 +1,4 @@
-//! leanXMSS verification on lanes, the same function as `lean_xmss::verify`.
+//! leanXMSS verification, the same function as `lean_xmss::verify`.
 //!
 //! A signature is `e (BE32) | R | v chain values | 32 path nodes`. The message digest is
 //! `Keccak-256(R | P | root | FRAME | M | BE32(e))`; its first 20 bytes are `v` two-bit digits, most significant
@@ -6,18 +6,17 @@
 //! the path folds the leaf to the root.
 
 use lean_xmss::internals::{
-    ADRS_CHAIN, ADRS_TREE, ADRS_WOTS_PK, CHAIN_LEN, FRAME, N, PREFIX_LEN, RANDOMIZER_LEN,
-    TARGET_SUM, V,
+    ADRS_CHAIN, ADRS_TREE, ADRS_WOTS_PK, CHAIN_LEN, FRAME, N, RANDOMIZER_LEN, TARGET_SUM, V,
 };
 use lean_xmss::{LOG_LIFETIME, MESSAGE_LEN, PUB_KEY_SIZE, SIG_SIZE};
 
 use core::mem::MaybeUninit;
 
-use super::{
-    Prefix, Th1, Th2, Values, chain_words, const_lane, const_u32, for_each_chain, pack_three, read,
-    same, value,
-};
-use crate::keccak::{Input, KECCAK_PAD, PAD_LAST, State, padded_lanes, permute_block};
+#[cfg(not(target_os = "none"))]
+use super::Field;
+use super::layer::{Buffers as LayerBuffers, Key, Th};
+use super::{Adrs, Types, const_lane, const_u32, pack_three, read, same, t_words, value};
+use crate::keccak::{Input, KECCAK_PAD, PAD_LAST, State, permute_block};
 #[cfg(not(target_os = "none"))]
 use alloc::vec::Vec;
 
@@ -45,76 +44,99 @@ const FRAME_L9: u64 = const_lane(&FRAME, 12);
 /// The lane form of a signature's bytes.
 #[cfg(not(target_os = "none"))]
 pub fn lane_form(signature: &[u8]) -> Vec<u64> {
-    let fields = [4, RANDOMIZER_LEN]
+    let fields = [Field::Lanes(4), Field::Lanes(RANDOMIZER_LEN)]
         .into_iter()
-        .chain(core::iter::repeat_n(N, V + LOG_LIFETIME));
+        .chain(core::iter::repeat_n(Field::Lanes(N), V))
+        .chain(core::iter::repeat_n(Field::Node, LOG_LIFETIME));
     super::lane_form(signature, fields)
+}
+
+const TYPES: Types = Types {
+    chain: ADRS_CHAIN,
+    pk: ADRS_WOTS_PK,
+    tree: ADRS_TREE,
+};
+
+pub type Buffers = LayerBuffers<{ t_words(V) }, 0>;
+
+/// The hashing of a batch.
+pub struct Work<'a> {
+    th: Th<'a>,
+}
+
+impl<'a> Work<'a> {
+    pub fn new(buffers: &'a mut MaybeUninit<Buffers>) -> Self {
+        Self {
+            th: Th::new(buffers, V, 0),
+        }
+    }
+
+    /// Whether `sig` signs the message at byte `msg` under the public key `P | root` at byte `pk`.
+    pub fn verify(
+        &self,
+        input: &Input<'_>,
+        pk: usize,
+        msg: usize,
+        sig: &[u64; SIGNATURE_WORDS],
+    ) -> bool {
+        if !(input.holds(pk, PK) && input.holds(msg, MESSAGE_LEN)) {
+            return false;
+        }
+        let (p, root) = (read(input, pk), read(input, pk + N));
+        let e = (sig[0] as u32).swap_bytes();
+        // The lane holds BE32(e) exactly as signed, the bytes that the message digest absorbs.
+        let e_be = u64::from(sig[0] as u32);
+        let head = pack_three(&value(sig, R), &p, &root);
+        let m = input.lanes::<5>(msg);
+
+        let mut digest = MaybeUninit::uninit();
+        let digest = permute_block(
+            &mut digest,
+            [
+                head[0],
+                head[1],
+                head[2],
+                head[3],
+                head[4],
+                head[5],
+                head[6],
+                head[7] | FRAME_HEAD,
+                FRAME_L8,
+                FRAME_L9,
+                m[0],
+                m[1],
+                m[2],
+                m[3],
+                m[4],
+                e_be | u64::from(KECCAK_PAD) << 32,
+                PAD_LAST,
+            ],
+        );
+        if digit_sum(digest) != TARGET_SUM as u32 {
+            return false;
+        }
+        let digits = [digest[0], digest[1], digest[2]];
+        let top = self.th.wots::<2, V, 4>(
+            &Key::new(&p),
+            Adrs {
+                layer: 0,
+                tree: 0,
+                keypair: e,
+            },
+            TYPES,
+            &digits,
+            sig[CHAINS..].as_ptr(),
+            LOG_LIFETIME,
+            sig[PATH..].as_ptr(),
+        );
+        same(&top, &root)
+    }
 }
 
 /// Whether `sig` signs the message at byte `msg` under the public key `P | root` at byte `pk`.
 pub fn verify(input: &Input<'_>, pk: usize, msg: usize, sig: &[u64; SIGNATURE_WORDS]) -> bool {
-    if !(input.holds(pk, PK) && input.holds(msg, MESSAGE_LEN)) {
-        return false;
-    }
-    let (p, root) = (read(input, pk), read(input, pk + N));
-    let e = (sig[0] as u32).swap_bytes();
-    // The lane holds BE32(e) exactly as signed, the bytes that the message digest absorbs.
-    let e_be = u64::from(sig[0] as u32);
-    let head = pack_three(&value(sig, R), &p, &root);
-    let m = input.lanes::<5>(msg);
-
-    let mut digest = MaybeUninit::uninit();
-    let digest = permute_block(
-        &mut digest,
-        [
-            head[0],
-            head[1],
-            head[2],
-            head[3],
-            head[4],
-            head[5],
-            head[6],
-            head[7] | FRAME_HEAD,
-            FRAME_L8,
-            FRAME_L9,
-            m[0],
-            m[1],
-            m[2],
-            m[3],
-            m[4],
-            e_be | u64::from(KECCAK_PAD) << 32,
-            PAD_LAST,
-        ],
-    );
-    if digit_sum(digest) != TARGET_SUM as u32 {
-        return false;
-    }
-
-    let top = {
-        let mut scratch = MaybeUninit::uninit();
-        let mut buffer = MaybeUninit::uninit();
-        let mut ends = Values::<V, { padded_lanes(PREFIX_LEN + V * N) }>::new(
-            &mut buffer,
-            &Prefix::new(&p, 0, 0, ADRS_WOTS_PK, e),
-            0,
-        );
-        {
-            let mut chain = Th1::new(&mut scratch, &Prefix::new(&p, 0, 0, ADRS_CHAIN, e));
-            for_each_chain::<2, V, 25>(digest, &sig[CHAINS..], |i, digit, start| {
-                let mut end = start;
-                for j in digit..CHAIN_LEN as u32 - 1 {
-                    end = chain.hash(chain_words(i as u32, j), &end);
-                }
-                // SAFETY: `for_each_chain::<2, V, 25>` invokes the closure exactly `V` times.
-                unsafe { ends.push_unchecked(&end) };
-            });
-        }
-        let leaf = ends.finish();
-
-        let mut node = Th2::new(&mut scratch, &Prefix::new(&p, 0, 0, ADRS_TREE, 0));
-        node.fold(sig, leaf, e, PATH, LOG_LIFETIME)
-    };
-    same(&top, &root)
+    let mut buffers = MaybeUninit::uninit();
+    Work::new(&mut buffers).verify(input, pk, msg, sig)
 }
 
 /// The sum of the first 20 bytes' two-bit digits, via SWAR 8-bit lane accumulation and one byte-sum multiply.

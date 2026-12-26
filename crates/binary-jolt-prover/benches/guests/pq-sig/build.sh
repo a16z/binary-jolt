@@ -2,9 +2,21 @@
 set -euo pipefail
 
 # Build the signature-aggregation guest ELFs (RV64IM, Keccak through the KeccakF call) and the input generator.
-# usage: CARGO_TARGET_DIR=DIR build.sh ARTIFACT_DIRECTORY
+# usage: CARGO_TARGET_DIR=DIR build.sh [--projected-calls] ARTIFACT_DIRECTORY
+# By default it builds the four guests that the benchmarks prove, on instructions that exist today. With
+# --projected-calls it builds every guest on the proposed epoch 2 calls (the `projected-calls` feature), which
+# trampolines stand in for until the calls are instructions.
 guest_sources=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-guest_outputs=${1:?"usage: build.sh ARTIFACT_DIRECTORY"}
+bins=(lean-agg lean-agg-large slh-dsa-shake-128s slh-dsa-sha2-128s)
+features=default
+feature_args=()
+if [[ ${1:-} == --projected-calls ]]; then
+    shift
+    features=projected-calls
+    feature_args=(--features projected-calls)
+    bins+=(slh-dsa-sha2-128f slh-dsa-sha2-192s slh-dsa-sha2-192f slh-dsa-sha2-256s slh-dsa-sha2-256f shrincs bonsai)
+fi
+guest_outputs=${1:?"usage: build.sh [--projected-calls] ARTIFACT_DIRECTORY"}
 if [[ -z ${CARGO_TARGET_DIR:-} ]]; then
     echo 'CARGO_TARGET_DIR must name the Cargo target directory' >&2
     exit 2
@@ -37,7 +49,6 @@ guest_flags=(
 )
 # CARGO_ENCODED_RUSTFLAGS separates flags with 0x1f, so a path with spaces stays one flag.
 encoded_flags=$(IFS=$'\x1f'; printf '%s' "${guest_flags[*]}")
-bins=(lean-agg lean-agg-large slh-dsa-shake-128s slh-dsa-sha2-128s)
 # The repository's rust-toolchain.toml picks the toolchain, whatever the caller's directory.
 cd -- "${guest_sources}"
 RUSTC_BOOTSTRAP=1 CARGO_ENCODED_RUSTFLAGS="${encoded_flags}" \
@@ -45,16 +56,18 @@ RUSTC_BOOTSTRAP=1 CARGO_ENCODED_RUSTFLAGS="${encoded_flags}" \
     cargo build --locked --manifest-path "${guest_sources}/Cargo.toml" -p pq-sig-guest \
     --target riscv64imac-unknown-none-elf \
     -Zbuild-std=core -Zbuild-std-features=compiler-builtins-mem \
-    --profile guest "${bins[@]/#/--bin=}"
+    --profile guest ${feature_args[@]+"${feature_args[@]}"} "${bins[@]/#/--bin=}"
 for bin in "${bins[@]}"; do
     cp -- "${CARGO_TARGET_DIR}/riscv64imac-unknown-none-elf/guest/${bin}" "${guest_outputs}/${bin}.elf"
 done
-cargo build --locked --manifest-path "${guest_sources}/Cargo.toml" -p pq-sig-inputs --release
+cargo build --locked --manifest-path "${guest_sources}/Cargo.toml" -p pq-sig-inputs --release \
+    ${feature_args[@]+"${feature_args[@]}"}
 cp -- "${CARGO_TARGET_DIR}/release/pq-sig-inputs" "${guest_outputs}/pq-sig-inputs"
 # The manifest names the leanVM revision and the SHA-256 of each artifact, so that a cached build is reused only for
 # these parameters. Another branch's build into the same directory changes the artifacts but not the manifest.
 {
     printf 'leanvm-rev %s\n' "${leanvm_rev}"
+    printf 'features %s\n' "${features}"
     for artifact in "${bins[@]/%/.elf}" pq-sig-inputs; do
         digest=$(sha256 "${guest_outputs}/${artifact}")
         printf '%s %s\n' "${artifact}" "${digest}"
