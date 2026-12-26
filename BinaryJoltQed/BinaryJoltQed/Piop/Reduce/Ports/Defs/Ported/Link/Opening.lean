@@ -88,7 +88,7 @@ adds to the claimed value. `BlockReads.lean` builds these as Rust computes them.
 Why `lift_zero` is there. A block with zero local weights lifts to zero, so Rust may drop it.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/claims.rs::link_claims`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with` -/
 structure EarlyBlockRead (cycles columns : ℕ) where
   /-- The number of local columns of the block. -/
   width : ℕ
@@ -213,7 +213,7 @@ stage proves each about the committed table: the family clause of `Cycles.InputC
 with `cells` as `view.cells data`. `PortClaimsHold` states the same clause for the port claims.
 `earlyClaimsHold_of_familyClaimsHold` proves this from that clause (`FamilyClaimsHold`).
 
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::tensor_claims_with` -/
 def EarlyClaimsHold {cycles columns : ℕ} (cells : Fin cycles → Fin columns → F128)
     (claims : List (EarlyTensorClaim cycles columns)) : Prop :=
   ∀ claim ∈ claims, claim.Holds cells

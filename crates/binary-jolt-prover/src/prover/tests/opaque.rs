@@ -294,9 +294,19 @@ fn proof(prepared: &Prepared) -> Vec<u8> {
     .unwrap()
 }
 
+/// Where the stages of an honest proof end over an opaque domain.
+enum End {
+    /// The full clear verifier's column-point draw.
+    ColumnDraw,
+    /// Sheet growth: the column partials, with no column-point draw.
+    ColumnPartials,
+    Hidden(&'static str),
+}
+
 /// Replays the stages of an honest proof of `prepared` over an opaque domain
-/// and checks that they end at the full clear verifier's column-point draw.
-fn reaches_the_openings(prepared: &Prepared, proof: &[u8]) -> Opaque<Tally> {
+/// and checks that they end at the column-point draw if `column_draw`, and
+/// otherwise at the end of the full clear transcript.
+fn reaches_the_openings(prepared: &Prepared, proof: &[u8], column_draw: bool) -> Opaque<Tally> {
     let mut opaque = Opaque::<Tally>::default();
     let (hidden, _) =
         replay_stages_in::<RecordedTranscript, _, _>(request(prepared, proof), &mut opaque)
@@ -308,7 +318,8 @@ fn reaches_the_openings(prepared: &Prepared, proof: &[u8]) -> Opaque<Tally> {
     let column_point = (full.draws().iter())
         .rfind(|draw| draw.caller.file().ends_with("verifier/openings.rs"))
         .map(|draw| draw.event + 1);
-    assert_eq!(column_point, Some(end));
+    assert_eq!(column_point, column_draw.then_some(end));
+    assert!(column_draw || end == full.events().len());
     assert_eq!(hidden.events(), &full.events()[..end]);
     assert!(opaque.reads > 0 && opaque.auxiliary + opaque.pairs > 0);
     opaque
@@ -369,42 +380,43 @@ fn stages_run_over_an_opaque_domain() {
         0x0241_e2b3,
     ];
     let rows: [(_, _, &[u32], _, _); 6] = [
-        (rv64i, public, &plain, None, None),
-        (rv64i, committed, &plain, None, None),
+        (rv64i, public, &plain, End::ColumnDraw, None),
+        (rv64i, committed, &plain, End::ColumnDraw, None),
         (
             rv64i.with(Addon::Zbc).with(Addon::Xgf128),
             public,
             &zbc,
-            None,
+            End::ColumnDraw,
             None,
         ),
         (
             rv64i.with(Addon::Xkeccak),
             public,
             &keccak,
-            Some("Keccak and Xbigint claims"),
-            Some((1485, 32, 74)),
+            End::ColumnPartials,
+            Some((1895, 39, 74)),
         ),
         (
             rv64i.with(Addon::Zicclsm),
             committed,
             &straddle,
-            None,
+            End::ColumnDraw,
             Some((1001, 31, 64)),
         ),
-        (rv64i.with(Addon::M), public, &mul, Some(M), None),
+        (rv64i.with(Addon::M), public, &mul, End::Hidden(M), None),
     ];
-    for (configuration, mode, body, hidden, counts) in rows {
+    for (configuration, mode, body, end, counts) in rows {
         let prepared = program(configuration, mode, body);
         let proof = proof(&prepared);
-        let opaque = match hidden {
-            None => reaches_the_openings(&prepared, &proof),
-            Some(check) => stops_at::<Tally>((&prepared, &proof), check),
+        let opaque = match end {
+            End::ColumnDraw => reaches_the_openings(&prepared, &proof, true),
+            End::ColumnPartials => reaches_the_openings(&prepared, &proof, false),
+            End::Hidden(check) => stops_at::<Tally>((&prepared, &proof), check),
         };
         if let Some(counts) = counts {
             assert_eq!((opaque.reads, opaque.auxiliary, opaque.pairs), counts);
         }
-        if hidden == Some(M) {
+        if matches!(end, End::Hidden(M)) {
             let recorded = stops_at::<Recording>((&prepared, &proof), M);
             assert!(recorded.prime.holds());
             let last = vec![(Term::Send(recorded.prime.sends.len() - 1), 1)];

@@ -94,18 +94,10 @@ impl LinkMember {
             }
             monomials.push((weight, factors));
         }
-        let trie = Node::new(monomials);
-        let mut leads = Vec::new();
-        trie.leads(&mut leads);
-        let mut values = Vec::with_capacity(leads.len());
-        for column in leads {
-            let value = bound.get(column).copied().flatten().cloned();
-            values.push((
-                column,
-                value.ok_or_else(|| error("an unbound member output"))?,
-            ));
-        }
-        trie.evaluate(&values, true, domain)
+        let values: Vec<_> = (bound.into_iter().enumerate())
+            .filter_map(|(column, value)| Some((column, value?.clone())))
+            .collect();
+        Node::new(monomials).evaluate(&values, true, domain)
     }
 }
 
