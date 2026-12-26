@@ -35,7 +35,7 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
 4. **Finish.** The prover sends the middle and input boundary targets and, with a short
    partition, the input short flags. The verifier absorbs them and checks each boundary split.
    It makes no draw. `stages/link/keccak/stream.rs:282` (`NativeStatement::finish`),
-   `stages/link/keccak.rs:340` (`Routing::finish`), check at `stages/link/keccak.rs:425`.
+   `stages/link/keccak.rs:340` (`Routing::finish`), check at `stages/link/keccak.rs:435-437`.
 5. **RAM gathers.** One plain draw of one coefficient per RAM endpoint, two plus one per
    partition. It registers the two RAM gathers. `stages/link/keccak.rs:106`
    (`RoutedClaims::register_ram`), `bitz/bridge/ports.rs:175` (`register_port_gathers`).
@@ -46,9 +46,9 @@ inside the integer front instead (`verifier/commitments/stream.rs:121`, `bitz/fr
    exit reads the providers. The router's gather sum must close, which tests stage 5.
    `stages/engine.rs::verify`, `stages/engine/prefix.rs::reduce`.
 7. **Cycle stage.** The link phase draws, per Keccak flag family, its port coefficients and
-   then its record point `r_link` (`stages/router/cycles/ports.rs:161`,
-   `PortLinks::push_groups`; `r_link` at `:202`). The port inputs are absorbed, and the cycle
-   batch runs. `verifier/lanes.rs:714` (`RouterSession::read_cycles`).
+   then its record point `r_link` (`stages/router/cycles/ports.rs:162`,
+   `PortLinks::push_groups`; `r_link` at `:203`). The port inputs are absorbed, and the cycle
+   batch runs. `verifier/lanes.rs:707-709` (`RouterSession::read_cycles`).
 
 **Memory.**
 

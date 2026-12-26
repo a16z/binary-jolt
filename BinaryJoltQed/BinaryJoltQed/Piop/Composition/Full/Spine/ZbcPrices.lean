@@ -15,9 +15,9 @@ $\sigma$ and the five gather coefficients $\lambda$
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:58`), and prepares it in one phase
 `BinaryRecords` (`crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs:140`). It does both
 only for a product endpoint in the proof, so only where the carry-less family has records
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:214-221`), and it
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:231-238`), and it
 reads the product's cycles only for a registered product
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:465`). The slots
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:755`). The slots
 run exactly there (`CarrylessParts.runs`). The ledger rows of these phases are
 `productRegistrationRows` and `productPreparationRows` for the product `cl`.
 

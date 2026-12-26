@@ -14,16 +14,16 @@ the position where Rust runs it (`Full/Proofs/Bigint/StageChain.lean` lists the 
 
 1. **Before `spartan.outer`**: the arithmetic front, then the advice claims' check, then the
    registration's two draws
-   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:135` to `:178`).
+   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:139` to `:188`).
    The advice claims draw nothing, so their check sits in front of the registration's draws in one
    exchange (`BigintParts.registrationExchange`).
 2. **`router.slots` and `router.cycles`**: the four Xbigint gathers and their one provider, the
    cycle member, at the registration's draws (`BigintGathers.registrations`,
-   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:226`,
+   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:244`,
    `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:431`).
 3. **After `router.cycles`**: the record phase and the increment read
    (`BigintParts.recordsExchange`,
-   `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:452-462`).
+   `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:744-752`).
 4. **`memory.bytecode` and `reduce.cycles`**: the record members and their tensor claims.
 
 The registration and the record phase run only where the Xbigint family has records
@@ -42,7 +42,7 @@ registration and the record phase are gated by `occupied`, and the front by `fro
   the Keccak GKR (`front.rs:389` to `:404`). Its spec and rows are definitions of the forest and
   the Keccak side of the ticks (`FrontTail`). Its result `Fronted` holds the normalized endpoints
   that the registration reads
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:176`).
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:186`).
 * The derivation of the advice claims and the Booleans of the shape checks, as in
   `registrationExchange` and `recordsExchange`.
 * The classes with public pointers, the native endpoints and the source tables, which the
@@ -100,8 +100,8 @@ abbrev classCount (s : Shape) (parts : BigintRecordParts) : ℕ :=
 
 /-- **The shape has an Xbigint front**: Xbigint's arithmetic plan exists. The front runs only
 then; a shape with Xbigint records and no front is rejected at the registration.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:136`
-(`bigint_arithmetic`) and `:163` (`FrontError::Shape`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:140`
+(`bigint_arithmetic`) and `:173` (`FrontError::Shape`) -/
 def frontRuns (s : Shape) : Bool :=
   s.derivedFacts.xbigintArithmetic
 
@@ -135,7 +135,7 @@ How to read the fields:
   after the record phase, the record members, their tensor claims, and the class ports.
 * `Identities`: what the Xbigint checks establish on the committed data.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:456`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:748`
 (`RegisteredBigint::prepare`) -/
 structure BigintParts (H : HostObjects) where
   /-- The ledger's input parts of the shape: the Keccak and Xbigint dimensions that no Lean
@@ -255,7 +255,7 @@ abbrev tailEvents (s : Shape) : List Ledger.Full.Event :=
 
 /-- **The Xbigint family has records at the shape**: the condition of the registration and of
 the record phase.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:162` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:172` -/
 def occupied (s : Shape) : Bool :=
   familyOccupied s .bigint
 
@@ -270,7 +270,7 @@ abbrev registrationSpec (s : Shape) : OracleProtocolSpec :=
 
 /-- **The advice claims' check, then the registration.** The check passes when the derivation
 succeeds; the registration then draws the point vector and the coefficient vector.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:165-178`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:175-188`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def registrationStep (s : Shape) (i : H.Instance s) (f : C.Fronted s) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s) (C.Registered s × H.Transcript s)
