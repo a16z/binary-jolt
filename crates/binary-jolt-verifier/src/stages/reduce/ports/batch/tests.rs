@@ -1,4 +1,4 @@
-use super::carrier::{cells, family_checks_with_degrees, family_ends, held, Held};
+use super::carrier::{cells, family_checks, family_ends, held, Held};
 use super::geometry::{
     port_schedule_with_links, port_schedule_with_links_cached, PortAdmission, PortPlanCache,
 };
@@ -288,7 +288,7 @@ fn each_family_field_list_is_sent_once() {
         .collect();
     let cells = cells(&values);
     let ends = family_ends(&families, &points, &cells, &endpoints, true);
-    let checks = family_checks_with_degrees(&inputs, fields, &ends, &plans, None, &ClearDomain).unwrap();
+    let checks = family_checks(&inputs, fields, &ends, &plans, None, &ClearDomain).unwrap();
     let held = held(&checks, &plans, &cells, &schedule.fields).unwrap();
     let outputs: Vec<_> = held.iter().flat_map(Held::bound).map(|(_, out)| out).collect();
     let empty: &[F128] = &[];
@@ -358,7 +358,7 @@ fn malformed_member_plan_rejects_before_batch() {
     let values = [vec![F128::zero(); schedule.fields[0]]];
     let cells = cells(&values);
     let ends = family_ends(families, &points, &cells, &endpoints, true);
-    let check = |plans: &[_]| family_checks_with_degrees(&inputs, fields, &ends, plans, None, &ClearDomain).map(|_| ());
+    let check = |plans: &[_]| family_checks(&inputs, fields, &ends, plans, None, &ClearDomain).map(|_| ());
     check(&plans).unwrap();
     assert!(check(&[]).is_err());
 
@@ -377,7 +377,7 @@ fn malformed_member_plan_rejects_before_batch() {
         draws: &incomplete,
         bound: inputs[0].bound,
     }];
-    assert!(family_checks_with_degrees(&incomplete, fields, &ends, &plans, None, &ClearDomain).is_err());
+    assert!(family_checks(&incomplete, fields, &ends, &plans, None, &ClearDomain).is_err());
 }
 
 // keep: (d) the flat port index preserves first-use numbering, term order and degrees across the port routes.

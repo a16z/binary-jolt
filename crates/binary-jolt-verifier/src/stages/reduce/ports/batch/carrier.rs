@@ -285,7 +285,7 @@ fn link_target<V: Clone>(member: &MemberPlan, link: &FamilyLink<'_, V>) -> Resul
     }
 }
 
-pub(super) fn family_checks_with_degrees<'a, D: StageDomain>(
+pub(super) fn family_checks<'a, D: StageDomain>(
     families: &'a [FamilyInput<'a, D::Value>],
     fields: RamPortFields,
     ends: &'a [FamilyEnd<'a, D::Value>],
@@ -443,7 +443,7 @@ pub(super) fn with_port_members<D: StageDomain, R>(
     for (end, link) in ends.iter_mut().zip(links) {
         end.link = link.as_ref();
     }
-    let checks = family_checks_with_degrees(
+    let checks = family_checks(
         families,
         fields,
         &ends,
