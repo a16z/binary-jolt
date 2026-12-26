@@ -244,6 +244,38 @@ impl<V: Clone> Sum<V> {
         domain.accumulate(self, x, y)
     }
 
+    /// Adds `weight` times the product of `factors`, folded from the left with
+    /// the scale on the last factor (`specs/zk-pads-and-residual.md`,
+    /// "Intermediate products").
+    pub fn add_chain<D: StageDomain<Value = V>>(
+        &mut self,
+        domain: &mut D,
+        mut factors: impl DoubleEndedIterator<Item = V>,
+        weight: F128,
+    ) -> Read<()> {
+        let Some(last) = factors.next_back() else {
+            self.affine = domain.add(&self.affine, &domain.constant(weight));
+            return Ok(());
+        };
+        let Some(mut left) = factors.next() else {
+            self.add_scaled(domain, &last, weight);
+            return Ok(());
+        };
+        for factor in factors {
+            left = domain.product(left, factor).map_err(|error| {
+                D::error(error, || {
+                    VerifierError::StageClaimSumcheckFailed {
+                        stage: "terminal".to_owned(),
+                        reason: "invalid intermediate product".to_owned(),
+                    }
+                    .into()
+                })
+            })?;
+        }
+        let right = domain.scale(&last, weight);
+        self.add_product(domain, left, right)
+    }
+
     pub fn scale(mut self, domain: &impl StageDomain<Value = V>, weight: F128) -> Self {
         self.affine = domain.scale(&self.affine, weight);
         for (_, right) in &mut self.pairs {
@@ -425,29 +457,7 @@ pub(crate) fn terminal_with<D: StageDomain>(
                 }
             }
         }
-        let Some(last) = private.pop() else {
-            sum.affine = domain.add(&sum.affine, &domain.constant(weight));
-            continue;
-        };
-        let mut factors = private.into_iter();
-        match factors.next() {
-            None => sum.add_scaled(domain, &last, weight),
-            Some(mut left) => {
-                for factor in factors {
-                    left = domain.product(left, factor).map_err(|error| {
-                        D::error(error, || {
-                            VerifierError::StageClaimSumcheckFailed {
-                                stage: "terminal".to_owned(),
-                                reason: "invalid intermediate product".to_owned(),
-                            }
-                            .into()
-                        })
-                    })?;
-                }
-                let right = domain.scale(&last, weight);
-                sum.add_product(domain, left, right)?;
-            }
-        }
+        sum.add_chain(domain, private.into_iter(), weight)?;
     }
     Ok(sum)
 }

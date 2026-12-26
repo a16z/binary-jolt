@@ -400,13 +400,13 @@ inductive Stage
   `crates/binary-jolt-verifier/src/verifier/openings.rs:130` (`SheetFold::fold`) -/
   | sheetFold
   /-- The trace opening. A committed program also opens its static columns here. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:187` (`verify_trace_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:188` (`verify_trace_stream`) -/
   | traceOpening
   /-- The opening of the front's auxiliary commitment, when it has one.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:210` (`auxiliary::open_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:211` (`auxiliary::open_stream`) -/
   | auxiliaryOpening
   /-- The opening of the advice commitment. Runs with advice.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:233` (`verify_opening_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:234` (`verify_opening_stream`) -/
   | adviceOpening
   /-- The end of the proof stream and the public output checks. No challenge. Runs always.
   `crates/binary-jolt-verifier/src/verifier/openings.rs::finish` -/
@@ -481,10 +481,10 @@ def rust : Stage → String
   | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :93"
   | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :120"
   | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :130"
-  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :187"
-  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :210"
-  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :233"
-  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :252"
+  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :188"
+  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :211"
+  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :234"
+  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :253"
 
 /-- **When the stage runs.** Each case restates the condition of the constructor's docstring.
 The Rust guard is the branch condition around the line `Stage.rust` names, and it can lie

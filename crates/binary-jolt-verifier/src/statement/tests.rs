@@ -10,7 +10,7 @@ use jolt_field::Zero;
 use jolt_field::F128;
 use jolt_program::image::decode::decode_instruction;
 use jolt_riscv::RV64IMAC_JOLT;
-use jolt_transcript::{ClearDomain, FieldTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, TranscriptEvent};
 use jolt_verifier::VerifierError;
 
 use super::*;
@@ -457,10 +457,10 @@ fn the_final_pc_comes_from_the_header_or_the_envelope() {
         width: 64 + zk.log_K_bytecode(),
     };
     let mut transcript = recorded_fixture(b"halt endpoint");
-    let before = transcript.absorbed().len();
+    let before = transcript.events().len();
     let refuse = |_: &EventId<'_>| Err(BinaryJoltVerifierError::HaltEnvelope);
     let clear = exchange_endpoint(&checked(), &mut transcript, &mut ClearDomain, refuse);
-    assert!(matches!(clear, Ok(None)) && transcript.absorbed().len() == before);
+    assert!(matches!(clear, Ok(None)) && transcript.events().len() == before);
     let lanes = endpoint_bits(&zk).unwrap();
     let sent: Vec<_> = lanes.iter().map(|&lane| lane + F128::from_raw(2)).collect();
     let endpoint = exchange_endpoint(&zk, &mut transcript, &mut ClearDomain, |sending| {
@@ -487,7 +487,10 @@ fn the_final_pc_comes_from_the_header_or_the_envelope() {
         [&word(23)[..], b"binary-jolt/zk/shape/v1\0"].concat(),
         word(envelope),
     ]);
-    assert_eq!(transcript.absorbed()[before..], frame);
+    let events = &transcript.events()[before..];
+    let draw = (events.iter()).position(|event| matches!(event, TranscriptEvent::Challenges(_)));
+    let frame: Vec<_> = frame.into_iter().map(TranscriptEvent::Absorb).collect();
+    assert_eq!(events[..draw.unwrap()], frame);
     for lane in [0, 64] {
         let mut forged = lanes.clone();
         forged[lane] = F128::from_raw(2);

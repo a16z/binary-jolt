@@ -365,9 +365,9 @@ fn bind_halt_envelope(
 
 /// The endpoint of a zero-knowledge row: the final PC bits `f` and the bits `h` of its
 /// bytecode index, each low first. The prover derives both from the test envelope's PC, and
-/// the verifier checks only that each lane is a bit until the endpoint lookup binds them.
+/// the endpoint lookup binds them.
 pub struct HaltEndpoint<V> {
-    pub f: Vec<V>,
+    pub f: [V; 64],
     pub h: Vec<V>,
 }
 
@@ -451,6 +451,7 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
             })?;
     }
     let h = f.split_off(64);
+    let f = f.try_into().map_err(|_| ProofDecodeError::ProofShape)?;
     Ok(Some(HaltEndpoint { f, h }))
 }
 

@@ -70,7 +70,7 @@ product's record exponent, the bit width of its capacity minus one.
 11. **`reduce.cycles`** (host stage). It reduces the products' tensor claims with every other
     family claim (`crates/binary-jolt-verifier/src/verifier/openings.rs:93`).
 12. **Trace opening** (host stage). It opens the committed columns at the reduced point
-    (`crates/binary-jolt-verifier/src/verifier/openings.rs:187`, `S::verify_trace_stream` in
+    (`crates/binary-jolt-verifier/src/verifier/openings.rs:188`, `S::verify_trace_stream` in
     `open`).
 
 The product's own draws are those of stages 1, 2 and 9. Every other stage is a host stage that
