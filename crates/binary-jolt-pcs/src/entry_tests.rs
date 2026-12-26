@@ -5,7 +5,7 @@
 )]
 
 use super::enter_private_level;
-use crate::commit::commit_private_lanes;
+use crate::commit::{commit_private_lanes, PrivateTree};
 use crate::open::test_support::{packed_rows, Recorded, RecordedExt, Words};
 use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::commitment::BitsGeometry;
@@ -15,6 +15,7 @@ use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::fold::RoundRecord;
 use binary_jolt_verifier::whir::lanes::LaneRows;
 use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero, MaskWeight};
+use binary_jolt_verifier::whir::merkle::TreeTag;
 use binary_jolt_verifier::whir::params::{Queries, Schedule};
 use binary_jolt_verifier::whir::test_utils::{private_entry_claim, private_level_claim};
 use binary_jolt_verifier::whir::WhirBits;
@@ -88,11 +89,16 @@ fn private_entry_matches_the_verifier_and_the_spec_weights() {
             .collect();
         let initial = Recorded::new(b"private_entry");
         let mut prover = initial.fork();
+        let tree = PrivateTree {
+            tag: TreeTag(Vec::new()),
+            base_mask: last.then(|| Words(1).elements(d)),
+        };
         let (commitment, _) = commit_private_lanes(
             geometry,
             schedule.clone(),
             &words,
             extras.into(),
+            &tree,
             &mut prover,
         )
         .unwrap();

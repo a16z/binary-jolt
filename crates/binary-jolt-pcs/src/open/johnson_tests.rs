@@ -10,13 +10,15 @@ use super::test_support::{challenge_tape, packed_rows, Claim, Recorded, Recorded
 use super::{open_stream, open_with_schedule, WireOutput as Output};
 use crate::backend::CommitPlan;
 use crate::commit::{
-    commit_private_lanes, commit_with_extras, commit_with_schedule, CommitMessage,
+    commit_private_lanes, commit_with_extras, commit_with_schedule, CommitMessage, PrivateTree,
 };
+use crate::ntt::EncoderGeometry;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::fold::RoundRecord;
 use binary_jolt_verifier::whir::lanes::Lanes;
+use binary_jolt_verifier::whir::merkle::{verify_tagged_multiproof, Leaves, TreeTag};
 use binary_jolt_verifier::whir::params::{
     CommitmentDescriptor, LevelKind, OpeningParameters, OracleContext, Queries, Schedule,
     OOD_SAMPLES,
@@ -118,6 +120,13 @@ impl Opened {
 
 pub(super) fn schedule(t: usize, levels: &[(usize, usize, usize)], johnson: &[usize]) -> Schedule {
     counted(t, levels, johnson, Queries::All)
+}
+
+fn untagged() -> PrivateTree {
+    PrivateTree {
+        tag: TreeTag(Vec::new()),
+        base_mask: None,
+    }
 }
 
 fn counted(
@@ -223,6 +232,7 @@ fn private_lanes_follow_the_layout_law() {
         one.unwrap(),
         &rows,
         extras,
+        &untagged(),
         &mut Recorded::new(b"one"),
     );
     let expected = WhirError::Shape {
@@ -277,6 +287,79 @@ fn private_commit_tables_cover_every_level_span() {
     assert_eq!(wide.transform_logs().unwrap(), [6, 7]);
     let plan = CommitPlan::new(geometry, OracleContext::Geometry(wide)).unwrap();
     assert!(plan.domain().unwrap().validate_dimensions(7, 7).is_ok());
+}
+
+// keep: (e) a private tree authenticates only under its tag, and a one-level
+// schedule's leaves end with the base mask's encoding; the commit requires
+// that mask exactly when the level-zero tree is the last
+#[test]
+fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
+    let tag = TreeTag(vec![3, 1, 4]);
+    for (t, levels, q) in [(4, &[(3, 2, 6)][..], 1), (11, &[(5, 7, 8), (3, 4, 7)], 4)] {
+        let geometry = BitsGeometry { log_rows: t };
+        let ids: Vec<_> = (0..levels.len()).collect();
+        let schedule = counted(t, levels, &ids, Queries::Count(q));
+        let schedule = schedule.with_private_lanes(0).unwrap();
+        let plan = CommitPlan::new(geometry, OracleContext::Geometry(schedule.clone())).unwrap();
+        let (encoding, suite) = (plan.encoding().unwrap(), plan.hash_suite());
+        let (logical, extra) = (encoding.logical_positions(), encoding.extra_positions());
+        let mut rng = Words(t as u64);
+        let rows = rng.rows(t);
+        let extras = rng.elements(extra * encoding.lanes());
+        let mask = rng.elements(logical + extra);
+        let last = levels.len() == 1;
+        let commit = |base_mask: Option<Vec<F128>>| {
+            let tree = PrivateTree {
+                tag: tag.clone(),
+                base_mask,
+            };
+            let extras = extras.clone().into();
+            let transcript = &mut Recorded::new(b"tagged");
+            commit_private_lanes(geometry, schedule.clone(), &rows, extras, &tree, transcript)
+        };
+        let refused = commit((!last).then(|| mask.clone()));
+        assert_eq!(
+            refused.err(),
+            Some(WhirError::UnsupportedExtras { level: 0 })
+        );
+        let (commitment, state) = commit(last.then(|| mask.clone())).unwrap();
+        let rows = CommitMessage::Packed(&rows);
+        let (code, _) = commit_with_extras(encoding, Lanes::Shifted, suite, rows, &extras).unwrap();
+        let single = EncoderGeometry::new(logical, extra, 1, encoding.code_positions()).unwrap();
+        let (head, tail) = mask.split_at(logical);
+        let message = CommitMessage::Native(head);
+        let (base, _) = commit_with_extras(single, Lanes::Shifted, suite, message, tail).unwrap();
+        let (positions, l) = ([1, 6, 9], encoding.lanes());
+        let digests = state.tree.multiproof(&positions, 0).unwrap();
+        let width = 2 * (l + usize::from(last));
+        let verify = |tag: &TreeTag, shift: F128| {
+            let values = positions.iter().flat_map(|&x| {
+                let leaf = code[x * l..(x + 1) * l].iter().copied();
+                leaf.chain(last.then(|| base[x] + shift))
+            });
+            let lanes = values.flat_map(|v| [v.to_raw() as u64, (v.to_raw() >> 64) as u64]);
+            let leaves = Leaves::new(lanes.collect(), width).unwrap();
+            let depth = encoding.code_positions().ilog2() as usize;
+            let root = &commitment.root;
+            verify_tagged_multiproof(
+                suite,
+                root,
+                depth,
+                width * 8,
+                tag,
+                &positions,
+                &leaves,
+                &digests,
+                0,
+            )
+        };
+        let failed = Err(WhirError::MerkleAuthentication { level: 0 });
+        assert_eq!(verify(&tag, F128::zero()), Ok(()));
+        assert_eq!(verify(&TreeTag(vec![3, 1, 5]), F128::zero()), failed);
+        if last {
+            assert_eq!(verify(&tag, F128::one()), failed);
+        }
+    }
 }
 
 // keep: (e) private samples match a reference on scripted pad draws, and
@@ -337,11 +420,12 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
             private.clone(),
             &rows,
             extras,
+            &untagged(),
             &mut scripted(pads),
         )
     };
     let (commitment, state) = commit(&pads).unwrap();
-    assert_eq!(&commitment.root, encoded.unwrap().1.root());
+    assert_eq!(state.codeword.as_deref(), Some(&encoded.unwrap().0[..]));
     // `N = l·K + carry = 2^(5+7) + 5`, then the pads `R_1, R_2`.
     let n = (1 << 12) + 5;
     let flat: Vec<_> = packed_rows(&rows)

@@ -233,6 +233,43 @@ pub fn hash_node_in<const DOMAIN: u8>(left: &Digest, right: &Digest) -> Digest {
     ))
 }
 
+/// The identity prefix shared by every leaf of one private tree, as
+/// little-endian lanes: `Tag(leaf) || nonce || W(role, side, object, c, level)`.
+/// The zero-knowledge layer builds it, and [`hash_tagged_leaf`] appends the
+/// position and the leaf.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeTag(pub Vec<u64>);
+
+/// The digest of leaf `position` of a private tree: `tag`, the position as
+/// one lane, then the leaf lanes (each field low lane first, any appended
+/// component last), hashed under `suite` like a clear leaf.
+pub fn hash_tagged_leaf(
+    suite: HashSuite,
+    tag: &TreeTag,
+    position: usize,
+    leaf: impl IntoIterator<Item = u64>,
+) -> Digest {
+    digest_bytes(&match suite {
+        HashSuite::Sha3_256 => tagged_leaf::<SHA3_DOMAIN>(tag, position, leaf),
+        HashSuite::Keccak256 => tagged_leaf::<KECCAK_DOMAIN>(tag, position, leaf),
+    })
+}
+
+fn tagged_leaf<const DOMAIN: u8>(
+    tag: &TreeTag,
+    position: usize,
+    leaf: impl IntoIterator<Item = u64>,
+) -> DigestLanes {
+    let lanes: Vec<u64> = tag
+        .0
+        .iter()
+        .copied()
+        .chain([position as u64])
+        .chain(leaf)
+        .collect();
+    hash_lanes::<DOMAIN>(&lanes)
+}
+
 /// Positions must be nonempty, sorted, distinct, and below `2^depth`.
 fn check_positions(depth: usize, positions: &[usize], level: usize) -> Result<(), WhirError> {
     let width = u32::try_from(depth)
@@ -442,6 +479,37 @@ pub fn verify_multiproof(
     )
 }
 
+/// [`verify_multiproof`] for a private tree, whose leaves hash through
+/// [`hash_tagged_leaf`] under `tag`. Each leaf in `leaves` is the whole
+/// tuple, including an appended component the verifier reconstructed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the clear multiproof's arguments and the tree tag"
+)]
+pub fn verify_tagged_multiproof(
+    suite: HashSuite,
+    root: &Digest,
+    depth: usize,
+    leaf_bytes: usize,
+    tag: &TreeTag,
+    positions: &[usize],
+    leaves: &Leaves,
+    digests: &[DigestLanes],
+    level: usize,
+) -> Result<(), WhirError> {
+    let hints = (leaves.view(), digests);
+    let scratch = &mut MerkleScratch::default();
+    let tag = Some(tag);
+    match suite {
+        HashSuite::Sha3_256 => verify_multiproof_in::<SHA3_DOMAIN>(
+            scratch, root, depth, leaf_bytes, positions, hints, level, tag,
+        ),
+        HashSuite::Keccak256 => verify_multiproof_in::<KECCAK_DOMAIN>(
+            scratch, root, depth, leaf_bytes, positions, hints, level, tag,
+        ),
+    }
+}
+
 /// Two Merkle frontiers reused by the openings of one verification.
 #[derive(Default)]
 pub struct MerkleScratch {
@@ -543,15 +611,19 @@ impl MerkleScratch {
         let _phase = Span::enter(RowPhase::Merkle);
         match suite {
             HashSuite::Sha3_256 => verify_multiproof_in::<SHA3_DOMAIN>(
-                self, root, depth, leaf_bytes, positions, hints, level,
+                self, root, depth, leaf_bytes, positions, hints, level, None,
             ),
             HashSuite::Keccak256 => verify_multiproof_in::<KECCAK_DOMAIN>(
-                self, root, depth, leaf_bytes, positions, hints, level,
+                self, root, depth, leaf_bytes, positions, hints, level, None,
             ),
         }
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Merkle geometry, its evidence and the private tree's tag"
+)]
 fn verify_multiproof_in<const DOMAIN: u8>(
     scratch: &mut MerkleScratch,
     root: &Digest,
@@ -560,6 +632,7 @@ fn verify_multiproof_in<const DOMAIN: u8>(
     positions: &[usize],
     (leaves, digests): (LeafView<'_>, SiblingView<'_>),
     level: usize,
+    tag: Option<&TreeTag>,
 ) -> Result<(), WhirError> {
     let actual = leaves.width.saturating_mul(8);
     if leaves.count != 0 && actual != leaf_bytes {
@@ -588,7 +661,14 @@ fn verify_multiproof_in<const DOMAIN: u8>(
             part: WhirPart::Leaves,
         })?;
     let (mut known, mut parents) = frontier.split_at_mut(capacity);
-    if leaves.width == 8 {
+    if let Some(tag) = tag {
+        for (((index, digest), &position), leaf) in
+            known.iter_mut().zip(positions).zip(leaves.iter())
+        {
+            *index = position;
+            *digest = tagged_leaf::<DOMAIN>(tag, position, leaf.iter().copied());
+        }
+    } else if leaves.width == 8 {
         for (((index, digest), &position), leaf) in
             known.iter_mut().zip(positions).zip(leaves.iter())
         {

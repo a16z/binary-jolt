@@ -1,6 +1,6 @@
 use super::{
-    digest_lanes, sibling_count, sibling_indices, verify_multiproof, Digest, DigestLanes, Leaves,
-    MerkleScratch,
+    digest_lanes, hash_leaf, hash_tagged_leaf, sibling_count, sibling_indices, verify_multiproof,
+    Digest, DigestLanes, Leaves, MerkleScratch, TreeTag,
 };
 use crate::hash_suite::HashSuite;
 use crate::whir::error::{WhirError, WhirPart};
@@ -228,6 +228,18 @@ fn multiproofs_accept_and_reject_every_tamper_in(suite: HashSuite) {
                 })
             );
         }
+    }
+}
+
+// keep: (d) a private leaf hashes as the clear leaf of its tag lanes, its
+// position as one lane and its field lanes, in that order
+#[test]
+fn tagged_leaves_hash_tag_position_and_values() {
+    let lanes = [7u64, 9, 5, 0x0102, 0x0304];
+    let bytes: Vec<u8> = lanes.iter().flat_map(|lane| lane.to_le_bytes()).collect();
+    for suite in [HashSuite::Sha3_256, HashSuite::Keccak256] {
+        let tagged = hash_tagged_leaf(suite, &TreeTag(vec![7, 9]), 5, [0x0102, 0x0304]);
+        assert_eq!(tagged, hash_leaf(suite, &bytes));
     }
 }
 
