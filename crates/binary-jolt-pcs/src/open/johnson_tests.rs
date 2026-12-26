@@ -12,16 +12,21 @@ use crate::backend::CommitPlan;
 use crate::commit::{
     commit_private_lanes, commit_with_extras, commit_with_schedule, CommitMessage, PrivateTree,
 };
-use crate::ntt::EncoderGeometry;
+use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
+use binary_jolt_verifier::whir::fold::FoldChallenges;
 use binary_jolt_verifier::whir::fold::RoundRecord;
 use binary_jolt_verifier::whir::lanes::Lanes;
-use binary_jolt_verifier::whir::merkle::{verify_tagged_multiproof, Leaves, TreeTag};
+use binary_jolt_verifier::whir::merkle::{Leaves, TreeTag};
 use binary_jolt_verifier::whir::params::{
     CommitmentDescriptor, LevelKind, OpeningParameters, OracleContext, Queries, Schedule,
     OOD_SAMPLES,
+};
+use binary_jolt_verifier::whir::private_leaves::{
+    private_leaf_values, BaseCase, LevelFold, TaggedRoot,
 };
 use binary_jolt_verifier::whir::sample::{sample_value, PaddedSamples};
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirLevelMessage, WhirOpeningProof};
@@ -323,41 +328,64 @@ fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
             Some(WhirError::UnsupportedExtras { level: 0 })
         );
         let (commitment, state) = commit(last.then(|| mask.clone())).unwrap();
-        let rows = CommitMessage::Packed(&rows);
-        let (code, _) = commit_with_extras(encoding, Lanes::Shifted, suite, rows, &extras).unwrap();
-        let single = EncoderGeometry::new(logical, extra, 1, encoding.code_positions()).unwrap();
-        let (head, tail) = mask.split_at(logical);
-        let message = CommitMessage::Native(head);
-        let (base, _) = commit_with_extras(single, Lanes::Shifted, suite, message, tail).unwrap();
-        let (positions, l) = ([1, 6, 9], encoding.lanes());
-        let digests = state.tree.multiproof(&positions, 0).unwrap();
-        let width = 2 * (l + usize::from(last));
-        let verify = |tag: &TreeTag, shift: F128| {
-            let values = positions.iter().flat_map(|&x| {
-                let leaf = code[x * l..(x + 1) * l].iter().copied();
-                leaf.chain(last.then(|| base[x] + shift))
-            });
-            let lanes = values.flat_map(|v| [v.to_raw() as u64, (v.to_raw() >> 64) as u64]);
-            let leaves = Leaves::new(lanes.collect(), width).unwrap();
-            let depth = encoding.code_positions().ilog2() as usize;
-            let root = &commitment.root;
-            verify_tagged_multiproof(
-                suite,
-                root,
-                depth,
-                width * 8,
-                tag,
-                &positions,
-                &leaves,
-                &digests,
-                0,
-            )
+        let (k, l, d) = (levels[0].0, encoding.lanes(), logical + extra);
+        let message: Vec<_> = packed_rows(&rows).into_iter().chain(extras).collect();
+        let mut prover = RoundState::new(message, rng.elements(d << k)).unwrap();
+        let mut rounds = Vec::new();
+        let (overflow, _) = prover
+            .run_affine_blocks(d, k, false, level_block_len(d << k), &mut |_| {
+                let [a, b] = [rng.element(), rng.element()];
+                rounds.push(FoldChallenges::Affine { a, b });
+                Ok(AffineResponse { a, b })
+            })
+            .unwrap();
+        let fold = LevelFold {
+            rounds: &rounds,
+            coefficients: d,
+            domain: Domain::Shifted,
+            overflow: &overflow,
         };
-        let failed = Err(WhirError::MerkleAuthentication { level: 0 });
-        assert_eq!(verify(&tag, F128::zero()), Ok(()));
-        assert_eq!(verify(&TreeTag(vec![3, 1, 5]), F128::zero()), failed);
+        let positions = [1, 6, 9];
+        let code = state.codeword.as_ref().unwrap();
+        let lanes = positions.iter().flat_map(|&x| &code[x * l..(x + 1) * l]);
+        let lanes = lanes.flat_map(|v| [v.to_raw() as u64, (v.to_raw() >> 64) as u64]);
+        let leaves = Leaves::new(lanes.collect(), 2 * l).unwrap();
+        let digests = state.tree.multiproof(&positions, 0).unwrap();
+        // `b_star = 0` keeps `m*` free of `N_D`; the verifier's test covers it.
+        let a = rng.element();
+        let fold_masked = |v: &[F128]| -> Vec<F128> {
+            let pairs = prover.message.iter().zip(v);
+            pairs
+                .map(|(&m, &r)| (F128::one() + a) * m + a * r)
+                .collect()
+        };
+        let check = |tag: &TreeTag, masked: &[F128]| {
+            let base = BaseCase {
+                a,
+                b: F128::zero(),
+                masked,
+                h: F128::zero(),
+            };
+            let root = TaggedRoot {
+                suite,
+                root: &commitment.root,
+                depth: levels[0].2,
+                tag,
+                level: 0,
+            };
+            let base = last.then_some(&base);
+            private_leaf_values(&root, &positions, (&leaves, &digests), &fold, base).map(drop)
+        };
+        let (masked, failed) = (
+            fold_masked(&mask),
+            Err(WhirError::MerkleAuthentication { level: 0 }),
+        );
+        assert_eq!(check(&tag, &masked), Ok(()));
+        assert_eq!(check(&TreeTag(vec![3, 1, 5]), &masked), failed);
         if last {
-            assert_eq!(verify(&tag, F128::one()), failed);
+            let mut other = mask.clone();
+            other[0] += F128::one();
+            assert_eq!(check(&tag, &fold_masked(&other)), failed);
         }
     }
 }
