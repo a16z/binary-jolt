@@ -97,7 +97,7 @@ committed bit table `bits` read as field elements, the mirror identities of the 
 `r₃` and `a_ram`: the digit point of each such chunk is its slice of `a_ram`, and the chunk is in
 the mirror set because it is wider than one bit. -/
 theorem ramMirror_iff_pending (x : CycleInput view shape) (d : O.Data) (bits : L.BitTable)
-    (hbits : tableBits view d = bits.fieldTable) :
+    (hbits : tableBits view d = (bitsField bits)) :
     (∀ k, mirrorIndex shape.mirror k ∈ ramMirrorChunks L →
         mirrorSum view shape x d k = ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
           (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) ↔
@@ -168,7 +168,7 @@ In the protocol `r₃` is not one uniform draw: it is the point of the `t` round
 charges `1 / |F|` per round within its round error (`routerCyclesStage_cert`). -/
 theorem prob_ramMirrorRestricted_le (bits : L.BitTable)
     (bad : ¬ ∀ c ∈ ramMirrorChunks L,
-      OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c) = 0) :
+      OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c) = 0) :
     Pr{let r₃ ← $ᵗ (Fin L.logT → F128)}[RamMirrorRestricted L r₃ bits] ≤
       (L.logT : ℝ≥0∞) / Fintype.card F128 := by
   obtain ⟨c, hc⟩ := not_forall.mp bad

@@ -18,7 +18,7 @@ more sheets or growth columns, whose sheet counts the committed table (`SizedTab
   router's columns.
 * `StageLayout.logKRam`, `StageLayout.logKBytecode`, `StageLayout.BitTable`: the address
   exponents the widths give, and a Boolean trace of `2^{log_T}` rows of 256 columns.
-* `StageLayout.BitTable.fieldTable`: the trace with each bit read as `0` or `1`.
+* `bitsField`: a Boolean table with each bit read as `0` or `1`.
 * `Verifier.Admitted.layout`: the layout of an admitted RV64I proof, also a coercion.
 -/
 
@@ -54,12 +54,14 @@ abbrev logKBytecode : ℕ := Tables.logKBytecode L.widths
 /-- A Boolean trace of `2^{log_T}` rows of 256 columns. -/
 abbrev BitTable : Type := Fin (2 ^ L.logT) → Fin 256 → Bool
 
-/-- The trace with each bit read as a field element, false as `0` and true as `1`. -/
-def BitTable.fieldTable {L : StageLayout} (bits : L.BitTable) :
-    Fin (2 ^ L.logT) → Fin 256 → Verifier.Transcript.F128 :=
-  fun cycle column => Tables.ofBool (bits cycle column)
-
 end StageLayout
+
+/-- A Boolean table of `2^n` rows of 256 columns with each bit read as a field element, false as
+`0` and true as `1`. The row exponent `n` is read off the table's type, so a table of any
+admitted proof fits. -/
+def bitsField {n : ℕ} (bits : Fin (2 ^ n) → Fin 256 → Bool) :
+    Fin (2 ^ n) → Fin 256 → Verifier.Transcript.F128 :=
+  fun cycle column => Tables.ofBool (bits cycle column)
 
 end BinaryJoltQed.Piop.Stages
 

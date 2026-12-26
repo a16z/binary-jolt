@@ -193,9 +193,12 @@ private theorem positionChunk_untested (δ : Fin 2) :
       positionChunk admitted.widths δ ∉ bytecodeMirrorChunks admitted := by
   have val := positionChunk_val (admitted := admitted) δ
   refine ⟨fun h => ?_, fun h => ?_⟩
-  · have ram := of_decide_eq_true (List.mem_filter.mp h).2
-    exact absurd ram.2 (by omega)
-  · have bc := of_decide_eq_true (List.mem_filter.mp h).2
+  · have ram : (positionChunk admitted.widths δ).val <
+        admitted.widths.bytecode.length + admitted.widths.ram.length :=
+      (of_decide_eq_true (List.mem_filter.mp h).2).2
+    exact absurd ram (by omega)
+  · have bc : (positionChunk admitted.widths δ).val < admitted.widths.bytecode.length :=
+      of_decide_eq_true (List.mem_filter.mp h).2
     exact absurd bc (by omega)
 
 /-- `Pos_δ` is a chunk of every mirror set, since it has three digit bits. -/

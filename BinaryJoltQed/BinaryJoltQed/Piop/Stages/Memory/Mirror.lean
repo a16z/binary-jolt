@@ -117,6 +117,12 @@ open MvPolynomial
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Verifier.Transcript (F128)
 
+/-- On the trace of an admitted RV64I proof, `bitsField` is the witness table read in the field
+(`Piop.fieldTable`). -/
+theorem bitsField_eq_fieldTable {adm : Verifier.Admitted} (bits : BitTable adm) :
+    bitsField bits = fieldTable bits :=
+  rfl
+
 variable (L : StageLayout)
 
 /-- **The constraint chunk `c` is a RAM chunk**: `Layout.constraintChunks` lists the bytecode
@@ -160,7 +166,7 @@ cycle variables set to `r₃` is the zero polynomial in the chunk's digit variab
 def RamMirrorRestricted (r₃ : Fin L.logT → F128) (bits : L.BitTable) : Prop :=
   ∀ c ∈ ramMirrorChunks L,
     bind₁ (Sum.elim (C ∘ r₃) X)
-      (OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c)) = 0
+      (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c)) = 0
 
 /-- **The mirror residuals of the tested RAM chunks vanish at the address point**: for each
 chunk of `ramMirrorChunks`, the batched mirror residual vanishes at `r₃` and the chunk's slice of
@@ -169,7 +175,7 @@ def RamMirrorPending (r₃ : Fin L.logT → F128) (aRam : Fin L.logKRam → F128
     (bits : L.BitTable) : Prop :=
   ∀ c ∈ ramMirrorChunks L,
     eval (Sum.elim r₃ (ramAddressSlice L c aRam))
-      (OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c)) = 0
+      (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c)) = 0
 
 /-- **A batched residual with its cycle variables set has degree at most two in each digit**:
 it is a combination of mirror residuals, each of degree at most two in each digit. -/
@@ -231,7 +237,7 @@ def chunkMirrorPoly {N : ℕ} (r₃ : Fin L.logT → F128) (bits : L.BitTable)
     (round : Fin ((Layout.constraintChunks L.widths)[c]).2 → Fin N) :
     MvPolynomial (Fin N) F128 :=
   rename round (bind₁ (Sum.elim (C ∘ r₃) X)
-    (OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c)))
+    (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c)))
 
 section Chunk
 
@@ -244,7 +250,7 @@ variables set to `r₃` is: renaming along an injective map keeps a nonzero poly
 theorem chunkMirrorPoly_eq_zero_iff (inj : Function.Injective round) :
     chunkMirrorPoly L r₃ bits c round = 0 ↔
       bind₁ (Sum.elim (C ∘ r₃) X)
-        (OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c)) = 0 :=
+        (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c)) = 0 :=
   map_eq_zero_iff _ (rename_injective _ inj)
 
 /-- The mirror polynomial has degree at most two in each round of a digit
@@ -265,7 +271,7 @@ theorem eval_chunkMirrorPoly (round : Fin ((Layout.constraintChunks L.widths)[c]
     (r : Fin N → F128) :
     eval r (chunkMirrorPoly L r₃ bits c round) =
       eval (Sum.elim r₃ (r ∘ round))
-        (OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c)) := by
+        (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c)) := by
   rw [chunkMirrorPoly, eval_rename, eval_fixedMirror]
 
 end Chunk
@@ -325,7 +331,7 @@ theorem eval_ramMirrorPoly (r₃ : Fin L.logT → F128) (bits : L.BitTable)
     (c : {c // c ∈ ramMirrorChunks L}) (r : Fin (L.logKRam + L.logT) → F128) :
     eval r (ramMirrorPoly L r₃ bits c) =
       eval (Sum.elim r₃ (ramAddressSlice L c.val fun i => r (Fin.castAdd L.logT i)))
-        (OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c.val)) := by
+        (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c.val)) := by
   rw [ramMirrorPoly, eval_chunkMirrorPoly]
   congr 2
   funext s
@@ -384,7 +390,7 @@ zero polynomial in the chunk's digit variables. -/
 def BytecodeMirrorRestricted (r₃ : Fin L.logT → F128) (bits : L.BitTable) : Prop :=
   ∀ c ∈ bytecodeMirrorChunks L,
     bind₁ (Sum.elim (C ∘ r₃) X)
-      (OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c)) = 0
+      (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c)) = 0
 
 /-- **The mirror residuals of the tested bytecode chunks vanish at the address point**: for each
 chunk `c` of `bytecodeMirrorChunks`, the batched mirror residual vanishes at `r₃` and the chunk's
@@ -394,7 +400,7 @@ def BytecodeMirrorPending (r₃ : Fin L.logT → F128) (aBc : Fin L.logKBytecode
     (bits : L.BitTable) : Prop :=
   ∀ c : {c // c ∈ bytecodeMirrorChunks L},
     eval (Sum.elim r₃ (aBc ∘ bytecodeMirrorRound L c))
-      (OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c.val)) = 0
+      (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c.val)) = 0
 
 /-- **The mirror polynomial of bytecode chunk `c`** in the address rounds of `memory.bytecode`
 (`chunkMirrorPoly` along `bytecodeMirrorRound`). -/
