@@ -61,7 +61,8 @@ which is not used to verify the opening.
 The stage is general in the number `s` of trace sheet bits. Under `Admitted.admissible` the
 layout fits in one sheet (`Protocol.Tables.Layout.Admissible`), so a trace table of an admitted
 statement has `s = 0` and the fold draws nothing. Rust allows two sheets, `s = 1`
-(`MAX_LOG_SHEETS`, `crates/binary-jolt-arith/src/layout.rs:31` and `:570-579`).
+(`MAX_LOG_SHEETS`, `crates/binary-jolt-arith/src/layout.rs:31`; the check at
+`crates/binary-jolt-arith/src/layout.rs:571-579`).
 -/
 
 noncomputable section
