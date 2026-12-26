@@ -96,14 +96,14 @@ theorem columnPartials_eq_halve (v : Fin 256 → F128) (h : F128) (i : Fin 128) 
   rw [columnPartials, low, high, halve]
   ring
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
+variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
 
 /-- **The trace claim** that the WHIR opening checks: a row point of `log T + s` coordinates,
 cycle bits first, a column point of eight coordinates, and 128 partials.
 `crates/binary-jolt-verifier/src/commitment.rs:270-276` -/
 structure BitsClaim where
   /-- The row point `r₆ ‖ rev π`. -/
-  rowPoint : Fin (admitted.logT + view.logTraceSheets) → F128
+  rowPoint : Fin (L.logT + view.logTraceSheets) → F128
   /-- The column point `ρ_col`. -/
   columnPoint : Fin 8 → F128
   /-- The 128 partials `s_i`. -/
@@ -119,7 +119,7 @@ def BitsClaim.Holds (c : BitsClaim view) (d : O.Data) : Prop :=
 /-- **The trace claim of the column point `ρ_col`**, from the state after the sheet fold: its row
 point, `ρ_col`, and the partials of its 256 columns at `ρ_7`.
 `crates/binary-jolt-verifier/src/commitment.rs:294-318` (`BitsOpening::claim`) -/
-def bitsClaimOf (x : SheetFoldState admitted 0) (ρ : Fin 8 → F128) : BitsClaim view :=
+def bitsClaimOf (x : SheetFoldState L 0) (ρ : Fin 8 → F128) : BitsClaim view :=
   ⟨sheetRowPoint view x, ρ, columnPartials x.columns (ρ 7)⟩
 
 /-- **The draw of the column point.**
@@ -132,13 +132,13 @@ The prover sends nothing and the verifier checks nothing. The draw charges `1 / 
 column is false, the partials at a uniform `ρ_7` are all true with probability at most `1 / |F|`.
 Input claims: `SheetFoldPost`. Output claims: `BitsClaim.Holds`.
 `crates/binary-jolt-verifier/src/verifier/openings.rs:137-142` -/
-def colFoldStage : Stage O (SheetFoldState admitted 0) (BitsClaim view) :=
+def colFoldStage : Stage O (SheetFoldState L 0) (BitsClaim view) :=
   drawMapStage (Fin 8 → F128) (bitsClaimOf view) (SheetFoldPost view) BitsClaim.Holds
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **The verifier's checks in the draw of the column point**: on its one challenge `ρ_col`,
 none; it outputs `bitsClaimOf x ρ_col` and keeps the committed data. -/
-theorem eval_colFold (x : SheetFoldState admitted 0) (d : O.Data) (ρ : Fin 8 → F128) :
+theorem eval_colFold (x : SheetFoldState L 0) (d : O.Data) (ρ : Fin 8 → F128) :
     ((colFoldStage view).script x).eval d ⟨ρ, ⟨⟩⟩ = ([], bitsClaimOf view x ρ, d) :=
   rfl
 
@@ -149,12 +149,12 @@ point on its output. Its error bound is `(s + 1) / |F|` (`bitsFoldStage_errBound
 claims: `SheetFoldHolds view s`, which at `x.start` are those of `reduce.cycles`
 (`bitsFoldStage_pre`). Output claims: `BitsClaim.Holds`.
 `crates/binary-jolt-verifier/src/verifier/openings.rs:129-142` -/
-def bitsFoldStage : Stage O (SheetFoldState admitted view.logTraceSheets) (BitsClaim view) :=
+def bitsFoldStage : Stage O (SheetFoldState L view.logTraceSheets) (BitsClaim view) :=
   (sheetFoldStage view).seq (colFoldStage view) id
 
 /-- **The block of the direct opening up to its trace claim**: the sheet fold, then the draw of
 the column point. -/
-def bitsFold : Choreo.OracleScript (SheetFoldState admitted view.logTraceSheets) O
+def bitsFold : Choreo.OracleScript (SheetFoldState L view.logTraceSheets) O
     (BitsClaim view) O (bitsFoldStage view).spec Unit Unit :=
   protocol
     input x
@@ -176,7 +176,7 @@ def bitsFoldTranscript (π : Fin view.logTraceSheets → F128) (ρ : Fin 8 → F
 `π_0, …, π_{s-1}` and `ρ_col`, none. It outputs the trace claim with the row point
 `r₆ ‖ rev π`, the column point `ρ_col` and the partials at `ρ_7` of the columns
 `foldColumns π C`, and keeps the committed data. -/
-theorem eval_bitsFold (x : SheetFoldState admitted view.logTraceSheets) (d : O.Data)
+theorem eval_bitsFold (x : SheetFoldState L view.logTraceSheets) (d : O.Data)
     (π : Fin view.logTraceSheets → F128) (ρ : Fin 8 → F128) :
     ((bitsFoldStage view).script x).eval d (bitsFoldTranscript view π ρ) =
       ([], ⟨Fin.append x.cyclePoint (π ∘ Fin.rev), ρ,

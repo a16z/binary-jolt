@@ -156,11 +156,11 @@ private theorem digitPoint_positionChunk (record : CycleRecord admitted) (δ : F
       (Exec.chunkPointsAt u ws o).length = ws.length := by
     simpa only [List.length_map] using
       congrArg List.length (Verifier.Stages.Reduce.map_length_chunkPointsAt u ws o)
-  have points : (Verifier.Stages.Reduce.Cycles.digitPointsOf record).getD
+  have points : record.digitPoints.getD
       (positionChunk admitted.widths δ).val [] =
         [List.ofFn (slice (pointOf record.x) 6 3), List.ofFn (slice (pointOf record.x) 9 3)].getD
           δ.val [] := by
-    simp only [Verifier.Stages.Reduce.Cycles.digitPointsOf, Verifier.Stages.Reduce.digitPoints,
+    simp only [CycleRecord.digitPoints, Verifier.Stages.Reduce.digitPoints,
       toArray_eq_ofFn_pointOf, Exec.slicePt_ofFn, Array.toList_ofFn, positionChunk_val]
     exact getD_append_append_add (len _ _ _) (len _ _ _) _ _
   have hh (h : Fin (digitWidth admitted.widths (positionChunk admitted.widths δ))) : h.val < 3 :=

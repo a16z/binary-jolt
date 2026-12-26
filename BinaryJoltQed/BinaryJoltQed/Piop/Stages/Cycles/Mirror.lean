@@ -52,8 +52,8 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
-  (shape : CycleBatchShape admitted)
+variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
+  (shape : CycleBatchShape L)
 
 /-- **The `k`-th mirror identity of `CycleInputClaims` is the vanishing of the mirror residual**:
 `mirrorSum = ∏_p u_{c,p} (1 + u_{c,p})` holds for the `k`-th chunk `c` of the mirror set exactly
@@ -65,24 +65,24 @@ theorem mirrorSum_eq_iff (x : CycleInput view shape) (d : O.Data)
         (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) ↔
       MvPolynomial.eval
         (Sum.elim (pointOf x.base.r₃) (digitPoint x.base (mirrorIndex shape.mirror k)))
-        (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (tableBits view d)
+        (OneHotMirror.batchedResidual (mirrorFamily L.widths (tableBits view d)
           (mirrorIndex shape.mirror k))) = 0 :=
-  mirrorIdentity_iff_eval_residual admitted.widths (tableBits view d) _ _ _
+  mirrorIdentity_iff_eval_residual L.widths (tableBits view d) _ _ _
 
 /-- The digit point of a RAM chunk is its slice of `a_ram`. -/
-private theorem digitPoint_eq_ramAddressSlice (record : CycleRecord admitted)
-    (c : Fin (Layout.constraintChunks admitted.widths).length) (ram : IsRamChunk admitted c) :
-    digitPoint record c = ramAddressSlice admitted c (pointOf record.aRam) := by
+private theorem digitPoint_eq_ramAddressSlice (record : CycleRecord L)
+    (c : Fin (Layout.constraintChunks L.widths).length) (ram : IsRamChunk L c) :
+    digitPoint record c = ramAddressSlice L c (pointOf record.aRam) := by
   obtain ⟨lo, hi⟩ := ram
-  obtain ⟨i, rfl⟩ : ∃ i, ramChunk admitted.widths i = c :=
-    ⟨⟨c.val - admitted.widths.bytecode.length, by omega⟩, Fin.ext (Nat.add_sub_of_le lo)⟩
+  obtain ⟨i, rfl⟩ : ∃ i, ramChunk L.widths i = c :=
+    ⟨⟨c.val - L.widths.bytecode.length, by omega⟩, Fin.ext (Nat.add_sub_of_le lo)⟩
   funext h
   rw [digitPoint_ramChunk]
   simp only [ramAddressSlice, EvalContext.coord, ramChunk, Nat.add_sub_cancel_left]
 
 /-- Each chunk of `ramMirrorChunks` is a chunk of the mirror set, since it is wider than one bit. -/
-private theorem exists_mirrorIndex (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (hc : c ∈ ramMirrorChunks admitted) : ∃ k, mirrorIndex shape.mirror k = c := by
+private theorem exists_mirrorIndex (c : Fin (Layout.constraintChunks L.widths).length)
+    (hc : c ∈ ramMirrorChunks L) : ∃ k, mirrorIndex shape.mirror k = c := by
   have wide := (List.mem_filter.mp (List.mem_filter.mp hc).1).2
   have mem : c ∈ shape.mirror.chunks := by
     by_contra out
@@ -96,12 +96,12 @@ committed bit table `bits` read as field elements, the mirror identities of the 
 `ramMirrorChunks` hold exactly when the claim `RamMirrorPending` that `memory.read` leaves holds at
 `r₃` and `a_ram`: the digit point of each such chunk is its slice of `a_ram`, and the chunk is in
 the mirror set because it is wider than one bit. -/
-theorem ramMirror_iff_pending (x : CycleInput view shape) (d : O.Data) (bits : BitTable admitted)
-    (hbits : tableBits view d = fieldTable bits) :
-    (∀ k, mirrorIndex shape.mirror k ∈ ramMirrorChunks admitted →
+theorem ramMirror_iff_pending (x : CycleInput view shape) (d : O.Data) (bits : L.BitTable)
+    (hbits : tableBits view d = bits.fieldTable) :
+    (∀ k, mirrorIndex shape.mirror k ∈ ramMirrorChunks L →
         mirrorSum view shape x d k = ∏ p, digitPoint x.base (mirrorIndex shape.mirror k) p *
           (1 + digitPoint x.base (mirrorIndex shape.mirror k) p)) ↔
-      RamMirrorPending admitted (pointOf x.base.r₃) (pointOf x.base.aRam) bits := by
+      RamMirrorPending L (pointOf x.base.r₃) (pointOf x.base.aRam) bits := by
   constructor
   · intro h c hc
     obtain ⟨k, rfl⟩ := exists_mirrorIndex shape c hc
@@ -166,11 +166,11 @@ number of chunks. `memory.read` reduces `RamMirrorRestricted` to `RamMirrorPendi
 In the protocol `r₃` is not one uniform draw: it is the point of the `t` rounds of
 `router.cycles`, which carries the mirror residuals as its side family `routerMirrorSide` and
 charges `1 / |F|` per round within its round error (`routerCyclesStage_cert`). -/
-theorem prob_ramMirrorRestricted_le (bits : BitTable admitted)
-    (bad : ¬ ∀ c ∈ ramMirrorChunks admitted,
-      OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c) = 0) :
-    Pr{let r₃ ← $ᵗ (Fin admitted.logT → F128)}[RamMirrorRestricted admitted r₃ bits] ≤
-      (admitted.logT : ℝ≥0∞) / Fintype.card F128 := by
+theorem prob_ramMirrorRestricted_le (bits : L.BitTable)
+    (bad : ¬ ∀ c ∈ ramMirrorChunks L,
+      OneHotMirror.batchedResidual (mirrorFamily L.widths bits.fieldTable c) = 0) :
+    Pr{let r₃ ← $ᵗ (Fin L.logT → F128)}[RamMirrorRestricted L r₃ bits] ≤
+      (L.logT : ℝ≥0∞) / Fintype.card F128 := by
   obtain ⟨c, hc⟩ := not_forall.mp bad
   obtain ⟨mem, h⟩ := Classical.not_imp.mp hc
   exact (prEvent_mono _ _ _ fun _ holds => holds c mem).trans (prob_fixedMirror_eq_zero_le _ h)
