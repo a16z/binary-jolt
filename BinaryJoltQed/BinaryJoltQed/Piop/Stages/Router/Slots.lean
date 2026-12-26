@@ -75,8 +75,9 @@ grinding nonce with each round message (`sumcheck/stream.rs::Channel::reduce_win
 model omits, as in `spartan.outer`.
 
 Rust's member term is `∑_ρ RouteWeight(ρ)(x) · fold_ρ`
-(`crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic::
-output_expression`, lines 72-85), with `RouteWeight` computed in closed form at `x`
+(`RouterShortLaneSymbolic::output_expression` at
+`crates/binary-jolt-verifier/src/claims/router_short_lane.rs:74-85`), with `RouteWeight`
+computed in closed form at `x`
 (`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::route_weight`, lines 81-99);
 `Verifier.Stages.Router.Weights.routeWeights_eq` and `routeWeight_points` identify it with
 `EvalContext.routeWeight`, which `slotWeight` reads. Each fold opens at `restriction_for(ρ, x)`,
@@ -219,8 +220,8 @@ def slotFold (w : BitTable admitted) (r₁ : Fin admitted.logT → F128) (x : Fi
 /-- **The input claim of the member**, `c_A · az + c_B · bz + cz + θ⁴ eq(ρ₁, 1)`: the values of
 `spartan.outer` combined by the lane coefficients, plus Rust's `ControlOne`, the weight
 `θ⁴ eq(ρ₁, 1)` of the constant one of the control column.
-`crates/binary-jolt-verifier/src/claims/router_short_lane.rs::RouterShortLaneSymbolic::
-input_expression` (lines 59-71); `ControlOne` is
+`RouterShortLaneSymbolic::input_expression` at
+`crates/binary-jolt-verifier/src/claims/router_short_lane.rs:60-73`; `ControlOne` is
 `crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::derive_input_term` (lines 136-148) -/
 def slotClaim (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128) (v : SpartanOuterValues) : F128 :=
   c 0 * v.az + c 1 * v.bz + v.cz + Encoding.theta ^ 4 * eq ρ₁ (bits (1 : Fin (2 ^ 6)))

@@ -9,7 +9,7 @@ routing identity of batch 2a holds at the true values of the lane factors.
 
 The slots of router `ρ` split the 17 coordinates of the slot point into its source slots, its
 selector slots and its idle slots (Rust `source_slots_for`, `selector_slots_for` and
-`idle_slots_for`, `crates/binary-jolt-verifier/src/public/routes.rs`, lines 305-319). For a
+`idle_slots_for`, `crates/binary-jolt-verifier/src/public/routes.rs:305-319`). For a
 source index `s` and a selector index `h`, the *padded point* `pad(s, h)` is `s` on the source
 slots, `h` on the selector slots and zero on the idle slots. One equality weight at the padded
 point is the product of the idle factor and the two equality weights of the route weight,
