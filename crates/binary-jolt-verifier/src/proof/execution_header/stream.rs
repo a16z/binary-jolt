@@ -13,6 +13,8 @@ use crate::{
     transcript::BinaryJoltVerifierTranscript,
     verifier::ByteAdmission,
 };
+#[cfg(any(test, feature = "shape-replay"))]
+use crate::{program::Program, public::bytecode::HaltSuccessor};
 
 type ResultOf<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -99,6 +101,28 @@ impl<'a> Header<'a> {
 
     pub fn stream(&self) -> Stream<'a> {
         Stream::new(self.body, self.offset)
+    }
+
+    /// This header over `body`, which must fit its bound.
+    #[cfg(any(test, feature = "shape-replay"))]
+    pub(crate) fn with_body(self, body: &[u8]) -> ResultOf<Header<'_>> {
+        check_length(self.offset + body.len(), self.bound)?;
+        let Self {
+            native,
+            advice,
+            offset,
+            bound,
+            parameter_set,
+            ..
+        } = self;
+        Ok(Header {
+            native,
+            advice,
+            offset,
+            body,
+            bound,
+            parameter_set,
+        })
     }
 }
 
@@ -364,6 +388,56 @@ pub(crate) fn admit_request<'a, 's, S: BitsCommitmentScheme>(
         .admit(preprocessing, statement)
 }
 
+/// The admitted header of an unadvised Single proof that declares `records`
+/// at `log_T` and `log_K_ram`, with an empty body. It reads no proof byte.
+/// Its final PC is the first halt of a public program, which every value that
+/// passes the public halt check would replace, or a committed program's entry.
+#[cfg(any(test, feature = "shape-replay"))]
+pub(crate) fn shape_header<'s, S: BitsCommitmentScheme>(
+    preprocessing: &'s VerifierPreprocessing<S>,
+    statement: &'s Statement,
+    (log_T, log_K_ram): (TraceExponent, u8),
+    records: RecordEntries,
+) -> ResultOf<(Header<'static>, CheckedInputs<'s, S>)> {
+    if statement.continuation.is_some() {
+        return Err(BinaryJoltVerifierError::ContinuationRequiresJoin);
+    }
+    preprocessing.check_advice_profile(false)?;
+    if !crate::proof::ram_exponent_admitted(usize::from(log_K_ram)) {
+        return Err(ProofDecodeError::Dimensions.into());
+    }
+    let row = CheckedInputs::package_row(preprocessing, statement, false, None, None)?
+        .ok_or(DomainError::NotAdmitted)?;
+    crate::proof::check_trace_exponent(log_T, Some(&row))?;
+    let final_pc = halt_pc(preprocessing.program(), statement.device.panic)
+        .unwrap_or(preprocessing.program().metadata().entry_pc);
+    let header = RegisteredHeaderLayout::new(&row, log_T).declared(log_K_ram, records, final_pc)?;
+    let kind = expected_execution_kind(preprocessing);
+    let native = admit_fields(header, preprocessing, statement, &row, false, kind, Ok)?;
+    let parameter_set =
+        u8::try_from(row.fields().parameter_set).map_err(|_| ProofDecodeError::Scheme)?;
+    let header = Header {
+        native,
+        advice: None,
+        offset: 0,
+        body: &[],
+        parameter_set,
+        bound: Pending { row, recipe: None },
+    };
+    header.admit(preprocessing, statement)
+}
+
+/// The first PC of a public program that holds the halt `panic` claims.
+#[cfg(any(test, feature = "shape-replay"))]
+fn halt_pc<S: BitsCommitmentScheme>(program: &Program<S>, panic: bool) -> Option<u64> {
+    let metadata = program.metadata();
+    let configuration = metadata.profile.configuration();
+    let rows = program.public()?.rows();
+    let halt = |row| HaltSuccessor::matches_encoded(configuration, panic, row);
+    let index = rows.iter().position(halt)?;
+    metadata.grid().text_pc(u64::try_from(index).ok()?)
+}
+
 // A flat join checks every public endpoint and the package profile before
 // preparing local plans. Only an admitted header can open a body stream.
 pub(crate) struct Pending {
@@ -541,17 +615,8 @@ impl<'s, S: BitsCommitmentScheme> CheckedInputs<'s, S> {
     ) -> ResultOf<Self> {
         let row = Self::package_row(preprocessing, statement, advised, None, Some(log_T))?
             .ok_or(DomainError::NotAdmitted)?;
-        let layout = RegisteredHeaderLayout::new(&row, log_T);
-        let (counts, capacities) = RegisteredHeaderLayout::classes(records.iter())?;
-        let header = RegisteredHeader {
-            log_T,
-            log_K_ram,
-            final_pc,
-            counts,
-            capacities,
-            exponents: layout.read_exponents(&Flags::from_records(&records)),
-            records,
-        };
+        let header =
+            RegisteredHeaderLayout::new(&row, log_T).declared(log_K_ram, records, final_pc)?;
         let kind = expected_execution_kind(preprocessing);
         let native = admit_fields(header, preprocessing, statement, &row, advised, kind, Ok)?;
         let checked = native.admit_stream(preprocessing, statement, &row, kind, advised, None)?;

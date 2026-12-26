@@ -3,6 +3,8 @@
 mod stream;
 #[cfg(feature = "test-utils")]
 pub use stream::advised_record_counts;
+#[cfg(any(test, feature = "shape-replay"))]
+pub(crate) use stream::shape_header;
 pub(crate) use stream::{
     admit, admit_request, advised_payload, read_header, staged_stream, ExecutionStream,
     StreamAdmission,
@@ -120,8 +122,21 @@ impl RegisteredHeaderLayout {
             },
         )?;
         let final_pc = cursor.word()?;
-        let flags = Flags::from_records(records.iter());
-        let (counts, capacities) = Self::classes(records.iter())?;
+        self.declared(log_K_ram, records, final_pc)
+    }
+
+    /// The fields of a header that declares `records` and ends at `final_pc`.
+    pub(super) fn declared<R>(
+        &self,
+        log_K_ram: u8,
+        records: R,
+        final_pc: u64,
+    ) -> Result<RegisteredHeader<R>, ProofDecodeError>
+    where
+        for<'r> &'r R: IntoIterator<Item = &'r RecordEntry>,
+    {
+        let flags = Flags::from_records(&records);
+        let (counts, capacities) = Self::classes((&records).into_iter())?;
         Ok(RegisteredHeader {
             log_T: self.log_T,
             log_K_ram,

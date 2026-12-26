@@ -19,6 +19,7 @@ use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
 use binary_jolt_verifier::domain::StageDomain;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::program::ProgramMode;
+use binary_jolt_verifier::proof::inspect;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{PreparedTranscript, RecordedTranscript};
 use binary_jolt_verifier::verifier::{
@@ -29,7 +30,7 @@ use binary_jolt_zk_common::rows::Event;
 use binary_jolt_zk_common::{ClearSends, EventId, Role, Sends, F128};
 use binary_jolt_zk_verifier::residual::{self, record_stages, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
-use binary_jolt_zk_verifier::{Counting, Opening, ResidualError, ResidualProof};
+use binary_jolt_zk_verifier::{plan, Counting, Opening, ResidualError, ResidualProof};
 use std::borrow::Cow;
 
 type Fixture<'a> = (&'a ProverPreprocessing<TransparentBits>, &'a Statement);
@@ -52,6 +53,14 @@ fn replay<D: StageDomain>(
 ) -> (RecordedTranscript, usize) {
     let (transcript, stream) = replay_stages_in(request(fixture, proof), domain).unwrap();
     (transcript, stream.position())
+}
+
+/// The plan of the shape that the header of `proof` declares.
+fn shape_plan((preprocessing, statement): Fixture<'_>, proof: &[u8]) -> Plan {
+    let verifier = preprocessing.verifier();
+    let header = inspect(proof, verifier, statement).unwrap();
+    let dimensions = (header.log_T(), header.log_K_ram());
+    plan(verifier, statement, dimensions, &Default::default()).unwrap()
 }
 
 /// The proof of `witness` with every send passed through `sends`.
@@ -148,14 +157,9 @@ fn hiding_proof_matches_clear(fixture: Fixture<'_>, witness: &BinaryJoltWitness)
     let clear_proof = prover::prove(preprocessing, statement, witness, &backend).unwrap();
     assert_eq!(proof, clear_proof);
     let (replayed, at) = replay(fixture, &proof, &mut ClearDomain);
-    let mut counting = Counting::default();
-    let (counted, _) = replay(fixture, &proof, &mut counting);
-    let plan = counting.finish().unwrap();
+    let plan = shape_plan(fixture, &proof);
     let (rows, recorded, _) = record(fixture, &plan, &proof);
-    assert_eq!(
-        [counted.events(), recorded.events()],
-        [replayed.events(); 2]
-    );
+    assert_eq!(recorded.events(), replayed.events());
     let layout = plan.layout().unwrap();
     let zeros = vec![F128::from_raw(0); layout.num_pads];
     assert_eq!(false_rows(&rows, &zeros), 0);
@@ -290,4 +294,36 @@ fn hiding_stage_proofs_carry_their_residual() {
     assert_eq!(auxiliary, 381);
     let (statement, preprocessing, witness) = program_fixture(Program::ByteCopy, 7);
     let _ = hiding_proof_matches_clear((&preprocessing, &statement), &witness);
+}
+
+// keep: (c) the plan of a public RV64I shape is the plan of each of its proofs:
+// programs of five and eight instructions, in one bytecode exponent and proved
+// at one trace exponent, end at different PCs after different cycle counts and
+// replay to the plan of the shape both headers declare.
+#[test]
+fn shape_plans_the_proofs_of_its_programs() {
+    let backend = BinaryJoltBackend::optimized();
+    let plans = [4, 7].map(|n| {
+        let words = [vec![asm::addi(5, 0, 1); n], vec![asm::jolt_success()]].concat();
+        let (statement, preprocessing, witness, _) = program_words_fixture_with_facts(
+            Program::ShiftXor,
+            3,
+            words,
+            0,
+            ProgramMode::Public,
+            Default::default(),
+        );
+        let proof = prover::prove(&preprocessing, &statement, &witness, &backend).unwrap();
+        let fixture = (&preprocessing, &statement);
+        let mut counting = Counting::default();
+        let (counted, _) = replay(fixture, &proof, &mut counting);
+        assert_eq!(
+            counted.events(),
+            replay(fixture, &proof, &mut ClearDomain).0.events()
+        );
+        let replayed = counting.finish().unwrap();
+        assert_eq!(replayed, shape_plan(fixture, &proof));
+        replayed
+    });
+    assert_eq!(plans[0], plans[1]);
 }

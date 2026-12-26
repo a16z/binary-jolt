@@ -32,7 +32,7 @@ pub use entry::{
     inspect, session_id, verify, AdviceFrame, AdvisedHeader, Context, EntryError, Header, Sessions,
 };
 pub use residual::{Equation, Opening, ResidualError, ResidualProof};
-pub use rows::{Counting, Recording};
+pub use rows::{plan, Counting, Recording};
 pub use tag::tag;
 
 #[cfg(test)]

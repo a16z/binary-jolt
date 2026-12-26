@@ -89,6 +89,8 @@ pub mod stream;
 mod values;
 #[cfg(feature = "test-utils")]
 pub use execution_header::advised_record_counts;
+#[cfg(any(test, feature = "shape-replay"))]
+pub(crate) use execution_header::shape_header;
 pub(crate) use execution_header::{
     admit, admit_request, check_kind, read_header, staged_stream, ExecutionStream, StreamAdmission,
 };
