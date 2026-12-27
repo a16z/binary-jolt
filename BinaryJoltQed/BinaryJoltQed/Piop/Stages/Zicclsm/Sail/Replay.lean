@@ -55,7 +55,14 @@ variable {adm bits rows}
 /-- **A Sail run on the extracted states replays the rows of the trace.** On a valid instance
 with one-hot chunks, the lane relation at every cycle and the entry PC, a Sail run whose states
 carry the extracted PC and registers satisfies `SailStepsReplayRows`, with the lane base words
-of each cycle as its base words. -/
+of each cycle as its base words.
+
+This discharges `SailStepsReplayRows` only for the extracted run (`StatesExtracted`); for a Sail
+run on arbitrary states it stays a hypothesis. The capacity proofs for the extracted run
+(`ZicclsmAdmitted.fitsCapacity_of_replay` in `Sail/Aligned.lean`, then
+`ZicclsmAdmitted.fitsCapacity_of_represents` in `Sail/Represented.lean` and
+`ZicclsmAdmitted.fitsCapacity_of_pre` in `Sail/Capacity.lean`) use this discharge; their
+remaining census premise is `CensusMatchesHeader`. -/
 theorem sailStepsReplayRows {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT) {source : Program}
     {states : Fin (n + 1) → SailState}
     (inst : Constraints.Run.ValidInstance zicclsmConfiguration adm.layout.logT adm.widths
