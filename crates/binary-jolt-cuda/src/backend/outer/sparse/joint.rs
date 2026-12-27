@@ -1066,13 +1066,6 @@ impl ResidentMember<'_> {
 #[cfg(any(test, feature = "cuda"))]
 type Matrix = [[[u64; 2]; NODES]; NODES];
 
-pub fn prime_sparse_round_matrices() {
-    #[cfg(any(test, feature = "cuda"))]
-    for degree in 1..NODES {
-        let _ = matrix(degree);
-    }
-}
-
 #[cfg(any(test, feature = "cuda"))]
 fn matrix(degree: usize) -> Result<&'static Matrix, Failure> {
     use std::sync::OnceLock;

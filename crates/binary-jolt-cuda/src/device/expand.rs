@@ -12,13 +12,10 @@ mod early;
 mod host;
 mod stream;
 pub(crate) use early::EarlyPrebuildSlot;
-#[cfg(feature = "test-utils")]
-pub use stream::expansion_prebuild_pool_threads;
-pub use stream::prime_expansion_prebuild_pool;
 use stream::UploadedInputs;
 pub(crate) use stream::{
-    broadcast_expansion_prebuild_pool, HostScratch, PendingPrebuild, Prebuilt, ProgramStatics,
-    RamDigest, ReadPortScratch, StreamInputs,
+    HostScratch, PendingPrebuild, Prebuilt, ProgramStatics, RamDigest, ReadPortScratch,
+    StreamInputs,
 };
 #[cfg(test)]
 mod tests;

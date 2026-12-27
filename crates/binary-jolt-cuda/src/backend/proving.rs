@@ -9,110 +9,10 @@ use binary_jolt_prover::plane::{CompactIngressInputs, CycleReader};
 use binary_jolt_prover::prover::backend::{
     KeccakNativeProof, KeccakProverError, PortPartition, RoutedClaims,
 };
-use binary_jolt_prover::prover::{
-    dispose_panic_payload, latch_warm_teardown, latch_warm_teardown_join,
-    record_warm_teardown_fault,
-};
 use binary_jolt_prover::stages::link::keccak::port_link::ShardDraws;
 use binary_jolt_verifier::grinding::VectorChallenges;
 use std::io::Result as IoResult;
 use std::thread::ScopedJoinHandle;
-
-const OVERLAP_PREBUILD_PANIC: &str = "expansion prebuild overlap worker panicked";
-
-fn join_overlap_prebuild(
-    worker: ScopedJoinHandle<'_, ()>,
-    strict_teardown: bool,
-) -> Result<(), &'static str> {
-    if !strict_teardown {
-        let _ = worker.join();
-        return Ok(());
-    }
-    let join_latch = latch_warm_teardown_join();
-    match worker.join() {
-        Ok(()) => {
-            if let Some(latch) = join_latch {
-                latch.release();
-            }
-            Ok(())
-        }
-        Err(payload) => {
-            latch_warm_teardown(true);
-            record_warm_teardown_fault(|| OVERLAP_PREBUILD_PANIC.to_owned());
-            dispose_panic_payload(payload);
-            Err(OVERLAP_PREBUILD_PANIC)
-        }
-    }
-}
-
-pub(super) type OverlapPrebuildSlot<T> = Arc<Mutex<Option<T>>>;
-pub(super) type OverlapPrebuildJob<'s, T> = (ScopedJoinHandle<'s, ()>, OverlapPrebuildSlot<T>);
-
-pub(super) struct OverlapPrebuildGuard<'s, T> {
-    worker: Option<ScopedJoinHandle<'s, ()>>,
-    ready: Option<OverlapPrebuildSlot<T>>,
-    strict_teardown: bool,
-}
-
-impl<'s, T> OverlapPrebuildGuard<'s, T> {
-    pub(super) fn new(strict_teardown: bool) -> Self {
-        Self {
-            worker: None,
-            ready: None,
-            strict_teardown,
-        }
-    }
-
-    pub(super) fn set(&mut self, job: Option<OverlapPrebuildJob<'s, T>>) {
-        if let Some((worker, ready)) = job {
-            self.worker = Some(worker);
-            self.ready = Some(ready);
-        } else {
-            self.worker = None;
-            self.ready = None;
-        }
-    }
-
-    pub(super) fn is_some(&self) -> bool {
-        self.worker.is_some()
-    }
-
-    pub(super) fn try_take_ready(&self) -> Option<T> {
-        self.ready
-            .as_ref()?
-            .try_lock()
-            .ok()
-            .and_then(|mut slot| slot.take())
-    }
-
-    pub(super) fn finish(&mut self) -> Result<Option<T>, &'static str> {
-        let Some(worker) = self.worker.take() else {
-            return Ok(None);
-        };
-        let ready = self.ready.take();
-        if !self.strict_teardown {
-            return Ok(worker.join().ok().and_then(|()| {
-                ready.and_then(|slot| slot.lock().unwrap_or_else(PoisonError::into_inner).take())
-            }));
-        }
-        let joined = join_overlap_prebuild(worker, true);
-        let prebuilt =
-            ready.and_then(|slot| slot.lock().unwrap_or_else(PoisonError::into_inner).take());
-        joined.map(|()| prebuilt)
-    }
-}
-
-impl<T> Drop for OverlapPrebuildGuard<'_, T> {
-    fn drop(&mut self) {
-        if !self.strict_teardown {
-            return;
-        }
-        if let Some(worker) = self.worker.take() {
-            latch_warm_teardown(true);
-            let _ = join_overlap_prebuild(worker, true);
-        }
-    }
-}
 
 pub(super) fn spawn_prebuild<'s, T>(
     spawn: impl FnOnce() -> IoResult<ScopedJoinHandle<'s, T>>,
@@ -1298,53 +1198,5 @@ impl CudaSession<'_> {
             let _ = self.verify_strict_release_completions().map_err(device)?;
         }
         opened
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
-    use std::sync::{Arc, Mutex};
-    use std::thread::scope;
-
-    use binary_jolt_prover::prover::{WarmFaultScope, WarmRequestFault};
-
-    use super::{join_overlap_prebuild, OverlapPrebuildGuard};
-
-    // keep: (b) scoped overlap panic latches warm fault while cold matches ordinary join disposal.
-    #[test]
-    #[expect(clippy::panic, reason = "simulates a panicked scoped prebuild worker")]
-    fn overlap_prebuild_panic_latches_warm_fault() {
-        let cold = scope(|threads| {
-            let handle = threads.spawn(|| panic!("simulated overlap panic"));
-            join_overlap_prebuild(handle, false)
-        });
-        assert_eq!(cold, Ok(()));
-
-        struct DropPanic;
-        impl Drop for DropPanic {
-            fn drop(&mut self) {
-                panic!("simulated payload drop panic");
-            }
-        }
-        let cold_drop_panic = catch_unwind(AssertUnwindSafe(|| {
-            let _ = scope(|threads| {
-                let handle = threads.spawn(|| panic_any(DropPanic));
-                join_overlap_prebuild(handle, false)
-            });
-        }));
-        assert!(cold_drop_panic.is_err());
-
-        let fault = Arc::new(WarmRequestFault::default());
-        let _scope = WarmFaultScope::enter(Arc::clone(&fault));
-        let warm: Result<Option<u8>, _> = scope(|threads| {
-            let handle = threads.spawn(|| panic!("simulated overlap panic"));
-            let ready = Arc::new(Mutex::new(None));
-            let mut guard = OverlapPrebuildGuard::new(true);
-            guard.set(Some((handle, ready)));
-            guard.finish()
-        });
-        assert!(warm.is_err());
-        assert!(fault.is_faulted());
     }
 }

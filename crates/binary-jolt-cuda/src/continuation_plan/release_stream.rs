@@ -7,7 +7,6 @@ use std::{
     error::Error,
     slice,
     sync::{Arc, Mutex, PoisonError, Weak},
-    thread,
 };
 
 #[cfg(feature = "cuda")]
@@ -15,9 +14,7 @@ use binary_jolt_arith::family::segments::Rect;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::continuation::CompactIngressSource;
 use binary_jolt_prover::{
-    continuation::AssembledChunk,
-    plane::BinaryJoltWitness,
-    prover::{enter_warm_teardown_lease, latch_warm_teardown, ProverPreprocessing},
+    continuation::AssembledChunk, plane::BinaryJoltWitness, prover::ProverPreprocessing,
 };
 use binary_jolt_verifier::{
     admission::{descriptor::rows, DescriptorPolicy},
@@ -36,9 +33,9 @@ use crate::device::{
 };
 use crate::{
     capability::{strict_release_configuration_capability, RELEASE_CONFIGURATION},
-    device::{whir, EarlyPrebuildSlot, ExpandCapacity, StreamInputs},
+    device::{whir, DeviceHandles, EarlyPrebuildSlot, ExpandCapacity, StreamInputs},
     fits, virtual_operand_capability, CapabilityMiss, ContinuationPlanError, CudaBackend,
-    CudaSession, GpuError, Refusal, Shape, WarmPool,
+    CudaSession, GpuError, Refusal, Shape,
 };
 
 /// Device arena plan for a strict release continuation stream across masks
@@ -214,32 +211,9 @@ impl ReleaseOracles {
         advice: AdviceRegion,
         max_log_words: u8,
     ) -> Result<Self, Box<dyn Error>> {
-        Self::new_with_policy(preprocessing, advice, max_log_words, false)
-    }
-
-    /// Allocates request-local oracle storage for a persistent warm runner with
-    /// fail-closed teardown checks on the oracle and rotating snapshot devices.
-    pub fn new_warm(
-        preprocessing: &ProverPreprocessing<WhirBits>,
-        advice: AdviceRegion,
-        max_log_words: u8,
-    ) -> Result<Self, Box<dyn Error>> {
-        Self::new_with_policy(preprocessing, advice, max_log_words, true)
-    }
-
-    fn new_with_policy(
-        preprocessing: &ProverPreprocessing<WhirBits>,
-        advice: AdviceRegion,
-        max_log_words: u8,
-        strict_teardown: bool,
-    ) -> Result<Self, Box<dyn Error>> {
         StrictReleaseStreamPlan::check_program(preprocessing)?;
         let shape = Shape::release_oracles(preprocessing, advice)?;
-        let backend = if strict_teardown {
-            CudaBackend::new_strict(0, &shape)?
-        } else {
-            CudaBackend::new(0, &shape)?
-        };
+        let backend = CudaBackend::new(0, &shape)?;
         Ok(Self {
             shape,
             backend,
@@ -247,7 +221,7 @@ impl ReleaseOracles {
         })
     }
 
-    pub fn stream(&self, warm: WarmPool) -> Result<ReleaseStream<'_>, GpuError> {
+    pub fn stream(&self, handles: DeviceHandles) -> Result<ReleaseStream<'_>, GpuError> {
         Ok(ReleaseStream {
             oracles: self.backend.session(&self.shape)?,
             oracle_bytes: self.backend.arena_bytes(),
@@ -255,7 +229,7 @@ impl ReleaseOracles {
             #[cfg(feature = "cuda")]
             staging: IngressStagingSlot::default(),
             working: Mutex::new(WorkingArena {
-                warm,
+                handles: Some(handles),
                 backend: None,
             }),
         })
@@ -402,14 +376,14 @@ pub struct ReleaseStream<'a> {
     oracle_bytes: u64,
     max_log_words: u8,
     // Declared before `working` so any staging worker is cancelled and joined
-    // before `working` drops its parked `CudaBackend` and `WarmPool`.
+    // before `working` drops its parked `CudaBackend` or unused `DeviceHandles`.
     #[cfg(feature = "cuda")]
     staging: IngressStagingSlot,
     working: Mutex<WorkingArena>,
 }
 
 struct WorkingArena {
-    warm: WarmPool,
+    handles: Option<DeviceHandles>,
     backend: Option<CudaBackend>,
 }
 
@@ -420,7 +394,6 @@ pub struct WorkingCut {
     oracle_bytes: u64,
     inputs: Option<Arc<StreamInputs>>,
     early: Weak<Mutex<Option<EarlyPrebuildSlot>>>,
-    strict_teardown: bool,
     #[cfg(feature = "cuda")]
     rects: Vec<Rect>,
     #[cfg(feature = "cuda")]
@@ -439,7 +412,7 @@ impl WorkingCut {
                     return;
                 }
             }
-            inputs.start_prebuild(layout, witness, self.index, self.strict_teardown);
+            inputs.start_prebuild(layout, witness, self.index);
         }
     }
 }
@@ -449,15 +422,11 @@ impl ReleaseStream<'_> {
         &self.oracles
     }
 
-    pub fn is_strict_teardown(&self) -> bool {
-        self.oracles.context().is_strict_teardown()
-    }
-
-    /// Drops any parked working arena and the request-local oracle session
+    /// Releases any parked working arena and the request-local oracle session
     /// (including snapshot registries, host scratch, and crossing maps),
-    /// returning the [`WarmPool`] and any device-teardown error so a persistent
-    /// runner fails closed on any failed fence, graph destroy, or CUDA free.
-    pub fn finish(self) -> (WarmPool, Result<(), GpuError>) {
+    /// returning the first device teardown error if any fence, graph destroy,
+    /// or CUDA free failed.
+    pub fn finish(self) -> Result<(), GpuError> {
         let Self {
             oracles,
             #[cfg(feature = "cuda")]
@@ -468,8 +437,9 @@ impl ReleaseStream<'_> {
         #[cfg(feature = "cuda")]
         drop(staging);
         oracles.clear_early_prebuild();
-        let WorkingArena { warm, backend } =
+        let WorkingArena { handles, backend } =
             working.into_inner().unwrap_or_else(PoisonError::into_inner);
+        drop(handles);
         let mut first_error = None;
         if let Some(backend) = backend {
             if let Err(error) = backend.finish_idle() {
@@ -482,11 +452,10 @@ impl ReleaseStream<'_> {
             let _ = first_error.get_or_insert(error);
         }
         drop(snapshots);
-        let status = match first_error {
+        match first_error {
             None => Ok(()),
             Some(error) => Err(error),
-        };
-        (warm, status)
+        }
     }
 
     fn oracle_budget(&self, role: Role) -> Result<u64, Refusal> {
@@ -541,11 +510,10 @@ impl ReleaseStream<'_> {
         )?;
         let inputs = self.oracles.working_inputs(&plan.shape);
         let early = self.oracles.early_prebuild_slot();
-        let strict_teardown = self.is_strict_teardown();
         if index > 0 {
             if let (Some(inputs), Some(layout)) = (&inputs, plan.shape.expand_layout()) {
                 if let Some(slot) = early.upgrade() {
-                    EarlyPrebuildSlot::register(&slot, index, inputs, layout, strict_teardown);
+                    EarlyPrebuildSlot::register(&slot, index, inputs, layout);
                 }
             }
         }
@@ -556,7 +524,6 @@ impl ReleaseStream<'_> {
             early,
             shape: Box::new(plan.shape),
             oracle_bytes,
-            strict_teardown,
             #[cfg(feature = "cuda")]
             rects: cut.families.placement().rects().to_vec(),
             #[cfg(feature = "cuda")]
@@ -595,72 +562,25 @@ impl ReleaseStream<'_> {
             .working
             .try_lock()
             .map_err(|_| GpuError::Busy { ordinal: 0 })?;
-        let strict_teardown = self.is_strict_teardown();
-        struct CutUnwindGuard;
-        impl Drop for CutUnwindGuard {
-            fn drop(&mut self) {
-                if thread::panicking() {
-                    latch_warm_teardown(true);
-                }
-            }
-        }
         #[cfg(feature = "cuda")]
         let staged = match self.staging.take_pending(false) {
-            Some(pending) => pending.join().inspect_err(|_| {
-                if strict_teardown {
-                    latch_warm_teardown(true);
-                }
-            })?,
+            Some(pending) => pending.join()?,
             None => None,
         };
         let parked = working.backend.take();
-        let _parked_unwind = if strict_teardown {
-            Some(CutUnwindGuard)
-        } else {
-            None
-        };
-        let oracle_budget = self.oracle_budget(cut.role).inspect_err(|_| {
-            if strict_teardown {
-                latch_warm_teardown(true);
-            }
-        })?;
+        let oracle_budget = self.oracle_budget(cut.role)?;
         if cut.oracle_bytes != oracle_budget {
-            if strict_teardown {
-                latch_warm_teardown(true);
-            }
             return Err(CapabilityMiss::Continuation.into());
         }
         let backend = if let Some(backend) = parked {
-            backend.replan(&cut.shape).inspect_err(|_| {
-                if strict_teardown {
-                    latch_warm_teardown(true);
-                }
-            })?
+            backend.replan(&cut.shape)?
+        } else if let Some(handles) = working.handles.take() {
+            CudaBackend::from_handles(handles, &cut.shape)?
         } else {
-            working.warm.require_idle()?;
-            CudaBackend::new_from_warm(&working.warm, &cut.shape)?
+            CudaBackend::new(0, &cut.shape)?
         };
-        let _backend_unwind = if strict_teardown {
-            Some(CutUnwindGuard)
-        } else {
-            None
-        };
-        let session = backend
-            .session_with_oracles(&cut.shape, Some(&self.oracles), cut.inputs)
-            .inspect_err(|_| {
-                if strict_teardown {
-                    latch_warm_teardown(true);
-                }
-            })?;
-        let _unwind_guard = if strict_teardown {
-            Some(CutUnwindGuard)
-        } else {
-            None
-        };
+        let session = backend.session_with_oracles(&cut.shape, Some(&self.oracles), cut.inputs)?;
         if !session.stage_image(preprocessing) {
-            if strict_teardown {
-                latch_warm_teardown(true);
-            }
             return Err(CapabilityMiss::Stage {
                 stage: "memory.image",
             }
@@ -689,12 +609,6 @@ impl ReleaseStream<'_> {
         } else {
             None
         };
-        #[cfg(feature = "cuda")]
-        let _active_unwind = if strict_teardown {
-            Some(CutUnwindGuard)
-        } else {
-            None
-        };
         drop(setup);
         // All non-single roles reserve the same snapshot rotation, even on a smaller cut.
         let capacity = session.context().arena_capacity();
@@ -710,9 +624,6 @@ impl ReleaseStream<'_> {
         .entered();
         let result = seal(&session);
         drop(arenas);
-        if strict_teardown && result.is_err() {
-            latch_warm_teardown(true);
-        }
         #[cfg(feature = "cuda")]
         if let Some(mut guard) = active_guard {
             if result.is_ok() {
@@ -721,23 +632,19 @@ impl ReleaseStream<'_> {
         }
         let _teardown =
             tracing::info_span!("continuation.cut.teardown", chunk = cut.index).entered();
-        let _cut_lease = (strict_teardown && result.is_ok())
-            .then(|| enter_warm_teardown_lease(false))
-            .flatten();
         let context = session.context().clone();
         drop(session);
         let finish = context.finish_cut();
-        if strict_teardown && finish.is_err() {
-            latch_warm_teardown(true);
-        }
         if cut.role.has_output() && result.is_ok() && finish.is_ok() {
             working.backend = Some(backend);
+            Ok(result)
         } else {
             #[cfg(feature = "cuda")]
             drop(self.staging.take_pending(true));
-            drop(backend);
+            let released = backend.finish_idle();
+            finish?;
+            released?;
+            Ok(result)
         }
-        finish?;
-        Ok(result)
     }
 }

@@ -2,8 +2,6 @@
 
 use binary_jolt_arith::Configuration;
 use binary_jolt_isa::DecodeMode;
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-use binary_jolt_prover::prover::latch_warm_teardown;
 use binary_jolt_prover::{
     continuation::{
         capacity::CapacityProfile, AssembledChunk, ChunkBuilder, PlannedChunk, ScoutedExecution,
@@ -52,12 +50,9 @@ use crate::{guest::fixture::FixtureExecution, tree::check_chunks, PipelineResult
 #[cfg(feature = "cuda-plan")]
 pub(crate) mod cuda;
 #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-use cuda::Streaming;
+pub use cuda::ReleaseStreamError;
 #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-pub use cuda::{
-    arm_warm_teardown_watchdog, swallow_cleanup_panic, ReleaseStreamError, TeardownWatchdogGuard,
-    WarmBlockInput, WarmProgramRunner, WARM_FAULT_TEARDOWN_TIMEOUT_MS, WARM_TEARDOWN_TIMEOUT_MS,
-};
+use cuda::Streaming;
 mod cuts;
 pub use cuts::{ChunkCut, CutRefusal};
 mod driver;
@@ -239,15 +234,11 @@ pub(super) struct PreStartedScout {
     pub(super) receive: Option<Receiver<PlannedChunk>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
-    pub(super) warm: bool,
 }
 
 #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
 impl Drop for PreStartedScout {
     fn drop(&mut self) {
-        if self.warm && self.receive.is_some() {
-            latch_warm_teardown(true);
-        }
         self.cancel.store(true, Ordering::Release);
         drop(self.receive.take());
     }
@@ -260,8 +251,6 @@ pub(super) enum PreparedProgram<'a> {
         expect(dead_code, reason = "only used by the CUDA release stream pre-scout")
     )]
     Borrowed(&'a AdmittedBlockProgram),
-    #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-    Bound(&'a AdmittedBlockProgram),
 }
 
 impl PreparedProgram<'_> {
@@ -270,8 +259,6 @@ impl PreparedProgram<'_> {
         match self {
             Self::Owned(admitted) => admitted.preprocessing(),
             Self::Borrowed(admitted) => admitted.preprocessing(),
-            #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-            Self::Bound(admitted) => admitted.preprocessing(),
         }
     }
 }
@@ -529,55 +516,8 @@ impl AdmittedBlockProgram {
         })
     }
 
-    #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-    pub(super) fn admit_predecoded(
-        elf: Vec<u8>,
-        memory: MemoryConfig,
-        configuration: Configuration,
-        admission: &Admission,
-    ) -> PipelineResult<Self> {
-        let program = BlockProgram::admit_predecoded(elf, memory, configuration, admission)
-            .map_err(|error| -> Box<dyn Error> { error })?;
-        Ok(Self {
-            program,
-            requested_memory: memory,
-            configuration,
-        })
-    }
-
-    #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-    pub(super) fn join_prebuilt_source(&self) -> PipelineResult<()> {
-        self.program
-            .source
-            .join_prebuilt_segment_source()
-            .map_err(Into::into)
-    }
-
-    #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-    pub(super) fn reset_request_caches(&mut self) -> PipelineResult<()> {
-        self.program.preprocessing.reset_verifier_caches()?;
-        self.join_prebuilt_source()?;
-        Ok(())
-    }
-
     pub fn preprocessing(&self) -> &ProverPreprocessing<WhirBits> {
         &self.program.preprocessing
-    }
-
-    #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-    pub(super) fn check_config_match(
-        &self,
-        memory: MemoryConfig,
-        configuration: Configuration,
-        admission: &Admission,
-    ) -> StreamResult<()> {
-        if self.requested_memory != memory
-            || self.configuration != configuration
-            || self.program.preprocessing.verifier().admission() != admission
-        {
-            return Err("admitted block program does not match request".into());
-        }
-        Ok(())
     }
 
     fn check_match(
@@ -635,41 +575,6 @@ impl BlockProgram {
         let source = BinaryJoltProgram::from_rv64_image_with_mode(
             elf,
             Vec::new(),
-            decoded,
-            preprocessing.bytecode().configuration().source_profile(),
-            DecodeMode::DataHoles,
-        );
-        Ok(Self {
-            source,
-            preprocessing,
-            memory,
-            protected,
-        })
-    }
-
-    #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-    fn admit_predecoded(
-        elf: Vec<u8>,
-        memory: MemoryConfig,
-        configuration: Configuration,
-        admission: &Admission,
-    ) -> StreamResult<Self> {
-        tracing::info_span!("continuation.block.pre.layout")
-            .in_scope(|| check_guest_layout(&elf, memory))?;
-        let (preprocessing, admitted) = ProverPreprocessing::new_advice_descriptor(
-            &elf,
-            memory,
-            DecodeMode::DataHoles,
-            (),
-            configuration.ap(),
-            configuration,
-            admission,
-        )?;
-        let _span = tracing::info_span!("continuation.block.pre.program").entered();
-        let (mut decoded, memory, protected) = admitted.into_parts();
-        decoded.memory_init = Vec::new();
-        let source = BinaryJoltProgram::from_predecoded_with_mode(
-            elf,
             decoded,
             preprocessing.bytecode().configuration().source_profile(),
             DecodeMode::DataHoles,
@@ -1253,13 +1158,6 @@ impl ProgramRequest<'_> {
 pub(super) enum ScoutSource<'a> {
     Interpreter,
     PrebuiltDir(&'a Path),
-    #[cfg(all(
-        feature = "cuda-plan",
-        feature = "test-utils",
-        unix,
-        any(target_arch = "aarch64", target_arch = "x86_64")
-    ))]
-    PrebuiltProgram(&'a NativeSegmentProgram, &'a RecordDomains),
 }
 
 impl<'a> ScoutSource<'a> {
@@ -1381,31 +1279,6 @@ impl BlockSource<'_> {
             ScoutSource::PrebuiltDir(_) => Err(
                 "prebuilt native scout is only supported on unix x86_64 and aarch64 targets".into(),
             ),
-            #[cfg(all(
-                feature = "cuda-plan",
-                feature = "test-utils",
-                unix,
-                any(target_arch = "aarch64", target_arch = "x86_64")
-            ))]
-            ScoutSource::PrebuiltProgram(program, expected_domains) => {
-                if &domains != expected_domains {
-                    return Err(
-                        "preloaded native scout record domains do not match block request".into(),
-                    );
-                }
-                let load_started = Instant::now();
-                let scout = program.start_with_ram(self.inputs(), Some(image))?;
-                let load_ms = load_started.elapsed().as_secs_f64() * 1e3;
-                Ok((
-                    scout,
-                    NativeScoutStatus {
-                        used_native: true,
-                        reason: "prebuilt_warm",
-                        load_ms,
-                        interp_ms: 0.0,
-                    },
-                ))
-            }
         }
     }
 
@@ -1499,9 +1372,6 @@ impl BlockSource<'_> {
                 Ok(())
             })();
             if expanded.is_err() {
-                if prestarted.warm {
-                    latch_warm_teardown(true);
-                }
                 prestarted.cancel.store(true, Ordering::Release);
             }
             drop(prestarted.receive.take());
