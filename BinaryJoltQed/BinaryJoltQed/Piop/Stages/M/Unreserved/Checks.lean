@@ -330,7 +330,10 @@ round checks of its decoded rounds come first (they pass on every transcript), t
 5. `open.columns` (`openings.rs:129-142`, the path with no deferred family): it checks that no
    family endpoint is present, which holds on this shape, draws `π` and `ρ`, and checks against
    the oracle of the packed trace rows that the partials at `ρ_7` of the packed rows at
-   `r₆ ‖ rev π` are those of the columns `C` folded with `π`.
+   `r₆ ‖ rev π` are those of the columns `C` folded with `π`. The fold indexes the columns of the
+   sheet cube by its `2^{8+s}` cells, and `C` is indexed by the `2^8 · 2^s` trace columns; the
+   two counts are equal by `pow_add` (`sheetCube_card`), not by definition, so `C` is read through
+   `Fin.cast (sheetCube_card view)`.
 
 The tail outputs nothing and keeps the committed data `d`. -/
 theorem eval_unreservedTail (x : TailInput view (plainRv64iShape mirror)) (d : O.Data)

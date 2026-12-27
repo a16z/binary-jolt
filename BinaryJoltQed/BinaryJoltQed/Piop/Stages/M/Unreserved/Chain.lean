@@ -269,7 +269,9 @@ the round checks of its decoded rounds, then:
   the checks of `memory.read`, `memory.value`, the configured `memory.bytecode` after its halt
   check, `reduce.cycles` and `open.columns`, as `eval_unreservedTail` writes them. The fold of
   `open.columns` reads the column values `C`, indexed by the trace columns, through the
-  `2^{8+s}` cells of the sheet cube, of which there are exactly as many (`sheetCube_card`).
+  `2^{8+s}` cells of the sheet cube, of which there are exactly as many (`sheetCube_card`); the
+  two counts, `2^{8+s}` and `2^8 · 2^s`, are equal by `pow_add`, not by definition, so the read
+  is a `Fin.cast`.
 
 The block outputs nothing and keeps the committed data.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
