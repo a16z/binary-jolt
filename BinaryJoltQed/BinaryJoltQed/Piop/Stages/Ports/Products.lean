@@ -23,6 +23,7 @@ at the drawn record point $\tau$; no other column depends on the draw.
 
 * `Column`: a public or committed column with its scope.
 * `endpointRead`, `Column.Scoped`: the honest endpoint value of a field, by its scope.
+* `Column.value`: a column's value from the sent linear parts and the public constants.
 * `ProductTerm`, `MemberProducts`: the terms of a member and its target.
 * `MemberProducts.poly`, `MemberProducts.value`, `MemberProducts.gap`, `MemberProducts.deg`: the
   member's polynomial, its value at a point from the endpoint values, its target minus its sum
@@ -32,8 +33,8 @@ at the drawn record point $\tau$; no other column depends on the draw.
 
 * `MemberProducts.degreeOf_poly_le`: each variable has at most its degree bound, Rust's
   `RecordCheck::scoped_degrees`.
-* `MemberProducts.value_honest`: the honest endpoint values, each read by its field's scope, give
-  the polynomial's value.
+* `MemberProducts.value_honest`: the honest linear parts, each read by its field's scope, plus
+  the constants give the value of the polynomial of the affine tables.
 * `MemberProducts.eval_gap`, `MemberProducts.totalDegree_gap_le`: the gap at a draw, and its total
   degree at most $n + 1$.
 -/
@@ -97,6 +98,17 @@ def endpointRead (lane : Bool) (z : Fin 1 → F128) (y : Fin n → F128)
     (t : Fin (2 ^ 1) → Fin (2 ^ n) → F128) : F128 :=
   if lane then twoPartValue z y t else mleAt y (t 0)
 
+/-- **An affine table reads as its linear part plus the constant.** -/
+theorem mleAt_affine (y : Fin n → F128) (t : Fin (2 ^ n) → F128) (κ : F128) :
+    mleAt y (fun k => t k + κ) = mleAt y t + κ :=
+  (mleAt_add y t fun _ => κ).trans (congrArg (mleAt y t + ·) (mleAt_const y κ))
+
+/-- **An affine table on lane and records reads as its linear part plus the constant.** -/
+theorem twoPartValue_affine (x : Fin 1 → F128) (y : Fin n → F128)
+    (t : Fin (2 ^ 1) → Fin (2 ^ n) → F128) (κ : F128) :
+    twoPartValue x y (fun i k => t i k + κ) = twoPartValue x y t + κ := by
+  simp only [← mleAt_mleAt, mleAt_affine]
+
 variable {P Draw Field : Type}
 
 namespace Column
@@ -112,15 +124,18 @@ def poly (p : P) (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) :
   | _, .readLane f => rename laneCube (MLE (twoPart (tab f)))
 
 /-- **The value of a column at the member's point** `x`, as the verifier computes it from the
-endpoint values `sent`: a public column it evaluates, and a committed one it reads. -/
-def value (p : P) (sent : Field → F128) :
+endpoint values `sent` and the public constants `κ`: a public column it evaluates, and a
+committed one it reads as the sent linear part plus the field's constant, Rust's terminal
+`linear + constant`
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:199-209`). -/
+def value (p : P) (κ : Field → F128) (sent : Field → F128) :
     {ℓ : Bool} → (Fin (n + ℓ.toNat) → F128) → Column P Field n ℓ → F128
   | _, x, .mask t => mleAt (fun _ => x (laneCube ⟨0, by omega⟩)) (t p)
   | ℓ, x, .pub t => mleAt (x ∘ recordVar ℓ) (t p)
   | _, x, .pubLane t => twoPartValue (fun i => x (laneCube (Fin.castAdd n i)))
       (fun j => x (laneCube (Fin.natAdd 1 j))) (t p)
-  | _, _, .read f => sent f
-  | _, _, .readLane f => sent f
+  | _, _, .read f => sent f + κ f
+  | _, _, .readLane f => sent f + κ f
 
 /-- **Each committed column reads its field by the field's scope**: a record read a field on the
 records only, a read on lane and records a field on both. -/
@@ -192,27 +207,28 @@ theorem degreeOf_poly_le (p : P) (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) �
 theorem deg_le_one {ℓ : Bool} (c : Column P Field n ℓ) (k : Fin (n + ℓ.toNat)) : c.deg k ≤ 1 := by
   unfold deg; split_ifs <;> exact Bool.toNat_le _
 
-/-- **The honest endpoint values give each column its value**: with every field read by its
-scope at the record point and, on lane and records, at the member's lane variable, the
-verifier's value is the extension's value at the point. -/
+/-- **The honest endpoint values give each column its value**: with every field's linear part
+read by its scope at the record point and, on lane and records, at the member's lane variable,
+the verifier's value, which adds the constants `κ`, is the value at the point of the extension of
+the affine tables `tab + κ`. -/
 theorem value_honest (p : P) (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128)
-    (lane : Field → Bool) (z : Fin 1 → F128) {ℓ : Bool} (x : Fin (n + ℓ.toNat) → F128)
-    (c : Column P Field n ℓ) (hc : c.Scoped lane)
+    (κ : Field → F128) (lane : Field → Bool) (z : Fin 1 → F128) {ℓ : Bool}
+    (x : Fin (n + ℓ.toNat) → F128) (c : Column P Field n ℓ) (hc : c.Scoped lane)
     (hz : ∀ h : ℓ = true, z = fun k => x (Fin.cast (by rw [h]) (laneCube (Fin.castAdd n k)))) :
-    c.value p (fun f => endpointRead (lane f) z (x ∘ recordVar ℓ) (tab f)) x =
-      eval x (c.poly p tab) := by
+    c.value p κ (fun f => endpointRead (lane f) z (x ∘ recordVar ℓ) (tab f)) x =
+      eval x (c.poly p fun f i k => tab f i k + κ f) := by
   cases c with
   | mask t => simp only [value, poly, eval_rename, eval_MLE_onePart, Function.comp_def]
   | pub t => simp only [value, poly, eval_rename, eval_MLE_onePart]
   | read f =>
     simp only [Scoped] at hc
     simp only [value, poly, eval_rename, eval_MLE_onePart, endpointRead, hc, Bool.false_eq_true,
-      ↓reduceIte]
+      ↓reduceIte, mleAt_affine]
   | pubLane t => simp only [value, poly, eval_rename, eval_MLE_twoPart, Function.comp_apply]
   | readLane f =>
     simp only [Scoped] at hc
     simp only [value, poly, eval_rename, eval_MLE_twoPart, hc, endpointRead, hz rfl,
-      Function.comp_def, recordVar_true, Fin.cast_eq_self, ite_true]
+      Function.comp_def, recordVar_true, Fin.cast_eq_self, ite_true, twoPartValue_affine]
 
 end Column
 
@@ -267,10 +283,10 @@ def poly (c : Draw → F128) : MvPolynomial (Fin (n + ℓ.toNat)) F128 :=
   C (eval c (t.coef p)) *
     (cond t.tau (eqColumn ℓ fun i => c (τ i)) 1 * (t.factors.map (Column.poly p tab)).prod)
 
-/-- The term's value at the point `x` from the endpoint values. -/
-def value (c : Draw → F128) (sent : Field → F128) (x : Fin (n + ℓ.toNat) → F128) : F128 :=
+/-- The term's value at the point `x` from the endpoint values and the constants. -/
+def value (c : Draw → F128) (κ sent : Field → F128) (x : Fin (n + ℓ.toNat) → F128) : F128 :=
   eval c (t.coef p) * (cond t.tau (eq (fun i => c (τ i)) (x ∘ recordVar ℓ)) 1 *
-    (t.factors.map (Column.value p sent x)).prod)
+    (t.factors.map (Column.value p κ sent x)).prod)
 
 /-- The term's sum over the cube, as a polynomial in the draw. -/
 def sumPoly : MvPolynomial Draw F128 :=
@@ -298,18 +314,18 @@ theorem degreeOf_poly_le (c : Draw → F128) (k : Fin (n + ℓ.toNat)) :
   · simp only [Bool.cond_false, ← C_1, degreeOf_C, le_refl]
   · exact degreeOf_eqColumn_le ℓ _ k
 
-theorem value_honest (lane : Field → Bool) (z : Fin 1 → F128) (c : Draw → F128)
-    (x : Fin (n + ℓ.toNat) → F128) (hs : ∀ col ∈ t.factors, col.Scoped lane)
+theorem value_honest (κ : Field → F128) (lane : Field → Bool) (z : Fin 1 → F128)
+    (c : Draw → F128) (x : Fin (n + ℓ.toNat) → F128) (hs : ∀ col ∈ t.factors, col.Scoped lane)
     (hz : ∀ h : ℓ = true, z = fun k => x (Fin.cast (by rw [h]) (laneCube (Fin.castAdd n k)))) :
-    t.value p τ c (fun f => endpointRead (lane f) z (x ∘ recordVar ℓ) (tab f)) x =
-      eval x (t.poly p tab τ c) := by
+    t.value p τ c κ (fun f => endpointRead (lane f) z (x ∘ recordVar ℓ) (tab f)) x =
+      eval x (t.poly p (fun f i k => tab f i k + κ f) τ c) := by
   simp only [value, poly, map_mul, eval_C, map_list_prod, List.map_map]
   congr 2
   · cases t.tau
     · simp only [Bool.cond_false, map_one]
     · simp only [Bool.cond_true, eval_eqColumn]
   · exact congrArg List.prod (List.map_congr_left fun col hcol =>
-      col.value_honest p tab lane z x (hs col hcol) hz)
+      col.value_honest p tab κ lane z x (hs col hcol) hz)
 
 theorem cubeSum_poly (c : Draw → F128) :
     Hosted.cubeSum (t.poly p tab τ c) = eval c (t.sumPoly p tab τ) := by
@@ -350,9 +366,9 @@ variable {ℓ : Bool} (M : MemberProducts P Draw Field n ℓ) (p : P)
 def poly (c : Draw → F128) : MvPolynomial (Fin (n + ℓ.toNat)) F128 :=
   (M.terms.map (ProductTerm.poly · p tab τ c)).sum
 
-/-- The member's terminal at the point `x` from the endpoint values. -/
-def value (c : Draw → F128) (sent : Field → F128) (x : Fin (n + ℓ.toNat) → F128) : F128 :=
-  (M.terms.map (ProductTerm.value · p τ c sent x)).sum
+/-- The member's terminal at the point `x` from the endpoint values and the constants. -/
+def value (c : Draw → F128) (κ sent : Field → F128) (x : Fin (n + ℓ.toNat) → F128) : F128 :=
+  (M.terms.map (ProductTerm.value · p τ c κ sent x)).sum
 
 /-- The member's gap: its target minus its sum over the cube, as a polynomial in the draw. -/
 def gap : MvPolynomial Draw F128 :=
@@ -398,14 +414,14 @@ theorem degreeOf_poly_le (c : Draw → F128) (k : Fin (n + ℓ.toNat)) :
 def Scoped (lane : Field → Bool) : Prop :=
   ∀ t ∈ M.terms, ∀ col ∈ t.factors, col.Scoped lane
 
-theorem value_honest (lane : Field → Bool) (z : Fin 1 → F128) (c : Draw → F128)
-    (x : Fin (n + ℓ.toNat) → F128) (hs : M.Scoped lane)
+theorem value_honest (κ : Field → F128) (lane : Field → Bool) (z : Fin 1 → F128)
+    (c : Draw → F128) (x : Fin (n + ℓ.toNat) → F128) (hs : M.Scoped lane)
     (hz : ∀ h : ℓ = true, z = fun k => x (Fin.cast (by rw [h]) (laneCube (Fin.castAdd n k)))) :
-    M.value p τ c (fun f => endpointRead (lane f) z (x ∘ recordVar ℓ) (tab f)) x =
-      eval x (M.poly p tab τ c) := by
+    M.value p τ c κ (fun f => endpointRead (lane f) z (x ∘ recordVar ℓ) (tab f)) x =
+      eval x (M.poly p (fun f i k => tab f i k + κ f) τ c) := by
   simp only [value, poly, map_list_sum, List.map_map]
   exact congrArg List.sum (List.map_congr_left fun t ht =>
-    t.value_honest p tab τ lane z c x (hs t ht) hz)
+    t.value_honest p tab τ κ lane z c x (hs t ht) hz)
 
 theorem eval_gap (c : Draw → F128) :
     eval c (M.gap p tab τ) = eval c (M.target p) - Hosted.cubeSum (M.poly p tab τ c) := by

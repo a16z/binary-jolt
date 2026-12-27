@@ -25,8 +25,9 @@ the stores' lane.
 the field's public constant
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:96-98`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:199-209`). Adding a constant
-to every entry of a table adds it to every reading (`mleAt_affine`), so the member's polynomial
-may use the affine table while the endpoint claim is on the linear part. Sending the constant
+to every entry of a table adds it to every reading (`StraddlePort.mleAt_affine`), so the member's
+polynomial may use the affine table while the endpoint claim is on the linear part; the model's
+`Column.value` adds the constant to the sent linear part. Sending the constant
 with the linear part instead would make the endpoint claim false whenever the constant is not
 zero (`mleAt_affine_eq_linear_iff`).
 
@@ -35,7 +36,7 @@ zero (`mleAt_affine_eq_linear_iff`).
 * `StraddlePort.Member.point_lane`: a lane member's lane variable is the family's lane coordinate.
 * `twoPartValue_sum_cells`: the lane-weighted value of a linear read of the cells is one tensor
   claim.
-* `mleAt_affine`, `twoPartValue_affine`, `mleAt_affine_eq_linear_iff`: affine reads.
+* `mleAt_affine_eq_linear_iff`: the endpoint claim is on the linear part.
 -/
 
 noncomputable section
@@ -74,23 +75,12 @@ theorem twoPartValue_sum_cells {m T Z : ℕ} (x : Fin 1 → F128) (y : Fin m →
       ∑ j, ∑ z, twoPartValue x y (fun i k => ω i k j z) * c j z := by
   simp only [← mleAt_mleAt, mleAt_sum, mleAt_mul_const]
 
-/-- **An affine table reads as its linear part plus the constant.** -/
-theorem mleAt_affine {m : ℕ} (y : Fin m → F128) (t : Fin (2 ^ m) → F128) (κ : F128) :
-    mleAt y (fun k => t k + κ) = mleAt y t + κ :=
-  (mleAt_add y t fun _ => κ).trans (congrArg (mleAt y t + ·) (mleAt_const y κ))
-
-/-- **An affine table on lane and records reads as its linear part plus the constant.** -/
-theorem twoPartValue_affine {m : ℕ} (x : Fin 1 → F128) (y : Fin m → F128)
-    (t : Fin (2 ^ 1) → Fin (2 ^ m) → F128) (κ : F128) :
-    twoPartValue x y (fun i k => t i k + κ) = twoPartValue x y t + κ := by
-  simp only [← mleAt_mleAt, mleAt_affine]
-
 /-- **Sending the constant with the linear part breaks the endpoint claim**: the reading of the
 affine table equals the reading of the linear part, which the endpoint claim opens, only when the
 constant is zero. -/
 theorem mleAt_affine_eq_linear_iff {m : ℕ} (y : Fin m → F128) (t : Fin (2 ^ m) → F128)
     (κ : F128) : mleAt y (fun k => t k + κ) = mleAt y t ↔ κ = 0 := by
-  rw [mleAt_affine]
+  rw [StraddlePort.mleAt_affine]
   exact ⟨fun h => by simpa using h, fun h => by rw [h, add_zero]⟩
 
 end BinaryJoltQed.Piop.Stages
