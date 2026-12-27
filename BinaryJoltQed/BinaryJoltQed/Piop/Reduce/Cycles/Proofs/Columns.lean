@@ -185,7 +185,7 @@ private theorem column_row (i : StageInput adm) (δ : Fin 5 → F128) (a b : F12
   exact congrArg₂ (· + ·) (variant_row rows hw j adm _ _) (position_row rows hw j 0 _ _)
 
 /-- Summing row extensions gives the two-dimensional opening. -/
-private theorem sum_table (p : Fin n → F128) (r : Fin t → F128)
+theorem sum_row_extensions_tableAt (p : Fin n → F128) (r : Fin t → F128)
     (B : Fin (2 ^ n) → Fin (2 ^ t) → F128) :
     (∑ j, Protocol.eq r (bits j) * EvalContext.mleAt p (fun v => B v j)) = tableAt p r B := by
   simp only [EvalContext.mleAt, tableAt, Finset.mul_sum, mul_assoc]
@@ -200,7 +200,8 @@ private theorem sum_position (p : Fin 3 → F128) (r : Fin t → F128)
         tableAt p r B + EvalContext.eqAt p 0 := by
   have hone := Exec.mleAt_one r
   simp only [EvalContext.mleAt, mul_one] at hone
-  simp only [mul_add, Finset.sum_add_distrib, sum_table, ← Finset.sum_mul, hone, one_mul]
+  simp only [mul_add, Finset.sum_add_distrib, sum_row_extensions_tableAt, ← Finset.sum_mul, hone,
+      one_mul]
 
 section Claims
 
@@ -216,7 +217,7 @@ private theorem sum_value (terms : List (FactorTerm adm w)) :
 
 include hw in
 /-- The cycle sum of the bits member is the weighted sum of its five openings. -/
-private theorem bits_sum (δ : Fin 5 → F128) :
+theorem bits_member_cycle_sum (δ : Fin 5 → F128) :
     let B := fun j => sheetZero (R j)
     let x := pointOf i.x
     let r := pointOf i.r₃
@@ -232,7 +233,7 @@ private theorem bits_sum (δ : Fin 5 → F128) :
   dsimp only
   simp only [sum_value, bits_value, column_row R hw, Finset.sum_add_distrib, mul_assoc,
     ← Finset.mul_sum]
-  rw [sum_table, sum_position, sum_position, sum_table]
+  rw [sum_row_extensions_tableAt, sum_position, sum_position, sum_row_extensions_tableAt]
 
 include hw in
 /-- Unit coefficients isolate each upstream claim, cancelling both position corrections. -/
@@ -248,7 +249,8 @@ theorem bits_claims :
     i.claims.shouldBranch = ∑ j, Protocol.eq r (bits j) * Tables.sbTable B j ∧
     i.claims.inc = tableAt (EvalContext.slice x 0 6) (pointOf i.r₅) (Tables.incTable B) := by
   dsimp only
-  simp only [bits_sum hw i R, bitsReductionInput, point_array, slicePt_ofFn, eqIndex_ofFn]
+  simp only [bits_member_cycle_sum hw i R, bitsReductionInput, point_array, slicePt_ofFn,
+      eqIndex_ofFn]
   constructor
   · intro h
     refine ⟨?_, ?_, ?_, ?_, ?_⟩

@@ -204,7 +204,7 @@ variable {shape : Spec.Shape} {inst : Spec.Instance shape} {sheets : Witness sha
   {bundle : OracleBundle} {admitted : Verifier.Admitted} {geometry : PortGeometry}
   {view : Reduce.Cycles.TableView admitted bundle}
 
-open private empty_candidate from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
+open BinaryJoltQed.Piop.Composition (empty_ledger_candidate)
 
 /-- When no class is present the padded execution has no active M instruction. -/
 private theorem empty_variant (honest : HonestProverInput inst sheets)
@@ -213,7 +213,7 @@ private theorem empty_variant (honest : HonestProverInput inst sheets)
     (Constraints.Run.laneRow shape.configuration (sheets ⟨0, Nat.two_pow_pos _⟩)
       inst.admitted.widths (publicRows inst) j).variant ≠ some .ADVICE := by
   have integer : shape.placement.integer = none := by
-    obtain ⟨⟨key, b, r⟩, candidate, place, eq⟩ := empty_candidate inst empty
+    obtain ⟨⟨key, b, r⟩, candidate, place, eq⟩ := empty_ledger_candidate inst empty
     simp only [Spec.placeCandidate, Option.bind_eq_bind, Option.bind_eq_some_iff, pure] at place
     obtain ⟨_, _, place⟩ := place
     cases place

@@ -26,7 +26,7 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 open Spec Ledger Protocol Constraints.Run
 open Integer.Records (live_configuration recovered_reserved)
 open private acceptedPlan from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Packing
-open private empty_candidate from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
+open BinaryJoltQed.Piop.Composition (empty_ledger_candidate)
 open private candidateLayout from BinaryJoltQed.Spec.Proofs.Selection
 
 /-- Padding the Sail execution gives the machine premises at the selected chunk widths. -/
@@ -663,7 +663,7 @@ theorem m_disabled : FamilyDisabled .m := by
       have live := recovered_reserved inst sparse (by
         rw [acceptedPlan inst, selected, Option.bind_some]; exact recovered)
       exact absurd (live_configuration inst live).1 (by simp [off])
-  obtain ⟨_, _, placed, same⟩ := empty_candidate inst absent
+  obtain ⟨_, _, placed, same⟩ := empty_ledger_candidate inst absent
   have empty : shape.placement.integer = none := by rw [← same, candidateLayout placed]
   refine ⟨absent, empty, fun sheets => ?_⟩
   have decoded : inst.decodeInteger sheets = [] := by simp [Instance.decodeInteger, empty]

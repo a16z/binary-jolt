@@ -40,13 +40,13 @@ the trace and ends at the final PC. -/
 theorem base_extracts : FamilyExtracts .base := by
   exact baseExtraction
 
-open private native_sheets from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
+open BinaryJoltQed.Piop.Composition (native_addresses_sheet_zero)
 
 -- CHECK: crates/binary-jolt-verifier/src/statement/integer.rs::FamilyDescriptor::place_native_prefix
 /-- The native columns use one sheet, and admission leaves room in sheet zero for each of them. -/
 theorem base_placed : FamilyPlaced .base := by
   intro shape inst
-  exact ⟨native_sheets inst, (Spec.witnessGeometry_lawful shape inst).1⟩
+  exact ⟨native_addresses_sheet_zero inst, (Spec.witnessGeometry_lawful shape inst).1⟩
 
 open Interactive Interaction PFunctor.FreeM
 
@@ -510,8 +510,8 @@ end
 section
 
 open Interactive Hosted Integer.Records Reduce.Ports Protocol Ledger
-open private sparse_lengths memory_ids outer_ids router_ids from
-  BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
+open BinaryJoltQed.Piop.Composition
+  (ledger_sparse_lengths memory_batch_ids outer_round_ids native_router_ids)
 
 variable {shape : Spec.Shape} {inst : Spec.Instance shape}
 
@@ -544,7 +544,7 @@ private theorem LivePlan.ledger_ids (live : LivePlan inst)
       (sparseWindows live.sparse.shape).map MemberShape.windowLength := by
     simp only [schedule, ScheduleInputs.ofShape, live.selected, Option.map_some,
       Option.getD_some, Option.bind_some, ← blocks, aux]
-    exact sparse_lengths _
+    exact ledger_sparse_lengths _
   have covered : (schedule.bridge.toList.flatMap coveragePhases).map Phase.id =
       coverageIds records.logRecords := by
     rw [placed]
@@ -559,13 +559,13 @@ private theorem LivePlan.ledger_ids (live : LivePlan inst)
     simp only [Option.toList_some, List.map_cons, List.map_nil, BridgePlan.degrees,
       List.length_replicate]
     rfl
-  have memory := memory_ids inst [records.member] (records.mirrors + 1 + records.advice)
+  have memory := memory_batch_ids inst [records.member] (records.mirrors + 1 + records.advice)
     windows (by intro; omega)
   dsimp only [schedule] at covered pointer
   unfold ledger LivePlan.ids NativeWindows.registeredIds
   simp only [List.map_append, List.append_assoc, live.selected, Option.map_some, Option.getD_some,
-    outer_ids shape _ outer, covered, pointer, memory]
-  rw [← List.append_assoc ((routerSlotsPhases _).map Phase.id) _ _, router_ids inst]
+    outer_round_ids shape _ outer, covered, pointer, memory]
+  rw [← List.append_assoc ((routerSlotsPhases _).map Phase.id) _ _, native_router_ids inst]
   rfl
 
 end

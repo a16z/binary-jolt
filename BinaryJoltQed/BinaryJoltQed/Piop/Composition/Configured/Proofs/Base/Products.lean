@@ -20,9 +20,10 @@ open Integer (multilinearAt)
 open private extend_eq extend_constant extend_add extend_scale extend_word from
   BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
 open private initial_table from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Adapter
-open private bridge_mle variant_counts shift_source compare_source branch_source memory_source
-  source_column variant_distribute gather_sources column_answer from
-  BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition
+  (bridge_weights_mleAt variant_counts_opening shift_source_opening compare_source_opening
+   branch_source_opening memory_source_opening nativeSourceColumn variant_selector_distribute
+   gather_native_values_agree column_answer_split)
 
 variable {bundle : OracleBundle} {admitted : Verifier.Admitted}
   {shape : Spec.Shape} {inst : Spec.Instance shape}
@@ -81,8 +82,8 @@ private theorem memory_narrow (x : Fin 17 → F128) (r : Fin admitted.logT → F
 /-- Only the Memory source changes width when crossing accesses are enabled. -/
 private theorem source_width (z load : Bool) (index : Fin 5) (x : Fin 17 → F128)
     (w : BitTable admitted) (recs : List Rv64i.StraddleRecord) :
-    source_column native z load (memberCatalogueRouter index) x w recs =
-      source_column native (if index = 2 then z else true) load
+    nativeSourceColumn native z load (memberCatalogueRouter index) x w recs =
+      nativeSourceColumn native (if index = 2 then z else true) load
         (memberCatalogueRouter index) x w recs := by
   fin_cases index <;> cases z <;> rfl
 
@@ -101,35 +102,42 @@ private theorem router_product (inst : Spec.Instance shape)
   let router := memberCatalogueRouter index
   let sel := selectors native input.slotPoint (trace data) router.toLane
   change mleAt point (equalityTable admitted input.outerCyclePoint) *
-    mleAt point (source_column native native.configuration.zicclsm (occ .load) router
+    mleAt point (nativeSourceColumn native native.configuration.zicclsm (occ .load) router
       input.slotPoint (trace data) (records data)) *
     mleAt point (sel 0) * mleAt point (sel 1) * mleAt point (sel 2) = _
   have he : mleAt point (equalityTable admitted input.outerCyclePoint) =
       Protocol.eq input.outerCyclePoint point := extend_eq _ _
   rw [he]
-  have variant := variant_counts native input.slotPoint point (trace data) inst (read data)
-  have shift := shift_source native input.slotPoint point (trace data) (inst.decodeStraddle (read data))
-  have compare := compare_source native input.slotPoint point (trace data) (inst.decodeStraddle (read data))
-  have branch := branch_source native input.slotPoint point (trace data) (inst.decodeStraddle (read data))
-  have memory := memory_source native input.slotPoint point (trace data) (inst.decodeStraddle (read data))
+  have variant := variant_counts_opening native input.slotPoint point (trace data) inst (read data)
+  have shift := shift_source_opening native input.slotPoint point (trace data) (inst.decodeStraddle
+      (read data))
+  have compare := compare_source_opening native input.slotPoint point (trace data)
+      (inst.decodeStraddle (read data))
+  have branch := branch_source_opening native input.slotPoint point (trace data)
+      (inst.decodeStraddle (read data))
+  have memory := memory_source_opening native input.slotPoint point (trace data)
+      (inst.decodeStraddle (read data))
   have narrow := memory_narrow native input.slotPoint point (trace data) (inst.decodeStraddle (read data))
   dsimp only [sel, router, values, records, occ]
   rw [source_width]
   fin_cases index
-  · simp [source_column, memberCatalogueRouter, Protocol.Router.toLane, selectors, extend_constant,
+  · simp [nativeSourceColumn, memberCatalogueRouter, Protocol.Router.toLane, selectors,
+      extend_constant,
       routerTerm, Composition.routerTerm, routerValues, memberOutput, variant, -mul_eq_mul_left_iff]
-    exact variant_distribute _ _ _ _
-  · simp [source_column, memberCatalogueRouter, Protocol.Router.toLane, selectors,
+    exact variant_selector_distribute _ _ _ _
+  · simp [nativeSourceColumn, memberCatalogueRouter, Protocol.Router.toLane, selectors,
       routerTerm, Composition.routerTerm, routerValues, memberOutput, shift, -mul_eq_mul_left_iff]
     simp only [mul_assoc]
     rfl
   · cases native.configuration.zicclsm <;>
-      simp [source_column, memberCatalogueRouter, Protocol.Router.toLane, selectors, extend_constant,
+      simp [nativeSourceColumn, memberCatalogueRouter, Protocol.Router.toLane, selectors,
+          extend_constant,
         routerTerm, Composition.routerTerm, routerValues, memberOutput, CycleValues.incrementValue,
         memory, narrow, -mul_eq_mul_left_iff] <;>
       simp only [mul_assoc] <;> rfl
   all_goals
-    simp [source_column, memberCatalogueRouter, Protocol.Router.toLane, selectors, extend_constant,
+    simp [nativeSourceColumn, memberCatalogueRouter, Protocol.Router.toLane, selectors,
+        extend_constant,
       routerTerm, Composition.routerTerm, routerValues, memberOutput, compare, branch,
       -mul_eq_mul_left_iff]
     simp only [mul_assoc]
@@ -156,7 +164,7 @@ theorem router_terminal (_scope : shape.configuration.InScope = true) (_rows : N
   change _ = (Cycles.cycleProduct (FixedCycleCoordinates.initial admitted)
     (factors native trace records input (occ .load) index data)).eval point
   simp only [Cycles.cycleProduct, restrictedCycleTable, FixedCycleCoordinates.initial,
-    CMvPolynomial.eval_mul, initial_table, bridge_mle, records, occ]
+    CMvPolynomial.eval_mul, initial_table, bridge_weights_mleAt, records, occ]
 
 /-- The gather reads the shared native values. The bridge read plan supplies only
 the additional openings and the straddle families contribute no advice count. -/
@@ -173,21 +181,22 @@ theorem gather_openings (live : LivePlan inst) {read : bundle.Data → Witness s
     change opening = routerValues bridge.bytecode bridge.trace bridge.straddles
       record.projectInput bridge.straddleLoad true bridge.straddleStore point data at reported
     subst opening
-    exact ⟨gather_sources bridge record point data, shared_words bridge.bytecode bridge.trace
+    exact ⟨gather_native_values_agree bridge record point data, shared_words bridge.bytecode
+        bridge.trace
       bridge.straddles placement record.projectInput true linked point data⟩
   · intro output data reported _
     change output.native.2.1 = routerValues bridge.bytecode bridge.trace bridge.straddles
       record.projectInput bridge.straddleLoad true bridge.straddleStore output.native.1 data at reported
     change output.native.2.1.adviceValue = multilinearAt output.native.1
       (bridge.adviceTable data) ∧ 0 = multilinearAt output.native.1 (bridge.otherCountTable data)
-    rw [reported, bridge_mle, bridge_mle]
+    rw [reported, bridge_weights_mleAt, bridge_weights_mleAt]
     exact ⟨rfl, (extend_constant output.native.1 0).symm⟩
 
 /-- The column query of the two-oracle branch still reads the original sheets. -/
 theorem extended_agrees (live : LivePlan inst) (bridge : BridgeView live.front.stage.extended)
     (matched : live.Matches Prod.fst bridge) : (live.extendedAccess bridge).Agrees := by
   intro data x r
-  refine (column_answer (shape := shape) matched.sheets matched.native.1 data.1 x r).trans ?_
+  refine (column_answer_split (shape := shape) matched.sheets matched.native.1 data.1 x r).trans ?_
   apply congrArg (mleAt x)
   funext z
   apply congrArg (mleAt r)

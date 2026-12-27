@@ -16,7 +16,7 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Interactive Protocol Reduce.Ports Reduce.Cycles Memory Verifier.Transcript
 open Hosted Integer Integer.Bridge Ledger Openings
-open private native_sheets from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
+open BinaryJoltQed.Piop.Composition (native_addresses_sheet_zero)
 
 variable {s : Spec.Shape} {inst : Spec.Instance s} {B : OracleBundle} {a : Verifier.Admitted}
   {v : TableView a B} {g : PortGeometry} {n : Bytecode.NativeConfiguration a}
@@ -27,7 +27,8 @@ theorem final_geometry (inst : Spec.Instance s) (rows : NativeRows inst n)
   refine ⟨rows.1, rows.2.1.trans (header_widths inst), single, ?_⟩
   intro grows
   rw [SizedTable.grows, single, sheets, decide_eq_true_eq] at grows
-  simp only [ScheduleInputs.ofShape, native_sheets inst, ite_eq_left grows, columnRounds, sheets]
+  simp only [ScheduleInputs.ofShape, native_addresses_sheet_zero inst, ite_eq_left grows,
+      columnRounds, sheets]
 
 theorem ram_size (inst : Spec.Instance s) (rows : NativeRows inst n) :
     (readConfig n).logKRam = s.logKRam.toNat :=

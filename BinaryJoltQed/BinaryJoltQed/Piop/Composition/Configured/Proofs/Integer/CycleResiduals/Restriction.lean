@@ -16,7 +16,7 @@ namespace BinaryJoltQed.Piop.Composition.Configured.CycleResiduals
 open Interactive Router Reduce.Ports Verifier.Transcript Integer Integer.Bridge Protocol
 open LinkProof MvPolynomial
 open private LinkProof.attach from BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link.Pipeline
-open private bridge_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 
 variable {shape : Spec.Shape} {a : Verifier.Admitted} {B : OracleBundle} {g : PortGeometry}
   {trace : B.Data → BitTable a}
@@ -112,7 +112,7 @@ theorem advice_restrict (advice : Fin (2 ^ a.logT) → F128)
   apply tables batch contract ht hg d rest advice (fun _ => 0)
   intro l y o
   apply (tail l y o).mono
-  rw [bridge_mle y advice]
+  rw [bridge_weights_mleAt y advice]
   simp [multilinearAt]
 
 /-- Keep the zero equation when passing through the empty preparation in

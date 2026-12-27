@@ -21,7 +21,7 @@ open Commitment (reader)
 open Straddle (Family)
 open Router.Slots.Virtual (ConfiguredOutput RoutedGather)
 open VirtualOperands (ExitShape)
-open private run_applyBatch from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 open private CycleSource.batch_checks CycleSource.run_checks from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.BatchRejection
 
@@ -188,7 +188,7 @@ private theorem step_eval {B : OracleBundle} {X : Type} {spec tail wire : Oracle
   intro parts q last
   have bind : (Batches.step batch phases rest).run _ h =
       batch.bind (fun x => (rest x).run tail (runs x)) :=
-    run_applyBatch (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
+    run_applyBatch_tail (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
       (fun _ => runs) (fun _ => h) () tr
   rw [bind]
   conv_lhs => rw [← Generic.Transcript.append_split spec (fun _ => tail) tr]

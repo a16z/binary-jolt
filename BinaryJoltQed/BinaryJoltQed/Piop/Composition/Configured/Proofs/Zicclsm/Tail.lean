@@ -15,7 +15,7 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Interactive Protocol EvalContext Reduce.Ports Reduce.Cycles Memory Verifier.Transcript
 open MvPolynomial
-open private value_points from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (value_read_points)
 open private sliceVanishes sliceVanishes_nil sliceVanishes_card_le sliceVanishes_append
   sliceVanishes_full from BinaryJoltQed.Piop.Memory.Read.Proofs.Mirrors
 
@@ -83,7 +83,7 @@ private theorem value_output (same : (valueTables native placement).trace d = fi
       Value.outputLanguage (valueTables native placement) := by
   rw [point] at port
   constructor <;> dsimp only [Value.pendingOutput] <;>
-    rw [(value_points native placement m.router m.reads).1]
+    rw [(value_read_points native placement m.router m.reads).1]
   · exact value_native same bc canonical
   · exact port
 

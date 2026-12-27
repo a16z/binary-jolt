@@ -15,13 +15,13 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Interactive Interaction Hosted Integer Integer.Records Verifier.Transcript Ledger
 open private hosted_degrees_eq from BinaryJoltQed.Piop.Ledger.Proofs.Ports
-open private empty_candidate from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
+open BinaryJoltQed.Piop.Composition (empty_ledger_candidate)
 
 variable {s : Spec.Shape} {inst : Spec.Instance s} {t : ℕ} {ms : List MemberShape}
 
 /-- Without a BitZ plan the placement has no integer suffix. -/
 theorem absence (inst : Spec.Instance s) (h : s.bitzPlan = none) : s.placement.integer = none := by
-  obtain ⟨⟨key, b, r⟩, _, place, eq⟩ := empty_candidate inst h
+  obtain ⟨⟨key, b, r⟩, _, place, eq⟩ := empty_ledger_candidate inst h
   simp only [Spec.placeCandidate, Option.bind_eq_bind, Option.bind_eq_some_iff, pure] at place
   obtain ⟨_, _, place⟩ := place
   cases place
