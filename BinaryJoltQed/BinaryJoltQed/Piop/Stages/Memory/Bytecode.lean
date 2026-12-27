@@ -198,7 +198,7 @@ which `FinalRowHalts` implies.
   and computes the entry and final PCs.
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494)
   computes the folds.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` (lines 790-800):
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` (lines 778-788):
   the hosted families.
 * `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic`: the
   degree two, `input_expression` (lines 561-674) and `output_value` (lines 487-511).
@@ -663,7 +663,7 @@ recovered from the target, the round checks pass on every transcript
 (`roundChecks_decodeRounds`), so the halt check and the terminal check are the tests. Rust's
 other checks on public data before step 1 are omitted (module docstring).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-(lines 325-349) makes the halt check, and `native_terminal` (lines 1051-1067) the terminal check,
+(lines 325-349) makes the halt check, and `native_terminal` (lines 1039-1055) the terminal check,
 with the term of
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
 (lines 487-511). -/

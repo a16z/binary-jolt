@@ -21,14 +21,14 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   IncLink and straddle claims;
 * after the `router.cycles` batch, when the program has integer arithmetic, the bridge claim,
   another added column claim
-  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles`, lines 692-798, passed at
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles`, lines 692-795, passed at
   `crates/binary-jolt-verifier/src/verifier/reduce.rs:38`). The integer arithmetic proofs
   (BitZ: proofs over prime fields that end at weighted claims on trace words) read some committed
   trace columns that no router claim covers; the bridge claim is a random combination of those
   reads and of the bigint increment column at `r₃`;
 * from the integer, arithmetic, binary, Keccak, bigint and port family records, the tensor claims
   `t_i`, which include the deferred Keccak values
-  (`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims`, lines 81-142). No stage
+  (`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims`, lines 80-137). No stage
   of `Piop/Stages/` models those families yet, so no modelled stage leaves the tensor claims:
   that is a known gap;
 * for each chunk `c` of the mirror set, the mirror identity

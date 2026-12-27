@@ -13,6 +13,7 @@ use crate::bitz::{compact::Geometry, query::QueryGeometry};
 use crate::device::encoding::{from_limbs, limbs};
 use crate::device::telemetry::{self, Producer, Stage};
 use binary_jolt_integer::SMALL_PRIMES;
+use binary_jolt_prover::bitz::exponent::lent;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::bitz::front::PlacedGeometry;
 use binary_jolt_prover::bitz::front::{AuxiliaryCommitted, IntegerRun};
@@ -590,6 +591,7 @@ impl ArithmeticWriter<'_, '_> {
                         )));
                     };
                     let run_body = || -> Result<_, BitzError> {
+                        let mut standalone = ClearSends;
                         let ticks: Vec<_> = driver.plan().ticks().collect();
                         for tick in ticks {
                             if tick.bitz.is_none() && tick.keccak.is_some() {
@@ -614,11 +616,10 @@ impl ArithmeticWriter<'_, '_> {
                                     layer,
                                     claim,
                                     &layer_delta,
-                                    ForestWriter::new(
-                                        &mut bitz_writer,
-                                        driver.wire(),
-                                        &mut ClearSends,
-                                    ),
+                                    {
+                                        let (out, sends) = lent(driver.stream(), &mut standalone);
+                                        ForestWriter::new(&mut bitz_writer, out, sends)
+                                    },
                                 )?;
                                 continue;
                             }
@@ -675,9 +676,9 @@ impl ArithmeticWriter<'_, '_> {
                             let message = ExponentSend::Children {
                                 layer: layer.index(),
                             };
-                            let sent =
-                                ForestWriter::new(&mut bitz_writer, driver.wire(), &mut ClearSends)
-                                    .send(message, &children);
+                            let (out, sends) = lent(driver.stream(), &mut standalone);
+                            let sent = ForestWriter::new(&mut bitz_writer, out, sends)
+                                .send(message, &children);
                             absorb(
                                 transcript,
                                 &Fields128::new(&sent, ARITY).map_err(device_error)?,
@@ -691,7 +692,8 @@ impl ArithmeticWriter<'_, '_> {
                             } else {
                                 None
                             };
-                            ForestWriter::new(&mut bitz_writer, driver.wire(), &mut ClearSends)
+                            let (out, sends) = lent(driver.stream(), &mut standalone);
+                            ForestWriter::new(&mut bitz_writer, out, sends)
                                 .nonce(child_bits, child_nonce)?;
                             let selector = transcript
                                 .challenge_vector(ARITY_LOG)
@@ -718,7 +720,7 @@ impl ArithmeticWriter<'_, '_> {
                             partials,
                             first,
                             bitz_writer,
-                            driver.wire(),
+                            lent(driver.stream(), &mut standalone),
                         )?;
                         if tail[..13] != checkpoint(transcript)? {
                             return Err(BitzError::ScheduleReceipt);

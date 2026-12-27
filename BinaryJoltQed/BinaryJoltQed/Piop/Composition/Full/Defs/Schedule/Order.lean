@@ -441,31 +441,31 @@ def rust : Stage → String
   | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :153"
   | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :141"
   | bigintRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :178"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :179"
   | keccakNative =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :187"
-  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :194"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :188"
+  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :195"
   | spartanOuter =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :199"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :200"
   | mRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :217"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :219"
   | productRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :227"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :228"
   | crossingValues =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :248"
-  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :264"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :250"
+  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :266"
   | routerCycles =>
     "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :707"
   | crossingWeights =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :739"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :735"
   | bigintRecords =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :747"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :743"
   | productReads =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :760"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :757"
   | coverage =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :772, :784"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :769, :781"
   | pointerCertificate =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :776"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :773"
   | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :45"
   | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :57"
   | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :67"
@@ -477,7 +477,7 @@ def rust : Stage → String
     "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::" ++
       "prepare_ports_stream, :205"
   | memoryBytecode => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :179"
-  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :252"
+  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :251"
   | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :93"
   | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :120"
   | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :130"
@@ -536,7 +536,7 @@ of another source has the empty list. A source with no records adds no member.
 * `routerCycles`: `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
   `:661`.
 * `coverage`: one term per source in a sum, so order does not matter,
-  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:14`.
+  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:15`.
 * `memoryRead`: the port families' protection draws, `Ledger.Full.FullShape.readEvents`.
 * `memoryBytecode`: `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`.
 * `reduceCycles`: by family code,

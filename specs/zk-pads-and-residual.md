@@ -152,8 +152,10 @@ commitment, opening and seeded transcript vectors for the selected S3 rows.
 ### Testing Strategy
 
 Keep the verifier, wire and tamper suites green. Preserve the clear tests
-`crates/binary-jolt-prover/src/stages/hosted/tests.rs::stream_interleaves_prefix_exit_and_rounds`
-and `crates/binary-jolt-prover/src/bitz/exponent/batch/tests.rs::shared_ticks_match_the_cpu_prover`.
+`crates/binary-jolt-prover/src/stages/hosted/tests.rs::stream_interleaves_prefix_exit_and_rounds`,
+`crates/binary-jolt-prover/src/prover/tests/opaque.rs::stages_run_over_an_opaque_domain`,
+`crates/binary-jolt-prover/src/prover/tests/writers.rs::offset_keccak_sends_replay_event_by_event`
+and `crates/binary-jolt-prover/tests/e2e/bitz/exponent.rs::shared_ticks_keep_the_clear_products`.
 Run the clear wire fixtures with
 `cargo nextest run --locked --cargo-quiet -p binary-jolt-prover --features test-utils --test proof_golden`.
 The helper `crates/binary-jolt-prover/tests/proof_golden/fixtures.rs::golden`
@@ -482,9 +484,11 @@ first shared tick. The test verifier knew the offsets. The experiment tested eve
 on CPU only.
 
 **Separate fixtures.** Freeze the experiment's clear geometry for the committed mixed
-guest in `shared_ticks_match_the_cpu_prover`. Pin both lists below as ordered
-subsequences of complete, independently generated logs. Compare the prover
-and verifier logs within each fixture, including every intervening draw.
+guest in
+`crates/binary-jolt-prover/src/bitz/exponent/batch/tests.rs::shared_ticks_match_the_cpu_prover`
+at `6963a6019b`. Pin both lists below as ordered subsequences of complete,
+independently generated logs. Compare the prover and verifier logs within each
+fixture, including every intervening draw.
 Widths and multiplicities come from that experiment (measured) and the production skip
 from source. Recompute the ZK geometry separately under S5. `N × w` means
 `N` consecutive events of width `w`.
@@ -747,6 +751,9 @@ Three cases fix the traversal and the endpoint encoding.
   the corrected gather with the sum over live ranks and match S4's split
   read indices, including a live pointer to cycle zero and an inactive slot.
   Process record prefixes before port members.
+  Until the split reads land, the verifier keeps the claim values in the
+  domain and clears only the digits that weight the mirrors, at one
+  crossing named for them.
 
 A hand trace of selected products computed the following example from source, assuming public capacity weights
 and no product reuse. The comparisons use the same host equalities.
@@ -1134,10 +1141,13 @@ remains. Steps 5 and 6 are new work.
    their challenges, and the verifier's BitZ readers receive the same events. On
    the native Keccak path the wrapper's lanes, flags and split send through
    `Sends`, and the Keccak GKR schedule sends through
-   `crates/binary-jolt-transcript/src/schedule/execute.rs::Stage`. The Keccak
-   lanes, flags, GKR fields and split of a shared BitZ tick still write directly.
-   Route each through the same contract before its challenge, preserve
-   Binary Jolt's scheduled widths, and consume no randomness on the clear path. The ZK
+   `crates/binary-jolt-transcript/src/schedule/execute.rs::Stage`. In a proof
+   with shared ticks the Keccak stage lends its wire and sink to the BitZ
+   writer, so the Keccak lanes, flags, GKR fields and split and the BitZ fields
+   of each tick send through one sink before their challenges, at Binary Jolt's
+   scheduled widths and with no randomness on the clear path. The resident
+   BitZ prover on CUDA sends through the same sink but binds each clear round
+   before sending it, so a transforming sink there also needs step 6. The ZK
    prover's seed streams are `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
 3. **Check the driver split (M2).** The prover driver
    `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`

@@ -273,6 +273,11 @@ pub trait Target {
     /// The wire, absent for a run that only advances the transcript.
     fn wire(&mut self) -> Option<&mut Output>;
 
+    /// The wire and the sink of a stage, which a writer beside the run shares.
+    fn stream(&mut self) -> Option<(&mut Output, &mut dyn Sends<F128>)> {
+        None
+    }
+
     /// Writes the transmitted fields of an absorb whose first slot is `start`
     /// and returns the fields to bind.
     fn absorb<'f>(
@@ -368,6 +373,10 @@ impl<'a> Stage<'a> {
 impl Target for Stage<'_> {
     fn wire(&mut self) -> Option<&mut Output> {
         Some(self.out)
+    }
+
+    fn stream(&mut self) -> Option<(&mut Output, &mut dyn Sends<F128>)> {
+        Some((self.out, self.sends))
     }
 
     fn absorb<'f>(

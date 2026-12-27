@@ -63,7 +63,9 @@ pub(super) fn compare_shared(
     for tick in 0..ticks {
         let row = trace.map(|rows| &rows[tick]);
         let (product, alpha) = prover.tick_prologue(&mut cpu).unwrap();
-        let (mu, kappa, mut value) = verifier.layer_prologue(&mut adapter).unwrap();
+        let (mu, kappa, mut value) = verifier
+            .layer_prologue(&mut adapter, &mut ClearDomain)
+            .unwrap();
         assert_eq!(product, value);
         assert_eq!(alpha, [adapter.sample(), adapter.sample()]);
         if let Some(log) = row {
@@ -126,7 +128,9 @@ pub(super) fn compare_shared(
             assert_eq!(peer, expected);
         }
         prover.tick_terminals(&mut cpu).unwrap();
-        let terminal = verifier.layer_terminals(&mut adapter).unwrap();
+        let terminal = verifier
+            .layer_terminals(&mut adapter, &mut ClearDomain)
+            .unwrap();
         if let Some(log) = row {
             assert_eq!(&log[3..6], &terminal);
             let selector: F128 = cpu.challenge().unwrap();
@@ -134,8 +138,8 @@ pub(super) fn compare_shared(
             assert_eq!(log[7], selector);
         }
         let (pack, local) = point.split_at(shape.y_vars());
-        let (term, lanes, bits) = verifier
-            .layer_term(kappa, terminal, local.try_into().unwrap())
+        let ((affine, (x, y), weight), lanes, bits) = verifier
+            .layer_term(&ClearDomain, kappa, &terminal, local.try_into().unwrap())
             .unwrap();
         let prefix = verifier
             .pack_segment_point()
@@ -144,9 +148,9 @@ pub(super) fn compare_shared(
             .fold(F128::one(), |eq, (&tau, &rho)| {
                 eq * (F128::one() + tau + rho)
             });
-        assert_eq!(prefix * term, value);
+        assert_eq!(prefix * weight * (affine + x * y), value);
         verifier.set_pack_segment_point(pack).unwrap();
-        verifier.layer_draw(&mut adapter, mu, terminal, &lanes, bits);
+        verifier.layer_draw(&mut adapter, &mut ClearDomain, mu, terminal, &lanes, bits);
         prover.tick_beta(&mut cpu).unwrap();
     }
     assert!(members.next().is_none());

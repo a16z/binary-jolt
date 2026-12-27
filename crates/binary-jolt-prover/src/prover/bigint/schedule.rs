@@ -155,6 +155,7 @@ impl<'a> Schedule<'a> {
                             wire,
                         )
                     },
+                    &mut *sends,
                 )?
             } else {
                 proving.prepare_bigint_resident(

@@ -41,7 +41,7 @@ omit [DecidableEq F]
 
 /-- **The five parts of a tail transcript**: the middle slot rounds, the middle word, the low
 instance rounds, the input slot rounds and the close, in the order the proof sends them.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 def tailParts (tr : OracleTranscript (tailProtocolSpec shape F)) :
     OracleTranscript (roundsProtocolSpec (Fin 2 → F) F shape.middleRoundCount) ×
       OracleTranscript (middleWordProtocolSpec shape F) ×
@@ -57,7 +57,7 @@ def tailParts (tr : OracleTranscript (tailProtocolSpec shape F)) :
 
 /-- **A tail transcript from its five parts.** It inverts `tailParts`
 (`tailParts_tailTranscript`).
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 def tailTranscript
     (middle : OracleTranscript (roundsProtocolSpec (Fin 2 → F) F shape.middleRoundCount))
     (word : OracleTranscript (middleWordProtocolSpec shape F))
@@ -90,7 +90,7 @@ theorem tailTranscript_tailParts (tr : OracleTranscript (tailProtocolSpec shape 
   simp only [tailParts, tailTranscript, Generic.Transcript.append_split]
 
 /-- **The middle word of its transcript**, empty for one segment.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 def middleWordOf (t : OracleTranscript (middleWordProtocolSpec shape F)) :
     Fin shape.middleCount → F :=
   valuesOf shape.middleCount
@@ -98,7 +98,7 @@ def middleWordOf (t : OracleTranscript (middleWordProtocolSpec shape F)) :
       (fun _ => OracleProtocolSpec.done) t).1
 
 /-- **The transcript of a middle word.** It inverts `middleWordOf`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 def middleWordTranscript (words : Fin shape.middleCount → F) :
     OracleTranscript (middleWordProtocolSpec shape F) :=
   Generic.Transcript.append (valuesProtocolSpec F shape.middleCount)
@@ -114,7 +114,7 @@ theorem middleWordOf_middleWordTranscript (words : Fin shape.middleCount → F) 
 
 /-- **The messages of a tail transcript**: the middle round coefficients, the middle word, the
 low and input slot round coefficients and the 64 bit slices.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 def tailMessages (tr : OracleTranscript (tailProtocolSpec shape F)) : TailMessages shape F where
   middleRounds := roundMessages (tailParts tr).1
   middleWord := middleWordOf (tailParts tr).2.1
@@ -124,14 +124,14 @@ def tailMessages (tr : OracleTranscript (tailProtocolSpec shape F)) : TailMessag
 
 /-- **The challenges of a tail transcript**: the middle slot point, the low instance point, the
 input slot point and `ρ`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 def tailChallenges (tr : OracleTranscript (tailProtocolSpec shape F)) : TailChallenges shape F :=
   (roundChallenges (tailParts tr).1, roundChallenges (tailParts tr).2.2.1,
     roundChallenges (tailParts tr).2.2.2.1, (tailParts tr).2.2.2.2.2.1)
 
 /-- **The tail transcript of given messages and challenges.** It inverts `tailMessages` and
 `tailChallenges` (`tailMessages_encodeTail`, `tailChallenges_encodeTail`).
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 def encodeTail (messages : TailMessages shape F) (challenges : TailChallenges shape F) :
     OracleTranscript (tailProtocolSpec shape F) :=
   tailTranscript (roundsTranscript messages.middleRounds challenges.1)
@@ -194,7 +194,7 @@ theorem acceptedOutput_sendMiddleWord {S : Type} (head : HeadChallenges shape F)
 
 /-- **The close of the tail accepts iff the input check holds.** It outputs the openings, with
 the slice value at `ρ` from the transcript.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
 theorem acceptedOutput_closeTail {S : Type} (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (claim : Claim shape F)
     (middle : Option (Opening F (shape.nLog + shape.slotLog + 6))) (low : Fin 4 → F)
@@ -246,7 +246,7 @@ Both start from the claim of `state` and output the same openings.
 
 The premise `hc` is there because for one segment the script checks the committed scalar against
 zero, and `verifyTail` does not. The honest prover changes only the prover's messages.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 theorem acceptedOutput_keccakTail (output : OutputClaim shape F) (head : HeadChallenges shape F)
     (committed : F) (hc : ¬ 1 < shape.segments → committed = 0) (state : LayerState shape F) (d)
     (tr : OracleTranscript (tailProtocolSpec shape F)) :

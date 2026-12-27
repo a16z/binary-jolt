@@ -91,7 +91,9 @@ states the proof obligation P4 and does not discharge it.
 Keep the clear `proof_golden`, `wire` and `tamper` suites, integer vectors,
 frontier generation and shared-round tests passing. Existing anchors include
 `crates/binary-jolt-prover/tests/rest/bitz/staged/determinism.rs::late_integer_sha3_proof_bytes_are_frozen`,
-`crates/binary-jolt-prover/src/bitz/exponent/batch/tests.rs::shared_ticks_match_the_cpu_prover`
+`crates/binary-jolt-prover/src/prover/tests/opaque.rs::stages_run_over_an_opaque_domain`,
+`crates/binary-jolt-prover/src/prover/tests/writers.rs::offset_keccak_sends_replay_event_by_event`,
+`crates/binary-jolt-prover/tests/e2e/bitz/exponent.rs::shared_ticks_keep_the_clear_products`
 and `crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::frontier_is_generated`.
 Run the relevant crates with `cargo nextest run --locked --cargo-quiet`.
 
@@ -508,9 +510,17 @@ Until this batch lands, the verifier checks the exponent target in the
 prime-field domain after the auxiliary commitment and the partial read and
 before it absorbs the partials, and the binary exponent circuit runs in the
 stage domain from the public coefficient tensors.
-While the Keccak half of a shared tick stays clear, the tick's final check
-takes the Keccak term as a public constant, and a hidden BitZ claim enters the
-batched claim linearly because the padding rule leaves input claims unchanged.
+Both halves of a shared tick run in the stage domain: the Keccak product,
+terminals and term are domain values, and the routed Keccak claims stay domain
+values. Hidden BitZ and Keccak claims enter the batched claim linearly because
+the padding rule leaves input claims unchanged. The Keccak term is not an
+affine handle: like the last BitZ child pair, its pair `(κ + t₁, t₂)` stays
+pending through public scales and additions until the tick's terminal
+equality, as the pending-pair rule of S2 requires. When the domain rejects a
+Keccak check inside a tick, the verifier reports that check's Keccak error, as
+the tick's BitZ checks report theirs. When it rejects a Keccak read, the
+verifier reports the domain's error, before any nonce that the round leaves
+unread.
 
 #### Reduction to one column
 

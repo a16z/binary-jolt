@@ -234,7 +234,7 @@ source words of the configured table that the oracles hold, and every auxiliary 
 the committed payload, the claims are in `exponentClaimsLanguage`. This is
 `planClaims_of_endpoints` with its placement premise discharged at the base.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:645-687` (`bigint_original`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:366-380` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:343-357` (`RegisteredBigint::register`) -/
 theorem planSourceBase_claims_of_endpoints
     {region : Finset (planBase capacities counts widenMask logRows
       (planSourceRead mRead sources)).Index}

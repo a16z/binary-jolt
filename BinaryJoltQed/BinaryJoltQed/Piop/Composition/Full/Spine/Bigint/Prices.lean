@@ -53,7 +53,7 @@ theorem xbigint_hostedAt (p : ExchangePosition) : Addon.xbigint.hostedAt p = fal
   cases p <;> rfl
 
 /-- **The Xbigint exchange after `router.cycles` runs where Xbigint is on and its family has
-records.** `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:743`
+records.** `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:739`
 -/
 theorem xbigint_runsAt_afterCycles (s : Shape) :
     Addon.xbigint.runsAt s.derivedFacts s .afterCycles =
@@ -81,7 +81,7 @@ variable {H : Host} (C : BigintParts H.toHostObjects) (replay : C.Replay)
 /-- **The tail's rows price the tail**, where the shape has an Xbigint front: the auxiliary
 commitment and the forest, in shared ticks with the Keccak GKR where both run
 (`FrontTail.exactlyPricedBy`).
-`crates/binary-jolt-verifier/src/bitz/front.rs:468` (the auxiliary commitment),
+`crates/binary-jolt-verifier/src/bitz/front.rs:439` (the auxiliary commitment),
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_exponent` -/
 theorem tailPriced {s : Shape} (runs : frontRuns s = true) :
     ExactlyPricedBy (C.tailEvents s) (C.tailSpec s) :=

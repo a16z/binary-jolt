@@ -334,12 +334,13 @@ pub(crate) fn term_sum<D: StageDomain>(
 ) -> Result<Sum<D::Value>, BinaryJoltVerifierError> {
     let mut sum = Sum::new(domain.constant(F128::zero()));
     for term in terms {
-        let mut scale = term.coefficient;
+        // A unit scale costs no product.
+        let mut scale = (term.coefficient != F128::one()).then_some(term.coefficient);
         let mut left = None;
         let mut last = None;
         for &column in &term.factors {
-            if let Some(value) = public.get(column) {
-                scale *= *value;
+            if let Some(&value) = public.get(column) {
+                scale = Some(scale.map_or(value, |scale| scale * value));
                 continue;
             }
             let value = values.get(column - public.len()).ok_or_else(|| {
@@ -357,15 +358,21 @@ pub(crate) fn term_sum<D: StageDomain>(
                 });
             }
         }
-        if let Some(right) = last {
-            if let Some(left) = left {
-                let scaled = domain.scale(&right, scale);
-                sum.add_product(domain, left, scaled)?;
-            } else {
-                sum.add_scaled(domain, &right, scale);
-            }
-        } else {
+        let Some(right) = last else {
+            let scale = scale.unwrap_or_else(F128::one);
             sum.affine = domain.add(&sum.affine, &domain.constant(scale));
+            continue;
+        };
+        match (left, scale) {
+            (None, None) => sum.affine = domain.add(&sum.affine, &right),
+            (None, Some(scale)) => sum.add_scaled(domain, &right, scale),
+            (Some(left), scale) => {
+                let right = match scale {
+                    Some(scale) => domain.scale(&right, scale),
+                    None => right,
+                };
+                sum.add_product(domain, left, right)?;
+            }
         }
     }
     Ok(sum)

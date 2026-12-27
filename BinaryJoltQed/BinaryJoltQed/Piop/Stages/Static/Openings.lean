@@ -8,10 +8,10 @@ In committed mode two stages end with 256 claimed columns of a face of the stati
 row point: `memory.image` on the image face (`finish`,
 `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:245-274`) and `memory.bytecode` on
 the bytecode face (`verify`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1112-1132`). After its batch is
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1100-1120`). After its batch is
 accepted, each draws a column point `ρ_col` of eight coordinates (`static_columns`,
 `crates/binary-jolt-verifier/src/transcript.rs:167-172`, `challenge_vector(LOG_SHEET_COLUMNS)`,
-called at `image/verify.rs:266` and `bytecode/verify.rs:1121-1123`) and records the face claim.
+called at `image/verify.rs:266` and `bytecode/verify.rs:1109-1111`) and records the face claim.
 The opening checks the claim against the static commitment
 (`crates/binary-jolt-verifier/src/verifier/openings.rs:180-199`, with the face claims gathered
 by `request`, `openings.rs:271-284`): it receives the 128 partials
@@ -139,7 +139,7 @@ claimed column is false, the partials at a uniform `ρ_7` are all true with prob
 `1 / |F|`. Input claims: `StaticColumnsClaim.Holds`. Output claims: `StaticFaceClaim.Holds`.
 `crates/binary-jolt-verifier/src/transcript.rs:167-172` (`static_columns`), called at
 `crates/binary-jolt-verifier/src/stages/memory/image/verify.rs:266` and
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1122` -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1110` -/
 def staticFaceDrawStage (staticOf : O.Data → StaticTable shape) (face : StaticFace) :
     Stage O (StaticColumnsClaim shape face) (StaticFaceClaim shape face) :=
   drawMapStage (Fin 8 → F128) staticFaceClaimOf (StaticColumnsClaim.Holds staticOf)

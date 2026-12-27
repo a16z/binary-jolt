@@ -51,7 +51,7 @@ Read the left side as the script's acceptance: every check of `Choreo.eval` hold
 statement is `claims`. `Choreo.oracleVerifier_verifyWith_eq_some_iff` turns it into acceptance
 by the oracle verifier of `keccakGkr`. The tables `tables` are the input oracle data. The
 verifier never queries them, so they change nothing.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255`, `verify` -/
 def AcceptsAlike (output : OutputClaim shape F) (tables : KeccakTables)
     (tr : OracleTranscript (keccakGkrProtocolSpec params shape))
     (messages : ReductionMessages shape F params.rmfe.productBits)
@@ -67,7 +67,7 @@ the tail script accepts transcript `tr` with output `claims` exactly when `verif
 
 Read it as `AcceptsAlike` for the tail alone. The tail starts from the layer state `state`, after
 the head challenges `head` and the committed scalar `committed`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 def TailAcceptsAlike (output : OutputClaim shape F) (head : HeadChallenges shape F)
     (committed : F) (state : LayerState shape F) (tables : KeccakTables)
     (tr : OracleTranscript (tailProtocolSpec shape F)) (messages : TailMessages shape F)

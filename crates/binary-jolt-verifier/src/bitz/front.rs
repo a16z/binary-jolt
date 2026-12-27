@@ -14,8 +14,8 @@ use super::{
     auxiliary::{self, AuxCommitted, AuxError},
     bridge::weights::{Omega, TableBits},
     exponent::{
-        self, batch::Batch, claims::planned_claim_tables, proof::ExponentSend, BitzError,
-        PublicInput,
+        self, batch::Batch, claims::planned_claim_tables, gkr::keccak_values, proof::ExponentSend,
+        BitzError, PublicInput,
     },
     leaves::{self, AdviceKind, BoundPiece, LeavesError, NormalizedLeaves},
     piop::{LayoutError, PiopError},
@@ -26,11 +26,13 @@ use super::{
     sparse::SparseError,
     tensor::CoefficientTensor,
 };
+#[cfg(feature = "test-utils")]
+use crate::stages::link::keccak::stream::Gkr;
 use crate::{
     chains::Chains,
-    domain::{clear, PrimeDomain, PrimeWork, StageDomain},
+    domain::{PrimeDomain, PrimeWork, StageDomain},
     error::{BinaryJoltVerifierError, ProofDecodeError},
-    grinding::{StreamPhases, VectorChallenges, VectorVerifier},
+    grinding::StreamPhases,
     proof::stream::Stream,
     stages::link::keccak::{framework::KeccakChain, stream::NativeReader},
     stages::reduce::cycles::family::{TensorClaim, TensorRead, Window},
@@ -41,7 +43,6 @@ use binary_jolt_arith::family::pointer::packed::RecordSpan;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::UpperCells;
 use binary_jolt_integer::{LeaseError, ProofPrime};
-use binary_jolt_keccak::{Adapter, VerificationClaim};
 use jolt_field::{Zero, F128};
 use jolt_transcript::ClearDomain;
 
@@ -242,13 +243,7 @@ pub fn verify<T: SessionTranscript>(
         return Err(FrontError::Shape);
     }
     let prepared = PreparedInteger::new(families).map_err(|_| FrontError::Shape)?;
-    verify_prepared(
-        families,
-        &prepared,
-        proof,
-        transcript,
-        None::<(_, _, &mut VectorVerifier<'_>)>,
-    )
+    verify_prepared(families, &prepared, proof, transcript)
 }
 
 /// Verifies an Xbigint `ArithmeticProof` against `families` and advances
@@ -262,13 +257,7 @@ pub fn verify_bigint_arithmetic<T: SessionTranscript>(
         .bigint_arithmetic
         .as_deref()
         .ok_or(FrontError::Shape)?;
-    verify_arithmetic(
-        shape,
-        &BitzVersion::XBIGINT,
-        proof,
-        transcript,
-        None::<(_, _, &mut VectorVerifier<'_>)>,
-    )
+    verify_arithmetic(shape, &BitzVersion::XBIGINT, proof, transcript)
 }
 
 pub(crate) fn verify_prepared<B: AsRef<[u8]>, T: SessionTranscript>(
@@ -276,11 +265,6 @@ pub(crate) fn verify_prepared<B: AsRef<[u8]>, T: SessionTranscript>(
     prepared: &PreparedInteger,
     proof: &IntegerProof<B>,
     transcript: &mut T,
-    chains: Option<(
-        Chains<'_>,
-        &mut KeccakChain<'_>,
-        &mut impl VectorChallenges<T>,
-    )>,
 ) -> Result<IntegerFront, FrontError> {
     let (Some(shape), Some(arithmetic)) = (prepared.arithmetic(), proof.arithmetic.as_ref()) else {
         if proof.arithmetic.is_some() {
@@ -291,7 +275,7 @@ pub(crate) fn verify_prepared<B: AsRef<[u8]>, T: SessionTranscript>(
     if shape.layout.is_bigint() {
         return Err(FrontError::Shape);
     }
-    verify_arithmetic(shape, prepared.version(), arithmetic, transcript, chains)
+    verify_arithmetic(shape, prepared.version(), arithmetic, transcript)
 }
 
 fn empty_front<V>(families: &FamilyDescriptor) -> Result<IntegerFront<V>, FrontError> {
@@ -333,11 +317,6 @@ pub(crate) fn verify_arithmetic<B: AsRef<[u8]>, T: SessionTranscript>(
     version: &BitzVersion,
     arithmetic: &ArithmeticProof<B>,
     transcript: &mut T,
-    chains: Option<(
-        Chains<'_>,
-        &mut KeccakChain<'_>,
-        &mut impl VectorChallenges<T>,
-    )>,
 ) -> Result<IntegerFront, FrontError> {
     let ArithmeticShape {
         plan,
@@ -377,7 +356,7 @@ pub(crate) fn verify_arithmetic<B: AsRef<[u8]>, T: SessionTranscript>(
             &arithmetic.partials,
             (&mut reader, &mut ClearDomain, Some(&arithmetic.splits)),
             transcript,
-            chains.map(|(plan, chain, vectors)| (plan, chain, PhaseInput::Component(vectors))),
+            None,
         )
     })?
 }
@@ -413,13 +392,7 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
                 &instance.partials,
                 (stream, domain, None),
                 transcript,
-                chains.map(|(plan, chain, phases)| {
-                    (
-                        plan,
-                        chain,
-                        PhaseInput::<VectorVerifier<'_>>::Stream(phases),
-                    )
-                }),
+                chains,
             )
             .map_err(|error| {
                 if let FrontError::Exponent(BitzError::Wire { at, error }) = error {
@@ -435,8 +408,6 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
         })
         .map_err(FrontError::from)?
 }
-
-type ExponentChains<'c, 'b, 'k, V, P> = (Chains<'c>, &'b mut KeccakChain<'k, V>, PhaseInput<'b, P>);
 
 /// The PIOP and the exponent target over the stage domain's prime-field domain.
 struct Query<'a, 'q, 'wire, T> {
@@ -482,11 +453,6 @@ impl<'q, T: SessionTranscript> PrimeWork for Query<'_, 'q, '_, T> {
     }
 }
 
-enum PhaseInput<'a, V> {
-    Component(&'a mut V),
-    Stream(&'a mut StreamPhases),
-}
-
 fn verify_exponent<'q, T: SessionTranscript, D: StageDomain>(
     shape: &ArithmeticShape,
     (prime, tensors): (ProofPrime<'q>, Option<Vec<CoefficientTensor<'q>>>),
@@ -494,7 +460,11 @@ fn verify_exponent<'q, T: SessionTranscript, D: StageDomain>(
     partials: &[u128],
     (reader, domain, component_splits): (&mut Stream<'_>, &mut D, Option<&[F128]>),
     transcript: &mut T,
-    chains: Option<ExponentChains<'_, '_, '_, D::Value, impl VectorChallenges<T>>>,
+    chains: Option<(
+        Chains<'_>,
+        &mut KeccakChain<'_, D::Value>,
+        &mut StreamPhases,
+    )>,
 ) -> Result<IntegerFront<D::Value>, FrontError> {
     let ArithmeticShape { layout, leaves, .. } = shape;
     let levels = &shape.plan.schedule.levels;
@@ -525,25 +495,38 @@ fn verify_exponent<'q, T: SessionTranscript, D: StageDomain>(
         let normalized = leaves.normalize_endpoints(Default::default())?;
         Ok::<_, FrontError>((normalized, decoder))
     };
-    let opened = if let Some((plan, chain, vectors)) = chains {
+    let opened = if let Some((plan, chain, phases)) = chains {
         let tensors = tensors.ok_or(FrontError::Shape)?;
         let reads = (&mut *reader, &mut *domain);
         let root = exponent::open_root(levels, partials, reads, transcript)?;
-        let run = |mut adapter: Adapter<'_, T>,
-                   claim: VerificationClaim<'_>,
-                   cursor: &RefCell<&mut Stream<'_>>,
-                   ticks: Option<&[u8]>| {
+        let routing = phases
+            .with(reader, transcript, |t, vectors| chain.routing((t, vectors)))
+            .map_err(keccak_error)?;
+        let native = routing
+            .read_statement(transcript, phases, reader, domain)
+            .map_err(keccak_error)?;
+        let cursor = RefCell::new(&mut *reader);
+        let mut keccak = NativeReader::new(&cursor);
+        let run = || {
+            let (mut adapter, claim) = keccak_values(domain, |values| {
+                binary_jolt_keccak::verify_head_stream(
+                    transcript,
+                    &native.statement,
+                    &mut keccak,
+                    plan.ticked_keccak(),
+                    values,
+                )
+            })?;
             let (leaf, claim) = exponent::gkr::verify_chains(
                 batch,
                 plan,
                 root,
-                (cursor, &mut *domain),
+                (&cursor, &mut *domain),
                 &mut adapter,
                 claim,
-                ticks,
             )?;
             let (normalized, decoder) = {
-                let mut bitz = exponent::gkr::borrow_cursor(cursor)?;
+                let mut bitz = exponent::gkr::borrow_cursor(&cursor)?;
                 let opened = Some(exponent::bind_leaves(
                     batch,
                     (&mut bitz, &mut *domain),
@@ -554,66 +537,23 @@ fn verify_exponent<'q, T: SessionTranscript, D: StageDomain>(
                 finish(opened, (&mut bitz, &mut *domain), adapter.transcript())?
             };
             #[cfg(feature = "test-utils")]
-            T::trial_keccak_middle(&mut adapter, &claim);
-            let claims = binary_jolt_keccak::verify_tail(adapter, claim, &mut ClearDomain)
-                .map_err(BitzError::from)?;
+            if D::WIRE_VALUES {
+                T::trial_keccak_middle(&mut adapter, &claim, &mut Gkr::new(&mut *domain));
+            }
+            let claims = keccak_values(domain, |values| {
+                binary_jolt_keccak::verify_tail(adapter, claim, values)
+            })?;
             Ok::<_, FrontError>((normalized, decoder, claims))
         };
-        let (normalized, decoder, routed) = match vectors {
-            PhaseInput::Component(vectors) => {
-                let mut routing = chain.routing((transcript, vectors)).map_err(keccak_error)?;
-                let (native, ticks) = chain.input().map_err(|error| keccak_error(error.into()))?;
-                let statement = routing
-                    .native_statement(
-                        &native.output_lanes,
-                        &native.output_flags,
-                        (transcript, vectors),
-                    )
-                    .map_err(keccak_error)?;
-                let (adapter, claim) = binary_jolt_keccak::verify_head(
-                    transcript,
-                    &statement,
-                    &native.reduction,
-                    plan.ticked_keccak(),
-                )
-                .map_err(BitzError::from)?;
-                let (normalized, decoder, claims) =
-                    run(adapter, claim, &RefCell::new(reader), Some(ticks))?;
-                let lanes = (&claims, &native.output_lanes[..], &native.output_flags[..]);
-                let split = (&native.split, &native.split);
-                let routed = routing
-                    .finish(&mut ClearDomain, lanes, split, transcript)
-                    .map_err(keccak_error)?;
-                (normalized, decoder, routed)
-            }
-            PhaseInput::Stream(phases) => {
-                let routing = phases
-                    .with(reader, transcript, |t, vectors| chain.routing((t, vectors)))
-                    .map_err(keccak_error)?;
-                let native = routing
-                    .read_statement(transcript, phases, reader, &mut ClearDomain)
-                    .map_err(keccak_error)?;
-                let cursor = RefCell::new(&mut *reader);
-                let mut keccak = NativeReader::new(&cursor);
-                let result = binary_jolt_keccak::verify_head_stream(
-                    transcript,
-                    &native.statement,
-                    &mut keccak,
-                    plan.ticked_keccak(),
-                    &mut ClearDomain,
-                )
-                .map_err(BitzError::from)
-                .map_err(FrontError::from)
-                .and_then(|(adapter, claim)| run(adapter, claim, &cursor, None));
-                keccak.finish().map_err(keccak_error)?;
-                let (normalized, decoder, claims) = result?;
-                let routed = native
-                    .finish(&mut ClearDomain, &claims, transcript, reader)
-                    .map_err(keccak_error)?;
-                (normalized, decoder, routed)
-            }
-        };
-        chain.set_native(clear(routed, BITZ).map_err(keccak_error)?);
+        let result = run();
+        if !matches!(result, Err(FrontError::Exponent(BitzError::Domain(_)))) {
+            keccak.finish().map_err(keccak_error)?;
+        }
+        let (normalized, decoder, claims) = result?;
+        let routed = native
+            .finish(domain, &claims, transcript, reader)
+            .map_err(keccak_error)?;
+        chain.set_native(routed);
         return Ok(IntegerFront {
             normalized,
             decoder,

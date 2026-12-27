@@ -16,6 +16,19 @@ use std::borrow::Cow;
 /// each field message passes through before the wire takes it.
 pub type Stream<'a> = (Option<&'a mut Output>, &'a mut dyn Sends<F128>);
 
+/// The stream a Keccak stage lends to the BitZ member of a tick, or the
+/// `standalone` sink when that stage writes no wire.
+#[cfg(not(target_os = "zkvm"))]
+pub fn lent<'a, 's: 'a>(
+    stage: Option<(&'s mut Output, &'s mut dyn Sends<F128>)>,
+    standalone: &'a mut dyn Sends<F128>,
+) -> Stream<'a> {
+    match stage {
+        Some((out, sends)) => (Some(out), sends),
+        None => (None, standalone),
+    }
+}
+
 /// Writes each BitZ message once, to the execution stream or the standalone component.
 pub struct Messages<'a> {
     writer: &'a mut ProofWriter,

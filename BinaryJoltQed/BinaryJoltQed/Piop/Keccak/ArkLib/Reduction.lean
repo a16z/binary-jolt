@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Keccak.Proofs.HonestProver
 
 The prover has committed the boundary table and the output table. The reduction turns a claim
 about the output lanes into openings of these two tables, in the message and challenge order of
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`):
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255` (`verify`):
 1. the verifier draws the head point, and the prover sends the committed scalar for more than one
    segment;
 2. each of the `depth` layers checks the product coefficients, draws `s`, runs the pack, segment
@@ -81,7 +81,7 @@ section Blocks
 variable {S : Type} (B : OracleBundle)
 
 /-- The verifier draws a challenge of type `C` and outputs it. The input statement is ignored.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:315`, `start` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:317`, `start` -/
 def drawChallenge (C : Type) : Choreo.OracleScript S B C B (drawProtocolSpec C) :=
   protocol
     input _, oracles tables
@@ -90,7 +90,7 @@ def drawChallenge (C : Type) : Choreo.OracleScript S B C B (drawProtocolSpec C) 
 
 /-- The prover sends `honest` read on the tables, a vector of `count` field elements. A vector of
 length zero makes no move. The input statement is ignored.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:315`, `start` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:317`, `start` -/
 def sendValues (F : Type) : (count : ℕ) → (B.Data → Fin count → F) →
     Choreo.OracleScript S B (Fin count → F) B (valuesProtocolSpec F count)
   | 0, _ =>
@@ -140,14 +140,14 @@ end Blocks
 /-- **The honest prover.** It is `honestReductionProver` on the segment starts of `tables`. Its
 messages make `verifyReduction` accept with true openings of `tables` for every choice of
 challenges, when the output claim holds (`honestReductionProver_complete`).
-`crates/binary-jolt-keccak-gkr/src/backend.rs:241`, `GkrSchedule::prove_head` -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:243`, `GkrSchedule::prove_head` -/
 noncomputable def honestProver [DecidableEq F] (params : Params F) {shape : Shape}
     (output : OutputClaim shape F) (tables : KeccakTables) :
     ReductionProver shape F params.rmfe.productBits :=
   honestReductionProver params output tables.start
 
 /-- The honest prover of layer `k`. It reads the challenges of the layers before `k` only.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398`, `ProvingClaim::prove_layer` -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404`, `ProvingClaim::prove_layer` -/
 noncomputable def layerProver [DecidableEq F] (params : Params F) {shape : Shape}
     (output : OutputClaim shape F) (head : HeadChallenges shape F) (tables : KeccakTables)
     (layers : Fin shape.depth → LayerChallenges shape F) (k : Fin shape.depth) :
@@ -155,7 +155,7 @@ noncomputable def layerProver [DecidableEq F] (params : Params F) {shape : Shape
   (honestProver params output tables).chain head k (layersBefore layers k.val)
 
 /-- The honest prover of the tail, which reads the challenges of every layer.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:553`, `ProvingClaim::prove_tail` -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:559`, `ProvingClaim::prove_tail` -/
 noncomputable def tailProver [DecidableEq F] (params : Params F) {shape : Shape}
     (output : OutputClaim shape F) (head : HeadChallenges shape F) (tables : KeccakTables)
     (layers : Fin shape.depth → LayerChallenges shape F) : TailProver shape F :=
@@ -197,7 +197,7 @@ def openLayer {S : Type} (params : Params F) {shape : Shape} (k : Fin shape.dept
 /-- **The close of layer `k`.** The prover sends the three terminal values. The verifier checks
 the terminal expression against the value `value` after the rounds, draws `β` and forms the next
 claim. It records the challenges `(s, pack, local, β)` of layer `k`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:383`, `advance_layer` -/
 def closeLayer {S : Type} (params : Params F) {shape : Shape} (state : LayerState shape F)
     (k : Fin shape.depth) (s : F) (pack : Fin shape.yVars → F) (localPoint : Fin localVars → F)
     (value : F) (honest : (keccakTables shape F).Data → Fin 3 → F) :
@@ -221,7 +221,7 @@ The argument `honest state tables` is the layer prover whose messages the honest
 the layer state `state` and the tables. Only the honest messages read it. The verifier's checks
 and challenges do not, so every choice of `honest` has the same verifier
 (`oracleVerifier_keccakLayerWith`).
-`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:383`, `advance_layer` -/
 def keccakLayerWith (params : Params F) {shape : Shape} (k : Fin shape.depth)
     (honest : LayerState shape F → KeccakTables → LayerProver shape F params.rmfe.productBits) :
     Choreo.OracleScript (LayerState shape F) (keccakTables shape F) (LayerState shape F)
@@ -242,7 +242,7 @@ def keccakLayerWith (params : Params F) {shape : Shape} (k : Fin shape.depth)
 
 /-- **Layer `k` of the Keccak GKR.** It is `keccakLayerWith` with the honest messages of
 `layerProver`, which read the challenges of the layers before `k`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:383`, `advance_layer` -/
 noncomputable def keccakLayer (params : Params F) {shape : Shape} (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (k : Fin shape.depth) :
     Choreo.OracleScript (LayerState shape F) (keccakTables shape F) (LayerState shape F)
@@ -253,7 +253,7 @@ noncomputable def keccakLayer (params : Params F) {shape : Shape} (output : Outp
 
 /-- The slot point of the middle sum-check. It is the middle point for more than one segment.
 For one segment the middle point is empty and this is zero.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:233`, `slot_sumcheck` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:235`, `slot_sumcheck` -/
 def middleSlotPoint {shape : Shape} (middleSlot : Fin shape.middleRoundCount → F) :
     Fin shape.slotLog → F :=
   fun i => if h : 1 < shape.segments then
@@ -261,7 +261,7 @@ def middleSlotPoint {shape : Shape} (middleSlot : Fin shape.middleRoundCount →
 
 /-- The value that the middle check compares with the middle sum-check. For more than one
 segment it is the segment and lane factor times the middle word. For one segment it is zero.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 def middleExpected {shape : Shape} (head : HeadChallenges shape F)
     (middleSlot : Fin shape.middleRoundCount → F) (words : Fin shape.middleCount → F) : F :=
   if 1 < shape.segments then
@@ -285,7 +285,7 @@ def middleOpening (params : Params F) {shape : Shape} (output : OutputClaim shap
 /-- **The middle word.** For more than one segment the prover sends the middle word. The
 verifier checks it against the value `value` after the middle rounds. For one segment nothing is
 sent and the check compares zero with zero.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 def sendMiddleWord {S : Type} {shape : Shape} (head : HeadChallenges shape F)
     (middleSlot : Fin shape.middleRoundCount → F) (value : F)
     (honest : (keccakTables shape F).Data → Fin shape.middleCount → F) :
@@ -299,7 +299,7 @@ def sendMiddleWord {S : Type} {shape : Shape} (head : HeadChallenges shape F)
 
 /-- **The close of the tail.** The prover sends the 64 bit slices. The verifier checks them
 against the value `value` after the input slot rounds, draws `ρ` and outputs the openings.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
 def closeTail {S : Type} (params : Params F) {shape : Shape} (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (claim : Claim shape F)
     (middle : Option (Opening F (shape.nLog + shape.slotLog + 6))) (low : Fin 4 → F)
@@ -327,7 +327,7 @@ def closeTail {S : Type} (params : Params F) {shape : Shape} (output : OutputCla
 /-- **The tail of the Keccak GKR.** It runs the middle slot rounds from the committed scalar, then
 the middle word. The four low instance rounds from the last claim follow, then the input slot
 rounds and the close. The honest messages are those of `tailProver`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 noncomputable def keccakTail (params : Params F) {shape : Shape} (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (committed : F) :
     Choreo.OracleScript (LayerState shape F) (keccakTables shape F) (Claims shape F)
@@ -360,7 +360,7 @@ noncomputable def keccakTail (params : Params F) {shape : Shape} (output : Outpu
 /-- **The Keccak GKR as an oracle reduction.** The verifier draws the head point and the prover
 sends the committed scalar. Then `depth` layers run from `firstClaim`, and the tail turns the last
 claim into the openings. Read `repeat k < n from x₀` as a loop over `k` from the state `x₀`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255`, `verify` -/
 noncomputable def keccakGkr (params : Params F) (shape : Shape) :
     Choreo.OracleScript (OutputClaim shape F) (keccakTables shape F) (Claims shape F)
       (keccakTables shape F) (keccakGkrProtocolSpec params shape) :=
