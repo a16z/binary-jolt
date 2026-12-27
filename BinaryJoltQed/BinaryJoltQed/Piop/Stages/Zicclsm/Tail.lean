@@ -130,6 +130,8 @@ def onLayout (adm : ZicclsmAdmitted) (L : StageLayout) (h : adm.layout = L) :
   io := adm.io
   ioOf := adm.ioOf
   pub_eq := rfl
+  imageInRam := adm.imageInRam
+  finalChecked := adm.finalChecked
 
 /-- **Moving to an equal layout gives the same instance.** -/
 theorem onLayout_eq (adm : ZicclsmAdmitted) (L : StageLayout) (h : adm.layout = L) :
