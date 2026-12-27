@@ -2798,6 +2798,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Constraints/Run/Proofs/ControlRow.lean`](BinaryJoltQed/Constraints/Run/Proofs/ControlRow.lean) | A vanishing control row clears its control column | hand-written |
 | [`Constraints/Run/Proofs/Counts.lean`](BinaryJoltQed/Constraints/Run/Proofs/Counts.lean) | Used and spare columns | hand-written |
 | [`Constraints/Run/Proofs/Crossing.lean`](BinaryJoltQed/Constraints/Run/Proofs/Crossing.lean) | The packed lane equation clears the crossing control bit | hand-written |
+| [`Constraints/Run/Proofs/Fetch.lean`](BinaryJoltQed/Constraints/Run/Proofs/Fetch.lean) | The fetch and the PC of an extracted cycle | hand-written |
 | [`Constraints/Run/Proofs/Memory.lean`](BinaryJoltQed/Constraints/Run/Proofs/Memory.lean) | The two passes of the memory router | hand-written |
 | [`Constraints/Run/Proofs/MemoryBlock.lean`](BinaryJoltQed/Constraints/Run/Proofs/MemoryBlock.lean) | Memory forms and their wires | hand-written |
 | [`Constraints/Run/Proofs/MemorySelect.lean`](BinaryJoltQed/Constraints/Run/Proofs/MemorySelect.lean) | Selection of a memory access | hand-written |
