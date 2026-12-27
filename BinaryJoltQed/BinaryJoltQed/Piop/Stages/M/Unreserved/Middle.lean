@@ -27,11 +27,13 @@ add. `M/Unreserved/Path.lean` traces the whole verifier.
   protected-write and position mirror side families, which carry the claims of `router.slots`
   at the slot point `x` to `(x, r₃)`, as `routerCyclesDeferredStage` does on the admitted rows.
 * `M.unreservedCyclesStage`: `router.cycles` with no gather.
-* `M.unreservedPostCycles`: `router.cycles`, then the advice coverage check with
-  $\mathrm{count}_M = 0$.
+* `M.unreservedPostCyclesScript`, `M.unreservedPostCycles`: `router.cycles`, then the advice
+  coverage check with $\mathrm{count}_M = 0$, as one `protocol` block of two `run` lines, and the
+  block as a stage.
 
 ## Main statements
 
+* `M.unreservedPostCyclesScript_eq_bind`: the block is its two `run` lines, by `rfl`.
 * `M.unreservedPostCycles_cert`: the piece is certified, with no premise.
 * `M.unreservedPostCycles_errBound`: its error is that of the native batch; the check adds zero.
 * `M.unreservedPostCycles_post_iff`: its output claims are those of `router.cycles`.
@@ -48,6 +50,7 @@ open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
 open MvPolynomial (MLE MLE' MLE_degreeOf MLE_eq_zero_iff)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
+open scoped Interactive.Choreo.ProtocolNotation
 
 namespace M
 
@@ -217,20 +220,64 @@ def unreservedCyclesStage :=
 theorem unreservedCyclesStage_cert : (unreservedCyclesStage admitted native bitsOf).Cert :=
   Batch.stageWithSide_cert (unreservedCycleRouters admitted native bitsOf).batch_memberFacts _
 
-/-- **`router.cycles`, then the advice coverage with $\mathrm{count}_M = 0$**: the check after
-`router.cycles` reads no coverage contribution, no port flag count and no `Advice(r₃)`, so its
-residual is the constant zero, and it carries the output claims of `router.cycles`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-782` -/
-def unreservedPostCycles :=
-  (unreservedCyclesStage admitted native bitsOf).seq
+/-- **The messages and challenges of `router.cycles` and the check after it**: those of
+`router.cycles`; the check sends and draws nothing.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783` -/
+abbrev unreservedPostCyclesSpec : Interactive.OracleProtocolSpec :=
+  (unreservedCyclesStage admitted native bitsOf).spec.append fun _ =>
     (absentPostCyclesStage (fun _ => 0) (fun _ _ => 0)
-      (unreservedCyclesStage admitted native bitsOf).Post) id
+      (unreservedCyclesStage admitted native bitsOf).Post).specThenOutput
+
+/-- **`router.cycles`, then the advice coverage with $\mathrm{count}_M = 0$, as a block**:
+`router.cycles` on the input `c`, then the coverage check on its output, whose residual is the
+constant zero since it reads no coverage contribution, no port flag count and no `Advice(r₃)`.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783` -/
+def unreservedPostCyclesScript : Interactive.Choreo.OracleScript (CycleRoutersInput admitted.logT)
+    O (CycleRoutersOutput admitted.logT (unreservedCycleRouters admitted native bitsOf).Cell) O
+    (unreservedPostCyclesSpec admitted native bitsOf) Unit Unit :=
+  protocol
+    input c
+    run y ← fun _ => (unreservedCyclesStage admitted native bitsOf).script c
+    run u, oracles o ← fun _ =>
+      (absentPostCyclesStage (fun _ => 0) (fun _ _ => 0)
+        (unreservedCyclesStage admitted native bitsOf).Post).script y
+    output u, oracles o
+
+/-- **The block is `router.cycles`, then the coverage check, then the output line**, by
+definition.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783` -/
+theorem unreservedPostCyclesScript_eq_bind (c : CycleRoutersInput admitted.logT) :
+    unreservedPostCyclesScript admitted native bitsOf c =
+      ((unreservedCyclesStage admitted native bitsOf).script c).bind fun y =>
+        ((absentPostCyclesStage (fun _ => 0) (fun _ _ => 0)
+          (unreservedCyclesStage admitted native bitsOf).Post).script y).bind fun u =>
+            outputLine u :=
+  rfl
+
+/-- **`router.cycles`, then the advice coverage with $\mathrm{count}_M = 0$**, as a stage: the
+block `M.unreservedPostCyclesScript`, from the input claims of `router.cycles` to its output
+claims, which the check passes on. Each challenge is charged by `router.cycles`.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-782` -/
+def unreservedPostCycles : Stage O (CycleRoutersInput admitted.logT)
+    (CycleRoutersOutput admitted.logT (unreservedCycleRouters admitted native bitsOf).Cell) where
+  spec := unreservedPostCyclesSpec admitted native bitsOf
+  script := unreservedPostCyclesScript admitted native bitsOf
+  Pre := (unreservedCyclesStage admitted native bitsOf).Pre
+  Post := (absentPostCyclesStage (fun _ => 0) (fun _ _ => 0)
+    (unreservedCyclesStage admitted native bitsOf).Post).Post
+  err := (unreservedCyclesStage admitted native bitsOf).errThen
+    (absentPostCyclesStage (fun _ => 0) (fun _ _ => 0)
+      (unreservedCyclesStage admitted native bitsOf).Post).errThenOutput
+  errBound := (unreservedCyclesStage admitted native bitsOf).errBound +
+    (absentPostCyclesStage (fun _ => 0) (fun _ _ => 0)
+      (unreservedCyclesStage admitted native bitsOf).Post).errBound
 
 /-- **`router.cycles` and the check after it are certified** with no premise: the check's input
 claims are the output claims of `router.cycles` (`M.absentPostCyclesStage_pre_iff`).
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783` -/
 theorem unreservedPostCycles_cert : (unreservedPostCycles admitted native bitsOf).Cert :=
-  (unreservedCyclesStage_cert admitted native bitsOf).seq (absentPostCyclesStage_cert _ _ _)
+  (unreservedCyclesStage_cert admitted native bitsOf).seq (input := id)
+    (absentPostCyclesStage_cert _ _ _)
     fun y d => (absentPostCyclesStage_pre_iff _ y d).symm
 
 /-- **The error of `router.cycles` and the check after it** is that of the native batch: the
