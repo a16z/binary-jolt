@@ -309,7 +309,7 @@ with `f` the final row and `col_y` the variant columns of the mask-2 rows. It ou
 `a_bc` with `γ` and no endpoint values. The round checks pass on every transcript, so the halt
 check and the terminal check are the tests. This is `eval_memoryBytecode` on the mask-2 rows.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-(lines 325-349) and `native_terminal` (lines 1039-1055), with the term of
+(lines 325-349) and `native_terminal` (lines 1046-1062), with the term of
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
 (lines 487-511) -/
 theorem eval_memoryBytecodeZicclsmPlain (K : Type) [Inhabited K]
@@ -689,7 +689,7 @@ theorem eval_memoryBytecodeZicclsmStage_of_any [Inhabited K] (h : adm.occupancy.
 mask-2 halt check, the round checks from `σ = β · c_in` and the terminal check
 `v' = β · (z_bc + γ_κ · eq(f, a_bc) · Σ_y col_y(a_bc))`; it reports no endpoint values.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-(lines 325-349) and `native_terminal` (lines 1039-1055) -/
+(lines 325-349) and `native_terminal` (lines 1046-1062) -/
 theorem eval_memoryBytecodeZicclsmStage_of_any_eq_false [Inhabited K]
     (h : adm.occupancy.any = false) (x : ZicclsmBytecodeInput adm × PortIn) (d : O.Data)
     (γ : ZicclsmBytecodeTerm adm → F128) (β : Unit → F128)
