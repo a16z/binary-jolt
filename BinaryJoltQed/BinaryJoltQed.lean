@@ -2446,6 +2446,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.FreeRects
 import BinaryJoltQed.Piop.Stages.Zicclsm.Front
 import BinaryJoltQed.Piop.Stages.Zicclsm.FrontCells
 import BinaryJoltQed.Piop.Stages.Zicclsm.FrontChain
+import BinaryJoltQed.Piop.Stages.Zicclsm.FrontGather
 import BinaryJoltQed.Piop.Stages.Zicclsm.Gathers
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLinkBound

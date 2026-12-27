@@ -2479,6 +2479,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Front.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Front.lean) | The front of the `RV64I_Zicclsm` verifier: `spartan.outer`, the value bind, `router.slots` | hand-written |
 | [`Piop/Stages/Zicclsm/FrontCells.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FrontCells.lean) | The cells of the value bind's field tables, and the front at them | hand-written |
 | [`Piop/Stages/Zicclsm/FrontChain.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FrontChain.lean) | The front chain of the `RV64I_Zicclsm` verifier: `spartan.outer` through `router.cycles` | hand-written |
+| [`Piop/Stages/Zicclsm/FrontGather.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FrontGather.lean) | The gather tables of `router.cycles` read from the value bind | hand-written |
 | [`Piop/Stages/Zicclsm/Gathers.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Gathers.lean) | The straddle gathers of `router.slots` from the value bind's tables | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLink.lean) | The epoch-1 straddle key link | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLinkBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLinkBound.lean) | The straddle key link against random draws | hand-written |
