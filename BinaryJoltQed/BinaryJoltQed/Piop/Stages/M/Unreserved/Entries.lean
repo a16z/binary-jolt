@@ -46,7 +46,6 @@ open BinaryJoltQed.Rv64i (StraddleRecord)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open Interactive (OracleBundle)
-open private Integer.Records.rowVariant_eq from BinaryJoltQed.Piop.Integer.Records.Proofs.Fetch
 
 namespace M
 
@@ -151,7 +150,7 @@ theorem unreservedPre_notAdvice (pre : UnreservedChainPre admitted native bitsOf
   have same : Memory.Bytecode.rowVariant native row =
       (Constraints.Run.laneRow native.configuration (bitsOf d) admitted.widths native.pub
         j).variant := by
-    rw [Integer.Records.rowVariant_eq]
+    rw [Integer.Records.rowVariant_eq_firstSelector]
     simp only [Constraints.Run.laneRow, Protocol.selected, flags, Protocol.Configured.variantAt]
   have lane : unreservedAdviceCycle admitted native (bitsOf d) j =
       Memory.Bytecode.adviceRowTable native row := by

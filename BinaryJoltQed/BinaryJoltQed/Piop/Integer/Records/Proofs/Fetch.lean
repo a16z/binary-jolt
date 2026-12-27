@@ -27,10 +27,14 @@ open Interactive
 
 -- CHECK: `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeConsumer::row_value`
 -- tests the decoded variant of the public row.
-/-- The first set selector names a configured variant. An invalid row has no set selector,
-so both ways of reading its variant return `none`. -/
-private theorem rowVariant_eq {admitted : Verifier.Admitted}
-    (native : Memory.Bytecode.NativeConfiguration admitted) (row : Fin (2 ^ admitted.logKBytecode)) :
+/-- **The variant of a configured bytecode row is the variant of its first set selector.**
+`Memory.Bytecode.rowVariant` reads the variant of public row `row` by searching the variants of
+the configuration; this lemma reads it as the configured variant named by the first selector
+bit that is set in the row. They agree because a valid row sets exactly the selector of its
+variant, and an invalid row sets none, so both readings of it return `none`. -/
+theorem rowVariant_eq_firstSelector {admitted : Verifier.Admitted}
+    (native : Memory.Bytecode.NativeConfiguration admitted)
+    (row : Fin (2 ^ admitted.logKBytecode)) :
     Memory.Bytecode.rowVariant native row =
       ((List.finRange (2 ^ 6)).find? (native.pub.variant row)).bind
         (fun selector => Configured.variantAt native.configuration selector.val) := by
@@ -60,6 +64,15 @@ private theorem rowVariant_eq {admitted : Verifier.Admitted}
       obtain ⟨variant, lookup⟩ := defined selector active
       simp [active, lookup]
 
+/-- `rowVariant_eq_firstSelector` under the name that other modules open privately. -/
+private theorem rowVariant_eq {admitted : Verifier.Admitted}
+    (native : Memory.Bytecode.NativeConfiguration admitted)
+    (row : Fin (2 ^ admitted.logKBytecode)) :
+    Memory.Bytecode.rowVariant native row =
+      ((List.finRange (2 ^ 6)).find? (native.pub.variant row)).bind
+        (fun selector => Configured.variantAt native.configuration selector.val) :=
+  rowVariant_eq_firstSelector native row
+
 -- CHECK: `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
 -- includes the bytecode address chunks. Their one-hot check makes the fetch select one row.
 /-- The bridge reads the ADVICE flag and immediate of the decoded bytecode row. A single
@@ -84,7 +97,8 @@ theorem bridge_fetch {bundle : OracleBundle} (view : Bridge.BridgeView bundle) (
       funext selector
       rw [Tables.variant, fetchBit]
       cases view.bytecode.pub.variant row selector <;> decide
-    rw [Bridge.BridgeView.adviceTable, fetch, Memory.Bytecode.adviceRowTable, rowVariant_eq]
+    rw [Bridge.BridgeView.adviceTable, fetch, Memory.Bytecode.adviceRowTable,
+      rowVariant_eq_firstSelector]
     simp only [Bridge.BridgeView.fetchedRow, Constraints.Run.laneRow, Protocol.selected, flags,
       Configured.variantAt, Tables.ofBool, boolField]
     rfl
