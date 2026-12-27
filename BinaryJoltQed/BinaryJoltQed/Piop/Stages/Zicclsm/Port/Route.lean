@@ -605,15 +605,19 @@ theorem endpointRead_sum_cells {m T Z : ℕ} (lane : Bool) (x : Fin 1 → F128) 
   · exact twoPartValue_sum_cells x y ω c
 
 /-- **The endpoint claims are the tensor claims `zicclsmEndpointClaims`**: every endpoint value
-is its field's table at the endpoints' port points, read by the field's scope, exactly when every
-tensor claim holds. -/
+is its field's table at the endpoints' port points, evaluated at the endpoints' port draw and read
+by the field's scope, exactly when every tensor claim holds. The table is a constant polynomial in
+the draw, so the evaluation is the table; the left side is written as the port model's
+`EndpointsHold` reads it. -/
 theorem zicclsmEndpointsHold_iff {ports : ℕ}
     (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s)
     (e : Endpoints counts (ZicclsmPortPoints admitted) G.Field) (d : O.Data) :
     (∀ s f, e.values s f = endpointRead (G.lane s f) (lanePoint e.point s.1)
-        (recordPoint e.point s.1) (zicclsmPortTable view G cellsOf e.key s f d)) ↔
+        (recordPoint e.point s.1)
+          fun i k => eval e.draw (C (zicclsmPortTable view G cellsOf e.key s f d i k))) ↔
       ∀ i, (zicclsmEndpointClaims view G cellsOf order e i).value = ∑ j, ∑ k,
         (zicclsmEndpointClaims view G cellsOf order e i).weight j k * view.cells d j k := by
+  simp only [eval_C]
   have key (σ : (s : OccupiedSlot occ) × G.Field s) :
       e.values σ.1 σ.2 = endpointRead (G.lane σ.1 σ.2) (lanePoint e.point σ.1.1)
         (recordPoint e.point σ.1.1) (zicclsmPortTable view G cellsOf e.key σ.1 σ.2 d) ↔
