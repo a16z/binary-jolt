@@ -19,6 +19,10 @@ claim survives the uniform coefficients with probability at most $1/q$.
 * `gatherCombineStage_cert`: the gather draw is certified with error $1/q$.
 * `registerIntegerStage_cert`, `registerIntegerStage_errBound`: M registration is certified with
   error $m/q + 1/q$.
+* `eval_registerInteger`: M registration checks nothing and outputs the gathers of the endpoint
+  values and the membership claims.
+* `registerIntegerCarryStage_cert`, `registerIntegerCarryStage_errBound`: the same with the
+  front's arithmetic claims beside it.
 * `RegisterView.ofBridge_pre_iff`, `RegisterView.ofBridge_gathers_iff`: on a bridge view the
   input claims and the true gathers are the languages of `Integer.Bridge.coverageProtocol`.
 * `RegisterView.gatherSumHolds_of_gathersHold`: true gathers give the stage's summed claim.
@@ -76,13 +80,55 @@ private lemma gatherSumHolds_prob_le (hfalse : ¬ view.ClaimsHold data values po
   rw [← gatherSum_error view data values point c]
   exact sub_eq_zero.mpr h
 
+/-- **The membership draw is certified** with error $m/q$. From true endpoints and class
+membership, every registered claim holds at every point $\tau$. From a false endpoint or a failed
+membership, the registered claims all hold at a uniform $\tau$ with probability at most
+$m/q$. -/
+theorem membershipDrawStage_cert : (membershipDrawStage view).Cert :=
+  drawStage_cert (fun x d τ pre => view.claimsHold_of_endpoints_of_membership d x τ pre.1 pre.2)
+    fun x d bad => (prEvent_mono _ _ _ fun τ h =>
+      (view.claimsHold_iff_claimError_eq_zero d x τ).mp h).trans
+      (view.prob_claimError_eq_zero_le d x bad)
+
+/-- **The gather draw is certified** with error $1/q$. True registered claims give a true summed
+gather claim at every coefficient vector. From a false registered claim, the summed claim is true
+at uniform coefficients with probability at most $1/q$. -/
+theorem gatherCombineStage_cert : (gatherCombineStage view).Cert :=
+  drawMapStage_cert (fun y d c pre => gatherSumHolds_of_claims view d y.claims y.value pre c)
+    fun y d bad => gatherSumHolds_prob_le view d y.claims y.value bad
+
+/-- **M registration is certified**: from true endpoints and class membership every honest run
+accepts with a true summed gather claim; from false input claims an accepting run ends with a
+true summed gather claim only through a bad membership point or bad gather coefficients. -/
+theorem registerIntegerStage_cert : (registerIntegerStage view).Cert :=
+  (membershipDrawStage_cert view).seq (gatherCombineStage_cert view) fun _ _ => Iff.rfl
+
+/-- **The error of M registration** is $m/q + 1/q$. -/
+theorem registerIntegerStage_errBound : (registerIntegerStage view).errBound =
+    (view.logRecords : ℝ≥0∞) / Fintype.card F128 + (Fintype.card F128 : ℝ≥0∞)⁻¹ :=
+  rfl
+
+/-- **The checks of M registration.** On the endpoint values $v$, the membership point
+$\tau$ and the gather coefficients $c$, the verifier makes no check and outputs $\tau$, $c$ and,
+for each source $j$, the gather value
+$$G_j = \sum_{e \to j} c_e\,v_e,$$
+the sum over the registered claims $e$ of source $j$ (`gatherValue`): the endpoints with their
+values $v_e$, then the `Advice` and `Imm` membership claims with the values that $\tau$ determines
+(`registeredValue`). It keeps the committed data.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-134` (`RegisteredCoverage::register`)
+and `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90` (`combine_gathers`) -/
+theorem eval_registerInteger (values : Fin view.endpointCount → F128) (d : O.Data)
+    (τ : Fin view.logRecords → F128) (c : Fin (view.endpointCount + 2) → F128) :
+    ((registerIntegerStage view).script values).eval d (registerIntegerTranscript view τ c) =
+      ([], ⟨τ, c, gatherValue view.registration view.live τ c values⟩, d) := by
+  erw [Stage.eval_seq]
+  rfl
+
 variable (Arith : A → O.Data → Prop)
 
-/-- **The membership draw is certified** with error $m/q$. From true endpoints, class membership
-and true arithmetic claims, every registered claim holds at every point $\tau$. From a false
-endpoint or a failed membership, the registered claims all hold at a uniform $\tau$ with
-probability at most $m/q$; false arithmetic claims stay false. -/
-theorem membershipDrawStage_cert : (membershipDrawStage view Arith).Cert := by
+/-- The membership draw beside the arithmetic claims is certified with error $m/q$, as
+`membershipDrawStage_cert`; false arithmetic claims stay false. -/
+theorem membershipDrawCarryStage_cert : (membershipDrawCarryStage view Arith).Cert := by
   refine drawStage_cert (fun x d τ pre =>
     ⟨view.claimsHold_of_endpoints_of_membership d x.endpoints τ pre.1 pre.2.1, pre.2.2⟩)
     fun x d bad => ?_
@@ -92,10 +138,9 @@ theorem membershipDrawStage_cert : (membershipDrawStage view Arith).Cert := by
       (view.prob_claimError_eq_zero_le d x.endpoints fun h => bad ⟨h.1, h.2, arith⟩)
   · exact (prEvent_mono _ _ (fun _ => False) fun _ h => arith h.2).trans (by simp)
 
-/-- **The gather draw is certified** with error $1/q$. True registered claims give a true summed
-gather claim at every coefficient vector. From a false registered claim, the summed claim is true
-at uniform coefficients with probability at most $1/q$; false arithmetic claims stay false. -/
-theorem gatherCombineStage_cert : (gatherCombineStage view Arith).Cert := by
+/-- The gather draw beside the arithmetic claims is certified with error $1/q$, as
+`gatherCombineStage_cert`; false arithmetic claims stay false. -/
+theorem gatherCombineCarryStage_cert : (gatherCombineCarryStage view Arith).Cert := by
   refine drawMapStage_cert (fun y d c pre =>
     ⟨gatherSumHolds_of_claims view d y.claims.endpoints y.value pre.1 c, pre.2⟩) fun y d bad => ?_
   by_cases arith : Arith y.claims.arithmetic d
@@ -103,16 +148,14 @@ theorem gatherCombineStage_cert : (gatherCombineStage view Arith).Cert := by
       (gatherSumHolds_prob_le view d y.claims.endpoints y.value fun h => bad ⟨h, arith⟩)
   · exact (prEvent_mono _ _ (fun _ => False) fun _ h => arith h.2).trans (by simp)
 
-/-- **M registration is certified**: from true endpoints, class membership and true arithmetic
-claims every honest run accepts with a true summed gather claim and the arithmetic claims; from
-false input claims an accepting run ends with true output claims only through a bad membership
-point or bad gather coefficients. -/
-theorem registerIntegerStage_cert : (registerIntegerStage view Arith).Cert :=
-  (membershipDrawStage_cert view Arith).seq (gatherCombineStage_cert view Arith)
+/-- **M registration beside the arithmetic claims is certified**, with the error of
+`registerIntegerStage_cert`. -/
+theorem registerIntegerCarryStage_cert : (registerIntegerCarryStage view Arith).Cert :=
+  (membershipDrawCarryStage_cert view Arith).seq (gatherCombineCarryStage_cert view Arith)
     fun _ _ => Iff.rfl
 
-/-- **The error of M registration** is $m/q + 1/q$. -/
-theorem registerIntegerStage_errBound : (registerIntegerStage view Arith).errBound =
+/-- **The error of M registration beside the arithmetic claims** is $m/q + 1/q$. -/
+theorem registerIntegerCarryStage_errBound : (registerIntegerCarryStage view Arith).errBound =
     (view.logRecords : ℝ≥0∞) / Fintype.card F128 + (Fintype.card F128 : ℝ≥0∞)⁻¹ :=
   rfl
 
