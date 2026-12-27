@@ -2507,6 +2507,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/BytecodeCert.lean) | Certificate of `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Cert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Cert.lean) | The certificate of the `RV64I_Zicclsm` PIOP | hand-written |
 | [`Piop/Stages/Zicclsm/CertRegimes.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CertRegimes.lean) | The open premises of the `RV64I_Zicclsm` certificate with no straddle family | hand-written |
+| [`Piop/Stages/Zicclsm/ChainSeam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ChainSeam.lean) | The seam of `router.slots` and `router.cycles` in the `RV64I_Zicclsm` front chain | hand-written |
+| [`Piop/Stages/Zicclsm/ChainSides.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ChainSides.lean) | The parameters and side families of the `RV64I_Zicclsm` front chain | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/Bytecode.lean) | `memory.bytecode` for a committed `RV64I_Zicclsm` program | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/BytecodeCert.lean) | Certificate of committed `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/ColumnFolds.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/ColumnFolds.lean) | The mask-2 folds from the bytecode columns are the true folds | hand-written |
