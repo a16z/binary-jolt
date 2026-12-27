@@ -24,7 +24,7 @@ use crate::{
     node::{NodeImage, NodeProof, NodeProver},
     node_rows::{host_row_cap, NodeRowsError},
     recursion_root::{self, RootError},
-    verify_root, ChunkBackend, ChunkSource, NodeGuest, PipelineResult, ProgramProof,
+    verify_root, ChunkBackend, ChunkSource, PipelineResult, PrebuiltGuest, ProgramProof,
     ProgramRequest, ProofEvent, RecursionPolicy, RootPin, RootVerification,
 };
 
@@ -159,7 +159,7 @@ pub(crate) fn prove<P: NodeProver>(
     chunk_backend: ChunkBackend,
     admission: &Admission,
     node_row: &RegistrationDescriptor,
-    guest: NodeGuest<'_>,
+    guest: PrebuiltGuest,
     prover: P,
     observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<ProgramProof> {
@@ -172,25 +172,19 @@ pub(crate) fn prove<P: NodeProver>(
         cuda::validate_source(&chunks, admission)?;
     }
     let scopes = NodeScopes::new(admission, node_row).map_err(crate::scoped_eth::wire_error)?;
-    let (image, key, count) = match guest {
-        NodeGuest::Build(builder) => (builder.build()?, None, None),
-        NodeGuest::Prepared { chunk_count, node } => {
-            (node.image, Some(node.key), Some(chunk_count))
-        }
-    };
     let mut driver = Driver {
         prover,
         observe,
         chunks: Vec::new(),
         scopes,
     };
-    let image = driver
-        .prover
-        .load(image, NodeKind::Upper, node_row.clone(), key.as_deref())?;
-    if key
-        .as_deref()
-        .is_some_and(|key| key != image.key.as_slice())
-    {
+    let image = driver.prover.load(
+        guest.image,
+        NodeKind::Upper,
+        node_row.clone(),
+        Some(&guest.key),
+    )?;
+    if guest.key != image.key {
         return Err("node backend returned a different prebuilt key".into());
     }
     let mut run = Run {
@@ -198,9 +192,6 @@ pub(crate) fn prove<P: NodeProver>(
         chunk_count: None,
         context: None,
     };
-    if let Some(count) = count {
-        run.prepare(count)?;
-    }
     drop(setup);
     let mut execute = |stream: ProgramRequest<'_>, purpose: StreamPurpose<'_>| {
         if chunk_backend == ChunkBackend::Cpu && stream.replay_cuts.is_some() {
