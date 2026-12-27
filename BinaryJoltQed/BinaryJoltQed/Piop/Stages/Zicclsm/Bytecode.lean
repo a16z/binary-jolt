@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Beside
-import BinaryJoltQed.Piop.Stages.Memory.Bytecode
+import BinaryJoltQed.Piop.Stages.Configured.Bytecode
 import BinaryJoltQed.Piop.Stages.Ports.Relations
 import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
 
@@ -29,6 +29,10 @@ on the mask-2 rows. Three things change.
   (`portsDrawStage`) after `γ` and hosts the port members of the declared families beside the
   address batch (`hostExtend` with `straddlePortGroup`): Rust fuses `reduce.ports` into
   `memory.bytecode` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179-241`).
+
+The halt check, the terms and their claims, the address batch and its mirror side are those of
+`Configured/Bytecode.lean` at the mask-2 view (`ZicclsmAdmitted.view`), with the straddle code
+term as the added term family (`straddleRow`): empty with no family, one term with one.
 
 With no family the stage is the RV64I construction read on the mask-2 rows: the halt check, the
 draw of the 17 coefficients and the address batch with its mirror side
@@ -79,6 +83,34 @@ open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable (adm : ZicclsmAdmitted)
 
+/-! ## The mask-2 view -/
+
+variable {adm} in
+/-- The admitted mask-2 rows pass the PC range check: the program's packed rows do
+(`TrustedProgram.pcRange`), and the public rows are the statement's. -/
+theorem ZicclsmAdmitted.pcRange : adm.pub.PcRangeFits := by
+  rw [adm.pub_eq]
+  have key : ∀ b, b = adm.statement.program.logKBytecode →
+      (statementPublicRows adm.statement adm.io adm.header.finalPc adm.layout.logKRam b).PcRangeFits
+      := by
+    rintro _ rfl
+    exact ⟨adm.statement.program.pcRange.aligned, adm.statement.program.pcRange.fits⟩
+  exact key _ adm.logKBytecode_eq
+
+/-- **The mask-2 view of the bytecode stage**: the admitted layout, the mask-2 configuration, the
+public rows with their mask-2 packed-row identities and PC range, the program's lowest address
+and the statement's panic bit. -/
+abbrev ZicclsmAdmitted.view : BytecodeView :=
+  ⟨adm.layout, zicclsmConfiguration, adm.lowestAddress.toBitVec, adm.statement.panic, adm.pub,
+    adm.encoded, adm.pcRange⟩
+
+variable {adm} in
+/-- On mask-2 rows, a row that selects a variant is valid: an invalid row sets no selector. -/
+theorem ZicclsmAdmitted.valid_of_selectsVariant {f : Fin (2 ^ adm.layout.logKBytecode)}
+    {v : Variant} (h : Configured.SelectsVariant zicclsmConfiguration adm.widths adm.pub f v) :
+    adm.pub.valid f = true :=
+  adm.view.valid_of_selectsVariant h
+
 /-! ## The terms and the claims -/
 
 /-- **The terms of the mask-2 input claim**: the 17 terms of the RV64I stage, then the straddle
@@ -128,9 +160,7 @@ def registerPoint {n : ℕ} (aRam : Fin n → F128) (i : Fin 5) : F128 :=
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
 (lines 49-74) -/
 def eqFinalAt (u : Fin adm.layout.logKBytecode → F128) : F128 :=
-  match adm.pub.finalRow with
-  | some f => eq (bits f) u
-  | none => 0
+  BytecodeView.eqFinal adm.pub u
 
 /-- The variant lanes of the mask-2 packed sheet lie in its 256 lanes. -/
 theorem variantCount_le_256 : Configured.variantCount zicclsmConfiguration ≤ 256 :=
@@ -140,17 +170,13 @@ theorem variantCount_le_256 : Configured.variantCount zicclsmConfiguration ≤ 2
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::membership`
 (lines 513-526), over `LaneLayout::new(configuration).variant` -/
 def laneSum (k : Fin (2 ^ adm.layout.logKBytecode)) : F128 :=
-  ∑ y : Fin (Configured.variantCount zicclsmConfiguration),
-    Tables.ofBool (Configured.packedSheet zicclsmConfiguration adm.lowestAddress.toBitVec adm.pub k
-      (Fin.castLE variantCount_le_256 y))
+  adm.view.laneSum k
 
 /-- **The sum of the variant columns at `a`**, the extension of `laneSum` at `a`.
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
 (lines 487-511) -/
 def variantColumnSum (a : Fin adm.layout.logKBytecode → F128) : F128 :=
-  ∑ y : Fin (Configured.variantCount zicclsmConfiguration),
-    mleAt a fun k => Tables.ofBool (Configured.packedSheet zicclsmConfiguration
-      adm.lowestAddress.toBitVec adm.pub k (Fin.castLE variantCount_le_256 y))
+  adm.view.columnSum a
 
 /-- **The straddle kind code of the variant at selector position `q`**: `kindCodeField` of the
 access kind of its mask-2 line, zero without an access kind. A kind that never straddles has code
@@ -167,113 +193,96 @@ a straddling access kind (`crates/binary-jolt-verifier/src/public/bytecode.rs:46
 def straddleCode (k : Fin (2 ^ adm.layout.logKBytecode)) : F128 :=
   ∑ q : Fin (2 ^ 6), Tables.ofBool (adm.pub.variant k q) * variantCode q
 
+/-- **The row values of the added terms**: the straddle code, for the one straddle code term when
+a family is declared. -/
+def straddleRow : Fin adm.occupancy.any.toNat → Fin (2 ^ adm.layout.logKBytecode) → F128 :=
+  fun _ => straddleCode
+
+/-- The points of the input claims, with the register point of `a_ram`. -/
+def _root_.BinaryJoltQed.Piop.Stages.ZicclsmBytecodeInput.points (x : ZicclsmBytecodeInput adm) :
+    BytecodeView.Points adm.layout :=
+  ⟨x.x, registerPoint x.aRam, x.r₃, x.r₄, x.r₅, x.claims⟩
+
+/-- The input claims as the input of the configured stage, with the straddle code claim as the
+claim of the added term. -/
+def _root_.BinaryJoltQed.Piop.Stages.ZicclsmBytecodeInput.toView (x : ZicclsmBytecodeInput adm) :
+    BytecodeView.Input adm.layout (Fin adm.occupancy.any.toNat) :=
+  ⟨x.points, x.code⟩
+
 /-- **The weighted bytecode table** `R_e[k] = ∑_j E_e(j) BcRa[k, j]` of group `e`. -/
 def readTable (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable) (e : BytecodeGroup) :
     Fin (2 ^ adm.layout.logKBytecode) → F128 :=
-  Tables.bytecodeWeighted adm.widths (bitsField bits) (Tables.bytecodeCycleWeight x.r₃ x.r₄ x.r₅ e)
+  BytecodeView.readTable x.points bits e
 
 /-- **The cycle-weight group of each term**: that of the RV64I term, and the router group for
 the straddle code term, whose claim `router.cycles` leaves at `r₃`. -/
 def group : ZicclsmBytecodeTerm adm → Option BytecodeGroup :=
-  Sum.elim BytecodeTerm.group fun _ => some .router
+  BytecodeView.group
 
 /-- **The public row function of an RV64I term**, read at its point, as in `termRow`.
 `crates/binary-jolt-verifier/src/public/bytecode.rs::BytecodeWeights::row_parts` -/
 def nativeRow (x : ZicclsmBytecodeInput adm) :
-    BytecodeTerm → Fin (2 ^ adm.layout.logKBytecode) → F128
-  | .imm => fun k => lift (adm.pub.imm k) (slice x.x 0 6)
-  | .fallThroughPC => fun k => lift (adm.pub.ft k) (slice x.x 0 6)
-  | .pcPlusImm => fun k => lift (adm.pub.pcImm k) (slice x.x 0 6)
-  | .pc | .entry | .next => fun k => lift (adm.pub.pc k) (slice x.x 0 6)
-  | .variant => fun k => mleAt (slice x.x 10 6) fun q => Tables.ofBool (adm.pub.variant k q)
-  | .shiftKind => fun k => mleAt (slice x.x 12 3) fun q => Tables.ofBool (adm.pub.shiftKind k q)
-  | .accessKind => fun k => mleAt (slice x.x 11 4) fun q =>
-      Tables.ofBool (adm.pub.accessKind k q)
-  | .keyKind => fun k => mleAt (slice x.x 14 3) fun q => Tables.ofBool (adm.pub.keyKind k q)
-  | .branch => fun k => Tables.ofBool (adm.pub.branch k)
-  | .rs1Ra => fun k => mleAt (registerPoint x.aRam) fun u => Tables.ofBool (adm.pub.rs1Ra k u)
-  | .rs2Ra => fun k => mleAt (registerPoint x.aRam) fun u => Tables.ofBool (adm.pub.rs2Ra k u)
-  | .rdWaRead | .rdWaWrite => fun k =>
-      mleAt (registerPoint x.aRam) fun u => Tables.ofBool (adm.pub.rdWa k u)
-  | .store => fun k => Tables.ofBool (adm.pub.store k)
-  | .kappa => fun k => eqFinalAt (bits k)
+    BytecodeTerm → Fin (2 ^ adm.layout.logKBytecode) → F128 :=
+  BytecodeView.nativeRow adm.pub x.points
 
 /-- **The public row function of each term**: the RV64I row function, and the straddle code for
 the straddle code term. -/
 def row (x : ZicclsmBytecodeInput adm) :
     ZicclsmBytecodeTerm adm → Fin (2 ^ adm.layout.logKBytecode) → F128 :=
-  Sum.elim (nativeRow x) fun _ => straddleCode
+  adm.view.row straddleRow x.points
 
 /-- **The witness table of each term**: the weighted bytecode table of its group, and the lane
 sum for the membership term. -/
 def table (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
     (t : ZicclsmBytecodeTerm adm) : Fin (2 ^ adm.layout.logKBytecode) → F128 :=
-  match group t with
-  | some e => readTable x bits e
-  | none => laneSum
+  adm.view.table x.points bits t
 
 /-- **The true value of term `t`**, `∑_k ρ_t(k) A_t(k)`. -/
 def trueValue (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
     (t : ZicclsmBytecodeTerm adm) : F128 :=
-  ∑ k, row x t k * table x bits t k
+  adm.view.trueValue straddleRow x.points bits t
 
 /-- **The claimed value of an RV64I term**, as in `claimedValue`. -/
-def nativeClaimed (x : ZicclsmBytecodeInput adm) : BytecodeTerm → F128
-  | .imm => x.claims.imm
-  | .fallThroughPC => x.claims.fallThroughPC
-  | .pcPlusImm => x.claims.pcPlusImm
-  | .pc => x.claims.pc
-  | .variant => x.claims.variant
-  | .shiftKind => x.claims.shiftKind
-  | .accessKind => x.claims.accessKind
-  | .keyKind => x.claims.keyKind
-  | .branch => x.claims.branch
-  | .rs1Ra => x.claims.rs1Ra
-  | .rs2Ra => x.claims.rs2Ra
-  | .rdWaRead => x.claims.rdWaRead
-  | .rdWaWrite => x.claims.rdWaWrite
-  | .store => x.claims.store
-  | .entry => lift adm.pub.entry (slice x.x 0 6)
-  | .next => x.claims.nextPC + (∏ i, x.r₃ i) * lift adm.pub.final (slice x.x 0 6)
-  | .kappa => 1
+def nativeClaimed (x : ZicclsmBytecodeInput adm) : BytecodeTerm → F128 :=
+  BytecodeView.nativeClaimed adm.pub x.points
 
 /-- **The claimed value of each term**: the RV64I claimed value, and the sent `Code(r₃)` for the
 straddle code term. -/
 def claimed (x : ZicclsmBytecodeInput adm) : ZicclsmBytecodeTerm adm → F128 :=
-  Sum.elim (nativeClaimed x) x.code
+  adm.view.claimed x.toView
 
 /-- **The input claims hold** for the witness `bits`: every term's claimed value is its true
 value. For the RV64I terms these are the claims of `BytecodeInputHolds` on the mask-2 rows; the
 straddle code term says that `Code(r₃)` is the kind code fetched at each cycle, weighted by
 `eq(r₃, ·)`. -/
 def InputHolds (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable) : Prop :=
-  ∀ t, claimed x t = trueValue x bits t
+  adm.view.InputHolds straddleRow x.toView bits
 
 /-- **The combined input claim** `c_in = ∑_t γ_t c_t`. -/
 def inputClaim (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128) : F128 :=
-  ∑ t, γ t * claimed x t
+  adm.view.inputClaim x.toView γ
 
 /-- **The polynomial of the address batch** in the `b` address variables,
 `g = ∑_t γ_t ρ̃_t Ã_t`. -/
 def summand (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
     (bits : adm.layout.BitTable) : MvPolynomial (Fin adm.layout.logKBytecode) F128 :=
-  ∑ t, C (γ t) * onePartProd [row x t, table x bits t]
+  adm.view.summand straddleRow x.points γ bits
 
 /-- **The claim after the draw**: the combined claim is the sum of `g` over the rows. -/
 def SumHolds (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
     (bits : adm.layout.BitTable) : Prop :=
-  inputClaim x γ = Hosted.cubeSum (summand x γ bits)
+  adm.view.SumHolds straddleRow x.toView γ bits
 
 /-- **The fold `h_e` of group `e`** at the address point `a`: `∑_{t ∈ e} γ_t ρ̃_t(a)`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` -/
 def fold (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
     (a : Fin adm.layout.logKBytecode → F128) (e : BytecodeGroup) : F128 :=
-  ∑ t, if group t = some e then γ t * mleAt a (row x t) else 0
+  adm.view.fold straddleRow x.points γ a e
 
 /-- **The true address claim** `z_bc = ∑_e h_e R̃_e(a)` at the address point `a`. -/
 def trueAddressClaim (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
     (a : Fin adm.layout.logKBytecode → F128) (bits : adm.layout.BitTable) : F128 :=
-  ∑ e, fold x γ a e * mleAt a (readTable x bits e)
+  adm.view.trueAddressClaim straddleRow x.points γ a bits
 
 end ZicclsmBytecode
 
@@ -294,19 +303,22 @@ structure ZicclsmBytecodeOutput where
 
 variable {adm}
 
+/-- The output of the configured stage as this output. -/
+def ZicclsmBytecodeOutput.ofView
+    (y : BytecodeView.Output adm.layout (Fin adm.occupancy.any.toNat) (ZicclsmBytecodeInput adm)) :
+    ZicclsmBytecodeOutput adm :=
+  ⟨y.input, y.γ, y.aBc, y.zBc⟩
+
+/-- This output as the output of the configured stage. -/
+def ZicclsmBytecodeOutput.toView (y : ZicclsmBytecodeOutput adm) :
+    BytecodeView.Output adm.layout (Fin adm.occupancy.any.toNat) (ZicclsmBytecodeInput adm) :=
+  ⟨y.input, y.γ, y.aBc, y.zBc⟩
+
 /-- **The true output claim**: `z_bc` is the true address claim at `a_bc`. -/
 def ZicclsmBytecode.Post (y : ZicclsmBytecodeOutput adm) (bits : adm.layout.BitTable) : Prop :=
   y.zBc = ZicclsmBytecode.trueAddressClaim y.input y.γ y.aBc bits
 
 /-! ## The halt check -/
-
-/-- `Configured.SelectsVariant` is decided by a scan of the 64 selector positions. -/
-local instance {cfg : Configuration} {w : Layout.ChunkWidths}
-    (pub : Tables.PublicRows (Tables.logKRam w) (Tables.logKBytecode w))
-    (k : Fin (2 ^ Tables.logKBytecode w)) (v : Variant) :
-    Decidable (Configured.SelectsVariant cfg w pub k v) := by
-  unfold Configured.SelectsVariant
-  infer_instance
 
 variable (adm) in
 /-- **The mask-2 halt check**: the checked final row exists, sets the mask-2 selector of
@@ -317,53 +329,14 @@ variant's lane of the configuration's packed row.
 (lines 325-349), `crates/binary-jolt-verifier/src/public/bytecode/halt.rs::HaltSuccessor::variant`
 -/
 def zicclsmHaltCheck : Bool :=
-  match adm.pub.finalRow with
-  | none => false
-  | some f =>
-    decide (Configured.SelectsVariant zicclsmConfiguration adm.widths adm.pub f
-        (haltVariant adm.statement.panic)) &&
-      decide ((adm.pub.imm f).setWidth 32 = 0#32) &&
-      decide (registerXor (adm.pub.rs1Ra f) = registerXor (adm.pub.rs2Ra f))
-
-/-- The admitted mask-2 rows pass the PC range check: the program's packed rows do
-(`TrustedProgram.pcRange`), and the public rows are the statement's. -/
-theorem ZicclsmAdmitted.pcRange : adm.pub.PcRangeFits := by
-  rw [adm.pub_eq]
-  have key : ∀ b, b = adm.statement.program.logKBytecode →
-      (statementPublicRows adm.statement adm.io adm.header.finalPc adm.layout.logKRam b).PcRangeFits
-      := by
-    rintro _ rfl
-    exact ⟨adm.statement.program.pcRange.aligned, adm.statement.program.pcRange.fits⟩
-  exact key _ adm.logKBytecode_eq
-
-/-- On mask-2 rows, a row that selects a variant is valid: an invalid row sets no selector. -/
-theorem ZicclsmAdmitted.valid_of_selectsVariant {f : Fin (2 ^ adm.layout.logKBytecode)}
-    {v : Variant} (h : Configured.SelectsVariant zicclsmConfiguration adm.widths adm.pub f v) :
-    adm.pub.valid f = true := by
-  obtain ⟨q, hq, -⟩ := h
-  by_contra hv
-  have := (adm.encoded.invalid f (by simpa using hv)).1 q
-  rw [hq] at this
-  cases this
+  adm.view.haltCheck
 
 variable (adm) in
 /-- **The mask-2 halt check passes exactly when the final row is the claimed halt**, with the
 mask-2 selector (`Constraints.Run.FinalRowHalts` at `zicclsmConfiguration`). -/
 theorem zicclsmHaltCheck_iff : zicclsmHaltCheck adm = true ↔
-    Constraints.Run.FinalRowHalts zicclsmConfiguration adm.widths adm.pub adm.statement.panic := by
-  unfold zicclsmHaltCheck Constraints.Run.FinalRowHalts
-  constructor
-  · intro h
-    split at h
-    · cases h
-    · rename_i f hf
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hs, hi⟩, hr⟩ := h
-      exact ⟨adm.pcRange, f, hf, adm.valid_of_selectsVariant hs, hs, hi, hr⟩
-  · rintro ⟨-, f, hf, -, hs, hi, hr⟩
-    rw [hf]
-    simp only [Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨hs, hi⟩, hr⟩
+    Constraints.Run.FinalRowHalts zicclsmConfiguration adm.widths adm.pub adm.statement.panic :=
+  adm.view.haltCheck_iff
 
 /-! ## The pieces of the stage -/
 
@@ -382,37 +355,19 @@ claim after the draw, with term `z_bc + γ_κ eq(f, a) ∑_y col_y(a)`. The outp
 (lines 487-511) -/
 def zicclsmBytecodeBatch {Out : Type} (mk : ZicclsmBytecodeOutput adm → Out)
     (fst : Out → ZicclsmBytecodeOutput adm) :
-    Batch O (ZicclsmBytecodeState adm PortIn) Out where
-  Member := Unit
-  rounds := adm.layout.logKBytecode
-  window _ := .full
-  degree _ := 2
-  degree_pos _ := by omega
-  deferred := none
-  Points := Fin adm.layout.logKBytecode → F128
-  SentOut := F128
-  points _ r := r
-  claim x _ := ZicclsmBytecode.inputClaim x.claims.1 x.value
-  term x a z _ :=
-    z + x.value (.inl .kappa) * ZicclsmBytecode.eqFinalAt a * ZicclsmBytecode.variantColumnSum a
-  makeOutput x a _ z _ := mk ⟨x.claims.1, x.value, a, z⟩
-  summand x d _ := ZicclsmBytecode.summand x.claims.1 x.value (bitsOf d)
-  honestSent x a d := ZicclsmBytecode.trueAddressClaim x.claims.1 x.value a (bitsOf d)
-  Pre x d := ZicclsmBytecode.SumHolds x.claims.1 x.value (bitsOf d)
-  Post y d := ZicclsmBytecode.Post (fst y) (bitsOf d)
+    Batch O (ZicclsmBytecodeState adm PortIn) Out :=
+  adm.view.batch ZicclsmBytecode.straddleRow ZicclsmBytecodeInput.toView bitsOf Prod.fst
+    (fun y => mk (.ofView y)) fun y => (fst y).toView
 
 /-- **The bytecode mirror claim as a side family of the mask-2 batch**, one polynomial per
 tested bytecode chunk, of degree at most two in each address round, as `bytecodeMirror`. -/
 def zicclsmBytecodeMirror {Out : Type} (mk : ZicclsmBytecodeOutput adm → Out)
     (fst : Out → ZicclsmBytecodeOutput adm) (fst_mk : ∀ y, fst (mk y) = y) :
     (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn) mk fst).Side
-      {c // c ∈ bytecodeMirrorChunks adm.layout} where
-  poly x d := bytecodeMirrorPoly adm.layout x.claims.1.r₃ (bitsOf d)
-  degree_le _ _ := degreeOf_bytecodeMirrorPoly_le adm.layout _ _
-  post y d := BytecodeMirrorPending adm.layout (fst y).input.r₃ (fst y).aBc (bitsOf d)
-  post_iff x d r _ _ _ := by
-    simp only [zicclsmBytecodeBatch, fst_mk]
-    exact (bytecodeMirrorPoly_eval_eq_zero_iff adm.layout x.claims.1.r₃ (bitsOf d) r).symm
+      {c // c ∈ bytecodeMirrorChunks adm.layout} :=
+  adm.view.mirror ZicclsmBytecode.straddleRow ZicclsmBytecodeInput.toView bitsOf Prod.fst
+    (fun y => mk (.ofView y)) (fun y => (fst y).toView) fun y =>
+      congrArg ZicclsmBytecodeOutput.toView (fst_mk (.ofView y))
 
 /-- **The public halt check** under mask 2: the verifier runs `zicclsmHaltCheck` and passes the
 input on. It reads only public data. Its input claims are the address input claims, the mirror
@@ -422,11 +377,7 @@ claimed halt, which a passing check establishes.
 (lines 325-349) -/
 def zicclsmHaltCheckStage (PortPre : PortIn → O.Data → Prop) :
     Stage O (ZicclsmBytecodeInput adm × PortIn) (ZicclsmBytecodeInput adm × PortIn) :=
-  checkStage "public halt" (fun _ => zicclsmHaltCheck adm) id
-    (fun x d => ((ZicclsmBytecode.InputHolds x.1 (bitsOf d) ∧
-      BytecodeMirrorRestricted adm.layout x.1.r₃ (bitsOf d)) ∧ PortPre x.2 d) ∧
-      Constraints.Run.FinalRowHalts zicclsmConfiguration adm.widths adm.pub adm.statement.panic)
-    fun x d => (ZicclsmBytecode.InputHolds x.1 (bitsOf d) ∧
+  adm.view.haltCheckStage id fun x d => (ZicclsmBytecode.InputHolds x.1 (bitsOf d) ∧
       BytecodeMirrorRestricted adm.layout x.1.r₃ (bitsOf d)) ∧ PortPre x.2 d
 
 /-- **The draw of `γ`**, the 17 native coefficients and, with a declared family, `ĉ`: from the
