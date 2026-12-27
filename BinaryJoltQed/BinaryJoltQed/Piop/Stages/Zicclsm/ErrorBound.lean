@@ -114,7 +114,7 @@ variable {O : OracleBundle} (A : ZicclsmAdmitted) (bitsOf : O.Data → A.layout.
   (pubOf : PortIn → (s : OccupiedSlot A.occupancy) →
     Publics (A.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (table : K → (s : OccupiedSlot A.occupancy) → G.Field s → O.Data →
-    Fin (2 ^ A.occupancy.dim s.1) → F128)
+    Fin (2 ^ 1) → Fin (2 ^ A.occupancy.dim s.1) → F128)
 
 /-- **The error of the mask-2 `memory.bytecode` is at most `613 / |F|`** when
 $\log K_{\mathrm{bytecode}} \le 28$ and every family of the port geometry has at most 8 cycle
@@ -160,7 +160,7 @@ variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm 
   (H : PortMemoryHooks O admitted.logKRam admitted.logT) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) (plan : ZicclsmPortPlan adm.occupancy H) {PortIn : Type}
   {ports : ℕ} (C : ZicclsmChunkReads G admitted.logT)
-  (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) →
+  (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
     Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (base : PortIn → (s : OccupiedSlot adm.occupancy) →
