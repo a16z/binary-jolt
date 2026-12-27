@@ -2514,6 +2514,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/Equations.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Equations.lean) | The straddle obligations of the rebuilt records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/FitsCapacity.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/FitsCapacity.lean) | A mask-2 Sail run fits every record capacity | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
+| [`Piop/Stages/Zicclsm/Seam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Seam.lean) | The seam from the `RV64I_Zicclsm` front chain to the `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/SeamCarry.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SeamCarry.lean) | Two stages in sequence that output both outputs | hand-written |
 | [`Piop/Stages/Zicclsm/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SlotsRoute.lean) | The route algebra of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/StraddleQuiet.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/StraddleQuiet.lean) | The overlap and the write cycles of the straddle ports on the cube | hand-written |
