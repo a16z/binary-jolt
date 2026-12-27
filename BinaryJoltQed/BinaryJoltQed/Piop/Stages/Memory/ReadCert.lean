@@ -39,8 +39,9 @@ open scoped ENNReal Matrix
 
 /-- **Summing selected states commutes with reading the bit and cycle parts.** The sum over the
 words `k` and cycles `j` of `eq(r, j)` times a selector times the state read at `p` is the
-selected state `∑_k selector[k, j] state[k, i, j]` read at `(p, r)`. -/
-private theorem read_sum {m n : ℕ} (p : Fin 6 → F128) (r : Fin n → F128)
+selected state `∑_k selector[k, j] state[k, i, j]` read at `(p, r)`. The register and RAM members
+of `memory.read`, with or without port families, sum to their claims through this identity. -/
+theorem read_sum {m n : ℕ} (p : Fin 6 → F128) (r : Fin n → F128)
     (selector : Fin m → Fin (2 ^ n) → F128) (state : Fin m → Fin 64 → Fin (2 ^ n) → F128) :
     ∑ k, ∑ j, eq r (bits j) * selector k j * mleAt p (fun i => state k i j) =
       twoPartValue p r (fun i j => ∑ k, selector k j * state k i j) := by
@@ -53,7 +54,7 @@ private theorem read_sum {m n : ℕ} (p : Fin 6 → F128) (r : Fin n → F128)
 
 /-- **Three selectors of one state combine before the reading**: the weights do not depend on
 the word, bit or cycle. -/
-private theorem combined_reads {n : ℕ} (p : Fin 6 → F128) (r : Fin n → F128)
+theorem combined_reads {n : ℕ} (p : Fin 6 → F128) (r : Fin n → F128)
     (weights : Fin 3 → F128) (first second third : Fin 32 → Fin (2 ^ n) → F128)
     (state : Fin 32 → Fin 64 → Fin (2 ^ n) → F128) :
     twoPartValue p r (fun i j => ∑ k,

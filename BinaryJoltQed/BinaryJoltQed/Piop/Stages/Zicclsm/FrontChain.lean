@@ -48,19 +48,36 @@ family the rank side claims at `x`, which then have no index.
   whose `memory.bytecode` reads the entry term and whose `memory.read` reads the output claim at
   the bit point `x_{0:6}`.
 
+## Main definitions
+
+* `ZicclsmFrontParams`: the data side tables of the front, with the side families of
+  `router.slots` (`ZicclsmFrontParams.dataSide`) and of `router.cycles`
+  (`ZicclsmFrontParams.cycleSides`).
+* `zicclsmCyclesDeclared`: `router.cycles` with a declared family, at the tables of the admitted
+  instance.
+* `zicclsmSlotsCarried`, `zicclsmSlotsCarriedPlain`: the claims of `router.slots` that
+  `router.cycles` does not read, carried past it.
+* `zicclsmCyclesCarry`, `ZicclsmChainOut`: `router.cycles` after the front, and the chain's output.
+* `frontChainZicclsm`: the front chain.
+
 ## Main statements
 
-* `slotsToCyclesZicclsmPlain_iff`, `slotsToCyclesZicclsm_iff`: the seam, without and with a
-  declared family.
-* `frontChainZicclsm_cert`, `frontChainZicclsm_errBound`.
+* `slotsToCyclesZicclsmPlain_iff`, `slotsToCyclesZicclsm_iff`: the output claims of
+  `router.slots` are the input claims of `router.cycles` with the carried claims, without and with
+  a declared family.
+* `eval_zicclsmCycles`: the checks of the hosted batch of `router.cycles` at the tables of the
+  admitted instance.
+* `frontChainZicclsm_cert`: the chain is certified when the gather tables of `router.cycles` are
+  the value bind's (`ZicclsmGatherTablesRead`).
+* `frontChainZicclsm_errBound`, `frontChainZicclsm_errBound_lt_one`: its error, and that it is
+  below one for the admitted instance.
 
 ## Implementation notes
 
-As stated with the native input `CycleRoutersInput` of the cycle routers, the gather seam is false:
-that input does not carry `α`, so the gather claim of `router.cycles` cannot depend on it. The
-claim of `router.slots` it must match is `residual + c_mem = α G_T(r_bit)`, which changes with `α`
-whenever `G_T(r_bit) ≠ 0`. Here the native batch reads the slots output through
-`SlotsPrefixOutput.cyclesInput` (`Batch.comap`).
+The gather claim of `router.cycles` must match the claim of `router.slots`,
+`residual + c_mem = α G_T(r_bit)`, which depends on `α`. The native input of the cycle routers
+(`CycleRoutersInput`) does not carry `α`, so with a family the hosted batch reads the whole slots
+output through `SlotsPrefixOutput.cyclesInput` (`Batch.comap`).
 -/
 
 noncomputable section
@@ -369,7 +386,10 @@ theorem eval_zicclsmCycles (x : ZicclsmSlotsOut adm × StraddleLinkSent (Zicclsm
 variable (Delta : ZicclsmFrontOut adm → O.Data → Prop)
   (G : ZicclsmSlotGathers O (ZicclsmFrontOut adm))
 
-/-- The front's side family at the chain's data side. -/
+/-- **The side family of `router.slots` in the front chain**: the carried claim `Delta` of the value
+bind (the store increment claim) as a constant polynomial, beside the data side family of the
+chain (protection, rank agreement, entry and outputs), whose claims `router.slots` reduces to the
+slot point `x`. -/
 abbrev ZicclsmFrontParams.slotSide :
     SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm) → O.Data → Option p.DataIndex →
       MvPolynomial (Fin 17) F128 :=
