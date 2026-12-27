@@ -91,10 +91,10 @@ theorem mRecordClaimHolds_of_bridgeCoverage
     (d : O.Data)
     (post : (postCyclesMStage (bridgeRecordView view certificate (bridgeCycleSources view)
       advice) Rest).Post u d)
-    (digits : DigitsMatchPointer certificate d u.claims.claims.claims.claims.claims.2.r₃) :
+    (digits : DigitsMatchPointer certificate d ((bridgeCycleSources view).cyclePoint u.input)) :
     MRecordClaimHolds view certificate
-      (registeredGatherWeights view u.claims.claims.claims.claims.claims.2.state)
-      (recordInputOfCoverage view certificate (bridgeCycleSources view) advice u.claims) d :=
+      (registeredGatherWeights view ((bridgeCycleSources view).gatherState u.input))
+      (recordInputOfCoverage view certificate (bridgeCycleSources view) advice u.mirrored) d :=
   mRecordClaimHolds_of_coverage view certificate _ advice u d post
     (bridgeCycleSources_pushesRecords view) digits (registeredGatherWeights_onLive view _)
 
@@ -108,8 +108,8 @@ theorem mRecordClaimHolds_of_bridgeCycles
     (post : (postCyclesMStage (bridgeRecordView view certificate (bridgeCycleSources view)
       advice) Rest).Post u d) :
     MRecordClaimHolds view certificate
-      (registeredGatherWeights view u.claims.claims.claims.claims.claims.2.state)
-      (recordInputOfCoverage view certificate (bridgeCycleSources view) advice u.claims) d :=
+      (registeredGatherWeights view ((bridgeCycleSources view).gatherState u.input))
+      (recordInputOfCoverage view certificate (bridgeCycleSources view) advice u.mirrored) d :=
   mRecordClaimHolds_of_bridgeCoverage view certificate advice u d post
     fun record _ => view.pointer.digitProduct_eq_indicator d record _
 

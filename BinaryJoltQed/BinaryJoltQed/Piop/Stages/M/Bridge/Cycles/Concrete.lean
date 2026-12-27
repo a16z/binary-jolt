@@ -8,12 +8,12 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.CyclesCert
 # `router.cycles` for RV64IM at its native batch and the bridge's sources
 
 `M.rv64imRouterCyclesStage` takes the native batch, its side family and the M sources as
-parameters. Here they are the RV64IM routers with the `Advice(r_3)` cell (`rv64imCycleBatch`),
-the mirrors (`rv64imMirrorSide`), and the sources of a bridge view (`bridgeCycleSources`): the
-pushed weight of each registered source at the word-bit point, the eight native cells
-`Rs1, Rs2, RdPre, Imm, Advice, RamPre, Branch, SB` and the column reads of the read plan, with
-the affine form of `SourceId::native_value`. The stage is certified with no premise, at error
-$(5t + 1)/|F|$.
+parameters. Here they are the RV64IM routers with the $\mathrm{Advice}(r_3)$ cell
+(`rv64imCycleBatch`), the mirrors (`rv64imMirrorSide`), and the sources of a bridge view
+(`bridgeCycleSources`): the pushed weight of each registered source at the word-bit point, the eight
+native cells `Rs1, Rs2, RdPre, Imm, Advice, RamPre, Branch, SB` and the column reads of the read
+plan, with the affine form of `SourceId::native_value`. The stage is certified with no premise, at
+error $(5t + 1)/|F|$.
 
 The affine form gives, at every cycle, the bridge's source at the word-bit point
 (`bridgeCycleSources_source`), so the output claim of prefix `router.slots` on the residual,
@@ -71,8 +71,8 @@ open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal
 
-/-- **The native cells that the M sources read** at `(r_bit, r_3)`: the `router.cycles` outputs
-that `SourceId::native_value` returns or adds a read to.
+/-- **The native cells that the M sources read** at $(r_{\mathrm{bit}}, r_3)$: the `router.cycles`
+outputs that `SourceId::native_value` returns or adds a read to.
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` (lines 314-334) -/
 inductive BridgeGatherCell where
   | rs1 | rs2 | rdPre | imm | advice | ramPre | branch | shouldBranch
@@ -402,8 +402,8 @@ abbrev rv64imCyclesGroup :=
     (fun v e => v (BridgeGatherCell.routerCell e)) (cyclesGatherInput fun c => slice c.x 0 6)
     fun y => y.pending.residual
 
-/-- **The merged batch of `router.cycles` for RV64IM**: the five routers with the `Advice(r_3)`
-cell and the gather member, over the $t$ cycle rounds. -/
+/-- **The merged batch of `router.cycles` for RV64IM**: the five routers with the
+$\mathrm{Advice}(r_3)$ cell and the gather member, over the $t$ cycle rounds. -/
 abbrev rv64imCyclesBatch :=
   hostExtendOn (rv64imCycleBatch view.admitted view.bytecode view.trace) (rv64imCyclesGroup view)
 

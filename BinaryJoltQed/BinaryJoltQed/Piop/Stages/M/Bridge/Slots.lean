@@ -14,7 +14,8 @@ the M gathers: one per source of the registration, with `ExitShape { memory := f
 increments := 0 }`, so the exit is the one field `c_native`
 (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::SlotsShape::exit`, lines 107-114, and
 `crates/binary-jolt-verifier/src/bitz/bridge/ports/prefix.rs::ExitShape::width`, lines 20-26).
-Its output gives `router.cycles` the pending cycle claim `(r_bit, α, ρ)` (`rv64imPending`).
+Its output gives `router.cycles` the pending cycle claim $(r_{\mathrm{bit}}, \alpha, \rho)$
+(`rv64imPending`).
 
 ## Main definitions
 
@@ -89,7 +90,7 @@ variable {logRecords sourceCount endpointCount : ℕ}
 (`Registered.coverage`), the prefix gather polynomials `G_j` (for the bridge,
 `Integer.Bridge.prefixGatherSummand` at the gather weights of the registration), and no exit
 field after `c_native`. The output claim is the pending cycle claim: the residual is
-`∑_j α G_j(r_bit)`.
+$\sum_j \alpha\,G_j(r_{\mathrm{bit}})$.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:206-208` (the gathers of the
 registration), `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::SlotsShape::exit`
 (lines 107-114) -/
@@ -115,7 +116,7 @@ def rv64imPending {Γ : Type} (y : SlotsPrefixOutput logT Γ Unit) : PendingCycl
   ⟨y.bitPoint, fun _ => y.alpha, y.residual⟩
 
 /-- **The RV64IM output claim on the residual is the pending cycle claim**: the residual is
-`∑_j α_j G_j(r_bit)` at the pending claim's point and coefficients. -/
+$\sum_j \alpha_j\,G_j(r_{\mathrm{bit}})$ at the pending claim's point and coefficients. -/
 theorem rv64imSlotsGathers_post_iff
     (gather : CoverageOutput logRecords sourceCount endpointCount → Fin sourceCount → O.Data →
       MvPolynomial (Fin 6) F128)

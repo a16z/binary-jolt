@@ -22,7 +22,7 @@ its gather's weighted claim (`RegisterView.GathersSum`). For the bridge's gather
 (`bridgeGather`) this holds for all committed data, because the bridge defines each virtual
 source from the trace and each gather weight vanishes off the live records.
 
-The outer claims `(ρ₁, r₁, az, bz, cz)` of `spartan.outer` pass through registration as its
+The outer claims $(\rho_1, r_1, az, bz, cz)$ of `spartan.outer` pass through registration as its
 arithmetic claims and enter the slots stage beside the gathers. The front's arithmetic claims do
 not: the slots stage has no input claim that it passes on unchanged, so they need a stage that
 keeps them beside this one.
@@ -147,7 +147,7 @@ theorem RegisterView.gatherSumHolds_fixedClaims (values : Fin view.endpointCount
 
 /-- **M registration on a bridge view, with the outer claims beside it**: registration of the
 endpoint values at the view's weights (`RegisterView.fixedClaims`), with the outer claims
-`(ρ₁, r₁, az, bz, cz)` of `spartan.outer` passed through, true when the outer values are
+$(\rho_1, r_1, az, bz, cz)$ of `spartan.outer` passed through, true when the outer values are
 `N.trueValues`; its output is the input of the prefix `router.slots`, and its output claim is that
 stage's input claim. -/
 def registerOuterStage (bridge : BridgeView O) (N : SlotsNative O logT) :

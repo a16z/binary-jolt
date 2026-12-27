@@ -110,10 +110,10 @@ theorem bridgeRecordView_coveragePre_iff
     (post : (rv64imRouterCyclesStage N S T native bitOf).Post z d) :
     (bridgeRecordView view certificate T advice).CoveragePre Rest z d ↔
       (bridgeRecordView view certificate T advice).Keep Rest z d ∧
-        PointerCertified certificate d z.2.r₃ ∧
+        PointerCertified certificate d (T.cyclePoint z) ∧
         (∑ i : Fin (2 ^ view.logRecords),
-          if i.val < view.live then digitProduct certificate d z.2.r₃ i else 0) =
-          multilinearAt z.2.r₃ (view.adviceTable d) := by
+          if i.val < view.live then digitProduct certificate d (T.cyclePoint z) i else 0) =
+          multilinearAt (T.cyclePoint z) (view.adviceTable d) := by
   obtain ⟨⟨-, gather⟩, -⟩ := post
   obtain ⟨pushed, reads⟩ := cyclesRecordView_holds T advice _ _ _ _ _ _ z d gather
   exact ⟨fun ⟨keep, _, _, certified, covered⟩ => ⟨keep, certified, CharTwo.add_eq_zero.mp covered⟩,
@@ -131,8 +131,8 @@ theorem bridgeRecordView_coveragePre
       view.adviceTable d cycle) :
     (bridgeRecordView view certificate T advice).CoveragePre Rest z d := by
   refine (bridgeRecordView_coveragePre_iff S view certificate T advice Rest z d post).mpr
-    ⟨keep, identities.2.1 hot z.2.r₃, ?_⟩
-  have h := identities.2.2 coverage z.2.r₃
+    ⟨keep, identities.2.1 hot (T.cyclePoint z), ?_⟩
+  have h := identities.2.2 coverage (T.cyclePoint z)
   rwa [multilinearAt_otherCountTable, add_zero] at h
 
 /-- **The record and cycle pushed weights agree**: when the cycle gather pushes the bridge's
@@ -142,12 +142,13 @@ the gather member's input, the sum the record member reduces
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:176-187`). -/
 theorem bridgeRecordView_truePushed {gatherWeights : RouterCyclesInput Γ n → Fin n →
       Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128}
-    (push : T.PushesRecords view gatherWeights) (digits : DigitsMatchPointer certificate d z.2.r₃)
-    (live : ∀ j, WeightsOnLive view.live (gatherWeights z.2.state j)) (j : Fin n) :
+    (push : T.PushesRecords view gatherWeights)
+    (digits : DigitsMatchPointer certificate d (T.cyclePoint z))
+    (live : ∀ j, WeightsOnLive view.live (gatherWeights (T.gatherState z) j)) (j : Fin n) :
     (bridgeRecordView view certificate T advice).truePushed z d j =
-      ∑ i, weightAtBit (gatherWeights z.2.state j) z.2.state.pending.bitPoint i *
-        digitProduct certificate d z.2.r₃ i := by
-  change mleAt z.2.r₃ (cycleTable view.logT (T.weight z.2.state d j)) = _
+      ∑ i, weightAtBit (gatherWeights (T.gatherState z) j) (T.bitPoint z) i *
+        digitProduct certificate d (T.cyclePoint z) i := by
+  change mleAt (T.cyclePoint z) (cycleTable view.logT (T.weight (T.gatherState z) d j)) = _
   rw [push, ← multilinearAt_eq_mleAt]
   exact multilinearAt_pushedWeightTable view certificate d _ _ _ digits (live j)
 

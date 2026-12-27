@@ -144,9 +144,9 @@ contribution.
 (lines 159-219) -/
 def recordInputOfCoverage (w : (bridgeRecordView view certificate T advice).Mirrored) :
     MRecordInput view certificate where
-  bitPoint := w.claims.claims.claims.claims.2.state.pending.bitPoint
-  cyclePoint := w.claims.claims.claims.claims.2.r₃
-  draws := recordDrawVector view certificate w.claims.claims.value w.claims.value w.value
+  bitPoint := T.bitPoint w.input
+  cyclePoint := T.cyclePoint w.input
+  draws := recordDrawVector view certificate w.combined.value w.pointed.point w.mirror
   claim := (bridgeRecordView view certificate T advice).recordClaim w
 
 /-- **The M checks after `router.cycles` give the input claim of the M record reduction.** On
@@ -166,12 +166,12 @@ theorem mRecordClaimHolds_of_coverage {Rest : NOut × T.gather.Out → O.Data �
     (u : (bridgeRecordView view certificate T advice).Folded) (d : O.Data)
     (post : (postCyclesMStage (bridgeRecordView view certificate T advice) Rest).Post u d)
     (push : T.PushesRecords view gatherWeights)
-    (digits : DigitsMatchPointer certificate d u.claims.claims.claims.claims.claims.2.r₃)
+    (digits : DigitsMatchPointer certificate d (T.cyclePoint u.input))
     (live : ∀ j, WeightsOnLive view.live
-      (gatherWeights u.claims.claims.claims.claims.claims.2.state j)) :
+      (gatherWeights (T.gatherState u.input) j)) :
     MRecordClaimHolds view certificate
-      (gatherWeights u.claims.claims.claims.claims.claims.2.state)
-      (recordInputOfCoverage view certificate T advice u.claims) d := by
+      (gatherWeights (T.gatherState u.input))
+      (recordInputOfCoverage view certificate T advice u.mirrored) d := by
   have folded : (bridgeRecordView view certificate T advice).FoldedPost Rest u d := post
   unfold MRecordClaimHolds mRecordReductionSummand recordInputOfCoverage
   dsimp only

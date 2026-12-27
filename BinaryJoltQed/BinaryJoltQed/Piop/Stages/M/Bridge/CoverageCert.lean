@@ -121,8 +121,8 @@ theorem recordClaim_eq_iff (w : V.Mirrored) (d : O.Data) :
   rw [hgap, recordTotal, sub_eq_iff_eq_add']
 
 /-- With true pushed weights and contribution, the discrepancy is zero. -/
-theorem gap_eq_zero {y : Combined I n} {d : O.Data} (pushed : V.PushedHold y.claims.claims d)
-    (count : y.claims.value = V.trueCount y.claims.claims d) : V.gap y d = 0 := by
+theorem gap_eq_zero {y : Combined I n} {d : O.Data} (pushed : V.PushedHold y.input d)
+    (count : y.count = V.trueCount y.input d) : V.gap y d = 0 := by
   unfold gap
   rw [count, sub_self, mul_zero, add_zero]
   exact Finset.sum_eq_zero fun j _ => by rw [congrFun pushed j, sub_self, mul_zero]
