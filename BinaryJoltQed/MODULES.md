@@ -1433,6 +1433,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Defs/Composition.lean`](BinaryJoltQed/Piop/Integer/Defs/Composition.lean) | The prime-field prefix inside the verifier’s stages | hand-written |
 | [`Piop/Integer/Defs/Configured.lean`](BinaryJoltQed/Piop/Integer/Defs/Configured.lean) | The M equations on a configured witness | hand-written |
 | [`Piop/Integer/Defs/Cycle.lean`](BinaryJoltQed/Piop/Integer/Defs/Cycle.lean) | The cycle gather with the router's native values | hand-written |
+| [`Piop/Integer/Defs/DecoderEntries.lean`](BinaryJoltQed/Piop/Integer/Defs/DecoderEntries.lean) | The decoder pieces of the front's split | hand-written |
 | [`Piop/Integer/Defs/Endpoints.lean`](BinaryJoltQed/Piop/Integer/Defs/Endpoints.lean) | Registering the M endpoints after the outer Sum-check | hand-written |
 | [`Piop/Integer/Defs/Execution.lean`](BinaryJoltQed/Piop/Integer/Defs/Execution.lean) | Replay at the executable integer stages | hand-written |
 | [`Piop/Integer/Defs/HostedReplay.lean`](BinaryJoltQed/Piop/Integer/Defs/HostedReplay.lean) | Replay of the batches that host integer checks | hand-written |
@@ -1454,6 +1455,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Defs/SampledArithmetic.lean`](BinaryJoltQed/Piop/Integer/Defs/SampledArithmetic.lean) | The prime source of a plan with Rust's sampler | hand-written |
 | [`Piop/Integer/Defs/SharedCycle.lean`](BinaryJoltQed/Piop/Integer/Defs/SharedCycle.lean) | The pointer and coverage checks at the router's cycle point | hand-written |
 | [`Piop/Integer/Defs/Single.lean`](BinaryJoltQed/Piop/Integer/Defs/Single.lean) | The one-level front without an auxiliary oracle | hand-written |
+| [`Piop/Integer/Defs/SparseBatch.lean`](BinaryJoltQed/Piop/Integer/Defs/SparseBatch.lean) | The routing of the front's claims into the sparse checks | hand-written |
 | [`Piop/Integer/Defs/Stage.lean`](BinaryJoltQed/Piop/Integer/Defs/Stage.lean) | The integer front on the configured witness | hand-written |
 | [`Piop/Integer/Defs/StageReplay.lean`](BinaryJoltQed/Piop/Integer/Defs/StageReplay.lean) | Replay of the arithmetic front through the pending claims | hand-written |
 | [`Piop/Integer/Defs/Version.lean`](BinaryJoltQed/Piop/Integer/Defs/Version.lean) | The two versions of the integer argument | hand-written |
@@ -1571,6 +1573,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Configured/Weights.lean`](BinaryJoltQed/Piop/Integer/Proofs/Configured/Weights.lean) | Weights of configured M records | hand-written |
 | [`Piop/Integer/Proofs/Credit.lean`](BinaryJoltQed/Piop/Integer/Proofs/Credit.lean) | Accounting for the sampler's permutation charges | hand-written |
 | [`Piop/Integer/Proofs/Cycle.lean`](BinaryJoltQed/Piop/Integer/Proofs/Cycle.lean) | Proofs of the cycle gather statements | hand-written |
+| [`Piop/Integer/Proofs/DecoderPairs.lean`](BinaryJoltQed/Piop/Integer/Proofs/DecoderPairs.lean) | The front's decoder claims and its decoder pieces | hand-written |
 | [`Piop/Integer/Proofs/Endpoint/Batch.lean`](BinaryJoltQed/Piop/Integer/Proofs/Endpoint/Batch.lean) | Matching the registered block list to the sparse batch | hand-written |
 | [`Piop/Integer/Proofs/Endpoint/Front.lean`](BinaryJoltQed/Piop/Integer/Proofs/Endpoint/Front.lean) | Primitive evaluations at the front of the registered list | hand-written |
 | [`Piop/Integer/Proofs/Endpoint/Members.lean`](BinaryJoltQed/Piop/Integer/Proofs/Endpoint/Members.lean) | Hosted member reports in wire order | hand-written |

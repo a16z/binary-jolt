@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Integer.Proofs.DecoderPairs
 import BinaryJoltQed.Piop.Stages.M.Outer.Blocks
 import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
 
@@ -15,37 +16,35 @@ This file reads the two pieces of a class block from the front's split, `decoder
 proves that the front's decoder claims on the logical record bits all hold exactly when every
 decoder class block's pieces hold on its records (`decoderHandoff_rv64im`).
 
-It takes one premise, `DecoderRouting`: for every split, the front's decoder claims are paired in
-order with its decoder entries, and each claim's linear functional on the logical bits equals the
-entry's projection of the records of its class block, on every record assignment. This is the
-decoder part of `Integer.SparseRouting`, which `Integer.configured_routing`
-(`Piop/Integer/Proofs/Payload.lean`) proves from the records layer's `exponent_handoff` and
-`exponent_weights`; a stage module cannot import that proof, since its import closure reaches the
-router's cycle proofs. The proof here adds three facts: the decoder entries come from distinct
-catalogue sources (the catalogue order is duplicate-free), the class blocks have distinct
-opcodes, and a block whose class has no entry gets the zero piece, which is true on any records.
+It needs no premise. The routing of the decoder claims, `DecoderRouting`, says that for every
+split the front's decoder claims are paired in order with its decoder entries, and each claim's
+linear functional on the logical bits equals the entry's projection of the records of its class
+block, on every record assignment. It is the decoder part of `Integer.SparseRouting` and holds
+for every context (`decoderRouting`, from `Integer.Decoders.decoder_pairs`). The proof here adds
+three facts: the decoder entries come from distinct catalogue sources (the catalogue order is
+duplicate-free), the class blocks have distinct opcodes, and a block whose class has no entry
+gets the zero piece, which is true on any records.
 
 The family is indexed by the class blocks of the layout, one per reserved opcode, which is what
 Rust visits (`IntegerLayout::m_blocks`,
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:611-615`). For a shared layout these are
-the layout's blocks (`blocks_eq_classBlocks`). A per-class layout may split a class into several
-spans, and the outer steps of `Rv64imContext.outerSteps` iterate those spans, so the corollary
-`decoderStep_before` covers a decoder step only when its block is a class block.
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:611-615`) and what
+`Rv64imContext.outerSteps` iterates, so `decoderStep_before` covers every decoder draw.
 
 ## Main definitions
 
-* `Rv64imContext.decoderWeight`, `Rv64imContext.decoderEntries`: the front's decoder pieces.
-* `Rv64imContext.DecoderRouting`: the decoder claims are the entries' projections (premise).
+* `Rv64imContext.DecoderRouting`: the decoder claims are the entries' projections.
 * `Rv64imContext.decoderEntry`: the front's decoder entry of an opcode and a part.
 * `Rv64imContext.decoderInput`: the two pieces of a block, read from the split.
 * `Rv64imContext.DecoderClass`, `Rv64imContext.decoderClassBlock`: the decoder class blocks.
 
 ## Main statements
 
+* `Rv64imContext.decoderRouting`: the decoder routing holds.
 * `Rv64imContext.decoderHandoff_rv64im`: `DecoderHandoff` at the decoder class blocks.
 * `Rv64imContext.decoderInput_holds`: the front's output gives every class block's pieces.
-* `Rv64imContext.decoderStep_before`: the claim before a decoder draw of `outerStage` holds.
-* `Rv64imContext.outerStage_decoder_cert`: `outerStage_cert` at `decoderInput`.
+* `Rv64imContext.decoderStep_before`: the claim before every decoder draw of `outerStage` holds.
+* `Rv64imContext.outerStage_decoder_cert`: the stage at `decoderInput` is certified, and the
+  claim before each decoder draw holds.
 -/
 
 noncomputable section
@@ -99,50 +98,12 @@ namespace Rv64imContext
 
 variable (ctx : Rv64imContext)
 
-/-- **The weight of a decoder piece on the local records**: the coefficient `ω(i, t)` of bit `t`
-of the quotient or gap of record `i` of the catalogue source `entry`, collected from the leaf
-weight `weight` on the logical bits of every slot of the record that reads that bit. It is the
-formula of `Integer.decoderWeightAt` (`Piop/Integer/Defs/Routing.lean`), restated because that
-module lies beyond the import wall of the stages.
-`crates/binary-jolt-verifier/src/bitz/leaves/compile.rs::original`,
-`crates/binary-jolt-verifier/src/bitz/sparse/decoder.rs::DecoderWeights::contract_at` -/
-def decoderWeight (weight : Fin (2 ^ ctx.front.plan.system.logBits) → F128)
-    (entry : MOpcode × RecordSource) (index bit : ℕ) : F128 :=
-  ∑ slot : Fin (2 ^ ctx.front.plan.layout.logSlots),
-    match ctx.front.plan.layout.slotRecord slot with
-    | none => 0
-    | some (opcode, rank) =>
-      if opcode = entry.1 then
-        (((columnReads opcode).zipIdx).map fun column =>
-          columnWeight ctx.front.plan weight slot column.2 *
-            (column.1.map fun term =>
-              if term.1 = entry.2 then
-                if rank = index ∧ term.2 = bit then 1 else 0
-              else 0).sum).sum
-      else 0
-
-/-- **The decoder pieces of the front's split**, in split order: each catalogue source that is a
-quotient or a gap, as a decoder piece with its weight on the local records and its split value.
-These are the pieces that Rust partitions out of the bound leaves
-(`crates/binary-jolt-verifier/src/bitz/leaves.rs:265-268`); the list is
-`Integer.IntegerStage.decoderEntries` with the weight of `decoderWeight`. -/
-def decoderEntries (split : ctx.front.Split) : List (DecoderPiece × F128) :=
-  (List.finRange ctx.front.sources.pieceCount).filterMap fun piece =>
-    let entry := ctx.front.catalogue.entry piece
-    let weight := ctx.decoderWeight (ctx.front.originalWeight split) entry
-    match entry.2 with
-    | .quotient => some (⟨entry.1, .quotient, weight⟩, split.values.1 piece)
-    | .gap => some (⟨entry.1, .gap, weight⟩, split.values.1 piece)
-    | .word _ | .flag _ => none
-
-/-- **The front's decoder claims are the projections of its decoder entries** (a premise here;
-proved beyond the import wall). For every split, the decoder claims of the front and its decoder
-entries pair up in order, and for each pair: the claim's value is the entry's value, the entry's
-opcode is `REM` or `REMW`, it has a class block, and on every record assignment the claim's
-functional on the logical bits equals the entry's projection of the records of that block, with
-the public dummy past the live count. This is the decoder field of `Integer.SparseRouting`; it
-follows from `Integer.configured_routing` (`Piop/Integer/Proofs/Payload.lean`), whose decoder list
-is `decoderEntries` up to unfolding `decoderWeight`.
+/-- **The front's decoder claims are the projections of its decoder entries.** For every split,
+the decoder claims of the front and its decoder entries (`IntegerStage.decoderEntries`) pair up in
+order, and for each pair: the claim's value is the entry's value, the entry's opcode is `REM` or
+`REMW`, it has a class block, and on every record assignment the claim's functional on the
+logical bits equals the entry's projection of the records of that block, with the public dummy
+past the live count. It holds for every context (`decoderRouting`).
 `crates/binary-jolt-verifier/src/bitz/leaves.rs::CompiledLeaves::bind`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:713-735` -/
 def DecoderRouting : Prop :=
@@ -153,14 +114,22 @@ def DecoderRouting : Prop :=
         ∀ records, ∑ bit, c.weight bit * bitValue (ctx.front.plan.bitsOf records bit) =
           decoderProjection blk.opcode blk.logCapacity
             (recordAt ctx.front.plan.layout.counts records blk.opcode) e.1)
-    (ctx.front.claims split).decoder (ctx.decoderEntries split)
+    (ctx.front.claims split).decoder (ctx.front.decoderEntries split)
+
+/-- **The decoder routing holds for every RV64IM context**: it is the pairing of the front's
+decoder claims with its decoder entries (`Integer.Decoders.decoder_pairs`), and a decoder entry's
+opcode has the signed-remainder shape.
+`crates/binary-jolt-verifier/src/bitz/sparse/decoder.rs::DecoderWeights::contract_at` -/
+theorem decoderRouting : ctx.DecoderRouting := fun split =>
+  (Decoders.decoder_pairs ctx.front split).imp fun _ _ pair =>
+    ⟨pair.2.2.1, by simpa [SparseShape.hasDecoder] using pair.1, pair.2.2.2.2⟩
 
 /-- **The decoder entry of an opcode and a part**: the first decoder entry of the front's split
 whose catalogue source is that part of that opcode, with its weight on the local records and its
 claimed value. It is unique when it exists (`decoderEntry_unique`). -/
 def decoderEntry (split : ctx.front.Split) (op : MOpcode) (part : DecoderPart) :
     Option (DecoderPiece × F128) :=
-  (ctx.decoderEntries split).find? fun e => decide (e.1.opcode = op ∧ e.1.part = part)
+  (ctx.front.decoderEntries split).find? fun e => decide (e.1.opcode = op ∧ e.1.part = part)
 
 /-- **The two decoder pieces of a block, read from the front's split**: for piece `j` (`0` the
 quotient, `1` the gap), the weight and the claimed value of the decoder entry of the block's
@@ -188,10 +157,11 @@ variable {ctx} {split : ctx.front.Split}
 /-- A decoder entry comes from one catalogue source, the part of its opcode, and carries that
 source's weight and split value. -/
 theorem decoderEntries_source {x : DecoderPiece × F128}
-    (hx : x ∈ ctx.decoderEntries split) :
+    (hx : x ∈ ctx.front.decoderEntries split) :
     ∃ p, ctx.front.catalogue.entry p = (x.1.opcode, decoderPartSource x.1.part) ∧
       x = (⟨(ctx.front.catalogue.entry p).1, x.1.part,
-        ctx.decoderWeight (ctx.front.originalWeight split) (ctx.front.catalogue.entry p)⟩,
+        decoderWeightAt ctx.front.plan (ctx.front.originalWeight split)
+          (ctx.front.catalogue.entry p)⟩,
         split.values.1 p) := by
   obtain ⟨p, -, hp⟩ := List.mem_filterMap.mp hx
   refine ⟨p, ?_⟩
@@ -207,7 +177,7 @@ theorem decoderEntries_source {x : DecoderPiece × F128}
 /-- **The decoder entries have distinct keys**: two entries of the same opcode and part are equal,
 since they come from the same catalogue source. -/
 theorem decoderEntry_unique {x e : DecoderPiece × F128}
-    (hx : x ∈ ctx.decoderEntries split) (he : e ∈ ctx.decoderEntries split)
+    (hx : x ∈ ctx.front.decoderEntries split) (he : e ∈ ctx.front.decoderEntries split)
     (op : x.1.opcode = e.1.opcode) (part : x.1.part = e.1.part) : x = e := by
   obtain ⟨p, kp, ep⟩ := decoderEntries_source hx
   obtain ⟨q, kq, eq⟩ := decoderEntries_source he
@@ -217,7 +187,7 @@ theorem decoderEntry_unique {x e : DecoderPiece × F128}
 /-- A found entry is a decoder entry of the opcode and part that the lookup asked for. -/
 theorem decoderEntry_key {op : MOpcode} {part : DecoderPart} {e : DecoderPiece × F128}
     (h : ctx.decoderEntry split op part = some e) :
-    e ∈ ctx.decoderEntries split ∧ e.1.opcode = op ∧ e.1.part = part := by
+    e ∈ ctx.front.decoderEntries split ∧ e.1.opcode = op ∧ e.1.part = part := by
   unfold decoderEntry at h
   have key : decide (e.1.opcode = op ∧ e.1.part = part) = true :=
     List.find?_some
@@ -225,7 +195,7 @@ theorem decoderEntry_key {op : MOpcode} {part : DecoderPart} {e : DecoderPiece �
   exact ⟨List.mem_of_find?_eq_some h, of_decide_eq_true key⟩
 
 /-- The lookup finds every decoder entry by its opcode and part. -/
-theorem decoderEntry_of_mem {e : DecoderPiece × F128} (he : e ∈ ctx.decoderEntries split) :
+theorem decoderEntry_of_mem {e : DecoderPiece × F128} (he : e ∈ ctx.front.decoderEntries split) :
     ctx.decoderEntry split e.1.opcode e.1.part = some e := by
   cases hf : ctx.decoderEntry split e.1.opcode e.1.part with
   | none =>
@@ -262,16 +232,16 @@ the decoder claim at `i` exists, the entry's opcode has a decoder, and the claim
 front's bits exactly when the entry's value is its projection of the records of the class block
 of its opcode. -/
 theorem decoder_routed (routing : ctx.DecoderRouting) (d : ctx.front.extended.Data) {i : ℕ}
-    (hi : i < (ctx.decoderEntries split).length) :
+    (hi : i < (ctx.front.decoderEntries split).length) :
     ∃ hc : i < (ctx.front.claims split).decoder.length,
-      ((ctx.decoderEntries split)[i]).1.opcode.shape = .rem ∧
+      ((ctx.front.decoderEntries split)[i]).1.opcode.shape = .rem ∧
       ∃ blk ∈ ctx.front.plan.layout.classBlocks,
-        blk.opcode = ((ctx.decoderEntries split)[i]).1.opcode ∧
+        blk.opcode = ((ctx.front.decoderEntries split)[i]).1.opcode ∧
         (((ctx.front.claims split).decoder[i]).Holds (ctx.front.bits d.1) ↔
-          ((ctx.decoderEntries split)[i]).2 = decoderProjection blk.opcode blk.logCapacity
+          ((ctx.front.decoderEntries split)[i]).2 = decoderProjection blk.opcode blk.logCapacity
             (recordAt ctx.front.plan.layout.counts
               (ctx.front.plan.recordsOf (ctx.front.witness d.1)) blk.opcode)
-            ((ctx.decoderEntries split)[i]).1) := by
+            ((ctx.front.decoderEntries split)[i]).1) := by
   obtain ⟨len, pairs⟩ := List.forall₂_iff_get.mp (routing split)
   have hc : i < (ctx.front.claims split).decoder.length := len ▸ hi
   obtain ⟨hval, rem, blk, hblk, hop, hsum⟩ := pairs i hc hi
@@ -291,12 +261,13 @@ variable (ctx : Rv64imContext)
 integer front of RV64IM and every data after the front: the front's quotient and gap claims on
 the logical record bits all hold exactly when, for every class block of `REM` or `REMW`, the two
 pieces that `decoderInput` reads from the split hold on the block's records. The proof uses the
-decoder routing of the front (`DecoderRouting`), that the entries have distinct sources, and that
+decoder routing of the front (`decoderRouting`), that the entries have distinct sources, and that
 the class blocks have distinct opcodes.
 `crates/binary-jolt-verifier/src/bitz/leaves.rs:265-268`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:713-735` -/
-theorem decoderHandoff_rv64im (routing : ctx.DecoderRouting) :
+theorem decoderHandoff_rv64im :
     DecoderHandoff ctx ctx.decoderClassBlock fun b => ctx.decoderInput b.1 := by
+  have routing := ctx.decoderRouting
   intro split d
   constructor
   · intro H b j
@@ -315,11 +286,11 @@ theorem decoderHandoff_rv64im (routing : ctx.DecoderRouting) :
       exact hiff.mp (H _ (List.getElem_mem hc))
   · intro H c hc
     obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hc
-    have hn : i < (ctx.decoderEntries split).length :=
+    have hn : i < (ctx.front.decoderEntries split).length :=
       (List.forall₂_iff_get.mp (routing split)).1 ▸ hi
     obtain ⟨hc', rem, blk, hblk, hop, hiff⟩ := decoder_routed (split := split) routing d hn
     refine hiff.mpr ?_
-    let e := (ctx.decoderEntries split)[i]
+    let e := (ctx.front.decoderEntries split)[i]
     let b : ctx.DecoderClass := ⟨blk, hblk, hop ▸ rem⟩
     have found : ctx.decoderEntry split b.1.opcode
         (decoderPart (decoderPartIndex e.1.part)) = some e := by
@@ -335,41 +306,42 @@ theorem decoderHandoff_rv64im (routing : ctx.DecoderRouting) :
 in the front's output language, the pieces that `decoderInput` reads from the split hold on the
 records of every class block of `REM` or `REMW`. This is `decoderHandoff_holds` at
 `decoderHandoff_rv64im`. -/
-theorem decoderInput_holds (routing : ctx.DecoderRouting)
+theorem decoderInput_holds
     {y : (ctx.front.Stage × ctx.front.Split) × ctx.front.extended.Data}
     (hy : y ∈ ctx.front.outputLanguage) (b : ctx.DecoderClass) :
     (ctx.decoderInput b.1 y.1.2).Holds (ctx.decoderClassBlock b) y.2 :=
-  decoderHandoff_holds (ctx.decoderHandoff_rv64im routing) hy b
+  decoderHandoff_holds ctx.decoderHandoff_rv64im hy b
 
-/-- **The claim before a decoder draw of `outerStage` holds** on a true front output, for the
-decoder step of a class block: the pieces that `decoderInput` reads hold on the block's records.
+/-- **The claim before every decoder draw of `outerStage` holds** on a true front output. The
+decoder draws of `outerStage` are the steps `blockDecoderSteps decoderInput block` of the class
+blocks `block` that `outerSteps` visits; before each, the pieces that `decoderInput` reads from
+the split hold on the block's records.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:771-787` -/
-theorem decoderStep_before (routing : ctx.DecoderRouting)
+theorem decoderStep_before
     {y : (ctx.front.Stage × ctx.front.Split) × ctx.front.extended.Data}
     (hy : y ∈ ctx.front.outputLanguage) {block : Block}
-    (hb : block ∈ ctx.front.plan.layout.classBlocks) (h : block.opcode.shape = .rem) :
-    (decoderStep (⟨block.opcode, h, block.logCapacity, ctx.blockRecords block⟩ :
-      DecoderBlock ctx.front.extended) fun x : ctx.FrontOutput => ctx.decoderInput block x.2).Before
-        y.1 y.2 :=
-  ctx.decoderInput_holds routing hy ⟨block, hb, h⟩
-
-/-- **A shared layout's blocks are its class blocks**, one per reserved opcode, so on a shared
-layout every decoder step of `outerSteps` is the step of a class block. -/
-theorem blocks_eq_classBlocks {logWidth : ℕ} {tiles : List Records.SharedTile}
-    (shared : ctx.front.plan.layout.placement = .shared logWidth tiles) :
-    ctx.front.plan.layout.blocks = ctx.front.plan.layout.classBlocks := by
-  have admitted := ctx.front.plan.admitted.2.2
-  rw [shared] at admitted
-  exact admitted.1
+    (hb : block ∈ ctx.front.plan.layout.classBlocks)
+    {s : DrawStep ctx.front.extended ctx.FrontOutput}
+    (hs : s ∈ ctx.blockDecoderSteps ctx.decoderInput block) : s.Before y.1 y.2 := by
+  unfold blockDecoderSteps at hs
+  split at hs
+  · rename_i h
+    rw [List.mem_singleton] at hs
+    subst hs
+    exact ctx.decoderInput_holds hy ⟨block, hb, h⟩
+  · exact absurd hs List.not_mem_nil
 
 variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable admitted)
   (Rest : ctx.FrontOutput → ctx.front.extended.Data → Prop)
 
 /-- **The hosted `spartan.outer` of RV64IM at the decoder pieces read from the split** is
-certified. With `decoderStep_before`, the claim before each decoder draw of a class block holds on
-every true front output under `DecoderRouting`, in place of the handoff premise. -/
-theorem outerStage_decoder_cert : (ctx.outerStage ctx.decoderInput bitsOf Rest).Cert :=
-  ctx.outerStage_cert _ bitsOf Rest
+certified, and on every true front output the claim before each of its decoder draws holds: the
+draws of the class blocks that `outerSteps` visits read pieces that hold on the blocks' records.
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:736-800` -/
+theorem outerStage_decoder_cert : (ctx.outerStage ctx.decoderInput bitsOf Rest).Cert ∧
+    ∀ y ∈ ctx.front.outputLanguage, ∀ block ∈ ctx.front.plan.layout.classBlocks,
+      ∀ s ∈ ctx.blockDecoderSteps ctx.decoderInput block, s.Before y.1 y.2 :=
+  ⟨ctx.outerStage_cert _ bitsOf Rest, fun _ hy _ hb _ hs => ctx.decoderStep_before hy hb hs⟩
 
 end Rv64imContext
 
