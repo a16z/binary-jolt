@@ -398,8 +398,8 @@ theorem eval_unreservedChain (x₀ : SpartanOuterInput) (d : O.Data)
       sentRead γValue βValue roundsValue rdWa store inc ramRa γBc βBc roundsBc zBc θ
     βReduce roundsReduce C π ρOpen
   rw [unreservedChain_eq_bind]
-  refine (eval_runLine_of (outer _) (eval_runLine_of (slots _) (eval_runLine_of (cycles _)
-    (eval_outputLine_of (tail _))))).trans ?_
+  refine (eval_run_of (outer _) (eval_run_of (slots _) (eval_run_of (cycles _)
+    (eval_output_of (tail _))))).trans ?_
   dsimp only [unreservedSlotsInputOf, SlotsOrdinaryOutput.cyclesInput]
   exact Prod.ext (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·)
     (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ :: ·)
