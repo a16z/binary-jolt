@@ -3,9 +3,7 @@
 use super::cycles::{CycleRegistration, NativeCycles};
 use super::members::{BridgeMember, RecordCheck};
 use super::native::NativeColumns;
-use super::sources::projection::cycle::{
-    CycleScale, EndpointBatch, EndpointPlan, SharedPoints, Weights,
-};
+use super::sources::projection::cycle::{CycleScale, EndpointBatch, EndpointPlan, Weights};
 use super::sources::{GatherBatch, GatherTables, Pointers, ReadColumns, SourceColumn};
 use super::{error, failure};
 use crate::bitz::front::IntegerSlot;
@@ -98,7 +96,6 @@ pub(crate) enum CommittedRecordRows<'a> {
 
 struct HostSources {
     slots: SourceIndex,
-    wire: SourceIndex,
     remap: Vec<usize>,
     pointers: Option<Pointers>,
     columns: Vec<SourceColumn>,
@@ -459,21 +456,7 @@ impl G2Run {
                 (!empty).then_some(CycleScale { source, alpha })
             })
             .collect::<Vec<_>>();
-        // M can gather the same sources as Zbc at several different points.
-        let shared = if integer_tiles.is_some() {
-            SharedPoints::Membership
-        } else {
-            SharedPoints::MembershipAndProduct
-        };
-        let plan = Weights::for_gathers(
-            shared,
-            gathers,
-            &host.wire,
-            pointers.live(),
-            log_records,
-            &pending.r_bit,
-        )
-        .map_err(error)?;
+        let plan = Weights::for_gathers(gathers, log_records, &pending.r_bit).map_err(error)?;
         let (pushed, supports) = plan
             .push(
                 pointers,
@@ -746,10 +729,9 @@ impl HostSources {
         reads: ReadColumns,
     ) -> Result<Self, VerifierError> {
         let slots = SourceIndex::new(columns.iter().map(|c| c.source))?;
-        let (wire, remap) = Self::wire_map(gathers, |source| slots.slot(source))?;
+        let (_, remap) = Self::wire_map(gathers, |source| slots.slot(source))?;
         Ok(Self {
             slots,
-            wire,
             remap,
             pointers,
             columns,
@@ -832,7 +814,6 @@ mod tests {
     fn prefix_requires_pointers_sources_and_exact_count() -> Result<(), VerifierError> {
         let mut host = HostSources {
             slots: Default::default(),
-            wire: Default::default(),
             remap: Vec::new(),
             pointers: None,
             columns: vec![],

@@ -204,15 +204,6 @@ impl Pointers {
         })
     }
 
-    #[cfg(not(target_os = "zkvm"))]
-    fn factored_read(&self, factored: FactoredRead) -> PushedRead {
-        PushedRead {
-            cycles: Arc::clone(&self.cycles),
-            spans: Vec::new(),
-            factored: Some(factored),
-        }
-    }
-
     /// `W(t) = Σ_{i live, σ_i = t} weight(i)` at every cycle.
     #[cfg(test)]
     pub fn push(&self, weight: &[F128]) -> Vec<F128> {
@@ -409,11 +400,7 @@ impl<'a> GatherBatch<'a> {
             } else if let Some(group) = fetched[source].filter(|&g| fetched_groups[g].1.len() >= 2)
             {
                 let (witness, fields) = &fetched_groups[group];
-                tile.prepare_fields(fields, range.clone());
-                let base = range.start - tile.start();
-                ColumnValues::gather_fetched_into(witness, cycles, |i, row| {
-                    tile.write_row(fields, base + i, row);
-                });
+                tile.project(fields, range, ColumnValues::fetched_rows(witness, cycles));
             } else {
                 column.gather(cycles, tile.column(source, range));
             }

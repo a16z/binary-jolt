@@ -50,27 +50,47 @@ impl<'a> CycleOrder<'a> {
         })
     }
 
+    pub(super) fn tile_ranges(tiles: &[DyadicTile<MOpcode>]) -> Option<Vec<Range<usize>>> {
+        tiles
+            .iter()
+            .map(|tile| {
+                let start = tile.global_start as usize;
+                let end = 1usize
+                    .checked_shl(tile.log_size)
+                    .and_then(|len| start.checked_add(len))?;
+                Some(start..end)
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
     pub(super) fn from_tiles(
         cycles: &'a [usize],
         tiles: &[DyadicTile<MOpcode>],
     ) -> Result<Self, VerifierError> {
-        if cycles.len() <= Self::CHUNK || tiles.is_empty() {
+        let Some(ranges) = Self::tile_ranges(tiles) else {
+            return Self::new(cycles);
+        };
+        Self::from_ranges(cycles, &ranges)
+    }
+
+    pub(super) fn from_ranges(
+        cycles: &'a [usize],
+        ranges: &[Range<usize>],
+    ) -> Result<Self, VerifierError> {
+        if cycles.len() <= Self::CHUNK || ranges.is_empty() {
             return Self::new(cycles);
         }
-        let mut runs = Vec::with_capacity(tiles.len());
+        let mut runs = Vec::with_capacity(ranges.len());
         let mut next = 0;
-        for tile in tiles {
-            let start = tile.global_start as usize;
-            let Some((end, run)) = 1usize
-                .checked_shl(tile.log_size)
-                .and_then(|len| start.checked_add(len))
-                .and_then(|end| Some((end, cycles.get(start..end)?)))
-                .filter(|_| start == next)
-            else {
+        for range in ranges {
+            let Some(run) = cycles.get(range.clone()).filter(|_| range.start == next) else {
                 return Self::new(cycles);
             };
-            runs.push((start, run));
-            next = end;
+            if !run.is_empty() {
+                runs.push((range.start, run));
+            }
+            next = range.end;
         }
         if next != cycles.len()
             || !runs.par_iter().all(|(_, run)| is_sorted_par(run))
@@ -265,7 +285,7 @@ fn record(key: u64) -> usize {
     (key & u64::from(u32::MAX)) as usize
 }
 
-pub(in crate::bitz::bridge) fn is_sorted_par(values: &[usize]) -> bool {
+fn is_sorted_par(values: &[usize]) -> bool {
     const CHECK_CHUNK: usize = 1 << 16;
     if values.len() <= CHECK_CHUNK {
         return values.is_sorted();
@@ -274,64 +294,6 @@ pub(in crate::bitz::bridge) fn is_sorted_par(values: &[usize]) -> bool {
         .par_chunks(CHECK_CHUNK)
         .enumerate()
         .all(|(i, chunk)| chunk.is_sorted() && (i == 0 || values[i * CHECK_CHUNK - 1] <= chunk[0]))
-}
-
-/// Streams already-sorted tile slices directly into one `CycleSupport` via a
-/// per-bucket k-way merge. Returns `None` if any tile is unsorted or out of range.
-#[cfg(not(target_os = "zkvm"))]
-pub(in crate::bitz::bridge) fn gather_sorted_tiles(
-    cycles: &[usize],
-    tile_ranges: &[Range<usize>],
-    accumulate: impl Fn(usize, &mut [F128]) + Sync,
-) -> Option<CycleSupport> {
-    if cycles.is_empty() {
-        return Some(CycleSupport::default());
-    }
-    if tile_ranges.is_empty() || u32::try_from(cycles.len() - 1).is_err() {
-        return None;
-    }
-    let mut runs = Vec::with_capacity(tile_ranges.len());
-    let mut next = 0;
-    for range in tile_ranges {
-        if range.start != next || range.end > cycles.len() {
-            return None;
-        }
-        if !range.is_empty() {
-            runs.push((range.start, &cycles[range.clone()]));
-        }
-        next = range.end;
-    }
-    if next != cycles.len() || !runs.par_iter().all(|(_, run)| is_sorted_par(run)) {
-        return None;
-    }
-    let last = runs
-        .iter()
-        .filter_map(|(_, run)| run.last())
-        .copied()
-        .max()?;
-    let last = u32::try_from(last).ok()?;
-    let buckets = cycles
-        .len()
-        .div_ceil(CycleOrder::CHUNK)
-        .min(4 * rayon::current_num_threads())
-        .max(1);
-    let width = (u64::from(last) + 1).div_ceil(buckets as u64);
-    let runs = runs.as_slice();
-    let jobs = (0..buckets).into_par_iter().map(move |bucket| {
-        let first = (bucket as u64) * width;
-        let end = first + width;
-        let pieces: Vec<(usize, &[usize])> = runs
-            .iter()
-            .filter_map(|&(base, run)| {
-                let lo = run.partition_point(|&cycle| (cycle as u64) < first);
-                let hi = lo + run[lo..].partition_point(|&cycle| (cycle as u64) < end);
-                (lo != hi).then_some((base + lo, &run[lo..hi]))
-            })
-            .collect();
-        MergeIter::new(pieces)
-    });
-    let mut gathered = CycleSupport::gather_sorted(jobs, 1, accumulate);
-    Some(gathered.pop()?.into_support())
 }
 
 #[inline]
@@ -345,37 +307,7 @@ fn in_support(support: &[Range<usize>], record: usize) -> bool {
     }
 }
 
-struct MergeRun<'a> {
-    head: u64,
-    base: usize,
-    pos: usize,
-    part: &'a [usize],
-}
-
-impl<'a> MergeRun<'a> {
-    #[inline]
-    fn new(base: usize, part: &'a [usize]) -> Self {
-        Self {
-            head: (part[0] as u64) << 32 | base as u64,
-            base,
-            pos: 0,
-            part,
-        }
-    }
-
-    #[inline]
-    fn advance(&mut self) -> bool {
-        self.pos += 1;
-        if self.pos < self.part.len() {
-            self.head = (self.part[self.pos] as u64) << 32 | (self.base + self.pos) as u64;
-            true
-        } else {
-            false
-        }
-    }
-}
-
-fn sift_down(heap: &mut [MergeRun<'_>], mut i: usize) {
+fn sift_down(heap: &mut [(u64, usize, &[usize])], mut i: usize) {
     let len = heap.len();
     loop {
         let left = 2 * i + 1;
@@ -383,12 +315,12 @@ fn sift_down(heap: &mut [MergeRun<'_>], mut i: usize) {
             break;
         }
         let right = left + 1;
-        let smallest = if right < len && heap[right].head < heap[left].head {
+        let smallest = if right < len && heap[right].0 < heap[left].0 {
             right
         } else {
             left
         };
-        if heap[i].head <= heap[smallest].head {
+        if heap[i].0 <= heap[smallest].0 {
             break;
         }
         heap.swap(i, smallest);
@@ -396,147 +328,34 @@ fn sift_down(heap: &mut [MergeRun<'_>], mut i: usize) {
     }
 }
 
-#[cfg(not(target_os = "zkvm"))]
-enum MergeIter<'a> {
-    Empty,
-    Single {
-        base: usize,
-        pos: usize,
-        part: &'a [usize],
-    },
-    Heap(Vec<MergeRun<'a>>),
-}
-
-#[cfg(not(target_os = "zkvm"))]
-impl<'a> MergeIter<'a> {
-    fn new(pieces: Vec<(usize, &'a [usize])>) -> Self {
-        match pieces.as_slice() {
-            [] => Self::Empty,
-            &[(base, part)] => Self::Single { base, pos: 0, part },
-            _ => {
-                let mut heap: Vec<MergeRun<'a>> = pieces
-                    .into_iter()
-                    .map(|(base, part)| MergeRun::new(base, part))
-                    .collect();
-                for i in (0..heap.len() / 2).rev() {
-                    sift_down(&mut heap, i);
-                }
-                Self::Heap(heap)
-            }
-        }
-    }
-}
-
-#[cfg(not(target_os = "zkvm"))]
-impl Iterator for MergeIter<'_> {
-    type Item = (u32, usize);
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        match self {
-            Self::Empty => None,
-            Self::Single { base, pos, part } => {
-                let &cycle = part.get(*pos)?;
-                let rank = *base + *pos;
-                *pos += 1;
-                Some((cycle as u32, rank))
-            }
-            Self::Heap(heap) => {
-                if heap.is_empty() {
-                    return None;
-                }
-                let key = heap[0].head;
-                if heap[0].advance() {
-                    if heap.len() > 1 {
-                        sift_down(heap, 0);
-                    }
-                } else {
-                    let _ = heap.swap_remove(0);
-                    if heap.len() > 1 {
-                        sift_down(heap, 0);
-                    }
-                }
-                Some(((key >> 32) as u32, record(key)))
-            }
-        }
-    }
-}
-
 fn merge_bucket_keys(pieces: &[(usize, &[usize])]) -> Vec<u64> {
     let total: usize = pieces.iter().map(|(_, part)| part.len()).sum();
     let mut keys = Vec::with_capacity(total);
-    match pieces {
-        [] => {}
-        [(base, part)] => {
-            keys.extend(
-                part.iter()
-                    .enumerate()
-                    .map(|(offset, &cycle)| (cycle as u64) << 32 | (*base + offset) as u64),
-            );
+    if let [(base, part)] = pieces {
+        keys.extend(
+            part.iter()
+                .enumerate()
+                .map(|(o, &c)| (c as u64) << 32 | (*base + o) as u64),
+        );
+        return keys;
+    }
+    let mut heap: Vec<(u64, usize, &[usize])> = pieces
+        .iter()
+        .map(|&(base, part)| ((part[0] as u64) << 32 | base as u64, base, part))
+        .collect();
+    for i in (0..heap.len() / 2).rev() {
+        sift_down(&mut heap, i);
+    }
+    while let Some(&(head, base, part)) = heap.first() {
+        keys.push(head);
+        if part.len() > 1 {
+            let rest = &part[1..];
+            heap[0] = ((rest[0] as u64) << 32 | (base + 1) as u64, base + 1, rest);
+        } else {
+            let _ = heap.swap_remove(0);
         }
-        [(base_a, a), (base_b, b)] => {
-            let (mut i, mut j) = (0, 0);
-            let mut ka = (a[0] as u64) << 32 | *base_a as u64;
-            let mut kb = (b[0] as u64) << 32 | *base_b as u64;
-            loop {
-                if ka <= kb {
-                    keys.push(ka);
-                    i += 1;
-                    if i == a.len() {
-                        keys.push(kb);
-                        keys.extend(
-                            b[j + 1..]
-                                .iter()
-                                .enumerate()
-                                .map(|(o, &c)| (c as u64) << 32 | (*base_b + j + 1 + o) as u64),
-                        );
-                        break;
-                    }
-                    ka = (a[i] as u64) << 32 | (*base_a + i) as u64;
-                } else {
-                    keys.push(kb);
-                    j += 1;
-                    if j == b.len() {
-                        keys.push(ka);
-                        keys.extend(
-                            a[i + 1..]
-                                .iter()
-                                .enumerate()
-                                .map(|(o, &c)| (c as u64) << 32 | (*base_a + i + 1 + o) as u64),
-                        );
-                        break;
-                    }
-                    kb = (b[j] as u64) << 32 | (*base_b + j) as u64;
-                }
-            }
-        }
-        _ => {
-            let mut heap: Vec<MergeRun<'_>> = pieces
-                .iter()
-                .map(|&(base, part)| MergeRun::new(base, part))
-                .collect();
-            for i in (0..heap.len() / 2).rev() {
-                sift_down(&mut heap, i);
-            }
-            while heap.len() > 1 {
-                keys.push(heap[0].head);
-                if heap[0].advance() {
-                    sift_down(&mut heap, 0);
-                } else {
-                    let _ = heap.swap_remove(0);
-                    sift_down(&mut heap, 0);
-                }
-            }
-            if let Some(last) = heap.pop() {
-                keys.push(last.head);
-                let next = last.pos + 1;
-                keys.extend(
-                    last.part[next..]
-                        .iter()
-                        .enumerate()
-                        .map(|(o, &c)| (c as u64) << 32 | (last.base + next + o) as u64),
-                );
-            }
+        if heap.len() > 1 {
+            sift_down(&mut heap, 0);
         }
     }
     keys
