@@ -29,7 +29,7 @@ sheet and not only on sheet 0.
 
 ## Implementation notes
 
-The certificate `Rv64imContext.bitzFrontOStage_cert` holds for every sampled source that `fits`
+The certificate `Rv64imContext.integerFront_cert` holds for every sampled source that `fits`
 admits and for every fixed source that `fits` admits and that satisfies
 `Rv64imContext.PrimePremise`: `fits` bounds the prime from above, and `PrimePremise` bounds a
 fixed prime from below. It charges that source's errors: the prime share `primeShare` with the

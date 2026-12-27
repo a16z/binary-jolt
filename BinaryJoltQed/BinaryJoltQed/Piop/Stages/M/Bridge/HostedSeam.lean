@@ -23,7 +23,7 @@ lane stage `laneOuterStage` that `M.outerThenBridge` uses; the link reuses
 
 The bridge also reads the class membership of the records, the one-hot claim of the committed
 chunks and the front's endpoint values (`M.HostedBridgeCarry`). The hosted stage carries them in
-its claims `Rest` through the prologue and the batch (`M.hostedBridgeRest`).
+its claims `Rest` through the prologue and the batch (`M.hostedOuterCarried`).
 
 **Registration reads the sparse endpoints.** Rust appends the hosted stage's sparse endpoints to
 the front's leaves before it registers the coverage: the zero claims of the sign extensions, the
@@ -41,8 +41,8 @@ member's output, which the tail tests), and `Rest` pass beside the bridge (`Stag
 * `M.hostedEndpoints`: the registered endpoint values, the front's then the sparse ones.
 * `M.HostedOuterOutput`, `M.EndpointsHoldAt`: the hosted stage's output over the bridge's
   dimensions, and the truth of endpoint values at chosen registration slots.
-* `M.hostedBridgeKept`: the hosted claims that the bridge does not read.
-* `M.hostedBridgeRest`: the carried claims of the hosted stage, the bridge's beside the rest.
+* `M.hostedBesideBridge`: the hosted claims that the bridge does not read.
+* `M.hostedOuterCarried`: the carried claims of the hosted stage, the bridge's beside the rest.
 * `M.hostedBridgeInput`: the input claims of registration from the hosted stage's output.
 * `M.SparseEndpointsAgree`: the sparse endpoints are the hosted claims that registration tests.
 * `M.hostedOuterThenBridge`: the hosted `spartan.outer` at the RV64IM routes, then the bridge.
@@ -162,7 +162,7 @@ variable (Rest : X → O.Data → Prop)
 
 /-- **The carried claims of the hosted stage**: the bridge's (`HostedBridgeCarry` at the front's
 endpoint values `frontOf x`), and `Rest`. -/
-def hostedBridgeRest (x : X) (d : O.Data) : Prop :=
+def hostedOuterCarried (x : X) (d : O.Data) : Prop :=
   HostedBridgeCarry view split (frontOf x) d ∧ Rest x d
 
 /-- **The input claims of registration from the hosted stage's output**: the registered endpoint
@@ -188,22 +188,30 @@ def SparseEndpointsAgree : Prop :=
 
 /-- **The hosted claims that the bridge does not read**: the claims `Left y` that registration
 does not test, and `Rest`. -/
-def hostedBridgeKept (y : HostedOuterOutput view steps) (d : O.Data) : Prop :=
+def hostedBesideBridge (y : HostedOuterOutput view steps) (d : O.Data) : Prop :=
   Left y d ∧ Rest y.2.1.1 d
+
+/-- `hostedOuterCarried` under the name that the composed RV64IM chain still uses. -/
+abbrev hostedBridgeRest (x : X) (d : O.Data) : Prop :=
+  hostedOuterCarried view split frontOf Rest x d
+
+/-- `hostedBesideBridge` under the name that the composed RV64IM chain still uses. -/
+abbrev hostedBridgeKept (y : HostedOuterOutput view steps) (d : O.Data) : Prop :=
+  hostedBesideBridge view steps Rest Left y d
 
 /-- **The hosted `spartan.outer` of RV64IM, then M registration, prefix `router.slots` and
 `router.cycles`**: the hosted stage at the bridge's bit table, the configured public rows and the
 RV64IM lane routes, carrying the bridge's claims beside `Rest`; registration reads its native
 output claims and the front's and sparse endpoint values (`hostedBridgeInput`), and the hosted
-claims that registration does not test pass beside it (`hostedBridgeKept`).
+claims that registration does not test pass beside it (`hostedBesideBridge`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:320-375` (`register_integer`,
 after the outer stage) -/
 def hostedOuterThenBridge :=
   (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors ctx) steps
-      (hostedBridgeRest view split frontOf Rest)).seqCarry
+      (hostedOuterCarried view split frontOf Rest)).seqCarry
     (registerThenCycles view ctx (bridgeTrueValues view ctx))
     (hostedBridgeInput view steps split frontOf sparseOf)
-    (hostedBridgeKept view steps Rest Left)
+    (hostedBesideBridge view steps Rest Left)
 
 /-- The input claims of registration at `hostedBridgeInput` are the native output claim at the
 bridge's true values and the bridge's claims at the registered endpoint values. -/
