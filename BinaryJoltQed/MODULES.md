@@ -2333,6 +2333,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Ports/Read.lean`](BinaryJoltQed/Piop/Stages/Ports/Read.lean) | `memory.read` with port families | hand-written |
 | [`Piop/Stages/Ports/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Ports/ReadCert.lean) | `memory.read` with port families is certified | hand-written |
 | [`Piop/Stages/Ports/Records.lean`](BinaryJoltQed/Piop/Stages/Ports/Records.lean) | Committed port records and their RAM writes | hand-written |
+| [`Piop/Stages/Ports/Value.lean`](BinaryJoltQed/Piop/Stages/Ports/Value.lean) | `memory.value` with port writes | hand-written |
+| [`Piop/Stages/Ports/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Ports/ValueCert.lean) | `memory.value` with port writes is certified | hand-written |
 | [`Piop/Stages/PrefixBatch.lean`](BinaryJoltQed/Piop/Stages/PrefixBatch.lean) | The prefix-mode batch: gathers that leave the batch at a sent exit | hand-written |
 | [`Piop/Stages/PrefixBatchCert.lean`](BinaryJoltQed/Piop/Stages/PrefixBatchCert.lean) | The prefix-mode batch is certified | hand-written |
 | [`Piop/Stages/Router/BytecodeSeam.lean`](BinaryJoltQed/Piop/Stages/Router/BytecodeSeam.lean) | The terms of `memory.bytecode` that no stage of the tail leaves | hand-written |

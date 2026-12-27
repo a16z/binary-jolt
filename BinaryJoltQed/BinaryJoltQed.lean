@@ -2302,6 +2302,8 @@ import BinaryJoltQed.Piop.Stages.Ports.Memory
 import BinaryJoltQed.Piop.Stages.Ports.Read
 import BinaryJoltQed.Piop.Stages.Ports.ReadCert
 import BinaryJoltQed.Piop.Stages.Ports.Records
+import BinaryJoltQed.Piop.Stages.Ports.Value
+import BinaryJoltQed.Piop.Stages.Ports.ValueCert
 import BinaryJoltQed.Piop.Stages.PrefixBatch
 import BinaryJoltQed.Piop.Stages.PrefixBatchCert
 import BinaryJoltQed.Piop.Stages.Router.BytecodeSeam
