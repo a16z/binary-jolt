@@ -2365,6 +2365,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Chain/TailInput.lean`](BinaryJoltQed/Piop/Stages/M/Chain/TailInput.lean) | The RV64IM tail input as Rust builds it | hand-written |
 | [`Piop/Stages/M/Chain/ToTail.lean`](BinaryJoltQed/Piop/Stages/M/Chain/ToTail.lean) | From the output of the reserved RV64IM middle to the input of the tail | hand-written |
 | [`Piop/Stages/M/ChainCert.lean`](BinaryJoltQed/Piop/Stages/M/ChainCert.lean) | The certificate of the reserved RV64IM verifier | hand-written |
+| [`Piop/Stages/M/Front/Carried.lean`](BinaryJoltQed/Piop/Stages/M/Front/Carried.lean) | The RV64IM front with no carried claim | hand-written |
 | [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/Context.lean`](BinaryJoltQed/Piop/Stages/M/Front/Context.lean) | The public context of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/M/Front/ErrorBound.lean) | The soundness error of the exponent checks in closed form | hand-written |
