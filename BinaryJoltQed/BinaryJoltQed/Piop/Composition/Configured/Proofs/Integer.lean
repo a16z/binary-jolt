@@ -25,7 +25,6 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Spec Ledger Protocol Constraints.Run
 open Integer.Records (live_configuration recovered_reserved)
-open private clipped collectedBound collectedAt from BinaryJoltQed.Piop.Composition.Proofs.Machine.Cycles
 open private acceptedPlan from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Packing
 open private empty_candidate from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
 open private candidateLayout from BinaryJoltQed.Spec.Proofs.Selection
@@ -688,8 +687,8 @@ theorem m_placed : FamilyPlaced .m := by
   have aligned := (MachineProof.selectedRows inst).2.programAligned
   let produce := fun j => (honestCycle inst steps j).bind CycleWitness.integer
   unfold mCount honestIntegerRecords
-  rw [filter_length_by_index _ MRecord.cycle (collectedBound MRecord.cycle produce
-    (2 ^ shape.logT)), filter_range_count]
+  rw [filter_length_by_index _ MRecord.cycle
+    (MachineProof.collected_pointer_lt MRecord.cycle produce (2 ^ shape.logT)), filter_range_count]
   refine Finset.sum_congr rfl fun j hj => ?_
   have lt := Finset.mem_range.mp hj
   obtain ⟨state, before⟩ := Run.run_prefix _ _ _ _ prem.runs lt.le
@@ -697,9 +696,9 @@ theorem m_placed : FamilyPlaced .m := by
   have step := Run.run_step _ _ _ _ _ before after
   obtain ⟨_, instr, fetch, executed, _⟩ := (Rv64i.step_eq_some_iff ..).mp step
   obtain ⟨_, row, _, lowered, _⟩ := prem.rows _ _ fetch
-  rw [collectedAt MRecord.cycle produce ⟨j, lt⟩]
-  simp only [produce, honestCycle, clipped aligned reached halt, before, Option.bind_eq_bind,
-    Option.bind_some, fetch, step, lowered]
+  rw [MachineProof.collected_filter_pointer MRecord.cycle produce ⟨j, lt⟩]
+  simp only [produce, honestCycle, MachineProof.run_clipped_at_halt aligned reached halt, before,
+    Option.bind_eq_bind, Option.bind_some, fetch, step, lowered]
   cases made : cycleWords (Nat.two_pow_pos _) (machineWindow inst) state next instr row with
   | none =>
     have inactive : activeMOp instr = none := by

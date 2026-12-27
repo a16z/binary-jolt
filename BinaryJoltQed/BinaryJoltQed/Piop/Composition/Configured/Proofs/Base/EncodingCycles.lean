@@ -13,8 +13,6 @@ namespace BinaryJoltQed.Piop.Composition.MachineProof
 open Spec Rv64i Bytecode Constraints.Run
 open Rv64i.Configured StraddleRecord
 open private lower_of_base_instruction from BinaryJoltQed.Cycle.M
-open private written Produced produced mulProduced collectedAt collectedBound clipped straddleProduced
-  from BinaryJoltQed.Piop.Composition.Proofs.Machine.Cycles
 
 variable {K : ℕ} {cfg : Configuration} {prog : Program} {w : Window K}
   {σ τ : State K} {i : Instr} {bc : BytecodeRow} {base : BaseWords} {parts : SourceParts}
@@ -90,7 +88,7 @@ private theorem noStraddleAt (lines : cfg.BaseLines) (j : ℕ)
 private theorem alignedLoad (lines : cfg.BaseLines) (flag : w.zicclsm = false) (hK : 0 < K)
     (op : LoadOp) (rd a : Reg) (imm : BitVec 12) (j : ℕ)
     (executed : exec w (.load op rd a imm) σ = some τ) (listed : (prog τ.pc).isSome) :
-    Produced cfg prog w hK σ τ (.load op rd a imm)
+    CycleProduced cfg prog w hK σ τ (.load op rd a imm)
       (rowOf w.lowestAddress σ.pc (.load op rd a imm)) j := by
   cases loc : w.locate (σ.read a + sext imm) op.width with
   | none => simp [exec, loc] at executed
@@ -117,7 +115,7 @@ private theorem alignedLoad (lines : cfg.BaseLines) (flag : w.zicclsm = false) (
 private theorem alignedStore (lines : cfg.BaseLines) (flag : w.zicclsm = false) (hK : 0 < K)
     (op : StoreOp) (src a : Reg) (imm : BitVec 12) (j : ℕ)
     (executed : exec w (.store op src a imm) σ = some τ) (listed : (prog τ.pc).isSome) :
-    Produced cfg prog w hK σ τ (.store op src a imm)
+    CycleProduced cfg prog w hK σ τ (.store op src a imm)
       (rowOf w.lowestAddress σ.pc (.store op src a imm)) j := by
   cases loc : w.locate (σ.read a + sext imm) op.width with
   | none => simp [exec, loc] at executed
@@ -138,61 +136,20 @@ private theorem alignedStore (lines : cfg.BaseLines) (flag : w.zicclsm = false) 
     · simp [IntegerRecord, rowOf, sourceRow]
     · exact ⟨by rw [crossingDisabled lines.1]; rfl, by simp [recordsAt]⟩
 
-/-- The two non-memory witness constructors compute the same words as the cycle producer. -/
-private theorem ordinaryAligned (lines : cfg.BaseLines) (hK : 0 < K) (j : ℕ)
-    (ordinary : i.inM = false) (noAccess : i.isAccess = false)
-    (fetch : prog σ.pc = some i) (hs : step prog w σ = some τ) :
-    Produced cfg prog w hK σ τ i (rowOf w.lowestAddress σ.pc i) j := by
-  let row := rowOf w.lowestAddress σ.pc i
-  let base := honestBase σ τ row hK
-  obtain ⟨lowered, mode⟩ := lower_of_base_instruction cfg w.lowestAddress σ.pc i ordinary
-  have width := access_width_eq_none_of_lower_of_no_access lowered noAccess
-  have noM : activeMOp i = none := by cases i <;> first | rfl | contradiction
-  have computed : cycleWords hK w σ τ i row =
-      some (base, match shiftRoute i with
-        | some (k, a, _, rd, imm) => shiftParts base (shiftPosition rd (k.amount (σ.read a ^^^ imm)))
-        | none => honestParts w.lowestAddress i σ row base) := by
-    cases i <;> first | contradiction | (simp only [cycleWords]; split <;> rename_i h <;> rw [h] <;> rfl)
-  have witness : ∃ p, cycleWords hK w σ τ i row = some (base, p) ∧
-      Obligations prog w σ row base p ∧ Lane.CycleRelation (Rv64i.laneWords w.lowestAddress row base p) := by
-    rw [computed]
-    rcases Instr.inS1_or_inS2_or_isAccess i ordinary with arithmetic | shift | access
-    · have route : shiftRoute i = none := by
-        cases i <;> try contradiction
-        case' op op _ _ _ => cases op
-        case' opW op _ _ _ => cases op
-        all_goals first | rfl | contradiction
-      rw [route]
-      obtain ⟨ob, rel, _⟩ := cycle_complete_honest prog w hK σ τ i arithmetic fetch hs
-      exact ⟨_, rfl, ob, rel⟩
-    · obtain ⟨k, a, b, rd, imm, route⟩ := shiftRoute_of_inS2 i shift
-      obtain ⟨ob, rel, _⟩ := cycle_complete_shift_honest prog w hK σ τ i route fetch hs
-      have same : base = shiftBase σ τ a b rd hK := by
-        simp [base, row, rowOf_shiftRoute route, honestBase, shiftBase]
-      rw [route, same]
-      exact ⟨_, rfl, ob, rel⟩
-    · simp [noAccess] at access
-  obtain ⟨p, made, ob, lane⟩ := witness
-  refine ⟨base, p, [], made, ?_⟩
-  simp only [written, integerAt, noM, Option.map_none]
-  exact ⟨ob, by rw [lane_words_of_no_access lines.2 width]; exact lane,
-    by simp [IntegerRecord, mode], ⟨by simp [recordsAt, BytecodeRow.crosses_word_eq, width],
-      by simp [recordsAt]⟩⟩
-
 /-- Dispatch a successful fetch to the corresponding computation of its native and record fields. -/
 private theorem alignedProduced (lines : cfg.BaseLines) (flag : w.zicclsm = false) (hK : 0 < K) (j : ℕ)
     (fetch : prog σ.pc = some i) (hs : step prog w σ = some τ)
     (lowered : lower cfg w.lowestAddress σ.pc i = some bc) :
-    Produced cfg prog w hK σ τ i bc j := by
+    CycleProduced cfg prog w hK σ τ i bc j := by
   obtain ⟨_, other, same, executed, _, listed⟩ := (step_eq_some_iff ..).mp hs
   cases Option.some.inj (same.symm.trans fetch)
   cases mul : i.inM with
-  | true => exact mulProduced hK j mul lowered executed listed
+  | true => exact mul_cycle_produced hK j mul lowered executed listed
   | false =>
     rw [(lower_of_base_instruction _ _ _ _ mul).1] at lowered
     cases lowered
     cases access : i.isAccess with
-    | false => exact ordinaryAligned lines hK j mul access fetch hs
+    | false => exact ordinary_cycle_produced lines.2 hK j mul access fetch hs
     | true =>
       cases i with
       | load op rd a imm => exact alignedLoad lines flag hK op rd a imm j executed listed
@@ -204,9 +161,9 @@ private theorem alignedProduced (lines : cfg.BaseLines) (flag : w.zicclsm = fals
 private theorem configuredProduced (hap : cfg.ap = false) (flag : w.zicclsm = cfg.zicclsm)
     (hK : 0 < K) (j : ℕ) (fetch : prog σ.pc = some i) (hs : step prog w σ = some τ)
     (lowered : lower cfg w.lowestAddress σ.pc i = some bc) :
-    Produced cfg prog w hK σ τ i bc j := by
+    CycleProduced cfg prog w hK σ τ i bc j := by
   cases on : cfg.zicclsm with
-  | true => exact produced ⟨on, hap⟩ hK j fetch hs lowered
+  | true => exact cycle_produced ⟨on, hap⟩ hK j fetch hs lowered
   | false => exact alignedProduced ⟨on, hap⟩ (flag.trans on) hK j fetch hs lowered
 
 variable {shape : Shape} (inst : Instance shape)
@@ -226,7 +183,8 @@ theorem configuredEncoding (scope : shape.configuration.InScope = true) (steps :
       (honestIntegerRecords inst steps) := by
   let ports := fun n => (honestCycle inst steps n).bind CycleWitness.straddle
   let integers := fun n => (honestCycle inst steps n).bind CycleWitness.integer
-  refine ⟨?_, collectedBound StraddleRecord.cycle ports _, collectedBound MRecord.cycle integers _⟩
+  refine ⟨?_, collected_pointer_lt StraddleRecord.cycle ports _,
+    collected_pointer_lt MRecord.cycle integers _⟩
   intro j state before
   obtain ⟨next, after⟩ := Run.run_prefix _ _ _ _ prem.runs j.isLt
   have hs := Run.run_step _ _ _ _ _ before after
@@ -235,29 +193,30 @@ theorem configuredEncoding (scope : shape.configuration.InScope = true) (steps :
   have normal := noExpansion scope
   obtain ⟨b, raw, rs, made, ob, lane, integer, checks⟩ :=
     configuredProduced normal prem.windowFlag (Nat.two_pow_pos _) j.val fetch hs lowered
-  let p := written j.val instr b raw
+  let p := recordWrittenParts j.val instr b raw
   let index := (state.pc - (publicRows inst).pcBase).toNat / 4
   have cycle : honestCycle inst steps j.val = some
       ⟨Run.committedRow inst.admitted.widths index p, integerAt j.val instr b,
         straddleAt shape.configuration j.val state row b p⟩ := by
-    simp only [honestCycle, clipped aligned reached halt, before, Option.bind_eq_bind,
+    simp only [honestCycle, run_clipped_at_halt aligned reached halt, before, Option.bind_eq_bind,
       Option.bind_some, fetch, hs, lowered, made]
     rfl
   refine ⟨instr, row, b, p, fetch, lowered, ob, lane, integer, ?_, ?_, ?_⟩
   · rw [nativeTable, cycle]
     rfl
-  · have localRead := collectedAt MRecord.cycle integers j
+  · have localRead := collected_filter_pointer MRecord.cycle integers j
     change mRecordsAt (honestIntegerRecords inst steps) j.val =
       (((honestCycle inst steps j.val).bind CycleWitness.integer).map Subtype.val).toList at localRead
     rw [cycle] at localRead
-    simp only [localRead, Option.bind_some, p, written, integerAt]
+    simp only [localRead, Option.bind_some, p, recordWrittenParts, integerAt]
     cases activeMOp instr <;> simp [IntegerFields.writeTo]
-  · have localRead := collectedAt StraddleRecord.cycle ports j
+  · have localRead := collected_filter_pointer StraddleRecord.cycle ports j
     change recordsAt (honestStraddleRecords inst steps) j.val =
       (((honestCycle inst steps j.val).bind CycleWitness.straddle).map Subtype.val).toList at localRead
     rw [cycle] at localRead
     cases enabled : shape.configuration.zicclsm with
-    | true => exact straddleProduced ⟨enabled, normal⟩ lowered ob lane executed checks localRead
+    | true =>
+      exact straddle_record_produced ⟨enabled, normal⟩ lowered ob lane executed checks localRead
     | false =>
       rw [noCrossingFamily (prem.windowFlag.trans enabled)]
       change recordsAt (honestStraddleRecords inst steps) j.val = []
