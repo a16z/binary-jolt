@@ -23,7 +23,7 @@ residual the block's own facts describe.
   a member. A term of the group may use the native output claims.
 * `hostExtendOn_stage_cert`, `hostExtendOn_stageWithSide_cert`: that batch is certified.
 * `hostExtend_memberFacts`: the same for a group that ignores the native block.
-* `hostExtend_errBound`: the error of the extended batch in closed form.
+* `hostExtendOn_errBound`, `hostExtend_errBound`: the error of the extended batch in closed form.
 * `hostExtend_stage_cert`, `hostExtend_stageWithSide_cert`: the extended batch is certified, also
   with a side family of the native batch.
 * `hostExtend_stageWithGroupSide_cert`, `hostExtend_stageWithSides_cert`: the same with a side
@@ -223,19 +223,29 @@ theorem hostExtend_memberFacts (hB : base.MemberFacts) (hE : G.MemberFacts)
     (hDef : base.deferred = none ∨ G.deferred = none) : (hostExtend base G).MemberFacts :=
   hostExtendOn_memberFacts hB (hE.on base) hDef
 
-variable (base G) in
-/-- **The error of a batch extended by a hosted group** is `(1 + ∑_j deg_j) / |F|` over the
-`N = max n n_h` rounds, where `deg_j` is the larger of the native and the group's padded degrees
-in round `j`: `1 / |F|` at the coefficients and `deg_j / |F|` at round `j`. -/
-theorem hostExtend_errBound : (hostExtend base G).errBound =
-    (1 + ∑ j : Fin (max base.rounds G.rounds),
-      ((max (paddedDegree _ base.degree j) (paddedDegree _ G.degree j) : ℕ) : ℝ≥0∞)) /
-      Fintype.card F128 := by
+/-- **The error of a batch extended by a group that reads the native block** is
+`(1 + ∑_j deg_j) / |F|` over the `N = max n n_h` rounds, where `deg_j` is the larger of the
+native and the group's padded degrees in round `j`: `1 / |F|` at the coefficients and
+`deg_j / |F|` at round `j`. -/
+theorem hostExtendOn_errBound (base : Batch O In₀ Out₀) (G : HostedGroupOn base In₁ Out₁) :
+    (hostExtendOn base G).errBound =
+      (1 + ∑ j : Fin (max base.rounds G.rounds),
+        ((max (paddedDegree _ base.degree j) (paddedDegree _ G.degree j) : ℕ) : ℝ≥0∞)) /
+        Fintype.card F128 := by
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
   rw [BatchSpec.errBound]
   simp only [ENNReal.coe_div q, ENNReal.coe_natCast]
   simp only [div_eq_mul_inv, add_mul, one_mul, Finset.sum_mul]
   rfl
+
+variable (base G) in
+/-- **The error of a batch extended by a hosted group**: `hostExtendOn_errBound` at the group
+that ignores the native block. -/
+theorem hostExtend_errBound : (hostExtend base G).errBound =
+    (1 + ∑ j : Fin (max base.rounds G.rounds),
+      ((max (paddedDegree _ base.degree j) (paddedDegree _ G.degree j) : ℕ) : ℝ≥0∞)) /
+      Fintype.card F128 :=
+  hostExtendOn_errBound base (G.on base)
 
 /-- **A batch extended by a hosted group is certified** when the native members and the group's
 members satisfy their member facts and at most one of the two blocks defers a member, at the
