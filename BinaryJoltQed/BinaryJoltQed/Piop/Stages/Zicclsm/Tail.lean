@@ -47,6 +47,27 @@ of `admitted` (`ZicclsmAdmitted.onLayout`).
 * `open.columns` takes the deferred branch exactly when a family is declared and the committed
   table grows (`familyDeferred`), and the sheet fold otherwise; the tail is stated for both.
 
+## Wiring
+
+Each line runs on an input that a named function builds from the tail input `x` and the outputs
+`y`, `z`, `b` of the earlier lines; the table lists what each takes from where.
+
+* `memory.read`, `zicclsmReadInputOf x`: from `x`, the bit point `p = x_{s,0:6}`, `r₃`, the
+  claims `rs1`, `rs2`, `rdPre`, `ramRead` and, with a family, `c_mem`.
+* `memory.value`, `valueInputOfRead y.openings`: from `memory.read`, the openings
+  `registersVal`, `ramVal`, `ramFinal`, the points `a_ram`, `p`, `r₄` and `γ_p`.
+* `memory.bytecode`, `zicclsmBytecodeInputOf x y z`: from `x`, `x_s`, `r₃`, the fetched claims
+  and `Code(r₃)`; from `memory.read`, `a_ram`, `r₄`, `rs1Ra`, `rs2Ra` and the read `rdWa`; from
+  `memory.value`, `r₅`, the written `rdWa` and `store`. Beside it, `zicclsmPortInputOf x.ports y z`:
+  the router data of `x`; from `memory.read`, `a_ram`, `p`, `r₄`, `γ_mem`, `port_ra` and
+  `port_wa`; from `memory.value`, `r₅` and the port writes.
+* `reduce.cycles`, `zicclsmCycleInputOf x y z b`: from `x`, `x_s`, `r₃`, the claims
+  `VariantBits`, `Pos₀`, `Pos₁`, `ShouldBranch`, the added column claims and the store increment
+  claim; from `memory.read`, the read `ramRa`, `a_ram` and `r₄`; from `memory.value`, the value
+  `ramRa`, `Inc` and `r₅`; from `memory.bytecode`, the address claim `z_bc`, the address point
+  `a_bc`, the five folds and the endpoint values, which give the port claims.
+* `open.columns`: the output of `reduce.cycles` as it is.
+
 The error of the tail is the sum of the five stage errors (`zicclsmTailStage_errBound`). With no
 family it is the RV64I tail's error (`zicclsmTailStage_errBound_eq_rv64i`); with one it is at
 most the closed form of `zicclsmTailStage_errBound_le`.
@@ -70,8 +91,9 @@ most the closed form of `zicclsmTailStage_errBound_le`.
 
 ## Scope
 
-* With no family declared the tail still runs the port read stage, which draws the memory fold
-  `γ_mem` and takes `c_mem`; Rust's empty plan draws only the protection challenge
+* With no family declared the tail still runs the port read stage, but on an empty plan: there
+  is no accessor and no writer, so the tail input carries no `c_mem` and `memory.read` draws only
+  `(τ, γ, γ_p)` (`zicclsmReadDraws_of_any_eq_false`), as Rust's empty plan does
   (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`). The no-family
   statements are equalities of error bounds, not of protocols.
 * The closed-form bound with a family (`zicclsmTailStage_errBound_le`) needs a declared family
@@ -236,11 +258,11 @@ variable {admitted : Admitted} (view : TableView admitted O) (occ : ZicclsmOccup
   (PortIn : Type)
 
 /-- **The input of the mask-2 tail**: the points and claims that the stages before the tail
-leave for it. Over the RV64I tail input (`TailInput`) it adds the virtual read `c_mem` of
-`router.slots`, the code claim `Code(r₃)` of `router.cycles` when a family is declared, the
-router data of the port members of `memory.bytecode`, and the store increment claim of the
-straddle value bind when the store family is declared. The added column claims are `IncLink`
-when the load family is declared and the straddle address claim when a family is.
+leave for it. Over the RV64I tail input (`TailInput`) it adds, when a family is declared, the
+virtual read `c_mem` of `router.slots` and the code claim `Code(r₃)` of `router.cycles`; it
+also adds the router data of the port members of `memory.bytecode` and, when the store family is
+declared, the store increment claim of the straddle value bind. The added column claims are
+`IncLink` when the load family is declared and the straddle address claim when a family is.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`
 (lines 356-378), `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:221-240` -/
 structure ZicclsmTailInput where
@@ -256,8 +278,12 @@ structure ZicclsmTailInput where
   rdPreValue : F128
   /-- The claimed value of `RamRead⁺(p, r₃)`. -/
   ramReadValue : F128
-  /-- The claimed virtual read `c_mem` of `router.slots`. -/
-  cMem : F128
+  /-- The claimed virtual read `c_mem` of `router.slots`, present when a family is declared:
+  the plan gives each declared family an accessor (`zicclsmReadsVirtually_eq_any`), and Rust
+  takes `c_mem` as an `Option` that `memory.read` accepts exactly when a family reads
+  virtually (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:480-503`,
+  `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:354-371`). -/
+  cMem : Fin occ.any.toNat → F128
   /-- The fetched claims of `router.cycles` that `memory.bytecode` reads, as in `TailInput`. -/
   fetched : Verifier.Stages.Memory.Bytecode.Claims
   /-- The code claim `Code(r₃)`, present when a family is declared. -/
@@ -283,11 +309,15 @@ variable {view occ PortIn}
 /-! ## The input of each stage -/
 
 /-- **The input of `memory.read` with ports**: the bit point `p = x_{s,0:6}`, `r₃`, the four read
-claims and, when a family reads virtually, the virtual read `c_mem`.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280) -/
+claims and, when a family reads virtually, the virtual read `c_mem` of the tail input, which is
+present exactly when a family is declared. Under a port plan both conditions are `occ.any`
+(`zicclsmReadsVirtually_eq_any`), so the sum over the present `c_mem` is that one value.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::ReadInputs::upstream`
+(lines 490-503) and `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-54` -/
 def zicclsmReadInputOf {virtual : Bool} (x : ZicclsmTailInput view occ PortIn) :
     ReadPortsInput admitted virtual :=
-  ⟨⟨slice x.x 0 6, x.r₃, x.rs1Value, x.rs2Value, x.rdPreValue, x.ramReadValue⟩, fun _ => x.cMem⟩
+  ⟨⟨slice x.x 0 6, x.r₃, x.rs1Value, x.rs2Value, x.rdPreValue, x.ramReadValue⟩,
+    fun _ => ∑ i, x.cMem i⟩
 
 /-- **A family reads virtually exactly when one is declared**: the plan gives each declared
 family one accessor, so `memory.read` takes `c_mem` and draws `γ_mem` exactly when
