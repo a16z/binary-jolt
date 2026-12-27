@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Zicclsm.PortInput
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Input
 import BinaryJoltQed.Piop.Stages.Zicclsm.TailCert
 
 /-!
