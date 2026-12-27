@@ -150,7 +150,7 @@ theorem bridgeCycleFold_eq_slotFoldOf (d : O.Data) (r₁ : Fin view.logT → F12
     (x : Fin 17 → F128) (ρ : LaneRouter) :
     bridgeCycleFold view d r₁ x ρ = slotFoldOf ρ.sourceSlot ρ.selectSlot
       (routerFoldOf (bridgeSource view d) (bridgeSelect view d) r₁ ρ) x := by
-  refine Eq.trans ?_ (twoPartValue_weightedSum (fun i => x (ρ.sourceSlot i))
+  refine Eq.trans ?_ (twoPartValue_sum_mul (fun i => x (ρ.sourceSlot i))
     (fun i => x (ρ.selectSlot i)) (fun j => eq r₁ (bits j)) (bridgeSource view d ρ)
     (bridgeSelect view d ρ)).symm
   refine Finset.sum_congr rfl fun j _ => ?_

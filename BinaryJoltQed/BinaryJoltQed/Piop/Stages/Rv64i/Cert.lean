@@ -60,8 +60,10 @@ that only `reduce.cycles` closes (variant bits, position chunks, `shouldBranch`)
 
 ## The verifier's checks
 
-The verifier's checks are those of the eight stages in this order (`eval_rv64i`). Each stage
-first makes the round checks of its decoded rounds, which pass on every transcript, then:
+The verifier's checks are those of the eight stages in this order (`eval_rv64i_stages`), and
+`eval_rv64i` (`Rv64i/Checks.lean`) writes each of them as a formula, in the order the verifier
+runs them and with the Rust line of each. Each stage first makes the round checks of its decoded
+rounds, which pass on every transcript, then:
 
 * `spartan.outer`: the verifier draws `τ ∈ F^{6+t}` and `β`, runs `6 + t` rounds of degree three
   to the point `(ρ₁, r₁)` and the value `v'`, receives `az`, `bz`, `cz`, and checks
@@ -212,7 +214,7 @@ These caveats bound what the certificate says about Rust's verifier.
     `router.cycles` sends no exit cell;
   * `adv()` is false (`port.rs:49-51`), so there is no advice cell, and the advice-residual check
     of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:779-781`, through
-    `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-38`)
+    `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-34`)
     is the constant check `0 = 0`;
   * there is no keccak, port or product family: `keccak_link_geometry`
     (`crates/binary-jolt-verifier/src/statement/keccak.rs:111-129`) returns an empty list, and the
@@ -241,7 +243,8 @@ These caveats bound what the certificate says about Rust's verifier.
 * `rv64i_eq_script`, `rv64i_eq_bind`: the block is the script of `rv64iStage` and its eight
   `run` lines, by `rfl`.
 * `columnOpeningStage_plainRv64iShape`: on this shape `open.columns` is the direct opening.
-* `eval_rv64i`: the verifier's checks, those of the eight stages in transcript order.
+* `eval_rv64i_stages`: the verifier's checks, those of the eight stages in transcript order;
+  `eval_rv64i` (`Rv64i/Checks.lean`) writes them out as formulas.
 * `rv64iStage_pre`, `rv64iStage_post`, `rv64iStage_errBound`: the claims and the error.
 * `completeAt_rv64i`, `soundAt_rv64i`: completeness and soundness of the block, one line at a
   time.
@@ -450,8 +453,8 @@ check of `spartan.outer` (`v' = β · eq(τ, (ρ₁, r₁)) · (az · bz + cz)`)
 then, at the tail input `tailInputOf mirror w`, those of `memory.read`, `memory.value`,
 `memory.bytecode` (after its halt check), `reduce.cycles`, and the endpoint and trace-opening
 checks of `open.columns`. The PIOP outputs nothing and keeps the committed data. Each stage's
-list is written out by that stage's `eval_` lemma, cited in the module docstring. -/
-theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
+list is written out by that stage's `eval_` lemma; `eval_rv64i` applies them all. -/
+theorem eval_rv64i_stages (x : SpartanOuterInput) (d : O.Data)
     (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
     (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)
     (trCycles : OracleTranscript (routerCyclesDeferredStage admitted bitsOf).spec)
