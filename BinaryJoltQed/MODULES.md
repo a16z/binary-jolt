@@ -2392,6 +2392,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Tail/TailClaims.lean`](BinaryJoltQed/Piop/Stages/M/Tail/TailClaims.lean) | The claims that the stages of the RV64IM tail pass to each other | hand-written |
 | [`Piop/Stages/M/Unreserved/Middle.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Middle.lean) | `router.cycles` and the checks after it when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Path.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Path.lean) | What the verifier runs when RV64IM reserves no M record | hand-written |
+| [`Piop/Stages/M/Unreserved/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Slots.lean) | `router.slots` when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
 | [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The block `memory.read`, `memory.image`, `memory.value` of a committed program | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
