@@ -35,22 +35,6 @@ open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
 open BinaryJoltQed.Protocol.Tables (LaneRouter)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
-/-- A two-part table that is a cycle sum of a weighted product of a low and a high table reads at
-`(u, v)` as the cycle sum of the weighted product of their readings. -/
-theorem twoPartValue_weightedSum {m n T : ℕ} (u : Fin m → F128) (v : Fin n → F128)
-    (E : Fin T → F128) (S : Fin (2 ^ m) → Fin T → F128) (G : Fin (2 ^ n) → Fin T → F128) :
-    twoPartValue u v (fun s h => ∑ j, E j * (S s j * G h j)) =
-      ∑ j, E j * mleAt u (fun s => S s j) * mleAt v (fun h => G h j) := by
-  have expand (j : Fin T) : E j * mleAt u (fun s => S s j) * mleAt v (fun h => G h j) =
-      ∑ s, ∑ h, eq u (bits s) * eq v (bits h) * (E j * (S s j * G h j)) := by
-    simp only [mleAt]
-    rw [mul_assoc (E j), Finset.sum_mul_sum, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun _ _ => ?_
-    rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun _ _ => by ring
-  simp only [expand, twoPartValue, Finset.mul_sum]
-  exact (Finset.sum_congr rfl fun _ _ => Finset.sum_comm).trans Finset.sum_comm
-
 variable (adm : ZicclsmAdmitted) (w : adm.layout.BitTable) (R : StraddleReading adm.layout)
   (r₁ : Fin adm.layout.logT → F128) (x : Fin 17 → F128)
 
