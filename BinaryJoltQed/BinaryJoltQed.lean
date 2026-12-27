@@ -2462,8 +2462,10 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
 import BinaryJoltQed.Piop.Stages.Zicclsm.Outer
 import BinaryJoltQed.Piop.Stages.Zicclsm.OuterCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Placement
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Degree
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Input
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.InputCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Points
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
 import BinaryJoltQed.Piop.Stages.Zicclsm.RankSide
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouteAlgebra

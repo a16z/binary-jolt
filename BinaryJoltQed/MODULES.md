@@ -2495,8 +2495,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Outer.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Outer.lean) | `spartan.outer` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/OuterCert.lean) | The certificate of `spartan.outer` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Placement.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Placement.lean) | The segment allocator | hand-written |
+| [`Piop/Stages/Zicclsm/Port/Degree.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Degree.lean) | Functions of a point with bounded degree in each coordinate | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Input.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Input.lean) | The port sums at the port input | hand-written |
 | [`Piop/Stages/Zicclsm/Port/InputCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/InputCert.lean) | The `RV64I_Zicclsm` tail certificate from the port tables on the cube | hand-written |
+| [`Piop/Stages/Zicclsm/Port/Points.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Points.lean) | The port tables as equality-kernel reads of the batch points | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Route.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Route.lean) | The port values of the `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/RankSide.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RankSide.lean) | The agreement of ranks with cycles as a side family of `router.slots` | hand-written |
 | [`Piop/Stages/Zicclsm/RouteAlgebra.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouteAlgebra.lean) | The route algebra of `router.slots` for any slot geometry and routes | hand-written |
