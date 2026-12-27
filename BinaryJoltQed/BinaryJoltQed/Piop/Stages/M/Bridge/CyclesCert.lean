@@ -4,7 +4,8 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles
 /-!
 # Certificate of `router.cycles` for RV64IM with registered M gathers
 
-`M.rv64imRouterCyclesStage` is certified when the native routers satisfy their member facts, and
+`M.rv64imRouterCyclesStage` is certified when the native routers satisfy their member facts and
+the gather reads the true cells from their sent values (`CycleGather.ReadsNative`), and
 its error is $(5t + 1)/|F|$ when the native batch has $t$ rounds of degree five: the M gather
 member has degree two over the same $t$ rounds, so each round keeps the native degree five, and
 the batch draws one coefficient per member. Rust's error is the same: no link phase and no bind

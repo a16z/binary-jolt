@@ -47,11 +47,9 @@ cells and column reads.
 
 ## Main definitions
 
-* `BridgeGatherCell.routerCell`: the RV64IM router cell of each native cell of the bridge.
 * `M.bridgeCycleFold`, `M.bridgeSlotsNative`: the cycle routers' fold, as the prefix's fold.
 * `SlotsPrefixOutput.rv64imCyclesInput`: the input of `router.cycles` from the prefix output.
 * `M.registerThenCycles`: registration, prefix `router.slots`, then `router.cycles`.
-* `M.NoStraddleRecords`: the bridge decodes no straddle record (a premise of the cell link).
 * `M.bridgeReadPlan`: the read plan of a list of sources.
 
 ## Main statements
@@ -60,7 +58,7 @@ cells and column reads.
 * `M.rv64imCyclesConcreteStage_pre_iff`: the input claims of `router.cycles` are the output
   claims of registration and prefix `router.slots`, and the one-hot claim.
 * `M.registerThenCycles_cert`, `M.registerThenCycles_errBound`.
-* `M.bridgeCell_eq_router`, `M.bridgeGatherWords_eq_router`: the gather's cells are the router
+* `M.bridgeCell_eq_router`, `M.bridgeGatherNative_eq_router`: the gather's cells are the router
   cells.
 * `M.bridgeReadPlan_get`: read `i` of the gather member is entry `i` of the read plan.
 -/

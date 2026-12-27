@@ -23,12 +23,17 @@ input claim of the gather member (`bridgeCycleSources_holds`).
 ## Main definitions
 
 * `BridgeGatherCell`: the native cells that the sources read.
+* `BridgeGatherCell.routerCell`, `M.bridgeRouterCell`: the router cell of each native cell, and
+  its table at the word-bit point.
+* `M.NoStraddleRecords`: the bridge decodes no straddle record.
 * `M.bridgeCycleSources`: the sources of a bridge view.
 * `M.rv64imCyclesConcreteStage`: the stage at the RV64IM batch and the bridge's sources.
 
 ## Main statements
 
-* `M.bridgeCycleSources_source`: the affine form is the bridge's source on the cycles.
+* `M.atBitPoint_nativeSource`: with no straddle record, the bridge's cells are the router cells.
+* `M.bridgeCycleSources_readsNative`: the gather reads the true cells from the routers.
+* `M.bridgeCycleSources_source`: the affine form is the bridge's source on the cycles. (no straddle record)
 * `M.bridgeCycleSources_holds`: the prefix output claim gives the gather's input claim.
 * `M.rv64imRouterCyclesConcrete_cert`, `M.rv64imRouterCyclesConcrete_errBound`.
 
@@ -37,9 +42,9 @@ input claim of the gather member (`bridgeCycleSources_holds`).
 Read `i` of the plan is read `k` of source `j` for `finSigmaFinEquiv ⟨j, k⟩ = i`, the order of
 `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::new` (lines 89-102): the reads
 of each source in registration order, each source's reads in `SourceId::reads` order (lines
-37-77); `M.bridgeReadPlan_get` in `Cycles/Link.lean` proves it. The cells are the bridge's native
-tables (`BridgeView.nativeSource`) at the word-bit point; `M.bridgeCell_eq_router` in the same
-file identifies them with the router outputs at $r_3$.
+37-77); `M.bridgeReadPlan_get` in `Cycles/Link.lean` proves it. The cells are the router tables
+at the word-bit point (`M.bridgeRouterCell`); with no straddle record they are the bridge's native
+tables (`BridgeView.nativeSource`) there (`M.atBitPoint_nativeSource`).
 
 ## References
 

@@ -38,24 +38,27 @@ routers with the `Advice(r_3)` cell, and the mirrors.
 * `M.CycleSources`: the weight tables, the native cell and read tables, and the affine form of each
   source.
 * `M.CycleSources.gather`: the M terms as a gather (`CycleGather`).
+* `M.RouterCyclesInput.atBit`, `M.cyclesGatherInput`: the gather's input at the native word-bit
+  point.
 * `M.rv64imRouterCyclesStage`: the native batch hosted with the M gather member.
 
 `M/Bridge/CyclesCert.lean` certifies the stage and computes its error.
 
-## Scope
+## What the verifier checks
 
-The gather member still receives its own copy of the native cells it reads: its `Native` is
-`Unit` (see `Configured/Cycle/Gather.lean`). Rust sends no second copy: it reads them,
-`Advice(r_3)` among them, from the native router's cells
-(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`). The honest prover's copy
-equals the native values, but the model does not force a dishonest prover's copy to equal them,
-so the hosted terminal and Rust's differ as verifier messages. Reading the native cells needs
-the cell tables over the native input claims: the cells of `CycleSources` are the bridge's
-sources at $r_{\mathrm{bit}}$, which agree with the router cells only at
-$x_{0:6} = r_{\mathrm{bit}}$ and with no straddle record (`M.bridgeCell_eq_router`).
+The gather member reads the native cells it needs, `Advice(r_3)` among them, from the values that
+the native routers send (`native`), as Rust reads them from `RouterCycleValues`
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`): the prover sends each cell
+once. Its word-bit point is $x_{0:6}$ of the native slot point (`bitOf`, `cyclesGatherInput`), as
+in Rust (`crates/binary-jolt-verifier/src/verifier/lanes.rs:617`), whose `router.slots` rejects a
+prefix that ends anywhere else
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:236-240`). The cell tables of
+`CycleSources` must therefore be the router's tables at that point (`CycleGather.ReadsNative`).
 
 The column reads are sent cells in Rust too; the output claims say that they are the true column
-values at $r_3$, which `reduce.cycles` authenticates.
+values at $r_3$, which `reduce.cycles` authenticates. The model does not yet record Rust's check
+that the gather's endpoint is the native branch point
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`).
 
 ## References
 
