@@ -776,7 +776,7 @@ impl Scout {
                                     call: None,
                                     port_extent: 0,
                                     trigger: |_, _| false,
-                                    observe: |_| {},
+                                    observe: |_: StepPrefix<'_>| {},
                                     call_counts: &mut scout.call_counts,
                                 },
                                 &mut scout.scratch,
