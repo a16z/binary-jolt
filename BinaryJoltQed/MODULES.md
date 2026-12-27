@@ -2545,6 +2545,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Rows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Rows.lean) | The decoded rows of the straddle tables | hand-written |
 | [`Piop/Stages/Zicclsm/RowsHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RowsHonest.lean) | Decoding inverts the honest straddle writer | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Aligned.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Aligned.lean) | Record capacity of a Sail run on the extracted states | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/Capacity.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Capacity.lean) | The capacity inputs of a mask-2 proof | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/CensusCount.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/CensusCount.lean) | Counting the steps of a crossing class against its public tile | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Constraints.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Constraints.lean) | The whole-run constraint entries of a mask-2 proof | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Counts.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Counts.lean) | The record counts of the input claims are those of the rebuilt records | hand-written |

@@ -14,7 +14,8 @@ bind's identity `Zicclsm.StraddleValueHolds`.
 * **Parity.** The coverage identity makes the count odd exactly at crossings
   (`ZicclsmAdmitted.straddleRecords_parity`). The input claims state coverage only when some
   family is declared. With no declared family there is no record, and the parity asks that no
-  cycle crosses a word: the premise `ZicclsmQuietWithoutFamilies`.
+  cycle crosses a word: `ZicclsmQuietWithoutFamilies`, which the vanishing lane residual gives
+  (`zicclsmQuietWithoutFamilies_of_residual`, in `Sail/Constraints.lean`).
 * **Agreement.** The key link fixes a record's kind, base word and offset to the cycle's. The
   decoded tables put both words inside RAM. The rebuilt old words are the committed history before
   the cycle (`Crossing.reconstruct_agrees_history`), which under `Crossing.DeltasMatch` is the
@@ -24,8 +25,7 @@ bind's identity `Zicclsm.StraddleValueHolds`.
 
 ## Main definitions
 
-* `ZicclsmQuietWithoutFamilies`: with no declared family, no cycle crosses a word (unproved
-  premise).
+* `ZicclsmQuietWithoutFamilies`: with no declared family, no cycle crosses a word.
 
 ## Main statements
 
@@ -153,12 +153,12 @@ end Load
 
 variable (adm : ZicclsmAdmitted)
 
-/-- **With no declared family no cycle crosses a word** (unproved premise): when the proof
-declares neither straddle family, the configured crossing bit of every cycle is clear. The
-input claims state the coverage identity only when some family is declared
-(`ZicclsmStraddlePre`). With no family the Variant router still adds the crossing bit, with zero
-record counts, to control bit 3 of the lane residual, which then forces the bit to zero. The step
-from the first conjunct of `ZicclsmNativePre` to this is not proved here.
+/-- **With no declared family no cycle crosses a word**: when the proof declares neither
+straddle family, the configured crossing bit of every cycle is clear. The input claims state the
+coverage identity only when some family is declared (`ZicclsmStraddlePre`). With no family the
+Variant router still adds the crossing bit, with zero record counts, to control bit 3 of the lane
+residual, which then forces the bit to zero: `zicclsmQuietWithoutFamilies_of_residual` (in
+`Sail/Constraints.lean`) proves this from the first conjunct of `ZicclsmNativePre`.
 `crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect` -/
 def ZicclsmQuietWithoutFamilies (bits : adm.layout.BitTable) : Prop :=
   adm.occupancy.any = false → ∀ j : Fin (2 ^ adm.layout.logT),
