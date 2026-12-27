@@ -7,7 +7,7 @@
 //   cycle rounds 0..1.
 // - Runs regular cycles and irregular patches in ONE grid launch feeding
 //   `RoundSink` directly (1 launch per round instead of 4).
-// - Zero `F128Mul{zero}`, zero `#ifdef __CUDACC__`, zero `atomicXor`.
+// - No multiplier-zero argument, no host compilation guards, no atomic XORs.
 #include "common.cuh"
 
 namespace bje {
@@ -343,9 +343,8 @@ __device__ __forceinline__ void row_cycle_chunks(const F128* scaled, const F128*
     if constexpr (AT_ONE) out[2] = f128_add(f128_mul(a1, b1), c1);
     return;
   }
-  F128Accumulator products[AT_ONE ? 3 : 2];
-  F128 c_zero = {0, 0}, c_one = {0, 0};
-#pragma unroll 2
+  F128 p0 = {0, 0}, p1 = {0, 0}, p2 = {0, 0};
+#pragma unroll 1
   for (uint32_t y = 0; y < C::ABOVE; ++y) {
     F128 a0 = {0, 0}, a1 = {0, 0}, b0 = {0, 0}, b1 = {0, 0};
 #pragma unroll
@@ -356,18 +355,17 @@ __device__ __forceinline__ void row_cycle_chunks(const F128* scaled, const F128*
       a1 = f128_add(a1, chunk_at<ROUND>(scaled, a, q1, tc));
       b0 = f128_add(b0, chunk_at<ROUND>(unscaled, b, q0, p));
       b1 = f128_add(b1, chunk_at<ROUND>(unscaled, b, q1, p));
-      c_zero = f128_add(c_zero, chunk_at<ROUND>(scaled, c, q0, tc));
-      if constexpr (AT_ONE) c_one = f128_add(c_one, chunk_at<ROUND>(scaled, c, q1, tc));
+      p0 = f128_add(p0, chunk_at<ROUND>(scaled, c, q0, tc));
+      if constexpr (AT_ONE) p2 = f128_add(p2, chunk_at<ROUND>(scaled, c, q1, tc));
     }
     if (y == 0u && right_key) b0 = f128_add(b0, theta);
-    products[0].add(a0, b0);
-    products[1].add(f128_add(a0, a1), f128_add(b0, b1));
-    if constexpr (AT_ONE) products[2].add(a1, b1);
+    p0 = f128_add(p0, f128_mul(a0, b0));
+    p1 = f128_add(p1, f128_mul(f128_add(a0, a1), f128_add(b0, b1)));
+    if constexpr (AT_ONE) p2 = f128_add(p2, f128_mul(a1, b1));
   }
-  out[0] = f128_add(products[0].reduce(), c_zero);
-  if (less_than) out[0] = f128_add(out[0], high_theta);
-  out[1] = products[1].reduce();
-  if constexpr (AT_ONE) out[2] = f128_add(products[2].reduce(), c_one);
+  out[0] = less_than ? f128_add(p0, high_theta) : p0;
+  out[1] = p1;
+  if constexpr (AT_ONE) out[2] = p2;
 }
 
 // --- Row weights helper (zero unit-constant `clmad` on k == 0) ---
@@ -434,8 +432,8 @@ struct OuterRowArgs {
 static_assert(sizeof(OuterRowArgs) == 192);
 
 __device__ __forceinline__ void init_row_weights(const OuterRowArgs& args, RowWeights& w) {
+  __shared__ F128 bound[kRowVars];
   if (threadIdx.x == 0u) {
-    F128 bound[kRowVars];
     for (uint32_t k = 0; k < args.round; ++k) bound[k] = args.sink.data[args.bound_slots[k]];
     build_eq_small(w.low, bound, args.round);
     build_eq_small(w.high, args.sink.tau + args.round + 1u, kRowVars - 1u - args.round);
@@ -527,122 +525,203 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   }
 }
 
+template <uint32_t ROUND, bool AT_ONE>
+static __device__ __noinline__ void outer_rows_patch_pass(const OuterRowArgs* args_ptr,
+                                                          const RowWeights* weights, F128* s_sums) {
+  constexpr int kAccs = AT_ONE ? 3 : 2;
+  const OuterRowArgs& args = *args_ptr;
+  F128 acc[kAccs];
+#pragma unroll
+  for (int k = 0; k < kAccs; ++k) acc[k] = {0, 0};
+  const uint32_t width = 1u << ROUND;
+  const uint32_t above = (kLaneRows / 2u) / width;
+  const uint64_t p_tid = uint64_t(blockIdx.x - args.regular_blocks) * blockDim.x + threadIdx.x;
+  const uint64_t p_stride = uint64_t(args.patch_blocks) * blockDim.x;
+  const FieldOps ops{};
+  for (uint64_t p = p_tid; p < args.patch_count; p += p_stride) {
+    const F128* patch = args.patches + kRowPatchFields * p;
+    const uint64_t c = patch[0].lo;
+    if (c >= args.cycles) continue;
+    F128 cycle_m[kAccs];
+#pragma unroll
+    for (int k = 0; k < kAccs; ++k) cycle_m[k] = {0, 0};
+#pragma unroll 1
+    for (uint32_t y = 0; y < above; ++y) {
+      F128 z[3] = {{0, 0}, {0, 0}, {0, 0}}, o[3] = {{0, 0}, {0, 0}, {0, 0}};
+#pragma unroll 1
+      for (int lane = 0; lane < 3; ++lane) {
+        const F128* rows = patch + 1u + kLaneRows * lane + 2u * y * width;
+#pragma unroll 1
+        for (uint32_t x = 0; x < width; ++x) {
+          const F128 lw = weights->low[x];
+          z[lane] = f128_add(z[lane], f128_mul(lw, load_nc(rows + x)));
+          o[lane] = f128_add(o[lane], f128_mul(lw, load_nc(rows + width + x)));
+        }
+      }
+      const F128 hw = weights->high[y];
+      const F128 a_p[2] = {z[0], o[0]}, b_p[2] = {z[1], o[1]}, c_p[2] = {z[2], o[2]};
+      F128 pm[kAccs];
+      if constexpr (AT_ONE) bje_recipe::spartan_outer_moments_at_one(ops, a_p, b_p, c_p, pm);
+      else bje_recipe::spartan_outer_moments(ops, a_p, b_p, c_p, pm);
+#pragma unroll
+      for (int k = 0; k < kAccs; ++k) cycle_m[k] = f128_add(cycle_m[k], f128_mul(hw, pm[k]));
+    }
+    const F128 w =
+        split_weight(args.cycle_eq, args.eq_lo_offset, args.eq_hi_offset, args.eq_lo_bits, c);
+#pragma unroll
+    for (int k = 0; k < kAccs; ++k) acc[k] = f128_add(acc[k], f128_mul(w, cycle_m[k]));
+  }
+  block_reduce<kAccs>(acc);
+  if (threadIdx.x == 0u) {
+#pragma unroll
+    for (int k = 0; k < kAccs; ++k) s_sums[k] = acc[k];
+  }
+}
+
+template <uint32_t ROUND, bool AT_ONE>
+static __device__ __noinline__ void outer_rows_untiled_pass(const OuterRowArgs* args_ptr,
+                                                            const RowWeights* weights,
+                                                            const F128* tables, F128 high_theta,
+                                                            F128* s_sums) {
+  constexpr int kAccs = AT_ONE ? 3 : 2;
+  const OuterRowArgs& args = *args_ptr;
+  const bool resident = args.resident_words != 0u;
+  const uint8_t skip =
+      kFlagIrregular | (resident ? (kFlagZero | kFlagConstA | kFlagConstB) : 0u);
+  F128 acc[kAccs];
+#pragma unroll
+  for (int k = 0; k < kAccs; ++k) acc[k] = {0, 0};
+  const uint64_t gtid = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  const uint64_t stride = uint64_t(args.regular_blocks) * blockDim.x;
+  for (uint64_t c = gtid; c < args.cycles; c += stride) {
+    const uint8_t flag = __ldg(args.flags + c);
+    if (flag & skip) continue;
+    uint64_t words[3];
+    row_words(args.words, c, resident, words);
+    const uint64_t a = words[0], b = words[1], cw = words[2];
+    const bool rk = (flag & kFlagRightKey) != 0u;
+    const bool lt = (flag & kFlagLessThan) != 0u;
+    F128 m[kAccs];
+    if constexpr (ROUND == 0u) {
+      row_cycle_first<AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m);
+    } else if constexpr (ROUND <= 3u) {
+      row_cycle_pairs<ROUND, AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m, resident);
+    } else if constexpr (ROUND == 4u) {
+      row_cycle_chunks<4, AT_ONE>(tables, tables + RowChunks<4>::SCALED, weights->theta,
+                                  high_theta, a, b, cw, rk, lt, m);
+    } else {
+      row_cycle_chunks<5, AT_ONE>(tables, tables, weights->theta, weights->theta, a, b, cw, rk, lt,
+                                  m);
+    }
+    const F128 w =
+        split_weight(args.cycle_eq, args.eq_lo_offset, args.eq_hi_offset, args.eq_lo_bits, c);
+#pragma unroll
+    for (int k = 0; k < kAccs; ++k) acc[k] = f128_add(acc[k], f128_mul(w, m[k]));
+  }
+  block_reduce<kAccs>(acc);
+  if (threadIdx.x == 0u) {
+#pragma unroll
+    for (int k = 0; k < kAccs; ++k) s_sums[k] = acc[k];
+  }
+}
+
+struct OuterDirectAcc {
+  F128 v{0, 0};
+  __device__ __forceinline__ void add(F128 w, F128 x) { v = f128_add(v, f128_mul(w, x)); }
+  __device__ __forceinline__ F128 reduce() const { return v; }
+};
+
+template <bool DEFERRED>
+struct OuterAccSelect {
+  using Type = F128Accumulator;
+};
+
+template <>
+struct OuterAccSelect<false> {
+  using Type = OuterDirectAcc;
+};
+
 // Unified regular + irregular-patch row round kernel ending directly in `RoundSink`.
 template <uint32_t ROUND, bool AT_ONE>
-__global__ void __launch_bounds__(kBlockThreads, 2) bje_outer_rows_kernel(OuterRowArgs args) {
+__global__ void __launch_bounds__(kBlockThreads, AT_ONE ? 1 : 2)
+    bje_outer_rows_kernel(OuterRowArgs args) {
   constexpr int kAccs = AT_ONE ? 3 : 2;
+  using TileAcc = typename OuterAccSelect<!AT_ONE>::Type;
   __shared__ RowWeights weights;
   __shared__ F128 scaled[row_scratch_fields(ROUND)];
   __shared__ F128 tables[row_table_fields(ROUND)];
   __shared__ F128 high_theta;
+  __shared__ OuterRowArgs s_args;
+  __shared__ F128 s_sums[kAccs];
   init_row_weights(args, weights);
+  if (threadIdx.x == 0u) s_args = args;
+  if (threadIdx.x < uint32_t(kAccs)) s_sums[threadIdx.x] = {0, 0};
   const bool is_patch_block = blockIdx.x >= args.regular_blocks;
   if (!is_patch_block) {
     if (threadIdx.x == 0u) high_theta = f128_mul(weights.high[0], weights.theta);
     build_row_tables<ROUND>(weights, high_theta, scaled, tables, args.resident_words != 0u);
+  } else {
+    __syncthreads();
   }
 
-  F128 sums[kAccs];
-#pragma unroll
-  for (int k = 0; k < kAccs; ++k) sums[k] = {0, 0};
   if (!is_patch_block) {
-    const bool resident = args.resident_words != 0u;
-    const uint8_t skip =
-        kFlagIrregular | (resident ? (kFlagZero | kFlagConstA | kFlagConstB) : 0u);
-    auto eval_regular = [&](uint64_t c, F128 w, F128Accumulator (&a_acc)[kAccs]) {
-      const uint8_t flag = __ldg(args.flags + c);
-      if (flag & skip) return;
-      uint64_t words[3];
-      row_words(args.words, c, resident, words);
-      const uint64_t a = words[0], b = words[1], cw = words[2];
-      const bool rk = (flag & kFlagRightKey) != 0u;
-      const bool lt = (flag & kFlagLessThan) != 0u;
-      F128 m[kAccs];
-      if constexpr (ROUND == 0u) {
-        row_cycle_first<AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m);
-      } else if constexpr (ROUND <= 3u) {
-        row_cycle_pairs<ROUND, AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m, resident);
-      } else if constexpr (ROUND == 4u) {
-        row_cycle_chunks<4, AT_ONE>(tables, tables + RowChunks<4>::SCALED, weights.theta,
-                                    high_theta, a, b, cw, rk, lt, m);
-      } else {
-        row_cycle_chunks<5, AT_ONE>(tables, tables, weights.theta, weights.theta, a, b, cw, rk, lt,
-                                    m);
-      }
-#pragma unroll
-      for (int k = 0; k < kAccs; ++k) a_acc[k].add(w, m[k]);
-    };
     const uint64_t lo_size = uint64_t(1) << args.eq_lo_bits;
     if (args.eq_lo_bits >= 8u && (args.cycles & (lo_size - 1ull)) == 0ull) {
+      const bool resident = args.resident_words != 0u;
+      const uint8_t skip =
+          kFlagIrregular | (resident ? (kFlagZero | kFlagConstA | kFlagConstB) : 0u);
       const uint64_t hi_tiles = args.cycles >> args.eq_lo_bits;
       for (uint64_t h = blockIdx.x; h < hi_tiles; h += args.regular_blocks) {
-        F128Accumulator tile_acc[kAccs];
+        TileAcc tile_acc[kAccs];
         const uint64_t base = h << args.eq_lo_bits;
         for (uint64_t lo = threadIdx.x; lo < lo_size; lo += kBlockThreads) {
+          const uint64_t c = base + lo;
+          const uint8_t flag = __ldg(args.flags + c);
+          if (flag & skip) continue;
+          uint64_t words[3];
+          row_words(args.words, c, resident, words);
+          const uint64_t a = words[0], b = words[1], cw = words[2];
+          const bool rk = (flag & kFlagRightKey) != 0u;
+          const bool lt = (flag & kFlagLessThan) != 0u;
+          F128 m[kAccs];
+          if constexpr (ROUND == 0u) {
+            row_cycle_first<AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m);
+          } else if constexpr (ROUND <= 3u) {
+            row_cycle_pairs<ROUND, AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m, resident);
+          } else if constexpr (ROUND == 4u) {
+            row_cycle_chunks<4, AT_ONE>(tables, tables + RowChunks<4>::SCALED, weights.theta,
+                                        high_theta, a, b, cw, rk, lt, m);
+          } else {
+            row_cycle_chunks<5, AT_ONE>(tables, tables, weights.theta, weights.theta, a, b, cw, rk,
+                                        lt, m);
+          }
           const F128 e_lo = load_nc(args.cycle_eq + args.eq_lo_offset + lo);
-          eval_regular(base + lo, e_lo, tile_acc);
-        }
-        const F128 e_hi = load_nc(args.cycle_eq + args.eq_hi_offset + h);
 #pragma unroll
-        for (int k = 0; k < kAccs; ++k) {
-          const F128 tv = tile_acc[k].reduce();
-          if ((tv.lo | tv.hi) != 0ull) sums[k] = f128_add(sums[k], f128_mul(tv, e_hi));
+          for (int k = 0; k < kAccs; ++k) tile_acc[k].add(e_lo, m[k]);
+        }
+        F128 tv[kAccs];
+#pragma unroll
+        for (int k = 0; k < kAccs; ++k) tv[k] = tile_acc[k].reduce();
+        block_reduce<kAccs>(tv);
+        if (threadIdx.x == 0u) {
+          const F128 e_hi = load_nc(args.cycle_eq + args.eq_hi_offset + h);
+#pragma unroll
+          for (int k = 0; k < kAccs; ++k) {
+            if ((tv[k].lo | tv[k].hi) != 0ull) s_sums[k] = f128_add(s_sums[k], f128_mul(tv[k], e_hi));
+          }
         }
       }
     } else {
-      F128Accumulator acc[kAccs];
-      const uint64_t gtid = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
-      const uint64_t stride = uint64_t(args.regular_blocks) * blockDim.x;
-      for (uint64_t c = gtid; c < args.cycles; c += stride) {
-        const F128 w = split_weight(args.cycle_eq, args.eq_lo_offset, args.eq_hi_offset,
-                                    args.eq_lo_bits, c);
-        eval_regular(c, w, acc);
-      }
-#pragma unroll
-      for (int k = 0; k < kAccs; ++k) sums[k] = acc[k].reduce();
+      outer_rows_untiled_pass<ROUND, AT_ONE>(&s_args, &weights, tables, high_theta, s_sums);
     }
   } else {
-    F128Accumulator acc[kAccs];
-    const uint32_t width = 1u << ROUND;
-    const uint32_t above = (kLaneRows / 2u) / width;
-    const uint64_t p_tid = uint64_t(blockIdx.x - args.regular_blocks) * blockDim.x + threadIdx.x;
-    const uint64_t p_stride = uint64_t(args.patch_blocks) * blockDim.x;
-    const FieldOps ops{};
-    for (uint64_t p = p_tid; p < args.patch_count; p += p_stride) {
-      const F128* patch = args.patches + kRowPatchFields * p;
-      const uint64_t c = patch[0].lo;
-      if (c >= args.cycles) continue;
-      F128 cycle_m[kAccs];
-#pragma unroll
-      for (int k = 0; k < kAccs; ++k) cycle_m[k] = {0, 0};
-      for (uint32_t y = 0; y < above; ++y) {
-        F128 z[3] = {{0, 0}, {0, 0}, {0, 0}}, o[3] = {{0, 0}, {0, 0}, {0, 0}};
-#pragma unroll
-        for (int lane = 0; lane < 3; ++lane) {
-          const F128* rows = patch + 1u + kLaneRows * lane + 2u * y * width;
-          for (uint32_t x = 0; x < width; ++x) {
-            const F128 lw = weights.low[x];
-            z[lane] = f128_add(z[lane], f128_mul(lw, load_nc(rows + x)));
-            o[lane] = f128_add(o[lane], f128_mul(lw, load_nc(rows + width + x)));
-          }
-        }
-        const F128 hw = weights.high[y];
-        const F128 a_p[2] = {z[0], o[0]}, b_p[2] = {z[1], o[1]}, c_p[2] = {z[2], o[2]};
-        F128 pm[kAccs];
-        if constexpr (AT_ONE) bje_recipe::spartan_outer_moments_at_one(ops, a_p, b_p, c_p, pm);
-        else bje_recipe::spartan_outer_moments(ops, a_p, b_p, c_p, pm);
-#pragma unroll
-        for (int k = 0; k < kAccs; ++k) cycle_m[k] = f128_add(cycle_m[k], f128_mul(hw, pm[k]));
-      }
-      const F128 w = split_weight(args.cycle_eq, args.eq_lo_offset, args.eq_hi_offset,
-                                  args.eq_lo_bits, c);
-#pragma unroll
-      for (int k = 0; k < kAccs; ++k) acc[k].add(w, cycle_m[k]);
-    }
-#pragma unroll
-    for (int k = 0; k < kAccs; ++k) sums[k] = acc[k].reduce();
+    outer_rows_patch_pass<ROUND, AT_ONE>(&s_args, &weights, s_sums);
   }
+  __syncthreads();
 
+  F128 sums[kAccs];
+#pragma unroll
+  for (int k = 0; k < kAccs; ++k) sums[k] = (threadIdx.x == 0u) ? s_sums[k] : F128{0, 0};
   if (grid_xor_cta<kAccs>(sums, args.sink.partials, &args.sink.state->arrival_counter)) {
     finish_round_sink<kAccs>(args.sink, sums);
   }
@@ -677,8 +756,8 @@ struct DecodeWeights {
 };
 
 __device__ __forceinline__ void init_decode_weights(const OuterDecodeArgs& args, DecodeWeights& w) {
+  __shared__ F128 bound[kRowVars];
   if (threadIdx.x == 0u) {
-    F128 bound[kRowVars];
     for (uint32_t k = 0; k < kRowVars; ++k) bound[k] = args.sink.data[args.bound_slots[k]];
     build_eq_small(w.low, bound, kRowVars);
     w.theta = f128_mul(w.low[0], F128{kTheta4, 0});
@@ -706,11 +785,12 @@ __device__ __forceinline__ void decode_cycle(const OuterDecodeArgs& args, const 
         else hi = mid;
       }
       const bool found = lo < args.patch_count && args.patches[kRowPatchFields * lo].lo == c;
-#pragma unroll
+#pragma unroll 1
       for (int lane = 0; lane < 3; ++lane) {
         F128 v = {0, 0};
         if (found) {
           const F128* rows = args.patches + kRowPatchFields * lo + 1u + kLaneRows * lane;
+#pragma unroll 1
           for (uint32_t x = 0; x < kLaneRows; ++x)
             v = f128_add(v, f128_mul(w.low[x], load_nc(rows + x)));
         }
@@ -736,14 +816,19 @@ __device__ __forceinline__ void decode_cycle(const OuterDecodeArgs& args, const 
 }
 
 template <bool BIND, bool PATCHES, bool AT_ONE>
-__global__ void __launch_bounds__(kBlockThreads, 2) bje_outer_decode_kernel(OuterDecodeArgs args) {
+static __device__ __noinline__ void outer_decode_untiled_pass(const OuterDecodeArgs* s_args,
+                                                              const DecodeWeights* weights,
+                                                              F128 r, F128* s_sums) {
   constexpr int kAccs = AT_ONE ? 3 : 2;
-  __shared__ DecodeWeights weights;
-  init_decode_weights(args, weights);
-  const F128 r = BIND ? load_nc(args.sink.data + args.challenge_slot) : F128{0, 0};
+  const OuterDecodeArgs& args = *s_args;
   const bool has_out = args.out[0] != nullptr;
   const FieldOps ops{};
-  auto eval_pair = [&](uint64_t i, F128 w, F128Accumulator (&a_acc)[kAccs]) {
+  F128 acc[kAccs];
+#pragma unroll
+  for (int k = 0; k < kAccs; ++k) acc[k] = {0, 0};
+  const uint64_t gtid = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  const uint64_t stride = uint64_t(gridDim.x) * blockDim.x;
+  for (uint64_t i = gtid; i < args.pairs; i += stride) {
     const uint64_t first = (BIND ? 4u : 2u) * i;
     const uint32_t fl = BIND ? __ldg(reinterpret_cast<const uint32_t*>(args.flags + first))
                              : __ldg(reinterpret_cast<const uint16_t*>(args.flags + first));
@@ -754,19 +839,18 @@ __global__ void __launch_bounds__(kBlockThreads, 2) bje_outer_decode_kernel(Oute
 #pragma unroll
       for (int lane = 0; lane < 3; ++lane) z[lane] = o[lane] = {0, 0};
     } else if constexpr (BIND) {
-      F128 r0[3], r1[3];
-      decode_cycle<PATCHES>(args, weights, first, uint8_t(fl), z);
-      decode_cycle<PATCHES>(args, weights, first + 1u, uint8_t(fl >> 8), r0);
-      decode_cycle<PATCHES>(args, weights, first + 2u, uint8_t(fl >> 16), o);
-      decode_cycle<PATCHES>(args, weights, first + 3u, uint8_t(fl >> 24), r1);
+      F128 tmp[3];
+      decode_cycle<PATCHES>(args, *weights, first, uint8_t(fl), z);
+      decode_cycle<PATCHES>(args, *weights, first + 1u, uint8_t(fl >> 8), tmp);
 #pragma unroll
-      for (int lane = 0; lane < 3; ++lane) {
-        z[lane] = bind_linear(z[lane], r0[lane], r);
-        o[lane] = bind_linear(o[lane], r1[lane], r);
-      }
+      for (int lane = 0; lane < 3; ++lane) z[lane] = bind_linear(z[lane], tmp[lane], r);
+      decode_cycle<PATCHES>(args, *weights, first + 2u, uint8_t(fl >> 16), o);
+      decode_cycle<PATCHES>(args, *weights, first + 3u, uint8_t(fl >> 24), tmp);
+#pragma unroll
+      for (int lane = 0; lane < 3; ++lane) o[lane] = bind_linear(o[lane], tmp[lane], r);
     } else {
-      decode_cycle<PATCHES>(args, weights, first, uint8_t(fl), z);
-      decode_cycle<PATCHES>(args, weights, first + 1u, uint8_t(fl >> 8), o);
+      decode_cycle<PATCHES>(args, *weights, first, uint8_t(fl), z);
+      decode_cycle<PATCHES>(args, *weights, first + 1u, uint8_t(fl >> 8), o);
     }
     if (has_out) {
 #pragma unroll
@@ -775,46 +859,102 @@ __global__ void __launch_bounds__(kBlockThreads, 2) bje_outer_decode_kernel(Oute
         args.out[lane][2u * i + 1u] = o[lane];
       }
     }
-    if (all_zero) return;
+    if (all_zero) continue;
     const F128 a_p[2] = {z[0], o[0]}, b_p[2] = {z[1], o[1]}, c_p[2] = {z[2], o[2]};
     F128 m[kAccs];
     if constexpr (AT_ONE) bje_recipe::spartan_outer_moments_at_one(ops, a_p, b_p, c_p, m);
     else bje_recipe::spartan_outer_moments(ops, a_p, b_p, c_p, m);
+    const F128 w = split_weight(args.eq, args.eq_lo_offset, args.eq_hi_offset, args.eq_lo_bits, i);
 #pragma unroll
-    for (int k = 0; k < kAccs; ++k) a_acc[k].add(w, m[k]);
-  };
+    for (int k = 0; k < kAccs; ++k) acc[k] = f128_add(acc[k], f128_mul(w, m[k]));
+  }
+  block_reduce<kAccs>(acc);
+  if (threadIdx.x == 0u) {
+#pragma unroll
+    for (int k = 0; k < kAccs; ++k) s_sums[k] = acc[k];
+  }
+}
 
-  F128 sums[kAccs];
-#pragma unroll
-  for (int k = 0; k < kAccs; ++k) sums[k] = {0, 0};
+template <bool BIND, bool PATCHES, bool AT_ONE>
+__global__ void __launch_bounds__(kBlockThreads, 2) bje_outer_decode_kernel(OuterDecodeArgs args) {
+  constexpr int kAccs = AT_ONE ? 3 : 2;
+  using TileAcc = typename OuterAccSelect<!AT_ONE>::Type;
+  __shared__ DecodeWeights weights;
+  __shared__ OuterDecodeArgs s_args;
+  __shared__ F128 s_sums[kAccs];
+  if (threadIdx.x == 0u) s_args = args;
+  if (threadIdx.x < uint32_t(kAccs)) s_sums[threadIdx.x] = {0, 0};
+  init_decode_weights(args, weights);
+  const F128 r = BIND ? load_nc(args.sink.data + args.challenge_slot) : F128{0, 0};
   const uint64_t lo_size = uint64_t(1) << args.eq_lo_bits;
   if (args.eq_lo_bits >= 8u && (args.pairs & (lo_size - 1ull)) == 0ull) {
+    const bool has_out = args.out[0] != nullptr;
+    const FieldOps ops{};
     const uint64_t hi_tiles = args.pairs >> args.eq_lo_bits;
     for (uint64_t h = blockIdx.x; h < hi_tiles; h += gridDim.x) {
-      F128Accumulator tile_acc[kAccs];
+      TileAcc tile_acc[kAccs];
       const uint64_t base = h << args.eq_lo_bits;
       for (uint64_t lo = threadIdx.x; lo < lo_size; lo += kBlockThreads) {
-        const F128 e_lo = load_nc(args.eq + args.eq_lo_offset + lo);
-        eval_pair(base + lo, e_lo, tile_acc);
-      }
-      const F128 e_hi = load_nc(args.eq + args.eq_hi_offset + h);
+        const uint64_t i = base + lo;
+        const uint64_t first = (BIND ? 4u : 2u) * i;
+        const uint32_t fl = BIND ? __ldg(reinterpret_cast<const uint32_t*>(args.flags + first))
+                                 : __ldg(reinterpret_cast<const uint16_t*>(args.flags + first));
+        constexpr uint32_t zero_mask = (BIND ? 0x01010101u : 0x0101u) * kFlagZero;
+        const bool all_zero = (args.resident_words != 0u) && ((fl & zero_mask) == zero_mask);
+        F128 z[3], o[3];
+        if (all_zero) {
 #pragma unroll
-      for (int k = 0; k < kAccs; ++k) {
-        const F128 tv = tile_acc[k].reduce();
-        if ((tv.lo | tv.hi) != 0ull) sums[k] = f128_add(sums[k], f128_mul(tv, e_hi));
+          for (int lane = 0; lane < 3; ++lane) z[lane] = o[lane] = {0, 0};
+        } else if constexpr (BIND) {
+          F128 tmp[3];
+          decode_cycle<PATCHES>(args, weights, first, uint8_t(fl), z);
+          decode_cycle<PATCHES>(args, weights, first + 1u, uint8_t(fl >> 8), tmp);
+#pragma unroll
+          for (int lane = 0; lane < 3; ++lane) z[lane] = bind_linear(z[lane], tmp[lane], r);
+          decode_cycle<PATCHES>(args, weights, first + 2u, uint8_t(fl >> 16), o);
+          decode_cycle<PATCHES>(args, weights, first + 3u, uint8_t(fl >> 24), tmp);
+#pragma unroll
+          for (int lane = 0; lane < 3; ++lane) o[lane] = bind_linear(o[lane], tmp[lane], r);
+        } else {
+          decode_cycle<PATCHES>(args, weights, first, uint8_t(fl), z);
+          decode_cycle<PATCHES>(args, weights, first + 1u, uint8_t(fl >> 8), o);
+        }
+        if (has_out) {
+#pragma unroll
+          for (int lane = 0; lane < 3; ++lane) {
+            args.out[lane][2u * i] = z[lane];
+            args.out[lane][2u * i + 1u] = o[lane];
+          }
+        }
+        if (all_zero) continue;
+        const F128 a_p[2] = {z[0], o[0]}, b_p[2] = {z[1], o[1]}, c_p[2] = {z[2], o[2]};
+        F128 m[kAccs];
+        if constexpr (AT_ONE) bje_recipe::spartan_outer_moments_at_one(ops, a_p, b_p, c_p, m);
+        else bje_recipe::spartan_outer_moments(ops, a_p, b_p, c_p, m);
+        const F128 e_lo = load_nc(args.eq + args.eq_lo_offset + lo);
+#pragma unroll
+        for (int k = 0; k < kAccs; ++k) tile_acc[k].add(e_lo, m[k]);
+      }
+      F128 tv[kAccs];
+#pragma unroll
+      for (int k = 0; k < kAccs; ++k) tv[k] = tile_acc[k].reduce();
+      block_reduce<kAccs>(tv);
+      if (threadIdx.x == 0u) {
+        const F128 e_hi = load_nc(args.eq + args.eq_hi_offset + h);
+#pragma unroll
+        for (int k = 0; k < kAccs; ++k) {
+          if ((tv[k].lo | tv[k].hi) != 0ull) s_sums[k] = f128_add(s_sums[k], f128_mul(tv[k], e_hi));
+        }
       }
     }
   } else {
-    F128Accumulator acc[kAccs];
-    const uint64_t gtid = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
-    const uint64_t stride = uint64_t(gridDim.x) * blockDim.x;
-    for (uint64_t i = gtid; i < args.pairs; i += stride) {
-      const F128 w = split_weight(args.eq, args.eq_lo_offset, args.eq_hi_offset, args.eq_lo_bits, i);
-      eval_pair(i, w, acc);
-    }
-#pragma unroll
-    for (int k = 0; k < kAccs; ++k) sums[k] = acc[k].reduce();
+    outer_decode_untiled_pass<BIND, PATCHES, AT_ONE>(&s_args, &weights, r, s_sums);
   }
+  __syncthreads();
+
+  F128 sums[kAccs];
+#pragma unroll
+  for (int k = 0; k < kAccs; ++k) sums[k] = (threadIdx.x == 0u) ? s_sums[k] : F128{0, 0};
   if (grid_xor_cta<kAccs>(sums, args.sink.partials, &args.sink.state->arrival_counter)) {
     finish_round_sink<kAccs>(args.sink, sums);
   }

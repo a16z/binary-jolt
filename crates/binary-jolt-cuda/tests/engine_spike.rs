@@ -492,7 +492,7 @@ mod device_spike {
     use binary_jolt_cuda::device::schedule::ram::{RamInitial, RamRanges, RamTrace};
     use binary_jolt_cuda::device::schedule::registers::pack_operands;
     use binary_jolt_cuda::device::schedule::{SchedulePlan, TailMode};
-    use binary_jolt_cuda::{Device, DeviceTable, ProofContext, Shape};
+    use binary_jolt_cuda::{Device, DeviceTable, ProofContext, Shape, TableId};
     use binary_jolt_kernels::outer::lane_rows::{IrregularRows, IRREGULAR};
     use binary_jolt_transcript::schedule::{
         run_host, EndState, Failure, OpSink, Output as WireOutput, ProducerInputs, RoundMessage,
@@ -1507,7 +1507,7 @@ mod device_spike {
 
     fn upload_outer_fixture(
         ctx: &ProofContext,
-        ids: [binary_jolt_cuda::TableId<F128>; 3],
+        ids: [TableId<F128>; 3],
         fixture: &OuterFixture,
     ) -> (
         DeviceTable<F128>,

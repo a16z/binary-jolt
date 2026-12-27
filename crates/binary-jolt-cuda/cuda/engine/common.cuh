@@ -666,10 +666,12 @@ __device__ __forceinline__ void apply_inactive_padding(BatchState& st, const F12
 }
 
 // Single-CTA round finalizer shared by every producer kernel (row, decode,
-// scan, fused round). Kept `__noinline__` so the once-per-grid epilogue never
-// adds register or stack pressure to hot sumcheck inner loops.
-static __device__ __noinline__ void finish_round_sink_impl(RoundSink sink, const F128* sums,
-                                                           int count) {
+// scan, fused round). Kept `__noinline__` with shared-memory pointer arguments
+// so the once-per-grid epilogue never adds register or call-stack pressure to
+// hot sumcheck inner loops.
+static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink_ptr,
+                                                           const F128* sums, int count) {
+  const RoundSink& sink = *sink_ptr;
   BatchState& st = *sink.state;
   if (threadIdx.x == 0u) {
     if (sink.flags & kSinkResetWire) {
@@ -826,26 +828,32 @@ static __device__ __noinline__ void finish_round_sink_impl(RoundSink sink, const
 
 template <int N>
 __device__ __forceinline__ void finish_round_sink(const RoundSink& sink, const F128 (&sums)[N]) {
+  __shared__ RoundSink s_sink;
   __shared__ F128 s_sums[N];
   if (threadIdx.x == 0u) {
+    s_sink = sink;
 #pragma unroll
     for (int k = 0; k < N; ++k) s_sums[k] = sums[k];
   }
   __syncthreads();
-  finish_round_sink_impl(sink, s_sums, N);
+  finish_round_sink_impl(&s_sink, s_sums, N);
 }
 
 // `lt(point, end)` over `bits` coordinates; returns 1 when `end >= 2^bits`.
-__device__ __forceinline__ F128 less_than_point(const F128* point, uint32_t bits, uint64_t end) {
+// Out-of-line and guarded on zero `lt` so no compile-time 0 or 1 reaches `clmad`.
+static __device__ __noinline__ F128 less_than_point(const F128* point, uint32_t bits,
+                                                    uint64_t end) {
+  if (bits == 0u) return {0, 0};
   if (bits < 64u && (end >> bits) != 0) return {1, 0};
-  F128 lt = {0, 0};
-  for (uint32_t k = 0; k < bits; ++k) {
+  F128 lt = (end & 1u) ? F128{point[0].lo ^ 1u, point[0].hi} : F128{0, 0};
+  for (uint32_t k = 1u; k < bits; ++k) {
     const F128 a = point[k];
     const F128 one_plus_a = {a.lo ^ 1u, a.hi};
+    const bool nonzero = (lt.lo | lt.hi) != 0ull;
     if ((end >> k) & 1u) {
-      lt = f128_add(one_plus_a, f128_mul(a, lt));
+      lt = nonzero ? f128_add(one_plus_a, f128_mul(a, lt)) : one_plus_a;
     } else {
-      lt = f128_mul(one_plus_a, lt);
+      lt = nonzero ? f128_mul(one_plus_a, lt) : F128{0, 0};
     }
   }
   return lt;

@@ -32,6 +32,22 @@ struct FusedRoundArgs {
 };
 static_assert(sizeof(FusedRoundArgs) == 200);
 
+struct DirectF128Acc {
+  F128 v{0, 0};
+  __device__ __forceinline__ void add(F128 w, F128 x) { v = f128_add(v, f128_mul(w, x)); }
+  __device__ __forceinline__ F128 reduce() const { return v; }
+};
+
+template <bool DEFERRED>
+struct RoundAccSelect {
+  using Type = F128Accumulator;
+};
+
+template <>
+struct RoundAccSelect<false> {
+  using Type = DirectF128Acc;
+};
+
 template <uint32_t SUMMAND, bool AT_ONE, bool ZERO_HIGH>
 __global__ void __launch_bounds__(kBlockThreads, 2)
     bje_round_fused_kernel(FusedRoundArgs args) {
@@ -39,11 +55,12 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
                              : (SUMMAND == kSummandPairQuad)   ? 2u
                                                                : 4u;
   constexpr int kAccs = (SUMMAND == kSummandPairedReg) ? 4 : (AT_ONE ? 3 : 2);
+  using Acc = typename RoundAccSelect<SUMMAND != kSummandPairedReg>::Type;
   const FieldOps ops{};
   const bool do_bind = args.challenge_slot != kAbsent;
   const F128 r = do_bind ? load_nc(args.sink.data + args.challenge_slot) : F128{0, 0};
   const bool write_out = (args.flags & kFusedWriteOut) != 0u;
-  F128Accumulator acc[kAccs];
+  Acc acc[kAccs];
 
   auto accumulate_pair = [&](F128 w, const F128 (&z)[kCols], const F128 (&o)[kCols]) {
     if constexpr (SUMMAND == kSummandSpartanOuter) {
@@ -93,20 +110,36 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 
   if constexpr (ZERO_HIGH) {
     if (blockIdx.x == 0u && threadIdx.x == 0u) {
-      F128 z[kCols], o[kCols];
+      F128 z[kCols];
 #pragma unroll
       for (unsigned k = 0; k < kCols; ++k) {
         const F128 v0 = load_nc(args.from[k]);
         const F128 v1 = load_nc(args.from[k] + 1);
         z[k] = do_bind ? bind_linear(v0, v1, r) : v0;
-        o[k] = {0, 0};
         if (write_out) {
           args.to[k][0] = z[k];
           args.to[k][1] = {0, 0};
         }
       }
       const F128 w = split_weight(args.eq, args.lo_offset, args.hi_offset, args.lo_bits, 0);
-      accumulate_pair(w, z, o);
+      if constexpr (SUMMAND == kSummandSpartanOuter) {
+        const F128 ab = f128_mul(z[0], z[1]);
+        acc[0].add(w, f128_add(ab, z[2]));
+        acc[1].add(w, ab);
+      } else if constexpr (SUMMAND == kSummandPairQuad) {
+        const F128 xy = f128_mul(z[0], z[1]);
+        acc[0].add(w, xy);
+        acc[1].add(w, xy);
+      } else {
+        const F128 hi_p = f128_mul(z[3], z[2]);
+        const F128 lo_v = f128_mul(z[0], z[1]);
+        const F128 hp_v = f128_mul(hi_p, z[1]);
+        const F128 c02 = f128_add(lo_v, hp_v);
+        acc[0].add(w, c02);
+        acc[1].add(w, hp_v);
+        acc[2].add(w, c02);
+        acc[3].add(w, hp_v);
+      }
     }
   } else if (do_bind && args.pairs >= 32u && (args.pairs & 31u) == 0u) {
     // Coalesced 32-lane warp bind: reads 64 contiguous fields per half, writes 32 contiguous fields.
@@ -280,36 +313,32 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
       F128Accumulator acc[4];
       if (zero_high) {
         if (threadIdx.x == 0u) {
-          F128 z[4] = {}, o[4] = {};
+          F128 z[4] = {};
           for (uint32_t k = 0; k < tm.cols; ++k) {
             const F128 v0 = src[k][0];
             const F128 v1 = src[k][1];
             z[k] = do_bind ? bind_linear(v0, v1, r_prev) : v0;
-            o[k] = {0, 0};
             dst[k][0] = z[k];
             dst[k][1] = {0, 0};
           }
           const F128 w = split_weight(tm.eq, lo_off, hi_off, lb, 0);
           if (tm.summand == kSummandSpartanOuter) {
-            const F128 a_p[2] = {z[0], o[0]}, b_p[2] = {z[1], o[1]}, c_p[2] = {z[2], o[2]};
-            F128 m[3];
-            bje_recipe::spartan_outer_moments_at_one(ops, a_p, b_p, c_p, m);
-            acc[0].add(w, m[0]);
-            acc[1].add(w, m[1]);
-            acc[2].add(w, m[2]);
+            const F128 ab = f128_mul(z[0], z[1]);
+            acc[0].add(w, f128_add(ab, z[2]));
+            acc[1].add(w, ab);
           } else if (tm.summand == kSummandPairQuad) {
-            const F128 x_p[2] = {z[0], o[0]}, y_p[2] = {z[1], o[1]};
-            F128 m[3];
-            bje_recipe::pair_quad_moments_at_one(ops, x_p, y_p, m);
-            acc[0].add(w, m[0]);
-            acc[1].add(w, m[1]);
-            acc[2].add(w, m[2]);
+            const F128 xy = f128_mul(z[0], z[1]);
+            acc[0].add(w, xy);
+            acc[1].add(w, xy);
           } else {
-            const F128 lo_p[2] = {z[0], o[0]}, v_p[2] = {z[1], o[1]},
-                       p_p[2] = {z[2], o[2]}, hi_p[2] = {z[3], o[3]};
-            F128 c[4];
-            bje_recipe::paired_reg_cubic_monomials(ops, lo_p, v_p, p_p, hi_p, c);
-            for (int q = 0; q < 4; ++q) acc[q].add(w, c[q]);
+            const F128 hi_p = f128_mul(z[3], z[2]);
+            const F128 lo_v = f128_mul(z[0], z[1]);
+            const F128 hp_v = f128_mul(hi_p, z[1]);
+            const F128 c02 = f128_add(lo_v, hp_v);
+            acc[0].add(w, c02);
+            acc[1].add(w, hp_v);
+            acc[2].add(w, c02);
+            acc[3].add(w, hp_v);
           }
         }
       } else {

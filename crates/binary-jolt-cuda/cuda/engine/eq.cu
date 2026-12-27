@@ -31,10 +31,9 @@ __device__ __forceinline__ F128 load_coord(const EqJob& job, uint32_t idx) {
   return load_nc(job.coords + pos);
 }
 
-// Computes `eq(coords[first..first+count], x)` without multiplying by `{1, 0}` on step 0.
+// Computes `eq(coords[first..first+count], x)` for `count > 0` without multiplying by `{1, 0}`.
 __device__ __forceinline__ F128 eval_eq_range(const F128* coords, uint32_t first, uint32_t count,
                                               uint64_t x) {
-  if (count == 0u) return {1, 0};
   F128 acc = eq_bit(coords[first], unsigned(x & 1u));
   for (uint32_t k = 1u; k < count; ++k) {
     acc = f128_mul(acc, eq_bit(coords[first + k], unsigned((x >> k) & 1u)));
@@ -57,8 +56,8 @@ __global__ void __launch_bounds__(kBlockThreads, 4) bje_eq_build_kernel(EqJob jo
     for (uint64_t idx = gtid; idx < total; idx += stride) {
       const bool hi = idx >= lo_len;
       const uint64_t x = hi ? (idx - lo_len) : idx;
-      job.out[idx] =
-          eval_eq_range(s_coords, hi ? job.lo_bits : 0u, hi ? hi_bits : job.lo_bits, x);
+      const uint32_t cnt = hi ? hi_bits : job.lo_bits;
+      job.out[idx] = cnt ? eval_eq_range(s_coords, hi ? job.lo_bits : 0u, cnt, x) : F128{1, 0};
     }
     if (job.pw_out != nullptr && gtid == 0u) {
       F128 mask = {0, 0};
@@ -67,7 +66,13 @@ __global__ void __launch_bounds__(kBlockThreads, 4) bje_eq_build_kernel(EqJob jo
         mask = f128_add(mask, f128_add(less_than_point(s_coords, job.bits, r.hi),
                                        less_than_point(s_coords, job.bits, r.lo)));
       }
-      *job.pw_out = job.range_count ? f128_mul(*job.gamma, mask) : F128{0, 0};
+      if (job.range_count == 0u || (mask.lo | mask.hi) == 0ull) {
+        *job.pw_out = {0, 0};
+      } else if (mask.lo == 1ull && mask.hi == 0ull) {
+        *job.pw_out = *job.gamma;
+      } else {
+        *job.pw_out = f128_mul(*job.gamma, mask);
+      }
     }
     return;
   }
@@ -83,8 +88,9 @@ __global__ void __launch_bounds__(kBlockThreads, 4) bje_eq_build_kernel(EqJob jo
     for (uint64_t idx = gtid; idx < win_len; idx += stride) {
       const bool hi = idx >= lo_len;
       const uint64_t x = hi ? (idx - lo_len) : idx;
+      const uint32_t cnt = hi ? hb : lb;
       job.out[offset + idx] =
-          eval_eq_range(s_coords, r + 1u + (hi ? lb : 0u), hi ? hb : lb, x);
+          cnt ? eval_eq_range(s_coords, r + 1u + (hi ? lb : 0u), cnt, x) : F128{1, 0};
     }
     offset += win_len;
   }

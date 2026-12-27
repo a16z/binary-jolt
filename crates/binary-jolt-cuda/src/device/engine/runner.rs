@@ -3,7 +3,7 @@
 
 use std::ffi::c_void;
 use std::mem::{offset_of, size_of};
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::ptr;
 
 use binary_jolt_transcript::schedule::{EndState, Run, Values};
@@ -43,7 +43,7 @@ impl CoreStorage {
     pub fn declare(
         shape: &mut Shape,
         lowered: &LoweredSchedule,
-        live: std::ops::RangeInclusive<u32>,
+        live: RangeInclusive<u32>,
     ) -> Result<Self, EngineError> {
         Ok(Self {
             commands: shape.table(lowered.commands.len(), live.clone())?,
@@ -354,7 +354,7 @@ impl<'a> BatchSession<'a> {
         }
     }
 
-    /// Performs the single batch-boundary receipt readback (zero `.to_host()` calls)
+    /// Performs the single batch-boundary receipt readback (no per-round host readbacks)
     /// and decodes the [`Run`] + [`EngineMetrics`].
     pub(crate) fn finish(self, tail_rounds: usize) -> Result<(Run, EngineMetrics), EngineError> {
         let receipt = self.data.to_host_prefix(self.data.len())?;

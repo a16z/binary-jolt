@@ -7,7 +7,7 @@
 //   checkpoints + fold, 1-bit / 2-bit packed address scan with protected-range
 //   support, cycle prefix preparation, and decoded cycle rounds 0..1.
 //
-// Invariants: zero `atomicXor`, zero `F128Mul{zero}`, zero `#ifdef __CUDACC__`.
+// Invariants: no atomic XORs, no multiplier-zero argument, no host compilation guards.
 #include "common.cuh"
 
 namespace bje {
@@ -37,9 +37,8 @@ __device__ __forceinline__ bool reg_writes(uint32_t packed) {
   return ((packed >> 18u) & 1u) == 0u;
 }
 
-// Evaluates `eq(coords[0..count], x)` without multiplying by `{1, 0}` on step 0.
+// Evaluates `eq(coords[0..count], x)` for `count > 0` without multiplying by `{1, 0}`.
 __device__ __forceinline__ F128 eval_eq_small(const F128* coords, uint32_t count, uint32_t x) {
-  if (count == 0u) return {1, 0};
   F128 acc = eq_bit(coords[0], x & 1u);
   for (uint32_t k = 1u; k < count; ++k) {
     acc = f128_mul(acc, eq_bit(coords[k], (x >> k) & 1u));
@@ -205,12 +204,17 @@ __global__ void __launch_bounds__(kBlockThreads, 2) bje_reg_scan_kernel(RegScanA
   if (t < bit) s_bound[t] = load_nc(a.sink.data + a.bound_slots[t]);
   __syncthreads();
   if (t < F::COUNT) {
-    const F128 w = eval_eq_small(s_bound, bit, t);
-    control[t] = w;
+    if (bit == 0u) {
+      control[t] = {1, 0};
 #pragma unroll
-    for (uint32_t op = 0; op < 3u; ++op) {
-      const F128 c = load_nc(a.coeffs + op);
-      control[F::COUNT * (1u + op) + t] = bit ? f128_mul(c, w) : c;
+      for (uint32_t op = 0; op < 3u; ++op) control[F::COUNT * (1u + op) + t] = load_nc(a.coeffs + op);
+    } else {
+      const F128 w = eval_eq_small(s_bound, bit, t);
+      control[t] = w;
+#pragma unroll
+      for (uint32_t op = 0; op < 3u; ++op) {
+        control[F::COUNT * (1u + op) + t] = f128_mul(load_nc(a.coeffs + op), w);
+      }
     }
   }
   __syncthreads();
@@ -730,11 +734,19 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       }
     }
     const F128 w = split_weight(a.eq, a.lo_offset, a.hi_offset, a.lo_bits, i);
-    const F128 x_p[2] = {x[0], y[0]};
-    const F128 y_p[2] = {x[1], y[1]};
     F128 m[kAccs];
-    if constexpr (AT_ONE) bje_recipe::pair_quad_moments_at_one(ops, x_p, y_p, m);
-    else bje_recipe::pair_quad_moments(ops, x_p, y_p, m);
+    if constexpr (!BIND) {
+      const bool in0 = x[0].lo != 0ull;
+      const bool in1 = y[0].lo != 0ull;
+      m[0] = in0 ? x[1] : F128{0, 0};
+      m[1] = (in0 != in1) ? f128_add(x[1], y[1]) : F128{0, 0};
+      if constexpr (AT_ONE) m[2] = in1 ? y[1] : F128{0, 0};
+    } else {
+      const F128 x_p[2] = {x[0], y[0]};
+      const F128 y_p[2] = {x[1], y[1]};
+      if constexpr (AT_ONE) bje_recipe::pair_quad_moments_at_one(ops, x_p, y_p, m);
+      else bje_recipe::pair_quad_moments(ops, x_p, y_p, m);
+    }
 #pragma unroll
     for (int k = 0; k < kAccs; ++k) acc[k].add(w, m[k]);
   }
@@ -1161,7 +1173,8 @@ struct RamAddrScanArgs {
 static_assert(sizeof(RamAddrScanArgs) == 352);
 
 template <bool PACKED, bool HAS_PROT>
-__global__ void __launch_bounds__(kBlockThreads, 2) bje_ram_addr_scan_kernel(RamAddrScanArgs a) {
+__global__ void __launch_bounds__(kBlockThreads, (PACKED && HAS_PROT) ? 1 : 2)
+    bje_ram_addr_scan_kernel(RamAddrScanArgs a) {
   constexpr int kVals = PACKED ? 9 : 3;
   constexpr uint32_t kCorners = PACKED ? 4u : 2u;
   __shared__ F128 sw[64];
@@ -1194,17 +1207,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2) bje_ram_addr_scan_kernel(Ram
     __syncthreads();
   }
 
-  auto eval_prot_mask = [&](uint64_t key) -> F128 {
-    F128 sum = {0, 0};
-    if constexpr (HAS_PROT) {
-      for (uint32_t b = 0; b < 2u * a.range_count; ++b) {
-        if (key < prot_hi[b]) sum = f128_add(sum, s_gamma);
-        else if (key == prot_hi[b]) sum = f128_add(sum, prot_eq[b]);
-      }
-    }
-    return sum;
-  };
-
   const uint32_t rem_bits = a.phase_end - a.bit;
   const uint32_t cur_width = 1u << rem_bits;
   const uint32_t slot_mask = cur_width - 1u;
@@ -1224,9 +1226,15 @@ __global__ void __launch_bounds__(kBlockThreads, 2) bje_ram_addr_scan_kernel(Ram
         if ((ch.lo | ch.hi) != 0ull) {
           const uint32_t own = slot & (kCorners - 1u);
           const uint64_t base = (group_key << rem_bits) + (slot - own);
-#pragma unroll
+#pragma unroll 1
           for (uint32_t d = 0; d < kCorners; ++d) {
-            const F128 term = f128_mul(ch, eval_prot_mask(base + (own ^ d)));
+            const uint64_t key = base + (own ^ d);
+            F128 mask = {0, 0};
+            for (uint32_t b = 0; b < 2u * a.range_count; ++b) {
+              if (key < prot_hi[b]) mask = f128_add(mask, s_gamma);
+              else if (key == prot_hi[b]) mask = f128_add(mask, prot_eq[b]);
+            }
+            const F128 term = f128_mul(ch, mask);
             if constexpr (PACKED) {
               route_packed(values, d, own, term);
             } else {
@@ -1274,7 +1282,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2) bje_ram_addr_scan_kernel(Ram
       if (in_step && a.bit != 0u) {
         eq_low = split_weight(a.addr_eq, 0ull, addr_eq_hi, a.addr_eq_lo, addr & low_mask);
       }
-      F128 inc_v = {0, 0};
       F128 delta_v = {0, 0};
       F128 w_j = {0, 0};
       if (in_step) {
@@ -1287,7 +1294,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2) bje_ram_addr_scan_kernel(Ram
                                               (my_payload >> a.cycle_eq_lo)));
           w_j = a.bit ? f128_mul(cyc_e, eq_low) : cyc_e;
           if (my_store) {
-            inc_v = load_nc(a.inc + my_payload);
+            const F128 inc_v = load_nc(a.inc + my_payload);
             delta_v = a.bit ? f128_mul(eq_low, inc_v) : inc_v;
           }
         }
@@ -1346,7 +1353,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2) bje_ram_addr_scan_kernel(Ram
           }
         }
         if constexpr (HAS_PROT) {
-          const F128 p_term = (is_trace && my_store) ? f128_mul(w_j, inc_v) : F128{0, 0};
+          const F128 p_term =
+              (is_trace && my_store) ? f128_mul(w_j, load_nc(a.inc + my_payload)) : F128{0, 0};
           const F128 p_sum = peer_xor(p_term, peers);
           if (active && lane == unsigned(__ffs(peers)) - 1u && (p_sum.lo | p_sum.hi) != 0ull) {
             masked[warp][my_slot] = f128_add(masked[warp][my_slot], p_sum);
