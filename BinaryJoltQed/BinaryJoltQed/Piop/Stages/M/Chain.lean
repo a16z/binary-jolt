@@ -191,9 +191,6 @@ namespace Rv64imContext
 variable (ctx : Rv64imContext) (view : BridgeView ctx.front.extended)
   (certificate : PointerCertificateView view)
 
-/-- The output claims of the integer front: the carried claims beside the leaf split. -/
-abbrev FrontOut : Type := ctx.front.Stage × ctx.front.Split
-
 /-- **The front's output claims that the tail tests**: the carried claims of the earlier stages
 and the front's advice claims on the record bits. Rust builds tensor claims from the advice leaves
 (`front::advice_claims`, `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:348-350`)
@@ -201,20 +198,20 @@ and hands them to `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/red
 `extend_integer_advice`). The front's other output claims are tested in the middle: the native
 claims by registration (`stream.rs:335-342`), the decoder pieces and the auxiliary claims by the
 hosted members of `spartan.outer`. -/
-def frontTailClaims (y : ctx.FrontOut) (e : ctx.front.extended.Data) : Prop :=
+def frontTailClaims (y : ctx.FrontOutput) (e : ctx.front.extended.Data) : Prop :=
   (y.1, e.1) ∈ ctx.front.carried ∧
     ∀ claim ∈ (ctx.front.claims y.2).normalized.advice, claim.Holds (ctx.front.bits e.1)
 
 /-- **The claims that the hosted stage carries for the front**: the front's output claims that
 the tail tests (`frontTailClaims`), and the trace facts. -/
-def frontCarry (y : ctx.FrontOut) (e : ctx.front.extended.Data) : Prop :=
+def frontCarry (y : ctx.FrontOutput) (e : ctx.front.extended.Data) : Prop :=
   ctx.frontTailClaims y e ∧ M.ReservedTraceFacts view certificate e
 
 variable {n : ℕ} (routes : Routes.Context)
-  (steps : Fin n → DrawStep ctx.front.extended ctx.FrontOut)
+  (steps : Fin n → DrawStep ctx.front.extended ctx.FrontOutput)
   {frontCount sparseCount : ℕ}
   (split : frontCount + sparseCount = view.registration.endpointCount)
-  (endpointsOf : ctx.FrontOut → Fin frontCount → F128)
+  (endpointsOf : ctx.FrontOutput → Fin frontCount → F128)
   (sparseOf : M.HostedOuterOutput view steps → Fin sparseCount → F128)
   (Left : M.HostedOuterOutput view steps → ctx.front.extended.Data → Prop)
 
@@ -236,11 +233,11 @@ def reservedMiddle :=
       (ctx.frontCarry view certificate) Left).seqCarry
     (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
       (M.CyclesCarried view)) Prod.snd
-    fun y e => M.hostedBridgeKept view steps (ctx.frontCarry view certificate) Left y.1 e
+    fun y e => M.hostedBesideBridge view steps (ctx.frontCarry view certificate) Left y.1 e
 
 /-- The carried front claims and trace facts in the hosted claims that the bridge leaves. -/
 theorem frontCarry_of_kept {y : M.HostedOuterOutput view steps} {e : ctx.front.extended.Data}
-    (kept : M.hostedBridgeKept view steps (ctx.frontCarry view certificate) Left y e) :
+    (kept : M.hostedBesideBridge view steps (ctx.frontCarry view certificate) Left y e) :
     ctx.frontCarry view certificate y.2.1.1 e :=
   kept.2
 
@@ -270,7 +267,7 @@ theorem reservedMiddle_errBound :
     (ctx.reservedMiddle view certificate routes steps split endpointsOf sparseOf Left
         advice).errBound =
       (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes) steps
-          (M.hostedBridgeRest view split endpointsOf
+          (M.hostedOuterCarried view split endpointsOf
             (ctx.frontCarry view certificate))).errBound +
         (M.registerThenCycles view routes (M.bridgeTrueValues view routes)).errBound +
         ((view.logRecords + 2 +

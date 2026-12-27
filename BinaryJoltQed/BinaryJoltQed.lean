@@ -2365,6 +2365,7 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
 import BinaryJoltQed.Piop.Stages.M.Outer.WithPrologue
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
+import BinaryJoltQed.Piop.Stages.M.Tail.Checks
 import BinaryJoltQed.Piop.Stages.M.Tail.PointerFamily
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReduction
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReductionCert
