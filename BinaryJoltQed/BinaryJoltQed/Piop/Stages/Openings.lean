@@ -173,7 +173,7 @@ by the WHIR commitment and its opening proof is outside this model. In particula
   (`columns.rs:286-290`). Here the types fix the lengths.
 * Rust's `open` stage (`crates/binary-jolt-verifier/src/verifier/openings.rs::open`,
   lines 186-260) also puts the static faces of `memory.bytecode` and of the memory image into the
-  same opening request (line 186, `request` at lines 280-293), and then runs the auxiliary
+  same opening request (line 186, `request` at lines 282-295), and then runs the auxiliary
   opening (lines 210-233) and the advice opening (lines 234-260). This stage models only the
   trace columns.
 

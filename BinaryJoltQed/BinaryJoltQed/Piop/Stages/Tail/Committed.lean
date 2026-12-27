@@ -116,7 +116,7 @@ the joint opening is outside the model, as for the trace. The claims that the st
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
   (lines 185-188) passes to the cycle record.
 * `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 165-207) opens the trace
-  claim together with the static face claims, which `request` (lines 280-293) gathers from the
+  claim together with the static face claims, which `request` (lines 282-295) gathers from the
   output of `memory.bytecode` and of `memory.image`.
 -/
 
@@ -174,7 +174,7 @@ def committedCycleInputOf (x : TailInput view shape) (y : ReadStageOutput admitt
 image face against the static commitment, at the end of the opening. They draw nothing, so their
 error is zero. Input claims: both face claims hold. Output claims: none.
 `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 165-207) with the face claims
-of `request` (lines 280-293) -/
+of `request` (lines 282-295) -/
 def staticOpeningsStage {shape : StaticShape} {staticOf : O.Data → StaticTable shape}
     (staticOracle : StaticFaceOracle staticOf) :
     Stage O (StaticFaceClaim shape .bytecode × StaticFaceClaim shape .image) Unit where
