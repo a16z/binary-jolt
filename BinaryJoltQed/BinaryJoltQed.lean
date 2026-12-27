@@ -2278,7 +2278,9 @@ import BinaryJoltQed.Piop.Stages.HostedBatch
 import BinaryJoltQed.Piop.Stages.HostedBatchCert
 import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Layout
+import BinaryJoltQed.Piop.Stages.M.Front.Cert
 import BinaryJoltQed.Piop.Stages.M.Front.Context
+import BinaryJoltQed.Piop.Stages.M.Front.Exponent
 import BinaryJoltQed.Piop.Stages.M.Front.Prefix
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.BlockCommitted
