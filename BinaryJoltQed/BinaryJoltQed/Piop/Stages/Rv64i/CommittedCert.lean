@@ -167,8 +167,8 @@ These caveats bound what this certificate says.
 The seam does not take `StaticEncodes`: the claims before the committed tail contain
 `FinalRowHalts` itself (`CommittedTailInputHolds.halts`), and the certificate of the tail uses
 `StaticEncodes` to turn the claim of `κ` into it (`rv64iCommittedTail_cert`). The stage puts
-`FinalRowHalts` beside the whole sequence, as `rv64iStage` does, so that `Stage.Cert.seq_assuming`
-composes the two certificates.
+`FinalRowHalts` beside the whole sequence, so that `Stage.Cert.seq_assuming` composes the two
+certificates; the input claims of `rv64iStage` are the same.
 
 ## References
 
