@@ -2443,6 +2443,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Ports/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Ports/ReadCert.lean) | `memory.read` with port families is certified | hand-written |
 | [`Piop/Stages/Ports/Records.lean`](BinaryJoltQed/Piop/Stages/Ports/Records.lean) | Committed port records and their RAM writes | hand-written |
 | [`Piop/Stages/Ports/Relations.lean`](BinaryJoltQed/Piop/Stages/Ports/Relations.lean) | The straddle port relations | hand-written |
+| [`Piop/Stages/Ports/SentFields.lean`](BinaryJoltQed/Piop/Stages/Ports/SentFields.lean) | Logical reads and sent endpoint fields | hand-written |
 | [`Piop/Stages/Ports/StraddleGroup.lean`](BinaryJoltQed/Piop/Stages/Ports/StraddleGroup.lean) | The straddle port draw and the straddle port group | hand-written |
 | [`Piop/Stages/Ports/StraddleGroupCert.lean`](BinaryJoltQed/Piop/Stages/Ports/StraddleGroupCert.lean) | The straddle port draw and the straddle port group are certified | hand-written |
 | [`Piop/Stages/Ports/Value.lean`](BinaryJoltQed/Piop/Stages/Ports/Value.lean) | `memory.value` with port writes | hand-written |
