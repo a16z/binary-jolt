@@ -142,7 +142,7 @@ the native cells and the gather's other cells are kept. -/
 def withTrueGather (z : CyclesOut view) (d : O.Data) : CyclesOut view :=
   (z.1, { z.2 with
     weights := (bridgeCycleSources view).gather.honestWeights z.2.state z.2.r₃ d
-    words := (z.2.words.1, ((bridgeCycleSources view).gather.honestWords z.2.state z.2.r₃ d).2) })
+    words := (bridgeCycleSources view).gather.honestWords z.2.state z.2.r₃ d })
 
 /-- **The claims of `router.cycles` that the M checks carry into the tail**: the output claims of
 `router.cycles` once the gather's weights and column reads are made true (`withTrueGather`), that
@@ -157,7 +157,7 @@ def CyclesCarried (z : CyclesOut view) (d : O.Data) : Prop :=
 /-- With true weights and column reads, making them true changes nothing. -/
 theorem withTrueGather_eq {z : CyclesOut view} {d : O.Data}
     (pushed : z.2.weights = (bridgeCycleSources view).gather.honestWeights z.2.state z.2.r₃ d)
-    (reads : z.2.words.2 = ((bridgeCycleSources view).gather.honestWords z.2.state z.2.r₃ d).2) :
+    (reads : z.2.words = (bridgeCycleSources view).gather.honestWords z.2.state z.2.r₃ d) :
     withTrueGather view z d = z := by
   obtain ⟨n, s, r, w, c⟩ := z
   dsimp only at pushed reads
@@ -176,7 +176,7 @@ theorem cyclesPost_iff_carried (advice : CyclesNativeOut view → F128) (z : Cyc
   constructor
   · intro post
     have pushed := post.1.2.1
-    have reads := congrArg Prod.snd post.1.2.2
+    have reads := post.1.2.2
     refine ⟨?_, pushed, reads⟩
     rw [CyclesCarried, withTrueGather_eq view pushed reads]
     exact post
