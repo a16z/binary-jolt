@@ -25,8 +25,7 @@ after the load's coefficients.
 * `prob_accumulate_le`: one gather draw.
 * `prob_accumulate_two_le`: two gather draws, the second error chosen after the first draw.
 * `familyStage_cert`, `familyStage_errBound`: one family, with error $(n_P + 1) / |F|$.
-* `straddleValueBindNested_cert`, `straddleValueBindNested_empty`: the stage with nested output is
-  certified, and with no declared family it is the empty stage.
+* `valueBindStageAt_cert`: the stage with nested output is certified.
 * `valueBindOutputAcc_holds_ofNested`: the named output's claims are the nested output's.
 * `straddleValueBindStage_pre`, `straddleValueBindStage_post`: the stage's claims.
 * `straddleValueBindStage_errBound`, `straddleValueBindStage_cert`: the stage is certified with
@@ -188,8 +187,8 @@ variable (TL : (m : ℕ) → O.Data → Fin (3 + 0) → Fin (2 ^ (m + 6)) → F1
 
 /-- **The input claims of the value bind with nested output**: the input claims `A.Holds` and the
 value identity of every declared family. -/
-theorem straddleValueBindNested_pre (occ : ZicclsmOccupancy) (x : X) (d : O.Data) :
-    (straddleValueBindNested A TL TS occ).Pre x d ↔
+theorem valueBindStageAt_pre (occ : ZicclsmOccupancy) (x : X) (d : O.Data) :
+    (valueBindStageAt A TL TS occ.load occ.store).Pre x d ↔
       A.Holds x d ∧ StraddleValuesHold TL TS occ d := by
   unfold StraddleValuesHold
   rcases occ with ⟨_ | mL, _ | mS⟩
@@ -206,21 +205,15 @@ theorem straddleValueBindNested_pre (occ : ZicclsmOccupancy) (x : X) (d : O.Data
 
 /-- **The nested output claims of the value bind**: the gather sum after the declared families is
 true, and so are the store's increment field and the other claims. -/
-theorem straddleValueBindNested_post (occ : ZicclsmOccupancy) :
-    (straddleValueBindNested A TL TS occ).Post =
+theorem valueBindStageAt_post (occ : ZicclsmOccupancy) :
+    (valueBindStageAt A TL TS occ.load occ.store).Post =
       (valueBindAcc A TL TS occ.load occ.store).Holds := by
   rcases occ with ⟨_ | mL, _ | mS⟩ <;> rfl
 
-/-- **With no declared family the value bind is the empty stage**: it draws, sends and checks
-nothing. -/
-theorem straddleValueBindNested_empty :
-    straddleValueBindNested A TL TS ZicclsmOccupancy.empty = passStage A.Holds :=
-  rfl
-
 /-- **The error of the value bind with nested output** is `valGather / |F|`: `(m_L + 7) / |F|` for
 a declared load family and `(m_S + 8) / |F|` for a declared store family, zero with neither. -/
-theorem straddleValueBindNested_errBound (occ : ZicclsmOccupancy) :
-    (straddleValueBindNested A TL TS occ).errBound =
+theorem valueBindStageAt_errBound (occ : ZicclsmOccupancy) :
+    (valueBindStageAt A TL TS occ.load occ.store).errBound =
       (occ.valGather : ℝ≥0∞) / Fintype.card F128 := by
   rcases occ with ⟨_ | mL, _ | mS⟩
   · change (0 : ℝ≥0∞) = ((0 : ℕ) : ℝ≥0∞) / _
@@ -241,10 +234,10 @@ theorem straddleValueBindNested_errBound (occ : ZicclsmOccupancy) :
 /-- **The straddle value bind with nested output is certified**: perfectly complete and
 round-by-round sound from `A.Holds` and the value identity of every declared family to the true
 gather sum and the store's true increment field, with error `valGather / |F|`
-(`straddleValueBindNested_errBound`). With both
+(`valueBindStageAt_errBound`). With both
 families the store's value identity passes beside the load family, which keeps the data. -/
-theorem straddleValueBindNested_cert (occ : ZicclsmOccupancy) :
-    (straddleValueBindNested A TL TS occ).Cert := by
+theorem valueBindStageAt_cert (occ : ZicclsmOccupancy) :
+    (valueBindStageAt A TL TS occ.load occ.store).Cert := by
   rcases occ with ⟨_ | mL, _ | mS⟩
   · exact passStage_cert _
   · exact familyStage_cert _ _
@@ -261,27 +254,30 @@ theorem valueBindOutputAcc_holds_ofNested :
         (valueBindAcc A TL TS load store).Holds y d
   | none, none, _, _ => by
     simp only [GatherAcc.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
-      ValueBindOutput.ofNested, IfDeclared.elim, add_zero, and_true, valueBindAcc]
+      ValueBindOutput.ofNested, IfDeclared.elim, add_zero, and_true, valueBindAcc,
+      ValueBindDeltaHolds]
   | some _, none, _, _ => by
     simp only [GatherAcc.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
       ValueBindOutput.ofNested, IfDeclared.elim, add_zero, and_true, valueBindAcc, gatherAcc,
-      ValueDraws.gather, ValueDraws.trueGather, ValueDraws.ofGathered, IsEmpty.forall_iff]
+      ValueDraws.gather, ValueDraws.trueGather, ValueDraws.ofGathered, IsEmpty.forall_iff,
+      ValueBindDeltaHolds]
   | none, some _, _, _ => by
     simp only [GatherAcc.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
       ValueBindOutput.ofNested, IfDeclared.elim, add_zero, valueBindAcc, gatherAcc,
-      ValueDraws.gather, ValueDraws.trueGather, ValueDraws.ofGathered, ValueDraws.IncrementTrue]
+      ValueDraws.gather, ValueDraws.trueGather, ValueDraws.ofGathered, ValueDraws.IncrementTrue,
+      ValueBindDeltaHolds]
   | some _, some _, _, _ => by
     simp only [GatherAcc.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
       ValueBindOutput.ofNested, IfDeclared.elim, valueBindAcc, gatherAcc, ValueDraws.gather,
       ValueDraws.trueGather, ValueDraws.ofGathered, ValueDraws.IncrementTrue, IsEmpty.forall_iff,
-      and_true]
+      ValueBindDeltaHolds, and_true]
 
 /-- **The input claims of the value bind**: the input claims `A.Holds` and the value identity of
 every declared family. -/
 theorem straddleValueBindStage_pre (occ : ZicclsmOccupancy) (x : X) (d : O.Data) :
     (straddleValueBindStage A TL TS occ).Pre x d ↔
       A.Holds x d ∧ StraddleValuesHold TL TS occ d :=
-  straddleValueBindNested_pre A TL TS occ x d
+  valueBindStageAt_pre A TL TS occ x d
 
 /-- **The output claims of the value bind**: the verifier's gather sum is the true gather sum,
 and the store's increment field and the other claims are true. -/
@@ -294,16 +290,16 @@ family and `(m_S + 8) / |F|` for a declared store family, zero with neither. -/
 theorem straddleValueBindStage_errBound (occ : ZicclsmOccupancy) :
     (straddleValueBindStage A TL TS occ).errBound =
       (occ.valGather : ℝ≥0∞) / Fintype.card F128 := by
-  change (straddleValueBindNested A TL TS occ).errBound + 0 = _
-  rw [add_zero, straddleValueBindNested_errBound]
+  change (valueBindStageAt A TL TS occ.load occ.store).errBound + 0 = _
+  rw [add_zero, valueBindStageAt_errBound]
 
 /-- **The straddle value bind is certified**: perfectly complete and round-by-round sound from
 `A.Holds` and the value identity of every declared family to the true gather sum and the store's
 true increment field, with error `valGather / |F|` (`straddleValueBindStage_errBound`). -/
 theorem straddleValueBindStage_cert (occ : ZicclsmOccupancy) :
     (straddleValueBindStage A TL TS occ).Cert :=
-  (straddleValueBindNested_cert A TL TS occ).seq (passStage_cert _) fun y d => by
-    rw [straddleValueBindNested_post]
+  (valueBindStageAt_cert A TL TS occ).seq (passStage_cert _) fun y d => by
+    rw [valueBindStageAt_post]
     exact (valueBindOutputAcc_holds_ofNested A TL TS y d).symm
 
 end BinaryJoltQed.Piop.Stages.Zicclsm

@@ -348,6 +348,10 @@ variable {base : Batch O In₀ Out₀} (G : HostedGroupOn base In₁ Out₁)
 abbrev groupPoint (r : Fin (max base.rounds G.rounds) → F128) : Fin G.rounds → F128 :=
   (MemberWindow.last _ (le_max_right base.rounds _)).point r
 
+/-- The native point, the last `n` coordinates of the merged batch point. -/
+abbrev nativePoint (r : Fin (max base.rounds G.rounds) → F128) : Fin base.rounds → F128 :=
+  (MemberWindow.last _ (le_max_left _ G.rounds)).point r
+
 /-- The native points, from the last `n` coordinates of the merged batch point. -/
 abbrev nativePoints (x : In₀) (r : Fin (max base.rounds G.rounds) → F128) : base.Points :=
   base.points x ((MemberWindow.last _ (le_max_left _ G.rounds)).point r)
@@ -611,5 +615,115 @@ def hostExtendGroupSide {base : Batch O In₀ Out₀} {G : HostedGroup O In₁ O
     (S.post_iff _ _ _ _ _ _).trans <| forall_congr' fun i => Eq.to_iff <| congrArg (· = 0)
       (MvPolynomial.eval_rename (MemberWindow.last _ (le_max_right base.rounds _)).coords r
         (S.poly x.2 d i)).symm
+
+/-- **A side family with a check that the verifier's output always passes**: the polynomials of
+`S`, with the side output claim `S.post y d ∧ Q y`. `Q` holds of every output that the batch
+forms at its point (`holds`), so the check adds nothing to the side claim: it records in the
+output claims a fact of how the verifier builds them, such as two blocks of a merged batch
+reading one point. -/
+def Batch.Side.withCheck {In Out : Type} {B : Batch O In Out} {ι : Type} (S : B.Side ι)
+    (Q : Out → Prop)
+    (holds : ∀ x r β sent residual, Q (B.makeOutput x (B.points x r) β sent residual)) :
+    B.Side ι where
+  poly := S.poly
+  degree_le := S.degree_le
+  post y d := S.post y d ∧ Q y
+  post_iff x d r β sent residual :=
+    (and_iff_left (holds x r β sent residual)).trans (S.post_iff x d r β sent residual)
+
+section Eval
+
+variable (base : Batch O In₀ Out₀) (G : HostedGroupOn base In₁ Out₁)
+
+/-- **The terminal sum of an extended batch with no deferred member**, block by block: the sum
+over the members of `β_m s_m(r) t_m` is the native block's idle factor times the native members'
+sum at the native point, plus the group's idle factor times the group's sum at its point. -/
+theorem hostExtendOn_terminalSum (hb : base.deferred = none) (hg : G.deferred = none)
+    (x : In₀ × In₁) (β : (hostExtendOn base G).Member → F128)
+    (r : Fin (hostExtendOn base G).rounds → F128) (sent : (hostExtendOn base G).SentOut) :
+    (∑ m, if (hostExtendOn base G).deferred = some m then 0 else
+        β m * ((hostExtendOn base G).window m).idleScale r *
+          (hostExtendOn base G).term x ((hostExtendOn base G).points x r) sent m) =
+      (MemberWindow.last _ (le_max_left _ G.rounds)).idleScale r *
+          ∑ m, β (.inl m) * (base.window m).idleScale (G.nativePoint r) *
+            base.term x.1 (G.nativePoints x.1 r) sent.1 m +
+        (MemberWindow.last _ (le_max_right base.rounds _)).idleScale r *
+          ∑ m, β (.inr m) * (G.window m).idleScale (G.groupPoint r) *
+            G.term x (G.groupPoint r) sent.1 sent.2 m := by
+  have noDefer : (hostExtendOn base G).deferred = Option.none := by
+    show Option.elim base.deferred (Option.map Sum.inr G.deferred) (some ∘ Sum.inl) = Option.none
+    rw [hb, hg]
+    rfl
+  have swap (a b c e : F128) : a * (b * c) * e = b * (a * c * e) := by ring
+  refine (Fintype.sum_sum_type _).trans ?_
+  rw [Finset.mul_sum, Finset.mul_sum]
+  congr 1 <;> refine Finset.sum_congr rfl fun m _ => ?_ <;>
+    rw [ite_eq_right_of_eq_false _ _ (eq_false fun h => by cases noDefer.symm.trans h)]
+  · exact (congrArg (fun s => β (.inl m) * s * base.term x.1 (G.nativePoints x.1 r) sent.1 m)
+      (MemberWindow.idleScale_comp (MemberWindow.last _ (le_max_left _ G.rounds)) _ r)).trans
+      (swap _ _ _ _)
+  · exact (congrArg (fun s => β (.inr m) * s * G.term x (G.groupPoint r) sent.1 sent.2 m)
+      (MemberWindow.idleScale_comp (MemberWindow.last _ (le_max_right base.rounds _)) _ r)).trans
+      (swap _ _ _ _)
+
+/-- **The checks of a batch extended by a hosted group**, when neither block defers a member.
+With `β` the coefficients, `g_i`, `r_i` the rounds decoded from the combined claim
+$\sum_m \beta_m v_m$, `r` the batch point, $r_0$ its last `n` coordinates (the native point) and
+$r_1$ its last $n_h$ (the group's point), the verifier checks the rounds and then
+$$v' = s_0(r) \sum_{m \in \mathrm{base}} \beta_m\,s_m(r_0)\,t_m(r_0)
+  + s_1(r) \sum_{m \in G} \beta_m\,s_m(r_1)\,t_m(r_1),$$
+where $s_0$, $s_1$ are the blocks' idle factors $\prod_{j < N - n}(1 - r_j)$ and $s_m$ is member
+`m`'s idle factor in its block. The group's terms read the native sent values. The output claims
+are each block's, at its point. Rust's `engine::verify` computes this sum over the merged
+members (`crates/binary-jolt-verifier/src/stages/engine.rs:748-753`). -/
+theorem eval_hostExtendOn (hb : base.deferred = none) (hg : G.deferred = none) (x : In₀ × In₁)
+    (d : O.Data) (β : (hostExtendOn base G).Member → F128)
+    (rounds : OracleTranscript (hostExtendOn base G).roundsSpec)
+    (sent : (hostExtendOn base G).SentOut) :
+    ((hostExtendOn base G).stage.script x).eval d ((hostExtendOn base G).transcript β rounds sent) =
+      let claim := (hostExtendOn base G).combinedClaim x β
+      let tr := (hostExtendOn base G).decode claim rounds
+      let r := (hostExtendOn base G).point tr
+      ((hostExtendOn base G).roundChecks claim tr ++
+          [⟨"terminal", decide ((hostExtendOn base G).finalValue claim tr =
+            (MemberWindow.last _ (le_max_left _ G.rounds)).idleScale r *
+                ∑ m, β (.inl m) * (base.window m).idleScale (G.nativePoint r) *
+                  base.term x.1 (G.nativePoints x.1 r) sent.1 m +
+              (MemberWindow.last _ (le_max_right base.rounds _)).idleScale r *
+                ∑ m, β (.inr m) * (G.window m).idleScale (G.groupPoint r) *
+                  G.term x (G.groupPoint r) sent.1 sent.2 m)⟩],
+        (hostExtendOn base G).makeOutput x ((hostExtendOn base G).points x r) β sent none, d) := by
+  have noDefer : (hostExtendOn base G).deferred = Option.none := by
+    show Option.elim base.deferred (Option.map Sum.inr G.deferred) (some ∘ Sum.inl) = Option.none
+    rw [hb, hg]
+    rfl
+  refine ((hostExtendOn base G).eval_stage x d β rounds sent).trans ?_
+  dsimp only
+  rw [hostExtendOn_terminalSum base G hb hg, noDefer]
+  simp only [ne_eq, not_true_eq_false, false_or, Option.map_none]
+
+/-- **The checks of a batch extended by a hosted group that ignores the native block**:
+`eval_hostExtendOn` at `HostedGroup.on`, whose terms do not read the native sent values. -/
+theorem eval_hostExtend (G : HostedGroup O In₁ Out₁) (hb : base.deferred = none)
+    (hg : G.deferred = none) (x : In₀ × In₁) (d : O.Data)
+    (β : (hostExtend base G).Member → F128)
+    (rounds : OracleTranscript (hostExtend base G).roundsSpec)
+    (sent : (hostExtend base G).SentOut) :
+    ((hostExtend base G).stage.script x).eval d ((hostExtend base G).transcript β rounds sent) =
+      let claim := (hostExtend base G).combinedClaim x β
+      let tr := (hostExtend base G).decode claim rounds
+      let r := (hostExtend base G).point tr
+      let r₁ := (MemberWindow.last _ (le_max_right base.rounds G.rounds)).point r
+      ((hostExtend base G).roundChecks claim tr ++
+          [⟨"terminal", decide ((hostExtend base G).finalValue claim tr =
+            (MemberWindow.last _ (le_max_left _ G.rounds)).idleScale r *
+                ∑ m, β (.inl m) * (base.window m).idleScale ((G.on base).nativePoint r) *
+                  base.term x.1 ((G.on base).nativePoints x.1 r) sent.1 m +
+              (MemberWindow.last _ (le_max_right base.rounds _)).idleScale r *
+                ∑ m, β (.inr m) * (G.window m).idleScale r₁ * G.term x.2 r₁ sent.2 m)⟩],
+        (hostExtend base G).makeOutput x ((hostExtend base G).points x r) β sent none, d) :=
+  eval_hostExtendOn base (G.on base) hb hg x d β rounds sent
+
+end Eval
 
 end BinaryJoltQed.Piop.Stages

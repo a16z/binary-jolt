@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.BatchCert
+import BinaryJoltQed.Piop.Stages.Memory.ReadCert
 import BinaryJoltQed.Piop.Stages.Ports.IndexedHooks
 
 /-!
@@ -52,30 +52,6 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal Matrix
 
 /-! ## Readings of products and sums -/
-
-/-- Summing selected states commutes with reading the bit and cycle parts. -/
-private theorem ports_read_sum {m n : ℕ} (p : Fin 6 → F128) (r : Fin n → F128)
-    (selector : Fin m → Fin (2 ^ n) → F128) (state : Fin m → Fin 64 → Fin (2 ^ n) → F128) :
-    ∑ k, ∑ j, eq r (bits j) * selector k j * mleAt p (fun i => state k i j) =
-      twoPartValue p r (fun i j => ∑ k, selector k j * state k i j) := by
-  simp only [mleAt, twoPartValue, Finset.mul_sum]
-  rw [Finset.sum_comm, Finset.sum_comm (f := fun i j =>
-    ∑ k, eq p (bits i) * eq r (bits j) * (selector k j * state k i j))]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [Finset.sum_comm]
-  exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun k _ => by ring
-
-/-- Three selectors of one state combine before the reading. -/
-private theorem ports_combined_reads {n : ℕ} (p : Fin 6 → F128) (r : Fin n → F128)
-    (weights : Fin 3 → F128) (first second third : Fin 32 → Fin (2 ^ n) → F128)
-    (state : Fin 32 → Fin 64 → Fin (2 ^ n) → F128) :
-    twoPartValue p r (fun i j => ∑ k,
-      (weights 0 * first k j + weights 1 * second k j + weights 2 * third k j) * state k i j) =
-      weights 0 * twoPartValue p r (fun i j => ∑ k, first k j * state k i j) +
-      weights 1 * twoPartValue p r (fun i j => ∑ k, second k j * state k i j) +
-      weights 2 * twoPartValue p r (fun i j => ∑ k, third k j * state k i j) := by
-  simp only [twoPartValue, add_mul, Finset.sum_add_distrib, mul_add, Finset.mul_sum, mul_assoc]
-  simp only [mul_left_comm]
 
 /-- A two-part reading is linear in the table. -/
 private theorem ports_twoPartValue_combo {m n : ℕ} (x : Fin m → F128) (y : Fin n → F128)
@@ -213,7 +189,7 @@ private theorem cubeSum_portNative (p : Fin 6 → F128) (r₃ : Fin mem.logT →
   refine (cubeSum_prod_MLE _).trans ((sum_twoPart fun k j =>
     ∏ i, readPortRamFactors H bits d p r₃ γp i k j).trans ?_)
   simp only [Fin.prod_univ_three]
-  refine (ports_read_sum p r₃ (fun k j => Tables.ramRa mem.widths (bitsField bits) k j)
+  refine (read_sum p r₃ (fun k j => Tables.ramRa mem.widths (bitsField bits) k j)
     (readPortProtected H bits d γp)).trans ?_
   simp only [twoPartValue, readPortProtected, readPortRamRead, MemoryView.protectedResidual,
     mul_add, Finset.sum_add_distrib, Finset.sum_mul, Finset.mul_sum]
@@ -302,12 +278,12 @@ private theorem cubeSum_portRegisters (p : Fin 6 → F128) (r₃ : Fin mem.logT 
   refine (cubeSum_prod_MLE _).trans ((sum_twoPart fun k j =>
     ∏ i, mem.registersFactors bits p r₃ γ i k j).trans ?_)
   simp only [Fin.prod_univ_three]
-  exact (ports_read_sum p r₃ (fun k j =>
+  exact (read_sum p r₃ (fun k j =>
       γ 0 * Tables.rs1Ra mem.widths table mem.pub k j +
         γ 1 * Tables.rs2Ra mem.widths table mem.pub k j +
         γ 2 * Tables.rdWa mem.widths table mem.pub k j)
       (Tables.regVal mem.widths table mem.pub)).trans
-    (ports_combined_reads p r₃ γ (Tables.rs1Ra mem.widths table mem.pub)
+    (combined_reads p r₃ γ (Tables.rs1Ra mem.widths table mem.pub)
       (Tables.rs2Ra mem.widths table mem.pub)
       (Tables.rdWa mem.widths table mem.pub)
       (Tables.regVal mem.widths table mem.pub))
