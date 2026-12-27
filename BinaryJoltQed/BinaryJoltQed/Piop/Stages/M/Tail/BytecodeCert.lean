@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Stages.Memory.BytecodeCert
 This file proves that the configured `memory.bytecode` of `BytecodeDefs.lean` is perfectly
 complete and round-by-round sound, for every native configuration and every family of added
 router terms, with no hosted member (`configuredBytecodeStage_cert`) and with a hosted group
-(`configuredHostedBytecodeStage_cert`), and instantiates it at RV64IM with no M record
+(`configuredHostedBytecodeStage_cert`), and instantiates it at RV64IM with no reserved M rank
 (`configuredBytecodeEmpty_cert`).
 
 The proofs follow the RV64I stage (`Memory/BytecodeCert.lean`). The halt check on the configured
@@ -20,7 +20,7 @@ extensions; at the address point an added term joins the router fold, and the va
 batch term at the true address claim. The draw is affine in the coefficients, so a false input
 claim survives it with probability at most `1 / |F|`, however many coefficients it draws.
 
-With no M record the `Advice` claim is zero, so the input claims of `configuredBytecodeEmpty`
+With no reserved M rank the `Advice` claim is zero, so the input claims of `configuredBytecodeEmpty`
 include that the `ADVICE` lane of the fetched rows vanishes at `r₃` (`AdviceVanishes`,
 `configuredBytecodeEmpty_pre_iff`).
 
@@ -35,7 +35,7 @@ include that the `ADVICE` lane of the fetched rows vanishes at `r₃` (`AdviceVa
 * `configuredHostedAddressStage_cert`, `configuredHostedBytecodeStage_cert`,
   `configuredHostedBytecodeStage_errBound`: the stage with a hosted group.
 * `card_rv64imTerms`, `configuredBytecodeEmpty_cert`, `configuredBytecodeEmpty_pre_iff`,
-  `configuredBytecodeEmpty_errBound`: RV64IM with no M record, 18 coefficients.
+  `configuredBytecodeEmpty_errBound`: RV64IM with no reserved M rank, 18 coefficients.
 -/
 
 noncomputable section
@@ -317,7 +317,7 @@ theorem configuredHostedBytecodeStage_errBound {In₁ Out₁ : Type}
     configuredHostedAddressStage, Stage.seq, zero_add, configuredBytecodeDraw, drawStage]
   rfl
 
-/-! ## RV64IM with no M record -/
+/-! ## RV64IM with no reserved M rank -/
 
 /-- **RV64IM draws 18 coefficients**: the 17 native ones and the `Advice` coefficient
 (`Configuration::bytecode_coefficients`, `crates/binary-jolt-arith/src/configuration.rs:194-196`,
@@ -327,15 +327,15 @@ theorem card_rv64imTerms : Fintype.card (BytecodeTerm ⊕ Unit) = 18 := by
   rfl
 
 /-- **The `ADVICE` lane of the fetched rows vanishes at `r₃`**: the true value of the `Advice`
-term, `∑_k [row k is ADVICE] R_router[k]`, is zero. With no M record Rust's input claim has no
-`Advice` summand (`BytecodeConsumer::producer`,
+term, `∑_k [row k is ADVICE] R_router[k]`, is zero. With no reserved M rank Rust's input claim
+has no `Advice` summand (`BytecodeConsumer::producer`,
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs:92-97`), while the batch polynomial still
 carries the `ADVICE` row value in the router fold, so the stage tests this claim: every family
 lane claim is the constant zero (`FamilyOccupancy::EMPTY`, lines 47-53). -/
 def AdviceVanishes (x : BytecodeInput admitted) (bits : BitTable admitted) : Prop :=
   ∑ k, adviceRowTable native k * bytecodeReadTable x bits .router k = 0
 
-/-- **The input claims of RV64IM with no M record**: the native terms on the configured rows,
+/-- **The input claims of RV64IM with no reserved M rank**: the native terms on the configured rows,
 the vanishing `ADVICE` lane, the mirror claim and the claimed halt. -/
 theorem configuredBytecodeEmpty_pre_iff (x : BytecodeInput admitted) (d : O.Data) :
     (configuredBytecodeEmpty native bitsOf).Pre x d ↔
@@ -350,16 +350,16 @@ theorem configuredBytecodeEmpty_pre_iff (x : BytecodeInput admitted) (d : O.Data
   · exact h t
   · exact a.symm
 
-/-- **`memory.bytecode` for RV64IM with no M record is certified**: the configured stage with the
-`Advice` term and a zero `Advice` claim, from the input claims of
+/-- **`memory.bytecode` for RV64IM with no reserved M rank is certified**: the configured stage
+with the `Advice` term and a zero `Advice` claim, from the input claims of
 `configuredBytecodeEmpty_pre_iff` to the true address claim and the vanishing mirror residuals.
 At RV64IM the claimed halt is `Constraints.Run.FinalRowHalts` of RV64IM
 (`configuredFinalRowHalts_rv64im`). -/
 theorem configuredBytecodeEmpty_cert : (configuredBytecodeEmpty native bitsOf).Cert :=
   configuredBytecodeStage_cert native (rv64imAdvice native) bitsOf _
 
-/-- **The error of `memory.bytecode` for RV64IM with no M record** is `(2b + 2) / |F|`, the RV64I
-error: the 18th coefficient is part of the one linear draw. -/
+/-- **The error of `memory.bytecode` for RV64IM with no reserved M rank** is `(2b + 2) / |F|`,
+the RV64I error: the 18th coefficient is part of the one linear draw. -/
 theorem configuredBytecodeEmpty_errBound : (configuredBytecodeEmpty native bitsOf).errBound =
     (2 * admitted.logKBytecode + 2 : ℝ≥0∞) / Fintype.card F128 :=
   configuredBytecodeStage_errBound native (rv64imAdvice native) bitsOf _
