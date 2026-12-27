@@ -81,7 +81,7 @@ variable {O : OracleBundle} {admitted : Admitted} (adm : ZicclsmAdmitted)
 section Image
 
 variable (bitsOf : O.Data → BitTable admitted)
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT)
+  (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT)
   (staticOf : O.Data → StaticTable (adm.onLayout admitted hL).committedMeta.shape)
 
 /-- **The key's image and the statement's input words give the initial memory of the RV64I
@@ -107,7 +107,7 @@ tail against the certificate of `memory.image` does not unfold it. -/
     ImageInput (adm.onLayout admitted hL).committedMeta → F128 → O.Data → Prop :=
   fun _ v d => ((valueInputOfRead y.openings,
     inputMemoryAtMeta (adm.onLayout admitted hL).committedMeta y.openings.aRam y.openings.p + v),
-      d) ∈ valuePortsInputLanguageAt bitsOf H
+      d) ∈ valuePortsInputLanguageAt (mem := admitted) bitsOf H
 
 variable {hasStore : Bool} {accessors writers : ℕ}
 
@@ -131,7 +131,7 @@ theorem zicclsmImageCarried_true_iff (hm : ZicclsmImageMatches adm hL staticOf)
       (memoryValuePortsStage admitted bitsOf H).Pre (valueInputOfRead y.openings) d := by
   rw [zicclsmImageCarried]
   exact iff_of_eq (congrArg (fun ι => ((valueInputOfRead y.openings, ι), d) ∈
-    valuePortsInputLanguageAt bitsOf H) (hm d (zicclsmImageInputOf adm hL y)))
+    valuePortsInputLanguageAt (mem := admitted) bitsOf H) (hm d (zicclsmImageInputOf adm hL y)))
 
 variable {adm hL staticOf}
 
@@ -293,7 +293,8 @@ variable (view) (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) {ports : ℕ}
   (endpointClaims : Endpoints (ZicclsmPortPoints admitted) G.Field → Fin ports →
     TensorClaim view)
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT) (plan : ZicclsmPortPlan adm.occupancy H)
+  (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT)
+  (plan : ZicclsmPortPlan adm.occupancy H)
   (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (table : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →

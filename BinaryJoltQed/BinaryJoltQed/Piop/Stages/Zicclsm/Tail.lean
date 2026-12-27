@@ -312,7 +312,8 @@ theorem zicclsmReadsVirtually_eq_any {a t : ℕ} {H : PortMemoryHooks O a t}
 /-- **With no family `memory.read` draws exactly `(τ, γ, γ_p)`**: there is no writer address and
 no fold `γ_mem`, as Rust's `RamProtection::draw` draws only `γ_p` on an empty port plan
 (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`), after `τ` and `γ`. -/
-theorem zicclsmReadDraws_of_any_eq_false {H : PortMemoryHooks O admitted.logKRam admitted.logT}
+theorem zicclsmReadDraws_of_any_eq_false
+    {H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT}
     (plan : ZicclsmPortPlan occ H) (h : occ.any = false) :
     Nonempty (ReadPortsDraws admitted H.readsVirtually occ.hasStore ≃
       (Fin admitted.logKRam → F128) × (Fin 3 → F128) × F128) := by
@@ -432,7 +433,7 @@ structure ZicclsmTailRouterClaims {shape : CycleBatchShape admitted} (c : CycleI
       (1 + digitPoint c.base (mirrorIndex shape.mirror k) p)
 
 variable (bitsOf : O.Data → BitTable admitted)
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT)
+  (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT)
   (plan : ZicclsmPortPlan adm.occupancy H)
   (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))

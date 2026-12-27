@@ -66,18 +66,17 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive Interaction OracleComp
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-open BinaryJoltQed.Verifier (Admitted)
 open Verifier.Transcript (F128)
 open scoped ENNReal
 
-variable {admitted : Admitted} {O : OracleBundle}
+variable {mem : MemoryView} {O : OracleBundle}
 
 /-! ## The port tables -/
 
 /-- **The port write table** `WA(a_ram, p, j) = Σ_P WA_P(a_ram, p, j)` at each cycle `j`: the
 summed write table of the writers read at the address point `a_ram` and the bit point `p`. -/
-def portWriteTable (H : PortMemoryHooks O admitted.logKRam admitted.logT) (d : O.Data)
-    (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128) (j : Fin (2 ^ admitted.logT)) :
+def portWriteTable (H : PortMemoryHooks O mem.logKRam mem.logT) (d : O.Data)
+    (aRam : Fin mem.logKRam → F128) (p : Fin 6 → F128) (j : Fin (2 ^ mem.logT)) :
     F128 :=
   mleAt aRam fun k => mleAt p fun bit => H.portWrites d k bit j
 
@@ -85,8 +84,8 @@ def portWriteTable (H : PortMemoryHooks O admitted.logKRam admitted.logT) (d : O
 order. These are the honest prover's port messages.
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationOutputClaims`
 (lines 71-73) -/
-def portWriteOpenings (H : PortMemoryHooks O admitted.logKRam admitted.logT) (d : O.Data)
-    (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128) (r₅ : Fin admitted.logT → F128)
+def portWriteOpenings {a t : ℕ} (H : PortMemoryHooks O a t) (d : O.Data)
+    (aRam : Fin a → F128) (p : Fin 6 → F128) (r₅ : Fin t → F128)
     (w : Fin H.writers) : F128 :=
   mleAt r₅ fun j => mleAt aRam fun k => mleAt p fun bit => H.portWa w d k bit j
 
@@ -97,56 +96,57 @@ def portWriteOpenings (H : PortMemoryHooks O admitted.logKRam admitted.logT) (d 
 `wa` is the port write table at the input point (`portWriteTable`).
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic`
 (`output_expression`, lines 290-324) -/
-def RamValuePortsIdentityAt (x : ValueInput admitted) (ι : F128) (bits : BitTable admitted)
-    (wa : Fin (2 ^ admitted.logT) → F128) : Prop :=
+def RamValuePortsIdentityAt (x : ValueInput mem) (ι : F128) (bits : mem.BitTable)
+    (wa : Fin (2 ^ mem.logT) → F128) : Prop :=
   x.ramVal + ι =
-    (∑ j, (lt (Protocol.bits j) x.r₄ * ramAddressTable bits x.aRam j * storeTable bits j *
-        incrementTable bits x.p j +
-      protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j) * storeTable bits j *
-        incrementTable bits x.p j)) +
+    (∑ j, (lt (Protocol.bits j) x.r₄ * mem.ramAddressTable bits x.aRam j * mem.storeTable bits j *
+        mem.incrementTable bits x.p j +
+      mem.protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j) * mem.storeTable bits j *
+        mem.incrementTable bits x.p j)) +
     ∑ j, lt (Protocol.bits j) x.r₄ * wa j
 
 /-- **The final RAM identity with port writes**: the native final RAM identity
 (`RamFinalIdentityAt`) with every port write, `∑_j WA(j)`, added to its sum. -/
-def RamFinalPortsIdentityAt (x : ValueInput admitted) (ι : F128) (bits : BitTable admitted)
-    (wa : Fin (2 ^ admitted.logT) → F128) : Prop :=
+def RamFinalPortsIdentityAt (x : ValueInput mem) (ι : F128) (bits : mem.BitTable)
+    (wa : Fin (2 ^ mem.logT) → F128) : Prop :=
   x.ramFinal + ι =
-    (∑ j, ramAddressTable bits x.aRam j * storeTable bits j * incrementTable bits x.p j) +
+    (∑ j, mem.ramAddressTable bits x.aRam j * mem.storeTable bits j *
+      mem.incrementTable bits x.p j) +
     ∑ j, wa j
 
-variable (bitsOf : O.Data → BitTable admitted)
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT)
+variable (bitsOf : O.Data → mem.BitTable)
+  (H : PortMemoryHooks O mem.logKRam mem.logT)
 
 /-- **The claims before `memory.value` with port writes, at an initial memory `ι`**: the register
 identity and the two RAM identities with the port write table of the data. -/
-def valuePortsInputLanguageAt : Set ((ValueInput admitted × F128) × O.Data) :=
+def valuePortsInputLanguageAt : Set ((ValueInput mem × F128) × O.Data) :=
   {z | RegisterIdentity z.1.1 (bitsOf z.2) ∧
     RamValuePortsIdentityAt z.1.1 z.1.2 (bitsOf z.2) (portWriteTable H z.2 z.1.1.aRam z.1.1.p) ∧
     RamFinalPortsIdentityAt z.1.1 z.1.2 (bitsOf z.2) (portWriteTable H z.2 z.1.1.aRam z.1.1.p)}
 
-variable (admitted) in
+variable (mem) in
 /-- **The output claims of `memory.value` with port writes**: the native output claims and the
 sent value `WA_P(a_ram, p, r₅)` of each of the `writers` writers.
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationOutputClaims`
 (lines 64-74) -/
 structure ValuePortsOutput (writers : ℕ) where
   /-- The native output claims: the points `a_ram`, `p`, `r₅` and the four native values. -/
-  native : ValueOutput admitted
+  native : ValueOutput mem
   /-- The sent port write values, in plan order. -/
   portWa : Fin writers → F128
 
 /-- **The claims after `memory.value` with port writes**: the native values and the port write
 values are the true openings at `(a_ram, p, r₅)`. -/
-def valuePortsOutputLanguage : Set (ValuePortsOutput admitted H.writers × O.Data) :=
-  {z | (z.1.native, bitsOf z.2) ∈ valueOutputLanguage admitted ∧
+def valuePortsOutputLanguage : Set (ValuePortsOutput mem H.writers × O.Data) :=
+  {z | (z.1.native, bitsOf z.2) ∈ valueOutputLanguage mem ∧
     z.1.portWa = portWriteOpenings H z.2 z.1.native.aRam z.1.native.p z.1.native.r₅}
 
 /-! ## The batch -/
 
 /-- **The port part of each member's polynomial**: none for the registers, and
 `(γ_v lt(j, r₄) + γ_f) WA(j)` for the RAM, of degree two in each cycle variable. -/
-def portValuePolynomial (x : ValueInput admitted) (γ : Fin 2 → F128)
-    (wa : Fin (2 ^ admitted.logT) → F128) : ValueMember → MvPolynomial (Fin admitted.logT) F128
+def portValuePolynomial (x : ValueInput mem) (γ : Fin 2 → F128)
+    (wa : Fin (2 ^ mem.logT) → F128) : ValueMember → MvPolynomial (Fin mem.logT) F128
   | .registers => 0
   | .ram => onePartProd [fun j => γ 0 * lt (Protocol.bits j) x.r₄ + γ 1, wa]
 
@@ -154,12 +154,12 @@ def portValuePolynomial (x : ValueInput admitted) (γ : Fin 2 → F128)
 and `(γ_v lt(r₅, r₄) + γ_f) Σ_P wa_P` for the RAM.
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic`
 (`output_expression`, lines 300-310) -/
-def portValueTerm {writers : ℕ} (x : ValueInput admitted) (γ : Fin 2 → F128)
-    (r₅ : Fin admitted.logT → F128) (wa : Fin writers → F128) : ValueMember → F128
+def portValueTerm {writers : ℕ} (x : ValueInput mem) (γ : Fin 2 → F128)
+    (r₅ : Fin mem.logT → F128) (wa : Fin writers → F128) : ValueMember → F128
   | .registers => 0
   | .ram => (γ 0 * lt r₅ x.r₄ + γ 1) * ∑ w, wa w
 
-variable (admitted)
+variable (mem)
 
 /-- **The batch of `memory.value` with port writes**: the batch `valueBatchAt` with the port
 writes added to the RAM member. The members, rounds, degrees and input claims are those of
@@ -167,25 +167,25 @@ writes added to the RAM member. The members, rounds, degrees and input claims ar
 `portValueTerm`), and the prover sends the port write values after the native ones.
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Prepared` and its
 `impl Batch for Prepared` (lines 416-581) -/
-def valuePortsBatchAt {I : Type} (view : I → ValueInput admitted × F128) :
-    Batch O (WithValue I (Fin 2 → F128)) (ValuePortsOutput admitted H.writers) where
+def valuePortsBatchAt {I : Type} (view : I → ValueInput mem × F128) :
+    Batch O (WithValue I (Fin 2 → F128)) (ValuePortsOutput mem H.writers) where
   Member := ValueMember
-  rounds := admitted.logT
+  rounds := mem.logT
   window _ := MemberWindow.full
   degree _ := 4
   degree_pos _ := by decide
   deferred := none
-  Points := Fin admitted.logT → F128
+  Points := Fin mem.logT → F128
   SentOut := ValueValues × (Fin H.writers → F128)
   points _ r₅ := r₅
   claim := valueClaimAt view
-  term x r₅ v m := (valueBatchAt admitted bitsOf view).term x r₅ v.1 m +
+  term x r₅ v m := (valueBatchAt mem bitsOf view).term x r₅ v.1 m +
     portValueTerm (view x.claims).1 x.value r₅ v.2 m
   makeOutput x r₅ _ v _ := ⟨⟨(view x.claims).1.aRam, (view x.claims).1.p, r₅, v.1⟩, v.2⟩
   summand x d m := valuePolynomial ⟨(view x.claims).1, x.value⟩ (bitsOf d) m +
     portValuePolynomial (view x.claims).1 x.value
       (portWriteTable H d (view x.claims).1.aRam (view x.claims).1.p) m
-  honestSent x r₅ d := (valueOpenings (bitsOf d) (view x.claims).1.aRam (view x.claims).1.p r₅,
+  honestSent x r₅ d := (mem.valueOpenings (bitsOf d) (view x.claims).1.aRam (view x.claims).1.p r₅,
     portWriteOpenings H d (view x.claims).1.aRam (view x.claims).1.p r₅)
   Pre x d := ∀ m, valueClaimAt view x m =
     Hosted.cubeSum (valuePolynomial ⟨(view x.claims).1, x.value⟩ (bitsOf d) m +
@@ -197,10 +197,10 @@ def valuePortsBatchAt {I : Type} (view : I → ValueInput admitted × F128) :
 `valuePortsInputLanguageAt` to the member claims of `valuePortsBatchAt`, at `1 / |F|`.
 `crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::draw_ordered_challenges`
 (lines 167-177) -/
-def valuePortsDrawAt {I : Type} (view : I → ValueInput admitted × F128) :
+def valuePortsDrawAt {I : Type} (view : I → ValueInput mem × F128) :
     Stage O I (WithValue I (Fin 2 → F128)) :=
   drawStage (Fin 2 → F128) (fun x d => (view x, d) ∈ valuePortsInputLanguageAt bitsOf H)
-    (fun drawn d => (valuePortsBatchAt admitted bitsOf H view).Pre drawn d)
+    (fun drawn d => (valuePortsBatchAt mem bitsOf H view).Pre drawn d)
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **`memory.value` with port writes**, from the identities with port writes at an initial
@@ -209,24 +209,24 @@ are the openings at `r₅` (`valuePortsOutputLanguage`). The verifier's steps ar
 `memoryValueStageAt`, with two changes: after `rdWa, store, inc, ramRa` the prover sends
 `WA_P(a_ram, p, r₅)` for each writer `P`, and the RAM part of the terminal check gains
 `(γ_v ℓ + γ_f) Σ_P WA_P(a_ram, p, r₅)`, with `ℓ = lt(r₅, r₄)`. -/
-def memoryValuePortsStageAt {I : Type} (view : I → ValueInput admitted × F128) :
-    Stage O I (ValuePortsOutput admitted H.writers) :=
-  (valuePortsDrawAt admitted bitsOf H view).seq (valuePortsBatchAt admitted bitsOf H view).stage id
+def memoryValuePortsStageAt {I : Type} (view : I → ValueInput mem × F128) :
+    Stage O I (ValuePortsOutput mem H.writers) :=
+  (valuePortsDrawAt mem bitsOf H view).seq (valuePortsBatchAt mem bitsOf H view).stage id
 
 /-- **`memory.value` of a public program with port writes**, at the initial memory
 `ι = M̃₀(a_ram, p)`. -/
-def memoryValuePortsStage : Stage O (ValueInput admitted) (ValuePortsOutput admitted H.writers) :=
-  memoryValuePortsStageAt admitted bitsOf H initialView
+def memoryValuePortsStage : Stage O (ValueInput mem) (ValuePortsOutput mem H.writers) :=
+  memoryValuePortsStageAt mem bitsOf H initialView
 
 /-- **The error of `memory.value` with port writes** is `(4t + 2) / |F|`, as without them:
 `1 / |F|` at `(γ_v, γ_f)`, `1 / |F|` at `β` and `4 / |F|` at each of the `t` rounds of degree
 four. -/
-theorem memoryValuePortsStageAt_errBound {I : Type} (view : I → ValueInput admitted × F128) :
-    (memoryValuePortsStageAt admitted bitsOf H view).errBound =
-      (4 * admitted.logT + 2 : ℝ≥0∞) / Fintype.card F128 := by
+theorem memoryValuePortsStageAt_errBound {I : Type} (view : I → ValueInput mem × F128) :
+    (memoryValuePortsStageAt mem bitsOf H view).errBound =
+      (4 * mem.logT + 2 : ℝ≥0∞) / Fintype.card F128 := by
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  have degree (j) : (valuePortsBatchAt admitted bitsOf H view).degree j = 4 := rfl
-  have rounds : (valuePortsBatchAt admitted bitsOf H view).rounds = admitted.logT := rfl
+  have degree (j) : (valuePortsBatchAt mem bitsOf H view).degree j = 4 := rfl
+  have rounds : (valuePortsBatchAt mem bitsOf H view).rounds = mem.logT := rfl
   simp only [memoryValuePortsStageAt, Stage.seq, valuePortsDrawAt, drawStage, Batch.stage,
     BatchSpec.errBound, degree, Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds,
     nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
@@ -236,25 +236,25 @@ theorem memoryValuePortsStageAt_errBound {I : Type} (view : I → ValueInput adm
 /-- **The transcript of `memory.value` with port writes**, in transcript order: the RAM
 coefficients `γ`, the batching coefficients `β`, the rounds and the sent values, the native ones
 then the port write values. -/
-def memoryValuePortsTranscriptAt {I : Type} (view : I → ValueInput admitted × F128)
+def memoryValuePortsTranscriptAt {I : Type} (view : I → ValueInput mem × F128)
     (γ : Fin 2 → F128) (β : ValueMember → F128)
-    (rounds : OracleTranscript (valuePortsBatchAt admitted bitsOf H view).roundsSpec)
+    (rounds : OracleTranscript (valuePortsBatchAt mem bitsOf H view).roundsSpec)
     (values : ValueValues) (wa : Fin H.writers → F128) :
-    OracleTranscript (memoryValuePortsStageAt admitted bitsOf H view).spec :=
-  (valuePortsDrawAt admitted bitsOf H view).seqTranscript
-    (valuePortsBatchAt admitted bitsOf H view).stage ⟨γ, ⟨⟩⟩
-    ((valuePortsBatchAt admitted bitsOf H view).transcript β rounds (values, wa))
+    OracleTranscript (memoryValuePortsStageAt mem bitsOf H view).spec :=
+  (valuePortsDrawAt mem bitsOf H view).seqTranscript
+    (valuePortsBatchAt mem bitsOf H view).stage ⟨γ, ⟨⟩⟩
+    ((valuePortsBatchAt mem bitsOf H view).transcript β rounds (values, wa))
 
 /-- **The verifier's checks of `memory.value` with port writes**, in transcript order: those of
 `eval_memoryValueAt`, with the port term `(γ_v ℓ + γ_f) Σ_P wa_P` added to the RAM part of the
 terminal check, and the port write values `wa` in the output claims. The register part carries
 its port term, which is zero. -/
-theorem eval_memoryValuePortsAt {I : Type} (view : I → ValueInput admitted × F128) (z : I)
+theorem eval_memoryValuePortsAt {I : Type} (view : I → ValueInput mem × F128) (z : I)
     (d : O.Data) (γ : Fin 2 → F128) (β : ValueMember → F128)
-    (rounds : OracleTranscript (valuePortsBatchAt admitted bitsOf H view).roundsSpec)
+    (rounds : OracleTranscript (valuePortsBatchAt mem bitsOf H view).roundsSpec)
     (rdWa store inc ramRa : F128) (wa : Fin H.writers → F128) :
-    ((memoryValuePortsStageAt admitted bitsOf H view).script z).eval d
-        (memoryValuePortsTranscriptAt admitted bitsOf H view γ β rounds
+    ((memoryValuePortsStageAt mem bitsOf H view).script z).eval d
+        (memoryValuePortsTranscriptAt mem bitsOf H view γ β rounds
           ⟨rdWa, store, inc, ramRa⟩ wa) =
       let x := (view z).1
       let ι := (view z).2
@@ -262,26 +262,26 @@ theorem eval_memoryValuePortsAt {I : Type} (view : I → ValueInput admitted × 
       let γ_f := γ 1
       let claim := β .registers * x.registersVal +
         β .ram * (γ_v * (x.ramVal + ι) + γ_f * (x.ramFinal + ι))
-      let tr := (valuePortsBatchAt admitted bitsOf H view).decode claim rounds
-      let r₅ := (valuePortsBatchAt admitted bitsOf H view).point tr
-      let v' := (valuePortsBatchAt admitted bitsOf H view).finalValue claim tr
+      let tr := (valuePortsBatchAt mem bitsOf H view).decode claim rounds
+      let r₅ := (valuePortsBatchAt mem bitsOf H view).point tr
+      let v' := (valuePortsBatchAt mem bitsOf H view).finalValue claim tr
       let ℓ := lt r₅ x.r₄
-      let w := protectionWeightAt x.γp x.aRam
-      ((valuePortsBatchAt admitted bitsOf H view).roundChecks claim tr ++
+      let w := mem.protectionWeightAt x.γp x.aRam
+      ((valuePortsBatchAt mem bitsOf H view).roundChecks claim tr ++
           [⟨"terminal", decide (v' =
             β .registers * (ℓ * rdWa * inc + ℓ * rdWa * store * inc + 0) +
             β .ram * (γ_v * ℓ * ramRa * store * inc + γ_f * ramRa * store * inc +
               γ_v * w * eq x.r₄ r₅ * store * inc + (γ_v * ℓ + γ_f) * ∑ i, wa i))⟩],
         ⟨⟨x.aRam, x.p, r₅, ⟨rdWa, store, inc, ramRa⟩⟩, wa⟩, d) := by
-  have split (f : (valuePortsBatchAt admitted bitsOf H view).Member → F128) :
+  have split (f : (valuePortsBatchAt mem bitsOf H view).Member → F128) :
       ∑ m, f m = f .registers + f .ram :=
     ValueMember.sum_univ f
   dsimp -zeta only [memoryValuePortsStageAt, valuePortsDrawAt, memoryValuePortsTranscriptAt]
-  refine (eval_drawStage_seq (valuePortsBatchAt admitted bitsOf H view) _ z d γ β rounds _).trans ?_
+  refine (eval_drawStage_seq (valuePortsBatchAt mem bitsOf H view) _ z d γ β rounds _).trans ?_
   simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, split,
-    (valuePortsBatchAt admitted bitsOf H view).expected_of_full (fun _ => rfl) rfl _ _ β
+    (valuePortsBatchAt mem bitsOf H view).expected_of_full (fun _ => rfl) rfl _ _ β
       (⟨rdWa, store, inc, ramRa⟩, wa),
-    show (valuePortsBatchAt admitted bitsOf H view).deferred = none from rfl, ne_eq,
+    show (valuePortsBatchAt mem bitsOf H view).deferred = none from rfl, ne_eq,
     not_true_eq_false, false_or, Option.map_none]
   rfl
 
