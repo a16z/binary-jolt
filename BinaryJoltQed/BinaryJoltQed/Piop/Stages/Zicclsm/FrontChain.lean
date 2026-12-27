@@ -422,15 +422,17 @@ abbrev ZicclsmChainOut (straddle : Bool) : Type :=
 /-- **`router.cycles` after a stage that outputs the claims of `router.slots`**, outputting both
 outputs (`Stage.seqCarry`). With a family: the one-hot claim and the fit of every record table
 beside the first stage, `router.cycles` on the slots output with the pending claim, and the
-carried claims `zicclsmSlotsCarried`. With none: the one-hot claim beside the first stage, the cycle routers with
-their side families on `r₁`, `x` and the folds, and `zicclsmSlotsCarriedPlain` carried. -/
+carried claims `zicclsmSlotsCarried`. With none: the one-hot claim beside the first stage, the
+cycle routers with their side families on `r₁`, `x` and the folds, and
+`zicclsmSlotsCarriedPlain` carried. -/
 def zicclsmCyclesCarry : (straddle : Bool) →
     Stage O SpartanOuterInput
         (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle) →
       Stage O SpartanOuterInput (ZicclsmChainOut view bitsOf straddle)
   | true, s =>
     (s.beside fun d => ZicclsmChunksOneHot adm bitsOf d ∧
-        ZicclsmLinksValid adm view bitsOf d).seqCarry (zicclsmCyclesDeclared p view bitsOf) SlotsPrefixOutput.zicclsmCycleInput
+        ZicclsmLinksValid adm view bitsOf d).seqCarry (zicclsmCyclesDeclared p view bitsOf)
+        SlotsPrefixOutput.zicclsmCycleInput
       (zicclsmSlotsCarried p view bitsOf Delta G)
   | false, s =>
     (s.beside (ZicclsmChunksOneHot adm bitsOf)).seqCarry

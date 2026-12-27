@@ -110,7 +110,8 @@ theorem degreeOf_rankSide_le (d : O.Data) (i : ZicclsmRankIndex occ) (j : Fin 17
     · exact (degreeOf_bitSlotPoly_le _ j).trans one_le_two
   · exact (degreeOf_zero j).trans_le (Nat.zero_le 2)
 
-/-- **The side input claim**: the rank side family is zero exactly when every live rank has the kind code and the address bits of the cycle it names. -/
+/-- **The side input claim**: the rank side family is zero exactly when every live rank has the
+kind code and the address bits of the cycle it names. -/
 theorem rankSide_zero_iff (d : O.Data) :
     (∀ i, B.rankSide d i = 0) ↔ ∀ s, ∀ g < D.live s d,
       D.code d (D.pointer s d g) = D.recordCode s d g ∧
