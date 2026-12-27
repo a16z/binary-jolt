@@ -40,10 +40,9 @@ Only the cycle-`j` column of the routed witness is compared, so the records and 
   load, since a crossing cycle then carries a store record, whose kind the key link gives to the
   fetched row.
 * `zicclsmRoutedColumns_of_pre`, `straddleCyclesQuiet_of_zicclsmPre`: the routing identity and
-  the quiet straddling cycles under `ZicclsmPre` alone, and the five corollaries
+  the quiet straddling cycles under `ZicclsmPre` alone, and the four corollaries
   `portOverlapResidual_eq_zero_of_zicclsmPre`, `portOverlapValue_eq_zero_of_zicclsmPre`,
-  `writeCyclesDisjoint_of_zicclsmPre`, `combinedProtection_splits_of_zicclsmPre` and
-  `zicclsmProtectionSide_zero_of_zicclsmPre`.
+  `writeCyclesDisjoint_of_zicclsmPre` and `combinedProtection_splits_of_zicclsmPre`.
 -/
 
 noncomputable section
@@ -526,21 +525,5 @@ theorem combinedProtection_splits_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre a
           Tables.protectedMask adm.protectedWords k * H.portWrites d k bit cycle = 0 :=
   combinedProtection_splits_of_pre view H bitsOf d pre writes
     (straddleCyclesQuiet_of_zicclsmPre view bitsOf d pre)
-
-/-- **The protection side claim of `router.cycles` under the input claims of the Zicclsm
-PIOP**: what remains is `PortWritesAtStores` and the port writes vanishing at the protected
-words. -/
-theorem zicclsmProtectionSide_zero_of_zicclsmPre
-    (HC : CycleRoutersInput adm.layout.logT →
-      PortMemoryHooks O adm.layout.logKRam adm.layout.logT)
-    (c : CycleRoutersInput adm.layout.logT) (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
-    (writes : PortWritesAtStores adm view (HC c) d)
-    (noPorts : ∀ k bit cycle,
-      Tables.protectedMask adm.protectedWords k * (HC c).portWrites d k bit cycle = 0) :
-    ∀ k, (zicclsmProtectionSide adm view bitsOf HC
-      (fun _ d => zicclsmProtectedResidual adm (bitsOf d))
-      (Tables.protectedMask adm.protectedWords)).poly c d k = 0 :=
-  zicclsmProtectionSide_zero_of_pre view bitsOf HC c d pre writes
-    (straddleCyclesQuiet_of_zicclsmPre view bitsOf d pre) noPorts
 
 end BinaryJoltQed.Piop.Stages

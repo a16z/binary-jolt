@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
-import BinaryJoltQed.Piop.Stages.Zicclsm.CycleSides
+import BinaryJoltQed.Piop.Stages.Ports.Memory
 import BinaryJoltQed.Records.PublicTiles.Proofs.Rank
 
 /-!
@@ -40,8 +40,8 @@ zero, and at a straddling store the lane relation forces the native increment to
   port tables supported on cycles without native store changes.
 * `recordCycle_quiet`: a live record's cycle has no native store change.
 * `portOverlapResidual_eq_zero_of_pre`, `portOverlapValue_eq_zero_of_pre`: no overlap.
-* `writeCyclesDisjoint_of_pre`, `combinedProtection_splits_of_pre`,
-  `zicclsmProtectionSide_zero_of_pre`: disjoint write cycles, and the split they give.
+* `writeCyclesDisjoint_of_pre`, `combinedProtection_splits_of_pre`: disjoint write cycles, and
+  the split they give.
 -/
 
 noncomputable section
@@ -235,23 +235,5 @@ theorem combinedProtection_splits_of_pre (d : O.Data) (pre : ZicclsmPre adm view
         ∀ k bit cycle, Tables.protectedMask adm.protectedWords k * H.portWrites d k bit cycle = 0 :=
   combinedProtection_splits_of_disjoint H _ _ d (writeCyclesDisjoint_of_pre view H bitsOf d pre
     writes quiet)
-
-/-- **The protection side claim of `router.cycles` under the input claims of the Zicclsm PIOP**:
-`zicclsmProtectionSide_zero_of_split` at the mask-2 native residual, with the disjointness of the
-write cycles from `writeCyclesDisjoint_of_pre` and the native residual vanishing by
-`ProtectedStoresKeep`, a conjunct of `ZicclsmNativePre`. What remains is the port writes vanishing
-at the protected words. -/
-theorem zicclsmProtectionSide_zero_of_pre
-    (HC : CycleRoutersInput adm.layout.logT → PortMemoryHooks O adm.layout.logKRam adm.layout.logT)
-    (c : CycleRoutersInput adm.layout.logT) (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
-    (writes : PortWritesAtStores adm view (HC c) d) (quiet : StraddleCyclesQuiet adm (bitsOf d))
-    (noPorts : ∀ k bit cycle,
-      Tables.protectedMask adm.protectedWords k * (HC c).portWrites d k bit cycle = 0) :
-    ∀ k, (zicclsmProtectionSide adm view bitsOf HC
-      (fun _ d => zicclsmProtectedResidual adm (bitsOf d))
-      (Tables.protectedMask adm.protectedWords)).poly c d k = 0 :=
-  zicclsmProtectionSide_zero_of_split adm view bitsOf HC _ _ c d
-    (writeCyclesDisjoint_of_pre view (HC c) bitsOf d pre writes quiet)
-    (fun bit cycle => pre.1.2.2.2.1.1 bit cycle) noPorts
 
 end BinaryJoltQed.Piop.Stages

@@ -2524,6 +2524,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Quiet
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Tiles
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Twins
+import BinaryJoltQed.Piop.Stages.Zicclsm.ProtectionSide
 import BinaryJoltQed.Piop.Stages.Zicclsm.RankSide
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouteAlgebra
 import BinaryJoltQed.Piop.Stages.Zicclsm.RoutedColumns
