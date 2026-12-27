@@ -2,9 +2,6 @@
 
 // A cooperative launch seals the projection output after the last CTA finishes.
 // The wire node consumes that receipt once.
-#ifdef BJC_TREE_HOST
-extern "C" void binary_jolt_bitz_query_host(const BitzQueryArgs*);
-#endif
 
 #ifndef BJC_TREE_HOST
 __device__ __forceinline__ bjc::PrimeWord warp_reduce_prime(bjc::PrimeWord v,
@@ -162,16 +159,9 @@ struct StatisticsSource {
       grid.sync();
       a.reserved = 0;
     }
-#ifdef BJC_TREE_HOST
-    a.operation = 0;
-    binary_jolt_bitz_query_host(&a);
-    a.operation = 1;
-    binary_jolt_bitz_query_host(&a);
-#else
     bjc_query::column_weights(a);
     grid.sync();
     bjc_query::column_sums<bjc::REDUCE_THREADS>(a);
-#endif
     grid.sync();
     const auto complete = front.check(Step::Fq);
     if (complete != Status::Ok) return complete;

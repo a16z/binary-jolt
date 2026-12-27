@@ -30,7 +30,6 @@ use super::composite::{
 use super::registers::{BankLayout, Banks};
 use super::CudaSession;
 use crate::device::schedule::ram::batch::{Batch, BoundMember, LocalStep, Member};
-use crate::device::schedule::ram::joint::{Program, Provider};
 use crate::device::schedule::ram::ports::Layout as PortLayout;
 use crate::device::schedule::ram::value::{suffix_fields, value_member, value_params, ValueSetup};
 use crate::device::schedule::ram::{
@@ -117,7 +116,6 @@ struct ValueSchedule {
 #[derive(Debug)]
 pub(super) struct ValueLayout {
     batch: Batch,
-    pub(super) program: Option<Program>,
     routes: Vec<ValueMember>,
     pub(super) source: SourceLayout,
     registers: MemberPlan,
@@ -263,18 +261,6 @@ impl ValueLayout {
 
         let live = MEMORY_VALUE..=MEMORY_VALUE;
         let batch = Batch::declare(shape, schedule, members, live.clone())?;
-        let program = if log_t <= 26 {
-            let order = routes
-                .iter()
-                .map(|r| match r {
-                    ValueMember::Registers => Provider::Registers,
-                    ValueMember::Ram => Provider::Ram,
-                })
-                .collect::<Vec<_>>();
-            Some(Program::compile(0, log_t, &order, &batch)?)
-        } else {
-            None
-        };
         let source = SourceLayout::declare(shape, layout, capacity, live.clone())?;
         let (a, b, constants, lt, scratch_fields) = if let Some(cap) = capacity {
             let s = PairedValueSizes::new(log_t, register_bits, cap);
@@ -290,7 +276,6 @@ impl ValueLayout {
         }
         Ok(Self {
             batch,
-            program,
             routes,
             source,
             registers,
