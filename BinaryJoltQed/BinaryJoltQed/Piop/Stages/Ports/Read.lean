@@ -193,7 +193,9 @@ structure ReadPortsInput (virtual : Bool) where
   /-- The claimed virtual read `c_mem`, one value with a virtual reader and none without. -/
   virtualRead : Fin (cond virtual 1 0) → F128
 
-/-- **The claimed virtual read** `c_mem`, zero when no family reads virtually. -/
+/-- **The claimed virtual read** `c_mem`, zero when no family reads virtually.
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic` (lines
+117-125) -/
 def ReadPortsInput.cMem {virtual : Bool} (x : ReadPortsInput mem virtual) : F128 :=
   ∑ i, x.virtualRead i
 
@@ -203,7 +205,8 @@ variable (H : PortMemoryHooks O mem.logKRam mem.logT) (hasStore : Bool)
 
 /-- **The input claims hold**: the register reads as in `InputHolds`, the native read with the
 port writes, the virtual read, the overlap, the protection claim and the output residual with
-the port writes. -/
+the port writes. `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:117-125` (the input
+`read + γ_mem c_mem`) -/
 structure PortInputHolds (x : ReadPortsInput mem H.readsVirtually) (bits : mem.BitTable)
     (d : O.Data) : Prop where
   /-- `rs1 = Rs1(p, r₃)`. -/
@@ -244,7 +247,9 @@ structure ReadPortsDraws (virtual hasStore : Bool) where
   /-- The virtual-read fold `γ_mem`, drawn only with a virtual reader. -/
   fold : Fin (cond virtual 1 0) → F128
 
-/-- **The virtual-read fold** `γ_mem`, zero when it is not drawn. -/
+/-- **The virtual-read fold** `γ_mem`, zero when it is not drawn.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` (lines
+167-215) -/
 def ReadPortsDraws.γmem {virtual hasStore : Bool} (d : ReadPortsDraws mem virtual hasStore) :
     F128 :=
   ∑ i, d.fold i
@@ -292,7 +297,8 @@ structure PortSumsHold (x : WithValue (ReadPortsInput mem H.readsVirtually)
 end Claims
 
 /-- **The sent values**: the seven native values, `port_ra` per accessor and `port_wa` per
-sent writer, in wire order. -/
+sent writer, in wire order. `crates/binary-jolt-verifier/src/proof/ports.rs::ReadPortValues`
+(lines 32-37) -/
 @[ext]
 structure ReadPortsValues (accessors writers : ℕ) where
   /-- The native values. -/
@@ -304,7 +310,8 @@ structure ReadPortsValues (accessors writers : ℕ) where
 
 variable (mem) in
 /-- **The output claims of the stage**: those of `memoryReadStage`, the port draws that the
-later stages read, and the sent port values. -/
+later stages read, and the sent port values. The sent port values:
+`crates/binary-jolt-verifier/src/proof/ports.rs::ReadPortValues` (lines 32-37). -/
 structure ReadPortsOutput (hasStore : Bool) (accessors writers : ℕ) where
   /-- The bit point, the batch point, `γ_p` and the native values. -/
   openings : ReadOutput mem
@@ -395,7 +402,9 @@ def readPortOutputFactors (p : Fin 6 → F128) (τ : Fin mem.logKRam → F128) :
         Tables.valIo mem.widths mem.pub k i]
 
 /-- **The protected-write term of the RAM terminal**:
-`eq(r₃, r₄) γ_p eq(q, a_ram) C̃(a_ram) Σ_w port_wa[w]`, zero without a store family. -/
+`eq(r₃, r₄) γ_p eq(q, a_ram) C̃(a_ram) Σ_w port_wa[w]`, zero without a store family.
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
+(`port_output`, lines 72-89) -/
 def readWriteTerm (r₃ : Fin mem.logT → F128) (γp : F128) (aRam : Fin mem.logKRam → F128)
     (r₄ : Fin mem.logT → F128) : (hasStore : Bool) →
       (Fin (cond hasStore mem.logKRam 0) → F128) →
@@ -410,7 +419,9 @@ variable (H : PortMemoryHooks O mem.logKRam mem.logT) (hasStore : Bool)
 
 /-- **The polynomial of each member on its window.** The registers member and the output check
 are products of three extensions as in `ReadMember.summand`; the RAM member is the native
-product plus the port reads plus, with a store family, the protected writes. -/
+product plus the port reads plus, with a store family, the protected writes.
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
+(`port_output`, lines 72-89) -/
 def readPortsSummand
     (x : WithValue (ReadPortsInput mem H.readsVirtually)
       (ReadPortsDraws mem H.readsVirtually hasStore))
@@ -492,7 +503,10 @@ def readPortsMirror :
 
 /-- **The joint draw of `(τ, γ, q, γ_p, γ_mem)`**, from the input claims `PortInputHolds` to the
 claims after the draws `PortSumsHold`, with the mirror claim beside them. Its error is `a / |F|`
-without a store family and `(a + 1) / |F|` with one. -/
+without a store family and `(a + 1) / |F|` with one.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` (lines
+167-215), `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:131-133` (`γ`) and
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:345-352` (`τ`) -/
 def readPortsDraw : Stage O (ReadPortsInput mem H.readsVirtually)
     (WithValue (ReadPortsInput mem H.readsVirtually)
       (ReadPortsDraws mem H.readsVirtually hasStore)) :=
@@ -507,7 +521,8 @@ def readPortsDraw : Stage O (ReadPortsInput mem H.readsVirtually)
 `readPortsBatch` with the mirror side family. The verifier draws `(τ, γ, q, γ_p, γ_mem)`, then
 `β`, runs the `a + t` rounds of degree three from
 `β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M (ramRead + γ_mem c_mem)`, reads the native values,
-`port_ra` and `port_wa`, and checks the final value against the terms of `readPortsBatch`. -/
+`port_ra` and `port_wa`, and checks the final value against the terms of `readPortsBatch`.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
 def memoryReadPortsStage : Stage O (ReadPortsInput mem H.readsVirtually)
     (ReadPortsOutput mem hasStore H.accessors (cond hasStore H.writers 0)) :=
   (readPortsDraw H hasStore bitsOf).seq ((readPortsBatch H hasStore bitsOf).stageWithSide
@@ -552,7 +567,8 @@ theorem memoryReadPortsStage_errBound : (memoryReadPortsStage H hasStore bitsOf)
 /-! ## The verifier's checks -/
 
 /-- **The block of `memory.read` with ports**: the draw of `(τ, γ, q, γ_p, γ_mem)`, then the
-batch. -/
+batch. `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines
+379-431) -/
 def memoryReadPorts : Choreo.OracleScript (ReadPortsInput mem H.readsVirtually) O
     (ReadPortsOutput mem hasStore H.accessors (cond hasStore H.writers 0)) O
     (memoryReadPortsStage H hasStore bitsOf).spec Unit Unit :=
@@ -568,7 +584,8 @@ theorem memoryReadPorts_eq_script :
   rfl
 
 /-- **The transcript of `memory.read` with ports**, in transcript order: the draws
-`(τ, γ, q, γ_p, γ_mem)`, the batching coefficients `β`, the rounds and the sent values. -/
+`(τ, γ, q, γ_p, γ_mem)`, the batching coefficients `β`, the rounds and the sent values.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 395-422) -/
 def readPortsTranscript (draws : ReadPortsDraws mem H.readsVirtually hasStore)
     (β : ReadMember → F128)
     (rounds : OracleTranscript (readPortsBatch H hasStore bitsOf).roundsSpec)

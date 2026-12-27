@@ -31,6 +31,8 @@ family beside the RAM mirror family: the verifier does the same thing, and the e
 * `memoryReadPortsStageAt_cert`: the stage is certified.
 * `memoryReadPortsStageAt_pre`, `memoryReadPortsStageAt_post`: its input and output claims.
 * `memoryReadPortsStageAt_errBound`: its error is that of `memoryReadPortsStage`.
+* `memoryReadPortsStageAt_script`, `eval_memoryReadPortsStageAt`: its script is that of
+  `memoryReadPortsStage`, and the verifier's checks are those of `eval_memoryReadPorts`.
 -/
 
 noncomputable section
@@ -47,7 +49,8 @@ variable (mem : MemoryView) (O : OracleBundle) in
 /-- **An address family**: polynomials `h_i(a)` in the `a` coordinates of the RAM address point,
 read from the bit point `p`, the cycle point `r₃` and the committed data, of degree at most two in
 each coordinate. A mirror residual of a base chunk is one: its target `Π_j a_j (1 + a_j)` has
-degree two in each coordinate. -/
+degree two in each coordinate. Rust binds the head of each port's base at the drawn `a_ram`
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:206-212`). -/
 structure AddressFamily (ι : Type) where
   /-- The polynomial `h_i`. -/
   poly : (Fin 6 → F128) → (Fin mem.logT → F128) → O.Data → ι →
@@ -81,7 +84,8 @@ variable (H : PortMemoryHooks O mem.logKRam mem.logT) (hasStore : Bool)
 
 /-- **An address family as a side family of the port read batch**: `h_i` in the batch's first
 `a` rounds, the address rounds. The output claim is that every `h_i` vanishes at the drawn
-`a_ram`, at the bit point and cycle point of the output. -/
+`a_ram`, at the bit point and cycle point of the output.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:206-212` -/
 def readPortsAddressSide : (readPortsBatch H hasStore bitsOf).Side ι where
   poly x d i := rename (Fin.castAdd mem.logT) (A.poly x.claims.base.p x.claims.base.r₃ d i)
   degree_le x d i j := (degreeOf_rename_castAdd_le (A.degree_le _ _ d i) j).trans
@@ -110,7 +114,8 @@ def AddressRestricted (x : ReadInput mem) (d : O.Data) : Prop :=
 
 /-- **`memory.read` with ports and an address family**: the joint draw, which carries the mirror
 claim and the address claim, then `readPortsBatch` with the RAM mirror family and the address
-family as one side family. The verifier does what it does in `memoryReadPortsStage`. -/
+family as one side family. The verifier does what it does in `memoryReadPortsStage`.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
 def memoryReadPortsStageAt : Stage O (ReadPortsInput mem H.readsVirtually)
     (ReadPortsOutput mem hasStore H.accessors (cond hasStore H.writers 0)) :=
   (drawStage (ReadPortsDraws mem H.readsVirtually hasStore)
@@ -161,6 +166,35 @@ theorem memoryReadPortsStageAt_errBound :
     (memoryReadPortsStageAt H hasStore bitsOf A).errBound =
       (memoryReadPortsStage H hasStore bitsOf).errBound :=
   rfl
+
+/-- **The verifier of `memory.read` with an address family is that of `memory.read` with ports**:
+the side families change the claims, not the script. -/
+theorem memoryReadPortsStageAt_script :
+    (memoryReadPortsStageAt H hasStore bitsOf A).script = memoryReadPorts H hasStore bitsOf :=
+  rfl
+
+/-- **The verifier's checks of `memory.read` with ports and an address family**, in transcript
+order, those of `eval_memoryReadPorts`: the round checks of the `a + t` rounds from the combined
+claim `σ`, then `"terminal"`, `v' = readPortsTerminalValue`. The address family adds no check:
+its claims are tested by the same terminal check, through the batch point `a_ram`.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
+theorem eval_memoryReadPortsStageAt (x : ReadPortsInput mem H.readsVirtually) (d : O.Data)
+    (draws : ReadPortsDraws mem H.readsVirtually hasStore) (β : ReadMember → F128)
+    (rounds : OracleTranscript (readPortsBatch H hasStore bitsOf).roundsSpec)
+    (sent : ReadPortsValues H.accessors (cond hasStore H.writers 0)) :
+    ((memoryReadPortsStageAt H hasStore bitsOf A).script x).eval d
+        (readPortsTranscript H hasStore bitsOf draws β rounds sent) =
+      let B := readPortsBatch H hasStore bitsOf
+      let σ := readPortsCombinedClaim H hasStore x draws β
+      let tr := B.decode σ rounds
+      let r := B.point tr
+      let aRam : Fin mem.logKRam → F128 := fun i => r (Fin.castAdd mem.logT i)
+      let r₄ := fun i => r (Fin.natAdd mem.logKRam i)
+      (B.roundChecks σ tr ++ [⟨"terminal", decide (B.finalValue σ tr =
+          readPortsTerminalValue H hasStore x draws β aRam r₄ sent)⟩],
+        ⟨⟨x.base.p, aRam, r₄, draws.γp, sent.base⟩, x.base.r₃, draws.q, draws.γmem, sent.portRa,
+          sent.portWa⟩, d) :=
+  eval_memoryReadPorts H hasStore bitsOf x d draws β rounds sent
 
 end Stage
 

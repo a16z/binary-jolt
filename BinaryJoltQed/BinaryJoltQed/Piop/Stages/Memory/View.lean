@@ -17,6 +17,11 @@ same stages serve plain RV64I (`Verifier.Admitted.memoryView`) and `RV64I_Ziccls
 * `MemoryView`: the layout, the public rows, the protected words and `log K_ram ≥ 5`.
 * `Verifier.Admitted.memoryView`: the view of an admitted RV64I proof, also a coercion.
 * `ZicclsmAdmitted.memoryView`: the view of an admitted `RV64I_Zicclsm` proof.
+
+## Main statements
+
+None: the view is a record of the data the memory stages read; the stages and their statements
+are in `Memory/Read.lean`, `Memory/Value.lean`, `Ports/Read.lean` and `Ports/Value.lean`.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
@@ -62,6 +67,7 @@ abbrev BitTable : Type := V.layout.BitTable
 
 attribute [coe] MemoryView.layout
 
+/-- A memory view is read as its layout, so that the layout's dimensions apply to it. -/
 instance : CoeOut MemoryView StageLayout := ⟨MemoryView.layout⟩
 
 end MemoryView
@@ -82,6 +88,7 @@ with `log K_ram ≥ 5` from the admitted exponent range (`Admitted.dims`). -/
 @[coe] abbrev memoryView (adm : Admitted) : MemoryView :=
   ⟨adm.layout, adm.dims.ram.1, adm.pub, adm.protectedWords⟩
 
+/-- An admitted RV64I proof is read as its memory view where a memory stage expects one. -/
 instance : CoeOut Admitted MemoryView := ⟨memoryView⟩
 
 end BinaryJoltQed.Verifier.Admitted

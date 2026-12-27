@@ -43,7 +43,10 @@ declared.
 ## Main statements
 
 * `memoryValuePortsStageAt_errBound`: the error of the stage is `(4t + 2) / |F|`.
-* `eval_memoryValuePortsAt`: the verifier's checks on a full transcript, in transcript order.
+* `memoryValuePortsAt`, `memoryValuePortsAt_eq_script`: the block in `protocol` notation, which is
+  the script of the stage.
+* `eval_memoryValuePortsAt`: the verifier's checks on a full transcript, in transcript order. At
+  `initialView` they are the checks of `memoryValuePortsStage`.
 
 ## References
 
@@ -68,7 +71,7 @@ open Interactive Interaction OracleComp
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open Verifier.Transcript (F128)
-open scoped ENNReal
+open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable {mem : MemoryView} {O : OracleBundle}
 
@@ -115,7 +118,9 @@ def RamValuePortsIdentityAt (x : ValueInput mem) (ι : F128) (bits : mem.BitTabl
     ∑ j, lt (Protocol.bits j) x.r₄ * wa j
 
 /-- **The final RAM identity with port writes**: the native final RAM identity
-(`RamFinalIdentityAt`) with every port write, `∑_j WA(j)`, added to its sum. -/
+(`RamFinalIdentityAt`) with every port write, `∑_j WA(j)`, added to its sum.
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic` (lines
+300-310) -/
 def RamFinalPortsIdentityAt (x : ValueInput mem) (ι : F128) (bits : mem.BitTable)
     (wa : Fin (2 ^ mem.logT) → F128) : Prop :=
   x.ramFinal + ι =
@@ -127,7 +132,9 @@ variable (bitsOf : O.Data → mem.BitTable)
   (H : PortMemoryHooks O mem.logKRam mem.logT)
 
 /-- **The claims before `memory.value` with port writes, at an initial memory `ι`**: the register
-identity and the two RAM identities with the port write table of the data. -/
+identity and the two RAM identities with the port write table of the data.
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic` (lines
+298-324) -/
 def valuePortsInputLanguageAt : Set ((ValueInput mem × F128) × O.Data) :=
   {z | RegisterIdentity z.1.1 (bitsOf z.2) ∧
     RamValuePortsIdentityAt z.1.1 z.1.2 (bitsOf z.2) (portWriteTable H z.2 z.1.1.aRam z.1.1.p) ∧
@@ -145,7 +152,9 @@ structure ValuePortsOutput (writers : ℕ) where
   portWa : Fin writers → F128
 
 /-- **The claims after `memory.value` with port writes**: the native values and the port write
-values are the true openings at `(a_ram, p, r₅)`. -/
+values are the true openings at `(a_ram, p, r₅)`.
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationOutputClaims` (lines
+64-72), with `WA_P(a_ram, r_bit, r₅)` per writer -/
 def valuePortsOutputLanguage : Set (ValuePortsOutput mem H.writers × O.Data) :=
   {z | (z.1.native, bitsOf z.2) ∈ valueOutputLanguage mem ∧
     z.1.portWa = portWriteOpenings H z.2 z.1.native.aRam z.1.native.p z.1.native.r₅}
@@ -153,7 +162,10 @@ def valuePortsOutputLanguage : Set (ValuePortsOutput mem H.writers × O.Data) :=
 /-! ## The batch -/
 
 /-- **The port part of each member's polynomial**: none for the registers, and
-`(γ_v lt(j, r₄) + γ_f) WA(j)` for the RAM, of degree two in each cycle variable. -/
+`(γ_v lt(j, r₄) + γ_f) WA(j)` for the RAM, of degree two in each cycle variable. The port term of
+the RAM member:
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic` (lines
+300-310) -/
 def portValuePolynomial (x : ValueInput mem) (γ : Fin 2 → F128)
     (wa : Fin (2 ^ mem.logT) → F128) : ValueMember → MvPolynomial (Fin mem.logT) F128
   | .registers => 0
@@ -217,15 +229,37 @@ memory `ι` (`valuePortsInputLanguageAt`) to the claims that the native and the 
 are the openings at `r₅` (`valuePortsOutputLanguage`). The verifier's steps are those of
 `memoryValueStageAt`, with two changes: after `rdWa, store, inc, ramRa` the prover sends
 `WA_P(a_ram, p, r₅)` for each writer `P`, and the RAM part of the terminal check gains
-`(γ_v ℓ + γ_f) Σ_P WA_P(a_ram, p, r₅)`, with `ℓ = lt(r₅, r₄)`. -/
+`(γ_v ℓ + γ_f) Σ_P WA_P(a_ram, p, r₅)`, with `ℓ = lt(r₅, r₄)`.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (lines 278-316),
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic` (lines
+298-324) -/
 def memoryValuePortsStageAt {I : Type} (view : I → ValueInput mem × F128) :
     Stage O I (ValuePortsOutput mem H.writers) :=
   (valuePortsDrawAt mem bitsOf H view).seq (valuePortsBatchAt mem bitsOf H view).stage id
 
 /-- **`memory.value` of a public program with port writes**, at the initial memory
-`ι = M̃₀(a_ram, p)`. -/
+`ι = M̃₀(a_ram, p)`.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (lines 278-316) -/
 def memoryValuePortsStage : Stage O (ValueInput mem) (ValuePortsOutput mem H.writers) :=
   memoryValuePortsStageAt mem bitsOf H initialView
+
+/-- **The block of `memory.value` with port writes**: the draw of `(γ_v, γ_f)`, then the batch on
+the claims of `memory.read` with the port write values.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (lines 278-316) -/
+def memoryValuePortsAt {I : Type} (view : I → ValueInput mem × F128) :
+    Choreo.OracleScript I O (ValuePortsOutput mem H.writers) O
+      (memoryValuePortsStageAt mem bitsOf H view).spec Unit Unit :=
+  protocol
+    input z
+    run drawn ← fun _ => (valuePortsDrawAt mem bitsOf H view).script z
+    run e, oracles o ← fun _ => (valuePortsBatchAt mem bitsOf H view).stage.script drawn
+    output e, oracles o
+
+/-- **The block is the script of the stage** `memoryValuePortsStageAt`, the draw
+`valuePortsDrawAt` followed by the batch `valuePortsBatchAt` (`Stage.seq`), by definition. -/
+theorem memoryValuePortsAt_eq_script {I : Type} (view : I → ValueInput mem × F128) :
+    memoryValuePortsAt mem bitsOf H view = (memoryValuePortsStageAt mem bitsOf H view).script :=
+  rfl
 
 /-- **The error of `memory.value` with port writes** is `(4t + 2) / |F|`, as without them:
 `1 / |F|` at `(γ_v, γ_f)`, `1 / |F|` at `β` and `4 / |F|` at each of the `t` rounds of degree
@@ -244,7 +278,8 @@ theorem memoryValuePortsStageAt_errBound {I : Type} (view : I → ValueInput mem
 
 /-- **The transcript of `memory.value` with port writes**, in transcript order: the RAM
 coefficients `γ`, the batching coefficients `β`, the rounds and the sent values, the native ones
-then the port write values. -/
+then the port write values.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (lines 305-315) -/
 def memoryValuePortsTranscriptAt {I : Type} (view : I → ValueInput mem × F128)
     (γ : Fin 2 → F128) (β : ValueMember → F128)
     (rounds : OracleTranscript (valuePortsBatchAt mem bitsOf H view).roundsSpec)

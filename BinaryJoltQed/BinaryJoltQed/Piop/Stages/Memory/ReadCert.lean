@@ -17,6 +17,11 @@ indices, which the table identities `Tables.rs1 = ∑_k Rs1Ra · RegVal` (and it
 definition of the protected state turn into the claims after the draws. At the member's point
 each extension is the table read there, so the product is the member's term at the true openings.
 
+## Main definitions
+
+None. The stage `memoryReadStage`, its draw `readDraw` and its batch `readBatch` are defined
+in `Memory/Read.lean`; this file proves that they are certified.
+
 ## Main statements
 
 * `readBatch_memberFacts`: the members of `readBatch` satisfy `Batch.MemberFacts`.
