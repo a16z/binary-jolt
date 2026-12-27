@@ -30,6 +30,10 @@ when one is. The halt check, the draw bound and the address batch are those of
   `(M + 3 + 2 max(b, M + 1) + M (d + e)) / |F|`.
 * `eval_memoryBytecodeZicclsmPlain`: with no family, the verifier's checks are the mask-2 halt
   check, the round checks and `v' = β (z_bc + γ_κ eq(f, a_bc) Σ_y col_y(a_bc))`.
+* `eval_memoryBytecodeZicclsmHosted`: with a family, the verifier's checks are the mask-2 halt
+  check, the round checks from `σ = β_bc c_in + Σ_m β_m v_m` and the terminal check
+  `v' = zicclsmHostedTerminalValue`, the native term and the port terminals, each times its idle
+  factor.
 
 ## References
 
@@ -328,5 +332,310 @@ theorem eval_memoryBytecodeZicclsmPlain (K : Type) [Inhabited K]
   exact congrArg (fun r : List Choreo.VerifierCheck × _ × O.Data =>
     (⟨"public halt", zicclsmHaltCheck adm⟩ :: r.1, r.2.1, r.2.2))
     (eval_zicclsmPlainAddress adm bitsOf K Field x d γ β rounds z)
+
+/-! ## The verifier's checks with a straddle family -/
+
+section HostExtend
+
+variable {In₀ Out₀ In₁ Out₁ : Type}
+
+/-- **The combined claim of an extended batch** splits by block: `σ = Σ_m β_m v_m + Σ_h β_h v_h`
+over the native members `m` and the members `h` of the hosted group. -/
+theorem hostExtend_combinedClaim (base : Batch O In₀ Out₀) (G : HostedGroup O In₁ Out₁)
+    (y : In₀ × In₁) (β : base.Member ⊕ G.Member → F128) :
+    (hostExtend base G).combinedClaim y β =
+      ∑ m, β (.inl m) * base.claim y.1 m + ∑ m, β (.inr m) * G.claim y.2 m :=
+  Fintype.sum_sum_type _
+
+/-- **The expected final value of an extended batch with no deferred member** splits by block:
+each native member `m` contributes `β_m · s(r) · s_m(a) · t_m(a)` at the native point `a`, the
+last `n` coordinates of `r`, with `s(r)` the idle factor of the native block; each member `h` of
+the group contributes `β_h · s_P(r) · s_h(ρ) · t_h(ρ)` at the group's point `ρ`, the last `n_h`
+coordinates, with `s_P(r)` the idle factor of the group's block.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 740-783) -/
+theorem hostExtend_expected (base : Batch O In₀ Out₀) (G : HostedGroup O In₁ Out₁)
+    (hb : base.deferred = none) (hg : G.deferred = none) (y : In₀ × In₁)
+    (r : Fin (max base.rounds G.rounds) → F128) (β : base.Member ⊕ G.Member → F128)
+    (sent : base.SentOut × G.SentOut) :
+    (hostExtend base G).expected y r β sent =
+      ∑ m, β (.inl m) * ((MemberWindow.last _ (le_max_left _ G.rounds)).idleScale r *
+          (base.window m).idleScale ((MemberWindow.last _ (le_max_left _ G.rounds)).point r)) *
+        base.term y.1 (base.points y.1 ((MemberWindow.last _ (le_max_left _ G.rounds)).point r))
+          sent.1 m +
+      ∑ m, β (.inr m) * ((MemberWindow.last _ (le_max_right base.rounds _)).idleScale r *
+          (G.window m).idleScale ((MemberWindow.last _ (le_max_right base.rounds _)).point r)) *
+        G.term y.2 ((MemberWindow.last _ (le_max_right base.rounds _)).point r) sent.2 m := by
+  have none : (hostExtend base G).deferred = none :=
+    (hostExtend_deferred_eq_none base G).2 ⟨hb, hg⟩
+  simp only [BatchSpec.expected, none, reduceCtorEq, ↓reduceIte]
+  change ∑ m : base.Member ⊕ G.Member, β m * ((hostExtend base G).window m).idleScale r *
+    (hostExtend base G).term y ((hostExtend base G).points y r) sent m = _
+  rw [Fintype.sum_sum_type]
+  exact congrArg₂ (· + ·)
+    (Finset.sum_congr rfl fun m _ =>
+      congrArg (β (.inl m) * · * _) (hostExtend_idleScale_inl base G m r))
+    (Finset.sum_congr rfl fun m _ =>
+      congrArg (β (.inr m) * · * _) (hostExtend_idleScale_inr base G m r))
+
+/-- **The expected final value of an extended batch whose native members have full windows**:
+`hostExtend_expected` with the native idle factor `s_m(a) = 1`. -/
+theorem hostExtend_expected_of_full (base : Batch O In₀ Out₀) (G : HostedGroup O In₁ Out₁)
+    (full : ∀ m, base.window m = MemberWindow.full) (hb : base.deferred = none)
+    (hg : G.deferred = none) (y : In₀ × In₁) (r : Fin (max base.rounds G.rounds) → F128)
+    (β : base.Member ⊕ G.Member → F128) (sent : base.SentOut × G.SentOut) :
+    (hostExtend base G).expected y r β sent =
+      ∑ m, β (.inl m) * (MemberWindow.last _ (le_max_left _ G.rounds)).idleScale r *
+        base.term y.1 (base.points y.1 ((MemberWindow.last _ (le_max_left _ G.rounds)).point r))
+          sent.1 m +
+      ∑ m, β (.inr m) * ((MemberWindow.last _ (le_max_right base.rounds _)).idleScale r *
+          (G.window m).idleScale ((MemberWindow.last _ (le_max_right base.rounds _)).point r)) *
+        G.term y.2 ((MemberWindow.last _ (le_max_right base.rounds _)).point r) sent.2 m := by
+  rw [hostExtend_expected base G hb hg]
+  exact congrArg (· + _) (Finset.sum_congr rfl fun m _ => congrArg (· * _)
+    (congrArg (β (.inl m) * ·) ((congrArg (_ * ·) ((congrArg (MemberWindow.idleScale · _)
+      (full m)).trans (MemberWindow.idleScale_full _))).trans (mul_one _))))
+
+end HostExtend
+
+/-- **The transcript of the stage with a family**: the halt check sends and draws nothing, then
+`γ`, the port draw `c`, the coefficients `β` of the native member and the port members, the
+`max(b, M + 1)` rounds, and the sent values: `z_bc` and the endpoint values. -/
+def zicclsmHostedTranscript (γ : ZicclsmBytecodeTerm adm → F128)
+    (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128)
+    (rounds : OracleTranscript (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).roundsSpec)
+    (sent : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).SentOut) :
+    OracleTranscript (memoryBytecodeZicclsmHostedStage adm bitsOf G keyOf pubOf table).spec :=
+  (zicclsmHaltCheckStage adm bitsOf (PortGapsVanish adm G keyOf pubOf table)).seqTranscript
+    (input := id)
+    ((zicclsmBytecodeDraw adm bitsOf (PortGapsVanish adm G keyOf pubOf table)).seq
+      ((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seq
+        ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stageWithSide
+          (hostExtendSide (zicclsmBytecodeMirror adm bitsOf id id fun _ => rfl)))
+        fun w => (w.claims, w)) id) ⟨⟩
+    ((zicclsmBytecodeDraw adm bitsOf (PortGapsVanish adm G keyOf pubOf table)).seqTranscript
+      (input := id)
+      ((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seq
+        ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stageWithSide
+          (hostExtendSide (zicclsmBytecodeMirror adm bitsOf id id fun _ => rfl)))
+        fun w => (w.claims, w)) ⟨γ, ⟨⟩⟩
+      ((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seqTranscript
+        (input := fun w => (w.claims, w))
+        (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stage ⟨c, ⟨⟩⟩
+        ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).transcript β rounds sent)))
+
+/-- **The combined claim of the stage with a family**, the value the rounds start from:
+`σ = β_bc · c_in + Σ_m β_m · v_m`, over the port members `m` of the declared families, where
+`c_in = Σ_t γ_t c_t` is the combined input claim and `v_m` the claim of member `m` at the port
+draw `c`.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs::member_targets`
+(lines 155-160) -/
+def zicclsmHostedClaim (x : ZicclsmBytecodeInput adm × PortIn)
+    (γ : ZicclsmBytecodeTerm adm → F128) (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128) : F128 :=
+  β (Sum.inl ()) * ZicclsmBytecode.inputClaim x.1 γ +
+    ∑ m, β (Sum.inr m) * (zicclsmPortModel adm G keyOf pubOf table).claim ⟨⟨x, γ⟩, c⟩ m
+
+/-- **The terminal value of the stage with a family** at the batch point `r` of
+`N = max(b, M + 1)` coordinates, the value the last round must reach:
+
+`β_bc · s_bc(r) · (z_bc + γ_κ · eq(f, a_bc) · Σ_y col_y(a_bc))`
+`+ Σ_m β_m · s_P(r) · s_m(ρ) · t_m(ρ, e)`,
+
+with `a_bc` the last `b` coordinates of `r` and `s_bc(r) = Π_{j < N - b} (1 - r_j)` the idle
+factor of the native block, `ρ` the last `M + 1` coordinates and
+`s_P(r) = Π_{j < N - M - 1} (1 - r_j)` the idle factor of the port block, `s_m` the idle factor of
+member `m` in the port rounds, and `t_m(ρ, e)` the terminal of member `m` from the endpoint
+values `e`. No member defers.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 748-753 and 779-783) -/
+def zicclsmHostedTerminalValue (x : ZicclsmBytecodeInput adm × PortIn)
+    (γ : ZicclsmBytecodeTerm adm → F128) (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128)
+    (r : Fin (max adm.layout.logKBytecode (adm.occupancy.M + 1)) → F128) (z : F128)
+    (e : (s : OccupiedSlot adm.occupancy) → G.Field s → F128) : F128 :=
+  let native := MemberWindow.last adm.layout.logKBytecode (le_max_left _ (adm.occupancy.M + 1))
+  let ports := MemberWindow.last (adm.occupancy.M + 1) (le_max_right adm.layout.logKBytecode _)
+  let a : Fin adm.layout.logKBytecode → F128 := native.point r
+  let ρ := ports.point r
+  β (Sum.inl ()) * native.idleScale r * (z + γ (.inl .kappa) * ZicclsmBytecode.eqFinalAt a *
+      ZicclsmBytecode.variantColumnSum a) +
+    ∑ m : Member adm.occupancy, β (Sum.inr m) * (ports.idleScale r * m.window.idleScale ρ) *
+      (zicclsmPortModel adm G keyOf pubOf table).term ⟨⟨x, γ⟩, c⟩ ρ e m
+
+private theorem zicclsmBytecode_sum_unit
+    (f : (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn) id id).Member → F128) :
+    ∑ m, f m = f () :=
+  Fintype.sum_unique (ι := Unit) f
+
+/-- The combined claim of the batch with the port members is `zicclsmHostedClaim`. -/
+private theorem zicclsmHosted_combinedClaim (x : ZicclsmBytecodeInput adm × PortIn)
+    (γ : ZicclsmBytecodeTerm adm → F128) (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128) :
+    (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).combinedClaim
+        (⟨x, γ⟩, ⟨⟨x, γ⟩, c⟩) β = zicclsmHostedClaim adm bitsOf G keyOf pubOf table x γ c β := by
+  refine (hostExtend_combinedClaim (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn) id id)
+    (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf table)) _ β).trans ?_
+  rw [zicclsmBytecode_sum_unit]
+  rfl
+
+/-- The terminal check of the batch with the port members is `v' = zicclsmHostedTerminalValue`. -/
+private theorem zicclsmHosted_terminal_iff (x : ZicclsmBytecodeInput adm × PortIn)
+    (γ : ZicclsmBytecodeTerm adm → F128) (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128)
+    (r : Fin (max adm.layout.logKBytecode (adm.occupancy.M + 1)) → F128) (v : F128)
+    (sent : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).SentOut) :
+    (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Terminal (⟨x, γ⟩, ⟨⟨x, γ⟩, c⟩) r β v
+        sent ↔
+      v = zicclsmHostedTerminalValue adm bitsOf G keyOf pubOf table x γ c β r sent.1 sent.2 := by
+  refine (or_iff_right (not_not_intro
+    (rfl : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).deferred = none))).trans
+    (Eq.congr_right ((hostExtend_expected_of_full
+      (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn) id id)
+      (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf table)) (fun _ => rfl) rfl rfl _ r β
+      sent).trans ?_))
+  rw [zicclsmBytecode_sum_unit]
+  rfl
+
+/-- The output claims of the batch with the port members: the address output with `z_bc` at the
+native point, and the endpoints at the port point with the endpoint values. -/
+private theorem zicclsmHosted_makeOutput (x : ZicclsmBytecodeInput adm × PortIn)
+    (γ : ZicclsmBytecodeTerm adm → F128) (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128)
+    (r : Fin (max adm.layout.logKBytecode (adm.occupancy.M + 1)) → F128) (v : F128)
+    (sent : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).SentOut) :
+    (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).makeOutput (⟨x, γ⟩, ⟨⟨x, γ⟩, c⟩)
+        ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).points (⟨x, γ⟩, ⟨⟨x, γ⟩, c⟩) r) β
+        sent ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).residual
+          (⟨x, γ⟩, ⟨⟨x, γ⟩, c⟩) r β v sent) =
+      (⟨x.1, γ, (MemberWindow.last adm.layout.logKBytecode
+          (le_max_left _ (adm.occupancy.M + 1))).point r, sent.1⟩,
+        ⟨keyOf x.2, c, (MemberWindow.last (adm.occupancy.M + 1)
+          (le_max_right adm.layout.logKBytecode _)).point r, sent.2⟩) :=
+  rfl
+
+/-- The halt check followed by a stage `s₂`: the check `"public halt"`, then the checks of `s₂`
+on the same input. -/
+private theorem eval_zicclsmHaltCheck_seq {Out : Type} (PortPre : PortIn → O.Data → Prop)
+    (s₂ : Stage O (ZicclsmBytecodeInput adm × PortIn) Out) (x : ZicclsmBytecodeInput adm × PortIn)
+    (d : O.Data) (tr₂ : OracleTranscript s₂.spec) :
+    (((zicclsmHaltCheckStage adm bitsOf PortPre).seq s₂ id).script x).eval d
+        ((zicclsmHaltCheckStage adm bitsOf PortPre).seqTranscript (input := id) s₂
+          ⟨⟩ tr₂) =
+      (⟨"public halt", zicclsmHaltCheck adm⟩ :: ((s₂.script x).eval d tr₂).1,
+        ((s₂.script x).eval d tr₂).2) :=
+  (Stage.eval_seq (zicclsmHaltCheckStage adm bitsOf PortPre) s₂ id x d ⟨⟩ tr₂).trans rfl
+
+/-- The checks of the port draw and the batch with a family: `eval_memoryBytecodeZicclsmHosted`
+after the halt check and the draw of `γ`. -/
+private theorem eval_zicclsmHostedPorts (x : ZicclsmBytecodeInput adm × PortIn) (d : O.Data)
+    (γ : ZicclsmBytecodeTerm adm → F128) (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128)
+    (rounds : OracleTranscript (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).roundsSpec)
+    (z : F128) (e : (s : OccupiedSlot adm.occupancy) → G.Field s → F128) :
+    (((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seq
+        (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stage
+        fun w => (w.claims, w)).script ⟨x, γ⟩).eval d
+        ((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seqTranscript
+          (input := fun w => (w.claims, w))
+          (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stage ⟨c, ⟨⟩⟩
+          ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).transcript β rounds (z, e))) =
+      let B := zicclsmHostedBatch adm bitsOf G keyOf pubOf table
+      let σ := zicclsmHostedClaim adm bitsOf G keyOf pubOf table x γ c β
+      let tr := B.decode σ rounds
+      let r := B.point tr
+      (B.roundChecks σ tr ++
+          [⟨"terminal", decide (B.finalValue σ tr =
+            zicclsmHostedTerminalValue adm bitsOf G keyOf pubOf table x γ c β r z e)⟩],
+        (⟨x.1, γ, (MemberWindow.last adm.layout.logKBytecode
+          (le_max_left _ (adm.occupancy.M + 1))).point r, z⟩,
+          ⟨keyOf x.2, c, (MemberWindow.last (adm.occupancy.M + 1)
+            (le_max_right adm.layout.logKBytecode _)).point r, e⟩), d) := by
+  refine (eval_drawStage_seq (zicclsmHostedBatch adm bitsOf G keyOf pubOf table)
+    (fun w => (w.claims, w)) ⟨x, γ⟩ d c β rounds (z, e)).trans ?_
+  dsimp only
+  rw [zicclsmHosted_combinedClaim]
+  exact Prod.ext (congrArg (fun b => _ ++ [({ name := "terminal", holds := b } :
+      Choreo.VerifierCheck)]) (decide_eq_decide.mpr
+      (zicclsmHosted_terminal_iff adm bitsOf G keyOf pubOf table x γ c β _ _ (z, e))))
+    (Prod.ext (zicclsmHosted_makeOutput adm bitsOf G keyOf pubOf table x γ c β _ _ (z, e)) rfl)
+
+/-- The checks after the halt check with a family. -/
+private theorem eval_zicclsmHostedAddress (x : ZicclsmBytecodeInput adm × PortIn) (d : O.Data)
+    (γ : ZicclsmBytecodeTerm adm → F128) (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128)
+    (rounds : OracleTranscript (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).roundsSpec)
+    (z : F128) (e : (s : OccupiedSlot adm.occupancy) → G.Field s → F128) :
+    (((zicclsmBytecodeDraw adm bitsOf (PortGapsVanish adm G keyOf pubOf table)).seq
+        ((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seq
+          ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stageWithSide
+            (hostExtendSide (zicclsmBytecodeMirror adm bitsOf id id fun _ => rfl)))
+          fun w => (w.claims, w)) id).script x).eval d
+        ((zicclsmBytecodeDraw adm bitsOf (PortGapsVanish adm G keyOf pubOf table)).seqTranscript
+          (input := id)
+          ((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seq
+            ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stageWithSide
+              (hostExtendSide (zicclsmBytecodeMirror adm bitsOf id id fun _ => rfl)))
+            fun w => (w.claims, w)) ⟨γ, ⟨⟩⟩
+          ((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seqTranscript
+            (input := fun w => (w.claims, w))
+            (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stage ⟨c, ⟨⟩⟩
+            ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).transcript β rounds (z, e)))) =
+      let B := zicclsmHostedBatch adm bitsOf G keyOf pubOf table
+      let σ := zicclsmHostedClaim adm bitsOf G keyOf pubOf table x γ c β
+      let tr := B.decode σ rounds
+      let r := B.point tr
+      (B.roundChecks σ tr ++
+          [⟨"terminal", decide (B.finalValue σ tr =
+            zicclsmHostedTerminalValue adm bitsOf G keyOf pubOf table x γ c β r z e)⟩],
+        (⟨x.1, γ, (MemberWindow.last adm.layout.logKBytecode
+          (le_max_left _ (adm.occupancy.M + 1))).point r, z⟩,
+          ⟨keyOf x.2, c, (MemberWindow.last (adm.occupancy.M + 1)
+            (le_max_right adm.layout.logKBytecode _)).point r, e⟩), d) := by
+  refine (Stage.eval_seq (zicclsmBytecodeDraw adm bitsOf
+    (PortGapsVanish adm G keyOf pubOf table)) _ id x d ⟨γ, ⟨⟩⟩ _).trans ?_
+  erw [show ((zicclsmBytecodeDraw adm bitsOf (PortGapsVanish adm G keyOf pubOf table)).script
+    x).eval d ⟨γ, ⟨⟩⟩ = ([], ⟨x, γ⟩, d) from rfl]
+  dsimp only
+  exact congrArg (fun r : List Choreo.VerifierCheck × _ × O.Data => ([] ++ r.1, r.2.1, r.2.2))
+    (eval_zicclsmHostedPorts adm bitsOf G keyOf pubOf table x d γ c β rounds z e)
+
+/-- **The verifier's checks with a family**, in transcript order: the mask-2 halt check
+`"public halt"`; then, on `γ` and the port draw `c`, which the verifier draws and checks
+nothing about, the round checks of the `max(b, M + 1)` rounds from
+`σ = β_bc · c_in + Σ_m β_m · v_m` (`zicclsmHostedClaim`), which give the batch point `r` and
+the final value `v'`; then
+
+`"terminal"`: `v' = zicclsmHostedTerminalValue`, the native term on the last `b` coordinates of
+`r` plus the port members' terminals on the last `M + 1`, each times its idle factor.
+
+It outputs `z_bc` at the native point `a_bc` with `γ`, and the endpoints: the earlier points,
+`c`, the port point `ρ` and the endpoint values `e`. The round checks pass on every transcript,
+so the halt check and the terminal check are the tests.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179-240` fuses the port members into
+the batch, and `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 740-796) makes
+the terminal check. -/
+theorem eval_memoryBytecodeZicclsmHosted (x : ZicclsmBytecodeInput adm × PortIn) (d : O.Data)
+    (γ : ZicclsmBytecodeTerm adm → F128) (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128)
+    (rounds : OracleTranscript (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).roundsSpec)
+    (z : F128) (e : (s : OccupiedSlot adm.occupancy) → G.Field s → F128) :
+    ((memoryBytecodeZicclsmHostedStage adm bitsOf G keyOf pubOf table).script x).eval d
+        (zicclsmHostedTranscript adm bitsOf G keyOf pubOf table γ c β rounds (z, e)) =
+      let B := zicclsmHostedBatch adm bitsOf G keyOf pubOf table
+      let σ := zicclsmHostedClaim adm bitsOf G keyOf pubOf table x γ c β
+      let tr := B.decode σ rounds
+      let r := B.point tr
+      (⟨"public halt", zicclsmHaltCheck adm⟩ :: (B.roundChecks σ tr ++
+          [⟨"terminal", decide (B.finalValue σ tr =
+            zicclsmHostedTerminalValue adm bitsOf G keyOf pubOf table x γ c β r z e)⟩]),
+        (⟨x.1, γ, (MemberWindow.last adm.layout.logKBytecode
+          (le_max_left _ (adm.occupancy.M + 1))).point r, z⟩,
+          ⟨keyOf x.2, c, (MemberWindow.last (adm.occupancy.M + 1)
+            (le_max_right adm.layout.logKBytecode _)).point r, e⟩), d) := by
+  refine (eval_zicclsmHaltCheck_seq adm bitsOf (PortGapsVanish adm G keyOf pubOf table) _ x d
+    _).trans ?_
+  exact congrArg (fun r : List Choreo.VerifierCheck × _ × O.Data =>
+    (⟨"public halt", zicclsmHaltCheck adm⟩ :: r.1, r.2))
+    (eval_zicclsmHostedAddress adm bitsOf G keyOf pubOf table x d γ c β rounds z e)
 
 end BinaryJoltQed.Piop.Stages
