@@ -135,7 +135,6 @@ impl Groups {
         let opening = region(16 * 64 * LANES * segments)?;
         let buffers = Buffers {
             extent,
-            rows,
             embed,
             point,
             weights,
@@ -145,6 +144,7 @@ impl Groups {
             eq,
             out,
             sums,
+            rows,
             opening_point,
             opening_eq,
             opening,
