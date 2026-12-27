@@ -119,8 +119,8 @@ fn closes(reduction: &BigintRecordReduction) -> bool {
         .map(|bit| F128::from_raw(u128::from(bit)))
         .collect::<Vec<_>>();
     let values = reduction.outputs_from_indicators(&[], &raw).unwrap();
-    let member = reduction.member(values).unwrap();
-    member.expected_final_claim(&[]).unwrap() == member.input_claim()
+    let terminal = reduction.terminal(&values, &mut ClearDomain, &[]).unwrap();
+    terminal.affine == reduction.input_claim()
 }
 
 // keep: (c) a port-mode record adds β_coverage·live·Φ_{r_3} at offset zero only, matching count_c = Φ_{r_3}(call)

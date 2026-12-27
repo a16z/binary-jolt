@@ -90,7 +90,7 @@ batch has no draw before its coefficients
 its coverage check is trivial: the residual `advice_residual` (lines 152-164) is `count_m` plus
 the port flag counts plus the advice value, and without port classes the verifier checks that it
 is zero at `count_m = 0`
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, lines 782-784,
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, lines 783-785,
 through `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19-36`),
 so with no port and no advice its equation is `0 = 0`.
 

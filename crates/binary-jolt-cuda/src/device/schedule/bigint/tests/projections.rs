@@ -1,6 +1,7 @@
 use super::*;
 use crate::device::schedule::bytecode::projection::Piece;
 use binary_jolt_verifier::claims::router_cycle::ports::ClassLinkClaims;
+use jolt_transcript::ClearDomain;
 
 // keep: (c) C++17 device kernels, ResidentBridge, BigintRecordProjectionPlan (multi+singleton), and unified PortProjectionPlan match CPU oracles
 #[test]
@@ -212,7 +213,7 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
     let link_scratch = ClassLinkScratchLayout::declare(&mut shape, 1, 3, 11).expect("link scr");
 
     let group = |class, reduction: &BigintRecordReduction, placement| {
-        let fields = BigintRecordReduction::planned_read_count(placement);
+        let fields = BigintRecordReduction::planned_claim_count(placement);
         Group::sending(
             Family::BigintRecord { class },
             vec![reduction.degrees().to_vec()],
@@ -542,7 +543,7 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
             &finished.record_members[0..1],
         )
         .is_err());
-    // Multi-record class (rounds = 1): device round poly & outputs match verifier BigintRecordCheck.
+    // Multi-record class (rounds = 1): device round poly & outputs match the verifier terminal.
     let prepared_mul_rec = mul_rec_plan
         .prepare_for_test(
             &ctx,
@@ -588,11 +589,13 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
         eval_at_ch0 += (raw * inv_coeff) * pow;
         pow *= ch0;
     }
-    let mul_check = mul_red.member(dev_outs.clone()).expect("mul check");
-    assert_eq!(
-        mul_check.expected_final_claim(&[ch0]).expect("final"),
-        eval_at_ch0
-    );
+    let final_claim = |reduction: &BigintRecordReduction, outs: &[F128], point: &[F128]| {
+        reduction
+            .terminal(outs, &mut ClearDomain, point)
+            .expect("final")
+            .affine
+    };
+    assert_eq!(final_claim(&mul_red, &dev_outs, &[ch0]), eval_at_ch0);
     // The projection hands the verifier the real BigintRecordReduction.
     let piece = prepared_mul_rec.piece();
     let reduction = if let Ok(Piece::Bigint(r)) = piece {
@@ -601,10 +604,9 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
         None
     };
     let reduction = reduction.expect("a bigint record piece");
-    let check = reduction.member(dev_outs.clone()).expect("piece check");
-    assert_eq!(check.expected_final_claim(&[ch0]).expect("v"), eval_at_ch0);
+    assert_eq!(final_claim(reduction, &dev_outs, &[ch0]), eval_at_ch0);
 
-    // Singleton class (rounds = 0): zero rounds, terminal indicators match verifier BigintRecordCheck.
+    // Singleton class (rounds = 0): zero rounds, terminal indicators match the verifier terminal.
     let prepared_inv_rec = inv_rec_plan
         .prepare_for_test(
             &ctx,
@@ -631,10 +633,7 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
             .outputs_from_indicators(&[], &inv_direct)
             .expect("inv terminal")
     );
-    let inv_check = inv_red.member(inv_outs.clone()).expect("inv check");
-    let _ = inv_check
-        .expected_final_claim(&[])
-        .expect("singleton check");
+    let _ = final_claim(&inv_red, &inv_outs, &[]);
 
     // Advice coverage + ResidentBridge zero host fallback.
     let z = F128::zero();

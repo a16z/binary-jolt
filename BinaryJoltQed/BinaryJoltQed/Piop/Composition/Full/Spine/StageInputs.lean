@@ -41,11 +41,11 @@ Keccak partitions:
 Xbigint records:
 * $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:737`; read at
   `verifier/lanes.rs::RouterSession::read_cycles`, `:747`; `ReduceDraws.cyclePoint`.
-* the class draws: `bitz/bridge/bigint.rs:487`; read at `bitz/bridge/bigint_record.rs:332`;
+* the class draws: `bitz/bridge/bigint.rs:462`; read at `bitz/bridge/bigint_record.rs:290`;
   `AddonCycleDraws.bigintRecords`.
-* the registration draws: `bitz/bridge/bigint.rs:324` and `:388`; read at
-  `bitz/bridge/bigint.rs:520`; `AddonFrontDraws.bigintRegistration`.
-* the membership tensors: `bitz/bridge/bigint.rs:520`; read at `bitz/bridge/bigint_record.rs:332`;
+* the registration draws: `bitz/bridge/bigint.rs:299` and `:363`; read at
+  `bitz/bridge/bigint.rs:495`; `AddonFrontDraws.bigintRegistration`.
+* the membership tensors: `bitz/bridge/bigint.rs:495`; read at `bitz/bridge/bigint_record.rs:290`;
   a function of the records.
 
 How to read the list:

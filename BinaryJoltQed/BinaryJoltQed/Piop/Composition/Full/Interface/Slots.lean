@@ -102,8 +102,8 @@ citations below the table give the Rust place of every filled entry.
   (`column_claim`). Each product reads its count and reduces its columns.
 * (y) `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:161`
   (`LateInputs`). The Keccak addresses feed the shared port preparation.
-* (z) `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:776`
-  (`prepare`) and `:778` (`column_claim`). M's exchange after `router.cycles` draws the pointer
+* (z) `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:777`
+  (`prepare`) and `:779` (`column_claim`). M's exchange after `router.cycles` draws the pointer
   certificate. It then reduces its read plan to a column claim.
 
 ## One registration, two views

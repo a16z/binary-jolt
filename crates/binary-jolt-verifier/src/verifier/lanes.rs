@@ -54,7 +54,7 @@ pub struct CycleSession<V = F128> {
     pub values: RouterCycleValues<V>,
     pub integer: Vec<RecordReduction<V>>,
     pub(super) products: Vec<(Vec<V>, V)>,
-    pub bigint: Vec<BigintRecordReduction>,
+    pub bigint: Vec<BigintRecordReduction<V>>,
     pub bigint_values: Option<BigintCycleValues>,
     pub columns: Option<BitsColumnClaim<F128, V>>,
     pending: PrefixContinuation<V>,
@@ -741,11 +741,12 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
         let mut bigint = Vec::new();
         let classes = families.bigint_placement().zip(bigint_values.as_ref());
         if let Some(((placement, cycle), registered)) = classes.zip(self.bigint.as_ref()) {
-            bigint = self
-                .phases
-                .with(&mut channel.stream, &mut channel.transcript, |t, v| {
-                    registered.prepare(placement, cycle, r_bit, r_3, (t, v))
-                })?;
+            let records =
+                self.phases
+                    .with(&mut channel.stream, &mut channel.transcript, |t, v| {
+                        registered.prepare(placement, cycle, r_bit, r_3, (t, v))
+                    })?;
+            bigint = clear(records, "bigint cycle values")?;
             let claim = increment_claim(cycle.inc, families, r_bit, &mut channel.transcript)?;
             columns = merge_columns(domain, columns, clear(claim, "Xbigint increment")?);
         }

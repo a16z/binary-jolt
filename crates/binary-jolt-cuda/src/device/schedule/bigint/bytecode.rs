@@ -372,7 +372,7 @@ impl BigintRecordProjectionPlan {
     ) -> Result<Self, ScheduleError> {
         let invalid = || ScheduleError::at(0, Failure::TableShape);
         let pointer = class_placement.pointer().ok_or_else(invalid)?.clone();
-        let expected_fields = BigintRecordReduction::planned_read_count(class_placement);
+        let expected_fields = BigintRecordReduction::planned_claim_count(class_placement);
         let planned_degrees =
             BigintRecordReduction::planned_degrees(class_placement).map_err(|_| invalid())?;
         let log_records = planned_degrees.len();

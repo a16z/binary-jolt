@@ -2,6 +2,7 @@ use super::*;
 use crate::device::schedule::hosted_records::RecordImage;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_prover::stages::hosted::device::DeviceMemberTerminal;
+use jolt_transcript::ClearDomain;
 
 #[expect(
     clippy::unwrap_used,
@@ -54,11 +55,8 @@ impl BigintBytecodePlans {
                     .unwrap();
                     let wire = reduction.outputs_from_indicators(&[], &raw).unwrap();
                     assert_eq!(wire, members[0].output_claims().unwrap());
-                    let check = reduction.member(wire).unwrap();
-                    assert_eq!(
-                        check.expected_final_claim(&[]).unwrap(),
-                        members[0].input_claim()
-                    );
+                    let check = reduction.terminal(&wire, &mut ClearDomain, &[]).unwrap();
+                    assert_eq!(check.affine, members[0].input_claim());
                     checked.0 += 1;
                 }
                 Family::Port { id } => {
