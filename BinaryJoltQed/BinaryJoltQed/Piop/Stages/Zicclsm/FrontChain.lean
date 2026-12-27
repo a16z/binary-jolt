@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.M.Outer.Batch
+import BinaryJoltQed.Piop.Stages.ScopeBlock
 import BinaryJoltQed.Piop.Stages.Zicclsm.CyclesConcrete
 import BinaryJoltQed.Piop.Stages.Zicclsm.FoldSeam
 import BinaryJoltQed.Piop.Stages.Zicclsm.LinkTables
@@ -100,6 +101,7 @@ value identities, the data side claims and the claims beside the front (`zicclsm
 * `eval_zicclsmCycles`: the checks of the hosted batch of `router.cycles` at the tables of the
   admitted instance.
 * `frontChainZicclsm_eq_bind`: the block is the four stages' scripts bound in order.
+* `eval_frontChainZicclsm`: the verifier's checks, those of the four stages in transcript order.
 * `frontChainZicclsm_cert`: the chain is certified when the gather tables of `router.cycles` are
   the value bind's (`ZicclsmGatherTablesRead`).
 * `frontChainZicclsm_errBound`, `frontChainZicclsm_errBound_lt_one`: its error, and that it is
@@ -793,6 +795,52 @@ theorem frontChainZicclsm_cert
       (fun ⟨h, side⟩ => ⟨((hS v d).mpr h).1, ((hS v d).mpr h).2, side⟩) fun _ _ h => h
   · exact (cO.sum_errThen_le (cV.sum_errThen_le (cS.sum_errThen_le cC.sum_errThenOutput_le))
       path).trans_eq (by simp only [frontChainZicclsm, add_assoc])
+
+open Interactive in
+/-- **The transcript of the front chain**: the transcripts of the four stages in order, and the
+empty transcript of the output line. -/
+def frontChainZicclsmTranscript (trOuter : OracleTranscript (outerZ).spec)
+    (trBind : OracleTranscript (bindZ).spec) (trSlots : OracleTranscript (slotsZ).spec)
+    (trCycles : OracleTranscript (cyclesZ).spec) :
+    OracleTranscript (frontChainZicclsmSpec p view bitsOf CL CS) :=
+  Generic.Transcript.append _ (fun _ => _) trOuter <|
+  Generic.Transcript.append _ (fun _ => _) trBind <|
+  Generic.Transcript.append _ (fun _ => _) trSlots <|
+  Generic.Transcript.append _ (fun _ => _) trCycles ⟨⟩
+
+open Interactive in
+/-- **The verifier's checks of the front chain**, one `run` line at a time in transcript order,
+each stage on the input built from the earlier outputs: the round checks and the terminal check
+of `spartan.outer` (`v' = β · eq(τ, (ρ₁, r₁)) · (az · bz + cz)`); those of the value bind, the
+per-family round checks and the value identity of each declared family
+(`Zicclsm.eval_straddleValueBind`); those of `router.slots` (`v' = β ∑_ρ W_ρ(x) f_ρ` plus, with a
+family, the gather term); and those of `router.cycles`, with a family the link sum, the hosted
+batch with the gather and straddle members and the bind draw (`eval_routerCyclesZicclsm`,
+`eval_zicclsmCycles`), with none the cycle routers' batch. The chain outputs the outputs of
+`router.slots` and `router.cycles` and keeps the committed data.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:223-243` (the value bind between
+`spartan.outer` and `router.slots`),
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream` (lines 106-120:
+the input of `router.cycles`). -/
+theorem eval_frontChainZicclsm (x : SpartanOuterInput) (d : O.Data)
+    (trOuter : OracleTranscript (outerZ).spec) (trBind : OracleTranscript (bindZ).spec)
+    (trSlots : OracleTranscript (slotsZ).spec) (trCycles : OracleTranscript (cyclesZ).spec) :
+    ((frontChainZicclsm p view bitsOf CL CS).script x).eval d
+        (frontChainZicclsmTranscript p view bitsOf CL CS trOuter trBind trSlots trCycles) =
+      let outer := ((outerZ).script x).eval d trOuter
+      let bind := ((bindZ).script outer.2.1).eval d trBind
+      let slots := ((slotsZ).script (zicclsmFrontInput bind.2.1)).eval d trSlots
+      let cycles := ((cyclesZ).script
+        (zicclsmCyclesInput adm adm.occupancy.any slots.2.1)).eval d trCycles
+      (outer.1 ++ (bind.1 ++ (slots.1 ++ cycles.1)),
+        zicclsmChainPair view bitsOf adm.occupancy.any slots.2.1 cycles.2.1, d) := by
+  rw [frontChainZicclsm_eq_bind, frontChainZicclsmTranscript]
+  erw [eval_stage_bind (spartanOuterZicclsmStage_cert adm view bitsOf),
+    eval_stage_bind (Zicclsm.straddleValueBindStage_cert _ _ _ _),
+    eval_stage_bind (routerSlotsZicclsmStage_cert adm view bitsOf _ _ _),
+    eval_stage_bind (zicclsmCyclesStage_cert p view bitsOf _)]
+  exact Prod.ext (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·)
+    (List.append_nil _)))) rfl
 
 /-- **The front chain with no declared family is certified**, with no premise. -/
 theorem frontChainZicclsm_cert_of_any_eq_false (h : adm.occupancy.any = false) :
