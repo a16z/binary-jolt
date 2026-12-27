@@ -13,8 +13,8 @@ import BinaryJoltQed.Spec.Proofs.Machine
 # Obligations of the base family
 
 The base family covers native lanes, register and RAM history, protection, the halt and the
-Sail simulation. Its mask-3 counterparts are `Composition.honestTable_of_run`,
-`Composition.replay_of_identities` and `Composition.phase_correspondence`.
+Sail simulation. Its mask-3 counterparts are `Composition.replay_of_identities` and
+`Composition.phase_correspondence`.
 
 ## Main results
 
