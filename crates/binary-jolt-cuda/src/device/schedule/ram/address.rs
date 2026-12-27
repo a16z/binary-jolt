@@ -23,7 +23,7 @@ use crate::device::{DeviceTable, ExpandedTrace, ProofContext, Shape, TableId};
 use crate::CudaError;
 
 pub(super) const PARTIAL_STRIDE: usize = 32;
-const MESSAGE_FIELDS: usize = 1 + 27;
+const MESSAGE_FIELDS: usize = 1 + 81;
 const TABLES: usize = 13;
 
 enum DeviceRound {
@@ -40,11 +40,23 @@ enum DeviceRound {
 }
 
 /// Number of address bits packed into one occupied scan when `rem` bits remain in the phase.
-fn occupied_step_width(rem: usize) -> usize {
-    match rem {
-        3 | 5 | 6 => 3,
-        2 | 4 | 7.. => 2,
-        _ => 1,
+fn occupied_step_width(rem: usize, fast: bool, can_pack4: bool) -> usize {
+    if fast {
+        if rem == 4 && can_pack4 {
+            4
+        } else if rem >= 7 || matches!(rem, 3 | 5 | 6) {
+            3
+        } else if rem >= 2 {
+            2
+        } else {
+            1
+        }
+    } else {
+        match rem {
+            3 | 5 | 6 => 3,
+            2 | 4 | 7.. => 2,
+            _ => 1,
+        }
     }
 }
 
@@ -53,6 +65,8 @@ fn device_round(
     address_bits: usize,
     log_t: usize,
     occupied: bool,
+    fast: bool,
+    can_pack4: bool,
 ) -> Option<DeviceRound> {
     if !occupied {
         return match RamRound::of(round, address_bits, log_t)? {
@@ -93,7 +107,7 @@ fn device_round(
     };
     let (mut cursor, mut prev_width) = (0, 0);
     while cursor < phase_width {
-        let width = occupied_step_width(phase_width - cursor);
+        let width = occupied_step_width(phase_width - cursor, fast, can_pack4);
         if bit < cursor + width {
             return Some(if bit == cursor {
                 DeviceRound::Scan {
@@ -105,7 +119,11 @@ fn device_round(
                 }
             } else {
                 let offset = bit - cursor;
-                let mode = if width == 3 && offset == 1 { 7 } else { 5 };
+                let mode = match (width, offset) {
+                    (4, 1) => 9,
+                    (4, 2) | (3, 1) => 7,
+                    _ => 5,
+                };
                 DeviceRound::Cached { mode }
             });
         }
@@ -274,6 +292,9 @@ impl AddressLayout {
             || tables.lift.len() != 64
             || tables.compact_weights.is_some_and(|w| w.len() < cycles / 2)
             || tables
+                .phase_scratch
+                .is_some_and(|banks| banks.iter().any(|b| b.is_empty()))
+            || tables
                 .ports
                 .as_ref()
                 .is_some_and(|ports| !ports.fits_address(bits, !tables.ranges.table().is_empty()))
@@ -426,6 +447,9 @@ pub(crate) struct AddressTables<'a> {
     /// cycle round 1) enabling idle/repeated-read compaction in `Ports` mode
     /// with zero extra VRAM.
     pub(crate) compact_weights: Option<&'a DeviceTable<F128>>,
+    /// Optional unused cycle banks (`[cycle.a[1], cycle.b[0], cycle.b[1]]`) for
+    /// phase-level weight/delta materialization during address rounds at zero extra VRAM.
+    pub(crate) phase_scratch: Option<[&'a DeviceTable<F128>; 3]>,
 }
 
 /// Native and port scans pack adjacent bits within a phase. Cached rounds
@@ -457,6 +481,7 @@ impl FoldedAddress<'_> {
                     .flat_map(AddressPorts::address_inputs),
             )
             .chain(self.tables.compact_weights)
+            .chain(self.tables.phase_scratch.iter().flatten().copied())
     }
 
     pub(crate) fn enqueue(
@@ -469,8 +494,14 @@ impl FoldedAddress<'_> {
         let address_bits = self.plan.address_bits();
         let log_t = self.tables.trace.log_t();
         let occupied = self.tables.ports.is_some();
+        let fast = occupied
+            && address_bits <= 30
+            && self.native.is_none()
+            && self.tables.compact_weights.is_some();
+        let can_pack4 = fast && self.plan.blocks() >= 3;
         let degree = if occupied { 3 } else { 2 };
-        let kind = device_round(round, address_bits, log_t, occupied).ok_or(Failure::TableShape)?;
+        let kind = device_round(round, address_bits, log_t, occupied, fast, can_pack4)
+            .ok_or(Failure::TableShape)?;
         if address_draws.len() != address_bits
             || address_draws.first().copied() != Some(1)
             || address_draws
@@ -522,8 +553,12 @@ impl FoldedAddress<'_> {
                     (true, 1) => 3,
                     (true, 2) => 4,
                     (true, 3) => 6,
+                    (true, 4) => 8,
                     _ => return Err(Failure::TableShape),
                 };
+                if pack_bits == 4 {
+                    message.grid = (32 * message.grid) / 96;
+                }
                 let scan = self.scan_step(
                     step,
                     draws,
@@ -535,9 +570,37 @@ impl FoldedAddress<'_> {
                     status,
                 )?;
                 message.q = ptr::without_provenance(scan.args.ports.q as usize);
-                // SAFETY: the layout bounds these work tables and the batch lends the
-                // leased source tables and bound draws for this graph step.
-                let status = unsafe { scan.enqueue(stream) };
+                let status = if fast {
+                    let (buf_w0, buf_w1, buf_inc, cap_w0, cap_w1, cap_inc) =
+                        if let Some([w0, w1, inc]) = self.tables.phase_scratch {
+                            (
+                                step.input(w0)?.cast_mut(),
+                                step.input(w1)?.cast_mut(),
+                                step.input(inc)?.cast_mut(),
+                                w0.len() as u64,
+                                w1.len() as u64,
+                                inc.len() as u64,
+                            )
+                        } else {
+                            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)
+                        };
+                    let fast_scan = FastScan {
+                        scan,
+                        buf_w0,
+                        buf_w1,
+                        buf_inc,
+                        cap_w0,
+                        cap_w1,
+                        cap_inc,
+                    };
+                    // SAFETY: the layout bounds the work and scratch tables and the
+                    // batch lends the leased source tables and bound draws.
+                    unsafe { fast_scan.enqueue(stream) }
+                } else {
+                    // SAFETY: the layout bounds these work tables and the batch lends the
+                    // leased source tables and bound draws for this graph step.
+                    unsafe { scan.enqueue(stream) }
+                };
                 if status != SUCCESS {
                     return Ok((status, degree));
                 }
@@ -782,7 +845,47 @@ struct Scan {
     controls: ControlArgs,
 }
 
-const _: () = assert!(size_of::<Scan>() == 1848 && size_of::<MessageArgs>() == 88);
+#[repr(C)]
+struct FastScan {
+    scan: Scan,
+    buf_w0: Handle,
+    buf_w1: Handle,
+    buf_inc: Handle,
+    cap_w0: u64,
+    cap_w1: u64,
+    cap_inc: u64,
+}
+
+const _: () = assert!(
+    size_of::<Scan>() == 1848 && size_of::<FastScan>() == 1896 && size_of::<MessageArgs>() == 88
+);
+
+impl FastScan {
+    /// # Safety
+    /// All pointers must hold the declared capacities through stream completion.
+    unsafe fn enqueue(self, stream: Handle) -> Status {
+        // SAFETY: each descriptor references the caller's stream-ordered leases.
+        unsafe {
+            if self.scan.controls.round == 0 {
+                let status = fast_launch(&self, FastKernel::EntriesSort, stream);
+                if status != SUCCESS {
+                    return status;
+                }
+            }
+            if self.scan.controls.new_phase != 0 {
+                let status = fast_launch(&self, FastKernel::PreparePhase, stream);
+                if status != SUCCESS {
+                    return status;
+                }
+            }
+            let status = build_controls(&self.scan.controls, stream);
+            if status != SUCCESS {
+                return status;
+            }
+            fast_launch(&self, FastKernel::Scan, stream)
+        }
+    }
+}
 
 impl Scan {
     /// # Safety
@@ -868,17 +971,30 @@ enum ScanKernel {
     PortWrites = 11,
 }
 
+#[derive(Clone, Copy)]
+#[repr(u32)]
+enum FastKernel {
+    EntriesSort = 0,
+    PreparePhase = 1,
+    Scan = 2,
+}
+
 #[cfg(feature = "cuda")]
 mod launches {
-    use super::{ControlArgs, Handle, MessageArgs, Scan, ScanKernel, Status};
+    use super::{ControlArgs, FastKernel, FastScan, Handle, MessageArgs, Scan, ScanKernel, Status};
     use crate::device::telemetry;
 
     mod raw {
-        use super::{ControlArgs, Handle, MessageArgs, Scan, Status};
+        use super::{ControlArgs, FastScan, Handle, MessageArgs, Scan, Status};
 
         extern "C" {
             pub(super) fn bjg_ram_address_stage(
                 args: *const Scan,
+                kind: u32,
+                stream: Handle,
+            ) -> Status;
+            pub(super) fn bjg_ram_address_fast(
+                args: *const FastScan,
                 kind: u32,
                 stream: Handle,
             ) -> Status;
@@ -904,6 +1020,12 @@ mod launches {
         unsafe { raw::bjg_ram_address_stage(args, kind as u32, stream) }
     }
 
+    pub(super) unsafe fn fast_launch(args: &FastScan, kind: FastKernel, stream: Handle) -> Status {
+        telemetry::called("bjg_ram_address_fast");
+        // SAFETY: the caller holds the stream-ordered leases.
+        unsafe { raw::bjg_ram_address_fast(args, kind as u32, stream) }
+    }
+
     pub(super) unsafe fn emit(args: &MessageArgs, stream: Handle) -> Status {
         telemetry::called("bjg_ram_address_message");
         // SAFETY: the caller holds the stream-ordered leases.
@@ -913,7 +1035,7 @@ mod launches {
 
 #[cfg(not(feature = "cuda"))]
 mod launches {
-    use super::{ControlArgs, Handle, MessageArgs, Scan, ScanKernel, Status};
+    use super::{ControlArgs, FastKernel, FastScan, Handle, MessageArgs, Scan, ScanKernel, Status};
     use crate::device::ffi::ERROR_NO_DEVICE;
 
     pub(super) unsafe fn build_controls(_: &ControlArgs, _: Handle) -> Status {
@@ -925,12 +1047,17 @@ mod launches {
         ERROR_NO_DEVICE
     }
 
+    pub(super) unsafe fn fast_launch(_: &FastScan, kind: FastKernel, _: Handle) -> Status {
+        let _ = kind as u32;
+        ERROR_NO_DEVICE
+    }
+
     pub(super) unsafe fn emit(_: &MessageArgs, _: Handle) -> Status {
         ERROR_NO_DEVICE
     }
 }
 
-use launches::{build_controls, emit, scan_launch};
+use launches::{build_controls, emit, fast_launch, scan_launch};
 
 // keep: (c) reads and zero-delta writers can cross a radix chunk together
 #[test]

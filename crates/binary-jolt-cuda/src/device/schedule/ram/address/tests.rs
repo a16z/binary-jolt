@@ -213,6 +213,7 @@ fn history<const LOG_T: usize, const BITS: usize>(
         lift: &DeviceTable::from_host(&ctx, lift_id?, &weights)?,
         ports: None,
         compact_weights: None,
+        phase_scratch: None,
     };
     let prepare = |ports| -> Result<_, ScheduleError> {
         let mut read = layout.prepare(&ctx, &[ZERO; LOG_T], AddressTables { ports, ..tables })?;
@@ -371,4 +372,143 @@ fn history<const LOG_T: usize, const BITS: usize>(
     assert_eq!(rejected.to_host()?[0].to_raw(), (4 << 64) | 8);
     assert_eq!(ledger.to_host()?, [1, 0]);
     Ok(())
+}
+
+// keep: (c) fast occupied schedule must cover every address bit with valid pack/bind geometry.
+#[test]
+fn fast_address_schedule_covers_all_bit_widths() -> Result<(), ScheduleError> {
+    for address_bits in 1..=30 {
+        for can_pack4 in [false, true] {
+            let mut scans = 0usize;
+            let mut cursor_end = 0usize;
+            let mut expected_cached: &[u32] = &[];
+            for round in 0..address_bits {
+                let kind = device_round(round, address_bits, 10, true, true, can_pack4)
+                    .ok_or_else(table_shape)?;
+                match kind {
+                    DeviceRound::Scan {
+                        phase_start,
+                        phase_width,
+                        bit,
+                        pack_bits,
+                        recent,
+                    } => {
+                        assert_eq!(phase_start + bit, round);
+                        assert!(recent <= CHECKPOINT_BINDS && recent <= bit);
+                        assert!((1..=4).contains(&pack_bits));
+                        assert!(bit + pack_bits <= phase_width);
+                        if pack_bits == 4 {
+                            assert!(can_pack4 && phase_width - bit == 4 && bit <= 6);
+                        }
+                        scans += 1;
+                        cursor_end = round + pack_bits;
+                        expected_cached = match pack_bits {
+                            4 => &[9, 7, 5],
+                            3 => &[7, 5],
+                            2 => &[5],
+                            _ => &[],
+                        };
+                    }
+                    DeviceRound::Cached { mode } => {
+                        assert!(round < cursor_end);
+                        let (&want, rest) =
+                            expected_cached.split_first().ok_or_else(table_shape)?;
+                        assert_eq!(mode, want);
+                        expected_cached = rest;
+                    }
+                }
+            }
+            assert_eq!(expected_cached, []);
+            assert_eq!(cursor_end, address_bits);
+            if address_bits == 25 && can_pack4 {
+                assert_eq!(scans, 8);
+            }
+        }
+    }
+    Ok(())
+}
+
+// keep: (c) 4-bit quadrilinear moment contraction must match direct multilinear evaluation.
+#[test]
+fn quadrilinear_moment_contraction_matches_direct_sum() {
+    let zero = F128::from_raw(0);
+    let one = F128::from_raw(1);
+    let vals: [F128; 16] = std::array::from_fn(|i| F128::from_raw(((i as u128) + 3) * 0x10001 + 7));
+    let lats: [F128; 16] =
+        std::array::from_fn(|i| F128::from_raw(((i as u128) + 11) * 0x20003 + 19));
+    let rs: [F128; 4] = [
+        F128::from_raw(0x1234_5678_9abc_def0_0001_0002_0003_0005),
+        F128::from_raw(0xfedc_ba98_7654_3210_0007_000b_000d_0011),
+        F128::from_raw(0x0f0e_0d0c_0b0a_0908_0013_0017_001d_001f),
+        F128::from_raw(0x55aa_33cc_77ee_1199_0025_0029_002b_002f),
+    ];
+
+    let mut m81 = [zero; 81];
+    for (own, &val) in vals.iter().enumerate() {
+        for d in 0..16usize {
+            let t0 = if d & 1 != 0 { 2 } else { own & 1 };
+            let t1 = if d & 2 != 0 { 2 } else { (own >> 1) & 1 };
+            let t2 = if d & 4 != 0 { 2 } else { (own >> 2) & 1 };
+            let t3 = if d & 8 != 0 { 2 } else { (own >> 3) & 1 };
+            let slot = t0 + 3 * t1 + 9 * t2 + 27 * t3;
+            m81[slot] += val * lats[own ^ d];
+        }
+    }
+
+    let direct = |k: usize| -> [F128; 3] {
+        let mut out = [zero; 3];
+        for (own, &val) in vals.iter().enumerate() {
+            for (read, &lat) in lats.iter().enumerate() {
+                if (own >> (k + 1)) != (read >> (k + 1)) {
+                    continue;
+                }
+                let mut eq_low = one;
+                for (j, &r) in rs.iter().enumerate().take(k) {
+                    let f_own = if (own >> j) & 1 != 0 { r } else { one + r };
+                    let f_read = if (read >> j) & 1 != 0 { r } else { one + r };
+                    eq_low *= f_own * f_read;
+                }
+                let prod = val * lat * eq_low;
+                let b_own = (own >> k) & 1;
+                let b_read = (read >> k) & 1;
+                if b_own != b_read {
+                    out[1] += prod;
+                } else {
+                    out[2] += prod;
+                    if b_own == 0 {
+                        out[0] += prod;
+                    }
+                }
+            }
+        }
+        out
+    };
+
+    let bind_trit =
+        |lo: F128, hi: F128, cross: F128, r: F128| lo + r * cross + (r * r) * (lo + hi + cross);
+
+    let e0 = m81[0] + m81[3] + m81[9] + m81[12] + m81[27] + m81[30] + m81[36] + m81[39];
+    let o0 = m81[1] + m81[4] + m81[10] + m81[13] + m81[28] + m81[31] + m81[37] + m81[40];
+    let c0 = m81[2] + m81[5] + m81[11] + m81[14] + m81[29] + m81[32] + m81[38] + m81[41];
+    assert_eq!([e0, c0, e0 + o0], direct(0));
+
+    let m27: [F128; 27] =
+        std::array::from_fn(|t| bind_trit(m81[3 * t], m81[3 * t + 1], m81[3 * t + 2], rs[0]));
+    let e1 = m27[0] + m27[3] + m27[9] + m27[12];
+    let o1 = m27[1] + m27[4] + m27[10] + m27[13];
+    let c1 = m27[2] + m27[5] + m27[11] + m27[14];
+    assert_eq!([e1, c1, e1 + o1], direct(1));
+
+    let bases = [0, 3, 9, 6, 15, 18, 21, 24, 12];
+    let m9: [F128; 9] = std::array::from_fn(|i| {
+        bind_trit(m27[bases[i]], m27[bases[i] + 1], m27[bases[i] + 2], rs[1])
+    });
+    let e2 = m9[0] + m9[2];
+    let c2 = m9[3] + m9[4];
+    assert_eq!([e2, c2, e2 + m9[1] + m9[8]], direct(2));
+
+    let e3 = bind_trit(m9[0], m9[1], m9[3], rs[2]);
+    let c3 = bind_trit(m9[5], m9[6], m9[7], rs[2]);
+    let o3 = bind_trit(m9[2], m9[8], m9[4], rs[2]);
+    assert_eq!([e3, c3, e3 + o3], direct(3));
 }

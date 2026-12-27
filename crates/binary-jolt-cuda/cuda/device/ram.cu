@@ -466,10 +466,14 @@ struct PairSums {
   __device__ __forceinline__ void add_pair(const F128Mul& mul, F128 w, const F128 (&x)[2],
                                            const F128 (&y)[2]) {
     const F128 wx0 = mul(w, x[0]);
-    const F128 wy0 = mul(w, y[0]);
     zero.add(wx0, x[1], mul.zero);
-    lead.add(add(wx0, wy0), add(x[1], y[1]), mul.zero);
-    one.add(wy0, y[1], mul.zero);
+    if (x[0].lo == y[0].lo && x[0].hi == y[0].hi) {
+      one.add(wx0, y[1], mul.zero);
+    } else {
+      const F128 wy0 = mul(w, y[0]);
+      lead.add(add(wx0, wy0), add(x[1], y[1]), mul.zero);
+      one.add(wy0, y[1], mul.zero);
+    }
   }
 };
 
@@ -711,10 +715,8 @@ __device__ void pair_wire(const F128Mul& mul, const F128 (&v)[3], F128 s, F128 t
   out[3] = add(mul(l0, b), mul(s, v[0]));
 }
 
-__global__ void pair_kernel(RamPairArgs args, F128Mul mul) {
-  const F128 r = scalar(args.challenge, F128{0, 0});
-  F128 v[3];
-  pair_terms(args, mul, r, v);
+__device__ __forceinline__ void pair_finish(const RamPairArgs& args, const F128Mul& mul, F128 r,
+                                            F128 (&v)[3]) {
   if (!grid_xor<3>(v, scratch_at(args.scratch, kPartials))) return;
   F128* state = args.scratch + kState;
   F128 s = F128{1, 0};
@@ -725,6 +727,323 @@ __global__ void pair_kernel(RamPairArgs args, F128Mul mul) {
   pair_wire(mul, v, s, args.point[args.round], message);
 #pragma unroll
   for (int k = 0; k < 4; ++k) args.out[k] = mul(message[k], coefficient);
+}
+
+__global__ void __launch_bounds__(kBlockThreads, 3)
+    pair_fused_kernel(RamPairArgs args, F128Mul mul) {
+  const F128 r = scalar(args.challenge, F128{0, 0});
+  PairSums sums;
+  if (args.pairs >= 32 && (args.pairs & 31) == 0) {
+    const unsigned lane = threadIdx.x & 31;
+    const uint64_t warp_id = (uint64_t(blockIdx.x) * blockDim.x + threadIdx.x) >> 5;
+    const uint64_t total_warps = (uint64_t(gridDim.x) * blockDim.x) >> 5;
+    const uint64_t pair_offset = ((lane & 1) ? 16u : 0u) + (lane >> 1);
+    for (uint64_t pair_base = warp_id * 32; pair_base < args.pairs;
+         pair_base += total_warps * 32) {
+      const uint64_t elem_base = 4 * pair_base;
+      const uint64_t out_base = 2 * pair_base;
+      F128 x[2], y[2];
+#pragma unroll
+      for (int col = 0; col < 2; ++col) {
+        const F128 b0 = bind_half_32(mul, args.a[col], elem_base, r, lane);
+        const F128 b1 = bind_half_32(mul, args.a[col], elem_base + 64, r, lane);
+        args.b[col][out_base + lane] = b0;
+        args.b[col][out_base + 32 + lane] = b1;
+        pair_32(b0, b1, lane, x[col], y[col]);
+      }
+      sums.add_pair(mul, pair_weight(mul, args, pair_base + pair_offset), x, y);
+    }
+  } else {
+    for (uint64_t i = global_thread(); i < args.pairs; i += grid_stride()) {
+      F128 x[2], y[2];
+#pragma unroll
+      for (int col = 0; col < 2; ++col) {
+        const F128* from = args.a[col] + 4 * i;
+        x[col] = bind(mul, from[0], from[1], r);
+        y[col] = bind(mul, from[2], from[3], r);
+        args.b[col][2 * i] = x[col];
+        args.b[col][2 * i + 1] = y[col];
+      }
+      sums.add_pair(mul, pair_weight(mul, args, i), x, y);
+    }
+  }
+  F128 v[3] = {sums.zero.reduce(), sums.lead.reduce(), sums.one.reduce()};
+  pair_finish(args, mul, r, v);
+}
+
+__global__ void pair_output_kernel(RamPairArgs args, F128Mul mul) {
+  const F128 r = scalar(args.challenge, F128{0, 0});
+  PairSums sums;
+  const RamSource& s = args.source;
+  __shared__ F128 sw[64];
+  if (threadIdx.x < 64) sw[threadIdx.x] = s.weights[threadIdx.x];
+  __syncthreads();
+  for (uint64_t i = global_thread(); i < args.pairs; i += grid_stride()) {
+    F128 x[2], y[2];
+    if (args.mode == kDecode) {
+      output_pair(s, sw, i, x, y);
+    } else {
+      F128 u[2], v[2];
+      output_pair(s, sw, 2 * i, x, y);
+      output_pair(s, sw, 2 * i + 1, u, v);
+#pragma unroll
+      for (int col = 0; col < 2; ++col) {
+        x[col] = bind(mul, x[col], y[col], r);
+        y[col] = bind(mul, u[col], v[col], r);
+      }
+    }
+    if (args.write != 0) {
+#pragma unroll
+      for (int col = 0; col < 2; ++col) {
+        args.a[col][2 * i] = x[col];
+        args.a[col][2 * i + 1] = y[col];
+      }
+    }
+    sums.add_pair(mul, pair_weight(mul, args, i), x, y);
+  }
+  F128 v[3] = {sums.zero.reduce(), sums.lead.reduce(), sums.one.reduce()};
+  pair_finish(args, mul, r, v);
+}
+
+__global__ void __launch_bounds__(kBlockThreads, 2)
+    pair_decode_kernel(RamPairArgs args, F128Mul mul) {
+  const F128 r = scalar(args.challenge, F128{0, 0});
+  PairSums sums;
+  F128Accumulator idle_acc;
+  const RamSource& s = args.source;
+  __shared__ uint64_t s_ports[2];
+  const uint64_t chunks = (s.entries + kChunk - 1) / kChunk;
+  const F128 pw = args.scratch[kState + kPw];
+  const bool has_pw = (pw.lo | pw.hi) != 0;
+  const bool failed = s.ports.failed();
+  const F128 w_zero =
+      failed ? F128{0, 0} : mul(s.weights[0], s.weights[uint64_t(1) << s.point_lo]);
+  for (uint64_t c = blockIdx.x; c < chunks; c += gridDim.x) {
+    const uint64_t chunk_start = c * kChunk;
+    const uint64_t chunk_end = chunk_start + kChunk < s.entries ? chunk_start + kChunk : s.entries;
+    uint64_t port_lo = 0, port_hi = 0;
+    if (s.ports.count && !failed) {
+      if (threadIdx.x == 0) {
+        const uint64_t lo = port_lower_bound(s.ports, chunk_start, 0, s.ports.count);
+        s_ports[0] = lo;
+        s_ports[1] = port_lower_bound(s.ports, chunk_end, lo, s.ports.count);
+      }
+      __syncthreads();
+      port_lo = s_ports[0];
+      port_hi = s_ports[1];
+    }
+    auto decode_one = [&](uint64_t k, uint64_t w, F128& ra, F128& pw_term, F128& delta,
+                          F128*& pgroup) {
+      const bool is_store = (w & kStore) != 0;
+      ra = point_weight_cached(mul, s.weights, s.point_lo, s.point_bits, w & ~kStore, w_zero);
+      pw_term = F128{0, 0};
+      delta = F128{0, 0};
+      if (is_store) {
+        const F128 inc = s.extra[k];
+        delta = mul(ra, inc);
+        if (has_pw) pw_term = mul(pw, inc);
+      }
+      pgroup = nullptr;
+      if (port_lo < port_hi) {
+        pgroup = port_group_range(s.ports, k, port_lo, port_hi);
+        if (pgroup) delta = add(delta, pgroup[1]);
+      }
+    };
+    F128 running = s.chunks[c];
+    const uint64_t pair_start = chunk_start >> 1, pair_end = chunk_end >> 1;
+    for (uint64_t p_base = pair_start; p_base < pair_end; p_base += kBlockThreads) {
+      const uint64_t i = p_base + threadIdx.x;
+      const bool active = i < pair_end;
+      F128 ra0{}, ra1{}, pw0{}, pw1{}, d0{}, d1{}, pair_delta{};
+      F128 *pg0 = nullptr, *pg1 = nullptr;
+      bool idle_pair = false;
+      if (active && !failed) {
+        const F128 tw = s.words[i];
+        if ((tw.lo | tw.hi) == 0 && port_lo == port_hi) {
+          ra0 = ra1 = w_zero;
+          idle_pair = true;
+        } else {
+          decode_one(2 * i, tw.lo, ra0, pw0, d0, pg0);
+          if ((tw.lo & ~kStore) == (tw.hi & ~kStore)) {
+            ra1 = ra0;
+            if ((tw.hi & kStore) != 0) {
+              const F128 inc = s.extra[2 * i + 1];
+              d1 = mul(ra1, inc);
+              if (has_pw) pw1 = mul(pw, inc);
+            }
+            if (port_lo < port_hi) {
+              pg1 = port_group_range(s.ports, 2 * i + 1, port_lo, port_hi);
+              if (pg1) d1 = add(d1, pg1[1]);
+            }
+          } else {
+            decode_one(2 * i + 1, tw.hi, ra1, pw1, d1, pg1);
+          }
+          pair_delta = add(d0, d1);
+          idle_pair = (tw.lo | tw.hi) == 0 && !pg0 && !pg1;
+        }
+      }
+      F128 step_total;
+      const F128 before = block_exclusive_total(pair_delta, step_total);
+      const F128 v_start = add(running, before);
+      running = add(running, step_total);
+      if (active) {
+        if (idle_pair) {
+          if (args.write != 0) {
+            args.a[0][2 * i] = w_zero;
+            args.a[0][2 * i + 1] = w_zero;
+            args.a[1][2 * i] = v_start;
+            args.a[1][2 * i + 1] = v_start;
+          }
+          idle_acc.add(pair_weight(mul, args, i), v_start, mul.zero);
+        } else {
+          const F128 val0 = add(v_start, pw0);
+          const F128 val1 = add(v_start, add(d0, pw1));
+          if (pg0) {
+            pg0[3] = val0;
+            pg0[4] = val1;
+          }
+          if (pg1) {
+            pg1[3] = val0;
+            pg1[4] = val1;
+          }
+          if (args.write != 0) {
+            args.a[0][2 * i] = ra0;
+            args.a[0][2 * i + 1] = ra1;
+            args.a[1][2 * i] = val0;
+            args.a[1][2 * i + 1] = val1;
+          }
+          const F128 x[2] = {ra0, val0};
+          const F128 y[2] = {ra1, val1};
+          sums.add_pair(mul, pair_weight(mul, args, i), x, y);
+        }
+      }
+    }
+  }
+  const F128 iv = mul(w_zero, idle_acc.reduce());
+  F128 v[3] = {add(sums.zero.reduce(), iv), sums.lead.reduce(), add(sums.one.reduce(), iv)};
+  pair_finish(args, mul, r, v);
+}
+
+__global__ void __launch_bounds__(kBlockThreads, 2)
+    pair_decode_bind_kernel(RamPairArgs args, F128Mul mul) {
+  const F128 r = scalar(args.challenge, F128{0, 0});
+  PairSums sums;
+  F128Accumulator idle_acc;
+  const RamSource& s = args.source;
+  __shared__ uint64_t s_ports[2];
+  const uint64_t chunks = (s.entries + kChunk - 1) / kChunk;
+  const F128 pw = args.scratch[kState + kPw];
+  const bool has_pw = (pw.lo | pw.hi) != 0;
+  const bool failed = s.ports.failed();
+  const F128 w_zero =
+      failed ? F128{0, 0} : mul(s.weights[0], s.weights[uint64_t(1) << s.point_lo]);
+  for (uint64_t c = blockIdx.x; c < chunks; c += gridDim.x) {
+    const uint64_t chunk_start = c * kChunk;
+    const uint64_t chunk_end = chunk_start + kChunk < s.entries ? chunk_start + kChunk : s.entries;
+    uint64_t port_lo = 0, port_hi = 0;
+    if (s.ports.count && !failed) {
+      if (threadIdx.x == 0) {
+        const uint64_t lo = port_lower_bound(s.ports, chunk_start, 0, s.ports.count);
+        s_ports[0] = lo;
+        s_ports[1] = port_lower_bound(s.ports, chunk_end, lo, s.ports.count);
+      }
+      __syncthreads();
+      port_lo = s_ports[0];
+      port_hi = s_ports[1];
+    }
+    auto decode_one = [&](uint64_t k, uint64_t w, F128& ra, F128& pw_term, F128& delta) {
+      const bool is_store = (w & kStore) != 0;
+      ra = point_weight_cached(mul, s.weights, s.point_lo, s.point_bits, w & ~kStore, w_zero);
+      pw_term = F128{0, 0};
+      delta = F128{0, 0};
+      if (is_store) {
+        const F128 inc = s.extra[k];
+        delta = mul(ra, inc);
+        if (has_pw) pw_term = mul(pw, inc);
+      }
+      if (port_lo < port_hi) {
+        if (F128* pg = port_group_range(s.ports, k, port_lo, port_hi)) delta = add(delta, pg[1]);
+      }
+    };
+    auto decode_second = [&](uint64_t k, uint64_t prev_w, uint64_t w, F128 prev_ra, F128& ra,
+                             F128& pw_term, F128& delta) {
+      if ((prev_w & ~kStore) == (w & ~kStore)) {
+        ra = prev_ra;
+        pw_term = F128{0, 0};
+        delta = F128{0, 0};
+        if ((w & kStore) != 0) {
+          const F128 inc = s.extra[k];
+          delta = mul(ra, inc);
+          if (has_pw) pw_term = mul(pw, inc);
+        }
+        if (port_lo < port_hi) {
+          if (F128* pg = port_group_range(s.ports, k, port_lo, port_hi)) delta = add(delta, pg[1]);
+        }
+      } else {
+        decode_one(k, w, ra, pw_term, delta);
+      }
+    };
+    F128 running = s.chunks[c];
+    const uint64_t quad_start = chunk_start >> 2, quad_end = chunk_end >> 2;
+    for (uint64_t q_base = quad_start; q_base < quad_end; q_base += kBlockThreads) {
+      const uint64_t i = q_base + threadIdx.x;
+      const bool active = i < quad_end;
+      F128 x_ra{}, y_ra{}, x_val_rel{}, y_val_rel{}, quad_delta{};
+      bool idle_quad = false;
+      if (active && !failed) {
+        const F128 tw0 = s.words[2 * i], tw1 = s.words[2 * i + 1];
+        if ((tw0.lo | tw0.hi | tw1.lo | tw1.hi) == 0 && port_lo == port_hi) {
+          x_ra = y_ra = w_zero;
+          idle_quad = true;
+        } else {
+          F128 ra0, ra1, pw0, pw1, d0, d1;
+          decode_one(4 * i, tw0.lo, ra0, pw0, d0);
+          decode_second(4 * i + 1, tw0.lo, tw0.hi, ra0, ra1, pw1, d1);
+          x_ra = (tw0.lo & ~kStore) == (tw0.hi & ~kStore) ? ra0 : bind(mul, ra0, ra1, r);
+          const F128 d0_pw = add(d0, add(pw0, pw1));
+          x_val_rel = (d0_pw.lo | d0_pw.hi) != 0 ? add(pw0, mul(r, d0_pw)) : pw0;
+          const F128 d01 = add(d0, d1);
+
+          F128 ra2, ra3, pw2, pw3, d2, d3;
+          decode_one(4 * i + 2, tw1.lo, ra2, pw2, d2);
+          decode_second(4 * i + 3, tw1.lo, tw1.hi, ra2, ra3, pw3, d3);
+          y_ra = (tw1.lo & ~kStore) == (tw1.hi & ~kStore) ? ra2 : bind(mul, ra2, ra3, r);
+          const F128 d2_pw = add(d2, add(pw2, pw3));
+          const F128 y_local = (d2_pw.lo | d2_pw.hi) != 0 ? add(pw2, mul(r, d2_pw)) : pw2;
+          y_val_rel = add(d01, y_local);
+          quad_delta = add(d01, add(d2, d3));
+        }
+      }
+      F128 step_total;
+      const F128 before = block_exclusive_total(quad_delta, step_total);
+      const F128 v_start = add(running, before);
+      running = add(running, step_total);
+      if (active) {
+        if (idle_quad) {
+          if (args.write != 0) {
+            args.a[0][2 * i] = w_zero;
+            args.a[0][2 * i + 1] = w_zero;
+            args.a[1][2 * i] = v_start;
+            args.a[1][2 * i + 1] = v_start;
+          }
+          idle_acc.add(pair_weight(mul, args, i), v_start, mul.zero);
+        } else {
+          const F128 x[2] = {x_ra, add(v_start, x_val_rel)};
+          const F128 y[2] = {y_ra, add(v_start, y_val_rel)};
+          if (args.write != 0) {
+            args.a[0][2 * i] = x[0];
+            args.a[0][2 * i + 1] = y[0];
+            args.a[1][2 * i] = x[1];
+            args.a[1][2 * i + 1] = y[1];
+          }
+          sums.add_pair(mul, pair_weight(mul, args, i), x, y);
+        }
+      }
+    }
+  }
+  const F128 iv = mul(w_zero, idle_acc.reduce());
+  F128 v[3] = {add(sums.zero.reduce(), iv), sums.lead.reduce(), add(sums.one.reduce(), iv)};
+  pair_finish(args, mul, r, v);
 }
 
 __global__ void terminal_kernel(RamTerminalArgs args, F128Mul mul) {
@@ -1545,8 +1864,17 @@ extern "C" int bjg_ram_reset(const RamResetArgs* args, void* stream) {
 }
 
 extern "C" int bjg_ram_pair(const RamPairArgs* args, void* stream) {
-  const unsigned grid = args->mode == kFused ? grid_for(args->pairs) : chunk_grid(args->source.entries);
-  pair_kernel<<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
+  const cudaStream_t s = cudaStream_t(stream);
+  const F128Mul m = multiplier();
+  if (args->mode == kFused) {
+    pair_fused_kernel<<<grid_for(args->pairs), kBlockThreads, 0, s>>>(*args, m);
+  } else if (args->source.kind != kCycle) {
+    pair_output_kernel<<<grid_for(args->pairs), kBlockThreads, 0, s>>>(*args, m);
+  } else if (args->mode == kDecode) {
+    pair_decode_kernel<<<chunk_grid(args->source.entries), kBlockThreads, 0, s>>>(*args, m);
+  } else {
+    pair_decode_bind_kernel<<<chunk_grid(args->source.entries), kBlockThreads, 0, s>>>(*args, m);
+  }
   return cudaGetLastError();
 }
 
@@ -1631,34 +1959,69 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
     return;
   }
   __shared__ F128 warp_sums[kWarps][32];
-  const unsigned width = args.mode == 6 ? 31
+  __shared__ F128 s_moments[96];
+  __shared__ F128 s_contract[27];
+  const unsigned tid = threadIdx.x;
+  const unsigned slot = tid & 31;
+  const unsigned warp = tid >> 5;
+  const unsigned nwarps = blockDim.x >> 5;
+  const unsigned width = args.mode == 8 ? 85
+                       : args.mode == 6 ? 31
                        : args.mode == 4 ? 13
                        : args.mode == 3 ? 7
-                       : (args.mode == 5 || args.mode == 7) ? 4
+                       : (args.mode == 5 || args.mode == 7 || args.mode == 9) ? 4
                        : args.mode == 1 ? 8
                        : args.mode == 0 ? 2 : 0;
-  if (width != 0 && args.grid != 0) {
-    // 32 contiguous slots per row = 512 B, coalesced across each warp.
-    const unsigned slot = threadIdx.x & 31;
-    const unsigned warp = threadIdx.x >> 5;
-    F128 sum = {};
-    if (slot < width) {
-      for (unsigned i = warp; i < args.grid; i += blockDim.x >> 5)
-        sum = add(sum, args.partials[32 * uint64_t(i) + slot]);
+  if (width != 0) {
+    if (args.grid == 0) {
+      if (tid < width) s_moments[tid] = {};
+      __syncthreads();
+    } else if (args.mode == 8) {
+      // Stride-96 partials from 4-bit packed scan (81 moments + 4 port-write moments).
+      for (unsigned base = 0; base < 85; base += 32) {
+        const unsigned s = base + slot;
+        F128 sum = {};
+        if (s < 85) {
+          for (unsigned i = warp; i < args.grid; i += nwarps)
+            sum = add(sum, args.partials[96 * uint64_t(i) + s]);
+        }
+        warp_sums[warp][slot] = sum;
+        __syncthreads();
+        if (tid < 32 && base + tid < 85) {
+          F128 total = {};
+          for (unsigned w = 0; w < nwarps; ++w) total = add(total, warp_sums[w][tid]);
+          s_moments[base + tid] = total;
+        }
+        __syncthreads();
+      }
+      if (tid < 81) args.state[1 + tid] = s_moments[tid];
+    } else {
+      F128 sum = {};
+      if (slot < width) {
+        for (unsigned i = warp; i < args.grid; i += nwarps)
+          sum = add(sum, args.partials[32 * uint64_t(i) + slot]);
+      }
+      warp_sums[warp][slot] = sum;
+      __syncthreads();
+      if (tid < width) {
+        F128 total = {};
+        for (unsigned w = 0; w < nwarps; ++w) total = add(total, warp_sums[w][tid]);
+        s_moments[tid] = total;
+      }
+      __syncthreads();
+      if (args.mode == 6 && tid < 27) args.state[1 + tid] = s_moments[tid];
+      if (args.mode == 4 && tid < 9) args.state[1 + tid] = s_moments[tid];
+      if (args.mode == 1 && tid < 8) args.state[tid] = s_moments[tid];
     }
-    warp_sums[warp][slot] = sum;
+  }
+  if (args.mode == 9) {
+    const F128 r = *args.previous;
+    const F128 sq = mul(r, r);
+    if (tid < 27) s_contract[tid] = wire::contract_trit(args.state + 1, 3 * tid, r, sq, mul);
     __syncthreads();
+    if (tid < 27) args.state[1 + tid] = s_contract[tid];
   }
-  if (threadIdx.x != 0) return;
-  F128 moments[31] = {};
-  if (width != 0 && args.grid != 0) {
-    const unsigned nwarps = blockDim.x >> 5;
-    for (unsigned s = 0; s < width; ++s) {
-      F128 total = {};
-      for (unsigned w = 0; w < nwarps; ++w) total = add(total, warp_sums[w][s]);
-      moments[s] = total;
-    }
-  }
+  if (tid != 0) return;
   const F128 coefficient = *args.coefficient;
   if (args.mode >= 3) {
     F128 prefix{1, 0};
@@ -1669,24 +2032,27 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
     args.state[0] = prefix;
     F128 port_moments[7];
     if (args.mode == 3) {
-      for (unsigned i = 0; i < 7; ++i) port_moments[i] = moments[i];
+      for (unsigned i = 0; i < 7; ++i) port_moments[i] = s_moments[i];
     } else if (args.mode == 4) {
-      for (unsigned i = 0; i < 9; ++i) args.state[1 + i] = moments[i];
-      wire::first_port_bit(moments, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = moments[9 + i];
+      wire::first_port_bit(s_moments, port_moments);
+      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[9 + i];
     } else if (args.mode == 6) {
-      for (unsigned i = 0; i < 27; ++i) args.state[1 + i] = moments[i];
-      wire::first_port_bit_3(moments, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = moments[27 + i];
+      wire::first_port_bit_3(s_moments, port_moments);
+      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[27 + i];
+    } else if (args.mode == 8) {
+      wire::first_port_bit_4(s_moments, port_moments);
+      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[81 + i];
+    } else if (args.mode == 9) {
+      wire::first_port_bit_3(s_contract, port_moments);
+      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[i];
     } else if (args.mode == 7) {
-      F128 contracted[9];
-      wire::contract_port_bit_3(args.state + 1, *args.previous, mul, contracted);
-      for (unsigned i = 0; i < 9; ++i) args.state[1 + i] = contracted[i];
-      wire::first_port_bit(contracted, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = moments[i];
+      wire::contract_port_bit_3(args.state + 1, *args.previous, mul, s_contract);
+      for (unsigned i = 0; i < 9; ++i) args.state[1 + i] = s_contract[i];
+      wire::first_port_bit(s_contract, port_moments);
+      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[i];
     } else {
       wire::second_port_bit(args.state + 1, *args.previous, mul, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = moments[i];
+      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[i];
     }
     F128 message[4];
     port_address_wire(mul, port_moments, prefix, message);
@@ -1698,12 +2064,10 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
     const F128 r = *args.previous;
     claim = wire::bind(mul, args.state + 8, 2, r);
   }
-  F128 low = moments[0], cross = moments[1];
+  F128 low = s_moments[0], cross = s_moments[1];
   if (args.mode == 1) {
-    // D_00,D_10,D_01,EX0,EX1,EY0,EY1,CROSS from the four-corner scan.
-    for (unsigned i = 0; i < 8; ++i) args.state[i] = moments[i];
-    low = add(moments[0], moments[2]);
-    cross = add(moments[3], moments[4]);
+    low = add(s_moments[0], s_moments[2]);
+    cross = add(s_moments[3], s_moments[4]);
   } else if (args.mode == 2) {
     const F128 r = *args.previous;
     const F128 sq = mul(r, r);
@@ -1713,8 +2077,6 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
   }
   low = mul(coefficient, low);
   cross = mul(coefficient, cross);
-  // The two Boolean endpoint evaluations sum to the current claim.
-  // Staging order is constant, quadratic, then the omitted linear term.
   const F128 leading = add(claim, cross);
   args.out[0] = args.state[8] = low;
   args.out[1] = args.state[9] = leading;
@@ -1725,7 +2087,8 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
 
 extern "C" int bjg_ram_address_message(const RamAddressMessageArgs* args, void* stream) {
   const unsigned threads =
-      (args->mode == 2 || ((args->mode == 5 || args->mode == 7) && args->grid == 0))
+      (args->mode == 2 ||
+       ((args->mode == 5 || args->mode == 7 || args->mode == 9) && args->grid == 0))
           ? 32
           : kBlockThreads;
   ram_address_message_kernel<<<1, threads, 0, cudaStream_t(stream)>>>(*args, multiplier());
@@ -1733,3 +2096,4 @@ extern "C" int bjg_ram_address_message(const RamAddressMessageArgs* args, void* 
 }
 
 #include "ram/resident.cuh"
+#include "ram/address.cuh"
