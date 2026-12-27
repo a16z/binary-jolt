@@ -386,8 +386,8 @@ private theorem sum_bytecodeGroup {M : Type} [AddCommMonoid M] (g : BytecodeGrou
 
 variable {adm : ZicclsmAdmitted} {view : TableView adm.layout O}
   {PortIn : Type} (mirror : MirrorSet adm.layout.widths) {counts : DrawCounts}
-  {G : Geometry adm.occupancy counts} {ports : ℕ}
-  (endpointClaims : Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field → Fin ports →
+  {G : Geometry adm.occupancy counts} {E : Grouping G} {ports : ℕ}
+  (endpointClaims : Endpoints counts (ZicclsmPortPoints adm.memoryView) E.Sent → Fin ports →
     TensorClaim view)
   {hs : Bool} {a w wa : ℕ}
 
@@ -398,7 +398,7 @@ carries the folds `h_e` of `b`, and the code term is a router term. -/
 theorem zicclsmTrueAddressClaim_eq {x : ZicclsmTailInput view adm.occupancy PortIn}
     {y : ReadPortsOutput adm.memoryView hs a w} {z : ValuePortsOutput adm.memoryView wa}
     {b : ZicclsmBytecodeOutput adm ×
-      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field} {d : O.Data}
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) E.Sent} {d : O.Data}
     {bits : adm.layout.BitTable} (agrees : tableBits view d = bitsField bits)
     (keep : b.1.input = zicclsmBytecodeInputOf adm x y z) :
     ZicclsmBytecode.trueAddressClaim b.1.input b.1.γ b.1.aBc bits =
@@ -440,7 +440,7 @@ with a family the port claims of `memory.bytecode`, its address and bytecode mir
 structure ZicclsmCycleClaimsOfMemory (x : ZicclsmTailInput view adm.occupancy PortIn)
     (y : ReadPortsOutput adm.memoryView hs a w) (z : ValuePortsOutput adm.memoryView wa)
     (b : ZicclsmBytecodeOutput adm ×
-      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field) (d : O.Data)
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) E.Sent) (d : O.Data)
     (bits : adm.layout.BitTable) : Prop where
   /-- The claims of `reduce.cycles` that no stage of the tail leaves. -/
   router : ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm mirror G endpointClaims x y z b)
@@ -471,7 +471,7 @@ the tail input and the port claims of `memory.bytecode` (`forall_zicclsmFamily_i
 theorem zicclsmCycleInputClaims_iff {x : ZicclsmTailInput view adm.occupancy PortIn}
     {y : ReadPortsOutput adm.memoryView hs a w} {z : ValuePortsOutput adm.memoryView wa}
     {b : ZicclsmBytecodeOutput adm ×
-      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field} {d : O.Data}
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) E.Sent} {d : O.Data}
     {bits : adm.layout.BitTable} (agrees : tableBits view d = bitsField bits)
     (keep : b.1.input = zicclsmBytecodeInputOf adm x y z) :
     CycleInputClaims view (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
@@ -552,7 +552,7 @@ theorem zicclsmTailRouterClaims_transport {x : ZicclsmTailInput view adm.occupan
     {y' : ReadPortsOutput adm.memoryView hs' a' w'} {z : ValuePortsOutput adm.memoryView wa}
     {z' : ValuePortsOutput adm.memoryView wa'}
     {b b' : ZicclsmBytecodeOutput adm ×
-      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field}
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) E.Sent}
     (h : ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm mirror G endpointClaims x y z b)
       x.delta d) :
     ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm mirror G endpointClaims x y' z' b')

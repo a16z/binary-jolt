@@ -150,8 +150,9 @@ theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G adm.layout.logT)
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ adm.layout.logKRam) → F128) (r₀ : PortIn)
     (agrees : LayoutTableAgrees view bitsOf) :
     (zicclsmTailStage adm view mirror G
-      (zicclsmDrawnEndpointClaims view G (zicclsmConstWeights view G
-        (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) order) bitsOf
+      (zicclsmSentEndpointClaims view G (zicclsmConstWeights view G
+        (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν)))
+        (Grouping.id G) order) bitsOf
       (zicclsmSumHooks plan (zicclsmFixedPublics base tile pushW) G
         (zicclsmPortTable view G
           (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) r₀ default)
@@ -159,7 +160,9 @@ theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G adm.layout.logT)
         (zicclsmPortTable view G
           (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) r₀ default)
       (zicclsmFixedPublics base tile pushW)
-      (zicclsmPortConstTables view G
+      (zicclsmPortLaneConstTables view G
+        (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν)))
+      (zicclsmPortLaneConstTables_aliased view G
         (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) oracle).Cert :=
   zicclsmTail_cert_sumHooks adm G H bitsOf view mirror order plan oracle
     K.toZicclsmChunkReads (zicclsmKeyedWeights K ν) base tile pushW r₀ agrees

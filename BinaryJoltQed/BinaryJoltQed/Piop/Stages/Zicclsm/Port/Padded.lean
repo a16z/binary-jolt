@@ -27,7 +27,6 @@ with them.
 
 ## Main definitions
 
-* `zicclsmPortLaneTables`: endpoint tables with lane-indexed constants.
 * `zicclsmPaddedWeights`, `zicclsmPaddedConst`, `zicclsmPaddedTables`: Rust's tables.
 * `ZicclsmDigitReadsAgree`: the digit reads agree with given full reads.
 
@@ -49,24 +48,6 @@ open StraddlePort
 
 variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
   (view : TableView admitted O) (G : Geometry occ counts)
-
-/-- **Endpoint tables with lane-indexed constants**: entry `(i, k)` of read `f` of family `s` is
-`Σ_{j, z} ω_{s,f,q}(i, k, j, z) cells(j, z)`, with weights that are polynomials in the draw, and
-the read's constant on lane `i` is `κ_{s,f,q}(i)`. -/
-def zicclsmPortLaneTables
-    (wOf : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s →
-      Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) →
-      Fin (256 * 2 ^ view.logCommittedSheets) → MvPolynomial (DrawIndex occ counts) F128)
-    (κ : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → Fin (2 ^ 1) →
-      MvPolynomial (DrawIndex occ counts) F128)
-    (wOf_le : ∀ q s f i k j z, (wOf q s f i k j z).totalDegree ≤ (G.drawn s f).toNat)
-    (κ_le : ∀ q s f i, (κ q s f i).totalDegree ≤ (G.drawn s f).toNat) :
-    G.LaneTables O (ZicclsmPortPoints admitted) where
-  lin q s f d i k := ∑ j, ∑ z, wOf q s f i k j z * C (view.cells d j z)
-  const := κ
-  lin_le q s f _ i k := totalDegree_finsetSum_le fun j _ => totalDegree_finsetSum_le fun z _ =>
-    (totalDegree_mul _ _).trans (by rw [totalDegree_C, add_zero]; exact wOf_le q s f i k j z)
-  const_le := κ_le
 
 variable {U : ℕ}
   (digitOf : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s →
