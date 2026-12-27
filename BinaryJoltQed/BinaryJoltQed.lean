@@ -2531,6 +2531,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Hooks
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Input
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.InputCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Padded
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Pointers
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Points
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Quiet
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
