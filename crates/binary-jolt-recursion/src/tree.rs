@@ -250,7 +250,7 @@ pub(crate) fn prove<P: NodeProver>(
     drop(base);
     let root = tracing::info_span!("recursion.nodes").in_scope(|| run.dispatch(&mut driver))?;
     let count = run.chunk_count.ok_or("missing recursion schedule")?;
-    drop(driver.prover);
+    driver.prover.finish()?;
     drop(run.image.prepared);
     let first = driver.chunks.first().ok_or("missing first chunk request")?;
     let request = first.parse().map_err(RootError::Request)?;

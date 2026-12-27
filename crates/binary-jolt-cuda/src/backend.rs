@@ -18,7 +18,6 @@ use release::StrictReleaseTracker;
 
 pub(crate) use memory::{ImageLayout, MemoryLayouts};
 pub use memory::{MemoryTelemetry, MemoryWork};
-pub use outer::sparse::prime_sparse_round_matrices;
 pub(crate) use outer::sparse::JointBatch;
 use outer::sparse::{PlacedCarry, PlacedLease, Records as SparseRecords};
 use outer::{OuterError, ResidentOuter};
@@ -127,9 +126,9 @@ use crate::device::DeviceTable;
 #[cfg(all(test, not(feature = "cuda")))]
 use crate::device::Refusal;
 use crate::device::{
-    fits, ArenaPlan, Device, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace, GpuError,
-    HostScratch, OpError, ProgramStatics, ProofContext, Rule49Bounds, Shape, StreamInputs,
-    WarmPool,
+    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
+    GpuError, HostScratch, OpError, ProgramStatics, ProofContext, Rule49Bounds, Shape,
+    StreamInputs,
 };
 use crate::{CapabilityMiss, CudaError};
 use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
@@ -167,14 +166,10 @@ impl CudaBackend {
         Device::new(ordinal, shape).map(|device| Self { device })
     }
 
-    pub(crate) fn new_strict(ordinal: usize, shape: &Shape) -> Result<Self, GpuError> {
-        Device::new_strict(ordinal, shape).map(|device| Self { device })
-    }
-
-    /// Allocates the arena planned for `shape` while reusing `warm`'s
-    /// initialized context, streams, events, and pinned upload slabs.
-    pub fn new_from_warm(warm: &WarmPool, shape: &Shape) -> Result<Self, GpuError> {
-        Device::new_from_warm(warm, shape).map(|device| Self { device })
+    /// Allocates the arena planned for `shape` while taking ownership of
+    /// single-use pre-initialized streams, events, and pinned upload slabs.
+    pub fn from_handles(handles: DeviceHandles, shape: &Shape) -> Result<Self, GpuError> {
+        Device::from_handles(handles, shape).map(|device| Self { device })
     }
 
     /// Rebinds this idle backend to `shape`, keeping the allocated streams,
@@ -193,7 +188,7 @@ impl CudaBackend {
         self.device.plan().open_high_water()
     }
 
-    pub(crate) fn finish_idle(self) -> Result<(), GpuError> {
+    pub fn finish_idle(self) -> Result<(), GpuError> {
         self.device.finish_idle()
     }
 

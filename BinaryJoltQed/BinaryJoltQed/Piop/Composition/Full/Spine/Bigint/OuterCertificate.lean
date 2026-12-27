@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.KeepsData
 
 Before `spartan.outer` the verifier runs the Xbigint front where the shape has one, then, where
 the family has records, the advice claims' check and the registration's two draws
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:126` to `:170`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:126` to `:167`).
 This file composes their certificates along `BigintParts.outerExchange`: the front's
 (`BigintParts.front_checked`), the check's (`BigintParts.checked_check`) and the registration's
 (`BigintParts.registration_checkedAt_rows`). The front hands on the truth of its native
@@ -268,7 +268,7 @@ rest of the router fixed before the draw.
 Why each premise: `hValid` is the classes' pointers inside the trace, `hPos` a nonempty
 coefficient vector and `hLog` the classes' exponents in the ledger, as in
 `registration_checkedAt_rows`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:157-163` (the advice
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:156-163` (the advice
 claims), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 theorem registrationStep_checked {s : Shape} (i : H.Instance s) (f : C.Fronted s)
     (t : H.Transcript s) (r : H.Route s) (d : (H.Bundle s).Data) (other : F128)

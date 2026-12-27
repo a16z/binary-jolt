@@ -156,9 +156,9 @@ endpoint, then two per class.
 Rust draws the gather coefficients one at a time, with nothing between them. The spec draws them
 as one vector, as the ledger does. `runDuplexFrom_drawScalars_bind` shows that the two give the
 same wire when `gathers` fits one draw (`drawFits`).
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:301` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:348` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:365` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:302` (`RegisteredBigint::register`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:350` (`RegisteredBigint::register`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:367` (`RegisteredBigint::register`) -/
 abbrev bigintRegistrationProtocolSpec (points gathers : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin points → F128)
     (OracleProtocolSpec.challenge (Fin gathers → F128) OracleProtocolSpec.done)

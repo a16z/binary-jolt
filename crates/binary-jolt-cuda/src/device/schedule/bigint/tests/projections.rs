@@ -77,6 +77,7 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
     let mut t_prep = fresh_transcript(31);
     let mut v_prep = reg_vectors(placement);
     let reg = RegisteredBigint::register(
+        &ClearDomain,
         placement,
         &sample_native_endpoints(placement),
         (&mut t_prep, &mut v_prep),
