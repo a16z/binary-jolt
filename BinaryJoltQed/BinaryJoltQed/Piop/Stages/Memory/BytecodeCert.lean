@@ -48,24 +48,13 @@ open scoped ENNReal
 
 variable {admitted : Admitted}
 
-/-- A sum of polynomials sums over the cube to the sum of their sums. -/
-private theorem cube_sum {n : ℕ} {ι : Type} [Fintype ι] (p : ι → MvPolynomial (Fin n) F128) :
-    Hosted.cubeSum (∑ i, p i) = ∑ i, Hosted.cubeSum (p i) := by
-  simp only [Hosted.cubeSum, map_sum]
-  exact Finset.sum_comm
-
-/-- A scaled polynomial sums over the cube to the scaled sum. -/
-private theorem cube_C_mul {n : ℕ} (a : F128) (p : MvPolynomial (Fin n) F128) :
-    Hosted.cubeSum (C a * p) = a * Hosted.cubeSum p := by
-  simp only [Hosted.cubeSum, map_mul, MvPolynomial.eval_C, Finset.mul_sum]
-
 /-- **The polynomial of the batch sums over the rows to the combined true values**
 `∑_t γ_t termTrueValue t`. -/
 theorem cubeSum_bytecodeSummand (x : BytecodeInput admitted) (γ : BytecodeTerm → F128)
     (bits : BitTable admitted) :
     Hosted.cubeSum (bytecodeSummand x γ bits) = ∑ t, γ t * termTrueValue x bits t := by
-  simp only [bytecodeSummand, cube_sum, cube_C_mul, cubeSum_onePartProd, List.map_cons,
-    List.map_nil, List.prod_cons, List.prod_nil, mul_one, termTrueValue]
+  simp only [bytecodeSummand, cubeSum_fintype_sum, Hosted.cubeSum_C_mul, cubeSum_onePartProd,
+    List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one, termTrueValue]
 
 /-- Only the membership term has no cycle-weight group. -/
 private theorem group_eq_none {t : BytecodeTerm} : t.group = none ↔ t = .kappa := by
