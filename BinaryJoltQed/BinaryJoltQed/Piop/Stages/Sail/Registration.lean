@@ -83,8 +83,8 @@ commitment under the static schedule (`Schedule::static_table`,
 and so has no commit-phase out-of-domain samples (`commit_samples`,
 `crates/binary-jolt-verifier/src/whir/params.rs:1067-1081`). Its payload is therefore exactly the
 32-byte root: the decoder checks only the byte length
-(`crates/binary-jolt-verifier/src/whir/wire.rs:417-429`,
-`crates/binary-jolt-verifier/src/whir/wire.rs:255-267`). The replay starts a static transcript
+(`crates/binary-jolt-verifier/src/whir/wire.rs:356-368`,
+`crates/binary-jolt-verifier/src/whir/wire.rs:194-206`). The replay starts a static transcript
 whose session binds the configuration, committed mode and the row's hash suite, and whose
 instance binds the envelope version, the registration digest, seven metadata words (profile, PC
 base, `b`, extent, lowest address, image start, `m`), the static row exponent `log_rows` in place
