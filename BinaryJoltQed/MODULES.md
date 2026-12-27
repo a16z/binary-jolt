@@ -2000,11 +2000,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Openings/Proofs/Security.lean`](BinaryJoltQed/Piop/Openings/Proofs/Security.lean) | Security of the ideal, configured and auxiliary openings | hand-written |
 | [`Piop/Openings/Proofs/SheetFold.lean`](BinaryJoltQed/Piop/Openings/Proofs/SheetFold.lean) | Direct openings at the reversed sheet point | hand-written |
 | [`Piop/Openings/Statements.lean`](BinaryJoltQed/Piop/Openings/Statements.lean) | Statements about the ideal opening | hand-written |
-| [`Piop/Ports/Defs/Id.lean`](BinaryJoltQed/Piop/Ports/Defs/Id.lean) | The RAM port families | hand-written |
+| [`Piop/PortRam/History.lean`](BinaryJoltQed/Piop/PortRam/History.lean) | The RAM history from authenticated increments | hand-written |
+| [`Piop/PortRam/Memory.lean`](BinaryJoltQed/Piop/PortRam/Memory.lean) | The memory identities of port records | hand-written |
+| [`Piop/PortRam/Records.lean`](BinaryJoltQed/Piop/PortRam/Records.lean) | Port records | hand-written |
+| [`Piop/PortRam/Write.lean`](BinaryJoltQed/Piop/PortRam/Write.lean) | Epoch-1 port records and their writes | hand-written |
 | [`Piop/Ports/Defs/KeccakStep.lean`](BinaryJoltQed/Piop/Ports/Defs/KeccakStep.lean) | A Keccak port record of one permutation call | hand-written |
-| [`Piop/Ports/Defs/Memory.lean`](BinaryJoltQed/Piop/Ports/Defs/Memory.lean) | The memory identities of port records | hand-written |
-| [`Piop/Ports/Defs/Records.lean`](BinaryJoltQed/Piop/Ports/Defs/Records.lean) | Port records | hand-written |
-| [`Piop/Ports/History.lean`](BinaryJoltQed/Piop/Ports/History.lean) | The RAM history from authenticated increments | hand-written |
 | [`Piop/Ports/Proofs/History.lean`](BinaryJoltQed/Piop/Ports/Proofs/History.lean) | The RAM history: strict-prefix identities | hand-written |
 | [`Piop/Ports/Proofs/Id.lean`](BinaryJoltQed/Piop/Ports/Proofs/Id.lean) | Facts about the port families | hand-written |
 | [`Piop/Ports/Proofs/KeccakStep.lean`](BinaryJoltQed/Piop/Ports/Proofs/KeccakStep.lean) | A matching Keccak record fixes the RAM write of its call | hand-written |
@@ -2047,7 +2047,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Ports/Proofs/VirtualRead.lean`](BinaryJoltQed/Piop/Ports/Proofs/VirtualRead.lean) | Virtual port reads: one read and one increment sum | hand-written |
 | [`Piop/Ports/Proofs/Write.lean`](BinaryJoltQed/Piop/Ports/Proofs/Write.lean) | Epoch-1 port records: the committed increments | hand-written |
 | [`Piop/Ports/VirtualRead.lean`](BinaryJoltQed/Piop/Ports/VirtualRead.lean) | Virtual port reads | hand-written |
-| [`Piop/Ports/Write.lean`](BinaryJoltQed/Piop/Ports/Write.lean) | Epoch-1 port records and their writes | hand-written |
 | [`Piop/Reduce/Cycles/Defs/Family.lean`](BinaryJoltQed/Piop/Reduce/Cycles/Defs/Family.lean) | The joint family member of the final cycle reduction | hand-written |
 | [`Piop/Reduce/Cycles/Defs/Interface.lean`](BinaryJoltQed/Piop/Reduce/Cycles/Defs/Interface.lean) | The interface of the final cycle reduction | hand-written |
 | [`Piop/Reduce/Cycles/Defs/Languages.lean`](BinaryJoltQed/Piop/Reduce/Cycles/Defs/Languages.lean) | The input and output languages of the final cycle reduction | hand-written |

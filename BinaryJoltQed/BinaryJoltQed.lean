@@ -1972,11 +1972,11 @@ import BinaryJoltQed.Piop.Openings.Defs
 import BinaryJoltQed.Piop.Openings.Proofs.Security
 import BinaryJoltQed.Piop.Openings.Proofs.SheetFold
 import BinaryJoltQed.Piop.Openings.Statements
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Piop.PortRam.History
+import BinaryJoltQed.Piop.PortRam.Memory
+import BinaryJoltQed.Piop.PortRam.Records
+import BinaryJoltQed.Piop.PortRam.Write
 import BinaryJoltQed.Piop.Ports.Defs.KeccakStep
-import BinaryJoltQed.Piop.Ports.Defs.Memory
-import BinaryJoltQed.Piop.Ports.Defs.Records
-import BinaryJoltQed.Piop.Ports.History
 import BinaryJoltQed.Piop.Ports.Proofs.History
 import BinaryJoltQed.Piop.Ports.Proofs.Id
 import BinaryJoltQed.Piop.Ports.Proofs.KeccakStep
@@ -2019,7 +2019,6 @@ import BinaryJoltQed.Piop.Ports.Proofs.Run.UnreservedAdvice
 import BinaryJoltQed.Piop.Ports.Proofs.VirtualRead
 import BinaryJoltQed.Piop.Ports.Proofs.Write
 import BinaryJoltQed.Piop.Ports.VirtualRead
-import BinaryJoltQed.Piop.Ports.Write
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Family
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Interface
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Languages
