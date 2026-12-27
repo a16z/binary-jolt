@@ -61,7 +61,8 @@ variable (mem : MemoryView) {O : OracleBundle} (bitsOf : O.Data → mem.BitTable
   (rows : Tables.PublicRows mem.logKRam mem.logKBytecode)
 
 /-- **The transcript of `memory.read` on the rows `rows`**, as `readTranscript`: the draws `τ`,
-`γ`, `γ_p`, the batching coefficients `β`, the rounds and the sent values. -/
+`γ`, `γ_p`, the batching coefficients `β`, the rounds and the sent values.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (from line 379) -/
 def readTranscriptOn (τ : Fin mem.logKRam → F128) (γ : Fin 3 → F128) (γp : F128)
     (β : ReadMember → F128) (rounds : OracleTranscript (readBatch mem bitsOf rows).roundsSpec)
     (sent : ReadValues) : OracleTranscript (memoryReadStage mem bitsOf rows).spec :=
@@ -114,7 +115,8 @@ theorem eval_memoryReadOn (x : ReadInput mem) (d : O.Data) (τ : Fin mem.logKRam
   rw [mul_one]
   rfl
 
-/-- **The transcript of `memory.value` on the rows `rows`**, as `memoryValueTranscript`. -/
+/-- **The transcript of `memory.value` on the rows `rows`**, as `memoryValueTranscript`.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (from line 278) -/
 def memoryValueTranscriptOn (γ : Fin 2 → F128) (β : ValueMember → F128)
     (rounds : OracleTranscript (valueBatch mem bitsOf rows).roundsSpec) (values : ValueValues) :
     OracleTranscript (memoryValueStage mem bitsOf rows).spec :=
@@ -168,20 +170,25 @@ variable {admitted : Admitted} {O : OracleBundle} (native : NativeConfiguration 
 /-! ## The configured `memory.bytecode` -/
 
 /-- The draw of the coefficients of the configured `memory.bytecode`, with the mirror claim
-beside it, as `BytecodeView.addressStage` draws them. -/
+beside it, as `BytecodeView.addressStage` draws them.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges` (lines
+351-360) -/
 abbrev configuredEmptyDraw :=
   native.view.draw (rv64imAdvice native) ConfiguredBytecodeInput.toView bitsOf id
     fun x d => BytecodeMirrorRestricted native.view.layout x.toView.points.r₃ (bitsOf d)
 
 /-- The halt check of the configured `memory.bytecode`, which embeds the RV64I input claims with a
-zero `Advice` claim, as `BytecodeView.stage` runs it. -/
+zero `Advice` claim, as `BytecodeView.stage` runs it.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` (lines
+325-349) -/
 abbrev configuredEmptyHalt :=
   native.view.haltCheckStage (O := O)
     (fun x : BytecodeInput admitted => (⟨x, fun _ => 0⟩ : ConfiguredBytecodeInput admitted Unit))
     fun x d => native.view.InputHolds (rv64imAdvice native) x.toView (bitsOf d) ∧
       BytecodeMirrorRestricted native.view.layout x.toView.points.r₃ (bitsOf d)
 
-/-- The transcript of the address reduction of the configured `memory.bytecode`. -/
+/-- The transcript of the address reduction of the configured `memory.bytecode`.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-117` -/
 def configuredAddressTranscript (γ : BytecodeTerm ⊕ Unit → F128) (β : Unit → F128)
     (rounds : OracleTranscript
       (configuredBytecodeBatch native (rv64imAdvice native) bitsOf).roundsSpec) (z : F128) :
@@ -192,7 +199,8 @@ def configuredAddressTranscript (γ : BytecodeTerm ⊕ Unit → F128) (β : Unit
 
 /-- **The transcript of the configured `memory.bytecode` with a zero `Advice` claim**: the halt
 check sends and draws nothing, then the coefficients `γ` (17 native, one for `Advice`), `β`, the
-rounds and `z_bc`. -/
+rounds and `z_bc`.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-117` -/
 def configuredBytecodeEmptyTranscript (γ : BytecodeTerm ⊕ Unit → F128) (β : Unit → F128)
     (rounds : OracleTranscript
       (configuredBytecodeBatch native (rv64imAdvice native) bitsOf).roundsSpec) (z : F128) :
@@ -201,7 +209,9 @@ def configuredBytecodeEmptyTranscript (γ : BytecodeTerm ⊕ Unit → F128) (β 
     (configuredAddressStage native (rv64imAdvice native) bitsOf) ⟨⟩
     (configuredAddressTranscript native bitsOf γ β rounds z)
 
-/-- The checks of the address reduction of the configured `memory.bytecode`. -/
+/-- The checks of the address reduction of the configured `memory.bytecode`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::native_terminal` (from line
+1046) -/
 private theorem eval_configuredAddress (x : ConfiguredBytecodeInput admitted Unit) (d : O.Data)
     (γ : BytecodeTerm ⊕ Unit → F128) (β : Unit → F128)
     (rounds : OracleTranscript
@@ -263,7 +273,9 @@ variable (view : TableView admitted O) (mirror : MirrorSet admitted.widths)
 
 /-- **The transcript of the tail with no M record**: the transcripts of `memory.read`
 (`trRead`), `memory.value` (`trValue`), the configured `memory.bytecode` (`trBytecode`),
-`reduce.cycles` (`trReduce`) and `open.columns` (`trOpen`), in order. -/
+`reduce.cycles` (`trReduce`) and `open.columns` (`trOpen`), in order.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 def unreservedTailTranscript {shape : CycleBatchShape admitted}
     (trRead : OracleTranscript (memoryReadStage admitted bitsOf native.pub).spec)
     (trValue : OracleTranscript (memoryValueStage admitted bitsOf native.pub).spec)
