@@ -1,7 +1,4 @@
-use super::{
-    occupied, proof, prove_with_untrusted_advice_in, strict_shape_for, BinaryJoltBackend,
-    CpuBackend, HashSuite, Occupied, SourcePreparation,
-};
+use super::{occupied, proof, strict_shape_for, CpuBackend, HashSuite, Occupied};
 use crate::backend::{AdmittedArithmetic, ProofBinding, ProofExecution};
 use crate::device::schedule::bigint::{stage_resident_bigint_slots, BigintPortLayout};
 use crate::device::{GpuError, OpError, ProofContext};
@@ -60,36 +57,6 @@ pub(super) fn check(suite: HashSuite) {
     let session = plan.session(&backend).unwrap();
     assert!(session.stage_image(&pre));
 
-    use crate::device::replay::PreparationError;
-    use binary_jolt_prover::error::BinaryJoltProverError;
-    use binary_jolt_prover::prover::{BoundSourcePayload, SourceTicket, SourceTicketBinding};
-
-    struct Foreign(SourceTicketBinding);
-    impl BoundSourcePayload for Foreign {
-        fn ticket_binding(&self) -> SourceTicketBinding {
-            self.0
-        }
-    }
-    let ticket = SourceTicket::new(Foreign(
-        SourceTicketBinding::from_checked(&checked).unwrap(),
-    ));
-    let resident = session.with_resident_replay(ticket);
-    for _ in 0..2 {
-        let result = prove_with_untrusted_advice_in(
-            &pre,
-            &statement,
-            &witness,
-            &BinaryJoltBackend::optimized(),
-            &resident,
-            &advice_bytes,
-            SourcePreparation::Cpu,
-        );
-        assert!(matches!(result, Err(BinaryJoltProverError::Device(ref err))
-        if matches!(err.downcast_ref(), Some(PreparationError::ForeignTicket))));
-    }
-    assert_eq!(session.device_work().ingress, 0);
-    drop(resident);
-
     let (checked, witness_admission) =
         admit_advised_for_test(&pre, &statement, &witness, &advice_bytes).unwrap();
     let (family_witness, admitted_rows) = witness_admission.family_for_test().unwrap();
@@ -117,7 +84,6 @@ pub(super) fn check(suite: HashSuite) {
             thread: std::thread::current().id(),
             program: *checked.preprocessing().program().binding_digest(),
             resident_generation: Some(proof as u64 + 1),
-            resident_ready_event: Some(proof as u64 + 1),
             history: Arc::downgrade(&session.proofs),
         });
         {
@@ -185,10 +151,11 @@ pub(super) fn check(suite: HashSuite) {
             .is_err(),
         "unscoped resident proof must refuse host bigint fallback for {suite:?}"
     );
-    // Promotion must find the staged tables without a manually attached bigint session.
+    // Promotion reuses staged resident views without re-uploading from host.
     assert!(session
-        .stage_resident_replay_bigint_for_test(&checked, proof_scope, family_witness)
-        .unwrap());
+        .stage_host_bigint_views(&checked, proof_scope, family_witness)
+        .unwrap()
+        .is_some());
 
     let mut cpu_t = BinaryJoltTranscript::new_with_seed(&[17u8; 32].into(), &0_u64, [0; 32]);
     let mut cpu_v = VectorProver::for_statement(checked.phase_plan().unwrap());
@@ -338,8 +305,9 @@ pub(super) fn check(suite: HashSuite) {
         *trace = Some(trace.take().unwrap().bind_proof(second_scope));
     }
     assert!(session
-        .stage_resident_replay_bigint_for_test(&checked, second_scope, family_witness)
-        .unwrap());
+        .stage_host_bigint_views(&checked, second_scope, family_witness)
+        .unwrap()
+        .is_some());
     let promoted =
         ProvingBackend::promote_bigint_resident(&session, &checked, second_scope, family_witness)
             .unwrap();
@@ -406,7 +374,6 @@ pub(super) fn check_staged_views_release_while_promoted_is_held() {
         thread: std::thread::current().id(),
         program: *checked.preprocessing().program().binding_digest(),
         resident_generation: Some(1),
-        resident_ready_event: Some(1),
         history: Arc::downgrade(&session.proofs),
     });
     {
@@ -427,8 +394,9 @@ pub(super) fn check_staged_views_release_while_promoted_is_held() {
         history.bindings.push(Arc::downgrade(&binding));
     }
     assert!(session
-        .stage_resident_replay_bigint_for_test(&checked, proof_scope, family_witness)
-        .unwrap());
+        .stage_host_bigint_views(&checked, proof_scope, family_witness)
+        .unwrap()
+        .is_some());
     let promoted =
         ProvingBackend::promote_bigint_resident(&session, &checked, proof_scope, family_witness)
             .unwrap()

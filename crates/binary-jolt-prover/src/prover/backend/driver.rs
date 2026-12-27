@@ -8,7 +8,6 @@ pub(crate) struct TraceSource<'a, D: DigitWord> {
     pub rows: &'a Arc<[BitsRow]>,
     pub trace: TraceRef<'a, D>,
     pub rects: &'a [Rect],
-    pub replay: Option<ResidentRowHandle>,
 }
 
 /// `E` is the sink of every sent element.
@@ -77,9 +76,6 @@ impl<S: BitsCommitmentDriver> DriverBackend<S> for CpuBackend {
         source: TraceSource<'_, D>,
         transcript: &mut T,
     ) -> Result<(Commitment<S>, Self::Oracle), PcsDispatchError> {
-        if source.replay.is_some() {
-            return Err(PcsDispatchError::MissingResidentLease);
-        }
         S::commit_trace(commit, source.rows, transcript)
     }
 
@@ -115,20 +111,16 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &
         source: TraceSource<'_, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, Self::Oracle), PcsDispatchError> {
-        if let Some(handle) = source.replay {
-            self.commit_resident_trace(commit, handle, transcript)
-        } else {
-            self.ingress_and_commit_compact(
-                checked,
-                commit,
-                source.rows,
-                source.trace.compact_ingress_inputs(source.rows),
-                source.rects,
-                source.trace.try_reader(),
-                transcript,
-                CommitExecution::Cpu,
-            )
-        }
+        self.ingress_and_commit_compact(
+            checked,
+            commit,
+            source.rows,
+            source.trace.compact_ingress_inputs(source.rows),
+            source.rects,
+            source.trace.try_reader(),
+            transcript,
+            CommitExecution::Cpu,
+        )
     }
 
     fn defer(&self, oracle: Self::Oracle) -> Self::Oracle {

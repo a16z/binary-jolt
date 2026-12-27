@@ -164,9 +164,7 @@ impl CudaSession<'_> {
             .active_generation
             .saturating_add(1)
             .max(1);
-        let _ = self
-            .begin_resident_generation(generation, generation)
-            .map_err(device)?;
+        let _ = self.begin_resident_generation(generation).map_err(device)?;
         self.release_completions
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

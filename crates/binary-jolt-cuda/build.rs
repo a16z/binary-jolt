@@ -11,8 +11,8 @@ mod affine_recipe;
 mod archs;
 #[path = "build/nvcc_cache.rs"]
 mod nvcc_cache;
-#[path = "src/device/replay/codegen.rs"]
-mod replay_codegen;
+#[path = "build/record_codegen.rs"]
+mod record_codegen;
 #[path = "build/round_codegen.rs"]
 mod round_codegen;
 #[path = "../binary-jolt-kernels/src/round/recipe.rs"]
@@ -627,8 +627,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build/archs.rs");
     println!("cargo:rerun-if-changed=build/nvcc_cache.rs");
-    println!("cargo:rerun-if-changed=src/device/replay/codegen.rs");
-    println!("cargo:rerun-if-changed=src/device/replay/record_codegen.rs");
+    println!("cargo:rerun-if-changed=build/record_codegen.rs");
     println!("cargo:rerun-if-changed=build/round_codegen.rs");
     println!("cargo:rerun-if-changed=build/sources.rs");
     println!(
@@ -667,14 +666,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(out.join("prime_meter.rs"), reservation)?;
     port_limits(&out)?;
     round_codegen::generate(&out)?;
-    replay_codegen::generate(&out)?;
+    record_codegen::generate(&out)?;
     if env::var_os("CARGO_FEATURE_TEST_UTILS").is_some() {
         println!("cargo:rustc-link-search=native={}", out.display());
         let mut bitz_objects = Vec::new();
         for &(source, path) in HOST_KERNEL_FILES {
             let object = out.join(format!("{source}_host.o"));
             let mut compiler = Command::new("c++");
-            if source == "device_trace_expand" {
+            if source == "bitz_pack" {
                 let _ = compiler.args(["-x", "c++", "-DDEVICE_TRACE_HOST_ONLY"]);
             }
             let result = compiler

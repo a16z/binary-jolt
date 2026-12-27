@@ -5,9 +5,23 @@
 //! interval without double-charging wall time.
 
 use super::Guard;
-use crate::device::budget::{
-    gf_read_slots, gf_value_slots, GF_READ_HISTORICAL_SLOTS, GF_VALUE_HISTORICAL_SLOTS,
-};
+
+const GF_READ_SLICE_MAX: u16 = 8;
+const GF_VALUE_SLICE_MAX: u16 = 5;
+const GF_READ_HISTORICAL_SLOTS: u16 = 67;
+const GF_VALUE_HISTORICAL_SLOTS: u16 = 53;
+
+fn gf_read_slots(slices: u16) -> Option<u16> {
+    (1..=GF_READ_SLICE_MAX)
+        .contains(&slices)
+        .then(|| 69 + slices)
+}
+
+fn gf_value_slots(slices: u16) -> Option<u16> {
+    (1..=GF_VALUE_SLICE_MAX)
+        .contains(&slices)
+        .then(|| 52 + slices)
+}
 
 const MIB: f64 = (1u64 << 20) as f64;
 const BANDWIDTH_B_PER_MS: f64 = 1.79e9;

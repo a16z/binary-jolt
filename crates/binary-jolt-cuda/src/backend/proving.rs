@@ -176,127 +176,6 @@ impl ProvingBackend for CudaSession<'_> {
     type Oracle<S: BitsCommitmentProver> = CudaOracle<S>;
     type Resident = CudaResidentRows;
 
-    fn prepare_batch_replay<S: BitsCommitmentScheme>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        proof: ProofScope,
-        witness: BinaryWitnessView<'_>,
-        rows: &Arc<[BitsRow]>,
-    ) -> Result<Option<ResidentRowHandle>, BinaryJoltProverError> {
-        let TraceSource::Replay(source) = &self.source else {
-            return Ok(None);
-        };
-        let foreign = || device(PreparationError::ForeignTicket);
-        let ticket = source
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-            .ok_or_else(foreign)?;
-        let (binding, mut ticket) = ticket
-            .downcast_bound::<ResidentSourceTicket>()
-            .map_err(|_| foreign())?;
-        let cut = checked.continuation().map(|header| header.index());
-        if binding != SourceTicketBinding::from_checked(checked)?
-            || ticket.replay.cut != u64::from(cut.unwrap_or_default())
-            || ticket.mixed_stream.cut_index as u64 != ticket.replay.cut
-            || ticket.replay.incoming_digest
-                != checked
-                    .continuation()
-                    .and_then(|header| header.snapshot_in())
-                    .map_or([0; 32], |snapshot| snapshot.root())
-            || witness.layout() != checked.layout()
-        {
-            return Err(foreign());
-        }
-        ticket.verify_binding(binding).map_err(device)?;
-        self.shape
-            .check_strict_release_binding(checked)
-            .map_err(device)?;
-        virtual_operand_capability(checked.families()).map_err(device)?;
-        self.bind_whir_program(checked)?;
-        let plan = ticket.replay.layout.plan();
-        let expected = ReplayPlan::new(
-            binding.log_t,
-            binding.address_bits as usize,
-            checked.port_plan(),
-            checked.port_families(),
-            plan.population(),
-        )
-        .map_err(device)?;
-        if expected.recipes() != plan.recipes() {
-            return Err(foreign());
-        }
-        let batch = ReplayAdmission {
-            scope: proof,
-            rows: Arc::downgrade(rows),
-            admission: Arc::downgrade(checked.shared_io()),
-            program: *checked.preprocessing().program().binding_digest(),
-            image: checked.preprocessing().key().is_some() && !checked.role().has_input(),
-        };
-        self.release_retired_front();
-        drop(
-            self.staged
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take_if(|rows| rows.can_replace()),
-        );
-        // The batch allocates its scope after the source ticket is issued.
-        ticket.replay.proof = proof;
-        let classes = ticket
-            .m_buffers
-            .as_ref()
-            .map(|buffers| buffers.class_table.clone());
-        let (lease, replay) = self.replay_cut(*ticket, Some(batch)).map_err(device)?;
-        let expanded = ExpandedTrace::from_replay(
-            replay,
-            classes,
-            witness,
-            self.stream.as_ref(),
-            lease.share_rows(),
-        )
-        .map_err(device)?;
-        let history = lease.replayed().history();
-        self.reserve_replay_invocation(proof, history.invocation());
-        let dimensions = history.crossing_dimensions();
-        if dimensions.map(|entry| entry.map(|(log, _)| log))
-            != checked.families().straddle_records()
-        {
-            return Err(foreign());
-        }
-        self.publish_history_crossings(
-            history.identity(),
-            history.invocation(),
-            dimensions,
-            history,
-            &expanded,
-        )
-        .map_err(device)?;
-        self.release_completions
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .record_cut_started(lease.generation().0, checked.families().clone());
-        let mut lease = ResidentTraceLease::from_row_lease(
-            &self.context,
-            &self.resident_session_binding(),
-            lease,
-        )
-        .map_err(device)?;
-        lease.expanded = Some(expanded);
-        Ok(Some(lease.into_handle()))
-    }
-
-    fn prepare_resident_source(
-        &self,
-        ticket: SourceTicket,
-    ) -> Result<ResidentRowHandle, BinaryJoltProverError> {
-        let (binding, ticket) = ticket
-            .downcast_bound::<ResidentSourceTicket>()
-            .map_err(|_| device(PreparationError::ForeignTicket))?;
-        ticket.verify_binding(binding).map_err(device)?;
-        let lease = self.prepare_resident_cut(*ticket).map_err(device)?;
-        Ok(ResidentRowHandle::new(lease))
-    }
-
     fn has_resident_k2_headers<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -552,12 +431,7 @@ impl ProvingBackend for CudaSession<'_> {
             // A direct request without ingress still gets the typed placement error.
             match self.for_proof(checked) {
                 Ok(proof) => proof.track(Stage::Bitz, || prove(&proof)),
-                Err(err)
-                    if matches!(self.source, TraceSource::Replay(_))
-                        || self.is_resident_proof() =>
-                {
-                    Err(err)
-                }
+                Err(err) if self.is_resident_proof() => Err(err),
                 Err(_) => self.track_for(None, Stage::Bitz, || prove(self)),
             }
         } else if admitted.has_live_arithmetic() {
@@ -597,7 +471,6 @@ impl ProvingBackend for CudaSession<'_> {
 
     fn release_bigint_resident(&self, proof: ProofScope) {
         self.clear_attached_bigint(Some(proof));
-        drop(self.take_resident_replay_bigint(proof));
     }
 
     fn prove_bigint_resident<S: BitsCommitmentScheme, T: PreparedTranscript>(
@@ -916,25 +789,6 @@ impl ProvingBackend for CudaSession<'_> {
         )
     }
 
-    fn commit_resident_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
-        &self,
-        commit: TraceCommit<'_, S>,
-        rows: ResidentRowHandle,
-        transcript: &mut T,
-    ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
-        let session = self.resident_session_binding();
-        let lease = ResidentTraceLease::from_handle_for_session(&self.context, &session, rows)
-            .map_err(scheme)?;
-        let binding = self.commit_resident_binding(&lease)?;
-        let proof = binding.proof;
-        let committed = self.track_for(Some(proof), Stage::Commit, || {
-            self.measure(1, || {
-                self.commit_resident_handle(commit, lease, Arc::clone(&binding), transcript)
-            })
-        })?;
-        Ok(committed)
-    }
-
     fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
         commit: TraceCommit<'_, S>,
@@ -1210,9 +1064,6 @@ impl CudaSession<'_> {
         checked: &CheckedInputs<'_, S>,
         stage: impl FnOnce() -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError>,
     ) -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError> {
-        if matches!(self.source, TraceSource::Replay(_)) {
-            return Err(device(PreparationError::ForeignTicket));
-        }
         let digest = *checked.preprocessing().program().binding_digest();
         self.track_ingress(checked, || {
             let _hosted_ports = self

@@ -3,6 +3,7 @@
 //! assembly.
 
 use std::ffi::c_void;
+#[cfg(all(test, feature = "test-utils"))]
 use std::mem::size_of;
 
 use binary_jolt_prover::continuation::worker_authorization_digest as prover_worker_authorization_digest;
@@ -16,24 +17,22 @@ use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
 use thiserror::Error;
 
-use crate::device::budget::{MAX_CHECKPOINTS_PER_CUT, WORKER_AUTH_BYTES};
-use crate::device::ffi::{bjg_c2_pack_advice, bjg_c2_pack_snapshot, bjg_c2_validate_checkpoints};
-use crate::device::schedule::joint_abi::{PlanBinding, ProofGeneration, ResidentWriter};
+#[cfg(all(test, feature = "test-utils"))]
+use crate::device::budget::MAX_CHECKPOINTS_PER_CUT;
+use crate::device::budget::WORKER_AUTH_BYTES;
+use crate::device::ffi::{bjg_c2_pack_advice, bjg_c2_pack_snapshot};
+use crate::device::schedule::joint_abi::{PlanBinding, ProofGeneration};
 use crate::device::{DeviceTable, GpuError, ProofContext};
 
-#[cfg_attr(
-    any(not(test), not(feature = "test-utils")),
-    expect(
-        dead_code,
-        reason = "consumed by C2/I3 validation and two-copy worker path"
-    )
-)]
+#[cfg(all(test, feature = "test-utils"))]
 pub const C2_VALIDATE_FAILURE_BIT: u32 = 1 << 4;
 pub const C2_PACK_FAILURE_BIT: u32 = 1 << 5;
 pub const C2_ADVICE_PACK_FAILURE_BIT: u32 = 1 << 6;
+#[cfg(all(test, feature = "test-utils"))]
 pub const PRODUCTION_MAX_SEGMENT_ROWS: u64 = 1_024;
 pub const MAX_IDENTITY_COPY_NODES: usize = 2;
 
+#[cfg(all(test, feature = "test-utils"))]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SourceCheckpoint {
@@ -48,8 +47,10 @@ pub struct SourceCheckpoint {
     pub output_len: u64,
     pub flags: u64,
 }
+#[cfg(all(test, feature = "test-utils"))]
 const _: () = assert!(size_of::<SourceCheckpoint>() == 320);
 
+#[cfg(all(test, feature = "test-utils"))]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CoreCheckpoint {
@@ -58,8 +59,10 @@ pub struct CoreCheckpoint {
     pub word_zero: u64,
     pub tape_offset: u64,
 }
+#[cfg(all(test, feature = "test-utils"))]
 const _: () = assert!(size_of::<CoreCheckpoint>() == 272);
 
+#[cfg(all(test, feature = "test-utils"))]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ValidationSummary {
@@ -68,8 +71,10 @@ pub struct ValidationSummary {
     pub rebased_port: u64,
     pub rebased_post: u64,
 }
+#[cfg(all(test, feature = "test-utils"))]
 const _: () = assert!(size_of::<ValidationSummary>() == 32);
 
+#[cfg(all(test, feature = "test-utils"))]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ValidateArgs {
@@ -95,6 +100,7 @@ pub struct ValidateArgs {
     pub replacement_count: u32,
     pub failure_bit: u32,
 }
+#[cfg(all(test, feature = "test-utils"))]
 const _: () = assert!(size_of::<ValidateArgs>() == 160);
 
 #[repr(C)]
@@ -172,265 +178,6 @@ pub enum C2Error {
     Snapshot(#[from] SnapshotError),
     #[error(transparent)]
     Gpu(#[from] GpuError),
-}
-
-/// Safe cut bounds and splice parameters for `cuda.c.validate`.
-#[derive(Clone, Copy, Debug)]
-pub struct ValidateCutSpec {
-    pub checkpoint_count: u64,
-    pub interior_count: u64,
-    pub cut_row_origin: u64,
-    pub cut_tape_origin: u64,
-    pub cut_port_origin: u64,
-    pub cut_post_origin: u64,
-    pub cut_rows_end: u64,
-    pub cut_tape_end: u64,
-    pub cut_port_end: u64,
-    pub cut_post_end: u64,
-    pub expected_entry_x32: u64,
-    pub expected_exit_x32: u64,
-    pub max_segment_rows: u64,
-    pub replacement_index: [u32; 2],
-    pub replacement_count: u32,
-    pub failure_bit: u32,
-}
-
-/// Checked device table leases passed to `cuda.c.validate`.
-pub struct ValidateCheckpointBuffers<'a> {
-    pub source: Option<&'a DeviceTable<u64>>,
-    pub replacements: Option<&'a DeviceTable<u64>>,
-    pub cores: &'a DeviceTable<u64>,
-    pub summaries: Option<&'a DeviceTable<u64>>,
-    pub failure_latch: &'a DeviceTable<u32>,
-}
-
-fn check_table_bytes(
-    ctx: &ProofContext,
-    table: &DeviceTable<u64>,
-    needed_bytes: u64,
-    writable: bool,
-    reason: &'static str,
-) -> Result<(), C2Error> {
-    if !ctx.same_context(&table.ctx) || (writable && table.is_read_only()) {
-        return Err(C2Error::Validation { reason });
-    }
-    let capacity = (table.len() as u64)
-        .checked_mul(8)
-        .ok_or(C2Error::Validation { reason })?;
-    if capacity < needed_bytes {
-        return Err(C2Error::Validation { reason });
-    }
-    if cfg!(feature = "cuda") && table.device().is_null() {
-        return Err(C2Error::Validation { reason });
-    }
-    Ok(())
-}
-
-/// Submits device checkpoint validation and core conversion (`cuda.c.validate`)
-/// after checking spec invariants, active writer failure-latch binding,
-/// non-zero failure mask, lease ownership, writability, non-null device
-/// pointers, and exact buffer extents.
-pub fn submit_validate_checkpoints(
-    ctx: &ProofContext,
-    writer: ResidentWriter,
-    spec: &ValidateCutSpec,
-    buffers: &ValidateCheckpointBuffers<'_>,
-) -> Result<(), C2Error> {
-    if !writer.active {
-        return Err(C2Error::Validation {
-            reason: "resident writer is inactive",
-        });
-    }
-    if spec.failure_bit == 0 {
-        return Err(C2Error::Validation {
-            reason: "failure latch mask must be non-zero",
-        });
-    }
-    if spec.checkpoint_count == 0
-        || spec.checkpoint_count as usize > MAX_CHECKPOINTS_PER_CUT
-        || spec.max_segment_rows == 0
-        || spec.max_segment_rows > PRODUCTION_MAX_SEGMENT_ROWS
-        || spec.replacement_count > 2
-        || spec
-            .interior_count
-            .checked_add(u64::from(spec.replacement_count))
-            != Some(spec.checkpoint_count)
-        || spec.cut_rows_end < spec.cut_row_origin
-        || spec.cut_tape_end < spec.cut_tape_origin
-        || spec.cut_port_end < spec.cut_port_origin
-        || spec.cut_post_end < spec.cut_post_origin
-    {
-        return Err(C2Error::Validation {
-            reason: "checkpoint spec bounds or splice counts invalid",
-        });
-    }
-    for k in 0..spec.replacement_count as usize {
-        if u64::from(spec.replacement_index[k]) >= spec.checkpoint_count {
-            return Err(C2Error::Validation {
-                reason: "replacement index out of checkpoint range",
-            });
-        }
-    }
-    if spec.replacement_count == 2 && spec.replacement_index[0] >= spec.replacement_index[1] {
-        return Err(C2Error::Validation {
-            reason: "replacement indices must be strictly ascending",
-        });
-    }
-    if !ctx.same_context(&buffers.failure_latch.ctx)
-        || buffers.failure_latch.is_read_only()
-        || buffers.failure_latch.is_empty()
-        || (cfg!(feature = "cuda") && buffers.failure_latch.device().is_null())
-    {
-        return Err(C2Error::Validation {
-            reason: "failure latch lease missing, foreign, read-only, or null",
-        });
-    }
-    let latch_offset = buffers
-        .failure_latch
-        .lease
-        .address()
-        .checked_sub(ctx.device().arena.addr())
-        .ok_or(C2Error::Validation {
-            reason: "failure latch lease outside proof arena",
-        })? as u64;
-    let latch_bytes = (buffers.failure_latch.len() as u64)
-        .checked_mul(size_of::<u32>() as u64)
-        .ok_or(C2Error::Validation {
-            reason: "failure latch byte length overflow",
-        })?;
-    let latch_end = latch_offset
-        .checked_add(latch_bytes)
-        .ok_or(C2Error::Validation {
-            reason: "failure latch address overflow",
-        })?;
-    if latch_offset < writer.failure_latch.offset
-        || writer.failure_latch.end().is_none_or(|end| latch_end > end)
-    {
-        return Err(C2Error::Validation {
-            reason: "failure latch lease does not match active writer binding",
-        });
-    }
-    let cores_bytes = spec
-        .checkpoint_count
-        .checked_mul(size_of::<CoreCheckpoint>() as u64)
-        .ok_or(C2Error::Validation {
-            reason: "core buffer size overflow",
-        })?;
-    check_table_bytes(
-        ctx,
-        buffers.cores,
-        cores_bytes,
-        true,
-        "core checkpoint output lease invalid or undersized",
-    )?;
-    let source_ptr = if spec.interior_count > 0 {
-        let source = buffers.source.ok_or(C2Error::Validation {
-            reason: "missing interior source checkpoint lease",
-        })?;
-        let needed = spec
-            .interior_count
-            .checked_mul(size_of::<SourceCheckpoint>() as u64)
-            .ok_or(C2Error::Validation {
-                reason: "source buffer size overflow",
-            })?;
-        check_table_bytes(
-            ctx,
-            source,
-            needed,
-            false,
-            "source checkpoint lease invalid or undersized",
-        )?;
-        source.device().cast::<SourceCheckpoint>()
-    } else {
-        std::ptr::null()
-    };
-    let replacements_ptr = if spec.replacement_count > 0 {
-        let repl = buffers.replacements.ok_or(C2Error::Validation {
-            reason: "missing boundary replacement checkpoint lease",
-        })?;
-        let needed = u64::from(spec.replacement_count)
-            .checked_mul(size_of::<SourceCheckpoint>() as u64)
-            .ok_or(C2Error::Validation {
-                reason: "replacement buffer size overflow",
-            })?;
-        check_table_bytes(
-            ctx,
-            repl,
-            needed,
-            false,
-            "replacement checkpoint lease invalid or undersized",
-        )?;
-        repl.device().cast::<SourceCheckpoint>()
-    } else {
-        std::ptr::null()
-    };
-    let summaries_ptr = if let Some(summaries) = buffers.summaries {
-        let needed = spec
-            .checkpoint_count
-            .checked_mul(size_of::<ValidationSummary>() as u64)
-            .ok_or(C2Error::Validation {
-                reason: "summary buffer size overflow",
-            })?;
-        check_table_bytes(
-            ctx,
-            summaries,
-            needed,
-            true,
-            "summary output lease invalid or undersized",
-        )?;
-        summaries.device_mut().cast::<ValidationSummary>()
-    } else {
-        std::ptr::null_mut()
-    };
-
-    let args = ValidateArgs {
-        source: source_ptr,
-        replacements: replacements_ptr,
-        cores: buffers.cores.device_mut().cast::<CoreCheckpoint>(),
-        summaries: summaries_ptr,
-        failure_latch: buffers.failure_latch.device_mut().cast::<u32>(),
-        checkpoint_count: spec.checkpoint_count,
-        interior_count: spec.interior_count,
-        cut_row_origin: spec.cut_row_origin,
-        cut_tape_origin: spec.cut_tape_origin,
-        cut_port_origin: spec.cut_port_origin,
-        cut_post_origin: spec.cut_post_origin,
-        cut_rows_end: spec.cut_rows_end,
-        cut_tape_end: spec.cut_tape_end,
-        cut_port_end: spec.cut_port_end,
-        cut_post_end: spec.cut_post_end,
-        expected_entry_x32: spec.expected_entry_x32,
-        expected_exit_x32: spec.expected_exit_x32,
-        max_segment_rows: spec.max_segment_rows,
-        replacement_index: spec.replacement_index,
-        replacement_count: spec.replacement_count,
-        failure_bit: spec.failure_bit,
-    };
-
-    let mut ordered = Vec::with_capacity(5);
-    if let Some(source) = buffers.source {
-        if spec.interior_count > 0 {
-            ordered.push(source.ordered_fields());
-        }
-    }
-    if let Some(repl) = buffers.replacements {
-        if spec.replacement_count > 0 {
-            ordered.push(repl.ordered_fields());
-        }
-    }
-    ordered.push(buffers.cores.ordered_fields());
-    if let Some(summaries) = buffers.summaries {
-        ordered.push(summaries.ordered_fields());
-    }
-    ordered.push(buffers.failure_latch.ordered_fields());
-
-    let _span = tracing::info_span!("cuda.c.validate").entered();
-    ctx.launch("cuda.c.validate", ordered.iter(), |stream| {
-        // SAFETY: every non-null device pointer in `args` comes from a checked
-        // lease belonging to `ctx` with verified extent and tracked in `ordered`.
-        unsafe { bjg_c2_validate_checkpoints((&raw const args).cast::<c_void>(), stream) }
-    })?;
-    Ok(())
 }
 
 /// Submits device outgoing snapshot packing and extent reduction (`cuda.c.pack`).

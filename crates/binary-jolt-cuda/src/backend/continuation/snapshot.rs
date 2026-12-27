@@ -24,13 +24,9 @@ use jolt_field::F128;
 
 use crate::backend::CudaSession;
 use crate::continuation_plan::SNAPSHOT_SLOTS;
-use crate::device::replay::session::ResidentRowLease;
 use crate::device::whir::{
     snapshot::{
-        resident::{
-            submit_validate_checkpoints, worker_authorization_digest, C2Error,
-            IdentityTransferResult, StageBBinding, ValidateCheckpointBuffers, ValidateCutSpec,
-        },
+        resident::{worker_authorization_digest, C2Error},
         ContinuationRows, FoldedSnapshot,
     },
     FoldedWhirError,
@@ -756,54 +752,6 @@ impl CudaSession<'_> {
         key: SnapshotSlotKey,
     ) -> Result<(), BinaryJoltProverError> {
         self.snapshots.promote_to_incoming(key).map_err(device)
-    }
-
-    /// Validates 320-byte source checkpoints and writes 272-byte CUDA core
-    /// checkpoints on device (`cuda.c.validate`) against Stage A's scoped `lease`,
-    /// active writer failure latch, and checked `DeviceTable` buffers.
-    #[cfg_attr(
-        any(not(test), feature = "cuda", not(feature = "test-utils")),
-        expect(dead_code, reason = "consumed by C2/I3 strict resident replay path")
-    )]
-    pub(crate) fn validate_continuation_checkpoints(
-        &self,
-        lease: &ResidentRowLease,
-        spec: &ValidateCutSpec,
-        buffers: &ValidateCheckpointBuffers<'_>,
-    ) -> Result<(), BinaryJoltProverError> {
-        lease.verify_context(&self.context).map_err(device)?;
-        submit_validate_checkpoints(&self.context, lease.abi().writer(), spec, buffers)
-            .map_err(device)
-    }
-
-    /// Verifies Stage B completion against Stage A's scoped `lease`, `binding`, and
-    /// the identities already read back during the first-pass WHIR commit
-    /// (`device/whir.rs`), with zero duplicate root/sample downloads.
-    #[cfg_attr(
-        any(not(test), feature = "cuda", not(feature = "test-utils")),
-        expect(dead_code, reason = "consumed by C2/I3 strict Stage B completion")
-    )]
-    pub(crate) fn complete_stage_b_identities(
-        &self,
-        lease: &ResidentRowLease,
-        binding: &StageBBinding,
-        source_generation: u64,
-        identities: &IdentityTransferResult,
-    ) -> Result<(), BinaryJoltProverError> {
-        lease.verify_context(&self.context).map_err(device)?;
-        let observed_advice_region = lease
-            .abi()
-            .continuation()
-            .and_then(|cont| cont.advice.map(|(region, _)| region));
-        binding
-            .verify_completion(
-                lease.abi().plan(),
-                observed_advice_region,
-                lease.generation(),
-                source_generation,
-                identities,
-            )
-            .map_err(device)
     }
 
     /// Cancels all live and pending snapshot generations in this session.

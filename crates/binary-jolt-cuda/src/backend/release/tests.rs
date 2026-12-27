@@ -969,7 +969,7 @@ fn node_gkr_reuses_arena() {
     assert_eq!(HOST_ARENA_ALLOCATIONS.get() - before, 1);
 }
 
-// keep: (b) stage_host_bigint_replay_tables packs nonzero flavour indices into call headers and preserves z_link parity across cuts
+// keep: (b) stage_host_bigint_views packs nonzero flavour indices into call headers and preserves z_link parity across cuts
 #[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
 #[test]
 fn strict_release_nonzero_flavour_multicut_headers_and_z_link() {
@@ -1108,8 +1108,9 @@ fn strict_release_nonzero_flavour_multicut_headers_and_z_link() {
         );
         let proof_scope = ProofScope::fixture().unwrap();
         assert!(session
-            .stage_resident_replay_bigint_for_test(&checked, proof_scope, family_witness)
-            .unwrap());
+            .stage_host_bigint_views(&checked, proof_scope, family_witness)
+            .unwrap()
+            .is_some());
         let promoted = session
             .promote_strict_bigint_resident(&checked, proof_scope, family_witness)
             .unwrap()

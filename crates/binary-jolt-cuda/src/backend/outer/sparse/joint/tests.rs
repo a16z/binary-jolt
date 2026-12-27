@@ -142,7 +142,6 @@ fn joint_outer(records: Option<&RecordEntries>) -> Result<(), Box<dyn Error>> {
             thread: thread::current().id(),
             program: [0; 32],
             resident_generation: None,
-            resident_ready_event: None,
             history: Arc::downgrade(&session.proofs),
         });
         {

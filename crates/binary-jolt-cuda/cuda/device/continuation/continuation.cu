@@ -3,16 +3,6 @@
 
 namespace bjc_continuation {
 
-__global__ void validate_checkpoints_kernel(ValidateArgs a) {
-  if (!validate_header(a)) {
-    if (blockIdx.x == 0 && threadIdx.x == 0) latch_fail(a.failure_latch, a.failure_bit);
-    return;
-  }
-  for (uint64_t i = bjg::global_thread(); i < a.checkpoint_count; i += bjg::grid_stride()) {
-    validate_and_convert_one(a, i);
-  }
-}
-
 __global__ void pack_snapshot_kernel(PackSnapshotArgs a) {
   if (!validate_pack_header(a)) {
     if (blockIdx.x == 0 && threadIdx.x == 0) latch_fail(a.failure_latch, a.failure_bit);
@@ -80,14 +70,6 @@ __global__ void pack_advice_kernel(AdvicePackArgs a) {
 }
 
 }  // namespace bjc_continuation
-
-extern "C" int bjg_c2_validate_checkpoints(const bjc_continuation::ValidateArgs* args, void* stream) {
-  if (args == nullptr) return cudaErrorInvalidValue;
-  const bjc_continuation::ValidateArgs a = *args;
-  const unsigned blocks = bjg::grid_for(a.checkpoint_count == 0 ? 1 : a.checkpoint_count);
-  bjc_continuation::validate_checkpoints_kernel<<<blocks, bjg::kBlockThreads, 0, cudaStream_t(stream)>>>(a);
-  return cudaGetLastError();
-}
 
 extern "C" int bjg_c2_pack_snapshot(const bjc_continuation::PackSnapshotArgs* args, void* stream) {
   if (args == nullptr) return cudaErrorInvalidValue;

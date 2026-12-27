@@ -18,7 +18,6 @@ mod host;
 mod host_public;
 pub(crate) mod hosted;
 mod job;
-pub mod pair;
 pub mod projection;
 use host::{BytecodeInputs, Scalars};
 use host_public::{launch_public, PublicArgs};

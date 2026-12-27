@@ -550,11 +550,7 @@ fn hosted_bytecode_ports_prepares_and_validates_straddle_proof() {
             .unwrap();
         missing_read.memory_value(checked.layout()).unwrap();
         missing_read
-            .hosted_bytecode_for_descriptor(
-                checked.families(),
-                &hosting,
-                checked.port_families(),
-            )
+            .hosted_bytecode_for_descriptor(checked.families(), &hosting, checked.port_families())
             .unwrap();
         missing_read.memory_layouts_mut().read = None;
         let _ = fits(&missing_read).unwrap();
@@ -598,11 +594,7 @@ fn hosted_bytecode_ports_prepares_and_validates_straddle_proof() {
         ));
         complete.memory_value(checked.layout()).unwrap();
         complete
-            .hosted_bytecode_for_descriptor(
-                checked.families(),
-                &hosting,
-                checked.port_families(),
-            )
+            .hosted_bytecode_for_descriptor(checked.families(), &hosting, checked.port_families())
             .unwrap();
         let _ = fits(&complete).unwrap();
         let backend2 = open_backend(&complete);
@@ -673,11 +665,7 @@ fn hosted_bytecode_ports_cuda_prepares_and_validates_straddle_proof() {
         shape.memory_bytecode(checked.log_K_bytecode()).unwrap();
         let hosting = checked.hosting().unwrap();
         shape
-            .hosted_bytecode_for_descriptor(
-                checked.families(),
-                &hosting,
-                checked.port_families(),
-            )
+            .hosted_bytecode_for_descriptor(checked.families(), &hosting, checked.port_families())
             .unwrap();
 
         let check_backend = open_backend(&shape);

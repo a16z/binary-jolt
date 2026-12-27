@@ -14,9 +14,9 @@ pub mod backend;
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;
 pub use backend::{
-    BoundSourcePayload, ClearSends, CpuBackend, CpuKernels, FrontTicket, FrontTicketKey,
-    FrontTicketMeta, LinearTraceRequest, ProvingBackend, ResidentRowHandle, SinkBackend,
-    SourceTicket, SourceTicketBinding, StageSink, TraceCommit, TraceOpeningRequest, TraceRows,
+    ClearSends, CpuBackend, CpuKernels, FrontTicket, FrontTicketKey, FrontTicketMeta,
+    LinearTraceRequest, ProvingBackend, ResidentRowHandle, SinkBackend, StageSink, TraceCommit,
+    TraceOpeningRequest, TraceRows,
 };
 #[cfg(not(target_os = "zkvm"))]
 pub use backend::{IntegerRun, SharedBitzAdapter, SharedBitzSource};
@@ -652,35 +652,6 @@ pub(crate) use genesis::{
     prove_admitted_imported_owned, prove_admitted_with_advice, prove_admitted_with_advice_owned,
 };
 
-/// Prepares a cut's committed rows and device views directly from an opaque
-/// [`SourceTicket`] before any `SourcePreparation::Cpu`, `trace.relayout`,
-/// `family.committed_trace`, or `TraceRows::Host` host witness path runs.
-pub fn prepare_resident_cut<S: BitsCommitmentProver>(
-    preprocessing: &ProverPreprocessing<S>,
-    checked: &CheckedInputs<'_, S>,
-    ticket: SourceTicket,
-    proving: &impl ProvingBackend,
-) -> Result<ResidentRowHandle, BinaryJoltProverError> {
-    if checked.preprocessing().program().binding_digest()
-        != preprocessing.verifier().program().binding_digest()
-        || checked.preprocessing().descriptor_digest()
-            != preprocessing.verifier().descriptor_digest()
-    {
-        return Err(BinaryJoltProverError::Device(Box::new(IoError::new(
-            ErrorKind::InvalidInput,
-            "resident preparation preprocessing disagrees with checked inputs",
-        ))));
-    }
-    let expected = SourceTicketBinding::from_checked(checked)?;
-    if ticket.binding() != expected {
-        return Err(BinaryJoltProverError::Device(Box::new(IoError::new(
-            ErrorKind::InvalidInput,
-            "resident source ticket binding disagrees with admitted statement, role, program, or geometry",
-        ))));
-    }
-    proving.prepare_resident_source(ticket)
-}
-
 /// Commits device-resident rows owned by [`ResidentRowHandle`] through the
 /// backend's private commitment entry without constructing host `BitsRow`
 /// buffers, `SourcePreparation::Cpu`, or `TraceRows::Host`.
@@ -986,7 +957,6 @@ fn prove_in_execution_with<
         None
     };
     let (bits_commitment, state) = tracing::info_span!("rv64i.commit").in_scope(|| {
-        let replay = proving.prepare_batch_replay(&checked, scope, witness, rows)?;
         tracing::info_span!("commit.pcs")
             .in_scope(|| {
                 dispatch.commit(
@@ -1000,7 +970,6 @@ fn prove_in_execution_with<
                         } else {
                             &[]
                         },
-                        replay,
                     },
                     &mut transcript,
                 )

@@ -3,9 +3,9 @@
     reason = "fixed verifier shapes and fixture allocations"
 )]
 
-use super::{Batch, Context, Endpoint, Error, Plan, LINK_MEMBER_COUNT, WORKSPACE_BYTES};
 #[cfg(not(feature = "cuda"))]
-use super::{Input, Z2HeaderBatch, Z2HeaderPart};
+use super::Input;
+use super::{Batch, Context, Endpoint, Error, Plan, LINK_MEMBER_COUNT, WORKSPACE_BYTES};
 #[cfg(not(feature = "cuda"))]
 use crate::device::{Device, DeviceTable, Shape};
 use crate::keccak_gkr::records::{
@@ -491,12 +491,10 @@ fn parity(
     }
 }
 
-// keep: (b) Verifier header_cycle_flags, history-to-GKR header projection, preloaded prepare, and primary joint GKR member round/output parity match CPU.
+// keep: (b) Verifier header_cycle_flags, preloaded prepare, and primary joint GKR member round/output parity match CPU.
 #[cfg(not(feature = "cuda"))]
 #[test]
 fn k2_header_flags_and_preloaded_prepare_preserve_draws() {
-    use super::bjk_early_project_z2_headers_host;
-
     let mut rec0 = KeccakPortRecord {
         s12: [0; 32],
         flags: [true, false],
@@ -515,32 +513,7 @@ fn k2_header_flags_and_preloaded_prepare_preserve_draws() {
     rec0.cycle = 1 << 30;
     assert_eq!(rec0.header_cycle_flags(), None);
 
-    // An invalid history flavour discriminant must fail closed in `status`.
     let kind = KeccakPartition::Short;
-    let [call0, call1] = kind.flavours().map(|c| c as u32);
-    let bad = [0x3fu32 << 26, 0, 0, 0];
-    let mut dst_hdr = Header::default();
-    let mut status_word = 0u32;
-    let invalid = Z2HeaderBatch {
-        parts: [
-            Z2HeaderPart {
-                src: bad.as_ptr() as u64,
-                live: 1,
-                dst_offset: 0,
-                call0,
-                call1,
-            },
-            Z2HeaderPart::default(),
-        ],
-        dst: (&raw mut dst_hdr) as u64,
-        status: (&raw mut status_word) as u64,
-        count: 1,
-        trace_bits: 12,
-    };
-    // SAFETY: host buffers remain live for the synchronous projection call.
-    unsafe { bjk_early_project_z2_headers_host(&raw const invalid) };
-    assert_eq!(status_word, 0x4b02_0001);
-
     let log_t = 12;
     let rounds = 11;
     let layout = Layout::new(8, log_t, 0x8000_0000).unwrap();
@@ -557,8 +530,6 @@ fn k2_header_flags_and_preloaded_prepare_preserve_draws() {
         .collect();
     let parsed = shape.parse_link_draws(draws.clone()).unwrap();
 
-    // Project Z2 KeccakHistory headers (`cycle | (KeccakCall << 26)`) on-device into K2 `Header`.
-    let mut z2 = Vec::new();
     let mut headers = Vec::new();
     for i in 0..4 {
         let rec = KeccakPortRecord {
@@ -569,8 +540,6 @@ fn k2_header_flags_and_preloaded_prepare_preserve_draws() {
             increment: [0; 25],
         };
         let bases = rec.bases.map(|b| b as u32);
-        z2.push(rec.cycle as u32 | ([call0, call1][i & 1] << 26));
-        z2.extend(bases);
         headers.push(Header {
             cycle_flags: rec.header_cycle_flags().unwrap(),
             bases,
@@ -590,7 +559,6 @@ fn k2_header_flags_and_preloaded_prepare_preserve_draws() {
     assert!(initial[..3].iter().all(|&x| x != zero));
 
     let mut arena = Shape::new(log_t as u32, 1, Vec::new());
-    let src_slot = arena.table::<u32>(z2.len(), 0..=0).unwrap();
     let [bank_a, bank_b] = plan.bank_bytes().unwrap().map(|n| n.div_ceil(16));
     let sizes = [
         plan.capacity(),
@@ -609,42 +577,22 @@ fn k2_header_flags_and_preloaded_prepare_preserve_draws() {
     let ctx = device.begin().unwrap();
     let tables = std::array::from_fn::<_, 10, _>(|i| ctx.reserve(slots[i], sizes[i]).unwrap());
     let [dst, input, result, bank0, bank1, work, status, driver, bit, cycle] = &tables;
+    let header_fields: Vec<F128> = headers
+        .iter()
+        .map(|h| {
+            let lo = u64::from(h.cycle_flags) | (u64::from(h.bases[0]) << 32);
+            let hi = u64::from(h.bases[1]) | (u64::from(h.bases[2]) << 32);
+            F128::from_raw(u128::from(lo) | (u128::from(hi) << 64))
+        })
+        .collect();
+    ctx.write_host(dst, &header_fields).unwrap();
     ctx.write_host(input, &bytes_field(&raw)).unwrap();
     ctx.write_host(result, &Endpoint::with_draws_fields(&draws).unwrap())
         .unwrap();
     ctx.write_host(bit, &points[54..60]).unwrap();
     ctx.write_host(cycle, &points[..log_t]).unwrap();
     ctx.write_host(status, &[zero]).unwrap();
-    let src = DeviceTable::from_host(&ctx, src_slot, &z2).unwrap();
     let addr = |t: &DeviceTable<F128>| t.device().addr() as u64;
-    let projection = Z2HeaderBatch {
-        parts: [
-            Z2HeaderPart {
-                src: src.device().addr() as u64,
-                live: 4,
-                dst_offset: 0,
-                call0,
-                call1,
-            },
-            Z2HeaderPart::default(),
-        ],
-        dst: addr(dst),
-        status: addr(status),
-        count: 1,
-        trace_bits: log_t as u32,
-    };
-    projection
-        .project_on_context(&ctx, &[dst, status, &src.ordered_fields()])
-        .unwrap();
-    for (&actual, h) in dst.to_host().unwrap().iter().zip(&headers) {
-        let [a, b, c] = h.bases;
-        assert_eq!(
-            actual.to_raw().to_le_bytes().as_slice(),
-            [h.cycle_flags, a, b, c]
-                .map(u32::to_le_bytes)
-                .as_flattened()
-        );
-    }
     let part = plan.bind(
         addr(dst),
         addr(input),

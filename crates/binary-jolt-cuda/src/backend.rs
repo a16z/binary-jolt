@@ -10,7 +10,6 @@ mod pcs;
 mod proving;
 mod reduce;
 mod release;
-pub(crate) mod resident;
 mod router;
 
 pub use release::StrictReleaseCompletions;
@@ -41,15 +40,14 @@ use binary_jolt_prover::prover::backend::{
     AdviceCommitmentState, AdviceReductionRequest, AuxiliaryCommitted, BitzAuxiliaryState,
     MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs, ReduceCyclesInputs,
 };
-use binary_jolt_prover::prover::backend::{BitzInput, EarlyLink, SourceTicketBinding};
+use binary_jolt_prover::prover::backend::{BitzInput, EarlyLink};
 use binary_jolt_prover::prover::bigint::{
     ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
 };
 #[cfg(doc)]
 use binary_jolt_prover::prover::CpuBackend;
 use binary_jolt_prover::prover::{
-    ClearSends, CpuKernels, ProvingBackend, ResidentRowHandle, SourceTicket, TraceCommit,
-    TraceOpeningRequest, TraceRows,
+    ClearSends, CpuKernels, ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
 };
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::router::cycles::LinkWitness;
@@ -83,7 +81,7 @@ use std::ops::Deref;
 use std::ptr;
 #[cfg(any(test, feature = "test-utils"))]
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::ThreadId;
 
@@ -93,22 +91,15 @@ use self::bitz::{
 use self::continuation::SnapshotRegistry;
 use self::memory::{MemoryState, ReadPorts};
 use self::pcs::{scheme, CudaAuxiliaryCommitted, StagedRows};
-use self::resident::{ResidentSessionBinding, ResidentTraceLease};
 use crate::capability::{strict_release_configuration_capability, virtual_operand_capability};
-use crate::device::replay::m_records::RawReaderMask;
-use crate::device::replay::session::{
-    MixedStreamAdmission, PreparationError, ReplayInputAdapter, ResidentReplayInputs,
-    ResidentRowLease, ResidentSourceSpec, ResidentSourceTicket, StageAReservation,
-};
 use crate::device::schedule::bigint::{
     BigintScheduleError, ResidentArithmetic, ResidentBigintPortView, ResidentBigintSession,
     ResidentBridge,
 };
-use crate::device::schedule::joint_abi::PlanBinding;
 use crate::device::schedule::ram::ports::{
-    history::{HistoryIdentity, KeccakHistory},
-    indexed::replay::{Receipt, ReplayLayout, ReplayPlan, ReplayTargets},
-    CompactPortIdentity, CompactPortIngress, CompactPortLease, FamilyHistory, IndexedHistory,
+    history::HistoryIdentity,
+    indexed::replay::{ReplayLayout, ReplayTargets},
+    CompactPortIdentity, CompactPortIngress, CompactPortLease, IndexedHistory,
 };
 use crate::device::schedule::router_cycles::bridge::{
     BridgeError, CompactR1Tables, CompactR2Tables, MappedGatherDirectory, ProjectedCycleWeights,
@@ -128,8 +119,7 @@ use crate::device::DeviceTable;
 use crate::device::Refusal;
 use crate::device::{
     fits, ArenaPlan, Device, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace, GpuError,
-    HostScratch, OpError, ProgramStatics, ProofContext, Rule49Bounds, Shape, StreamInputs,
-    WarmPool,
+    HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs, WarmPool,
 };
 use crate::{CapabilityMiss, CudaError};
 use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
@@ -137,15 +127,16 @@ use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
 #[cfg(test)]
 use self::history::observe_batch;
 const RESIDENT_OUTER_WORK: usize = 7;
-static NEXT_RESIDENT_OWNER: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ResidentSessionBinding {
+    pub(crate) active_generation: u64,
+}
 
 #[derive(Debug)]
 struct ResidentSessionState {
-    owner_id: u64,
-    arena_id: u64,
     active_generation: u64,
     poisoned: BTreeSet<u64>,
-    ready_events: BTreeSet<u64>,
 }
 
 /// One CUDA device with the single arena it allocated for its planned shape.
@@ -222,14 +213,10 @@ impl CudaBackend {
         let expanded = Arc::default();
         context.whir_workspace().guard_expansion(&expanded);
         let resident_state = ResidentSessionState {
-            owner_id: NEXT_RESIDENT_OWNER.fetch_add(1, Ordering::AcqRel),
-            arena_id: Arc::as_ptr(context.whir_workspace()) as u64,
             active_generation: 0,
             poisoned: BTreeSet::new(),
-            ready_events: BTreeSet::new(),
         };
         Ok(CudaSession {
-            source: TraceSource::Host,
             binding: None,
             shared: Arc::new(SessionResources {
                 #[cfg(any(test, feature = "test-utils"))]
@@ -252,9 +239,7 @@ impl CudaBackend {
                 resident_slots_prefix: Mutex::default(),
                 resident_cycles: Mutex::default(),
                 resident_bigint: Mutex::default(),
-                resident_replay_bigint: Mutex::default(),
                 resident_k2_headers: Mutex::default(),
-                resident_replay_keccak: Mutex::default(),
                 reduce_runs: AtomicUsize::default(),
                 staged: Mutex::default(),
                 #[cfg(feature = "cuda")]
@@ -353,23 +338,8 @@ fn admit(allocated: &ArenaPlan, shape: &Shape) -> Result<(), GpuError> {
 /// drops, even if the backend drops first.
 #[derive(Debug)]
 pub struct CudaSession<'a> {
-    source: TraceSource,
     shared: Arc<SessionResources<'a>>,
     binding: Option<Arc<ProofBinding>>,
-}
-
-#[derive(Debug)]
-enum TraceSource {
-    Host,
-    Replay(Box<Mutex<Option<SourceTicket>>>),
-}
-
-struct ReplayAdmission {
-    scope: ProofScope,
-    rows: Weak<[BitsRow]>,
-    admission: Weak<PublicIoMemory>,
-    image: bool,
-    program: [u8; 32],
 }
 
 impl<'a> Deref for CudaSession<'a> {
@@ -378,27 +348,6 @@ impl<'a> Deref for CudaSession<'a> {
     fn deref(&self) -> &Self::Target {
         &self.shared
     }
-}
-
-#[derive(Debug)]
-pub(in crate::backend) struct ResidentReplayBigint {
-    pub(in crate::backend) identity: HistoryIdentity,
-    pub(in crate::backend) invocation: u64,
-    pub(in crate::backend) classes: Vec<(FamilyHistory, DeviceTable<u32>)>,
-}
-
-#[cfg_attr(
-    not(any(feature = "cuda", feature = "test-utils")),
-    expect(
-        dead_code,
-        reason = "read by the cooperative Keccak peer runner under cuda/test-utils"
-    )
-)]
-#[derive(Clone, Debug)]
-pub(in crate::backend) struct ResidentReplayKeccak {
-    pub(in crate::backend) receipt: Receipt,
-    pub(in crate::backend) identity: HistoryIdentity,
-    pub(in crate::backend) parts: Vec<KeccakHistory>,
 }
 
 #[cfg_attr(
@@ -442,15 +391,9 @@ pub struct SessionResources<'a> {
     resident_slots_prefix: Mutex<Option<(ProofScope, ResidentPrefixTables)>>,
     resident_cycles: Mutex<Option<(ProofScope, Vec<ResidentCycleAttachment>)>>,
     resident_bigint: Mutex<Option<Arc<ResidentBigintSession>>>,
-    /// Already device-resident Xbigint port history captured from Stage A
-    /// replay for zero-upload automatic promotion in `promote_strict_bigint_resident`.
-    resident_replay_bigint: Mutex<Option<ResidentReplayBigint>>,
     /// Pre-attached device-resident Keccak header table (`[Header; capacity]`) and
     /// live record counts per partition for zero-upload cooperative Keccak callbacks.
     resident_k2_headers: Mutex<Option<ResidentK2Headers>>,
-    /// Already device-resident Keccak port history captured from Stage A
-    /// replay for on-device Keccak header projection and `attach_resident_k2_headers`.
-    resident_replay_keccak: Mutex<Option<ResidentReplayKeccak>>,
     reduce_runs: AtomicUsize,
     /// Committed rows kept for expansion or cycle reduction.
     staged: Mutex<Option<StagedRows>>,
@@ -593,7 +536,6 @@ pub struct ProofBinding {
     thread: ThreadId,
     program: [u8; 32],
     resident_generation: Option<u64>,
-    resident_ready_event: Option<u64>,
     history: Weak<Mutex<History>>,
 }
 
@@ -1005,130 +947,6 @@ impl CudaSession<'_> {
         &self.context
     }
 
-    /// Reserves Stage A on this session's context (validating control bounds,
-    /// the device fit against the installed plan and mandatory continuation stream,
-    /// and claiming the sole WHIR workspace lease) before any device work runs.
-    pub(crate) fn reserve_stage_a(
-        &self,
-        plan: PlanBinding,
-        bounds: Rule49Bounds,
-        mixed_stream: &MixedStreamAdmission,
-        adapter: ReplayInputAdapter,
-        raw_readers: RawReaderMask,
-    ) -> Result<StageAReservation, PreparationError> {
-        StageAReservation::reserve(
-            &self.context,
-            plan,
-            bounds,
-            mixed_stream,
-            adapter,
-            raw_readers,
-        )
-    }
-
-    /// Constructs and issues an opaque production [`SourceTicket`] directly on
-    /// this session from resident arena [`TableId`](crate::TableId)s without host
-    /// witness arrays or crate-private reservation APIs.
-    pub fn issue_resident_ticket(
-        &self,
-        spec: ResidentSourceSpec,
-    ) -> Result<SourceTicket, PreparationError> {
-        Ok(ResidentSourceTicket::from_resident(&self.context, spec)?.into_source_ticket())
-    }
-
-    /// Use this session view for one admitted proof. Its ticket replaces host
-    /// trace ingress and cannot be reused, even if preparation fails.
-    pub fn with_resident_replay(&self, ticket: SourceTicket) -> Self {
-        Self {
-            shared: Arc::clone(&self.shared),
-            binding: None,
-            source: TraceSource::Replay(Box::new(Mutex::new(Some(ticket)))),
-        }
-    }
-
-    /// Prepares a scoped [`ResidentRowLease`] directly from a [`ResidentSourceTicket`]
-    /// on this session by validating the device fit and mixed-stream admission, executing
-    /// producer waits, mandatory indexed replay, every populated M/X ingress,
-    /// and full-destination placement merge directly into WHIR's claimed rows
-    /// without constructing host witness rows.
-    pub fn prepare_resident_cut(
-        &self,
-        ticket: ResidentSourceTicket,
-    ) -> Result<ResidentRowLease, PreparationError> {
-        self.replay_cut(ticket, None).map(|(lease, _)| lease)
-    }
-
-    fn replay_cut(
-        &self,
-        ticket: ResidentSourceTicket,
-        batch: Option<ReplayAdmission>,
-    ) -> Result<(ResidentRowLease, ResidentReplayInputs), PreparationError> {
-        let program = batch
-            .as_ref()
-            .map_or(ticket.plan.program_digest, |batch| batch.program);
-        let cut = u32::try_from(ticket.replay.cut).ok();
-        let integer = ticket
-            .adapter
-            .m_plan
-            .as_ref()
-            .is_some_and(|plan| plan.grid_count() != 0)
-            || ticket
-                .adapter
-                .x_plan
-                .as_ref()
-                .is_some_and(|plan| plan.live() != 0);
-        let lease = self.record_resident_replay_ingress(program, cut, integer, batch, || {
-            let mut reservation = self.reserve_stage_a(
-                ticket.plan,
-                ticket.bounds,
-                &ticket.mixed_stream,
-                ticket.adapter,
-                ticket.raw_readers,
-            )?;
-            self.clear_proof_router_state();
-            self.clear_resident_bigint();
-            self.clear_resident_k2_headers();
-            reservation.wait_producer_events()?;
-            telemetry::child(Stage::Expand, Producer::Batch, || {
-                reservation.run_resident_replay(&ticket.replay)
-            })?;
-            if reservation.has_live_m_plan() {
-                let m_buffers = ticket
-                    .m_buffers
-                    .as_ref()
-                    .ok_or(PreparationError::Envelope {
-                        reason: "populated MScatterPlan requires MStageBuffers",
-                    })?;
-                reservation.run_m_records(m_buffers)?;
-            } else {
-                reservation.verify_empty_m()?;
-            }
-            if reservation.has_x_plan() {
-                let x_buffers = ticket
-                    .x_buffers
-                    .as_ref()
-                    .ok_or(PreparationError::Envelope {
-                        reason: "populated XIngressPlan requires XStageBuffers",
-                    })?;
-                reservation.run_x_ingress(x_buffers)?;
-            }
-            if reservation.has_merge_plan() {
-                let merge_buffers =
-                    ticket
-                        .merge_buffers
-                        .as_ref()
-                        .ok_or(PreparationError::Envelope {
-                            reason: "populated PlacementMergePlan requires MergeStageBuffers",
-                        })?;
-                reservation.run_placement_merge(merge_buffers)?;
-            }
-            reservation.finish(ticket.writer_output, ticket.continuation)
-        })?;
-        self.capture_resident_replay_families(&lease);
-        self.record(0);
-        Ok((lease, ticket.replay))
-    }
-
     fn release_retired_front(&self) {
         // An abandoned arithmetic front can hold the last share besides
         // the expansion. Release it before WHIR checks for a new claim.
@@ -1150,50 +968,6 @@ impl CudaSession<'_> {
                 .unwrap_or_else(PoisonError::into_inner)
                 .take_if(|state| state.invalidated()),
         );
-    }
-
-    fn capture_resident_replay_families(&self, lease: &ResidentRowLease) {
-        let replayed = lease.replayed();
-        let history = replayed.history();
-        let identity = history.identity();
-        let invocation = history.invocation();
-        let failure = history.failure().clone();
-        let mut bigint_classes = Vec::new();
-        let mut keccak_parts = None;
-        for family in replayed.families() {
-            match family {
-                FamilyHistory::Bigint { .. } => {
-                    bigint_classes.push((family.clone(), failure.clone()));
-                }
-                FamilyHistory::Keccak(k) => {
-                    keccak_parts.get_or_insert_with(Vec::new).push(k.clone());
-                }
-                FamilyHistory::EmptyKeccak(_) => {
-                    let _ = keccak_parts.get_or_insert_with(Vec::new);
-                }
-                FamilyHistory::Crossing { .. } => {}
-            }
-        }
-        if !bigint_classes.is_empty() {
-            *self
-                .resident_replay_bigint
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(ResidentReplayBigint {
-                identity,
-                invocation,
-                classes: bigint_classes,
-            });
-        }
-        if let Some(parts) = keccak_parts {
-            *self
-                .resident_replay_keccak
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(ResidentReplayKeccak {
-                identity,
-                parts,
-                receipt: history.replay_receipt(),
-            });
-        }
     }
 
     pub fn device_work(&self) -> DeviceWork {
@@ -1450,12 +1224,6 @@ impl CudaSession<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
             .is_some_and(|entry| entry.proof == proof)
-            || self
-                .resident_replay_keccak
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_ref()
-                .is_some_and(|entry| entry.identity.proof == proof)
     }
 
     #[cfg(any(feature = "cuda", feature = "test-utils"))]
@@ -1477,24 +1245,6 @@ impl CudaSession<'_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let _ = self
-            .resident_replay_keccak
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-    }
-
-    #[cfg(any(feature = "cuda", feature = "test-utils"))]
-    pub(in crate::backend) fn resident_replay_keccak(
-        &self,
-        proof: ProofScope,
-    ) -> Option<ResidentReplayKeccak> {
-        self.resident_replay_keccak
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .filter(|entry| entry.identity.proof == proof)
-            .cloned()
     }
 
     pub(in crate::backend) fn release_compact_ports(&self, families: &FamilyDescriptor) {
@@ -1545,35 +1295,6 @@ impl CudaSession<'_> {
             .take_compact_port_ingress(expected, invocation)
     }
 
-    pub(in crate::backend) fn take_resident_replay_bigint(
-        &self,
-        proof: ProofScope,
-    ) -> Option<ResidentReplayBigint> {
-        let mut slot = self
-            .resident_replay_bigint
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if slot
-            .as_ref()
-            .is_some_and(|entry| entry.identity.proof == proof)
-        {
-            slot.take()
-        } else {
-            None
-        }
-    }
-
-    #[cfg(all(test, not(feature = "cuda"), feature = "test-utils"))]
-    pub(in crate::backend) fn seed_resident_replay_bigint_for_test(
-        &self,
-        replay: ResidentReplayBigint,
-    ) {
-        *self
-            .resident_replay_bigint
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(replay);
-    }
-
     pub(crate) fn resident_bigint_session(
         &self,
         proof: ProofScope,
@@ -1601,11 +1322,6 @@ impl CudaSession<'_> {
 
     pub(in crate::backend) fn clear_resident_bigint(&self) {
         self.clear_attached_bigint(None);
-        let _ = self
-            .resident_replay_bigint
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
     }
 
     fn bind_whir_program<S: BitsCommitmentScheme>(
@@ -1656,20 +1372,15 @@ impl CudaSession<'_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         ResidentSessionBinding {
-            owner_id: state.owner_id,
-            arena_id: state.arena_id,
             active_generation: state.active_generation,
-            poisoned: state.poisoned.contains(&state.active_generation),
-            ready_events: state.ready_events.iter().copied().collect(),
         }
     }
 
     pub(crate) fn begin_resident_generation(
         &self,
         generation: u64,
-        ready_event: u64,
     ) -> Result<ResidentSessionBinding, FoldedWhirError> {
-        if generation == 0 || ready_event == 0 {
+        if generation == 0 {
             return Err(FoldedWhirError::Binding);
         }
         let mut state = self
@@ -1684,14 +1395,8 @@ impl CudaSession<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .reset_for_generation(generation)?;
         state.active_generation = generation;
-        state.ready_events.clear();
-        let _ = state.ready_events.insert(ready_event);
         Ok(ResidentSessionBinding {
-            owner_id: state.owner_id,
-            arena_id: state.arena_id,
             active_generation: state.active_generation,
-            poisoned: false,
-            ready_events: state.ready_events.iter().copied().collect(),
         })
     }
 

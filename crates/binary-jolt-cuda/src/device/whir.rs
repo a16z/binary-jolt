@@ -323,7 +323,7 @@ impl Drop for WhirClaim {
 }
 
 /// Rows that [`stage_rows`] wrote into the "committed rows" region under the
-/// workspace's claim, which they hold until [`commit_claimed`] moves it into the
+/// workspace's claim, which they hold until [`commit_claimed_with`] moves it into the
 /// oracle or they drop.
 pub(crate) struct ClaimedRows {
     rows: usize,
@@ -561,19 +561,6 @@ pub fn commit<T: FieldTranscript<F128>>(
     let stream = Arc::new(ArenaStream(ctx.clone()));
     let plan = &ctx.device().plan;
     commit_on(stream, plan, ctx.whir_workspace(), rows, shape, transcript)
-}
-
-/// Commits rows that [`stage_rows`] staged on `ctx`, moving their claim into the
-/// oracle. Refuses rows that another context staged with
-/// [`FoldedWhirError::Binding`], and otherwise refuses exactly what [`commit`]
-/// refuses, before any device work.
-pub(crate) fn commit_claimed<T: FieldTranscript<F128>>(
-    ctx: &ProofContext,
-    rows: ClaimedRows,
-    shape: CheckedCommitShape,
-    transcript: &mut T,
-) -> Result<(WhirCommitment, FoldedWhirOracle), PcsExecutionError<FoldedWhirError>> {
-    commit_claimed_with(ctx, rows, shape, transcript, None)
 }
 
 /// Commits staged rows and runs `after_encode` on the host after level-0

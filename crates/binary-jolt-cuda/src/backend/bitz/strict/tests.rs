@@ -1165,7 +1165,6 @@ fn mixed_signed_div_with_two_x_defers_sparse_prologue() -> Result<(), Box<dyn Er
             thread: thread::current().id(),
             program: *checked.preprocessing().program().binding_digest(),
             resident_generation: None,
-            resident_ready_event: None,
             history: Arc::downgrade(&s.proofs),
         });
         {

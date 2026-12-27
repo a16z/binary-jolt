@@ -112,68 +112,8 @@ BJK_LOCAL void reply(const Batch& b, unsigned m, unsigned k,
   }
 }
 
-struct Z2HeaderPart {
-  const uint32_t* src;
-  uint32_t live;
-  uint32_t dst_offset;
-  uint32_t call0;
-  uint32_t call1;
-};
-
-struct Z2HeaderBatch {
-  Z2HeaderPart parts[2];
-  k2::Header* dst;
-  uint32_t* status;
-  uint32_t count;
-  uint32_t trace_bits;
-};
-
-BJK_LOCAL void check_z2(const uint64_t* done, const uint32_t* failure, uint64_t generation,
-                        uint64_t magic, uint64_t invocation, uint32_t* status) {
-  if (*failure || done[0] != generation || done[1] || done[2] != magic ||
-      !invocation || done[3] != invocation) *status = malformed;
-}
-
-BJK_LOCAL void project_z2_row(const Z2HeaderBatch& b, unsigned part_idx, unsigned i) {
-  const auto& p = b.parts[part_idx];
-  const uint32_t* row = p.src + uint64_t(i) * 4u;
-  const uint32_t w0 = row[0];
-  const uint32_t cycle = w0 & ((1u << 26) - 1u);
-  const uint32_t call = w0 >> 26;
-  const uint32_t f = call != p.call0 ? 1u : 0u;
-  const uint32_t expected_call = f ? p.call1 : p.call0;
-  const bool cycle_ok = (b.trace_bits <= 26u) && (cycle < (1u << b.trace_bits));
-  const bool mono_ok = (i == 0u) || ((p.src[uint64_t(i - 1u) * 4u] & ((1u << 26) - 1u)) < cycle);
-  if (!cycle_ok || !mono_ok || call != expected_call) {
-#ifdef __CUDACC__
-    atomicCAS(b.status, 0u, malformed);
-#else
-    if (!*b.status) *b.status = malformed;
-#endif
-    return;
-  }
-  b.dst[p.dst_offset + i] = k2::Header{cycle | (1u << (30u + f)), {row[1], row[2], row[3]}};
-}
-
 #ifdef __CUDACC__
 namespace cg = cooperative_groups;
-
-__global__ void check_z2_receipt(const uint64_t* done, const uint32_t* failure,
-                                 uint64_t generation, uint64_t magic, uint64_t invocation,
-                                 uint32_t* status) {
-  check_z2(done,failure,generation,magic,invocation,status);
-}
-
-__global__ void project_z2_headers(const __grid_constant__ Z2HeaderBatch b) {
-  if (__syncthreads_or(!tid() && atomicAdd(b.status,0u))) return;
-  const unsigned id = blockIdx.x * blockDim.x + threadIdx.x;
-  const unsigned stride = gridDim.x * blockDim.x;
-  for (unsigned p = 0; p < b.count; ++p) {
-    for (unsigned i = id; i < b.parts[p].live; i += stride) {
-      project_z2_row(b, p, i);
-    }
-  }
-}
 
 template<bool KeepDraws>
 BJK_LOCAL void shares_body(const Batch& b) {
@@ -335,27 +275,6 @@ extern "C" int bjk_early_addresses_cuda(uint64_t stream, const Batch* batch) {
                                          reinterpret_cast<cudaStream_t>(stream)));
 }
 
-extern "C" int bjk_early_check_z2_cuda(uint64_t stream, const uint64_t* done, const uint32_t* failure,
-                                       uint64_t generation, uint64_t magic, uint64_t invocation,
-                                       uint32_t* status) {
-  check_z2_receipt<<<1,1,0,reinterpret_cast<cudaStream_t>(stream)>>>(
-      done,failure,generation,magic,invocation,status);
-  return int(cudaGetLastError());
-}
-
-extern "C" int bjk_early_project_z2_headers_cuda(uint64_t stream, const Z2HeaderBatch* batch) {
-  auto b = *batch;
-  unsigned max_live = 0;
-  for (unsigned p = 0; p < b.count && p < 2u; ++p) {
-    if (b.parts[p].live > max_live) max_live = b.parts[p].live;
-  }
-  if (max_live == 0) return 0;
-  const unsigned grid = (max_live + 127u) / 128u;
-  const auto s = reinterpret_cast<cudaStream_t>(stream);
-  project_z2_headers<<<grid, 128, 0, s>>>(b);
-  return int(cudaGetLastError());
-}
-
 extern "C" int bjk_early_prepare_cuda(uint64_t stream, const Batch* batch) {
   int address_grid;
   auto e = blocks(shares_preloaded,address_grid);
@@ -391,23 +310,6 @@ extern "C" int bjk_early_cuda(uint64_t stream, const Batch* batch) {
 }
 
 #else
-extern "C" int bjk_early_check_z2_host(uint64_t, const uint64_t* done, const uint32_t* failure,
-                                       uint64_t generation, uint64_t magic, uint64_t invocation,
-                                       uint32_t* status) {
-  check_z2(done,failure,generation,magic,invocation,status);
-  return 0;
-}
-
-extern "C" void bjk_early_project_z2_headers_host(const Z2HeaderBatch* batch) {
-  const Z2HeaderBatch& b = *batch;
-  if (*b.status) return;
-  for (unsigned p = 0; p < b.count && p < 2u; ++p) {
-    for (unsigned i = 0; i < b.parts[p].live; ++i) {
-      project_z2_row(b, p, i);
-    }
-  }
-}
-
 inline void prepare_shares(const Batch* batch, bool preloaded) {
   const Batch& b = *batch;
   begin(b);

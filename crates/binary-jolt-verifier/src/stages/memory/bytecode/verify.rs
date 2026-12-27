@@ -395,8 +395,11 @@ pub fn endpoint_bits<S: BitsCommitmentScheme>(
     let (final_pc, view) = (checked.final_pc(), checked.bytecode_view()?);
     let grid = Grid::for_configuration(view.pc_base(), view.extent(), view.configuration());
     let index = check_final_pc(&grid, view.log_K(), final_pc)? as u64;
-    let bits = |word: u64, width| (0..width).map(move |l| F128::from_raw(u128::from(word >> l & 1)));
-    Ok(bits(final_pc, 64).chain(bits(index, view.log_K())).collect())
+    let bits =
+        |word: u64, width| (0..width).map(move |l| F128::from_raw(u128::from(word >> l & 1)));
+    Ok(bits(final_pc, 64)
+        .chain(bits(index, view.log_K()))
+        .collect())
 }
 
 /// The verifier's [`exchange_endpoint`], which decodes the wire fields through its domain.
@@ -420,9 +423,7 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     transcript: &mut impl FieldTranscript<F128>,
     domain: &mut D,
-    exchange: impl FnOnce(
-        &EventId<'_>,
-    ) -> Result<(Vec<F128>, Vec<F128>), BinaryJoltVerifierError>,
+    exchange: impl FnOnce(&EventId<'_>) -> Result<(Vec<F128>, Vec<F128>), BinaryJoltVerifierError>,
 ) -> Result<Option<HaltEndpoint<D::Value>>, BinaryJoltVerifierError> {
     let Some(event) = endpoint_event(checked)? else {
         return Ok(None);
@@ -461,7 +462,10 @@ pub fn finish<S: BitsCommitmentScheme, D: ClaimDomain<F128, Value: 'static>>(
     domain: &D,
     checked: &CheckedInputs<'_, S>,
     batch: &MemoryBytecodeBatchSumchecks<F128>,
-    (claims, points): (BytecodeReadAddressOutputClaims<D::Value>, MemoryBytecodeBatchOutputPoints<F128>),
+    (claims, points): (
+        BytecodeReadAddressOutputClaims<D::Value>,
+        MemoryBytecodeBatchOutputPoints<F128>,
+    ),
     challenges: &MemoryBytecodeBatchChallenges<F128>,
     column_point: Option<Vec<F128>>,
 ) -> Result<Output<D::Value>, BinaryJoltVerifierError> {
@@ -474,11 +478,11 @@ pub fn finish<S: BitsCommitmentScheme, D: ClaimDomain<F128, Value: 'static>>(
         // A domain whose values are not field elements holds the rows'
         // columns as constants; the folds need them as coefficients.
         let columns = if let Ok(columns) = clear_ref::<_, Vec<F128>>(&claims.columns, "") {
-                Cow::Borrowed(columns.as_slice())
-            } else {
-                let columns = packed_bytecode_columns(rows, point, view.configuration());
-                Cow::Owned(columns.map_err(term_error)?)
-            };
+            Cow::Borrowed(columns.as_slice())
+        } else {
+            let columns = packed_bytecode_columns(rows, point, view.configuration());
+            Cow::Owned(columns.map_err(term_error)?)
+        };
         let folds = weights.fold_columns_in(&ClearDomain, &columns, view.codec(), point);
         BytecodeFolds::Public(folds.map_err(term_error)?)
     } else {
@@ -583,7 +587,9 @@ impl Group {
         }
         for binary in binary {
             groups.push(Self::sending(
-                Family::Binary { kind: binary.kind() },
+                Family::Binary {
+                    kind: binary.kind(),
+                },
                 binary.degrees().map_err(shape)?,
                 binary.record_outputs(),
             ));
@@ -629,7 +635,10 @@ impl Group {
         let keccak = descriptor.keccak_ports().iter().map(|table| &table.shape);
         let binary = binary::shapes(descriptor).map_err(shape)?;
         let mut groups = Self::records(keccak, descriptor.integer_placement(), &binary)?;
-        for class in descriptor.bigint_placement().map_or(&[][..], |p| p.classes()) {
+        for class in descriptor
+            .bigint_placement()
+            .map_or(&[][..], |p| p.classes())
+        {
             groups.push(Self::bigint(class)?);
         }
         let families = ports.families().iter().zip(ports.relations());
@@ -642,7 +651,10 @@ impl Group {
         }
         let mut profiles = hosting.members(RoundBatch::Bytecode);
         for degrees in groups.iter_mut().flat_map(|group| &mut group.degrees) {
-            *degrees = profiles.next().ok_or(ProofDecodeError::ProofShape)?.to_vec();
+            *degrees = profiles
+                .next()
+                .ok_or(ProofDecodeError::ProofShape)?
+                .to_vec();
         }
         if profiles.next().is_some() || ports.families().len() != ports.schedule().fields.len() {
             return Err(ProofDecodeError::ProofShape);
@@ -692,7 +704,10 @@ pub(crate) fn clear_terminal<V: Clone + 'static>(
     check: &'static str,
     terminal: impl FnOnce(Vec<F128>) -> Read<F128>,
 ) -> Read<Sum<V>> {
-    Ok(Sum::new(clear(terminal(clear(span.to_vec(), check)?)?, check)?))
+    Ok(Sum::new(clear(
+        terminal(clear(span.to_vec(), check)?)?,
+        check,
+    )?))
 }
 
 impl<D: StageDomain, S: Sender<D> + ?Sized> Sender<D> for &S {
@@ -728,9 +743,20 @@ impl<D: StageDomain> Sender<D> for Partition<'_, D::Value> {
         self.1.iter().map(|&(_, degrees, _)| degrees).collect()
     }
     fn input(&self, member: usize, _: &mut D) -> Read<D::Value> {
-        Ok(self.1.get(member).ok_or(ProofDecodeError::ProofShape)?.2.clone())
+        Ok(self
+            .1
+            .get(member)
+            .ok_or(ProofDecodeError::ProofShape)?
+            .2
+            .clone())
     }
-    fn terminal(&self, member: usize, span: &[D::Value], point: &[F128], domain: &mut D) -> ReadSum<D> {
+    fn terminal(
+        &self,
+        member: usize,
+        span: &[D::Value],
+        point: &[F128],
+        domain: &mut D,
+    ) -> ReadSum<D> {
         let (member, ..) = self.1.get(member).ok_or(ProofDecodeError::ProofShape)?;
         member.terminal_in((self.0, span), point, domain)
     }
@@ -762,7 +788,9 @@ impl<D: StageDomain> Sender<D> for BigintRecordReduction {
         clear(self.input_claim(), BIGINT)
     }
     fn terminal(&self, _: usize, span: &[D::Value], point: &[F128], _: &mut D) -> ReadSum<D> {
-        clear_terminal(span, BIGINT, |span| Ok(self.member(span)?.expected_final_claim(point)?))
+        clear_terminal(span, BIGINT, |span| {
+            Ok(self.member(span)?.expected_final_claim(point)?)
+        })
     }
 }
 
@@ -867,7 +895,10 @@ impl<D: StageDomain> Hosted<D, (), Outputs<D::Value>> for Slot<'_, D> {
         else {
             return Err(ProofDecodeError::ProofShape.into());
         };
-        let span = outputs.spans.get(*index).ok_or(ProofDecodeError::ProofShape)?;
+        let span = outputs
+            .spans
+            .get(*index)
+            .ok_or(ProofDecodeError::ProofShape)?;
         sender.terminal(*member, span, point, domain).map(Some)
     }
 }
@@ -886,14 +917,23 @@ impl<'h, D: StageDomain> Bytecode<'h, D> {
     /// the engine admits the rounds.
     fn new<S: BitsCommitmentScheme>(
         checked: &'h CheckedInputs<'_, S>,
-        (inputs, challenges): (AddressInputs<'h, D::Value>, &'h MemoryBytecodeBatchChallenges<F128>),
+        (inputs, challenges): (
+            AddressInputs<'h, D::Value>,
+            &'h MemoryBytecodeBatchChallenges<F128>,
+        ),
         shape: &'h Shape<'h, D>,
         planned: &'h [Group],
         domain: &D,
     ) -> Read<Self> {
         let batch = &inputs.batch.bytecode_read_address;
         let draws = &challenges.bytecode_read_address;
-        let input = batch.input_in(domain, inputs.claims, inputs.straddle, inputs.endpoint, draws)?;
+        let input = batch.input_in(
+            domain,
+            inputs.claims,
+            inputs.straddle,
+            inputs.endpoint,
+            draws,
+        )?;
         Ok(Self {
             inputs,
             challenges,
@@ -907,7 +947,10 @@ impl<'h, D: StageDomain> Bytecode<'h, D> {
     /// The static columns the proof sends, which a public program derives.
     fn columns(&self) -> usize {
         let committed = self.view.rows().is_none();
-        let sent = self.shape.columns.map_or(SHEET_COLUMNS, Option::unwrap_or_default);
+        let sent = self
+            .shape
+            .columns
+            .map_or(SHEET_COLUMNS, Option::unwrap_or_default);
         if committed {
             sent
         } else {
@@ -1099,7 +1142,13 @@ pub fn events<S: BitsCommitmentScheme>(
     groups: &[Group],
 ) -> Read<Vec<(Action, EventId<'static>)>> {
     let shape = Shape::<ClearDomain>::default();
-    let batch = Bytecode::new(checked, (inputs.view(), challenges), &shape, groups, &ClearDomain)?;
+    let batch = Bytecode::new(
+        checked,
+        (inputs.view(), challenges),
+        &shape,
+        groups,
+        &ClearDomain,
+    )?;
     let events = Instance::new(&batch)?.plan().events().collect();
     Ok(events)
 }
@@ -1116,8 +1165,13 @@ pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
     shape: &'h Shape<'h, D>,
     (evidence, domain): (&mut E, &mut D),
 ) -> Read<Verified<D::Value>> {
-    let (claims, points, spans, endpoints) =
-        verify_batch(checked, inputs, challenges, shape, (&mut *evidence, &mut *domain))?;
+    let (claims, points, spans, endpoints) = verify_batch(
+        checked,
+        inputs,
+        challenges,
+        shape,
+        (&mut *evidence, &mut *domain),
+    )?;
     let column_point = (checked.preprocessing().program().key())
         .map(|_| static_columns(evidence.transcript(), Face::Bytecode))
         .transpose()?;

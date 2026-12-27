@@ -1,38 +1,7 @@
-use super::super::mixed::{plans, Scenario};
 use super::super::{ReplayColumns, TRACE_COLUMNS};
 use super::*;
 use crate::device::MEMORY_VALUE;
 use std::error::Error;
-
-#[expect(
-    clippy::unwrap_used,
-    reason = "test trace creates an authentic proof scope"
-)]
-fn fixture_identity() -> HistoryIdentity {
-    use binary_jolt_prover::plane::WitnessTraceRef;
-    use binary_jolt_prover::state::BinaryProofState;
-    use binary_jolt_prover::test_programs::{program_fixture, Program};
-    use binary_jolt_verifier::HashSuite;
-
-    let (_, _, witness) = program_fixture(Program::CountingLoop, 6);
-    let proof = match witness.trace() {
-        WitnessTraceRef::Narrow(t) => BinaryProofState::for_witness(t).unwrap().proof_scope(),
-        WitnessTraceRef::Wide(t) => BinaryProofState::for_witness(t).unwrap().proof_scope(),
-    };
-    HistoryIdentity {
-        proof,
-        cut: 1,
-        generation: 1,
-        statement: [1; 32],
-        program: [2; 32],
-        descriptor: [3; 32],
-        suite: HashSuite::Sha3_256,
-        incoming: [4; 32],
-        lowest_address: 0,
-        address_bits: 8,
-        log_t: 9,
-    }
-}
 
 // keep: (e) A packed last field does not determine how many incoming words were admitted.
 #[test]
@@ -77,67 +46,6 @@ fn outer_checks_every_replay_lease() -> Result<(), Box<dyn Error>> {
         let mut swapped = original.to_vec();
         swapped[i] = other[i].clone();
         assert!(!first.matches(&index, &swapped));
-    }
-    Ok(())
-}
-
-// keep: (b) An unsubmitted retry can reclaim every stale address, never the prior invocation.
-#[test]
-fn reservation_reuse_before_scatter() -> Result<(), Box<dyn Error>> {
-    let (_, plan) = plans(8, Scenario::Mixed)?;
-    let mut shape = Shape::new(9, 1, Vec::new());
-    let layout = plan.declare(&mut shape, MEMORY_VALUE + 1)?;
-    let ctx = ProofContext::unsubmitted(&shape)?;
-    let id = fixture_identity();
-    let first = layout.reserve(&ctx, id)?;
-    let addresses =
-        |r: &ReplayTargets<'_>| r.scatter_tables().iter().map(address).collect::<Vec<_>>();
-    let prior = addresses(&first);
-    let token = first.invocation();
-    let order = first.ordering();
-    drop(first);
-    assert!(layout.reserve(&ctx, id).is_err());
-    drop(order);
-    let retry = layout.reserve(&ctx, id)?;
-    assert_eq!(addresses(&retry), prior);
-    assert_ne!(retry.invocation(), token);
-    Ok(())
-}
-
-// keep: (e) Matching proof metadata cannot authorize a different replay's receipt or payload.
-#[test]
-fn retries_cannot_exchange_receipts_or_same_width_keccak_tables() -> Result<(), Box<dyn Error>> {
-    let mut shape = Shape::new(9, 1, Vec::new());
-    let (_, plan) = plans(8, Scenario::Mixed)?;
-    let a = plan.clone().declare(&mut shape, MEMORY_VALUE + 1)?;
-    let b = plan.declare(&mut shape, MEMORY_VALUE + 1)?;
-    let ctx = ProofContext::unsubmitted(&shape)?;
-    let id = fixture_identity();
-    let first = a.reserve(&ctx, id)?;
-    let retry = b.reserve(&ctx, id)?;
-    assert_ne!(first.receipt.invocation, retry.receipt.invocation);
-    for (left, right) in first.families.iter().zip(&retry.families) {
-        if let (FamilyHistory::Keccak(k), FamilyHistory::Keccak(other)) = (left, right) {
-            let (h, p) = k.tables(id)?;
-            let (other_h, other_p) = other.tables(id)?;
-            assert_eq!((h.len(), p.len()), (other_h.len(), other_p.len()));
-            k.check(&first.receipt, address(h), address(p))?;
-            for (receipt, headers, words) in [
-                (&retry.receipt, h, p),
-                (&first.receipt, other_h, p),
-                (&first.receipt, h, other_p),
-            ] {
-                assert!(k.check(receipt, address(headers), address(words)).is_err());
-            }
-            let other_id = HistoryIdentity {
-                generation: 2,
-                ..id
-            };
-            assert!(k.tables(other_id).is_err());
-            let completion = &first.receipt.completion.lease;
-            assert!(k.completion().lease.same_claim(completion));
-            assert!(k.failure().lease.same_claim(&first.receipt.fault.lease));
-        }
     }
     Ok(())
 }

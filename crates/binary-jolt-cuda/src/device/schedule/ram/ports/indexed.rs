@@ -808,9 +808,6 @@ impl RawHistory {
     }
 }
 
-#[cfg(all(test, feature = "test-utils"))]
-mod tests;
-
 // keep: (e) An unbound table cannot authorize a virtual read even at the expected capacity.
 #[cfg(test)]
 #[test]
@@ -823,7 +820,19 @@ fn only_router_bound_prefixes_authorize_virtual_reads() {
     assert!(require_prefix(false, false, false).is_ok());
 }
 
-#[cfg(all(test, feature = "test-utils"))]
-mod joint_test;
-#[cfg(all(test, feature = "test-utils"))]
-mod mixed;
+// keep: (e) A stale or partial terminal stamp must fail even with no device fault.
+#[cfg(test)]
+#[test]
+fn drain_requires_both_terminal_absorptions() -> Result<(), ScheduleError> {
+    let stamps = [7, 11];
+    let complete = [3, 7, 8, 0, 0, 0, 7, stamps[0], 7, stamps[1]];
+    let check = |words: &[u64]| check_completion(words, 3, 7, 8, stamps);
+    check(&complete)?;
+    for word in [0, 1, 2, 6, 7, 8, 9] {
+        let mut stale = complete;
+        stale[word] -= 1;
+        assert!(check(&stale).is_err());
+    }
+    assert!(check(&complete[..8]).is_err());
+    Ok(())
+}

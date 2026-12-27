@@ -632,64 +632,6 @@ impl Batch {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-pub(crate) struct Z2HeaderPart {
-    pub src: u64,
-    pub live: u32,
-    pub dst_offset: u32,
-    pub call0: u32,
-    pub call1: u32,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-pub(crate) struct Z2HeaderBatch {
-    pub parts: [Z2HeaderPart; 2],
-    pub dst: u64,
-    pub status: u64,
-    pub count: u32,
-    pub trace_bits: u32,
-}
-
-impl Z2HeaderBatch {
-    /// Projects already device-resident `KeccakHistory::headers` directly into
-    /// packed joint GKR `Header` rows on `ctx` with zero host header reconstruction or upload.
-    pub(crate) fn project_on_context(
-        &self,
-        ctx: &ProofContext,
-        tables: &[&DeviceTable<F128>],
-    ) -> Result<(), Error> {
-        if self.count == 0 || self.count > 2 || self.dst == 0 || self.status == 0 {
-            return Err(Error::Storage);
-        }
-        #[cfg(feature = "cuda")]
-        {
-            ctx.launch(
-                "cuda.k2.early.project_z2_headers",
-                tables.iter().copied(),
-                |stream| {
-                    // SAFETY: `tables` keeps every source, destination, and status allocation live.
-                    unsafe { bjk_early_project_z2_headers_cuda(stream.addr() as u64, self) }
-                },
-            )
-            .map_err(|_| Error::Storage)
-        }
-        #[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
-        {
-            let _ = (ctx, tables);
-            // SAFETY: emulated arena tables back every pointer in `self` for this synchronous call.
-            unsafe { bjk_early_project_z2_headers_host(self) };
-            Ok(())
-        }
-        #[cfg(all(not(feature = "cuda"), not(feature = "test-utils")))]
-        {
-            let _ = (ctx, tables);
-            Err(Error::Storage)
-        }
-    }
-}
-
 // SAFETY: both projection entry points use the same repr(C) batch and fields.
 unsafe extern "C" {
     #[cfg_attr(feature = "cuda", link_name = "bjk_early_member_cuda")]
@@ -709,7 +651,6 @@ unsafe extern "C" {
 // SAFETY: early.cuh takes a pointer to this exact repr(C) descriptor for the duration of the launch.
 unsafe extern "C" {
     fn bjk_early_addresses_cuda(stream: u64, batch: *const Batch) -> i32;
-    fn bjk_early_project_z2_headers_cuda(stream: u64, batch: *const Z2HeaderBatch) -> i32;
     fn bjk_early_prepare_cuda(stream: u64, batch: *const Batch) -> i32;
     fn bjk_early_cuda(stream: u64, batch: *const Batch) -> i32;
 }
@@ -718,7 +659,6 @@ unsafe extern "C" {
 // SAFETY: the synchronous host implementation borrows this exact repr(C) batch.
 unsafe extern "C" {
     fn bjk_early_addresses_host(batch: *const Batch);
-    fn bjk_early_project_z2_headers_host(batch: *const Z2HeaderBatch);
     fn bjk_early_prepare_host(batch: *const Batch);
 }
 

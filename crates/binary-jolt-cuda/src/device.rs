@@ -12,7 +12,6 @@ pub(crate) mod keccak;
 pub(crate) mod launch;
 pub mod ops;
 mod plan;
-pub mod replay;
 pub mod schedule;
 mod table;
 pub mod telemetry;
@@ -28,19 +27,13 @@ mod upload;
 pub mod whir;
 
 #[cfg(test)]
-pub(crate) use budget::mixed;
-#[cfg(test)]
 pub(crate) use budget::placed_reduce_program;
-pub use budget::{
-    advice_identity_bytes, advice_slot_bytes, check_rule49_fit, fits, fits_rule49,
-    role_external_ingress_bound, scheduled_identity_bytes, snapshot_identity_bytes,
-    snapshot_slot_bytes, ContinuationPlanError, ExpandRefusal, Refusal, Rule49Bounds, Rule49Fit,
-    Rv64iPlanError, Shape, StreamFitReceipt, StrictReleaseCapacities, ADVICE_SLOT_BYTES,
-    ARENA_RESERVE_BYTES, DEVICE_BYTES, FORECAST_PROXY_BYTES, MAX_CHECKPOINTS_PER_CUT,
-    MAX_SOURCE_COPY_NODES, RAM25_SNAPSHOT_SLOT_BYTES, SOURCE_EXTENSION_BYTES,
-    WARM_CONTROL_CAP_BYTES, WORKER_AUTH_BYTES, X_WARM_CONTROL_SHARE_BYTES,
-};
 pub(crate) use budget::{family_prefix_shares, fits_regenerating, BITZ_FRONT};
+pub use budget::{
+    fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
+    StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES, MAX_CHECKPOINTS_PER_CUT,
+    RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
+};
 pub(crate) use budget::{
     MEMORY_BYTECODE, MEMORY_READ, MEMORY_VALUE, OUTER, ROUTER_CYCLES, ROUTER_SLOTS,
 };
@@ -59,7 +52,11 @@ pub(crate) use expand::{
 };
 pub use expand::{prime_expansion_prebuild_pool, ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;
-pub(crate) use ffi::{Handle, Status};
+#[cfg(feature = "cuda")]
+pub(crate) use ffi::{
+    binary_jolt_m_records_launch, binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch,
+};
+pub(crate) use ffi::{Handle, Status, SUCCESS};
 pub use ops::{add, bind, bind_round, eq, mul, round, split_eq, sum, Scalar};
 pub use plan::{ArenaPlan, PlanError, Region, TableId};
 pub(crate) use plan::{StaticInput, SCRATCH_PARTIALS};
@@ -104,7 +101,7 @@ use ffi::{
     cuda_malloc, cuda_set_device, cuda_stream_create_with_priority, cuda_stream_destroy,
     DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR,
     DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, ERROR_MEMORY_ALLOCATION, EVENT_DISABLE_TIMING,
-    HOST_ALLOC_DEFAULT, STREAM_NON_BLOCKING, SUCCESS,
+    HOST_ALLOC_DEFAULT, STREAM_NON_BLOCKING,
 };
 use upload::UploadLock;
 use whir::{AUX_CODEWORD, CODEWORD};

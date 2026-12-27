@@ -24,8 +24,7 @@ pub(super) const SOURCES: &[(&str, &str)] = &[
         "cuda/bitz/records_projection/projection.cu",
     ),
     ("bitz_certificate", "cuda/bitz/certificate.cu"),
-    ("device_trace_expand", "cuda/device/replay/expand.cu"),
-    ("binary_records", "cuda/device/replay/binary/records.cu"),
+    ("bitz_pack", "cuda/bitz/pack.cu"),
     ("keccak_gkr", "cuda/keccak_gkr/device.cu"),
 ];
 
@@ -73,11 +72,7 @@ pub(super) const HOST_KERNEL_FILES: &[(&str, &str)] = &[
     ("bitz_certificate", "cuda/bitz/certificate_host.cpp"),
     ("round_recipes", "cuda/round/recipes_host.cpp"),
     ("keccak_gkr", "cuda/keccak_gkr/host.cpp"),
-    ("device_trace_expand", "cuda/device/replay/expand.cu"),
-    (
-        "binary_records",
-        "cuda/device/replay/binary/records_host.cpp",
-    ),
+    ("bitz_pack", "cuda/bitz/pack.cu"),
     ("outer_lookup", "cuda/outer/lookup_host.cpp"),
     ("router_bridge", "cuda/device/router_cycles/bridge_host.cpp"),
     (

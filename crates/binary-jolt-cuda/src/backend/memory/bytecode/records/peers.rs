@@ -7,11 +7,7 @@ use std::mem::size_of;
 #[cfg(any(feature = "cuda", feature = "test-utils"))]
 use super::{Ordering, Piece, ReceiptError, ResidentProjection, Sources};
 #[cfg(any(feature = "cuda", feature = "test-utils"))]
-use crate::backend::ResidentReplayKeccak;
-#[cfg(any(feature = "cuda", feature = "test-utils"))]
 use crate::device::schedule::bytecode::projection::{Family, Group, Step};
-#[cfg(any(feature = "cuda", feature = "test-utils"))]
-use crate::device::schedule::ram::ports::indexed::source::REPLAY_COMPLETE;
 #[cfg(any(feature = "cuda", feature = "test-utils"))]
 use crate::device::schedule::ScheduleError;
 #[cfg(any(feature = "cuda", feature = "test-utils"))]
@@ -21,7 +17,7 @@ use crate::device::{DeviceTable, Shape, TableId, MEMORY_BYTECODE};
 #[cfg(any(feature = "cuda", feature = "test-utils"))]
 use crate::keccak_gkr::early::{
     Batch as K2EarlyBatch, Context as K2Context, Endpoint as K2Endpoint, Input as K2Input,
-    Plan as K2EarlyPlan, Z2HeaderBatch, Z2HeaderPart, WORKSPACE_BYTES as K2_WORKSPACE_BYTES,
+    Plan as K2EarlyPlan, WORKSPACE_BYTES as K2_WORKSPACE_BYTES,
 };
 #[cfg(any(feature = "cuda", feature = "test-utils"))]
 use crate::keccak_gkr::records::{
@@ -193,70 +189,6 @@ fn field_limbs(x: F128) -> [u64; 2] {
 }
 
 #[cfg(any(feature = "cuda", feature = "test-utils"))]
-#[expect(
-    unsafe_code,
-    reason = "orders the replay receipt check on the K2 compute stream"
-)]
-fn check_z2_receipt(
-    captured: &ResidentReplayKeccak,
-    status: &DeviceTable<F128>,
-) -> Result<(), BinaryJoltProverError> {
-    // SAFETY: both entry points in early.cuh use the same receipt and stream ABI.
-    unsafe extern "C" {
-        #[cfg_attr(feature = "cuda", link_name = "bjk_early_check_z2_cuda")]
-        #[cfg_attr(not(feature = "cuda"), link_name = "bjk_early_check_z2_host")]
-        fn check_z2(
-            stream: u64,
-            done: *const u64,
-            failure: *const u32,
-            generation: u64,
-            magic: u64,
-            invocation: u64,
-            status: *mut u32,
-        ) -> i32;
-    }
-
-    let ResidentReplayKeccak {
-        identity,
-        receipt,
-        parts,
-    } = captured;
-    let done = receipt.completion();
-    let failure = receipt.failure();
-    let invocation = receipt.invocation();
-    if parts.iter().any(|part| {
-        part.identity() != *identity
-            || part.invocation() != invocation
-            || !part.completion().lease.same_claim(&done.lease)
-            || !part.failure().lease.same_claim(&failure.lease)
-    }) {
-        return Err(malformed());
-    }
-    status
-        .ctx
-        .launch_leases(
-            "cuda.k2.early.check_z2",
-            [&done.lease, &failure.lease, &status.lease].into_iter(),
-            |stream| {
-                // SAFETY: the scatter reserves four completion words and a failure latch.
-                // The same stream orders both reads and the status write before projection.
-                unsafe {
-                    check_z2(
-                        stream.addr() as u64,
-                        done.device().cast(),
-                        failure.device().cast(),
-                        identity.generation,
-                        REPLAY_COMPLETE,
-                        invocation,
-                        status.device_mut().cast(),
-                    )
-                }
-            },
-        )
-        .map_err(device)
-}
-
-#[cfg(any(feature = "cuda", feature = "test-utils"))]
 struct OwnedPartBufs {
     input: DeviceTable<F128>,
     result: DeviceTable<F128>,
@@ -385,17 +317,10 @@ fn prepare_k2(
     }
     let status_dev = ctx.reserve(k2.status, 1).map_err(device)?;
     ctx.zero_table(&status_dev).map_err(device)?;
-    let captured = session.resident_replay_keccak(proof);
-    if let Some(capture) = &captured {
-        check_z2_receipt(capture, &status_dev)?;
-    }
 
-    // Prefer already device-resident K2 headers or project directly on device
-    // from Stage A Z2 KeccakHistory (zero host witness reconstruction or upload),
-    // attaching the projected headers via `attach_resident_k2_headers`.
-    // Fail closed on strict resident proofs when neither is present.
+    // Prefer already device-resident K2 headers; fail closed on strict
+    // resident proofs when absent.
     let cached = session.resident_k2_headers(proof);
-    let publish_projection = cached.is_none() && captured.is_some();
     let (headers_dev, part_live) = if let Some((resident_headers, resident_live)) = cached {
         if !ctx.same_context(&resident_headers.ctx) || resident_headers.len() < k2.total_header_rows
         {
@@ -407,69 +332,6 @@ fn prepare_k2(
             }
         }
         (resident_headers, resident_live)
-    } else if let Some(ResidentReplayKeccak {
-        identity,
-        parts: replay_parts,
-        ..
-    }) = captured
-    {
-        let dev = ctx
-            .reserve(k2.headers, k2.total_header_rows.max(1))
-            .map_err(device)?;
-        ctx.zero_table(&dev).map_err(device)?;
-        let mut live_counts = [0u32; 2];
-        let mut z2_parts = [Z2HeaderPart::default(); 2];
-        let mut z2_count = 0u32;
-        let mut dst_offset = 0u32;
-        let mut ordered_sources = Vec::with_capacity(k2.parts.len());
-        for part in &k2.parts {
-            if let Some(history) = replay_parts
-                .iter()
-                .find(|entry| entry.partition() == part.partition)
-            {
-                let live = history.live();
-                if live > part.plan.capacity() {
-                    return Err(malformed());
-                }
-                let live_u32 = u32::try_from(live).map_err(|_| malformed())?;
-                live_counts[part.partition.index()] = live_u32;
-                if live_u32 > 0 {
-                    let (src_headers, _) = history.tables(identity).map_err(device)?;
-                    if !ctx.same_context(&src_headers.ctx) {
-                        return Err(malformed());
-                    }
-                    let [call0, call1] = part.partition.flavours();
-                    z2_parts[z2_count as usize] = Z2HeaderPart {
-                        src: src_headers.device().addr() as u64,
-                        live: live_u32,
-                        dst_offset,
-                        call0: call0 as u32,
-                        call1: call1 as u32,
-                    };
-                    z2_count += 1;
-                    dst_offset = dst_offset.checked_add(live_u32).ok_or_else(malformed)?;
-                    ordered_sources.push(src_headers.ordered_fields());
-                }
-            }
-        }
-        if z2_count > 0 {
-            let z2_batch = Z2HeaderBatch {
-                parts: z2_parts,
-                dst: dev.device_mut().addr() as u64,
-                status: status_dev.device_mut().addr() as u64,
-                count: z2_count,
-                trace_bits: identity.log_t,
-            };
-            let mut order_refs: Vec<&DeviceTable<F128>> =
-                Vec::with_capacity(ordered_sources.len() + 2);
-            order_refs.push(&dev);
-            order_refs.push(&status_dev);
-            order_refs.extend(ordered_sources.iter());
-            z2_batch
-                .project_on_context(ctx, &order_refs)
-                .map_err(device)?;
-        }
-        (dev, live_counts)
     } else if session.is_resident_proof() {
         telemetry::decline("memory.bytecode.missing_k2_headers", true);
         return Err(device(ReceiptError::State));
@@ -639,11 +501,6 @@ fn prepare_k2(
             .map_err(device)?;
     }
     ready.check_status()?;
-    if publish_projection {
-        session
-            .attach_resident_k2_headers(proof, ready.headers.clone(), part_live)
-            .map_err(device)?;
-    }
     Ok(ready)
 }
 
