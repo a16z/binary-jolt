@@ -44,7 +44,7 @@ variable {S : Type} {D : Type _}
 /-- **The accepted output.** It is `some` of the output statement when every check of an
 evaluation holds, and `none` otherwise. Read `result` as the value of `Choreo.eval`: the list of
 checks, the output statement and the output oracle data. The data does not enter.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255`, `verify` -/
 def acceptedOutput (result : List VerifierCheck × S × D) : Option S :=
   if result.1.all VerifierCheck.holds then some result.2.1 else none
 

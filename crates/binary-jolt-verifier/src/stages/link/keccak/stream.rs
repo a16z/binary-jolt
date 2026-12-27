@@ -103,12 +103,24 @@ impl<'wire, S: Source<'wire>> StreamReader for NativeReader<'_, '_, 'wire, S> {
 
 /// The stage domain as the GKR's value domain. It keeps the first stage error,
 /// which the GKR's own error type cannot carry.
-struct Gkr<'d, D> {
+pub(crate) struct Gkr<'d, D> {
     domain: &'d mut D,
     failure: Option<BinaryJoltVerifierError>,
 }
 
-impl<D> Gkr<'_, D> {
+impl<'d, D> Gkr<'d, D> {
+    pub(crate) const fn new(domain: &'d mut D) -> Self {
+        Self {
+            domain,
+            failure: None,
+        }
+    }
+
+    /// The domain's first rejection of a read or check.
+    pub(crate) fn failure(self) -> Option<BinaryJoltVerifierError> {
+        self.failure
+    }
+
     fn latch(&mut self, error: BinaryJoltVerifierError, check: VerifierError) -> VerifierError {
         self.failure = self.failure.take().or(Some(error));
         check
@@ -219,10 +231,7 @@ pub fn verify_reduction_stream<
 ) -> Result<Claims<D::Value>, BinaryJoltVerifierError> {
     let cursor = RefCell::new(stream);
     let mut reader = NativeReader::new(&cursor);
-    let mut values = Gkr {
-        domain,
-        failure: None,
-    };
+    let mut values = Gkr::new(domain);
     let result = binary_jolt_keccak::verify_stream(transcript, statement, &mut reader, &mut values);
     // A rejected read can leave its round's nonce unread.
     if let (Err(Error::Verify(_)), Some(stage)) = (&result, values.failure) {

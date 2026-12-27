@@ -117,7 +117,7 @@ RAM gather. `router.slots` reads `SlotContents.slotGathers`, and `router.cycles`
 
 Both stages read the add-ons in one order: M, the binary products, Xbigint, Xkeccak, then
 Zicclsm. `router.slots` reads their gathers in that order
-(`commitments/stream.rs::read_body`, `:219` to `:258`). `router.cycles` reads the values of M,
+(`commitments/stream.rs::read_body`, `:220` to `:260`). `router.cycles` reads the values of M,
 the products, Xbigint, then Zicclsm, and joins their providers in that order
 (`lanes.rs::Cycles::outputs` reads the values, `lanes.rs::Gather::pairs` joins the providers).
 Xkeccak has no provider. So the assembly lists the add-ons once, in this order, for both stages.

@@ -24,14 +24,14 @@ Binary products (Xgf128 and the carry-less product):
   `verifier/memory/stream.rs::verify`, `:230`; `AddonBytecodeDraws.recordDraw`.
 
 Keccak partitions:
-* $r_{\mathrm{link}}$ and $\alpha_{\mathrm{lane}}$: `stages/router/cycles/verify.rs:141`; read
+* $r_{\mathrm{link}}$ and $\alpha_{\mathrm{lane}}$: `stages/router/cycles/verify.rs:214`; read
   at `statement/keccak.rs:131`; `AddonCycleDraws.keccakFlags`.
 * $z_{\mathrm{link}}$, the weights and the count:
   `stages/router/cycles/ports/values.rs::FlagLinkValues`; read at `statement/keccak.rs:131`;
   `AddonCycleDraws.keccakFlags`.
-* the address: sent at `stages/link/keccak/framework.rs:278`; read at `:65`
+* the address: sent at `stages/link/keccak/framework.rs:250-253`; read at `:65`
   (`early_members`); `BytecodeDraws.keccakLinks`.
-* the padding coefficients: `stages/link/keccak/framework.rs:277` (`draw_records`); read at
+* the padding coefficients: `stages/link/keccak/framework.rs:249` (`draw_records`); read at
   `stages/link/keccak_port/link.rs::KeccakPortShape::finish_link`; `BytecodeDraws.keccakLinks`.
 * $r_3$ and the aux reads: `verifier/lanes.rs::RouterSession::read_cycles`, `:733`; read at
   `stages/link/keccak_port/link.rs:293`; `BytecodeDraws.cyclePoint`.
@@ -60,7 +60,7 @@ How to read the list:
   padding coefficients. The flag cells and blocks follow from the partition's placement.
 * The Xbigint class draws are the `BigintRecord` phase at the end of `router.cycles`
   (`verifier/lanes.rs::RouterSession::read_cycles`, `:743`). The registration draws come before
-  `spartan.outer` (`verifier/commitments/stream.rs::read_body`, `:174-180`).
+  `spartan.outer` (`verifier/commitments/stream.rs::read_body`, `:175-181`).
 * Each Xbigint membership tensor is a function of the registration draws, the class draws and
   $r_{\mathrm{bit}}$ (`Bigint.RecordReduction.registeredMembership`).
 

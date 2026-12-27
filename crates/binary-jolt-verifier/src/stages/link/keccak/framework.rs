@@ -1,6 +1,6 @@
 //! Record hosting and the complete native Keccak obligation bundle.
 
-use super::{Proof, RoutedClaims, Routing};
+use super::{RoutedClaims, Routing};
 use crate::bitz::bridge::ports::OffsetGather;
 use crate::domain::StageDomain;
 use crate::error::BinaryJoltVerifierError;
@@ -84,42 +84,21 @@ pub struct KeccakChain<'a, V = F128> {
 }
 
 impl<'a> KeccakChain<'a> {
+    /// `memory.bytecode` hosts each occupied partition's early members.
     pub fn port<T: FieldTranscript<F128>>(
         tables: &'a [KeccakPortFamily],
         geometries: &'a [LinkGeometry],
         proof: &'a KeccakPortProof,
-        channels: (&mut T, &mut impl VectorChallenges<T>),
-    ) -> Result<Self, BinaryJoltVerifierError> {
-        let mut chain = Self::new(tables, geometries, proof)?;
-        chain.verify_native(channels)?;
-        Ok(chain)
-    }
-
-    /// `memory.bytecode` hosts each occupied partition's early members.
-    pub(crate) fn new(
-        tables: &'a [KeccakPortFamily],
-        geometries: &'a [LinkGeometry],
-        proof: &'a KeccakPortProof,
+        (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<Self, BinaryJoltVerifierError> {
         if tables.len() != proof.records.len() {
             return Err(error("Keccak record proof inventory mismatch").into());
         }
         let mut chain = Self::from_layout(tables, geometries)?;
         chain.component = Some(proof);
+        let routing = chain.routing((transcript, vectors))?;
+        chain.native = Some(routing.verify(&proof.native, (transcript, vectors))?);
         Ok(chain)
-    }
-
-    pub(crate) fn verify_native<T: FieldTranscript<F128>>(
-        &mut self,
-        (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-    ) -> Result<(), BinaryJoltVerifierError> {
-        if self.native.is_none() {
-            self.native = Some(
-                self.routing((transcript, vectors))?
-                    .verify(self.input()?.0, (transcript, vectors))?,
-            );
-        }
-        Ok(())
     }
 
     pub fn finish_host<E>(
@@ -211,13 +190,6 @@ impl<'a, V> KeccakChain<'a, V> {
             .map(|partition| partition.geometry.routing(partition.shape))
             .collect::<Result<Vec<_>, _>>()?;
         Routing::joint(geometry, channels)
-    }
-
-    pub(crate) fn input(&self) -> Result<(&'a Proof, &'a [u8]), VerifierError> {
-        let proof = self
-            .component
-            .ok_or_else(|| error("missing Keccak component"))?;
-        Ok((&proof.native, &proof.ticks))
     }
 
     pub(crate) fn set_native(&mut self, native: RoutedClaims<V>) {

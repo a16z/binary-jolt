@@ -52,7 +52,7 @@ theorem keccakSplitLayer_sound (k : Fin shape.depth) :
 
 /-- **The Keccak stream with split openings.** Its layers are `keccakSplitLayer params k` for
 `k < depth`, in protocol order. Its languages are those of `keccakStream`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:372` (`verify_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:374` (`verify_layer`) -/
 def keccakSplitStream : SplitStream (keccakTables shape F128) (LayerState shape F128) where
   layers := List.ofFn (keccakSplitLayer params)
   language := streamLanguage shape
@@ -115,7 +115,7 @@ The error is `mergedChainsError`. With both streams present it is `mergedAligned
 two reversed layer lists. Each merged tick charges the product point and the two coefficients on
 one node.
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`) -/
 theorem mergedChains_keccak_round_by_round_sound :
     (Choreo.oracleVerifier
         (mergedChains (some first) (some (keccakSplitStream params hcorrect)))).rbrSoundnessUsing

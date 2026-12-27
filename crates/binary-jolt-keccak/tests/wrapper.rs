@@ -252,7 +252,7 @@ fn shared_product_redraws_and_coefficients_are_one_phase() {
         );
         let (mut adapter, mut claim) =
             verify_head(&mut transcript, &f.statement, &proof, all_layers).unwrap();
-        let product = claim.layer_prologue(&mut adapter);
+        let product = claim.layer_prologue(&mut adapter, &mut ClearDomain);
         adapter.check_error().unwrap();
         let used = if failed_draws == 4 {
             assert_eq!(product, Err(VerifierError::SubfieldChallenge));
