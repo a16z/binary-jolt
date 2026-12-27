@@ -3,7 +3,6 @@ use super::*;
 use crate::device::encoding::limbs;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
-use jolt_transcript::ClearDomain;
 
 // keep: (c) the Boolean comparisons used before interpolation agree with both verifier relations
 #[test]
@@ -79,8 +78,7 @@ fn mixed_sparse() -> Result<(), Box<dyn Error>> {
     use binary_jolt_verifier::bitz::prepared::PinnedArithmetic;
     use binary_jolt_verifier::bitz::sparse::{SparseGeometry, SparsePrologue};
     use joint::Decoder;
-    use jolt_sumcheck::ProveRounds;
-    use jolt_transcript::{KeepChallenges, ScriptedTranscript, TranscriptEvent};
+    use jolt_transcript::{ClearDomain, KeepChallenges, ScriptedTranscript, TranscriptEvent};
     use std::cell::Cell;
     #[cfg(feature = "cuda")]
     use std::cell::RefCell;
