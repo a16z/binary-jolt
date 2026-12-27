@@ -148,7 +148,7 @@ impl FoldedReduction {
                                 args.challenge_device =
                                     super::weights::window(draws, start + index, 1)?;
                             }
-                            Member::submit(&member.tables, args, false, None, Some(draws))
+                            Member::submit(&member.tables, args, false, Some(draws))
                         },
                     )?;
                     continue;
@@ -197,7 +197,7 @@ impl Reduction for Member {
     }
 
     fn launch(&self, args: AuxArgs, endpoint: bool) -> Result<(), Self::Error> {
-        Self::submit(&self.tables, args, endpoint, None, None)
+        Self::submit(&self.tables, args, endpoint, None)
     }
 }
 
@@ -207,7 +207,6 @@ impl Member {
         _: &[DeviceTable<F128>; 7],
         _: AuxArgs,
         _: bool,
-        _: Option<&DeviceTable<F128>>,
         _: Option<&DeviceTable<F128>>,
     ) -> Result<(), FoldedReductionError> {
         Err(FoldedReductionError::Geometry)
@@ -219,7 +218,6 @@ impl Member {
         inputs: &[DeviceTable<F128>; 7],
         mut args: AuxArgs,
         endpoint: bool,
-        marginals: Option<&DeviceTable<F128>>,
         draws: Option<&DeviceTable<F128>>,
     ) -> Result<(), FoldedReductionError> {
         let mut tables = inputs.each_ref();
@@ -227,15 +225,6 @@ impl Member {
             tables.swap(2, 3);
         }
         args.p = tables.map(|table| table.device().addr() as u64);
-        if let Some(values) = marginals {
-            // A retained projection is one already reduced tile per row.
-            tables[5] = values;
-            args.p[5] = window(
-                values,
-                args.projection.row_base as usize,
-                args.projection.rows as usize,
-            )?;
-        }
         inputs[0].ctx.launch(
             "BitZ hosted auxiliary",
             tables.into_iter().chain(draws),

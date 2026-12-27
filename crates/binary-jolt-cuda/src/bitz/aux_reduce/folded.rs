@@ -8,7 +8,7 @@ use binary_jolt_verifier::bitz::plan::Levels;
 use jolt_field::F128;
 use thiserror::Error;
 
-use super::plan::{Plan, Projection};
+use super::plan::{Plan, DESCRIPTOR_WORDS};
 use super::{FIELD_WORDS, PARTIALS, SYMBOL_LOG};
 use crate::device::encoding::from_limbs;
 use crate::device::{
@@ -16,7 +16,7 @@ use crate::device::{
 };
 use crate::error::CudaError;
 
-const SPLIT_DESCRIPTOR_FIELDS: usize = 4;
+const DESCRIPTOR_FIELDS: usize = DESCRIPTOR_WORDS / FIELD_WORDS;
 
 #[derive(Debug, Error)]
 pub(crate) enum FoldedReductionError {
@@ -37,7 +37,7 @@ mod weights;
 
 use weights::Weights;
 
-/// The split projections and the hosted reduction reuse their tables in order.
+/// The hosted auxiliary reduction reuses its planned tables in order.
 #[derive(Clone, Debug)]
 pub(crate) struct FoldedReduction {
     descriptors: TableId<F128>,
@@ -112,8 +112,7 @@ impl FoldedReduction {
             }
         }
         let plan = Plan::geometry(symbols, terms.into_iter())?;
-        let [descriptors, coefficients, _marginals, scratch, replies, lift, bank] =
-            plan.folded_lengths(true)?;
+        let [descriptors, coefficients, scratch, replies, lift, bank] = plan.folded_lengths()?;
         shape.declaring(|shape| {
             let live = BITZ_FRONT..=OUTER;
             Ok(Self {
@@ -148,17 +147,12 @@ impl FoldedReduction {
             .collect::<Result<Vec<_>, FoldedReductionError>>()?;
         let mut plan = Plan::geometry(self.symbols, shapes.into_iter())?;
         let direct = place_factors(&mut plan, terms);
-        let mut descriptors = Vec::with_capacity(plan.terms.len() * SPLIT_DESCRIPTOR_FIELDS);
+        let mut descriptors = Vec::with_capacity(plan.terms.len() * DESCRIPTOR_FIELDS);
         for &projection in &plan.terms {
             let [first_symbol, rows, columns, row_base, eq_base, low] = projection.encode();
             descriptors.extend(
                 [[first_symbol, rows], [columns, row_base], [eq_base, low]].map(from_limbs),
             );
-        }
-        let mut tasks = 0;
-        for &projection in &plan.terms {
-            tasks += byte_tiles(projection);
-            descriptors.push(from_limbs([projection.tiles() as u64, tasks as u64]));
         }
         let mut first = descriptors.len();
         for term in terms.iter().filter(|term| term.rows.len() < PARTIALS) {
@@ -207,19 +201,7 @@ impl FoldedReduction {
     }
 }
 
-fn byte_tiles(projection: Projection) -> usize {
-    projection.rows as usize / u8::BITS as usize * projection.tiles()
-}
-
 impl Plan {
-    fn split_fields(&self) -> Result<usize, CudaError> {
-        self.terms
-            .iter()
-            .try_fold(0usize, |n, t| n.checked_add(byte_tiles(*t)))
-            .and_then(|n| n.checked_mul(u8::BITS as usize))
-            .ok_or(CudaError::LaunchGeometry)
-    }
-
     fn joint_scratch(&self) -> usize {
         let tiles = self
             .round_geometry(0)
@@ -228,39 +210,37 @@ impl Plan {
         (3 * tiles).max(self.lengths[4].div_ceil(FIELD_WORDS))
     }
 
-    fn folded_lengths(&self, resident: bool) -> Result<[usize; 7], CudaError> {
+    fn folded_lengths(&self) -> Result<[usize; 6], CudaError> {
         let count = self.terms.len();
         let fields = self.lengths.map(|n| n.div_ceil(FIELD_WORDS));
         let lengths = [
             count
-                .checked_mul(SPLIT_DESCRIPTOR_FIELDS + PARTIALS / 2)
-                .ok_or(CudaError::LaunchGeometry)?,
+                .checked_mul(DESCRIPTOR_FIELDS + PARTIALS / 2)
+                .ok_or(CudaError::LaunchGeometry)?
+                .max(1),
             fields[1],
-            self.rows,
-            self.split_fields()?.max(self.joint_scratch()),
-            count.max(fields[5]),
+            self.joint_scratch(),
+            fields[5],
             fields[2],
             fields[3],
         ];
-        if resident {
-            // Each table has its own aligned lease. The final two start at OUTER.
-            for (tables, limit) in [(&lengths[..5], 8 << 20), (&lengths[5..], 144 << 20)] {
-                let bytes = tables.iter().try_fold(0usize, |sum, n| {
-                    sum.checked_add(
-                        n.checked_mul(size_of::<F128>())?
-                            .checked_next_multiple_of(256)?,
-                    )
-                });
-                if bytes.is_none_or(|n| n > limit) {
-                    return Err(CudaError::LaunchGeometry);
-                }
+        // Each table has its own aligned lease. The final two start at OUTER.
+        for (tables, limit) in [(&lengths[..4], 8 << 20), (&lengths[4..], 144 << 20)] {
+            let bytes = tables.iter().try_fold(0usize, |sum, n| {
+                sum.checked_add(
+                    n.checked_mul(size_of::<F128>())?
+                        .checked_next_multiple_of(256)?,
+                )
+            });
+            if bytes.is_none_or(|n| n > limit) {
+                return Err(CudaError::LaunchGeometry);
             }
         }
         Ok(lengths)
     }
 }
 
-// keep: (c) The six-level chain fits. Oversized split scratch and OUTER banks fail separately.
+// keep: (c) The six-level chain fits. Oversized front tables and OUTER banks fail separately.
 #[test]
 fn auxiliary_capacity_boundaries() -> Result<(), Box<dyn StdError>> {
     use binary_jolt_verifier::bitz::plan::AuxRoot;
@@ -269,14 +249,15 @@ fn auxiliary_capacity_boundaries() -> Result<(), Box<dyn StdError>> {
     let source = AuxSource::new(&levels, root.as_ref())?.ok_or(CudaError::LaunchGeometry)?;
     let _ =
         FoldedReduction::declare_resident(&mut Shape::new(16, 1, Vec::new()), &source, &levels)?;
-    let _ = Plan::geometry(1 << 22, [(0, 4096, 11); 10].into_iter())?.folded_lengths(true)?;
+    let _ = Plan::geometry(1 << 22, [(0, 4096, 11); 10].into_iter())?.folded_lengths()?;
+    let _ = Plan::geometry(1 << 22, [(0, 4096, 17); 10].into_iter())?.folded_lengths()?;
     for (symbols, term, n) in [
-        (1 << 22, (0, 4096, 17), 10),
-        (1 << 22, (0, 4096, 17), 13),
+        (1 << 22, (0, 4096, 17), 64),
+        (1 << 22, (0, 1 << 19, 10), 1),
         (1 << 23, (0, 128, 23), 1),
     ] {
         assert!(Plan::geometry(symbols, std::iter::repeat_n(term, n))?
-            .folded_lengths(true)
+            .folded_lengths()
             .is_err());
     }
     assert!(Plan::geometry(128, [(0, 128, 1usize << 32)].into_iter()).is_err());
@@ -357,7 +338,7 @@ mod tests {
     use binary_jolt_verifier::transcript::recorded_fixture;
     use jolt_transcript::FieldTranscript;
 
-    // keep: (d) Device splits and downloaded rows must reproduce the hosted rounds and terminal claim.
+    // keep: (d) Device projections and downloaded rows must reproduce the hosted rounds and terminal claim.
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
     fn folded_auxiliary_reduction_matches_cpu() {

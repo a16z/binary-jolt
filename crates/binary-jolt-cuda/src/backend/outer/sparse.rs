@@ -20,8 +20,6 @@ use binary_jolt_verifier::bitz::sparse::{ComparisonRelation, SparseError};
 #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
 use binary_jolt_verifier::bitz::sparse::{DecoderSource, DecoderWeights};
 use binary_jolt_verifier::bitz::sparse::{EndpointValues, MemberShape};
-#[cfg(all(test, feature = "test-utils"))]
-use binary_jolt_verifier::bitz::sparse::{MemberKind, SparseMember};
 pub use joint::prime_sparse_round_matrices;
 pub(crate) use joint::JointBatch;
 use joint::Layout as JointLayout;

@@ -1,53 +1,8 @@
 use super::*;
 
-#[cfg(all(test, feature = "test-utils"))]
-pub(super) struct Program {
-    pub(super) descriptor: [u64; 7],
-    pub(super) metadata: Vec<u64>,
-    pub(super) fields: Vec<F128>,
-}
-
-#[cfg(not(all(test, feature = "test-utils")))]
 pub(super) struct Program;
 
 impl Program {
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(super) fn new(member: &SparseMember) -> Result<Self, BitzError> {
-        let opcode = member.opcode();
-        let width = opcode.width().bits();
-        let mut metadata = Vec::new();
-        let mut fields = Vec::new();
-        match member.kind() {
-            MemberKind::Comparison(relation) => {
-                let mut common = [[F128::default(); 64]; 3];
-                fields.reserve_exact(relation.tau.len() + 3 * 64);
-                fields.extend_from_slice(&relation.tau);
-                // Body and output depend only on the bit, position_zero only on position.
-                let [body, output, position_zero] = &mut common;
-                for (index, value) in body.iter_mut().enumerate() {
-                    let vertex: [F128; 6] =
-                        std::array::from_fn(|bit| F128::from_raw(((index >> bit) & 1) as u128));
-                    let factors = relation
-                        .bind_bits(&vertex, &vertex)
-                        .map_err(|_| BitzError::Shape)?
-                        .factors();
-                    *value = factors.body;
-                    output[index] = factors.output;
-                    position_zero[index] = factors.position_zero;
-                }
-                fields.extend(common.into_iter().flatten());
-            }
-            MemberKind::Decoder(weights) => {
-                (metadata, fields) = Self::decoder(u64::from(width), weights)?;
-            }
-        }
-        Ok(Self {
-            descriptor: descriptor(member.shape())?,
-            metadata,
-            fields,
-        })
-    }
-
     #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
     pub(super) fn decoder(
         width: u64,
@@ -80,11 +35,6 @@ impl Program {
             fields.extend_from_slice(group.rows.as_flattened());
         }
         Ok((metadata, fields))
-    }
-
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(super) fn lengths(&self) -> [usize; TABLES] {
-        Self::sizes(self.descriptor, self.metadata.len(), self.fields.len())
     }
 
     pub(super) fn sizes(descriptor: [u64; 7], metadata: usize, fields: usize) -> [usize; TABLES] {
