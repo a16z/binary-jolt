@@ -58,12 +58,15 @@ in `readPortsBatch` is open.
 * `readPortsBatch`, `readPortsMirror`, `readPortsDraw`, `memoryReadPortsStage`: the batch, its
   mirror side family, the draw and the stage.
 * `memoryReadPorts`, `readPortsTranscript`: the stage as a block and its transcript.
+* `readPortsCombinedClaim`, `readPortsTerminalValue`: the claim the rounds start from and the
+  value the terminal check compares the final value with.
 
 ## Main statements
 
 * `memoryReadPortsStage_pre`, `memoryReadPortsStage_post`: the stage's claims.
 * `memoryReadPortsStage_errBound`: the error is `(4a + 3t + 1 + [store]) / |F|`.
-* `eval_memoryReadPorts`: the verifier's checks, the round checks and the terminal check.
+* `eval_memoryReadPorts`: the verifier's checks, the round checks from `readPortsCombinedClaim`
+  and the terminal check `v' = readPortsTerminalValue`.
 
 ## Implementation notes
 
@@ -575,15 +578,54 @@ def readPortsTranscript (draws : ReadPortsDraws mem H.readsVirtually hasStore)
     (readPortsBatch H hasStore bitsOf).stage ⟨draws, ⟨⟩⟩
     ((readPortsBatch H hasStore bitsOf).transcript β rounds sent)
 
+/-- **The combined claim of `memory.read` with ports**, the value the rounds start from:
+`σ = β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M (ramRead + γ_mem c_mem)`. The output check claims
+zero. `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
+(lines 117-125) -/
+def readPortsCombinedClaim (x : ReadPortsInput mem H.readsVirtually)
+    (draws : ReadPortsDraws mem H.readsVirtually hasStore) (β : ReadMember → F128) : F128 :=
+  β .registers * (draws.γ 0 * x.base.rs1Value + draws.γ 1 * x.base.rs2Value +
+    draws.γ 2 * x.base.rdPreValue) + β .ram * (x.base.ramReadValue + draws.γmem * x.cMem)
+
+/-- **The terminal value of `memory.read` with ports** at the batch point `(a_ram, r₄)`, the
+value the last round must reach:
+
+`β_R s_R e (γ₀ rs1Ra + γ₁ rs2Ra + γ₂ rdWa) registersVal`
+`+ β_M (e ramRa ramVal + (Σ_i port_ra[i]) ramVal + W)`
+`+ β_O s_O eq(τ, a_ram) IoMask(a_ram) (ramFinal + ValIo(a_ram, p))`,
+
+with `e = eq(r₃, r₄)`, the idle scales `s_R = Π_{j < a-5} (1 - a_ram[j])` of the registers member
+(its window is the top five address variables) and `s_O = Π_i (1 - r₄[i])` of the output check
+(its window is the address variables), and `W = e γ_p eq(q, a_ram) C̃(a_ram) Σ_w port_wa[w]` the
+protected writes with a store family and zero without (`readWriteTerm`).
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
+(lines 126-146) -/
+def readPortsTerminalValue (x : ReadPortsInput mem H.readsVirtually)
+    (draws : ReadPortsDraws mem H.readsVirtually hasStore) (β : ReadMember → F128)
+    (aRam : Fin mem.logKRam → F128) (r₄ : Fin mem.logT → F128)
+    (sent : ReadPortsValues H.accessors (cond hasStore H.writers 0)) : F128 :=
+  let e := eq x.base.r₃ r₄
+  let s_R := ∏ j : Fin mem.logKRam with j.val < mem.logKRam - 5, (1 - aRam j)
+  let s_O := ∏ i, (1 - r₄ i)
+  β .registers * s_R * (e * (draws.γ 0 * sent.base.rs1Ra + draws.γ 1 * sent.base.rs2Ra +
+      draws.γ 2 * sent.base.rdWa) * sent.base.registersVal) +
+    β .ram * (e * sent.base.ramRa * sent.base.ramVal + (∑ i, sent.portRa i) * sent.base.ramVal +
+      readWriteTerm H x.base.r₃ draws.γp aRam r₄ hasStore draws.q sent.portWa) +
+    β .output * s_O * (eq draws.τ aRam * mleAt aRam (Tables.ioMask mem.widths mem.pub) *
+      (sent.base.ramFinal + twoPartValue aRam x.base.p (Tables.valIo mem.widths mem.pub)))
+
 /-- **The verifier's checks of `memory.read` with ports**, in transcript order. On the draws
-`(τ, γ, q, γ_p, γ_mem)` and `β`, the rounds and the sent values, the verifier makes the round
-checks of the decoded rounds from the combined claim
-`β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M (ramRead + γ_mem c_mem)`, which give `(a_ram, r₄)` and
-`v'`, then the terminal check, whose RAM term adds the port reads `(Σ_i port_ra[i]) ramVal` and,
-with a store family, the protected writes (`readWriteTerm`) to the native term. It outputs the
-native values as the openings at their points, with `r₃`, `q`, `γ_mem`, `port_ra` and `port_wa`.
-The round checks pass on every transcript, so the terminal check is the test.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 367-416),
+`(τ, γ, q, γ_p, γ_mem)`, the batching coefficients `β`, the rounds and the sent values:
+
+* the round checks of the `a + t` decoded rounds from the combined claim `σ`
+  (`readPortsCombinedClaim`), which give the batch point `(a_ram, r₄)` and the final value `v'`;
+* `"terminal"`: `v' = readPortsTerminalValue`, the native terms plus the port reads
+  `(Σ_i port_ra[i]) ramVal` and, with a store family, the protected port writes.
+
+It outputs the native values as the openings at `(a_ram, r₄)` with the bit point `p` and `γ_p`,
+and `r₃`, `q`, `γ_mem`, `port_ra` and `port_wa`. The round checks pass on every transcript, so
+the terminal check is the test.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431),
 `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
 (lines 117-146) -/
 theorem eval_memoryReadPorts (x : ReadPortsInput mem H.readsVirtually) (d : O.Data)
@@ -593,27 +635,13 @@ theorem eval_memoryReadPorts (x : ReadPortsInput mem H.readsVirtually) (d : O.Da
     (memoryReadPorts H hasStore bitsOf x).eval d
         (readPortsTranscript H hasStore bitsOf draws β rounds sent) =
       let B := readPortsBatch H hasStore bitsOf
-      let claim := β .registers * (draws.γ 0 * x.base.rs1Value + draws.γ 1 * x.base.rs2Value +
-          draws.γ 2 * x.base.rdPreValue) + β .ram * (x.base.ramReadValue + draws.γmem * x.cMem)
-      let tr := B.decode claim rounds
+      let σ := readPortsCombinedClaim H hasStore x draws β
+      let tr := B.decode σ rounds
       let r := B.point tr
-      let v' := B.finalValue claim tr
-      let a := mem.logKRam
-      let aRam : Fin a → F128 := fun i => r (Fin.castAdd mem.logT i)
-      let r₄ := fun i => r (Fin.natAdd a i)
-      let e := eq x.base.r₃ r₄
-      let s_R := ∏ j : Fin a with j.val < a - 5, (1 - aRam j)
-      let s_O := ∏ i, (1 - r₄ i)
-      (B.roundChecks claim tr ++
-          [⟨"terminal", decide (v' = β .registers * s_R * (e * (draws.γ 0 * sent.base.rs1Ra +
-              draws.γ 1 * sent.base.rs2Ra + draws.γ 2 * sent.base.rdWa) *
-                sent.base.registersVal) +
-            β .ram * (e * sent.base.ramRa * sent.base.ramVal +
-              (∑ i, sent.portRa i) * sent.base.ramVal +
-              readWriteTerm H x.base.r₃ draws.γp aRam r₄ hasStore draws.q sent.portWa) +
-            β .output * s_O * (eq draws.τ aRam *
-              mleAt aRam (Tables.ioMask mem.widths mem.pub) * (sent.base.ramFinal +
-                twoPartValue aRam x.base.p (Tables.valIo mem.widths mem.pub))))⟩],
+      let aRam : Fin mem.logKRam → F128 := fun i => r (Fin.castAdd mem.logT i)
+      let r₄ := fun i => r (Fin.natAdd mem.logKRam i)
+      (B.roundChecks σ tr ++ [⟨"terminal", decide (B.finalValue σ tr =
+          readPortsTerminalValue H hasStore x draws β aRam r₄ sent)⟩],
         ⟨⟨x.base.p, aRam, r₄, draws.γp, sent.base⟩, x.base.r₃, draws.q, draws.γmem, sent.portRa,
           sent.portWa⟩, d) := by
   have split (f : (readPortsBatch H hasStore bitsOf).Member → F128) :
