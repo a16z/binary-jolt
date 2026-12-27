@@ -392,6 +392,10 @@ the pad reduction and merged terminal. Set `b = 128 - r_max` and require
 `q < 2^b` (computed from source). For each sent residue sample an
 independent uniform integer `p_i` in `[0, 2^(b+136))` (width per the outside hiding-error analysis, unverified,
 P4 and P6). Number residues by event, then by lane within each event.
+Draw each pad from the `integer-pad` stream of
+[S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
+at its event's ordinal with its lane as the slot. The two endpoint pads
+belong to the endpoint event `(a,d)` below, slot 0 for `P_a` and 1 for `P_b`.
 Store each pad in that order, least significant bit first, in a disjoint
 private input region of the trace codeword. Allocate outer coefficient
 pairs, triples in equation order, inner pairs, the query value, residual

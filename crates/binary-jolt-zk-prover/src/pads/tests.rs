@@ -1,11 +1,18 @@
-use super::{pads, Padding};
-use crate::seed::{Seed, Streams};
+use super::{integer_pads, pads, Padding};
+use crate::seed::{EventOrdinal, Seed, Streams};
+use binary_jolt_arith::integer::MOpcode;
+use binary_jolt_integer::Modulus;
+use binary_jolt_prover::bitz::piop::{prove_masked, Witness};
+use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
+use binary_jolt_verifier::bitz::piop::{IntegerLayout, IntegerPads};
 use binary_jolt_verifier::domain::StageDomain;
+use binary_jolt_verifier::proof::stream::Stream;
+use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript, SessionTranscript};
 use binary_jolt_zk_common::rows::RowError;
 use binary_jolt_zk_common::{Action, Encoding, EventId, Message, Role, Sends, F128};
 use binary_jolt_zk_verifier::rows::Plan;
-use binary_jolt_zk_verifier::Counting;
+use binary_jolt_zk_verifier::{Counting, PrimeRecording};
 
 fn event(occurrence: usize, width: usize) -> EventId<'static> {
     EventId {
@@ -84,4 +91,56 @@ fn padding_walks_every_planned_step() {
     let mut passed = Padding::new(&plan, &pads);
     assert_eq!(passed.send(&id(1), &x[..1]).into_owned(), [F128::default()]);
     assert_eq!(passed.finish(), Err(RowError::Order { ordinal: 0 }));
+}
+
+// keep: (c) every prime-field row an M proof records holds at its sampled
+// pads, and a send whose coefficient is off by one breaks a row.
+#[test]
+fn prime_rows_hold_at_the_pads() {
+    let mut witness = Witness::default();
+    witness.records[MOpcode::MUL as usize] =
+        vec![MOpcode::MUL.encode(17, 23), MOpcode::MUL.encode(29, 31)];
+    let layout = IntegerLayout::new(&witness.counts()).unwrap();
+    let shape = IntegerPads::new(&layout, 10).unwrap();
+    let streams = Streams::new(Seed::new([7; 32]), DescriptorDigest([0x11; 32]));
+    Modulus::new((1 << 118) - 5)
+        .unwrap()
+        .with_lease(|fq| {
+            let mut session = streams.session(Role::Single, 0).unwrap();
+            let ordinals: Vec<_> = (0..shape.events().count() as u64)
+                .map(EventOrdinal::new)
+                .collect();
+            let pads = integer_pads(&fq, &shape, &mut session, &ordinals).unwrap();
+            let pool = fq.lease_pool(1).unwrap();
+            let rows = |sent: &[_]| {
+                let (mut prover, mut output) = (recorded_fixture(b"zk-prime"), Output::default());
+                let transcript = prover.integer_prover_transcript();
+                let _ = prove_masked(
+                    &fq,
+                    &pool,
+                    (&layout, &witness),
+                    transcript,
+                    sent,
+                    &mut output,
+                )
+                .unwrap();
+                let mut recording = PrimeRecording::new(fq, &shape);
+                let body = output.into_bytes();
+                let mut stream = Stream::new(&body, 0);
+                let _ = recorded_fixture(b"zk-prime")
+                    .integer_query_stream(&fq, &layout, &mut stream, &mut recording)
+                    .unwrap();
+                stream.finish().unwrap();
+                let rows = recording.finish().unwrap();
+                rows.iter()
+                    .map(|row| row.evaluate(&pads, &[]).unwrap())
+                    .collect::<Vec<_>>()
+            };
+            let honest = rows(pads.as_slice());
+            assert!(honest.len() > 3 && honest.iter().all(|&row| row == fq.zero()));
+            let mut shifted = pads.clone();
+            shifted[0] = fq.add(shifted[0], fq.one());
+            assert!(rows(shifted.as_slice()).iter().any(|&row| row != fq.zero()));
+        })
+        .unwrap();
 }

@@ -24,12 +24,14 @@
 )]
 
 mod entry;
+pub mod prime;
 pub mod residual;
 pub mod rows;
 
 pub use entry::{
     inspect, session_id, verify, AdviceFrame, AdvisedHeader, Context, EntryError, Header, Sessions,
 };
+pub use prime::{PrimeError, PrimeRecording};
 pub use residual::{Equation, Opening, ResidualError, ResidualProof};
 pub use rows::{plan, Counting, Recording};
 

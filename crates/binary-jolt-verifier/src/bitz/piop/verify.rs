@@ -12,7 +12,8 @@ use jolt_transcript::{ClearDomain, FieldTranscript, RuntimePrimeChallenge, Trans
 use super::claims::recipe;
 use super::layout::IntegerLayout;
 use super::query::{batched_claim, block_weights};
-use super::rounds::{reduce_stream, Rounds};
+use super::residual::{self, Terminal};
+use super::rounds::{reduce_stream, Format, Rounds};
 use super::weight::coefficient_at;
 use super::wire::PiopProof;
 use super::{LogicalBitQuery, PiopError};
@@ -48,6 +49,8 @@ pub enum PiopSend {
     Claims,
     /// The bit query's terminal value `u`.
     Value,
+    /// A round of a ZK proof's prime-field residual.
+    Residual { round: usize },
 }
 
 /// The zerocheck's challenges after `q`: `tau` over the record variables and
@@ -135,6 +138,9 @@ pub fn verify<'q, T: FieldTranscript<Residue<'q>>>(
     .map_err(PiopError::from)
 }
 
+/// [`verify`] over a proof body in `domain`. A domain with
+/// [`PrimeDomain::free_cells`] checks the outer terminal by the prime-field
+/// residual after `u`, not by [`OuterChallenges::check_residual`].
 pub(crate) fn verify_stream<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
     fq: &ProofPrime<'q>,
     layout: &IntegerLayout,
@@ -263,7 +269,7 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
             transcript,
             (zero, &mut *domain),
             log_slots,
-            Some(&challenges.tau),
+            Format::Outer(&challenges.tau),
         )?,
         None => (Vec::new(), zero),
     };
@@ -273,7 +279,12 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
         (PiopSend::Claims, claim_count),
         |p| &p.claims,
     )?;
-    challenges.check_residual((fq, &mut *domain), layout.equation_slots(), &claims, outer)?;
+    let residual = if let Some(free) = domain.free_cells() {
+        Some((outer, free))
+    } else {
+        challenges.check_residual((fq, &mut *domain), layout.equation_slots(), &claims, outer)?;
+        None
+    };
 
     input.grind(transcript, draw_bits::<T>(1)?, PiopError::InnerGrind, |p| {
         p.inner_nonce
@@ -292,7 +303,7 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
         transcript,
         (claim, &mut *domain),
         layout.log_bits(),
-        None,
+        Format::Inner,
     )?;
     let values = input.terminal((fq, &mut *domain), transcript, (PiopSend::Value, 1), |p| {
         std::slice::from_ref(&p.value)
@@ -305,5 +316,17 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
     domain
         .check_zero(difference)
         .map_err(|error| P::error(error, || PiopError::InnerCheck.into()))?;
+    if let Some((output, free)) = residual {
+        let Input::Body(stream) = input else {
+            return Err(PiopError::Wire.into());
+        };
+        let terminal = Terminal {
+            eta: &challenges.eta,
+            claims: &claims,
+            output,
+            free,
+        };
+        residual::verify(fq, stream, transcript, domain, terminal)?;
+    }
     Ok(LogicalBitQuery { point, value })
 }

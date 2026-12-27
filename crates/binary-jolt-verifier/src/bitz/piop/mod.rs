@@ -10,7 +10,9 @@
 mod claims;
 mod codec;
 mod layout;
+mod pads;
 mod query;
+mod residual;
 mod rounds;
 mod verify;
 mod weight;
@@ -33,7 +35,11 @@ pub use layout::{
     BigintCounts, Block, ClassKind, IntegerLayout, LayoutError, RecordCounts, Rectangle,
     MAX_LOG_BITS,
 };
+pub use pads::IntegerPads;
 pub use query::{batched_claim, block_weight, block_weights};
+pub use residual::{
+    restricted_bits, restricted_challenge, FREE_CELLS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS,
+};
 pub(crate) use verify::verify_stream;
 pub use verify::{
     draw_bits, require_lease, verify, OuterChallenges, PiopSend, INNER_DEGREE, OUTER_DEGREE,
@@ -76,6 +82,14 @@ pub enum PiopError {
     InnerSumcheck,
     #[error("the bit query's final round does not equal W(r) u")]
     InnerCheck,
+    #[error("the layout has more product slots than the residual's cells")]
+    ResidualSlots,
+    #[error("the residual rounds were rejected")]
+    ResidualSumcheck,
+    #[error("the residual's endpoints do not match its final round or terminal")]
+    ResidualCheck,
+    #[error("two draws of a residual challenge fell on zero or one")]
+    ChallengeExhausted,
     #[error("the proof bytes do not have the layout's shape")]
     Wire,
     #[error("the thread does not lease the modulus of this proof's prime")]

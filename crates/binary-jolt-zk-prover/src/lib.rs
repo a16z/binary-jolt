@@ -11,7 +11,7 @@ pub mod residual;
 mod seed;
 
 pub use hiding::{Hiding, HidingError};
-pub use pads::{pads, PadError, Padding};
+pub use pads::{integer_pads, pads, PadError, Padding};
 pub use seed::{
     Boundary, CommitmentOrdinal, Event, EventOrdinal, Seed, Session, StateSalt, StreamError,
     Streams, TreeLevel, BRIDGE_CELLS,

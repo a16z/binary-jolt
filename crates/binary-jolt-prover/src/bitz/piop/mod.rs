@@ -11,6 +11,7 @@ pub use bigint_input::prove_bigint;
 mod kernels;
 mod ops;
 mod query;
+mod residual;
 #[cfg(test)]
 mod tests;
 pub(crate) mod witness;
@@ -67,6 +68,8 @@ pub enum ProverError {
     Fold(#[from] DenseFoldError),
     #[error(transparent)]
     Packed(#[from] PackedError),
+    #[error("the integer pads do not match the proof's padded sends")]
+    Pads,
 }
 
 impl<'q> From<SumcheckError<Residue<'q>>> for ProverError {
@@ -101,6 +104,33 @@ where
     prove_packed(fq, pool, &logical, transcript, None)
 }
 
+/// [`prove`] for a ZK proof: adds to each sent residue the next of `pads`,
+/// the `P_i` of [`IntegerPads`](binary_jolt_verifier::bitz::piop::IntegerPads)
+/// in send order, checks the outer terminal by the prime-field residual, and
+/// writes the proof body to `output`.
+pub fn prove_masked<'q, T>(
+    fq: &ProofPrime<'q>,
+    pool: &LeasePool<'q>,
+    (layout, witness): (&IntegerLayout, &Witness),
+    transcript: &mut T,
+    pads: &[Residue<'q>],
+    output: &mut Output,
+) -> Result<Proved<'q>, ProverError>
+where
+    T: FieldTranscript<Residue<'q>> + ProverTranscript + Send,
+{
+    let logical = PackedLogical::new(layout, witness).map_err(|_| ProverError::Shape)?;
+    let masks = Masks {
+        pads: pads.iter().map(|&pad| fq.to_canonical(pad)).collect(),
+        used: 0,
+    };
+    let tape = PiopTranscript {
+        masks: Some(masks),
+        ..PiopTranscript::new(transcript).with_output(output)
+    };
+    pool.install(|| prove_leased(fq, layout, &logical, tape))
+}
+
 pub(crate) fn prove_packed<'q, T>(
     fq: &ProofPrime<'q>,
     pool: &LeasePool<'q>,
@@ -114,7 +144,11 @@ where
     let worker = tracing::info_span!("bitz.piop.worker");
     pool.install(|| {
         let _entered = worker.enter();
-        prove_leased(fq, logical.layout(), logical, transcript, output)
+        let tape = PiopTranscript {
+            output,
+            ..PiopTranscript::new(transcript)
+        };
+        prove_leased(fq, logical.layout(), logical, tape)
     })
 }
 
@@ -122,8 +156,7 @@ fn prove_leased<'q, T>(
     fq: &ProofPrime<'q>,
     layout: &IntegerLayout,
     logical: &PackedLogical,
-    transcript: &mut T,
-    output: Option<&mut Output>,
+    tape: PiopTranscript<'_, T, ProverError>,
 ) -> Result<Proved<'q>, ProverError>
 where
     T: FieldTranscript<Residue<'q>> + ProverTranscript,
@@ -132,12 +165,7 @@ where
         fq,
         layout,
         false,
-        PiopTranscript {
-            inner: transcript,
-            outer_search: None,
-            inner_search: None,
-            output,
-        },
+        tape,
         |challenges, transcript| {
             let blocks = BlockWitness::all(fq, layout, logical)?;
             let mut kernel = if layout.is_bigint() {
@@ -184,6 +212,24 @@ pub struct PiopTranscript<'a, T, E> {
     output: Option<&'a mut Output>,
     outer_search: Option<NonceSearch<'a, T, E>>,
     inner_search: Option<NonceSearch<'a, T, E>>,
+    masks: Option<Masks>,
+}
+
+/// A ZK proof's integer pads in send order, canonical, and how many the
+/// sends have taken.
+struct Masks {
+    pads: Vec<u128>,
+    used: usize,
+}
+
+impl Masks {
+    /// `P_a` and `P_b`, the last two pads.
+    fn free_cells<'q>(&self, fq: &ProofPrime<'q>) -> Result<[Residue<'q>; 2], ProverError> {
+        let &[.., pa, pb] = self.pads.as_slice() else {
+            return Err(ProverError::Pads);
+        };
+        Ok([pa, pb].map(|pad| fq.reduce_u128(pad)))
+    }
 }
 
 impl<'a, T: ProverTranscript, E: From<ProverError>> PiopTranscript<'a, T, E> {
@@ -193,12 +239,31 @@ impl<'a, T: ProverTranscript, E: From<ProverError>> PiopTranscript<'a, T, E> {
             outer_search: None,
             inner_search: None,
             output: None,
+            masks: None,
         }
     }
 
     pub fn with_output(mut self, output: &'a mut Output) -> Self {
         self.output = Some(output);
         self
+    }
+
+    /// Adds the next pads to `values`; a clear proof has none.
+    fn mask<'q>(
+        &mut self,
+        fq: &ProofPrime<'q>,
+        values: &mut [Residue<'q>],
+    ) -> Result<(), ProverError> {
+        let Some(masks) = &mut self.masks else {
+            return Ok(());
+        };
+        let end = masks.used + values.len();
+        let pads = masks.pads.get(masks.used..end).ok_or(ProverError::Pads)?;
+        for (value, &pad) in values.iter_mut().zip(pads) {
+            *value = fq.add(*value, fq.reduce_u128(pad));
+        }
+        masks.used = end;
+        Ok(())
     }
 
     fn values(&mut self, label: &'static str, values: &[u128]) {
@@ -315,7 +380,9 @@ where
         point: rho,
         claims,
     } = outer(&challenges, &mut transcript)?;
-    let claims_wire: Vec<u128> = claims.iter().map(|&claim| fq.to_canonical(claim)).collect();
+    let mut sent = claims.clone();
+    transcript.mask(fq, &mut sent)?;
+    let claims_wire: Vec<u128> = sent.iter().map(|&claim| fq.to_canonical(claim)).collect();
     let claims_payload = Integers128::new(&claims_wire, claim_count)
         .map_err(|_| ProverError::from(PiopError::ClaimCount))?;
     if !backend_absorbs_terminals {
@@ -342,7 +409,10 @@ where
     )
     .map_err(ProverError::from)?;
     let InnerResult { wire: inner, query } = inner(&rho, &lambdas, input_claim, &mut transcript)?;
-    let value_wire = fq.to_canonical(query.value);
+    let mut value = [query.value];
+    transcript.mask(fq, &mut value)?;
+    let [value] = value;
+    let value_wire = fq.to_canonical(value);
     if !backend_absorbs_terminals {
         transcript.values("integer.piop.value", &[value_wire]);
         absorb(
@@ -350,6 +420,9 @@ where
             &Integers128::new(&[value_wire], 1)
                 .map_err(|_| ProverError::from(PiopError::ClaimCount))?,
         );
+    }
+    if transcript.masks.is_some() {
+        residual::prove(fq, (&challenges.eta, &claims), &mut transcript)?;
     }
 
     Ok(Proved {
@@ -533,9 +606,11 @@ where
         let &[a, b] = wire else {
             return Err(ProverError::Shape.into());
         };
-        let pair = [self.fq.to_canonical(a), self.fq.to_canonical(b)];
+        let mut sent = [a, b];
+        self.transcript.mask(self.fq, &mut sent)?;
+        let pair = sent.map(|lane| self.fq.to_canonical(lane));
         self.transcript.values("integer.piop.round", &pair);
-        self.transcript.inner.append_private(wire);
+        self.transcript.inner.append_private(&sent);
         self.wire.rounds.push(pair);
         Ok(())
     }
@@ -629,7 +704,8 @@ fn inner_search_matches_cpu_proof_bytes() -> Result<(), ProverError> {
         .with_lease(|fq| -> Result<(), ProverError> {
             let mut cpu_t = fresh();
             let mut cpu_out = Output::default();
-            let cpu = prove_leased(&fq, &layout, &logical, &mut cpu_t, Some(&mut cpu_out))?;
+            let tape = PiopTranscript::new(&mut cpu_t).with_output(&mut cpu_out);
+            let cpu = prove_leased(&fq, &layout, &logical, tape)?;
 
             let outer_hits = AtomicUsize::new(0);
             let inner_hits = AtomicUsize::new(0);
