@@ -16,7 +16,7 @@ The relation gives the field product equation at every live record
 
 Where Xgf128 is off no segment runs: the verifier registers a binary product only for a product
 endpoint in the proof (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:213-220`). There the identities hold vacuously, and a true claim has a certificate at every error
+`:210-217`). There the identities hold vacuously, and a true claim has a certificate at every error
 (`Router.Slots.Checked.of_holds`).
 
 ## Main definitions

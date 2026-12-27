@@ -182,7 +182,7 @@ These caveats bound what this certificate says.
     `router.cycles` sends no exit cell;
   * `adv()` is false (`port.rs:49-51`), so there is no advice cell, and the advice-residual check
     of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:779-781`, through
-    `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-38`)
+    `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-34`)
     is the constant check `0 = 0`;
   * there is no keccak, port or product family: `keccak_link_geometry`
     (`crates/binary-jolt-verifier/src/statement/keccak.rs:111-129`) returns an empty list, and the
@@ -224,7 +224,7 @@ These caveats bound what this certificate says.
   `OuterResidualVanishes` (through `lem:piop-lane`), `EntryPc` and `OutputsAgree`.
 * `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) and
   `verify_stages` (lines 122-145): `spartan.outer` and `router.slots` in
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 188, 252),
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 186, 251),
   then `router.cycles` and the memory stages, then `reduce.cycles` and the openings in
   `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 92-152:
   `reduce.cycles` at lines 92-107; on plain RV64I no family defers, so the sheet fold and the

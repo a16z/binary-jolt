@@ -66,8 +66,8 @@ use self::grind::grind_on;
 pub(crate) use self::grind::GRIND_FIELDS;
 #[cfg(feature = "cuda")]
 pub(crate) use self::ingress::{
-    broadcast_staging_pack_pool, spawn_staged_ingress, stage_rows_compact_or_staged,
-    PendingIngress, ReduceGate, StagedIngress, StagedIngressTarget,
+    spawn_staged_ingress, stage_rows_compact_or_staged, PendingIngress, ReduceGate, StagedIngress,
+    StagedIngressTarget,
 };
 use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
@@ -96,19 +96,6 @@ pub(crate) use self::static_rows::{ImageFace, StaticRows};
 pub(super) const STATIC_ROWS: &str = "static WHIR rows";
 pub(super) const STATIC_CODEWORD: &str = "static WHIR codeword";
 pub(super) const STATIC_TREE: &str = "static WHIR tree";
-
-/// Initializes the process-wide staged ingress packing thread pool
-/// deterministically at warm runner setup.
-pub fn prime_staging_pack_pool() -> Result<(), &'static str> {
-    #[cfg(feature = "cuda")]
-    {
-        self::ingress::prime_staging_pack_pool()
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        Ok(())
-    }
-}
 pub(super) const STATIC_OPEN: &str = "static WHIR open";
 pub(super) const STATIC_GROUPS: &str = "static WHIR leaves";
 
@@ -323,7 +310,7 @@ impl Drop for WhirClaim {
 }
 
 /// Rows that [`stage_rows`] wrote into the "committed rows" region under the
-/// workspace's claim, which they hold until [`commit_claimed`] moves it into the
+/// workspace's claim, which they hold until [`commit_claimed_with`] moves it into the
 /// oracle or they drop.
 pub(crate) struct ClaimedRows {
     rows: usize,
@@ -354,10 +341,6 @@ impl ClaimedRows {
 
     pub(crate) fn rows(&self) -> usize {
         self.rows
-    }
-
-    pub(crate) fn generation(&self) -> u64 {
-        self.claim.generation
     }
 
     pub(crate) fn belongs_to(&self, workspace: &Arc<WhirWorkspace>) -> bool {
@@ -561,19 +544,6 @@ pub fn commit<T: FieldTranscript<F128>>(
     let stream = Arc::new(ArenaStream(ctx.clone()));
     let plan = &ctx.device().plan;
     commit_on(stream, plan, ctx.whir_workspace(), rows, shape, transcript)
-}
-
-/// Commits rows that [`stage_rows`] staged on `ctx`, moving their claim into the
-/// oracle. Refuses rows that another context staged with
-/// [`FoldedWhirError::Binding`], and otherwise refuses exactly what [`commit`]
-/// refuses, before any device work.
-pub(crate) fn commit_claimed<T: FieldTranscript<F128>>(
-    ctx: &ProofContext,
-    rows: ClaimedRows,
-    shape: CheckedCommitShape,
-    transcript: &mut T,
-) -> Result<(WhirCommitment, FoldedWhirOracle), PcsExecutionError<FoldedWhirError>> {
-    commit_claimed_with(ctx, rows, shape, transcript, None)
 }
 
 /// Commits staged rows and runs `after_encode` on the host after level-0

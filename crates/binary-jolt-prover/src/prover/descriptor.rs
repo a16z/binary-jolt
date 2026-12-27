@@ -66,8 +66,6 @@ impl PendingAdviceCommit {
             verifier,
             scheme: (),
             statics,
-            #[cfg(feature = "test-utils")]
-            verifier_generation: 0,
         })
     }
 }
@@ -311,8 +309,6 @@ impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
             verifier,
             scheme,
             statics,
-            #[cfg(feature = "test-utils")]
-            verifier_generation: 0,
         })
     }
 
@@ -490,8 +486,6 @@ impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
             verifier,
             scheme,
             statics,
-            #[cfg(feature = "test-utils")]
-            verifier_generation: 0,
         })
     }
 }
@@ -583,8 +577,6 @@ impl ProverPreprocessing<WhirBits> {
                 StaticBytecode::scout_only(Arc::clone(&bytecode)),
                 Arc::clone(&image),
             ),
-            #[cfg(feature = "test-utils")]
-            verifier_generation: 0,
         };
         let pending = PendingAdviceCommit {
             bytecode,

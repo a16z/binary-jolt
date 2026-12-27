@@ -1521,7 +1521,7 @@ unsigned chunk_grid(uint64_t entries) {
 }
 
 #include "ram/history.cuh"
-#include "ram/prepare.cuh"
+#include "ram/cooperative.cuh"
 #include "ram/ports.cuh"
 #include "ram/prefix.cuh"
 #include "ram/weights.cuh"

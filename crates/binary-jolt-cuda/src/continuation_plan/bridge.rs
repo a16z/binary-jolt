@@ -178,6 +178,7 @@ impl IntegerBridgeCapacity {
             let phases = PhaseTable::for_phases([registration_phase(placement)])?;
             let mut vectors = VectorProver::for_statement(phases.planned_phases());
             let registered = RegisteredBigint::register(
+                &ClearDomain,
                 placement,
                 &normalized.bigint_native,
                 (&mut transcript, &mut vectors),

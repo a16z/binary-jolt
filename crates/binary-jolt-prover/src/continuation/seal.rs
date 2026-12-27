@@ -37,7 +37,7 @@ use std::sync::{
     mpsc::{channel, Sender},
     Arc, Mutex, PoisonError, Weak,
 };
-use std::thread::{self, Builder, JoinHandle};
+use std::thread::{Builder, JoinHandle};
 
 struct PendingSeal {
     index: usize,
@@ -326,27 +326,13 @@ fn release_retired_witness(mut retired: Box<RetiredWitness>) {
 pub struct RetirementDropper {
     sender: Option<Sender<Box<RetiredWitness>>>,
     worker: Option<JoinHandle<()>>,
-    warm: bool,
 }
 
 impl Drop for RetirementDropper {
     fn drop(&mut self) {
-        if !self.warm {
-            drop(self.sender.take());
-            if let Some(handle) = self.worker.take() {
-                let _ = handle.join();
-            }
-            return;
-        }
-        let _lease = crate::prover::enter_warm_teardown_lease(thread::panicking());
         drop(self.sender.take());
         if let Some(handle) = self.worker.take() {
-            if let Err(payload) = handle.join() {
-                crate::prover::record_warm_teardown_fault(|| {
-                    "witness retirement thread panicked".to_owned()
-                });
-                crate::prover::dispose_panic_payload(payload);
-            }
+            let _ = handle.join();
         }
     }
 }
@@ -592,24 +578,10 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
     /// Spawns a request-scoped background thread to release unrecycled retired
     /// witness slabs off the seal thread. Dropping the returned handle joins it.
     pub fn spawn_dropper(&mut self) -> Result<RetirementDropper, ChunkingError> {
-        self.spawn_dropper_with_policy(false)
-    }
-
-    /// Warm-runner variant of [`spawn_dropper`](Self::spawn_dropper) with
-    /// watchdog-bounded join and fault reporting on drop.
-    pub fn spawn_warm_dropper(&mut self) -> Result<RetirementDropper, ChunkingError> {
-        self.spawn_dropper_with_policy(true)
-    }
-
-    fn spawn_dropper_with_policy(
-        &mut self,
-        warm: bool,
-    ) -> Result<RetirementDropper, ChunkingError> {
         if cfg!(any(target_os = "zkvm", feature = "continuation-heap")) {
             return Ok(RetirementDropper {
                 sender: None,
                 worker: None,
-                warm,
             });
         }
         let (tx, rx) = channel::<Box<RetiredWitness>>();
@@ -631,7 +603,6 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
         Ok(RetirementDropper {
             sender: Some(tx),
             worker: Some(handle),
-            warm,
         })
     }
 
@@ -1011,27 +982,8 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
 
 #[cfg(test)]
 mod tests {
-    use super::{RetiredWitness, RetirementDropper, RetirementSlot};
-    use crate::prover::{WarmFaultScope, WarmRequestFault};
-    use std::sync::{mpsc::channel, Arc};
-    use std::thread;
-
-    // keep: (b) panicked witness retirement thread records a warm teardown fault on Drop
-    #[test]
-    #[expect(clippy::panic, reason = "test simulates a panicked retirement worker")]
-    fn retirement_dropper_records_panicked_join_in_warm_scope() {
-        let fault = Arc::new(WarmRequestFault::default());
-        let _scope = WarmFaultScope::enter(Arc::clone(&fault));
-        let worker = thread::spawn(|| panic!("simulated retirement worker panic"));
-        drop(RetirementDropper {
-            sender: None,
-            worker: Some(worker),
-            warm: true,
-        });
-        assert!(fault.is_faulted());
-        let error = fault.take_error();
-        assert_eq!(error.as_deref(), Some("witness retirement thread panicked"));
-    }
+    use super::{RetiredWitness, RetirementSlot};
+    use std::sync::mpsc::channel;
 
     // keep: (b) two-slot retirement retains two spares without evicting and drains all on drop
     #[test]
