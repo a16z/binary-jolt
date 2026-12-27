@@ -39,7 +39,7 @@ through the bit table `bitsOf d`; `routerCycleClaims_of_post` passes between the
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
+* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 271-292),
   `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
   (lines 124-146) and
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
@@ -62,63 +62,66 @@ variable {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
 /-- **The tail input `t` carries the output `y` of `router.cycles`**: its slot point and cycle point
 are those of `y`, and its claimed values are the sent values of `y` of the same name. Rust reads
 them so in
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 271-292)
+with `ReadInputs::upstream` (lines 490-504),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
 (lines 124-146) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 (lines 171-279). -/
 structure RouterCyclesFeedsTail (y : RouterCyclesOutput admitted) (t : TailInput view shape) :
     Prop where
-  /-- The slot point. -/
+  /-- The slot point `x` of `router.slots`, which `router.cycles` passes on. -/
   x : t.x = y.x
   /-- The cycle point `r₃`. -/
   r₃ : t.r₃ = y.r₃
-  /-- `Rs1(p, r₃)`, read by `memory.read`. -/
+  /-- The claimed `Rs1(p, r₃)` at `p = x_{0:6}`, read by `memory.read`. -/
   rs1 : t.rs1Value = y.values.rs1
-  /-- `Rs2(p, r₃)`. -/
+  /-- The claimed `Rs2(p, r₃)`, read by `memory.read`. -/
   rs2 : t.rs2Value = y.values.rs2
-  /-- `RdPre(p, r₃)`. -/
+  /-- The claimed `RdPre(p, r₃)`, read by `memory.read`. -/
   rdPre : t.rdPreValue = y.values.rdPre
-  /-- `RamRead(p, r₃)`. -/
+  /-- The claimed `RamRead(p, r₃)`, read by `memory.read`. -/
   ramRead : t.ramReadValue = y.values.ramRead
-  /-- The fetched claims that `memory.bytecode` reads: `Imm`. -/
+  /-- The claimed immediate `Imm`, a fetched claim that `memory.bytecode` reads. -/
   imm : t.fetched.imm = y.values.imm
-  /-- `FallThroughPC`. -/
+  /-- The claimed fall-through program counter, fetched by `memory.bytecode`. -/
   fallThroughPC : t.fetched.fallThroughPC = y.values.fallThroughPC
-  /-- `PCPlusImm`. -/
+  /-- The claimed branch target `PC + Imm`, fetched by `memory.bytecode`. -/
   pcPlusImm : t.fetched.pcPlusImm = y.values.pcPlusImm
-  /-- `PC`. -/
+  /-- The claimed program counter, fetched by `memory.bytecode`. -/
   pc : t.fetched.pc = y.values.pc
-  /-- `NextPC`. -/
+  /-- The claimed next program counter, fetched by `memory.bytecode`. -/
   nextPC : t.fetched.nextPC = y.values.nextPC
-  /-- `Variant`. -/
+  /-- The claimed instruction variant, fetched by `memory.bytecode`. -/
   variant : t.fetched.variant = y.values.variant
-  /-- `ShiftKind`. -/
+  /-- The claimed shift kind, fetched by `memory.bytecode`. -/
   shiftKind : t.fetched.shiftKind = y.values.shiftKind
-  /-- `AccessKind`. -/
+  /-- The claimed memory access kind, fetched by `memory.bytecode`. -/
   accessKind : t.fetched.accessKind = y.values.accessKind
-  /-- `KeyKind`. -/
+  /-- The claimed lookup key kind, fetched by `memory.bytecode`. -/
   keyKind : t.fetched.keyKind = y.values.keyKind
-  /-- `Branch`. -/
+  /-- The claimed branch flag, fetched by `memory.bytecode`. -/
   branch : t.fetched.branch = y.values.branch
-  /-- `VariantBits(x_{0:10}, r₃)`, read by `reduce.cycles`. -/
+  /-- The claimed `VariantBits(x_{0:10}, r₃)`, read by `reduce.cycles`. -/
   variantBits : t.variantBits = y.values.variantBits
-  /-- `Pos₀(x_{6:9}, r₃)`. -/
+  /-- The claimed position digit `Pos₀(x_{6:9}, r₃)`, read by `reduce.cycles`. -/
   pos₀ : t.posRa0 = y.values.pos0
-  /-- `Pos₁(x_{9:12}, r₃)`. -/
+  /-- The claimed position digit `Pos₁(x_{9:12}, r₃)`, read by `reduce.cycles`. -/
   pos₁ : t.posRa1 = y.values.pos1
-  /-- `ShouldBranch(r₃)`. -/
+  /-- The claimed `ShouldBranch(r₃)`, read by `reduce.cycles`. -/
   shouldBranch : t.shouldBranch = y.values.shouldBranch
 
 variable {bitsOf : O.Data → BitTable admitted} {y : RouterCyclesOutput admitted} {d : O.Data}
   {x : TailInput view shape}
 
-/-- A table read at `(u, r)` is its two-part value there. -/
+/-- A table read at `(u, r)` is its two-part value there: the multilinear extension in the slot
+variables `u` and the cycle variables `r`. -/
 private theorem tableAt_eq_twoPartValue {n m : ℕ} (u : Fin n → F128) (r : Fin m → F128)
     (T : Fin (2 ^ n) → Fin (2 ^ m) → F128) : tableAt u r T = twoPartValue u r T :=
   rfl
 
-/-- The sent values that the later stages read, as the openings of `routerOpenings`. -/
+/-- The sent values of `router.cycles` that the later stages read, as the openings of
+`routerOpenings`: the eight two-part values of their tables at `(x, r₃)`. -/
 private theorem routerOpenings_fields (w : BitTable admitted) (s : Fin 17 → F128)
     (r : Fin admitted.logT → F128) :
     (routerOpenings w s r).rs1 =
@@ -193,7 +196,9 @@ theorem routerCycleClaims_of_post (agree : TableAgrees view bitsOf)
 
 /-- **The output claims of `router.cycles` give the read claims of `memory.read`**: the claimed
 `Rs1`, `Rs2`, `RdPre`, `RamRead` at `(p, r₃)` with `p = x_{0:6}` are the sent values of `y`, which
-are the true openings (the fields `rs1` to `ramRead` of `InputHolds`). -/
+are the true openings (the fields `rs1` to `ramRead` of `InputHolds`).
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::ReadInputs::upstream`
+(lines 490-504) -/
 theorem readClaims_of_post (post : (routerCyclesStage admitted bitsOf).Post y d)
     (feeds : RouterCyclesFeedsTail y x) :
     x.rs1Value =
@@ -216,14 +221,19 @@ theorem readClaims_of_post (post : (routerCyclesStage admitted bitsOf).Post y d)
     feeds.ramRead.trans ramRead⟩
 
 /-- **The output claims of `router.cycles` give the restricted RAM mirror claim** that
-`memory.read` reduces, at the cycle point `r₃` of the tail input. -/
+`memory.read` reduces, at the cycle point `r₃` of the tail input: the residual of each tested
+RAM chunk vanishes at `r₃`.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(lines 67-77) -/
 theorem ramMirrorRestricted_of_post (post : (routerCyclesStage admitted bitsOf).Post y d)
     (feeds : RouterCyclesFeedsTail y x) : RamMirrorRestricted admitted x.r₃ (bitsOf d) :=
   feeds.r₃ ▸ post.2.ram
 
 /-- **The output claims of `router.cycles` give the restricted bytecode mirror claim** that
 `memory.bytecode` reduces, at the cycle point `r₃` of the tail input
-(`TailInputHolds.bytecodeMirror`). -/
+(`TailInputHolds.bytecodeMirror`): the residual of each tested bytecode chunk vanishes at `r₃`.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(lines 67-77) -/
 theorem bytecodeMirrorRestricted_of_post (post : (routerCyclesStage admitted bitsOf).Post y d)
     (feeds : RouterCyclesFeedsTail y x) : BytecodeMirrorRestricted admitted x.r₃ (bitsOf d) :=
   feeds.r₃ ▸ post.2.bytecode
