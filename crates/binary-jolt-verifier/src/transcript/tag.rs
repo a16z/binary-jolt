@@ -31,7 +31,7 @@ pub fn absorb_send<T: Transcript, V: Encoding + Copy>(transcript: &mut T, values
 
 /// Absorbs `New(x, V)` (`specs/zk-formats.md`, "Stage frames"): `W(1)` and
 /// `Tag(x)`, then `W(2)` and each 16-byte value.
-pub(crate) fn absorb_new<T: Transcript, V: Encoding>(
+pub fn absorb_new<T: Transcript, V: Encoding>(
     transcript: &mut T,
     suffix: &str,
     values: impl IntoIterator<Item = V>,

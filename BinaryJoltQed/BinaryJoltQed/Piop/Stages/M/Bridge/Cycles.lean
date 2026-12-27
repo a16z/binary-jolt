@@ -138,12 +138,6 @@ def sourceAt (y : RouterCyclesInput Γ n) (c : T.Cell → F128) (v : Fin T.readC
     (j : Fin n) : F128 :=
   T.offset y j + ∑ e, T.cellCoeff y j e * c e + ∑ i, T.readCoeff y j i * v i
 
-/-- Reading at a point commutes with a finite sum of tables. -/
-private theorem mleAt_fintype_sum {κ : Type} [Fintype κ] (r : Fin t → F128)
-    (f : κ → Fin (2 ^ t) → F128) : mleAt r (fun j => ∑ k, f k j) = ∑ k, mleAt r (f k) := by
-  simp only [mleAt, Finset.mul_sum]
-  exact Finset.sum_comm
-
 /-- **The source table read at a point** is the source value of the read cells and reads. -/
 theorem mleAt_source (y : RouterCyclesInput Γ n) (d : O.Data) (r : Fin t → F128) (j : Fin n)
     (α : F128) :
@@ -153,7 +147,7 @@ theorem mleAt_source (y : RouterCyclesInput Γ n) (d : O.Data) (r : Fin t → F1
         (fun i => mleAt r (cycleTable t (T.read y d i))) j := by
   change mleAt r (fun τ => α * (T.offset y j + ∑ e, T.cellCoeff y j e * cycleTable t
     (T.cell y d e) τ + ∑ i, T.readCoeff y j i * cycleTable t (T.read y d i) τ)) = _
-  rw [mleAt_const_mul, mleAt_add, mleAt_add, mleAt_const, mleAt_fintype_sum, mleAt_fintype_sum]
+  rw [mleAt_const_mul, mleAt_add, mleAt_add, mleAt_const, mleAt_sum, mleAt_sum]
   simp only [mleAt_const_mul, sourceAt]
 
 /-- **The M terms as a gather**: term $j$ has weight $W_j$ and word $\alpha_j S_j$; the

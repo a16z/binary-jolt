@@ -90,7 +90,7 @@ accepts and keeps the committed data. Each stage runs on true input claims: thos
 configured rows, and those of `reduce.cycles` are the claims that the earlier stages leave
 (`M.unreservedCycleInputClaims_iff`).
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem completeAt_unreservedTail (agrees : TableAgrees view bitsOf) {x : TailInput view shape}
     {d : O.Data} (pre : UnreservedTailHolds native view shape bitsOf x d) :
     CompleteAt (unreservedTail native view shape bitsOf oracle x) d fun _ e => e = d ∧ True := by
@@ -148,7 +148,7 @@ through a bad challenge of one of its five stages. Each claim before the tail is
 memory stages are rebuilt from their instance at the actual outputs
 (`M.unreservedTerm_transport`, `M.unreservedRouterCycleClaims_transport`).
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem soundAt_unreservedTail (agrees : TableAgrees view bitsOf) (x : TailInput view shape)
     (d : O.Data) :
     SoundAt (unreservedTail native view shape bitsOf oracle x) d
@@ -218,7 +218,7 @@ theorem soundAt_unreservedTail (agrees : TableAgrees view bitsOf) (x : TailInput
 bound (`M.unreservedTailStage_errBound`). It holds when the trace view and the bit table read the
 same committed data (`TableAgrees`), and under no other hypothesis.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem unreservedTailStage_cert (agrees : TableAgrees view bitsOf) :
     (unreservedTailStage native view shape bitsOf oracle).Cert :=
   Stage.Cert.of_inputs
@@ -247,7 +247,7 @@ for `memory.bytecode` (the `Advice` coefficient is part of the one linear draw),
 defers and `(s + 1) / |F|` otherwise, with `a = log K_ram`, `t = log T`, `b = log K_bc`, the
 cycle degree `D`, the `n` rounds of the deferred opening and `s = log P_T`.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem unreservedTailStage_errBound :
     (unreservedTailStage native view shape bitsOf oracle).errBound =
       (4 * admitted.logKRam + 3 * admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 +
