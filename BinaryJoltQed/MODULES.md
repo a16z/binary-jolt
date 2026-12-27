@@ -2778,6 +2778,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Constraints/Run/Defs/Tables/Epoch1.lean`](BinaryJoltQed/Constraints/Run/Defs/Tables/Epoch1.lean) | Configured whole runs: the epoch-1 RAM history and entries | hand-written |
 | [`Constraints/Run/Proofs/Basic.lean`](BinaryJoltQed/Constraints/Run/Proofs/Basic.lean) | Record agreement and parity | hand-written |
 | [`Constraints/Run/Proofs/Columns.lean`](BinaryJoltQed/Constraints/Run/Proofs/Columns.lean) | Lane columns and the crossing bit | hand-written |
+| [`Constraints/Run/Proofs/ControlRow.lean`](BinaryJoltQed/Constraints/Run/Proofs/ControlRow.lean) | A vanishing control row clears its control column | hand-written |
 | [`Constraints/Run/Proofs/Counts.lean`](BinaryJoltQed/Constraints/Run/Proofs/Counts.lean) | Used and spare columns | hand-written |
 | [`Constraints/Run/Proofs/Crossing.lean`](BinaryJoltQed/Constraints/Run/Proofs/Crossing.lean) | The packed lane equation clears the crossing control bit | hand-written |
 | [`Constraints/Run/Proofs/Memory.lean`](BinaryJoltQed/Constraints/Run/Proofs/Memory.lean) | The two passes of the memory router | hand-written |

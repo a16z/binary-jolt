@@ -2,6 +2,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Equations
 import BinaryJoltQed.Piop.Stages.Zicclsm.LaneQuiet
 import BinaryJoltQed.Constraints.Run.Proofs.Statements
 import BinaryJoltQed.Piop.Stages.Zicclsm.RoutedColumns
+import BinaryJoltQed.Constraints.Run.Proofs.ControlRow
 import BinaryJoltQed.Run.Statements.Common
 
 /-!
@@ -22,18 +23,24 @@ the rebuilt straddle records (`ZicclsmAdmitted.straddleRecords`).
   `Constraints.Run.laneBase`, with the record-aware RAM read.
 * **Crossing loads.** Without the load family no cycle fetches a crossing load
   (`crossingLoadsAdmitted_of_zicclsmPre`).
+* **Fetched rows.** Row 1 of the residual makes every fetched row valid, so it stores a bytecode
+  row (`zicclsmRowsStored_of_residual`).
+* **No family.** With no declared family there is no record, and row 4 of the residual clears the
+  crossing bit of every cycle (`zicclsmQuietWithoutFamilies_of_residual`).
 * **The other entries** come from the native input claims, from one-hot chunks and a stored
   fetched row, or hold for every table.
 
 ## Main definitions
 
-* `ZicclsmRowsStored`: every cycle fetches a stored public row (unproved premise).
+* `ZicclsmRowsStored`: every cycle fetches a stored public row.
 * `ZicclsmRegisterZero`: register `x0` holds zero at every cycle (unproved premise).
 
 ## Main statements
 
 * `zicclsmLaneWitness_readingOf`: the mask-2 routed witness is the configured routed witness of
   the rebuilt records.
+* `zicclsmRowsStored_of_residual`, `zicclsmQuietWithoutFamilies_of_residual`: the two facts above
+  from the vanishing residual.
 * `zicclsmPre_constraintEquations`: the whole-run constraint entries of a mask-2 proof.
 
 ## References
@@ -103,6 +110,17 @@ theorem zicclsmLaneWitness_readingOf
   rw [adm.zicclsmSource_readingOf bits rows deltas]
   rfl
 
+/-- **With no declared family there is no rebuilt record**: every crossing row is a live rank of
+a declared family. -/
+theorem straddleRecords_eq_nil (none : adm.occupancy.any = false) :
+    adm.straddleRecords bits rows = [] := by
+  obtain ⟨load, store⟩ := adm.records_eq_none_of_any_eq_false none
+  refine List.eq_nil_iff_forall_not_mem.mpr fun record mem => ?_
+  obtain ⟨row, hrow, -⟩ := List.mem_filterMap.mp mem
+  rcases List.mem_append.mp hrow with live | live <;>
+  · obtain ⟨m, hm, -⟩ := adm.familyLive_mem live
+    simp [ZicclsmOccupancy.records, load, store] at hm
+
 end ZicclsmAdmitted
 
 /-! ## Routing and lane rows -/
@@ -111,12 +129,10 @@ section Routing
 
 variable (adm : ZicclsmAdmitted) (bits : adm.layout.BitTable)
 
-/-- **Every cycle fetches a stored public row** (unproved premise): the bytecode chunks of each
-cycle select a row `k` that stores some bytecode row under mask 2. A vanishing row-1 lane
-residual makes the fetched row valid, since an invalid row zeroes every selector; admission then
-makes a valid row the lowering of a source instruction. Neither step is proved for a mask-2
-proof here. Rust zeroes invalid rows in
-`crates/binary-jolt-verifier/src/public/bytecode.rs::packed_columns` (lines 33-83). -/
+/-- **Every cycle fetches a stored public row**: the bytecode chunks of each cycle select a row
+`k` that stores some bytecode row under mask 2 (`zicclsmRowsStored_of_residual`). Rust zeroes
+invalid rows in `crates/binary-jolt-verifier/src/public/bytecode.rs::packed_columns`
+(lines 33-83). -/
 def ZicclsmRowsStored : Prop :=
   ∀ j : Fin (2 ^ adm.layout.logT),
     ∃ (k : Fin (2 ^ adm.layout.logKBytecode)) (row : BytecodeRow),
@@ -124,16 +140,63 @@ def ZicclsmRowsStored : Prop :=
       Constraints.Run.StoresRow zicclsmConfiguration adm.pub k row
 
 /-- **Register `x0` holds zero at every cycle** (unproved premise): every bit of register zero in
-the register history is zero. For the plain RV64I PIOP this is `rv64iPre_registerZero`, from the
-lane relation of a row that lowers a source instruction: a write to `x0` is a store, whose write
-gate is closed, or the lane relation forces its write word to zero. The mask-2 form needs the
-lowering of the fetched row, which `ZicclsmRowsStored` does not give.
+the register history is zero. Proving it needs the lowering of the fetched row, which the
+admission record does not carry.
 `crates/binary-jolt-verifier/src/claims/registers_read_checking.rs::output_expression` -/
 def ZicclsmRegisterZero : Prop :=
   ∀ (i : Fin 64) (j : Fin (2 ^ adm.layout.logT)),
     Tables.regVal adm.widths (bitsField bits) adm.pub 0 i j = 0
 
 variable {adm} {bits}
+
+/-- **A vanishing row-1 residual fetches a stored row at every cycle**: on one-hot chunks, row 1
+of the lane residual makes the fetched row valid (`Constraints.Run.validSelection`), and the
+encoded public rows of the admission make a valid row store a bytecode row. -/
+theorem zicclsmRowsStored_of_residual
+    (hot : ∀ j, ∀ c ∈ Layout.constraintChunks adm.widths, Tables.OneHot (bits j) c.1 c.2)
+    {records : List StraddleRecord}
+    (zero : ∀ i j, Tables.laneResidual Encoding.theta
+      (Constraints.Run.routedWitness adm.widths (bitsField bits) records adm.pub
+        (zicclsmRoutes adm)) i j = 0) :
+    ZicclsmRowsStored adm bits := fun j =>
+  Constraints.Run.storedSelection adm.encoded bits records (zicclsmRoutes adm) j (hot j)
+    (zero 1 j)
+
+/-- **With no declared family no cycle crosses a word**, from the vanishing lane residual: with
+no family there is no rebuilt record, so the routed control bit 3 is the crossing bit alone
+(`Constraints.Run.canonical_crossing_control`, which needs no restriction on crossing loads).
+Every routed column is a bit (`Constraints.Run.Routing.witness_map`), so the vanishing row 4
+clears that control bit (`Constraints.Run.controlColumn_eq_zero_of_laneResidual`). Rust
+toggles the crossing bit and both count sources into control bit 3 in
+`crates/binary-jolt-verifier/src/public/routes/builder.rs:133-146` (`Builder::collect`). -/
+theorem zicclsmQuietWithoutFamilies_of_residual
+    (hot : ∀ j, ∀ c ∈ Layout.constraintChunks adm.widths, Tables.OneHot (bits j) c.1 c.2)
+    {rows : StraddleRows}
+    (zero : ∀ i j, Tables.laneResidual Encoding.theta
+      (Constraints.Run.routedWitness adm.widths (bitsField bits) (adm.straddleRecords bits rows)
+        adm.pub (zicclsmRoutes adm)) i j = 0) :
+    ZicclsmQuietWithoutFamilies adm bits := by
+  intro none j
+  have stored := zicclsmRowsStored_of_residual hot zero j
+  rw [adm.straddleRecords_eq_nil bits rows none] at zero
+  have control := Constraints.Run.canonical_crossing_control zicclsmConfiguration (by decide)
+    rfl F128 adm.widths adm.pub adm.lowestAddress.toBitVec adm.occupancy.hasLoad _ bits [] j
+    (hot j) stored
+  have cleared := Constraints.Run.controlColumn_eq_zero_of_laneResidual _ _ j
+    (fun c => Constraints.Run.Routing.witness_map (F := F128) (B := bits) (widths := adm.widths)
+      (records := []) (pub := adm.pub) (j := j) (low := adm.lowestAddress.toBitVec)
+      (cfg := zicclsmConfiguration) (occupied := adm.occupancy.hasLoad)
+      (increment := Constraints.Run.recordIncrement_eq) (c := c))
+    4 (by decide) (by decide) (zero 4 j)
+  have bit : Tables.ofBool (Constraints.Run.crossingBit zicclsmConfiguration bits adm.widths
+      adm.pub j) = (0 : F128) := by
+    have sum := control.symm.trans cleared
+    simpa [Constraints.Run.crossingCorrection, Constraints.Run.familyCount,
+      Rv64i.StraddleRecord.recordsAt] using sum
+  cases h : Constraints.Run.crossingBit zicclsmConfiguration bits adm.widths adm.pub j
+  · rfl
+  · rw [h] at bit
+    exact absurd bit one_ne_zero
 
 /-- **The canonical mask-2 tensor gives the routing identity** on any record list: on an
 admissible layout with one-hot chunks, a stored fetched row at every cycle and no crossing load
@@ -245,30 +308,30 @@ variable {adm : ZicclsmAdmitted} {O : OracleBundle} (view : TableView adm.layout
 /-- **The input claims give the whole-run constraint entries of a mask-2 proof**, on the rebuilt
 straddle records and the 0/1 embedding of the bit table, at every terminal point `r₆` with the
 true column evaluations as the claimed row. Besides `ZicclsmPre` the premises are the value
-bind's identity, `ZicclsmQuietWithoutFamilies` for a proof with no declared family, the
-admissible layout, a stored fetched row at every cycle (`ZicclsmRowsStored`) and `x0` at zero
-(`ZicclsmRegisterZero`).
+bind's identity, the admissible layout and `x0` at zero (`ZicclsmRegisterZero`).
 `crates/binary-jolt-verifier/src/claims/router_cycle.rs::RouterCycleVariantSymbolic` -/
 theorem zicclsmPre_constraintEquations (pre : ZicclsmPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d)
-    (quiet : ZicclsmQuietWithoutFamilies adm (bitsOf d))
-    (admissible : Layout.Admissible adm.widths) (stored : ZicclsmRowsStored adm (bitsOf d))
-    (zero : ZicclsmRegisterZero adm (bitsOf d)) (r₆ : Fin adm.layout.logT → F128) :
+    (admissible : Layout.Admissible adm.widths) (zero : ZicclsmRegisterZero adm (bitsOf d))
+    (r₆ : Fin adm.layout.logT → F128) :
     Constraints.Run.ConstraintEquations zicclsmConfiguration adm.widths (bitsField (bitsOf d))
       (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub
       adm.lowestAddress.toBitVec (zicclsmRoutes adm) adm.statement.panic r₆
       (Run.columnRow (bitsField (bitsOf d)) r₆) := by
   have hot := zicclsmNativePre_oneHot adm (bitsOf d) pre.1
   have deltas := deltasMatch_of_valueHolds adm view bitsOf d pre value
-  have checked := zicclsmPre_straddleRecordsHold view bitsOf d pre value quiet
+  have residual := pre.1.1
+  rw [adm.zicclsmLaneWitness_readingOf (bitsOf d) _ deltas] at residual
+  have stored := zicclsmRowsStored_of_residual hot residual
+  have checked := zicclsmPre_straddleRecordsHold view bitsOf d pre value
+    (zicclsmQuietWithoutFamilies_of_residual hot residual)
   have routing := zicclsmRoutedWitnessIdentity admissible hot stored
     (crossingLoadsAdmitted_of_zicclsmPre view bitsOf d pre)
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d))
-  have residual := pre.1.1
-  rw [adm.zicclsmLaneWitness_readingOf (bitsOf d) _ deltas] at residual
+  have lanes := zicclsmLaneRowsHold_of_identity routing checked residual
   have reads := zicclsmRegisterReads hot stored
   refine
-    { laneRows := zicclsmLaneRowsHold_of_identity routing checked residual
+    { laneRows := lanes
       routedWitness := routing
       integerRecords := zicclsmIntegerRecordsHold _
       straddleRecords := checked

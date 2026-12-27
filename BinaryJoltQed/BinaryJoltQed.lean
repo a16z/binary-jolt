@@ -29,6 +29,7 @@ import BinaryJoltQed.Constraints.Run.Defs.Tables.Epoch1
 import BinaryJoltQed.Constraints.Run.Defs.Tables
 import BinaryJoltQed.Constraints.Run.Proofs.Basic
 import BinaryJoltQed.Constraints.Run.Proofs.Columns
+import BinaryJoltQed.Constraints.Run.Proofs.ControlRow
 import BinaryJoltQed.Constraints.Run.Proofs.Counts
 import BinaryJoltQed.Constraints.Run.Proofs.Crossing
 import BinaryJoltQed.Constraints.Run.Proofs.Memory
