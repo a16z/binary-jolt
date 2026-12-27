@@ -822,7 +822,7 @@ fn only_router_bound_prefixes_authorize_virtual_reads() {
 fn drain_requires_both_terminal_absorptions() -> Result<(), ScheduleError> {
     let stamps = [7, 11];
     let complete = [3, 7, 8, 0, 0, 0, 7, stamps[0], 7, stamps[1]];
-    let check = |words: &[u64]| check_completion(words, 3, 7, 8, stamps);
+    let check = |words: &[u64]| super::check_completion(words, 3, 7, 8, stamps);
     check(&complete)?;
     for word in [0, 1, 2, 6, 7, 8, 9] {
         let mut stale = complete;

@@ -1285,7 +1285,14 @@ fn real_t26_ethereum_cuts_and_ten_class_bigint_fit_declared_capacities() {
         ProgramKey::<WhirBits>::from_bytes_descriptor(&(), row.digest(), key_bytes, &admission)
             .unwrap();
     let pp = VerifierPreprocessing::committed(key, (), &admission);
-    let entries = FamilyEntry::of(CONFIG);
+    let meta = pp.program().metadata();
+    let layout = Layout::new_with_configuration(
+        meta.geometry.log_K_bytecode(),
+        25,
+        meta.lowest_address,
+        meta.profile.configuration(),
+    )
+    .unwrap();
     let exp = |n: u64| {
         if n == 0 {
             0
@@ -1294,7 +1301,7 @@ fn real_t26_ethereum_cuts_and_ten_class_bigint_fit_declared_capacities() {
         }
     };
     let native_for = |sponge: u64, loads: u64, stores: u64| {
-        let exponents: Vec<u8> = FamilyEntry::exponent_slots(&entries)
+        let exponents: Vec<u8> = FamilyEntry::exponent_slots(&meta.families)
             .map(|(entry, slot)| match FamilyKind::from_code(entry.kind) {
                 Some(FamilyKind::Keccak) if slot == 1 => exp(sponge),
                 Some(FamilyKind::StraddleLoad) => exp(loads),
@@ -1302,7 +1309,7 @@ fn real_t26_ethereum_cuts_and_ten_class_bigint_fit_declared_capacities() {
                 _ => 0,
             })
             .collect();
-        FamilyDescriptor::new(pp.layout(), CYCLE_BITS, &entries, &exponents).unwrap()
+        FamilyDescriptor::new(&layout, CYCLE_BITS, &meta.families, &exponents).unwrap()
     };
 
     // Block 26437503 cut 2 (worst-case straddles + sponge + bigint).
@@ -1310,7 +1317,7 @@ fn real_t26_ethereum_cuts_and_ten_class_bigint_fit_declared_capacities() {
         counts: [405_945, 167, 1_328, 166, 0, 0, 0, 0, 0, 0],
         integer_counts: [75_305, 0, 0, 13_216, 0, 36, 0, 2, 0, 0, 0, 0, 0],
     };
-    let cut2_native = native_for(69_020 + 27_386, 1_158_746, 1_067_730);
+    let cut2_native = native_for(69_020, 1_158_746, 1_067_730);
     let cut2_families = row
         .check_joint_budget(&pp, &cut2_native, Role::Middle, &cut2_records)
         .unwrap()
@@ -1336,7 +1343,7 @@ fn real_t26_ethereum_cuts_and_ten_class_bigint_fit_declared_capacities() {
         counts: [4_096, 512, 2_048, 256, 1_024, 128, 512, 64, 256, 32],
         integer_counts: [1_024, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     };
-    let ten_class_native = native_for(1_024 + 256, 4_096, 2_048);
+    let ten_class_native = native_for(1_024, 4_096, 2_048);
     let ten_class_families = row
         .check_joint_budget(&pp, &ten_class_native, Role::First, &ten_class_records)
         .unwrap()

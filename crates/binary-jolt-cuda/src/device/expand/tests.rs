@@ -5,7 +5,9 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::ptr;
 
-use binary_jolt_arith::{Addon, BitsRow, Configuration, CycleFacts};
+use binary_jolt_arith::{Addon, BitsRow, Configuration};
+#[cfg(feature = "test-utils")]
+use binary_jolt_arith::{Bytecode, CycleFacts};
 use binary_jolt_pcs::backend::CheckedCommitShape;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};

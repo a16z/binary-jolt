@@ -34,6 +34,7 @@ use binary_jolt_verifier::whir::challenge::{project_positions, ClaimCoefficients
 use binary_jolt_verifier::whir::params::{Level, LevelKind, Queries, Schedule};
 use binary_jolt_verifier::whir::wire::WhirCommitment;
 use binary_jolt_verifier::HashSuite;
+use common::jolt_device::{MemoryConfig, MemoryLayout};
 use jolt_field::F128;
 
 #[cfg(feature = "test-utils")]

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::hosted::{RecordSchedule, Source};
-use super::projection::{hosted_groups, Group};
+use super::projection::{hosted_groups, Family, Group};
 use super::*;
 use crate::test_fixture::prepare_elf;
 use binary_jolt_arith::{Addon, Bytecode};
