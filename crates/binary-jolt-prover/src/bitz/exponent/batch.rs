@@ -1,6 +1,8 @@
 #[cfg(not(target_os = "zkvm"))]
 use super::wire::{lent, TickRecorder};
-use super::{BitzProof, BitzProveError, BitzWitness, ExponentProver, Messages, Stream};
+use super::{
+    partials::Leaves, BitzProof, BitzProveError, BitzWitness, ExponentProver, Messages, Stream,
+};
 #[cfg(not(target_os = "zkvm"))]
 use crate::{
     bitz::front::error,
@@ -98,9 +100,9 @@ fn cpu_forests<'w>(
                 previous = Some(request.level);
             }
             let table = witness
-                .live_table(request.index)
+                .live_leaves(request.leaves)
                 .ok_or(BitzProveError::Table {
-                    level: request.index,
+                    level: request.level,
                 })?;
             let leaves = BitLeaves::new(
                 table,
@@ -176,7 +178,7 @@ pub(super) fn row_bases<'q>(
 }
 
 pub(super) struct ForestRequest<'a> {
-    pub(super) index: usize,
+    pub(super) leaves: Leaves,
     pub(super) level: usize,
     pub(super) shape: TreeShape,
     pub(super) bases: &'a [F128],
@@ -262,15 +264,19 @@ where
     let mut roots = Vec::with_capacity(batch.asserted_root_count());
     let mut requests = Vec::with_capacity(batch.forest_count());
     for (index, (level, row_bases)) in input.levels.as_slice().iter().zip(rows).enumerate() {
+        let leaves = match (level.is_terminal(), input.levels.merged()) {
+            (true, Some(_)) => Leaves::Merged,
+            _ => Leaves::Table(input.levels.input_table(index)),
+        };
         requests.push(ForestRequest {
-            index,
+            leaves,
             level: index,
             shape: level.left(),
             bases: &row_bases.bases,
         });
         if let Some(right) = level.right() {
             requests.push(ForestRequest {
-                index: index + 1,
+                leaves: Leaves::Table(index + 1),
                 level: index,
                 shape: right,
                 bases: partial_bases(),

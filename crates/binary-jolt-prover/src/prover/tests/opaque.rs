@@ -5,11 +5,11 @@ use crate::backend::BinaryJoltBackend;
 use crate::prover::prove;
 use crate::witness_fixtures::asm;
 use binary_jolt_arith::{Addon, Configuration};
-use binary_jolt_integer::{with_modulus, ProofPrime, Residue};
+use binary_jolt_integer::{with_modulus, Residue};
 use binary_jolt_keccak::SEND_STAGE;
 use binary_jolt_transcript::event::EventId;
 use binary_jolt_verifier::bitz::piop::PiopSend;
-use binary_jolt_verifier::domain::{PrimeDomain, PrimeWork, StageDomain};
+use binary_jolt_verifier::domain::{BatchedTarget, PrimeDomain, PrimeWork, StageDomain};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::inspect_checked;
@@ -107,55 +107,6 @@ struct Tally {
     checks: usize,
 }
 
-impl<'q> ClaimDomain<Residue<'q>> for Tally {
-    type Value = Hidden;
-    type Error = ();
-    fn constant(&self, _: Residue<'q>) -> Hidden {
-        Hidden
-    }
-    fn add(&self, _: &Hidden, _: &Hidden) -> Hidden {
-        Hidden
-    }
-    fn scale(&self, _: &Hidden, _: Residue<'q>) -> Hidden {
-        Hidden
-    }
-    fn define_auxiliary(&mut self, _: Hidden) -> Result<Hidden, ()> {
-        Err(())
-    }
-    fn product(&mut self, x: Hidden, _: Hidden) -> Result<Hidden, ()> {
-        self.products += 1;
-        Ok(x)
-    }
-    fn products_into(
-        &mut self,
-        _: (Hidden, Hidden),
-        _: Vec<(Hidden, Hidden)>,
-        _: Hidden,
-    ) -> Result<(), ()> {
-        Err(())
-    }
-    fn check_zero(&mut self, _: Hidden) -> Result<(), ()> {
-        self.checks += 1;
-        Ok(())
-    }
-}
-
-impl<'q> PrimeDomain<'q> for Tally {
-    fn private(&mut self, _: Residue<'q>) -> Hidden {
-        self.sends += 1;
-        Hidden
-    }
-    fn error(
-        (): (),
-        mismatch: impl FnOnce() -> BinaryJoltVerifierError,
-    ) -> BinaryJoltVerifierError {
-        mismatch()
-    }
-    fn receive(&mut self, _: PiopSend) {
-        self.events += 1;
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Term {
     One,
@@ -180,22 +131,6 @@ struct Recording {
     checks: Vec<Form>,
 }
 
-/// `form` at the sent residues `sends` and the products before it.
-fn eval<'q>(
-    fq: &ProofPrime<'q>,
-    (sends, products): (&[u128], &[Residue<'q>]),
-    form: &Form,
-) -> Residue<'q> {
-    form.iter().fold(fq.zero(), |sum, &(term, c)| {
-        let value = match term {
-            Term::One => fq.one(),
-            Term::Send(i) => fq.from_canonical(sends[i]).unwrap(),
-            Term::Product(j) => products[j],
-        };
-        fq.add(sum, fq.mul(fq.from_canonical(c).unwrap(), value))
-    })
-}
-
 impl Recording {
     fn tally(&self) -> Tally {
         Tally {
@@ -206,16 +141,32 @@ impl Recording {
         }
     }
 
+    /// `form` at the sent residues and the values of the products before it.
+    fn eval<'q>(&self, products: &[Residue<'q>], form: &Form) -> Residue<'q> {
+        let value = |term| match term {
+            Term::One => Residue::from_u128(1),
+            Term::Send(i) => Residue::from_u128(self.sends[i]),
+            Term::Product(j) => products[j],
+        };
+        (form.iter())
+            .map(|&(term, c)| Residue::from_u128(c) * value(term))
+            .sum()
+    }
+
+    fn products<'q>(&self) -> Vec<Residue<'q>> {
+        let mut products = Vec::new();
+        for (x, y) in &self.products {
+            let value = self.eval(&products, x) * self.eval(&products, y);
+            products.push(value);
+        }
+        products
+    }
+
     /// Whether every recorded equation holds at the sent values.
     fn holds(&self) -> bool {
         with_modulus(self.q, |fq| {
-            let mut products = Vec::new();
-            for (x, y) in &self.products {
-                let at = |form| eval(&fq, (&self.sends, &products), form);
-                products.push(fq.mul(at(x), at(y)));
-            }
-            let at = |form| eval(&fq, (&self.sends, &products), form);
-            self.checks.iter().all(|check| at(check) == fq.zero())
+            let products = self.products();
+            (self.checks.iter()).all(|check| self.eval(&products, check) == fq.zero())
         })
         .unwrap()
     }
@@ -264,6 +215,12 @@ impl<'q> PrimeDomain<'q> for Recording {
     }
     fn receive(&mut self, _: PiopSend) {
         self.events += 1;
+    }
+    fn batched_target(&self, value: &Form) -> Option<BatchedTarget<'q>> {
+        Some(BatchedTarget {
+            target: self.eval(&self.products(), value),
+            weights: Vec::new(),
+        })
     }
 }
 
@@ -322,8 +279,7 @@ fn reaches_the_openings<P: for<'q> PrimeDomain<'q> + Default>(
 }
 
 // keep: (c) each proof below reaches the openings over an opaque domain at the
-// pinned counts, and M's integer PIOP and exponent target checks hold at its
-// sent residues; (b) with shared ticks, a domain's rejected Keccak round read
+// pinned counts, and M's integer PIOP checks hold at its sent residues; (b) with shared ticks, a domain's rejected Keccak round read
 // wins over the round nonce it leaves unread
 #[test]
 fn stages_run_over_an_opaque_domain() {
@@ -400,8 +356,8 @@ fn stages_run_over_an_opaque_domain() {
         let prepared = program(configuration, mode, body);
         let proof = proof(&prepared);
         let opaque = match end {
-            End::ColumnDraw => reaches_the_openings::<Tally>(&prepared, &proof, true),
-            End::ColumnPartials => reaches_the_openings::<Tally>(&prepared, &proof, false),
+            End::ColumnDraw => reaches_the_openings::<Recording>(&prepared, &proof, true),
+            End::ColumnPartials => reaches_the_openings::<Recording>(&prepared, &proof, false),
         };
         if let Some(counts) = counts {
             assert_eq!((opaque.reads, opaque.auxiliary, opaque.pairs), counts);
@@ -410,7 +366,7 @@ fn stages_run_over_an_opaque_domain() {
             let verifier = prepared.preprocessing.verifier();
             let checked = inspect_checked(&proof, verifier, &prepared.statement).unwrap();
             assert!(checked.chains().unwrap().has_shared_ticks());
-            let mut rejects = Opaque::<Tally> {
+            let mut rejects = Opaque::<Recording> {
                 reject: true,
                 ..Opaque::default()
             };
@@ -424,18 +380,14 @@ fn stages_run_over_an_opaque_domain() {
             ));
         }
         if configuration == rv64i.with(Addon::M) {
-            let recorded = reaches_the_openings::<Recording>(&prepared, &proof, true);
-            assert!(recorded.prime.holds());
-            let last = recorded.prime.sends.len() - 1;
-            let target = recorded.prime.checks.last().unwrap().as_slice();
-            assert!(matches!(target, &[(Term::Send(send), 1), (Term::One, _)] if send == last));
+            assert!(opaque.prime.holds());
             let tally = Tally {
                 events: 13,
                 sends: 35,
                 products: 4,
-                checks: 3,
+                checks: 2,
             };
-            assert_eq!([opaque.prime, recorded.prime.tally()], [tally; 2]);
+            assert_eq!(opaque.prime.tally(), tally);
         }
     }
 }

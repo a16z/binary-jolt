@@ -27,6 +27,10 @@ pub trait PrimeDomain<'q>: ClaimDomain<Residue<'q>> {
         None
     }
 
+    /// The [`BatchedTarget`] of a bit query value, or none when the value is
+    /// not public up to the pads.
+    fn batched_target(&self, value: &Self::Value) -> Option<BatchedTarget<'q>>;
+
     fn sub(&self, x: &Self::Value, y: &Self::Value) -> Self::Value {
         self.add(x, &self.scale(y, -Residue::from_u64(1)))
     }
@@ -38,9 +42,26 @@ pub trait PrimeDomain<'q>: ClaimDomain<Residue<'q>> {
     }
 }
 
+/// A bit query value `u_* - sum_i lambda_i P_i` as its public target `u_*`
+/// and the weights `lambda_i` of the integer pads in send order
+/// (`specs/zk-bitz.md`, "From prime-field checks to the exponent circuit").
+/// A clear value has no pads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatchedTarget<'q> {
+    pub target: Residue<'q>,
+    pub weights: Vec<Residue<'q>>,
+}
+
 impl<'q> PrimeDomain<'q> for ClearDomain {
     fn private(&mut self, wire: Residue<'q>) -> Residue<'q> {
         wire
+    }
+
+    fn batched_target(&self, value: &Residue<'q>) -> Option<BatchedTarget<'q>> {
+        Some(BatchedTarget {
+            target: *value,
+            weights: Vec::new(),
+        })
     }
 
     fn error(

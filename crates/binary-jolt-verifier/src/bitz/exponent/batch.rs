@@ -2,7 +2,8 @@
 
 use super::{
     claims::{
-        disclosed_parity, leaf_claim, level_parity, BitClaim, ClaimKind, LeafPoint, TensorTerm,
+        disclosed_parity, leaf_claim, level_parity, route_terms, BitClaim, ClaimKind, LeafPoint,
+        TensorTerm,
     },
     row_source_iter, BitzError, OpenedLeaves,
 };
@@ -323,13 +324,14 @@ impl<'a> Batch<'a> {
                 &point_left,
                 level.is_terminal().then_some(terminal),
             )?;
-            claims.push(leaf_claim(
+            let left = leaf_claim(
                 ClaimKind::LeftLeaf,
                 index,
                 &rows.bases,
                 point_left,
                 leaves.next().ok_or(BitzError::PointShape)?,
-            )?);
+            )?;
+            claims.push(self.routed(index, left)?);
             if let Some(right) = level.right() {
                 claims.push(leaf_claim(
                     ClaimKind::RightLeaf,
@@ -339,9 +341,14 @@ impl<'a> Batch<'a> {
                     leaves.next().ok_or(BitzError::PointShape)?,
                 )?);
             }
-            claims.push(parity);
+            claims.push(self.routed(index, parity)?);
         }
         Ok(claims)
+    }
+
+    fn routed(self, level: usize, claim: BitClaim) -> Result<BitClaim, BitzError> {
+        let terms = route_terms(self.levels, level, claim.terms).ok_or(BitzError::PointShape)?;
+        Ok(BitClaim { terms, ..claim })
     }
 
     pub(in crate::bitz) fn combine_opened<'q, D: StageDomain>(
@@ -368,7 +375,7 @@ impl<'a> Batch<'a> {
             .as_slice()
             .iter()
             .zip(&opened.tensors)
-            .zip(row_source_iter(prime, self.levels.len()))
+            .zip(row_source_iter(prime, self.levels))
             .enumerate()
         {
             let left = coefficients.next().ok_or(BitzError::PointShape)?;
@@ -405,11 +412,12 @@ impl<'a> Batch<'a> {
             if !complete || entries.next().is_some() {
                 return Err(BitzError::PointShape);
             }
-            terms.push(TensorTerm {
+            let term = TensorTerm {
                 table: ClaimKind::LeftLeaf.table(index),
                 rows: weights,
                 columns: column_point.to_vec(),
-            });
+            };
+            terms.extend(route_terms(self.levels, index, vec![term]).ok_or(BitzError::PointShape)?);
             add_leaf(&mut value, left)?;
 
             if let Some((shape, right)) = right {

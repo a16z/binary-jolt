@@ -8,7 +8,8 @@ use jolt_field::F128;
 
 /// A bit table of the recursion. Table 0 is the input bits x; table k >= 1
 /// holds the partial bits `t` of level k-1, in the auxiliary payload, and is
-/// level k's input.
+/// level k's input. A zero-knowledge chain routes its inputs by
+/// [`Levels::input_table`] and [`Levels::merged`].
 pub type TableIndex = usize;
 
 /// `sum_s rows[s mod |rows|] eq(columns, s / |rows|) bit_table(s)`: a tensor
@@ -93,7 +94,11 @@ pub fn planned_claim_tables(levels: &Levels) -> Vec<ClaimTables> {
         .enumerate()
         .flat_map(|(index, level)| {
             level_claim_kinds(*level).iter().copied().map(move |kind| {
-                let mut tables = vec![kind.table(index)];
+                let mut tables = if kind == ClaimKind::RightLeaf {
+                    vec![kind.table(index)]
+                } else {
+                    input_tables(levels, index)
+                };
                 if kind == ClaimKind::Parity && !level.is_terminal() {
                     tables.push(ClaimKind::RightLeaf.table(index));
                 }
@@ -105,6 +110,47 @@ pub fn planned_claim_tables(levels: &Levels) -> Vec<ClaimTables> {
             })
         })
         .collect()
+}
+
+fn input_tables(levels: &Levels, index: usize) -> Vec<TableIndex> {
+    match levels.merged() {
+        Some(merged) if index + 1 == levels.len() => merged.map(|(table, _)| table).to_vec(),
+        _ => vec![levels.input_table(index)],
+    }
+}
+
+/// Points the terms of level `level` on its input, written as table `level`,
+/// at the tables that `levels` routes it to. The merged terminal's `2^r` rows
+/// split into the witness block's terms, then the pad block's; the rows past
+/// both are virtual zeros with no term.
+pub(super) fn route_terms(
+    levels: &Levels,
+    level: usize,
+    terms: Vec<TensorTerm>,
+) -> Option<Vec<TensorTerm>> {
+    let mut routed = Vec::with_capacity(terms.len() + 1);
+    for mut term in terms {
+        if term.table != level {
+            routed.push(term);
+        } else if let (Some(merged), true) = (levels.merged(), level + 1 == levels.len()) {
+            let mut start = 0usize;
+            for (table, log) in merged {
+                let end = start.checked_add(1usize.checked_shl(log.into())?)?;
+                let rows = term.rows.get(start..end)?.to_vec();
+                let columns = term.columns.clone();
+                routed.push(TensorTerm {
+                    table,
+                    rows,
+                    columns,
+                });
+                start = end;
+            }
+        } else {
+            term.table = levels.input_table(level);
+            routed.push(term);
+        }
+    }
+    Some(routed)
 }
 
 /// `sum of terms = value`. Each claim is a fixed polynomial before its

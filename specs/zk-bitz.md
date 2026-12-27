@@ -516,18 +516,14 @@ A single draw here does not justify a unit loss. Include the new sites in
 prime selection, the grinding schedule and the transcript certificate.
 
 The bit query carries the batch. Its value is the affine form
-`u_* - sum_i lambda_i P_i` in the pads, so the exponent target check records
-the batched equation as its one row, and no row D1 through D4 is recorded on
-its own. The batch nonce follows the endpoint event in the body, and `theta`
+`u_* - sum_i lambda_i P_i` in the pads. Its constant is the exponent
+circuit's target `u_*`, and minus its pad coefficients are the pad weights
+`lambda_i`, so no row D1 through D4 is recorded on its own. The batch nonce follows the endpoint event in the body, and `theta`
 is the next draw, with no tag between them. Prime selection and the ZK
 planner take the batch loss from the runtime's constant. No ZK transcript
 certificate exists yet, and a clear proof draws no `theta`, so the batch site
 joins that certificate when ZK admission adds it.
 
-Until the reduction to one column lands, the verifier checks the exponent
-target in the prime-field domain after the auxiliary commitment and the
-partial read and before it absorbs the partials, and the binary exponent
-circuit runs in the stage domain from the public coefficient tensors.
 Both halves of a shared tick run in the stage domain: the Keccak product,
 terminals and term are domain values, and the routed Keccak claims stay domain
 values. Hidden BitZ and Keccak claims enter the batched claim linearly because
@@ -569,6 +565,21 @@ No block subtotal goes on the wire.
   column. Count all its rows when choosing the prime. A block that already
   fits can contribute its original terms directly. Never append extra pad
   terms to a terminal whose bound was computed for the witness alone.
+
+The chain lists the witness nonterminals, then the pad nonterminals, then
+the merged terminal. Tables keep their numbering, and the pad bits are the
+table after the last partial table. The first level of each block and the
+merged terminal take direct row weights, and every other level takes the
+doubling recurrence. The merged terminal's coefficients are the witness
+remainder's, then the pad remainder's, then zeros. The auxiliary input of a
+chain with a pad block has the next power of two of its partial bits as its
+capacity. The prover derives `u_*` and the `lambda_i` as the verifier does,
+by replaying the verifier's prime-field phase on its own body. Until the
+committed quotient lands, the merged terminal discloses its partial `T` as
+the clear terminal does, and the verifier checks `T = u_*` modulo `q`. Until
+the pad region of the private trace lands, the claims on the pad bits leave
+the exponent circuit unrouted, and the verifier rejects a bit query value
+with pad weights, since no admitted schedule has a pad block.
 
 #### Committed quotient and binary opening
 

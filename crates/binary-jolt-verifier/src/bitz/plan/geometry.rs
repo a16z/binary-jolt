@@ -43,16 +43,14 @@ pub(super) struct PadBlock {
 #[cfg(any(test, feature = "fixture-generation"))]
 impl PadBlock {
     pub(super) fn new(pads: &IntegerPads) -> Result<Self, PlanError> {
-        let least_split = ceil_log2(pads.residues() as u128)?;
-        let start = least_split
-            .checked_add(ceil_log2(pads.width().get().into())?)
-            .ok_or(PlanError::Overflow)?;
+        let [least_split, bits] = pads.block_logs();
+        let start = least_split.checked_add(bits).ok_or(PlanError::Overflow)?;
         Ok(Self { start, least_split })
     }
 }
 
 /// The merged terminal column's row exponent `ceil(log2(2^t_X + 2^t_Y))`.
-#[cfg(any(test, feature = "fixture-generation"))]
+#[cfg(any(test, feature = "test-utils"))]
 pub(super) fn merged_rows(witness: u8, pad: u8) -> Result<u8, PlanError> {
     let terms = |t: u8| 1u128.checked_shl(u32::from(t)).ok_or(PlanError::Overflow);
     ceil_log2(
@@ -62,7 +60,7 @@ pub(super) fn merged_rows(witness: u8, pad: u8) -> Result<u8, PlanError> {
     )
 }
 
-#[cfg(any(test, feature = "fixture-generation"))]
+#[cfg(any(test, feature = "test-utils"))]
 pub(super) fn ceil_log2(x: u128) -> Result<u8, PlanError> {
     x.checked_next_power_of_two()
         .and_then(|p| u8::try_from(p.trailing_zeros()).ok())
@@ -100,7 +98,7 @@ impl Level {
 
     /// A zero-knowledge block split (`specs/zk-bitz.md`, step 2): row exponent `s` with
     /// `least <= s <= r_max` on a block of `2^t` terms continues by the P5 transition.
-    #[cfg(any(test, feature = "fixture-generation"))]
+    #[cfg(any(test, feature = "test-utils"))]
     pub(super) fn split(t: u8, s: u8, least: u8, r_max: u8) -> Option<u8> {
         if (least..=r_max).contains(&s) {
             Self::continuation(t, s)
@@ -295,11 +293,22 @@ impl TreeShape {
 
 /// A level chain that P5 admitted under a version: each nonterminal level's partial table is
 /// the next level's input, and only the last level is terminal. The empty chain is an absent
-/// integer family, which skips the whole prelude.
+/// integer family, which skips the whole prelude. A chain with a pad block
+/// ([`Self::blocks`]) starts its pad block on the pad bits, and the remainders of both
+/// blocks form its terminal; the serialized form carries only a single chain.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "(u8, Vec<u8>)", into = "(u8, Vec<u8>)")]
 pub struct Levels {
     levels: Vec<Level>,
+    pad: Option<PadSplit>,
+}
+
+/// The pad block of a zero-knowledge chain: its first level's index, and the
+/// logs of the terms that each block leaves to the merged terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PadSplit {
+    first: usize,
+    stops: [u8; 2],
 }
 
 impl From<Levels> for (u8, Vec<u8>) {
@@ -352,7 +361,7 @@ impl Levels {
     /// [`PlanError::LayoutTooLarge`] when `n` exceeds the version's `log_n_max`.
     pub(super) fn chain(n: u8, rows: &[u8], version: &BitzVersion) -> Result<Self, PlanError> {
         let levels = checked_levels(n, rows.iter().copied(), version)?.collect::<Result<_, _>>()?;
-        Ok(Self { levels })
+        Ok(Self { levels, pad: None })
     }
 
     /// A chain for tests and benchmarks that need a given schedule rather than the planner's
@@ -363,9 +372,87 @@ impl Levels {
         Self::chain(n, rows, version)
     }
 
+    /// A zero-knowledge chain (`specs/zk-bitz.md`, "Reduction to one column"): the witness
+    /// block's splits from `2^n` terms, the pad block's from `2^m` terms with a first split
+    /// of at least `least` rows, then the merged terminal of `2^r` rows, `r` from
+    /// [`merged_rows`]. Every row exponent is at most the version's cap.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn blocks(
+        (n, witness): (u8, &[u8]),
+        (m, pads): (u8, &[u8]),
+        least: u8,
+        version: &BitzVersion,
+    ) -> Result<Self, PlanError> {
+        if n > version.log_n_max {
+            return Err(PlanError::LayoutTooLarge {
+                needed: n,
+                limit: version.log_n_max,
+            });
+        }
+        let (mut levels, mut stops) = (Vec::new(), [n, m]);
+        let first = witness.len();
+        let [witness_stop, pad_stop] = &mut stops;
+        for (stop, rows, least) in [(witness_stop, witness, 1), (pad_stop, pads, least)] {
+            for (index, &r) in rows.iter().enumerate() {
+                let least = if index == 0 { least } else { 1 };
+                let next = Level::split(*stop, r, least, version.r_log_cap);
+                levels.push(Level::new(*stop, r, false));
+                *stop = next.ok_or(PlanError::NoSchedule)?;
+            }
+        }
+        let r = merged_rows(stops[0], stops[1])?;
+        if r > version.r_log_cap {
+            return Err(PlanError::NoSchedule);
+        }
+        levels.push(Level::new(r, r, true));
+        let pad = Some(PadSplit { first, stops });
+        Ok(Self { levels, pad })
+    }
+
+    /// The table level `index` reads: table 0 holds the input bits, table `k + 1` the
+    /// partial bits of level k, and table [`Self::len`] the pad bits of a pad block. The
+    /// merged terminal reads [`Self::merged`] instead.
+    pub fn input_table(&self, index: usize) -> usize {
+        match self.pad {
+            Some(pad) if index == pad.first && index + 1 < self.levels.len() => self.levels.len(),
+            _ => index,
+        }
+    }
+
+    /// The merged terminal's inputs, each a table and the log of its terms: the witness
+    /// block's remaining terms, then the pad block's.
+    pub fn merged(&self) -> Option<[(usize, u8); 2]> {
+        let pad = self.pad?;
+        let terminal = self.levels.len().checked_sub(1)?;
+        let pads = if pad.first == terminal {
+            self.levels.len()
+        } else {
+            terminal
+        };
+        Some([(pad.first, pad.stops[0]), (pads, pad.stops[1])])
+    }
+
+    /// The index of the pad block's first level, the merged terminal's when the block has
+    /// no split; none for a chain without a pad block.
+    pub fn pad_first(&self) -> Option<usize> {
+        self.pad.map(|pad| pad.first)
+    }
+
+    /// Whether level `index` starts a block or is the merged terminal, so its row
+    /// coefficients are not the doubled bits of a previous partial.
+    pub fn starts_block(&self, index: usize) -> bool {
+        index == 0
+            || self
+                .pad
+                .is_some_and(|pad| index == pad.first || index + 1 == self.levels.len())
+    }
+
     /// The absent integer family.
     pub const fn absent() -> Self {
-        Self { levels: Vec::new() }
+        Self {
+            levels: Vec::new(),
+            pad: None,
+        }
     }
 
     pub fn as_slice(&self) -> &[Level] {
@@ -415,9 +502,12 @@ impl Levels {
                 table
             })
             .collect::<Vec<_>>();
-        let capacity_log = tables
-            .first()
-            .map(|first| aux_log_capacity(first.log_bits, tables.len() > 1));
+        let capacity_log = match self.pad {
+            None => {
+                (tables.first()).map(|first| aux_log_capacity(first.log_bits, tables.len() > 1))
+            }
+            Some(_) => (offset > 0).then(|| offset.next_power_of_two().trailing_zeros() as u8),
+        };
         AuxLayout {
             tables,
             capacity_log,
