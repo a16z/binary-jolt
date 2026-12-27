@@ -55,6 +55,8 @@ reserved verifier leaves abstract, so the map takes them as parameters.
   `router.cycles`, the advice cell and the folded column claim (unproved).
 * `Rv64imContext.MiddleGivesTailCycles`: the middle's output claims give the tail's claims about
   the native cells, the mirror claims and the tensor claims (unproved).
+* `Rv64imContext.OthersGiveAdvice`: true tensor claims `others` give the advice claims
+  (unproved).
 
 ## Main statements
 
@@ -69,9 +71,11 @@ reserved verifier leaves abstract, so the map takes them as parameters.
   `TailGivesRouterClaims`.
 * `Rv64imContext.middleReadiesTail_reservedTailInput`: `MiddleReadiesTail` at this map from
   `MiddleGivesTailCycles`.
+* `Rv64imContext.tailChecksAdvice_reservedTailInput`: `TailChecksAdvice` at this map from
+  `OthersGiveAdvice`.
 * `Rv64imContext.rv64imReserved_cert_reservedTailInput`: the reserved verifier is certified at this
-  map, without the condition `toAux`, with `TailGivesRouterClaims` for `TailChecksCycles` and
-  `MiddleGivesTailCycles` for `MiddleReadiesTail`.
+  map, without the condition `toAux`, with `TailGivesRouterClaims` for `TailChecksCycles`,
+  `MiddleGivesTailCycles` for `MiddleReadiesTail` and `OthersGiveAdvice` for `TailChecksAdvice`.
 -/
 
 noncomputable section
@@ -288,6 +292,29 @@ theorem tailChecksCycles_reservedTailInput
     M.recordClaim_eq_recordTotal view certificate advice w.2 e tail.record,
     (router w e tail facts).2⟩
 
+/-- **True tensor claims of `reduce.cycles` give the advice claims**: whenever the tensor claims
+`others w` hold of the committed table, the front's advice claims and the sparse members' advice
+claims hold on the record bits. This is unproved here; it is a fact of the map `others` from the
+advice leaves to tensor claims, which the reserved verifier leaves abstract (`front::advice_claims`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:332-334`;
+`extend_integer_advice`, `crates/binary-jolt-verifier/src/verifier/reduce.rs:100-104`). It reads
+neither the tail nor the transcript. -/
+def OthersGiveAdvice : Prop :=
+  ∀ (w : ctx.ReservedMiddleOut view certificate advice) (e : ctx.front.extended.Data),
+    (∀ j, TensorClaimHolds tview (others w j) e) →
+    (∀ claim ∈ (ctx.front.claims w.1.1.2.1.1.2).normalized.advice,
+      claim.Holds (ctx.front.bits e.1)) ∧
+    ∀ claim ∈ sparseAdvice w.1.1, claim.Holds (ctx.front.bits e.1)
+
+/-- **The tail's input claims give back the advice claims** at `reservedTailInput`, when true
+tensor claims `others` give them (`OthersGiveAdvice`): the tail's input claims include the tensor
+claims of `reduce.cycles` other than the pointer claims (`MTailInputHolds.others`). -/
+theorem tailChecksAdvice_reservedTailInput
+    (give : ctx.OthersGiveAdvice view certificate sparseAdvice advice tview otherCount others) :
+    ctx.TailChecksAdvice view certificate sparseAdvice advice tview shape otherCount sheets size aux
+      (ctx.reservedTailInput view certificate advice tview shape otherCount added others) :=
+  fun w e tail => give w e tail.others
+
 /-- **The middle's output claims give the tail's claims about the native cells, the mirror
 claims and the tensor claims** at `reservedTailInput`: the restricted RAM and bytecode mirror
 claims at $r_3$, the terms of `memory.bytecode` that the memory stages do not leave (the fetched
@@ -343,7 +370,8 @@ end Cycles
 with `router` (`TailGivesRouterClaims`) in place of `checksCycles`, whose record part is proved
 (`tailChecksCycles_reservedTailInput`), and with `rest` (`MiddleGivesTailCycles`) in place of
 `ready`, whose read, record, auxiliary, protected-write, output and halt parts are proved
-(`middleReadiesTail_reservedTailInput`). -/
+(`middleReadiesTail_reservedTailInput`). `TailChecksAdvice` becomes `give` (`OthersGiveAdvice`),
+a fact of the map `others` alone (`tailChecksAdvice_reservedTailInput`). -/
 theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime}
     {hCount : Integer.PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount)
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
@@ -354,9 +382,7 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
     (rest : ctx.MiddleGivesTailCycles view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others size cells.sheets)
     (carried : ctx.FrontCarriesNothing)
-    (checksAdvice : ctx.TailChecksAdvice view certificate sparseAdvice advice tview shape
-      otherCount cells.sheets size aux
-      (ctx.reservedTailInput view certificate advice tview shape otherCount added others))
+    (give : ctx.OthersGiveAdvice view certificate sparseAdvice advice tview otherCount others)
     (router : ctx.TailGivesRouterClaims view certificate advice tview shape otherCount added
       others size aux cells.sheets)
     (reads : ∀ e, aux.f e = e.2) :
@@ -367,7 +393,9 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
     tview shape otherCount size oracle aux _ planned agree sparse adviceTrue cells
     (ctx.middleReadiesTail_reservedTailInput view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others size aux cells.sheets rest reads)
-    carried checksAdvice
+    carried
+    (ctx.tailChecksAdvice_reservedTailInput view certificate sparseAdvice advice tview shape
+      otherCount added others size aux cells.sheets give)
     (ctx.tailChecksCycles_reservedTailInput view certificate advice tview shape otherCount added
       others size aux cells.sheets router)
     (ctx.reservedTailInput_aux view certificate advice tview shape otherCount added others) reads
