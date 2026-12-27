@@ -2527,6 +2527,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Placement
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Decoded
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Degree
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Drawn
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Geometry
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Hooks
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Input
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.InputCert
