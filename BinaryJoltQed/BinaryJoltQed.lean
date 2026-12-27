@@ -2448,6 +2448,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.PortInput
 import BinaryJoltQed.Piop.Stages.Zicclsm.PortInputCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.PortRoute
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouteAlgebra
+import BinaryJoltQed.Piop.Stages.Zicclsm.RoutedColumns
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlots
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlotsCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
