@@ -39,18 +39,15 @@ the auxiliary oracle; it is empty when the exponent schedule has one level.
 
 ## Scope
 
-This block is not yet Rust's RV64IM tail, and no certificate for it exists yet.
-
-* `memory.read` and `memory.value` run at `bview.admitted`, while `memory.bytecode` runs at the
-  configured view. When `bview.admitted` is the native metadata context of the configured
-  program (`Integer/Records/Proofs/NativeProgram.lean`, `metadataContext`), its public rows are
-  RV64I rows with a FENCE at each valid address and zero register selectors, and the two memory
-  stages read those rows for the register selectors and the store flag (`Memory/Read.lean`,
-  `InputHolds` and the read-address tables; `Memory/Value.lean`, `writeAddressTable`). A
-  configured instruction with a nonzero source register then gives different claims in this
-  block and in Rust, which reads the configured program's rows. The memory stages need the
-  configured public rows, with only the dimensions and memory metadata from the native admission.
-* `PointerTensorsHold` is the open premise for the pointer claims (see its docstring).
+* `memory.read` and `memory.value` run at the configured public rows `bview.bytecode.pub`, the
+  rows Rust reads; the dimensions, `protectedWords` and layout come from `bview.admitted`, whose
+  rows share `initialRam`, `ioMask` and `valIo` with the configured ones.
+* The pointer claims: the tail certificate (`rv64imTailOStage_cert`) takes `PointerTensorsHold`
+  and `PointerTensorsDetermine` for any `family`, and `M.pointerFamily_hold` and
+  `M.pointerFamily_determine` prove them for the family that Rust builds from
+  `PointerCellsAgree`. `M.bridgeTable_pointerCellsAgree` proves `PointerCellsAgree` for the
+  bridge's committed table `M.bridgeTable bview`; for any other table view it stays a premise
+  (`rv64imTailOStage_cert_pointerFamily`).
 
 ## Implementation notes
 

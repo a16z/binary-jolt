@@ -112,13 +112,13 @@ def rv64imReservedOStage :=
 
 /-- **The reserved RV64IM verifier is certified.** Its premises are those of the pieces: the
 fixed prime is above the residual bound (`prime`, of the front), the `Advice(r₃)` cell is the
-advice selector (`adviceTrue`, of the M checks), and the tail's `rows` and `cells`; and the seams
+advice selector (`adviceTrue`, of the M checks), and the tail's `cells`; and the seams
 that are not proved: the front readies the hosted stage (`outer`, completeness), and the seam
 into the tail (`ready` for completeness, `checks` for soundness). The seam from the front into
 the hosted stage is proved for soundness: the hosted stage carries the front's output claims. -/
 theorem rv64imReserved_cert (prime : ctx.PrimePremise)
     (outer : ctx.FrontReadiesOuter view certificate routes steps endpointsOf)
-    (adviceTrue : M.AdviceCellTrue view advice) (rows : ReadRowsAgree view.bytecode)
+    (adviceTrue : M.AdviceCellTrue view advice)
     (cells : PointerCellsAgree view tview)
     (ready : ctx.MiddleReadiesTail view certificate routes steps endpointsOf advice tview shape
       otherCount cells.sheets size weights aux toTail)
@@ -130,7 +130,7 @@ theorem rv64imReserved_cert (prime : ctx.PrimePremise)
       (ctx.reservedMiddle_cert view certificate routes steps endpointsOf advice adviceTrue).toOStage
       (fun y e post => ?_) fun y e pre => ?_).seq
     ((M.rv64imTailOStage_cert_pointerFamily (weights := weights) (oracle := oracle) (aux := aux)
-      (agrees := cells.tableAgrees) (rows := rows) (cells := cells) (size := size)).beside _)
+      (agrees := cells.tableAgrees) (cells := cells) (size := size)).beside _)
     (fun w e post =>
       ⟨ready w e post, (ctx.frontCarry_of_kept view certificate steps endpointsOf post.1).2⟩)
     fun w e pre => checks w e pre.1 pre.2
