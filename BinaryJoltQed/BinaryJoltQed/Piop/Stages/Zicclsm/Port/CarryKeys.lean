@@ -99,6 +99,12 @@ def zicclsmCycleSide : ZicclsmPortField adm → ZicclsmCycleSide
   | cycleValue _ => .value
   | _ => .quiet
 
+variable {adm} in
+/-- A head entry above digit zero reads no batch point. -/
+theorem zicclsmCycleSide_pathHead (t : Fin (zicclsmBaseRest adm + 1))
+    (j : Fin (zicclsmBaseRest adm)) : zicclsmCycleSide adm (pathHead t j) = .quiet := by
+  unfold pathHead; split_ifs <;> rfl
+
 /-- **The committed chunk a field opens**: the cycle digit `i` at $r_5$ opens the chunk of the
 cycle digit `i` at $r_4$, `Functional::Cycle { point, chunk: i }` for both points; every other
 field is its own chunk
@@ -201,8 +207,8 @@ theorem zicclsmUses_sum_le {n cyc base : ℕ} (b : Bool) {σ : ZicclsmCycleSide}
   have key :=
     (Finset.sum_le_sum fun j _ => hcycle j).trans (sum_zicclsmCycleHit_le (adm := adm) c)
   have e0 : ∀ b', zicclsmUses σ (headZero b') c = 0 := fun _ => zicclsmUses_quiet hσ rfl c
-  have f0 : ∀ i b' b'', zicclsmUses σ (head i b' b'') c = 0 :=
-    fun _ _ _ => zicclsmUses_quiet hσ rfl c
+  have f0 : ∀ t j, zicclsmUses σ (pathHead t j) c = 0 :=
+    fun t j => zicclsmUses_quiet hσ (zicclsmCycleSide_pathHead t j) c
   rw [List.map_append, List.map_append, List.sum_append, List.sum_append, hpre']
   simp only [List.map_cons, List.sum_cons, reads, Function.comp_def, columnUses,
     List.map_ofFn, List.sum_ofFn, headPath, e0, f0, Finset.sum_const_zero]
@@ -300,7 +306,7 @@ def zicclsmChunkKeys : ZicclsmChunkKeys (zicclsmGeometry adm) adm.layout.logT wh
   cycleValue_side _ _ := rfl
   heads_quiet _ _ hh := by
     obtain ⟨t, rfl⟩ := List.mem_ofFn.mp hh
-    exact ⟨rfl, fun _ => rfl⟩
+    exact ⟨rfl, zicclsmCycleSide_pathHead t⟩
   words_quiet _ _ hw := zicclsmShape_words_quiet hw
   router_quiet m := zicclsmShape_quiet m.slot m.1.2
   Key _ := ZicclsmPortField adm
