@@ -247,11 +247,11 @@ theorem zicclsmQuietWithoutFamilies_of_residual
   · rw [h] at bit
     exact absurd bit one_ne_zero
 
-/-- **The canonical mask-2 tensor gives the routing identity** on any record list: on an
-admissible layout with one-hot chunks, a stored fetched row at every cycle and no crossing load
-without the load family, the configured routed witness is the lane witness plus the crossing
-term of control bit 3. -/
-theorem zicclsmRoutedWitnessIdentity (admissible : Layout.Admissible adm.widths)
+/-- **The canonical mask-2 tensor gives the routing identity** on any record list: the admitted
+layout is admissible (`ZicclsmAdmitted.admissible`), so with one-hot chunks, a stored fetched row
+at every cycle and no crossing load without the load family, the configured routed witness is the
+lane witness plus the crossing term of control bit 3. -/
+theorem zicclsmRoutedWitnessIdentity
     (hot : ∀ j, ∀ c ∈ Layout.constraintChunks adm.widths, Tables.OneHot (bits j) c.1 c.2)
     (stored : ZicclsmRowsStored adm bits)
     (loads : Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration adm.occupancy.hasLoad
@@ -260,7 +260,7 @@ theorem zicclsmRoutedWitnessIdentity (admissible : Layout.Admissible adm.widths)
     Constraints.Run.RoutedWitnessIdentity zicclsmConfiguration adm.widths (bitsField bits)
       records adm.pub adm.lowestAddress.toBitVec (zicclsmRoutes adm) :=
   (Constraints.Run.canonical_lane_routes_correct zicclsmConfiguration (by decide) adm.widths
-    adm.pub adm.lowestAddress.toBitVec admissible adm.occupancy.hasLoad).2 F128 _ bits records
+    adm.pub adm.lowestAddress.toBitVec adm.admissible adm.occupancy.hasLoad).2 F128 _ bits records
     hot stored loads
 
 /-- **The lane rows from the vanishing residual**: when the routing identity holds and the
@@ -357,12 +357,12 @@ variable {adm : ZicclsmAdmitted} {O : OracleBundle} (view : TableView adm.layout
 /-- **The input claims give the whole-run constraint entries of a mask-2 proof**, on the rebuilt
 straddle records and the 0/1 embedding of the bit table, at every terminal point `r₆` with the
 true column evaluations as the claimed row. Besides `ZicclsmPre` the premises are the value
-bind's identity, the admissible layout and the lowering of every valid public row
-(`ZicclsmRowsLowered`).
+bind's identity and the lowering of every valid public row (`ZicclsmRowsLowered`); the admission
+supplies the admissible layout.
 `crates/binary-jolt-verifier/src/claims/router_cycle.rs::RouterCycleVariantSymbolic` -/
 theorem zicclsmPre_constraintEquations (pre : ZicclsmPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d)
-    (admissible : Layout.Admissible adm.widths) (lowered : ZicclsmRowsLowered adm)
+    (lowered : ZicclsmRowsLowered adm)
     (r₆ : Fin adm.layout.logT → F128) :
     Constraints.Run.ConstraintEquations zicclsmConfiguration adm.widths (bitsField (bitsOf d))
       (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub
@@ -375,7 +375,7 @@ theorem zicclsmPre_constraintEquations (pre : ZicclsmPre adm view bitsOf d)
   have stored := zicclsmRowsStored_of_residual hot residual
   have checked := zicclsmPre_straddleRecordsHold view bitsOf d pre value
     (zicclsmQuietWithoutFamilies_of_residual hot residual)
-  have routing := zicclsmRoutedWitnessIdentity admissible hot stored
+  have routing := zicclsmRoutedWitnessIdentity hot stored
     (crossingLoadsAdmitted_of_zicclsmPre view bitsOf d pre)
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d))
   have lanes := zicclsmLaneRowsHold_of_identity routing checked residual
