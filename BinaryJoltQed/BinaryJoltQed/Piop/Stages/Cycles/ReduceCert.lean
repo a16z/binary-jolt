@@ -53,11 +53,6 @@ variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
 
 /-! ## Sums over the cycles -/
 
-/-- A scaled polynomial sums over the cube to the scaled sum. -/
-private theorem cube_C_mul {n : ℕ} (a : F128) (p : MvPolynomial (Fin n) F128) :
-    Hosted.cubeSum (MvPolynomial.C a * p) = a * Hosted.cubeSum p := by
-  simp only [Hosted.cubeSum, map_mul, MvPolynomial.eval_C, Finset.mul_sum]
-
 /-- The trace columns hold sheet zero. -/
 private theorem le_traceColumns : 256 ≤ view.traceColumns :=
   Nat.le_mul_of_pos_right 256 (Nat.two_pow_pos _)
@@ -144,7 +139,7 @@ theorem cubeSum_bits :
           (Tables.incTable (tableBits view d)) +
         ∑ i, θ.κ i * ∑ j, Protocol.eq (pointOf x.base.r₃) (bits j) *
           ∑ y, (x.added i).columnWeight y * view.traceRow d j y := by
-  simp only [CycleBatchMember.summand, cubeSum_add, cubeSum_fintype_sum, cube_C_mul,
+  simp only [CycleBatchMember.summand, cubeSum_add, cubeSum_fintype_sum, Hosted.cubeSum_C_mul,
     cubeSum_onePartProd, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
   rw [← Finset.sum_add_distrib]
   simp only [bits_row]
@@ -155,17 +150,17 @@ theorem cubeSum_bits :
 theorem cubeSum_mirror :
     Hosted.cubeSum ((chunkMirror : CycleBatchMember live).summand view x θ d) =
       ∑ k, θ.μ k * mirrorSum view shape x d k := by
-  simp only [CycleBatchMember.summand, cubeSum_fintype_sum, cube_C_mul, cubeSum_onePartProd,
-    List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one, mirrorSum, chunkTable,
-    flipTable, mul_assoc]
+  simp only [CycleBatchMember.summand, cubeSum_fintype_sum, Hosted.cubeSum_C_mul,
+    cubeSum_onePartProd, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
+    mirrorSum, chunkTable, flipTable, mul_assoc]
 
 /-- **The family member sums to the `γ_F`-combination of the tensor sums**
 `∑_j ∑_z ω_i(j, z) Cells(j, z)`. -/
 theorem cubeSum_family (h : live = true) :
     Hosted.cubeSum ((family h : CycleBatchMember live).summand view x θ d) =
       ∑ i, θ.γF i * ∑ j, ∑ z, (x.family i).weight j z * view.cells d j z := by
-  simp only [CycleBatchMember.summand, cubeSum_fintype_sum, cube_C_mul, cubeSum_onePartProd,
-    List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
+  simp only [CycleBatchMember.summand, cubeSum_fintype_sum, Hosted.cubeSum_C_mul,
+    cubeSum_onePartProd, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
   exact Finset.sum_congr rfl fun _ _ => congrArg _ Finset.sum_comm
 
 end Sums

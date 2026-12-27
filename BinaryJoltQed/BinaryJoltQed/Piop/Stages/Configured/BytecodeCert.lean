@@ -58,11 +58,6 @@ theorem haltCheckStage_cert {O : OracleBundle} {In Out : Type} (next : In → Ou
 
 /-! ## The batch -/
 
-/-- A scaled polynomial sums over the cube to the scaled sum. -/
-private theorem cubeSum_C_mul {n : ℕ} (a : F128) (p : MvPolynomial (Fin n) F128) :
-    Hosted.cubeSum (C a * p) = a * Hosted.cubeSum p := by
-  simp only [Hosted.cubeSum, map_mul, MvPolynomial.eval_C, Finset.mul_sum]
-
 variable {A : Type} [Fintype A] (addedRow : A → Fin (2 ^ V.layout.logKBytecode) → F128)
 
 /-- **The polynomial of the batch sums over the rows to the combined true values**
@@ -70,7 +65,7 @@ variable {A : Type} [Fintype A] (addedRow : A → Fin (2 ^ V.layout.logKBytecode
 theorem cubeSum_summand (x : Points V.layout) (γ : BytecodeTerm ⊕ A → F128)
     (bits : V.layout.BitTable) :
     Hosted.cubeSum (V.summand addedRow x γ bits) = ∑ s, γ s * V.trueValue addedRow x bits s := by
-  simp only [summand, cubeSum_fintype_sum, cubeSum_C_mul, cubeSum_onePartProd, List.map_cons,
+  simp only [summand, cubeSum_fintype_sum, Hosted.cubeSum_C_mul, cubeSum_onePartProd, List.map_cons,
     List.map_nil, List.prod_cons, List.prod_nil, mul_one, trueValue]
 
 omit [Fintype A] in
