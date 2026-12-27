@@ -51,7 +51,6 @@ mod native;
 mod node;
 mod release;
 mod streaming;
-pub(crate) use base_packets::{NativeOutcome, NativeSegmentSession};
 use base_packets::{memory_base, NativeBaseLog};
 pub use base_packets::{
     NativeBaseBinary, NativeBaseBoundary, NativeBaseCheckpoint, NativeBaseCutCursor,
@@ -59,6 +58,7 @@ pub use base_packets::{
     NativeBaseSecondWord, NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram,
     PrebuiltScoutArtifact, PrebuiltScoutManifest,
 };
+pub(crate) use base_packets::{NativeOutcome, NativeSegmentSession};
 use compile::{create_temp_dir, persist_library, CaptureAbi, CaptureBuild, Library};
 pub use node::{
     compile_node_binary, execute_fresh_node, execute_node, preload_node_binary,
@@ -368,7 +368,7 @@ enum NativeStop {
     Finished,
     Budget,
     Call,
-    Tail,
+    Tail(usize),
 }
 
 enum NativeOutput<'a> {
@@ -745,7 +745,7 @@ impl TranspiledProgram {
         match self.run_cpu(program, cpu, dimensions, window, budget)? {
             NativeStop::Finished => Ok(false),
             NativeStop::Budget => Ok(true),
-            NativeStop::Tail => Err(TranspileError::TraceLog("unexpected native tail exit")),
+            NativeStop::Tail(_) => Err(TranspileError::TraceLog("unexpected native tail exit")),
             NativeStop::Call => {
                 // The C translation returns before the call. The source step
                 // updates the live CPU and retains its synthetic registers.
@@ -756,7 +756,7 @@ impl TranspiledProgram {
                     match self.run_cpu(program, cpu, dimensions, None, budget)? {
                         NativeStop::Finished => return Ok(false),
                         NativeStop::Budget => return Ok(true),
-                        NativeStop::Tail => {
+                        NativeStop::Tail(_) => {
                             return Err(TranspileError::TraceLog("unexpected native tail exit"));
                         }
                         NativeStop::Call => {}

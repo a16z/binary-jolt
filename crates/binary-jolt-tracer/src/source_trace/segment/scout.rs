@@ -716,6 +716,82 @@ impl Scout {
         if matches!(self.engine, Engine::Native(_)) {
             return self.advance_with(|scout, segment, entry_row, entry_tape_cursor| {
                 let mut remaining = SEGMENT_ROWS;
+                let step_tail = |scout: &mut Self,
+                                 segment: &mut Segment,
+                                 remaining: &mut usize,
+                                 block_rem: usize|
+                 -> Result<
+                    Option<Result<bool, SourceTraceError>>,
+                    SegmentError,
+                > {
+                    let step = (*remaining).min(block_rem.max(1));
+                    let first_count = segment.census.record_start as usize;
+                    let before_rows = segment.census.rows;
+                    let (starts, straddles) = match &scout.engine {
+                        Engine::Native(session) => (session.starts(), session.straddles()),
+                        Engine::Interpreter { .. } => return Err(SegmentError::Geometry),
+                    };
+                    let more = scout
+                        .execution
+                        .program
+                        .run_steps_mode::<false, ScoutMemory<'_, ScoutState, _, _, false>>(
+                            &mut scout.execution.cpu,
+                            &mut scout.execution.dimensions,
+                            |_, _| {},
+                            None,
+                            Some(step),
+                            |_| {},
+                            &mut ScoutMemory {
+                                tape: &mut scout.data.tape,
+                                ports: &mut scout.data.ports,
+                                post_words: &mut scout.data.post_words,
+                                census: &mut segment.census,
+                                counts: &mut scout.data.record_counts[first_count..],
+                                starts,
+                                straddles,
+                                lowest_address: scout.lowest_address,
+                                capture: &mut scout.capture,
+                                first_row: entry_row,
+                                first_word: entry_tape_cursor - scout.data.tape_origin,
+                                domain: None,
+                                call: None,
+                                port_extent: 0,
+                                trigger: |_, _| false,
+                                observe: |_: StepPrefix<'_>| {},
+                                call_counts: &mut scout.call_counts,
+                            },
+                            &mut scout.scratch,
+                        );
+                    let stepped = (segment.census.rows - before_rows) as usize;
+                    *remaining = remaining.saturating_sub(stepped);
+                    match more {
+                        Ok(false) => Ok(Some(Ok(false))),
+                        Err(error) => Ok(Some(Err(error))),
+                        Ok(true) => {
+                            if stepped == step && step < block_rem {
+                                let pc = scout.execution.cpu.read_pc();
+                                if let Engine::Native(session) = &mut scout.engine {
+                                    session.set_tail_resume(pc, block_rem - step);
+                                }
+                            }
+                            if *remaining == 0 {
+                                Ok(Some(Ok(true)))
+                            } else {
+                                Ok(None)
+                            }
+                        }
+                    }
+                };
+                let tail_rem = if let Engine::Native(session) = &mut scout.engine {
+                    session.take_tail_resume(scout.execution.cpu.read_pc())
+                } else {
+                    None
+                };
+                if let Some(block_rem) = tail_rem {
+                    if let Some(done) = step_tail(scout, segment, &mut remaining, block_rem)? {
+                        return Ok(done);
+                    }
+                }
                 loop {
                     let outcome = {
                         let Engine::Native(session) = &mut scout.engine else {
@@ -737,63 +813,15 @@ impl Scout {
                         NativeOutcome::Finished => return Ok(Ok(false)),
                         NativeOutcome::Budget => return Ok(Ok(true)),
                         NativeOutcome::Error(error) => return Ok(Err(error)),
-                        NativeOutcome::Tail(ran) => {
+                        NativeOutcome::Tail { ran, block_rem } => {
                             remaining = remaining.saturating_sub(ran);
                             if remaining == 0 {
                                 return Ok(Ok(true));
                             }
-                            let step = if remaining < NativeSegmentProgram::MAX_BB_LEN {
-                                remaining
-                            } else {
-                                1
-                            };
-                            let first_count = segment.census.record_start as usize;
-                            let before_rows = segment.census.rows;
-                            let (starts, straddles) = match &scout.engine {
-                                Engine::Native(session) => (session.starts(), session.straddles()),
-                                Engine::Interpreter { .. } => return Err(SegmentError::Geometry),
-                            };
-                            let more = scout.execution.program.run_steps_mode::<false, ScoutMemory<
-                                '_,
-                                ScoutState,
-                                _,
-                                _,
-                                false,
-                            >>(
-                                &mut scout.execution.cpu,
-                                &mut scout.execution.dimensions,
-                                |_, _| {},
-                                None,
-                                Some(step),
-                                |_| {},
-                                &mut ScoutMemory {
-                                    tape: &mut scout.data.tape,
-                                    ports: &mut scout.data.ports,
-                                    post_words: &mut scout.data.post_words,
-                                    census: &mut segment.census,
-                                    counts: &mut scout.data.record_counts[first_count..],
-                                    starts,
-                                    straddles,
-                                    lowest_address: scout.lowest_address,
-                                    capture: &mut scout.capture,
-                                    first_row: entry_row,
-                                    first_word: entry_tape_cursor - scout.data.tape_origin,
-                                    domain: None,
-                                    call: None,
-                                    port_extent: 0,
-                                    trigger: |_, _| false,
-                                    observe: |_: StepPrefix<'_>| {},
-                                    call_counts: &mut scout.call_counts,
-                                },
-                                &mut scout.scratch,
-                            );
-                            let stepped = (segment.census.rows - before_rows) as usize;
-                            remaining = remaining.saturating_sub(stepped);
-                            match more {
-                                Ok(false) => return Ok(Ok(false)),
-                                Err(error) => return Ok(Err(error)),
-                                Ok(true) if remaining == 0 => return Ok(Ok(true)),
-                                Ok(true) => {}
+                            if let Some(done) =
+                                step_tail(scout, segment, &mut remaining, block_rem)?
+                            {
+                                return Ok(done);
                             }
                         }
                     }

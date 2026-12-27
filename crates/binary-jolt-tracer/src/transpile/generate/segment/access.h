@@ -56,6 +56,14 @@ static inline void segment_word(BaseLog *base, uint64_t address, uint64_t before
 #define SEGMENT_COLD_CALL __attribute__((visibility("hidden"), cold, noinline))
 #endif
 
+#if defined(__clang__) && __has_attribute(musttail)
+#define JOLT_MUSTTAIL 1
+#define JOLT_TAIL_CALL(fn, s, rem, out, ctx, mem) \
+    __attribute__((musttail)) return (fn)((s), (rem), (out), (ctx), (mem))
+#else
+#define JOLT_MUSTTAIL 0
+#endif
+
 SEGMENT_COLD_CALL
 int jolt_segment_access_cold(BaseMemory*,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t*);
 SEGMENT_COLD_CALL
@@ -94,7 +102,7 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
     if (__builtin_expect(_miss, 0)) { \
         segment->tape = tape; \
         const int _rc = jolt_segment_access_cold( \
-            &base_mem, (SITE), (A), UINT64_C(0), (IMM), (budget - rem) + (ROW_OFF), (META), &m.loaded); \
+            &base_mem, (SITE), (A), UINT64_C(0), (IMM), (base->source_row - rem) + (ROW_OFF), (META), &m.loaded); \
         ram = node->ram; \
         tape = segment->tape; \
         if (__builtin_expect(_rc != 0, 0)) { rem -= (ROW_OFF); ip = (PC); RETURN(BASE_ACCESS_ERROR); } \
@@ -133,7 +141,7 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
         segment->tape = tape; \
         segment->undo = undo; \
         const int _rc = jolt_segment_access_cold( \
-            &base_mem, (SITE), (A), (B), (IMM), (budget - rem) + (ROW_OFF), (META), &m.loaded); \
+            &base_mem, (SITE), (A), (B), (IMM), (base->source_row - rem) + (ROW_OFF), (META), &m.loaded); \
         ram = node->ram; \
         tape = segment->tape; \
         undo = segment->undo; \

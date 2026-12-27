@@ -30,7 +30,6 @@ use crate::{
             segment_key,
         },
         compile::compile_flags,
-        generate::SEGMENT_MAX_BB_LEN,
         loaded::checked_device,
         CaptureAbi, CaptureBuild, CompileTimings, Context, NativeBasePlan, NativeOutput,
         NativeStop, Optimization, TranspileError, TranspiledProgram,
@@ -43,7 +42,7 @@ const MAX_PORT_WORDS: usize = 25;
 pub(crate) enum NativeOutcome {
     Finished,
     Budget,
-    Tail(usize),
+    Tail { ran: usize, block_rem: usize },
     Error(SourceTraceError),
 }
 
@@ -350,8 +349,6 @@ impl NativeSegmentProgram {
         }
     }
 
-    pub(crate) const MAX_BB_LEN: usize = SEGMENT_MAX_BB_LEN;
-
     pub(crate) fn starts(&self) -> &[Option<u8>] {
         &self.starts
     }
@@ -473,6 +470,7 @@ pub(crate) struct NativeSegmentSession {
     store_bias: u64,
     store_word_bias: u64,
     ram_word_bias: u64,
+    tail_resume: Option<(u64, u8)>,
 }
 
 // SAFETY: transient raw pointers in `base` (`ram`, `segment`, `advice.bytes`)
@@ -506,7 +504,19 @@ impl NativeSegmentSession {
             store_bias: store_lo.saturating_sub(RAM_START_ADDRESS) >> 3,
             store_word_bias: store_lo.saturating_sub(lowest) >> 3,
             ram_word_bias: RAM_START_ADDRESS.saturating_sub(lowest) >> 3,
+            tail_resume: None,
         })
+    }
+
+    pub(crate) fn take_tail_resume(&mut self, pc: u64) -> Option<usize> {
+        match self.tail_resume.take() {
+            Some((expected_pc, left)) if expected_pc == pc && left != 0 => Some(usize::from(left)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_tail_resume(&mut self, pc: u64, left: usize) {
+        self.tail_resume = u8::try_from(left).ok().filter(|&n| n != 0).map(|n| (pc, n));
     }
 
     pub(crate) fn starts(&self) -> &[Option<u8>] {
@@ -606,7 +616,7 @@ impl NativeSegmentSession {
         match stop {
             Ok(NativeStop::Finished) => Ok(NativeOutcome::Finished),
             Ok(NativeStop::Budget) => Ok(NativeOutcome::Budget),
-            Ok(NativeStop::Tail) => Ok(NativeOutcome::Tail(ran)),
+            Ok(NativeStop::Tail(block_rem)) => Ok(NativeOutcome::Tail { ran, block_rem }),
             Err(TranspileError::Trace(SourceExecutionError::Source(error))) => {
                 Ok(NativeOutcome::Error(error))
             }

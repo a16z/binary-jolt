@@ -83,7 +83,7 @@ impl SegmentCodegen {
             if r == 0 {
                 "UINT64_C(0)".to_owned()
             } else {
-                format!("r{r}")
+                format!("s->x[{r}]")
             }
         };
         match binary {
@@ -96,7 +96,7 @@ impl SegmentCodegen {
                     };
                     writeln!(
                         out,
-                        "r{rd}=(uint64_t)(segment_clmul({},{})>>{shift});",
+                        "s->x[{rd}]=(uint64_t)(segment_clmul({},{})>>{shift});",
                         register(rs1),
                         register(rs2),
                     )
@@ -109,18 +109,32 @@ impl SegmentCodegen {
                     BinaryMultiply::Fhorner128 => (rd, rd + 1, rs1, rs1 + 1),
                     _ => (rs1, rs1 + 1, rs2, rs2 + 1),
                 };
-                writeln!(out, "{{u128 product=segment_gf(r{a0},r{a1},r{b0},r{b1});").unwrap();
+                writeln!(
+                    out,
+                    "{{u128 product=segment_gf({},{},{},{});",
+                    register(a0),
+                    register(a1),
+                    register(b0),
+                    register(b1),
+                )
+                .unwrap();
                 let xor = match binary {
                     BinaryMultiply::Fmacc128 => Some(rd),
                     BinaryMultiply::Fhorner128 => Some(rs2),
                     _ => None,
                 };
                 if let Some(r) = xor {
-                    writeln!(out, "product^=(u128)r{r}|((u128)r{}<<64);", r + 1).unwrap();
+                    writeln!(
+                        out,
+                        "product^=(u128){}|((u128){}<<64);",
+                        register(r),
+                        register(r + 1),
+                    )
+                    .unwrap();
                 }
                 writeln!(
                     out,
-                    "r{rd}=(uint64_t)product;r{}=(uint64_t)(product>>64);}}",
+                    "s->x[{rd}]=(uint64_t)product;s->x[{}]=(uint64_t)(product>>64);}}",
                     rd + 1
                 )
                 .unwrap();

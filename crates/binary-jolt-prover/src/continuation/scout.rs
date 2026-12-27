@@ -1702,62 +1702,56 @@ impl ScoutProbePool {
             let io = Arc::clone(&io);
             #[cfg(test)]
             let panic_jobs = hook.map(|hook| Arc::clone(&hook.panic_jobs));
-            let Ok(handle) = Builder::new()
-                .name("scout-probe".into())
-                .spawn(move || {
-                    let mut replay_state = expander.replay_state();
-                    loop {
-                        let work = {
-                            let mut guard =
-                                shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
-                            loop {
-                                if let Some(work) = guard.0.pop_front() {
-                                    break work;
-                                }
-                                if guard.1 {
-                                    return;
-                                }
-                                guard = shared
-                                    .notify
-                                    .wait(guard)
-                                    .unwrap_or_else(PoisonError::into_inner);
+            let Ok(handle) = Builder::new().name("scout-probe".into()).spawn(move || {
+                let mut replay_state = expander.replay_state();
+                loop {
+                    let work = {
+                        let mut guard = shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
+                        loop {
+                            if let Some(work) = guard.0.pop_front() {
+                                break work;
                             }
-                        };
-                        let job_guard = ProbeJobGuard {
-                            shared: &shared,
-                            tx: &result_tx,
-                            completed: false,
-                        };
-                        #[cfg(test)]
-                        if let Some(remaining) = panic_jobs.as_ref() {
-                            let inject = remaining
-                                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                                    n.checked_sub(1)
-                                })
-                                .is_ok();
-                            assert!(!inject, "injected probe worker panic");
-                        }
-                        let ok = match work {
-                            ProbeWork::Probes { joint, probes } => {
-                                probes.into_iter().all(|(census, ram)| {
-                                    joint.admits_exact_for(&worker_verifier, &census, Some(ram))
-                                })
+                            if guard.1 {
+                                return;
                             }
-                            ProbeWork::Replay(mut job) => verify_replay_job(
-                                &worker_verifier,
-                                &expander,
-                                &mut replay_state,
-                                &bytecode,
-                                &io,
-                                &mut job,
-                            ),
-                        };
-                        if !job_guard.finish(ok) {
-                            return;
+                            guard = shared
+                                .notify
+                                .wait(guard)
+                                .unwrap_or_else(PoisonError::into_inner);
                         }
+                    };
+                    let job_guard = ProbeJobGuard {
+                        shared: &shared,
+                        tx: &result_tx,
+                        completed: false,
+                    };
+                    #[cfg(test)]
+                    if let Some(remaining) = panic_jobs.as_ref() {
+                        let inject = remaining
+                            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+                            .is_ok();
+                        assert!(!inject, "injected probe worker panic");
                     }
-                })
-            else {
+                    let ok = match work {
+                        ProbeWork::Probes { joint, probes } => {
+                            probes.into_iter().all(|(census, ram)| {
+                                joint.admits_exact_for(&worker_verifier, &census, Some(ram))
+                            })
+                        }
+                        ProbeWork::Replay(mut job) => verify_replay_job(
+                            &worker_verifier,
+                            &expander,
+                            &mut replay_state,
+                            &bytecode,
+                            &io,
+                            &mut job,
+                        ),
+                    };
+                    if !job_guard.finish(ok) {
+                        return;
+                    }
+                }
+            }) else {
                 break;
             };
             workers.push(handle);

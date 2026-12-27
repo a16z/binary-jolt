@@ -398,8 +398,14 @@ impl Source {
         for (regions, level, inline_access) in groups {
             for unit in regions.chunks(per_unit) {
                 let ((id, _), _) = unit[0];
+                let decls_len = if segment {
+                    shards.declarations.len()
+                } else {
+                    0
+                };
                 let mut code = String::with_capacity(
                     preamble.len()
+                        + decls_len
                         + unit
                             .iter()
                             .map(|&((_, start), end)| end - start)
@@ -409,6 +415,9 @@ impl Source {
                     code.push_str("#define JOLT_BASE_INLINE\n");
                 }
                 code.push_str(preamble);
+                if segment {
+                    code.push_str(&shards.declarations);
+                }
                 for &((_, start), end) in unit {
                     code.push_str(&self.text[start..end]);
                 }

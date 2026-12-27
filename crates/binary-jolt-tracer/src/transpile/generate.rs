@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt::Write,
 };
 
@@ -30,7 +30,7 @@ const TEXT_ALIGN_MASK: u64 = TEXT_SLOT_BYTES - 1;
 const EXECUTION_REGION_SHIFT: u32 = 10;
 pub(super) const BASE_REGION_SHIFT: u32 = 8;
 pub(super) const SEGMENT_REGION_SHIFT: u32 = 9;
-pub(crate) const SEGMENT_MAX_BB_LEN: usize = 16;
+const SEGMENT_MAX_BB_LEN: usize = 16;
 const BASE_MEMORY: &str = include_str!("generate/base_memory.c");
 
 pub(super) struct Source {
@@ -45,7 +45,7 @@ pub(super) struct Shards {
     pub dispatcher: usize,
 }
 
-const REGION_PARAMETERS: &str = "State*s,uint64_t budget,Row*out,void*ctx,Memory memory";
+const REGION_PARAMETERS: &str = "State*__restrict s,uint64_t budget,Row*out,void*ctx,Memory memory";
 const SHARD_LINKAGE: &str = "__attribute__((visibility(\"hidden\"))) ";
 
 #[derive(Clone, Copy)]
@@ -56,6 +56,7 @@ struct ExecutionRegion<'a> {
     capture: Option<CaptureAbi<'a>>,
     segment: Option<&'a SegmentCodegen>,
     block_targets: Option<&'a HashSet<u64>>,
+    known_regions: Option<&'a HashSet<u64>>,
 }
 
 impl ExecutionRegion<'_> {
@@ -237,11 +238,20 @@ _Static_assert(sizeof(Mem)=={memory_bytes},"native memory ABI");
             let id = instruction.address() >> shift;
             regions.entry(id).or_default().push((index, instruction));
         }
+        let known_regions: Option<HashSet<u64>> =
+            segment.is_some().then(|| regions.keys().copied().collect());
         let mut dispatch = String::new();
         let preamble = output.len();
         let mut offsets = Vec::new();
         let mut region_ids = Vec::new();
         let mut declarations = String::new();
+        if segment.is_some() {
+            writeln!(
+                declarations,
+                "{SHARD_LINKAGE}int jolt_segment_dispatch({REGION_PARAMETERS});"
+            )
+            .unwrap();
+        }
         // Bound each generated function so the optimizer can compile full guests.
         for (id, group) in regions {
             if base {
@@ -265,6 +275,7 @@ _Static_assert(sizeof(Mem)=={memory_bytes},"native memory ABI");
                     capture,
                     segment: segment.as_ref(),
                     block_targets: block_targets.as_ref(),
+                    known_regions: known_regions.as_ref(),
                 }),
             )?;
             if !base {
@@ -338,7 +349,6 @@ fn write_functions<'a>(
     let mut ordinary = Vec::new();
     let mut labels = HashMap::new();
     let mut registers = 0_u32;
-    let mut written_registers = 0_u32;
     let profile = Configuration::RV64I.with(Addon::M).source_profile();
     for (index, instruction) in instructions {
         let source = instruction.source_instruction();
@@ -388,27 +398,6 @@ fn write_functions<'a>(
             {
                 if register < 32 {
                     registers |= 1 << register;
-                }
-            }
-            if let Some(rd) = operands.rd.filter(|&rd| rd != 0 && rd < 32) {
-                written_registers |= 1 << rd;
-            }
-            if region.is_some_and(|region| {
-                region.segment.is_some()
-                    && source
-                        .row()
-                        .inline
-                        .and_then(BinaryMultiply::from_key)
-                        .is_some_and(|op| op.is_pair())
-            }) {
-                for register in [operands.rd, operands.rs1, operands.rs2]
-                    .into_iter()
-                    .flatten()
-                {
-                    registers |= 1 << (register + 1);
-                }
-                if let Some(rd) = operands.rd.filter(|&rd| rd + 1 < 32) {
-                    written_registers |= 1 << (rd + 1);
                 }
             }
         }
@@ -519,10 +508,8 @@ fn write_functions<'a>(
         let trace_log = mode == 2;
         let capture = region.and_then(|region| region.capture);
         let base = capture.and_then(CaptureAbi::base);
-        let scalar_registers = trace_log || base.is_some();
+        let scalar_registers = trace_log || (base.is_some() && segment.is_none());
         let locals = || (0..32).filter(|&r| trace_log || (r != 0 && registers & (1 << r) != 0));
-        let written_locals =
-            || (0..32).filter(|&r| trace_log || (r != 0 && written_registers & (1 << r) != 0));
         let name = region.map_or_else(
             || ["jolt_execute", "jolt_emit", "jolt_trace_log"][mode].to_owned(),
             |region| format!("jolt_region_{}", region.id),
@@ -530,6 +517,8 @@ fn write_functions<'a>(
         let register = |r| {
             if r == 0 && base.is_some() {
                 "UINT64_C(0)".to_owned()
+            } else if segment.is_some() {
+                format!("s->x[{r}]")
             } else if scalar_registers {
                 format!("r{r}")
             } else {
@@ -596,7 +585,7 @@ fn write_functions<'a>(
             )
             .unwrap();
         }
-        if !scalar_registers {
+        if !scalar_registers && segment.is_none() {
             output.push_str("uint64_t *x=s->x;\n");
         }
         if segment.is_some() {
@@ -615,30 +604,47 @@ fn write_functions<'a>(
             if seg_has_undo {
                 output.push_str("Undo *undo=segment->undo;\n");
             }
-        } else if base.is_some() {
-            output.push_str("BaseLog*base=(BaseLog*)(void*)out;BaseMemory base_mem={base,ctx,memory};uint32_t*indices=base->next_index;\n");
-        } else if capture.is_some() {
-            output.push_str("NodeLog*node=(NodeLog*)(void*)out;");
+            output.push_str("int status=0; uint64_t ip=s->pc,a=0,b=0,next=0;");
+            if seg_has_loads || seg_has_stores {
+                output.push_str(" Mem m;");
+            }
+            output.push_str(" goto dispatch;\n");
+        } else {
+            if base.is_some() {
+                output.push_str("BaseLog*base=(BaseLog*)(void*)out;BaseMemory base_mem={base,ctx,memory};uint32_t*indices=base->next_index;\n");
+            } else if capture.is_some() {
+                output.push_str("NodeLog*node=(NodeLog*)(void*)out;");
+            }
+            if capture.is_some() && base.is_none() {
+                output.push_str("uint64_t*words=node->next,*ram=node->ram,ea=0,word=0,shift=0,min_address=node->min_address,max_address=node->max_address;\n");
+            }
+            output.push_str("int status=0; uint64_t ");
+            if trace_log {
+                output.push_str("stop=0,");
+            }
+            output.push_str("count=0,ip=s->pc,a=0,b=0,d=0,next=0,pc=0; Mem m; goto dispatch;\n");
         }
-        if capture.is_some() && base.is_none() {
-            output.push_str("uint64_t*words=node->next,*ram=node->ram,ea=0,word=0,shift=0,min_address=node->min_address,max_address=node->max_address;\n");
-        }
-        output.push_str("int status=0; uint64_t ");
-        if trace_log {
-            output.push_str("stop=0,");
-        }
-        output.push_str("count=0,ip=s->pc,a=0,b=0,d=0,next=0,pc=0; Mem m; goto dispatch;\n");
         // A halt ends the run before the budget does, so a run that stops just
         // before a halt never leaves an empty window.
         output.push_str("dispatch: ");
         if let Some(region) = region {
-            write!(
-                output,
-                "if((ip>>{})!={})RETURN(5);",
-                region.shift,
-                literal(region.id)
-            )
-            .unwrap();
+            if segment.is_some() {
+                write!(
+                    output,
+                    "if((ip>>{})!={}){{goto tail_dispatch;}}",
+                    region.shift,
+                    literal(region.id)
+                )
+                .unwrap();
+            } else {
+                write!(
+                    output,
+                    "if((ip>>{})!={})RETURN(5);",
+                    region.shift,
+                    literal(region.id)
+                )
+                .unwrap();
+            }
         }
         if segment.is_some() {
             write!(
@@ -669,8 +675,15 @@ fn write_functions<'a>(
                     literal(start_inst.address())
                 )
                 .unwrap();
-                for &(_, mid_inst) in &ordinary[start + 1..end] {
-                    writeln!(output, "case {}: RETURN(7);", literal(mid_inst.address())).unwrap();
+                for (offset, &(_, mid_inst)) in ordinary[start + 1..end].iter().enumerate() {
+                    let left = (end - start) - (offset + 1);
+                    writeln!(
+                        output,
+                        "case {}: RETURN({});",
+                        literal(mid_inst.address()),
+                        7 + left,
+                    )
+                    .unwrap();
                 }
             }
         } else {
@@ -720,12 +733,22 @@ fn write_functions<'a>(
             }
         }
         output.push_str("RETURN(2);\n");
+        let mut tail_targets = BTreeSet::<u64>::new();
         if let Some(segment) = segment {
-            let seg_edge = |dest: u64| -> String {
+            let mut seg_edge = |dest: u64| -> String {
                 if let Some(next_idx) = seg_block_starts.get(&dest) {
                     format!("goto i{next_idx};")
-                } else if region.is_some_and(|region| (dest >> region.shift) != region.id) {
-                    format!("ip={};RETURN(5);", literal(dest))
+                } else if let Some(region) = region.filter(|r| (dest >> r.shift) != r.id) {
+                    let dest_id = dest >> region.shift;
+                    if region
+                        .known_regions
+                        .is_some_and(|known| known.contains(&dest_id))
+                    {
+                        let _ = tail_targets.insert(dest_id);
+                        format!("ip={};goto tail_r{dest_id};", literal(dest))
+                    } else {
+                        format!("ip={};goto tail_dispatch;", literal(dest))
+                    }
                 } else {
                     format!("ip={};goto dispatch;", literal(dest))
                 }
@@ -752,7 +775,8 @@ fn write_functions<'a>(
                 } else {
                     writeln!(
                         output,
-                        "i{start_idx}: if(__builtin_expect(rem<{block_len},0)){{ip={start_pc_lit};RETURN(rem?7:1);}}"
+                        "i{start_idx}: if(__builtin_expect(rem<{block_len},0)){{ip={start_pc_lit};RETURN(rem?{}:1);}}",
+                        7 + block_len,
                     )
                     .unwrap();
                 }
@@ -785,9 +809,9 @@ fn write_functions<'a>(
                             };
                             writeln!(
                                 output,
-                                "{{const uint64_t bases[3]={{r10,r11,r12}};\
+                                "{{const uint64_t bases[3]={{s->x[10],s->x[11],s->x[12]}};\
                                  segment->tape=tape;segment->undo=undo;\
-                                 const int port_rc=jolt_segment_port(&base_mem,{pc_lit},base->source_row+(budget-rem),bases,{});\
+                                 const int port_rc=jolt_segment_port(&base_mem,{pc_lit},base->source_row-rem,bases,{});\
                                  ram=node->ram;tape=segment->tape;undo=segment->undo;\
                                  if(__builtin_expect(port_rc!=0,0)){{ip={pc_lit};RETURN(4);}}\
                                  ++segment->calls->{call_field};}}",
@@ -885,13 +909,10 @@ fn write_functions<'a>(
                             writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough)).unwrap();
                         } else {
                             segment.count(output, pc);
-                            writeln!(
-                                output,
-                                "rem-={block_len};if({condition}){{{}}}{}",
-                                seg_edge(target),
-                                seg_edge(fallthrough),
-                            )
-                            .unwrap();
+                            let taken = seg_edge(target);
+                            let fall = seg_edge(fallthrough);
+                            writeln!(output, "rem-={block_len};if({condition}){{{taken}}}{fall}")
+                                .unwrap();
                         }
                     } else if kind == Kind::JAL {
                         if repeats && target == pc {
@@ -1148,14 +1169,8 @@ fn write_functions<'a>(
             straddle_completion(output);
         }
         if scalar_registers {
-            if segment.is_some() {
-                for r in written_locals() {
-                    write!(output, "s->x[{r}]=r{r};").unwrap();
-                }
-            } else {
-                for r in locals() {
-                    write!(output, "s->x[{r}]=r{r};").unwrap();
-                }
+            for r in locals() {
+                write!(output, "s->x[{r}]=r{r};").unwrap();
             }
         }
         if trace_log {
@@ -1170,17 +1185,41 @@ fn write_functions<'a>(
             output.push_str("node->next=words;node->ram=ram;node->min_address=min_address;node->max_address=max_address;");
         }
         if segment.is_some() {
-            if seg_has_mem {
-                output.push_str("segment->tape=tape;");
+            let flush = match (seg_has_mem, seg_has_undo) {
+                (true, true) => "segment->tape=tape;segment->undo=undo;",
+                (true, false) => "segment->tape=tape;",
+                (false, true) => "segment->undo=undo;",
+                (false, false) => "",
+            };
+            writeln!(output, "{flush}s->count=rem;s->pc=ip;return status;").unwrap();
+            writeln!(
+                output,
+                "tail_dispatch: {flush}s->pc=ip;\n\
+                 #if JOLT_MUSTTAIL\n\
+                 JOLT_TAIL_CALL(jolt_segment_dispatch,s,rem,out,ctx,memory);\n\
+                 #else\n\
+                 s->count=rem;return 5;\n\
+                 #endif"
+            )
+            .unwrap();
+            for dest_id in tail_targets {
+                writeln!(
+                    output,
+                    "tail_r{dest_id}: {flush}s->pc=ip;\n\
+                     #if JOLT_MUSTTAIL\n\
+                     JOLT_TAIL_CALL(jolt_region_{dest_id},s,rem,out,ctx,memory);\n\
+                     #else\n\
+                     s->count=rem;return 5;\n\
+                     #endif"
+                )
+                .unwrap();
             }
-            if seg_has_undo {
-                output.push_str("segment->undo=undo;");
+        } else {
+            if base.is_some() {
+                output.push_str("base->source_row+=count;base->next_index=indices;");
             }
-            output.push_str("count=budget-rem;base->source_row+=count;");
-        } else if base.is_some() {
-            output.push_str("base->source_row+=count;base->next_index=indices;");
+            output.push_str("s->count=count;s->pc=ip;return status;\n");
         }
-        output.push_str("s->count=count;s->pc=ip;return status;\n");
         output.push_str("}\n#undef RETURN\n#undef TICK\n");
         if base.is_some() {
             output.push_str("#undef TRACE_INDEX\n");

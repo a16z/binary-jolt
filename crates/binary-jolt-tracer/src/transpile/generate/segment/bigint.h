@@ -124,6 +124,7 @@ static int64_t segment_divsteps_62_var(int64_t eta, uint64_t f0, uint64_t g0,
     };
     uint64_t u = 1, v = 0, q = 0, r = 1;
     uint64_t f = f0, g = g0;
+    uint8_t finv = inv256[(f >> 1) & 127];
     int i = 62;
     for (;;) {
         const int zeros = __builtin_ctzll(g | (UINT64_C(1) << i));
@@ -139,12 +140,13 @@ static int64_t segment_divsteps_62_var(int64_t eta, uint64_t f0, uint64_t g0,
             tmp = f; f = g; g = -tmp;
             tmp = u; u = q; q = -tmp;
             tmp = v; v = r; r = -tmp;
+            finv = inv256[(f >> 1) & 127];
         }
         int limit = eta < 1 ? 2 : (int)eta + 1;
         if (limit > 6) limit = 6;
         if (limit > i) limit = i;
         const unsigned shift = 64 - (unsigned)limit;
-        const uint64_t w = (uint64_t)((int64_t)((g * inv256[(f >> 1) & 127]) << shift) >> shift);
+        const uint64_t w = (uint64_t)((int64_t)((g * finv) << shift) >> shift);
         g += w * f;
         q += w * u;
         r += w * v;
@@ -156,83 +158,78 @@ static int64_t segment_divsteps_62_var(int64_t eta, uint64_t f0, uint64_t g0,
     return eta;
 }
 
-static inline void segment_update_fg_62(SegmentSigned62 *f, SegmentSigned62 *g,
-                                        const SegmentTrans2x2 *t) {
+static inline __attribute__((always_inline))
+void segment_update_fg_62_const(SegmentSigned62 *__restrict f,
+                                SegmentSigned62 *__restrict g,
+                                const SegmentTrans2x2 *__restrict t, int len) {
     const uint64_t M62 = UINT64_MAX >> 2;
-    const int64_t f0 = f->v[0], f1 = f->v[1], f2 = f->v[2], f3 = f->v[3], f4 = f->v[4];
-    const int64_t g0 = g->v[0], g1 = g->v[1], g2 = g->v[2], g3 = g->v[3], g4 = g->v[4];
     const int64_t u = t->u, v = t->v, q = t->q, r = t->r;
-
-    SegmentI128 cf = ((SegmentI128)u * f0 + (SegmentI128)v * g0) >> 62;
-    SegmentI128 cg = ((SegmentI128)q * f0 + (SegmentI128)r * g0) >> 62;
-
-    cf += (SegmentI128)u * f1 + (SegmentI128)v * g1;
-    cg += (SegmentI128)q * f1 + (SegmentI128)r * g1;
-    f->v[0] = (int64_t)((uint64_t)cf & M62); cf >>= 62;
-    g->v[0] = (int64_t)((uint64_t)cg & M62); cg >>= 62;
-
-    cf += (SegmentI128)u * f2 + (SegmentI128)v * g2;
-    cg += (SegmentI128)q * f2 + (SegmentI128)r * g2;
-    f->v[1] = (int64_t)((uint64_t)cf & M62); cf >>= 62;
-    g->v[1] = (int64_t)((uint64_t)cg & M62); cg >>= 62;
-
-    cf += (SegmentI128)u * f3 + (SegmentI128)v * g3;
-    cg += (SegmentI128)q * f3 + (SegmentI128)r * g3;
-    f->v[2] = (int64_t)((uint64_t)cf & M62); cf >>= 62;
-    g->v[2] = (int64_t)((uint64_t)cg & M62); cg >>= 62;
-
-    cf += (SegmentI128)u * f4 + (SegmentI128)v * g4;
-    cg += (SegmentI128)q * f4 + (SegmentI128)r * g4;
-    f->v[3] = (int64_t)((uint64_t)cf & M62); cf >>= 62;
-    g->v[3] = (int64_t)((uint64_t)cg & M62); cg >>= 62;
-
-    f->v[4] = (int64_t)cf;
-    g->v[4] = (int64_t)cg;
+    int64_t nf[5];
+    {
+        SegmentI128 cf = ((SegmentI128)u * f->v[0] + (SegmentI128)v * g->v[0]) >> 62;
+        for (int i = 1; i < len; ++i) {
+            cf += (SegmentI128)u * f->v[i] + (SegmentI128)v * g->v[i];
+            nf[i - 1] = (int64_t)((uint64_t)cf & M62);
+            cf >>= 62;
+        }
+        nf[len - 1] = (int64_t)cf;
+    }
+    {
+        SegmentI128 cg = ((SegmentI128)q * f->v[0] + (SegmentI128)r * g->v[0]) >> 62;
+        for (int i = 1; i < len; ++i) {
+            cg += (SegmentI128)q * f->v[i] + (SegmentI128)r * g->v[i];
+            g->v[i - 1] = (int64_t)((uint64_t)cg & M62);
+            cg >>= 62;
+        }
+        g->v[len - 1] = (int64_t)cg;
+    }
+    for (int i = 0; i < len; ++i) {
+        f->v[i] = nf[i];
+    }
 }
 
 // Maintains d, e in (-2*M, M) while applying t / 2^62 modulo M.
-static inline void segment_update_de_62(SegmentSigned62 *d, SegmentSigned62 *e,
-                                        const SegmentTrans2x2 *t, const int64_t mod62[5],
+static inline void segment_update_de_62(SegmentSigned62 *__restrict d,
+                                        SegmentSigned62 *__restrict e,
+                                        const SegmentTrans2x2 *__restrict t,
+                                        const int64_t *__restrict mod62,
                                         uint64_t modinv62) {
     const uint64_t M62 = UINT64_MAX >> 2;
     const int64_t u = t->u, v = t->v, q = t->q, r = t->r;
-    const int64_t d0 = d->v[0], d1 = d->v[1], d2 = d->v[2], d3 = d->v[3], d4 = d->v[4];
-    const int64_t e0 = e->v[0], e1 = e->v[1], e2 = e->v[2], e3 = e->v[3], e4 = e->v[4];
-    const uint64_t sd = d4 < 0 ? ~UINT64_C(0) : UINT64_C(0);
-    const uint64_t se = e4 < 0 ? ~UINT64_C(0) : UINT64_C(0);
-
-    const uint64_t md_init = ((uint64_t)u & sd) + ((uint64_t)v & se);
-    const uint64_t me_init = ((uint64_t)q & sd) + ((uint64_t)r & se);
-    const uint64_t kd = (modinv62 * ((uint64_t)u * (uint64_t)d0 + (uint64_t)v * (uint64_t)e0) + md_init) & M62;
-    const uint64_t ke = (modinv62 * ((uint64_t)q * (uint64_t)d0 + (uint64_t)r * (uint64_t)e0) + me_init) & M62;
-    const int64_t md = (int64_t)(md_init - kd);
-    const int64_t me = (int64_t)(me_init - ke);
-
-    SegmentI128 cd = ((SegmentI128)u * d0 + (SegmentI128)v * e0 + (SegmentI128)md * mod62[0]) >> 62;
-    SegmentI128 ce = ((SegmentI128)q * d0 + (SegmentI128)r * e0 + (SegmentI128)me * mod62[0]) >> 62;
-
-    cd += (SegmentI128)u * d1 + (SegmentI128)v * e1 + (SegmentI128)md * mod62[1];
-    ce += (SegmentI128)q * d1 + (SegmentI128)r * e1 + (SegmentI128)me * mod62[1];
-    d->v[0] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
-    e->v[0] = (int64_t)((uint64_t)ce & M62); ce >>= 62;
-
-    cd += (SegmentI128)u * d2 + (SegmentI128)v * e2 + (SegmentI128)md * mod62[2];
-    ce += (SegmentI128)q * d2 + (SegmentI128)r * e2 + (SegmentI128)me * mod62[2];
-    d->v[1] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
-    e->v[1] = (int64_t)((uint64_t)ce & M62); ce >>= 62;
-
-    cd += (SegmentI128)u * d3 + (SegmentI128)v * e3 + (SegmentI128)md * mod62[3];
-    ce += (SegmentI128)q * d3 + (SegmentI128)r * e3 + (SegmentI128)me * mod62[3];
-    d->v[2] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
-    e->v[2] = (int64_t)((uint64_t)ce & M62); ce >>= 62;
-
-    cd += (SegmentI128)u * d4 + (SegmentI128)v * e4 + (SegmentI128)md * mod62[4];
-    ce += (SegmentI128)q * d4 + (SegmentI128)r * e4 + (SegmentI128)me * mod62[4];
-    d->v[3] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
-    e->v[3] = (int64_t)((uint64_t)ce & M62); ce >>= 62;
-
-    d->v[4] = (int64_t)cd;
-    e->v[4] = (int64_t)ce;
+    const uint64_t sd = d->v[4] < 0 ? ~UINT64_C(0) : UINT64_C(0);
+    const uint64_t se = e->v[4] < 0 ? ~UINT64_C(0) : UINT64_C(0);
+    int64_t nd[5];
+    {
+        const uint64_t md_init = ((uint64_t)u & sd) + ((uint64_t)v & se);
+        const uint64_t kd = (modinv62 * ((uint64_t)u * (uint64_t)d->v[0] + (uint64_t)v * (uint64_t)e->v[0]) + md_init) & M62;
+        const int64_t md = (int64_t)(md_init - kd);
+        SegmentI128 cd = ((SegmentI128)u * d->v[0] + (SegmentI128)v * e->v[0] + (SegmentI128)md * mod62[0]) >> 62;
+        cd += (SegmentI128)u * d->v[1] + (SegmentI128)v * e->v[1] + (SegmentI128)md * mod62[1];
+        nd[0] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
+        cd += (SegmentI128)u * d->v[2] + (SegmentI128)v * e->v[2] + (SegmentI128)md * mod62[2];
+        nd[1] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
+        cd += (SegmentI128)u * d->v[3] + (SegmentI128)v * e->v[3] + (SegmentI128)md * mod62[3];
+        nd[2] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
+        cd += (SegmentI128)u * d->v[4] + (SegmentI128)v * e->v[4] + (SegmentI128)md * mod62[4];
+        nd[3] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
+        nd[4] = (int64_t)cd;
+    }
+    {
+        const uint64_t me_init = ((uint64_t)q & sd) + ((uint64_t)r & se);
+        const uint64_t ke = (modinv62 * ((uint64_t)q * (uint64_t)d->v[0] + (uint64_t)r * (uint64_t)e->v[0]) + me_init) & M62;
+        const int64_t me = (int64_t)(me_init - ke);
+        SegmentI128 ce = ((SegmentI128)q * d->v[0] + (SegmentI128)r * e->v[0] + (SegmentI128)me * mod62[0]) >> 62;
+        ce += (SegmentI128)q * d->v[1] + (SegmentI128)r * e->v[1] + (SegmentI128)me * mod62[1];
+        e->v[0] = (int64_t)((uint64_t)ce & M62); ce >>= 62;
+        ce += (SegmentI128)q * d->v[2] + (SegmentI128)r * e->v[2] + (SegmentI128)me * mod62[2];
+        e->v[1] = (int64_t)((uint64_t)ce & M62); ce >>= 62;
+        ce += (SegmentI128)q * d->v[3] + (SegmentI128)r * e->v[3] + (SegmentI128)me * mod62[3];
+        e->v[2] = (int64_t)((uint64_t)ce & M62); ce >>= 62;
+        ce += (SegmentI128)q * d->v[4] + (SegmentI128)r * e->v[4] + (SegmentI128)me * mod62[4];
+        e->v[3] = (int64_t)((uint64_t)ce & M62); ce >>= 62;
+        e->v[4] = (int64_t)ce;
+    }
+    d->v[0] = nd[0]; d->v[1] = nd[1]; d->v[2] = nd[2]; d->v[3] = nd[3]; d->v[4] = nd[4];
 }
 
 static inline void segment_signed62_add_mod(SegmentSigned62 *x, const int64_t mod62[5]) {
@@ -272,18 +269,39 @@ static int jolt_segment_invmod(uint64_t out[4], const uint64_t input[4], unsigne
     SegmentSigned62 d = {{0, 0, 0, 0, 0}};
     SegmentSigned62 e = {{1, 0, 0, 0, 0}};
     int64_t eta = -1;
+    int len = 5;
 
     for (;;) {
         SegmentTrans2x2 t;
         eta = segment_divsteps_62_var(eta, (uint64_t)f.v[0], (uint64_t)g.v[0], &t);
         segment_update_de_62(&d, &e, &t, mod62, modinv62);
-        segment_update_fg_62(&f, &g, &t);
-        if ((g.v[0] | g.v[1] | g.v[2] | g.v[3] | g.v[4]) == 0) break;
+        switch (len) {
+        case 5: segment_update_fg_62_const(&f, &g, &t, 5); break;
+        case 4: segment_update_fg_62_const(&f, &g, &t, 4); break;
+        case 3: segment_update_fg_62_const(&f, &g, &t, 3); break;
+        case 2: segment_update_fg_62_const(&f, &g, &t, 2); break;
+        default: segment_update_fg_62_const(&f, &g, &t, 1); break;
+        }
+        int64_t g_or = 0;
+        for (int i = 0; i < len; ++i) g_or |= g.v[i];
+        if (g_or == 0) break;
+        while (len > 1) {
+            const int64_t half = (int64_t)(UINT64_C(1) << 61);
+            const int64_t fh = f.v[len - 1], fl = f.v[len - 2];
+            const int64_t gh = g.v[len - 1], gl = g.v[len - 2];
+            const int f_ok = (fh == 0 && fl < half) || (fh == -1 && fl > half);
+            const int g_ok = (gh == 0 && gl < half) || (gh == -1 && gl > half);
+            if (!f_ok || !g_ok) break;
+            if (fh == -1) f.v[len - 2] = fl - (int64_t)(UINT64_C(1) << 62);
+            if (gh == -1) g.v[len - 2] = gl - (int64_t)(UINT64_C(1) << 62);
+            --len;
+        }
     }
 
-    const int f_pos_one = f.v[0] == 1 && (f.v[1] | f.v[2] | f.v[3] | f.v[4]) == 0;
-    const int f_neg_one = f.v[0] == (int64_t)M62 && f.v[1] == (int64_t)M62 &&
-                          f.v[2] == (int64_t)M62 && f.v[3] == (int64_t)M62 && f.v[4] == -1;
+    int f_pos_one = (f.v[0] == 1);
+    for (int i = 1; i < len; ++i) f_pos_one &= (f.v[i] == 0);
+    int f_neg_one = (f.v[len - 1] == -1);
+    for (int i = 0; i < len - 1; ++i) f_neg_one &= (f.v[i] == (int64_t)M62);
     if (!f_pos_one && !f_neg_one) return 0;
 
     if (d.v[4] < 0) segment_signed62_add_mod(&d, mod62);

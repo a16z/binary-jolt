@@ -20,11 +20,11 @@ use cut::CutData;
 pub use cut::NativeBaseCutCursor;
 pub(super) use cut::WRITE;
 pub(super) use execution::NativeBaseLog;
-pub(crate) use execution::{NativeOutcome, NativeSegmentSession};
 pub use execution::{
     NativeBaseExecution, NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram,
     PrebuiltScoutArtifact,
 };
+pub(crate) use execution::{NativeOutcome, NativeSegmentSession};
 pub(super) use native::memory_base;
 pub use producer::NativeBaseProgram;
 pub use release::{NativeBaseBinary, NativeBasePreload};
