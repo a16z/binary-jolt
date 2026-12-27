@@ -119,7 +119,10 @@ at those base words, and Sail reads the base register value of those words.
 
 This is the per-cycle fact of the mask-2 extraction: the base words are the cycle's lane base
 words, and the register file of the extracted state is the register history. It is not proved
-here.
+here. It does not follow from facts about the bit table alone, since `states` is free: a first
+state whose register map has no PC entry has `Spec.sailPc` equal to `none`. A proof therefore
+needs `states` to be the Sail run of the extracted machine states, with the PC and the register
+file of each state those of the extracted state of the same cycle.
 `crates/binary-jolt-prover/src/plane/replay.rs:181-210` -/
 def SailStepsReplayRows {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT) (source : Program)
     (states : Fin (n + 1) → SailState) : Prop :=
