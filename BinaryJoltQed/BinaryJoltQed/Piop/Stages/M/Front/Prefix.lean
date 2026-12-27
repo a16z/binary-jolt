@@ -68,8 +68,10 @@ $m + [E > 1] + 2m + 1 + 2n$ atoms of a wide draw reduced modulo $q$, for $m$ rec
 $E$ equations and $n$ bit variables: the joint draw, two per record round, one for the claim
 weights and two per bit round (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites`).
 The prime share uses the prime count that the source's interval stores; with only the
-nonemptiness bound of `Composition.idealInterval` it is at least one for a full-width class (see
-the implementation notes of `M/Front/Context.lean`). -/
+nonemptiness bound of `Composition.idealInterval` it is at least one for a full-width class. At
+the planner's source, with the published interval, it is at most $1/P + 2^{-128} < 1$
+(`Rv64imContext.prefixErrorBound_le_planned`, `publishedPrimeShare_lt_one`; see the
+implementation notes of `M/Front/Context.lean`). -/
 def prefixErrorBound : ℝ≥0∞ :=
   primeShare ctx.source ctx.front.plan.system.logBound +
     ((ctx.front.plan.system.logRecords +

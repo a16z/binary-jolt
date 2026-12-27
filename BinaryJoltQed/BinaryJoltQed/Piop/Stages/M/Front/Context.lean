@@ -27,23 +27,33 @@ sheet and not only on sheet 0.
 
 ## Implementation notes
 
-The certificates of the front hold for every source that `fits` admits. Their bounds are useful
-only for the sources the planner selects, and two links to the planner are still open.
+The certificate `Rv64imContext.bitzFrontOStage_cert` holds for every source that `fits` admits,
+under `PrimePremise`, and charges that source's errors: the prime share `primeShare` with the
+prime count the interval stores, and the abort probability `primeAbortProbability` of its meter.
+These bounds are useful only at the source the planner selects. `M/Front/Published.lean` adds that
+specialization beside the generic certificate.
 
-* **The sampled soundness bound needs the published prime counts.** `prefixErrorBound` charges
-  $k/P_{\mathrm{lower}}$ with the lower bound $P_{\mathrm{lower}}$ that the interval stores on its
-  prime count. `Composition.sampledSource` takes its interval from `Composition.idealInterval`,
-  which stores only $P_{\mathrm{lower}} = 1$. A full-width class has `logBound = 128`, so $k \ge 1$
-  and the prime share is at least $1 + 2^{-128}$: the bound says nothing. Rust prices the
-  sampled branch with the published floors (`prime_count_floor`,
-  `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:297-303`). A useful bound needs the
-  interval with the published counts (`PublishedPrimeCountBound`).
-* **The sampled completeness error needs an affordable plan.** On the sampled branch `fits`
-  checks only the ceiling of the interval. Nothing requires the work meter to come from an
-  admitted plan that the sampler can afford: a meter with no allowance and a positive charge for
-  the first raw draw aborts with probability one, and then the completeness error
-  `primeAbortProbability` is 1. A bound below one needs the planner's affordability hypotheses,
-  as in `primeSchedule_abort_le`.
+* **Soundness at the published interval.** A context whose source is the one Rust chooses for an
+  admitted plan (`Rv64imContext.PlannedSource`: the fixed prime when
+  $D < \lfloor \log_2 q_0 \rfloor$, otherwise `Integer.publishedInterval` of the plan's choice)
+  needs no `PrimePremise`, and its prime share is at most $1/P + 2^{-128}$, with $P$ the published
+  floor (`prime_count_floor`, `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:297-303`). At a
+  full-width class ($D = 128$) the share equals $1/P + 2^{-128}$, which is below one. The generic
+  bound at `Composition.idealInterval`, which stores only $P = 1$, is at least $1 + 2^{-128}$ and
+  says nothing; the sampler reads only the interval's endpoints, so both intervals give the same
+  script, but a context must carry the published interval to get the useful bound.
+* **Completeness for an affordable plan.** If a sampled plan's reservation leaves room for one
+  sampler attempt (`PlannedSource.Affordable`, that is `Integer.AllowanceCovers`), the
+  completeness error is at most $0.2555$ (`Integer.primeSchedule_abort_le_at`). Without it a meter
+  with no allowance aborts with probability one. Rust does not check this condition; it is proved
+  above this layer for selected plans over admitted capacities
+  (`Integer.admittedSelectedPlanAllowanceCovers`), which a stage module cannot import.
+* **Premises that remain.** `Integer.PublishedPrimeCountBound` says that each published floor is at
+  most the number of primes of its interval. Lean does not prove it. Rust assumes it: the floors
+  are generated constants (`crates/binary-jolt-verifier/src/bitz/plan/tables.rs:27-32`, from the
+  explicit lower bound in `scripts/binary_jolt_bitz_planner_vectors.py:94-95`), and no check at
+  run time recomputes them. A downstream statement must also supply the `PlannedSource` link: that
+  the context's source is the one the planner chose for the admitted plan.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
