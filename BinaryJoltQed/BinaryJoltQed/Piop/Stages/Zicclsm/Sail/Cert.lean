@@ -134,6 +134,7 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
   have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := viewF) (bitsOf := bitsOfF)
     (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m
-    (zicclsmPre_of_frontClaims writes gaps ⟨residual, value, side, chunks, links⟩ halts) value
+    (zicclsmPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes gaps
+      ⟨residual, value, side, chunks, links⟩ halts) value
 
 end BinaryJoltQed.Piop.Stages

@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Zicclsm.Cert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.KeyLink
 
 /-!
 # The input claims of the Zicclsm PIOP from the claims of its front
@@ -15,6 +15,8 @@ every record table (`ZicclsmLinksValid`). With the claimed halt (`zicclsmHalts`)
 * the output terms give the output check with the record increments, once the front's port
   tables are the increments of the decoded store records (`outputs_of_dataSide`);
 * the side claims of `router.cycles` give the one-hot chunks (`chunksOneHot_of_front`);
+* the rank terms of the data side family give the key link, once the base words fit
+  (`straddleKeyLinkHolds_of_rankSide`);
 * the claimed halt is the halt of `ZicclsmNativePre` (`finalRowHalts_of_zicclsmHalts`).
 
 The other conjuncts are the fields of `ZicclsmFrontGaps`, unproved; its docstring says why each
@@ -136,15 +138,11 @@ field assumes the front's claims (`ZicclsmFrontClaims`) at committed data `d`, w
   `p.mask` are free parameters: with both zero the family vanishes whatever the stores write.
   Rust weighs the record increments at the protected words in `memory.read`
   (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:320-330`, `protect`).
-* `baseWords`: the successor of every live record's base word is a RAM word. The front reads a
-  record only through its decoded pointers and increment, so a record at the last RAM word
-  passes it. Rust stores the base word as `log K_ram` digit blocks
-  (`crates/binary-jolt-arith/src/straddle/geometry.rs::Segment`).
-* `keyLink`: every live record agrees with the key words of its cycle. The rank side family
-  compares the kind code and the address bits of a rank with those of its cycle; reading these
-  as the access kind, the RAM word and the byte offset of the lane row needs the decoding of
-  `zicclsmLinkBits`, which is not proved here. Rust reads the pairs in `router.cycles`
-  (`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:140-150`, `pairs`).
+* `baseWords`: the successor of every live record's base word is a RAM word. It does not follow
+  from the front's claims: a straddling cycle whose RAM index is `K - 1` links to a record with
+  base word `K - 1`, and no claim of the front reads the successor. The tail excludes it with the
+  port member `PortBounds` (`ZicclsmAdmitted.straddleBase_succ_lt`,
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:216-282`).
 * `coverage`: with a declared family the records cover the crossing cycles. It is a parity
   identity of the Variant router's crossing toggle inside the lane residual
   (`Zicclsm.coverage_parity`), whose extraction from the residual is not proved here
@@ -164,9 +162,6 @@ structure ZicclsmFrontGaps : Prop where
   baseWords : ∀ d, ZicclsmFrontClaims adm p view bitsOf d →
     ∀ family m, adm.occupancy.records family = some m → ∀ g < (adm.census family).live,
       (adm.straddleRowsOf view d family g).baseWord + 1 < 2 ^ adm.layout.logKRam
-  /-- Every live record agrees with the key words of its cycle. -/
-  keyLink : ∀ d, ZicclsmFrontClaims adm p view bitsOf d →
-    StraddleKeyLinkHolds adm (bitsOf d) (adm.straddleRowsOf view d)
   /-- With a declared family the records cover the crossing cycles. -/
   coverage : ∀ d, ZicclsmFrontClaims adm p view bitsOf d → adm.occupancy.any = true →
     StraddleCoverageHolds adm (bitsOf d) (adm.straddleRowsOf view d)
@@ -179,17 +174,21 @@ variable {adm p view bitsOf}
 PIOP**: the residual, the entry PC, the outputs with the record increments, the one-hot chunks
 and the halt from the front (`entryPc_of_dataSide`, `outputs_of_dataSide`,
 `chunksOneHot_of_front`, `finalRowHalts_of_zicclsmHalts`), the range of the decoded tables from
-the one-hot digits and the base words (`ZicclsmAdmitted.straddleTablesValid_of_oneHot`), and the
-rest from `ZicclsmFrontGaps`. -/
+the one-hot digits and the base words (`ZicclsmAdmitted.straddleTablesValid_of_oneHot`), the key
+link from the rank terms and the base words (`straddleKeyLinkHolds_of_rankSide`), which needs
+$K \le 2^{61}$ (`fits`), and the rest from `ZicclsmFrontGaps`. -/
 theorem zicclsmPre_of_frontClaims {admitted : Admitted} {hL : adm.layout = admitted.layout}
-    (writes : ZicclsmPortWritesDecoded p view) (gaps : ZicclsmFrontGaps adm p view bitsOf)
+    (fits : 2 ^ adm.layout.logKRam ≤ 2 ^ 61) (writes : ZicclsmPortWritesDecoded p view)
+    (gaps : ZicclsmFrontGaps adm p view bitsOf)
     {d : O.Data} (front : ZicclsmFrontClaims adm p view bitsOf d) (halts : zicclsmHalts adm hL) :
     ZicclsmPre adm view bitsOf d := by
   have digits := gaps.digits d front
   exact ⟨⟨front.1, entryPc_of_dataSide front.2.2.1, outputs_of_dataSide writes front.2.2.1,
       gaps.protection d front, chunksOneHot_of_front front.2.2.2.1,
       finalRowHalts_of_zicclsmHalts halts⟩,
-    ⟨adm.straddleTablesValid_of_oneHot digits (gaps.baseWords d front), gaps.keyLink d front,
+    ⟨adm.straddleTablesValid_of_oneHot digits (gaps.baseWords d front),
+      straddleKeyLinkHolds_of_rankSide fits (fun i => front.2.2.1 (.inr (.inl i)))
+        (gaps.baseWords d front),
       gaps.coverage d front⟩, digits⟩
 
 end BinaryJoltQed.Piop.Stages
