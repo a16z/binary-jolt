@@ -865,4 +865,137 @@ mod device_tests {
         }
         Ok(())
     }
+
+    // keep: (c) joining projected and unprojected cycle registrations preserves every
+    // projection spec and isolates unprojected weights while keeping CPU weights intact.
+    #[test]
+    fn joined_projections_preserve_specs_and_cpu_weights() -> Result<(), Box<dyn Error>> {
+        use crate::bitz::bridge::sources::{ColumnValues, ReadColumns, SourceColumn};
+        use crate::optimized::routers::attached::CycleProjectionData;
+        use binary_jolt_kernels::router::cycle::{CycleColumnStorage, SparseCycleColumn};
+        use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId};
+        use binary_jolt_verifier::bitz::bridge::weights::Omega;
+        use jolt_field::Zero;
+
+        let r_bit = [F128::from_raw(3); 6];
+        let make_proj = |sources: &[SourceId], cycles: Vec<usize>, alphas: Vec<u128>| {
+            let gathers = sources
+                .iter()
+                .map(|&source| SourceGather {
+                    source,
+                    omega: Omega::tensors(Vec::new()).unwrap(),
+                    value: F128::zero(),
+                })
+                .collect();
+            CycleProjectionData {
+                gathers,
+                alphas: alphas.into_iter().map(F128::from_raw).collect(),
+                record_cycles: Arc::new(cycles),
+            }
+        };
+        let make_terms = |cols: &[(SourceId, usize, u128)],
+                          projection: Option<CycleProjectionData>|
+         -> Result<RegisterCycleTerms, Box<dyn Error>> {
+            let completion = Arc::new(CycleCompletion::default());
+            let columns = cols
+                .iter()
+                .map(|&(source, cycle, _)| SourceColumn {
+                    source,
+                    values: ColumnValues::sparse(16, vec![(cycle, 7)]),
+                })
+                .collect();
+            let weights = cols
+                .iter()
+                .map(|&(_, cycle, w)| SparseCycleColumn::new(4, vec![(cycle, F128::from_raw(w))]))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(RegisterCycleTerms {
+                columns,
+                weights,
+                extra_weights: None,
+                reads: ReadColumns::default(),
+                completion,
+                r_bit: r_bit.to_vec(),
+                projection,
+            })
+        };
+        let entries = |col: &SparseCycleColumn| -> Vec<(usize, F128)> {
+            match col.storage() {
+                CycleColumnStorage::Sparse(support) => support
+                    .segments()
+                    .flat_map(|(idx, vals)| idx.iter().zip(vals).map(|(&i, &v)| (i as usize, v)))
+                    .collect(),
+                CycleColumnStorage::Dense(_) => Vec::new(),
+            }
+        };
+
+        // Case 1: projected + projected + unprojected (e.g. M + CL + StraddleScalar).
+        let mut reg_a = make_terms(
+            &[(SourceId::RdOut, 1, 10), (SourceId::Rs1Value, 2, 11)],
+            Some(make_proj(
+                &[SourceId::RdOut, SourceId::Rs1Value],
+                vec![1, 4],
+                vec![2, 3],
+            )),
+        )?;
+        let reg_b = make_terms(
+            &[(SourceId::RdOut, 1, 20)],
+            Some(make_proj(&[SourceId::RdOut], vec![2, 5], vec![4])),
+        )?;
+        let reg_s = make_terms(
+            &[(SourceId::RdOut, 1, 31), (SourceId::Rs2Value, 3, 40)],
+            None,
+        )?;
+        let _ = reg_a.join(reg_b)?;
+        let _ = reg_a.join(reg_s)?;
+
+        assert!(reg_a.projection.is_none());
+        let (regs, unproj) = reg_a
+            .device_projections()
+            .ok_or("joined projections missing")?;
+        assert_eq!(regs.len(), 3);
+        assert_eq!(regs[0].map(|p| p.gathers.len()), Some(2));
+        assert_eq!(regs[1].map(|p| p.gathers.len()), Some(1));
+        assert!(regs[2].is_none());
+        assert_eq!(unproj.len(), 2);
+        assert_eq!(unproj[0].0, 0);
+        assert_eq!(entries(unproj[0].1), vec![(1, F128::from_raw(31))]);
+        assert_eq!(unproj[1].0, 2);
+        assert_eq!(entries(unproj[1].1), vec![(3, F128::from_raw(40))]);
+        // Repeated read hits the frozen cache with identical contents.
+        let (regs2, unproj2) = reg_a
+            .device_projections()
+            .ok_or("frozen projections missing")?;
+        assert_eq!(regs2.len(), 3);
+        assert_eq!(unproj2.len(), 2);
+        // CPU prover weights remain the exact sum across all three registrations.
+        assert_eq!(reg_a.columns.len(), 3);
+        assert_eq!(
+            entries(&reg_a.weights[0]),
+            vec![(1, F128::from_raw(10 ^ 20 ^ 31))]
+        );
+        assert_eq!(entries(&reg_a.weights[1]), vec![(2, F128::from_raw(11))]);
+        assert_eq!(entries(&reg_a.weights[2]), vec![(3, F128::from_raw(40))]);
+
+        // Case 2: unprojected joined with projected snapshots prior unprojected weights.
+        let mut reg_u = make_terms(&[(SourceId::RdOut, 2, 50)], None)?;
+        let reg_p = make_terms(
+            &[(SourceId::RdOut, 2, 60)],
+            Some(make_proj(&[SourceId::RdOut], vec![2, 6], vec![7])),
+        )?;
+        let _ = reg_u.join(reg_p)?;
+        let (regs_u, unproj_u) = reg_u
+            .device_projections()
+            .ok_or("unprojected+projected missing")?;
+        assert_eq!(regs_u.len(), 2);
+        assert!(regs_u[0].is_none() && regs_u[1].is_some());
+        assert_eq!(unproj_u.len(), 1);
+        assert_eq!(entries(unproj_u[0].1), vec![(2, F128::from_raw(50))]);
+
+        // Case 3: unprojected + unprojected stays None.
+        let mut reg_u1 = make_terms(&[(SourceId::RdOut, 1, 70)], None)?;
+        let reg_u2 = make_terms(&[(SourceId::Rs2Value, 2, 80)], None)?;
+        let _ = reg_u1.join(reg_u2)?;
+        assert!(reg_u1.device_projections().is_none());
+        Ok(())
+    }
 }
