@@ -227,8 +227,14 @@ def memoryReadValueTranscript
     (Generic.Transcript.append _ (fun _ => _) trValue ⟨⟩)
 
 /-- **The verifier's checks**, in transcript order: those of `memory.read` on `trRead`
-(`eval_memoryRead`), then those of `memory.value` on `trValue` (`eval_memoryValue`), at the input
-built from the output of `memory.read`. The output is the two outputs, and the data is kept. -/
+(`eval_memoryRead`: the round checks from `β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M ramRead`,
+then the terminal check at `(a_ram, r₄)`), then those of `memory.value` on `trValue`
+(`eval_memoryValue`: the round checks from `β_R registersVal + β_M (γ_v (ramVal + ι) +
+γ_f (ramFinal + ι))`, then the terminal check at `r₅`). `memory.value` starts from the output of
+`memory.read` (`valueInputOfRead`): the claims `registersVal`, `ramVal`, `ramFinal` that
+`memory.read` received, at its points `a_ram`, `p`, `r₄` and its draw `γ_p`. The output is the
+two outputs, and the data is kept. Rust runs the two stages in this order in
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-100`. -/
 theorem eval_memoryReadValue (x : ReadInput admitted) (d : O.Data)
     (trRead : OracleTranscript (memoryReadStage admitted bitsOf).spec)
     (trValue : OracleTranscript (memoryValueStage admitted bitsOf).spec) :

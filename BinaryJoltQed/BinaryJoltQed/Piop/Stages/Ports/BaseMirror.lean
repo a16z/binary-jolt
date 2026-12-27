@@ -175,8 +175,12 @@ theorem memoryReadPortsStageAt_script :
   rfl
 
 /-- **The verifier's checks of `memory.read` with ports and an address family**, in transcript
-order, those of `eval_memoryReadPorts`: the round checks of the `a + t` rounds from the combined
-claim `σ`, then `"terminal"`, `v' = readPortsTerminalValue`. The address family adds no check:
+order, those of `eval_memoryReadPorts`: the round checks of the `a + t` rounds from
+`σ = β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M (ramRead + γ_mem c_mem)`
+(`readPortsCombinedClaim`, `crates/binary-jolt-verifier/src/stages/engine.rs:723-735`), then
+`"terminal"`, `v' = readPortsTerminalValue`: the native terms of `eval_memoryRead`, the port
+reads `(Σ_i port_ra[i]) ramVal` and the protected port writes
+(`crates/binary-jolt-verifier/src/stages/engine.rs:744-797`). The address family adds no check:
 its claims are tested by the same terminal check, through the batch point `a_ram`.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
 theorem eval_memoryReadPortsStageAt (x : ReadPortsInput mem H.readsVirtually) (d : O.Data)

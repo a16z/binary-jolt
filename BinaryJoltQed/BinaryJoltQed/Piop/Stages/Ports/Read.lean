@@ -675,10 +675,24 @@ def readPortsTerminalValue (x : ReadPortsInput mem H.readsVirtually)
 /-- **The verifier's checks of `memory.read` with ports**, in transcript order. On the draws
 `(τ, γ, q, γ_p, γ_mem)`, the batching coefficients `β`, the rounds and the sent values:
 
-* the round checks of the `a + t` decoded rounds from the combined claim `σ`
-  (`readPortsCombinedClaim`), which give the batch point `(a_ram, r₄)` and the final value `v'`;
-* `"terminal"`: `v' = readPortsTerminalValue`, the native terms plus the port reads
-  `(Σ_i port_ra[i]) ramVal` and, with a store family, the protected port writes.
+* the round checks of the `a + t` decoded rounds from the combined claim
+  `σ = β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M (ramRead + γ_mem c_mem)`
+  (`readPortsCombinedClaim`; `c_mem` and `γ_mem` are zero without a virtual reader), which give
+  the batch point `(a_ram, r₄)` and the final value `v'`. Rust forms `σ` in
+  `crates/binary-jolt-verifier/src/stages/engine.rs:723-728`, with the RAM input
+  `read + γ_mem c_mem` of
+  `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:117-126`, and runs the rounds at
+  `crates/binary-jolt-verifier/src/stages/engine.rs:735`;
+* `"terminal"`: `v' = readPortsTerminalValue`, which is
+  `β_R s_R e (γ₀ rs1Ra + γ₁ rs2Ra + γ₂ rdWa) registersVal`
+  `+ β_M (e ramRa ramVal + (Σ_i port_ra[i]) ramVal + W)`
+  `+ β_O s_O eq(τ, a_ram) IoMask(a_ram) (ramFinal + ValIo(a_ram, p))`,
+  with `e = eq(r₃, r₄)`, the idle scales `s_R = Π_{j < a-5} (1 - a_ram[j])` and
+  `s_O = Π_i (1 - r₄[i])`, and the protected port writes
+  `W = e γ_p eq(q, a_ram) C̃(a_ram) Σ_w port_wa[w]` with a store family and `W = 0` without
+  (`readWriteTerm`). Rust: `crates/binary-jolt-verifier/src/stages/engine.rs:744-797` (the check
+  at line 795), with the RAM term of
+  `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:127-146`.
 
 It outputs the native values as the openings at `(a_ram, r₄)` with the bit point `p` and `γ_p`,
 and `r₃`, `q`, `γ_mem`, `port_ra` and `port_wa`. The round checks pass on every transcript, so
