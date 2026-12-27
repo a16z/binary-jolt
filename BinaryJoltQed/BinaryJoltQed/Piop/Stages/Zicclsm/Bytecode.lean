@@ -284,6 +284,30 @@ def trueAddressClaim (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm ad
     (a : Fin adm.layout.logKBytecode → F128) (bits : adm.layout.BitTable) : F128 :=
   adm.view.trueAddressClaim straddleRow x.points γ a bits
 
+/-- The fold `h_e`, written as its sum over the terms of group `e`. -/
+theorem fold_eq_sum (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
+    (a : Fin adm.layout.logKBytecode → F128) (e : BytecodeGroup) :
+    fold x γ a e = ∑ t, if group t = some e then γ t * mleAt a (row x t) else 0 :=
+  rfl
+
+/-- An RV64I term has its RV64I group. -/
+theorem group_inl (t : BytecodeTerm) : group (adm := adm) (.inl t) = BytecodeTerm.group t :=
+  rfl
+
+/-- The straddle code term joins the router group. -/
+theorem group_inr (q : Fin adm.occupancy.any.toNat) : group (adm := adm) (.inr q) = some .router :=
+  rfl
+
+/-- An RV64I term has its RV64I row function. -/
+theorem row_inl (x : ZicclsmBytecodeInput adm) (t : BytecodeTerm) :
+    row x (.inl t) = nativeRow x t :=
+  rfl
+
+/-- The row function of `κ` is `eq(f, ·)` at the final row `f`. -/
+theorem nativeRow_kappa (x : ZicclsmBytecodeInput adm) :
+    nativeRow x .kappa = fun k => eqFinalAt (bits k) :=
+  rfl
+
 end ZicclsmBytecode
 
 open ZicclsmBytecode

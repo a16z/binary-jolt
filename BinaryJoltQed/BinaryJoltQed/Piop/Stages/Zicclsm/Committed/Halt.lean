@@ -146,9 +146,8 @@ variable {adm : ZicclsmAdmitted}
 theorem eq_kappa_of_group_eq_none {t : ZicclsmBytecodeTerm adm}
     (h : ZicclsmBytecode.group t = none) : t = .inl .kappa := by
   rcases t with t | s
-  · cases t <;> simp only [ZicclsmBytecode.group, Sum.elim_inl, BytecodeTerm.group,
-      reduceCtorEq] at h ⊢
-  · simp only [ZicclsmBytecode.group, Sum.elim_inr, reduceCtorEq] at h
+  · cases t <;> simp only [ZicclsmBytecode.group_inl, BytecodeTerm.group, reduceCtorEq] at h ⊢
+  · simp only [ZicclsmBytecode.group_inr, reduceCtorEq] at h
 
 /-- **The true value of `κ` is the halt row at the final row** `f` of the metadata: the row
 function of `κ` is `eq(f, ·)`. -/
@@ -158,9 +157,8 @@ theorem trueValue_kappa (x : ZicclsmBytecodeInput adm) (w : adm.layout.BitTable)
   have row : ZicclsmBytecode.row x (.inl .kappa) =
       fun k => eq (bits adm.committedMeta.finalRow) (bits k) := by
     funext k
-    simp only [ZicclsmBytecode.row, Sum.elim_inl, ZicclsmBytecode.nativeRow]
-    unfold ZicclsmBytecode.eqFinalAt
-    rw [adm.finalRow_committedMeta]
+    rw [ZicclsmBytecode.row_inl, ZicclsmBytecode.nativeRow_kappa]
+    simp only [ZicclsmBytecode.eqFinalAt, BytecodeView.eqFinal, adm.finalRow_committedMeta]
     rfl
   rw [trueValue, row, ← mleAt_bits adm.committedMeta.finalRow (haltRow tbl)]
   rfl
@@ -189,8 +187,10 @@ theorem zicclsmCommittedInputHolds_iff (encodes : StaticEncodesZicclsm adm stati
     cases he : ZicclsmBytecode.group t with
     | none => exact absurd (eq_kappa_of_group_eq_none he) ht
     | some e =>
+      have he' : BytecodeView.group t = some e := he
       simp only [ZicclsmCommittedBytecode.trueValue, ZicclsmBytecode.trueValue,
-        ZicclsmCommittedBytecode.table, ZicclsmBytecode.table, he]
+        BytecodeView.trueValue, ZicclsmCommittedBytecode.table, BytecodeView.table, he, he']
+      rfl
   have halt : ZicclsmCommittedBytecode.trueValue x (bitsOf d) (staticOf d) (.inl .kappa) =
       committedHaltTerm adm.statement.panic
         (Configured.sheetRow zicclsmConfiguration adm.lowestAddress.toBitVec adm.pub

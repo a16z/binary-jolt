@@ -163,26 +163,6 @@ end ZicclsmAdmitted
 
 variable {adm : ZicclsmAdmitted}
 
-/-- The mask-2 fold `h_e`, written as its sum over the terms. -/
-private theorem fold_eq_sum (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
-    (a : Fin adm.layout.logKBytecode → F128) (e : BytecodeGroup) :
-    ZicclsmBytecode.fold x γ a e =
-      ∑ t, if ZicclsmBytecode.group t = some e then γ t * mleAt a (ZicclsmBytecode.row x t)
-        else 0 :=
-  rfl
-
-private theorem group_inl (t : BytecodeTerm) :
-    ZicclsmBytecode.group (adm := adm) (.inl t) = BytecodeTerm.group t :=
-  rfl
-
-private theorem group_inr (q : Fin adm.occupancy.any.toNat) :
-    ZicclsmBytecode.group (adm := adm) (.inr q) = some .router :=
-  rfl
-
-private theorem row_inl (x : ZicclsmBytecodeInput adm) (t : BytecodeTerm) :
-    ZicclsmBytecode.row x (.inl t) = ZicclsmBytecode.nativeRow x t :=
-  rfl
-
 private theorem row_inr (x : ZicclsmBytecodeInput adm) (q : Fin adm.occupancy.any.toNat) :
     ZicclsmBytecode.row x (.inr q) = ZicclsmBytecode.straddleCode :=
   rfl
@@ -296,8 +276,9 @@ theorem foldsFromColumnsZicclsm_eq_fold {O : Interactive.OracleBundle}
   have hEntry : _ = mleAt aBc (ZicclsmBytecode.nativeRow x .entry) := hPc
   have hNext : _ = mleAt aBc (ZicclsmBytecode.nativeRow x .next) := hPc
   rw [hc]
-  cases e <;> rw [fold_eq_sum, Fintype.sum_sum_type, sum_bytecodeTerm] <;>
-    simp only [group_inl, group_inr, row_inl, row_inr,
+  cases e <;> rw [ZicclsmBytecode.fold_eq_sum, Fintype.sum_sum_type, sum_bytecodeTerm] <;>
+    simp only [ZicclsmBytecode.group_inl, ZicclsmBytecode.group_inr,
+      ZicclsmBytecode.row_inl, row_inr,
       BytecodeTerm.group, Option.some.injEq, reduceCtorEq, ↓reduceIte, add_zero,
       zero_add, Finset.sum_const_zero] <;> dsimp only [foldsFromColumnsZicclsm]
   case router =>
