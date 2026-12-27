@@ -1,5 +1,7 @@
 import Batteries.Tactic.OpenPrivate
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Coverage
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Bridge
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.FlagWeights
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
 
 /-!
 # Registered native endpoints on a reserved front

@@ -1,7 +1,22 @@
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Router
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Native
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Families
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Live
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Arithmetic
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Batches
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Bridge
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.FlagWeights
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.GatherSlots
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Links
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveOuter
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveReports
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Input
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Ports
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Preparation
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Reduction
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Slots
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Tensors
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
+import BinaryJoltQed.Piop.Composition.Proofs.Interfaces
 
 /-!
 # Completeness of the empty and live schedules in each configuration
