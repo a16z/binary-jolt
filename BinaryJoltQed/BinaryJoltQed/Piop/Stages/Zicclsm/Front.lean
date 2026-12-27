@@ -194,7 +194,7 @@ def outerToSlotsZicclsm :
         Zicclsm.StraddleValuesHold (Zicclsm.loadValueTables adm view bitsOf)
           (Zicclsm.storeValueTables adm view bitsOf) adm.occupancy d ∧
           ∀ i, dataSide d i = 0).seq
-      ((Zicclsm.straddleValueBindStage (zicclsmFrontStart adm view bitsOf)
+      ((Zicclsm.straddleValueBindNested (zicclsmFrontStart adm view bitsOf)
           (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
           adm.occupancy).beside fun d => ∀ i, dataSide d i = 0) id).seq
     (routerSlotsZicclsmStage adm view bitsOf (zicclsmFrontPolys adm view bitsOf CL CS).slotGathers
@@ -208,7 +208,7 @@ theorem outerToSlotsZicclsm_errBound :
     (outerToSlotsZicclsm dataSide adm view bitsOf CL CS deg).errBound =
       (4 * adm.layout.logT + 61 + adm.occupancy.valGather : ℝ≥0∞) / Fintype.card F128 := by
   dsimp only [outerToSlotsZicclsm, Stage.seq, Stage.beside]
-  rw [spartanOuterZicclsmStage_errBound, Zicclsm.straddleValueBindStage_errBound,
+  rw [spartanOuterZicclsmStage_errBound, Zicclsm.straddleValueBindNested_errBound,
     routerSlotsZicclsmStage_errBound, ENNReal.div_add_div_same, ENNReal.div_add_div_same]
   congr 1
   ring
@@ -222,14 +222,14 @@ gather claim being the gathers' input claim by the construction of the gathers. 
 theorem outerToSlotsZicclsm_cert :
     (outerToSlotsZicclsm dataSide adm view bitsOf CL CS deg).Cert := by
   refine Stage.Cert.seq (Stage.Cert.seq ((spartanOuterZicclsmStage_cert adm view bitsOf).beside _)
-    ((Zicclsm.straddleValueBindStage_cert _ _ _ _).beside _) fun y d => ?_)
+    ((Zicclsm.straddleValueBindNested_cert _ _ _ _).beside _) fun y d => ?_)
     (routerSlotsZicclsmStage_cert adm view bitsOf _ _ _) fun y d => ?_
   · dsimp only [Stage.beside, id]
-    rw [Zicclsm.straddleValueBindStage_pre]
+    rw [Zicclsm.straddleValueBindNested_pre]
     exact ⟨fun h => ⟨⟨⟨rfl, h.1⟩, h.2.1⟩, h.2.2⟩,
       fun h => ⟨h.1.1.2, h.1.2, h.2⟩⟩
   · dsimp only [Stage.beside]
-    rw [Zicclsm.straddleValueBindStage_post]
+    rw [Zicclsm.straddleValueBindNested_post]
     have base := Zicclsm.valueBindAcc_rest_base (Zicclsm.loadValueTables adm view bitsOf)
       (Zicclsm.storeValueTables adm view bitsOf) (zicclsmFrontStart adm view bitsOf) y d
     unfold routerSlotsZicclsmStage
