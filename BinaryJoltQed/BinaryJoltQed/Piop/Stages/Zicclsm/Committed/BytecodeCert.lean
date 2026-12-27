@@ -275,7 +275,7 @@ variable {counts : DrawCounts} (G : Geometry adm.occupancy counts)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-    Fin (2 ^ adm.occupancy.dim s.1) → F128)
+    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
 
 /-- **The port draw beside the committed address claims is certified** at the error of the port
 draw: the draw passes the address claims on (`drawStage_keeps`). -/

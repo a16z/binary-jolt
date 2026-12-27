@@ -68,7 +68,7 @@ theorem deg_pubLane (t : P → Fin (2 ^ 1) → Fin (2 ^ n) → F128) (x : Fin (n
     (pubLane (Field := Field) t).deg x = 1 := by
   unfold deg; split_ifs <;> rfl
 
-theorem deg_readLane (f : Fin (2 ^ 1) → Field) (x : Fin (n + true.toNat)) :
+theorem deg_readLane (f : Field) (x : Fin (n + true.toNat)) :
     (readLane (P := P) f).deg x = 1 := by
   unfold deg; split_ifs <;> rfl
 
@@ -137,7 +137,8 @@ namespace Geometry
 variable (G : Geometry occ counts) {O : OracleBundle} {In K : Type} (key : In → K)
   (pub : In → (s : OccupiedSlot occ) →
     Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128)
+  (table : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ 1) →
+    Fin (2 ^ occ.dim s.1) → F128)
 
 /-- **The concrete model has Rust's degree bounds**, for families of at most `d` cycle chunks
 and at most `e` base chunks: the lane variable has degree at most two and every variable at most

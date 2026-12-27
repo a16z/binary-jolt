@@ -239,14 +239,14 @@ endpoint tables `table` parameters; this is the link from the endpoint fields to
 cells that the pointer plan and the commitment layout make. -/
 def BoundsCarriesReadTopCells
     (table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-      Fin (2 ^ adm.occupancy.dim s.1) → F128)
+      Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
     (view : TableView adm.layout O) (d : O.Data) : Prop :=
   ∀ family (h : (adm.occupancy.records family).isSome = true),
     ∃ k f, (G.shape (adm.occupancy.familySlot family h)).carries = [⟨k, f⟩] ∧
       k.val = (straddleDigitWidths adm.layout.logKRam).length ∧
       ∀ g : Fin (2 ^ adm.occupancy.dim (adm.occupancy.familySlot family h).1),
         g.val < (adm.census family).live → ∀ i,
-          table (adm.occupancy.familySlot family h) (f i) d g =
+          table (adm.occupancy.familySlot family h) (f i) d 0 g =
             view.cellValue d (straddleRecordCell adm family g.val (.base i.val 0) 0 0)
 
 /-- **The bounds member reads the top cells of the decoded base digits.** For every declared
@@ -259,7 +259,7 @@ def StraddleBoundsRead
     (pub : (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
     (table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-      Fin (2 ^ adm.occupancy.dim s.1) → F128)
+      Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
     (view : TableView adm.layout O) (d : O.Data) : Prop :=
   ∀ family (h : (adm.occupancy.records family).isSome = true),
     ∀ g : Fin (2 ^ adm.occupancy.dim (adm.occupancy.familySlot family h).1),
@@ -267,7 +267,7 @@ def StraddleBoundsRead
         (pub (adm.occupancy.familySlot family h)).tile g = 1 ∧
           ∃ k f, (G.shape (adm.occupancy.familySlot family h)).carries = [⟨k, f⟩] ∧
             k.val = (straddleDigitWidths adm.layout.logKRam).length ∧
-            ∀ i, table (adm.occupancy.familySlot family h) (f i) d g =
+            ∀ i, table (adm.occupancy.familySlot family h) (f i) d 0 g =
               view.cellValue d (straddleRecordCell adm family g.val (.base i.val 0) 0 0)
 
 variable {adm G} in
@@ -277,7 +277,7 @@ theorem straddleBoundsRead_of_tiles {view : TableView adm.layout O} {d : O.Data}
     {pub : (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1)}
     {table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-      Fin (2 ^ adm.occupancy.dim s.1) → F128}
+      Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128}
     (htile : PortTilesLive adm pub) (hcarry : BoundsCarriesReadTopCells adm G table view d) :
     StraddleBoundsRead adm G pub table view d := by
   intro family h g hg
@@ -295,7 +295,7 @@ theorem ZicclsmAdmitted.straddleBase_succ_lt {view : TableView adm.layout O} {d 
     {pub : (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1)}
     {table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-      Fin (2 ^ adm.occupancy.dim s.1) → F128}
+      Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128}
     (hone : StraddleDigitsOneHot adm view d)
     (hgap : ∀ m : Member adm.occupancy,
       (G.products m).gap (pub m.slot) (fun f => table m.slot f d) (tauIdx m.slot) = 0)
@@ -332,7 +332,7 @@ theorem ZicclsmAdmitted.straddleTablesValid_of_portBounds {view : TableView adm.
     {pub : (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1)}
     {table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-      Fin (2 ^ adm.occupancy.dim s.1) → F128}
+      Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128}
     (hone : StraddleDigitsOneHot adm view d)
     (hgap : ∀ m : Member adm.occupancy,
       (G.products m).gap (pub m.slot) (fun f => table m.slot f d) (tauIdx m.slot) = 0)
@@ -351,7 +351,7 @@ theorem ZicclsmAdmitted.straddleTablesValid_of_zicclsm {view : TableView adm.lay
     {pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1)}
     {table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-      Fin (2 ^ adm.occupancy.dim s.1) → F128}
+      Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128}
     (hone : StraddleDigitsOneHot adm view d)
     (hgap : adm.occupancy.any = true → PortGapsVanish adm G keyOf pubOf table p d)
     (htile : PortTilesLive adm (pubOf p))

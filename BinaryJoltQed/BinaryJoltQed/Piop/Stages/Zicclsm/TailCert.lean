@@ -84,7 +84,7 @@ variable (adm : ZicclsmAdmitted) (bits : O.Data → adm.layout.BitTable) {PortIn
   (pubB : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (tableB : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-    Fin (2 ^ adm.occupancy.dim s.1) → F128)
+    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
 
 /-- **The mask-2 `memory.bytecode` passes on its input record**: the halt check passes its input
 on, the draws of `γ` and of the port parameters keep it beside the drawn values, and the address
@@ -116,7 +116,7 @@ variable (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot ad
   (view : TableView admitted O) (hL : adm.layout = admitted.layout)
   (mirror : MirrorSet admitted.widths) {ports : ℕ}
   (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
-    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
+    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
   (plan : ZicclsmPortPlan adm.occupancy H) (oracle : TraceOracle view)

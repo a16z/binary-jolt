@@ -469,7 +469,7 @@ variable {counts : DrawCounts} (G : Geometry adm.occupancy counts) {K : Type}
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-    Fin (2 ^ adm.occupancy.dim s.1) → F128)
+    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
 
 /-- **The port model of the stage**: the concrete straddle port model `Geometry.model` on the
 public data `pubOf` of the port input, with tables at the earlier points `keyOf` of the port

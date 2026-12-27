@@ -48,7 +48,8 @@ def Column.PubAgrees (p p' : P) : {ℓ : Bool} → Column P Field n ℓ → Prop
 
 /-- A column reads the public data only through its table and the tables only at the fields it
 reads. -/
-theorem Column.poly_congr {S : Field → Prop} {p p' : P} {tab tab' : Field → Fin (2 ^ n) → F128}
+theorem Column.poly_congr {S : Field → Prop} {p p' : P}
+    {tab tab' : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128}
     (htab : ∀ f, S f → tab f = tab' f) (c : Column P Field n ℓ) (hp : c.PubAgrees p p')
     (hc : c.ReadsWithin S) : c.poly p tab = c.poly p' tab' := by
   cases c with
@@ -56,14 +57,12 @@ theorem Column.poly_congr {S : Field → Prop} {p p' : P} {tab tab' : Field → 
   | pub t => exact congrArg (fun u => rename _ (MLE (onePart u))) hp
   | pubLane t => exact congrArg (fun u => rename _ (MLE (twoPart u))) hp
   | read f => simp only [Column.poly, htab f hc]
-  | readLane f =>
-    have h : (fun i => tab (f i)) = fun i => tab' (f i) := funext fun i => htab (f i) (hc i)
-    simp only [Column.poly, h]
+  | readLane f => simp only [Column.poly, htab f hc]
 
 /-- **A member's gap reads the public data through its target, coefficients and public columns,
 and the tables only at the fields its columns read.** -/
 theorem MemberProducts.gap_congr (M : MemberProducts P Draw Field n ℓ) (τ : Fin n → Draw)
-    {p p' : P} {S : Field → Prop} {tab tab' : Field → Fin (2 ^ n) → F128}
+    {p p' : P} {S : Field → Prop} {tab tab' : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128}
     (htab : ∀ f, S f → tab f = tab' f) (htarget : M.target p = M.target p')
     (hpub : ∀ t ∈ M.terms, t.coef p = t.coef p' ∧ ∀ c ∈ t.factors, c.PubAgrees p p')
     (hreads : ∀ t ∈ M.terms, ∀ c ∈ t.factors, c.ReadsWithin S) :
@@ -102,7 +101,7 @@ end StraddlePort
 
 variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
   (view : TableView admitted O) (G : Geometry occ counts) (C : ZicclsmChunkReads G admitted.logT)
-  (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ occ.dim s.1) →
+  (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
     Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   {PortIn : Type}
@@ -116,7 +115,7 @@ theorem zicclsmChunkTable_quiet {s : OccupiedSlot occ} {f : G.Field s}
     (hf : C.side s f = .quiet) (q q' : ZicclsmPortPoints admitted) (d : O.Data) :
     zicclsmPortTable view G (zicclsmChunkCells view G C ω) q s f d =
       zicclsmPortTable view G (zicclsmChunkCells view G C ω) q' s f d := by
-  funext k
+  funext i k
   simp only [zicclsmPortTable, zicclsmChunkCells, hf, ZicclsmCycleSide.point]
 
 /-- **The members that read no port value read no port point**, for the equality-kernel port

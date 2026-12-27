@@ -52,7 +52,7 @@ variable {occ : ZicclsmOccupancy} {counts : DrawCounts} {PortIn : Type}
   (pubOf : PortIn → (s : OccupiedSlot occ) →
     Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (G : Geometry occ counts)
-  (table : (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128)
+  (table : (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
 
 /-- **Port sums at data that do not read the points are multilinear**: they are constant in the
 points, and a constant table reads as the constant. -/
@@ -86,7 +86,7 @@ variable (H : PortMemoryHooks O admitted.logKRam admitted.logT)
   (view : TableView admitted O) (hL : adm.layout = admitted.layout)
   (mirror : MirrorSet admitted.widths) {ports : ℕ}
   (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
-    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
+    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
   (plan : ZicclsmPortPlan adm.occupancy H) (oracle : TraceOracle view)
@@ -120,7 +120,7 @@ holds for these tables as well (`zicclsmRouterReadsNoPoints_chunks`), and
 `zicclsmTail_cert_sumHooks` discharges `ZicclsmPortHooksOnCube` for memory tables read off the
 port sums. -/
 theorem zicclsmTail_cert_chunks (C : ZicclsmChunkReads G admitted.logT)
-    (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) →
+    (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
       Fin (256 * 2 ^ view.logCommittedSheets) → F128)
     (base : PortIn → (s : OccupiedSlot adm.occupancy) →
@@ -155,7 +155,7 @@ it the cube agreement fails for these tables: a protected family with one head p
 increment form and one cycle chunk whose weights at `r_4` and at `r_5` differ has different
 `PortWrite` sums at `r_4 = j` and at `r_5 = j`, while `WA_P[k, b, j]` is one table. -/
 theorem zicclsmTail_cert_sumHooks (C : ZicclsmChunkReads G admitted.logT)
-    (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) →
+    (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
       Fin (256 * 2 ^ view.logCommittedSheets) → F128)
     (base : PortIn → (s : OccupiedSlot adm.occupancy) →

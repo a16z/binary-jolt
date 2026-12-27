@@ -297,7 +297,7 @@ variable (view) (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
   (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (table : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
-    O.Data → Fin (2 ^ adm.occupancy.dim s.1) → F128)
+    O.Data → Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
   (traceOracle : TraceOracle view) (staticOracle : StaticFaceOracle staticOf)
 
 /-- The public data of the port members, with the port values of the memory stages. -/
@@ -357,7 +357,7 @@ variable (A : ZicclsmAdmitted) (bitsA : O.Data → A.layout.BitTable)
   (pubA : P → (s : OccupiedSlot A.occupancy) →
     Publics (A.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (tableA : K → (s : OccupiedSlot A.occupancy) → GA.Field s → O.Data →
-    Fin (2 ^ A.occupancy.dim s.1) → F128)
+    Fin (2 ^ 1) → Fin (2 ^ A.occupancy.dim s.1) → F128)
 
 /-- **The draw of `ρ_col` passes on the input record** of the batch output. -/
 theorem zicclsmStaticColDrawStage_keeps {E : Type} (EPost : E → O.Data → Prop) :
@@ -429,7 +429,7 @@ end Bytecode
 section Cert
 
 variable (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) →
-    G.Field s → Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
+    G.Field s → Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
 

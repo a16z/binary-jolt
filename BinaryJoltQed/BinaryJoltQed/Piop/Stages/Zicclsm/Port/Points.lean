@@ -46,7 +46,7 @@ namespace StraddlePort
 section Columns
 
 variable {N n : ℕ} {P Field : Type} (p : (Fin N → F128) → P)
-  (tab : (Fin N → F128) → Field → Fin (2 ^ n) → F128)
+  (tab : (Fin N → F128) → Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128)
 
 theorem degreeWithin_eval_MLE {b : Fin N → ℕ} {m : ℕ}
     (g : (Fin N → F128) → (Fin m → Fin 2) → F128) (hg : ∀ v, DegreeWithin b fun x => g x v)
@@ -59,8 +59,8 @@ def ColumnWithin (b : Fin N → ℕ) : {ℓ : Bool} → Column P Field n ℓ →
   | _, .mask t => ∀ i, DegreeWithin b fun x => t (p x) i
   | _, .pub t => ∀ k, DegreeWithin b fun x => t (p x) k
   | _, .pubLane t => ∀ i k, DegreeWithin b fun x => t (p x) i k
-  | _, .read f => ∀ k, DegreeWithin b fun x => tab x f k
-  | _, .readLane f => ∀ i k, DegreeWithin b fun x => tab x (f i) k
+  | _, .read f => ∀ k, DegreeWithin b fun x => tab x f 0 k
+  | _, .readLane f => ∀ i k, DegreeWithin b fun x => tab x f i k
 
 theorem ColumnWithin.eval {b : Fin N → ℕ} {ℓ : Bool} (c : Column P Field n ℓ)
     (hc : ColumnWithin p tab b c) (y : Fin (n + ℓ.toNat) → F128) :
@@ -102,7 +102,7 @@ def Column.ReadsWithin {P Field : Type} {n : ℕ} (S : Field → Prop) :
   | _, .pub _ => True
   | _, .pubLane _ => True
   | _, .read f => S f
-  | _, .readLane f => ∀ i, S (f i)
+  | _, .readLane f => S f
 
 end StraddlePort
 
@@ -167,7 +167,7 @@ def columnUses (β : Field → Fin logT → ℕ) (push : ℕ) {P : Type} {n : �
   | _, .pub _, _ => 0
   | _, .pubLane _, _ => push
   | _, .read f, i => β f i
-  | _, .readLane f, i => ∑ j, β (f j) i
+  | _, .readLane f, i => β f i
 
 end Uses
 
@@ -207,11 +207,11 @@ structure ZicclsmChunkReads (G : Geometry occ counts) (logT : ℕ) where
   cycleValue_side : ∀ s i, side s ((G.shape s).cycleValue i) = .value
   /-- The heads read no batch point: a head term puts the cycle point only on its cycle chunks
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:538-555`). -/
-  heads_quiet : ∀ s, ∀ h ∈ (G.shape s).paths, (∀ i, side s (h.1 i) = .quiet) ∧
+  heads_quiet : ∀ s, ∀ h ∈ (G.shape s).paths, side s h.1 = .quiet ∧
     ∀ i, side s (h.2 i) = .quiet
   /-- The increment forms read no batch point: `PortWrite`'s `word` column is a record read
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:190-196`). -/
-  words_quiet : ∀ s, ∀ w ∈ (G.shape s).words, ∀ i, side s (w i) = .quiet
+  words_quiet : ∀ s, ∀ w ∈ (G.shape s).words, side s w = .quiet
   /-- The link, one-hot, table and bounds members read only fields that read no batch point:
   the link members read the cycle chunks at the link point `u`, the mirrors, the padding and
   the base read (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:51-127`),
@@ -228,7 +228,7 @@ section Model
 
 variable (view : TableView admitted O) (G : Geometry occ counts)
   (C : ZicclsmChunkReads G admitted.logT)
-  (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ occ.dim s.1) →
+  (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
     Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
 
@@ -237,9 +237,9 @@ of the field's batch point, against weights `ω` that read no point. Record `k` 
 is `Σ_v eq(r|_{coord}, v) ω(k, v, ·)`, Rust's `Φ_r` read of the chunk's one-hot cells
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). -/
 def zicclsmChunkCells (q : ZicclsmPortPoints admitted) (s : OccupiedSlot occ) (f : G.Field s)
-    (k : Fin (2 ^ occ.dim s.1)) (j : Fin (2 ^ admitted.logT))
+    (i : Fin (2 ^ 1)) (k : Fin (2 ^ occ.dim s.1)) (j : Fin (2 ^ admitted.logT))
     (z : Fin (256 * 2 ^ view.logCommittedSheets)) : F128 :=
-  ∑ v, eq ((C.side s f).point q ∘ C.coord s f) (bits v) * ω s f k v j z
+  ∑ v, eq ((C.side s f).point q ∘ C.coord s f) (bits v) * ω s f i k v j z
 
 variable {PortIn : Type}
   (base : PortIn → (s : OccupiedSlot occ) →
@@ -259,15 +259,17 @@ local notation "Pub" => zicclsmChunkPublics base pushW
 
 theorem zicclsmChunkTable_congr {q q' : ZicclsmPortPoints admitted}
     (h : ∀ σ : ZicclsmCycleSide, σ.point q = σ.point q') (s : OccupiedSlot occ) (f : G.Field s)
-    (d : O.Data) (k : Fin (2 ^ occ.dim s.1)) : T q s f d k = T q' s f d k := by
+    (d : O.Data) (i : Fin (2 ^ 1)) (k : Fin (2 ^ occ.dim s.1)) :
+    T q s f d i k = T q' s f d i k := by
   simp only [zicclsmPortTable, zicclsmChunkCells, h]
 
 /-- The table of a field on side `σ` along a batch point `upd` that moves only side `σ`. -/
 private theorem table_along (σ : ZicclsmCycleSide) (q : ZicclsmPortPoints admitted)
     (upd : (Fin admitted.logT → F128) → ZicclsmPortPoints admitted)
     (hσ : ∀ x, σ.point (upd x) = x) (hother : ∀ x τ, τ ≠ σ → τ.point (upd x) = τ.point q)
-    (s : OccupiedSlot occ) (f : G.Field s) (d : O.Data) (k : Fin (2 ^ occ.dim s.1)) :
-    DegreeWithin (chunkUses (C.side s) (C.coord s) σ f) fun x => T (upd x) s f d k := by
+    (s : OccupiedSlot occ) (f : G.Field s) (d : O.Data) (i : Fin (2 ^ 1))
+    (k : Fin (2 ^ occ.dim s.1)) :
+    DegreeWithin (chunkUses (C.side s) (C.coord s) σ f) fun x => T (upd x) s f d i k := by
   have kernel (v : Fin (2 ^ C.width s f)) : DegreeWithin (chunkUses (C.side s) (C.coord s) σ f)
       fun x => eq ((C.side s f).point (upd x) ∘ C.coord s f) (bits v) := by
     by_cases hs : C.side s f = σ
@@ -277,16 +279,16 @@ private theorem table_along (σ : ZicclsmCycleSide) (q : ZicclsmPortPoints admit
     · exact (DegreeWithin.const _ (eq ((C.side s f).point q ∘ C.coord s f) (bits v))).congr
         fun x => by rw [hother x _ hs]
   exact (DegreeWithin.sum Finset.univ fun j => DegreeWithin.sum Finset.univ fun z =>
-    (DegreeWithin.sum Finset.univ fun v => (kernel v).mul_const (ω s f k v j z)).mul_const
+    (DegreeWithin.sum Finset.univ fun v => (kernel v).mul_const (ω s f i k v j z)).mul_const
       (view.cells d j z)).congr fun _ => rfl
 
 variable {N : ℕ} (upd : (Fin N → F128) → ZicclsmPortPoints admitted) (r : PortIn)
   (s : OccupiedSlot occ) (d : O.Data) (β : G.Field s → Fin N → ℕ)
 
 /-- The columns of `PortWrite` along a moving point. -/
-private theorem write_within (htab : ∀ f k, DegreeWithin (β f) fun x => T (upd x) s f d k)
-    (cycle : Fin (G.shape s).d → G.Field s) (w : Fin (2 ^ 1) → G.Field s)
-    (h : (Fin (2 ^ 1) → G.Field s) × (Fin (G.shape s).rest → G.Field s)) :
+private theorem write_within (htab : ∀ f i k, DegreeWithin (β f) fun x => T (upd x) s f d i k)
+    (cycle : Fin (G.shape s).d → G.Field s) (w : G.Field s)
+    (h : G.Field s × (Fin (G.shape s).rest → G.Field s)) :
     ∀ c ∈ writeColumns (n := occ.dim s.1) (G.shape s) cycle w h,
       ColumnWithin (fun x => Pub r (upd x) s) (fun x f => T (upd x) s f d)
         (columnUses β 0 c) c := by
@@ -295,18 +297,16 @@ private theorem write_within (htab : ∀ f k, DegreeWithin (β f) fun x => T (up
     List.mem_nil_iff, or_false] at hc
   rcases hc with ((rfl | rfl) | ⟨f, _, rfl⟩) | rfl | ⟨f, _, rfl⟩
   · exact fun k => (DegreeWithin.const _ ((base r s).tile k)).congr fun _ => rfl
-  · exact fun i k => (htab (w i) k).mono fun i' => Finset.single_le_sum
-      (f := fun j => β (w j) i') (fun _ _ => Nat.zero_le _) (Finset.mem_univ i)
-  · exact htab f
-  · exact fun i k => (htab (h.1 i) k).mono fun i' => Finset.single_le_sum
-      (f := fun j => β (h.1 j) i') (fun _ _ => Nat.zero_le _) (Finset.mem_univ i)
-  · exact htab f
+  · exact htab w
+  · exact htab f 0
+  · exact htab h.1
+  · exact htab f 0
 
 /-- The columns of `PortAccess` along a moving point. -/
 private theorem access_within (bP : ℕ)
-    (htab : ∀ f k, DegreeWithin (β f) fun x => T (upd x) s f d k)
+    (htab : ∀ f i k, DegreeWithin (β f) fun x => T (upd x) s f d i k)
     (hpush : ∀ i k, DegreeWithin (fun _ => bP) fun x => mleAt (upd x).aRam (pushW r s i k))
-    (h : (Fin (2 ^ 1) → G.Field s) × (Fin (G.shape s).rest → G.Field s)) :
+    (h : G.Field s × (Fin (G.shape s).rest → G.Field s)) :
     ∀ c ∈ accessColumns (n := occ.dim s.1) (G.shape s) h,
       ColumnWithin (fun x => Pub r (upd x) s) (fun x f => T (upd x) s f d)
         (columnUses β bP c) c := by
@@ -316,14 +316,13 @@ private theorem access_within (bP : ℕ)
   rcases hc with ((rfl | rfl) | ⟨f, _, rfl⟩) | rfl | ⟨f, _, rfl⟩
   · exact hpush
   · exact fun k => (DegreeWithin.const _ ((base r s).tile k)).congr fun _ => rfl
-  · exact htab f
-  · exact fun i k => (htab (h.1 i) k).mono fun i' => Finset.single_le_sum
-      (f := fun j => β (h.1 j) i') (fun _ _ => Nat.zero_le _) (Finset.mem_univ i)
-  · exact htab f
+  · exact htab f 0
+  · exact htab h.1
+  · exact htab f 0
 
 /-- **The `PortAccess` sum along a moving point** is the reading of its values on the cube. -/
 private theorem access_along (bP : ℕ)
-    (htab : ∀ f k, DegreeWithin (β f) fun x => T (upd x) s f d k)
+    (htab : ∀ f i k, DegreeWithin (β f) fun x => T (upd x) s f d i k)
     (hpush : ∀ i k, DegreeWithin (fun _ => bP) fun x => mleAt (upd x).aRam (pushW r s i k))
     (hb : ∀ h ∈ (G.shape s).paths, ∀ i,
       ((accessColumns (n := occ.dim s.1) (G.shape s) h).map fun c =>
@@ -338,7 +337,7 @@ private theorem access_along (bP : ℕ)
         hpush h)).mono (hb h hh)).congr fun _ => rfl) y
 
 /-- **A `PortWrite` sum along a moving point** is the reading of its values on the cube. -/
-private theorem write_along (htab : ∀ f k, DegreeWithin (β f) fun x => T (upd x) s f d k)
+private theorem write_along (htab : ∀ f i k, DegreeWithin (β f) fun x => T (upd x) s f d i k)
     (cycle : Fin (G.shape s).d → G.Field s)
     (hb : ∀ w ∈ (G.shape s).words, ∀ h ∈ (G.shape s).paths, ∀ i,
       ((writeColumns (n := occ.dim s.1) (G.shape s) cycle w h).map fun c =>
@@ -360,7 +359,7 @@ section Directions
 
 variable (view : TableView admitted O) (G : Geometry occ counts)
   (C : ZicclsmChunkReads G admitted.logT)
-  (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ occ.dim s.1) →
+  (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
     Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   {PortIn : Type}
@@ -376,16 +375,16 @@ local notation "Pub" => zicclsmChunkPublics base pushW
 /-- A point that moves `a_ram` or `p` leaves the tables fixed. -/
 private theorem table_fixed {N : ℕ} (upd : (Fin N → F128) → ZicclsmPortPoints admitted)
     (h : ∀ x (σ : ZicclsmCycleSide), σ.point (upd x) = σ.point q) (f : G.Field s)
-    (k : Fin (2 ^ occ.dim s.1)) :
-    DegreeWithin (fun _ => 0) fun x => T (upd x) s f d k :=
-  (DegreeWithin.const _ (T q s f d k)).congr fun x =>
-    (zicclsmChunkTable_congr view G C ω (h x) s f d k).symm
+    (i : Fin (2 ^ 1)) (k : Fin (2 ^ occ.dim s.1)) :
+    DegreeWithin (fun _ => 0) fun x => T (upd x) s f d i k :=
+  (DegreeWithin.const _ (T q s f d i k)).congr fun x =>
+    (zicclsmChunkTable_congr view G C ω (h x) s f d i k).symm
 
 private theorem access_aRam :
     zicclsmAccessSum Pub G T r q d s =
       mleAt q.aRam fun k => zicclsmAccessSum Pub G T r { q with aRam := bits k } d s :=
   access_along view G C ω base pushW (fun x => { q with aRam := x }) r s d (fun _ _ => 0) 1
-    (fun f k => table_fixed view G C ω q d s _ (fun _ σ => by cases σ <;> rfl) f k)
+    (fun f i k => table_fixed view G C ω q d s _ (fun _ σ => by cases σ <;> rfl) f i k)
     (fun i k => DegreeWithin.mleAt_self _)
     (fun h _ i => by simp [accessColumns, reads, columnUses, List.sum_ofFn]) q.aRam
 
@@ -394,8 +393,8 @@ private theorem access_r₄ :
       mleAt q.r₄ fun j => zicclsmAccessSum Pub G T r { q with r₄ := bits j } d s :=
   access_along view G C ω base pushW (fun x => { q with r₄ := x }) r s d
     (chunkUses (C.side s) (C.coord s) .read) 0
-    (fun f k => table_along view G C ω .read q _ (fun _ => rfl)
-      (fun _ τ hτ => by cases τ <;> first | rfl | exact absurd rfl hτ) s f d k)
+    (fun f i k => table_along view G C ω .read q _ (fun _ => rfl)
+      (fun _ τ hτ => by cases τ <;> first | rfl | exact absurd rfl hτ) s f d i k)
     (fun i k => (DegreeWithin.const _ (mleAt q.aRam (pushW r s i k))).congr fun _ => rfl)
     (C.access_once s) q.r₄
 
@@ -404,7 +403,7 @@ private theorem write_aRam (cycle : Fin (G.shape s).d → G.Field s) :
       mleAt q.aRam fun k => writeSum (G.shape s) cycle (Pub r { q with aRam := bits k } s)
         (fun f => T { q with aRam := bits k } s f d) :=
   write_along view G C ω base pushW (fun x => { q with aRam := x }) r s d (fun _ _ => 0)
-    (fun f k => table_fixed view G C ω q d s _ (fun _ σ => by cases σ <;> rfl) f k) cycle
+    (fun f i k => table_fixed view G C ω q d s _ (fun _ σ => by cases σ <;> rfl) f i k) cycle
     (fun w _ h _ i => by simp [writeColumns, reads, columnUses, List.sum_ofFn]) q.aRam
 
 private theorem write_p (cycle : Fin (G.shape s).d → G.Field s) :
@@ -412,7 +411,7 @@ private theorem write_p (cycle : Fin (G.shape s).d → G.Field s) :
       mleAt q.p fun b => writeSum (G.shape s) cycle (Pub r { q with p := bits b } s)
         (fun f => T { q with p := bits b } s f d) :=
   write_along view G C ω base pushW (fun x => { q with p := x }) r s d (fun _ _ => 0)
-    (fun f k => table_fixed view G C ω q d s _ (fun _ σ => by cases σ <;> rfl) f k) cycle
+    (fun f i k => table_fixed view G C ω q d s _ (fun _ σ => by cases σ <;> rfl) f i k) cycle
     (fun w _ h _ i => by simp [writeColumns, reads, columnUses, List.sum_ofFn]) q.p
 
 private theorem write_r₄ :
@@ -421,8 +420,8 @@ private theorem write_r₄ :
         (Pub r { q with r₄ := bits j } s) (fun f => T { q with r₄ := bits j } s f d) :=
   write_along view G C ω base pushW (fun x => { q with r₄ := x }) r s d
     (chunkUses (C.side s) (C.coord s) .read)
-    (fun f k => table_along view G C ω .read q _ (fun _ => rfl)
-      (fun _ τ hτ => by cases τ <;> first | rfl | exact absurd rfl hτ) s f d k)
+    (fun f i k => table_along view G C ω .read q _ (fun _ => rfl)
+      (fun _ τ hτ => by cases τ <;> first | rfl | exact absurd rfl hτ) s f d i k)
     _ (C.guarded_once s) q.r₄
 
 private theorem write_r₅ :
@@ -431,8 +430,8 @@ private theorem write_r₅ :
         (Pub r { q with r₅ := bits j } s) (fun f => T { q with r₅ := bits j } s f d) :=
   write_along view G C ω base pushW (fun x => { q with r₅ := x }) r s d
     (chunkUses (C.side s) (C.coord s) .value)
-    (fun f k => table_along view G C ω .value q _ (fun _ => rfl)
-      (fun _ τ hτ => by cases τ <;> first | rfl | exact absurd rfl hτ) s f d k)
+    (fun f i k => table_along view G C ω .value q _ (fun _ => rfl)
+      (fun _ τ hτ => by cases τ <;> first | rfl | exact absurd rfl hτ) s f d i k)
     _ (C.written_once s) q.r₅
 
 end Directions
@@ -443,7 +442,7 @@ reading of its values on the cube, in `(a_ram, r_4)` for `PortAccess`, in `(a_ra
 the write at `r_5` and in `(a_ram, p, r_4)` for the write at `r_4`. -/
 theorem zicclsmPortSumsMultilinear_chunks (view : TableView admitted O) (G : Geometry occ counts)
     (C : ZicclsmChunkReads G admitted.logT)
-    (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ occ.dim s.1) →
+    (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
       Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
       Fin (256 * 2 ^ view.logCommittedSheets) → F128)
     {PortIn : Type}
