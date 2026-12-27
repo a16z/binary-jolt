@@ -215,13 +215,7 @@ impl CudaSession<'_> {
                         }
                         self.take_resident_cycles(proof)
                     };
-                    CyclesLayout::prepare_hosted(
-                        self,
-                        &programs,
-                        projected_weights.as_ref(),
-                        resident,
-                    )
-                    .map_err(device)
+                    CyclesLayout::prepare_hosted(self, &programs, None, resident).map_err(device)
                 })
                 .transpose()
         });

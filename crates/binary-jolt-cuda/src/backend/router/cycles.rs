@@ -886,7 +886,7 @@ impl CyclesLayout {
     fn prepare_hosted(
         session: &CudaSession<'_>,
         programs: &[AdmittedCycleMember<'_>],
-        projected: Option<&ProjectedCycleWeights>,
+        _projected: Option<&ProjectedCycleWeights>,
         resident: Option<Vec<ResidentCycleAttachment>>,
     ) -> Result<Vec<CycleProducer>, ScheduleError> {
         let stream = session.stream.as_deref();
@@ -910,12 +910,7 @@ impl CyclesLayout {
         for member in programs {
             match member {
                 AdmittedCycleMember::Native(program, arena) => {
-                    let hosted = arena.prepare_with_weights(
-                        session.context(),
-                        program,
-                        stream,
-                        projected,
-                    )?;
+                    let hosted = arena.prepare(session.context(), program, stream)?;
                     out.push(CycleProducer::Hosted(Box::new(hosted)));
                 }
                 AdmittedCycleMember::Resident(expected_kind, expected_fields) => {
@@ -937,12 +932,7 @@ impl CyclesLayout {
                     expected_fields,
                     hosted_before,
                 ) => {
-                    let hosted = arena.prepare_with_weights(
-                        session.context(),
-                        program,
-                        stream,
-                        projected,
-                    )?;
+                    let hosted = arena.prepare(session.context(), program, stream)?;
                     let attachment = staged.next().ok_or(ScheduleError::Unsupported {
                         op_index: 0,
                         op: "missing staged resident router.cycles producer",

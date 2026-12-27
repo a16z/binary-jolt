@@ -9,6 +9,7 @@ mod ports;
 mod tests;
 
 use std::borrow::Cow;
+use std::mem::size_of;
 
 use binary_jolt_arith::{BytecodeRow, Variant, SHEET_COLUMNS};
 use binary_jolt_kernels::router::cycle::{CycleColumnStorage, SparseCycleColumn};
@@ -23,7 +24,7 @@ use binary_jolt_verifier::bitz::bridge::weights::{OmegaTensor, TableBits};
 use jolt_field::{One, Zero, F128};
 use rayon::prelude::*;
 
-use super::{equality, packed, shape_error, MAX_WORDS};
+use super::{equality, packed, shape_error, MAX_COMPACT_BRIDGE_PROJECTION_BYTES, MAX_WORDS};
 use crate::device::schedule::ScheduleError;
 
 // Descriptors are consumed by router_cycles/hosted.cuh.
@@ -47,13 +48,12 @@ const WEIGHT_ENDPOINT: u32 = 15;
 const STRADDLE_CODE: u32 = 16;
 const STRADDLE_ADDRESS: u32 = 17;
 const CONST_ONE: u32 = 18;
-const DEVICE_WEIGHT: u32 = 19;
 const PROJECTED: u32 = 20;
 const PROJECTED_GATHER: u32 = 21;
 
-/// Maximum span length eligible for single-term interval folding in `PROJECTED_GATHER`.
-const MAX_COLLAPSE_INTERVAL: usize = 512;
 const OFFSET26_LIMIT: usize = 1 << 26;
+pub(super) const MAX_COMPACT_BRIDGE_PROJECTION_FIELDS: usize =
+    MAX_COMPACT_BRIDGE_PROJECTION_BYTES / size_of::<F128>();
 
 /// Fields the image reserves in front for [`Image::finish`].
 const META_FIELDS: usize = 3;
@@ -95,10 +95,6 @@ fn buckets(buckets: usize, lower: impl Fn(usize) -> usize + Sync) -> Vec<F128> {
             F128::from_raw(packed)
         })
         .collect()
-}
-
-pub(super) fn device_weight(addr: u64) -> F128 {
-    descriptor(DEVICE_WEIGHT, 0, addr)
 }
 
 pub(super) fn zero_descriptor() -> F128 {
@@ -298,6 +294,8 @@ struct SharedCycles<'a> {
     spans: Vec<(usize, usize)>,
     /// The packed cycles' first field.
     at: u32,
+    /// Whether this unique cycle map has already been charged to the compact projection cap.
+    charged: bool,
 }
 
 struct BitFoldEntry {
@@ -368,8 +366,9 @@ pub(super) struct Builder<'a> {
     bit_folds: Vec<BitFoldEntry>,
     stored_folds: Vec<StoredBitFold>,
     stored_eqs: Vec<StoredSplitEq>,
-    cycles: usize,
+    pub(super) cycles: usize,
     len: usize,
+    projected_fields: usize,
     bytecode_rows: usize,
     pub(super) words: usize,
     pub(super) sheets: usize,
@@ -385,12 +384,40 @@ impl<'a> Builder<'a> {
             stored_eqs: Vec::new(),
             cycles,
             len: META_FIELDS,
+            projected_fields: 0,
             bytecode_rows,
             words: 0,
             sheets: 0,
         };
         let _ = image.push(Source::Fields(lift.into()));
         image
+    }
+
+    pub(super) fn charge_projected(&mut self, fields: usize) -> Result<(), ScheduleError> {
+        let next = self
+            .projected_fields
+            .checked_add(fields)
+            .ok_or_else(shape_error)?;
+        if next > MAX_COMPACT_BRIDGE_PROJECTION_FIELDS {
+            return Err(shape_error());
+        }
+        self.projected_fields = next;
+        Ok(())
+    }
+
+    pub(super) fn charge_projected_delta(
+        &mut self,
+        before_len: usize,
+        extra_fields: usize,
+    ) -> Result<(), ScheduleError> {
+        for shared in &mut self.shared {
+            shared.charged = true;
+        }
+        self.charge_projected((self.len - before_len) + extra_fields)
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.len
     }
 
     /// Appends `source` and returns its first field.
@@ -536,17 +563,24 @@ impl<'a> Builder<'a> {
 
     /// The first field of `spans` (first record and count) of a cycle map,
     /// packed once for every read that names them.
-    pub(super) fn pushed_cycles(
+    fn pushed_cycles_inner(
         &mut self,
         cycles: &'a [usize],
         spans: Vec<(usize, usize)>,
+        charge: bool,
     ) -> Result<u32, ScheduleError> {
-        let shared = self
+        if let Some(pos) = self
             .shared
             .iter()
-            .find(|shared| std::ptr::eq(shared.cycles, cycles) && shared.spans == spans);
-        if let Some(shared) = shared {
-            return Ok(shared.at);
+            .position(|shared| std::ptr::eq(shared.cycles, cycles) && shared.spans == spans)
+        {
+            let at = self.shared[pos].at;
+            if charge && !self.shared[pos].charged {
+                let len: usize = spans.iter().map(|&(_, len)| len).sum();
+                self.charge_projected(len.div_ceil(LANES))?;
+                self.shared[pos].charged = true;
+            }
+            return Ok(at);
         }
         let slices = spans
             .iter()
@@ -562,9 +596,33 @@ impl<'a> Builder<'a> {
         if slices.iter().any(outside) {
             return Err(shape_error());
         }
-        let at = narrow(self.push(Source::Cycles(CycleList::new(slices.into_iter()))))?;
-        self.shared.push(SharedCycles { cycles, spans, at });
+        let list = CycleList::new(slices.into_iter());
+        if charge {
+            self.charge_projected(list.len.div_ceil(LANES))?;
+        }
+        let at = narrow(self.push(Source::Cycles(list)))?;
+        self.shared.push(SharedCycles {
+            cycles,
+            spans,
+            at,
+            charged: charge,
+        });
         Ok(at)
+    }
+
+    pub(super) fn pushed_cycles(
+        &mut self,
+        cycles: &'a [usize],
+        spans: Vec<(usize, usize)>,
+    ) -> Result<u32, ScheduleError> {
+        self.pushed_cycles_inner(cycles, spans, false)
+    }
+
+    pub(super) fn pushed_projected_cycles(
+        &mut self,
+        cycles: &'a [usize],
+    ) -> Result<u32, ScheduleError> {
+        self.pushed_cycles_inner(cycles, vec![(0, cycles.len())], true)
     }
 
     pub(super) fn pushed(&mut self, read: &'a PushedRead) -> Result<F128, ScheduleError> {
@@ -587,11 +645,27 @@ impl<'a> Builder<'a> {
         Ok(descriptor(UNIT_WEIGHTS, narrow(len)?, u64::from(at)))
     }
 
+    pub(super) fn unit_weights_projected(
+        &mut self,
+        cycles: &'a [usize],
+    ) -> Result<F128, ScheduleError> {
+        let len = cycles.len();
+        let at = self.pushed_projected_cycles(cycles)?;
+        self.charge_projected(1)?;
+        Ok(descriptor(UNIT_WEIGHTS, narrow(len)?, u64::from(at)))
+    }
+
+    pub(super) fn zero_weight(&mut self) -> Result<F128, ScheduleError> {
+        self.charge_projected(1)?;
+        Ok(zero_descriptor())
+    }
+
     pub(super) fn projected_weight(
         &mut self,
         sparse_descs: Vec<F128>,
     ) -> Result<F128, ScheduleError> {
         let count = narrow(sparse_descs.len())?;
+        self.charge_projected(1 + sparse_descs.len())?;
         let off = if sparse_descs.is_empty() {
             0
         } else {
@@ -644,6 +718,7 @@ impl<'a> Builder<'a> {
         {
             return Ok(entry.at);
         }
+        self.charge_projected(slice.len())?;
         let values = slice.to_vec();
         let at = self.push_offset26(Source::Fields(values.clone().into()))?;
         self.stored_folds.push(StoredBitFold { values, at });
@@ -655,40 +730,24 @@ impl<'a> Builder<'a> {
         if eff_bits == 0 || eff_bits > 30 {
             return Err(shape_error());
         }
-        let lo_bits = eff_bits / 2;
+        let lo_bits = if eff_bits <= 2 { 0 } else { eff_bits / 2 };
         if let Some(entry) = self.stored_eqs.iter().find(|e| e.point.as_slice() == point) {
             return Ok((entry.at, lo_bits as u32));
         }
-        let mut table = equality(&point[..lo_bits]);
-        table.extend(equality(&point[lo_bits..]));
+        let table = if lo_bits == 0 {
+            equality(point)
+        } else {
+            let mut split = equality(&point[..lo_bits]);
+            split.extend(equality(&point[lo_bits..]));
+            split
+        };
+        self.charge_projected(table.len())?;
         let at = self.push_offset26(Source::Fields(table.into()))?;
         self.stored_eqs.push(StoredSplitEq {
             point: point.to_vec(),
             at,
         });
         Ok((at, lo_bits as u32))
-    }
-
-    fn estimate_interval_cost(&self, tensors: &[(usize, usize, &OmegaTensor)]) -> usize {
-        let mut cost = 2 * tensors.len();
-        for &(start, end, tensor) in tensors {
-            let len = end - start;
-            let low_log = tensor.low_log();
-            let used_low = len.min(1usize << low_log);
-            if used_low > 1 {
-                cost += used_low;
-            }
-            let eff_bits = effective_high_bits(len, low_log);
-            if (eff_bits > 0)
-                .then(|| tensor.point().get(..eff_bits))
-                .flatten()
-                .is_some_and(|point| !self.stored_eqs.iter().any(|e| e.point.as_slice() == point))
-            {
-                let lo = eff_bits / 2;
-                cost += (1usize << lo) + (1usize << (eff_bits - lo));
-            }
-        }
-        cost
     }
 
     pub(super) fn compile_projected_gather(
@@ -699,116 +758,62 @@ impl<'a> Builder<'a> {
         live: usize,
         col_idx: Option<usize>,
     ) -> Result<CompiledGather, ScheduleError> {
-        let mut active: Vec<(usize, usize, &OmegaTensor)> = gather
-            .omega
-            .table_tensors()
-            .iter()
-            .filter_map(|t| active_window(t, live).map(|(s, e)| (s, e, t)))
-            .collect();
-        if active.is_empty() {
-            return Ok(CompiledGather {
-                alpha,
-                col_idx,
-                drafts: Vec::new(),
-            });
-        }
-        active.sort_unstable_by_key(|&(start, end, _)| (start, end));
         let mut drafts: Vec<TermDraft> = Vec::new();
-        let mut cursor = 0;
-        while cursor < active.len() {
-            let iv_start = active[cursor].0;
-            let mut iv_end = active[cursor].1;
-            let group_start = cursor;
-            cursor += 1;
-            while cursor < active.len() && active[cursor].0 <= iv_end {
-                iv_end = iv_end.max(active[cursor].1);
-                cursor += 1;
-            }
-            let iv_tensors = &active[group_start..cursor];
-            let iv_len = iv_end - iv_start;
-            if (2..=MAX_COLLAPSE_INTERVAL).contains(&iv_len)
-                && self.estimate_interval_cost(iv_tensors) > 2 + iv_len
-            {
-                let mut values = vec![F128::zero(); iv_len];
-                for &(start, end, tensor) in iv_tensors {
-                    let len = end - start;
-                    let low_log = tensor.low_log();
-                    let low_mask = (1usize << low_log) - 1;
-                    let eff_bits = effective_high_bits(len, low_log);
-                    let coeff = tensor.coefficient * tail_factor(tensor.point(), eff_bits)?;
-                    if coeff.is_zero() {
-                        continue;
-                    }
-                    let folded = self.fold_tensor(tensor, r_bit)?;
-                    let eq_table =
-                        equality(tensor.point().get(..eff_bits).ok_or_else(shape_error)?);
-                    for local in 0..len {
-                        let weight = coeff * folded[local & low_mask] * eq_table[local >> low_log];
-                        values[start - iv_start + local] += weight;
-                    }
-                }
-                if values.iter().any(|v| !v.is_zero()) {
-                    let low_log = iv_len.next_power_of_two().trailing_zeros();
-                    let folded_off = self.intern_folded(&values)?;
-                    let folded_packed = folded_off | (low_log << 26) | (1u32 << 31);
-                    drafts.push(TermDraft {
-                        start: narrow(iv_start)?,
-                        len: narrow(iv_len)?,
-                        folded_packed,
-                        eq_packed: 0,
-                        coeff: F128::one(),
-                    });
-                }
+        for tensor in gather.omega.table_tensors() {
+            let Some((start, end)) = active_window(tensor, live) else {
+                continue;
+            };
+            let len = end - start;
+            let low_log = tensor.low_log();
+            let eff_bits = effective_high_bits(len, low_log);
+            let mut coeff = tensor.coefficient * tail_factor(tensor.point(), eff_bits)?;
+            if coeff.is_zero() {
                 continue;
             }
-            for &(start, end, tensor) in iv_tensors {
-                let len = end - start;
-                let low_log = tensor.low_log();
-                let eff_bits = effective_high_bits(len, low_log);
-                let mut coeff = tensor.coefficient * tail_factor(tensor.point(), eff_bits)?;
+            if low_log >= 32 {
+                return Err(shape_error());
+            }
+            let folded = self.fold_tensor(tensor, r_bit)?;
+            let used_low = len.min(1usize << low_log);
+            let active_folded = &folded[..used_low];
+            let folded_packed = if active_folded.iter().all(|&v| v == active_folded[0]) {
+                coeff *= active_folded[0];
                 if coeff.is_zero() {
                     continue;
                 }
-                let folded = self.fold_tensor(tensor, r_bit)?;
-                let used_low = len.min(1usize << low_log);
-                let folded_packed = if used_low == 1 {
-                    coeff *= folded[0];
-                    if coeff.is_zero() {
-                        continue;
-                    }
+                if eff_bits == 0 {
                     0u32
                 } else {
-                    if low_log >= 32 {
-                        return Err(shape_error());
-                    }
-                    let off = self.intern_folded(&folded[..used_low])?;
-                    off | ((low_log as u32) << 26) | (1u32 << 31)
-                };
-                let eq_packed = if eff_bits == 0 {
-                    0u32
-                } else {
-                    let point = tensor.point().get(..eff_bits).ok_or_else(shape_error)?;
-                    let (off, lo_bits) = self.intern_split_eq(point)?;
-                    off | (lo_bits << 26) | (1u32 << 31)
-                };
-                let start_u32 = narrow(start)?;
-                let len_u32 = narrow(len)?;
-                if let Some(existing) = drafts.iter_mut().find(|d| {
-                    d.start == start_u32
-                        && d.len == len_u32
-                        && d.folded_packed == folded_packed
-                        && d.eq_packed == eq_packed
-                }) {
-                    existing.coeff += coeff;
-                } else {
-                    drafts.push(TermDraft {
-                        start: start_u32,
-                        len: len_u32,
-                        folded_packed,
-                        eq_packed,
-                        coeff,
-                    });
+                    (low_log as u32) << 26
                 }
+            } else {
+                let off = self.intern_folded(active_folded)?;
+                off | ((low_log as u32) << 26) | (1u32 << 31)
+            };
+            let eq_packed = if eff_bits == 0 {
+                0u32
+            } else {
+                let point = tensor.point().get(..eff_bits).ok_or_else(shape_error)?;
+                let (off, lo_bits) = self.intern_split_eq(point)?;
+                off | (lo_bits << 26) | (1u32 << 31)
+            };
+            let start_u32 = narrow(start)?;
+            let len_u32 = narrow(len)?;
+            if let Some(existing) = drafts.iter_mut().find(|d| {
+                d.start == start_u32
+                    && d.len == len_u32
+                    && d.folded_packed == folded_packed
+                    && d.eq_packed == eq_packed
+            }) {
+                existing.coeff += coeff;
+            } else {
+                drafts.push(TermDraft {
+                    start: start_u32,
+                    len: len_u32,
+                    folded_packed,
+                    eq_packed,
+                    coeff,
+                });
             }
         }
         drafts.retain(|d| !d.coeff.is_zero());
@@ -825,12 +830,14 @@ impl<'a> Builder<'a> {
         cycles_off: u32,
     ) -> Result<F128, ScheduleError> {
         if compiled.drafts.is_empty() {
+            self.charge_projected(1)?;
             return Ok(zero_descriptor());
         }
         let terms_count = compiled.drafts.len();
         if terms_count >= (1 << 24) {
             return Err(shape_error());
         }
+        self.charge_projected(1 + 1 + 2 * terms_count)?;
         let mut fields = Vec::with_capacity(1 + 2 * terms_count);
         fields.push(compiled.alpha);
         for draft in compiled.drafts {
@@ -869,7 +876,6 @@ impl<'a> Builder<'a> {
         reads: &[Option<F128>],
         descriptors: &mut Vec<Option<F128>>,
         columns: usize,
-        unscaled_addrs: &[Option<u64>],
     ) -> Result<Option<F128>, ScheduleError> {
         if !out.weight_openings.is_empty() && out.weight_openings.len() != out.pushed_reads.len() {
             return Err(shape_error());
@@ -880,10 +886,7 @@ impl<'a> Builder<'a> {
                 Some(opening) if read.spans().any(|(_, weights)| !weights.is_empty()) => {
                     self.weight_endpoint(opening, columns)?
                 }
-                _ => match unscaled_addrs.get(i).copied().flatten() {
-                    Some(addr) => device_weight(addr),
-                    None => self.pushed(read)?,
-                },
+                _ => self.pushed(read)?,
             };
             descriptors.push(Some(entry));
         }
@@ -929,6 +932,7 @@ impl<'a> Builder<'a> {
         Image {
             runs: self.runs,
             len: self.len,
+            projected_fields: self.projected_fields,
         }
     }
 }
@@ -939,11 +943,16 @@ pub(super) struct Image<'a> {
     /// Nonempty and contiguous from field zero.
     runs: Vec<Run<'a>>,
     len: usize,
+    projected_fields: usize,
 }
 
 impl Image<'_> {
     pub(super) fn len(&self) -> usize {
         self.len
+    }
+
+    pub(super) fn projected_fields(&self) -> usize {
+        self.projected_fields
     }
 
     /// Writes fields `first..first + out.len()` on the host's threads.

@@ -453,249 +453,202 @@ fn private_link_bank_bytes_includes_sparse_parent_keys() {
     assert!(private_link_bank_bytes(10, FamilyKind::GfMultiply, 1025, 4).is_err());
 }
 
-// keep: (c) compact projected gather images match Omega endpoints and combined
-// per-cycle weights across multi-row tables, duplicate cycles, collapse, and joins.
+// keep: (e) compact hosted projection admits a joined batch at the exact 256 MiB cap
+// and rejects one field over with TableShape, including when the planner supplies None.
 #[test]
-fn projected_gather_image_matches_omega_and_fits_budget() {
-    use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId};
-    use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, TableBits};
+fn compact_projection_budget_admits_joined_cap_and_rejects_over() {
+    use super::super::HostedCyclesLayout;
+    use crate::device::Shape;
+    use binary_jolt_prover::bitz::bridge::sources::SourceColumn;
+    use binary_jolt_prover::stages::hosted::device::{
+        CycleOutputSpec, CycleProjectionSpec, CycleTermsSpec, NativeCyclesSpec,
+    };
+    use binary_jolt_transcript::schedule::Failure;
+    use binary_jolt_verifier::bitz::bridge::claims::SourceId;
+    use binary_jolt_verifier::bitz::bridge::weights::Omega;
 
-    let log_t = 6;
+    let log_t = 4;
     let cycles = 1usize << log_t;
-    let r_bit: Vec<F128> = (1..7).map(value).collect();
-    let r_cycle: Vec<F128> = (20..20 + log_t).map(value).collect();
-    let eq_cycle = equality(&r_cycle);
-
-    // Registration 0 (live = 5, duplicate cycle 2): multi-row Word table (low_log=2) + word_window.
-    let rec0 = vec![2, 7, 2, 19, 63];
-    let p_multi = vec![value(30), value(31)];
-    let table4: Vec<F128> = (0..4 * 64).map(|i| value(100 + i)).collect();
-    let t_multi = OmegaTensor::new(0, p_multi, TableBits::Word, table4)
-        .unwrap()
-        .scaled(value(41));
-    let word_pt: [F128; 6] = std::array::from_fn(|i| value(50 + i));
-    let t_word = OmegaTensor::word_window(0, vec![value(60), value(61), value(62)], &word_pt)
-        .unwrap()
-        .scaled(value(43));
-    let omega0 = Omega::tensors(vec![t_multi, t_word]).unwrap();
-    let omega1 = Omega::tensors(vec![OmegaTensor::scalar_window(
-        0,
-        vec![value(70), value(71), value(72)],
-    )
-    .unwrap()])
-    .unwrap();
-    let gather0 = SourceGather {
-        source: SourceId::RdOut,
-        omega: omega0.clone(),
-        value: F128::zero(),
+    let r_bit = [F128::zero(); 6];
+    let sparse = SparseCycleColumn::new(log_t, vec![(3, value(77))]).unwrap();
+    let empty_weight = [SparseCycleColumn::new(log_t, Vec::new()).unwrap()];
+    let chunk_fields = 1usize << 20;
+    let chunk_records = chunk_fields * LANES;
+    // Distinct sub-slice start addresses produce unique shared cycle maps with 32 MiB host RAM.
+    let buf = vec![0usize; chunk_records + 16];
+    let head_maps: Vec<&[usize]> = (0..15).map(|i| &buf[i..i + chunk_records]).collect();
+    let empty_out = |scalars: &'static [usize], cached| CycleOutputSpec {
+        pushed_reads: &[],
+        weight_openings: &[],
+        scalar_slots: scalars,
+        coverage: &[],
+        cached_coverage_cycles: cached,
     };
-    let gather1 = SourceGather {
+    let unprojected = [(0usize, &sparse)];
+
+    // Joined 16-registration admission through HostedCyclesProgram::compile_compact +
+    // HostedCyclesLayout::accepts, with an attached unprojected sparse weight:
+    // 1 source desc + 15 * chunk_fields + 1 scalar desc + 1 cached-coverage desc (shared map)
+    // + (chunk_fields - 6) + 3 sparse weight (desc + index + value) = 16,777,216 fields.
+    let compile = |last_records: usize| {
+        let mut regs: Vec<Option<CycleProjectionSpec<'_>>> = head_maps
+            .iter()
+            .map(|&record_cycles| {
+                Some(CycleProjectionSpec {
+                    gathers: &[],
+                    alphas: &[],
+                    record_cycles,
+                })
+            })
+            .collect();
+        regs.push(Some(CycleProjectionSpec {
+            gathers: &[],
+            alphas: &[],
+            record_cycles: &buf[15..15 + last_records],
+        }));
+        let member = NativeCyclesSpec {
+            group_key: 7,
+            first: empty_out(&[0], Some(head_maps[0])),
+            joined: (1..16).map(|_| (0, empty_out(&[], None))).collect(),
+        };
+        let program = HostedCyclesProgram::compile_compact(
+            Builder::new(cycles, Vec::new(), 0),
+            member,
+            &r_bit,
+            vec![(
+                SourceId::Rs1Value,
+                CycleColumnSpec::Native {
+                    cycles,
+                    kind: NativeKind::Word(0),
+                },
+            )],
+            &[],
+            (&regs, &unprojected),
+            &[],
+        )?;
+        let mut shape = Shape::new(log_t as u32, 1, Vec::new());
+        let capacity = HostedCyclesCapacity {
+            columns: 1,
+            input_fields: program.image.len(),
+            wire_fields: program.wire_fields(),
+            resident_wire_fields: 0,
+        };
+        let arena = HostedCyclesLayout::declare(&mut shape, log_t, 0..=0, capacity, 0)?;
+        assert!(arena.accepts(&program));
+        Ok::<_, ScheduleError>(program.projected_fields())
+    };
+    let cap_last = (chunk_fields - 6) * LANES;
+    assert_eq!(
+        compile(cap_last).unwrap(),
+        MAX_COMPACT_BRIDGE_PROJECTION_FIELDS
+    );
+    assert!(matches!(
+        compile(cap_last + 1),
+        Err(ScheduleError::Op {
+            kind: Failure::TableShape,
+            ..
+        })
+    ));
+
+    // Confirm compile_with_projected enforces the cap before staging when projected is None.
+    let dense_col = [SourceColumn {
         source: SourceId::Rs1Value,
-        omega: omega1.clone(),
-        value: F128::zero(),
+        values: vec![0u64; cycles].into(),
+    }];
+    let terms = CycleTermsSpec {
+        group_key: 7,
+        r_bit: &r_bit,
+        columns: &dense_col,
+        weights: &empty_weight,
+        extra_weights: &[],
+        read_columns: &[],
+        read_order: &[],
     };
-    let alpha0 = value(11);
-    let alpha1 = F128::zero();
-
-    // Registration 1 (live = 3, 4 distinct points -> triggers tiny-interval single-term collapse).
-    let rec1 = vec![5, 11, 41];
-    let tiny_tensors: Vec<_> = (0..4)
-        .map(|k| {
-            OmegaTensor::scalar_window(0, vec![value(80 + 2 * k), value(81 + 2 * k)])
-                .unwrap()
-                .scaled(value(90 + k))
+    let mut over_regs: Vec<Option<CycleProjectionSpec<'_>>> = head_maps
+        .iter()
+        .map(|&record_cycles| {
+            Some(CycleProjectionSpec {
+                gathers: &[],
+                alphas: &[],
+                record_cycles,
+            })
         })
         .collect();
-    let omega_tiny = Omega::tensors(tiny_tensors).unwrap();
-    let gather2 = SourceGather {
+    over_regs.push(Some(CycleProjectionSpec {
+        gathers: &[],
+        alphas: &[],
+        record_cycles: &buf[15..=(15 + cap_last)],
+    }));
+    let over_member = NativeCyclesSpec {
+        group_key: 7,
+        first: empty_out(&[0], Some(head_maps[0])),
+        joined: (1..16).map(|_| (0, empty_out(&[], None))).collect(),
+    };
+    assert!(matches!(
+        HostedCyclesProgram::compile_with_projected(
+            over_member,
+            terms,
+            log_t,
+            &[],
+            None,
+            Some((&over_regs, &unprojected)),
+        ),
+        Err(ScheduleError::Op {
+            kind: Failure::TableShape,
+            ..
+        })
+    ));
+
+    // Verify factored gather tables (folded + split-eq + term payload + descriptors) and a joined
+    // unprojected sparse weight count against the exact same 256 MiB cap.
+    let table4: Vec<F128> = (0..4 * 64).map(|i| value(100 + i)).collect();
+    let tensor = OmegaTensor::new(
+        0,
+        vec![value(1), value(2), value(3), value(4)],
+        TableBits::Word,
+        table4,
+    )
+    .unwrap();
+    let gather = SourceGather {
         source: SourceId::RdOut,
-        omega: omega_tiny.clone(),
+        omega: Omega::tensors(vec![tensor]).unwrap(),
         value: F128::zero(),
     };
-    let alpha2 = value(13);
-
-    // Unprojected sibling weights: shares col 0 (RdOut) and owns col 2 (Rs2Value).
-    let w_s_rd = SparseCycleColumn::new(log_t, vec![(2, value(201)), (9, value(202))]).unwrap();
-    let w_s_rs2 = SparseCycleColumn::new(log_t, vec![(15, value(203))]).unwrap();
-
-    let mut builder = Builder::new(cycles, Vec::new(), 0);
-    // Pass 1: compile all projected gathers before pushing record_cycles (keeps 26-bit offsets small).
-    let c0 = builder
-        .compile_projected_gather(&gather0, alpha0, &r_bit, rec0.len(), Some(0))
-        .unwrap();
-    let c1 = builder
-        .compile_projected_gather(&gather1, alpha1, &r_bit, rec0.len(), Some(1))
-        .unwrap();
-    let c2 = builder
-        .compile_projected_gather(&gather2, alpha2, &r_bit, rec1.len(), Some(0))
-        .unwrap();
-    let c_empty = builder
-        .compile_projected_gather(&gather2, alpha2, &r_bit, 0, Some(0))
-        .unwrap();
-
-    // Pass 2: push packed cycle maps once, finish gathers, share cycle maps with coverage endpoints.
-    let cyc_off0 = builder.pushed_cycles(&rec0, vec![(0, rec0.len())]).unwrap();
-    let cyc_off1 = builder.pushed_cycles(&rec1, vec![(0, rec1.len())]).unwrap();
-    let ep0 = builder.finish_projected_gather(c0, cyc_off0).unwrap();
-    let ep1 = builder.finish_projected_gather(c1, cyc_off0).unwrap();
-    let ep2 = builder.finish_projected_gather(c2, cyc_off1).unwrap();
-    let ep_empty = builder.finish_projected_gather(c_empty, cyc_off1).unwrap();
-    let cov0 = builder.unit_weights(&rec0).unwrap();
-    let cov1 = builder.unit_weights(&rec1).unwrap();
-
-    let sparse_rd = builder.weights(&w_s_rd).unwrap();
-    let sparse_rs2 = builder.weights(&w_s_rs2).unwrap();
-    let wt0 = builder.projected_weight(vec![sparse_rd]).unwrap();
-    let wt1 = zero_descriptor();
-    let wt2 = sparse_rs2;
-
-    let dummy_src = zero_descriptor();
-    let built = builder.finish(
-        vec![dummy_src, wt0, dummy_src, wt1, dummy_src, wt2],
-        vec![ep0, ep1, ep2, ep_empty, cov0, cov1],
-        4,
-    );
-
-    let mut image = vec![F128::zero(); built.len()];
-    built.fill(0, &mut image).unwrap();
-    let projs_off = image[0].to_raw() as usize;
-    let eps_off = image[1].to_raw() as usize;
-
-    let eval_term = |folded_packed: u32, eq_packed: u32, coeff: F128, local: usize| -> F128 {
-        let mut w = coeff;
-        let low_log = ((folded_packed >> 26) & 31) as usize;
-        if folded_packed >> 31 != 0 {
-            let off = (folded_packed & 0x03ff_ffff) as usize;
-            w *= image[off + (local & ((1 << low_log) - 1))];
+    // 4 (folded) + 8 (split-eq for 4 bits) + 4 (desc + alpha + 2 term fields)
+    // + 2 (sparse indices + weight) + 2 (projected_weight desc + 1 sparse desc) = 20.
+    let rem_fields = chunk_fields - 20;
+    let build_with = |last_records: usize| -> Result<usize, ScheduleError> {
+        let mut builder = Builder::new(cycles, Vec::new(), 0);
+        let compiled = builder.compile_projected_gather(
+            &gather,
+            value(11),
+            &r_bit,
+            head_maps[0].len(),
+            Some(0),
+        )?;
+        let cyc0 = builder.pushed_projected_cycles(head_maps[0])?;
+        for &map in &head_maps[1..] {
+            let _ = builder.pushed_projected_cycles(map)?;
         }
-        if eq_packed >> 31 != 0 {
-            let off = (eq_packed & 0x03ff_ffff) as usize;
-            let lo_bits = ((eq_packed >> 26) & 31) as usize;
-            let split = 1usize << lo_bits;
-            let high = local >> low_log;
-            w *= image[off + (high & (split - 1))] * image[off + split + (high >> lo_bits)];
-        }
-        w
+        let _ = builder.pushed_projected_cycles(&buf[15..15 + last_records])?;
+        let ep = builder.finish_projected_gather(compiled, cyc0)?;
+        let before = builder.len();
+        let sparse_desc = builder.weights(&sparse)?;
+        builder.charge_projected(builder.len() - before)?;
+        let wt = builder.projected_weight(vec![sparse_desc])?;
+        Ok(builder
+            .finish(vec![zero_descriptor(), wt], vec![ep], 1)
+            .projected_fields())
     };
-    let eval_gather = |desc: F128| -> (u32, u32, F128, F128, Vec<F128>) {
-        let lo = desc.to_raw() as u64;
-        let hi = (desc.to_raw() >> 64) as u64;
-        assert_eq!((lo & 255) as u32, PROJECTED_GATHER);
-        let terms_count = ((lo >> 8) & 0x00ff_ffff) as usize;
-        let cycles_off = (lo >> 32) as u32;
-        let terms_off = hi as u32 as usize;
-        let col = (hi >> 32) as u32;
-        let alpha = image[terms_off - 1];
-        let mut by_cycle = vec![F128::zero(); cycles];
-        for t in 0..terms_count {
-            let w0 = image[terms_off + 2 * t].to_raw();
-            let coeff = image[terms_off + 2 * t + 1];
-            let start = w0 as u32 as usize;
-            let len = (w0 >> 32) as u32 as usize;
-            let folded_packed = (w0 >> 64) as u32;
-            let eq_packed = (w0 >> 96) as u32;
-            for local in 0..len {
-                let r = start + local;
-                let cyc =
-                    (image[cycles_off as usize + r / 4].to_raw() >> (32 * (r % 4))) as u32 as usize;
-                by_cycle[cyc] += eval_term(folded_packed, eq_packed, coeff, local);
-            }
-        }
-        let endpoint: F128 = by_cycle.iter().zip(&eq_cycle).map(|(&w, &e)| w * e).sum();
-        (cycles_off, col, alpha, endpoint, by_cycle)
-    };
-    let ref_omega_by_cycle = |omega: &Omega, rec: &[usize]| -> Vec<F128> {
-        let mut by_cycle = vec![F128::zero(); cycles];
-        for tensor in omega.table_tensors() {
-            let folded = tensor.fold_bits(&r_bit).unwrap();
-            let start = tensor.start();
-            let end = (start + (1 << tensor.local_log())).min(rec.len());
-            let low_log = tensor.low_log();
-            for r in start..end {
-                let local = r - start;
-                let eq_h = eq_index(tensor.point(), local >> low_log).unwrap();
-                by_cycle[rec[r]] += folded[local & ((1 << low_log) - 1)] * eq_h;
-            }
-        }
-        by_cycle
-    };
-
-    let (got_cyc0_a, col0, a0, end0, by_cyc0) = eval_gather(image[eps_off]);
-    let (got_cyc0_b, col1, a1, end1, by_cyc1) = eval_gather(image[eps_off + 1]);
-    let (got_cyc1, col2, a2, end2, by_cyc2) = eval_gather(image[eps_off + 2]);
-    let ref0 = ref_omega_by_cycle(&omega0, &rec0);
-    let ref1 = ref_omega_by_cycle(&omega1, &rec0);
-    let ref2 = ref_omega_by_cycle(&omega_tiny, &rec1);
-
     assert_eq!(
-        (got_cyc0_a, got_cyc0_b, got_cyc1),
-        (cyc_off0, cyc_off0, cyc_off1)
+        build_with(rem_fields * LANES).unwrap(),
+        MAX_COMPACT_BRIDGE_PROJECTION_FIELDS
     );
-    assert_eq!((col0, col1, col2), (0, u32::MAX, 0));
-    assert_eq!((a0, a1, a2), (alpha0, F128::zero(), alpha2));
-    assert_eq!(by_cyc0, ref0);
-    assert_eq!(by_cyc1, ref1);
-    assert_eq!(by_cyc2, ref2);
-    assert_eq!(
-        end0,
-        ref0.iter()
-            .zip(&eq_cycle)
-            .map(|(&w, &e)| w * e)
-            .sum::<F128>()
-    );
-    assert_eq!(
-        end1,
-        ref1.iter()
-            .zip(&eq_cycle)
-            .map(|(&w, &e)| w * e)
-            .sum::<F128>()
-    );
-    assert_eq!(
-        end2,
-        ref2.iter()
-            .zip(&eq_cycle)
-            .map(|(&w, &e)| w * e)
-            .sum::<F128>()
-    );
-
-    // Tiny interval on registration 1 collapsed into 1 single ProjectedTerm.
-    assert_eq!(((image[eps_off + 2].to_raw() as u64 >> 8) & 0x00ff_ffff), 1);
-    // Empty live prefix produced ZERO.
-    assert_eq!((image[eps_off + 3].to_raw() as u64 & 255) as u32, ZERO);
-
-    // Cached coverage UNIT_WEIGHTS shares the exact packed record_cycles offset.
-    assert_eq!(
-        image[eps_off + 4],
-        descriptor(UNIT_WEIGHTS, rec0.len() as u32, u64::from(cyc_off0))
-    );
-    assert_eq!(
-        image[eps_off + 5],
-        descriptor(UNIT_WEIGHTS, rec1.len() as u32, u64::from(cyc_off1))
-    );
-
-    // Column descriptors match joined layout: PROJECTED(1 sparse), ZERO, WEIGHTED.
-    let raw_wt0 = image[projs_off + 1].to_raw();
-    assert_eq!((raw_wt0 & 255) as u32, PROJECTED);
-    assert_eq!((raw_wt0 >> 32) as u32, 1);
-    assert_eq!((image[projs_off + 3].to_raw() & 255) as u32, ZERO);
-    assert_eq!((image[projs_off + 5].to_raw() & 255) as u32, WEIGHTED);
-
-    // Combined col 0 weights match alpha0 * ref0 + alpha2 * ref2 + sparse_rd at every cycle.
-    let mut combined_col0: Vec<F128> = by_cyc0
-        .iter()
-        .zip(&by_cyc2)
-        .map(|(&w0, &w2)| a0 * w0 + a2 * w2)
-        .collect();
-    combined_col0[2] += value(201);
-    combined_col0[9] += value(202);
-    for (c, ((&got, &r0), &r2)) in combined_col0.iter().zip(&ref0).zip(&ref2).enumerate() {
-        let mut expected = alpha0 * r0 + alpha2 * r2;
-        if c == 2 {
-            expected += value(201);
-        }
-        if c == 9 {
-            expected += value(202);
-        }
-        assert_eq!(got, expected, "cycle {c}");
-    }
+    assert!(matches!(
+        build_with(rem_fields * LANES + 1),
+        Err(ScheduleError::Op {
+            kind: Failure::TableShape,
+            ..
+        })
+    ));
 }

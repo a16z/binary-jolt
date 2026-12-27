@@ -31,7 +31,6 @@ enum class HostedProjection : uint32_t {
   StraddleCode = 16,
   StraddleAddress = 17,
   ConstOne = 18,
-  DeviceWeight = 19,
   Projected = 20,
   ProjectedGather = 21,
 };
@@ -304,7 +303,6 @@ __device__ __forceinline__ F128 rc_hosted_project(const RcHostedTrace& trace, ui
     case HostedProjection::SourceEndpoint:
     case HostedProjection::WeightEndpoint:
     case HostedProjection::DenseWeight:
-    case HostedProjection::DeviceWeight:
     case HostedProjection::Projected:
     case HostedProjection::ProjectedGather:
     case HostedProjection::UnitWeights:
@@ -361,7 +359,6 @@ void rc_hosted_project_pair(const RcHostedRound& a, F128 desc,
   }
   auto cell = [&](uint64_t cycle) {
     if (kind == HostedProjection::DenseWeight) return load(a.input, desc.hi + cycle);
-    if (kind == HostedProjection::DeviceWeight) return load(desc.hi, cycle);
     return rc_hosted_project(a.trace, a.input, desc, cycle, mul, s_nibble, s_trace);
   };
   if (width == 1) {
@@ -483,7 +480,6 @@ void rc_hosted_project_pair_warp(const RcHostedRound& a, F128 desc,
   if (need) {
     auto cell = [&](uint64_t cycle) {
       if (kind == HostedProjection::DenseWeight) return load(a.input, desc.hi + cycle);
-      if (kind == HostedProjection::DeviceWeight) return load(desc.hi, cycle);
       return rc_hosted_project(a.trace, a.input, desc, cycle, mul, s_nibble, s_trace);
     };
     const F128 v_lo = cell(first + k);
@@ -819,8 +815,7 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
         } else if (wt_kind == HostedProjection::Zero) {
           // Leave wl and wh at zero.
         } else {
-          const uint64_t data = wt_kind == HostedProjection::DeviceWeight
-              ? weight.hi : a.input + sizeof(F128) * weight.hi;
+          const uint64_t data = a.input + sizeof(F128) * weight.hi;
 #pragma unroll 1
           for (unsigned j = 0; j < 32 && base + j < a.pairs; ++j) {
             const uint64_t at = ((base + j) << 6) + lane;
@@ -907,13 +902,40 @@ __device__ __forceinline__ F128 rc_projected_term_weight(uint64_t image, uint32_
   if (eq_packed >> 31) {
     const uint32_t eq_off = eq_packed & 0x03ffffffu;
     const uint32_t lo_bits = (eq_packed >> 26) & 31u;
-    const uint32_t split = 1u << lo_bits;
     const uint32_t high = local >> low_log;
-    const F128 eq = mul(load(image, eq_off + (high & (split - 1u))),
-                        load(image, eq_off + split + (high >> lo_bits)));
+    const F128 eq = lo_bits == 0
+        ? load(image, eq_off + high)
+        : mul(load(image, eq_off + (high & ((1u << lo_bits) - 1u))),
+              load(image, eq_off + (1u << lo_bits) + (high >> lo_bits)));
     w = mul(w, eq);
   }
   return w;
+}
+
+__device__ __forceinline__ void rc_projected_load_tile(
+    uint64_t input, uint32_t terms_off, uint32_t t0, uint32_t tile_n, uint32_t* s_start,
+    uint32_t* s_end, uint32_t* s_folded, uint32_t* s_eq, F128* s_coeff, uint32_t* s_range) {
+  if (threadIdx.x < tile_n) {
+    const F128 w0 = load(input, terms_off + 2 * (t0 + threadIdx.x));
+    const uint32_t st = uint32_t(w0.lo);
+    const uint32_t ln = uint32_t(w0.lo >> 32);
+    s_start[threadIdx.x] = st;
+    s_end[threadIdx.x] = st + ln;
+    s_folded[threadIdx.x] = uint32_t(w0.hi);
+    s_eq[threadIdx.x] = uint32_t(w0.hi >> 32);
+    s_coeff[threadIdx.x] = load(input, terms_off + 2 * (t0 + threadIdx.x) + 1);
+  }
+  __syncthreads();
+  if (threadIdx.x == 0) {
+    uint32_t lo_r = s_start[0], hi_r = s_end[0];
+    for (uint32_t t = 1; t < tile_n; ++t) {
+      if (s_start[t] < lo_r) lo_r = s_start[t];
+      if (s_end[t] > hi_r) hi_r = s_end[t];
+    }
+    s_range[0] = lo_r;
+    s_range[1] = hi_r;
+  }
+  __syncthreads();
 }
 
 __device__ __forceinline__ void rc_projected_scatter_cell(const RcHostedRound& a, uint32_t col,
@@ -931,7 +953,7 @@ __device__ __forceinline__ void rc_projected_scatter_cell(const RcHostedRound& a
 }
 
 __device__ __forceinline__ void rc_projected_accum_record(
-    const RcHostedRound& a, F128 src_desc, bool src_has_suffix, F128 s_src_suffix,
+    const RcHostedRound& a, F128 src_desc, bool src_has_suffix, const F128* s_src_suffix,
     uint32_t width, uint32_t pair_log, const F128* equality, F128 eq_k, uint32_t k,
     uint32_t sub_leader, bool active, F128 w, uint32_t cycle, F128 (&sums)[3], F128Mul mul,
     const F128* nibble, const uint64_t* s_trace) {
@@ -941,7 +963,7 @@ __device__ __forceinline__ void rc_projected_accum_record(
   const uint64_t first_cycle = (uint64_t(cycle) >> pair_log) << pair_log;
   F128 sl, sh;
   if (src_has_suffix && __all_sync(0xffffffffu, !need || first_cycle >= a.trace.prefix)) {
-    sl = sh = need ? s_src_suffix : F128{0, 0};
+    sl = sh = need ? *s_src_suffix : F128{0, 0};
   } else {
     rc_hosted_project_pair_warp<false, false>(a, src_desc, first_cycle, width, equality, eq_k, need,
                                               sl, sh, mul, nibble, s_trace);
@@ -1037,7 +1059,7 @@ rc_hosted_projected_sparse_kernel(const __grid_constant__ RcHostedRound a, F128M
             cycle = weighted ? rc_hosted_index(a.input, s_desc, uint32_t(i)) : uint32_t(i);
           }
         }
-        rc_projected_accum_record(a, src_desc, src_has_suffix, s_src_suffix, width, bound + 1,
+        rc_projected_accum_record(a, src_desc, src_has_suffix, &s_src_suffix, width, bound + 1,
                                   equality, eq_k, k, sub_leader, active, w, cycle, sums, mul,
                                   nibble, s_trace);
       }
@@ -1087,27 +1109,8 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
       for (uint32_t t0 = 0; t0 < terms_count; t0 += kProjTermTile) {
         const uint32_t tile_n =
             (terms_count - t0 < kProjTermTile) ? (terms_count - t0) : kProjTermTile;
-        if (threadIdx.x < tile_n) {
-          const F128 w0 = load(a.input, terms_off + 2 * (t0 + threadIdx.x));
-          const uint32_t st = uint32_t(w0.lo);
-          const uint32_t ln = uint32_t(w0.lo >> 32);
-          s_start[threadIdx.x] = st;
-          s_end[threadIdx.x] = st + ln;
-          s_folded[threadIdx.x] = uint32_t(w0.hi);
-          s_eq[threadIdx.x] = uint32_t(w0.hi >> 32);
-          s_coeff[threadIdx.x] = load(a.input, terms_off + 2 * (t0 + threadIdx.x) + 1);
-        }
-        __syncthreads();
-        if (threadIdx.x == 0) {
-          uint32_t lo_r = s_start[0], hi_r = s_end[0];
-          for (uint32_t t = 1; t < tile_n; ++t) {
-            if (s_start[t] < lo_r) lo_r = s_start[t];
-            if (s_end[t] > hi_r) hi_r = s_end[t];
-          }
-          s_range[0] = lo_r;
-          s_range[1] = hi_r;
-        }
-        __syncthreads();
+        rc_projected_load_tile(a.input, terms_off, t0, tile_n, s_start, s_end, s_folded, s_eq,
+                               s_coeff, s_range);
         const uint32_t min_start = s_range[0];
         const uint32_t max_end = s_range[1];
         for (uint64_t r = uint64_t(min_start) + uint64_t(blockIdx.x) * kRcThreads + threadIdx.x;
@@ -1208,27 +1211,8 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
       for (uint32_t t0 = 0; t0 < terms_count; t0 += kProjTermTile) {
         const uint32_t tile_n =
             (terms_count - t0 < kProjTermTile) ? (terms_count - t0) : kProjTermTile;
-        if (threadIdx.x < tile_n) {
-          const F128 w0 = load(a.input, terms_off + 2 * (t0 + threadIdx.x));
-          const uint32_t st = uint32_t(w0.lo);
-          const uint32_t ln = uint32_t(w0.lo >> 32);
-          s_start[threadIdx.x] = st;
-          s_end[threadIdx.x] = st + ln;
-          s_folded[threadIdx.x] = uint32_t(w0.hi);
-          s_eq[threadIdx.x] = uint32_t(w0.hi >> 32);
-          s_coeff[threadIdx.x] = load(a.input, terms_off + 2 * (t0 + threadIdx.x) + 1);
-        }
-        __syncthreads();
-        if (threadIdx.x == 0) {
-          uint32_t lo_r = s_start[0], hi_r = s_end[0];
-          for (uint32_t t = 1; t < tile_n; ++t) {
-            if (s_start[t] < lo_r) lo_r = s_start[t];
-            if (s_end[t] > hi_r) hi_r = s_end[t];
-          }
-          s_range[0] = lo_r;
-          s_range[1] = hi_r;
-        }
-        __syncthreads();
+        rc_projected_load_tile(a.input, terms_off, t0, tile_n, s_start, s_end, s_folded, s_eq,
+                               s_coeff, s_range);
         const uint32_t min_start = s_range[0];
         const uint32_t max_end = s_range[1];
         for (uint64_t r_base = uint64_t(min_start) + warp_id * recs_per_warp; r_base < max_end;
@@ -1249,7 +1233,7 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
               cycle = cycles_ptr[r];
             }
           }
-          rc_projected_accum_record(a, src_desc, src_has_suffix, s_src_suffix, width, pair_log,
+          rc_projected_accum_record(a, src_desc, src_has_suffix, &s_src_suffix, width, pair_log,
                                     equality, eq_k, k, sub_leader, active, w, cycle, sums, mul,
                                     nibble, s_trace);
         }
@@ -1415,11 +1399,9 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
       F128 slice_sum = {0, 0};
       for (uint64_t j = threadIdx.x; j < j_end; j += kRcThreads) {
         const uint64_t cycle = base + j;
-        const F128 x = kind == HostedProjection::DeviceWeight
-            ? load(desc.hi, cycle)
-            : (kind == HostedProjection::DenseWeight
-                   ? load(a.input, desc.hi + cycle)
-                   : rc_hosted_project<true>(a.trace, a.input, desc, cycle, mul, nibble));
+        const F128 x = kind == HostedProjection::DenseWeight
+            ? load(a.input, desc.hi + cycle)
+            : rc_hosted_project<true>(a.trace, a.input, desc, cycle, mul, nibble);
         if (is_zero(x)) continue;
         const F128 eq_lo = load(a.equality, j);
         slice_sum = f128_add(slice_sum, direct_weight ? eq_lo : mul(x, eq_lo));

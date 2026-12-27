@@ -11,11 +11,10 @@ use crate::backend::{CyclesLayout, RouterLayouts, SlotsLayout};
 use crate::device::schedule::router_cycles::bridge::{
     BridgeProjectionCapacity, BridgeProjectionLayout, CompactBridgeLayout,
 };
+use crate::device::schedule::router_cycles::hosted::MAX_COMPACT_BRIDGE_PROJECTION_BYTES;
 use crate::device::schedule::router_cycles::HostedCyclesCapacity;
 use crate::device::schedule::router_slots::CrossingUploadLayout;
 use crate::device::schedule::ScheduleError;
-
-const MAX_COMPACT_BRIDGE_PROJECTION_BYTES: usize = 256 << 20;
 
 fn compact_projection_bytes(cap: BridgeProjectionCapacity) -> Option<usize> {
     let cycles_fields = cap.live_records.div_ceil(4);
@@ -241,10 +240,11 @@ impl Shape {
         Ok(())
     }
 
-    /// Declares compact L2 bridge tables and validates that the compact hosted
-    /// cycle projection metadata and cycle map fit inside
-    /// `MAX_COMPACT_BRIDGE_PROJECTION_BYTES` (no dense cycle-length projection
-    /// tables are allocated).
+    /// Declares compact L2 bridge tables and checks the planner's lower bound
+    /// against `MAX_COMPACT_BRIDGE_PROJECTION_BYTES` when present (no dense
+    /// cycle-length projection tables are allocated; `HostedCyclesProgram`
+    /// enforces the exact cap on the real image across joins and when
+    /// `projection` is `None`).
     pub(super) fn declare_router_bridge_if_fits(
         &mut self,
         prefix_members: usize,
