@@ -2356,7 +2356,9 @@ import BinaryJoltQed.Piop.Stages.M.Outer.ComparisonCert
 import BinaryJoltQed.Piop.Stages.M.Outer.Decoder
 import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
 import BinaryJoltQed.Piop.Stages.M.Outer.Handoff
+import BinaryJoltQed.Piop.Stages.M.Outer.Hosted
 import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
+import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
 import BinaryJoltQed.Piop.Stages.M.Tail.PointerFamily
@@ -2373,6 +2375,7 @@ import BinaryJoltQed.Piop.Stages.M.Unreserved.Sides
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Slots
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Tail
 import BinaryJoltQed.Piop.Stages.M.Unreserved.TailCert
+import BinaryJoltQed.Piop.Stages.MapOut
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.BlockCommitted
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode.ColumnFolds
