@@ -312,8 +312,7 @@ fn at(region: Region, index: usize) -> *const c_void {
 }
 
 /// The fake driver: device memory is one host arena of words at fake
-/// addresses; round and terminal launches run there over preloaded folds and
-/// weights, and every launch is logged.
+/// addresses, and every launch only records its kind in `log`.
 #[derive(Default)]
 struct Driver {
     arena: RefCell<Vec<u64>>,
@@ -357,117 +356,14 @@ impl Driver {
         self.arena.borrow_mut()[start..start + 2]
             .copy_from_slice(&[raw as u64, (raw >> 64) as u64]);
     }
-
-    fn round(&self, a: &RoundArgs) {
-        let zero = F128::default();
-        let r = if a.challenge.is_null() {
-            zero
-        } else {
-            self.get(a.challenge, 0)
-        };
-        let bound = |table, i: usize| {
-            let (low, high) = (self.get(table, 2 * i), self.get(table, 2 * i + 1));
-            low + r * (low + high)
-        };
-        let (mut message, mut blocks) = ([zero; 3], 0);
-        for (s, shape) in a.shapes.iter().enumerate() {
-            assert_eq!(shape.first_block, blocks, "contiguous blocks");
-            assert_eq!(shape.items == 0, shape.blocks == 0, "covered items");
-            blocks += shape.blocks;
-            let (bind, active) = (shape.mode & BIND != 0, shape.mode & ACTIVE != 0);
-            let mut sums = [zero; 3];
-            for i in 0..shape.items as usize {
-                if bind && !active {
-                    self.set(shape.fold_out, i, bound(shape.fold_in, i));
-                    self.set(shape.weight_out, i, bound(shape.weight_in, i));
-                    continue;
-                }
-                let [f0, f1, w0, w1] = if bind {
-                    let tables = [
-                        (shape.fold_in, shape.fold_out),
-                        (shape.weight_in, shape.weight_out),
-                    ];
-                    let mut v = [zero; 4];
-                    for (k, (from, to)) in [tables[0], tables[0], tables[1], tables[1]]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        v[k] = bound(from, 2 * i + k % 2);
-                        self.set(to, 2 * i + k % 2, v[k]);
-                    }
-                    v
-                } else {
-                    let (f, w) = (shape.fold_in, shape.weight_in);
-                    [(f, 0), (f, 1), (w, 0), (w, 1)].map(|(t, k)| self.get(t, 2 * i + k))
-                };
-                if active {
-                    sums[0] += f0 * w0;
-                    sums[1] += (f0 + f1) * (w0 + w1);
-                }
-                if shape.mode & TOTAL != 0 {
-                    sums[2] += f0 * w0 + f1 * w1;
-                }
-            }
-            let state = 3 * MAX_BLOCKS + s * STATE_FIELDS;
-            let get = |k: usize| self.get(a.scratch, state + k);
-            let (mut sum, mut scalar) = (get(0), get(1));
-            if a.first != 0 {
-                (sum, scalar) = (sums[2], F128::one());
-            } else if bind {
-                sum = get(2) + r * (get(3) + r * get(4));
-            } else {
-                scalar *= F128::one() + r;
-            }
-            let poly = if active {
-                [sums[0], sum + sums[1], sums[1]]
-            } else {
-                [sum, sum, zero]
-            };
-            let kept = if active {
-                poly
-            } else {
-                [get(2), get(3), get(4)]
-            };
-            for (k, value) in [sum, scalar].into_iter().chain(kept).enumerate() {
-                self.set(a.scratch, state + k, value);
-            }
-            for (total, value) in message.iter_mut().zip(poly) {
-                *total += scalar * value;
-            }
-        }
-        assert_eq!(a.blocks, blocks.max(1), "grid");
-        let coefficient = self.get(a.coefficient, 0);
-        for (k, value) in [message[0], message[2], message[1]].into_iter().enumerate() {
-            self.set(a.out, k, coefficient * value);
-        }
-    }
-
-    fn terminal(&self, a: &TerminalArgs) {
-        for t in 0..a.len as usize {
-            let s = a.first as usize + t;
-            let low = self.get(a.folds[s], 0);
-            let value = if a.bind >> s & 1 == 1 {
-                low + self.get(a.challenge, 0) * (low + self.get(a.folds[s], 1))
-            } else {
-                low
-            };
-            self.set(a.out, t, value);
-        }
-    }
 }
 
 impl Kernels for Driver {
     unsafe fn launch(&self, launch: Launch<'_>, _: Handle) -> Status {
         let name = match launch {
             Launch::Fold(_) => "fold",
-            Launch::Round(args) => {
-                self.round(args);
-                "round"
-            }
-            Launch::Terminal(args) => {
-                self.terminal(args);
-                "terminal"
-            }
+            Launch::Round(_) => "round",
+            Launch::Terminal(_) => "terminal",
         };
         self.log.borrow_mut().push(name);
         SUCCESS
@@ -522,26 +418,13 @@ impl Slots<Region> for Fake {
     }
 }
 
-/// Expected route-weight table built directly from `RouterShape::fold_index`.
-fn expected_route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Vec<F128> {
-    let mut expected = Vec::new();
-    for shape in shapes {
-        let mut table = vec![F128::default(); shape.fold_len()];
-        for entry in shape.route() {
-            table[shape.fold_index(entry.source, entry.selector)] += output_weights[entry.column];
-        }
-        expected.extend(table);
-    }
-    expected
-}
-
-/// The run's tables on `driver`, preloaded with the CPU folds and route weights.
-fn regions(driver: &Driver, plan: &RouterSlotsPlan, case: &Case) -> SlotsRegions {
+/// Zero-initialized run tables on `driver` for scheduling and validation checks.
+fn regions(driver: &Driver, plan: &RouterSlotsPlan) -> SlotsRegions {
     let zero = |fields: usize| driver.alloc(&vec![F128::default(); fields]);
     SlotsRegions {
-        fold: driver.alloc(&case.folds.concat()),
+        fold: zero(plan.fold_fields()),
         fold_half: zero(plan.half_fields()),
-        weight: driver.alloc(&expected_route_weights(&case.shapes, &case.weights)),
+        weight: zero(plan.fold_fields()),
         weight_half: zero(plan.half_fields()),
         scratch: zero(SCRATCH_FIELDS),
     }
@@ -588,141 +471,39 @@ fn fold_addresses<'a>(driver: &Driver, case: &'a Case, tables: &SlotsRegions) ->
     }
 }
 
-/// The producer on the fake driver: each step enqueues through the core, then
-/// the sink reads the destination.
-struct Model<'a> {
-    driver: &'a Driver,
-    core: SlotsCore<'a, Region>,
-    schedule: &'a Schedule,
-    draws: Region,
-    out: Region,
-    values: Region,
-    outputs: Vec<F128>,
-}
-
-impl Model<'_> {
-    fn run(
-        &self,
-        index: usize,
-        inputs: ProducerInputs<'_>,
-        len: usize,
-    ) -> Result<Vec<F128>, Failure> {
-        let squeezed = inputs.recorded.squeezed;
-        for (k, &value) in squeezed.iter().enumerate() {
-            self.driver.set(at(self.draws, 0), k, value);
-        }
-        let range = self.core.plan.coefficients;
-        for (offset, &value) in inputs.values.read(range)?.iter().enumerate() {
-            self.driver
-                .set(at(self.values, range.start as usize), offset, value);
-        }
-        let step = Fake {
-            index,
-            op: self.schedule.ops()[index],
-            draws: self.draws,
-            drawn: squeezed.len(),
-            out: self.out,
-            values: self.values,
-            omitted: None,
-        };
-        let (status, _) = self.core.enqueue(&step, self.driver)?;
-        (status == SUCCESS).then_some(()).ok_or(Failure::Sink)?;
-        Ok((0..len)
-            .map(|k| self.driver.get(at(self.out, 0), k))
-            .collect())
-    }
-}
-
-impl OpSink for Model<'_> {
-    fn round_message(
-        &mut self,
-        round: u32,
-        inputs: ProducerInputs<'_>,
-    ) -> Result<RoundMessage, Failure> {
-        let mut rounds = (self.core.plan.steps().iter())
-            .filter(|(_, step)| matches!(step, SlotsStep::Round { .. }));
-        let index = rounds.nth(round as usize).ok_or(Failure::Sink)?.0;
-        let reply = self.run(index, inputs, 3)?;
-        Ok(RoundMessage {
-            compressed: reply[..2].to_vec(),
-            omitted: reply[2],
-        })
-    }
-
-    fn computed_field(&mut self, slot: u32, inputs: ProducerInputs<'_>) -> Result<F128, Failure> {
-        let (index, offset) = (self.core.plan.steps().iter())
-            .find_map(|&(index, step)| match step {
-                SlotsStep::Terminal {
-                    slot: start, len, ..
-                } => {
-                    let offset = slot.checked_sub(start).filter(|&k| (k as usize) < len)?;
-                    Some((index, offset as usize))
-                }
-                SlotsStep::Round { .. } | SlotsStep::Exit { .. } => None,
-            })
-            .ok_or(Failure::Sink)?;
-        if offset == 0 {
-            self.outputs = self.run(index, inputs, SHAPES)?;
-        }
-        self.outputs.get(offset).copied().ok_or(Failure::Sink)
-    }
-}
-
-/// The fake-driver run of `case`, whose round 0 folds first: its receipt and
-/// the driver's launch log.
-fn device_run(case: &Case, values: &Values) -> (Run, Vec<&'static str>) {
+// keep: (c) SlotsCore enqueues one fold before round 0, SHORT_VARIABLES rounds, and one terminal in order
+#[test]
+fn core_enqueues_fold_rounds_and_terminal_in_order() {
+    let case = case(Configuration::RV64I);
     let plan = RouterSlotsPlan::new(&case.schedule, &case.shapes).unwrap();
     let driver = Driver::default();
-    let tables = regions(&driver, &plan, case);
-    let fold = fold_args(&driver, case, &tables);
-    let mut model = Model {
-        driver: &driver,
-        core: SlotsCore::new(&plan, tables)
-            .unwrap()
-            .with_fold(fold)
-            .unwrap(),
-        schedule: &case.schedule,
-        draws: driver.alloc(&vec![
-            F128::default();
-            case.schedule.slot_counts().0 as usize
-        ]),
-        out: driver.alloc(&[F128::default(); SHAPES]),
-        values: driver.alloc(&vec![
-            F128::default();
-            case.schedule.slot_counts().0 as usize
-        ]),
-        outputs: Vec::new(),
-    };
-    let run = run_host(&case.schedule, &mut tape(), &mut values.clone(), &mut model).unwrap();
-    (run, driver.log.take())
-}
-
-// keep: (d) an unrelated leading draw shifts the native coefficient and every bind without changing CPU/device byte parity or launch order.
-#[test]
-fn shifted_coefficient_draw_matches_cpu_receipt() {
-    let mut case = case(Configuration::RV64I);
-    let (fields, digests, nonces) = case.schedule.slot_counts();
-    let mut builder = Schedule::builder(fields + 1, digests, nonces);
-    builder
-        .push(Op::Squeeze {
-            into: ValueRange {
-                start: fields,
-                len: 1,
-            },
-        })
+    let tables = regions(&driver, &plan);
+    let fold = fold_args(&driver, &case, &tables);
+    let core = SlotsCore::new(&plan, tables)
+        .unwrap()
+        .with_fold(fold)
         .unwrap();
-    for &op in case.schedule.ops() {
-        builder.push(op).unwrap();
+    let slots = case.schedule.slot_counts().0 as usize;
+    let draws = driver.alloc(&vec![F128::default(); slots]);
+    let values = driver.alloc(&vec![F128::default(); slots]);
+    let out = driver.alloc(&[F128::default(); SHAPES]);
+    for &(index, _) in plan.steps() {
+        let step = Fake {
+            index,
+            op: case.schedule.ops()[index],
+            draws,
+            drawn: slots,
+            out,
+            values,
+            omitted: None,
+        };
+        let (status, _) = core.enqueue(&step, &driver).unwrap();
+        assert_eq!(status, SUCCESS);
     }
-    case.schedule = builder.build(case.schedule.batch_claim()).unwrap();
-    let (cpu, values, _) = host_run(&case);
-    assert_ne!(cpu.records.squeezed[0], cpu.records.squeezed[1]);
-    let (run, log) = device_run(&case, &values);
-    assert_eq!(run, cpu);
     let mut expected = vec!["fold"];
     expected.extend(vec!["round"; SHORT_VARIABLES]);
     expected.push("terminal");
-    assert_eq!(log, expected);
+    assert_eq!(driver.log.take(), expected);
 }
 
 // keep: (e) the CPU receipt replays to the final claim and replay fails at the first tampered round or output
@@ -879,7 +660,7 @@ fn prefix_schedule_addresses_its_own_round_draws() {
         })
     );
     let driver = Driver::default();
-    let tables = regions(&driver, &plan, &case);
+    let tables = regions(&driver, &plan);
     let core = SlotsCore::new(&plan, tables).unwrap();
     let draws = driver.alloc(&vec![F128::default(); 3 + exit as usize]);
     let values = driver.alloc(&vec![F128::default(); schedule.slot_counts().0 as usize]);
@@ -957,7 +738,7 @@ fn plan_and_core_fail_closed() {
     ));
 
     let driver = Driver::default();
-    let tables = regions(&driver, &plan, &case);
+    let tables = regions(&driver, &plan);
     let scratch = tables.scratch;
     let refused = [
         Region {
@@ -1376,6 +1157,65 @@ mod device {
     use crate::device::Device;
     use crate::CudaBackend;
 
+    /// Expected route-weight table built directly from `RouterShape::fold_index`.
+    fn expected_route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Vec<F128> {
+        let mut expected = Vec::new();
+        for shape in shapes {
+            let mut table = vec![F128::default(); shape.fold_len()];
+            for entry in shape.route() {
+                let at = shape.fold_index(entry.source, entry.selector);
+                table[at] += output_weights[entry.column];
+            }
+            expected.extend(table);
+        }
+        expected
+    }
+
+    fn run_job_modes(
+        case: &Case,
+        configuration: Configuration,
+        values: &Values,
+    ) -> [(TailMode, Run); 2] {
+        let (mut shape, job) = job_shape(case);
+        let cycles = case.index.len();
+        shape
+            .expand(ExpandCapacity {
+                zicclsm: configuration.zicclsm(),
+                bytecode_rows: case.bytecode.len(),
+                tape: cycles,
+                patches: cycles * MAX_TRACE_WORDS,
+            })
+            .unwrap();
+        let backend = CudaBackend::new(0, &shape).unwrap();
+        let session = backend.session(&shape).unwrap();
+        let ctx = session.context();
+        let (rows, remainder) = case.rows.as_chunks::<4>();
+        let empty: &[u64] = &[];
+        assert_eq!(remainder, empty);
+        let offset = whir::rows_offset(&ctx.device().plan, rows.len()).unwrap();
+        let claimed = whir::stage_rows(ctx, offset, rows.len(), &case.rows).unwrap();
+        let claim = claimed.share();
+        drop(claimed);
+        let source = ExpandSource {
+            layout: &case.layout,
+            bytecode: &case.bytecode,
+            rows,
+            claim,
+            cycles,
+            ram_trace: None,
+            truth: &|cycle: usize| Some(std::array::from_fn(|word| case.words[word][cycle])),
+            suffix: None,
+        };
+        session.publish_expansion(source).unwrap();
+        let start = EndState::capture(&tape()).unwrap();
+        [TailMode::Auto, TailMode::PerRound].map(|mode| {
+            let run = job
+                .run(&session, &case.r_1, &case.weights, &start, values, mode)
+                .unwrap();
+            (mode, run)
+        })
+    }
+
     fn check_device_fold(wide: bool) {
         let case = case_for(Configuration::RV64I, Program::Separating);
         let (mut shape, job, word_ids, index_id) = resident_shape(&case);
@@ -1686,38 +1526,6 @@ mod device {
         for configuration in [Configuration::RV64I, Configuration::from_mask(63).unwrap()] {
             let case = case(configuration);
             let (host, values, _) = host_run(&case);
-            let (mut shape, job) = job_shape(&case);
-            let cycles = case.index.len();
-            shape
-                .expand(ExpandCapacity {
-                    zicclsm: configuration.zicclsm(),
-                    bytecode_rows: case.bytecode.len(),
-                    tape: cycles,
-                    patches: cycles * MAX_TRACE_WORDS,
-                })
-                .unwrap();
-            let backend = CudaBackend::new(0, &shape).unwrap();
-            let session = backend.session(&shape).unwrap();
-            let ctx = session.context();
-            let (rows, remainder) = case.rows.as_chunks::<4>();
-            let empty: &[u64] = &[];
-            assert_eq!(remainder, empty);
-            let offset = whir::rows_offset(&ctx.device().plan, rows.len()).unwrap();
-            let claimed = whir::stage_rows(ctx, offset, rows.len(), &case.rows).unwrap();
-            let claim = claimed.share();
-            drop(claimed);
-            let source = ExpandSource {
-                layout: &case.layout,
-                bytecode: &case.bytecode,
-                rows,
-                claim,
-                cycles,
-                ram_trace: None,
-                truth: &|cycle: usize| Some(std::array::from_fn(|word| case.words[word][cycle])),
-                suffix: None,
-            };
-            session.publish_expansion(source).unwrap();
-            let start = EndState::capture(&tape()).unwrap();
             let branch = Router::Branch.index();
             if configuration.ap() {
                 assert_ne!(host.records.computed[branch], F128::default());
@@ -1741,10 +1549,7 @@ mod device {
                 .unwrap()
             };
             let expected_claim = replay_claim(&host);
-            for mode in [TailMode::Auto, TailMode::PerRound] {
-                let run = job
-                    .run(&session, &case.r_1, &case.weights, &start, &values, mode)
-                    .unwrap();
+            for (mode, run) in run_job_modes(&case, configuration, &values) {
                 assert_eq!(run, host, "{configuration:?} {mode:?}");
                 assert_eq!(
                     replay_claim(&run),
@@ -1752,6 +1557,32 @@ mod device {
                     "{configuration:?} {mode:?}"
                 );
             }
+        }
+    }
+
+    // keep: (d) an unrelated leading draw shifts the native coefficient and every bind without changing CPU/CUDA byte parity
+    #[test]
+    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
+    fn shifted_coefficient_draw_matches_cpu_receipt() {
+        let mut case = case(Configuration::RV64I);
+        let (fields, digests, nonces) = case.schedule.slot_counts();
+        let mut builder = Schedule::builder(fields + 1, digests, nonces);
+        builder
+            .push(Op::Squeeze {
+                into: ValueRange {
+                    start: fields,
+                    len: 1,
+                },
+            })
+            .unwrap();
+        for &op in case.schedule.ops() {
+            builder.push(op).unwrap();
+        }
+        case.schedule = builder.build(case.schedule.batch_claim()).unwrap();
+        let (host, values, _) = host_run(&case);
+        assert_ne!(host.records.squeezed[0], host.records.squeezed[1]);
+        for (mode, run) in run_job_modes(&case, Configuration::RV64I, &values) {
+            assert_eq!(run, host, "{mode:?}");
         }
     }
 }
