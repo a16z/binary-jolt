@@ -683,10 +683,16 @@ private theorem readPortsDraw_bound (x : ReadPortsInput admitted H.readsVirtuall
       (fun γ => γ ⬝ᵥ reads = γ ⬝ᵥ values)).le.trans
         (prob_dot_eq reads values registers)).trans small
 
-/-- **The joint draw is certified** with error `(a + [store]) / |F|`: true input claims give the
-claims after the draws at every draw, and false ones pass with probability at most that. -/
-theorem readPortsDraw_cert : (readPortsDraw H hasStore bitsOf).Cert := by
-  refine drawStage_cert (fun x d drawn ⟨h, mirror⟩ => ⟨⟨?_, ?_, ?_⟩, mirror⟩) fun x d bad => ?_
+/-- **The joint draw is certified beside any claim it does not touch**, with error
+`(a + [store]) / |F|`: for a claim `I` about the native input claims and the data, true input
+claims and `I` give the claims after the draws and `I` at every draw, and from false ones the
+draw makes them true with probability at most that. -/
+theorem readPortsDrawBeside_cert (I : ReadInput admitted → O.Data → Prop) :
+    (drawStage (ReadPortsDraws admitted H.readsVirtually hasStore)
+      (fun x d => PortInputHolds H hasStore x (bitsOf d) d ∧ I x.base d)
+      (fun x d => PortSumsHold H hasStore x (bitsOf d) d ∧ I x.claims.base d)
+      ((admitted.logKRam + hasStore.toNat : ℕ) / Fintype.card F128)).Cert := by
+  refine drawStage_cert (fun x d drawn ⟨h, inv⟩ => ⟨⟨?_, ?_, ?_⟩, inv⟩) fun x d bad => ?_
   · exact congrArg₂ (· + ·) (congrArg₂ (· + ·) (congrArg (_ * ·) h.rs1)
       (congrArg (_ * ·) h.rs2)) (congrArg (_ * ·) h.rdPre)
   · have zero := readProtectionValue_eq_zero H (bitsOf d) d x.base.p x.base.r₃ hasStore drawn.q
@@ -697,6 +703,11 @@ theorem readPortsDraw_cert : (readPortsDraw H hasStore bitsOf).Cert := by
   · exact (congrArg (mleAt drawn.τ) (funext h.outputs)).trans (mleAt_const drawn.τ 0)
   exact prob_le_of_not_imp bad (fun _ h => h.2) fun h =>
     (prEvent_mono _ _ _ fun _ h => h.1).trans (readPortsDraw_bound H hasStore x (bitsOf d) d h)
+
+/-- **The joint draw is certified** with error `(a + [store]) / |F|`: true input claims give the
+claims after the draws at every draw, and false ones pass with probability at most that. -/
+theorem readPortsDraw_cert : (readPortsDraw H hasStore bitsOf).Cert :=
+  readPortsDrawBeside_cert H hasStore bitsOf fun x d => RamMirrorRestricted admitted x.r₃ (bitsOf d)
 
 /-- **`memory.read` with port families is certified**, with the error of
 `memoryReadPortsStage_errBound`: from true input claims every honest run accepts with the true
