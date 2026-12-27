@@ -33,6 +33,8 @@ reads a view from the bridge's `BridgeView`.
 * `RegisterView.ClaimsHold`: every registered claim, endpoints and both membership claims, holds
   at a membership point.
 * `RegisterView.GathersHold`: every gather value is its gather's weighted claim.
+* `RegisterView.GatherSumHolds`: the sum of the gather values is the sum of their weighted
+  claims, the claim that `router.slots` in prefix mode checks.
 * `membershipDrawStage`, `gatherCombineStage`, `registerIntegerStage`: the stages.
 -/
 
@@ -109,6 +111,19 @@ def RegisterView.GathersHold (view : RegisterView O)
       (gatherWeight view.registration view.live output.membershipPoint output.coefficients source)
       (view.virtualSource source data)
 
+/-- **The summed gather claim is true**: the sum of the gather values is the sum, over the
+sources, of each gather's weighted claim on its source. This is the output claim of M
+registration and the gather claim of `router.slots` in prefix mode, which adds every gather
+under one coefficient `α` and so checks only their sum
+(`crates/binary-jolt-verifier/src/stages/engine/prefix.rs:107-110`, `reduce`). -/
+def RegisterView.GatherSumHolds (view : RegisterView O)
+    (output : CoverageOutput view.logRecords view.sourceCount view.endpointCount)
+    (data : O.Data) : Prop :=
+  ∑ source, output.gatherValues source = ∑ source,
+    virtualClaim
+      (gatherWeight view.registration view.live output.membershipPoint output.coefficients source)
+      (view.virtualSource source data)
+
 /-- The input of M registration: the endpoint values and the arithmetic claims. -/
 structure RegisterInput (n : ℕ) (A : Type) where
   /-- The claimed endpoint values, in registration order. -/
@@ -149,22 +164,25 @@ def gatherNext (view : RegisterView O)
 
 /-- **The gather draw.** The verifier draws one coefficient per endpoint and per membership claim,
 endpoints first, with no message between them, and sums each source's weighted claims into its
-gather (`gatherNext`). True registered claims give true gathers; a false claim keeps its
-source's discrepancy vector nonzero, and a uniform combination of it vanishes with probability
-at most $1/q$. The arithmetic claims pass through.
-`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90` (`combine_gathers`) -/
+gather (`gatherNext`). Its output claim is the summed gather claim (`GatherSumHolds`), which
+`router.slots` reads next. True registered claims give true gathers, hence a true sum. Each claim
+belongs to one source, so the discrepancy of the sum is the combination, with the coefficients,
+of the claims' discrepancies: a false claim makes it a nonzero linear form in the uniform
+coefficients, which vanishes with probability at most $1/q$. The arithmetic claims pass through.
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90` (`combine_gathers`), and
+`crates/binary-jolt-verifier/src/bitz/bridge/mod.rs:60-65` (`draw`, one challenge per claim) -/
 def gatherCombineStage (view : RegisterView O) (Arith : A → O.Data → Prop) :
     Stage O (WithValue (RegisterInput view.endpointCount A) (Fin view.logRecords → F128))
       (RegisterOutput view.logRecords view.sourceCount view.endpointCount A) :=
   drawMapStage (Fin (view.endpointCount + 2) → F128) (gatherNext view)
     (fun y d => view.ClaimsHold d y.claims.endpoints y.value ∧ Arith y.claims.arithmetic d)
-    (fun z d => view.GathersHold z.coverage d ∧ Arith z.arithmetic d)
+    (fun z d => view.GatherSumHolds z.coverage d ∧ Arith z.arithmetic d)
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **M registration with reserved M ranks**: the membership draw, then the gather draw. From
-true endpoints, class membership and true arithmetic claims it outputs true gathers, one per
-source, and the arithmetic claims; its error is $m/q + 1/q$. When the reservation is nonempty
-but the table has no records, Rust drops the gathers after this stage
+true endpoints, class membership and true arithmetic claims it outputs one gather per source
+with a true summed claim, and the arithmetic claims; its error is $m/q + 1/q$. When the
+reservation is nonempty but the table has no records, Rust drops the gathers after this stage
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-358`); without reserved
 ranks it draws nothing and rejects any endpoint
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:124-128`). Rust also checks public
