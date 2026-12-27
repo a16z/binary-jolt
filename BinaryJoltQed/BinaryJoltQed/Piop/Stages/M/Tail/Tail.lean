@@ -190,12 +190,114 @@ def PointerTensorsHold (holds : TensorClaim view → O.Data → Prop) : Prop :=
     (∀ j, holds (others j) d) → MRecordPointerClaims bview certificate r d →
       ∀ j, holds (family others r j) d
 
-/-! ## The block -/
+/-- **True tensor claims make the reads true**, the converse of `PointerTensorsHold`: if every
+tensor claim that `family` builds from the other tensor claims and the record reduction's output
+`r` is true of the committed table, then the other tensor claims are true and so are the reads at
+the record point (`MRecordPointerClaims`). Soundness needs it: `reduce.cycles` is the only stage
+that tests the reads, through the pointer claims. Without it the tail is unsound: a `family`
+that ignores `r` and returns claims that always hold (weight and value zero) satisfies
+`PointerTensorsHold`, and then a false `c_rec` passes with false reads. This is unproved here.
+Each read is the value of a pointer claim whose weight is the read's linear functional on the
+committed cells (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:370-377`), and the
+family keeps the other tensor claims; the coverage stage of the bridge discharges it. -/
+def PointerTensorsDetermine (holds : TensorClaim view → O.Data → Prop) : Prop :=
+  ∀ (others : Fin otherCount → TensorClaim view) (r : MRecordOutput bview certificate) d,
+    (∀ j, holds (family others r j) d) →
+      (∀ j, holds (others j) d) ∧ MRecordPointerClaims bview certificate r d
+
+/-! ## The claims before the tail -/
+
+variable (view) in
+/-- **A tensor claim holds** of the committed data `d`: its value is
+`∑_j ∑_z ω(j, z) Cells(j, z)`, the field `family` of `CycleInputClaims`. -/
+def TensorClaimHolds (t : TensorClaim view) (d : O.Data) : Prop :=
+  t.value = ∑ j, ∑ z, t.weight j z * view.cells d j z
+
+variable (view shape) in
+/-- **The claims of `reduce.cycles` that hold before the tail, other than the tensor claims**, at
+the cycle input `c`: the router claims, the added column claims and the untested mirror
+identities, the fields of `RouterCycleClaims` other than `family`. The tensor claims are split
+off because under RV64IM some of them, the pointer claims, are read at the output of
+`memory.bytecode` (`PointerTensorsHold`). -/
+structure MRouterCycleClaims (c : CycleInput view shape) (d : O.Data) : Prop where
+  /-- `VariantBits(x_{s,0:10}, r₃)`. -/
+  variantBits : c.base.claims.variantBits =
+    tableAt (slice (pointOf c.base.x) 0 10) (pointOf c.base.r₃)
+      (Tables.variantBits bview.admitted.widths (tableBits view d))
+  /-- `Pos₀(x_{s,6:9}, r₃)`. -/
+  pos₀ : c.base.claims.posRa0 =
+    tableAt (slice (pointOf c.base.x) 6 3) (pointOf c.base.r₃)
+      (Tables.posTable (tableBits view d) 0)
+  /-- `Pos₁(x_{s,9:12}, r₃)`. -/
+  pos₁ : c.base.claims.posRa1 =
+    tableAt (slice (pointOf c.base.x) 9 3) (pointOf c.base.r₃)
+      (Tables.posTable (tableBits view d) 1)
+  /-- `ShouldBranch(r₃)`. -/
+  shouldBranch : c.base.claims.shouldBranch =
+    ∑ j, Protocol.eq (pointOf c.base.r₃) (Protocol.bits j) * Tables.sbTable (tableBits view d) j
+  /-- Each added column claim. -/
+  added : ∀ i, (c.added i).value = ∑ j, Protocol.eq (pointOf c.base.r₃) (Protocol.bits j) *
+    ∑ y, (c.added i).columnWeight y * view.traceRow d j y
+  /-- The mirror identity of each chunk of the mirror set outside the tested RAM and bytecode
+  chunks. -/
+  mirror : ∀ k, mirrorIndex shape.mirror k ∉ ramMirrorChunks bview.admitted →
+    mirrorIndex shape.mirror k ∉ bytecodeMirrorChunks bview.admitted →
+    mirrorSum view shape c d k = ∏ p, digitPoint c.base (mirrorIndex shape.mirror k) p *
+      (1 + digitPoint c.base (mirrorIndex shape.mirror k) p)
+
+/-- **The router claims with true tensor claims are `RouterCycleClaims`.** -/
+theorem MRouterCycleClaims.routerCycleClaims {c : CycleInput view shape} {d : O.Data}
+    (h : MRouterCycleClaims view shape c d) (family : ∀ i, TensorClaimHolds view (c.family i) d) :
+    RouterCycleClaims view shape c d :=
+  ⟨h.variantBits, h.pos₀, h.pos₁, h.shouldBranch, h.added, family, h.mirror⟩
+
+/-- **`RouterCycleClaims` without its tensor claims.** -/
+theorem RouterCycleClaims.mRouterCycleClaims {c : CycleInput view shape} {d : O.Data}
+    (h : RouterCycleClaims view shape c d) : MRouterCycleClaims view shape c d :=
+  ⟨h.variantBits, h.pos₀, h.pos₁, h.shouldBranch, h.added, h.mirror⟩
 
 variable (bview certificate view shape levels otherCount)
   (weights : Fin bview.sourceCount → Fin (2 ^ bview.logRecords) → Fin (2 ^ wordBits) → F128)
   (bitsOf : O.Data → BitTable bview.admitted) (oracle : TraceOracle view)
   (aux : AuxClaimOracle levels O)
+
+/-- **The claims before the RV64IM tail**, about the committed data `d`, read as the bit table
+`bitsOf d` by the memory stages, as the table `view` by the cycle stages and through `aux` by the
+auxiliary opening. They are the claims of `TailInputHolds` with these changes:
+
+* the terms of `memory.bytecode` that no stage of the tail leaves include the `Advice` term, and
+  are read on the configured rows;
+* the claimed halt is read on the configured rows;
+* the input claim `c_rec` of the record reduction holds (`MRecordClaimHolds`);
+* of the tensor claims of `reduce.cycles`, only those fixed at the tail input (`others`) are
+  claims before the tail. The pointer claims depend on the reads that `memory.bytecode` outputs
+  at the record point, so they are not claims before the tail; the certificate derives them from
+  the true reads with `PointerTensorsHold`;
+* the auxiliary partials are those of the committed payload (`AuxOpeningHolds`). -/
+structure MTailInputHolds (x : MTailInput bview certificate view shape levels otherCount)
+    (d : O.Data) : Prop where
+  /-- The claims of `memory.read`. -/
+  read : ReadValueInputHolds (mReadInputOf x) (bitsOf d)
+  /-- The terms of `memory.bytecode` that `memory.read` and `memory.value` do not leave. -/
+  bytecode : ∀ y z s, configuredGroup s ≠ some .read → configuredGroup s ≠ some .value →
+    configuredClaimedValue bview.bytecode (mBytecodeInputOf x y z).1 s =
+      configuredTrueValue bview.bytecode (rv64imAdvice bview.bytecode)
+        (mBytecodeInputOf x y z).1 (bitsOf d) s
+  /-- The bytecode mirror claim at `r₃`. -/
+  bytecodeMirror : BytecodeMirrorRestricted bview.admitted x.r₃ (bitsOf d)
+  /-- The final row of the configured rows is the claimed halt. -/
+  halts : ConfiguredFinalRowHalts bview.bytecode
+  /-- The input claim `c_rec` of the record reduction. -/
+  record : MRecordClaimHolds bview certificate weights x.record d
+  /-- The tensor claims of `reduce.cycles` other than the pointer claims. -/
+  others : ∀ j, TensorClaimHolds view (x.others j) d
+  /-- The claims of `reduce.cycles` that no stage of the tail leaves, other than the tensor
+  claims. -/
+  cycles : ∀ y z b, MRouterCycleClaims view shape (mCycleInputOf family x y z b) d
+  /-- The partials of the auxiliary member are those of the committed payload. -/
+  aux : AuxOpeningHolds levels aux x.aux d
+
+/-! ## The block -/
 
 /-- **The messages and challenges of the RV64IM tail**: those of the six stages, in order, and
 the output line. -/
@@ -273,5 +375,47 @@ theorem rv64imTailErrBound_eq :
   rw [rv64imTailErrBound, memoryReadStage_errBound, memoryValueStage_errBound,
     configuredBytecodeWithM_errBound_eq, cycleReductionStage_errBound,
     columnOpeningStage_errBound, auxOpeningStage_errBound, add_zero]
+
+/-! ## The tail as a stage -/
+
+/-- **The RV64IM tail as a stage**, from the claims before the tail (`MTailInputHolds`) to nothing
+pending: `open.columns` and the auxiliary opening leave no claim. Each challenge is charged by
+the stage that draws it, and the error bound is `rv64imTailErrBound`. -/
+def rv64imTailStage :
+    Stage O (MTailInput bview certificate view shape levels otherCount) Unit where
+  spec := rv64imTailSpec bview certificate view shape levels weights bitsOf oracle aux
+  script :=
+    rv64imTail bview certificate view shape levels otherCount family weights bitsOf oracle aux
+  Pre x d :=
+    MTailInputHolds bview certificate view shape levels otherCount family weights bitsOf aux x d
+  Post _ _ := True
+  err := (memoryReadStage bview.admitted bitsOf).errThen <|
+    (memoryValueStage bview.admitted bitsOf).errThen <|
+      (configuredBytecodeWithM bview certificate weights bitsOf).errThen <|
+        (cycleReductionStage view shape).errThen <|
+          (columnOpeningStage view shape oracle).errThen (auxOpeningStage levels aux).errThenOutput
+  errBound := rv64imTailErrBound bview certificate view shape levels weights bitsOf oracle aux
+
+/-- **The RV64IM tail as an oracle stage**: it commits nothing and keeps the committed data. Its
+completeness error is zero (`rv64imTailOStage_cErrBound`): from true claims before the tail
+every honest run accepts. -/
+abbrev rv64imTailOStage :
+    OStage O O (MTailInput bview certificate view shape levels otherCount) Unit :=
+  OStage.ofStage
+    (rv64imTailStage bview certificate view shape levels otherCount family weights bitsOf oracle aux)
+
+/-- **The completeness error of the RV64IM tail is zero.** -/
+theorem rv64imTailOStage_cErrBound :
+    (rv64imTailOStage bview certificate view shape levels otherCount family weights bitsOf oracle
+      aux).cErrBound = 0 :=
+  rfl
+
+/-- **The soundness error of the RV64IM tail is `rv64imTailErrBound`**, in closed form by
+`rv64imTailErrBound_eq`. -/
+theorem rv64imTailOStage_errBound :
+    (rv64imTailOStage bview certificate view shape levels otherCount family weights bitsOf oracle
+      aux).errBound =
+        rv64imTailErrBound bview certificate view shape levels weights bitsOf oracle aux :=
+  rfl
 
 end BinaryJoltQed.Piop.Stages
