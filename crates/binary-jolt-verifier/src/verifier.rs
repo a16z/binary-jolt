@@ -4,6 +4,8 @@ pub mod bigint;
 mod census;
 mod commitments;
 pub use commitments::stream::{read_router, RouterSession};
+#[cfg(any(test, feature = "shape-replay"))]
+pub use commitments::TraceCommitment;
 mod entry;
 #[cfg(not(target_os = "zkvm"))]
 pub use entry::{check_packed_child, check_packed_child_with_header};
@@ -32,12 +34,12 @@ mod sheet_fold;
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
 use crate::{
-    advice::CheckedAdvisedExecution,
+    advice::{AdvisedExecutionBinding, CheckedAdvisedExecution},
     commitment::BitsCommitmentScheme,
     domain::StageDomain,
     error::BinaryJoltVerifierError,
     proof::{stream::Stream, ExecutionStream, Header},
-    stages::{link::keccak_port::link::LinkGeometry, reduce::cycles::family::TensorClaim},
+    stages::reduce::cycles::family::TensorClaim,
     statement::CheckedInputs,
     transcript::SessionTranscript,
     whir::merkle::MerkleScratch,
@@ -91,9 +93,9 @@ fn verify_body<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain<Val
 ) -> Result<(T, VerifiedChunk), BinaryJoltVerifierError> {
     #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
     let _phase = Span::enter(RowPhase::SumcheckGkr);
-    let geometry = checked.keccak_link_geometry()?;
-    let (router, cycles, memory, integer) =
-        verify_stages::<S, T, D>(checked, body, common, &geometry, domain)?;
+    let (geometry, advice) = (checked.keccak_link_geometry()?, body.advice);
+    let router = commitments::stream::read_execution(checked, body, common, &geometry, domain)?;
+    let (router, cycles, memory, integer) = verify_stages(checked, advice, router, domain)?;
     openings::verify_stream(checked, router, cycles, memory, integer, scratch, domain)
 }
 
@@ -104,24 +106,23 @@ fn verify_stages_in<'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: Sta
     body: ExecutionStream<'_, 'wire>,
     domain: &mut D,
 ) -> Result<(T, Stream<'wire>), BinaryJoltVerifierError> {
-    let geometry = checked.keccak_link_geometry()?;
-    let (router, cycles, memory, integer) =
-        verify_stages::<S, T, D>(checked, body, None, &geometry, domain)?;
+    let (geometry, advice) = (checked.keccak_link_geometry()?, body.advice);
+    let router = commitments::stream::read_execution(checked, body, None, &geometry, domain)?;
+    let (router, cycles, memory, integer) = verify_stages(checked, advice, router, domain)?;
     let stages = openings::finish_stages(checked, router, cycles, memory, integer, domain)?;
     Ok(stages.into_parts())
 }
 
-/// The batches of `body` over `domain` from the trace commitment through the
-/// memory stages; [`openings::finish_stages`] runs the rest.
+/// The cycle and memory stages after `router`, of an execution advised by
+/// `advice` if present; [`openings::finish_stages`] runs the rest.
 #[expect(
     clippy::type_complexity,
     reason = "the sessions and claims that reduce.cycles reads"
 )]
 fn verify_stages<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
-    checked: &'a CheckedInputs<'_, S>,
-    body: ExecutionStream<'_, 'wire>,
-    common: Option<&CheckedAdvisedExecution>,
-    geometry: &'a [LinkGeometry],
+    checked: &CheckedInputs<'_, S>,
+    advice: Option<AdvisedExecutionBinding<'_>>,
+    mut router: RouterSession<'a, 'wire, T, S::VerifierState, D::Value>,
     domain: &mut D,
 ) -> Result<
     (
@@ -132,8 +133,6 @@ fn verify_stages<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: St
     ),
     BinaryJoltVerifierError,
 > {
-    let advice = body.advice;
-    let mut router = commitments::stream::read_body(checked, body, common, geometry, domain)?;
     record!(stage("router.cycles"));
     let cycles = router.read_cycles(checked, domain);
     record!(sync(&router.channel.transcript));
@@ -143,4 +142,23 @@ fn verify_stages<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: St
     record!(sync(&router.channel.transcript));
     let (memory, integer) = result?;
     Ok((router, cycles, memory, integer))
+}
+
+/// The stages after a bound trace commitment, from the first byte of `stream`
+/// after it, over `domain`, through the last draw before the openings, with
+/// the stream at the first byte after them. It accepts nothing by itself.
+#[cfg(any(test, feature = "shape-replay"))]
+pub fn replay_bound_stages_in<'w, S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
+    checked: &CheckedInputs<'_, S>,
+    trace: TraceCommitment<T, S::VerifierState>,
+    stream: Stream<'w>,
+    domain: &mut D,
+) -> Result<(T, Stream<'w>), BinaryJoltVerifierError> {
+    let geometry = checked.keccak_link_geometry()?;
+    let log_rows = commitments::commitment_geometry(checked)?;
+    let read = commitments::stream::read_body;
+    let router = read(checked, trace, stream, log_rows, &geometry, domain)?;
+    let (router, cycles, memory, integer) = verify_stages(checked, None, router, domain)?;
+    let stages = openings::finish_stages(checked, router, cycles, memory, integer, domain)?;
+    Ok(stages.into_parts())
 }

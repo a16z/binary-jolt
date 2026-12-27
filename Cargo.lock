@@ -759,6 +759,7 @@ version = "0.1.0"
 dependencies = [
  "binary-jolt-arith",
  "binary-jolt-integer",
+ "binary-jolt-pcs",
  "binary-jolt-prover",
  "binary-jolt-verifier",
  "binary-jolt-zk-common",
@@ -796,6 +797,7 @@ dependencies = [
  "binary-jolt-integer",
  "binary-jolt-verifier",
  "binary-jolt-zk-common",
+ "bytemuck",
  "common",
  "hex",
  "sha2 0.11.0",

@@ -42,7 +42,7 @@ pub(in crate::prover) fn prove_batches<
     mut transcript: T,
     state: B::Oracle,
     geometry: BitsGeometry,
-    committed: (u8, u64, Commitment<S>, InitialRam<'_>, &[u64]),
+    committed: (u8, u64, Start<Commitment<S>>, InitialRam<'_>, &[u64]),
     witness: BinaryWitnessView<'_>,
     observe: &mut impl FnMut(&'static str),
     source_through_slots: Span,

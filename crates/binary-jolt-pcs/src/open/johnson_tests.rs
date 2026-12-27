@@ -17,6 +17,7 @@ use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::whir::base::BaseClose;
 use binary_jolt_verifier::whir::code::Domain;
@@ -241,7 +242,7 @@ fn private_lanes_follow_the_layout_law() {
     let extras = Words(6).elements(4 * 8).into();
     let request = commit_private_lanes(
         BitsGeometry { log_rows: 4 },
-        one.unwrap(),
+        (one.unwrap(), HashSuite::default()),
         &rows,
         extras,
         zero_tag(),
@@ -327,7 +328,14 @@ fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
             };
             let extras = extras.clone().into();
             let transcript = &mut Recorded::new(b"tagged");
-            commit_private_lanes(geometry, schedule.clone(), &rows, extras, tree, transcript)
+            commit_private_lanes(
+                geometry,
+                (schedule.clone(), HashSuite::default()),
+                &rows,
+                extras,
+                tree,
+                transcript,
+            )
         };
         let refused = commit((!last).then(|| mask.clone()));
         assert_eq!(
@@ -460,7 +468,7 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
         let extras = extras.clone().into();
         commit_private_lanes(
             geometry,
-            private.clone(),
+            (private.clone(), HashSuite::default()),
             &rows,
             extras,
             zero_tag(),

@@ -95,10 +95,21 @@ class VerifierStageTest(unittest.TestCase):
                        "let checked = engine::verify(Instance::new(&outer)?, channel, domain)?;"),
             self.frame("verifier/commitments/stream.rs",
                        "let (outer, auxiliary, product, sparse) = outer_stream("),
+            self.frame("verifier/commitments/stream.rs",
+                       "read_body(checked, trace, stream, log_rows, geometry, domain)"),
             self.frame("verifier.rs",
-                       "let mut router = commitments::stream::read_body(checked, body, common, geometry, domain)?;"),
+                       "let router = commitments::stream::read_execution(checked, body, common, &geometry, domain)?;"),
         ]
         self.assertEqual(ledger_sites.stage_for_frames(frames, self.boundaries), ("direct", "spartan.outer"))
+
+    # keep: (b) the clear trace binding previously counted toward router.slots
+    def test_trace_binding_inside_setup(self):
+        frames = [
+            self.frame("verifier/commitments/stream.rs", "let log_rows = commitment_geometry(checked)?;"),
+            self.frame("verifier.rs",
+                       "let router = commitments::stream::read_execution(checked, body, common, &geometry, domain)?;"),
+        ]
+        self.assertEqual(ledger_sites.stage_for_frames(frames, self.boundaries), ("direct", "verification setup"))
 
     # keep: (b) the prefix previously counted toward the preceding outer stage
     def test_slots_prefix_inside_slots(self):

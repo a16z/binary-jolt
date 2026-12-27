@@ -263,7 +263,7 @@ def ConfiguredSumHolds
     Hosted.cubeSum (configuredBytecodeSummand native addedRow x.claims x.value bits)
 
 /-- **The fold `h_e` of group `e`** at the address point `a`: `∑_{s ∈ e} γ_s ρ̃_s(a)`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 467-501) -/
 def configuredFold (x : ConfiguredBytecodeInput admitted A) (γ : BytecodeTerm ⊕ A → F128)
     (a : Fin admitted.logKBytecode → F128) (e : BytecodeGroup) : F128 :=
   ∑ s, if configuredGroup s = some e then

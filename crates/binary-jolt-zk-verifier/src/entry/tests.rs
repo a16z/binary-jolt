@@ -5,7 +5,7 @@
 )]
 
 use super::instance::Inputs;
-use super::{inspect, session_id, verify, AdviceFrame, AdvisedHeader, Context, EntryError, Header};
+use super::{inspect, session, session_id, AdvisedHeader, Context, EntryError, Frame, Header};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::{
     Addon, Bytecode, BytecodeRow, Configuration, Layout, Variant, INSTRUCTION_BYTES,
@@ -41,7 +41,7 @@ use ContinuationScope::{SingleAdvised, SingleOnly};
 const LOG_T: u8 = 12;
 /// A RAM of 256 words holds the knobs' I/O region and the program image above it.
 const LOG_K_RAM: u8 = 8;
-const FRAME: AdviceFrame = AdviceFrame {
+const FRAME: Frame = Frame {
     component_set: 200,
     answers: 2,
 };
@@ -99,7 +99,7 @@ type Case<'a> = (&'a [u8], &'a RegistrationDescriptor, fn(&mut Knobs), String);
 /// The trusted inputs that each case may change.
 struct Knobs {
     n_max: u8,
-    advice: Option<AdviceFrame>,
+    advice: Option<Frame>,
     policy: AdvicePolicy,
     horizon_max: u32,
     statement: Statement,
@@ -449,7 +449,7 @@ fn each_field_and_bound_has_its_own_rejection() {
     }
     with_context(&advised, &Knobs::default(), |context| {
         assert_eq!(
-            failure(verify(&base, context)),
+            failure(session(&base, context)),
             of(AdvisedExecutionError::Binding)
         );
         let header = inspect(&base, context).unwrap();
@@ -457,7 +457,7 @@ fn each_field_and_bound_has_its_own_rejection() {
         let (advice, set) = inputs.advice.unwrap();
         let mut bytes = base.clone();
         bytes[58..90].copy_from_slice(&inputs.common_digest(advice, set).unwrap());
-        assert_eq!(failure(verify(&bytes, context)), unscheduled);
+        assert!(session(&bytes, context).is_ok());
         let header = inspect(&bytes, context).unwrap();
         let instance = Inputs::single(context, &header).instance();
         let instance = instance.unwrap().into_bytes();
@@ -467,9 +467,9 @@ fn each_field_and_bound_has_its_own_rejection() {
     });
 }
 
-// keep: (a) a bare public RV64I header with no reservations has the spec's session ID, ends its instance with R || W(0) and reaches the refusal; a RAM below the I/O region and a count above its enabled types fail first, and neither the routed row nor its clear twin has a ZK context under a clear scheme
+// keep: (a) a bare public RV64I header with no reservations has the spec's session ID, ends its instance with R || W(0) and opens its session; a RAM below the I/O region and a count above its enabled types fail first, and neither the routed row nor its clear twin has a ZK context under a clear scheme
 #[test]
-fn bare_rv64i_reaches_the_refusal() {
+fn bare_rv64i_opens_its_session() {
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
     let mut fields = clear.fields().clone();
     fields.commitment_backend = 3;
@@ -485,14 +485,13 @@ fn bare_rv64i_reaches_the_refusal() {
     bytes.truncate(60);
     bytes.resize(64, 0);
     with_context(&row, &Knobs::default(), |context| {
-        let refusal = verify(&bytes, context);
-        assert_eq!(failure(refusal), format!("{:?}", EntryError::Unscheduled));
+        assert!(session(&bytes, context).is_ok());
         let header = inspect(&bytes, context).unwrap();
         let instance = Inputs::single(context, &header).instance().unwrap();
         let r_v = [row.digest().0.to_vec(), words(&[0])].concat();
         assert!(instance.into_bytes().ends_with(&r_v));
         bytes[42] = row.fields().sizes.ram_bits.trailing_zeros() as u8;
-        let small = verify(&bytes, context);
+        let small = session(&bytes, context);
         assert_eq!(failure(small), of(BinaryJoltVerifierError::IoRangeTooLarge));
         (bytes[42], bytes[43]) = (LOG_K_RAM, 1);
         let count = inspect(&bytes[..44], context);

@@ -358,7 +358,7 @@ pub(super) fn prove_checked_execution<S: BitsCommitmentProver>(
     }
     execution
         .run(|execution| {
-            prove_in_execution_with::<S, BinaryJoltTranscript, u64, _>(
+            prove_in_execution_with::<S, BinaryJoltTranscript, u64, _, _>(
                 preprocessing,
                 checked,
                 admission.log_K_ram(),
@@ -368,7 +368,7 @@ pub(super) fn prove_checked_execution<S: BitsCommitmentProver>(
                 (proving, &mut ClearSends),
                 parameters,
                 execution,
-                None,
+                (None, None),
                 advice,
                 observe,
             )
