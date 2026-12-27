@@ -2533,7 +2533,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/RouterSlotsCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlotsCert.lean) | The certificate of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Rows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Rows.lean) | The decoded rows of the straddle tables | hand-written |
 | [`Piop/Stages/Zicclsm/RowsHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RowsHonest.lean) | Decoding inverts the honest straddle writer | hand-written |
-| [`Piop/Stages/Zicclsm/Sail/Aligned.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Aligned.lean) | Record capacity from the replay, with the admitted alignment | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/Aligned.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Aligned.lean) | Record capacity of a Sail run on the extracted states | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/CensusCount.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/CensusCount.lean) | Counting the steps of a crossing class against its public tile | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Constraints.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Constraints.lean) | The whole-run constraint entries of a mask-2 proof | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Counts.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Counts.lean) | The record counts of the input claims are those of the rebuilt records | hand-written |
@@ -2544,6 +2544,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/FitsCapacity.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/FitsCapacity.lean) | A mask-2 Sail run fits every record capacity | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/InstanceLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/InstanceLink.lean) | The admitted context of a mask-2 public instance | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/Replay.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Replay.lean) | The Sail replay of the mask-2 rows | hand-written |
 | [`Piop/Stages/Zicclsm/Seam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Seam.lean) | The seam from the `RV64I_Zicclsm` front chain to the `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/SeamCarry.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SeamCarry.lean) | Two stages in sequence that output both outputs | hand-written |
 | [`Piop/Stages/Zicclsm/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SlotsRoute.lean) | The route algebra of `router.slots` for `RV64I_Zicclsm` | hand-written |

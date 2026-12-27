@@ -1,35 +1,45 @@
-import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CrossingRows
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
 
 /-!
-# Record capacity from the replay, with the admitted alignment
+# Record capacity of a Sail run on the extracted states
 
-`zicclsm_fitsCapacity_of_replay` takes the alignment of the lowest RAM address as a premise.
-Admission checks it (`ZicclsmAdmitted.ramAligned`), so an admitted instance needs only the replay
-and the record facts.
+`zicclsm_fitsCapacity_of_replay` takes the alignment of the lowest RAM address and the replay of
+the rows as premises. Admission checks the alignment (`ZicclsmAdmitted.ramAligned`), and
+`ZicclsmAdmitted.sailStepsReplayRows` proves the replay for a Sail run whose states carry the
+extracted PC and registers. So an admitted instance needs the facts of the extracted run and the
+record facts.
 
 ## Main results
 
-* `ZicclsmAdmitted.fitsCapacity_of_replay`: a mask-2 Sail run that replays the trace of an
+* `ZicclsmAdmitted.fitsCapacity_of_replay`: a mask-2 Sail run on the extracted states of an
   admitted instance fits every record capacity.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
 
 open BinaryJoltQed.Rv64i (Program)
-open ZicclsmAdmitted (CensusMatchesHeader SailStepsReplayRows)
+open ZicclsmAdmitted (BaseRegistersRead CensusMatchesHeader StatesExtracted)
 
-/-- **A mask-2 Sail run that replays the trace of an admitted instance fits every record
+/-- **A mask-2 Sail run on the extracted states of an admitted instance fits every record
 capacity**: `zicclsm_fitsCapacity_of_replay` with the alignment that admission checks
-(`crates/binary-jolt-arith/src/layout.rs:471-473`). -/
+(`crates/binary-jolt-arith/src/layout.rs:471-473`) and the replay from
+`ZicclsmAdmitted.sailStepsReplayRows`. The run's states carry the PC and the registers of the
+extracted states, and the lane's `rs2` word of each cycle is the extracted register. -/
 theorem ZicclsmAdmitted.fitsCapacity_of_replay (adm : ZicclsmAdmitted)
     (bits : adm.layout.BitTable) (rows : StraddleRows) {cfg : Bytecode.Configuration} {logT : ℕ}
     (header : Spec.Epoch1.Header cfg logT) (bitzPlan : Option Spec.BitzPlan) {source : Program}
     (admits : source.Admits false) {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT)
     {states : Fin (n + 1) → SailState} (link : StraddleKeyLinkHolds adm bits rows)
     (cover : StraddleCoverageHolds adm bits rows) (tiles : CensusMatchesHeader adm header)
-    (replay : SailStepsReplayRows adm bits hn source states) :
+    (inst : Constraints.Run.ValidInstance zicclsmConfiguration adm.layout.logT adm.widths
+      adm.pub adm.lowestAddress.toBitVec source)
+    (hot : Machine.Run.Hot adm.widths bits)
+    (lanes : ∀ j, Lane.Holds (Constraints.Run.Epoch1.laneWitness (adm.crossingRows rows) bits
+      adm.widths adm.pub zicclsmConfiguration adm.lowestAddress.toBitVec j))
+    (entry : Protocol.EntryPc adm.widths (Protocol.boolTable bits) adm.pub)
+    (reads : BaseRegistersRead adm bits rows) (extracted : StatesExtracted adm bits rows states) :
     Spec.Epoch1.FitsCapacity header bitzPlan source states :=
   zicclsm_fitsCapacity_of_replay adm bits rows header bitzPlan admits hn link cover tiles
-    adm.ramAligned replay
+    adm.ramAligned (sailStepsReplayRows hn inst hot lanes entry reads extracted)
 
 end BinaryJoltQed.Piop.Stages
