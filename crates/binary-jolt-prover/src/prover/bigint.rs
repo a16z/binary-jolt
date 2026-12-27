@@ -688,7 +688,7 @@ pub(super) fn prove_checked_in<
         integer: None,
     });
     execution.run(|execution| {
-        prove_in_execution_with::<S, T, D, _>(
+        prove_in_execution_with::<S, T, D, _, _>(
             preprocessing,
             checked,
             log_K_ram,
@@ -698,7 +698,7 @@ pub(super) fn prove_checked_in<
             (proving, sends),
             parameters,
             execution,
-            None,
+            (None, None),
             advice,
             observe,
         )

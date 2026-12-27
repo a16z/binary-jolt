@@ -153,7 +153,7 @@ pub(in crate::prover) fn prove_integer_checked_in<
         u8::try_from(log_K_ram).map_err(|_| BinaryJoltProverError::RamDimension { log_K_ram })?;
     install_integer_slot(&mut execution, &checked, witness)?;
     execution.run(|execution| {
-        prove_in_execution_with::<S, T, D, _>(
+        prove_in_execution_with::<S, T, D, _, _>(
             preprocessing,
             checked,
             log_K_ram,
@@ -163,7 +163,7 @@ pub(in crate::prover) fn prove_integer_checked_in<
             (proving, sends),
             parameters,
             execution,
-            None,
+            (None, None),
             advice,
             &mut observe,
         )

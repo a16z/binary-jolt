@@ -269,8 +269,6 @@ jobs:
         env:
           RUST_TEST_THREADS: 1
         run: cargo nextest run --locked -p binary-jolt-kernels --features test-utils --no-tests=fail
-      - name: Test the ZK catalogue and its admission projection
-        run: cargo nextest run --locked -p binary-jolt-zk-common -p binary-jolt-zk-verifier --no-tests=fail
 
   epoch-fixtures:
     needs: changes
@@ -335,6 +333,12 @@ jobs:
               --config profile.test.package.binary-jolt-prover.opt-level=1 \
               --test e2e --no-tests=fail -E "test(=bitz::$test)"
           done
+      - name: Test the ZK crates
+        run: >-
+          cargo nextest run --locked -p binary-jolt-zk-common -p binary-jolt-zk-prover
+          -p binary-jolt-zk-tests -p binary-jolt-zk-verifier
+          --features binary-jolt-prover/test-utils
+          --config profile.test.package.binary-jolt-prover.opt-level=1 --no-tests=fail
 
   epoch-gate:
     name: Binary Jolt gate

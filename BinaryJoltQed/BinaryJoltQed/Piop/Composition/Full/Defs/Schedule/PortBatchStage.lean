@@ -32,7 +32,7 @@ step's wire and script are the port batch's own (`scheduledPortBatchSpec_false`,
 `scheduledPortBatchScript_false`).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (after the batch
 absorbs its output values: `static_columns(evidence.transcript(), Face::Bytecode)` when the
-program has a key, `:1109-1111`), which the port batch's `run` closure calls
+program has a key, `:1114-1116`), which the port batch's `run` closure calls
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:208`).
 
 ## Main definitions
@@ -56,7 +56,7 @@ open Interactive Verifier.Transcript
 /-- **The column draw after the bytecode batch.** For a committed program (`true`) the verifier
 draws the column point of the static opening, eight coordinates as one challenge. For a public
 program it draws nothing.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1109-1111` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1114-1116` (`static_columns`) -/
 def bytecodeColumnSpec : Bool → OracleProtocolSpec
   | true => OracleProtocolSpec.challenge (Fin 8 → F128) OracleProtocolSpec.done
   | false => OracleProtocolSpec.done

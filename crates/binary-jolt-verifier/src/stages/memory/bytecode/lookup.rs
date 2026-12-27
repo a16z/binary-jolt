@@ -2,7 +2,7 @@
 //! "Private halt and advice"), after the last column reduction:
 //! `Σ_k E(h,k) [λV(k) + μW(k) + νH(k)] = λ + μ pack(f) + ν`.
 
-use super::verify::HaltEndpoint;
+use super::verify::{endpoint_width, HaltEndpoint};
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{Factor, StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
@@ -22,6 +22,14 @@ type Read<T> = Result<T, BinaryJoltVerifierError>;
 
 pub const STAGE: &str = "memory.lookup";
 pub const DEGREE: usize = 2;
+
+/// The most bytes that a zero-knowledge row's endpoint vector and lookup send,
+/// with every round's nonce and a committed program's `H(r)`.
+pub fn wire_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<Option<usize>> {
+    let vector = endpoint_width(checked)?.checked_mul(16);
+    let rounds = checked.bytecode_view()?.log_K().checked_mul(16 * DEGREE + 8);
+    Ok(vector.zip(rounds).and_then(|(v, r)| v.checked_add(r)?.checked_add(16)))
+}
 
 /// The lookup tables of `checked`, with `H` from the public rows or else from
 /// `rows`, and whether the program is committed.

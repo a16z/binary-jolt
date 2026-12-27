@@ -504,16 +504,24 @@ pub fn commit_with_schedule<T: FieldTranscript<F128>>(
     rows: &Arc<[[u64; 4]]>,
     transcript: &mut T,
 ) -> Result<(WhirCommitment, ProverState), WhirError> {
-    commit_lanes(geometry, schedule, rows, Arc::from([]), None, transcript)
+    let suite = HashSuite::default();
+    commit_lanes(
+        geometry,
+        (schedule, suite),
+        rows,
+        Arc::from([]),
+        None,
+        transcript,
+    )
 }
 
-/// [`commit_with_schedule`] for a schedule whose lanes are private:
+/// `commit_with_schedule` for a schedule whose lanes are private:
 /// `extras` holds each lane's coefficients past its message, in the
-/// encoder's position-major order after the rows, and `tree` tags the leaves.
-#[cfg(any(test, feature = "test-utils"))]
+/// encoder's position-major order after the rows, and `tree` tags the leaves,
+/// which `suite` hashes.
 pub fn commit_private_lanes<T: FieldTranscript<F128>>(
     geometry: BitsGeometry,
-    schedule: Schedule,
+    schedule: (Schedule, HashSuite),
     rows: &Arc<[[u64; 4]]>,
     extras: Arc<[F128]>,
     tree: PrivateTree,
@@ -522,10 +530,9 @@ pub fn commit_private_lanes<T: FieldTranscript<F128>>(
     commit_lanes(geometry, schedule, rows, extras, Some(tree), transcript)
 }
 
-#[cfg(any(test, feature = "test-utils"))]
 fn commit_lanes<T: FieldTranscript<F128>>(
     geometry: BitsGeometry,
-    schedule: Schedule,
+    (schedule, suite): (Schedule, HashSuite),
     rows: &Arc<[[u64; 4]]>,
     extras: Arc<[F128]>,
     tree: Option<PrivateTree>,
@@ -534,7 +541,7 @@ fn commit_lanes<T: FieldTranscript<F128>>(
     let last = schedule.levels().len() == 1;
     let masked = schedule.masked();
     let input = OwnedCommitInput::with_extras(
-        CommitPlan::new(geometry, OracleContext::Geometry(schedule))?,
+        CommitPlan::new(geometry, OracleContext::Geometry(schedule))?.with_hash_suite(suite),
         rows,
         Arc::clone(&extras),
     )?;

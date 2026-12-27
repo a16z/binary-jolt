@@ -51,6 +51,55 @@ pub fn prove_staged<S: BitsCommitmentProver>(
     )
 }
 
+/// Proves on the CPU an execution without M or Xbigint, which `admission`
+/// admitted under `statement` and `preprocessing`, and whose caller writes the
+/// front: `header` holds the bytes before the trace commitment and
+/// `transcript` binds them, `commit` commits the trace rows on it and returns
+/// the commitment's bytes and the trace state, and every stage send passes
+/// through `sends`. `S` writes the openings.
+pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: StageSink>(
+    preprocessing: &ProverPreprocessing<S>,
+    (statement, admission): (&Statement, &WitnessAdmission),
+    witness: &BinaryJoltWitness,
+    backend: &BinaryJoltBackend,
+    sends: &mut E,
+    (header, transcript): (Vec<u8>, T),
+    commit: impl FnOnce(&[BitsRow], &mut T) -> Result<(Vec<u8>, S::TraceState), BinaryJoltProverError>,
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    if !admission.admits(preprocessing, statement, witness)? {
+        return Err(BinaryJoltProverError::AdmissionMismatch);
+    }
+    let checked = admission.checked(preprocessing, statement, witness)?;
+    let configuration = checked.layout().configuration();
+    if configuration.m() || configuration.xbigint() {
+        let unsupported = DomainError::Context("configuration");
+        return Err(BinaryJoltVerifierError::Descriptor(unsupported).into());
+    }
+    let parameters = preprocessing.registered_parameters()?;
+    let trace = admission.trace(witness)?;
+    let front: Front<'_, T, S::TraceState> = Box::new(|rows, transcript| {
+        let (frame, state) = commit(rows, transcript)?;
+        Ok(([header, frame].concat(), state))
+    });
+    let proved = ProofExecution::new(SourcePreparation::Cpu).run(|execution| {
+        prove_in_execution_with(
+            preprocessing,
+            checked,
+            admission.log_K_ram(),
+            trace,
+            admission.family(),
+            backend,
+            (SinkBackend::default(), sends),
+            &parameters,
+            execution,
+            (Some(transcript), Some(front)),
+            (),
+            |_| {},
+        )
+    });
+    proved.map(|(proof, _)| proof)
+}
+
 /// Proves a committed-program Single with a prover-selected untrusted genesis stream.
 pub fn prove_with_untrusted_advice<S: BitsCommitmentProver>(
     preprocessing: &ProverPreprocessing<S>,

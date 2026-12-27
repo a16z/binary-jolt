@@ -13,11 +13,11 @@ All paths are under `crates/binary-jolt-verifier/src/`.
 1. **Arithmetic front** (host: the front). With Xbigint on, the BitZ front runs at
    `BitzVersion::XBIGINT` over the M and Xbigint classes. It draws the prime and the front's
    challenges. Keccak's shared ticks may interleave with its draws.
-   `verifier/commitments/stream.rs::read_body`, `:137-150`,
+   `verifier/commitments/stream.rs::read_body`, `:126-139`,
    `bitz/front.rs::verify_arithmetic_stream`.
 2. **Advice claims** (host: the Xbigint registration). The verifier derives the advice claims of
    the Xbigint classes from the front's normalized values. It draws nothing.
-   `verifier/commitments/stream.rs::read_body`, `:168-174` (`advice_claims_with_plan`).
+   `verifier/commitments/stream.rs::read_body`, `:157-163` (`advice_claims_with_plan`).
 3. **Registration** (host: the Xbigint registration). The `BigintRegistration` phase draws one
    record point per class. Then one coefficient per native endpoint, then two per class for
    the membership gathers. It checks that every class has port tiles.
@@ -28,7 +28,7 @@ All paths are under `crates/binary-jolt-verifier/src/`.
    `verifier/commitments/stream.rs::outer_stream`.
 5. **Slot gathers** (host: `router.slots`). The registration's gathers join the slot batch's
    gathers. The slot batch checks them with its shared draws.
-   `verifier/commitments/stream.rs::read_body`, `:236` (`prefix_claims`).
+   `verifier/commitments/stream.rs::read_body`, `:225` (`prefix_claims`).
 6. **Cycle member** (host: `router.cycles`). The pending claim gives each part, Xbigint's among
    them, the prefix's one coefficient repeated once per gather of the part, with a zero residual
    (`verifier/lanes.rs::PrefixContinuation::new`, `:86-92`). Then
@@ -275,14 +275,14 @@ def host : BigintPart → Stage
 /-- **Where Rust runs the part**, as a file, the item that holds the line, and the line (one per
 branch where the part branches). The module docstring gives the function names and the draws. -/
 def rust : BigintPart → String
-  | front => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :141"
+  | front => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :130"
   | adviceClaims =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :168"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :157"
   | registration =>
     "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register, :294"
   | sparsePrologue =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :200"
-  | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :236"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :189"
+  | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :225"
   | cycleMember =>
     "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs, :407"
   | recordPhase =>

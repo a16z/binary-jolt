@@ -172,7 +172,7 @@ composes the two certificates.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98): the stages, then the
+* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 86-99): the stages, then the
   openings.
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-268): the memory
   stages of the committed tail, `memory.image` at lines 55-60.
@@ -283,7 +283,7 @@ variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
 `tailInputOf mirror y` built from the output `y` of `router.cycles`. The input claims are
 `Rv64iPre` (`rv64iCommittedStage_pre`), the output claim is `True`, and the verifier's checks are
 those of the stages in transcript order (`eval_rv64iCommitted`).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 86-99) -/
 def rv64iCommittedStage : Stage O SpartanOuterInput Unit :=
   ((frontChain admitted bitsOf).seq
     (rv64iCommittedTailStage admitted view (plainRv64iShape mirror) bitsOf staticOf traceOracle

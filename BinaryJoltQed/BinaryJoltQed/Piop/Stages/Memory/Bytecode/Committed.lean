@@ -236,7 +236,7 @@ variable (admitted)
 
 /-- **The output of the batch**: the input record, `γ`, the address point `a_bc`, the address
 claim `z_bc` and the 256 sent columns.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:896-904` counts the columns
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:901-909` counts the columns
 that the batch sends, and `outputs` (lines 995-1003 of the same file) reads `z_bc` and the
 columns. -/
 structure BytecodeCommittedBatchOut where

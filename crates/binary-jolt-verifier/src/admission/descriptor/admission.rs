@@ -101,6 +101,9 @@ impl Admission {
         if fields.commitment_backend == 2 {
             // TransparentBits has no selectable trace parameters and binds the baseline transcript.
             fields.parameter_set = 1;
+        } else if fields.commitment_backend == 3 {
+            // The ZK backend admits only its catalogue's sets; 128 is the first Single.
+            fields.parameter_set = 128;
         }
         Self::admit(DescriptorPolicy::experimental(), &fields.encode()).expect("fixture admission")
     }

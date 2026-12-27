@@ -196,10 +196,10 @@ pub fn read_reservations(
 }
 
 impl RecordBlock {
-    fn entries(self, records: &RecordEntries) -> impl Iterator<Item = &RecordEntry> + Clone {
+    fn entries<E: Declared>(self, records: &RecordEntries<E>) -> impl Iterator<Item = &E> + Clone {
         records
             .iter()
-            .filter(move |entry| self == Self::All || !entry.ty().is_integer())
+            .filter(move |entry| self == Self::All || !entry.reservation().ty().is_integer())
     }
 
     pub fn encoded_len(self, records: &RecordEntries) -> usize {
@@ -209,14 +209,15 @@ impl RecordBlock {
             .sum::<usize>()
     }
 
-    pub fn write(self, records: &RecordEntries, out: &mut impl ByteSink) {
+    pub fn write<E: Declared>(self, records: &RecordEntries<E>, out: &mut impl ByteSink) {
         let entries = self.entries(records);
         const _: () = assert!(RecordType::COUNT <= u8::MAX as usize);
         out.append(&[entries.clone().count() as u8]);
-        for entry in entries {
-            out.append(&[entry.ty().id()]);
-            out.append(&entry.capacity().to_le_bytes());
-            if let Some(count) = entry.count() {
+        for &entry in entries {
+            let reservation = entry.reservation();
+            out.append(&[reservation.ty().id()]);
+            out.append(&reservation.capacity().to_le_bytes());
+            if let Some(count) = entry.live_count() {
                 out.append(&count.to_le_bytes());
             }
         }

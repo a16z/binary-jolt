@@ -3,8 +3,6 @@
 mod stream;
 #[cfg(feature = "test-utils")]
 pub use stream::advised_record_counts;
-#[cfg(any(test, feature = "shape-replay"))]
-pub(crate) use stream::shape_header;
 pub(crate) use stream::{
     admit, admit_request, advised_payload, read_header, staged_stream, ExecutionStream,
     StreamAdmission,
@@ -13,6 +11,8 @@ pub use stream::{
     advised_single_header, at_field, check_registered_execution_prefix_for, format_error, inspect,
     padded, read_advice_binding, write_header, write_staged_header, Header,
 };
+#[cfg(any(test, feature = "shape-replay"))]
+pub use stream::{check_length, shape_header};
 
 use super::{bigint, Cursor, PortWire};
 use crate::{

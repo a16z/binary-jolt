@@ -3,6 +3,7 @@
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "a panic is how a test fails"
 )]
 
@@ -21,7 +22,9 @@ mod binary_fixture;
 use binary_jolt_trace as segment_replay;
 
 use bigint_fixture::Call;
-use binary_jolt_arith::{Addon, Configuration};
+use binary_jolt_arith::family::capacity::Reservations;
+use binary_jolt_arith::{Addon, Bytecode, Configuration, Layout, TraceExponent};
+use binary_jolt_isa::decode_instruction;
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::commitment::BitsCommitmentProver;
@@ -33,26 +36,40 @@ use binary_jolt_prover::prover::{self, prove_with_sends, ProverPreprocessing, St
 use binary_jolt_prover::test_programs::{
     asm, program_fixture, program_words_fixture_with_facts, Program,
 };
-use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
+use binary_jolt_verifier::admission::descriptor::{
+    DescriptorDigest, DomainError, RegistrationDescriptor,
+};
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
+use binary_jolt_verifier::advice::AdvicePolicy;
 use binary_jolt_verifier::domain::StageDomain;
+use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::GrindBits;
-use binary_jolt_verifier::program::ProgramMode;
+use binary_jolt_verifier::hash_suite::HashSuite;
+use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
+use binary_jolt_verifier::program::{MachineConfig, ProgramMode, PublicProgram};
 use binary_jolt_verifier::proof::inspect;
 use binary_jolt_verifier::statement::Statement;
-use binary_jolt_verifier::transcript::{PreparedTranscript, RecordedTranscript};
-use binary_jolt_verifier::verifier::{
-    replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
+use binary_jolt_verifier::transcript::{
+    BinaryJoltVerifierTranscript, PreparedTranscript, RecordedTranscript, SessionTranscript,
 };
+use binary_jolt_verifier::verifier::{
+    replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
+};
+use binary_jolt_verifier::whir::lanes::{front_pads, single_shape_bits};
 use binary_jolt_verifier::ClearDomain;
-use binary_jolt_zk_common::residual::DEGREE;
+use binary_jolt_zk_common::residual::{Cells, DEGREE};
 use binary_jolt_zk_common::rows::Event;
 use binary_jolt_zk_common::{ClearSends, EventId, Role, Sends, F128};
 use binary_jolt_zk_prover::residual::{cells, intermediates};
-use binary_jolt_zk_prover::{pads, Hiding, Seed, Streams};
-use binary_jolt_zk_verifier::residual::{self, record_stages, Grinds, Site};
+use binary_jolt_zk_prover::{pads, Hiding, RecordError, Seed, Streams, ZkDriver, BRIDGE_CELLS};
+use binary_jolt_zk_verifier::residual::{self, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
-use binary_jolt_zk_verifier::{plan, Counting, Opening, ResidualError, ResidualProof};
+use binary_jolt_zk_verifier::{
+    verify, Context, Counting, EntryError, Front, Opening, Recording, ResidualError, ResidualProof,
+    ZkBits,
+};
+use common::constants::RAM_START_ADDRESS;
+use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 use std::borrow::Cow;
 
 type Fixture<'a, S = TransparentBits> = (&'a ProverPreprocessing<S>, &'a Statement);
@@ -86,7 +103,16 @@ fn shape_plan<S: BitsCommitmentProver>(
     let header = inspect(proof, verifier, statement).unwrap();
     let dimensions = (header.log_T(), header.log_K_ram());
     let reserved = header.records().reservations();
-    plan(verifier, statement, dimensions, &reserved, None)
+    let mut counting = Counting::default();
+    replay_shape_in(
+        verifier,
+        statement,
+        dimensions,
+        reserved,
+        None,
+        &mut counting,
+    )?;
+    Ok(counting.finish()?)
 }
 
 /// The proof of `witness` with every send passed through `sends`.
@@ -106,10 +132,21 @@ fn record(
     plan: &Plan,
     proof: &[u8],
 ) -> (Recorded, RecordedTranscript, usize) {
-    let (recorded, transcript, stream) = record_stages(request(fixture, proof), plan).unwrap();
+    let (recorded, transcript, at) = record_stages(request(fixture, proof), plan).unwrap();
     let relation = recorded.relation();
     assert!(!relation.affine.is_empty() && !relation.products.is_empty());
-    (recorded, transcript, stream.position())
+    (recorded, transcript, at)
+}
+
+/// The rows that the stages of `request` record against `plan`, the
+/// transcript after them and the offset of the first byte after them.
+fn record_stages<T: SessionTranscript>(
+    request: VerifyRequest<TransparentBits, Bytes<'_, TransparentBits>, Single>,
+    plan: &Plan,
+) -> Result<(Recorded, T, usize), ResidualError> {
+    let mut recording = Recording::new(plan)?;
+    let (transcript, stream) = replay_stages_in(request, &mut recording)?;
+    Ok((recording.finish()?, transcript, stream.position()))
 }
 
 /// The rows that fail at `pads`, with the intermediates those pads give.
@@ -198,11 +235,11 @@ fn hiding_proof_matches_clear(
     let mut session = streams.session(Role::Single, 0).unwrap();
     let pads = pads(&plan, &mut session).unwrap();
     let cells = cells(&plan, &session).unwrap();
-    let sink = Hiding::new(
-        (preprocessing.verifier(), statement),
-        &plan,
-        (&pads, &cells),
-    );
+    let recorder = |bytes: &[u8]| -> Result<Recorded, RecordError> {
+        let stages = record_stages::<BinaryJoltVerifierTranscript<'_>>;
+        Ok(stages(request(fixture, bytes), &plan)?.0)
+    };
+    let sink = Hiding::new(recorder, &plan, (&pads, &cells));
     let mut hiding = Log(sink, Vec::new(), None);
     let (hidden, mut hidden_items) = capture(|| prove_through(fixture, witness, &mut hiding));
     let mut hidden_items = hidden_items.pop().unwrap();
@@ -376,4 +413,182 @@ fn native_keccak_plan_runs_through_the_stages() {
     let proof = prover::prove(fixture.0, fixture.1, &keccak.witness, &backend).unwrap();
     let plan = shape_plan(fixture, &proof);
     assert!(plan.is_ok(), "{plan:?}");
+}
+
+/// `zk`'s program under the ZK fixture row of `suite`.
+fn under_suite(
+    zk: &ProverPreprocessing<ZkDriver>,
+    suite: HashSuite,
+) -> ProverPreprocessing<ZkDriver> {
+    let mut fields = zk.verifier().admission().selected_row().fields().clone();
+    fields.hash_suite = suite.id();
+    let row = RegistrationDescriptor::from_fields_unchecked(fields).encode();
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row).unwrap();
+    let config = MachineConfig::default();
+    let (bytecode, image) = (zk.bytecode().clone(), zk.image());
+    ProverPreprocessing::admitted(bytecode, image, config, (), &admission, RAM_START_ADDRESS)
+        .unwrap()
+}
+
+// keep: (e) a kind-8 public RV64I front under each hash suite, proved with
+// the ZK driver and read back through `verify`, lays out the clear proof's
+// stage items, with the endpoint and lookup items that only it sends in their
+// places, between its private trace commitment and its residual, and reaches
+// the openings. The verifier refuses a flipped root byte, a cut inside the
+// second answer at that answer, a cut final residual byte at its piece, and a
+// proof above the front's ceiling by its length before it plans the front. The
+// planned front reads the stages to the residual and refuses a header of
+// another trace exponent.
+#[test]
+fn kind_8_front_reads_back_to_the_openings() {
+    let backend = BinaryJoltBackend::optimized();
+    let words = vec![asm::addi(5, 0, 1), asm::jolt_success()];
+    let (statement, clear, witness, _) = program_words_fixture_with_facts(
+        Program::ShiftXor,
+        1,
+        words.clone(),
+        0,
+        ProgramMode::Public,
+        Default::default(),
+    );
+    let (proof, mut items) = capture(|| prover::prove(&clear, &statement, &witness, &backend));
+    let proof = proof.unwrap();
+    let (_, at) = replay((&clear, &statement), &proof, &mut ClearDomain);
+    let config = Default::default();
+    let fixture = program_words_fixture_with_facts::<ZkDriver>;
+    let (_, zk, witness, _) = fixture(Program::ShiftXor, 1, words, 0, ProgramMode::Public, config);
+    let layout = |items: Vec<Item>, after: &str, end: usize| {
+        assert!(items.iter().any(|item| item.label == after));
+        let items = items.into_iter().skip_while(|item| item.label != after);
+        let stages = items.skip(1).take_while(|item| item.range.end <= end);
+        stages
+            .map(|item| (item.label, item.range.len()))
+            .collect::<Vec<_>>()
+    };
+    let clear_stages = layout(items.pop().unwrap(), "trace.commitment", at);
+    assert_ne!(clear_stages.len(), 0);
+    for suite in HashSuite::ALL {
+        let zk = under_suite(&zk, suite);
+        let seed = Seed::new([7; 32]);
+        let prove = || binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
+        let (hidden, mut hidden_items) = capture(prove);
+        let hidden = hidden.unwrap();
+        let verifier = zk.verifier();
+        let digest = verifier.admission().selected_row().digest();
+        let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
+        let hidden_items = hidden_items.pop().unwrap();
+        let residual = hidden_items
+            .iter()
+            .find(|item| item.label == "binary-residual");
+        let residual = residual.unwrap().range.start;
+        let mut stages = layout(hidden_items, "proof.front", residual);
+        let hidden_only = ["endpoint", "memory.lookup"];
+        let only = stages.iter().enumerate();
+        let only = only.filter(|(_, (label, _))| hidden_only.contains(label));
+        let only = only
+            .map(|(i, &(label, len))| (i, label, len))
+            .collect::<Vec<_>>();
+        assert_eq!(only, HIDDEN_ONLY);
+        stages.retain(|(label, _)| !hidden_only.contains(label));
+        assert_eq!(stages, clear_stages);
+        let refusal = |bytes: &[u8]| verify(bytes, &context, verifier).unwrap_err();
+        let wire = |bytes: &[u8]| match refusal(bytes) {
+            EntryError::Verifier(BinaryJoltVerifierError::Wire { at, error }) => (at, error),
+            error => panic!("{error:?}"),
+        };
+        assert!(matches!(refusal(&hidden), EntryError::Unscheduled));
+        let header = binary_jolt_zk_verifier::inspect(&hidden, &context).unwrap();
+        let body = header.body_offset;
+        let mut flipped = hidden.clone();
+        flipped[body + 2] ^= 1;
+        assert!(!matches!(refusal(&flipped), EntryError::Unscheduled));
+        let second = body + 2 + 32 + 16;
+        assert_eq!(
+            wire(&hidden[..=second]),
+            (second, ProofDecodeError::Truncated)
+        );
+        let cut = wire(&hidden[..hidden.len() - 1]);
+        assert_eq!(cut, (hidden.len() - 48, ProofDecodeError::Truncated));
+        let mut long = hidden[..body].to_vec();
+        long.resize(16 << 20, 0);
+        assert_eq!(wire(&long), (0, ProofDecodeError::Length));
+        let shape = (header.log_T, header.log_K_ram);
+        let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
+        let ceiling = front.ceiling(body).unwrap() as usize;
+        assert!(hidden.len() <= ceiling && ceiling < long.len());
+        let plan = front.plan().unwrap();
+        assert_eq!(front.record(&plan, &hidden, &context).unwrap().2, residual);
+        let mut wider = hidden.clone();
+        wider[41] = 2;
+        let shape = EntryError::from(DomainError::Context("shape"));
+        let refused = front.record(&plan, &wider, &context).map(drop).unwrap_err();
+        assert_eq!(format!("{refused:?}"), format!("{shape:?}"));
+    }
+}
+
+/// The index, label and length of each stage item that only a kind-8 front
+/// sends: its private endpoint vector of 65 fields, and the lookup round and
+/// its nonce.
+const HIDDEN_ONLY: [(usize, &str, usize); 3] = [
+    (103, "endpoint", 1040),
+    (365, "memory.lookup", 32),
+    (366, "memory.lookup", 8),
+];
+
+// keep: (c) at both ends of the admitted trace range, the plan of an RV64I
+// front without records has the closed form's pads and intermediates, and the
+// scheduled level-0 carry holds them with the shape, residual and bridge cells.
+// The ZK row admits only public programs, whose bytecode, encoded rows and
+// halt table each hold `2^n` entries: this one-instruction front peaks at
+// 2.6 GB at `n = 24`, so the admitted 28 would need about 41 GB.
+#[test]
+fn private_trace_carry_covers_the_front() {
+    let configuration = Configuration::RV64I;
+    let memory_layout = MemoryLayout::try_new(&MemoryConfig {
+        max_input_size: 8,
+        max_output_size: 8,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        stack_size: 0,
+        heap_size: 8 << 31,
+        program_size: Some(8),
+    })
+    .unwrap();
+    let lowest = memory_layout.get_lowest_address();
+    let device = JoltDevice {
+        memory_layout,
+        ..JoltDevice::default()
+    };
+    let statement = Statement {
+        continuation: None,
+        device,
+    };
+    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let digest = admission.selected_row().digest();
+    let profile = configuration.source_profile();
+    let halt = decode_instruction(asm::jolt_success(), RAM_START_ADDRESS, false, &profile);
+    let halt = [halt.unwrap()];
+    for (n_bc, ram) in [(24, 31), (2, configuration.min_log_ram())] {
+        let layout = Layout::new_with_configuration(n_bc, ram, lowest, configuration).unwrap();
+        let bytecode = Bytecode::preprocess(&halt, &layout).unwrap();
+        let program = PublicProgram::new(&bytecode, vec![], RAM_START_ADDRESS).unwrap();
+        let verifier = VerifierPreprocessing::public(program, (), &admission);
+        let verifier = verifier.with_descriptor(digest).unwrap();
+        for t in [1, 28] {
+            let shape = (TraceExponent::try_from(t).unwrap(), ram as u8);
+            let front = Front::new(&verifier, &statement, shape, Reservations::default()).unwrap();
+            let plan = front.plan().unwrap();
+            let pads = plan.layout().unwrap().num_pads;
+            let shape_cells = single_shape_bits(t as u32, n_bc).unwrap().div_ceil(128) as usize;
+            let k = plan.rounds();
+            let cells = Cells { base: 0, k }.count() + BRIDGE_CELLS;
+            let scheduled = front.schedule().private_level(0).unwrap().unwrap().carry();
+            let closed = front_pads(t as u32, n_bc, ram).unwrap() as usize;
+            assert_eq!((t, n_bc, pads), (t, n_bc, closed));
+            assert!(
+                shape_cells + pads + cells <= scheduled,
+                "t = {t}, n = {n_bc}"
+            );
+        }
+    }
 }

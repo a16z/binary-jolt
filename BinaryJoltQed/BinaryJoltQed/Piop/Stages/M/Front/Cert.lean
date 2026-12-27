@@ -15,7 +15,7 @@ exponentOStage      (terminal partials, forest and split, front.rs:440-447, 456)
 ```
 
 The front runs after the trace commitment and before `spartan.outer`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:151-160`), so the auxiliary
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149`), so the auxiliary
 oracle is committed in the middle of the protocol: the front maps the committed data of the trace
 to that data beside the payload (`IntegerStage.extended`). Completeness passes the honest payload
 forward to the exponent checks; soundness asks nothing of the payload.
