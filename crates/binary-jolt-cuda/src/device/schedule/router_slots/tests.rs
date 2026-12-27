@@ -33,9 +33,7 @@ use jolt_sumcheck::{ClearSumcheckRecorder, ProveRounds};
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
 use super::super::compile::{Step, FIELDS};
-use super::program::{
-    warp_only, Addresses, Pass, COMMITTED_BITS, MAX_TRACE_WORDS, NEXT_PC, ROW_DIGITS,
-};
+use super::program::{Addresses, Pass, COMMITTED_BITS, MAX_TRACE_WORDS, NEXT_PC, ROW_DIGITS};
 use super::*;
 use crate::device::ffi::SUCCESS;
 use crate::device::{fits, DEVICE_BYTES};
@@ -380,14 +378,64 @@ impl Driver {
     fn fold(&self, a: &FoldArgs) {
         for i in 0..a.fold_fields as usize {
             self.set(a.fold, i, F128::default());
+            self.set(a.weight, i, F128::default());
         }
         self.set(a.counter, 0, F128::default());
         let program = |i: u64| self.word(a.program, i as usize);
         let entry = |i: u32| (program(a.indices + u64::from(i / 2)) >> (32 * (i % 2))) as u32;
+        let lo_len = 1usize << a.lo_bits;
+        let hi_bits = a.log_t - a.lo_bits;
+        let hi_len = 1usize << hi_bits;
+        for i in 0..(lo_len + hi_len) {
+            let (x, base, bits) = if i >= lo_len {
+                (i - lo_len, a.lo_bits as usize, hi_bits as usize)
+            } else {
+                (i, 0, a.lo_bits as usize)
+            };
+            let mut v = F128::one();
+            for k in 0..bits {
+                let [r_lo, r_hi] = a.r_1[base + k];
+                let f = if (x >> k) & 1 != 0 {
+                    F128::from_raw(u128::from(r_lo) | u128::from(r_hi) << 64)
+                } else {
+                    F128::from_raw(u128::from(r_lo ^ 1) | u128::from(r_hi) << 64)
+                };
+                v *= f;
+            }
+            self.set(a.eq, i, v);
+        }
+        for r in 0..u64::from(a.route_runs) {
+            let run = program(a.routes + r);
+            let at = run as u32 as usize;
+            let col = ((run >> 32) & 0xff_ffff) as usize;
+            let len = (run >> 56) as usize;
+            for k in 0..len {
+                let cur = self.get(a.weight, at + k);
+                let add = self.get(a.output_weights, col + k);
+                self.set(a.weight, at + k, cur + add);
+            }
+        }
         let scatter = |statics: bool, cycle, fetched, weight| {
-            let row = |k: u64| (fetched < a.bytecode_rows).then(|| program(fetched * 6 + k));
+            let row_word = |k: u64| {
+                (fetched < a.bytecode_rows).then(|| {
+                    if k == 0 {
+                        program(fetched * 2)
+                    } else {
+                        program(a.cold + fetched * 3 + (k - 1))
+                    }
+                })
+            };
             let rules = &a.columns[..a.column_count as usize];
-            let row_digits = row(4).unwrap_or(0);
+            let row_digits = if fetched < a.bytecode_rows {
+                program(fetched * 2 + 1)
+            } else {
+                0
+            };
+            let flags = if fetched < a.bytecode_rows {
+                (program(a.exit_bits + (fetched >> 6)) >> (fetched & 63)) & 1
+            } else {
+                0
+            };
             let digits: Vec<_> = (0..ROW_DIGITS)
                 .map(|slot| row_digits >> (8 * slot) & 0xff)
                 .chain(rules.iter().map(|&rule| {
@@ -399,7 +447,7 @@ impl Driver {
                 }))
                 .collect();
             for (p, pass) in a.passes[..a.pass_count as usize].iter().enumerate() {
-                let Some(selector) = selector(pass, row(5).unwrap_or(0), &digits) else {
+                let Some(selector) = selector(pass, flags, &digits) else {
                     continue;
                 };
                 if !statics && p == 0 && a.crossings_bound != 0 {
@@ -438,7 +486,7 @@ impl Driver {
                     let payload = u64::from(source & 0xff_ffff);
                     let word = match source >> 24 {
                         0 => self.word(a.words[payload as usize], cycle),
-                        1 => row(payload).unwrap_or(0),
+                        1 => row_word(payload).unwrap_or(0),
                         2 => {
                             let at = a.luts + payload;
                             (0..program(at + 1)).fold(program(at), |bits, t| {
@@ -453,7 +501,7 @@ impl Driver {
                             (self.word(a.rows, row + word % 4) & program(at + 1)) | program(at + 2)
                         }
                         NEXT_PC => {
-                            let predictor = row(payload >> 8).unwrap_or(0);
+                            let predictor = row_word(payload >> 8).unwrap_or(0);
                             if statics {
                                 predictor
                             } else {
@@ -704,7 +752,7 @@ fn fold_args(driver: &Driver, case: &Case, tables: &SlotsRegions) -> FoldArgs {
         .unwrap()
 }
 
-fn fold_addresses(driver: &Driver, case: &Case, tables: &SlotsRegions) -> Addresses {
+fn fold_addresses<'a>(driver: &Driver, case: &'a Case, tables: &SlotsRegions) -> Addresses<'a> {
     let mut words = [ptr::null(); MAX_TRACE_WORDS];
     for (slot, word) in words.iter_mut().zip(&case.words) {
         *slot = driver.words(word);
@@ -718,114 +766,23 @@ fn fold_addresses(driver: &Driver, case: &Case, tables: &SlotsRegions) -> Addres
         index: driver.words(&index),
         rows: driver.words(&case.rows),
         program: at(driver.alloc(&case.program.fields()), 0),
-        eq: at(driver.alloc(&FoldProgram::equality(&case.r_1)), 0),
+        eq: at(
+            driver.alloc(&vec![
+                F128::default();
+                FoldProgram::equality_len(case.index.len())
+            ]),
+            0,
+        ),
         fold: at(tables.fold, 0),
+        weight: at(tables.weight, 0),
+        output_weights: at(driver.alloc(&case.weights), 0),
         partials: ptr::null(),
         counter: counter(at(tables.scratch, 0)),
+        r_1: &case.r_1,
         cycles: case.index.len(),
-        constant_suffix: None,
         crossings_bound: false,
         crossings: [ptr::null(); 2],
         history_fault: ptr::null(),
-    }
-}
-
-// Expansion only publishes power-of-two suffix starts. Supply the checked
-// fold builder directly so the first cycle past the block is testable too.
-fn suffix_args(case: &Case, mut addresses: Addresses, fixture: SuffixFold) -> FoldArgs {
-    let SuffixFold {
-        start,
-        groups,
-        warp,
-    } = fixture;
-    assert!(case.index[start..].iter().all(|&i| i == case.index[start]));
-    for word in &case.words {
-        assert!(word[start..].iter().all(|&w| w == word[start]));
-    }
-    addresses.constant_suffix = Some(start);
-    let mut args = case.program.args(addresses).unwrap();
-    assert_eq!(
-        args.blocks as usize,
-        case.index.len().div_ceil(FOLD_THREADS)
-    );
-    assert_eq!(args.warp_only, u32::from(warp));
-    let count = args.column_count as usize;
-    assert!((1..=ROW_DIGITS).contains(&count));
-    if groups == 4 {
-        // Keep the original columns for bit lookups. Move committed selector
-        // factors to the last packed word without changing their digits.
-        let shift = MAX_COLUMNS - count;
-        let filler = args.columns[0];
-        args.columns[count..shift].fill(filler);
-        args.columns.copy_within(..count, shift);
-        args.column_count = MAX_COLUMNS as u32;
-        let mut moved = false;
-        for pass in &mut args.passes[..args.pass_count as usize] {
-            for factor in &mut pass.factors[..pass.factor_count as usize] {
-                if (*factor & 0xff) as usize >= ROW_DIGITS {
-                    *factor += shift as u32;
-                    moved = true;
-                }
-            }
-        }
-        assert!(moved);
-    }
-    assert_eq!((args.column_count as usize).div_ceil(ROW_DIGITS), groups);
-    args
-}
-
-#[derive(Clone, Copy)]
-struct SuffixFold {
-    start: usize,
-    groups: usize,
-    warp: bool,
-}
-
-const FOLD_THREADS: usize = 256;
-const WARP_ONE: SuffixFold = SuffixFold {
-    start: FOLD_THREADS / 2,
-    groups: 1,
-    warp: true,
-};
-const WARP_FOUR: SuffixFold = SuffixFold {
-    groups: 4,
-    ..WARP_ONE
-};
-const AT_BLOCK: SuffixFold = SuffixFold {
-    start: FOLD_THREADS,
-    ..WARP_ONE
-};
-const PAST_BLOCK: SuffixFold = SuffixFold {
-    start: FOLD_THREADS + 1,
-    warp: false,
-    ..WARP_ONE
-};
-
-// keep: (b) mixed T26 reserved block aggregation resources for a 1/512 prefix
-#[test]
-fn padded_fold_scales_the_prefix_limit_up_to_one_grid_stride() {
-    assert!(warp_only(1 << 26, Some(1 << 17)));
-    assert!(warp_only(1 << 22, Some(1 << 15)));
-    assert!(!warp_only(1 << 22, Some((1 << 15) + 1)));
-    assert!(warp_only(1 << 27, Some(1 << 19)));
-    assert!(!warp_only(1 << 27, Some((1 << 19) + 1)));
-    assert!(!warp_only(1 << 26, None));
-}
-
-// keep: (c) both packed widths and the block cutoff preserve every CPU fold field
-#[test]
-fn suffix_fold_model_matches_cpu() {
-    let case = case_for(Configuration::RV64I, Program::Separating);
-    let plan = RouterSlotsPlan::new(&case.schedule, &case.shapes).unwrap();
-    for fixture in [WARP_ONE, WARP_FOUR, AT_BLOCK, PAST_BLOCK] {
-        let driver = Driver::default();
-        let tables = regions(&driver, &plan, &case);
-        let args = suffix_args(&case, fold_addresses(&driver, &case, &tables), fixture);
-        driver.fold(&args);
-        let folded: Vec<_> = (0..plan.fold_fields())
-            .map(|i| driver.get(args.fold, i))
-            .collect();
-        assert_eq!(folded, case.folds.concat());
     }
 }
 
@@ -1440,24 +1397,6 @@ fn job_binds_its_schedule_program_and_tables() {
     }
 }
 
-// keep: (b) RV64IM must reuse the declared host table without accumulating earlier draws.
-#[test]
-fn rv64im_weights_reuse_storage_across_draws() {
-    let case = case(Configuration::RV64I.with(Addon::M));
-    let (_, job) = job_shape(&case);
-    let runtime = &job.runtime;
-    let declared = lock(&runtime.weights).fields.as_ptr();
-    let first = runtime.weights(&case.weights).unwrap();
-    assert_eq!(first.fields.as_ptr(), declared);
-    assert!(first.fields.iter().any(|w| *w != F128::default()));
-    drop(first);
-    let zeros = vec![F128::default(); case.weights.len()];
-    let second = runtime.weights(&zeros).unwrap();
-    assert_eq!(second.fields.as_ptr(), declared);
-    assert_eq!(second.fields.len(), case.program.fold_fields());
-    assert!(second.fields.iter().all(|w| *w == F128::default()));
-}
-
 // keep: (e) the fold program refuses a valid shape whose factor slots differ from its column's width, so no selector passes the packed table, and route weights need exactly 2^log_outputs output weights
 #[test]
 fn program_bounds_selectors_and_weights() {
@@ -1649,12 +1588,7 @@ fn run_refuses_foreign_or_mismatched_resident_inputs() {
     );
     let other_claim = ClaimedRows::claim(other.whir_workspace(), count).unwrap();
     let foreign_claim = trace_rows(&other_claim, count, origin.clone());
-    let resident = |words, index, rows| Resident {
-        words,
-        index,
-        rows,
-        constant_suffix: None,
-    };
+    let resident = |words, index, rows| Resident { words, index, rows };
     let cases = [
         (
             resident(&foreign_words[..], &foreign_index, &rows),
@@ -1742,7 +1676,6 @@ fn run_refuses_foreign_or_mismatched_resident_inputs() {
         words: &words,
         index: &index,
         rows: &rows,
-        constant_suffix: None,
     };
     let run = job
         .runtime
@@ -1766,7 +1699,7 @@ mod device {
     use crate::device::Device;
     use crate::CudaBackend;
 
-    fn check_suffix_fold(fixture: SuffixFold) {
+    fn check_device_fold(wide: bool) {
         let case = case_for(Configuration::RV64I, Program::Separating);
         let (mut shape, job, word_ids, index_id) = resident_shape(&case);
         let rows_id = shape
@@ -1781,11 +1714,16 @@ mod device {
             .collect();
         let index = DeviceTable::from_host(&ctx, index_id, &case.index).unwrap();
         let rows = DeviceTable::from_host(&ctx, rows_id, &case.rows).unwrap();
-        let [fold_id, _, _, _, scratch_id, eq_id, program_id] = job.layout().tables;
-        let eq = DeviceTable::from_host(&ctx, eq_id, &FoldProgram::equality(&case.r_1)).unwrap();
+        let [fold_id, _, weight_id, _, scratch_id, eq_id, program_id] = job.layout().tables;
+        let eq = ctx
+            .reserve(eq_id, FoldProgram::equality_len(case.index.len()))
+            .unwrap();
         let program =
             DeviceTable::from_host(&ctx, program_id, case.program.packed_fields()).unwrap();
         let fold = ctx.reserve(fold_id, case.program.fold_fields()).unwrap();
+        let weight = ctx.reserve(weight_id, case.program.fold_fields()).unwrap();
+        let output_weights =
+            DeviceTable::from_host(&ctx, job.layout().output_weights, &case.weights).unwrap();
         let scratch = ctx.reserve(scratch_id, SCRATCH_FIELDS).unwrap();
         let len =
             FoldProgram::partial_fields(case.index.len(), fold.len(), case.program.bytecode_rows())
@@ -1793,59 +1731,70 @@ mod device {
         let partials = ctx.reserve(job.layout().partials, len).unwrap();
         let mut inputs: Vec<_> = words.iter().map(DeviceTable::ordered_fields).collect();
         inputs.extend([index.ordered_fields(), rows.ordered_fields()]);
-        let addresses = Addresses {
-            words: std::array::from_fn(|i| words[i].device()),
-            index: index.device(),
-            rows: rows.device(),
-            program: program.device(),
-            eq: eq.device(),
-            fold: fold.device(),
-            partials: partials.device(),
-            counter: counter(scratch.device()),
-            cycles: case.index.len(),
-            constant_suffix: None,
-            crossings_bound: false,
-            crossings: [ptr::null(); 2],
-            history_fault: ptr::null(),
-        };
-        let args = suffix_args(&case, addresses, fixture);
-        let tables = inputs
-            .iter()
-            .chain([&fold, &scratch, &eq, &program, &partials]);
+        let mut args = case
+            .program
+            .args(Addresses {
+                words: std::array::from_fn(|i| words[i].device()),
+                index: index.device(),
+                rows: rows.device(),
+                program: program.device(),
+                eq: eq.device(),
+                fold: fold.device(),
+                weight: weight.device(),
+                output_weights: output_weights.device(),
+                partials: partials.device(),
+                counter: counter(scratch.device()),
+                r_1: &case.r_1,
+                cycles: case.index.len(),
+                crossings_bound: false,
+                crossings: [ptr::null(); 2],
+                history_fault: ptr::null(),
+            })
+            .unwrap();
+        if wide {
+            let count = args.column_count as usize;
+            let shift = MAX_COLUMNS - count;
+            let filler = args.columns[0];
+            args.columns[count..shift].fill(filler);
+            args.columns.copy_within(..count, shift);
+            args.column_count = MAX_COLUMNS as u32;
+            for pass in &mut args.passes[..args.pass_count as usize] {
+                for factor in &mut pass.factors[..pass.factor_count as usize] {
+                    if (*factor & 0xff) as usize >= ROW_DIGITS {
+                        *factor += shift as u32;
+                    }
+                }
+            }
+        }
+        let tables = inputs.iter().chain([
+            &fold,
+            &weight,
+            &output_weights,
+            &scratch,
+            &eq,
+            &program,
+            &partials,
+        ]);
         ctx.launch("bjg_router_slots_fold", tables, |stream| {
             // SAFETY: the job sizes all fold buffers and the context tracks
-            // every input and output lease through the readback below.
+            // every input and output lease through the readbacks below.
             unsafe { Cuda.launch(Launch::Fold(&args), stream) }
         })
         .unwrap();
+        assert_eq!(eq.to_host().unwrap(), FoldProgram::equality(&case.r_1));
         assert_eq!(
-            fold.to_host().unwrap(),
-            case.folds.concat(),
-            "suffix {}",
-            fixture.start
+            weight.to_host().unwrap(),
+            route_weights(&case.shapes, &case.weights).unwrap()
         );
+        assert_eq!(fold.to_host().unwrap(), case.folds.concat(), "wide={wide}");
     }
 
-    // keep: (c) the single-word warp fold must reproduce every CPU fold field
+    // keep: (c) the single-path device fold and GPU-expanded eq/weight must match CPU for both packed digit widths
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-    fn device_warp_fold_one_word_matches_cpu() {
-        check_suffix_fold(WARP_ONE);
-    }
-
-    // keep: (c) the wide warp fold must read selectors in the fourth packed word
-    #[test]
-    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-    fn device_warp_fold_four_words_matches_cpu() {
-        check_suffix_fold(WARP_FOUR);
-    }
-
-    // keep: (c) the block cutoff is inclusive and both kernels must agree with the CPU
-    #[test]
-    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-    fn device_fold_suffix_boundary_matches_cpu() {
-        check_suffix_fold(AT_BLOCK);
-        check_suffix_fold(PAST_BLOCK);
+    fn device_fold_matches_cpu() {
+        check_device_fold(false);
+        check_device_fold(true);
     }
 
     // keep: (e) on the GPU the rounds and outputs over the uploaded CPU folds reproduce the CPU prover's receipt

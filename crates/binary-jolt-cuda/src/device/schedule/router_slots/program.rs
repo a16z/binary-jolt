@@ -27,17 +27,16 @@ pub const MAX_SOURCES: usize = 16;
 /// The five shapes, then the `Exit` share of the Branch selector.
 pub(crate) const PASSES: usize = SHAPES + 1;
 pub(crate) const MAX_TRACE_WORDS: usize = 8;
-const ROW_STRIDE: usize = 6;
+const HOT_WORDS: usize = 2;
+const COLD_WORDS: usize = 3;
 pub(super) const ROW_DIGITS: usize = 8;
 const BYTECODE_WORDS: usize = 4;
 const SOURCE_BITS: usize = 6;
 const FACTORS: usize = 3;
 /// Columns of one committed sheet, `kSheetColumns` in the CUDA file.
 const SHEET_COLUMNS: usize = 256;
-/// Threads per fold block and the fold grid's cap, as in the CUDA file.
-const FOLD_THREADS: usize = 256;
-const FOLD_BLOCKS: usize = 2048;
-const MAX_SHARDS: usize = 16;
+const MAX_SHARDS: usize = 4;
+const CACHE_WORDS: usize = 4;
 
 // Column rules and source kinds in the top byte; the CUDA file has the same.
 const ROW_DIGIT: u32 = 0;
@@ -79,9 +78,9 @@ pub(crate) struct Pass {
     pub(crate) dynamic_sources: u32,
 }
 
-/// `RouterFoldArgs` in the CUDA file. The program holds the row table at
-/// word 0, the bit tables at word `luts` and the `u32` fold indices at word
-/// `indices`.
+/// `RouterFoldArgs` in the CUDA file. The program holds hot row pairs at word 0,
+/// cold bytecode words at `cold`, exit bits at `exit_bits`, bit tables at `luts`,
+/// `u32` fold indices at `indices`, and run-length route scatter entries at `routes`.
 #[repr(C)]
 pub(crate) struct FoldArgs {
     pub(crate) words: [*const c_void; MAX_TRACE_WORDS],
@@ -90,58 +89,56 @@ pub(crate) struct FoldArgs {
     pub(crate) program: *const c_void,
     pub(crate) eq: *const c_void,
     pub(crate) fold: *const c_void,
+    pub(crate) weight: *const c_void,
+    pub(crate) output_weights: *const c_void,
     pub(crate) partials: *const c_void,
     pub(crate) counter: *const c_void,
+    pub(crate) crossings: [*const c_void; 2],
+    pub(crate) history_fault: *const c_void,
     pub(crate) cycles: u64,
     pub(crate) bytecode_rows: u64,
     pub(crate) fold_fields: u64,
+    pub(crate) cold: u64,
+    pub(crate) exit_bits: u64,
     pub(crate) luts: u64,
     pub(crate) indices: u64,
+    pub(crate) routes: u64,
+    pub(crate) r_1: [[u64; 2]; 32],
+    pub(crate) log_t: u32,
     pub(crate) lo_bits: u32,
-    pub(crate) blocks: u32,
     pub(crate) column_count: u32,
     pub(crate) pass_count: u32,
     pub(crate) shards: u32,
-    pub(crate) columns: [u32; MAX_COLUMNS],
-    pub(crate) passes: [Pass; PASSES],
-    pub(crate) warp_only: u32,
+    pub(crate) route_runs: u32,
+    pub(crate) sheet0_mask: u32,
     pub(crate) crossings_bound: u32,
     pub(crate) crossing_src: [u32; 2],
-    pub(crate) crossing_pad: u32,
-    pub(crate) crossings: [*const c_void; 2],
-    pub(crate) history_fault: *const c_void,
+    pub(crate) cache_word: [u32; CACHE_WORDS],
+    pub(crate) columns: [u32; MAX_COLUMNS],
+    pub(crate) passes: [Pass; PASSES],
 }
 
 const _: () = assert!(size_of::<Pass>() == 28 * 4);
-const _: () = assert!(
-    size_of::<FoldArgs>()
-        == 15 * 8 + 5 * 8 + 6 * 4 + MAX_COLUMNS * 4 + PASSES * 112 + 4 * 4 + 3 * 8
-);
+const _: () =
+    assert!(size_of::<FoldArgs>() == 28 * 8 + 64 * 8 + 14 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
 
 /// The device addresses of one fold.
-pub(crate) struct Addresses {
+pub(crate) struct Addresses<'a> {
     pub(crate) words: [*const c_void; MAX_TRACE_WORDS],
     pub(crate) index: *const c_void,
     pub(crate) rows: *const c_void,
     pub(crate) program: *const c_void,
     pub(crate) eq: *const c_void,
     pub(crate) fold: *const c_void,
+    pub(crate) weight: *const c_void,
+    pub(crate) output_weights: *const c_void,
     pub(crate) partials: *const c_void,
     pub(crate) counter: *const c_void,
+    pub(crate) r_1: &'a [F128],
     pub(crate) cycles: usize,
-    pub(crate) constant_suffix: Option<usize>,
     pub(crate) crossings_bound: bool,
     pub(crate) crossings: [*const c_void; 2],
     pub(crate) history_fault: *const c_void,
-}
-
-// Constant blocks skip aggregation but still reserve its registers and shared
-// memory. At T26, scaling the ~33 ms gain on SHA-2 to 1/128 of the trace gives
-// ~0.26 ms, below the ~0.54 ms slowdown on a padded trace. Keep the one-block
-// minimum and cap the prefix at one grid stride.
-pub(super) fn warp_only(cycles: usize, constant_suffix: Option<usize>) -> bool {
-    let prefix_limit = (cycles / 128).clamp(FOLD_THREADS, FOLD_THREADS * FOLD_BLOCKS);
-    constant_suffix.is_some_and(|start| start <= prefix_limit)
 }
 
 /// The value-independent fold description of one program and layout, bound to
@@ -151,8 +148,12 @@ pub struct FoldProgram {
     shapes: Vec<RouterShape>,
     origin: TraceOrigin,
     fields: Vec<F128>,
+    cold: usize,
+    exit_bits: usize,
     luts: usize,
     indices: usize,
+    routes: usize,
+    route_runs: u32,
     rows: usize,
     columns: Vec<u32>,
     passes: Vec<Pass>,
@@ -160,6 +161,8 @@ pub struct FoldProgram {
     trace_words: usize,
     /// The committed sheets the decoded columns read.
     sheets: usize,
+    sheet0_mask: u32,
+    cache_word: [u32; CACHE_WORDS],
     /// Variant fold offsets for `VARIANT_COUNT_SOURCES` (load and store).
     crossing_src: [u32; 2],
 }
@@ -219,7 +222,11 @@ impl FoldProgram {
             return Err(Unsupported("folds past 2^32 fields"));
         }
         check_indices(shapes, &passes, &builder.indices)?;
-        let mut words = Vec::with_capacity(bytecode.len() * ROW_STRIDE);
+        let mut words = Vec::with_capacity(
+            bytecode.len() * (HOT_WORDS + COLD_WORDS) + bytecode.len().div_ceil(64),
+        );
+        let mut cold_words = Vec::with_capacity(bytecode.len() * COLD_WORDS);
+        let mut exit_words = vec![0u64; bytecode.len().div_ceil(64)];
         for (index, row) in bytecode.iter().enumerate() {
             let row_words = bytecode_words(row);
             let foreign = builder.source.is_some_and(|source| {
@@ -232,9 +239,16 @@ impl FoldProgram {
                 return Err(Unsupported("a bytecode word that differs from the source"));
             }
             let digits = builder.row_digits(row, index)?;
-            words.extend(row_words);
-            words.extend([digits, u64::from(exit_code(row))]);
+            words.extend([row_words[0], digits]);
+            cold_words.extend([row_words[1], row_words[2], row_words[3]]);
+            if exit_code(row) & 1 != 0 {
+                exit_words[index >> 6] |= 1u64 << (index & 63);
+            }
         }
+        let cold = words.len();
+        words.extend(&cold_words);
+        let exit_bits = words.len();
+        words.extend(&exit_words);
         let luts = words.len();
         words.extend(&builder.luts);
         let indices = words.len();
@@ -242,6 +256,11 @@ impl FoldProgram {
             let high = pair.get(1).copied().unwrap_or(0);
             u64::from(pair[0]) | u64::from(high) << 32
         }));
+        let route_entries = encode_route_runs(shapes)?;
+        let routes = words.len();
+        let route_runs =
+            u32::try_from(route_entries.len()).map_err(|_| Unsupported("route runs past u32"))?;
+        words.extend(&route_entries);
         let fields = words
             .chunks(2)
             .map(|pair| {
@@ -267,18 +286,26 @@ impl FoldProgram {
             *slot = u32::try_from(at).map_err(|_| Unsupported("folds past 2^32 fields"))?;
         }
         let sheets = builder.sheets();
+        let sheet0_mask = compute_sheet0_mask(&builder.columns, &passes, &builder.luts);
+        let cache_word = compute_cache_words(&passes);
         Ok(Self {
             shapes: shapes.to_vec(),
             origin: TraceOrigin::new(layout.layout(), bytecode),
             fields,
+            cold,
+            exit_bits,
             luts,
             indices,
+            routes,
+            route_runs,
             rows: bytecode.len(),
             columns: builder.columns.iter().map(|&(_, rule)| rule).collect(),
             passes,
             fold_fields: offset,
             trace_words: builder.trace_words,
             sheets,
+            sheet0_mask,
+            cache_word,
             crossing_src,
         })
     }
@@ -342,26 +369,35 @@ impl FoldProgram {
         (1 << (bits / 2)) + (1 << (bits - bits / 2))
     }
 
-    /// The program starts with three fields per bytecode row. The extra
-    /// bucket represents all indices outside that table.
+    /// Each bytecode row occupies five words (2.5 fields: two hot + three cold)
+    /// plus exit bits, so `floor(program_fields * 2 / 5)` upper-bounds `bytecode_rows`.
     pub(super) fn max_rows(program_fields: usize) -> usize {
-        program_fields / (ROW_STRIDE / 2)
+        (program_fields / 5) * 2 + ((program_fields % 5) * 2) / 5
     }
 
     pub(super) fn partial_fields(cycles: usize, fold: usize, rows: usize) -> Option<usize> {
-        fold.checked_add(rows)?
-            .checked_add(1)?
-            .checked_mul(shards(cycles))
+        fold.checked_mul(shards(cycles))?
+            .checked_add(rows)?
+            .checked_add(1)
     }
 
     /// The fold's arguments, or `None` for a cycle count that is not a power
     /// of two or does not fit the kernel.
-    pub(crate) fn args(&self, at: Addresses) -> Option<FoldArgs> {
+    pub(crate) fn args(&self, at: Addresses<'_>) -> Option<FoldArgs> {
         if !at.cycles.is_power_of_two()
             || u32::try_from(at.cycles).is_err()
             || u32::try_from(self.rows).is_err()
         {
             return None;
+        }
+        let log_t = at.cycles.ilog2();
+        if log_t >= 32 || at.r_1.len() != log_t as usize {
+            return None;
+        }
+        let mut r_1 = [[0u64; 2]; 32];
+        for (slot, &coord) in r_1.iter_mut().zip(at.r_1) {
+            let raw = coord.to_raw();
+            *slot = [raw as u64, (raw >> 64) as u64];
         }
         let mut columns = [0; MAX_COLUMNS];
         columns
@@ -371,7 +407,6 @@ impl FoldProgram {
         passes
             .get_mut(..self.passes.len())?
             .copy_from_slice(&self.passes);
-        let word = |offset: usize| offset as u64;
         Some(FoldArgs {
             words: at.words,
             index: at.index,
@@ -379,32 +414,155 @@ impl FoldProgram {
             program: at.program,
             eq: at.eq,
             fold: at.fold,
+            weight: at.weight,
+            output_weights: at.output_weights,
             partials: at.partials,
             counter: at.counter,
+            crossings: at.crossings,
+            history_fault: at.history_fault,
             cycles: at.cycles as u64,
             bytecode_rows: self.rows as u64,
             fold_fields: self.fold_fields as u64,
-            luts: word(self.luts),
-            indices: word(self.indices),
-            lo_bits: at.cycles.ilog2() / 2,
-            blocks: at.cycles.div_ceil(FOLD_THREADS).min(FOLD_BLOCKS) as u32,
+            cold: self.cold as u64,
+            exit_bits: self.exit_bits as u64,
+            luts: self.luts as u64,
+            indices: self.indices as u64,
+            routes: self.routes as u64,
+            r_1,
+            log_t,
+            lo_bits: log_t / 2,
             column_count: self.columns.len() as u32,
             pass_count: self.passes.len() as u32,
             shards: shards(at.cycles) as u32,
-            columns,
-            passes,
-            warp_only: u32::from(!at.crossings_bound && warp_only(at.cycles, at.constant_suffix)),
+            route_runs: self.route_runs,
+            sheet0_mask: self.sheet0_mask,
             crossings_bound: u32::from(at.crossings_bound),
             crossing_src: self.crossing_src,
-            crossing_pad: 0,
-            crossings: at.crossings,
-            history_fault: at.history_fault,
+            cache_word: self.cache_word,
+            columns,
+            passes,
         })
     }
 }
 
 pub(super) fn shards(cycles: usize) -> usize {
-    (cycles / FOLD_THREADS).clamp(1, MAX_SHARDS)
+    let bits = cycles.max(1).ilog2();
+    (1usize << (bits - bits / 2)).clamp(1, MAX_SHARDS)
+}
+
+fn encode_route_runs(shapes: &[RouterShape]) -> Result<Vec<u64>, Unsupported> {
+    let mut runs = Vec::new();
+    let mut shape_offset = 0usize;
+    for shape in shapes {
+        let output_limit = 1usize
+            .checked_shl(shape.log_outputs() as u32)
+            .ok_or(Unsupported("output weights past usize"))?;
+        let words: Vec<_> = word_offsets(shape).collect();
+        let selectors: Vec<_> = selector_offsets(shape).collect();
+        let mut cur: Option<(u32, u32, u8)> = None;
+        for entry in shape.route() {
+            let at = shape_offset
+                + (words[entry.source >> SOURCE_BITS]
+                    | selectors[entry.selector]
+                    | (entry.source & 0x3f));
+            let at = u32::try_from(at).map_err(|_| Unsupported("route destination past u32"))?;
+            if entry.column >= output_limit || entry.column >= (1 << 24) {
+                return Err(Unsupported("route column past 24 bits"));
+            }
+            let col = entry.column as u32;
+            match cur {
+                Some((s_at, s_col, len))
+                    if len < u8::MAX
+                        && s_at.checked_add(u32::from(len)) == Some(at)
+                        && s_col.checked_add(u32::from(len)) == Some(col) =>
+                {
+                    cur = Some((s_at, s_col, len + 1));
+                }
+                other => {
+                    if let Some((s_at, s_col, len)) = other {
+                        runs.push(
+                            u64::from(s_at) | (u64::from(s_col) << 32) | (u64::from(len) << 56),
+                        );
+                    }
+                    cur = Some((at, col, 1));
+                }
+            }
+        }
+        if let Some((s_at, s_col, len)) = cur {
+            runs.push(u64::from(s_at) | (u64::from(s_col) << 32) | (u64::from(len) << 56));
+        }
+        shape_offset += shape.fold_len();
+    }
+    Ok(runs)
+}
+
+fn compute_sheet0_mask(columns: &[(usize, u32)], passes: &[Pass], luts: &[u64]) -> u32 {
+    let mut mask = 0u32;
+    for &(_, rule) in columns {
+        let payload = (rule & 0xff_ffff) as usize;
+        match rule >> 24 {
+            FLAG if payload < SHEET_COLUMNS => mask |= 1u32 << (payload / 64),
+            CHUNK => {
+                let y = payload & 0xffff;
+                if y < SHEET_COLUMNS {
+                    let indicators = (1usize << (payload >> 16)) - 1;
+                    let word = y / 64;
+                    mask |= 1u32 << word;
+                    if (y % 64) + indicators > 64 && word + 1 < 4 {
+                        mask |= 1u32 << (word + 1);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for pass in passes {
+        for s in 0..pass.source_count as usize {
+            if (pass.dynamic_sources >> s) & 1 == 0 {
+                continue;
+            }
+            let src = pass.sources[s];
+            if (src >> 24) == COMMITTED_BITS {
+                let widx = luts[(src & 0xff_ffff) as usize] as usize;
+                if widx < 4 {
+                    mask |= 1u32 << widx;
+                }
+            }
+        }
+    }
+    mask
+}
+
+fn compute_cache_words(passes: &[Pass]) -> [u32; CACHE_WORDS] {
+    let mut uses = [0u32; MAX_TRACE_WORDS];
+    for pass in passes {
+        for s in 0..pass.source_count as usize {
+            if (pass.dynamic_sources >> s) & 1 == 0 {
+                continue;
+            }
+            let src = pass.sources[s];
+            let w = match src >> 24 {
+                TRACE => Some((src & 0xff_ffff) as usize),
+                NEXT_PC => Some((src & 0xff) as usize),
+                _ => None,
+            };
+            if let Some(w) = w {
+                uses[w] += 1;
+            }
+        }
+    }
+    let mut ranked: Vec<(u32, u32)> = uses
+        .iter()
+        .enumerate()
+        .filter(|&(_, &count)| count >= 2)
+        .map(|(w, &count)| (count, w as u32))
+        .collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let mut cached = [u32::MAX; CACHE_WORDS];
+    for (slot, &(_, w)) in cached.iter_mut().zip(&ranked) {
+        *slot = w;
+    }
+    cached
 }
 
 /// The encoded digit columns read by a resident router stage.
@@ -449,60 +607,27 @@ impl SelectorProgram {
 /// Returns `None` unless `output_weights` holds exactly `2^log_outputs`
 /// weights for every shape, as `RouterShortCore` requires.
 pub fn route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Option<Vec<F128>> {
-    let mut weights = RouteWeights::default();
-    weights.fill(shapes, output_weights)?;
-    Some(weights.fields)
-}
-
-#[derive(Debug, Default)]
-pub(super) struct RouteWeights {
-    pub(super) fields: Vec<F128>,
-    offsets: Vec<usize>,
-}
-
-impl RouteWeights {
-    pub(super) fn new(shapes: &[RouterShape], fields: usize) -> Self {
-        let scratch = shapes
-            .iter()
-            .map(|shape| shape.sources().len() + shape.selectors())
-            .max()
-            .unwrap_or_default();
-        Self {
-            fields: vec![F128::default(); fields],
-            offsets: Vec::with_capacity(scratch),
+    let mut fields = 0usize;
+    for shape in shapes {
+        if 1_usize.checked_shl(shape.log_outputs() as u32) != Some(output_weights.len()) {
+            return None;
+        }
+        fields = fields.checked_add(shape.fold_len())?;
+    }
+    let mut out = vec![F128::default(); fields];
+    let mut remaining = out.as_mut_slice();
+    for shape in shapes {
+        let table = remaining.split_off_mut(..shape.fold_len())?;
+        let words: Vec<_> = word_offsets(shape).collect();
+        let selectors: Vec<_> = selector_offsets(shape).collect();
+        for entry in shape.route() {
+            let at = words[entry.source >> SOURCE_BITS]
+                | selectors[entry.selector]
+                | (entry.source & 0x3f);
+            table[at] += output_weights[entry.column];
         }
     }
-
-    pub(super) fn fill(&mut self, shapes: &[RouterShape], output_weights: &[F128]) -> Option<()> {
-        let mut fields = 0usize;
-        for shape in shapes {
-            if 1_usize.checked_shl(shape.log_outputs() as u32) != Some(output_weights.len()) {
-                return None;
-            }
-            fields = fields.checked_add(shape.fold_len())?;
-        }
-        // Scatter adds to the destination, so only the allocation can survive a new draw.
-        self.fields.clear();
-        self.fields.resize(fields, F128::default());
-        let mut remaining = self.fields.as_mut_slice();
-        let offsets = &mut self.offsets;
-        for shape in shapes {
-            let table = remaining.split_off_mut(..shape.fold_len())?;
-            // The first six slots are always the source bit. The other two
-            // disjoint parts are the same offsets the device fold uses.
-            offsets.clear();
-            offsets.extend(word_offsets(shape));
-            offsets.extend(selector_offsets(shape));
-            let (words, selectors) = offsets.split_at(shape.sources().len());
-            for entry in shape.route() {
-                let at = words[entry.source >> SOURCE_BITS]
-                    | selectors[entry.selector]
-                    | (entry.source & 0x3f);
-                table[at] += output_weights[entry.column];
-            }
-        }
-        Some(())
-    }
+    Some(out)
 }
 
 fn word_offsets(shape: &RouterShape) -> impl Iterator<Item = usize> + '_ {
