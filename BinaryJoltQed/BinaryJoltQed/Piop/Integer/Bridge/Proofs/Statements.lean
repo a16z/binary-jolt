@@ -63,6 +63,28 @@ open Stages.M (RegisterView)
 variable {O : OracleBundle} (view : BridgeView O) (data : O.Data)
   (values : Fin view.registration.endpointCount → F128) (point : Fin view.logRecords → F128)
 
+/-- The discrepancy of a registered claim includes its actual source and weight. -/
+private def registrationError (claim : Fin (view.registration.endpointCount + 2)) : F128 :=
+  registeredValue view.registration view.live point values claim -
+    virtualClaim (registeredWeight view.registration view.live point claim)
+      (view.virtualSource (registeredSource view.registration claim) data)
+
+/-- A gather has the linear combination of discrepancies from the claims of its source. -/
+private lemma gather_error (coefficients : Fin (view.registration.endpointCount + 2) → F128)
+    (source : Fin view.sourceCount) :
+    gatherValue view.registration view.live point coefficients values source -
+      virtualClaim (gatherWeight view.registration view.live point coefficients source)
+        (view.virtualSource source data) =
+    coefficients ⬝ᵥ (fun claim => if registeredSource view.registration claim = source then
+      registrationError view data values point claim else 0) :=
+  (RegisterView.ofBridge view).gatherValue_sub_virtualClaim data values point coefficients source
+
+/-- A false input leaves a false registered claim except with the membership-point error. -/
+private lemma membership_error_bound (hfalse : (values, data) ∉ coverageInputLanguage view) :
+    Pr{let p ← $ᵗ (Fin view.logRecords → F128)}[registrationError view data values p = 0] ≤
+      (view.logRecords : ℝ≥0∞) / Fintype.card F128 :=
+  (RegisterView.ofBridge view).prob_claimError_eq_zero_le data values hfalse
+
 /-- Coverage accepts every honest run and preserves all true claims. -/
 theorem coverage_complete : CoverageComplete := by
   intro O view oracle
