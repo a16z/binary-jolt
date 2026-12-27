@@ -315,6 +315,55 @@ def zicclsmCyclesDeclared :
     ((p.cycleSides view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
     (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm)
 
+open Interactive OracleComp in
+/-- **The verifier's checks of the hosted batch of `router.cycles` with a declared family**, at
+the mask-2 routers: `eval_straddleCycles` with the gathered word read from the routers' cells.
+The terminal check is
+$$v' = \sum_\rho \beta_\rho \iota_\rho(r)\, t_\rho(r, s_0)
+  + \beta_G \iota_G(r) \sum_P w_P\, \alpha\,(\mathrm{RdPre}(r_3) + [P = L]\,\mathrm{Inc}(r_3))
+  + \sum_P \beta_P \iota_P(r)\, W_P (\alpha_{K,P} C + \alpha_{A,P} A),$$
+where $\mathrm{RdPre}(r_3)$ and $\mathrm{Inc}(r_3)$ are the routers' sent cells and $\alpha$ is the
+gathers' coefficient of `router.slots`; the load family $L$ reads `RdOut`, the store family
+`RdPreValue` (`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:316,328-334`). -/
+theorem eval_zicclsmCycles (x : ZicclsmSlotsOut adm × StraddleLinkSent (ZicclsmSlotsOut adm)
+      adm.occupancy) (d : O.Data)
+    (β : (hostExtendOn ((zicclsmCycleBatch adm view bitsOf).comap
+      fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+      (straddleCycleGroup _ (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm))).Member →
+      F128)
+    (rounds : OracleTranscript (hostExtendOn ((zicclsmCycleBatch adm view bitsOf).comap
+      fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+      (straddleCycleGroup _ (zicclsmLinkTables adm view bitsOf)
+        (zicclsmNativeWord adm))).roundsSpec)
+    (sent : ((zicclsmCycleConfig adm.occupancy).Cell → F128) × StraddleCells adm.occupancy) :
+    ((straddleCyclesStage ((zicclsmCycleBatch adm view bitsOf).comap
+        fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+        ((p.cycleSides view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+        (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm)).script x).eval d
+        ((hostExtendOn ((zicclsmCycleBatch adm view bitsOf).comap
+          fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+          (straddleCycleGroup _ (zicclsmLinkTables adm view bitsOf)
+            (zicclsmNativeWord adm))).transcript β rounds sent) =
+      let N := (zicclsmCycleBatch adm view bitsOf).comap
+        fun y : ZicclsmSlotsOut adm => y.cyclesInput
+      let B := hostExtendOn N
+        (straddleCycleGroup N (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm))
+      let claim := B.combinedClaim x β
+      let tr := B.decode claim rounds
+      let r := B.point tr
+      let c := sent.2
+      let native := ∑ m, β (.inl m) * (B.window (.inl m)).idleScale r *
+        N.term x.1 (N.points x.1 ((MemberWindow.last _ (le_max_left _ adm.layout.logT)).point r))
+          sent.1 m
+      let gather := ∑ P, c.gatherWeight P *
+        (x.1.alpha * (sent.1 (.inl (.word 2)) + zicclsmIncCell adm sent.1 P.1))
+      let link := ∑ P, β (.inr (some P)) * (B.window (.inr (some P))).idleScale r *
+        (c.linkWeight P * (x.2.coeffs P).combine c.code c.address)
+      (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
+          native + (β (.inr none) * (B.window (.inr none)).idleScale r * gather + link))⟩],
+        B.makeOutput x (B.points x r) β sent none, d) :=
+  eval_straddleCycles _ _ rfl x d β rounds sent
+
 /-! ## The seam -/
 
 variable (Delta : ZicclsmFrontOut adm → O.Data → Prop)

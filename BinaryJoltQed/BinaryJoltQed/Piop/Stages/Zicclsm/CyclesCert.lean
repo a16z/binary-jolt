@@ -29,6 +29,8 @@ rounds whose degree is the native five, and the bind draws $\beta_P$.
 * `straddleCycleGroup_memberFacts`: the member facts of the gather and straddle members.
 * `routerCyclesZicclsmStage_cert`: the stage is certified.
 * `routerCyclesZicclsmStage_errBound`: its error is $(5t + M + 3)/|F|$.
+* `eval_straddleCycles`: the verifier's checks of the hosted batch, with the terminal check
+  written out per member.
 
 ## References
 
@@ -369,5 +371,56 @@ theorem zicclsmCyclesPlain_errBound (rounds : N.rounds = t) (degree : ∀ j, N.d
     Fintype.card_fin, rounds, nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
   push_cast [div_eq_mul_inv]
   ring
+
+/-! ## The verifier's checks -/
+
+variable {N word} in
+/-- **The verifier's checks of the hosted batch of `router.cycles`**, in transcript order, when no
+native router defers. On the coefficients `β`, the rounds and the sent values `(s₀, c)` (the
+native routers' cells `s₀` and the straddle cells `c`), let `r` be the batch point and `v'` the
+final value of the decoded rounds from the combined claim. The verifier makes the round checks,
+then the terminal check
+$$v' = \sum_m \beta_m \iota_m(r)\, t_m(r, s_0)
+  + \beta_G \iota_G(r) \sum_P w_P\, V_P(s_0)
+  + \sum_P \beta_P \iota_P(r)\, W_P (\alpha_{K,P} C + \alpha_{A,P} A),$$
+over the native routers $m$, the gather member $G$ and the straddle member of each declared
+family $P$, with $\iota$ the idle factors of the tail-aligned windows. Here $(C, A)$ are the sent
+code and address, and $w_P$ and $W_P$ are the sent trace weight and record weight of $P$. The
+gathered word $V_P(s_0)$ is `word` of the native cells, not a sent value. The batch outputs the
+output claims at the points of `r`, with no residual.
+`crates/binary-jolt-verifier/src/stages/engine.rs:754-795`,
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:165-174` and
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:155-171` -/
+theorem eval_straddleCycles (hD : N.deferred = none) (x : NIn × StraddleLinkSent NIn occ)
+    (d : O.Data) (β : (hostExtendOn N (straddleCycleGroup N D word)).Member → F128)
+    (rounds : OracleTranscript (hostExtendOn N (straddleCycleGroup N D word)).roundsSpec)
+    (sent : N.SentOut × StraddleCells occ) :
+    ((straddleCyclesStage N S D word).script x).eval d
+        ((hostExtendOn N (straddleCycleGroup N D word)).transcript β rounds sent) =
+      let B := hostExtendOn N (straddleCycleGroup N D word)
+      let claim := B.combinedClaim x β
+      let tr := B.decode claim rounds
+      let r := B.point tr
+      let c := sent.2
+      let native := ∑ m, β (.inl m) * (B.window (.inl m)).idleScale r *
+        N.term x.1 (N.points x.1 ((MemberWindow.last _ (le_max_left _ t)).point r)) sent.1 m
+      let gather := ∑ P, c.gatherWeight P * word x.1 sent.1 P
+      let link := ∑ P, β (.inr (some P)) * (B.window (.inr (some P))).idleScale r *
+        (c.linkWeight P * (x.2.coeffs P).combine c.code c.address)
+      (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
+          native + (β (.inr none) * (B.window (.inr none)).idleScale r * gather + link))⟩],
+        B.makeOutput x (B.points x r) β sent none, d) := by
+  have hB : (hostExtendOn N (straddleCycleGroup N D word)).deferred = none := by
+    change N.deferred.elim _ _ = none
+    rw [hD]
+    rfl
+  have split (f : (hostExtendOn N (straddleCycleGroup N D word)).Member → F128) :
+      ∑ m, f m = ∑ m, f (.inl m) + (f (.inr none) + ∑ P, f (.inr (some P))) :=
+    (Fintype.sum_sum_type f).trans
+      (congrArg (_ + ·) (Fintype.sum_option (α := OccupiedSlot occ) fun o => f (.inr o)))
+  refine ((hostExtendOn N (straddleCycleGroup N D word)).eval_stage x d β rounds sent).trans ?_
+  simp only [hB, split, reduceCtorEq, ite_false, ne_eq, not_true_eq_false, false_or,
+    Option.map_none]
+  rfl
 
 end BinaryJoltQed.Piop.Stages
