@@ -11,14 +11,16 @@ the tail (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:151-16
 lines 217-219 for registration after the outer stage). This file states the two seams that meet
 the front and the M checks, and composes the middle stage.
 
-**The front's output claims pass beside the outer stage.** Registration reads only the front's
-native endpoints (`stream.rs:327-338`, `register_integer`); the advice claims built from the
-front's leaves (`front::advice_claims`, line 336) go to `reduce.cycles` in the tail
+**The front's output claims are split.** Registration reads the front's native endpoints
+(`stream.rs:335-342`, `register_integer`), the hosted members of `spartan.outer` read the decoder
+pieces and the auxiliary claims, and the advice claims built from the front's leaves
+(`front::advice_claims`, lines 332-334) go to `reduce.cycles` in the tail
 (`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). So the hosted stage's input claims
-do not give back the front's output claims: a false advice claim of the front survives
+do not give back the front's advice claims: a false advice claim of the front survives
 `spartan.outer` and the bridge, and only `reduce.cycles` tests it. The hosted stage therefore
-carries the front's output claims in its claims `Rest` (`Rv64imContext.frontCarry`), and the tail
-must give them back.
+carries the advice claims and the earlier stages' carried claims in its claims `Rest`
+(`Rv64imContext.frontTailClaims`, in `Rv64imContext.frontCarry`), and the tail must give them
+back.
 
 **The trace facts pass beside the whole middle.** The M checks need, for completeness, facts of
 an honest trace that no stage tests: the pointer identities, one-hot pointer digits and the
@@ -35,8 +37,8 @@ cycle point $r_3$, the gather's output and the `Advice(r₃)` cell; they keep th
 * `M.ReservedTraceFacts`: the facts of an honest trace that the M checks need.
 * `M.AdviceCellTrue`: the `Advice(r₃)` output claim of `router.cycles` is the advice selector's
   extension.
-* `Rv64imContext.frontCarry`: the front's output claims and the trace facts.
-* `Rv64imContext.FrontReadiesOuter`: the front's output claims give the hosted stage's input claims.
+* `Rv64imContext.frontTailClaims`: the front's output claims that the tail tests.
+* `Rv64imContext.frontCarry`: those claims and the trace facts.
 * `Rv64imContext.reservedMiddle`: the hosted `spartan.outer`, the bridge and the M checks.
 
 ## Main statements
@@ -88,10 +90,15 @@ abbrev CyclesOut : Type := CyclesNativeOut view × (bridgeCycleSources view).gat
 
 /-- **The `Advice(r₃)` claim of `router.cycles` is the advice selector's extension**: on the
 output claims of `router.cycles`, the native cell `advice z` is the advice selector
-`view.adviceTable` at the cycle point $r_3$. This is unproved here. The native batch sends the
-cell as the fetched `ADVICE` row indicator (`rv64imAdviceTable`), the table that
-`BridgeView.adviceTable` fetches; Rust reads the one wire value for both
-(`crates/binary-jolt-verifier/src/claims/router_cycle.rs:72-76`). -/
+`view.adviceTable` at the gather's cycle point $r_3$, which the M checks read. This is unproved
+here. The native value that gives it is the wire cell `M.adviceWire`: its output claim is the
+fetched `ADVICE` row indicator (`rv64imAdviceTable`), the table that `BridgeView.adviceTable`
+fetches, read at the native batch's cycle point (`M.adviceWire_eq`); Rust reads the one wire
+value for both (`crates/binary-jolt-verifier/src/claims/router_cycle.rs:72-76`). What is missing
+is that the native cycle point and the gather's are the same: both are the point of the one
+hosted batch in every run, but the output claims of `router.cycles` do not say so. Without that,
+output claims whose two points differ, with different advice extensions at them, satisfy the
+stage's output claims and not this one. -/
 def AdviceCellTrue (advice : CyclesNativeOut view → F128) : Prop :=
   ∀ z d, (rv64imCyclesConcreteStage view).Post z d →
     advice z.1 = multilinearAt z.2.r₃ (view.adviceTable d)
@@ -106,28 +113,25 @@ variable (ctx : Rv64imContext) (view : BridgeView ctx.front.extended)
 /-- The output claims of the integer front: the carried claims beside the leaf split. -/
 abbrev FrontOut : Type := ctx.front.Stage × ctx.front.Split
 
-/-- **The claims that the hosted stage carries for the front**: the front's output claims, which
-`reduce.cycles` tests in the tail, and the trace facts. -/
+/-- **The front's output claims that the tail tests**: the carried claims of the earlier stages
+and the front's advice claims on the record bits. Rust builds tensor claims from the advice leaves
+(`front::advice_claims`, `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:332-334`)
+and hands them to `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/reduce.rs:100-104`,
+`extend_integer_advice`). The front's other output claims are tested in the middle: the native
+claims by registration (`stream.rs:335-342`), the decoder pieces and the auxiliary claims by the
+hosted members of `spartan.outer`. -/
+def frontTailClaims (y : ctx.FrontOut) (e : ctx.front.extended.Data) : Prop :=
+  (y.1, e.1) ∈ ctx.front.carried ∧
+    ∀ claim ∈ (ctx.front.claims y.2).normalized.advice, claim.Holds (ctx.front.bits e.1)
+
+/-- **The claims that the hosted stage carries for the front**: the front's output claims that
+the tail tests (`frontTailClaims`), and the trace facts. -/
 def frontCarry (y : ctx.FrontOut) (e : ctx.front.extended.Data) : Prop :=
-  ctx.bitzFrontOStage.Post y e ∧ M.ReservedTraceFacts view certificate e
+  ctx.frontTailClaims y e ∧ M.ReservedTraceFacts view certificate e
 
 variable {n : ℕ} (routes : Routes.Context)
   (steps : Fin n → DrawStep ctx.front.extended ctx.FrontOut)
   (endpointsOf : ctx.FrontOut → Fin view.registration.endpointCount → F128)
-
-/-- **The front's output claims give the hosted stage's input claims**: every hosted step's
-claim before its draw (the comparisons pass, the decoder pieces and the auxiliary claims are
-true), the lane residual vanishes at the RV64IM rows and routes, the bridge's claims hold at the
-front's endpoint values `endpointsOf y`, and the trace facts hold. This is unproved here: the
-steps are a parameter, and the front's normalized claims are the decoder pieces, the auxiliary
-claims and the native endpoints that Rust passes on
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:217-219`, and lines 327-338 in
-`register_integer`). Completeness alone uses it. -/
-def FrontReadiesOuter : Prop :=
-  ∀ y e, ctx.bitzFrontOStage.Post y e →
-    (∀ i, (steps i).Before y e) ∧
-      OuterResidualVanishes (view.trace e) view.bytecode.pub (rv64imRouteTensors routes) ∧
-      M.BridgeCarry view (endpointsOf y) e ∧ M.ReservedTraceFacts view certificate e
 
 variable (advice : M.CyclesNativeOut view → F128)
 
@@ -150,7 +154,7 @@ def reservedMiddle :=
 theorem frontCarry_of_kept {y : M.HostedOuterOutput view steps} {e : ctx.front.extended.Data}
     (kept : M.hostedBridgeKept view steps endpointsOf (ctx.frontCarry view certificate) y e) :
     ctx.frontCarry view certificate y.2.1.1 e :=
-  kept.2.2.2.2
+  kept.2.2.2
 
 /-- **The middle is certified** under `M.AdviceCellTrue`. The output claims of `router.cycles`,
 the carried trace facts and the advice cell give the M checks' input claims
