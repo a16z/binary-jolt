@@ -975,4 +975,4 @@ impl PreparedNodeTrace<BinaryJoltWitness> {
 mod schedule_tests;
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "an invalid descriptor fails the test")]
-mod tests;
+pub(crate) mod tests;

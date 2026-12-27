@@ -9,7 +9,6 @@ use crate::whir::{
 };
 use crate::{
     commitment::{BitsGeometry, BitsWire, StaticGeometry},
-    grinding::GrindBits,
     snapshot::SnapshotCertificate,
     whir::{
         error::{WhirError, WhirPart},
@@ -384,8 +383,10 @@ fn borrowed_opening_prefix_excludes_trailing_bytes() {
 // the wire, which rejects its absence, validation types a missing or
 // spurious claim, and the checked writer refuses the leaf and digest counts
 // that the scanner refuses
+#[cfg(feature = "test-utils")]
 #[test]
 fn private_levels_send_one_mask_claim_each() {
+    use crate::grinding::GrindBits;
     let mut random = Random(0x3c6e_f372_fe94_f82b);
     let geometry = BitsGeometry { log_rows: 11 };
     let levels = [(5, 7, 8), (3, 4, 7)].map(|(k, c, d)| (k, c, d, Queries::Count(4), None));

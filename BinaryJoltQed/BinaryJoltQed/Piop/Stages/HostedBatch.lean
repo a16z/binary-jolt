@@ -28,7 +28,9 @@ whose terms and output claims read its own point, the last `n_h` coordinates of 
 point. `hostExtend base G` is the merged batch. Its members are those of `base` and those of `G`,
 its rounds `max n n_h`, and each block sits at the tail. Its input claims, sent values and output
 claims are the pairs of those of `base` and of `G`. A stage with several hosted groups applies
-`hostExtend` once per group.
+`hostExtend` once per group. Within the group, `HostedGroup` admits any window and any degree
+schedule that bounds the members; Rust's tail-aligned hosted members are the groups that satisfy
+`HostedGroup.TailAligned`, and the correspondence with Rust's endpoints holds for them.
 
 The idle factor of a member over all `N` rounds is the idle factor of its block, `∏ (1 − r_j)`
 over the rounds `j < N − n` before the block, times its idle factor within the block
@@ -44,6 +46,8 @@ full weight, the weight Rust writes to its endpoint (`engine.rs::verify`, lines 
 * `paddedDegree`: the degree schedule of a tail-aligned block over all `N` rounds, `1` before it.
 * `HostedGroup`: a group of hosted members, with its own rounds, windows, degrees and claims.
 * `HostedGroup.toBatch`: the group as a batch on its own, Rust's standalone hosted batch.
+* `HostedGroup.TailAligned`: a group of Rust's shape, whose members' windows are suffixes of its
+  rounds.
 * `hostExtend`: a batch extended by a hosted group, both tail-aligned.
 * `hostExtendSide`: a side family of the native batch as a side family of the extended batch.
 * `hostExtendGroupSide`: a side family of the hosted group as a side family of the extended batch.
@@ -57,7 +61,8 @@ full weight, the weight Rust writes to its endpoint (`engine.rs::verify`, lines 
 * `hostExtend_coords_inl`, `hostExtend_coords_inr`: a native variable is bound in the round of its
   native window plus the native offset `N − n`, a hosted one in its group round plus `N − n_h`.
 * `hostExtend_point_inr`, `hostExtend_idleScale_inr`: a hosted member's point and idle factor over
-  all rounds, the point and the weight of Rust's endpoint of a deferred member.
+  all rounds, for a tail-aligned group the point and the weight of Rust's endpoint of a deferred
+  member.
 * `paddedDegree_paddedDegree`: padding twice is padding once, so two groups hosted in turn give
   the merged schedule of one.
 
@@ -190,12 +195,17 @@ theorem paddedDegree_paddedDegree {n M N : ℕ} (deg : Fin n → ℕ) (hn : n �
 /-- **A group of hosted members**, from input claims of type `In` to output claims of type `Out`:
 a batch of `rounds` rounds whose terms and output claims read its own point, the last `rounds`
 coordinates of the batch point of the batch that hosts it. The fields are those of `Batch` with
-the group's point for `Points`. `degree` is the merged degree schedule of the group's members,
-each tail-aligned in the group
-(`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::merge_widths`); a member
-with no variables has the empty window `MemberWindow.range rounds 0`, and a group of such
-members only has `rounds = 0`. The claims of a hosted member are Rust's `Hosted::input`, its
-term `Hosted::terminal`
+the group's point for `Points`.
+
+The type does not force Rust's shape: `window` may be any injection of a member's variables into
+the rounds, `rounds` any number, and `degree` any positive schedule that bounds the members
+(`Batch.MemberFacts`). Rust's groups satisfy `HostedGroup.TailAligned`: every member's window is
+the suffix of the group's rounds, and the group has the most rounds of a member. Rust's `degree`
+is the merged schedule of `HostSchedule::merge_widths`
+(`crates/binary-jolt-verifier/src/stages/hosted.rs:95-119`): in each round, the largest degree
+of a member active in it, and `1` where no member is. A member with no variables has the empty
+window `MemberWindow.range rounds 0`, and a group of such members only has `rounds = 0`. The
+claims of a hosted member are Rust's `Hosted::input`, its term `Hosted::terminal`
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 711-713 and 768). -/
 structure HostedGroup (O : OracleBundle) (In Out : Type) where
   /-- The hosted members. -/
@@ -204,7 +214,8 @@ structure HostedGroup (O : OracleBundle) (In Out : Type) where
   [fintype : Fintype Member]
   /-- Members can be compared. -/
   [decEq : DecidableEq Member]
-  /-- The number of rounds of the group, the most rounds of a member. -/
+  /-- The number of rounds of the group; for a Rust group, the most rounds of a member
+  (`HostedGroup.TailAligned`). -/
   rounds : ℕ
   /-- The window of each member in the group's rounds. -/
   window : Member → MemberWindow rounds
@@ -259,6 +270,18 @@ def toBatch : Batch O In Out where
   honestSent := G.honestSent
   Pre := G.Pre
   Post := G.Post
+
+/-- **A group of Rust's shape**: every member's window is the suffix of the group's rounds, so
+that its variable `k` is bound in round `rounds − len + k`, and the group has the most rounds of a
+member. Rust places each hosted member's window at the High end of the group
+(`crates/binary-jolt-verifier/src/stages/hosted.rs:99-110`). The points and weights of
+`hostExtend_point_inr` and `hostExtend_idleScale_inr` are Rust's endpoint point and weight for
+such a group; the certificates do not need this predicate. -/
+structure TailAligned : Prop where
+  /-- Each member binds its variable `k` in round `rounds − len + k`. -/
+  suffix : ∀ m k, ((G.window m).coords k).val + (G.window m).len = G.rounds + k.val
+  /-- The group has the most rounds of a member. -/
+  longest : G.rounds = Finset.univ.sup fun m => (G.window m).len
 
 /-- **What the group proves about its members**: the member facts of the group as a batch. -/
 abbrev MemberFacts : Prop :=
@@ -352,19 +375,19 @@ theorem hostExtend_deferred_eq_none :
   · exact iff_of_false (fun h => by cases h) fun h => by cases h.1
 
 /-- **The point of a hosted member** in the extended batch is its point in the group, at the
-group's point: the coordinates of the batch point `r` from the member's offset on, Rust's
-endpoint point `point[start..]` (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
-lines 766-767 and 779-783). -/
+group's point. For a group of Rust's shape (`HostedGroup.TailAligned`) these are the coordinates
+of the batch point `r` from the member's offset on, Rust's endpoint point `point[start..]`
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 766-767 and 779-783). -/
 theorem hostExtend_point_inr (m : G.Member) (r : Fin (max base.rounds G.rounds) → F128) :
     ((hostExtend base G).window (.inr m)).point r =
       (G.window m).point ((MemberWindow.last _ (le_max_right base.rounds _)).point r) :=
   rfl
 
 /-- **The weight of a hosted member over all rounds** is its idle factor in the group, at the
-group's point, times the idle factor `∏_{j < N − n_h} (1 − r_j)` of the group's block. Its
-coefficient times this factor is Rust's endpoint weight, the coefficient times the member's
-output scale (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 748-753 and
-779-783). -/
+group's point, times the idle factor `∏_{j < N − n_h} (1 − r_j)` of the group's block. For a
+group of Rust's shape (`HostedGroup.TailAligned`), its coefficient times this factor is Rust's
+endpoint weight, the coefficient times the member's output scale
+(`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 748-753 and 779-783). -/
 theorem hostExtend_idleScale_inr (m : G.Member) (r : Fin (max base.rounds G.rounds) → F128) :
     ((hostExtend base G).window (.inr m)).idleScale r =
       (MemberWindow.last _ (le_max_right base.rounds _)).idleScale r *
