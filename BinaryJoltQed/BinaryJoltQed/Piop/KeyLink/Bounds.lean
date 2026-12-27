@@ -59,8 +59,8 @@ the record point `u`. The addresses can themselves be polynomials in the bit poi
 noncomputable def keyDifference (logT : ℕ) (T : RecordTable)
     (a : Fin 2 → ι) (u : Fin T.logRecords → ι) (tc rc : ℕ → F)
     (ta ra : ℕ → MvPolynomial ι F) : MvPolynomial ι F :=
-  keyCycleSum logT T (fun j => C (tc j)) ta (X (a 0)) (X (a 1)) (fun i => X (u i)) -
-    keyRecordSum T (fun g => C (rc g)) ra (X (a 0)) (X (a 1)) (fun i => X (u i))
+  keyCycleSum logT T (fun j => C (tc j)) ta ⟨X (a 0), X (a 1)⟩ (fun i => X (u i)) -
+    keyRecordSum T (fun g => C (rc g)) ra ⟨X (a 0), X (a 1)⟩ (fun i => X (u i))
 
 /-- The key difference vanishes at a point exactly when the key link holds there. -/
 theorem eval_keyDifference (logT : ℕ) (T : RecordTable)
@@ -68,8 +68,9 @@ theorem eval_keyDifference (logT : ℕ) (T : RecordTable)
     (ta ra : ℕ → MvPolynomial ι F) (x : ι → F) :
     eval x (keyDifference logT T a u tc rc ta ra) = 0 ↔
       KeyLinkAt logT T tc (fun j => eval x (ta j)) rc (fun g => eval x (ra g))
-        (x (a 0)) (x (a 1)) (x ∘ u) := by
+        ⟨x (a 0), x (a 1)⟩ (x ∘ u) := by
   simp only [keyDifference, KeyLinkAt, keyCycleSum, keyRecordSum, pushWeight, RecordTable.push,
+    KeyCoefficients.combine,
     cubeWeight, Function.comp_apply, map_sub, map_sum, map_mul, map_add, map_prod,
     apply_ite (eval x), map_zero, map_one, eval_X, eval_C, sub_eq_zero]
 
@@ -144,8 +145,8 @@ theorem card_keyLink_bad_le {F : Type} [Field F] [Fintype F] [DecidableEq F] (lo
     (bad : ∃ g < T.live, traceCode (T.pointer g) ≠ recordCode g ∨
       traceAddress (T.pointer g) ≠ recordAddress g) :
     (Finset.univ.filter fun draw : (Fin 2 → F) × (Fin T.logRecords → F) =>
-        KeyLinkAt logT T traceCode traceAddress recordCode recordAddress (draw.1 0) (draw.1 1)
-          draw.2).card ≤
+        KeyLinkAt logT T traceCode traceAddress recordCode recordAddress
+          (KeyCoefficients.ofVector draw.1) draw.2).card ≤
       (T.logRecords + 1) * Fintype.card F ^ (T.logRecords + 1) := by
   let flatten := (Equiv.sumArrowEquivProdArrow (Fin 2) (Fin T.logRecords) F).symm
   let p := keyDifference logT T Sum.inl Sum.inr traceCode recordCode
@@ -160,24 +161,23 @@ theorem card_keyLink_bad_le {F : Type} [Field F] [Fintype F] [DecidableEq F] (lo
     obtain ⟨g, live, mismatch⟩ := bad
     have agree := keyLink_agrees logT T (traceCode := traceCode) (traceAddress := traceAddress)
       (recordCode := recordCode) (recordAddress := recordAddress) inside fits
-      (fun αK αA u => allDraws (![αK, αA], u)) g live
+      (fun α u => allDraws (![α.kind, α.address], u)) g live
     exact mismatch.elim (fun h => h agree.1) (fun h => h agree.2)
 
 variable {family : Family}
 
 /-- **The pair link at random draws.** If some live record of a valid table points outside the
-trace or disagrees with its cycle's kind code or relative address, at most
+trace or disagrees with its cycle's key words, at most
 $(m + 7)\,|F|^{m+7}$ of the $|F|^{m+8}$ draws of the coefficient pair, the bit point and the
 record point satisfy the key link. -/
 theorem card_tableKeyLink_bad_le (logT : ℕ) (table : Table family) (valid : table.Valid)
-    (code : ℕ → F128) (address : ℕ → BitVec 64)
-    (bad : ∃ g < table.census.live, ∃ pair, tablePair table g = some pair ∧
-      ¬((table.row g).cycle < 2 ^ logT ∧ code (table.row g).cycle = kindCodeField pair.kind ∧
-        address (table.row g).cycle =
-          BitVec.ofNat 64 (8 * (table.row g).baseWord + pair.offset))) :
+    (cycles : ℕ → KeyCycle)
+    (bad : ∃ g < table.census.live, ∃ pair, table.pairAt g = some pair ∧
+      ¬((table.row g).cycle < 2 ^ logT ∧
+        KeyAgrees (cycles (table.row g).cycle) pair (table.row g).baseWord)) :
     (Finset.univ.filter fun draw :
         (Fin 2 → F128) × (Fin 6 → F128) × (Fin table.logRecords → F128) =>
-        TableKeyLinkAt logT table code address (draw.1 0) (draw.1 1) draw.2.1
+        TableKeyLinkAt logT table cycles (KeyCoefficients.ofVector draw.1) draw.2.1
           draw.2.2).card ≤
       (table.logRecords + 7) * Fintype.card F128 ^ (table.logRecords + 7) := by
   let ι := Fin 2 ⊕ Fin 6 ⊕ Fin table.logRecords
@@ -188,31 +188,31 @@ theorem card_tableKeyLink_bad_le (logT : ℕ) (table : Table family) (valid : ta
     (Equiv.sumArrowEquivProdArrow _ _ F128).symm
   let word (d : BitVec 64) : MvPolynomial ι F128 := lift d (fun i => X (b i))
   let recordWord (g : ℕ) : MvPolynomial ι F128 :=
-    ((tablePair table g).map fun pair =>
+    ((table.pairAt g).map fun pair =>
       word (BitVec.ofNat 64 (8 * (table.row g).baseWord)) +
         word (BitVec.ofNat 64 pair.offset)).getD 0
   have degree (g : ℕ) : (recordWord g).totalDegree ≤ 6 := by
     unfold recordWord
-    cases tablePair table g with
+    cases table.pairAt g with
     | none => simp
     | some pair => exact (totalDegree_add _ _).trans (max_le (lift_degree b _) (lift_degree b _))
   have evaluate (x : ι → F128) (g : ℕ) :
-      eval x (recordWord g) = tableAddress table (x ∘ b) g := by
-    unfold recordWord tableAddress
-    cases tablePair table g <;> simp [word, eval_lift]
-  let p := keyDifference logT (tableRecords table) Sum.inl u code (tableCode table)
-    (fun j => word (address j)) recordWord
+      eval x (recordWord g) = table.recordAddress (x ∘ b) g := by
+    unfold recordWord Table.recordAddress
+    cases table.pairAt g <;> simp [word, eval_lift]
+  let p := keyDifference logT table.records Sum.inl u (fun j => (cycles j).code)
+    table.recordCode (fun j => word (cycles j).address) recordWord
   refine card_draws_le flatten p (by simp; omega)
     (keyDifference_degree _ _ _ _ _ _ _ _ (fun j => lift_degree b _) degree) ?_ ?_
   · intro draw
-    have h := eval_keyDifference logT (tableRecords table) Sum.inl u code (tableCode table)
-      (fun j => word (address j)) recordWord (flatten draw)
+    have h := eval_keyDifference logT table.records Sum.inl u (fun j => (cycles j).code)
+      table.recordCode (fun j => word (cycles j).address) recordWord (flatten draw)
     simp only [evaluate, word, eval_lift] at h
     exact h
   · intro allDraws
     obtain ⟨g, live, pair, hp, mismatch⟩ := bad
-    have agree := tableKey_agrees logT table valid code address
-      (fun αK αA bit r => allDraws (![αK, αA], bit, r)) g live
+    have agree := tableKey_agrees logT table valid cycles
+      (fun α bit r => allDraws (![α.kind, α.address], bit, r)) g live
     exact mismatch ⟨agree.1, agree.2 pair hp⟩
 
 end BinaryJoltQed.Piop.KeyLink
