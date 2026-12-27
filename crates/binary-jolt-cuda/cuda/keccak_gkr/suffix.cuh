@@ -18,8 +18,8 @@ BJK_LOCAL F128 suffix_weight(Resident r, uint32_t k, uint32_t i) {
       const auto* p = r.point + k + low;
       const F128 dead = fold_pair(tail_weight(p, bits, a), tail_weight(p, bits, b), p[bits]);
       const F128 segment = eq_entry(p, bits + 1, 1, i >> (len - 1));
-      const F128 total = bjc::f128_mul(dead, segment);
-      return low ? bjc::f128_mul(total, eq_entry(r.point, k, 1, i)) : total;
+      const F128 total = f128_mul_guarded(dead, segment);
+      return low ? f128_mul_guarded(total, eq_entry(r.point, k, 1, i)) : total;
     }
   }
   return eq_entry(r.point, k, len, i);
