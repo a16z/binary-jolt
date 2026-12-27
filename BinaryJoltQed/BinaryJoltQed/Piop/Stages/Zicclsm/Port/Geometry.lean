@@ -136,10 +136,10 @@ theorem forall_mem_cond_nil {α : Type} {c : Bool} {l : List α} {P : α → Pro
 /-! ## The endpoint fields -/
 
 /-- **The endpoint fields of a Zicclsm straddle family** with `d` cycle digits and `rest + 1`
-base digits: one constructor per read of Rust's straddle read plan. A field that a family's
-plan does not read, such as the value-point cycle reads of the load family, the mirrored read of
-a one-bit digit, a head entry that the carry matrices do not keep, or the store word of the load
-family, is read by no product of that family.
+base digits: one constructor per read of Rust's straddle read plan, and one per head entry that
+Rust's carry matrices keep. The load family reads neither the value-point cycle reads nor the
+store word, which every family's `Shape` names, and a one-bit cycle digit has no mirrored read;
+no product of the family reads such a field.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:307-441` -/
 inductive ZicclsmField (d rest : ℕ) where
   /-- Cycle digit `i` at the link point $r_3$, `StraddleRead::Cycle { point: Link, chunk: i }`
@@ -176,10 +176,17 @@ inductive ZicclsmField (d rest : ℕ) where
   (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:102-118`,
   `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:403-431`). -/
   | headZero (carryOut : Bool)
-  /-- The head of base digit `i + 1` with incoming carry `carryIn` and outgoing carry
-  `carryOut`, `Functional::Head`
-  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:102-118`). -/
-  | head (i : Fin rest) (carryIn carryOut : Bool)
+  /-- The head of base digit `i + 1` with an incoming and an outgoing carry,
+  `Functional::Head`; the top digit sends no carry out, so the digit is below the top
+  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95-127`). -/
+  | headPass (i : Fin (rest - 1))
+  /-- The head of base digit `i + 1` with an incoming carry and no outgoing carry
+  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95-127`). -/
+  | headStop (i : Fin rest)
+  /-- The head of base digit `i + 1` with no carry in or out, also its direct read; a digit
+  above zero holds no lane bit, so it never sends a carry it did not receive
+  (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95-127`). -/
+  | headQuiet (i : Fin rest)
   /-- The carry read of base digit `i` for the bounds: the generate read of digit zero and the
   propagate read of each digit above it, `Functional::Carry`
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:340-370`). -/
@@ -199,7 +206,8 @@ bits hold the lane bit, and the store word; Rust's `(ColumnScope::Record, lanes)
 def onLane : ZicclsmField d rest → Bool
   | headZero _ | word => true
   | cycleLink _ | cycleRead _ | cycleValue _ | cycleMirror _ | cyclePadding | baseRead
-  | baseDirect | baseMirror _ | basePadding | head _ _ _ | carry _ => false
+  | baseDirect | baseMirror _ | basePadding | headPass _ | headStop _ | headQuiet _
+  | carry _ => false
 
 /-- **Whether a field's table depends on the port draw**: the unused-pointer reads $G$, whose
 weights are the padding coefficients $\beta''$
@@ -207,22 +215,37 @@ weights are the padding coefficients $\beta''$
 def drawn : ZicclsmField d rest → Bool
   | cyclePadding | basePadding => true
   | cycleLink _ | cycleRead _ | cycleValue _ | cycleMirror _ | baseRead | baseDirect
-  | baseMirror _ | headZero _ | head _ _ _ | carry _ | word => false
+  | baseMirror _ | headZero _ | headPass _ | headStop _ | headQuiet _ | carry _ | word => false
+
+/-- **The head of base digit `j + 1` on the path that stops the carry at digit `t`**: it passes
+the carry on below `t`, absorbs it at `t` and sees none above `t`. -/
+def pathHead (t : Fin (rest + 1)) (j : Fin rest) : ZicclsmField d rest :=
+  if h : j.val + 1 < t.val then headPass ⟨j.val, by omega⟩
+  else if j.val + 1 = t.val then headStop j else headQuiet j
 
 /-- **The head path that stops the carry at base digit `t`**: digit zero sends a carry when
 `t > 0`, digit `j + 1` receives one when `j + 1 ≤ t` and sends one when `j + 1 < t`. Rust's
 carry matrices keep exactly these paths, ending with no carry out of the top digit
-(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95-120` and `:348-379`). -/
+(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:95-127` and `:348-379`). -/
 def headPath (t : Fin (rest + 1)) : ZicclsmField d rest × (Fin rest → ZicclsmField d rest) :=
-  (headZero (decide (t.val ≠ 0)),
-    fun j => head j (decide (j.val + 1 ≤ t.val)) (decide (j.val + 1 < t.val)))
+  (headZero (decide (t.val ≠ 0)), pathHead t)
+
+/-- A head entry above digit zero is read on the records only. -/
+@[simp] theorem onLane_pathHead (t : Fin (rest + 1)) (j : Fin rest) :
+    (pathHead t j : ZicclsmField d rest).onLane = false := by
+  unfold pathHead; split_ifs <;> rfl
+
+/-- A head entry does not depend on the draw. -/
+@[simp] theorem drawn_pathHead (t : Fin (rest + 1)) (j : Fin rest) :
+    (pathHead t j : ZicclsmField d rest).drawn = false := by
+  unfold pathHead; split_ifs <;> rfl
 
 /-- **The direct read of base digit `i`** in its mirror test: `baseDirect` on digit zero, and
 above it the head with no carries, which the carry matrices name as the digit's direct read
 (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:102-103`,
 `crates/binary-jolt-verifier/src/stages/link/pointer.rs:487-501`). -/
 def baseDirectRead (i : Fin (rest + 1)) : ZicclsmField d rest :=
-  if h : i.val = 0 then baseDirect else head ⟨i.val - 1, by omega⟩ false false
+  if h : i.val = 0 then baseDirect else headQuiet ⟨i.val - 1, by omega⟩
 
 /-- The direct read of a base digit is read on the records only. -/
 @[simp] theorem onLane_baseDirectRead (i : Fin (rest + 1)) :
