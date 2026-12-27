@@ -8,7 +8,7 @@ The composition states the planner's sampled source over `Composition.idealInter
 stores the prime-count floor `P = 1`. With that floor the front's prime share is at least
 `1 + 2^(-128)`, so its soundness error says nothing. Rust prices the draw with the published
 floor of `Integer.publishedInterval`
-(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:297-303`), and both intervals have the same
+(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:293-299`), and both intervals have the same
 endpoints. Rust's sampler reads only the endpoints
 (`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:150-153`), so the two contexts run the
 same front: the same messages and challenges, the same verifier and honest prover, and the same

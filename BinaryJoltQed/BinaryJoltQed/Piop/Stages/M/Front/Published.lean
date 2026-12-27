@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.PrimeAbort
 The certificate `Rv64imContext.bitzFrontSentOStage_cert` holds for every prime source that fits
 the exponent levels, and its errors are those of that source. This file specializes it to the source
 that Rust's planner chooses for an admitted plan
-(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:278-303`, `PrimeSource::choose_by`): the
+(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:274-299`, `PrimeSource::choose_by`): the
 published fixed prime when `D < ⌊log₂ q₀⌋`, and otherwise a uniform draw from
 the published interval of the plan's choice, priced with the published prime-count floor and
 metered by the plan's work meter.
@@ -87,7 +87,7 @@ theorem primeShare_sampled_le (interval : SamplingInterval) (work : SamplerWork)
 /-- **The prime's share at the published interval** of row exponent `rank + 1` and choice
 `choice`: `1/P + 2^(-128)` with the published floor `P` of its prime count. Rust prices the sampled
 branch with this floor (`prime_count_floor`,
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:297-303`). -/
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:293-299`). -/
 def publishedPrimeShare (rank : Fin 12) (choice : Fin 5) : ℝ≥0∞ :=
   (publishedPrimeCountFloor rank choice : ℝ≥0∞)⁻¹ + ((2 : ℝ≥0∞) ^ 128)⁻¹
 
@@ -142,7 +142,7 @@ admitted M plan and `cursor` the transcript lane cursor when the prime phase sta
 that of the plan's prime schedule (`Composition.sampledSchedule`): the published fixed prime when
 `D < ⌊log₂ q₀⌋`, and otherwise the published interval of the plan's choice, with
 its published prime-count floor, metered by the plan's work meter (`Composition.sampledWork`).
-`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:278-303` (`PrimeSource::choose_by`),
+`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:274-299` (`PrimeSource::choose_by`),
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
 structure PlannedSource (hProth : ProthPrimesPrime) (hCount : PublishedPrimeCountBound) where
   /-- The admitted plan. -/

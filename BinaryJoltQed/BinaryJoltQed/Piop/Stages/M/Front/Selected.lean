@@ -65,7 +65,7 @@ Besides the plan and cursor of `PlannedSource`, the M record counts `counts` sum
 (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`). The front's fixed-prime
 test `D < ⌊log₂ q₀⌋` holds exactly when the plan's prime is fixed: Rust's
 planner makes the same test on the same defect bound
-(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:289-296`). Without this field the front
+(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:285-292`). Without this field the front
 could sample while the plan's prime is fixed, and the reservation of a fixed plan is bounded
 only by the budget. -/
 structure SelectedSource (hProth : ProthPrimesPrime) (hCount : PublishedPrimeCountBound)
