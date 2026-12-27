@@ -20,12 +20,16 @@ rank side, entry and outputs), the one-hot address chunks, with a family the fit
 table, and `zicclsmHalts`. The value bind's identity is `Zicclsm.StraddleValueHolds`
 (`Zicclsm.straddleValuesHold_iff`). These claims give the claims `ZicclsmDecodedPre`, which
 `zicclsmPre_haltingSailRun_of_matches` consumes (`zicclsmDecodedPre_of_frontClaims`), when the
-front's port tables are the decoded store increments (`ZicclsmPortWritesDecoded`), its protection
-tables are the admitted ones (`ZicclsmFrontParams.ofAdmitted`), and the base words of the live
-records leave room for their successor. The front does not check the base words; the tail does,
-with the port member `PortBounds`. Since the front chain is certified, its true input claims give
-some true output claims (`Stage.Cert.exists_post`), the seam turns them into the tail's input
-claims, and the `PortBounds` gap among those gives the bound (`zicclsmBaseWords_of_frontPre`).
+front's port tables are the decoded store increments at the committed data
+(`ZicclsmPortWritesDecoded`), its protection tables are the admitted ones
+(`ZicclsmFrontParams.ofAdmitted`), and the base words of the live records leave room for their
+successor. The front's port tables are those that the tail reads off the port sums
+(`zicclsmSumHooks`), and the premise `ZicclsmPortWritesDecodedFit` asks them to decode only at
+data with one-hot base digits and fitting base words. The front does not check the base words;
+the tail does, with the port member `PortBounds`. Since the front chain is certified, its true
+input claims give some true output claims (`Stage.Cert.exists_post`), the seam turns them into
+the tail's input claims, and the `PortBounds` gap among those gives the bound
+(`zicclsmBaseWords_of_frontPre`).
 The stage is stated at the tiles that the verifier computes from the census
 (`zicclsmCensusTile`). The step needs one-hot base digits from the `PortOneHot` claims at every
 port point (`ZicclsmBaseOneHotRead`, unproved) and the bounds carries reading the committed top
@@ -46,8 +50,15 @@ opening is not in the bound. `LayoutTableAgrees`, that the trace view and the bi
 same committed data, is a premise of the tail. The tail reads the public rows of the mask-2
 statement itself, so programs with `LOAD2_X0`, `LOAD4_X0` or `LOAD8_X0` rows are covered.
 
+## Main definitions
+
+* `ZicclsmPortWritesDecodedFit`: the port tables decode the store increments at data with
+  one-hot base digits and fitting base words (unproved).
+
 ## Main statements
 
+* `zicclsmBaseDigitsOneHot_of_frontPre`: the base digits are one-hot at every true front input.
+* `zicclsmBaseWords_of_frontPre`: the base words fit at every true front input.
 * `rv64iZicclsmStage_haltingSailRun_sound`: if the fixed instance has no halting Sail run, the
   `RV64I_Zicclsm` PIOP is round-by-round sound with the error of its certificate.
 -/
@@ -123,6 +134,57 @@ local notation "tailZ" => zicclsmTailStage adm view.toSizedTable mirror G claims
 local notation "stageZ" => rv64iZicclsmStage adm (pZ) view bitsOf mirror H G plan K ν
   base (zicclsmCensusTile adm) pushW r₀ order oracle tailOf
 
+/-- **The port tables decode the store increments at well-formed data** (unproved premise): at
+every committed data `d` whose base digits are one-hot (`StraddleBaseDigitsOneHot`) and whose
+live records have a base word with a successor in RAM, the summed port write of the front's
+parameters `p` is the record increment at every RAM word, word bit and cycle
+(`ZicclsmPortWritesDecoded`). Rust adds the port writes to the RAM history
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:210-214`), and its `WA_P` is the
+`PortWrite` sum (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:158-213`). The
+two hypotheses are what the stage's input claims give at the data in hand
+(`zicclsmBaseDigitsOneHot_of_frontPre`, `zicclsmBaseWords_of_frontPre`); at ill-formed data the
+port sums need not decode to any increment.
+
+Three things stand between this premise and a proof for the port tables read off the port sums
+(`zicclsmSumHooks`):
+
+* the model's chunk tables let the head paths and the increment forms read no batch point
+  (`ZicclsmChunkReads.heads_quiet`, `ZicclsmChunkReads.words_quiet`), so their `WA_P[k, b, j]`
+  depends on neither the word `k` nor the bit `b`, while a store record's increment lies on its
+  words $A$ and $A + 1$ alone. The premise is false for those tables at every data with a live
+  store record of nonzero increment. Rust binds the head at $a_{\mathrm{ram}}$
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:206-212`) and reads each
+  increment form at the bit point
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:515-531`);
+* the sum reads the cycle of each write through its cycle digits at $r_5 = j$, so it needs
+  one-hot cycle digits. Rust's `OneHot` member checks them at the link point $r_3$ only
+  (`crates/binary-jolt-verifier/src/stages/link/record.rs:310-328`, the certificate built at
+  $r_3$ in `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs:151-169`);
+* the committed cells must be bits, so that a cell's field value is its decoded bit. -/
+def ZicclsmPortWritesDecodedFit (p : ZicclsmFrontParams adm O) (tv : TableView adm.layout O) :
+    Prop :=
+  ∀ d, StraddleBaseDigitsOneHot adm tv d →
+    (∀ family m, adm.occupancy.records family = some m → ∀ g < (adm.census family).live,
+      (adm.straddleRowsOf tv d family g).baseWord + 1 < 2 ^ adm.layout.logKRam) →
+    ZicclsmPortWritesDecoded p tv d
+
+/-- **The `PortOneHot` claims make the base digits one-hot at every true front input.** Let the
+front chain feed the tail, let the claimed halt hold, and let the input claims of the front chain
+hold at committed data `d`. Some output of the certified front chain has true output claims
+(`Stage.Cert.exists_post`), the seam makes the tail's input claims true at its image, and with a
+family those state the port claims at every port point, from which `oneHot` reads one-hot base
+digits. Without a family no record is live. -/
+theorem zicclsmBaseDigitsOneHot_of_frontPre
+    (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm)
+    (oneHot : ZicclsmBaseOneHotRead adm (pubZ) G (drawnZ) view.toSizedTable)
+    (halts : zicclsmHalts adm) {x : SpartanOuterInput} {d : O.Data} (pre : (frontZ).Pre x d) :
+    StraddleBaseDigitsOneHot adm view.toSizedTable d := by
+  cases hany : adm.occupancy.any
+  · exact fun family m hm => absurd hm (adm.records_ne_some_of_any_eq_false hany family m)
+  obtain ⟨y, post⟩ := (frontChainZicclsm_cert_cells (p := pZ) (view := view.toSizedTable)
+    (bitsOf := bitsOf)).exists_post pre
+  exact oneHot _ _ (ZicclsmTailInputHolds.ports ((seam y d).mp ⟨post, halts⟩) hany)
+
 /-- **The tail's `PortBounds` member bounds the base words at every true front input.** Let the
 front chain feed the tail (`FrontFeedsTail`), let the claimed halt hold, and let the input claims
 of the front chain hold at committed data `d`. The front chain is certified
@@ -172,9 +234,11 @@ each is still one:
   (`LayoutTableAgrees`), a premise of the tail in `rv64iZicclsm_cert`, not proved there;
 * `seam`: the front chain feeds the tail (`FrontFeedsTail`), a premise of `rv64iZicclsm_cert`,
   not proved there (`Zicclsm/Seam.lean` lists what it needs);
-* `writes`: the front's port tables are the decoded store increments
-  (`ZicclsmPortWritesDecoded`); the tail checks the port writes only through the `PortWrite`
-  member at the drawn points, not at every word, bit and cycle;
+* `writes`: at data with one-hot base digits and fitting base words, the port tables read off
+  the port sums are the decoded store increments (`ZicclsmPortWritesDecodedFit`); the tail
+  checks the port writes only through the `PortWrite` member at the drawn points, not at every
+  word, bit and cycle, and the premise is false for the model's chunk tables, whose heads and
+  increment forms read no batch point;
 * `oneHot`: the port claims at every port point make the base digits one-hot
   (`ZicclsmBaseOneHotRead`). `zicclsmBaseOneHotRead_of_mirrorReads` derives it from the mirror
   reads of `PortOneHot` (`ZicclsmBaseMirrorReads`), which the fixed public data do not meet:
@@ -195,7 +259,7 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
     (m : ZicclsmAdmittedMatchesInstance i adm)
     (agrees : LayoutTableAgrees view.toSizedTable bitsOf)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm)
-    (writes : ZicclsmPortWritesDecoded (pZ) view.toSizedTable)
+    (writes : ZicclsmPortWritesDecodedFit adm (pZ) view.toSizedTable)
     (oneHot : ZicclsmBaseOneHotRead adm (pubZ) G (drawnZ) view.toSizedTable)
     (carries : ZicclsmBoundsCarryReads adm view.toSizedTable G K ν) :
     (Choreo.oracleVerifier (stageZ).script).rbrSoundness {_z | ∃ n, HaltingSailRun i n} Set.univ
@@ -209,13 +273,15 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
   obtain ⟨front₀, halts⟩ := pre
   have baseWords := zicclsmBaseWords_of_frontPre adm view bitsOf mirror H G plan K ν base
     pushW r₀ order oracle tailOf seam oneHot carries halts front₀
+  have decoded := writes d (zicclsmBaseDigitsOneHot_of_frontPre adm view bitsOf mirror H G plan
+    K ν base pushW r₀ order oracle tailOf seam oneHot halts front₀) baseWords
   obtain ⟨⟨residual, values, side⟩, chainSide⟩ := front₀
   obtain ⟨chunks, links⟩ := zicclsmChainSide_parts adm view.toSizedTable bitsOf chainSide
   have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := view.toSizedTable)
     (bitsOf := bitsOf) (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m
-    (zicclsmDecodedPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes
-      (ZicclsmFrontParams.protectionParams_ofAdmitted adm bitsOf hooksZ)
+    (zicclsmDecodedPre_of_frontClaims (ramWords_le_of_fits m.ramFits)
+      (ZicclsmFrontParams.protectionParams_ofAdmitted adm bitsOf hooksZ) decoded
       ⟨residual, value, side, chunks, links⟩ baseWords halts) value
 
 end BinaryJoltQed.Piop.Stages
