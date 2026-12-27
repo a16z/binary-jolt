@@ -370,7 +370,7 @@ variable (placement : ZicclsmPlacement) (ranks : Family → ℕ) (logKRam : ℕ)
 /-- **The cell values of a record's digit**: cell `h` of block `ℓ` of digit `digit` of the pointer
 `block` (`.cycle` or `.base`) of rank `g` of `family`, as a field element of the committed data.
 `straddleRecordBit` reads the same cell as a bit. -/
-def straddleRecordCell (family : Family) (g : ℕ) (block : ℕ → ℕ → StraddleSegment)
+def straddleDigitCellValue (family : Family) (g : ℕ) (block : ℕ → ℕ → StraddleSegment)
     (digit ℓ h : ℕ) : F128 :=
   view.cellValue d (recordCell (placement.rects family) (ranks family)
     ((segmentOrder family (straddleDigitWidths logT) (straddleDigitWidths logKRam)).idxOf
@@ -382,11 +382,11 @@ theorem straddleDigitCount_eq_card
     (g : ℕ) (block : ℕ → ℕ → StraddleSegment) (digit k : ℕ) :
     straddleDigitCount (straddleRecordBit placement ranks logKRam view d family g) block digit k =
       ((straddleDigitCells k).filter fun x =>
-        straddleRecordCell placement ranks logKRam view d family g block digit x.1 x.2 =
+        straddleDigitCellValue placement ranks logKRam view d family g block digit x.1 x.2 =
           1).card := by
   rw [Finset.card_filter, straddleDigitCells, Finset.sum_sigma, straddleDigitCount]
   refine Finset.sum_congr rfl fun ℓ _ => Finset.sum_congr rfl fun h _ => ?_
-  rw [straddleRecordCell, view.cellValue_eq_ite_cellSet bits, straddleRecordBit]
+  rw [straddleDigitCellValue, view.cellValue_eq_ite_cellSet bits, straddleRecordBit]
   split_ifs <;> simp_all
 
 end Record
@@ -404,8 +404,8 @@ theorem card_cycleDigitMirror_le (agrees : TableAgreesZicclsm view bitsOf) (d : 
       (straddleRecordBit adm.placement adm.ranks adm.layout.logKRam view d family g) .cycle digit
       ((straddleDigitWidths adm.layout.logT).getD digit 0)) :
     (Finset.univ.filter fun r : Fin adm.layout.logT → F128 =>
-      StraddleMirrorHolds _ (straddleRecordCell adm.placement adm.ranks adm.layout.logKRam view d
-        family g .cycle digit) (r ∘ straddleDigitCoordinate _ hi)).card * Fintype.card F128 ≤
+      StraddleMirrorHolds _ (straddleDigitCellValue adm.placement adm.ranks adm.layout.logKRam view
+        d family g .cycle digit) (r ∘ straddleDigitCoordinate _ hi)).card * Fintype.card F128 ≤
       2 * (straddleDigitWidths adm.layout.logT).getD digit 0 *
         Fintype.card F128 ^ adm.layout.logT := by
   rw [straddleDigitCount_eq_card _ _ _ _ _ (agrees.2.2 d).2] at hMany
@@ -422,8 +422,8 @@ theorem card_baseDigitMirror_le (agrees : TableAgreesZicclsm view bitsOf) (d : O
       (straddleRecordBit adm.placement adm.ranks adm.layout.logKRam view d family g) .base digit
       ((straddleDigitWidths adm.layout.logKRam).getD digit 0)) :
     (Finset.univ.filter fun a : Fin adm.layout.logKRam → F128 =>
-      StraddleMirrorHolds _ (straddleRecordCell adm.placement adm.ranks adm.layout.logKRam view d
-        family g .base digit) (a ∘ straddleDigitCoordinate _ hi)).card * Fintype.card F128 ≤
+      StraddleMirrorHolds _ (straddleDigitCellValue adm.placement adm.ranks adm.layout.logKRam view
+        d family g .base digit) (a ∘ straddleDigitCoordinate _ hi)).card * Fintype.card F128 ≤
       2 * (straddleDigitWidths adm.layout.logKRam).getD digit 0 *
         Fintype.card F128 ^ adm.layout.logKRam := by
   rw [straddleDigitCount_eq_card _ _ _ _ _ (agrees.2.2 d).2] at hMany
@@ -436,10 +436,10 @@ width two or more (`crates/binary-jolt-arith/src/mirror.rs:30-36`). -/
 theorem TableAgreesZicclsm.straddleWidthOne_oneHot (agrees : TableAgreesZicclsm view bitsOf)
     (d : O.Data) (family : Family) (g : ℕ) (block : ℕ → ℕ → StraddleSegment) (digit : ℕ) :
     ∃ value < 2 ^ 1, ∀ e, straddleDigitStored 1
-      (straddleRecordCell adm.placement adm.ranks adm.layout.logKRam view d family g block
+      (straddleDigitCellValue adm.placement adm.ranks adm.layout.logKRam view d family g block
         digit) e = if e.val = value then 1 else 0 :=
   (straddleDigitStored_oneHot_width_one_iff _).mpr (by
-    rw [straddleRecordCell, agrees.cellValue_eq d]
+    rw [straddleDigitCellValue, agrees.cellValue_eq d]
     split <;> simp)
 
 end BinaryJoltQed.Piop.Stages
