@@ -297,29 +297,37 @@ theorem recordPoint_eq (m : Member occ) (r : Fin (occ.M + 1) → F128) :
   simp only [Member.len, recordVar] at h ⊢
   omega
 
-variable {O : OracleBundle} {In : Type}
+variable {O : OracleBundle} {In K : Type}
 
 /-- **The concrete straddle port model**: the members' products over the public data `pub` of
-each family and the committed tables `table` of its fields. -/
-def model (pub : In → (s : OccupiedSlot occ) →
+each family and the tables `table` of its fields, both of which read the input: the pushed
+weights read the address point, and the cycle reads `Φ_{r_4}` and `Φ_{r_5}` read the batch points
+of the memory stages, which `key` takes from the input
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:80-104`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). -/
+def model (key : In → K)
+    (pub : In → (s : OccupiedSlot occ) →
       Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (table : (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128) :
+    (table : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128) :
     StraddlePortModel occ counts O In where
   Field := G.Field
+  Key := K
+  key := key
   table := table
   degree m k := (G.products m).deg k
   degree_pos m k := (G.products m).one_le_deg k
   claim x m := eval x.2 ((G.products m).target (pub x.1 m.slot))
-  summand x d m := (G.products m).poly (pub x.1 m.slot) (fun f => table m.slot f d)
+  summand x d m := (G.products m).poly (pub x.1 m.slot) (fun f => table (key x.1) m.slot f d)
     (tauIdx m.slot) x.2
   term x r sent m := (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2 (sent m.slot)
     (m.window.point r)
-  gap x d m := (G.products m).gap (pub x m.slot) (fun f => table m.slot f d) (tauIdx m.slot)
+  gap x d m := (G.products m).gap (pub x m.slot) (fun f => table (key x) m.slot f d)
+    (tauIdx m.slot)
   degree_le _ _ m k := (G.products m).degreeOf_poly_le _ _ _ _ k
   term_honest x d r m :=
     (congrArg (fun q => (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2
-      (fun f => mleAt q (table m.slot f d)) (m.window.point r)) (recordPoint_eq m r)).trans
-      ((G.products m).value_honest _ _ _ _ _)
+      (fun f => mleAt q (table (key x.1) m.slot f d)) (m.window.point r))
+      (recordPoint_eq m r)).trans ((G.products m).value_honest _ _ _ _ _)
   eval_gap _ _ c m := (G.products m).eval_gap _ _ _ c
   gap_degree _ _ m := (G.products m).totalDegree_gap_le _ _ _
 

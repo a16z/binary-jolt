@@ -173,11 +173,12 @@ theorem zicclsmCommittedBytecodeInput_of
 
 variable (view) (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) {ports : ℕ}
-  (endpointClaims : Endpoints G.Field → Fin ports → TensorClaim view)
+  {K : Type} (endpointClaims : Endpoints K G.Field → Fin ports → TensorClaim view)
   (H : PortMemoryHooks O admitted.logKRam admitted.logT)
+  [Inhabited K] (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
+  (table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
     Fin (2 ^ adm.occupancy.dim s.1) → F128)
   (traceOracle : TraceOracle view) (staticOracle : StaticFaceOracle staticOf)
 
@@ -187,18 +188,18 @@ theorem zicclsmCommittedTail_keeps
     (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
     (x : ZicclsmTailInput view adm.occupancy PortIn) (d : O.Data)
     (tr : OracleTranscript (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf
-      H pubOf table staticOf traceOracle staticOracle).spec) :
-    (((zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H pubOf table staticOf
-      traceOracle staticOracle).script x).eval d tr).2.2 = d := by
-  rw [show (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H pubOf table
+      H keyOf pubOf table staticOf traceOracle staticOracle).spec) :
+    (((zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H keyOf pubOf table
+      staticOf traceOracle staticOracle).script x).eval d tr).2.2 = d := by
+  rw [show (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H keyOf pubOf table
       staticOf traceOracle staticOracle).script x = zicclsmCommittedTail view adm hL mirror G
-        endpointClaims bitsOf H pubOf table staticOf traceOracle staticOracle x from rfl,
+        endpointClaims bitsOf H keyOf pubOf table staticOf traceOracle staticOracle x from rfl,
     zicclsmCommittedTail_eq_bind]
   exact eval_bind_keeps ((memoryReadPortsStage_cert H _ bitsOf).keeps _ d)
     (fun _ => eval_bind_keeps (memoryImage_keeps _ staticOf _ d)
       fun _ => eval_bind_keeps ((memoryValuePortsStageAt_cert admitted bitsOf H id).keeps _ d)
         fun _ => eval_bind_keeps ((memoryBytecodeZicclsmCommittedStage_cert
-          (adm.onLayout admitted hL) bitsOf G pubOf table encodes).keeps _ d)
+          (adm.onLayout admitted hL) bitsOf G keyOf pubOf table encodes).keeps _ d)
           fun _ => eval_bind_keeps ((cycleReductionStage_cert view _).keeps _ d)
             fun _ => eval_bind_keeps ((columnOpeningStage_cert view _ traceOracle).keeps _ d)
               fun _ => eval_bind_keeps ((staticOpeningsStage_cert staticOracle).keeps _ d)
@@ -209,16 +210,16 @@ on the honest key: each stage charges at most its bound on its part of the path.
 theorem zicclsmCommittedTail_sum_err_le
     (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf) :
     ∀ path, ∑ c ∈ challengeNodesOn oracleRoles (zicclsmCommittedTailStage view adm hL mirror G
-        endpointClaims bitsOf H pubOf table staticOf traceOracle staticOracle).spec path,
-        (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H pubOf table
+        endpointClaims bitsOf H keyOf pubOf table staticOf traceOracle staticOracle).spec path,
+        (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H keyOf pubOf table
           staticOf traceOracle staticOracle).err c ≤
-      (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H pubOf table staticOf
-        traceOracle staticOracle).errBound := fun path =>
+      (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H keyOf pubOf table
+        staticOf traceOracle staticOracle).errBound := fun path =>
   ((memoryReadPortsStage_cert H _ bitsOf).sum_errThen_le
     ((memoryImageBase_cert _ staticOf).sum_errThen_le
       ((memoryValuePortsStageAt_cert admitted bitsOf H id).sum_errThen_le
-        ((memoryBytecodeZicclsmCommittedStage_cert (adm.onLayout admitted hL) bitsOf G pubOf table
-          encodes).sum_errThen_le ((cycleReductionStage_cert view _).sum_errThen_le
+        ((memoryBytecodeZicclsmCommittedStage_cert (adm.onLayout admitted hL) bitsOf G keyOf pubOf
+          table encodes).sum_errThen_le ((cycleReductionStage_cert view _).sum_errThen_le
             ((columnOpeningStage_cert view _ traceOracle).sum_errThen_le
               (staticOpeningsStage_cert staticOracle).sum_errThenOutput_le))))) path).trans_eq
     (by simp only [zicclsmCommittedTailStage, add_assoc])

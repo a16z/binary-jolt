@@ -9,9 +9,8 @@ Their columns read the port input: the pushed weight `ω_{P,π}` reads the addre
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:80-104`, the prefix
 weights of the virtual view) and the cycle reads `Φ_{r_4}` and `Φ_{r_5}` read the batch points
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`, `CyclePoint::Read` and
-`CyclePoint::Value`). This file lets the public data and the committed tables of each family
-depend on the port points (`pubAt`, `tableAt`), states the port sums there
-(`ZicclsmPortSumsHoldAt`), and proves them.
+`CyclePoint::Value`). The public data `pubOf` and the field tables `table` of each family read
+the port points; this file proves the port sums `ZicclsmPortSumsHold` there from two facts.
 
 The sums hold only for the tables that the memory stages read. With arbitrary port tables the
 statement is false: a family with no head path has `PortAccess` sum zero, while a read table
@@ -38,14 +37,12 @@ element.
 
 ## Main definitions
 
-* `ZicclsmPortSumsHoldAt`: the port sums with input-reading public data and tables.
 * `zicclsmAccessSum`, `zicclsmWrittenSum`, `zicclsmGuardedSum`: the port sums of a family.
 * `ZicclsmPortHooksOnCube`, `ZicclsmPortSumsMultilinear`: the two facts above. Unproved.
 
 ## Main statements
 
-* `zicclsmPortSumsHold_iff_at`: the old premise is the new one at input-independent data.
-* `zicclsmPortSumsHoldAt_of`: the port sums hold at the true port values.
+* `zicclsmPortSumsHold_of`: the port sums hold at the true port values.
 -/
 
 noncomputable section
@@ -250,27 +247,6 @@ variable (plan : ZicclsmPortPlan occ H)
   (tableAt : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
     Fin (2 ^ occ.dim s.1) → F128)
 
-/-- **The products of `PortAccess` and `PortWrite` sum to the true port values, at public data
-and tables that read the port points**: `ZicclsmPortSumsHold` with `pubAt` and `tableAt` read at
-the points `q` of the port input.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213` -/
-def ZicclsmPortSumsHoldAt : Prop :=
-  ∀ (r : PortIn) (q : ZicclsmPortPoints admitted) (d : O.Data) (m : Member occ),
-    m.1.2 = .portAccess ∨ m.1.2 = .portWrite →
-    (G.products m).gap
-      (zicclsmPortPublics plan (fun r => pubAt r q)
-        ⟨r, q, zicclsmHonestPortValues H d occ.hasStore q⟩ m.slot)
-      (fun f => tableAt q m.slot f d) (tauIdx m.slot) = 0
-
-/-- **The old premise is the new one at data that do not read the port points.** -/
-theorem zicclsmPortSumsHold_iff_at
-    (pubOf : PortIn → (s : OccupiedSlot occ) →
-      Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (table : (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128) :
-    ZicclsmPortSumsHold (admitted := admitted) plan pubOf G table ↔
-      ZicclsmPortSumsHoldAt plan (fun r _ => pubOf r) G (fun _ => table) :=
-  Iff.rfl
-
 /-- **The `PortAccess` sum of family `s`** at router data `r`, points `q` and committed data `d`,
 before the fold. -/
 def zicclsmAccessSum (r : PortIn) (q : ZicclsmPortPoints admitted) (d : O.Data)
@@ -371,17 +347,17 @@ theorem zicclsmWrite_gap (s : {s : OccupiedSlot occ // s.1 = true})
 /-- **The port sums hold at the true port values**: `PortAccess` sums to `γ_mem RA_P(a_ram, r₄)`
 and `PortWrite` to `WA_P(a_ram, p, r₅) + μ WA_P(a_ram, p, r₄)`, given that the port tables are
 the port sums on the cube and that the sums are multilinear in the points. -/
-theorem zicclsmPortSumsHoldAt_of (cube : ZicclsmPortHooksOnCube plan pubAt G tableAt)
+theorem zicclsmPortSumsHold_of (cube : ZicclsmPortHooksOnCube plan pubAt G tableAt)
     (multi : ZicclsmPortSumsMultilinear pubAt G tableAt) :
-    ZicclsmPortSumsHoldAt plan pubAt G tableAt := by
+    ZicclsmPortSumsHold plan pubAt G tableAt := by
   intro r q d m hm
   obtain ⟨⟨b, rel⟩, hocc, hin⟩ := m
   rcases hm with hm | hm <;> dsimp only at hm <;> subst hm
   · let s : OccupiedSlot occ := ⟨b, hocc⟩
-    refine zicclsmAccess_gap G s (zicclsmPortPublics plan (fun r => pubAt r q)
+    refine zicclsmAccess_gap G s (zicclsmPortPublics plan pubAt
       ⟨r, q, zicclsmHonestPortValues H d occ.hasStore q⟩ s) (fun f => tableAt q s f d)
       (tauIdx s) ?_
-    rw [show accessSum (G.shape s) (zicclsmPortPublics plan (fun r => pubAt r q)
+    rw [show accessSum (G.shape s) (zicclsmPortPublics plan pubAt
         ⟨r, q, zicclsmHonestPortValues H d occ.hasStore q⟩ s) (fun f => tableAt q s f d) =
         zicclsmAccessSum pubAt G tableAt r q d s from accessSum_withPorts _ _ _ _ _ _ _,
       multi.access]
@@ -390,7 +366,7 @@ theorem zicclsmPortSumsHoldAt_of (cube : ZicclsmPortHooksOnCube plan pubAt G tab
   · have hb : b = true := hin
     subst hb
     let s : {s : OccupiedSlot occ // s.1 = true} := ⟨⟨true, hocc⟩, rfl⟩
-    let P := zicclsmPortPublics plan (fun r => pubAt r q)
+    let P := zicclsmPortPublics plan pubAt
       ⟨r, q, zicclsmHonestPortValues H d occ.hasStore q⟩ s.1
     have written : writeSum (G.shape s.1) (G.shape s.1).cycleValue P (fun f => tableAt q s.1 f d)
         = zicclsmWrittenSum pubAt G tableAt r q d s.1 := writeSum_withPorts _ _ _ _ _ _ _ _

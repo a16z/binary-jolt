@@ -134,16 +134,16 @@ theorem relation_deg_le (s : OccupiedSlot occ)
 
 namespace Geometry
 
-variable (G : Geometry occ counts) {O : OracleBundle} {In : Type}
+variable (G : Geometry occ counts) {O : OracleBundle} {In K : Type} (key : In → K)
   (pub : In → (s : OccupiedSlot occ) →
     Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128)
+  (table : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128)
 
 /-- **The concrete model has Rust's degree bounds**, for families of at most `d` cycle chunks
 and at most `e` base chunks: the lane variable has degree at most two and every variable at most
 $2 + d + e$. -/
 theorem degreeBounds {d e : ℕ} (hd : ∀ s, (G.shape s).d ≤ d)
-    (he : ∀ s, (G.shape s).rest + 1 ≤ e) : (G.model pub table).DegreeBounds d e where
+    (he : ∀ s, (G.shape s).rest + 1 ≤ e) : (G.model key pub table).DegreeBounds d e where
   lane m k hl hk := by
     have h1 : m.1.2.lanes.toNat = 1 := by rw [hl]; rfl
     refine (relation_deg_le m.slot (G.shape m.slot) m.1.2 k (hd _) (he _)).trans ?_
@@ -184,9 +184,9 @@ theorem degreeSum {In₀ Out₀ : Type} (base : Batch O In₀ Out₀)
     (hb : ∀ j, base.degree j ≤ 2) :
     ∑ j : Fin (max base.rounds (occ.M + 1)),
         max (paddedDegree _ base.degree j)
-          (paddedDegree _ (straddlePortGroup (G.model pub table)).degree j) ≤
+          (paddedDegree _ (straddlePortGroup (G.model key pub table)).degree j) ≤
       2 * max base.rounds (occ.M + 1) + occ.M * (G.cycleChunks + G.baseChunks) :=
-  straddlePortGroup_degreeSum _ base hb (G.degreeBounds pub table
+  straddlePortGroup_degreeSum _ base hb (G.degreeBounds key pub table
     (fun s => Finset.le_sup (f := fun s => (G.shape s).d) (Finset.mem_univ s))
     (fun s => Finset.le_sup (f := fun s => (G.shape s).rest + 1) (Finset.mem_univ s)))
 

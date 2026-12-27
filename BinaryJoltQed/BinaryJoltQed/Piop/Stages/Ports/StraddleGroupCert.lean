@@ -165,19 +165,19 @@ theorem roundDegree_le_of_bounds {d e : ℕ} (h : P.DegreeBounds d e) (j : Fin (
     exact (h.lane m k hlanes (by omega)).trans (Nat.le_add_right _ _)
   · exact (h.record m k).trans (Nat.add_assoc _ _ _).le
 
-/-- **The output claims are the endpoint claims**: every endpoint field's committed table, read at
-its family's record point, is the sent value. -/
-theorem endpointsHold_iff (y : Endpoints P.Field) (d : O.Data) :
+/-- **The output claims are the endpoint claims**: every endpoint field's table at the output's
+earlier points, read at its family's record point, is the sent value. -/
+theorem endpointsHold_iff (y : Endpoints P.Key P.Field) (d : O.Data) :
     P.EndpointsHold y d ↔
-      ∀ s f, (y.claim s f).value = mleAt (y.claim s f).point (P.table s f d) :=
+      ∀ s f, (y.claim s f).value = mleAt (y.claim s f).point (P.table y.key s f d) :=
   Iff.rfl
 
 end StraddlePortModel
 
 /-- **The straddle port members satisfy `MemberFacts`.** No member defers. The input claims are
 the members' cube sums. The output claims hold exactly when the sent endpoint values are the
-committed tables read at the record points, and these give each member its value at the batch
-point as its terminal (`StraddlePortModel.term_honest`). -/
+tables at the input's earlier points read at the record points, and these give each member its
+value at the batch point as its terminal (`StraddlePortModel.term_honest`). -/
 theorem straddlePortGroup_memberFacts : (straddlePortGroup P).MemberFacts :=
   .ofHonest _ rfl (fun _ _ => Iff.rfl)
     (fun _ _ _ _ _ _ => ⟨fun h s f => congrFun (congrFun h s) f,
