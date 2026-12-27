@@ -203,35 +203,46 @@ impl Split {
     /// # Safety
     /// Plan::bind checked the immutable ranges. Keep those leases through
     /// the stream drain.
+    #[cfg_attr(
+        not(feature = "cuda"),
+        expect(
+            clippy::unused_self,
+            reason = "CUDA launch passes self as kernel descriptor"
+        )
+    )]
     pub(super) unsafe fn dispatch(
         &self,
         binding: &Binding,
         stream: u64,
         op: Operation,
     ) -> Result<(), KeccakGkrError> {
-        let pad = padding()?;
-        let register = u32::from(matches!(op, Operation::Register));
-        let status = match stream {
-            #[cfg(feature = "cuda")]
-            1.. => {
-                // SAFETY: the caller retains the device ranges through stream drain.
-                unsafe { bjk_cuda_split(binding, self, pad, stream, register) }
+        #[cfg(feature = "cuda")]
+        {
+            let pad = padding()?;
+            let register = u32::from(matches!(op, Operation::Register));
+            let status = match stream {
+                1.. => {
+                    // SAFETY: the caller retains the device ranges through stream drain.
+                    unsafe { bjk_cuda_split(binding, self, pad, stream, register) }
+                }
+                0 => return Err(KeccakGkrError::Order("split backend unavailable")),
+            };
+            if status == 0 {
+                Ok(())
+            } else {
+                Err(KeccakGkrError::Driver {
+                    operation: match op {
+                        Operation::Split => "native split",
+                        Operation::Register => "register RAM",
+                    },
+                    status,
+                })
             }
-            _ => {
-                let _ = (binding, pad, register);
-                return Err(KeccakGkrError::Order("split backend unavailable"));
-            }
-        };
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(KeccakGkrError::Driver {
-                operation: match op {
-                    Operation::Split => "native split",
-                    Operation::Register => "register RAM",
-                },
-                status,
-            })
+        }
+        #[cfg(not(feature = "cuda"))]
+        {
+            let _ = (binding, stream, op);
+            Err(KeccakGkrError::Order("split backend unavailable"))
         }
     }
 }

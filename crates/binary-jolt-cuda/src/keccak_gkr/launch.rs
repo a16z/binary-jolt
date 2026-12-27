@@ -16,6 +16,7 @@ pub(super) struct Extent {
     pub segments: u32,
 }
 
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct WitnessLaunch {
@@ -26,6 +27,7 @@ pub(super) struct WitnessLaunch {
     pub low: u32,
 }
 
+#[cfg(feature = "cuda")]
 impl WitnessLaunch {
     pub(super) fn new(extent: Extent, counts: [usize; 2]) -> Self {
         Self {
@@ -133,8 +135,13 @@ pub(super) struct InputsLaunch {
 }
 
 /// One kernel launch. Every address lies in an allocation of the driver that runs it.
+#[cfg_attr(
+    not(feature = "cuda"),
+    expect(dead_code, reason = "CUDA runtime reads launch payloads")
+)]
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Launch {
+    #[cfg(feature = "cuda")]
     Witness(WitnessLaunch),
     Walk(WalkLaunch),
     Eq(EqLaunch),
@@ -152,9 +159,20 @@ pub(super) enum Launch {
 /// source slice as soon as `upload` returns. The driver owns every allocation until a free of
 /// it succeeds, and frees the rest when it drops.
 pub(super) trait Driver: Send {
+    #[cfg_attr(
+        not(feature = "cuda"),
+        expect(dead_code, reason = "CUDA backend uses arena")
+    )]
     fn arena(&self) -> Option<&DeviceTable<u8>> {
         None
     }
+    #[cfg_attr(
+        not(any(feature = "cuda", test)),
+        expect(
+            dead_code,
+            reason = "CUDA backend and driver unit tests allocate"
+        )
+    )]
     fn alloc(&mut self, bytes: usize) -> Result<Address, KeccakGkrError>;
     #[cfg(test)]
     fn free(&mut self, address: Address) -> Result<(), KeccakGkrError>;
