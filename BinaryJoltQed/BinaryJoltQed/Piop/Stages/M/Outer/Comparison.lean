@@ -52,7 +52,8 @@ def comparisonDegree (n : ℕ) (j : Fin (12 + n)) : ℕ :=
 /-- **A division block**: its opcode and comparison, the logarithm $m$ of its capacity, its live
 count and its records, read from the committed data. The records past the live count are the
 public dummy record (`Integer.Records.SparseSources.records`).
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:297-322` (`MemberBlock`) -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:297-304` (`MemberBlock`) and its constructor,
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:306-322` -/
 structure ComparisonBlock (O : OracleBundle) where
   /-- The opcode of the block. -/
   opcode : MOpcode
@@ -142,7 +143,8 @@ structure Output (block : ComparisonBlock O) where
 draws to the member point and its endpoint values. Its input claim is zero, its degrees are
 those of `comparisonDegree`, it does not defer, and its output claim is that the endpoint
 values are the source values at the member point.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:544-569` (`SparseHost`) -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:543-547` (`SparseHost`) and its `Hosted` impl,
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:549-569` -/
 def comparisonGroup : HostedGroup O block.Draws block.Output where
   Member := Unit
   rounds := 12 + block.logCapacity
