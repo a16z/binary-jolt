@@ -1,8 +1,5 @@
 //! Compiles `cuda/probes.cu` into a dev-only static library when `cuda-probe` is enabled.
 
-#[path = "../../build/archs.rs"]
-mod archs;
-
 use std::env;
 use std::env::VarError;
 use std::error::Error;
@@ -11,15 +8,49 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::process::Command;
 
-use archs::DEFAULT_TARGETS;
+const DEFAULT_GENCODE: &str = "-gencode=arch=compute_120,code=[sm_120,compute_120]";
+const KNOWN: [(&str, &str); 3] = [
+    ("sm_89", "-gencode=arch=compute_89,code=sm_89"),
+    (
+        "sm_100",
+        "-gencode=arch=compute_100,code=[sm_100,compute_100]",
+    ),
+    ("sm_120", DEFAULT_GENCODE),
+];
 
 fn fail(message: String) -> Box<dyn Error> {
     format!("binary-jolt-cuda-test-probes: {message}").into()
 }
 
+fn targets(raw: Option<&str>) -> Result<Vec<&'static str>, String> {
+    let Some(trimmed) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(vec![DEFAULT_GENCODE]);
+    };
+    let mut seen = Vec::new();
+    let mut flags = Vec::new();
+    for part in trimmed.split(',') {
+        let token = part.trim();
+        if token.is_empty() {
+            return Err("empty architecture entry in BINARY_JOLT_CUDA_ARCHS".into());
+        }
+        let Some(&(arch, flag)) = KNOWN.iter().find(|&&(known, _)| known == token) else {
+            return Err(format!(
+                "unknown CUDA architecture `{token}` in BINARY_JOLT_CUDA_ARCHS"
+            ));
+        };
+        if seen.contains(&arch) {
+            return Err(format!(
+                "duplicate CUDA architecture `{arch}` in BINARY_JOLT_CUDA_ARCHS"
+            ));
+        }
+        seen.push(arch);
+        flags.push(flag);
+    }
+    Ok(flags)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../../build/archs.rs");
     println!("cargo:rerun-if-changed=cuda/probes.cu");
     println!("cargo:rerun-if-changed=../../cuda/device/launch.cuh");
     println!("cargo:rerun-if-changed=../../cuda/f128.cuh");
@@ -44,8 +75,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Err(fail("BINARY_JOLT_CUDA_ARCHS must be valid UTF-8".into()));
         }
     };
-    let selection = archs::select(archs_env.as_deref()).map_err(fail)?;
-    let _ = (selection.dry_run_arch, &selection.probe_arches);
+    let flags = targets(archs_env.as_deref()).map_err(fail)?;
     let root = PathBuf::from(
         env::var_os("CUDA_HOME")
             .or_else(|| env::var_os("CUDA_PATH"))
@@ -59,7 +89,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let object = out.join("device_probes.o");
     let compiled = Command::new(&nvcc)
         .args(["-c", "-O3", "-std=c++17", "-Xcompiler", "-fPIC"])
-        .args(selection.targets(&DEFAULT_TARGETS))
+        .args(&flags)
         .args(["-I", "../../cuda", "-o"])
         .arg(&object)
         .arg("cuda/probes.cu")
