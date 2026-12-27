@@ -2335,37 +2335,18 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/Coverage.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage.lean) | The M checks after `router.cycles` | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Absent.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Absent.lean) | The checks after `router.cycles` with no M coverage | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Bridge.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Bridge.lean) | The M checks after `router.cycles` on the bridge | hand-written |
-| [`Piop/Stages/M/Bridge/Coverage/Concrete.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Concrete.lean) | The RV64IM cycle gather pushes the registered gather weights | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Empty.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Empty.lean) | The M checks after `router.cycles` for an unreserved M table | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Record.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Record.lean) | From the M checks after `router.cycles` to the M record reduction | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/RecordPointer.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/RecordPointer.lean) | The pointer tensor claims of the M record reduction | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Reserved.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Reserved.lean) | A reserved M table with no live record | hand-written |
 | [`Piop/Stages/M/Bridge/CoverageCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CoverageCert.lean) | The certificates of the M checks after `router.cycles` | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles.lean) | `router.cycles` for RV64IM with registered M gathers | hand-written |
-| [`Piop/Stages/M/Bridge/Cycles/Cells.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Cells.lean) | The bridge's cells without straddle records | hand-written |
-| [`Piop/Stages/M/Bridge/Cycles/Concrete.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Concrete.lean) | `router.cycles` for RV64IM at its native batch and the bridge's sources | hand-written |
-| [`Piop/Stages/M/Bridge/Cycles/Facts.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Facts.lean) | The route algebra of the RV64IM prefix `router.slots` | hand-written |
-| [`Piop/Stages/M/Bridge/Cycles/Header.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Header.lean) | No straddle slot without Zicclsm | hand-written |
-| [`Piop/Stages/M/Bridge/Cycles/Link.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Link.lean) | From prefix `router.slots` to `router.cycles` for RV64IM, and the bridge's cells | hand-written |
-| [`Piop/Stages/M/Bridge/Cycles/Routers.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Routers.lean) | The cycle routers of RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CyclesCert.lean) | Certificate of `router.cycles` for RV64IM with registered M gathers | hand-written |
-| [`Piop/Stages/M/Bridge/FixedWeights.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/FixedWeights.lean) | The registered endpoint weights are fixed before the front's draws | hand-written |
-| [`Piop/Stages/M/Bridge/HostedSeam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/HostedSeam.lean) | The hosted `spartan.outer` of RV64IM, then the bridge | hand-written |
-| [`Piop/Stages/M/Bridge/OuterSeam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/OuterSeam.lean) | `spartan.outer` of RV64IM, then the bridge | hand-written |
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
 | [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/M/Bridge/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Slots.lean) | `router.slots` in prefix mode for RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode for RV64IM | hand-written |
-| [`Piop/Stages/M/Chain.lean`](BinaryJoltQed/Piop/Stages/M/Chain.lean) | The middle of the reserved RV64IM verifier | hand-written |
-| [`Piop/Stages/M/Chain/Advice.lean`](BinaryJoltQed/Piop/Stages/M/Chain/Advice.lean) | The `Advice(r₃)` cell of `router.cycles` for RV64IM | hand-written |
-| [`Piop/Stages/M/Chain/Columns.lean`](BinaryJoltQed/Piop/Stages/M/Chain/Columns.lean) | The folded column claim of the RV64IM bridge | hand-written |
-| [`Piop/Stages/M/Chain/Hosted.lean`](BinaryJoltQed/Piop/Stages/M/Chain/Hosted.lean) | The hosted steps of the reserved RV64IM verifier | hand-written |
-| [`Piop/Stages/M/Chain/TailAux.lean`](BinaryJoltQed/Piop/Stages/M/Chain/TailAux.lean) | The auxiliary claim that the reserved RV64IM middle passes to the tail | hand-written |
-| [`Piop/Stages/M/Chain/TailInput.lean`](BinaryJoltQed/Piop/Stages/M/Chain/TailInput.lean) | The RV64IM tail input as Rust builds it | hand-written |
-| [`Piop/Stages/M/Chain/ToTail.lean`](BinaryJoltQed/Piop/Stages/M/Chain/ToTail.lean) | From the output of the reserved RV64IM middle to the input of the tail | hand-written |
-| [`Piop/Stages/M/ChainCert.lean`](BinaryJoltQed/Piop/Stages/M/ChainCert.lean) | The certificate of the reserved RV64IM verifier | hand-written |
-| [`Piop/Stages/M/Front/Carried.lean`](BinaryJoltQed/Piop/Stages/M/Front/Carried.lean) | The RV64IM front with no carried claim | hand-written |
 | [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/Context.lean`](BinaryJoltQed/Piop/Stages/M/Front/Context.lean) | The public context of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/M/Front/ErrorBound.lean) | The soundness error of the exponent checks in closed form | hand-written |
@@ -2398,16 +2379,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Tail/Tail.lean`](BinaryJoltQed/Piop/Stages/M/Tail/Tail.lean) | The RV64IM tail | hand-written |
 | [`Piop/Stages/M/Tail/TailCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/TailCert.lean) | The certificate of the RV64IM tail | hand-written |
 | [`Piop/Stages/M/Tail/TailClaims.lean`](BinaryJoltQed/Piop/Stages/M/Tail/TailClaims.lean) | The claims that the stages of the RV64IM tail pass to each other | hand-written |
-| [`Piop/Stages/M/Unreserved/Chain.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Chain.lean) | The RV64IM verifier when it reserves no M record | hand-written |
-| [`Piop/Stages/M/Unreserved/ChainCert.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/ChainCert.lean) | The certificate of the RV64IM verifier when it reserves no M record | hand-written |
-| [`Piop/Stages/M/Unreserved/Middle.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Middle.lean) | `router.cycles` and the checks after it when RV64IM reserves no M record | hand-written |
-| [`Piop/Stages/M/Unreserved/Path.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Path.lean) | What the verifier runs when RV64IM reserves no M record | hand-written |
-| [`Piop/Stages/M/Unreserved/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Seam.lean) | The seam from `router.cycles` to the tail when RV64IM reserves no M record | hand-written |
-| [`Piop/Stages/M/Unreserved/Sides.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Sides.lean) | The side claims of `router.slots` on the configured rows | hand-written |
-| [`Piop/Stages/M/Unreserved/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Slots.lean) | `router.slots` when RV64IM reserves no M record | hand-written |
-| [`Piop/Stages/M/Unreserved/Tail.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Tail.lean) | The tail when RV64IM reserves no M record | hand-written |
-| [`Piop/Stages/M/Unreserved/TailCert.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/TailCert.lean) | The certificate of the tail when RV64IM reserves no M record | hand-written |
-| [`Piop/Stages/M/Unreserved/Terms.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Terms.lean) | The terms of the configured `memory.bytecode` that no stage of the tail leaves | hand-written |
 | [`Piop/Stages/MapOut.lean`](BinaryJoltQed/Piop/Stages/MapOut.lean) | A stage whose output claims are rewritten | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
 | [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The block `memory.read`, `memory.image`, `memory.value` of a committed program | hand-written |
@@ -2433,19 +2404,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/OracleStage.lean`](BinaryJoltQed/Piop/Stages/OracleStage.lean) | Stages that commit an oracle and may fail an honest run | hand-written |
 | [`Piop/Stages/OracleStageSeq.lean`](BinaryJoltQed/Piop/Stages/OracleStageSeq.lean) | Oracle stages in sequence | hand-written |
 | [`Piop/Stages/Ports/BaseMirror.lean`](BinaryJoltQed/Piop/Stages/Ports/BaseMirror.lean) | Address claims of `memory.read` with ports at the drawn `a_ram` | hand-written |
-| [`Piop/Stages/Ports/Bounds.lean`](BinaryJoltQed/Piop/Stages/Ports/Bounds.lean) | What the bounds member of a straddle port says per record | hand-written |
-| [`Piop/Stages/Ports/Degrees.lean`](BinaryJoltQed/Piop/Stages/Ports/Degrees.lean) | The degree bounds of the straddle port relations | hand-written |
-| [`Piop/Stages/Ports/DrawTables.lean`](BinaryJoltQed/Piop/Stages/Ports/DrawTables.lean) | Member gaps with tables in the draw | hand-written |
 | [`Piop/Stages/Ports/IndexedHooks.lean`](BinaryJoltQed/Piop/Stages/Ports/IndexedHooks.lean) | Port hooks indexed by the port input and the bit point | hand-written |
-| [`Piop/Stages/Ports/LaneEndpoint.lean`](BinaryJoltQed/Piop/Stages/Ports/LaneEndpoint.lean) | Lane-weighted and affine endpoint reads | hand-written |
 | [`Piop/Stages/Ports/Memory.lean`](BinaryJoltQed/Piop/Stages/Ports/Memory.lean) | The port tables that the RAM checks read | hand-written |
-| [`Piop/Stages/Ports/Products.lean`](BinaryJoltQed/Piop/Stages/Ports/Products.lean) | Members as sums of column products | hand-written |
 | [`Piop/Stages/Ports/Read.lean`](BinaryJoltQed/Piop/Stages/Ports/Read.lean) | `memory.read` with port families | hand-written |
 | [`Piop/Stages/Ports/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Ports/ReadCert.lean) | `memory.read` with port families is certified | hand-written |
 | [`Piop/Stages/Ports/Records.lean`](BinaryJoltQed/Piop/Stages/Ports/Records.lean) | Committed port records and their RAM writes | hand-written |
-| [`Piop/Stages/Ports/Relations.lean`](BinaryJoltQed/Piop/Stages/Ports/Relations.lean) | The straddle port relations | hand-written |
-| [`Piop/Stages/Ports/StraddleGroup.lean`](BinaryJoltQed/Piop/Stages/Ports/StraddleGroup.lean) | The straddle port draw and the straddle port group | hand-written |
-| [`Piop/Stages/Ports/StraddleGroupCert.lean`](BinaryJoltQed/Piop/Stages/Ports/StraddleGroupCert.lean) | The straddle port draw and the straddle port group are certified | hand-written |
 | [`Piop/Stages/Ports/Value.lean`](BinaryJoltQed/Piop/Stages/Ports/Value.lean) | `memory.value` with port writes | hand-written |
 | [`Piop/Stages/Ports/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Ports/ValueCert.lean) | `memory.value` with port writes is certified | hand-written |
 | [`Piop/Stages/PrefixBatch.lean`](BinaryJoltQed/Piop/Stages/PrefixBatch.lean) | The prefix-mode batch: gathers that leave the batch at a sent exit | hand-written |
@@ -2505,53 +2468,20 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
 | [`Piop/Stages/Zicclsm/Admitted.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Admitted.lean) | The admitted Zicclsm instance and its input claims | hand-written |
 | [`Piop/Stages/Zicclsm/AdmittedHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/AdmittedHonest.lean) | The honest straddle rows of the admitted instance | hand-written |
-| [`Piop/Stages/Zicclsm/BaseBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/BaseBound.lean) | The base word of a straddle record is not the last RAM word | hand-written |
-| [`Piop/Stages/Zicclsm/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Bytecode.lean) | `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
-| [`Piop/Stages/Zicclsm/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/BytecodeCert.lean) | Certificate of `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
-| [`Piop/Stages/Zicclsm/Cert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Cert.lean) | The certificate of the `RV64I_Zicclsm` PIOP | hand-written |
-| [`Piop/Stages/Zicclsm/CertRegimes.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CertRegimes.lean) | The open premises of the `RV64I_Zicclsm` certificate with no straddle family | hand-written |
-| [`Piop/Stages/Zicclsm/Committed/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/Bytecode.lean) | `memory.bytecode` for a committed `RV64I_Zicclsm` program | hand-written |
-| [`Piop/Stages/Zicclsm/Committed/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/BytecodeCert.lean) | Certificate of committed `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
-| [`Piop/Stages/Zicclsm/Committed/ColumnFolds.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/ColumnFolds.lean) | The mask-2 folds from the bytecode columns are the true folds | hand-written |
-| [`Piop/Stages/Zicclsm/Committed/CycleClaims.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/CycleClaims.lean) | The input claims of `reduce.cycles` in the committed `RV64I_Zicclsm` tail | hand-written |
-| [`Piop/Stages/Zicclsm/Committed/Halt.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/Halt.lean) | The halt term of committed mask-2 `memory.bytecode` | hand-written |
-| [`Piop/Stages/Zicclsm/Committed/Tail.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/Tail.lean) | The `RV64I_Zicclsm` tail of a committed program | hand-written |
-| [`Piop/Stages/Zicclsm/Committed/TailCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/TailCert.lean) | The certificate of the committed `RV64I_Zicclsm` tail | hand-written |
-| [`Piop/Stages/Zicclsm/CycleRouters.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CycleRouters.lean) | The cycle routers of `RV64I_Zicclsm` | hand-written |
-| [`Piop/Stages/Zicclsm/CycleSides.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CycleSides.lean) | The side families of `router.cycles` for `RV64I_Zicclsm` | hand-written |
-| [`Piop/Stages/Zicclsm/Cycles.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Cycles.lean) | `router.cycles` for `RV64I_Zicclsm` with a declared straddle family | hand-written |
-| [`Piop/Stages/Zicclsm/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CyclesCert.lean) | Certificate of `router.cycles` for `RV64I_Zicclsm` with a declared straddle family | hand-written |
-| [`Piop/Stages/Zicclsm/CyclesConcrete.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CyclesConcrete.lean) | `router.cycles` for `RV64I_Zicclsm` at its native batch and side families | hand-written |
 | [`Piop/Stages/Zicclsm/Encoding.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Encoding.lean) | Masks 0 and 2 on the same rows | hand-written |
-| [`Piop/Stages/Zicclsm/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ErrorBound.lean) | The error of the `RV64I_Zicclsm` PIOP is below one | hand-written |
 | [`Piop/Stages/Zicclsm/FieldTables.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FieldTables.lean) | The field tables of the straddle value bind | hand-written |
-| [`Piop/Stages/Zicclsm/FoldSeam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FoldSeam.lean) | The fold claims of `router.slots` are the fold claims of `router.cycles` under mask 2 | hand-written |
 | [`Piop/Stages/Zicclsm/FreeRects.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FreeRects.lean) | The free space of the segment allocator | hand-written |
 | [`Piop/Stages/Zicclsm/Front.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Front.lean) | The front of the `RV64I_Zicclsm` verifier: `spartan.outer`, the value bind, `router.slots` | hand-written |
 | [`Piop/Stages/Zicclsm/FrontCells.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FrontCells.lean) | The cells of the value bind's field tables, and the front at them | hand-written |
-| [`Piop/Stages/Zicclsm/FrontChain.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FrontChain.lean) | The front chain of the `RV64I_Zicclsm` verifier: `spartan.outer` through `router.cycles` | hand-written |
 | [`Piop/Stages/Zicclsm/Gathers.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Gathers.lean) | The straddle gathers of `router.slots` from the value bind's tables | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLink.lean) | The epoch-1 straddle key link | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLinkBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLinkBound.lean) | The straddle key link against random draws | hand-written |
 | [`Piop/Stages/Zicclsm/LaneQuiet.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/LaneQuiet.lean) | Straddling cycles change no RAM natively | hand-written |
 | [`Piop/Stages/Zicclsm/LaneRows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/LaneRows.lean) | The mask-2 lane relation from the vanishing lane residual | hand-written |
-| [`Piop/Stages/Zicclsm/LinkTables.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/LinkTables.lean) | The tables of the hosted members of `router.cycles` under mask 2 | hand-written |
 | [`Piop/Stages/Zicclsm/Occupancy.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Occupancy.lean) | Straddle occupancy of a Zicclsm proof | hand-written |
 | [`Piop/Stages/Zicclsm/Outer.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Outer.lean) | `spartan.outer` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/OuterCert.lean) | The certificate of `spartan.outer` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Placement.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Placement.lean) | The segment allocator | hand-written |
-| [`Piop/Stages/Zicclsm/Port/Degree.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Degree.lean) | Functions of a point with bounded degree in each coordinate | hand-written |
-| [`Piop/Stages/Zicclsm/Port/Drawn.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Drawn.lean) | The endpoint tables of the `RV64I_Zicclsm` tail at the port draw | hand-written |
-| [`Piop/Stages/Zicclsm/Port/Hooks.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Hooks.lean) | The port tables of the memory stages as the port sums | hand-written |
-| [`Piop/Stages/Zicclsm/Port/Input.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Input.lean) | The port sums at the port input | hand-written |
-| [`Piop/Stages/Zicclsm/Port/InputCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/InputCert.lean) | The `RV64I_Zicclsm` tail certificate from the port tables on the cube | hand-written |
-| [`Piop/Stages/Zicclsm/Port/Points.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Points.lean) | The port tables as equality-kernel reads of the batch points | hand-written |
-| [`Piop/Stages/Zicclsm/Port/Quiet.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Quiet.lean) | The members that read no port value read no port point | hand-written |
-| [`Piop/Stages/Zicclsm/Port/Route.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Route.lean) | The port values of the `RV64I_Zicclsm` tail | hand-written |
-| [`Piop/Stages/Zicclsm/Port/Tiles.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Tiles.lean) | The census tiles of the port publics | hand-written |
-| [`Piop/Stages/Zicclsm/Port/Twins.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Twins.lean) | One committed chunk at both batch points | hand-written |
-| [`Piop/Stages/Zicclsm/ProtectionSide.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ProtectionSide.lean) | The protection side claim of `router.cycles` under the Zicclsm input claims | hand-written |
-| [`Piop/Stages/Zicclsm/RankSide.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RankSide.lean) | The agreement of ranks with cycles as a side family of `router.slots` | hand-written |
 | [`Piop/Stages/Zicclsm/RouteAlgebra.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouteAlgebra.lean) | The route algebra of `router.slots` for any slot geometry and routes | hand-written |
 | [`Piop/Stages/Zicclsm/RoutedColumns.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RoutedColumns.lean) | The mask-2 routing identity at each cycle | hand-written |
 | [`Piop/Stages/Zicclsm/RouterSlots.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlots.lean) | `router.slots` for `RV64I_Zicclsm` | hand-written |
@@ -2561,7 +2491,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/Aligned.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Aligned.lean) | Record capacity of a Sail run on the extracted states | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Capacity.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Capacity.lean) | The capacity inputs of a mask-2 proof | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/CensusCount.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/CensusCount.lean) | Counting the steps of a crossing class against its public tile | hand-written |
-| [`Piop/Stages/Zicclsm/Sail/Cert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Cert.lean) | Soundness of the `RV64I_Zicclsm` PIOP for halting Sail runs | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Constraints.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Constraints.lean) | The whole-run constraint entries of a mask-2 proof | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Counts.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Counts.lean) | The record counts of the input claims are those of the rebuilt records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/CrossingRows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/CrossingRows.lean) | The crossing steps of a mask-2 Sail run are crossing rows of the trace | hand-written |
@@ -2569,20 +2498,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/Entries.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Entries.lean) | The Zicclsm input claims on the reconstructed straddle records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Equations.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Equations.lean) | The straddle obligations of the rebuilt records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/FitsCapacity.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/FitsCapacity.lean) | A mask-2 Sail run fits every record capacity | hand-written |
-| [`Piop/Stages/Zicclsm/Sail/Halting.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Halting.lean) | The input claims of a mask-2 proof give a halting Sail run | hand-written |
-| [`Piop/Stages/Zicclsm/Sail/InstanceLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/InstanceLink.lean) | The admitted context of a mask-2 public instance | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Replay.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Replay.lean) | The Sail replay of the mask-2 rows | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Represented.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Represented.lean) | The Sail run of the configured extraction carries the extracted states | hand-written |
-| [`Piop/Stages/Zicclsm/Sail/Start.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Start.lean) | The program and start facts of a mask-2 instance | hand-written |
-| [`Piop/Stages/Zicclsm/Seam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Seam.lean) | The seam from the `RV64I_Zicclsm` front chain to the `RV64I_Zicclsm` tail | hand-written |
-| [`Piop/Stages/Zicclsm/SeamCarry.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SeamCarry.lean) | Two stages in sequence that output both outputs | hand-written |
 | [`Piop/Stages/Zicclsm/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SlotsRoute.lean) | The route algebra of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/StraddleQuiet.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/StraddleQuiet.lean) | The overlap and the write cycles of the straddle ports on the cube | hand-written |
-| [`Piop/Stages/Zicclsm/Tail.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Tail.lean) | The `RV64I_Zicclsm` tail: five stages in one block | hand-written |
-| [`Piop/Stages/Zicclsm/TailCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/TailCert.lean) | The certificate of the `RV64I_Zicclsm` tail | hand-written |
-| [`Piop/Stages/Zicclsm/TailSeams.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/TailSeams.lean) | The seams between the stages of the `RV64I_Zicclsm` tail | hand-written |
-| [`Piop/Stages/Zicclsm/TraceGather.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/TraceGather.lean) | The gather tables of `router.cycles` read from the value bind | hand-written |
 | [`Piop/Stages/Zicclsm/ValueBind.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ValueBind.lean) | The straddle value bind | hand-written |
 | [`Piop/Stages/Zicclsm/ValueBindCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ValueBindCert.lean) | The straddle value bind is certified | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
