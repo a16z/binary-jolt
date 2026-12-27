@@ -11,7 +11,35 @@ With no reserved M rank the verifier runs five stages after `router.cycles`: `me
 `open.columns`. There is no record reduction and no auxiliary opening
 (`M/Unreserved/Path.lean`, steps 7 to 9). The block is the RV64I tail (`Stages/Tail.lean`) with
 the memory stages on `NativeConfiguration.pub` and the configured `memory.bytecode`, whose folds
-`h_e` carry the `Advice` coefficient in the router fold.
+`h_e` carry the `Advice` coefficient in the router fold. The block is (`M.unreservedTail`):
+
+```
+protocol
+  input x
+  run y ← fun _ => (memoryReadStage admitted bitsOf native.pub).script (readInputOf x)
+  run z ← fun _ => (memoryValueStage admitted bitsOf native.pub).script
+    (valueInputOfRead y.openings)
+  run b ← fun _ => (configuredBytecodeEmpty native bitsOf).script (bytecodeInputOf x y z)
+  run c ← fun _ => (cycleReductionStage view shape).script
+    (unreservedCycleInputOf native x y z b)
+  run u, oracles o ← fun _ => (columnOpeningStage view shape oracle).script c
+  output u, oracles o
+```
+
+* `memory.read` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-54`): as on
+  plain RV64I, the verifier draws `τ`, `γ`, `γ_p` and `β`, runs `a + t` rounds of degree three to
+  `(a_ram, r₄)` and receives the seven register and RAM values, read on the configured rows.
+* `memory.value` (`stream.rs:81`): it draws `(γ_v, γ_f)` and `β`, runs `t` rounds of degree four
+  to `r₅` and receives `rdWa`, `store`, `inc` and `ramRa` at `r₅`.
+* `memory.bytecode` (`stream.rs:106-110`): the verifier runs the halt check on the configured
+  rows, draws one coefficient per native term and one for the `Advice` term, runs `b` rounds of
+  degree two to `a_bc` and receives `z_bc`. The `Advice` claim is zero, so the stage tests that
+  no fetched row is an `ADVICE` row at `r₃` (`AdviceVanishes`).
+* `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/openings.rs:92-101`): it draws the
+  member coefficients and `β`, runs `t` rounds of degree `D` to `r₆` and receives one value per
+  trace column, with the folds of the configured `memory.bytecode` in the bytecode member.
+* `open.columns` (`openings.rs:119-125`): it halves the columns down to one packed row and checks
+  the partials against the oracle of the packed trace rows.
 
 ## Main definitions
 

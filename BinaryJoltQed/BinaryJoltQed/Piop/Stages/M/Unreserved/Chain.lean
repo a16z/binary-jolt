@@ -8,10 +8,51 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.FrontChain
 With no reserved M rank the verifier runs `spartan.outer` on the configured rows and the RV64IM
 routes, `router.slots` with no gather, `router.cycles` with no gather followed by the advice
 coverage check with $\mathrm{count}_M = 0$, and the tail (`M/Unreserved/Path.lean`, steps 2 to 9).
-This file writes that verifier as one block with one `run` line per stage, and proves the two
-seams between the stages before the tail: the values that `spartan.outer` claims are those that
-`router.slots` reads, and the folds that `router.slots` sends are those that `router.cycles`
-reads.
+This file writes that verifier as one block (`M.unreservedChain`, `M.unreservedChain_eq_bind`),
+one `run` line per stage in transcript order:
+
+```
+protocol
+  input x
+  run v ← fun _ =>
+    (spartanOuterStage admitted bitsOf native.pub (rv64imRouteTensors ctx)).script x
+  run s ← fun _ =>
+    (unreservedSlotsStage admitted native bitsOf ctx).script (unreservedSlotsInputOf admitted v)
+  run c ← fun _ => (unreservedPostCycles admitted native bitsOf).script s.cyclesInput
+  run u, oracles o ← fun _ =>
+    (unreservedTailStage native view (plainRv64iShape mirror) bitsOf oracle).script
+      (unreservedTailInputOf mirror c)
+  output u, oracles o
+```
+
+The verifier's checks are those of the stages in this order (`M.eval_unreservedChain`). Each line
+sends, draws and checks what the line of the same name of plain RV64I does (`Rv64i/Cert.lean`),
+on the configured rows `native.pub` in place of the admitted RV64I rows:
+
+* `spartan.outer` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:199-203`): the
+  verifier draws `τ ∈ F^{6+t}` and `β`, runs `6 + t` rounds of degree three to `(ρ₁, r₁)`,
+  receives `az`, `bz`, `cz` and checks them against `β · eq(τ, (ρ₁, r₁)) · (az · bz + cz)`. The
+  lane relation reads the RV64IM routes (`rv64imRouteTensors`).
+* `router.slots` (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`): the
+  shape has no gather, so the verifier runs the ordinary batch: it draws the router coefficients
+  and `β`, runs 17 rounds of degree two to the slot point `x` and receives the five folds. The
+  batch carries the claims `EntryPc`, `OutputsAgree`, `ProtectedStoresKeep` and the one-hot claim
+  of the position chunks to `x` (`M/Unreserved/Sides.lean`).
+* `router.cycles` and the check after it
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-787`): the verifier draws `β_ρ`, runs
+  `t` rounds of degree five to the cycle point `r₃` and receives the eighteen RV64I cells, with
+  no `Advice` cell and no gather. Its side families carry the one-hot claim, the absence of
+  `ADVICE` rows, the protected-write claim and the position mirror claim to `r₃`
+  (`M/Unreserved/Middle.lean`). The advice coverage check then runs with $\mathrm{count}_M = 0$:
+  it reads nothing and draws nothing.
+* the tail (`M/Unreserved/Tail.lean`): `memory.read`, `memory.value`, the configured
+  `memory.bytecode` with a zero `Advice` claim, `reduce.cycles` and `open.columns`, at the tail
+  input `M.unreservedTailInputOf mirror c` built from the cells of `router.cycles`.
+
+The file also proves the two seams between the stages before the tail: the values that
+`spartan.outer` claims are those that `router.slots` reads, and the folds that `router.slots`
+sends are those that `router.cycles` reads. The seam into the tail is
+`M.UnreservedCyclesFeedTail` (`ChainCert.lean`).
 
 ## Main definitions
 

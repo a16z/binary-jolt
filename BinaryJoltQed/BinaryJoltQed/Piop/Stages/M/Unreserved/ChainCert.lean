@@ -91,7 +91,13 @@ is `routerCyclesDeferred_post_iff_tailPre` on the configured rows, with the `Adv
 `memory.bytecode`, whose true value at `r₃` is the extension of the `ADVICE` lane
 (`M.AdviceVanishes`). Rust builds the tail input from the cells of `router.cycles` in
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:192-203` and runs
-`memory.read` in `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-56`. -/
+`memory.read` in `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-56`.
+
+The claims of `reduce.cycles` follow from the side output claims by the helpers that hold for any
+row table (`mirrorSum_oneBit`, `mirrorSum_positionChunk_iff`, `positionChunk_untested`). The terms
+of `memory.bytecode` need the configured analogue of `bytecodeTerms_iff`: its next and entry terms
+swap the row and cycle sums as `termTrueValue_next` and `termTrueValue_entry` do on the admitted
+rows, and its membership term reads the configured lane sum at the claimed halt. -/
 def UnreservedCyclesFeedTail : Prop :=
   ∀ c d, (unreservedPostCycles admitted native bitsOf).Post c d ∧
       UnreservedEntryAt native c.input.x (bitsOf d) ∧
