@@ -215,38 +215,52 @@ variable (adm : ZicclsmAdmitted) (bits : O.Data → adm.layout.BitTable) {PortIn
   (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : G.DrawnTables O K)
+  (E : Grouping G) (table : G.LaneTables O K) (hT : table.Aliased E)
 
 /-- **The input claims of the mask-2 `memory.bytecode`**, with and without a family: the input
 claims of the address batch, the bytecode mirror claim at `r₃`, with a family the port claims,
 and the claimed halt. -/
 theorem memoryBytecodeZicclsmStage_pre (x : ZicclsmBytecodeInput adm) (p : PortIn)
     (d : O.Data) :
-    (memoryBytecodeZicclsmStage adm bits G keyOf pubOf table).Pre (x, p) d ↔
+    (memoryBytecodeZicclsmStage adm bits G keyOf pubOf E table hT).Pre (x, p) d ↔
       ((ZicclsmBytecode.InputHolds x (bits d) ∧
           BytecodeMirrorRestricted adm.layout x.r₃ (bits d)) ∧
-        (adm.occupancy.any = true → PortGapsVanish adm G keyOf pubOf table p d)) ∧
+        (adm.occupancy.any = true → PortGapsVanish adm G keyOf pubOf table.affine p d)) ∧
       Constraints.Run.FinalRowHalts zicclsmConfiguration adm.widths adm.pub
         adm.statement.panic := by
   cases h : adm.occupancy.any
-  · rw [memoryBytecodeZicclsmStage_of_any_eq_false adm bits G keyOf pubOf table h]
+  · rw [memoryBytecodeZicclsmStage_of_any_eq_false adm bits G keyOf pubOf E table hT h]
     exact ⟨fun ⟨⟨a, _⟩, c⟩ => ⟨⟨a, nofun⟩, c⟩, fun ⟨⟨a, _⟩, c⟩ => ⟨⟨a, trivial⟩, c⟩⟩
-  · rw [memoryBytecodeZicclsmStage_of_any adm bits G keyOf pubOf table h]
+  · rw [memoryBytecodeZicclsmStage_of_any adm bits G keyOf pubOf E table hT h]
     exact ⟨fun ⟨⟨a, b⟩, c⟩ => ⟨⟨a, fun _ => b⟩, c⟩, fun ⟨⟨a, b⟩, c⟩ => ⟨⟨a, b rfl⟩, c⟩⟩
 
 /-- **The output claims of the mask-2 `memory.bytecode`**, with and without a family: the true
 address claim, with a family the endpoint claims, and the bytecode mirror claim at `a_bc`. -/
 theorem memoryBytecodeZicclsmStage_post (b : ZicclsmBytecodeOutput adm)
-    (e : Endpoints counts K G.Field) (d : O.Data) :
-    (memoryBytecodeZicclsmStage adm bits G keyOf pubOf table).Post (b, e) d ↔
+    (e : Endpoints counts K E.Sent) (d : O.Data) :
+    (memoryBytecodeZicclsmStage adm bits G keyOf pubOf E table hT).Post (b, e) d ↔
       (ZicclsmBytecode.Post b (bits d) ∧
-        (adm.occupancy.any = true → (zicclsmPortModel adm G keyOf pubOf table).EndpointsHold e d)) ∧
+        (adm.occupancy.any = true →
+          (zicclsmPortModel adm G keyOf pubOf E table hT).EndpointsHold e d)) ∧
       BytecodeMirrorPending adm.layout b.input.r₃ b.aBc (bits d) := by
   cases h : adm.occupancy.any
-  · rw [memoryBytecodeZicclsmStage_of_any_eq_false adm bits G keyOf pubOf table h]
+  · rw [memoryBytecodeZicclsmStage_of_any_eq_false adm bits G keyOf pubOf E table hT h]
     exact ⟨fun ⟨a, c⟩ => ⟨⟨a, nofun⟩, c⟩, fun ⟨⟨a, _⟩, c⟩ => ⟨a, c⟩⟩
-  · rw [memoryBytecodeZicclsmStage_of_any adm bits G keyOf pubOf table h]
+  · rw [memoryBytecodeZicclsmStage_of_any adm bits G keyOf pubOf E table hT h]
     exact ⟨fun ⟨⟨a, b⟩, c⟩ => ⟨⟨a, fun _ => b⟩, c⟩, fun ⟨⟨a, b⟩, c⟩ => ⟨⟨a, b rfl⟩, c⟩⟩
+
+omit [Inhabited K] in
+/-- **Drawn tables read on both lanes have the port claims of the drawn tables**: the affine
+tables of `DrawnTables.toLane` are the drawn tables' affine tables plus a zero constant, so the
+port claims are the same. -/
+theorem portGapsVanish_toLane (T : G.DrawnTables O K) (p : PortIn) (d : O.Data) :
+    PortGapsVanish adm G keyOf pubOf T.toLane.affine p d ↔
+      PortGapsVanish adm G keyOf pubOf T p d := by
+  have h : T.toLane.affine.affine = T.affine :=
+    funext fun _ => funext fun _ => funext fun _ => funext fun _ => funext fun _ =>
+      funext fun _ => add_zero _
+  unfold PortGapsVanish
+  rw [h]
 
 end Bytecode
 

@@ -20,7 +20,7 @@ protocol
   run z ← fun _ => (memoryValuePortsStage adm.memoryView bitsOf H).script
     y.openings.valueInput
   run b ← fun _ => (memoryBytecodeZicclsmStage adm bitsOf G ZicclsmPortInput.points
-    (zicclsmPortPublics plan pubOf) table).script
+    (zicclsmPortPublics plan pubOf) (Grouping.id G) table.toLane table.toLane_aliased).script
       (zicclsmBytecodeInputOf x y z, zicclsmPortInputOf x.ports y z)
   run c ← fun _ => (cycleReductionStage view shape).script (zicclsmCycleInputOf x y z b)
   run u, oracles o ← fun _ => (columnOpeningStage view shape oracle).script c
@@ -489,7 +489,8 @@ local notation "pubZ" => zicclsmPortPublics (hasStore := adm.occupancy.hasStore)
 
 /-- The mask-2 `memory.bytecode`, with tables at the port points of its port input. -/
 local notation "bytecodeZ" =>
-  memoryBytecodeZicclsmStage adm bitsOf G ZicclsmPortInput.points pubZ table
+  memoryBytecodeZicclsmStage adm bitsOf G ZicclsmPortInput.points pubZ (Grouping.id G)
+    table.toLane table.toLane_aliased
 
 variable (ports) in
 /-- **The messages and challenges of the mask-2 tail**: those of the five stages, in order, and
@@ -597,7 +598,8 @@ theorem zicclsmTailStage_errBound_of_any_eq_false (h : adm.occupancy.any = false
     rfl
   rw [zicclsmTailStage_errBound,
     (congrArg Stage.errBound (memoryBytecodeZicclsmStage_of_any_eq_false
-      adm bitsOf G ZicclsmPortInput.points pubZ table h)).trans
+      adm bitsOf G ZicclsmPortInput.points pubZ (Grouping.id G) table.toLane
+        table.toLane_aliased h)).trans
       (memoryBytecodeZicclsmPlainStage_errBound adm bitsOf
         (PortIn := ZicclsmPortInput PortIn adm.memoryView H adm.occupancy.hasStore)
         (ZicclsmPortPoints adm.memoryView) G.Field), hs,
@@ -625,16 +627,18 @@ theorem zicclsmTailStage_errBound_le (h : adm.occupancy.any = true) {d e : ℕ}
   have deferred : familyDeferred view shapeZ = view.grows := by
     simp only [familyDeferred, zicclsmCycleShape, h, Bool.cond_true, Option.isSome_some,
       Bool.true_and]
+  have degrees := G.degreeBounds (O := O)
+    (In := ZicclsmBytecodeState adm
+      (ZicclsmPortInput PortIn adm.memoryView H adm.occupancy.hasStore))
+    (fun x => x.claims.2.points) (fun x => pubZ x.claims.2) table.toLane.affine hd he
   have bytecode := memoryBytecodeZicclsmHostedStage_errBound_le adm bitsOf
-    G ZicclsmPortInput.points pubZ table (G.degreeBounds (O := O)
-      (In := ZicclsmBytecodeState adm
-        (ZicclsmPortInput PortIn adm.memoryView H adm.occupancy.hasStore))
-      (fun x => x.claims.2.points) (fun x => pubZ x.claims.2)
-      table hd he)
+    G ZicclsmPortInput.points pubZ (Grouping.id G) table.toLane table.toLane_aliased
+    ⟨degrees.lane, degrees.record⟩
   rw [zicclsmTailStage_errBound, deferred]
   exact add_le_add (add_le_add (add_le_add le_rfl ((congrArg Stage.errBound
     (memoryBytecodeZicclsmStage_of_any adm bitsOf G
-      ZicclsmPortInput.points pubZ table h)).trans_le
+      ZicclsmPortInput.points pubZ (Grouping.id G) table.toLane table.toLane_aliased
+        h)).trans_le
       bytecode)) le_rfl) le_rfl
 
 end BinaryJoltQed.Piop.Stages

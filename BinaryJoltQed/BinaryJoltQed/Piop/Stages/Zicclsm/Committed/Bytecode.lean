@@ -400,7 +400,7 @@ variable {counts : DrawCounts} (G : Geometry adm.occupancy counts)
   {K : Type} (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : G.DrawnTables O K)
+  (E : Grouping G) (table : G.LaneTables O K) (hT : table.Aliased E)
 
 /-- **The port draw beside the committed address claims**: `portsDrawStage` on the port model of
 the public mask-2 stage, with the claim after `γ` and the mirror claim carried through.
@@ -408,7 +408,8 @@ the public mask-2 stage, with the claim after `γ` and the mirror claim carried 
 (lines 221-232) -/
 def zicclsmCommittedPortsDraw : Stage O (ZicclsmBytecodeState adm PortIn)
     (WithValue (ZicclsmBytecodeState adm PortIn) (PortsDraw adm.occupancy counts)) :=
-  (portsDrawStage (zicclsmPortModel adm G keyOf pubOf table)).besideKept id (·.claims) fun x d =>
+  (portsDrawStage (zicclsmPortModel adm G keyOf pubOf E table hT)).besideKept id (·.claims)
+    fun x d =>
     ZicclsmCommittedBytecode.SumHolds x.claims.1 x.value (bitsOf d) (staticOf d) ∧
       BytecodeMirrorRestricted adm.layout x.claims.1.r₃ (bitsOf d)
 
@@ -418,9 +419,9 @@ straddle port group, tail-aligned over `max(b, M + 1)` rounds.
 def zicclsmCommittedHostedBatch :
     Batch O (ZicclsmBytecodeState adm PortIn ×
         WithValue (ZicclsmBytecodeState adm PortIn) (PortsDraw adm.occupancy counts))
-      (ZicclsmCommittedBatchOut adm × Endpoints counts K G.Field) :=
+      (ZicclsmCommittedBatchOut adm × Endpoints counts K E.Sent) :=
   hostExtend (zicclsmCommittedBatch adm bitsOf staticOf id id)
-    (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf table))
+    (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf E table hT))
 
 /-- **Committed `memory.bytecode` under mask 2 with a straddle family**:
 
@@ -434,38 +435,38 @@ def zicclsmCommittedHostedBatch :
 The output claims are those of `ZicclsmCommittedBytecode.Post` and the endpoint claims. -/
 def memoryBytecodeZicclsmCommittedHostedStage :
     Stage O (ZicclsmBytecodeInput adm × PortIn)
-      (ZicclsmCommittedOutput adm × Endpoints counts K G.Field) :=
-  (zicclsmCommittedDraw adm bitsOf staticOf (PortGapsVanish adm G keyOf pubOf table)).seq
-    ((zicclsmCommittedPortsDraw adm bitsOf staticOf G keyOf pubOf table).seq
-      (((zicclsmCommittedHostedBatch adm bitsOf staticOf G keyOf pubOf table).stageWithSide
+      (ZicclsmCommittedOutput adm × Endpoints counts K E.Sent) :=
+  (zicclsmCommittedDraw adm bitsOf staticOf (PortGapsVanish adm G keyOf pubOf table.affine)).seq
+    ((zicclsmCommittedPortsDraw adm bitsOf staticOf G keyOf pubOf E table hT).seq
+      (((zicclsmCommittedHostedBatch adm bitsOf staticOf G keyOf pubOf E table hT).stageWithSide
           (hostExtendSide (zicclsmCommittedMirror adm bitsOf staticOf id id fun _ => rfl))).seq
         (zicclsmStaticColDrawStage adm bitsOf staticOf
-          (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf table)).Post) id)
+          (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf E table hT)).Post) id)
       fun w => (w.claims, w)) id
 
 /-- **Committed `memory.bytecode` for `RV64I_Zicclsm`**: with no straddle family the plain
 stage, with one the stage that hosts the port members. -/
 def memoryBytecodeZicclsmCommittedStage [Inhabited K] :
     Stage O (ZicclsmBytecodeInput adm × PortIn)
-      (ZicclsmCommittedOutput adm × Endpoints counts K G.Field) :=
+      (ZicclsmCommittedOutput adm × Endpoints counts K E.Sent) :=
   if adm.occupancy.any then memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G
-    keyOf pubOf table
-  else memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf K G.Field
+    keyOf pubOf E table hT
+  else memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf K E.Sent
 
 /-- **With no straddle family the stage is the plain stage**: the draw of the 17 coefficients,
 the committed batch and the draw of `ρ_col`, the committed RV64I construction on the mask-2
 rows. -/
 theorem memoryBytecodeZicclsmCommittedStage_of_any_eq_false [Inhabited K]
     (h : adm.occupancy.any = false) :
-    memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G keyOf pubOf table =
-      memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf K G.Field := by
+    memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G keyOf pubOf E table hT =
+      memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf K E.Sent := by
   simp only [memoryBytecodeZicclsmCommittedStage, h, Bool.false_eq_true, ite_false]
 
 /-- **With a straddle family the stage hosts the port members.** -/
 theorem memoryBytecodeZicclsmCommittedStage_of_any [Inhabited K]
     (h : adm.occupancy.any = true) :
-    memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G keyOf pubOf table =
-      memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G keyOf pubOf table := by
+    memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G keyOf pubOf E table hT =
+      memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G keyOf pubOf E table hT := by
   simp only [memoryBytecodeZicclsmCommittedStage, h, ite_true]
 
 end BinaryJoltQed.Piop.Stages

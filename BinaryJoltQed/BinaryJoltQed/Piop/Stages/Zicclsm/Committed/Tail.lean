@@ -36,7 +36,8 @@ protocol
   run z ← fun _ => (memoryValuePortsStageAt adm.memoryView bitsOf H id).script
     (zicclsmValueViewOfImage y v)
   run b ← fun _ => (memoryBytecodeZicclsmCommittedStage A bitsOf staticOf G
-    ZicclsmPortInput.points (zicclsmPortPublics plan pubOf) table).script
+    ZicclsmPortInput.points (zicclsmPortPublics plan pubOf) (Grouping.id G) table.toLane
+      table.toLane_aliased).script
       (zicclsmBytecodeInputOf x y z, zicclsmPortInputOf x.ports y z)
   run c ← fun _ => (cycleReductionStage view shape).script (zicclsmCommittedCycleInputOf x y z b)
   run _ ← fun _ => (columnOpeningStage view shape traceOracle).script c
@@ -246,7 +247,7 @@ local notation "pubZ" => zicclsmPortPublics (hasStore := adm.occupancy.hasStore)
 port input. -/
 local notation "bytecodeZ" =>
   memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G
-    ZicclsmPortInput.points pubZ table
+    ZicclsmPortInput.points pubZ (Grouping.id G) table.toLane table.toLane_aliased
 
 variable (ports) in
 /-- **The messages and challenges of the committed mask-2 tail**: those of `memory.read` with
@@ -370,7 +371,8 @@ theorem zicclsmCommittedTailStage_errBound_of_any_eq_false (h : adm.occupancy.an
     rfl
   rw [zicclsmCommittedTailStage_errBound,
     (congrArg Stage.errBound (memoryBytecodeZicclsmCommittedStage_of_any_eq_false
-      adm bitsOf staticOf G ZicclsmPortInput.points pubZ table h)).trans
+      adm bitsOf staticOf G ZicclsmPortInput.points pubZ (Grouping.id G) table.toLane
+        table.toLane_aliased h)).trans
       (memoryBytecodeZicclsmCommittedPlainStage_errBound adm bitsOf
         staticOf (ZicclsmPortPoints adm.memoryView) G.Field), hs,
     familyDeferred_zicclsmCycleShape_of_any_eq_false adm view mirror h]
@@ -399,10 +401,12 @@ theorem zicclsmCommittedTailStage_errBound_le (h : adm.occupancy.any = true) {d 
     simp only [familyDeferred, zicclsmCycleShape, h, Bool.cond_true, Option.isSome_some,
       Bool.true_and]
   have bytecode := memoryBytecodeZicclsmCommittedHostedStage_errBound_le
-    adm bitsOf staticOf G ZicclsmPortInput.points pubZ table hd he
+    adm bitsOf staticOf G ZicclsmPortInput.points pubZ (Grouping.id G) table.toLane
+      table.toLane_aliased hd he
   rw [zicclsmCommittedTailStage_errBound, deferred]
   exact add_le_add (add_le_add (add_le_add le_rfl ((congrArg Stage.errBound
     (memoryBytecodeZicclsmCommittedStage_of_any adm bitsOf staticOf
-      G ZicclsmPortInput.points pubZ table h)).trans_le bytecode)) le_rfl) le_rfl
+      G ZicclsmPortInput.points pubZ (Grouping.id G) table.toLane table.toLane_aliased
+        h)).trans_le bytecode)) le_rfl) le_rfl
 
 end BinaryJoltQed.Piop.Stages

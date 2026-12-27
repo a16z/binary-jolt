@@ -360,8 +360,8 @@ theorem zicclsmCommittedTail_keeps
     (fun _ => eval_bind_keeps (memoryImage_keeps _ staticOf _ d)
       fun _ => eval_bind_keeps ((memoryValuePortsStageAt_cert adm.memoryView bitsOf H id).keeps _ d)
         fun _ => eval_bind_keeps ((memoryBytecodeZicclsmCommittedStage_cert
-          adm bitsOf G ZicclsmPortInput.points pubZ table
-            encodes).keeps _ d)
+          adm bitsOf G ZicclsmPortInput.points pubZ (Grouping.id G) table.toLane
+            table.toLane_aliased encodes).keeps _ d)
           fun _ => eval_bind_keeps ((cycleReductionStage_cert view _).keeps _ d)
             fun _ => eval_bind_keeps ((columnOpeningStage_cert view _ traceOracle).keeps _ d)
               fun _ => eval_bind_keeps ((staticOpeningsStage_cert staticOracle).keeps _ d)
@@ -381,7 +381,8 @@ theorem zicclsmCommittedTail_sum_err_le
     ((memoryImageBase_cert _ staticOf).sum_errThen_le
       ((memoryValuePortsStageAt_cert adm.memoryView bitsOf H id).sum_errThen_le
         ((memoryBytecodeZicclsmCommittedStage_cert adm bitsOf G
-          ZicclsmPortInput.points pubZ table encodes).sum_errThen_le
+          ZicclsmPortInput.points pubZ (Grouping.id G) table.toLane table.toLane_aliased
+            encodes).sum_errThen_le
           ((cycleReductionStage_cert view _).sum_errThen_le
             ((columnOpeningStage_cert view _ traceOracle).sum_errThen_le
               (staticOpeningsStage_cert staticOracle).sum_errThenOutput_le))))) path).trans_eq
@@ -396,7 +397,7 @@ variable (A : ZicclsmAdmitted) (bitsA : O.Data → A.layout.BitTable)
   (GA : Geometry A.occupancy counts) {K : Type} [Inhabited K] (keyOf : P → K)
   (pubA : P → (s : OccupiedSlot A.occupancy) →
     Publics (A.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (tableA : GA.DrawnTables O K)
+  (EA : Grouping GA) (tableA : GA.LaneTables O K) (hA : tableA.Aliased EA)
 
 /-- **The draw of `ρ_col` passes on the input record** of the batch output. -/
 theorem zicclsmStaticColDrawStage_keeps {E : Type} (EPost : E → O.Data → Prop) :
@@ -409,21 +410,22 @@ theorem zicclsmStaticColDrawStage_keeps {E : Type} (EPost : E → O.Data → Pro
 the port parameters keep it beside the drawn values, the batch, alone or with the port members,
 builds its output record from it, and the draw of `ρ_col` passes that record on. -/
 theorem memoryBytecodeZicclsmCommittedStage_keeps :
-    (memoryBytecodeZicclsmCommittedStage A bitsA staticA GA keyOf pubA tableA).Keeps Prod.fst
+    (memoryBytecodeZicclsmCommittedStage A bitsA staticA GA keyOf pubA EA tableA hA).Keeps Prod.fst
       fun b => b.1.input := by
   unfold memoryBytecodeZicclsmCommittedStage memoryBytecodeZicclsmCommittedHostedStage
     memoryBytecodeZicclsmCommittedPlainStage
   split
   · exact Stage.Keeps.seq (drawStage_keeps Prod.fst) (Stage.Keeps.seq
       (drawStage_keeps (fun x => x.claims.1)) (Stage.Keeps.seq
-        ((zicclsmCommittedHostedBatch A bitsA staticA GA keyOf pubA tableA).stageWithSide_keeps
+        ((zicclsmCommittedHostedBatch A bitsA staticA GA keyOf pubA EA tableA
+            hA).stageWithSide_keeps
           (hostExtendSide (zicclsmCommittedMirror A bitsA staticA id id fun _ => rfl))
           (f := fun w => w.1.claims.1) (g := fun b => b.1.input) fun _ _ _ _ _ => rfl)
         (zicclsmStaticColDrawStage_keeps A bitsA staticA _) fun _ => rfl) fun _ => rfl)
       fun _ => rfl
   · exact Stage.Keeps.seq (drawStage_keeps Prod.fst) (Stage.Keeps.seq
       ((zicclsmCommittedBatch A bitsA staticA (PortIn := P)
-        (fun y => (y, ZicclsmBytecode.noEndpoints (K := K) (Field := GA.Field)))
+        (fun y => (y, ZicclsmBytecode.noEndpoints (K := K) (Field := EA.Sent)))
           Prod.fst).stageWithSide_keeps
         (zicclsmCommittedMirror A bitsA staticA _ Prod.fst fun _ => rfl)
         (f := fun w => w.claims.1) (g := fun b => b.1.input) fun _ _ _ _ _ => rfl)
@@ -434,31 +436,31 @@ input claims of the committed batch, the bytecode mirror claim at `r₃` and, wi
 port claims. -/
 theorem memoryBytecodeZicclsmCommittedStage_pre (x : ZicclsmBytecodeInput A) (p : P)
     (d : O.Data) :
-    (memoryBytecodeZicclsmCommittedStage A bitsA staticA GA keyOf pubA tableA).Pre (x, p) d ↔
+    (memoryBytecodeZicclsmCommittedStage A bitsA staticA GA keyOf pubA EA tableA hA).Pre (x, p) d ↔
       (ZicclsmCommittedBytecode.InputHolds x (bitsA d) (staticA d) ∧
           BytecodeMirrorRestricted A.layout x.r₃ (bitsA d)) ∧
-        (A.occupancy.any = true → PortGapsVanish A GA keyOf pubA tableA p d) := by
+        (A.occupancy.any = true → PortGapsVanish A GA keyOf pubA tableA.affine p d) := by
   cases h : A.occupancy.any
-  · rw [memoryBytecodeZicclsmCommittedStage_of_any_eq_false A bitsA staticA GA keyOf pubA tableA
-      h]
+  · rw [memoryBytecodeZicclsmCommittedStage_of_any_eq_false A bitsA staticA GA keyOf pubA EA
+      tableA hA h]
     exact ⟨fun ⟨a, _⟩ => ⟨a, nofun⟩, fun ⟨a, _⟩ => ⟨a, trivial⟩⟩
-  · rw [memoryBytecodeZicclsmCommittedStage_of_any A bitsA staticA GA keyOf pubA tableA h]
+  · rw [memoryBytecodeZicclsmCommittedStage_of_any A bitsA staticA GA keyOf pubA EA tableA hA h]
     exact ⟨fun ⟨a, b⟩ => ⟨a, fun _ => b⟩, fun ⟨a, b⟩ => ⟨a, b rfl⟩⟩
 
 /-- **The output claims of committed mask-2 `memory.bytecode`**, with and without a family: the
 address claim with the folds of the sent columns, the face claim and the bytecode mirror claim at
 `a_bc` (`ZicclsmCommittedBytecode.Post`), and with a family the endpoint claims. -/
 theorem memoryBytecodeZicclsmCommittedStage_post (b : ZicclsmCommittedOutput A)
-    (e : Endpoints counts K GA.Field) (d : O.Data) :
-    (memoryBytecodeZicclsmCommittedStage A bitsA staticA GA keyOf pubA tableA).Post (b, e) d ↔
+    (e : Endpoints counts K EA.Sent) (d : O.Data) :
+    (memoryBytecodeZicclsmCommittedStage A bitsA staticA GA keyOf pubA EA tableA hA).Post (b, e) d ↔
       ZicclsmCommittedBytecode.Post bitsA staticA b d ∧
         (A.occupancy.any = true →
-          (zicclsmPortModel A GA keyOf pubA tableA).EndpointsHold e d) := by
+          (zicclsmPortModel A GA keyOf pubA EA tableA hA).EndpointsHold e d) := by
   cases h : A.occupancy.any
-  · rw [memoryBytecodeZicclsmCommittedStage_of_any_eq_false A bitsA staticA GA keyOf pubA tableA
-      h]
+  · rw [memoryBytecodeZicclsmCommittedStage_of_any_eq_false A bitsA staticA GA keyOf pubA EA
+      tableA hA h]
     exact ⟨fun ⟨a, _⟩ => ⟨a, nofun⟩, fun ⟨a, _⟩ => ⟨a, trivial⟩⟩
-  · rw [memoryBytecodeZicclsmCommittedStage_of_any A bitsA staticA GA keyOf pubA tableA h]
+  · rw [memoryBytecodeZicclsmCommittedStage_of_any A bitsA staticA GA keyOf pubA EA tableA hA h]
     exact ⟨fun ⟨a, b⟩ => ⟨a, fun _ => b⟩, fun ⟨a, b⟩ => ⟨a, b rfl⟩⟩
 
 end Bytecode
@@ -482,6 +484,17 @@ constants that are polynomials in the port draw. -/
 local notation "tableZ" =>
   zicclsmPortDrawnTables (admitted := adm.memoryView) view G wOf κ wOf_le κ_le
 
+/-- One sent field per logical read, the grouping of the field tables. -/
+local notation "idZ" => Grouping.id G
+
+/-- The field tables with their constants on both lanes. -/
+local notation "laneZ" => Geometry.DrawnTables.toLane
+  (zicclsmPortDrawnTables (admitted := adm.memoryView) view G wOf κ wOf_le κ_le)
+
+/-- The field tables read on both lanes have one table per sent field. -/
+local notation "laneZ_aliased" => Geometry.DrawnTables.toLane_aliased
+  (zicclsmPortDrawnTables (admitted := adm.memoryView) view G wOf κ wOf_le κ_le)
+
 /-- The port claims of `reduce.cycles`. -/
 local notation "claimsZ" =>
   zicclsmDrawnEndpointClaims (admitted := adm.memoryView) view G wOf order
@@ -491,7 +504,7 @@ local notation "shapeZ" => zicclsmCycleShape adm.occupancy adm.layout mirror por
 
 /-- The committed mask-2 `memory.bytecode` of the tail. -/
 local notation "bytecodeZ" => memoryBytecodeZicclsmCommittedStage adm bitsOf
-  staticOf G ZicclsmPortInput.points pubZ tableZ
+  staticOf G ZicclsmPortInput.points pubZ idZ laneZ laneZ_aliased
 
 /-- **The claims before the committed mask-2 tail that `memory.read` does not read**: the terms
 of `memory.bytecode` other than `κ` that no memory stage leaves, the bytecode mirror claim at
@@ -582,18 +595,20 @@ theorem completeAt_zicclsmCommittedTail (agrees : LayoutTableAgrees view bitsOf)
       all_goals exact pre.bytecode y z _ nofun nofun hk
     · exact pre.bytecode y z _ nofun nofun hk
   refine (memoryBytecodeZicclsmCommittedStage_cert adm bitsOf G
-    ZicclsmPortInput.points pubZ tableZ encodes).bindCompleteKeeps
+    ZicclsmPortInput.points pubZ idZ laneZ laneZ_aliased encodes).bindCompleteKeeps
     (memoryBytecodeZicclsmCommittedStage_keeps adm bitsOf staticOf G
-      ZicclsmPortInput.points pubZ tableZ)
+      ZicclsmPortInput.points pubZ idZ laneZ laneZ_aliased)
     ((memoryBytecodeZicclsmCommittedStage_pre adm bitsOf staticOf G
-      ZicclsmPortInput.points pubZ tableZ _ (zicclsmPortInputOf x.ports y z) d).mpr
+      ZicclsmPortInput.points pubZ idZ laneZ laneZ_aliased _ (zicclsmPortInputOf x.ports y z)
+        d).mpr
       ⟨⟨(zicclsmCommittedTailBytecode_iff adm bitsOf encodes x y z d).mpr
           ⟨holds, pre.halts⟩, pre.bytecodeMirror⟩,
-        (zicclsmPortClaims_iff plan pubOf G tableZ sums protects _ d).mpr
-          ⟨fun any => pre.ports any _, values⟩⟩) fun b post₃ keep₃ => ?_
+        fun any => (portGapsVanish_toLane adm G ZicclsmPortInput.points pubZ tableZ _ d).mpr
+          ((zicclsmPortClaims_iff plan pubOf G tableZ sums protects _ d).mpr
+            ⟨fun any => pre.ports any _, values⟩ any)⟩) fun b post₃ keep₃ => ?_
   obtain ⟨⟨address, opening, pending⟩, endpoints⟩ :=
     (memoryBytecodeZicclsmCommittedStage_post adm bitsOf staticOf G
-      ZicclsmPortInput.points pubZ tableZ b.1 b.2 d).mp post₃
+      ZicclsmPortInput.points pubZ idZ laneZ laneZ_aliased b.1 b.2 d).mp post₃
   have pending' : BytecodeMirrorPending adm.layout x.r₃ b.1.aBc (bitsOf d) := by
     rw [show b.1.input = zicclsmBytecodeInputOf adm x y z from keep₃] at pending
     exact pending
@@ -664,9 +679,9 @@ theorem soundAt_zicclsmCommittedTail (agrees : LayoutTableAgrees view bitsOf)
   have hp : z.native.p = slice x.x 0 6 :=
     (congrArg Prod.snd keep₂).trans (congrArg Prod.fst keep₁)
   refine (memoryBytecodeZicclsmCommittedStage_cert adm bitsOf G
-    ZicclsmPortInput.points pubZ tableZ encodes).bindScopeKeeps
+    ZicclsmPortInput.points pubZ idZ laneZ laneZ_aliased encodes).bindScopeKeeps
     (memoryBytecodeZicclsmCommittedStage_keeps adm bitsOf staticOf G
-      ZicclsmPortInput.points pubZ tableZ)
+      ZicclsmPortInput.points pubZ idZ laneZ laneZ_aliased)
     (frame := v.opening.Holds staticOf d ∧
       (y.openings.values.ramRa = twoPartValue y.openings.aRam y.openings.r₄
         (Tables.ramRa adm.layout.widths (bitsField (bitsOf d))) ∧
@@ -685,11 +700,12 @@ theorem soundAt_zicclsmCommittedTail (agrees : LayoutTableAgrees view bitsOf)
     (fun h => ?_) fun b keep₃ => ?_
   · obtain ⟨⟨⟨inputs, restricted⟩, portGaps⟩, image, ⟨ramRa, ramPending⟩,
       ⟨ramVal, inc⟩, router⟩ := And.imp_left (memoryBytecodeZicclsmCommittedStage_pre
-        adm bitsOf staticOf G ZicclsmPortInput.points pubZ tableZ _ _ d).mp h
+        adm bitsOf staticOf G ZicclsmPortInput.points pubZ idZ laneZ laneZ_aliased _ _ d).mp h
     obtain ⟨holds, halts⟩ :=
       (zicclsmCommittedTailBytecode_iff adm bitsOf encodes x y z d).mp inputs
     obtain ⟨routerPorts, values⟩ :=
-      (zicclsmPortClaims_iff plan pubOf G tableZ sums protects _ d).mp portGaps
+      (zicclsmPortClaims_iff plan pubOf G tableZ sums protects _ d).mp fun any =>
+        (portGapsVanish_toLane adm G ZicclsmPortInput.points pubZ tableZ _ d).mp (portGaps any)
     obtain ⟨⟨ra, wa⟩, hwa⟩ := (zicclsmPortInputOf_values_iff x.ports y z d hA
       (congrArg Prod.snd keep₂)).mp values
     have rd := (holds (.inl .rdWaWrite) nofun).trans (zicclsmTrueValue_rdWaWrite
@@ -722,7 +738,8 @@ theorem soundAt_zicclsmCommittedTail (agrees : LayoutTableAgrees view bitsOf)
       rw [show y.r₃ = x.r₃ from congrArg Prod.snd keep₁]
       exact parts.ramMirror
     exact ⟨(memoryBytecodeZicclsmCommittedStage_post adm bitsOf staticOf G
-        ZicclsmPortInput.points pubZ tableZ b.1 b.2 d).mpr ⟨⟨parts.address, h.2.2, pending⟩,
+        ZicclsmPortInput.points pubZ idZ laneZ laneZ_aliased b.1 b.2 d).mpr
+          ⟨⟨parts.address, h.2.2, pending⟩,
           fun any => (zicclsmDrawnEndpointsHold_iff (admitted := adm.memoryView) view G wOf κ
           wOf_le κ_le order b.2 d).mpr
             (parts.endpoints any)⟩,

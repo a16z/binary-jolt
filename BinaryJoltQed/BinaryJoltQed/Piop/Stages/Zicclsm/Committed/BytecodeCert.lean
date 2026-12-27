@@ -274,12 +274,12 @@ variable {counts : DrawCounts} (G : Geometry adm.occupancy counts)
   {K : Type} (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : G.DrawnTables O K)
+  (E : Grouping G) (table : G.LaneTables O K) (hT : table.Aliased E)
 
 /-- **The port draw beside the committed address claims is certified** at the error of the port
 draw: the draw passes the address claims on (`drawStage_keeps`). -/
 theorem zicclsmCommittedPortsDraw_cert :
-    (zicclsmCommittedPortsDraw adm bitsOf staticOf G keyOf pubOf table).Cert :=
+    (zicclsmCommittedPortsDraw adm bitsOf staticOf G keyOf pubOf E table hT).Cert :=
   Stage.Cert.besideKept (portsDrawStage_cert _) (drawStage_keeps id) _
 
 /-- **The hosted stage is certified** on the honest key: the draw of `γ`, the port draw, the
@@ -287,24 +287,26 @@ committed batch with the port members and the mirror side, then the draw of `ρ_
 endpoint claims. -/
 theorem memoryBytecodeZicclsmCommittedHostedStage_cert
     (encodes : StaticEncodesZicclsm adm staticOf) :
-    (memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G keyOf pubOf table).Cert := by
-  have batch : ((zicclsmCommittedHostedBatch adm bitsOf staticOf G keyOf pubOf table).stageWithSide
+    (memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G keyOf pubOf E table
+      hT).Cert := by
+  have batch : ((zicclsmCommittedHostedBatch adm bitsOf staticOf G keyOf pubOf E table
+      hT).stageWithSide
       (hostExtendSide (zicclsmCommittedMirror adm bitsOf staticOf id id fun _ => rfl))).Cert :=
     hostExtend_stageWithSide_cert
       (zicclsmCommittedBatch_memberFacts adm bitsOf staticOf (PortIn := PortIn) id id
         fun _ => rfl)
       (straddlePortGroup_memberFacts _) (.inl rfl) _
-  have tail : ((zicclsmCommittedPortsDraw adm bitsOf staticOf G keyOf pubOf table).seq
-      (((zicclsmCommittedHostedBatch adm bitsOf staticOf G keyOf pubOf table).stageWithSide
+  have tail : ((zicclsmCommittedPortsDraw adm bitsOf staticOf G keyOf pubOf E table hT).seq
+      (((zicclsmCommittedHostedBatch adm bitsOf staticOf G keyOf pubOf E table hT).stageWithSide
           (hostExtendSide (zicclsmCommittedMirror adm bitsOf staticOf id id fun _ => rfl))).seq
         (zicclsmStaticColDrawStage adm bitsOf staticOf
-          (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf table)).Post) id)
+          (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf E table hT)).Post) id)
       fun w => (w.claims, w)).Cert := by
-    refine Stage.Cert.seq (zicclsmCommittedPortsDraw_cert adm bitsOf G keyOf pubOf table)
+    refine Stage.Cert.seq (zicclsmCommittedPortsDraw_cert adm bitsOf G keyOf pubOf E table hT)
       (Stage.Cert.seq batch (zicclsmStaticColDrawStage_cert adm bitsOf encodes _)
         fun _ _ => Iff.rfl) fun y d => ?_
     have side : (∀ c, (hostExtendSide
-        (G := straddlePortGroup (zicclsmPortModel adm G keyOf pubOf table))
+        (G := straddlePortGroup (zicclsmPortModel adm G keyOf pubOf E table hT))
         (zicclsmCommittedMirror adm bitsOf staticOf id id fun _ => rfl)).poly
           (y.claims, y) d c = 0) ↔
         BytecodeMirrorRestricted adm.layout y.claims.claims.1.r₃ (bitsOf d) :=
@@ -323,11 +325,11 @@ accepting run ends with true output claims only through a bad draw of `γ`, a ba
 challenge of the batch or a bad `ρ_col`. -/
 theorem memoryBytecodeZicclsmCommittedStage_cert [Inhabited K]
     (encodes : StaticEncodesZicclsm adm staticOf) :
-    (memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G keyOf pubOf table).Cert := by
+    (memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G keyOf pubOf E table hT).Cert := by
   unfold memoryBytecodeZicclsmCommittedStage
   split
-  · exact memoryBytecodeZicclsmCommittedHostedStage_cert adm bitsOf G keyOf pubOf table encodes
-  · exact memoryBytecodeZicclsmCommittedPlainStage_cert adm bitsOf encodes K G.Field
+  · exact memoryBytecodeZicclsmCommittedHostedStage_cert adm bitsOf G keyOf pubOf E table hT encodes
+  · exact memoryBytecodeZicclsmCommittedPlainStage_cert adm bitsOf encodes K E.Sent
 
 /-! ## The errors -/
 
@@ -377,18 +379,22 @@ batch with the port members (`hostExtend_straddlePortGroup_errBound_le` under
 `Geometry.degreeBounds`) and `1 / |F|` for the draw of `ρ_col`. -/
 theorem memoryBytecodeZicclsmCommittedHostedStage_errBound_le {d e : ℕ}
     (hd : ∀ s, (G.shape s).d ≤ d) (he : ∀ s, (G.shape s).rest + 1 ≤ e) :
-    (memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G keyOf pubOf table).errBound ≤
+    (memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G keyOf pubOf E table
+      hT).errBound ≤
       ((adm.occupancy.M + 4 + 2 * max adm.layout.logKBytecode (adm.occupancy.M + 1) +
         adm.occupancy.M * (d + e) : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  have deg : (zicclsmPortModel adm G keyOf pubOf table).DegreeBounds d e :=
-    Geometry.degreeBounds _ _ _ _ hd he
-  have batch := hostExtend_straddlePortGroup_errBound_le (zicclsmPortModel adm G keyOf pubOf table)
+  have deg : (zicclsmPortModel adm G keyOf pubOf E table hT).DegreeBounds d e :=
+    have h := Geometry.degreeBounds G (fun x : ZicclsmBytecodeState adm PortIn => keyOf x.claims.2)
+      (fun x => pubOf x.claims.2) table.affine hd he
+    ⟨h.lane, h.record⟩
+  have batch :=
+    hostExtend_straddlePortGroup_errBound_le (zicclsmPortModel adm G keyOf pubOf E table hT)
     (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn) id id) (fun _ => le_rfl) deg
   rw [show (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn) id id).rounds =
     adm.layout.logKBytecode from rfl] at batch
   change (Fintype.card F128 : ℝ≥0∞)⁻¹ + (((adm.occupancy.M + 1 : ℕ) : ℝ≥0∞) /
     Fintype.card F128 + ((zicclsmCommittedHostedBatch adm bitsOf staticOf G keyOf pubOf
-      table).errBound + (Fintype.card F128 : ℝ≥0∞)⁻¹)) ≤ _
+      E table hT).errBound + (Fintype.card F128 : ℝ≥0∞)⁻¹)) ≤ _
   refine (add_le_add le_rfl (add_le_add le_rfl (add_le_add batch le_rfl))).trans (le_of_eq ?_)
   simp only [div_eq_mul_inv]
   push_cast
