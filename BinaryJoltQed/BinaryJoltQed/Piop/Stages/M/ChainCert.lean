@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.M.Chain.Hosted
+import BinaryJoltQed.Piop.Stages.M.Chain.TailAux
 import BinaryJoltQed.Piop.Stages.M.Front.Published
 import BinaryJoltQed.Piop.Stages.M.Tail.PointerFamily
 
@@ -36,8 +36,13 @@ M checks do not reduce: the front's advice claims and the earlier stages' carrie
 output (`Rv64imContext.hostedTailClaims`), the output claims of `router.cycles` and the folded
 claims of the M checks. The tail's input claims must give them back
 (`Rv64imContext.TailChecksMiddle`), and the middle's output claims must give the tail's
-(`Rv64imContext.MiddleReadiesTail`). Neither is proved here: both depend on the map `toTail` from
-the middle's output to the tail's input.
+(`Rv64imContext.MiddleReadiesTail`). Both depend on the map `toTail` from the middle's output to
+the tail's input. The auxiliary part is proved in both directions
+(`Rv64imContext.auxPost_iff_auxOpeningHolds`). For soundness the rest splits into three
+premises: the front carries no earlier claim (`Rv64imContext.FrontCarriesNothing`, which no
+stage tests, so `TailChecksMiddle` is false without it), and the tail's input claims give back
+the advice claims (`Rv64imContext.TailChecksAdvice`) and the M checks' output claims
+(`Rv64imContext.TailChecksCycles`). `MiddleReadiesTail` stays one premise.
 
 ## Main definitions
 
@@ -45,6 +50,8 @@ the middle's output to the tail's input.
 
 ## Main statements
 
+* `Rv64imContext.tailChecksMiddle_of_parts`: the tail's input claims give back the middle's
+  output claims, from the parts of the seam.
 * `Rv64imContext.rv64imReserved_cert`: it is certified at the planner's prime source, under the
   premises of its pieces and the seams that are not proved.
 * `Rv64imContext.rv64imReservedStage_errBound`, `Rv64imContext.rv64imReservedStage_cErrBound`:
@@ -111,13 +118,90 @@ advice claims, which `reduce.cycles` tests as tensor claims
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:332-334`;
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:100-104`), the auxiliary member's output,
 which the auxiliary opening tests, the earlier stages' carried claims (`frontTailClaims`), the
-output claims of `router.cycles` and the M checks' folded claims. -/
+output claims of `router.cycles` and the M checks' folded claims.
+
+It is false for a general context: no stage of the tail tests the carried claims, so with
+`ctx.front.carried = ∅` an honest run satisfies the tail's input claims and not the middle's
+output claims. `tailChecksMiddle_of_parts` proves it from `FrontCarriesNothing` and the parts
+that the tail tests. -/
 def TailChecksMiddle : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
       (M.pointerFamily view certificate tview sheets size) weights view.trace aux (toTail w) e →
     M.ReservedTraceFacts view certificate e →
     (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice).Post w e
+
+/-- **The middle's output claims, unfolded**: the sparse members' advice claims and the
+auxiliary member's output (`hostedTailClaims`), the front's claims that the tail tests and the
+trace facts (`frontCarry`), and the output claims of the M checks, which carry those of
+`router.cycles`. -/
+theorem reservedMiddle_post_iff (w : ctx.ReservedMiddleOut view certificate advice)
+    (e : ctx.front.extended.Data) :
+    (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
+        (ctx.hostedTailClaims view sparseAdvice) advice).Post w e ↔
+      (ctx.hostedTailClaims view sparseAdvice w.1.1 e ∧
+        ctx.frontCarry view certificate w.1.1.2.1.1 e) ∧
+      (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
+        (M.rv64imCyclesConcreteStage view).Post).Post w.2 e :=
+  Iff.rfl
+
+/-- **The front carries no claim of an earlier stage**: every pair of stage data and committed
+data is in the front's carried set. This is unproved for a general context, which leaves the set
+abstract. In the reserved RV64IM verifier the front runs right after the trace commitment and
+reads no earlier claim, and the composition's front context carries none (`carried := Set.univ`
+in `Piop/Composition/Full/Spine/Bigint/Front.lean`, `bundleContext`); no Rust check corresponds
+to it. -/
+def FrontCarriesNothing : Prop :=
+  ∀ x, x ∈ ctx.front.carried
+
+/-- **The tail's input claims give back the advice claims**: on true input claims of the tail at
+`toTail w`, the front's advice claims and the sparse members' advice claims hold on the record
+bits. This is unproved here; it is a fact of the map from the advice leaves to the tensor claims
+of `reduce.cycles` (`front::advice_claims`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:332-334`;
+`extend_integer_advice`, `crates/binary-jolt-verifier/src/verifier/reduce.rs:100-104`). -/
+def TailChecksAdvice : Prop :=
+  ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
+      (M.pointerFamily view certificate tview sheets size) weights view.trace aux (toTail w) e →
+    (∀ claim ∈ (ctx.front.claims w.1.1.2.1.1.2).normalized.advice,
+      claim.Holds (ctx.front.bits e.1)) ∧
+    ∀ claim ∈ sparseAdvice w.1.1, claim.Holds (ctx.front.bits e.1)
+
+/-- **The tail's input claims give back the M checks' output claims**: on true input claims of
+the tail at `toTail w` and the trace facts, the folded claims of the M checks and the output
+claims of `router.cycles` that they carry hold. This is unproved here: `memory.read`,
+`memory.bytecode` and `reduce.cycles` read the claims of `router.cycles`, and `memory.bytecode`
+reads the record claim of the M checks
+(`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). -/
+def TailChecksCycles : Prop :=
+  ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
+      (M.pointerFamily view certificate tview sheets size) weights view.trace aux (toTail w) e →
+    M.ReservedTraceFacts view certificate e →
+    (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
+      (M.rv64imCyclesConcreteStage view).Post).Post w.2 e
+
+/-- **The tail's input claims give back the middle's output claims** when the front carries no
+earlier claim, the tail's input claims give back the advice claims and the M checks' output
+claims, `toTail` passes the auxiliary member's output to the auxiliary opening (`toAux`), and the
+opening reads the committed payload (`reads`). The auxiliary part is proved
+(`auxPost_iff_auxOpeningHolds`). -/
+theorem tailChecksMiddle_of_parts (carried : ctx.FrontCarriesNothing)
+    (checksAdvice : ctx.TailChecksAdvice view certificate sparseAdvice advice tview shape
+      otherCount sheets size weights aux toTail)
+    (checksCycles : ctx.TailChecksCycles view certificate advice tview shape otherCount sheets
+      size weights aux toTail)
+    (toAux : ∀ w, (toTail w).aux = ctx.hostedAuxClaim view w.1.1)
+    (reads : ∀ e, aux.f e = e.2) :
+    ctx.TailChecksMiddle view certificate routes split endpointsOf sparseOf sparseAdvice advice
+      tview shape otherCount sheets size weights aux toTail := by
+  intro w e tail facts
+  have holds := tail.aux
+  rw [toAux w] at holds
+  exact (ctx.reservedMiddle_post_iff view certificate routes split endpointsOf sparseOf
+    sparseAdvice advice w e).mpr
+    ⟨⟨⟨(checksAdvice w e tail).2,
+        (ctx.auxPost_iff_auxOpeningHolds view aux reads w.1.1 e).mpr holds⟩,
+      ⟨carried _, (checksAdvice w e tail).1⟩, facts⟩, checksCycles w e tail facts⟩
 
 /-- **The reserved RV64IM verifier after the trace commitment**: the integer front beside the
 honest trace for completeness, then the middle at the hosted steps of RV64IM from the start of the
@@ -137,11 +221,14 @@ of the front; the planner's fixed prime is above the residual bound, so there is
 the prime), the front's endpoint values are its native claims (`agree`, of the bridge), the
 sparse endpoints are the hosted claims that registration tests (`sparse`, of the bridge),
 the `Advice(r₃)` cell is the advice selector (`adviceTrue`, of the M checks), and the tail's
-`cells`; and the seam into the tail, which is not proved (`ready` for completeness,
-`checks` for soundness). The seam from the front into the hosted stage is proved: for soundness
-the hosted stage's input claims give back the front's output claims beside the claims it carries
-to the tail (`front_post_of_hostedOuter_pre`), and for completeness the front's output and
-the honest trace give the hosted stage's input claims (`hostedOuter_pre_of_front`). -/
+`cells`; and the seam into the tail (`ready` for completeness; for soundness the front carries
+no earlier claim, `carried`, and the tail's input claims give back the advice claims,
+`checksAdvice`, and the M checks' output claims, `checksCycles`, at a map `toTail` that passes
+the auxiliary member's output to an opening of the committed payload, `toAux` and `reads`).
+The seam from the front into the hosted stage is proved: for soundness the hosted stage's input
+claims give back the front's output claims beside the claims it carries to the tail
+(`front_post_of_hostedOuter_pre`), and for completeness the front's output and the honest trace
+give the hosted stage's input claims (`hostedOuter_pre_of_front`). -/
 theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
     {hCount : Integer.PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount)
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
@@ -151,8 +238,13 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
     (cells : PointerCellsAgree view tview)
     (ready : ctx.MiddleReadiesTail view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount cells.sheets size weights aux toTail)
-    (checks : ctx.TailChecksMiddle view certificate routes split endpointsOf sparseOf
-      sparseAdvice advice tview shape otherCount cells.sheets size weights aux toTail) :
+    (carried : ctx.FrontCarriesNothing)
+    (checksAdvice : ctx.TailChecksAdvice view certificate sparseAdvice advice tview shape
+      otherCount cells.sheets size weights aux toTail)
+    (checksCycles : ctx.TailChecksCycles view certificate advice tview shape otherCount
+      cells.sheets size weights aux toTail)
+    (toAux : ∀ w, (toTail w).aux = ctx.hostedAuxClaim view w.1.1)
+    (reads : ∀ e, aux.f e = e.2) :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount cells.sheets size weights oracle aux toTail).Cert := by
   refine ((((ctx.bitzFrontOStage_cert_planned planned).besideHonest
@@ -168,7 +260,9 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
       (agrees := cells.tableAgrees) (cells := cells) (size := size)).beside _)
     (fun w e post => ⟨ready w e post,
       (ctx.frontCarry_of_kept view certificate ctx.hostedSteps _ post.1).2⟩)
-    fun w e pre => checks w e pre.1 pre.2)
+    fun w e pre => ctx.tailChecksMiddle_of_parts view certificate routes split endpointsOf
+      sparseOf sparseAdvice advice tview shape otherCount cells.sheets size weights aux toTail
+      carried checksAdvice checksCycles toAux reads w e pre.1 pre.2)
 
 /-- **The soundness error of the reserved RV64IM verifier** is the sum of the pieces' errors:
 the front's prefix and exponent checks, the hosted `spartan.outer` (in closed form by
