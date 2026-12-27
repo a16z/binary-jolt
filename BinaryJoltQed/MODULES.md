@@ -2462,9 +2462,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/CyclesConcrete.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CyclesConcrete.lean) | `router.cycles` for `RV64I_Zicclsm` at its native batch and side families | hand-written |
 | [`Piop/Stages/Zicclsm/Encoding.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Encoding.lean) | The mask-2 encoding of the statement's rows | hand-written |
 | [`Piop/Stages/Zicclsm/FieldTables.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FieldTables.lean) | The field tables of the straddle value bind | hand-written |
+| [`Piop/Stages/Zicclsm/FoldSeam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FoldSeam.lean) | The fold claims of `router.slots` are the fold claims of `router.cycles` under mask 2 | hand-written |
 | [`Piop/Stages/Zicclsm/FreeRects.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FreeRects.lean) | The free space of the segment allocator | hand-written |
 | [`Piop/Stages/Zicclsm/Front.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Front.lean) | The front of the `RV64I_Zicclsm` verifier: `spartan.outer`, the value bind, `router.slots` | hand-written |
 | [`Piop/Stages/Zicclsm/FrontCells.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FrontCells.lean) | The cells of the value bind's field tables, and the front at them | hand-written |
+| [`Piop/Stages/Zicclsm/FrontChain.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FrontChain.lean) | The front chain of the `RV64I_Zicclsm` verifier: `spartan.outer` through `router.cycles` | hand-written |
 | [`Piop/Stages/Zicclsm/Gathers.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Gathers.lean) | The straddle gathers of `router.slots` from the value bind's tables | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLink.lean) | The epoch-1 straddle key link | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLinkBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLinkBound.lean) | The straddle key link against random draws | hand-written |
