@@ -105,7 +105,7 @@ start condition to a true join input and true port exit claims. The registration
 `JoinStart` with the native slot claims as the outer facts; the step at `router.slots` is
 certified from there (`slotsSound_prefixHandoff_open`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
-registrations, and line 245, the slot batch) -/
+registrations, and line 266, the slot batch) -/
 theorem Schedule.HostBatches.withJoinSteps_openBlock_checkedAt_prefix (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ) (r : JoinSlots d)
     (ext : Schedule.Extensions I (committedBundle s) σ) (i : I)

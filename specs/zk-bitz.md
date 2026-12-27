@@ -508,9 +508,17 @@ Until this batch lands, the verifier checks the exponent target in the
 prime-field domain after the auxiliary commitment and the partial read and
 before it absorbs the partials, and the binary exponent circuit runs in the
 stage domain from the public coefficient tensors.
-While the Keccak half of a shared tick stays clear, the tick's final check
-takes the Keccak term as a public constant, and a hidden BitZ claim enters the
-batched claim linearly because the padding rule leaves input claims unchanged.
+Both halves of a shared tick run in the stage domain: the Keccak product,
+terminals and term are domain values, and the routed Keccak claims stay domain
+values. Hidden BitZ and Keccak claims enter the batched claim linearly because
+the padding rule leaves input claims unchanged. The Keccak term is not an
+affine handle: like the last BitZ child pair, its pair `(κ + t₁, t₂)` stays
+pending through public scales and additions until the tick's terminal
+equality, as the pending-pair rule of S2 requires. When the domain rejects a
+Keccak check inside a tick, the verifier reports that check's Keccak error, as
+the tick's BitZ checks report theirs. When it rejects a Keccak read, the
+verifier reports the domain's error, before any nonce that the round leaves
+unread.
 
 #### Reduction to one column
 

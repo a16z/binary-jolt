@@ -21,15 +21,6 @@ use binary_jolt_verifier::verifier::{
 use jolt_field::F128;
 use std::borrow::Cow;
 
-/// The Keccak fields of a shared BitZ tick, whose verifier reads them in the
-/// clear.
-const TICKED: [&str; 4] = [
-    "keccak.output_lanes",
-    "keccak.output_flags",
-    "keccak.gkr",
-    "keccak.split",
-];
-
 /// The identities and bytes of the sends, and where the opening starts.
 #[derive(Default)]
 struct Sent(Vec<String>, Vec<u8>, Option<usize>);
@@ -64,7 +55,7 @@ fn sends_every_field<S: BitsCommitmentProver>(
     preprocessing: &ProverPreprocessing<S>,
     statement: &Statement,
     witness: &BinaryJoltWitness,
-    (chunk, unrouted): (bool, &[&str]),
+    chunk: bool,
 ) where
     S::TraceParameters: Default,
 {
@@ -83,7 +74,7 @@ fn sends_every_field<S: BitsCommitmentProver>(
     let opening = sent.2.unwrap();
     let opened = |i: &Item| i.label == "computed" && i.range.start >= opening;
     let wire = (items.iter())
-        .filter(|i| FIELD_KINDS.contains(&i.kind) && !unrouted.contains(&i.label) && !opened(i))
+        .filter(|i| FIELD_KINDS.contains(&i.kind) && !opened(i))
         .flat_map(|i| &proof[i.range.clone()]);
     assert!(wire.eq(&sent.1), "a stage field bypassed the sink");
     let mut ids = sent.0.clone();
@@ -106,9 +97,9 @@ fn sends_every_field<S: BitsCommitmentProver>(
 }
 
 // keep: (c) every stage field of an M, Keccak and Xbigint, Keccak-only, BitZ
-// and chunk proof, except the Keccak fields of a shared BitZ tick, leaves
-// through the sink in wire order under a distinct identity, the replay
-// receives exactly the sends, and the sink leaves the clear proof unchanged.
+// and chunk proof leaves through the sink in wire order under a distinct
+// identity, the replay receives exactly the sends, and the sink leaves the
+// clear proof unchanged.
 #[test]
 fn every_stage_field_passes_through_the_sink() {
     let m = Configuration::RV64I
@@ -120,16 +111,13 @@ fn every_stage_field_passes_through_the_sink() {
         &binary.preprocessing,
         &binary.statement,
         &binary.witness,
-        (false, &[]),
+        false,
     );
 
     let ticked = bigint_fixture::configuration(true).with(Addon::M);
     let native = Configuration::RV64I.with(Addon::Xkeccak);
     let calls = [Call::MulMod(0, [21, 0, 0, 0], [37, 0, 0, 0]), Call::Keccak];
-    for (config, calls, ticked) in [
-        (ticked, &calls[..], &TICKED[..]),
-        (native, &calls[1..], &[]),
-    ] {
+    for (config, calls) in [(ticked, &calls[..]), (native, &calls[1..])] {
         let row = bigint_fixture::descriptor_with_configuration(config).encode();
         let admission = Admission::admit(DescriptorPolicy::experimental(), &row).unwrap();
         let bigint = bigint_fixture::trace_configured_calls(6, calls, config, &admission);
@@ -137,14 +125,14 @@ fn every_stage_field_passes_through_the_sink() {
             &bigint.preprocessing,
             &bigint.statement,
             &bigint.witness,
-            (false, ticked),
+            false,
         );
     }
 
     let (preprocessing, chunks) = addi_chunks();
     let chunk = &chunks[0];
     let (statement, witness) = (&chunk.statement, &chunk.witness);
-    sends_every_field(&preprocessing, statement, witness, (true, &[]));
+    sends_every_field(&preprocessing, statement, witness, true);
 }
 
 // keep: (c) a native Keccak proof whose lanes and flags, GKR fields or split
