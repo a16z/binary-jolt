@@ -66,7 +66,8 @@ variable {admitted : Admitted} {O : OracleBundle}
 
 section ReadValue
 
-variable (H : PortMemoryHooks O admitted.logKRam admitted.logT) (hasStore : Bool)
+variable (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT)
+  (hasStore : Bool)
   (bitsOf : O.Data → BitTable admitted)
 
 /-- **The protected state with the port writes is the port history of the protected table**:
@@ -99,9 +100,10 @@ theorem memoryValuePortsStage_pre_valueInputOfRead (y : ReadOutput admitted) (d 
         y.values.ramVal = (readPortTrueValues H (bitsOf d) d y.p y.γp y.aRam y.r₄).ramVal ∧
         y.values.ramFinal =
           (readPortTrueValues H (bitsOf d) d y.p y.γp y.aRam y.r₄).ramFinal := by
-  refine (valuePortsInputLanguage_iff bitsOf H _ d).trans ?_
-  simp only [valueInputOfRead, readPortTrueValues, trueValues, readPortProtected_eq,
+  refine (valuePortsInputLanguage_iff (mem := admitted) bitsOf H _ d).trans ?_
+  simp only [valueInputOfRead, readPortTrueValues, MemoryView.trueValues, readPortProtected_eq,
     threePartValue, twoPartValue, mleAt, Finset.mul_sum, mul_assoc]
+  exact Iff.rfl
 
 /-- **The output claims of `memory.read` with ports are the input claims of `memory.value` with
 port writes and the claims it does not read**, the port analogue of `memoryReadStage_post_iff`.

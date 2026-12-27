@@ -2385,6 +2385,7 @@ import BinaryJoltQed.Piop.Stages.Memory.Read
 import BinaryJoltQed.Piop.Stages.Memory.ReadCert
 import BinaryJoltQed.Piop.Stages.Memory.Value
 import BinaryJoltQed.Piop.Stages.Memory.ValueCert
+import BinaryJoltQed.Piop.Stages.Memory.View
 import BinaryJoltQed.Piop.Stages.Openings
 import BinaryJoltQed.Piop.Stages.OpeningsCert
 import BinaryJoltQed.Piop.Stages.Oracle.Scope

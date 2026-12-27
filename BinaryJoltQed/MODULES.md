@@ -2411,6 +2411,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Memory/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ReadCert.lean) | `memory.read` is certified | hand-written |
 | [`Piop/Stages/Memory/Value.lean`](BinaryJoltQed/Piop/Stages/Memory/Value.lean) | The value evaluation `memory.value` as a draw and a batch | hand-written |
 | [`Piop/Stages/Memory/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ValueCert.lean) | `memory.value` is certified | hand-written |
+| [`Piop/Stages/Memory/View.lean`](BinaryJoltQed/Piop/Stages/Memory/View.lean) | The memory view of an admitted instance | hand-written |
 | [`Piop/Stages/Openings.lean`](BinaryJoltQed/Piop/Stages/Openings.lean) | The column opening `open.columns` | hand-written |
 | [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
 | [`Piop/Stages/Oracle/Scope.lean`](BinaryJoltQed/Piop/Stages/Oracle/Scope.lean) | The scope of a block of oracle stages | hand-written |

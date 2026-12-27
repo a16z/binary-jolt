@@ -169,7 +169,7 @@ def zicclsmCommittedCycleInputOf (x : ZicclsmTailInput view adm.occupancy PortIn
 /-! ## The claims before the tail -/
 
 variable (bitsOf : O.Data → BitTable admitted)
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT)
+  (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT)
   (plan : ZicclsmPortPlan adm.occupancy H)
   (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))

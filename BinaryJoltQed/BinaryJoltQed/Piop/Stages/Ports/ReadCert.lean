@@ -42,7 +42,6 @@ open Interactive Interaction OracleComp
 open MvPolynomial (MLE eval)
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal Matrix
 
@@ -196,34 +195,34 @@ theorem prob_protect_quad_zero {n : ℕ} (one : 1 ≤ n) (A D E : F128) (R : Fin
 
 section Members
 
-variable {admitted : Admitted} {O : OracleBundle}
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT) (bits : BitTable admitted) (d : O.Data)
+variable {mem : MemoryView} {O : OracleBundle}
+  (H : PortMemoryHooks O mem.logKRam mem.logT) (bits : mem.BitTable) (d : O.Data)
 
 /-- **The native RAM part's sum** is `RamRead⁺(p, r₃) + γ_p P(p, r₃)`. -/
-private theorem cubeSum_portNative (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128)
+private theorem cubeSum_portNative (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128)
     (γp : F128) :
     Hosted.cubeSum (∏ i, MLE (twoPart (readPortRamFactors H bits d p r₃ γp i))) =
       twoPartValue p r₃ (readPortRamRead H bits d) +
-        γp * twoPartValue p r₃ (protectedResidual bits) := by
+        γp * twoPartValue p r₃ (mem.protectedResidual bits) := by
   refine (cubeSum_prod_MLE _).trans ((sum_twoPart fun k j =>
     ∏ i, readPortRamFactors H bits d p r₃ γp i k j).trans ?_)
   simp only [Fin.prod_univ_three]
-  refine (ports_read_sum p r₃ (fun k j => Tables.ramRa admitted.widths (fieldTable bits) k j)
+  refine (ports_read_sum p r₃ (fun k j => Tables.ramRa mem.widths (bitsField bits) k j)
     (readPortProtected H bits d γp)).trans ?_
-  simp only [twoPartValue, readPortProtected, readPortRamRead, protectedResidual, mul_add,
-    Finset.sum_add_distrib, Finset.sum_mul, Finset.mul_sum]
+  simp only [twoPartValue, readPortProtected, readPortRamRead, MemoryView.protectedResidual,
+    mul_add, Finset.sum_add_distrib, Finset.sum_mul, Finset.mul_sum]
   refine congrArg₂ (· + ·) rfl ?_
   exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ =>
     Finset.sum_congr rfl fun k _ => by ring
 
 /-- The protected state at the bit point is the state plus `γ_p C[k] Store[j] Inc(p, j)`. -/
 private theorem mleAt_readPortProtected (p : Fin 6 → F128) (γp : F128)
-    (k : Fin (2 ^ admitted.logKRam)) (j : Fin (2 ^ admitted.logT)) :
+    (k : Fin (2 ^ mem.logKRam)) (j : Fin (2 ^ mem.logT)) :
     (mleAt p fun i => readPortProtected H bits d γp k i j) =
       (mleAt p fun i => readPortRam H bits d k i j) +
-        γp * (Tables.protectedMask admitted.protectedWords k *
-          Tables.store admitted.widths (fieldTable bits) admitted.pub j *
-            mleAt p fun i => Tables.incTable (fieldTable bits) i j) := by
+        γp * (Tables.protectedMask mem.protectedWords k *
+          Tables.store mem.widths (bitsField bits) mem.pub j *
+            mleAt p fun i => Tables.incTable (bitsField bits) i j) := by
   simp only [readPortProtected]
   rw [mleAt_add, mleAt_const_mul]
   ring
@@ -240,10 +239,10 @@ private theorem cubeSum_portVirtual (p : Fin 6 → F128) (γp γmem : F128) :
   exact virtual_sum γmem γp (fun i => H.portRa i d) _ _
 
 /-- **The protected-write part's sum** is `γ_p Σ_k eq(q, k) C[k] WA(k, p, r₃)`. -/
-private theorem cubeSum_portWrite (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) (γp : F128)
-    (q : Fin admitted.logKRam → F128) :
+private theorem cubeSum_portWrite (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp : F128)
+    (q : Fin mem.logKRam → F128) :
     Hosted.cubeSum (∏ i, MLE (twoPart (readWriteFactors H d p r₃ γp q i))) =
-      γp * mleAt q (fun k => Tables.protectedMask admitted.protectedWords k *
+      γp * mleAt q (fun k => Tables.protectedMask mem.protectedWords k *
         twoPartValue p r₃ (H.portWrites d k)) := by
   refine (cubeSum_prod_MLE _).trans ((sum_twoPart fun k j =>
     ∏ i, readWriteFactors H d p r₃ γp q i k j).trans ?_)
@@ -251,9 +250,9 @@ private theorem cubeSum_portWrite (p : Fin 6 → F128) (r₃ : Fin admitted.logT
   exact write_sum γp q r₃ p _ (H.portWrites d)
 
 /-- **The coefficient of `γ_p` from the native and the write parts** is `B`. -/
-private theorem protection_sum (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) (γp : F128) :
-    (hasStore : Bool) → (q : Fin (cond hasStore admitted.logKRam 0) → F128) →
-      γp * twoPartValue p r₃ (protectedResidual bits) +
+private theorem protection_sum (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp : F128) :
+    (hasStore : Bool) → (q : Fin (cond hasStore mem.logKRam 0) → F128) →
+      γp * twoPartValue p r₃ (mem.protectedResidual bits) +
           Hosted.cubeSum (readWriteSummand H d p r₃ γp hasStore q) =
         γp * readProtectionValue H bits d p r₃ hasStore q
   | false, _ => by
@@ -261,54 +260,54 @@ private theorem protection_sum (p : Fin 6 → F128) (r₃ : Fin admitted.logT �
       Finset.sum_const_zero, add_zero]
   | true, q => by
     have residual : readProtectionResidual H bits d p r₃ = fun k =>
-        twoPartValue p r₃ (protectedResidual bits) +
-          Tables.protectedMask admitted.protectedWords k * twoPartValue p r₃ (H.portWrites d k) :=
+        twoPartValue p r₃ (mem.protectedResidual bits) +
+          Tables.protectedMask mem.protectedWords k * twoPartValue p r₃ (H.portWrites d k) :=
       funext fun k => combinedProtectionResidual_eq H _ _ d p r₃ k
     simp only [readWriteSummand, readProtectionValue]
     rw [cubeSum_portWrite, residual]
-    show _ = γp * mleAt (n := admitted.logKRam) q _
+    show _ = γp * mleAt (n := mem.logKRam) q _
     rw [mleAt_add, mleAt_const]
     ring
 
 /-- **The RAM member's sum** is the RAM claim after the draws,
 `RamRead⁺(p, r₃) + γ_p B + γ_mem (V(p) + γ_p E(p))`. -/
 private theorem cubeSum_portRam (hasStore : Bool)
-    (x : WithValue (ReadPortsInput admitted H.readsVirtually)
-      (ReadPortsDraws admitted H.readsVirtually hasStore)) :
+    (x : WithValue (ReadPortsInput mem H.readsVirtually)
+      (ReadPortsDraws mem H.readsVirtually hasStore)) :
     Hosted.cubeSum (readPortsSummand H hasStore x bits d .ram) =
       twoPartValue x.claims.base.p x.claims.base.r₃ (readPortRamRead H bits d) +
         x.value.γp * readProtectionValue H bits d x.claims.base.p x.claims.base.r₃ hasStore
           x.value.q +
         x.value.γmem * (readVirtualRead H bits d x.claims.base.p +
           x.value.γp * readOverlap H bits d x.claims.base.p) := by
-  refine ((cubeSum_add (n := admitted.logKRam + admitted.logT) _ _).trans
+  refine ((cubeSum_add (n := mem.logKRam + mem.logT) _ _).trans
     (congrArg (· + _) (cubeSum_add _ _))).trans ?_
   rw [cubeSum_portNative, cubeSum_portVirtual, ← protection_sum H bits d _ _ _ hasStore x.value.q]
   ring
 
 /-- **The registers member's sum** is `γ₀ Rs1(p, r₃) + γ₁ Rs2(p, r₃) + γ₂ RdPre(p, r₃)`. -/
-private theorem cubeSum_portRegisters (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128)
+private theorem cubeSum_portRegisters (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128)
     (γ : Fin 3 → F128) :
-    Hosted.cubeSum (∏ i, MLE (twoPart (registersFactors bits p r₃ γ i))) =
-      γ 0 * twoPartValue p r₃ (Tables.rs1 admitted.widths (fieldTable bits) admitted.pub) +
-        γ 1 * twoPartValue p r₃ (Tables.rs2 admitted.widths (fieldTable bits) admitted.pub) +
-        γ 2 * twoPartValue p r₃ (Tables.rdPre admitted.widths (fieldTable bits) admitted.pub) := by
-  let table := fieldTable bits
+    Hosted.cubeSum (∏ i, MLE (twoPart (mem.registersFactors bits p r₃ γ i))) =
+      γ 0 * twoPartValue p r₃ (Tables.rs1 mem.widths (bitsField bits) mem.pub) +
+        γ 1 * twoPartValue p r₃ (Tables.rs2 mem.widths (bitsField bits) mem.pub) +
+        γ 2 * twoPartValue p r₃ (Tables.rdPre mem.widths (bitsField bits) mem.pub) := by
+  let table := bitsField bits
   refine (cubeSum_prod_MLE _).trans ((sum_twoPart fun k j =>
-    ∏ i, registersFactors bits p r₃ γ i k j).trans ?_)
+    ∏ i, mem.registersFactors bits p r₃ γ i k j).trans ?_)
   simp only [Fin.prod_univ_three]
   exact (ports_read_sum p r₃ (fun k j =>
-      γ 0 * Tables.rs1Ra admitted.widths table admitted.pub k j +
-        γ 1 * Tables.rs2Ra admitted.widths table admitted.pub k j +
-        γ 2 * Tables.rdWa admitted.widths table admitted.pub k j)
-      (Tables.regVal admitted.widths table admitted.pub)).trans
-    (ports_combined_reads p r₃ γ (Tables.rs1Ra admitted.widths table admitted.pub)
-      (Tables.rs2Ra admitted.widths table admitted.pub)
-      (Tables.rdWa admitted.widths table admitted.pub)
-      (Tables.regVal admitted.widths table admitted.pub))
+      γ 0 * Tables.rs1Ra mem.widths table mem.pub k j +
+        γ 1 * Tables.rs2Ra mem.widths table mem.pub k j +
+        γ 2 * Tables.rdWa mem.widths table mem.pub k j)
+      (Tables.regVal mem.widths table mem.pub)).trans
+    (ports_combined_reads p r₃ γ (Tables.rs1Ra mem.widths table mem.pub)
+      (Tables.rs2Ra mem.widths table mem.pub)
+      (Tables.rdWa mem.widths table mem.pub)
+      (Tables.regVal mem.widths table mem.pub))
 
 /-- **The output check's sum** is `Σ_k eq(τ, k) IoMask(k) (RamFinal⁺(k, p) + ValIo(k, p))`. -/
-private theorem cubeSum_portOutput (p : Fin 6 → F128) (τ : Fin admitted.logKRam → F128) :
+private theorem cubeSum_portOutput (p : Fin 6 → F128) (τ : Fin mem.logKRam → F128) :
     Hosted.cubeSum (∏ i, MLE (onePart (readPortOutputFactors H bits d p τ i))) =
       mleAt τ (readPortOutputResidual H bits d p) := by
   refine (cubeSum_prod_MLE _).trans ((sum_onePart fun k =>
@@ -317,40 +316,40 @@ private theorem cubeSum_portOutput (p : Fin 6 → F128) (τ : Fin admitted.logKR
   exact Finset.sum_congr rfl fun k _ => mul_assoc _ _ _
 
 /-- **The registers member at a point** with register part `A` and cycle part `R`. -/
-private theorem eval_portRegisters (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128)
-    (γ : Fin 3 → F128) (u : Fin (5 + admitted.logT) → F128) (A : Fin 5 → F128)
-    (R : Fin admitted.logT → F128) (low : ∀ i, u (Fin.castAdd admitted.logT i) = A i)
+private theorem eval_portRegisters (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128)
+    (γ : Fin 3 → F128) (u : Fin (5 + mem.logT) → F128) (A : Fin 5 → F128)
+    (R : Fin mem.logT → F128) (low : ∀ i, u (Fin.castAdd mem.logT i) = A i)
     (high : ∀ i, u (Fin.natAdd 5 i) = R i) :
-    eval u (∏ i, MLE (twoPart (registersFactors bits p r₃ γ i))) =
+    eval u (∏ i, MLE (twoPart (mem.registersFactors bits p r₃ γ i))) =
       eq r₃ R * (γ 0 * twoPartValue A R
-            (Tables.rs1Ra admitted.widths (fieldTable bits) admitted.pub) +
-          γ 1 * twoPartValue A R (Tables.rs2Ra admitted.widths (fieldTable bits) admitted.pub) +
-          γ 2 * twoPartValue A R (Tables.rdWa admitted.widths (fieldTable bits) admitted.pub)) *
-        threePartValue A p R (Tables.regVal admitted.widths (fieldTable bits) admitted.pub) := by
-  let table := fieldTable bits
-  have point (i) : eval u (MLE (twoPart (registersFactors bits p r₃ γ i))) =
-      twoPartValue A R (registersFactors bits p r₃ γ i) :=
+            (Tables.rs1Ra mem.widths (bitsField bits) mem.pub) +
+          γ 1 * twoPartValue A R (Tables.rs2Ra mem.widths (bitsField bits) mem.pub) +
+          γ 2 * twoPartValue A R (Tables.rdWa mem.widths (bitsField bits) mem.pub)) *
+        threePartValue A p R (Tables.regVal mem.widths (bitsField bits) mem.pub) := by
+  let table := bitsField bits
+  have point (i) : eval u (MLE (twoPart (mem.registersFactors bits p r₃ γ i))) =
+      twoPartValue A R (mem.registersFactors bits p r₃ γ i) :=
     (eval_MLE_twoPart _ u).trans
       (congrArg₂ (fun a b => twoPartValue a b _) (funext low) (funext high))
   rw [eval_prod_MLE]
   simp only [Fin.prod_univ_three, point]
   exact congrArg₂ (· * ·) (congrArg₂ (· * ·)
     ((twoPartValue_const_left A R fun j => eq r₃ (Protocol.bits j)).trans (mleAt_eq R _))
-    (ports_twoPartValue_combo A R _ _ _ (Tables.rs1Ra admitted.widths table admitted.pub)
-      (Tables.rs2Ra admitted.widths table admitted.pub)
-      (Tables.rdWa admitted.widths table admitted.pub)))
-    (twoPartValue_mleAt A p R (Tables.regVal admitted.widths table admitted.pub))
+    (ports_twoPartValue_combo A R _ _ _ (Tables.rs1Ra mem.widths table mem.pub)
+      (Tables.rs2Ra mem.widths table mem.pub)
+      (Tables.rdWa mem.widths table mem.pub)))
+    (twoPartValue_mleAt A p R (Tables.regVal mem.widths table mem.pub))
 
 /-- **The native RAM part at a point** `u`: `eq(r₃, R) RamRa(A, R) RamVal⁺_{γ_p}(A, p, R)`. -/
-private theorem eval_portNative (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) (γp : F128)
-    (u : Fin (admitted.logKRam + admitted.logT) → F128) :
+private theorem eval_portNative (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp : F128)
+    (u : Fin (mem.logKRam + mem.logT) → F128) :
     eval u (∏ i, MLE (twoPart (readPortRamFactors H bits d p r₃ γp i))) =
-      eq r₃ (fun i => u (Fin.natAdd admitted.logKRam i)) *
-        twoPartValue (fun i => u (Fin.castAdd admitted.logT i))
-          (fun i => u (Fin.natAdd admitted.logKRam i))
-          (Tables.ramRa admitted.widths (fieldTable bits)) *
-        threePartValue (fun i => u (Fin.castAdd admitted.logT i)) p
-          (fun i => u (Fin.natAdd admitted.logKRam i)) (readPortProtected H bits d γp) := by
+      eq r₃ (fun i => u (Fin.natAdd mem.logKRam i)) *
+        twoPartValue (fun i => u (Fin.castAdd mem.logT i))
+          (fun i => u (Fin.natAdd mem.logKRam i))
+          (Tables.ramRa mem.widths (bitsField bits)) *
+        threePartValue (fun i => u (Fin.castAdd mem.logT i)) p
+          (fun i => u (Fin.natAdd mem.logKRam i)) (readPortProtected H bits d γp) := by
   rw [eval_prod_MLE]
   simp only [Fin.prod_univ_three, eval_MLE_twoPart]
   exact congrArg₂ (· * ·) (congrArg₂ (· * ·)
@@ -359,12 +358,12 @@ private theorem eval_portNative (p : Fin 6 → F128) (r₃ : Fin admitted.logT �
 
 /-- **The port-read part at a point** `u`: `(Σ_i γ_mem RA_i(A, R)) RamVal⁺_{γ_p}(A, p, R)`. -/
 private theorem eval_portVirtual (p : Fin 6 → F128) (γp γmem : F128)
-    (u : Fin (admitted.logKRam + admitted.logT) → F128) :
+    (u : Fin (mem.logKRam + mem.logT) → F128) :
     eval u (∏ i, MLE (twoPart (readVirtualFactors H bits d p γp γmem i))) =
-      (∑ i, γmem * twoPartValue (fun i => u (Fin.castAdd admitted.logT i))
-          (fun i => u (Fin.natAdd admitted.logKRam i)) (H.portRa i d)) *
-        threePartValue (fun i => u (Fin.castAdd admitted.logT i)) p
-          (fun i => u (Fin.natAdd admitted.logKRam i)) (readPortProtected H bits d γp) := by
+      (∑ i, γmem * twoPartValue (fun i => u (Fin.castAdd mem.logT i))
+          (fun i => u (Fin.natAdd mem.logKRam i)) (H.portRa i d)) *
+        threePartValue (fun i => u (Fin.castAdd mem.logT i)) p
+          (fun i => u (Fin.natAdd mem.logKRam i)) (readPortProtected H bits d γp) := by
   rw [eval_prod_MLE]
   simp only [Fin.prod_univ_two, eval_MLE_twoPart]
   exact congrArg₂ (· * ·) (twoPartValue_mul_sum _ _ γmem fun i => H.portRa i d)
@@ -372,70 +371,70 @@ private theorem eval_portVirtual (p : Fin 6 → F128) (γp γmem : F128)
 
 /-- **The protected-write part at a point** `u`:
 `eq(r₃, R) γ_p eq(q, A) C̃(A) Σ_w WA_w(A, p, R)`. -/
-private theorem eval_portWrite (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) (γp : F128)
-    (q : Fin admitted.logKRam → F128) (u : Fin (admitted.logKRam + admitted.logT) → F128) :
+private theorem eval_portWrite (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp : F128)
+    (q : Fin mem.logKRam → F128) (u : Fin (mem.logKRam + mem.logT) → F128) :
     eval u (∏ i, MLE (twoPart (readWriteFactors H d p r₃ γp q i))) =
-      eq r₃ (fun i => u (Fin.natAdd admitted.logKRam i)) *
-        (γp * eq q (fun i => u (Fin.castAdd admitted.logT i)) *
-          mleAt (fun i => u (Fin.castAdd admitted.logT i))
-            (Tables.protectedMask admitted.protectedWords)) *
-        ∑ w, threePartValue (fun i => u (Fin.castAdd admitted.logT i)) p
-          (fun i => u (Fin.natAdd admitted.logKRam i)) (H.portWa w d) := by
+      eq r₃ (fun i => u (Fin.natAdd mem.logKRam i)) *
+        (γp * eq q (fun i => u (Fin.castAdd mem.logT i)) *
+          mleAt (fun i => u (Fin.castAdd mem.logT i))
+            (Tables.protectedMask mem.protectedWords)) *
+        ∑ w, threePartValue (fun i => u (Fin.castAdd mem.logT i)) p
+          (fun i => u (Fin.natAdd mem.logKRam i)) (H.portWa w d) := by
   rw [eval_prod_MLE]
   simp only [Fin.prod_univ_three, eval_MLE_twoPart]
-  have first := twoPartValue_sep (fun i => u (Fin.castAdd admitted.logT i))
-    (fun i => u (Fin.natAdd admitted.logKRam i)) γp (fun k => eq q (Protocol.bits k))
+  have first := twoPartValue_sep (fun i => u (Fin.castAdd mem.logT i))
+    (fun i => u (Fin.natAdd mem.logKRam i)) γp (fun k => eq q (Protocol.bits k))
     (fun j => eq r₃ (Protocol.bits j))
   rw [mleAt_eq, mleAt_eq] at first
   refine (congrArg₂ (· * ·) (congrArg₂ (· * ·) first
-    (twoPartValue_const_right _ _ (Tables.protectedMask admitted.protectedWords)))
+    (twoPartValue_const_right _ _ (Tables.protectedMask mem.protectedWords)))
     ((twoPartValue_mleAt _ p _ (H.portWrites d)).trans
       (threePartValue_sum _ p _ fun w => H.portWa w d))).trans ?_
   ring
 
 /-- **The protected-write part at a point is its term at the true `port_wa`.** -/
-private theorem eval_portWriteSummand (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128)
-    (γp : F128) (u : Fin (admitted.logKRam + admitted.logT) → F128) :
-    (hasStore : Bool) → (q : Fin (cond hasStore admitted.logKRam 0) → F128) →
+private theorem eval_portWriteSummand (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128)
+    (γp : F128) (u : Fin (mem.logKRam + mem.logT) → F128) :
+    (hasStore : Bool) → (q : Fin (cond hasStore mem.logKRam 0) → F128) →
       eval u (readWriteSummand H d p r₃ γp hasStore q) =
-        readWriteTerm H r₃ γp (fun i => u (Fin.castAdd admitted.logT i))
-          (fun i => u (Fin.natAdd admitted.logKRam i)) hasStore q
-          (readHonestWa H d p (fun i => u (Fin.castAdd admitted.logT i))
-            (fun i => u (Fin.natAdd admitted.logKRam i)) hasStore)
+        readWriteTerm H r₃ γp (fun i => u (Fin.castAdd mem.logT i))
+          (fun i => u (Fin.natAdd mem.logKRam i)) hasStore q
+          (readHonestWa H d p (fun i => u (Fin.castAdd mem.logT i))
+            (fun i => u (Fin.natAdd mem.logKRam i)) hasStore)
   | false, _ => map_zero _
   | true, q => eval_portWrite H d p r₃ γp q u
 
 /-- **The RAM member at a point** `u` is its term at the true openings. -/
-private theorem eval_portRam (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) (γp γmem : F128)
-    (hasStore : Bool) (q : Fin (cond hasStore admitted.logKRam 0) → F128)
-    (u : Fin (admitted.logKRam + admitted.logT) → F128) :
+private theorem eval_portRam (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp γmem : F128)
+    (hasStore : Bool) (q : Fin (cond hasStore mem.logKRam 0) → F128)
+    (u : Fin (mem.logKRam + mem.logT) → F128) :
     eval u (∏ i, MLE (twoPart (readPortRamFactors H bits d p r₃ γp i)) +
         ∏ i, MLE (twoPart (readVirtualFactors H bits d p γp γmem i)) +
         readWriteSummand H d p r₃ γp hasStore q) =
-      eq r₃ (fun i => u (Fin.natAdd admitted.logKRam i)) *
-          twoPartValue (fun i => u (Fin.castAdd admitted.logT i))
-            (fun i => u (Fin.natAdd admitted.logKRam i))
-            (Tables.ramRa admitted.widths (fieldTable bits)) *
-          threePartValue (fun i => u (Fin.castAdd admitted.logT i)) p
-            (fun i => u (Fin.natAdd admitted.logKRam i)) (readPortProtected H bits d γp) +
-        (∑ i, γmem * twoPartValue (fun i => u (Fin.castAdd admitted.logT i))
-            (fun i => u (Fin.natAdd admitted.logKRam i)) (H.portRa i d)) *
-          threePartValue (fun i => u (Fin.castAdd admitted.logT i)) p
-            (fun i => u (Fin.natAdd admitted.logKRam i)) (readPortProtected H bits d γp) +
-        readWriteTerm H r₃ γp (fun i => u (Fin.castAdd admitted.logT i))
-          (fun i => u (Fin.natAdd admitted.logKRam i)) hasStore q
-          (readHonestWa H d p (fun i => u (Fin.castAdd admitted.logT i))
-            (fun i => u (Fin.natAdd admitted.logKRam i)) hasStore) := by
+      eq r₃ (fun i => u (Fin.natAdd mem.logKRam i)) *
+          twoPartValue (fun i => u (Fin.castAdd mem.logT i))
+            (fun i => u (Fin.natAdd mem.logKRam i))
+            (Tables.ramRa mem.widths (bitsField bits)) *
+          threePartValue (fun i => u (Fin.castAdd mem.logT i)) p
+            (fun i => u (Fin.natAdd mem.logKRam i)) (readPortProtected H bits d γp) +
+        (∑ i, γmem * twoPartValue (fun i => u (Fin.castAdd mem.logT i))
+            (fun i => u (Fin.natAdd mem.logKRam i)) (H.portRa i d)) *
+          threePartValue (fun i => u (Fin.castAdd mem.logT i)) p
+            (fun i => u (Fin.natAdd mem.logKRam i)) (readPortProtected H bits d γp) +
+        readWriteTerm H r₃ γp (fun i => u (Fin.castAdd mem.logT i))
+          (fun i => u (Fin.natAdd mem.logKRam i)) hasStore q
+          (readHonestWa H d p (fun i => u (Fin.castAdd mem.logT i))
+            (fun i => u (Fin.natAdd mem.logKRam i)) hasStore) := by
   rw [map_add, map_add, eval_portNative, eval_portVirtual, eval_portWriteSummand]
 
 /-- **The output check at a point** `u` of the address rounds. -/
-private theorem eval_portOutput (p : Fin 6 → F128) (τ : Fin admitted.logKRam → F128)
-    (u : Fin admitted.logKRam → F128) :
+private theorem eval_portOutput (p : Fin 6 → F128) (τ : Fin mem.logKRam → F128)
+    (u : Fin mem.logKRam → F128) :
     eval u (∏ i, MLE (onePart (readPortOutputFactors H bits d p τ i))) =
-      eq τ u * mleAt u (Tables.ioMask admitted.widths admitted.pub) *
+      eq τ u * mleAt u (Tables.ioMask mem.widths mem.pub) *
         (twoPartValue u p
-            (portRamFinal H (Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub) d) +
-          twoPartValue u p (Tables.valIo admitted.widths admitted.pub)) := by
+            (portRamFinal H (Tables.ramFinal mem.widths (bitsField bits) mem.pub) d) +
+          twoPartValue u p (Tables.valIo mem.widths mem.pub)) := by
   rw [eval_prod_MLE]
   simp only [Fin.prod_univ_three, eval_MLE_onePart]
   exact congrArg₂ (· * ·) (congrArg₂ (· * ·) (mleAt_eq u τ) rfl)
@@ -443,9 +442,9 @@ private theorem eval_portOutput (p : Fin 6 → F128) (τ : Fin admitted.logKRam 
       ((mleAt_add u _ _).trans (congrArg₂ (· + ·) (mleAt_mleAt u p _) (mleAt_mleAt u p _))))
 
 /-- The protected-write part has degree at most three in each variable. -/
-private theorem degreeOf_readWriteSummand_le (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128)
-    (γp : F128) (k : Fin (admitted.logKRam + admitted.logT)) :
-    (hasStore : Bool) → (q : Fin (cond hasStore admitted.logKRam 0) → F128) →
+private theorem degreeOf_readWriteSummand_le (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128)
+    (γp : F128) (k : Fin (mem.logKRam + mem.logT)) :
+    (hasStore : Bool) → (q : Fin (cond hasStore mem.logKRam 0) → F128) →
       (readWriteSummand H d p r₃ γp hasStore q).degreeOf k ≤ 3
   | false, _ => (MvPolynomial.degreeOf_zero k).trans_le (Nat.zero_le 3)
   | true, _ => (degreeOf_prod_MLE_le _ k).trans (Fintype.card_fin 3).le
@@ -456,33 +455,33 @@ end Members
 
 section Batch
 
-variable {admitted : Admitted} {O : OracleBundle}
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT) (hasStore : Bool)
-  (bitsOf : O.Data → BitTable admitted)
+variable {mem : MemoryView} {O : OracleBundle}
+  (H : PortMemoryHooks O mem.logKRam mem.logT) (hasStore : Bool)
+  (bitsOf : O.Data → mem.BitTable)
 
 /-- The honest values give each member its value at the batch point as its term. -/
 private theorem readPorts_term_honest
-    (x : WithValue (ReadPortsInput admitted H.readsVirtually)
-      (ReadPortsDraws admitted H.readsVirtually hasStore)) (d : O.Data)
-    (r : Fin (admitted.logKRam + admitted.logT) → F128) (m : ReadMember) :
+    (x : WithValue (ReadPortsInput mem H.readsVirtually)
+      (ReadPortsDraws mem H.readsVirtually hasStore)) (d : O.Data)
+    (r : Fin (mem.logKRam + mem.logT) → F128) (m : ReadMember) :
     let B := readPortsBatch H hasStore bitsOf
     B.term x (B.points x r) (B.honestSent x (B.points x r) d) m = B.memberValue x d r m := by
   intro B
   cases m with
   | registers =>
-    have five : 5 ≤ admitted.logKRam := admitted.dims.ram.1
+    have five : 5 ≤ mem.logKRam := mem.ramFive
     exact (eval_portRegisters (bitsOf d) x.claims.base.p x.claims.base.r₃ x.value.γ
-      ((ReadMember.window admitted .registers).point r)
-      (registerPoint fun i => r (Fin.castAdd admitted.logT i))
-      (fun i => r (Fin.natAdd admitted.logKRam i)) (fun i => congrArg r (Fin.ext rfl))
+      ((ReadMember.window mem .registers).point r)
+      (mem.registerPoint fun i => r (Fin.castAdd mem.logT i))
+      (fun i => r (Fin.natAdd mem.logKRam i)) (fun i => congrArg r (Fin.ext rfl))
       (fun i => congrArg r (Fin.ext
-        (show admitted.logKRam - 5 + (5 + i.val) = admitted.logKRam + i.val by omega)))).symm
+        (show mem.logKRam - 5 + (5 + i.val) = mem.logKRam + i.val by omega)))).symm
   | ram =>
     exact (eval_portRam H (bitsOf d) d x.claims.base.p x.claims.base.r₃ x.value.γp x.value.γmem
-      hasStore x.value.q ((ReadMember.window admitted .ram).point r)).symm
+      hasStore x.value.q ((ReadMember.window mem .ram).point r)).symm
   | output =>
-    have point : (ReadMember.window admitted .output).point r =
-        fun i => r (Fin.castAdd admitted.logT i) :=
+    have point : (ReadMember.window mem .output).point r =
+        fun i => r (Fin.castAdd mem.logT i) :=
       funext fun i => congrArg r (Fin.ext (Nat.zero_add _))
     refine Eq.trans ?_ (congrArg
       (fun u => eval u (readPortsSummand H hasStore x (bitsOf d) d .output)) point).symm
@@ -521,14 +520,14 @@ end Batch
 
 section Block
 
-variable {admitted : Admitted} {O : OracleBundle}
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT) (hasStore : Bool)
-  (bitsOf : O.Data → BitTable admitted)
+variable {mem : MemoryView} {O : OracleBundle}
+  (H : PortMemoryHooks O mem.logKRam mem.logT) (hasStore : Bool)
+  (bitsOf : O.Data → mem.BitTable)
 
 /-- A true protection claim makes the coefficient `B` zero at every writer address. -/
-private theorem readProtectionValue_eq_zero (bits : BitTable admitted) (d : O.Data)
-    (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) :
-    (hasStore : Bool) → (q : Fin (cond hasStore admitted.logKRam 0) → F128) →
+private theorem readProtectionValue_eq_zero (bits : mem.BitTable) (d : O.Data)
+    (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) :
+    (hasStore : Bool) → (q : Fin (cond hasStore mem.logKRam 0) → F128) →
       ReadProtectionHolds H bits d p r₃ hasStore →
         readProtectionValue H bits d p r₃ hasStore q = 0
   | false, _, h => h
@@ -545,12 +544,12 @@ private theorem sum_cond_false {virtual : Bool} (h : virtual = false)
   exact Finset.sum_empty
 
 /-- Without accessors the virtual read is zero. -/
-private theorem readVirtualRead_noReads (bits : BitTable admitted) (d : O.Data)
+private theorem readVirtualRead_noReads (bits : mem.BitTable) (d : O.Data)
     (noReads : H.accessors = 0) (p : Fin 6 → F128) : readVirtualRead H bits d p = 0 :=
   Finset.sum_eq_zero fun i _ => absurd i.isLt (by omega)
 
 /-- Without accessors the overlap is zero. -/
-private theorem readOverlap_noReads (bits : BitTable admitted) (d : O.Data)
+private theorem readOverlap_noReads (bits : mem.BitTable) (d : O.Data)
     (noReads : H.accessors = 0) (p : Fin 6 → F128) : readOverlap H bits d p = 0 := by
   have empty (f : Fin H.accessors → F128) : ∑ i, f i = 0 :=
     Finset.sum_eq_zero fun i _ => absurd i.isLt (by omega)
@@ -594,16 +593,16 @@ private theorem prob_fold_quad_le {virtual : Bool} {Q : Type} [SampleableType Q]
 /-- **A false RAM claim passes the joint draw of `(q, γ_p, γ_mem)`** with probability at most
 `(a + [store]) / |F|`: `prob_quad_zero` without a store family (`2 ≤ a`), and
 `prob_protect_quad_zero` with one. -/
-private theorem readPortsRam_bound (x : ReadPortsInput admitted H.readsVirtually)
-    (bits : BitTable admitted) (d : O.Data) (τ : Fin admitted.logKRam → F128) (γ : Fin 3 → F128)
+private theorem readPortsRam_bound (x : ReadPortsInput mem H.readsVirtually)
+    (bits : mem.BitTable) (d : O.Data) (τ : Fin mem.logKRam → F128) (γ : Fin 3 → F128)
     (ram : ¬ (x.base.ramReadValue = twoPartValue x.base.p x.base.r₃ (readPortRamRead H bits d) ∧
       x.cMem = readVirtualRead H bits d x.base.p ∧ readOverlap H bits d x.base.p = 0 ∧
       ReadProtectionHolds H bits d x.base.p x.base.r₃ hasStore)) :
-    Pr{let z ← $ᵗ ((Fin (cond hasStore admitted.logKRam 0) → F128) × F128 ×
+    Pr{let z ← $ᵗ ((Fin (cond hasStore mem.logKRam 0) → F128) × F128 ×
         (Fin (cond H.readsVirtually 1 0) → F128))}[
       PortSumsHold H hasStore ⟨x, ⟨τ, γ, z.1, z.2.1, z.2.2⟩⟩ bits d] ≤
-      ((admitted.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  have five : 5 ≤ admitted.logKRam := admitted.dims.ram.1
+      ((mem.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
+  have five : 5 ≤ mem.logKRam := mem.ramFive
   obtain ⟨A, hA⟩ : ∃ A, A = twoPartValue x.base.p x.base.r₃ (readPortRamRead H bits d) -
       x.base.ramReadValue := ⟨_, rfl⟩
   obtain ⟨D, hD⟩ : ∃ D, D = readVirtualRead H bits d x.base.p - x.cMem := ⟨_, rfl⟩
@@ -616,10 +615,10 @@ private theorem readPortsRam_bound (x : ReadPortsInput admitted H.readsVirtually
     refine ⟨?_, readOverlap_noReads H bits d noReads x.base.p⟩
     rw [hD, readVirtualRead_noReads H bits d noReads, ReadPortsInput.cMem,
       sum_cond_false h, sub_zero]
-  have fold := prob_fold_quad_le (Q := Fin (cond hasStore admitted.logKRam 0) → F128)
+  have fold := prob_fold_quad_le (Q := Fin (cond hasStore mem.logKRam 0) → F128)
     (virtual := H.readsVirtually) A D (readOverlap H bits d x.base.p)
     (readProtectionValue H bits d x.base.p x.base.r₃ hasStore)
-    (((admitted.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128) ?_ absent
+    (((mem.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128) ?_ absent
   · refine le_trans (prEvent_mono _ _ _ fun z h => ?_) fold
     have sum := h.ram
     dsimp only [ReadPortsDraws.γmem] at sum ⊢
@@ -627,38 +626,38 @@ private theorem readPortsRam_bound (x : ReadPortsInput admitted H.readsVirtually
   cases hasStore with
   | false =>
     refine SampleableType.prEvent_uniformSample_prod_le_of_forall_fst _ fun q =>
-      (prob_quad_zero A (twoPartValue x.base.p x.base.r₃ (protectedResidual bits)) D _
+      (prob_quad_zero A (twoPartValue x.base.p x.base.r₃ (mem.protectedResidual bits)) D _
         fun zero => nonzero _ zero id).trans ?_
-    exact ENNReal.div_le_div_right (by exact_mod_cast (by omega : 2 ≤ admitted.logKRam + 0)) _
+    exact ENNReal.div_le_div_right (by exact_mod_cast (by omega : 2 ≤ mem.logKRam + 0)) _
   | true =>
     exact prob_protect_quad_zero (by omega) A D _
       (readProtectionResidual H bits d x.base.p x.base.r₃) fun zero => nonzero _ zero id
 
 /-- One bad register, RAM or output claim makes the claims after the draws true with probability
 at most `(a + [store]) / |F|`. -/
-private theorem readPortsDraw_bound (x : ReadPortsInput admitted H.readsVirtually)
-    (bits : BitTable admitted) (d : O.Data) (bad : ¬ PortInputHolds H hasStore x bits d) :
-    Pr{let drawn ← $ᵗ (ReadPortsDraws admitted H.readsVirtually hasStore)}[
+private theorem readPortsDraw_bound (x : ReadPortsInput mem H.readsVirtually)
+    (bits : mem.BitTable) (d : O.Data) (bad : ¬ PortInputHolds H hasStore x bits d) :
+    Pr{let drawn ← $ᵗ (ReadPortsDraws mem H.readsVirtually hasStore)}[
       PortSumsHold H hasStore ⟨x, drawn⟩ bits d] ≤
-        ((admitted.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  have five : 5 ≤ admitted.logKRam := admitted.dims.ram.1
+        ((mem.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
+  have five : 5 ≤ mem.logKRam := mem.ramFive
   have small : (Fintype.card F128 : ℝ≥0∞)⁻¹ ≤
-      ((admitted.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
+      ((mem.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
     rw [← one_div]
     exact ENNReal.div_le_div_right
-      (by exact_mod_cast (by omega : 1 ≤ admitted.logKRam + hasStore.toNat)) _
-  have widen : (admitted.logKRam : ℝ≥0∞) / Fintype.card F128 ≤
-      ((admitted.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 :=
+      (by exact_mod_cast (by omega : 1 ≤ mem.logKRam + hasStore.toNat)) _
+  have widen : (mem.logKRam : ℝ≥0∞) / Fintype.card F128 ≤
+      ((mem.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 :=
     ENNReal.div_le_div_right
-      (by exact_mod_cast (by omega : admitted.logKRam ≤ admitted.logKRam + hasStore.toNat)) _
+      (by exact_mod_cast (by omega : mem.logKRam ≤ mem.logKRam + hasStore.toNat)) _
   rw [← SampleableType.prEvent_uniformSample_equiv
-    (ReadPortsDraws.equiv admitted hasStore H.readsVirtually)]
+    (ReadPortsDraws.equiv mem hasStore H.readsVirtually)]
   let reads : Fin 3 → F128 := ![x.base.rs1Value, x.base.rs2Value, x.base.rdPreValue]
   let values : Fin 3 → F128 := ![
-    twoPartValue x.base.p x.base.r₃ (Tables.rs1 admitted.widths (fieldTable bits) admitted.pub),
-    twoPartValue x.base.p x.base.r₃ (Tables.rs2 admitted.widths (fieldTable bits) admitted.pub),
+    twoPartValue x.base.p x.base.r₃ (Tables.rs1 mem.widths (bitsField bits) mem.pub),
+    twoPartValue x.base.p x.base.r₃ (Tables.rs2 mem.widths (bitsField bits) mem.pub),
     twoPartValue x.base.p x.base.r₃
-      (Tables.rdPre admitted.widths (fieldTable bits) admitted.pub)]
+      (Tables.rdPre mem.widths (bitsField bits) mem.pub)]
   by_cases registers : reads = values
   · by_cases ram : x.base.ramReadValue =
         twoPartValue x.base.p x.base.r₃ (readPortRamRead H bits d) ∧
@@ -687,11 +686,11 @@ private theorem readPortsDraw_bound (x : ReadPortsInput admitted H.readsVirtuall
 `(a + [store]) / |F|`: for a claim `I` about the native input claims and the data, true input
 claims and `I` give the claims after the draws and `I` at every draw, and from false ones the
 draw makes them true with probability at most that. -/
-theorem readPortsDrawBeside_cert (I : ReadInput admitted → O.Data → Prop) :
-    (drawStage (ReadPortsDraws admitted H.readsVirtually hasStore)
+theorem readPortsDrawBeside_cert (I : ReadInput mem → O.Data → Prop) :
+    (drawStage (ReadPortsDraws mem H.readsVirtually hasStore)
       (fun x d => PortInputHolds H hasStore x (bitsOf d) d ∧ I x.base d)
       (fun x d => PortSumsHold H hasStore x (bitsOf d) d ∧ I x.claims.base d)
-      ((admitted.logKRam + hasStore.toNat : ℕ) / Fintype.card F128)).Cert := by
+      ((mem.logKRam + hasStore.toNat : ℕ) / Fintype.card F128)).Cert := by
   refine drawStage_cert (fun x d drawn ⟨h, inv⟩ => ⟨⟨?_, ?_, ?_⟩, inv⟩) fun x d bad => ?_
   · exact congrArg₂ (· + ·) (congrArg₂ (· + ·) (congrArg (_ * ·) h.rs1)
       (congrArg (_ * ·) h.rs2)) (congrArg (_ * ·) h.rdPre)
@@ -707,7 +706,7 @@ theorem readPortsDrawBeside_cert (I : ReadInput admitted → O.Data → Prop) :
 /-- **The joint draw is certified** with error `(a + [store]) / |F|`: true input claims give the
 claims after the draws at every draw, and false ones pass with probability at most that. -/
 theorem readPortsDraw_cert : (readPortsDraw H hasStore bitsOf).Cert :=
-  readPortsDrawBeside_cert H hasStore bitsOf fun x d => RamMirrorRestricted admitted x.r₃ (bitsOf d)
+  readPortsDrawBeside_cert H hasStore bitsOf fun x d => RamMirrorRestricted mem x.r₃ (bitsOf d)
 
 /-- **`memory.read` with port families is certified**, with the error of
 `memoryReadPortsStage_errBound`: from true input claims every honest run accepts with the true
@@ -717,7 +716,7 @@ theorem memoryReadPortsStage_cert : (memoryReadPortsStage H hasStore bitsOf).Cer
   Stage.Cert.seq (input := id) (readPortsDraw_cert H hasStore bitsOf)
     ((readPortsBatch H hasStore bitsOf).stageWithSide_cert
       (readPortsBatch_memberFacts H hasStore bitsOf) _) fun y d =>
-    and_congr Iff.rfl (ramMirrorPoly_eq_zero_iff admitted y.claims.base.r₃ (bitsOf d)).symm
+    and_congr Iff.rfl (ramMirrorPoly_eq_zero_iff mem y.claims.base.r₃ (bitsOf d)).symm
 
 end Block
 
@@ -725,44 +724,45 @@ end Block
 
 section NoPorts
 
-variable {admitted : Admitted} {O : OracleBundle}
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT) (bitsOf : O.Data → BitTable admitted)
+variable {mem : MemoryView} {O : OracleBundle}
+  (H : PortMemoryHooks O mem.logKRam mem.logT) (bitsOf : O.Data → mem.BitTable)
 
 /-- Without writers no port writes. -/
 private theorem portWrites_eq_zero (noWrites : H.writers = 0) (d : O.Data)
-    (k : Fin (2 ^ admitted.logKRam)) (bit : Fin 64) (cycle : Fin (2 ^ admitted.logT)) :
+    (k : Fin (2 ^ mem.logKRam)) (bit : Fin 64) (cycle : Fin (2 ^ mem.logT)) :
     H.portWrites d k bit cycle = 0 :=
   Finset.sum_eq_zero fun w _ => absurd w.isLt (by omega)
 
 /-- Without writers the RAM state is the native one. -/
-private theorem readPortRam_noWrites (noWrites : H.writers = 0) (bits : BitTable admitted)
-    (d : O.Data) (k : Fin (2 ^ admitted.logKRam)) (i : Fin 64) (j : Fin (2 ^ admitted.logT)) :
-    readPortRam H bits d k i j = Tables.ramVal admitted.widths (fieldTable bits) admitted.pub k i j
+private theorem readPortRam_noWrites (noWrites : H.writers = 0) (bits : mem.BitTable)
+    (d : O.Data) (k : Fin (2 ^ mem.logKRam)) (i : Fin 64) (j : Fin (2 ^ mem.logT)) :
+    readPortRam H bits d k i j = Tables.ramVal mem.widths (bitsField bits) mem.pub k i j
     := by
   simp only [readPortRam, portRamVal, portWrites_eq_zero H noWrites, mul_zero,
     Finset.sum_const_zero, add_zero]
 
 /-- Without writers the final RAM is the native one. -/
-private theorem portRamFinal_noWrites (noWrites : H.writers = 0) (bits : BitTable admitted)
-    (d : O.Data) (k : Fin (2 ^ admitted.logKRam)) (i : Fin 64) :
-    portRamFinal H (Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub) d k i =
-      Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub k i := by
+private theorem portRamFinal_noWrites (noWrites : H.writers = 0) (bits : mem.BitTable)
+    (d : O.Data) (k : Fin (2 ^ mem.logKRam)) (i : Fin 64) :
+    portRamFinal H (Tables.ramFinal mem.widths (bitsField bits) mem.pub) d k i =
+      Tables.ramFinal mem.widths (bitsField bits) mem.pub k i := by
   simp only [portRamFinal, portWrites_eq_zero H noWrites, Finset.sum_const_zero, add_zero]
 
 /-- **Without ports the input claims are those of `memoryReadStage`**: no family reads
 virtually, so the input carries no `c_mem`. -/
 theorem memoryReadPortsStage_pre_noPorts (noReads : H.accessors = 0) (noWrites : H.writers = 0)
-    (x : ReadInput admitted) (c : Fin (cond H.readsVirtually 1 0) → F128) (d : O.Data) :
-    (memoryReadPortsStage H false bitsOf).Pre ⟨x, c⟩ d ↔ (memoryReadStage admitted bitsOf).Pre x d
+    (x : ReadInput mem) (c : Fin (cond H.readsVirtually 1 0) → F128) (d : O.Data) :
+    (memoryReadPortsStage H false bitsOf).Pre ⟨x, c⟩ d ↔ (memoryReadStage mem bitsOf).Pre x d
     := by
   rw [memoryReadPortsStage_pre, memoryReadStage_pre]
   have ram : readPortRamRead H (bitsOf d) d =
-      Tables.ramRead admitted.widths (fieldTable (bitsOf d)) admitted.pub := by
+      Tables.ramRead mem.widths (bitsField (bitsOf d)) mem.pub := by
     funext i j
     simp only [readPortRamRead, readPortRam_noWrites H noWrites, Tables.ramRead]
-  have outputs (k) : readPortOutputResidual H (bitsOf d) d x.p k = outputResidual (bitsOf d) x.p k
+  have outputs (k) : readPortOutputResidual H (bitsOf d) d x.p k =
+      mem.outputResidual (bitsOf d) x.p k
       := by
-    simp only [readPortOutputResidual, outputResidual, portRamFinal_noWrites H noWrites]
+    simp only [readPortOutputResidual, MemoryView.outputResidual, portRamFinal_noWrites H noWrites]
   have cMem : ReadPortsInput.cMem ⟨x, c⟩ = readVirtualRead H (bitsOf d) d x.p :=
     (sum_cond_false (decide_eq_false (not_not.mpr noReads)) c).trans
       (readVirtualRead_noReads H (bitsOf d) d noReads x.p).symm
@@ -778,18 +778,18 @@ theorem memoryReadPortsStage_pre_noPorts (noReads : H.accessors = 0) (noWrites :
 /-- **Without ports the output claims are those of `memoryReadStage`**: the port values are
 empty and the true openings are `trueValues`. -/
 theorem memoryReadPortsStage_post_noPorts (noReads : H.accessors = 0) (noWrites : H.writers = 0)
-    (y : ReadPortsOutput admitted false H.accessors (cond false H.writers 0)) (d : O.Data) :
+    (y : ReadPortsOutput mem false H.accessors (cond false H.writers 0)) (d : O.Data) :
     (memoryReadPortsStage H false bitsOf).Post y d ↔
-      (memoryReadStage admitted bitsOf).Post y.toStage d := by
+      (memoryReadStage mem bitsOf).Post y.toStage d := by
   rw [memoryReadPortsStage_post, memoryReadStage_post]
   have protection : readPortProtected H (bitsOf d) d y.openings.γp =
-      Tables.protectedRamVal admitted.widths (fieldTable (bitsOf d)) admitted.pub
-        admitted.protectedWords y.openings.γp := by
+      Tables.protectedRamVal mem.widths (bitsField (bitsOf d)) mem.pub
+        mem.protectedWords y.openings.γp := by
     funext k i j
     simp only [readPortProtected, readPortRam_noWrites H noWrites, Tables.protectedRamVal]
   have values : readPortTrueValues H (bitsOf d) d y.openings.p y.openings.γp y.openings.aRam
       y.openings.r₄ =
-        trueValues (bitsOf d) y.openings.p y.openings.γp y.openings.aRam y.openings.r₄ :=
+        mem.trueValues (bitsOf d) y.openings.p y.openings.γp y.openings.aRam y.openings.r₄ :=
     ReadValues.ext rfl rfl rfl rfl rfl (congrArg (threePartValue _ _ _) protection)
       (congrArg (twoPartValue _ _)
         (funext fun k => funext (portRamFinal_noWrites H noWrites (bitsOf d) d k)))
@@ -797,15 +797,15 @@ theorem memoryReadPortsStage_post_noPorts (noReads : H.accessors = 0) (noWrites 
   · rintro ⟨⟨h, -, -⟩, mirror⟩
     exact ⟨h.trans values, mirror⟩
   · rintro ⟨h, mirror⟩
-    exact ⟨⟨(h : y.openings.values = trueValues (bitsOf d) y.openings.p y.openings.γp
+    exact ⟨⟨(h : y.openings.values = mem.trueValues (bitsOf d) y.openings.p y.openings.γp
         y.openings.aRam y.openings.r₄).trans values.symm,
       funext fun i => absurd i.isLt (by omega), funext fun w => w.elim0⟩, mirror⟩
 
 /-- **Without a store family the error is that of `memoryReadStage`**, `(4a + 3t + 1) / |F|`. -/
 theorem memoryReadPortsStage_errBound_noStore :
     (memoryReadPortsStage H false bitsOf).errBound =
-      (memoryReadStage admitted bitsOf).errBound := by
-  rw [memoryReadPortsStage_errBound, memoryReadStage_errBound]
+      (memoryReadStage mem bitsOf).errBound := by
+  rw [memoryReadPortsStage_errBound, MemoryView.memoryReadStage_errBound]
   simp only [Bool.toNat_false, Nat.cast_zero, add_zero]
 
 end NoPorts

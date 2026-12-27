@@ -30,7 +30,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
 /-- **Port hooks indexed by the port input and the bit point**: the accessors and writers as in
@@ -73,21 +72,21 @@ theorem IndexedPortHooks.readsVirtually_toMemoryHooks (H : IndexedPortHooks Port
     (r : PortIn) (p : Fin 6 → F128) : (H.toMemoryHooks r p).readsVirtually = H.readsVirtually :=
   rfl
 
-variable (admitted : Admitted) in
+variable (mem : MemoryView) in
 /-- **The input of `memory.read` with ports and the port input**: the input claims
 `ReadPortsInput` and the port input `r` at which the read-address tables are bound. -/
 structure ReadPortsIndexedInput (PortIn : Type) (virtual : Bool) extends
-    ReadPortsInput admitted virtual where
+    ReadPortsInput mem virtual where
   /-- The port input. -/
   ports : PortIn
 
-variable {admitted : Admitted}
+variable {mem : MemoryView}
 
 /-- **The input claims at the input's own port input and bit point**: `PortInputHolds` for the
 hooks at `(x.ports, x.base.p)`. -/
-def IndexedInputHolds (H : IndexedPortHooks PortIn O admitted.logKRam admitted.logT)
-    (hasStore : Bool) (x : ReadPortsIndexedInput admitted PortIn H.readsVirtually)
-    (bits : BitTable admitted) (d : O.Data) : Prop :=
+def IndexedInputHolds (H : IndexedPortHooks PortIn O mem.logKRam mem.logT)
+    (hasStore : Bool) (x : ReadPortsIndexedInput mem PortIn H.readsVirtually)
+    (bits : mem.BitTable) (d : O.Data) : Prop :=
   PortInputHolds (H.toMemoryHooks x.ports x.base.p) hasStore x.toReadPortsInput bits d
 
 end BinaryJoltQed.Piop.Stages

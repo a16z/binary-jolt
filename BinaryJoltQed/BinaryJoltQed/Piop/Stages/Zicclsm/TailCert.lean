@@ -57,7 +57,7 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
 variable {admitted : Admitted} {O : OracleBundle}
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT) (hasStore : Bool)
+  (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT) (hasStore : Bool)
   (bitsOf : O.Data → BitTable admitted)
 
 /-- **`memory.read` with ports passes on `p` and `r₃`**: the joint draw passes on its input, and
