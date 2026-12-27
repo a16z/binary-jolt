@@ -271,7 +271,8 @@ instance {virtual : Bool} : SampleableType (ReadPortsDraws mem virtual hasStore)
 
 /-- **The claims after the draws**: the registers claim as in `ReadSumsHold`, the RAM claim
 `ramRead + γ_mem c_mem = RamRead⁺(p, r₃) + γ_p B + γ_mem (V(p) + γ_p E(p))` and the output
-residual with the port writes at `τ`. -/
+residual with the port writes at `τ`. The input of the RAM member is `read + γ_mem c_mem`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:117-125`). -/
 structure PortSumsHold (x : WithValue (ReadPortsInput mem H.readsVirtually)
       (ReadPortsDraws mem H.readsVirtually hasStore))
     (bits : mem.BitTable) (d : O.Data) : Prop where
@@ -338,7 +339,9 @@ variable (H : PortMemoryHooks O mem.logKRam mem.logT) (bits : mem.BitTable)
 
 /-- **The true native openings with the port writes**: those of `trueValues`, with `ramVal` the
 protected state with the port writes at `(a_ram, p, r₄)` and `ramFinal` the final RAM with the
-port writes at `(a_ram, p)`. -/
+port writes at `(a_ram, p)`.
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingOutputClaims` (lines
+25-34) -/
 def readPortTrueValues (p : Fin 6 → F128) (γp : F128) (aRam : Fin mem.logKRam → F128)
     (r₄ : Fin mem.logT → F128) : ReadValues :=
   { mem.trueValues bits p γp aRam r₄ with
@@ -346,13 +349,15 @@ def readPortTrueValues (p : Fin 6 → F128) (γp : F128) (aRam : Fin mem.logKRam
     ramFinal := twoPartValue aRam p
       (portRamFinal H (Tables.ramFinal mem.widths (bitsField bits) mem.pub) d) }
 
-/-- **The true `port_ra`**: `γ_mem RA_i(a_ram, r₄)`. -/
+/-- **The true `port_ra`**: `γ_mem RA_i(a_ram, r₄)`. `RA_P(a_ram, r₄)` per reading family:
+`crates/binary-jolt-verifier/src/proof/ports.rs::ReadPortValues` (lines 32-37) -/
 def readHonestRa {a t : ℕ} (H : PortMemoryHooks O a t) (d : O.Data) (γmem : F128)
     (aRam : Fin a → F128) (r₄ : Fin t → F128) : Fin H.accessors → F128 :=
   fun i => γmem * twoPartValue aRam r₄ (H.portRa i d)
 
 /-- **The true `port_wa`**: `WA_w(a_ram, p, r₄)` per writer with a store family, nothing without.
--/
+`WA_P(a_ram, b, r₄)` per writing family:
+`crates/binary-jolt-verifier/src/proof/ports.rs::ReadPortValues` (lines 32-37) -/
 def readHonestWa {a t : ℕ} (H : PortMemoryHooks O a t) (d : O.Data) (p : Fin 6 → F128)
     (aRam : Fin a → F128) (r₄ : Fin t → F128) :
     (hasStore : Bool) → Fin (cond hasStore H.writers 0) → F128
@@ -377,7 +382,9 @@ def readVirtualFactors (p : Fin 6 → F128) (γp γmem : F128) :
     fun k j => mleAt p fun i => readPortProtected H bits d γp k i j]
 
 /-- **The protected-write factors of the RAM member**: `γ_p eq(q, k) eq(r₃, j)`, `C[k]` and
-`WA[k, p, j]`. -/
+`WA[k, p, j]`.
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
+(`port_output`, lines 79-86) -/
 def readWriteFactors (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp : F128)
     (q : Fin mem.logKRam → F128) :
     Fin 3 → Fin (2 ^ mem.logKRam) → Fin (2 ^ mem.logT) → F128 :=
@@ -385,7 +392,9 @@ def readWriteFactors (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp : 
     fun k _ => Tables.protectedMask mem.protectedWords k,
     fun k j => mleAt p fun i => H.portWrites d k i j]
 
-/-- **The protected-write part of the RAM member**: zero without a store family. -/
+/-- **The protected-write part of the RAM member**: zero without a store family.
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
+(`port_output`, lines 79-86) -/
 def readWriteSummand (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp : F128) :
     (hasStore : Bool) → (Fin (cond hasStore mem.logKRam 0) → F128) →
       MvPolynomial (Fin (mem.logKRam + mem.logT)) F128
@@ -491,7 +500,9 @@ def readPortsBatch :
     y.portRa = readHonestRa H d y.γmem y.openings.aRam y.openings.r₄ ∧
     y.portWa = readHonestWa H d y.openings.p y.openings.aRam y.openings.r₄ hasStore
 
-/-- **The mirror claim as a side family of the batch**, as `readMirror` on `readBatch`. -/
+/-- **The mirror claim as a side family of the batch**, as `readMirror` on `readBatch`.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs:20-24`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs:66-74` -/
 def readPortsMirror :
     (readPortsBatch H hasStore bitsOf).Side {c // c ∈ ramMirrorChunks mem} where
   poly x d := ramMirrorPoly mem x.claims.base.r₃ (bitsOf d)

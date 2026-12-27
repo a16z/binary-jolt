@@ -509,7 +509,10 @@ def readBatch (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub)
 /-- **The mirror claim as a side family of the batch**, one polynomial per RAM chunk that Rust
 tests (`ramMirrorPoly`): the input claim is `RamMirrorRestricted` at `r₃`, the output claim is
 `RamMirrorPending` at `r₃` and `a_ram`. The degree is at most two in each address round and zero
-in each cycle round (`degreeOf_ramMirrorPoly_le`), within the batch's degree three. -/
+in each cycle round (`degreeOf_ramMirrorPoly_le`), within the batch's degree three. The mirror
+test of a RAM chunk reads the slice of `a_ram`
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs:20-24`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs:66-74`). -/
 def readMirror (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     (readBatch mem bitsOf rows).Side {c // c ∈ ramMirrorChunks mem} where
   poly x d := ramMirrorPoly mem x.claims.r₃ (bitsOf d)

@@ -56,10 +56,12 @@ abbrev logT : ℕ := V.layout.logT
 /-- The chunk widths of the bytecode index and of the RAM address. -/
 abbrev widths : Layout.ChunkWidths := V.layout.widths
 
-/-- `log_K_ram`, the sum of the RAM chunk widths. -/
+/-- `log_K_ram`, the sum of the RAM chunk widths.
+`crates/binary-jolt-arith/src/layout.rs::Layout::log_K_ram` (lines 658-662) -/
 abbrev logKRam : ℕ := V.layout.logKRam
 
-/-- `log_K_bytecode`, the sum of the bytecode chunk widths. -/
+/-- `log_K_bytecode`, the sum of the bytecode chunk widths.
+`crates/binary-jolt-arith/src/layout.rs::Layout::log_K_bytecode` (lines 652-656) -/
 abbrev logKBytecode : ℕ := V.layout.logKBytecode
 
 /-- A Boolean trace of `2^{log_T}` rows of 256 columns. -/

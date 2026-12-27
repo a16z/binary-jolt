@@ -86,7 +86,9 @@ def ReadOutput.valueInput (y : ReadOutput mem) : ValueInput mem :=
 /-! ## The port tables -/
 
 /-- **The port write table** `WA(a_ram, p, j) = Σ_P WA_P(a_ram, p, j)` at each cycle `j`: the
-summed write table of the writers read at the address point `a_ram` and the bit point `p`. -/
+summed write table of the writers read at the address point `a_ram` and the bit point `p`. Rust
+sums the writers' openings in the RAM value term
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:300-310`). -/
 def portWriteTable (H : PortMemoryHooks O mem.logKRam mem.logT) (d : O.Data)
     (aRam : Fin mem.logKRam → F128) (p : Fin 6 → F128) (j : Fin (2 ^ mem.logT)) :
     F128 :=

@@ -179,7 +179,9 @@ def readPortsIndexedBatch :
   Post y d := (readPortsBatch (H.toMemoryHooks y.ports y.openings.p) hasStore bitsOf).Post
     y.toReadPortsOutput d
 
-/-- **The mirror claim as a side family of the indexed batch**, as `readPortsMirror`. -/
+/-- **The mirror claim as a side family of the indexed batch**, as `readPortsMirror`.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs:20-24`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs:66-74` -/
 def readPortsIndexedMirror :
     (readPortsIndexedBatch H hasStore bitsOf).Side {c // c ∈ ramMirrorChunks mem} where
   poly x d := ramMirrorPoly mem x.claims.base.r₃ (bitsOf d)
