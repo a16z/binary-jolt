@@ -344,7 +344,7 @@ theorem foldedReads_reservedTailInput (agree : TableAgrees tview view.trace)
   have h := (tail.cycles ⟨⟨0, 0, 0, 0, ⟨0, 0, 0, 0, 0, 0, 0⟩⟩, 0⟩ ⟨0, 0, 0, ⟨0, 0, 0, 0⟩⟩
     (⟨(mBytecodeInputOf
         (ctx.reservedTailInput view certificate advice tview shape otherCount added others w)
-        ⟨⟨0, 0, 0, 0, ⟨0, 0, 0, 0, 0, 0, 0⟩⟩, 0⟩ ⟨0, 0, 0, ⟨0, 0, 0, 0⟩⟩).1, 0, 0, 0⟩,
+        ⟨⟨0, 0, 0, 0, ⟨0, 0, 0, 0, 0, 0, 0⟩⟩, 0⟩ ⟨0, 0, 0, ⟨0, 0, 0, 0⟩⟩), 0, 0, 0⟩,
       ⟨(ctx.reservedTailInput view certificate advice tview shape otherCount added others
         w).record, 0, 0⟩)).added slot
   change (added w slot).value = ∑ j, Protocol.eq
@@ -451,9 +451,9 @@ def MiddleGivesBytecodeTerms : Prop :=
       (ctx.hostedTailClaims view sparseAdvice) advice).Post w e →
     let x := ctx.reservedTailInput view certificate advice tview shape otherCount added others w
     ∀ y z s, configuredGroup s ≠ some .read → configuredGroup s ≠ some .value →
-      configuredClaimedValue view.bytecode (mBytecodeInputOf x y z).1 s =
+      configuredClaimedValue view.bytecode (mBytecodeInputOf x y z) s =
         configuredTrueValue view.bytecode (rv64imAdvice view.bytecode)
-          (mBytecodeInputOf x y z).1 (view.trace e) s
+          (mBytecodeInputOf x y z) (view.trace e) s
 
 /-- **On the middle's output claims the restricted RAM and bytecode mirror claims hold** at the
 tail input's cycle point $r_3$: the M checks carry the output claim of the mirror side family of

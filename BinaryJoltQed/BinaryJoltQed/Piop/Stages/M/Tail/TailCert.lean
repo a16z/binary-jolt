@@ -9,12 +9,19 @@ replaced by the configured stage with the record reduction and the auxiliary ope
 `open.columns`. Two facts are new.
 
 * The tensor claims of `reduce.cycles` include the pointer claims, which the record reduction
-  leaves at the reads that `memory.bytecode` outputs. They are not claims before the tail: the
-  certificate derives them from the true reads (`MRecordPointerClaims`, an output claim of
-  `memory.bytecode`) with the named premise `PointerTensorsHold`.
+  leaves at the reads that `memory.bytecode` outputs. They are not claims before the tail.
+  Completeness derives them from the true reads (`MRecordPointerClaims`, an output claim of
+  `memory.bytecode`) with the premise `PointerTensorsHold`; soundness derives the true reads from
+  them with the premise `PointerTensorsDetermine`. `M/Tail/PointerFamily.lean` proves both for
+  the tensor claims that Rust builds.
 * The read and value stages run on the configured rows, which `memory.bytecode` also reads, so
   its read and value terms are the openings of those stages (`configuredTrueValue_rs1Ra` and the
   lemmas after it).
+
+## Main definitions
+
+* `MTailClaimsAfterRead`: the claims before the tail that `memory.read` does not read, which the
+  proof carries past the first stage.
 
 ## Main statements
 
@@ -131,20 +138,20 @@ theorem configuredTerm_transport
     {bits : BitTable bview.admitted} {y y' : ReadStageOutput bview.admitted}
     {z z' : ValueOutput bview.admitted} (s : BytecodeTerm ⊕ Unit)
     (h₁ : configuredGroup s ≠ some .read) (h₂ : configuredGroup s ≠ some .value)
-    (h : configuredClaimedValue bview.bytecode (mBytecodeInputOf x y z).1 s =
+    (h : configuredClaimedValue bview.bytecode (mBytecodeInputOf x y z) s =
       configuredTrueValue bview.bytecode (rv64imAdvice bview.bytecode)
-        (mBytecodeInputOf x y z).1 bits s) :
-    configuredClaimedValue bview.bytecode (mBytecodeInputOf x y' z').1 s =
+        (mBytecodeInputOf x y z) bits s) :
+    configuredClaimedValue bview.bytecode (mBytecodeInputOf x y' z') s =
       configuredTrueValue bview.bytecode (rv64imAdvice bview.bytecode)
-        (mBytecodeInputOf x y' z').1 bits s := by
-  have hc : configuredClaimedValue bview.bytecode (mBytecodeInputOf x y' z').1 s =
-      configuredClaimedValue bview.bytecode (mBytecodeInputOf x y z).1 s := by
+        (mBytecodeInputOf x y' z') bits s := by
+  have hc : configuredClaimedValue bview.bytecode (mBytecodeInputOf x y' z') s =
+      configuredClaimedValue bview.bytecode (mBytecodeInputOf x y z) s := by
     rcases s with t | ⟨⟩
     · cases t <;> first | exact absurd rfl h₁ | exact absurd rfl h₂ | rfl
     · rfl
   rw [hc, h]
-  exact configuredTrueValue_congr (rv64imAdvice bview.bytecode) (mBytecodeInputOf x y z).1
-    (mBytecodeInputOf x y' z').1 h₁ h₂ rfl rfl bits
+  exact configuredTrueValue_congr (rv64imAdvice bview.bytecode) (mBytecodeInputOf x y z)
+    (mBytecodeInputOf x y' z') h₁ h₂ rfl rfl bits
 
 variable (aux : AuxClaimOracle levels O)
 
@@ -152,12 +159,12 @@ variable (aux : AuxClaimOracle levels O)
 `memory.bytecode` that no stage of the tail leaves, the bytecode mirror claim at `r₃`, the
 claimed halt, the input claim of the record reduction, the tensor claims fixed at the tail input,
 the router claims of `reduce.cycles` and the auxiliary partials, as in `MTailInputHolds`. -/
-def MTailLaterClaims (x : MTailInput bview certificate view shape levels otherCount)
+def MTailClaimsAfterRead (x : MTailInput bview certificate view shape levels otherCount)
     (d : O.Data) : Prop :=
   (∀ y z s, configuredGroup s ≠ some .read → configuredGroup s ≠ some .value →
-      configuredClaimedValue bview.bytecode (mBytecodeInputOf x y z).1 s =
+      configuredClaimedValue bview.bytecode (mBytecodeInputOf x y z) s =
         configuredTrueValue bview.bytecode (rv64imAdvice bview.bytecode)
-          (mBytecodeInputOf x y z).1 (bitsOf d) s) ∧
+          (mBytecodeInputOf x y z) (bitsOf d) s) ∧
     BytecodeMirrorRestricted bview.admitted x.r₃ (bitsOf d) ∧
     ConfiguredFinalRowHalts bview.bytecode ∧
     MRecordClaimHolds bview certificate x.weights x.record d ∧
@@ -192,24 +199,24 @@ theorem completeAt_rv64imTail (agrees : TableAgrees view bitsOf)
     show z.p = y.openings.p from congrArg Prod.snd keep₂,
     show y.openings.p = slice x.x 0 6 from congrArg Prod.fst keep₁] at hz
   have holds : ConfiguredInputHolds bview.bytecode (rv64imAdvice bview.bytecode)
-      (mBytecodeInputOf x y z).1 (bitsOf d) := by
+      (mBytecodeInputOf x y z) (bitsOf d) := by
     rintro (t | ⟨⟩)
     · cases t
       case rs1Ra =>
         exact rs1.trans (configuredTrueValue_rs1Ra (native := bview.bytecode)
-          (mBytecodeInputOf x y z).1 (bitsOf d) y.openings.p y.openings.γp).symm
+          (mBytecodeInputOf x y z) (bitsOf d) y.openings.p y.openings.γp).symm
       case rs2Ra =>
         exact rs2.trans (configuredTrueValue_rs2Ra (native := bview.bytecode)
-          (mBytecodeInputOf x y z).1 (bitsOf d) y.openings.p y.openings.γp).symm
+          (mBytecodeInputOf x y z) (bitsOf d) y.openings.p y.openings.γp).symm
       case rdWaRead =>
         exact rd.trans (configuredTrueValue_rdWaRead (native := bview.bytecode)
-          (mBytecodeInputOf x y z).1 (bitsOf d) y.openings.p y.openings.γp).symm
+          (mBytecodeInputOf x y z) (bitsOf d) y.openings.p y.openings.γp).symm
       case rdWaWrite =>
         exact (congrArg ValueValues.rdWa hz).trans (configuredTrueValue_rdWaWrite
-          (native := bview.bytecode) (mBytecodeInputOf x y z).1 (bitsOf d) (slice x.x 0 6)).symm
+          (native := bview.bytecode) (mBytecodeInputOf x y z) (bitsOf d) (slice x.x 0 6)).symm
       case store =>
         exact (congrArg ValueValues.store hz).trans (configuredTrueValue_store
-          (native := bview.bytecode) (mBytecodeInputOf x y z).1 (bitsOf d) (slice x.x 0 6)).symm
+          (native := bview.bytecode) (mBytecodeInputOf x y z) (bitsOf d) (slice x.x 0 6)).symm
       all_goals exact pre.bytecode y z _ nofun nofun
     · exact pre.bytecode y z _ nofun nofun
   refine (configuredBytecodeWithM_cert bview certificate bitsOf).bindCompleteKeeps
@@ -217,7 +224,7 @@ theorem completeAt_rv64imTail (agrees : TableAgrees view bitsOf)
     ⟨⟨holds, pre.bytecodeMirror, pre.record⟩, pre.halts⟩ fun b post₃ keep₃ => ?_
   have pending : BytecodeMirrorPending bview.admitted x.r₃ b.1.aBc (bitsOf d) := by
     have h : BytecodeMirrorPending bview.admitted b.1.input.base.r₃ b.1.aBc (bitsOf d) := post₃.2
-    rw [show b.1.input = (mBytecodeInputOf x y z).1 from keep₃] at h
+    rw [show b.1.input = mBytecodeInputOf x y z from keep₃] at h
     exact h
   rw [show y.r₃ = x.r₃ from congrArg Prod.snd keep₁] at ramPending
   have cycles := (mCycleInputClaims_iff family (agrees d) keep₃).mpr
@@ -248,13 +255,13 @@ theorem soundAt_rv64imTail (agrees : TableAgrees view bitsOf)
   rw [rv64imTail_eq_bind]
   refine (memoryReadStage_cert bview.admitted bitsOf bview.bytecode.pub).bindScopeKeeps
     (memoryReadStage_keeps_rows bview.bytecode.pub bitsOf)
-    (frame := MTailLaterClaims bitsOf family aux x d)
+    (frame := MTailClaimsAfterRead bitsOf family aux x d)
     (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
       h.2.2.2.2.2.2.2⟩) fun y keep₁ => ?_
   refine (memoryValueStage_cert bview.admitted bitsOf bview.bytecode.pub).bindScopeKeeps
     (memoryValueStage_keeps_rows bview.bytecode.pub bitsOf)
     (frame := UntouchedReadClaimsAt bview.bytecode.pub y (bitsOf d) ∧
-      MTailLaterClaims bitsOf family aux x d)
+      MTailClaimsAfterRead bitsOf family aux x d)
     (fun h => ⟨(memoryReadStage_post_iff_rows bview.bytecode.pub bitsOf y d).mpr ⟨h.1, h.2.1⟩,
       h.2.2⟩)
     fun z keep₂ => ?_
@@ -277,15 +284,15 @@ theorem soundAt_rv64imTail (agrees : TableAgrees view bitsOf)
       router, auxHolds⟩ => ?_)
     fun b keep₃ => ?_
   · have rd := (holds (.inl .rdWaWrite)).trans (configuredTrueValue_rdWaWrite
-      (native := bview.bytecode) (mBytecodeInputOf x y z).1 (bitsOf d) (slice x.x 0 6))
+      (native := bview.bytecode) (mBytecodeInputOf x y z) (bitsOf d) (slice x.x 0 6))
     have st := (holds (.inl .store)).trans (configuredTrueValue_store
-      (native := bview.bytecode) (mBytecodeInputOf x y z).1 (bitsOf d) (slice x.x 0 6))
+      (native := bview.bytecode) (mBytecodeInputOf x y z) (bitsOf d) (slice x.x 0 6))
     refine ⟨?_, ⟨⟨(holds (.inl .rs1Ra)).trans (configuredTrueValue_rs1Ra
-        (native := bview.bytecode) (mBytecodeInputOf x y z).1 (bitsOf d) _ _),
+        (native := bview.bytecode) (mBytecodeInputOf x y z) (bitsOf d) _ _),
       (holds (.inl .rs2Ra)).trans (configuredTrueValue_rs2Ra
-        (native := bview.bytecode) (mBytecodeInputOf x y z).1 (bitsOf d) _ _),
+        (native := bview.bytecode) (mBytecodeInputOf x y z) (bitsOf d) _ _),
       (holds (.inl .rdWaRead)).trans (configuredTrueValue_rdWaRead
-        (native := bview.bytecode) (mBytecodeInputOf x y z).1 (bitsOf d) _ _), ramRa⟩,
+        (native := bview.bytecode) (mBytecodeInputOf x y z) (bitsOf d) _ _), ramRa⟩,
         ramPending⟩,
       fun _ _ s h₁ h₂ => configuredTerm_transport s h₁ h₂ (holds s), restricted, halts, record,
       others, router, auxHolds⟩
@@ -297,8 +304,8 @@ theorem soundAt_rv64imTail (agrees : TableAgrees view bitsOf)
     (frame := AuxOpeningHolds levels aux x.aux d) (fun h => ?_) fun c => ?_
   · have parts := (mCycleInputClaims_iff family (agrees d) keep₃).mp h.1
     have pending := parts.bytecodeMirror
-    rw [← show (mBytecodeInputOf x y z).1.base.r₃ = x.r₃ from rfl,
-      ← show b.1.input = (mBytecodeInputOf x y z).1 from keep₃] at pending
+    rw [← show (mBytecodeInputOf x y z).base.r₃ = x.r₃ from rfl,
+      ← show b.1.input = mBytecodeInputOf x y z from keep₃] at pending
     have ramMirror : RamMirrorPending bview.admitted y.r₃ y.openings.aRam (bitsOf d) := by
       rw [show y.r₃ = x.r₃ from congrArg Prod.snd keep₁]
       exact parts.ramMirror
