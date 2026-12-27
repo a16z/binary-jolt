@@ -289,7 +289,9 @@ are a draw index `j`, coordinates `coord q` of the port points, and the digit's 
   coordinates `chunk.point(point)` at
   `crates/binary-jolt-verifier/src/stages/link/pointer.rs:516`);
 * a stored table that is the indicator of a value is a digit that sets at most one committed
-  indicator: the stored value-zero entry is the affine complement of the cells;
+  indicator: the value-zero entry is one plus the sum of the cells, since an affine digit read
+  is $c_0 + \sum_v (c_v + c_0)\,x_v$ over the committed cells $x_v$
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:66-74`);
 * at every live record and every draw, the base pairs of index `j` give $D \bar D$ and the public
   targets of index `j` give $\prod_h u_h (1 + u_h)$ at $u = $ `coord q`, so their sum is the
   digit's mirror residual in characteristic two. Rust reads the direct read with the equality
