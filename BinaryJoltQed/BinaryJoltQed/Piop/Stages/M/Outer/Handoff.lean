@@ -332,16 +332,19 @@ theorem decoderStep_before
   · exact absurd hs List.not_mem_nil
 
 variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable admitted)
+  (bytecode : Memory.Bytecode.NativeConfiguration admitted) (routes : Protocol.Routes.Context)
   (Rest : ctx.FrontOutput → ctx.front.extended.Data → Prop)
 
 /-- **The hosted `spartan.outer` of RV64IM at the decoder pieces read from the split** is
 certified, and on every true front output the claim before each of its decoder draws holds: the
 draws of the class blocks that `outerSteps` visits read pieces that hold on the blocks' records.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:736-800` -/
-theorem outerStage_decoder_cert : (ctx.outerStage ctx.decoderInput bitsOf Rest).Cert ∧
+theorem outerStage_decoder_cert :
+    (ctx.outerStage ctx.decoderInput bitsOf bytecode routes Rest).Cert ∧
     ∀ y ∈ ctx.front.outputLanguage, ∀ block ∈ ctx.front.plan.layout.classBlocks,
       ∀ s ∈ ctx.blockDecoderSteps ctx.decoderInput block, s.Before y.1 y.2 :=
-  ⟨ctx.outerStage_cert _ bitsOf Rest, fun _ hy _ hb _ hs => ctx.decoderStep_before hy hb hs⟩
+  ⟨ctx.outerStage_cert _ bitsOf bytecode routes Rest,
+    fun _ hy _ hb _ hs => ctx.decoderStep_before hy hb hs⟩
 
 end Rv64imContext
 
