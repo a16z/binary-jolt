@@ -25,6 +25,7 @@ use binary_jolt_verifier::{
     advice::AdviceRegion,
     commitment::StaticGeometry,
     continuation::Role,
+    key::ProgramKey,
     proof,
     statement::FamilyDescriptor,
     whir::{params::ParameterSet, WhirBits},
@@ -125,11 +126,10 @@ impl CutPlanCache {
         cut: &AdvisedCut,
         oracle_bytes: u64,
     ) -> Result<Arc<CompiledCut>, Box<dyn Error>> {
-        StrictReleaseStreamPlan::check_program(preprocessing)?;
-        StrictReleaseStreamPlan::validate_cut(log_t, preprocessing, index, role, cut)?;
+        let key = StrictReleaseStreamPlan::validated_key(preprocessing)?;
+        StrictReleaseStreamPlan::validate_cut(log_t, preprocessing, key, index, role, cut)?;
         let verifier = preprocessing.verifier();
         let configuration = preprocessing.bytecode().configuration();
-        let key = verifier.key().ok_or(CapabilityMiss::Continuation)?;
         let plan_key = CutPlanKey {
             program: *verifier.program().binding_digest(),
             descriptor: key.descriptor_digest(),
@@ -147,6 +147,7 @@ impl CutPlanCache {
         let plan = StrictReleaseStreamPlan::compile(
             log_t,
             preprocessing,
+            key,
             slice::from_ref(cut),
             Layout::Working { oracle_bytes },
             &mut self.artifacts,
@@ -160,13 +161,14 @@ impl CutPlanCache {
         self.entries.push((plan_key, Arc::clone(&compiled)));
         Ok(compiled)
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl CutPlanCache {
     pub(crate) fn entry_count(&self) -> usize {
         self.entries.len()
     }
 
-    #[cfg(test)]
     pub(crate) fn artifact_counts(&self) -> (usize, usize, usize) {
         self.artifacts.counts()
     }
@@ -195,7 +197,7 @@ impl StrictReleaseStreamPlan {
         advice: AdviceRegion,
         cuts: &[AdvisedCut],
     ) -> Result<Self, Box<dyn Error>> {
-        Self::check_program(preprocessing)?;
+        let key = Self::validated_key(preprocessing)?;
         for (index, cut) in cuts.iter().enumerate() {
             let role = match (index == 0, index + 1 == cuts.len()) {
                 (true, true) => Role::Single,
@@ -203,16 +205,28 @@ impl StrictReleaseStreamPlan {
                 (false, false) => Role::Middle,
                 (false, true) => Role::Last,
             };
-            Self::validate_cut(log_t, preprocessing, index, role, cut)?;
+            Self::validate_cut(log_t, preprocessing, key, index, role, cut)?;
         }
         let mut artifacts = StreamArtifacts::default();
         Self::compile(
             log_t,
             preprocessing,
+            key,
             cuts,
             Layout::Whole(advice),
             &mut artifacts,
         )
+    }
+
+    fn validated_key(
+        preprocessing: &ProverPreprocessing<WhirBits>,
+    ) -> Result<&ProgramKey<WhirBits>, Box<dyn Error>> {
+        Self::check_program(preprocessing)?;
+        preprocessing
+            .verifier()
+            .key()
+            .map(Arc::as_ref)
+            .ok_or_else(|| CapabilityMiss::Continuation.into())
     }
 
     fn check_program(preprocessing: &ProverPreprocessing<WhirBits>) -> Result<(), Box<dyn Error>> {
@@ -235,13 +249,13 @@ impl StrictReleaseStreamPlan {
     fn validate_cut(
         log_t: u8,
         preprocessing: &ProverPreprocessing<WhirBits>,
+        key: &ProgramKey<WhirBits>,
         index: usize,
         role: Role,
         cut: &AdvisedCut,
     ) -> Result<(), Box<dyn Error>> {
         let verifier = preprocessing.verifier();
         let configuration = preprocessing.bytecode().configuration();
-        let key = verifier.key().ok_or(CapabilityMiss::Continuation)?;
         if cut.families.layout().configuration() != configuration
             || cut.families.log_T() != usize::from(log_t)
             || cut.families.registration_digest() != Some(key.descriptor_digest())
@@ -258,13 +272,13 @@ impl StrictReleaseStreamPlan {
     fn compile(
         log_t: u8,
         preprocessing: &ProverPreprocessing<WhirBits>,
+        key: &ProgramKey<WhirBits>,
         cuts: &[AdvisedCut],
         layout: Layout,
         artifacts: &mut StreamArtifacts,
     ) -> Result<Self, Box<dyn Error>> {
         let verifier = preprocessing.verifier();
         let configuration = preprocessing.bytecode().configuration();
-        let key = verifier.key().ok_or(CapabilityMiss::Continuation)?;
         let max_rows = cuts
             .iter()
             .map(AdvisedCut::log_rows)

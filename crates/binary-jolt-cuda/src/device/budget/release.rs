@@ -70,6 +70,12 @@ impl StreamArtifacts {
         }
     }
 
+    pub(super) fn build_opening(commit: &CheckedCommitShape) -> Result<Arc<OpeningPlan>, Refusal> {
+        Ok(Arc::new(
+            OpeningPlan::new(commit).map_err(|_| Refusal::Overflow)?,
+        ))
+    }
+
     pub(super) fn opening(
         &mut self,
         commit: &CheckedCommitShape,
@@ -77,7 +83,7 @@ impl StreamArtifacts {
         if let Some(opening) = self.openings.iter().find(|opening| opening.matches(commit)) {
             return Ok(Arc::clone(opening));
         }
-        let opening = Arc::new(OpeningPlan::new(commit).map_err(|_| Refusal::Overflow)?);
+        let opening = Self::build_opening(commit)?;
         self.openings.push(Arc::clone(&opening));
         Ok(opening)
     }

@@ -71,12 +71,11 @@ impl WhirExtents {
         let opening = if let Some(opening) = openings.iter().find(|opening| opening.matches(commit))
         {
             Arc::clone(opening)
-        } else if let Some(artifacts) = cache.as_deref_mut() {
-            let opening = artifacts.opening(commit)?;
-            openings.push(Arc::clone(&opening));
-            opening
         } else {
-            let opening = Arc::new(OpeningPlan::new(commit).map_err(|_| Refusal::Overflow)?);
+            let opening = match cache.as_deref_mut() {
+                Some(artifacts) => artifacts.opening(commit)?,
+                None => StreamArtifacts::build_opening(commit)?,
+            };
             openings.push(Arc::clone(&opening));
             opening
         };

@@ -196,9 +196,9 @@ impl Debug for ResidentProgram {
     }
 }
 
+#[cfg(test)]
 impl ResidentProgram {
     /// `lift` and `plan` name the digit columns the images will read.
-    #[cfg(test)]
     pub(crate) fn new(
         lift: &LiftPlan,
         plan: &RouterRoundPlan,
@@ -211,7 +211,6 @@ impl ResidentProgram {
         })
     }
 
-    #[cfg(test)]
     pub(crate) fn declare(
         shape: &mut Shape,
         lift: &LiftPlan,
@@ -221,7 +220,9 @@ impl ResidentProgram {
     ) -> Result<Arc<Self>, ScheduleError> {
         Self::declare_with_artifacts(shape, lift, plan, layout, rows, None)
     }
+}
 
+impl ResidentProgram {
     pub(crate) fn declare_with_artifacts(
         shape: &mut Shape,
         lift: &LiftPlan,

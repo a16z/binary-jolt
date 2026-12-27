@@ -135,7 +135,7 @@ impl Shape {
             return Err(ScheduleError::Declared("router.slots"));
         }
         self.routers.slots = Some(self.declaring(|shape| {
-            SlotsLayout::declare_with_shares_and_artifacts(
+            SlotsLayout::declare_with_shares(
                 shape,
                 layout,
                 bytecode,

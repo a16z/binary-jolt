@@ -258,30 +258,8 @@ pub(crate) struct SlotsLayout {
 }
 
 impl SlotsLayout {
-    #[cfg(test)]
-    pub(crate) fn declare_with_shares(
-        shape: &mut Shape,
-        layout: &Layout,
-        bytecode: &Bytecode,
-        prefix_members: usize,
-        prefix_pairs: usize,
-        prefix_shares: usize,
-        straddle_load: bool,
-    ) -> Result<Self, ScheduleError> {
-        Self::declare_with_shares_and_artifacts(
-            shape,
-            layout,
-            bytecode,
-            prefix_members,
-            prefix_pairs,
-            prefix_shares,
-            straddle_load,
-            None,
-        )
-    }
-
     #[expect(clippy::too_many_arguments, reason = "explicit slot layout capacities")]
-    pub(crate) fn declare_with_shares_and_artifacts(
+    pub(crate) fn declare_with_shares(
         shape: &mut Shape,
         layout: &Layout,
         bytecode: &Bytecode,
@@ -896,8 +874,16 @@ mod tests {
         };
         let (plan, _) = slots::plan(&batch, &shape)?;
         let mut device = Shape::new(log_t.into(), 1, Vec::new());
-        let declared =
-            SlotsLayout::declare_with_shares(&mut device, layout, pp.bytecode(), 2, 2, 2, false)?;
+        let declared = SlotsLayout::declare_with_shares(
+            &mut device,
+            layout,
+            pp.bytecode(),
+            2,
+            2,
+            2,
+            false,
+            None,
+        )?;
         let job = declared.prefix.as_ref().ok_or("no prefix job")?;
         let (cells, actions) = translate(&plan, job, 2)?;
         let inputs = job.schedule().batch_claim().ok_or("no claim")?.inputs;
