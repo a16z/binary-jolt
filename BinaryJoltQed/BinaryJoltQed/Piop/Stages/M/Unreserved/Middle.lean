@@ -10,7 +10,7 @@ With no reserved M rank `router.cycles` hosts no M gather and sends no `Advice(r
 (`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs:265-273`;
 `crates/binary-jolt-verifier/src/proof/router_cycle.rs:100-110`), and after it the verifier
 checks the advice coverage with $\mathrm{count}_M = 0$ and nothing else
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-787`). This file builds that piece: the
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`). This file builds that piece: the
 RV64IM cycle routers on the configured rows without the `Advice` wire cell, with the mirror side
 family and the `ADVICE` side family, followed by `M.absentPostCyclesStage` at the zero residual,
 which has no port flag and no `Advice(r₃)` to add. `M/Unreserved/Path.lean` traces the whole
@@ -165,7 +165,7 @@ theorem unreservedCyclesStage_cert : (unreservedCyclesStage admitted native bits
 /-- **`router.cycles`, then the advice coverage with $\mathrm{count}_M = 0$**: the check after
 `router.cycles` reads no coverage contribution, no port flag count and no `Advice(r₃)`, so its
 residual is the constant zero, and it carries the output claims of `router.cycles`.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:782-786` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-782` -/
 def unreservedPostCycles :=
   (unreservedCyclesStage admitted native bitsOf).seq
     (absentPostCyclesStage (fun _ => 0) (fun _ _ => 0)

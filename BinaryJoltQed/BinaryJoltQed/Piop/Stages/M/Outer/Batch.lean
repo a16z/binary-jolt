@@ -11,7 +11,7 @@ member, then the auxiliary member when the front committed the auxiliary payload
 (`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241`, `Outer::hosted`, and the member
 shapes of `SparseGeometry::new`, `crates/binary-jolt-verifier/src/bitz/sparse.rs:386-438`).
 No GF(2^128) product member is hosted on RV64IM: those come from the records of Xgf128
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:440-449`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:460-469`).
 
 The merged batch has `N = max (6 + t) n_h` rounds, `n_h` the largest number of rounds of a hosted
 member, and every block is tail-aligned: the native member starts at the native offset

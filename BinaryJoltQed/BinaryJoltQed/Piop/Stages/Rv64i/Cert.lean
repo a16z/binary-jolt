@@ -300,7 +300,7 @@ that the statement's panic bit claims; they are `Rv64iPre` (`rv64iStage_pre`). T
 `True`. Each challenge is charged by the stage that draws it, the five stages of the tail as in
 `rv64iTailStage`, and the error bound is the sum of the stage bounds. The verifier's checks are
 those of the eight stages in transcript order (`eval_rv64i`).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) -/
 def rv64iStage : Stage O SpartanOuterInput Unit where
   spec := rv64iSpec admitted view mirror bitsOf oracle
   script := rv64i admitted view mirror bitsOf oracle

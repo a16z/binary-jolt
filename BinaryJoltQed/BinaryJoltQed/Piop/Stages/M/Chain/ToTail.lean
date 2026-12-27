@@ -8,7 +8,7 @@ The tail of the reserved RV64IM verifier reads its input from the middle's outpu
 (`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`): the slot and cycle points and the
 sent cells of `router.cycles`, the `Advice(r₃)` cell, the record claim that the M checks leave,
 the tensor claims of `reduce.cycles` built from the advice claims
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:332-334`) and the auxiliary
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-354`) and the auxiliary
 member's point and partials. This file builds that map (`Rv64imContext.reservedTailInput`) and
 proves what holds of it.
 
@@ -296,7 +296,7 @@ theorem tailChecksCycles_reservedTailInput
 `others w` hold of the committed table, the front's advice claims and the sparse members' advice
 claims hold on the record bits. This is unproved here; it is a fact of the map `others` from the
 advice leaves to tensor claims, which the reserved verifier leaves abstract (`front::advice_claims`,
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:332-334`;
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-354`;
 `extend_integer_advice`, `crates/binary-jolt-verifier/src/verifier/reduce.rs:100-104`). It reads
 neither the tail nor the transcript. -/
 def OthersGiveAdvice : Prop :=

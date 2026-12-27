@@ -22,7 +22,7 @@ protocol
 with `p'` the front parameters with the gather tables read from the value bind
 (`ZicclsmFrontParams.withGathers`) and `CL`, `CS` the cells of the admitted instance. The front
 chain runs `spartan.outer`, the value bind
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:241-261`), `router.slots` and
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:230-250`), `router.slots` and
 `router.cycles`; the tail runs
 `memory.read`, `memory.value`, `memory.bytecode`, `reduce.cycles` and `open.columns`
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:43-50` reads both outputs of the

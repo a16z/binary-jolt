@@ -13,7 +13,7 @@ certificate point $\tau \in \mathbb{F}^m$ and the mirror coefficients $\mu$, dra
 in one phase, and the claim $c_{\mathrm{rec}} = \sum_j c_j W_j + \beta\,\mathrm{count}_M$
 (`input`, lines 176-187). It passes the word-bit point $r_{\mathrm{bit}}$ and the cycle point
 $r_3$ of `router.cycles` beside it
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-778`).
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-774`).
 
 `M.recordInputOfCoverage` is that input, built from the output of the pointer certificate draws
 on the bridge view `M.bridgeRecordView`. `M.mRecordClaimHolds_of_coverage` proves that the output

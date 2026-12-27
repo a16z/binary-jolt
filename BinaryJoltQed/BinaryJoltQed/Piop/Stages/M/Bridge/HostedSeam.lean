@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.SeamCarry
 With reserved M ranks the verifier runs the hosted `spartan.outer` (the sparse prologue, the draw
 of `τ` and the batch with the native lane member and the hosted members), then registers the
 integer claims and runs `router.slots` in prefix mode and `router.cycles`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:304-359`, `register_integer`
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:324-379`, `register_integer`
 after the outer stage). This file composes the hosted stage `hostedOuterStage` with the bridge
 `M.registerThenCycles`.
 
@@ -28,7 +28,7 @@ its claims `Rest` through the prologue and the batch (`M.hostedBridgeRest`).
 **Registration reads the sparse endpoints.** Rust appends the hosted stage's sparse endpoints to
 the front's leaves before it registers the coverage: the zero claims of the sign extensions, the
 sparse members' native endpoints and their normalized digit positions follow the front's native
-endpoints (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:324-342`;
+endpoints (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:344-362`;
 `crates/binary-jolt-verifier/src/bitz/leaves.rs:358-372`, `append_sparse`). Here the registered
 endpoint values are the front's values followed by the sparse values read from the hosted
 stage's output (`M.hostedEndpoints`), so registration tests the hosted groups' output claims and
@@ -115,7 +115,7 @@ front's native endpoints `frontOf x` of the claims `x` in the prologue's state, 
 endpoints `sparseOf y` of the hosted stage (the zero claims of the sign extensions, the sparse
 members' native endpoints, then their normalized digit positions). Rust appends the sparse
 endpoints to the front's leaves and registers `leaves.native`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:324-342`;
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:344-362`;
 `crates/binary-jolt-verifier/src/bitz/leaves.rs:358-372`, `append_sparse`;
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:830-857`, `register`, which puts the
 sign-extension claims first). -/
@@ -193,7 +193,7 @@ def hostedBridgeKept (y : HostedOuterOutput view steps) (d : O.Data) : Prop :=
 RV64IM lane routes, carrying the bridge's claims beside `Rest`; registration reads its native
 output claims and the front's and sparse endpoint values (`hostedBridgeInput`), and the hosted
 claims that registration does not test pass beside it (`hostedBridgeKept`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:304-359` (`register_integer`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:324-379` (`register_integer`,
 after the outer stage) -/
 def hostedOuterThenBridge :=
   (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors ctx) steps

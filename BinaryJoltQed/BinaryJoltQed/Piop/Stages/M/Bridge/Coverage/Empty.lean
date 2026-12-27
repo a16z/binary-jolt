@@ -10,7 +10,7 @@ exists exactly when some opcode has a positive capacity
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`). This file models the case of a
 configuration with M whose coverage is kept but whose placement has no pointer. **Rust never takes
 this path.** It keeps the registered coverage only when the statement has integer records
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:351-357`), and it builds the read
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:371-377`), and it builds the read
 plan only from kept coverage (`crates/binary-jolt-verifier/src/verifier/lanes.rs:701-705`); a
 placement without a pointer has no integer records, so the verifier drops the coverage and runs the
 check of `M.absentPostCyclesStage` (`M/Bridge/Coverage/Absent.lean`) instead.
@@ -19,7 +19,7 @@ check of `M.absentPostCyclesStage` (`M/Bridge/Coverage/Absent.lean`) instead.
 costs what the absent check costs. A reserved table with no live record has a pointer and runs
 the ordinary pointer checks (`M/Bridge/Coverage/Reserved.lean`); a configuration without M runs
 no M check at all (`M/Bridge/Coverage/Absent.lean`). On the modelled path the verifier
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-778`)
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-774`)
 1. reads no coverage contribution: `read_coverage` reads a vector of length zero and binds no
    event (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:136-156`). `check_coverage`
    takes $\mathrm{count}_M = 0$ and checks the advice coverage equation, $0$ plus the rest of the
@@ -44,7 +44,7 @@ These stages model the path where the M coverage is present and the placement ha
 A reserved table with no live record has a pointer and takes the pointer path
 (`reservedEmpty_coveragePre`, `Coverage/Reserved.lean`). When the coverage is absent, Rust skips
 both the coverage read and the column claim and checks the advice coverage with
-$\mathrm{count}_M = 0$ (`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-787`); that path
+$\mathrm{count}_M = 0$ (`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`); that path
 has no read-plan draw and is `absentPostCyclesStage` (`Coverage/Absent.lean`). The error here,
 $[r > 0]/|F|$, is the bound of this path only; `bridgeRecordView_errBound` is the bound of the path
 with a pointer.
@@ -147,7 +147,7 @@ def emptyReadPlanStage : Stage O I (WithValue I (Fin r → F128)) :=
 
 /-- **The M checks after `router.cycles` for an unreserved M table**: the coverage check, then the
 read coefficients.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-778` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-774` -/
 def emptyPostCyclesMStage : Stage O I (WithValue I (Fin r → F128)) :=
   (emptyCoverageCheckStage V Rest).seq (emptyReadPlanStage V Rest) id
 

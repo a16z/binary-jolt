@@ -322,7 +322,7 @@ def SumHolds (x : Input V.layout A) (γ : BytecodeTerm ⊕ A → F128) (bits : V
   V.inputClaim x γ = Hosted.cubeSum (V.summand addedRow x.points γ bits)
 
 /-- **The fold `h_e` of group `e`** at the address point `a`: `∑_{s ∈ e} γ_s ρ̃_s(a)`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 467-501) -/
 def fold (x : Points V.layout) (γ : BytecodeTerm ⊕ A → F128)
     (a : Fin V.layout.logKBytecode → F128) (e : BytecodeGroup) : F128 :=
   ∑ s, if group s = some e then γ s * mleAt a (V.row addedRow x s) else 0

@@ -20,7 +20,7 @@ verifier runs in that case, and compares it with the plain RV64I verifier (`Rv64
    (`front.rs:281-293`, `empty_front`). The front reads nothing and draws nothing.
 2. **`spartan.outer`: the plain outer stage.** With no arithmetic shape the outer stream has no
    sparse prologue and no grinding nonce, and with an empty front it has no auxiliary member
-   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-409`). The remaining
+   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:400-429`). The remaining
    hosted members are the product rounds of the record entries, as on RV64I
    (`stream.rs:410-415`, `OuterShape`). It is the RV64I outer stage on the RV64IM lane relation:
    the configured public rows and the RV64IM routes.

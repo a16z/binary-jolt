@@ -396,7 +396,7 @@ def StraddleCycleTables.BoundHolds
 $W_P(r_3) + \beta_P W^{tr}_P(r_3)$ in place of the two weights. A false weight survives with
 probability at most $1/|F|$.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::Straddles::bind` (lines 326-343) and
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (line 739) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles` (line 735) -/
 def straddleBindDrawStage :
     Stage O (NOut × StraddleCyclesOut NIn occ t)
       (WithValue (NOut × StraddleCyclesOut NIn occ t) (StraddleBindDraws occ)) :=

@@ -4,13 +4,13 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Empty
 # The checks after `router.cycles` with no M coverage
 
 A statement registers M coverage exactly when its configuration has M
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:304-318`, `register_integer`),
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:324-338`, `register_integer`),
 and the verifier prepares the M read plan only then
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:701-705`). Without coverage the verifier
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:782-786`)
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-782`)
 1. reads no coverage contribution and runs no M preparation: it takes $\mathrm{count}_M = 0$ and
    checks the advice coverage equation once, `check_port_advice_coverage`
-   (`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19-36`), whose
+   (`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-38`), whose
    residual is $\mathrm{count}_M$ plus the port flag counts plus $\mathrm{Advice}(r_3)$ when
    `router.cycles` sends that cell
    (`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:142-152`);
@@ -63,7 +63,7 @@ variable (advice : I → F128) (trueAdvice : I → O.Data → F128) (Rest : I �
 /-- **The checks after `router.cycles` with no M coverage**: the prover sends nothing, and the
 verifier checks $0 + \mathrm{advice} = 0$ with $\mathrm{count}_M = 0$ and passes its input on. It
 draws nothing and hands no column claim on.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:782-786` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-782` -/
 def absentPostCyclesStage : Stage O I I :=
   emptyCoverageCheckStage (absentView advice trueAdvice) Rest
 

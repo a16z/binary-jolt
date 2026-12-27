@@ -26,7 +26,7 @@ The output claims are that $G$ is the true gather sum and, for a store, that the
 $v_3$ is $\tilde T_3(z_S)$. `router.slots` scales every gather by one coefficient $\alpha$, so it
 reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor claim.
 
-Rust: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:242-262` runs the families;
+Rust: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:231-251` runs the families;
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-175` (`ValuePoint::draw`) draws
 $z_P$ as `records[m] ++ theta`, and `straddle.rs:177-254` (`ValuePoint::register`) checks the sum
 (lines 187-195), absorbs the fields (line 196), keeps the store increment as `delta_claim`
@@ -210,7 +210,7 @@ tables of a family of record dimension `m`; the stage reads those of the declare
 input claims are `A.Holds` and the value identity of each declared family, and its output claims
 are `(valueBindAcc A TL TS occ.load occ.store).Holds`. With no declared family it is the empty
 stage. `straddleValueBindStage` names its output.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:242-262` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:231-251` -/
 def straddleValueBindNested (occ : ZicclsmOccupancy) :
     Stage O X (ValueBindOut X occ.load occ.store) :=
   valueBindStageAt A TL TS occ.load occ.store
@@ -290,7 +290,7 @@ variable {occ : ZicclsmOccupancy}
 
 /-- **The verifier's gather sum** $G$ after the value bind: the gather sum before it plus each
 declared family's term $\lambda_P v_0 + \mathrm{lo}_P v_1 + \mathrm{hi}_P v_2$, loads first.
-`router.slots` reads it (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:259-260`
+`router.slots` reads it (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:248-249`
 pushes each family's gathers). -/
 def gatherSum (y : ValueBindOutput X occ) : F128 :=
   A.claimed y.claims + IfDeclared.elim 0 (fun _ f => f.gather) occ.load y.load +
@@ -327,7 +327,7 @@ key order, loads first, the verifier draws the point, receives and checks the fi
 the coefficients (`eval_straddleValueBind`). It outputs the claims before it and every declared
 family's values by name (`ValueBindOutput`). Its input claims are `A.Holds` and the value identity
 of each declared family; its output claims are `(valueBindOutputAcc A TL TS occ).Holds`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:242-262` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:231-251` -/
 def straddleValueBindStage (occ : ZicclsmOccupancy) : Stage O X (ValueBindOutput X occ) :=
   (straddleValueBindNested A TL TS occ).seq (passStage (valueBindOutputAcc A TL TS occ).Holds)
     ValueBindOutput.ofNested
@@ -405,7 +405,7 @@ family, loads first, the verifier draws the point $z_P$, receives the fields $v_
 $\sum_i v_i = 0$ (`"straddle value"`), then draws the coefficients
 $(\lambda_P, \mathrm{lo}_P, \mathrm{hi}_P)$. It outputs the input claims `x` and each declared
 family's point, fields and coefficients as read off the transcript, and keeps the committed data.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:242-262` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:231-251` -/
 theorem eval_straddleValueBind (occ : ZicclsmOccupancy) (x : X) (d : O.Data)
     (load : IfDeclared (fun m => ValueDraws (m + 6) 0) occ.load)
     (store : IfDeclared (fun m => ValueDraws (m + 7) 1) occ.store) :

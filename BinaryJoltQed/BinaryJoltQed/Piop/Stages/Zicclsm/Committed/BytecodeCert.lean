@@ -34,8 +34,8 @@ draw and the port members on top when one is (`memoryBytecodeZicclsmCommittedSta
 
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-242`: the order of the draw of
   `γ`, the port draw and the fused batch.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1100-1121):
-  the batch, then the draw of `ρ_col` at line 1110.
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1107-1128):
+  the batch, then the draw of `ρ_col` at line 1117.
 -/
 
 noncomputable section

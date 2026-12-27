@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Stages.Spartan.LaneCert
 
 With reserved M ranks the verifier runs `spartan.outer`, then registers the integer claims and
 runs `router.slots` in prefix mode on the outer claims and the registered gathers
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:304-359`, `register_integer`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:324-379`, `register_integer`).
 Registration passes the outer claims `(ρ₁, r₁, az, bz, cz)` through as its arithmetic claims, and
 the bridge's certificate (`M.registerThenCycles_routed_cert`) reads them as true when the sent
 values are the lane values of the RV64IM routed witness at `(ρ₁, r₁)` (`M.bridgeTrueValues`).
@@ -170,7 +170,7 @@ def bridgeInput (y : LaneOuterOutput view.logT ×
 and `router.cycles`**: the outer stage runs beside the front's endpoint values and the data
 claims of the bridge (`BridgeCarry`), and registration reads its output claims and the endpoints
 (`bridgeInput`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:304-359` (`register_integer`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:324-379` (`register_integer`,
 after the outer stage) -/
 def outerThenBridge :=
   (laneOuterBeside view.logT (bridgeLaneWitness view ctx) (BridgeCarry view)).seq

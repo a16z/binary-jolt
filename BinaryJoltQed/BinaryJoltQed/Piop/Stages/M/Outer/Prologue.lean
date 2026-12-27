@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Stages.SheetFoldCert
 Before the batch of `spartan.outer` on RV64IM the verifier draws the challenges of the sparse
 checks, block by block in opcode order (comparison, decoder, sign extension), then the auxiliary
 coefficients `γ` (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823`, `draw_in`, and
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-409`). Each of these draws
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:400-429`). Each of these draws
 is a one-draw stage that turns a claim `Before` about the committed data into a claim `After` at
 the drawn challenge, beside claims that it does not touch.
 

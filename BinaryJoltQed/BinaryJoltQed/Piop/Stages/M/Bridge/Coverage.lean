@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Stages.Seq
 With reserved M ranks, the gather member of `router.cycles` leaves, at the cycle point $r_3$,
 one pushed weight $W_j(r_{\mathrm{bit}}, r_3)$ per registered source and the column reads of the
 read plan; the native routers leave $\mathrm{Advice}(r_3)$. The verifier then
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, lines 772-780)
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, lines 768-776)
 
 1. reads the M table's coverage contribution $\mathrm{count}_M$ and checks the advice coverage
    equation $\mathrm{count}_M + \mathrm{Advice}(r_3) = 0$ (`m.read_coverage`;
@@ -267,7 +267,7 @@ def readPlanClaimStage : Stage O V.Mirrored V.Folded :=
 /-- **The M checks after `router.cycles`**: the coverage check, the pointer certificate draws and
 the read coefficients.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
-(lines 772-780) -/
+(lines 768-776) -/
 def postCyclesMStage : Stage O I V.Folded :=
   ((mCoverageCheckStage V Rest).seq (pointerCertDrawStage V Rest) id).seq
     (readPlanClaimStage V Rest) id

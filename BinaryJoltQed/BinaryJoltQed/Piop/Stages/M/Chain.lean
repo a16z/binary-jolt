@@ -8,8 +8,8 @@ import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
 
 With reserved M ranks the verifier runs the integer front, then the hosted `spartan.outer`,
 M registration, `router.slots` in prefix mode, `router.cycles` and the M checks after it, then
-the tail (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:151-160` for the front,
-lines 217-219 for registration after the outer stage). This file states the two seams that meet
+the tail (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149` for the front,
+lines 206-208 for registration after the outer stage). This file states the two seams that meet
 the front and the M checks, and composes the middle stage.
 
 **The front's output claims are split.** Registration reads the front's native endpoints
@@ -196,7 +196,7 @@ abbrev FrontOut : Type := ctx.front.Stage × ctx.front.Split
 
 /-- **The front's output claims that the tail tests**: the carried claims of the earlier stages
 and the front's advice claims on the record bits. Rust builds tensor claims from the advice leaves
-(`front::advice_claims`, `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:332-334`)
+(`front::advice_claims`, `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-354`)
 and hands them to `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/reduce.rs:100-104`,
 `extend_integer_advice`). The front's other output claims are tested in the middle: the native
 claims by registration (`stream.rs:335-342`), the decoder pieces and the auxiliary claims by the
@@ -230,7 +230,7 @@ the hosted stage's sparse endpoints `sparseOf`, then the M checks after `router.
 router's output. The M checks carry the claims of `router.cycles` they do not test
 (`M.CyclesCarried`), and the hosted claims that registration does not test (`Left`) and the
 carried front claims pass beside them.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:217-219` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:206-208` -/
 def reservedMiddle :=
   (M.hostedOuterThenBridge view routes steps split endpointsOf sparseOf
       (ctx.frontCarry view certificate) Left).seqCarry

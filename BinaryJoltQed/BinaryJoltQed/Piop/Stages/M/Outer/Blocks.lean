@@ -14,7 +14,7 @@ of the sparse sources of the integer development (`blockRecords_eq_sparse`).
 The steps of the prologue visit the class blocks of the layout, one per reserved opcode, and,
 within a block, the comparison, the decoder and the sign extension that the opcode's class has
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-823`), then the auxiliary coefficients
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:398-410`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:418-430`).
 
 ## Main definitions
 

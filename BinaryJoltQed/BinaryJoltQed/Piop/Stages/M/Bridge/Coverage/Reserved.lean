@@ -67,7 +67,7 @@ theorem bridgeRecordView_trueCount_eq_zero (empty : view.live = 0) :
 /-- **With no live record the advice selector is zero**: the coverage identity at every cycle,
 $\sum_{i < \mathit{live}} P_i(t) + \mathrm{other}(t) = \mathrm{Advice}(t)$, has an empty sum and
 no other family, so $\mathrm{Advice}(t) = 0$.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19-36` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-38` -/
 theorem adviceTable_eq_zero_of_live_eq_zero (empty : view.live = 0)
     (coverage : ∀ cycle, liveCountTable view d cycle + view.otherCountTable d cycle =
       view.adviceTable d cycle) (cycle : Fin (2 ^ view.logT)) :
@@ -96,7 +96,7 @@ theorem reservedEmpty_coveragePre (post : (rv64imRouterCyclesStage N S T).Post z
 /-- **The error of the pointer checks on the bridge** is $(m + 2 + [r > 0])/|F|$, with $m$ the
 record dimension and $r$ the number of column reads, for every live count: the live count enters
 neither the draws nor their error.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-780` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-776` -/
 theorem bridgeRecordView_errBound :
     (postCyclesMStage (bridgeRecordView view certificate T advice) Rest).errBound =
       ((view.logRecords + 2 + if T.readCount = 0 then 0 else 1 : ℕ) : ℝ≥0∞) /

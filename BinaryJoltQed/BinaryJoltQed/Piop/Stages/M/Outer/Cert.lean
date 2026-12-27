@@ -11,7 +11,7 @@ import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
 # The certificate of the hosted `spartan.outer` of RV64IM
 
 On RV64IM with a reserved M table `spartan.outer` is, in Rust's order
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-449`):
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:400-469`):
 
 1. the sparse prologue: for each reserved M block in opcode order, the comparison draws
    `τ, ξ, α, β`, the decoder coefficients and the sign-extension draws `τ, ξ`
@@ -254,7 +254,7 @@ the hosted batch beside the prologue's unhosted claims. The input is the claims 
 blank draws (`prologueStart`); the output is the native output claims `(ρ₁, r₁, az, bz, cz)`, the
 prologue's claims and draws, and the output claims of every hosted group: the sparse endpoint
 values at their members' points and the auxiliary partials at the auxiliary member's point
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-449`). The native member
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:400-469`). The native member
 reads the lane witness that `route` routes from the bit table and the public rows `rows`. -/
 def hostedOuterStage :
     Stage O (PrologueState steps)

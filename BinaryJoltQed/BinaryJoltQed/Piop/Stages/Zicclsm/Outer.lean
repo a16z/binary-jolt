@@ -11,7 +11,7 @@ record increments to the RAM history. The verifier's work is the RV64I stage's: 
 `τ ∈ F^{6+t}`, runs `6 + t` rounds of degree three from the claim `0`, reads `az`, `bz`, `cz` and
 checks `v' = β · eq(τ, r) · (az bz + cz)`. Rust hosts no further member, because mask 2 has no
 integer front and no product family: the integer front exists only under M or Xbigint
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:137-163`), and the product
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126-152`), and the product
 families are `GfMultiply` and `CarrylessMultiply`
 (`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`, lines 23-30), whose add-ons are
 Xgf128 and Zbc (`crates/binary-jolt-arith/src/family/catalogue.rs:126,145`), while mask 2 admits
