@@ -2349,6 +2349,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Outer/ComparisonCert.lean`](BinaryJoltQed/Piop/Stages/M/Outer/ComparisonCert.lean) | Certificates of the sparse comparison and sign-extension draws | hand-written |
 | [`Piop/Stages/M/Outer/Decoder.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Decoder.lean) | The sparse decoder member of `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Outer/DecoderCert.lean`](BinaryJoltQed/Piop/Stages/M/Outer/DecoderCert.lean) | The certificates of the sparse decoder member | hand-written |
+| [`Piop/Stages/M/Outer/Handoff.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Handoff.lean) | The decoder handoff from the integer front to `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Outer/Prologue.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Prologue.lean) | The prologue of `spartan.outer` as draws in sequence | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeCert.lean) | The configured `memory.bytecode` is certified | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeDefs.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeDefs.lean) | The configured bytecode stage `memory.bytecode` | hand-written |

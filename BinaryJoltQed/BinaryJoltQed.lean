@@ -2316,6 +2316,7 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Comparison
 import BinaryJoltQed.Piop.Stages.M.Outer.ComparisonCert
 import BinaryJoltQed.Piop.Stages.M.Outer.Decoder
 import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
+import BinaryJoltQed.Piop.Stages.M.Outer.Handoff
 import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
