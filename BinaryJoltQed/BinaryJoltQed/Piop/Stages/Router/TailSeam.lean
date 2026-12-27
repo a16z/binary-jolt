@@ -127,7 +127,10 @@ def tailInputOf (mirror : MirrorSet admitted.widths) (y : RouterCyclesOutput adm
   added := Fin.elim0
   family := Fin.elim0
 
-/-- **The tail input `tailInputOf mirror y` carries the output `y` of `router.cycles`.** -/
+/-- **The tail input `tailInputOf mirror y` carries the output `y` of `router.cycles`**: each
+claimed value of the tail is the sent value of `y` of the same name.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
+(lines 192-202) -/
 theorem routerCyclesFeedsTail_tailInputOf (mirror : MirrorSet admitted.widths)
     (y : RouterCyclesOutput admitted) :
     RouterCyclesFeedsTail y (tailInputOf (view := view) mirror y) :=
@@ -137,7 +140,9 @@ theorem routerCyclesFeedsTail_tailInputOf (mirror : MirrorSet admitted.widths)
 /-! ## The position chunks -/
 
 /-- **The position chunk `Pos_δ` sits after the bytecode and RAM chunks**: its index is the
-number of bytecode and RAM chunks plus `δ`. -/
+number of bytecode and RAM chunks plus `δ`.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(lines 65-77) -/
 theorem positionChunk_val (δ : Fin 2) :
     (positionChunk admitted.widths δ).val =
       admitted.widths.bytecode.length + admitted.widths.ram.length + δ.val := by
@@ -145,7 +150,9 @@ theorem positionChunk_val (δ : Fin 2) :
     List.length_finRange]
 
 /-- Entry `a + b + i` of `A ++ B ++ C`, with `A` of length `a` and `B` of length `b`, is entry `i`
-of `C`. -/
+of `C`: the digit points of the position chunks follow those of the bytecode and RAM chunks.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(lines 65-77) -/
 private theorem getD_append_append_add {α : Type} {A B C : List α} {a b : ℕ}
     (hA : A.length = a) (hB : B.length = b) (i : ℕ) (d : α) :
     (A ++ B ++ C).getD (a + b + i) d = C.getD i d := by
@@ -155,7 +162,9 @@ private theorem getD_append_append_add {α : Type} {A B C : List α} {a b : ℕ}
     Nat.add_sub_cancel_left]
 
 /-- **The digit point of `Pos_δ` in any cycle record is its slice `x_{6+3δ : 9+3δ}` of the slot
-point** of the record. -/
+point** of the record.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(lines 65-77) -/
 theorem digitPoint_positionChunk (record : CycleRecord admitted) (δ : Fin 2) :
     digitPoint record (positionChunk admitted.widths δ) =
       slice (pointOf record.x) (6 + 3 * δ.val) _ := by
@@ -195,7 +204,9 @@ theorem posDigitPoint_eq_slice (mirror : MirrorSet admitted.widths)
     (congrArg (fun u => slice u (6 + 3 * δ.val) _) (pointOf_ofFn y.x))
 
 /-- **`Pos_δ` is neither a tested RAM chunk nor a tested bytecode chunk**: neither memory stage
-tests its mirror identity. -/
+tests its mirror identity.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(lines 65-77) -/
 theorem positionChunk_untested (δ : Fin 2) :
     positionChunk admitted.widths δ ∉ ramMirrorChunks admitted ∧
       positionChunk admitted.widths δ ∉ bytecodeMirrorChunks admitted := by
@@ -210,7 +221,8 @@ theorem positionChunk_untested (δ : Fin 2) :
     exact absurd bc (by omega)
 
 /-- **`Pos_δ` is a chunk of every mirror set**, since it has three digit bits and a mirror set
-leaves out only chunks of one digit bit. -/
+leaves out only chunks of one digit bit.
+`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706) -/
 theorem exists_mirrorIndex_positionChunk (mirror : MirrorSet admitted.widths)
     (δ : Fin 2) : ∃ k, mirrorIndex mirror k = positionChunk admitted.widths δ := by
   have mem : positionChunk admitted.widths δ ∈ mirror.chunks := by
@@ -222,7 +234,10 @@ theorem exists_mirrorIndex_positionChunk (mirror : MirrorSet admitted.widths)
     simpa only [mirrorIndex, Finset.range_orderEmbOfFin, Finset.mem_coe] using mem
   exact range
 
-/-- **A chunk past the bytecode and RAM chunks is a position chunk.** -/
+/-- **A chunk past the bytecode and RAM chunks is a position chunk**: the constraint chunks are
+the bytecode chunks, the RAM chunks and `Pos₀`, `Pos₁`.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(lines 65-77) -/
 theorem eq_positionChunk_of_not_lt
     (c : Fin (Layout.constraintChunks admitted.widths).length)
     (hc : ¬c.val < admitted.widths.bytecode.length + admitted.widths.ram.length) :
@@ -236,7 +251,9 @@ theorem eq_positionChunk_of_not_lt
 
 variable {bitsOf : O.Data → BitTable admitted}
 
-/-- The restored digit `0` of a one-bit chunk is one plus its stored digit `1`. -/
+/-- The restored digit `0` of a one-bit chunk is one plus its stored digit `1`: a one-bit chunk
+stores one indicator, and the other is restored as its complement.
+`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706) -/
 private theorem restoredEntry_zero_of_oneBit {T : ℕ} (b : Fin T → Fin 256 → F128)
     (col : ℕ → ℕ) {k : ℕ} (hk : k = 1) (j : Fin T) :
     Tables.restoredEntry b col k 0 j = 1 + Tables.restoredEntry b col k 1 j := by
@@ -244,7 +261,9 @@ private theorem restoredEntry_zero_of_oneBit {T : ℕ} (b : Fin T → Fin 256 �
   simp only [Tables.restoredEntry, ↓reduceIte, one_ne_zero,
     show Finset.Ico 1 (2 ^ 1) = {1} by decide, Finset.sum_singleton]
 
-/-- The stored digit `1` of a chunk on a bit table is a bit `e`, so `e (1 + e) = 0`. -/
+/-- The stored digit `1` of a chunk on a bit table is a bit `e`, so `e (1 + e) = 0`: this is why
+Rust does not test the mirror identity of a one-bit chunk.
+`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706) -/
 private theorem restoredEntry_one_mul (bits : BitTable admitted) (col : ℕ → ℕ) (k : ℕ)
     (j : Fin (2 ^ admitted.logT)) :
     Tables.restoredEntry (fun _ : Fin 1 => fieldTable bits j) col k 1 0 *
@@ -255,7 +274,8 @@ private theorem restoredEntry_one_mul (bits : BitTable admitted) (col : ℕ → 
 
 /-- **The mirror identity of a one-bit chunk holds on a bit table**: the identity states
 `∑_j eq(r₃, j) E₁(j) (1 + E₁(j)) = 0` (`sum_mul_oneBit`), and each stored bit `E₁(j)` is `0`
-or `1`. -/
+or `1`.
+`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706) -/
 theorem mirrorSum_oneBit {shape : CycleBatchShape admitted}
     (agree : TableAgrees view bitsOf)
     (c : CycleInput view shape) (d : O.Data) (k : Fin shape.mirror.chunks.card)
@@ -277,7 +297,9 @@ variable (bitsOf)
 `(r₃, x_{6+3δ : 9+3δ})`**, at any cycle input `c` whose slot point is `x` and whose cycle point is
 `r₃`: its digit point is that slice of `x` (`digitPoint_positionChunk`), so the identity is the
 vanishing of the batched residual of `Pos_δ` there (`mirrorSum_eq_iff`). At the tail input this
-is `PosMirrorAtCycle` at `δ`. -/
+is `PosMirrorAtCycle` at `δ`.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
+(lines 65-77) -/
 theorem mirrorSum_positionChunk_iff (agree : TableAgrees view bitsOf)
     {shape : CycleBatchShape admitted} (c : CycleInput view shape) {x : Fin 17 → F128}
     {r₃ : Fin admitted.logT → F128} (hx : pointOf c.base.x = x) (hr : pointOf c.base.r₃ = r₃)
@@ -299,7 +321,9 @@ theorem mirrorSum_positionChunk_iff (agree : TableAgrees view bitsOf)
 
 /-! ## The seam -/
 
-/-- Two value records with equal fields are equal. -/
+/-- Two records of the values that `router.cycles` sends are equal when their fields are.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
+(lines 192-202) -/
 private theorem values_ext {v w : Values} (rs1 : v.rs1 = w.rs1) (rs2 : v.rs2 = w.rs2)
     (rdPre : v.rdPre = w.rdPre) (imm : v.imm = w.imm)
     (fallThroughPC : v.fallThroughPC = w.fallThroughPC) (pcPlusImm : v.pcPlusImm = w.pcPlusImm)
@@ -314,7 +338,10 @@ private theorem values_ext {v w : Values} (rs1 : v.rs1 = w.rs1) (rs2 : v.rs2 = w
   subst_vars
   rfl
 
-/-- The four sent values that `reduce.cycles` reads, as the router claims of the tail. -/
+/-- The four sent values that `reduce.cycles` reads, as the router claims of the tail: the
+two-part values of `VariantBits`, `Pos₀`, `Pos₁` and the extension of `ShouldBranch` at `r₃`.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+(lines 247-260) -/
 private theorem routerOpenings_cycleFields (w : BitTable admitted) (s : Fin 17 → F128)
     (r : Fin admitted.logT → F128) :
     (routerOpenings w s r).variantBits =
@@ -327,14 +354,16 @@ private theorem routerOpenings_cycleFields (w : BitTable admitted) (s : Fin 17 �
         ∑ j, Protocol.eq r (Protocol.bits j) * Tables.sbTable (fieldTable w) j := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> dsimp only [routerOpenings, EvalContext.mleAt]
 
-/-- A table read at `(u, r)` is its two-part value there. -/
+/-- A table read at `(u, r)` is its two-part value there: the multilinear extension in the slot
+variables `u` and the cycle variables `r`. -/
 private theorem tableAt_eq_twoPartValue {n m : ℕ} (u : Fin n → F128) (r : Fin m → F128)
     (T : Fin (2 ^ n) → Fin (2 ^ m) → F128) : tableAt u r T = twoPartValue u r T :=
   rfl
 
 /-- **The claimed halt implies that the final row is valid**: `FinalRowHalts` names the final row
 and asks that it be valid. So the membership term of `memory.bytecode` holds whenever the halt
-check passes. -/
+check passes.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:308-340` -/
 theorem finalRowValid_of_finalRowHalts
     (halts : FinalRowHalts admitted.widths admitted.pub admitted.statement.panic) :
     FinalRowValid admitted :=
@@ -356,7 +385,9 @@ of the final row, are exactly the claims before the plain RV64I tail**, at the t
 * `PosMirrorAtCycle` is the mirror identity of `Pos₀` and `Pos₁` (`mirrorSum_positionChunk_iff`),
   and the identities of the other untested chunks, of one bit, hold on every bit table.
 
-The tail has no added column claim and no tensor claim on this shape. -/
+The tail has no added column claim and no tensor claim on this shape.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+(lines 171-279) -/
 theorem routerCyclesDeferred_post_iff_tailPre (agree : TableAgrees view bitsOf)
     (mirror : MirrorSet admitted.widths) (y : RouterCyclesOutput admitted) (d : O.Data) :
     (routerCyclesDeferredStage admitted bitsOf).Post y d ∧

@@ -35,8 +35,6 @@ add. `M/Unreserved/Path.lean` traces the whole verifier.
 * `M.unreservedPostCycles_cert`: the piece is certified, with no premise.
 * `M.unreservedPostCycles_errBound`: its error is that of the native batch; the check adds zero.
 * `M.unreservedPostCycles_post_iff`: its output claims are those of `router.cycles`.
-* `M.EmptyView.emptyPostCyclesMStage_errBound_zero`: the checks of the empty path at read count
-  zero have error zero, so dropping the empty read-plan draw changes no error.
 -/
 
 noncomputable section
@@ -224,13 +222,6 @@ theorem unreservedPostCycles_post_iff (y) (d : O.Data) :
     (unreservedPostCycles admitted native bitsOf).Post y d ↔
       (unreservedCyclesStage admitted native bitsOf).Post y d :=
   absentPostCyclesStage_post_iff _ y d
-
-/-- **The empty path at read count zero has error zero**: with no column read the read-plan draw
-has error zero, so the checks of `M.emptyPostCyclesMStage` cost what the absent check costs. -/
-theorem EmptyView.emptyPostCyclesMStage_errBound_zero {I : Type} (V : EmptyView O I 0)
-    (Rest : I → O.Data → Prop) : (emptyPostCyclesMStage V Rest).errBound = 0 := by
-  rw [EmptyView.emptyPostCyclesMStage_errBound]
-  simp only [readPlanError, ↓reduceIte]
 
 end M
 
