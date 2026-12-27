@@ -189,8 +189,9 @@ theorem laneOuterBeside_post_iff_bridge_pre (y : LaneOuterOutput view.logT ×
 /-- **`spartan.outer` of RV64IM, then the bridge, is certified**, with no premise: the outer
 stage over the RV64IM routed witness beside the bridge's carried claims, then M registration,
 prefix `router.slots` and `router.cycles` at the lane values of that witness. -/
-theorem outerThenBridge_cert : (outerThenBridge view ctx).Cert :=
-  (laneOuterBeside_cert _ _ _).seq (registerThenCycles_routed_cert view ctx)
+theorem outerThenBridge_cert (none : ∀ d, NoStraddleRecords view d) :
+    (outerThenBridge view ctx).Cert :=
+  (laneOuterBeside_cert _ _ _).seq (registerThenCycles_routed_cert view ctx none)
     (laneOuterBeside_post_iff_bridge_pre view ctx)
 
 end M

@@ -217,9 +217,11 @@ endpoints are the hosted claims that registration tests (`SparseEndpointsAgree`)
 tests the front's endpoints, the zero claims of the sign extensions and the hosted groups'
 outputs through the sparse endpoints; the claims `Left` and `Rest` pass beside it. -/
 theorem hostedOuterThenBridge_cert
-    (agree : SparseEndpointsAgree view steps split sparseOf Left) :
+    (agree : SparseEndpointsAgree view steps split sparseOf Left)
+    (none : ∀ d, NoStraddleRecords view d) :
     (hostedOuterThenBridge view ctx steps split frontOf sparseOf Rest Left).Cert := by
-  refine (hostedOuterStage_cert _ _ _ steps _).seqCarry (registerThenCycles_routed_cert view ctx)
+  refine (hostedOuterStage_cert _ _ _ steps _).seqCarry
+    (registerThenCycles_routed_cert view ctx none)
     (fun y d post => ?_) fun y d pre kept => ?_
   · obtain ⟨⟨values, groups⟩, unhosted, ⟨front, member, hot⟩, rest⟩ :=
       (hostedOuterStage_post _ _ _ steps _ y d).mp post

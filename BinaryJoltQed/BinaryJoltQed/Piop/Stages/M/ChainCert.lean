@@ -235,7 +235,7 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
     (sparse : M.SparseEndpointsAgree view ctx.hostedSteps split sparseOf
       (ctx.hostedTailClaims view sparseAdvice))
-    (adviceTrue : M.AdviceCellTrue view advice)
+    (adviceTrue : M.AdviceCellTrue view advice) (none : ∀ d, M.NoStraddleRecords view d)
     (cells : PointerCellsAgree view tview)
     (ready : ctx.MiddleReadiesTail view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount cells.sheets size aux toTail)
@@ -252,7 +252,7 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
       (ctx.HonestTrace view certificate routes)).seq
       (ctx.reservedMiddle_cert view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice
-        sparse adviceTrue).toOStage
+        sparse adviceTrue none).toOStage
       (fun y e post => ctx.hostedOuter_pre_of_front view certificate routes split endpointsOf agree
         post.1 (post.2 e rfl))
       fun y e pre => ctx.front_post_of_hostedOuter_pre view certificate routes split endpointsOf

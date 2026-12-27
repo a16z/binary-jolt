@@ -52,8 +52,10 @@ with the carried claims, one-hot digits with zero padding and the coverage ident
 cycle. -/
 theorem bridgeRecordView_coveragePre_of_trace (S : N.Side ι) (view : BridgeView O)
     (certificate : PointerCertificateView view) (T : CycleSources O Γ view.logT n)
+    {native : N.SentOut → T.Cell → F128} {bitOf : NIn → Fin Integer.Bridge.wordBits → F128}
     (advice : NOut → F128) (Rest : NOut × T.gather.Out → O.Data → Prop)
-    (z : NOut × T.gather.Out) (d : O.Data) (post : (rv64imRouterCyclesStage N S T).Post z d)
+    (z : NOut × T.gather.Out) (d : O.Data)
+    (post : (rv64imRouterCyclesStage N S T native bitOf).Post z d)
     (keep : (bridgeRecordView view certificate T advice).Keep Rest z d)
     (hot : view.pointer.OneHot view.live d)
     (coverage : ∀ cycle, liveCountTable view d cycle + view.otherCountTable d cycle =

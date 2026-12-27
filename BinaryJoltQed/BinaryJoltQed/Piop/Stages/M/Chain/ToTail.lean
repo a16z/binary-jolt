@@ -377,7 +377,7 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
     (sparse : M.SparseEndpointsAgree view ctx.hostedSteps split sparseOf
       (ctx.hostedTailClaims view sparseAdvice))
-    (adviceTrue : M.AdviceCellTrue view advice)
+    (adviceTrue : M.AdviceCellTrue view advice) (none : ∀ d, M.NoStraddleRecords view d)
     (cells : PointerCellsAgree view tview)
     (rest : ctx.MiddleGivesTailCycles view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others size cells.sheets)
@@ -390,7 +390,7 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
       tview shape otherCount cells.sheets size oracle aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others)).Cert :=
   ctx.rv64imReserved_cert view certificate routes split endpointsOf sparseOf sparseAdvice advice
-    tview shape otherCount size oracle aux _ planned agree sparse adviceTrue cells
+    tview shape otherCount size oracle aux _ planned agree sparse adviceTrue none cells
     (ctx.middleReadiesTail_reservedTailInput view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others size aux cells.sheets rest reads)
     carried

@@ -250,11 +250,11 @@ claims of `router.cycles`, the carried trace facts and the advice cell give the 
 claims (`M.bridgeRecordView_coveragePre`); the M checks' input claims carry the router's output
 claims back. -/
 theorem reservedMiddle_cert (sparse : M.SparseEndpointsAgree view steps split sparseOf Left)
-    (adviceTrue : M.AdviceCellTrue view advice) :
+    (adviceTrue : M.AdviceCellTrue view advice) (none : ∀ d, M.NoStraddleRecords view d) :
     (ctx.reservedMiddle view certificate routes steps split endpointsOf sparseOf Left
       advice).Cert := by
   refine (M.hostedOuterThenBridge_cert view routes steps split endpointsOf sparseOf _ Left
-      sparse).seqCarry
+      sparse none).seqCarry
     (M.RecordView.postCyclesMStage_cert _ _) (fun y e post => ⟨?_, post.1⟩)
     fun y e pre kept => ⟨kept, (M.cyclesPost_iff_carried view certificate advice y.2 e).mpr
       ⟨pre.1.1, pre.2.2.1, pre.2.1⟩⟩
