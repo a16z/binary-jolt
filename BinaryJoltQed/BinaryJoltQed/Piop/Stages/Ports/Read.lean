@@ -17,7 +17,10 @@ writes, and the final RAM is `RamFinal⁺ = portRamFinal`. Over `memoryReadStage
   fold `γ_mem`, only with a virtual reader. The joint draw is `(τ, γ, q, γ_p, γ_mem)`;
 * the RAM member's claim is `ramRead + γ_mem c_mem` and its polynomial gains the port reads
   `γ_mem Σ_P RA_P[k, j] · RamVal⁺_{γ_p}[k, p, j]` and, with a store family, the protected port
-  writes `γ_p eq(q, k) eq(r₃, j) C[k] WA[k, p, j]`, with `WA = Σ_P WA_P`;
+  writes `γ_p eq(q, k) eq(r₃, j) C[k] WA[k, p, j]`, with `WA = Σ_P WA_P`. The port reads use the
+  protected state `RamVal⁺_{γ_p}[k, i, j] = RamVal⁺[k, i, j] + γ_p C[k] Store[j] Inc[i, j]`
+  (`readPortProtected`), the table that Rust opens as `RamVal`, so they contribute the cross term
+  `γ_p γ_mem E(p)` beside `γ_mem V(p)`;
 * the prover also sends `port_ra[i] = γ_mem RA_i(a_ram, r₄)` per accessor and, with a store
   family, `port_wa[w] = WA_w(a_ram, p, r₄)` per writer.
 
@@ -43,9 +46,9 @@ The draws follow Rust's `RamProtection::draw`
 (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-209`): the writer address `q`
 only with a store family, and the fold `γ_mem` and the virtual read `c_mem` only when a family
 reads virtually (`PortMemoryHooks.readsVirtually`). Without a port family the draws are those of
-`memoryReadStage` (`zicclsmReadDraws_of_any_eq_false`). Here the read-address hooks do not
-depend on the stage's input; `memoryReadPortsIndexedStage` (`Ports/IndexedHooks.lean`) runs this
-batch at the hooks of each input's port input and bit point.
+`memoryReadStage` (`zicclsmReadDraws_of_any_eq_false` in `Zicclsm/Tail.lean`). Here the
+read-address hooks do not depend on the stage's input; `memoryReadPortsIndexedStage`
+(`Ports/IndexedHooks.lean`) runs this batch at the hooks of each input's port input and bit point.
 
 ## Main definitions
 
@@ -374,8 +377,9 @@ def readPortRamFactors (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp 
     fun k j => Tables.ramRa mem.widths (bitsField bits) k j,
     fun k j => mleAt p fun i => readPortProtected H bits d γp k i j]
 
-/-- **The port-read factors of the RAM member**: `γ_mem Σ_P RA_P[k, j]` and
-`RamVal⁺_{γ_p}[k, p, j]`. -/
+/-- **The port-read factors of the RAM member**: `γ_mem Σ_P RA_P[k, j]` and the protected state
+`RamVal⁺_{γ_p}[k, p, j] = RamVal⁺[k, p, j] + γ_p C[k] Store[j] Inc[p, j]` (`readPortProtected`).
+Their sum over `(k, j)` is `γ_mem (V(p) + γ_p E(p))`, the port part of the RAM claim. -/
 def readVirtualFactors (p : Fin 6 → F128) (γp γmem : F128) :
     Fin 2 → Fin (2 ^ mem.logKRam) → Fin (2 ^ mem.logT) → F128 :=
   ![fun k j => γmem * ∑ i, H.portRa i d k j,
