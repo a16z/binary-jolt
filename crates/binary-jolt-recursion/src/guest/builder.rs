@@ -1,39 +1,20 @@
 use std::{
-    fs,
+    env, fs,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
-use crate::provenance::sha256;
-use serde_json::Value;
+use crate::{provenance::sha256, PipelineResult};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
-const CAP: &str = "BINARY_JOLT_NODE_CHUNK_CAP";
+use super::{
+    prebuilt::{check_cap, check_traps_json, CAP_ENV},
+    GuestImage, NodeGuestManifest, PrebuiltGuest,
+};
 
-use crate::{PipelineResult, RecursionPolicy};
-
-use super::GuestImage;
-
-/// An image with the serialized key produced by trusted preprocessing.
-pub struct PrebuiltGuest {
-    pub image: GuestImage,
-    pub key: Vec<u8>,
-}
-
-/// Builds the guest image that determines the recursive program key.
-pub trait GuestBuilder {
-    fn build(&mut self) -> PipelineResult<GuestImage>;
-}
-
-impl<F: FnMut() -> PipelineResult<GuestImage>> GuestBuilder for F {
-    fn build(&mut self) -> PipelineResult<GuestImage> {
-        self()
-    }
-}
-
-/// Use the existing guest crate, linker flags and compiler-trap inventory.
+/// Build the recursion node guest image using the census crate and trap inventory.
 pub struct CensusGuestBuilder {
     /// Target directory reserved for this builder while it builds and loads images.
     pub target: PathBuf,
@@ -41,33 +22,56 @@ pub struct CensusGuestBuilder {
     pub llvm_objdump: PathBuf,
 }
 
-impl GuestBuilder for CensusGuestBuilder {
-    fn build(&mut self) -> PipelineResult<GuestImage> {
-        self.build_for(RecursionPolicy::default())
-    }
-}
-
 impl CensusGuestBuilder {
-    /// Select the child descriptor policy compiled into the standard Node.
-    pub fn build_for(&mut self, policy: RecursionPolicy) -> PipelineResult<GuestImage> {
-        let features = match policy {
-            RecursionPolicy::Disabled => "node",
-            RecursionPolicy::Experimental => "node,node-experimental",
-        };
-        self.build_node(features, None)
+    /// Locate `llvm-objdump` from `LLVM_OBJDUMP` or the pinned `1.99.1` toolchain sysroot.
+    pub fn default_llvm_objdump() -> PipelineResult<PathBuf> {
+        if let Some(path) = env::var_os("LLVM_OBJDUMP") {
+            return Ok(PathBuf::from(path));
+        }
+        let output = Command::new("rustc")
+            .args(["+1.99.1", "--print", "target-libdir"])
+            .output()?;
+        if !output.status.success() {
+            return Err("failed to query rustc +1.99.1 target-libdir for llvm-objdump".into());
+        }
+        let libdir = String::from_utf8(output.stdout)?;
+        let tool = PathBuf::from(libdir.trim())
+            .with_file_name("bin")
+            .join("llvm-objdump");
+        if tool.is_file() {
+            Ok(tool)
+        } else {
+            Ok(PathBuf::from("llvm-objdump"))
+        }
     }
 
     #[cfg(feature = "node-row-profile")]
     pub(crate) fn build_profile(&self) -> PipelineResult<GuestImage> {
-        self.build_node("node,node-experimental,node-row-profile", None)
+        let (image, _) = self.build_node("node,node-experimental,node-row-profile", None)?;
+        Ok(image)
     }
 
     /// Compile the Node with this continuation horizon and check its build record.
     pub fn build_capped(&self, cap: u32) -> PipelineResult<GuestImage> {
+        let (image, _) = self.build_capped_with_record(cap)?;
+        Ok(image)
+    }
+
+    /// Compile the Node for `cap` and write a verified prebuilt guest directory at `dir`.
+    pub fn write_dir(&self, dir: &Path, cap: u32) -> PipelineResult<NodeGuestManifest> {
+        let (image, build_record) = self.build_capped_with_record(cap)?;
+        PrebuiltGuest::write_dir(dir, &image, &build_record, cap)
+    }
+
+    fn build_capped_with_record(&self, cap: u32) -> PipelineResult<(GuestImage, Vec<u8>)> {
         self.build_node("node-experimental", Some(cap))
     }
 
-    fn build_node(&self, features: &str, cap: Option<u32>) -> PipelineResult<GuestImage> {
+    fn build_node(
+        &self,
+        features: &str,
+        cap: Option<u32>,
+    ) -> PipelineResult<(GuestImage, Vec<u8>)> {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let census = repo.join("crates/binary-jolt-keccak/rv-census");
         fs::create_dir_all(&self.target)?;
@@ -77,12 +81,13 @@ impl CensusGuestBuilder {
             .arg("bash")
             .arg(census.join("build-guest.sh"));
         let _ = command.env("CARGO_TARGET_DIR", &self.target);
+        let _ = command.env_remove("RUSTC_WRAPPER");
         let _ = command.env_remove("CARGO_PROFILE_RELEASE_DEBUG");
         let _ = command.env_remove("BINARY_JOLT_RECURSION_TEST_OOM");
         let _ = command.env_remove("CARGO_PROFILE_RELEASE_OPT_LEVEL");
-        let _ = command.env_remove(CAP);
+        let _ = command.env_remove(CAP_ENV);
         if let Some(cap) = cap {
-            let _ = command.env(CAP, cap.to_string());
+            let _ = command.env(CAP_ENV, cap.to_string());
         }
         let binary = "node-rv-verifier-guest";
         if !command
@@ -101,13 +106,13 @@ impl CensusGuestBuilder {
         let elf = self.target.join("rv64im-census/release").join(binary);
         let inventory = repo.join("crates/binary-jolt-trace/tests/gf128/inventory-runtime.py");
         let bytes = fs::read(&elf)?;
+        let build_record = fs::read(elf.with_added_extension("build.json"))?;
         if let Some(expected) = cap {
-            let record: Value =
-                serde_json::from_slice(&fs::read(elf.with_added_extension("build.json"))?)?;
+            let record = serde_json::from_slice(&build_record)?;
             check_cap(&record, &bytes, expected)?;
         }
         let traps = self.inventory(&elf, &bytes, &inventory)?;
-        Ok(GuestImage { elf: bytes, traps })
+        Ok((GuestImage { elf: bytes, traps }, build_record))
     }
 
     fn inventory(&self, elf: &Path, bytes: &[u8], script: &Path) -> PipelineResult<String> {
@@ -160,21 +165,7 @@ impl CensusGuestBuilder {
             return Err("failed to inventory the recursion node guest".into());
         }
         let traps = fs::read_to_string(temp.path())?;
-        let manifest: Value = serde_json::from_str(&traps)?;
-        if manifest["elf_sha256"] != elf_hash
-            || !manifest["sites"].as_array().is_some_and(|sites| {
-                !sites.is_empty()
-                    && sites.iter().all(|site| {
-                        site["address"].is_u64()
-                            && site["word"]
-                                .as_str()
-                                .and_then(|word| word.strip_prefix("0x"))
-                                .is_some_and(|word| u32::from_str_radix(word, 16).is_ok())
-                    })
-            })
-        {
-            return Err("invalid trap inventory for the recursion node guest".into());
-        }
+        check_traps_json(&traps, &elf_hash, true)?;
         // Only publish validated output. Checksum the original text to preserve exact bytes.
         writeln!(temp, "{}", sha256(traps.as_bytes()))?;
         temp.write_all(traps.as_bytes())?;
@@ -208,8 +199,8 @@ fn is_executable(path: &Path) -> bool {
 
 fn resolve_tool(path: &Path) -> PipelineResult<PathBuf> {
     if path.components().count() == 1 {
-        if let Some(paths) = std::env::var_os("PATH") {
-            for dir in std::env::split_paths(&paths) {
+        if let Some(paths) = env::var_os("PATH") {
+            for dir in env::split_paths(&paths) {
                 let candidate = dir.join(path);
                 if is_executable(&candidate) {
                     return Ok(candidate.canonicalize()?);
@@ -221,24 +212,6 @@ fn resolve_tool(path: &Path) -> PipelineResult<PathBuf> {
     Ok(path.canonicalize()?)
 }
 
-fn check_cap(record: &Value, elf: &[u8], expected: u32) -> PipelineResult<()> {
-    if record["inputs"][CAP]["value"]
-        .as_str()
-        .and_then(|value| value.parse().ok())
-        != Some(expected)
-        || record["bin"] != "node-rv-verifier-guest"
-        || !record["features"].as_array().is_some_and(|features| {
-            features
-                .iter()
-                .any(|feature| feature == "node-experimental")
-        })
-        || record["elf_sha256"] != crate::provenance::sha256(elf)
-    {
-        return Err("Node build record does not match the requested chunk cap and guest".into());
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,9 +221,9 @@ mod tests {
     #[test]
     fn capped_guest_checks_both_cap_and_elf() -> PipelineResult<()> {
         let record = json!({
-            "inputs": {(CAP): {"value": "19"}},
+            "inputs": {(CAP_ENV): {"value": "19"}},
             "bin": "node-rv-verifier-guest", "features": ["node", "node-experimental"],
-            "elf_sha256": crate::provenance::sha256(b"node"),
+            "elf_sha256": sha256(b"node"),
         });
         check_cap(&record, b"node", 19)?;
         assert!(check_cap(&record, b"node", 18).is_err());

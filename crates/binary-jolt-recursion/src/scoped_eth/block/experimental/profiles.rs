@@ -1,9 +1,29 @@
 use super::{
     fixture_advice, fs, json, node_input, staging_directory, wire_error, AdviceChild, BlockBase,
-    ChunkFrames, HashSuite, HostNode, NodeBuildInputs, NodeKind, NodeScopes, Path, PinError,
-    PipelineResult, Range, RecursionPolicy, Role, Value,
+    ChunkFrames, Deserialize, HashSuite, HostNode, NodeKind, NodeScopes, Path, PathBuf, PinError,
+    PipelineResult, Range, Role, Value,
 };
-use crate::{node::NodeResult, scoped_eth::fixture::node_context};
+use crate::{
+    block_stream::CHUNK_CAP, guest::CensusGuestBuilder, node::NodeResult,
+    scoped_eth::fixture::node_context,
+};
+
+#[derive(Deserialize)]
+struct ProfileBuildInputs {
+    node_target: PathBuf,
+    node_build_runner: PathBuf,
+    llvm_objdump: PathBuf,
+}
+
+impl ProfileBuildInputs {
+    fn builder(self) -> CensusGuestBuilder {
+        CensusGuestBuilder {
+            target: self.node_target,
+            build_runner: self.node_build_runner,
+            llvm_objdump: self.llvm_objdump,
+        }
+    }
+}
 
 pub enum LeafProfile {
     Singletons,
@@ -20,7 +40,7 @@ pub fn profile_leaves(
     output: &Path,
     profile: LeafProfile,
 ) -> PipelineResult<Value> {
-    let mut builder = serde_json::from_slice::<NodeBuildInputs>(&fs::read(inputs)?)?.builder();
+    let builder = serde_json::from_slice::<ProfileBuildInputs>(&fs::read(inputs)?)?.builder();
     let staging = staging_directory(output)?;
     let staged_bundle = staging.path().join("bundle");
     let base = BlockBase::load_for_nodes(suite, pins, bundle, &staged_bundle)?;
@@ -33,7 +53,7 @@ pub fn profile_leaves(
         if range.is_empty() || range.end >= requests.len() {
             return Err(PinError::Partition.into());
         }
-        let guest = builder.build_for(RecursionPolicy::Experimental)?;
+        let guest = builder.build_capped(CHUNK_CAP)?;
         let node = HostNode::load(guest, NodeKind::Upper, base.rows.node.clone(), None)?;
         let context = node_context(first, &base.rows.base, &node.digest)?;
         let sibling_end = range.end + 1;
@@ -153,7 +173,7 @@ pub fn profile_node(
     advice: &Path,
     output: &Path,
 ) -> PipelineResult<Value> {
-    let builder: NodeBuildInputs = serde_json::from_slice(&fs::read(inputs)?)?;
+    let builder: ProfileBuildInputs = serde_json::from_slice(&fs::read(inputs)?)?;
     let guest = builder.builder().build_profile()?;
     let row = crate::recursion_union::node_descriptor()?;
     let image = HostNode::load(guest, NodeKind::Upper, row, None)?;
