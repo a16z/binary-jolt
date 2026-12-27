@@ -100,12 +100,15 @@ sign-extends.
 def blockSteps (block : Block) : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
   (match h : block.opcode.integerClass.comparison with
     | some c => [comparisonStep (⟨block.opcode, c, h, block.logCapacity, block.records,
-        ctx.blockRecords block⟩ : M.ComparisonBlock _)]
+        fun (d : ctx.front.extended.Data) _ i =>
+          ctx.front.plan.recordsOf (ctx.front.witness d.1) block.opcode i⟩ : M.ComparisonBlock _)]
     | none => []) ++
   ctx.blockDecoderSteps inputOf block ++
   (match h : block.opcode.integerClass.signExtension with
     | some s => [signExtStep (⟨block.opcode, s, h, signBit_lt_of_signExtension _ h,
-        block.logCapacity, ctx.blockRecords block⟩ : M.SignExtBlock _)]
+        block.logCapacity, fun _ => block.records,
+        fun (d : ctx.front.extended.Data) _ i =>
+          ctx.front.plan.recordsOf (ctx.front.witness d.1) block.opcode i⟩ : M.SignExtBlock _)]
     | none => [])
 
 /-- **The steps of the prologue**: those of every class block of the M layout, one per reserved
@@ -135,12 +138,15 @@ sign-extension draw when the class sign-extends.
 def blockSparseDraws (block : Block) : List (SparseDraw ctx.front.extended ctx.FrontOutput) :=
   (match h : block.opcode.integerClass.comparison with
     | some c => [comparisonDraw (⟨block.opcode, c, h, block.logCapacity, block.records,
-        ctx.blockRecords block⟩ : M.ComparisonBlock _)]
+        fun (d : ctx.front.extended.Data) _ i =>
+          ctx.front.plan.recordsOf (ctx.front.witness d.1) block.opcode i⟩ : M.ComparisonBlock _)]
     | none => []) ++
   ctx.blockDecoderDraws inputOf block ++
   (match h : block.opcode.integerClass.signExtension with
     | some s => [signExtDraw (⟨block.opcode, s, h, signBit_lt_of_signExtension _ h,
-        block.logCapacity, ctx.blockRecords block⟩ : M.SignExtBlock _)]
+        block.logCapacity, fun _ => block.records,
+        fun (d : ctx.front.extended.Data) _ i =>
+          ctx.front.plan.recordsOf (ctx.front.witness d.1) block.opcode i⟩ : M.SignExtBlock _)]
     | none => [])
 
 /-- **The draws of the sparse prologue of RV64IM**: those of every class block of the M layout,

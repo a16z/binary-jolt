@@ -114,11 +114,15 @@ sign-extension draws (`crates/binary-jolt-verifier/src/bitz/sparse.rs:738-768` a
 def ClassRecordsHonest (e : ctx.front.extended.Data) : Prop :=
   ∀ block ∈ ctx.front.plan.layout.classBlocks,
     (∀ c (h : block.opcode.integerClass.comparison = some c),
-      (⟨block.opcode, c, h, block.logCapacity, block.records, ctx.blockRecords block⟩ :
+      (⟨block.opcode, c, h, block.logCapacity, block.records,
+        fun (d : ctx.front.extended.Data) _ i =>
+          ctx.front.plan.recordsOf (ctx.front.witness d.1) block.opcode i⟩ :
         M.ComparisonBlock ctx.front.extended).Passes e) ∧
     (∀ s (h : block.opcode.integerClass.signExtension = some s),
       (⟨block.opcode, s, h, signBit_lt_of_signExtension _ h, block.logCapacity,
-        ctx.blockRecords block⟩ : M.SignExtBlock ctx.front.extended).Extended e)
+        fun _ => block.records, fun (d : ctx.front.extended.Data) _ i =>
+          ctx.front.plan.recordsOf (ctx.front.witness d.1) block.opcode i⟩ :
+        M.SignExtBlock ctx.front.extended).Extended e)
 
 variable {ctx}
 

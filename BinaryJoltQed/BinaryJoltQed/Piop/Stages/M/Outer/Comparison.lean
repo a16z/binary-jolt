@@ -47,7 +47,7 @@ namespace BinaryJoltQed.Piop.Stages.M
 open Interactive
 open Verifier.Transcript (F128)
 open Integer.Records (MOpcode MRecord Comparison SignExtended HostedMemberData MemberClaimHolds
-  comparisonMember comparisonOf signExtensionClaim dummyRecord)
+  comparisonMember comparisonOf signExtensionClaim dummyRecord recordAt)
 open scoped ENNReal
 
 /-- The degree of round `j` of a comparison member: 3 for the six bit variables, 2 for the six
@@ -73,12 +73,17 @@ structure ComparisonBlock (O : OracleBundle) where
   logCapacity : ℕ
   /-- The number of live records. -/
   live : ℕ
-  /-- The records of the block, by local index. -/
-  records : O.Data → ℕ → MRecord
+  /-- The live records of each opcode on the committed data, by local index. -/
+  liveRecords : O.Data → MOpcode → ℕ → MRecord
 
 namespace ComparisonBlock
 
 variable {O : OracleBundle} (block : ComparisonBlock O)
+
+/-- **The records of the block**: the live records of its opcode below the live count, and the
+public dummy past it (`Integer.Records.recordAt`). -/
+def records (d : O.Data) : ℕ → MRecord :=
+  recordAt (fun _ => block.live) (block.liveRecords d) block.opcode
 
 /-- **The draws of a comparison**: `τ`, then `ξ`, then `α`, then `β`, `m + 8`
 values in Rust's order (`crates/binary-jolt-verifier/src/bitz/sparse.rs:742-760`). -/
@@ -185,12 +190,19 @@ structure SignExtBlock (O : OracleBundle) where
   signBit_lt : signBit < 64
   /-- The logarithm `m` of the class capacity. -/
   logCapacity : ℕ
-  /-- The records of the block, by local index. -/
-  records : O.Data → ℕ → MRecord
+  /-- The live record count of each opcode. -/
+  counts : MOpcode → ℕ
+  /-- The live records of each opcode on the committed data, by local index. -/
+  liveRecords : O.Data → MOpcode → ℕ → MRecord
 
 namespace SignExtBlock
 
 variable {O : OracleBundle} (block : SignExtBlock O)
+
+/-- **The records of the block**: the live records of its opcode below their count, and the
+public dummy past it (`Integer.Records.recordAt`), as the view reads them. -/
+def records (d : O.Data) : ℕ → MRecord :=
+  recordAt block.counts (block.liveRecords d) block.opcode
 
 /-- **The draws of a sign extension**: `τ`, then `ξ`, `m + 6` values in Rust's order. -/
 abbrev Draws : Type := Fin (block.logCapacity + 6) → F128
