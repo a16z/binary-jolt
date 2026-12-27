@@ -20,8 +20,8 @@ table, and `zicclsmHalts`. The value bind's identity is `Zicclsm.StraddleValueHo
 `zicclsmPre_haltingSailRun_of_matches` consumes (`zicclsmPre_of_frontClaims`), when the front's
 port tables are the decoded store increments (`ZicclsmPortWritesDecoded`), its protection tables
 are the admitted ones (`ZicclsmProtectionParams`), some RAM word is unprotected
-(`ZicclsmUnprotectedWord`), and under the unproved premises `ZicclsmFrontGaps`: the base words,
-coverage and the one-hot digits, which the front does not check.
+(`ZicclsmUnprotectedWord`), and under the unproved premises `ZicclsmFrontGaps`: the base words
+and the one-hot digits, which the front does not check.
 
 ## What the statement leaves out
 

@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Stages.Zicclsm.RoutedColumns
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.KeyLink
 
 /-!
@@ -17,6 +18,8 @@ every record table (`ZicclsmLinksValid`). With the claimed halt (`zicclsmHalts`)
 * the protection terms give the protection claims, once the front's protection tables are the
   admitted ones and some RAM word is unprotected (`protection_of_dataSide`);
 * the side claims of `router.cycles` give the one-hot chunks (`chunksOneHot_of_front`);
+* the residual and the one-hot chunks give the coverage identity
+  (`straddleCoverageHolds_of_front`);
 * the rank terms of the data side family give the key link, once the base words fit
   (`straddleKeyLinkHolds_of_rankSide`);
 * the claimed halt is the halt of `ZicclsmNativePre` (`finalRowHalts_of_zicclsmHalts`).
@@ -36,6 +39,7 @@ does not follow from the front's claims and which check of Rust supplies it.
 
 * `zicclsmFrontClaims_of_pre`: the input claims of the front chain give `ZicclsmFrontClaims`.
 * `protection_of_dataSide`: the protection terms give the protection claims.
+* `straddleCoverageHolds_of_front`: the residual and the one-hot chunks give coverage.
 * `zicclsmPre_of_frontClaims`: the front's claims, the claimed halt, the port and protection
   tables and the gaps give `ZicclsmPre`.
 -/
@@ -180,6 +184,38 @@ theorem chunksOneHot_of_front {d : O.Data} (h : ZicclsmChunksOneHot adm bitsOf d
     ChunksOneHot adm.widths (bitsField (bitsOf d)) :=
   (cycleMirrorCoeff_eq_zero_iff (bitsOf d)).mp h
 
+variable (adm) in
+/-- **The record counts of the declared families sum to the reading's two counts**: the count
+tables of `recordTables` are those of the declared families, and an absent family reads zero. -/
+theorem countTable_sum_recordTables (rows : StraddleRows) (j : ℕ)
+    (hj : j < 2 ^ adm.layout.logT) :
+    ((adm.recordTables rows).map fun T => Zicclsm.countTable (F := F128) T j).sum =
+      (adm.readingOf rows).count .load ⟨j, hj⟩ +
+        (adm.readingOf rows).count .store ⟨j, hj⟩ := by
+  unfold ZicclsmAdmitted.recordTables ZicclsmOccupancy.occupied ZicclsmAdmitted.readingOf
+  cases hl : (adm.occupancy.records .load).isSome <;>
+    cases hs : (adm.occupancy.records .store).isSome <;>
+    simp [hl, hs]
+
+/-- **The front's claims give the coverage identity**: at every cycle the crossing bit is the
+parity of the two record counts (`crossingBit_eq_counts`, from the vanishing residual, the
+one-hot chunks and the Boolean counts and increments of the decoded reading), so the crossing
+bit plus the count tables of the declared families vanishes in characteristic two. Rust adds the
+two counts to the crossing toggle of the Variant router
+(`crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect`). -/
+theorem straddleCoverageHolds_of_front {d : O.Data}
+    (front : ZicclsmFrontClaims adm p view bitsOf d) :
+    StraddleCoverageHolds adm (bitsOf d) (adm.straddleRowsOf view d) := by
+  intro j hj
+  obtain ⟨bl, hl⟩ := readingOf_count_bit adm (adm.straddleRowsOf view d) .load ⟨j, hj⟩
+  obtain ⟨bs, hs⟩ := readingOf_count_bit adm (adm.straddleRowsOf view d) .store ⟨j, hj⟩
+  have cross := crossingBit_eq_counts (readingOf_count_bit adm _)
+    (readingOf_increment_bit adm _) (chunksOneHot_of_front front.2.2.2.1) front.1 ⟨j, hj⟩ hl hs
+  beta_reduce
+  rw [dite_eq_left hj, cross, countTable_sum_recordTables adm _ j hj, hl, hs]
+  cases bl <;> cases bs <;>
+    simp [Straddle.boolF, Tables.ofBool, CharTwo.add_self_eq_zero]
+
 /-- **The claimed halt is the halt of the native claims**: the admitted instance on the equal
 layout of the tail is the same instance (`ZicclsmAdmitted.onLayout_eq`). -/
 theorem finalRowHalts_of_zicclsmHalts {admitted : Admitted} {hL : adm.layout = admitted.layout}
@@ -199,12 +235,6 @@ field assumes the front's claims (`ZicclsmFrontClaims`) at committed data `d`, w
   base word `K - 1`, and no claim of the front reads the successor. The tail excludes it with the
   port member `PortBounds` (`ZicclsmAdmitted.straddleBase_succ_lt`,
   `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:216-282`).
-* `coverage`: with a declared family the records cover the crossing cycles. It is a parity
-  identity of the Variant router's crossing toggle inside the lane residual
-  (`Zicclsm.coverage_parity`). Extracting it needs the routing identity with the crossing bit and
-  the record counts as the crossing term; `ZicclsmRoutedColumns`, itself unproved, keeps that
-  term as an unnamed bit
-  (`crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect`).
 * `digits`: the digits of every live record are one-hot. No claim of the front reads the digit
   cells one by one: a cycle digit block with two set indicators decodes to some cycle, and the
   front checks only that decoded value. Rust checks the cycle digits with the `OneHot` record
@@ -218,9 +248,6 @@ structure ZicclsmFrontGaps : Prop where
   baseWords : ∀ d, ZicclsmFrontClaims adm p view bitsOf d →
     ∀ family m, adm.occupancy.records family = some m → ∀ g < (adm.census family).live,
       (adm.straddleRowsOf view d family g).baseWord + 1 < 2 ^ adm.layout.logKRam
-  /-- With a declared family the records cover the crossing cycles. -/
-  coverage : ∀ d, ZicclsmFrontClaims adm p view bitsOf d → adm.occupancy.any = true →
-    StraddleCoverageHolds adm (bitsOf d) (adm.straddleRowsOf view d)
   /-- The digits of every live record are one-hot. -/
   digits : ∀ d, ZicclsmFrontClaims adm p view bitsOf d → StraddleDigitsOneHot adm view d
 
@@ -233,7 +260,8 @@ and the halt from the front (`entryPc_of_dataSide`, `outputs_of_dataSide`,
 the one-hot digits and the base words (`ZicclsmAdmitted.straddleTablesValid_of_oneHot`), the key
 link from the rank terms and the base words (`straddleKeyLinkHolds_of_rankSide`), which needs
 $K \le 2^{61}$ (`fits`), the protection claims from the protection terms
-(`protection_of_dataSide`), and the rest from `ZicclsmFrontGaps`. -/
+(`protection_of_dataSide`), coverage from the residual (`straddleCoverageHolds_of_front`), and
+the rest from `ZicclsmFrontGaps`. -/
 theorem zicclsmPre_of_frontClaims {admitted : Admitted} {hL : adm.layout = admitted.layout}
     (fits : 2 ^ adm.layout.logKRam ≤ 2 ^ 61) (writes : ZicclsmPortWritesDecoded p view)
     (params : ZicclsmProtectionParams p bitsOf) (free : ZicclsmUnprotectedWord adm)
@@ -247,6 +275,6 @@ theorem zicclsmPre_of_frontClaims {admitted : Admitted} {hL : adm.layout = admit
     ⟨adm.straddleTablesValid_of_oneHot digits (gaps.baseWords d front),
       straddleKeyLinkHolds_of_rankSide fits (fun i => front.2.2.1 (.inr (.inl i)))
         (gaps.baseWords d front),
-      gaps.coverage d front⟩, digits⟩
+      fun _ => straddleCoverageHolds_of_front front⟩, digits⟩
 
 end BinaryJoltQed.Piop.Stages
