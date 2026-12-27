@@ -897,5 +897,187 @@ fn ram_cores_refuse_bad_tables_and_unleased_steps() {
     assert!(noop.launches.get() > 0);
 }
 
+// keep: (e) memory-batch validation rejects bad provider geometry, scalar members, degree > 4, and wide round squeezes
+#[test]
+fn joint_validate_enforces_memory_program_contract() {
+    use super::batch::{Batch, Member as BatchMember};
+    use super::joint::{validate, Provider};
+    use crate::device::Shape;
+
+    let build_schedule = |degrees: &[usize], squeeze_lens: &[usize], members: &[BatchMember]| {
+        let rounds = degrees.len();
+        let n = members.len();
+        let total_outputs: usize = members.iter().map(|m| m.outputs).sum();
+        let total_draws: usize = n + squeeze_lens.iter().sum::<usize>();
+        let slot = |start: usize, len: usize| ValueRange {
+            start: start as u32,
+            len: len as u32,
+        };
+        let mut builder = Schedule::builder((n + total_draws + total_outputs) as u32, 0, 0);
+        builder.push(Op::Squeeze { into: slot(n, n) }).unwrap();
+        let mut draw = 2 * n;
+        for r in 0..rounds {
+            builder
+                .push(Op::AbsorbRound {
+                    round: r as u32,
+                    form: RoundForm::Plain { degree: degrees[r] },
+                    encoding: RoundEncoding::Private,
+                })
+                .unwrap();
+            builder
+                .push(Op::Squeeze {
+                    into: slot(draw, squeeze_lens[r]),
+                })
+                .unwrap();
+            draw += squeeze_lens[r];
+        }
+        builder
+            .push(Op::Absorb {
+                channel: Channel::Public,
+                values: slot(n + total_draws, total_outputs),
+                source: FieldSource::Computed,
+            })
+            .unwrap();
+        let claim = BatchClaim {
+            inputs: slot(0, n),
+            coefficients: slot(n, n),
+        };
+        builder.build(Some(claim))
+    };
+    let declare = |degrees: &[usize], members: Vec<BatchMember>| {
+        let squeeze_lens = vec![1; degrees.len()];
+        let schedule = build_schedule(degrees, &squeeze_lens, &members).unwrap();
+        let mut shape = Shape::new(2, 1, Vec::new());
+        Batch::declare(&mut shape, schedule, members, 0..=0).unwrap()
+    };
+    let assert_claim_shape = |res: Result<(), ScheduleError>, expected_op: usize| {
+        assert!(
+            matches!(
+                res,
+                Err(ScheduleError::Op {
+                    op_index,
+                    kind: Failure::ClaimShape,
+                }) if op_index == expected_op
+            ),
+            "expected ClaimShape at op {expected_op}, got {res:?}"
+        );
+    };
+
+    let two_members = vec![
+        BatchMember {
+            offset: 0,
+            degrees: vec![3, 3],
+            outputs: 2,
+        },
+        BatchMember {
+            offset: 0,
+            degrees: vec![2, 2],
+            outputs: 2,
+        },
+    ];
+    let two = declare(&[3, 3], two_members.clone());
+    validate(0, 2, &[Provider::Ram, Provider::Registers], &two).unwrap();
+    assert_claim_shape(
+        validate(26, 2, &[Provider::Ram, Provider::Registers], &two),
+        0,
+    );
+    assert_claim_shape(
+        validate(0, 0, &[Provider::Ram, Provider::Registers], &two),
+        0,
+    );
+    assert_claim_shape(
+        validate(0, 27, &[Provider::Ram, Provider::Registers], &two),
+        0,
+    );
+    assert_claim_shape(validate(0, 2, &[Provider::Ram, Provider::Ram], &two), 0);
+    assert_claim_shape(
+        validate(0, 2, &[Provider::Registers, Provider::Output], &two),
+        0,
+    );
+    assert_claim_shape(validate(0, 2, &[Provider::Ram], &two), 0);
+    assert_claim_shape(
+        validate(1, 2, &[Provider::Ram, Provider::Registers], &two),
+        0,
+    );
+
+    let three = declare(
+        &[3, 3, 3],
+        vec![
+            BatchMember {
+                offset: 0,
+                degrees: vec![3, 3, 3],
+                outputs: 2,
+            },
+            BatchMember {
+                offset: 1,
+                degrees: vec![2, 2],
+                outputs: 2,
+            },
+            BatchMember {
+                offset: 0,
+                degrees: vec![2],
+                outputs: 1,
+            },
+        ],
+    );
+    let all = [Provider::Ram, Provider::Registers, Provider::Output];
+    validate(1, 2, &all, &three).unwrap();
+    assert_claim_shape(validate(0, 3, &all, &three), 0);
+    assert_claim_shape(
+        validate(
+            1,
+            2,
+            &[Provider::Ram, Provider::Registers, Provider::Ram],
+            &three,
+        ),
+        0,
+    );
+
+    let scalar = declare(
+        &[3, 3],
+        vec![
+            BatchMember {
+                offset: 0,
+                degrees: vec![3, 3],
+                outputs: 2,
+            },
+            BatchMember {
+                offset: 2,
+                degrees: vec![],
+                outputs: 1,
+            },
+        ],
+    );
+    assert_claim_shape(
+        validate(0, 2, &[Provider::Ram, Provider::Registers], &scalar),
+        0,
+    );
+
+    let deg5 = declare(
+        &[3, 5],
+        vec![
+            BatchMember {
+                offset: 0,
+                degrees: vec![3, 5],
+                outputs: 2,
+            },
+            BatchMember {
+                offset: 0,
+                degrees: vec![2, 2],
+                outputs: 2,
+            },
+        ],
+    );
+    // Op 0: coeff squeeze; op 1: round 0; op 2: round 0 squeeze; op 3: round 1 (degree 5).
+    assert_claim_shape(
+        validate(0, 2, &[Provider::Ram, Provider::Registers], &deg5),
+        3,
+    );
+
+    // Non-singleton round squeezes are already rejected when building the Schedule itself.
+    let wide = build_schedule(&[3, 3], &[1, 2], &two_members);
+    assert_eq!(wide.unwrap_err().kind, Failure::RoundChallenge);
+}
+
 #[cfg(feature = "cuda")]
 mod members;

@@ -1,3 +1,4 @@
+#undef BJC_CLMAD_OPERAND_BARRIER
 #include "round.cuh"
 #include "preload.cuh"
 #include "reduce.cuh"
@@ -343,6 +344,14 @@ binary_jolt_bitz_sparse_cmp_pos(const __grid_constant__ Args a, Terminal termina
     complete(a, terminal, Round);
 }
 
+template <bool IsSigned>
+__device__ __noinline__ void cmp_body_weighted_noinline(
+    F128 pair_weight, F128 tau_depth, const F128* coefficients, F128 position_zero,
+    const Endpoint& low, const Endpoint& high, F128* sums) {
+    comparison_body_weighted<IsSigned>(
+        pair_weight, tau_depth, coefficients, position_zero, low, high, sums);
+}
+
 template <bool DepthZero, bool IsSigned>
 __global__ void __launch_bounds__(Threads, 2)
 binary_jolt_bitz_sparse_cmp_body(const __grid_constant__ Args a, Terminal terminal) {
@@ -378,7 +387,7 @@ binary_jolt_bitz_sparse_cmp_body(const __grid_constant__ Args a, Terminal termin
         const F128 prefix = DepthZero ? one() : comparison_record_prefix(a, m, depth);
         shared_prefix = prefix;
         shared_block_prefix =
-            rem > 8 ? f128_mul(prefix, eq_at(tau + depth + 9, rem - 8, blockIdx.x)) : prefix;
+            rem > 8 ? f128_mul_guarded(prefix, eq_at(tau + depth + 9, rem - 8, blockIdx.x)) : prefix;
     } else if (tid >= 33 && tid < 37) {
         shared_coeffs[tid - 33] = hist[512 + (tid - 33)];
     } else if (tid == 37) {
@@ -415,13 +424,11 @@ binary_jolt_bitz_sparse_cmp_body(const __grid_constant__ Args a, Terminal termin
         }
         F128 pair_weight = shared_block_prefix;
         if (rem > 4)
-            pair_weight = f128_mul(pair_weight, f128_mul(eq_lo4[tid & 15], eq_hi4[tid >> 4]));
+            pair_weight = f128_mul_guarded(pair_weight, f128_mul(eq_lo4[tid & 15], eq_hi4[tid >> 4]));
         else if (rem > 0)
-            pair_weight = f128_mul(pair_weight, eq_lo4[tid & 15]);
-        F128 coefficients[4];
-        for (unsigned i = 0; i < 4; ++i) coefficients[i] = shared_coeffs[i];
-        comparison_body_weighted<IsSigned>(
-            pair_weight, tau[depth], coefficients, shared_pos_zero, low, high, sums);
+            pair_weight = f128_mul_guarded(pair_weight, eq_lo4[tid & 15]);
+        cmp_body_weighted_noinline<IsSigned>(
+            pair_weight, tau[depth], shared_coeffs, shared_pos_zero, low, high, sums);
         if (item == 0) cmp_tail_noinline<IsSigned>(a, m, pairs, shared_prefix, prepared, sums);
     }
     sparse_block_reduce<6>(a, sums);

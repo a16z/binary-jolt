@@ -47,7 +47,7 @@ use super::CudaSession;
 use crate::device::schedule::ram::address::{AddressLayout, AddressTables, MAX_RANGES};
 use crate::device::schedule::ram::batch::{Batch, BoundMember, LocalStep, Member};
 use crate::device::schedule::ram::cycle::{chunk_fields, cycle_member, CycleTables};
-use crate::device::schedule::ram::joint::Provider as ReadMember;
+use crate::device::schedule::ram::joint::{validate, Provider as ReadMember};
 use crate::device::schedule::ram::output::{
     output_member, pack_words, reconstruct_words, OutputTables,
 };
@@ -316,7 +316,11 @@ impl ReadLayout {
                 .map_err(|_| shape_error())?;
             let candidate =
                 schedule(relation, &claims, &challenges, kind)?.ok_or_else(shape_error)?;
-            Batch::declare(shape, candidate.schedule, candidate.members, live.clone())
+            let batch = Batch::declare(shape, candidate.schedule, candidate.members, live.clone())?;
+            if (register_bits..=25).contains(&ram_bits) && log_t <= 26 {
+                validate(ram_bits, log_t, &candidate.routes, &batch)?;
+            }
+            Ok::<_, ScheduleError>(batch)
         };
         let with_output = declare_batch(&relation)?;
         relation.ram_output_check = None;

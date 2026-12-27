@@ -11,6 +11,7 @@ use crate::backend::bitz::{BitzError, BitzLayouts};
 use crate::backend::{JointBatch, MemoryLayouts, ReduceLayouts, RouterLayouts};
 use crate::device::advice::AdviceLayout;
 use crate::device::expand::{ExpandLayout, StreamInputs};
+use crate::device::plan::TableId;
 use crate::device::schedule::router_cycles::ResidentProgram;
 use crate::device::schedule::ScheduleError;
 use crate::device::whir::snapshot::ContinuationSlots;
@@ -57,6 +58,8 @@ pub(super) struct ContinuationLayouts {
     pub(super) routers: RouterLayouts,
     pub(super) reduce: ReduceLayouts,
     pub(super) bitz: Option<BitzLayouts>,
+    #[cfg(feature = "cuda")]
+    pub(super) keccak: Option<(TableId<u8>, usize)>,
 }
 
 impl Shape {
@@ -101,6 +104,14 @@ impl Shape {
             cut.bitz.as_ref()
         } else {
             self.bitz_layouts()
+        }
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn keccak_for(&self, families: &FamilyDescriptor) -> Option<(TableId<u8>, usize)> {
+        match self.continuation_cut(families) {
+            Some(cut) => cut.keccak,
+            None => self.keccak,
         }
     }
 

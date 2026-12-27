@@ -143,6 +143,11 @@ pub trait SharedKeccakDriver {
         round: usize,
     ) -> Result<([F128; 4], Option<(F128, F128)>), BinaryJoltProverError>;
     fn bind_tick_terminal(&mut self, rho: F128) -> Result<(), BinaryJoltProverError>;
+    fn bind_external_tick(
+        &mut self,
+        challenges: &[F128],
+        terminals: [F128; 3],
+    ) -> Result<F128, BinaryJoltProverError>;
     fn tick_terminals(
         &mut self,
         transcript: &mut BinaryJoltTranscript,
@@ -226,6 +231,17 @@ impl<B: ProverBackend<Error = ProveError>> SharedKeccakDriver for SharedKeccakSt
         Ok(self
             .claim
             .bind_tick_terminal(rho)
+            .map_err(binary_jolt_keccak::cpu_error)?)
+    }
+
+    fn bind_external_tick(
+        &mut self,
+        challenges: &[F128],
+        terminals: [F128; 3],
+    ) -> Result<F128, BinaryJoltProverError> {
+        Ok(self
+            .claim
+            .bind_external_tick(challenges, terminals)
             .map_err(binary_jolt_keccak::cpu_error)?)
     }
 
@@ -315,6 +331,14 @@ impl SharedKeccakDriver for DeferredKeccakDriver<'_, '_> {
     }
 
     fn bind_tick_terminal(&mut self, _rho: F128) -> Result<(), BinaryJoltProverError> {
+        Err(failure("shared Keccak ticked envelope not entered"))
+    }
+
+    fn bind_external_tick(
+        &mut self,
+        _challenges: &[F128],
+        _terminals: [F128; 3],
+    ) -> Result<F128, BinaryJoltProverError> {
         Err(failure("shared Keccak ticked envelope not entered"))
     }
 
