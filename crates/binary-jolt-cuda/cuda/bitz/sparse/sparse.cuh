@@ -11,9 +11,22 @@ using bjc::f128_mul;
 
 #ifdef __CUDACC__
 #define SPARSE_HD __host__ __device__ inline
+__constant__ uint64_t bitz_sparse_clmad_zero;
 #else
 #define SPARSE_HD inline
 #endif
+
+SPARSE_HD F128 f128_mul_guarded(F128 a, F128 b) {
+#ifdef __CUDA_ARCH__
+    return bjc::f128_mul(a, b, bitz_sparse_clmad_zero);
+#else
+    return f128_mul(a, b);
+#endif
+}
+
+struct GuardedBinaryOps : bjc_recipe::BinaryOps {
+    SPARSE_HD Value mul(Value a, Value b) const { return f128_mul_guarded(a, b); }
+};
 
 enum Op : U { Init, Prepare, Round, Finish, Clear };
 constexpr U ComparisonHistory = 3 * 64 * 16 * 16 + 64 * 8;
@@ -126,10 +139,10 @@ SPARSE_HD F128 eq_prefix_mass(const F128* point, U depth, U end) {
         --depth;
         const auto x = point[depth], low = f128_add(one(), x);
         if ((end >> depth) & 1) {
-            mass = f128_add(mass, f128_mul(prefix, low));
-            prefix = f128_mul(prefix, x);
+            mass = f128_add(mass, f128_mul_guarded(prefix, low));
+            prefix = f128_mul_guarded(prefix, x);
         } else {
-            prefix = f128_mul(prefix, low);
+            prefix = f128_mul_guarded(prefix, low);
         }
     }
     return mass;

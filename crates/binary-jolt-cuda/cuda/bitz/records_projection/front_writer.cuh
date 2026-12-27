@@ -978,7 +978,8 @@ __device__ __noinline__ void run_coop_grind(cooperative_groups::grid_group grid,
 
 __global__ void __launch_bounds__(bjc::REDUCE_THREADS)
 setup_front_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault,
-                 bjc_bitz::PrimePlan prime, FrontPlan plan) {
+                 const __grid_constant__ bjc_bitz::PrimePlan prime,
+                 const __grid_constant__ FrontPlan plan) {
   auto grid = cooperative_groups::this_grid();
   const bool master = grid.thread_rank() == 0;
   // Rank zero alone inspects the fault latch and publishes whether the grid grinds,
@@ -1121,44 +1122,15 @@ front_outer_rounds_coop(ResidentNode* node, FrontStorage* storage, unsigned* fau
       }
       if (__ldcg(fault)) return;
     }
-    {
-      auto a = node->source.outer;
-      const uint64_t inner_size = a.n[6], size = uint64_t(1) << (a.n[5]-r-1);
-      a.operation = CompactOperation::Equality;
-      for (uint64_t i = lane; i < inner_size+size/inner_size; i += stride) bjc_compact::task(a,i);
-      a.operation = r ? CompactOperation::Bind : CompactOperation::WideForms;
-      a.endpoint_one = 0;
-      a.p[10] = storage->front.input.bits.p[3];
-      a.p[11] = w.forms;
-      if (r) {
-        --a.n[4];
-        a.p[6] = node->source.outer.p[5];
-        a.p[5] = r%2 ? w.even : w.odd;
-        a.challenge = storage->rho[r-1];
-      }
-      uint64_t tasks = 0;
-      for (uint64_t i = 0; i < a.n[1]; ++i) {
-        const auto* c = bjc_compact::cls(a,i);
-        if (r || bjc_bigint::wide(c))
-          tasks += c[8]*(1+(r ? bjc_compact::next_prefix(c,a.n[4]) : c[2]));
-      }
-      for (uint64_t i = lane; i < tasks; i += stride) bjc_compact::task(a,i);
-    }
+    outer_prepare_phase(
+        node->source.outer, w.forms, w.even, w.odd, storage->front.input.bits.p[3], r,
+        r ? storage->rho[r - 1] : bjc::PrimeWord{}, lane, stride);
     grid.sync();
-    const auto a = node->source.outer;
-    const uint64_t tasks = a.n[0];
+    const uint64_t tasks = node->source.outer.n[0];
     const uint64_t needed = tasks ? (tasks+blockDim.x-1)/blockDim.x : 0;
     const unsigned active_blocks = needed < gridDim.x ? unsigned(needed) : gridDim.x;
     if (blockIdx.x < active_blocks) {
-      bjc::PrimeWord sum[2]{};
-      const uint64_t active_stride = uint64_t(active_blocks)*blockDim.x;
-      for (uint64_t i = lane; i < tasks; i += active_stride) {
-        bjc::PrimeWord value[2];
-        bjc_compact::round_task(a,i,value);
-        sum[0] = bjc::prime_add(sum[0],value[0],p);
-        sum[1] = bjc::prime_add(sum[1],value[1],p);
-      }
-      block_reduce_prime2(sum,warp_sums,p,storage->reduction+2*blockIdx.x);
+      outer_round_phase(node->source.outer, p, lane, active_blocks, storage->reduction+2*blockIdx.x);
     }
     grid.sync();
     if (!blockIdx.x) {
@@ -1255,24 +1227,11 @@ front_inner_rounds_coop(ResidentNode* node, FrontStorage* storage, unsigned* fau
         lane,stride,rect_cache,cached_rects);
     grid.sync();
     if (master && !r) storage->front.query_columns = {};
-    const auto a = node->source.inner;
-    const uint64_t rect_packets = a.rectangles*a.tiles;
-    const uint64_t total_packets = rect_packets+1;
+    const uint64_t total_packets = node->source.inner.rectangles * node->source.inner.tiles + 1;
     const unsigned active_blocks = total_packets < gridDim.x ? unsigned(total_packets) : gridDim.x;
     if (blockIdx.x < active_blocks) {
-      bjc::PrimeWord sum[2]{};
-      for (uint64_t packet = blockIdx.x; packet < total_packets; packet += active_blocks) {
-        if (packet < rect_packets) {
-          const uint64_t k = packet/a.tiles, tile = packet%a.tiles;
-          const auto* rect = bjc_query::rectangle(a,k);
-          if (bjc_query::phase(rect,a.bound) == bjc_query::QueryPhase::Point) continue;
-          bjc_query::round_packet_piece(
-              a,cached_query_piece(a,k,rect_cache,cached_rects),tile,threadIdx.x,blockDim.x,sum);
-        } else {
-          bjc_query::round_packet(a,packet,threadIdx.x,blockDim.x,sum);
-        }
-      }
-      block_reduce_prime2(sum,warp_sums,p,storage->reduction+2*blockIdx.x);
+      inner_round_phase(node->source.inner, p, active_blocks, rect_cache, cached_rects,
+                        storage->reduction + 2 * blockIdx.x);
     }
     grid.sync();
     if (!blockIdx.x) {
