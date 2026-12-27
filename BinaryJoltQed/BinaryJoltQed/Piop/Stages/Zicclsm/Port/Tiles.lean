@@ -36,6 +36,10 @@ def zicclsmSlotFamily : Bool → Family
   | false => .load
   | true => .store
 
+theorem zicclsmSlotFamily_familySlotBit (family : Family) :
+    zicclsmSlotFamily (familySlotBit family) = family := by
+  cases family <;> rfl
+
 variable (adm : ZicclsmAdmitted)
 
 /-- **The tile of slot `s` from the census**: the indicator of the live records of the slot's
@@ -49,11 +53,18 @@ variable {admitted : Admitted} {counts : DrawCounts} {PortIn : Type}
   (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
     Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128)
 
+theorem zicclsmFixedPublics_tile
+    (tile : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
+    (r : PortIn) (q : ZicclsmPortPoints admitted) (s : OccupiedSlot adm.occupancy) :
+    (zicclsmFixedPublics base tile pushW r q s).tile = tile s :=
+  rfl
+
 /-- **Public data with the census tiles carry the family tiles**, at every router data and port
 points. -/
 theorem portTilesLive_fixedPublics (r : PortIn) (q : ZicclsmPortPoints admitted) :
-    PortTilesLive adm (zicclsmFixedPublics base (zicclsmCensusTile adm) pushW r q) := by
-  intro family _
-  cases family <;> rfl
+    PortTilesLive adm (zicclsmFixedPublics base (zicclsmCensusTile adm) pushW r q) :=
+  fun family h => (zicclsmFixedPublics_tile adm base pushW (zicclsmCensusTile adm) r q
+    (adm.occupancy.familySlot family h)).trans
+    (congrArg (fun f => liveTile (adm.census f).live) (zicclsmSlotFamily_familySlotBit family))
 
 end BinaryJoltQed.Piop.Stages
