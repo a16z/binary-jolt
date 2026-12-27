@@ -640,91 +640,116 @@ impl ReleaseStream<'_> {
             working.record_fault(&error);
             error
         })?;
-        let session =
-            match backend.session_with_oracles(&cut.shape, Some(&self.oracles), cut.inputs) {
-                Ok(session) => session,
-                Err(error) => {
+        enum CutRun<T, E> {
+            Ran {
+                result: Result<T, E>,
+                finish: Result<(), GpuError>,
+            },
+            SessionFault(GpuError),
+            StageImage,
+        }
+        let run = (|| {
+            let session =
+                match backend.session_with_oracles(&cut.shape, Some(&self.oracles), cut.inputs) {
+                    Ok(session) => session,
+                    Err(error) => return CutRun::SessionFault(error),
+                };
+            if !session.stage_image(preprocessing) {
+                return CutRun::StageImage;
+            }
+            #[cfg(feature = "cuda")]
+            let expand_gate =
+                (staged.is_some() && cut.role.has_output()).then(|| Arc::new(ReduceGate::new()));
+            #[cfg(feature = "cuda")]
+            session.set_staged_ingress(staged, expand_gate.clone());
+            #[cfg(feature = "cuda")]
+            let active_guard = if cut.role.has_output() {
+                let gate = Arc::new(ReduceGate::new());
+                session.set_reduce_gate(Some(Arc::clone(&gate)));
+                Some(ActiveArenaGuard::new(
+                    &self.staging,
+                    ActiveArena {
+                        chunk: cut.index,
+                        device: session.context().device_inner(),
+                        plan_bytes: backend.arena_bytes(),
+                        open_high_water: backend.open_high_water(),
+                        gate,
+                        prior_expand: expand_gate,
+                    },
+                ))
+            } else {
+                None
+            };
+            drop(setup);
+            // All non-single roles reserve the same snapshot rotation, even on a smaller cut.
+            let capacity = session.context().arena_capacity();
+            let arenas = tracing::info_span!(
+                "continuation.cut.arenas",
+                chunk = cut.index,
+                advice_bytes = self.oracle_bytes,
+                oracle_budget_bytes = cut.oracle_bytes,
+                working_bytes = backend.arena_bytes(),
+                working_capacity_bytes = capacity,
+                admitted_peak_bytes = cut.oracle_bytes + capacity,
+            )
+            .entered();
+            let result = seal(&session);
+            drop(arenas);
+            #[cfg(feature = "cuda")]
+            if let Some(mut guard) = active_guard {
+                if result.is_ok() {
+                    guard.mark_ok();
+                }
+            }
+            let _teardown =
+                tracing::info_span!("continuation.cut.teardown", chunk = cut.index).entered();
+            let context = session.context().clone();
+            drop(session);
+            CutRun::Ran {
+                result,
+                finish: context.finish_cut(),
+            }
+        })();
+        match run {
+            CutRun::Ran { result, finish }
+                if cut.role.has_output() && result.is_ok() && finish.is_ok() =>
+            {
+                *working = WorkingArena::Parked(backend);
+                Ok(result)
+            }
+            CutRun::Ran { result, finish } => {
+                #[cfg(feature = "cuda")]
+                drop(self.staging.take_pending(true));
+                let released = backend.finish_idle();
+                if let Err(error) = finish {
                     working.record_fault(&error);
-                    let _ = backend.finish_idle();
                     return Err(error.into());
                 }
-            };
-        if !session.stage_image(preprocessing) {
-            drop(session);
-            if let Err(error) = backend.finish_idle() {
+                if let Err(error) = released {
+                    working.record_fault(&error);
+                    return Err(error.into());
+                }
+                Ok(result)
+            }
+            CutRun::SessionFault(error) => {
+                #[cfg(feature = "cuda")]
+                drop(self.staging.take_pending(true));
                 working.record_fault(&error);
-                return Err(error.into());
+                let _ = backend.finish_idle();
+                Err(error.into())
             }
-            return Err(CapabilityMiss::Stage {
-                stage: "memory.image",
+            CutRun::StageImage => {
+                #[cfg(feature = "cuda")]
+                drop(self.staging.take_pending(true));
+                if let Err(error) = backend.finish_idle() {
+                    working.record_fault(&error);
+                    return Err(error.into());
+                }
+                Err(CapabilityMiss::Stage {
+                    stage: "memory.image",
+                }
+                .into())
             }
-            .into());
-        }
-        #[cfg(feature = "cuda")]
-        let expand_gate =
-            (staged.is_some() && cut.role.has_output()).then(|| Arc::new(ReduceGate::new()));
-        #[cfg(feature = "cuda")]
-        session.set_staged_ingress(staged, expand_gate.clone());
-        #[cfg(feature = "cuda")]
-        let active_guard = if cut.role.has_output() {
-            let gate = Arc::new(ReduceGate::new());
-            session.set_reduce_gate(Some(Arc::clone(&gate)));
-            Some(ActiveArenaGuard::new(
-                &self.staging,
-                ActiveArena {
-                    chunk: cut.index,
-                    device: session.context().device_inner(),
-                    plan_bytes: backend.arena_bytes(),
-                    open_high_water: backend.open_high_water(),
-                    gate,
-                    prior_expand: expand_gate,
-                },
-            ))
-        } else {
-            None
-        };
-        drop(setup);
-        // All non-single roles reserve the same snapshot rotation, even on a smaller cut.
-        let capacity = session.context().arena_capacity();
-        let arenas = tracing::info_span!(
-            "continuation.cut.arenas",
-            chunk = cut.index,
-            advice_bytes = self.oracle_bytes,
-            oracle_budget_bytes = cut.oracle_bytes,
-            working_bytes = backend.arena_bytes(),
-            working_capacity_bytes = capacity,
-            admitted_peak_bytes = cut.oracle_bytes + capacity,
-        )
-        .entered();
-        let result = seal(&session);
-        drop(arenas);
-        #[cfg(feature = "cuda")]
-        if let Some(mut guard) = active_guard {
-            if result.is_ok() {
-                guard.mark_ok();
-            }
-        }
-        let _teardown =
-            tracing::info_span!("continuation.cut.teardown", chunk = cut.index).entered();
-        let context = session.context().clone();
-        drop(session);
-        let finish = context.finish_cut();
-        if cut.role.has_output() && result.is_ok() && finish.is_ok() {
-            *working = WorkingArena::Parked(backend);
-            Ok(result)
-        } else {
-            #[cfg(feature = "cuda")]
-            drop(self.staging.take_pending(true));
-            let released = backend.finish_idle();
-            if let Err(error) = finish {
-                working.record_fault(&error);
-                return Err(error.into());
-            }
-            if let Err(error) = released {
-                working.record_fault(&error);
-                return Err(error.into());
-            }
-            Ok(result)
         }
     }
 }
