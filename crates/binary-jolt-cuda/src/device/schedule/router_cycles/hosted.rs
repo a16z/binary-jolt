@@ -16,7 +16,6 @@ use jolt_field::Zero;
 use jolt_field::F128;
 
 use self::image::{Builder, Image, EMBED, LIFT};
-pub(crate) use self::image::{DeferredEndpoints, DeferredKind};
 #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
 use self::image::{FETCHED, SPARSE_WORD, WORD};
 use super::bridge::ProjectedCycleWeights;
@@ -120,7 +119,6 @@ pub struct HostedCyclesProgram<'a> {
     image: Image<'a>,
     bytecode: &'a [BytecodeRow],
     geometry: Geometry,
-    deferred: DeferredEndpoints,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -180,9 +178,6 @@ impl<'a> HostedCyclesProgram<'a> {
             .map_err(|_| shape_error())?;
         let lift = BitLinearMap::new(&weights).tables().as_flattened().to_vec();
         let mut image = Builder::new(1 << log_t, lift, bytecode.len());
-        // When joined registrations keep overlapping weights in `extra_weights`,
-        // the base `terms.weights` remain equal to the first member's projected weights.
-        let use_projected_combined = member.joined.is_empty() || !terms.extra_weights.is_empty();
         let mut projections = Vec::with_capacity(terms.columns.len() * 2);
         for (source, weight) in terms.columns.iter().zip(terms.weights) {
             let flags = match source.source.shape() {
@@ -191,14 +186,15 @@ impl<'a> HostedCyclesProgram<'a> {
                 SourceShape::Scalar => EMBED,
             };
             projections.push(image.projection(source.values.device_view(), flags)?);
-            let weight_desc = match projected
-                .filter(|_| use_projected_combined)
-                .and_then(|p| p.combined_addr(source.source))
-            {
+            let weight_desc = match projected.and_then(|p| p.combined_addr(source.source)) {
                 Some(addr) => image::device_weight(addr),
                 None => image.weights(weight)?,
             };
             projections.push(Some(weight_desc));
+        }
+        // Keep scalar slots stable and reuse source descriptors for shared operands.
+        if projected.is_some() && (!member.joined.is_empty() || !terms.extra_weights.is_empty()) {
+            return Err(shape_error());
         }
         let columns = terms.columns.len() + terms.extra_weights.len();
         for (slot, weight) in terms.extra_weights {
@@ -226,7 +222,7 @@ impl<'a> HostedCyclesProgram<'a> {
             .map(|i| projected.and_then(|p| p.unscaled_addr(i)))
             .collect();
         let mut endpoints = Vec::new();
-        let mut deferred = DeferredEndpoints::default();
+        let mut cached = Vec::new();
         let mut start = 0;
         let mut before_last = 0;
         let groups = std::iter::once(&member.first).chain(member.joined.iter().map(|(_, g)| g));
@@ -236,25 +232,19 @@ impl<'a> HostedCyclesProgram<'a> {
             .map(|(end, _)| *end)
             .chain([reads.len()]);
         let mut addresses = unscaled_addrs.as_slice();
-        for (group_index, (group, end)) in groups.zip(ends).enumerate() {
+        for (group, end) in groups.zip(ends) {
             let slice = reads.get(start..end).ok_or_else(shape_error)?;
             before_last = endpoints.len();
-            image.endpoints(
-                group_index,
-                group,
-                slice,
-                &mut endpoints,
-                columns,
-                addresses,
-                &mut deferred,
-            )?;
+            cached.extend(image.endpoints(group, slice, &mut endpoints, columns, addresses)?);
             addresses = &[];
             start = end;
         }
         let wire_fields = endpoints.len();
-        if deferred.coverage_groups.len() > MAX_COVERAGE {
+        let coverage = cached.len();
+        if coverage > MAX_COVERAGE {
             return Err(shape_error());
         }
+        endpoints.extend(cached.into_iter().map(Some));
         if wire_fields == 0 || endpoints.len() > usize::from(u16::MAX) {
             return Err(shape_error());
         }
@@ -270,7 +260,7 @@ impl<'a> HostedCyclesProgram<'a> {
             columns,
             before_last,
             wire_fields,
-            coverage: 0,
+            coverage,
             words: image.words,
             sheets: image.sheets,
             relation: Relation::Link,
@@ -286,7 +276,6 @@ impl<'a> HostedCyclesProgram<'a> {
             image,
             bytecode,
             geometry,
-            deferred,
         })
     }
 
@@ -466,7 +455,6 @@ impl HostedCyclesLayout {
             image,
             bytecode,
             geometry,
-            deferred,
         } = program;
         let fetched = if let Some(cache) = stream {
             cache.fetched(ctx, self.fetched, bytecode, image::fetched)?
@@ -502,7 +490,6 @@ impl HostedCyclesLayout {
             cache,
             eq,
             resident_weights,
-            deferred: deferred.clone(),
         })
     }
 }
@@ -533,7 +520,6 @@ pub(crate) struct HostedCycles {
     cache: DeviceTable<F128>,
     eq: DeviceTable<F128>,
     resident_weights: Vec<DeviceTable<F128>>,
-    deferred: DeferredEndpoints,
 }
 
 #[repr(C)]
@@ -609,10 +595,6 @@ impl HostedCycles {
 
     pub(crate) fn is_straddle_load(&self) -> bool {
         self.geometry.straddle_load
-    }
-
-    pub(crate) fn deferred(&self) -> &DeferredEndpoints {
-        &self.deferred
     }
 
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &DeviceTable<F128>> {
@@ -860,7 +842,6 @@ impl HostedCycles {
         &self,
         coefficient: F128,
         wire: &[F128],
-        deferred_coverage: Option<Vec<F128>>,
     ) -> Result<DeviceMemberTerminal, ScheduleError> {
         if wire.len() != self.geometry.wire_fields {
             return Err(shape_error());
@@ -874,17 +855,11 @@ impl HostedCycles {
             .checked_sub(usize::from(self.geometry.straddle_load))
             .ok_or_else(shape_error)?;
         let completion = if self.geometry.wire_completion {
-            if deferred_coverage.is_some() {
-                return Err(shape_error());
-            }
             DeviceCompletion::Wire
         } else {
-            let coverage = match deferred_coverage {
-                Some(coverage) if self.geometry.coverage == 0 => coverage,
-                Some(_) => return Err(shape_error()),
-                None => cache.get(1..).ok_or_else(shape_error)?.to_vec(),
-            };
-            DeviceCompletion::NativeCycles { coverage }
+            DeviceCompletion::NativeCycles {
+                coverage: cache.get(1..).ok_or_else(shape_error)?.to_vec(),
+            }
         };
         Ok(DeviceMemberTerminal {
             coefficient,

@@ -23,9 +23,9 @@ use super::super::{
     HostedCyclesProgram, Relation,
 };
 use super::{
-    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, CycleList,
-    DeferredEndpoints, Source, BUCKETED, CONST_ONE, EMBED, LANES, LIFT, META_FIELDS,
-    SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE, UNIT_WEIGHTS, ZERO,
+    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, CycleList, Source, BUCKETED,
+    CONST_ONE, EMBED, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE,
+    UNIT_WEIGHTS,
 };
 use crate::device::schedule::ScheduleError;
 
@@ -380,7 +380,6 @@ fn compile_link_terms<'a>(
         image,
         bytecode,
         geometry,
-        deferred: DeferredEndpoints::default(),
     })
 }
 
@@ -654,10 +653,10 @@ impl<'a> HostedCyclesProgram<'a> {
             let desc = match output {
                 LinkOutput::Weight(slot) => {
                     let support = group.weights.get(slot).ok_or_else(shape_error)?;
-                    if support.segments().all(|(_, vals)| vals.is_empty()) {
-                        descriptor(ZERO, 0, 0)
-                    } else if let Some(&(_, column, inverse)) =
-                        single_weight_slots.iter().find(|(idx, _, _)| *idx == slot)
+                    let nonempty = support.segments().any(|(_, vals)| !vals.is_empty());
+                    if let Some(&(_, column, inverse)) = nonempty
+                        .then(|| single_weight_slots.iter().find(|(idx, _, _)| *idx == slot))
+                        .flatten()
                     {
                         image.weight_endpoint(CycleWeightOpening { column, inverse }, columns)?
                     } else {
@@ -693,7 +692,6 @@ impl<'a> HostedCyclesProgram<'a> {
             image,
             bytecode,
             geometry,
-            deferred: DeferredEndpoints::default(),
         })
     }
 }

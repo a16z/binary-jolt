@@ -13,8 +13,8 @@ use super::super::{
     HostedCyclesProgram, Relation,
 };
 use super::{
-    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, DeferredEndpoints, Source,
-    BUCKETED, EMBED, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, SPARSE_WORD, UNIT_WEIGHTS,
+    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, Source, BUCKETED, EMBED,
+    LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, SPARSE_WORD, UNIT_WEIGHTS,
 };
 use crate::device::schedule::ScheduleError;
 use crate::error::CudaError;
@@ -369,7 +369,6 @@ impl<'a> HostedCyclesProgram<'a> {
             image,
             bytecode,
             geometry,
-            deferred: DeferredEndpoints::default(),
         })
     }
 
@@ -475,7 +474,6 @@ impl<'a> HostedCyclesProgram<'a> {
             image,
             bytecode,
             geometry,
-            deferred: DeferredEndpoints::default(),
         })
     }
 }

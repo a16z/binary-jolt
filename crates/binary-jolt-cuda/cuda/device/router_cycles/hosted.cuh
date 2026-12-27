@@ -181,10 +181,11 @@ __device__ __forceinline__ F128 rc_hosted_embed(uint64_t image, F128 descriptor,
   return out;
 }
 
-__device__ __noinline__ F128 rc_hosted_project_slow(const uint64_t* s_trace, uint64_t image,
-                                                    F128 descriptor, uint64_t cycle, F128Mul mul,
-                                                    const F128* s_nibble) {
-  const uint64_t trace_index = s_trace[0], trace_rows = s_trace[1], trace_cycles = s_trace[2];
+__device__ __forceinline__ F128 rc_hosted_project_slow_impl(uint64_t trace_index,
+                                                            uint64_t trace_rows,
+                                                            uint64_t trace_cycles, uint64_t image,
+                                                            F128 descriptor, uint64_t cycle,
+                                                            F128Mul mul, const F128* s_nibble) {
   const uint32_t param = uint32_t(descriptor.lo >> 32);
   uint64_t word = 0;
   switch (static_cast<HostedProjection>(descriptor.lo & 255)) {
@@ -257,9 +258,18 @@ __device__ __noinline__ F128 rc_hosted_project_slow(const uint64_t* s_trace, uin
   return rc_hosted_embed(image, descriptor, word, s_nibble);
 }
 
+__device__ __noinline__ F128 rc_hosted_project_slow(const uint64_t* s_trace, uint64_t image,
+                                                    F128 descriptor, uint64_t cycle, F128Mul mul,
+                                                    const F128* s_nibble) {
+  return rc_hosted_project_slow_impl(s_trace[0], s_trace[1], s_trace[2], image, descriptor, cycle,
+                                     mul, s_nibble);
+}
+
+template <bool InlineSlow = false>
 __device__ __forceinline__ F128 rc_hosted_project(const RcHostedTrace& trace, uint64_t image,
                                                   F128 descriptor, uint64_t cycle, F128Mul mul,
-                                                  const F128* s_nibble, const uint64_t* s_trace) {
+                                                  const F128* s_nibble = nullptr,
+                                                  const uint64_t* s_trace = nullptr) {
   const uint32_t param = uint32_t(descriptor.lo >> 32);
   uint64_t word = 0;
   switch (static_cast<HostedProjection>(descriptor.lo & 255)) {
@@ -296,7 +306,12 @@ __device__ __forceinline__ F128 rc_hosted_project(const RcHostedTrace& trace, ui
     case HostedProjection::Zero:
       return F128{0, 0};
     default:
-      return rc_hosted_project_slow(s_trace, image, descriptor, cycle, mul, s_nibble);
+      if constexpr (InlineSlow) {
+        return rc_hosted_project_slow_impl(trace.index, trace.rows, trace.cycles, image, descriptor,
+                                           cycle, mul, s_nibble);
+      } else {
+        return rc_hosted_project_slow(s_trace, image, descriptor, cycle, mul, s_nibble);
+      }
   }
   return rc_hosted_embed(image, descriptor, word, s_nibble);
 }
@@ -802,7 +817,6 @@ template <bool Carryless>
 __global__ void __launch_bounds__(kRcThreads)
 rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mul) {
   __shared__ F128 s_nibble[256];
-  __shared__ uint64_t s_trace[3];
   const uint32_t endpoint = blockIdx.y;
   const F128 desc = load(a.input, load(a.input, 1).lo + endpoint);
   const auto kind = static_cast<HostedProjection>(desc.lo & 255);
@@ -868,14 +882,9 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
     const F128* nibble = nullptr;
     if ((desc.lo & kHostedLift) != 0 && load(a.input, 0).lo >= 3 + 2048) {
       rc_stage_nibble(s_nibble, a.input, 3);
+      __syncthreads();
       nibble = s_nibble;
     }
-    if (threadIdx.x == 0) {
-      s_trace[0] = a.trace.index;
-      s_trace[1] = a.trace.rows;
-      s_trace[2] = a.trace.cycles;
-    }
-    __syncthreads();
     // Factor eq_hi out of each split-sized slice to halve F128 multiplies on dense endpoints.
     for (uint64_t hi = blockIdx.x; hi < hi_count; hi += gridDim.x) {
       const uint64_t base = hi << lo;
@@ -887,7 +896,7 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
             ? load(desc.hi, cycle)
             : (kind == HostedProjection::DenseWeight
                    ? load(a.input, desc.hi + cycle)
-                   : rc_hosted_project(a.trace, a.input, desc, cycle, mul, nibble, s_trace));
+                   : rc_hosted_project<true>(a.trace, a.input, desc, cycle, mul, nibble));
         if (is_zero(x)) continue;
         const F128 eq_lo = load(a.equality, j);
         slice_sum = f128_add(slice_sum, direct_weight ? eq_lo : mul(x, eq_lo));
@@ -897,7 +906,7 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
       }
     }
     if (compress_suffix && blockIdx.x == 0 && threadIdx.x == 0) {
-      const F128 tail = rc_hosted_project(a.trace, a.input, desc, a.trace.prefix, mul, nibble, s_trace);
+      const F128 tail = rc_hosted_project<true>(a.trace, a.input, desc, a.trace.prefix, mul, nibble);
       if (!is_zero(tail)) {
         const uint32_t low_bits = uint32_t(__ffsll(static_cast<long long>(a.trace.prefix)) - 1);
         const F128 mass = rc_suffix_mass(
