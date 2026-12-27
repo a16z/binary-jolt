@@ -29,7 +29,9 @@ digit-zero constants or the padding read that takes the port draw
 increment is one field per lane read at the record point, where Rust opens one lane-weighted value
 at the sampled lane point
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:247-256`). The endpoint
-claims `zicclsmEndpointClaims` therefore do not cover those Rust openings. The router claims are
+claims `zicclsmEndpointClaims` therefore do not cover those Rust openings. The drawn tables of
+`Zicclsm/Port/Drawn.lean` express the constants and the padding read, but the mask-2 stage does
+not use them yet. The router claims are
 carried across port points by the assumption `ZicclsmRouterReadsNoPoints`, which Rust's members
 do not satisfy as stated (see its docstring).
 

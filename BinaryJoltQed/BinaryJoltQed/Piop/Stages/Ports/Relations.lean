@@ -23,14 +23,17 @@ express, so a certificate built on that stage does not cover the corresponding R
   (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit`, lines 54-76), added
   to the sent value in the terminal
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`). The model
-  takes the constants (`Geometry.DrawnTables.const`), but the mask-2 stage passes zero constants
+  takes the constants (`Geometry.DrawnTables.const`), and `zicclsmPortDrawnTables` builds them
+  from public constants per field, but the mask-2 stage still passes zero constants
   (`Geometry.DrawnTables.ofTable`).
 * *Draw-dependent padding.* Rust builds each pointer's unused-pointer read with the padding
   coefficients drawn in the same port draw (`pointer.rs:511-515`). The model's tables and
   constants may be affine in the draw (`Geometry.drawn`), the endpoint output carries the draw
-  and the gap is `MemberProducts.gapDrawn`, but the mask-2 stage passes tables that do not depend
-  on the draw. This changes the `OneHot` and `PortOneHot` claims, not only their
-  representation.
+  and the gap is `MemberProducts.gapDrawn`. `zicclsmPortDrawnTables` builds the endpoint tables
+  with weights that are polynomials in the draw, and its endpoint claims are tensor claims with
+  the weights evaluated at the draw (`zicclsmDrawnEndpointsHold_iff`). The mask-2 stage still
+  passes tables that do not depend on the draw, so its `OneHot` and `PortOneHot` claims leave out
+  the $\beta''$ terms; this changes those claims, not only their representation.
 
 A lane-scoped field, such as the store increment, is one lane-weighted endpoint field read at
 the family's lane coordinate, as Rust sends it (`zicclsmEndpointClaims`;
@@ -321,8 +324,15 @@ structure Geometry (occ : ZicclsmOccupancy) (counts : DrawCounts) where
   drawn : (s : OccupiedSlot occ) → Field s → Bool
   /-- Every term of every relation has coefficient degree plus the draw degrees of its columns
   at most one: a field whose table depends on the draw enters only terms with a constant
-  coefficient and no other such field, as $G$ does in the mirror certificates
-  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirror_summand`). -/
+  coefficient and no other such field, as $G$ does in the mirror certificates.
+
+  Rust's geometry meets it. `mirror_summand` emits, per chunk, $\beta_u A_u \bar A_u$, then the
+  public $\sum_u \beta_u c_u$ with no column, then $(1 + \mathrm{used})\,G$
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:345-371`). The terms with $A_u$ and
+  $\bar A_u$ have coefficient degree one, and both reads are digit reads whose weights are
+  equality tables at the earlier points, not the draw (lines 495-503 and 518-526). The terms with
+  $G$, the one read that takes the padding coefficients (lines 511-514), have coefficient one
+  (`MirrorSource::One`, lines 380-387). The link and port members read no such field. -/
   budget : ∀ (s : OccupiedSlot occ) (r : Relation)
     (p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1)),
     ∀ t ∈ (relation s (shape s) r).terms,
