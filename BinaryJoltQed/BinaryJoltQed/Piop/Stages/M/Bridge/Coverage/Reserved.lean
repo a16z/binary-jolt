@@ -68,7 +68,7 @@ theorem bridgeRecordView_trueCount_eq_zero (empty : view.live = 0) :
 /-- **With no live record the advice selector is zero**: the coverage identity at every cycle,
 $\sum_{i < \mathit{live}} P_i(t) + \mathrm{other}(t) = \mathrm{Advice}(t)$, has an empty sum and
 no other family, so $\mathrm{Advice}(t) = 0$.
-`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-38` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-34` -/
 theorem adviceTable_eq_zero_of_live_eq_zero (empty : view.live = 0)
     (coverage : ∀ cycle, liveCountTable view d cycle + view.otherCountTable d cycle =
       view.adviceTable d cycle) (cycle : Fin (2 ^ view.logT)) :
