@@ -5,8 +5,8 @@ use super::{
 use crate::device::expand::ExpandLayout;
 use crate::device::plan::{align_up, ArenaPlan, Region, ALIGN};
 use crate::device::whir::{
-    OpeningPlan, AUX_CODEWORD, AUX_GROUPS, AUX_OPEN, AUX_TREE, COMMIT_SAMPLES, STATIC_CODEWORD,
-    STATIC_GROUPS, STATIC_OPEN, STATIC_ROWS, STATIC_TREE,
+    AUX_CODEWORD, AUX_GROUPS, AUX_OPEN, AUX_TREE, COMMIT_SAMPLES, STATIC_CODEWORD, STATIC_GROUPS,
+    STATIC_OPEN, STATIC_ROWS, STATIC_TREE,
 };
 
 /// RTX 5090 capacity after a margin for the CUDA context and kernel images.
@@ -37,40 +37,17 @@ const EXPANDED_BYTES_PER_CYCLE: u64 = 8 * 8 + 4;
 /// Places the shape's live regions and admits the exact size that the device
 /// will allocate. The census and batch lanes refine each estimated region.
 pub fn fits(shape: &Shape) -> Result<ArenaPlan, Refusal> {
-    let preferred_trace = if shape.whir.is_some() { OPEN } else { COMMIT };
-    let mut result = place(shape, preferred_trace, OPEN);
-    if result.is_err() && aux_can_regenerate(shape) {
-        result = place(shape, preferred_trace, BITZ_FRONT);
+    if shape.whir.is_some() {
+        return place(shape, OPEN).or_else(|_| place(shape, COMMIT));
     }
-    if result.is_err() && shape.whir.is_some() {
-        result = place(shape, COMMIT, OPEN);
-        if result.is_err() && aux_can_regenerate(shape) {
-            result = place(shape, COMMIT, BITZ_FRONT);
-        }
-    }
-    result
+    place(shape, COMMIT)
 }
 
 pub(crate) fn fits_regenerating(shape: &Shape) -> Result<ArenaPlan, Refusal> {
-    let plan = place(shape, COMMIT, OPEN);
-    if plan.is_err() && aux_can_regenerate(shape) {
-        return place(shape, COMMIT, BITZ_FRONT);
-    }
-    plan
+    place(shape, COMMIT)
 }
 
-fn aux_can_regenerate(shape: &Shape) -> bool {
-    shape
-        .auxiliary_extents()
-        .is_some_and(|aux| aux.codeword != 0)
-        && !shape.whir_openings.is_empty()
-        && shape
-            .whir_openings
-            .iter()
-            .all(|opening| OpeningPlan::supports_level_zero_regeneration(opening))
-}
-
-fn place(shape: &Shape, codeword_last: u32, aux_codeword_last: u32) -> Result<ArenaPlan, Refusal> {
+fn place(shape: &Shape, codeword_last: u32) -> Result<ArenaPlan, Refusal> {
     if matches!(shape.storage, Storage::Oracles) {
         let plan = shape
             .tables
@@ -145,7 +122,6 @@ fn place(shape: &Shape, codeword_last: u32, aux_codeword_last: u32) -> Result<Ar
     };
     let aux_samples = shape
         .auxiliary_extents()
-        .filter(|_| aux_codeword_last >= OPEN)
         .map_or(0, |aux| aux.commit_samples);
     let samples_bytes = trace_samples.max(aux_samples);
     let (samples_first, samples_last) = match (trace_samples != 0, aux_samples != 0) {
@@ -291,13 +267,7 @@ fn place(shape: &Shape, codeword_last: u32, aux_codeword_last: u32) -> Result<Ar
     }))
     .chain(shape.auxiliary_extents().into_iter().flat_map(|aux| {
         [
-            (
-                AUX_CODEWORD,
-                aux.codeword,
-                BITZ_FRONT,
-                aux_codeword_last,
-                false,
-            ),
+            (AUX_CODEWORD, aux.codeword, BITZ_FRONT, OPEN, false),
             (AUX_TREE, aux.tree, BITZ_FRONT, OPEN, false),
             (AUX_GROUPS, aux.open, OPEN, OPEN, false),
             (AUX_OPEN, aux.open_region, OPEN, OPEN, false),
@@ -350,17 +320,21 @@ fn check_size(plan: ArenaPlan, shape: &Shape) -> Result<ArenaPlan, Refusal> {
 mod tests {
     #![expect(
         clippy::unwrap_used,
-        reason = "fixtures use admitted T26 shapes and known reservations"
+        reason = "fixtures use admitted T26 stream shapes and known reservations"
     )]
 
+    use std::slice;
+
     use super::*;
-    use crate::device::whir::{trace_retains_codeword, CODEWORD};
-    use binary_jolt_arith::{Addon, Configuration, FamilyKind, Layout};
+    use crate::continuation_plan::SNAPSHOT_SLOTS;
+    use crate::device::whir::{admits, trace_retains_codeword, CODEWORD};
+    use crate::device::{ExpandCapacity, StreamArtifacts};
+    use binary_jolt_arith::{Addon, Bytecode, Configuration, FamilyKind, Layout};
     use binary_jolt_pcs::backend::CheckedCommitShape;
     use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
+    use binary_jolt_verifier::advice::AdviceRegion;
     use binary_jolt_verifier::bitz::bigint::BigintHeader;
-    use binary_jolt_verifier::bitz::prepared::PreparedInteger;
-    use binary_jolt_verifier::commitment::{BitsGeometry, StaticGeometry};
+    use binary_jolt_verifier::commitment::BitsGeometry;
     use binary_jolt_verifier::continuation::Role;
     use binary_jolt_verifier::key::{FamilyEntry, ProgramKey};
     use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
@@ -368,10 +342,11 @@ mod tests {
     use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
     use binary_jolt_verifier::whir::WhirBits;
     use binary_jolt_verifier::HashSuite;
+    use common::jolt_device::{MemoryConfig, MemoryLayout};
 
-    // keep: (a) T26 mask-63 drops dead reservations, bounds AUX lifetimes, and retains the codeword under 30.75 GiB
+    // keep: (a) full mask-63 T26 stream cut retains trace and auxiliary codewords under the 30.75 GiB ceiling and pins static offsets across cuts
     #[test]
-    fn t26_mask63_retains_codeword_and_bounds_auxiliary_under_budget() {
+    fn t26_mask63_stream_cut_retains_codeword_under_budget() {
         let config = Configuration::ALL_ON.with(Addon::Xbigint);
         let row = rows::scoped_eth_block_for(config, HashSuite::Sha3_256).unwrap();
         let admission = Admission::admit(DescriptorPolicy::release(), &row.encode()).unwrap();
@@ -391,6 +366,7 @@ mod tests {
             meta.profile.configuration(),
         )
         .unwrap();
+        let bytecode = Bytecode::with_rows_for_test(Vec::new(), &layout);
         let exponents: Vec<u8> = FamilyEntry::exponent_slots(&meta.families)
             .map(|(entry, slot)| match FamilyKind::from_code(entry.kind) {
                 Some(FamilyKind::StraddleLoad) => 16,
@@ -399,39 +375,96 @@ mod tests {
                 _ => 0,
             })
             .collect();
-        let families = FamilyDescriptor::new(&layout, 26, &meta.families, &exponents)
-            .unwrap()
-            .with_bigint_counts(
-                &preprocessing,
-                &BigintHeader {
-                    counts: [68_026, 28, 224, 28, 4260, 2, 2, 1, 124_177, 11],
-                    integer_counts: [220_450, 0, 0, 122_523, 0, 9648, 0, 3, 0, 0, 0, 0, 0],
+        let descriptor = |counts, integer_counts| {
+            FamilyDescriptor::new(&layout, 26, &meta.families, &exponents)
+                .unwrap()
+                .with_bigint_counts(
+                    &preprocessing,
+                    &BigintHeader {
+                        counts,
+                        integer_counts,
+                    },
+                    Some(Role::Middle),
+                )
+                .unwrap()
+        };
+        let active_cut = descriptor(
+            [74_776, 13_601, 504, 63, 0, 0, 0, 0, 108_652, 545],
+            [220_450, 0, 0, 122_523, 0, 9648, 0, 3, 0, 0, 0, 0, 0],
+        );
+        let empty_cut = descriptor([0; 10], [0; 13]);
+
+        // Match `ReleaseOracles::new` + `StreamSlots::new(Role::Middle, 25)` oracle charge.
+        let memory = MemoryLayout::new(&MemoryConfig {
+            max_input_size: 0,
+            max_trusted_advice_size: 0,
+            max_untrusted_advice_size: 32 << 20,
+            max_output_size: 80,
+            stack_size: 32 << 20,
+            heap_size: 1536 << 20,
+            program_size: Some(0),
+        });
+        let advice = AdviceRegion::new(&memory, 32 << 20).unwrap();
+        let mut advice_shape = Shape::new(0, 1, Vec::new());
+        advice_shape.storage = Storage::Oracles;
+        advice_shape.continuation_advice(advice).unwrap();
+        let oracle_bytes = fits(&advice_shape).unwrap().bytes()
+            + fits(&Shape::release_snapshot_slot(25).unwrap())
+                .unwrap()
+                .bytes()
+                * SNAPSHOT_SLOTS as u64;
+
+        let mut artifacts = StreamArtifacts::default();
+        let mut build_stream_cut = |families: &FamilyDescriptor| {
+            let log_rows = families.placement().log_rows();
+            let commit = CheckedCommitShape::trace(
+                BitsGeometry { log_rows },
+                ParameterSet::default(),
+                TraceOpening::Committed {
+                    statics: meta.geometry,
                 },
-                Some(Role::Middle),
             )
-            .unwrap();
-        let prepared = PreparedInteger::for_record_census(&families)
             .unwrap()
-            .unwrap();
-        let source = prepared.auxiliary().unwrap();
-        let statics = StaticGeometry::new(20, 20).unwrap();
-        let trace = CheckedCommitShape::trace(
-            BitsGeometry { log_rows: 26 },
-            ParameterSet::default(),
-            TraceOpening::Committed { statics },
-        )
-        .unwrap();
+            .with_hash_suite(HashSuite::Sha3_256);
+            let sheets = 1_u32 << (log_rows - 26);
+            let mut shape = Shape::new(26, sheets, Vec::new());
+            shape
+                .commit_shapes_with_artifacts(slice::from_ref(&commit), Some(&mut artifacts))
+                .unwrap();
+            shape.external_oracles(oracle_bytes);
+            let cut_families = [families];
+            let capacity = ExpandCapacity::for_stream_descriptors(
+                26,
+                config.zicclsm(),
+                bytecode.rows().len(),
+                &cut_families,
+            );
+            shape.outer(1 << (26 - 12)).unwrap();
+            shape
+                .declare_strict_release_stream(
+                    &cut_families,
+                    &bytecode,
+                    *preprocessing.program().binding_digest(),
+                    Some(preprocessing.key().unwrap().descriptor_digest()),
+                    HashSuite::Sha3_256,
+                    config,
+                    &mut artifacts,
+                )
+                .unwrap();
+            shape.expand(capacity).unwrap();
+            shape.memory_image(meta.geometry.log_image_words()).unwrap();
+            (fits(&shape).unwrap(), commit)
+        };
 
-        let mut shape = Shape::new(26, 1, vec![22]);
-        shape.commit(&trace).unwrap();
-        let _ = shape.auxiliary_whir(source).unwrap();
-        let plan = fits(&shape).unwrap();
-
+        let (plan, commit) = build_stream_cut(&active_cut);
         assert!(!plan
             .regions()
             .iter()
             .any(|(r, _)| r.name == "static program" || r.name == "scatter plan"));
         assert!(trace_retains_codeword(&plan));
+        assert!(admits(&plan, &commit));
+        assert!(plan.bytes() + oracle_bytes <= DEVICE_BYTES - ARENA_RESERVE_BYTES);
+
         let find = |name: &str| {
             plan.regions()
                 .iter()
@@ -458,44 +491,11 @@ mod tests {
             (COMMIT, BITZ_FRONT)
         );
 
-        let tight_plan = place(&shape, OPEN, BITZ_FRONT).unwrap();
-        let tight_aux = tight_plan
-            .regions()
-            .iter()
-            .find(|(r, _)| r.name == AUX_CODEWORD)
-            .unwrap()
-            .0;
-        assert_eq!((tight_aux.first, tight_aux.last), (BITZ_FRONT, BITZ_FRONT));
-        assert!(tight_plan.bytes() <= plan.bytes());
-        assert!(trace_retains_codeword(&tight_plan));
-        if tight_plan.bytes() < plan.bytes() {
-            let ceiling = DEVICE_BYTES - ARENA_RESERVE_BYTES;
-            shape.external_oracles(ceiling - tight_plan.bytes());
-            let tiered = fits(&shape).unwrap();
-            assert!(trace_retains_codeword(&tiered));
-            let tiered_aux = tiered
-                .regions()
-                .iter()
-                .find(|(r, _)| r.name == AUX_CODEWORD)
-                .unwrap()
-                .0;
-            assert_eq!(tiered_aux.last, BITZ_FRONT);
-            assert!(tiered.bytes() + (ceiling - tight_plan.bytes()) <= ceiling);
-        }
-
-        // Streaming cuts (`variant = Some(0)`) pin immutable STATIC_* regions at identical
-        // arena offsets across chunks even when per-chunk auxiliary and dynamic tables vary.
-        let static_offsets = |aux_source: Option<&_>, extra_bytes: usize| {
-            let mut cut = Shape::new(26, 1, vec![22]);
-            cut.commit(&trace).unwrap();
-            if let Some(src) = aux_source {
-                let _ = cut.auxiliary_whir(src).unwrap();
-            }
-            cut.tables.set_variant(Some(0));
-            let _ = cut.table::<u8>(extra_bytes, EXPAND..=OPEN).unwrap();
-            cut.tables.set_variant(None);
-            let placed = fits(&cut).unwrap();
-            assert!(trace_retains_codeword(&placed));
+        let (empty_plan, empty_commit) = build_stream_cut(&empty_cut);
+        assert!(trace_retains_codeword(&empty_plan));
+        assert!(admits(&empty_plan, &empty_commit));
+        assert!(empty_plan.bytes() + oracle_bytes <= DEVICE_BYTES - ARENA_RESERVE_BYTES);
+        let static_offsets = |placed: &ArenaPlan| {
             let at = |name: &str| {
                 placed
                     .regions()
@@ -506,9 +506,6 @@ mod tests {
             };
             [at(STATIC_CODEWORD), at(STATIC_ROWS), at(STATIC_TREE)]
         };
-        assert_eq!(
-            static_offsets(Some(source), 64 << 20),
-            static_offsets(None, 256 << 20)
-        );
+        assert_eq!(static_offsets(&plan), static_offsets(&empty_plan));
     }
 }

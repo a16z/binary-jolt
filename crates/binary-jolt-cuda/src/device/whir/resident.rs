@@ -385,8 +385,7 @@ impl LevelZeroQueries for ResidentLevelZero {
                 state.rows(),
                 arena.rows.offset,
                 Some(spans),
-            )
-            .map_err(backend)?;
+            );
         }
         StaticCache::stage(
             &mut cache,
@@ -399,6 +398,7 @@ impl LevelZeroQueries for ResidentLevelZero {
         if matches!(*cache, Some(StaticCache::Staged(_))) {
             let _span =
                 tracing::info_span!("cuda.whir.static_commit", bytes = arena.rows.bytes).entered();
+            StaticCache::invalidate_context(self.stream.context());
             let launches = arena.encoding().map_err(backend)?;
             arena.admit(&launches).map_err(backend)?;
             self.stream
@@ -411,10 +411,10 @@ impl LevelZeroQueries for ResidentLevelZero {
                 .map_err(backend)?;
             if root.map(u64::to_le_bytes).as_flattened() != key.root {
                 *cache = None;
-                StaticCache::evict_context(self.stream.context());
+                StaticCache::invalidate_context(self.stream.context());
                 return refuse(FoldedWhirError::Binding);
             }
-            StaticCache::record_authenticated(&*self.stream, spans, &key).map_err(backend)?;
+            StaticCache::record_authenticated(&*self.stream, spans, &key);
             *cache = Some(StaticCache::Authenticated(key));
         }
         let binding = layout.binding.clone();

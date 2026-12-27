@@ -982,7 +982,7 @@ mod levels;
 mod nonce_search;
 mod resident;
 pub(crate) mod snapshot;
-mod static_rows;
+pub(in crate::device) mod static_rows;
 mod stream;
 
 #[cfg(test)]
