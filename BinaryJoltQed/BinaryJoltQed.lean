@@ -2418,6 +2418,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.CertRegimes
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Bytecode
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.ColumnFolds
+import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.CycleClaims
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Halt
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Tail
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.TailCert
