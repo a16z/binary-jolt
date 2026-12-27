@@ -15,8 +15,9 @@ Unlike the plain RV64I match (`AdmittedMatchesInstance`), the widths are the sel
 placement's, not the base's initial widths: a declared family can move the selection to other
 chunk counts with the same sums. Beyond the other fields of the plain match, a mask-2 context
 carries the public tables of the crossing families: the occupancy, the class census, the rank
-count and the placement of each family's rectangles. Admission reads all four off the header's record
-entries and the selected placement, and the match says that the context holds exactly these.
+count and the placement of each family's rectangles. Admission reads all four off the header's
+record entries and the selected placement, and the match says that the context holds exactly
+these.
 
 ## Main definitions
 

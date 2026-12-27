@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.RoutedColumns
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Entries
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.KeyLink
 
 /-!
@@ -9,7 +10,7 @@ vanishing mask-2 lane residual, the value bind's identity, the vanishing data si
 `router.slots` (`ZicclsmFrontParams.dataSide`) and, beside them, the one-hot claim on the address
 chunks that `router.cycles` checks (`ZicclsmChunksOneHot`); with a declared family also the fit of
 every record table (`ZicclsmLinksValid`). With the claimed halt (`zicclsmHalts`) they give most of
-`ZicclsmPre`:
+the claims that the Sail reconstruction reads (`ZicclsmDecodedPre`):
 
 * the lane residual is its first conjunct, by definition of the mask-2 routed witness;
 * the entry term of the data side family gives the entry PC (`entryPc_of_dataSide`);
@@ -18,14 +19,17 @@ every record table (`ZicclsmLinksValid`). With the claimed halt (`zicclsmHalts`)
 * the protection terms give the protection claims, once the front's protection tables are the
   admitted ones and some RAM word is unprotected (`protection_of_dataSide`);
 * the side claims of `router.cycles` give the one-hot chunks (`chunksOneHot_of_front`);
+* the fit of the record tables bounds the decoded cycles (`straddleRowsOf_cycle_lt_of_front`);
 * the residual and the one-hot chunks give the coverage identity
   (`straddleCoverageHolds_of_front`);
 * the rank terms of the data side family give the key link, once the base words fit
   (`straddleKeyLinkHolds_of_rankSide`);
 * the claimed halt is the halt of `ZicclsmNativePre` (`finalRowHalts_of_zicclsmHalts`).
 
-The other conjuncts are the fields of `ZicclsmFrontGaps`, unproved; its docstring says why each
-does not follow from the front's claims and which check of Rust supplies it.
+The remaining conjunct, the bound on the base words, is the field of `ZicclsmFrontGaps`,
+unproved; its docstring says why it does not follow from the front's claims and which check of
+Rust supplies it. The one-hot digits of `ZicclsmPre` are not needed: the reconstruction reads only
+decoded values.
 
 ## Main definitions
 
@@ -34,7 +38,8 @@ does not follow from the front's claims and which check of Rust supplies it.
 * `ZicclsmProtectionParams`: the front's protection tables are the admitted ones.
 * `ZicclsmFrontParams.ofAdmitted`: the front's parameters with the admitted protection tables.
 * `ZicclsmUnprotectedWord`: some RAM word is unprotected (unproved).
-* `ZicclsmFrontGaps`: the conjuncts of `ZicclsmPre` that the front does not check (unproved).
+* `ZicclsmFrontGaps`: the conjunct of `ZicclsmDecodedPre` that the front does not check
+  (unproved).
 
 ## Main statements
 
@@ -43,8 +48,9 @@ does not follow from the front's claims and which check of Rust supplies it.
   tables.
 * `protection_of_dataSide`: the protection terms give the protection claims.
 * `straddleCoverageHolds_of_front`: the residual and the one-hot chunks give coverage.
-* `zicclsmPre_of_frontClaims`: the front's claims, the claimed halt, the port and protection
-  tables and the gaps give `ZicclsmPre`.
+* `straddleRowsOf_cycle_lt_of_front`: the fit of the record tables bounds the decoded cycles.
+* `zicclsmDecodedPre_of_frontClaims`: the front's claims, the claimed halt, the port and
+  protection tables and the gaps give `ZicclsmDecodedPre`.
 -/
 
 noncomputable section
@@ -53,6 +59,7 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive (OracleBundle)
 open BinaryJoltQed.Protocol
+open BinaryJoltQed.Piop.Straddle (Family)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
@@ -246,57 +253,63 @@ theorem finalRowHalts_of_zicclsmHalts {admitted : Admitted} {hL : adm.layout = a
   rw [zicclsmHalts, ZicclsmAdmitted.onLayout_eq] at h
   exact h
 
+/-- **The front's link validity bounds the decoded cycles**: a declared family makes
+`ZicclsmLinksValid` a front claim, and its slot's table names a trace cycle at every live rank.
+`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::native_reads` -/
+theorem straddleRowsOf_cycle_lt_of_front {d : O.Data}
+    (front : ZicclsmFrontClaims adm p view bitsOf d) {family : Family} {m : ℕ}
+    (hm : adm.occupancy.records family = some m) {g : ℕ} (hg : g < (adm.census family).live) :
+    (adm.straddleRowsOf view d family g).cycle < 2 ^ adm.layout.logT := by
+  cases hany : adm.occupancy.any
+  · exact absurd hm (adm.records_ne_some_of_any_eq_false hany family m)
+  have links := front.2.2.2.2 hany
+  cases family
+  · exact (links ⟨false, by show (adm.occupancy.records .load).isSome = true; rw [hm]; rfl⟩).1
+      g hg
+  · exact (links ⟨true, by show (adm.occupancy.records .store).isSome = true; rw [hm]; rfl⟩).1
+      g hg
+
 variable (adm p view bitsOf)
 
-/-- **The conjuncts of `ZicclsmPre` that the front does not check** (unproved premises). Each
-field assumes the front's claims (`ZicclsmFrontClaims`) at committed data `d`, with
-`rows = adm.straddleRowsOf view d` the decoded straddle rows and `R` their reading.
-
-* `baseWords`: the successor of every live record's base word is a RAM word. It does not follow
-  from the front's claims: a straddling cycle whose RAM index is `K - 1` links to a record with
-  base word `K - 1`, and no claim of the front reads the successor. The tail excludes it with the
-  port member `PortBounds` (`ZicclsmAdmitted.straddleBase_succ_lt`,
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:216-282`).
-* `digits`: the digits of every live record are one-hot. No claim of the front reads the digit
-  cells one by one: a cycle digit block with two set indicators decodes to some cycle, and the
-  front checks only that decoded value. Rust checks the cycle digits with the `OneHot` record
-  member of the tail
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:77-90`), but the
-  tail's claims are not available here: the composed argument starts from the front chain's input
-  claims and the halt (`rv64iZicclsm_cert`), and the tail's soundness takes `ZicclsmPre` as given.
-  -/
+/-- **The conjunct of `ZicclsmDecodedPre` that the front does not check** (unproved premise),
+under the front's claims (`ZicclsmFrontClaims`) at committed data `d`, with
+`rows = adm.straddleRowsOf view d` the decoded straddle rows: the successor of every live
+record's base word is a RAM word. It does not follow from the front's claims: a straddling cycle
+whose RAM index is `K - 1` links to a record with base word `K - 1`, and no claim of the front
+reads the successor. The tail excludes it with the port member `PortBounds`
+(`ZicclsmAdmitted.straddleBase_succ_lt`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:216-282`). -/
 structure ZicclsmFrontGaps : Prop where
   /-- The successor of every live record's base word is a RAM word. -/
   baseWords : ∀ d, ZicclsmFrontClaims adm p view bitsOf d →
     ∀ family m, adm.occupancy.records family = some m → ∀ g < (adm.census family).live,
       (adm.straddleRowsOf view d family g).baseWord + 1 < 2 ^ adm.layout.logKRam
-  /-- The digits of every live record are one-hot. -/
-  digits : ∀ d, ZicclsmFrontClaims adm p view bitsOf d → StraddleDigitsOneHot adm view d
 
 variable {adm p view bitsOf}
 
-/-- **The front's claims, the claimed halt and the gaps give the input claims of the Zicclsm
-PIOP**: the residual, the entry PC, the outputs with the record increments, the one-hot chunks
-and the halt from the front (`entryPc_of_dataSide`, `outputs_of_dataSide`,
-`chunksOneHot_of_front`, `finalRowHalts_of_zicclsmHalts`), the range of the decoded tables from
-the one-hot digits and the base words (`ZicclsmAdmitted.straddleTablesValid_of_oneHot`), the key
-link from the rank terms and the base words (`straddleKeyLinkHolds_of_rankSide`), which needs
-$K \le 2^{61}$ (`fits`), the protection claims from the protection terms
-(`protection_of_dataSide`), coverage from the residual (`straddleCoverageHolds_of_front`), and
-the rest from `ZicclsmFrontGaps`. -/
-theorem zicclsmPre_of_frontClaims {admitted : Admitted} {hL : adm.layout = admitted.layout}
-    (fits : 2 ^ adm.layout.logKRam ≤ 2 ^ 61) (writes : ZicclsmPortWritesDecoded p view)
-    (params : ZicclsmProtectionParams p bitsOf) (free : ZicclsmUnprotectedWord adm)
-    (gaps : ZicclsmFrontGaps adm p view bitsOf)
+/-- **The front's claims, the claimed halt and the gaps give the claims that the Sail
+reconstruction reads**: the residual, the entry PC, the outputs with the record increments, the
+one-hot chunks and the halt from the front (`entryPc_of_dataSide`, `outputs_of_dataSide`,
+`chunksOneHot_of_front`, `finalRowHalts_of_zicclsmHalts`), the range of the decoded cycles from
+the fit of the record tables (`straddleRowsOf_cycle_lt_of_front`), the key link from the rank
+terms and the base words (`straddleKeyLinkHolds_of_rankSide`), which needs $K \le 2^{61}$
+(`fits`), the protection claims from the protection terms (`protection_of_dataSide`), coverage
+from the residual (`straddleCoverageHolds_of_front`), and the base words from
+`ZicclsmFrontGaps`. -/
+theorem zicclsmDecodedPre_of_frontClaims {admitted : Admitted}
+    {hL : adm.layout = admitted.layout} (fits : 2 ^ adm.layout.logKRam ≤ 2 ^ 61)
+    (writes : ZicclsmPortWritesDecoded p view) (params : ZicclsmProtectionParams p bitsOf)
+    (free : ZicclsmUnprotectedWord adm) (gaps : ZicclsmFrontGaps adm p view bitsOf)
     {d : O.Data} (front : ZicclsmFrontClaims adm p view bitsOf d) (halts : zicclsmHalts adm hL) :
-    ZicclsmPre adm view bitsOf d := by
-  have digits := gaps.digits d front
-  exact ⟨⟨front.1, entryPc_of_dataSide front.2.2.1, outputs_of_dataSide writes front.2.2.1,
+    ZicclsmDecodedPre adm view bitsOf d :=
+  ⟨⟨front.1, entryPc_of_dataSide front.2.2.1, outputs_of_dataSide writes front.2.2.1,
       protection_of_dataSide params free writes front.2.2.1, chunksOneHot_of_front front.2.2.2.1,
       finalRowHalts_of_zicclsmHalts halts⟩,
-    ⟨adm.straddleTablesValid_of_oneHot digits (gaps.baseWords d front),
+    ⟨fun family m hm g hg => ⟨straddleRowsOf_cycle_lt_of_front front hm hg,
+        gaps.baseWords d front family m hm g hg,
+        fun hs => hs ▸ adm.straddleRowsOf_delta_isSome view d g⟩,
       straddleKeyLinkHolds_of_rankSide fits (fun i => front.2.2.1 (.inr (.inl i)))
         (gaps.baseWords d front),
-      fun _ => straddleCoverageHolds_of_front front⟩, digits⟩
+      fun _ => straddleCoverageHolds_of_front front⟩⟩
 
 end BinaryJoltQed.Piop.Stages

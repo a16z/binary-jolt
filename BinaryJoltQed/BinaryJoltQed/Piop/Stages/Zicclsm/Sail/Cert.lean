@@ -16,12 +16,14 @@ The input claims of the stage are those of the front chain and the claimed halt:
 mask-2 lane residual, the value bind's identity, the vanishing data side family (protection,
 rank side, entry and outputs), the one-hot address chunks, with a family the fit of every record
 table, and `zicclsmHalts`. The value bind's identity is `Zicclsm.StraddleValueHolds`
-(`Zicclsm.straddleValuesHold_iff`). These claims give the input claims `ZicclsmPre`, which
-`zicclsmPre_haltingSailRun_of_matches` consumes (`zicclsmPre_of_frontClaims`), when the front's
-port tables are the decoded store increments (`ZicclsmPortWritesDecoded`), its protection tables
-are the admitted ones (`ZicclsmFrontParams.ofAdmitted`), some RAM word is unprotected
-(`ZicclsmUnprotectedWord`), and under the unproved premises `ZicclsmFrontGaps`: the base words
-and the one-hot digits, which the front does not check.
+(`Zicclsm.straddleValuesHold_iff`). These claims give the claims `ZicclsmDecodedPre`, which
+`zicclsmPre_haltingSailRun_of_matches` consumes (`zicclsmDecodedPre_of_frontClaims`), when the
+front's port tables are the decoded store increments (`ZicclsmPortWritesDecoded`), its protection
+tables are the admitted ones (`ZicclsmFrontParams.ofAdmitted`), some RAM word is unprotected
+(`ZicclsmUnprotectedWord`), and under the unproved premise `ZicclsmFrontGaps`: the bound on the
+base words, which the front does not check. The one-hot digits of `ZicclsmPre` are not needed:
+the reconstruction reads only decoded values, and the front's fit of the record tables bounds
+the decoded cycles.
 
 ## What the statement leaves out
 
@@ -115,7 +117,7 @@ match an epoch-1 instance `i` (`ZicclsmAdmittedMatchesInstance`), and take the p
 front chain feeds the tail (`FrontFeedsTail`). Let the front's port tables be the decoded store
 increments (`ZicclsmPortWritesDecoded`), with the admitted protection tables
 (`ZicclsmFrontParams.ofAdmitted`), let some RAM word be unprotected (`ZicclsmUnprotectedWord`), and
-assume the conjuncts of `ZicclsmPre` that the front does not check (`ZicclsmFrontGaps`). If `i`
+assume the bound on the base words, which the front does not check (`ZicclsmFrontGaps`). If `i`
 has no halting Sail run, some state function is false on the empty transcript, stays false under
 every prover message, makes the verifier reject from a false state, and turns from false to true
 at challenge `c` with probability at most `err c`; along every run of the verifier these errors
@@ -141,7 +143,7 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
   have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := viewF) (bitsOf := bitsOfF)
     (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m
-    (zicclsmPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes
+    (zicclsmDecodedPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes
       (ZicclsmFrontParams.protectionParams_ofAdmitted adm bitsOfF HF) free gaps
       ⟨residual, value, side, chunks, links⟩ halts) value
 

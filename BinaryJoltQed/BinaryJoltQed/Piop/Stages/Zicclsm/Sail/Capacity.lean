@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Represented
 
 `ZicclsmAdmitted.fitsCapacity_of_represents` shows that the Sail run of a mask-2 proof fits every
 record capacity, from facts about the bit table. This file derives those facts from the input
-claims `ZicclsmPre` and the value bind's identity `Zicclsm.StraddleValueHolds`.
+claims `ZicclsmDecodedPre` and the value bind's identity `Zicclsm.StraddleValueHolds`.
 
 * **The lane relation on the crossing rows.** The replay of the rows reads the lane witness with
   the committed updates of the crossing rows (`Constraints.Run.Epoch1.laneWitness`). The
@@ -100,7 +100,7 @@ variable {adm : ZicclsmAdmitted} {O : OracleBundle} (view : TableView adm.layout
 
 /-- The vanishing lane residual of the input claims, on the routed witness of the rebuilt
 records: under the value identity the reading's increments are the record updates. -/
-private theorem residual_of_pre (pre : ZicclsmPre adm view bitsOf d)
+private theorem residual_of_pre (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) :
     ∀ i j, Tables.laneResidual Encoding.theta
       (Constraints.Run.routedWitness adm.widths (bitsField (bitsOf d))
@@ -124,7 +124,7 @@ private theorem entryPc_boolTable {B : adm.layout.BitTable}
 
 /-- **With no declared family no cycle crosses a word**, from the input claims and the value
 identity (`zicclsmQuietWithoutFamilies_of_residual`). -/
-theorem quiet_of_pre (pre : ZicclsmPre adm view bitsOf d)
+theorem quiet_of_pre (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) :
     ZicclsmQuietWithoutFamilies adm (bitsOf d) :=
   zicclsmQuietWithoutFamilies_of_residual (zicclsmNativePre_oneHot adm (bitsOf d) pre.1)
@@ -135,7 +135,7 @@ updates of the decoded crossing rows satisfies the lane rows. The whole-run entr
 relation on the rebuilt records (`zicclsmPre_constraintEquations`), and the value identity makes
 the two witnesses equal (`Crossing.laneWitness_epoch1`).
 `crates/binary-jolt-verifier/src/claims/spartan_outer.rs::SpartanOuterSymbolic` -/
-theorem crossingLanes_of_pre (pre : ZicclsmPre adm view bitsOf d)
+theorem crossingLanes_of_pre (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) (j : Fin (2 ^ adm.layout.logT)) :
     Lane.Holds (Constraints.Run.Epoch1.laneWitness (adm.crossingRows (adm.straddleRowsOf view d))
       (bitsOf d) adm.widths adm.pub zicclsmConfiguration adm.lowestAddress.toBitVec j) := by
@@ -151,7 +151,7 @@ theorem crossingLanes_of_pre (pre : ZicclsmPre adm view bitsOf d)
 (`straddleCoverageHolds_of_quiet` with `quiet_of_pre`), the one-hot chunks, the lane relation on
 the crossing rows (`crossingLanes_of_pre`) and the entry PC of the input claims. The census
 premise and the valid instance are facts about the public instance. -/
-theorem fitsCapacity_of_pre (pre : ZicclsmPre adm view bitsOf d)
+theorem fitsCapacity_of_pre (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) {cfg : Bytecode.Configuration}
     {logT : ℕ} (header : Spec.Epoch1.Header cfg logT) (bitzPlan : Option Spec.BitzPlan)
     {source : Program} (admits : source.Admits false) {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT)
@@ -165,7 +165,7 @@ theorem fitsCapacity_of_pre (pre : ZicclsmPre adm view bitsOf d)
         adm.pub (Fin.castLE (Nat.succ_le_succ hn) m)) (states m)) :
     Spec.Epoch1.FitsCapacity header bitzPlan source states :=
   adm.fitsCapacity_of_represents (bitsOf d) (adm.straddleRowsOf view d) header bitzPlan admits hn
-    pre.2.1.2.1 (straddleCoverageHolds_of_quiet pre.2.1 (quiet_of_pre view bitsOf d pre value))
+    pre.2.2.1 (straddleCoverageHolds_of_quiet pre.2 (quiet_of_pre view bitsOf d pre value))
     tiles inst (zicclsmNativePre_oneHot adm (bitsOf d) pre.1)
     (crossingLanes_of_pre view bitsOf d pre value) (entryPc_boolTable pre.1.2.1) rep
 
