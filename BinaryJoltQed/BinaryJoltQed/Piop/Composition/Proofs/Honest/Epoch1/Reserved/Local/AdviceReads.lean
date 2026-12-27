@@ -20,7 +20,6 @@ open Spec Integer Integer.Records
 open Integer.Records.Admission
 open private Admission.shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
 open private rank_lookup from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
-open private filtered_range_index from BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
 open private LocalPacking.counts LocalPacking.upper_entry LocalPacking.half_width
   LocalPacking.integer_dimensions LocalPacking.rank_entry LocalPacking.rank_bound from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Packing

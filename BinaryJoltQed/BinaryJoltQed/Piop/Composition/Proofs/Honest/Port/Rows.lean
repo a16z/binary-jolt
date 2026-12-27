@@ -105,6 +105,8 @@ private theorem cube_span (m : ℕ) :
   simp [recordSpans, dyadicSpans, Nat.size_pow, List.range_succ (n := m), empty,
     Nat.div_eq_of_lt lt]
 
+/-- On the logical record cube every block builder sees the single span of all `2 ^ m` slots,
+so building the blocks span by span is the same as applying each builder to the whole cube. -/
 private theorem cube_blocks (xs : List (List ℕ → List RecordCell)) (m : ℕ) :
     (xs.flatMap fun f => (recordSpans (List.range (2 ^ m))).map f) =
       xs.map (· (List.range (2 ^ m))) := by

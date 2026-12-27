@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Families
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.CycleHost
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Slots
 
 /-!
 # Native products at the configured Memory width

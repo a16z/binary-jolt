@@ -51,7 +51,8 @@ records' old words and increments, not their classes or cycles.
 * `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:167-185` (`straddle_class`): the
   class of a crossing step is its row's access kind and byte offset.
 * `crates/binary-jolt-arith/src/family/capacity/entries.rs:322-342` (`class_tiles`): the public
-  tiles of a family, one per class, sized by the header's live counts.
+  tiles of a family: the header's live count of each class, cut into dyadic tiles
+  (`DyadicTiledTable::from_counts`).
 -/
 
 open Sail Sail.ConcurrencyInterfaceV1 LeanRV64D LeanRV64D.Functions

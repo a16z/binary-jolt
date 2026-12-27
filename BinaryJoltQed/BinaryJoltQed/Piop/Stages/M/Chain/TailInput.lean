@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.M.Chain.ToTail
 import BinaryJoltQed.Piop.Integer.Defs.CellRead
+import BinaryJoltQed.Piop.Stages.M.Front.Carried
 
 /-!
 # The RV64IM tail input as Rust builds it
@@ -51,6 +52,8 @@ verifier and instantiates `Rv64imContext.rv64imReserved_cert_reservedTailInput` 
 * `Rv64imContext.addedIsFolded_foldedAdded`: `AddedIsFolded` holds by definition at every slot.
 * `Rv64imContext.rv64imReserved_cert_adviceTailInput`: the reserved verifier is certified at the
   tail input with these claims.
+* `Rv64imContext.rv64imReserved_cert_withNothingCarried`: the same at the context whose front
+  carries no earlier claim, without the premise `carried`.
 -/
 
 noncomputable section
@@ -246,7 +249,10 @@ theorem rv64imReserved_cert_adviceTailInput {hProth : Integer.ProthPrimesPrime}
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
     (sparse : M.SparseEndpointsAgree view ctx.hostedSteps split sparseOf
       (ctx.hostedTailClaims view sparseAdvice))
-    (adviceTrue : M.AdviceCellTrue view advice) (none : ∀ d, M.NoStraddleRecords view d)
+    (adviceTrue : M.AdviceCellTrue view advice) {rows : Spec.Shape} (inst : Spec.Instance rows)
+    (read : ctx.front.extended.Data → Spec.Instance.Sheets rows)
+    (decoded : view.straddles = inst.decodeStraddle ∘ read)
+    (noZicclsm : rows.configuration.zicclsm = false)
     (cells : PointerCellsAgree view tview)
     {address : Fin (2 ^ ctx.front.plan.system.logBits) → Option (ℕ × ℕ)}
     (count : ctx.SparseAdviceCountFixed view sparseAdvice otherCount)
@@ -266,7 +272,6 @@ theorem rv64imReserved_cert_adviceTailInput {hProth : Integer.ProthPrimesPrime}
       (ctx.foldedAdded view certificate advice tview shape)
       (ctx.addressedOthers view certificate sparseAdvice advice tview otherCount address count)
       size aux cells.sheets)
-    (shared : ctx.MiddleCyclePointsShared view certificate advice)
     (columns : 0 < shape.addedCount) (reads : ∀ e, aux.f e = e.2) :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount cells.sheets size oracle aux
@@ -277,14 +282,80 @@ theorem rv64imReserved_cert_adviceTailInput {hProth : Integer.ProthPrimesPrime}
   ctx.rv64imReserved_cert_reservedTailInput view certificate routes split endpointsOf sparseOf
     sparseAdvice advice tview shape otherCount (ctx.foldedAdded view certificate advice tview shape)
     (ctx.addressedOthers view certificate sparseAdvice advice tview otherCount address count) size
-    oracle aux planned agree sparse adviceTrue none cells rest terms carried
+    oracle aux planned agree sparse adviceTrue inst read decoded noZicclsm cells rest terms carried
     (ctx.adviceTensorsRead_adviceTensor view certificate sparseAdvice advice tview committed
       addressed)
     (ctx.othersListAdvice_adviceOthers view certificate sparseAdvice advice tview otherCount
       (ctx.adviceTensor view tview address)
       (ctx.adviceCountFixed_of_sparse view certificate sparseAdvice advice otherCount count))
-    router cells.tableAgrees shared ⟨0, columns⟩
+    router cells.tableAgrees ⟨0, columns⟩
     (ctx.addedIsFolded_foldedAdded view certificate advice tview shape ⟨0, columns⟩) reads
+
+section NothingCarried
+
+variable (c : Rv64imContext) (view : BridgeView c.withNothingCarried.front.extended)
+  (certificate : PointerCertificateView view) (routes : Routes.Context)
+  {frontCount sparseCount : ℕ}
+  (split : frontCount + sparseCount = view.registration.endpointCount)
+  (endpointsOf : c.withNothingCarried.FrontOut → Fin frontCount → F128)
+  (sparseOf : M.HostedOuterOutput view c.withNothingCarried.hostedSteps → Fin sparseCount → F128)
+  (sparseAdvice : M.HostedOuterOutput view c.withNothingCarried.hostedSteps →
+    List (Integer.LogicalClaim c.withNothingCarried.front.plan.system.logBits))
+  (advice : M.CyclesNativeOut view → F128)
+  (tview : TableView view.admitted c.withNothingCarried.front.extended)
+  (shape : CycleBatchShape view.admitted) (otherCount : ℕ)
+  (size : familySize shape = certificate.readCount + otherCount) (oracle : TraceOracle tview)
+  (aux : AuxClaimOracle c.withNothingCarried.front.levels c.withNothingCarried.front.extended)
+
+/-- **The reserved RV64IM verifier is certified at the tail input Rust builds, with the front
+carrying nothing**: `rv64imReserved_cert_adviceTailInput` at the context `c.withNothingCarried`,
+whose front carries no claim of an earlier stage, so the premise `carried` holds by definition
+(`frontCarriesNothing_withNothingCarried`). -/
+theorem rv64imReserved_cert_withNothingCarried {hProth : Integer.ProthPrimesPrime}
+    {hCount : Integer.PublishedPrimeCountBound}
+    (planned : c.withNothingCarried.PlannedSource hProth hCount)
+    (agree : c.withNothingCarried.FrontEndpointsAgree view split endpointsOf)
+    (sparse : M.SparseEndpointsAgree view c.withNothingCarried.hostedSteps split sparseOf
+      (c.withNothingCarried.hostedTailClaims view sparseAdvice))
+    (adviceTrue : M.AdviceCellTrue view advice) {rows : Spec.Shape} (inst : Spec.Instance rows)
+    (read : c.withNothingCarried.front.extended.Data → Spec.Instance.Sheets rows)
+    (decoded : view.straddles = inst.decodeStraddle ∘ read)
+    (noZicclsm : rows.configuration.zicclsm = false)
+    (cells : PointerCellsAgree view tview)
+    {address : Fin (2 ^ c.withNothingCarried.front.plan.system.logBits) → Option (ℕ × ℕ)}
+    (count : c.withNothingCarried.SparseAdviceCountFixed view sparseAdvice otherCount)
+    (rest : c.withNothingCarried.MiddleGivesTailCycles view certificate routes split endpointsOf
+      sparseOf sparseAdvice advice tview shape otherCount
+      (c.withNothingCarried.foldedAdded view certificate advice tview shape)
+      (c.withNothingCarried.addressedOthers view certificate sparseAdvice advice tview otherCount
+        address count)
+      size cells.sheets)
+    (terms : c.withNothingCarried.MiddleGivesBytecodeTerms view certificate routes split
+      endpointsOf sparseOf sparseAdvice advice tview shape otherCount
+      (c.withNothingCarried.foldedAdded view certificate advice tview shape)
+      (c.withNothingCarried.addressedOthers view certificate sparseAdvice advice tview otherCount
+        address count))
+    (committed : c.withNothingCarried.AdviceBitsCommitted view tview address)
+    (addressed : c.withNothingCarried.AdviceClaimsAddressed view certificate sparseAdvice advice
+      address)
+    (router : c.withNothingCarried.TailGivesRouterClaims view certificate advice tview shape
+      otherCount (c.withNothingCarried.foldedAdded view certificate advice tview shape)
+      (c.withNothingCarried.addressedOthers view certificate sparseAdvice advice tview otherCount
+        address count)
+      size aux cells.sheets)
+    (columns : 0 < shape.addedCount) (reads : ∀ e, aux.f e = e.2) :
+    (c.withNothingCarried.rv64imReservedOStage view certificate routes split endpointsOf sparseOf
+      sparseAdvice advice tview shape otherCount cells.sheets size oracle aux
+      (c.withNothingCarried.reservedTailInput view certificate advice tview shape otherCount
+        (c.withNothingCarried.foldedAdded view certificate advice tview shape)
+        (c.withNothingCarried.addressedOthers view certificate sparseAdvice advice tview
+          otherCount address count))).Cert :=
+  c.withNothingCarried.rv64imReserved_cert_adviceTailInput view certificate routes split
+    endpointsOf sparseOf sparseAdvice advice tview shape otherCount size oracle aux planned agree
+    sparse adviceTrue inst read decoded noZicclsm cells count rest terms
+    c.frontCarriesNothing_withNothingCarried committed addressed router columns reads
+
+end NothingCarried
 
 end Rv64imContext
 

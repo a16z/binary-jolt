@@ -18,6 +18,11 @@ affine in `(γ_v, γ_f)`.
 With no writer the port write table is zero, and the stage has the input claims, the output
 claims, the terms and the error of `memoryValueStageAt`.
 
+## Main definitions
+
+None. The stages `memoryValuePortsStageAt` and `memoryValuePortsStage`, their draws and their
+batches are defined in `Ports/Value.lean`; this file proves that they are certified.
+
 ## Main statements
 
 * `valuePortsBatchAt_memberFacts`: the members of the batch satisfy `Batch.MemberFacts`.

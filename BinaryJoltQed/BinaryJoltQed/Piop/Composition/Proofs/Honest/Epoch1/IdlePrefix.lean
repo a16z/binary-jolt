@@ -21,7 +21,6 @@ open Constraints.Run (ConstraintEquations NativeAgree honest_record_counts)
 open Constraints.Run.Epoch1 (HonestEncoding selectedRowsOfFrame)
 open Protocol.Layout (ChunkWidths)
 open Protocol.Tables (PublicRows logKRam logKBytecode ofBool)
-open private Configured.adviceAt from BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer
 open private MachineRows.NativeRows MachineRows.transfer from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.MachineRows
 

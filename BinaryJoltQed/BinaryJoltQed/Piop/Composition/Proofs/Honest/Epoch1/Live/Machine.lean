@@ -1,4 +1,5 @@
 import BinaryJoltQed.Constraints.Run.Proofs.Statements.Epoch1
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CrossingResidual
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.SlotPrefix
 
 /-!
@@ -43,83 +44,6 @@ open private CrossingRegistration.packed_ram CrossingRegistration.family_partiti
 open private Machine.Run.Replay.checks from BinaryJoltQed.Machine.Run.Proofs.Complete
 open private Constraints.Run.Epoch1.portWrite_perm from
   BinaryJoltQed.Constraints.Run.Proofs.Statements.Epoch1
-
-section Encoding
-
-open Constraints.Run (HonestEncoding IntegerEncoder)
-open Rv64i (Program Window State)
-
-variable {cfg : Bytecode.Configuration} {widths : ChunkWidths}
-    {pub : PublicRows (logKRam widths) (logKBytecode widths)} {prog : Program}
-    {w : Window (2 ^ logKRam widths)} {encode : IntegerEncoder}
-    {straddle : List StraddleRecord} {integer : List MRecord}
-
-/-- **The committed parts of honest records stay honest.** Setting the source of every load
-record to zero (`StraddleRecord.committed`) keeps an honest witness honest: a load's agreement,
-family, result and update do not read its source. -/
-private theorem honestEncoding_committed {σ₀ : State (2 ^ logKRam widths)} {T : ℕ}
-    {table : Fin T → Fin 256 → Bool}
-    (honest : HonestEncoding cfg encode widths pub prog w σ₀ T table straddle integer) :
-    HonestEncoding cfg encode widths pub prog w σ₀ T table
-      (straddle.map StraddleRecord.committed) integer := by
-  have cycle (r : StraddleRecord) : r.committed.cycle = r.cycle := by
-    unfold StraddleRecord.committed
-    split <;> rfl
-  refine ⟨?_, ?_, honest.integerInTrace⟩
-  · intro j σ before
-    obtain ⟨i, bc, base, parts, fetch, lower, ob, lane, int, row, m, records⟩ :=
-      honest.cycles j σ before
-    refine ⟨i, bc, base, parts, fetch, lower, ob, lane, int, row, m, ?_⟩
-    have atCycle : StraddleRecord.recordsAt (straddle.map StraddleRecord.committed) j.val =
-        (StraddleRecord.recordsAt straddle j.val).map StraddleRecord.committed := by
-      simp only [StraddleRecord.recordsAt, List.filter_map, Function.comp_def, cycle]
-    rw [atCycle]
-    split at records
-    · obtain ⟨r, only, family, agree⟩ := records
-      rw [only]
-      refine ⟨r.committed, rfl, ?_⟩
-      unfold StraddleRecord.committed
-      split
-      · exact ⟨family, agree⟩
-      · rename_i load
-        exact ⟨family, agree.kind, agree.baseWord, agree.offset, agree.inside, agree.oldLow,
-          agree.oldHigh, fun h => (load h).elim, agree.result⟩
-    · simp only [records, List.map_nil]
-  · intro record mem
-    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp mem
-    rw [cycle]
-    exact honest.straddleInTrace r hr
-
-end Encoding
-
-/-- The parity of the reconstructed records cancels the two routed family counts. -/
-private theorem residual {t : ℕ} {cfg : Bytecode.Configuration} {w : ChunkWidths}
-    {pub : PublicRows (logKRam w) (logKBytecode w)} {low : Rv64i.Word}
-    {rt : Constraints.Run.ConfiguredRoutes cfg} {bits : Fin t → Fin 256 → F128}
-    {rs : List CrossingRow} (lanes : LaneRowsHold cfg w bits rs pub low)
-    (routing : RoutedWitnessIdentity cfg w bits rs pub low rt)
-    (checked : StraddleRecordsHold cfg w bits rs pub) :
-    ∀ row cycle, Protocol.Tables.laneResidual Protocol.Encoding.theta
-      (routedWitness w bits rs pub rt) row cycle = 0 := by
-  obtain ⟨B, embed, holds⟩ := lanes
-  obtain ⟨C, embed', identity⟩ := routing
-  obtain ⟨valid, _, D, embed'', _, obligations⟩ := checked
-  cases Constraints.Run.embedded_unique embed embed'
-  cases Constraints.Run.embedded_unique embed embed''
-  intro row j
-  have parity : (StraddleRecord.recordsAt (Constraints.Run.Epoch1.records B w pub rs) j.val).length
-      % 2 = (Constraints.Run.crossingBit cfg B w pub j).toNat := (obligations j).parity
-  have zero : crossingCorrection (R := F128) cfg B w rs pub j = 0 := by
-    unfold crossingCorrection
-    split
-    · rw [familyCount_eq B w pub rs valid, familyCount_eq B w pub rs valid, add_assoc,
-        Constraints.Run.familyCount_sum, CharP.cast_eq_mod F128 2, parity]
-      cases Constraints.Run.crossingBit cfg B w pub j <;> simp [ofBool, CharTwo.add_self_eq_zero]
-    · rfl
-  refine (Protocol.laneResidual_eq_residual _ (laneWitness rs B w pub cfg low j)
-    j ?_ row).trans (holds j row)
-  intro c hc
-  rw [identity c hc j, zero, ite_self, add_zero]
 
 variable {s : Shape} (off : s.placement.integer = none) (i : Instance s)
     (d : (Bundle s).Data)
@@ -285,7 +209,7 @@ theorem lanes (committed : Committed i d) :
       (IndexedOuter.witness i d) row cycle = 0 := by
   have eqs := equations off i d committed
   rw [MachineRows.witness_eq i d]
-  exact residual eqs.laneRows eqs.routedWitness eqs.straddleRecords
+  exact routed_lane_residual eqs.laneRows eqs.routedWitness eqs.straddleRecords
 
 /-- **Every cycle selects one bytecode row.** At each cycle of the committed trace, the
 fetch columns pick exactly one row of the bytecode table.

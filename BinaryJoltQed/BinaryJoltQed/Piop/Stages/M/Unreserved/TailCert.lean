@@ -12,6 +12,10 @@ are the claims that the earlier stages leave (`M.unreservedCycleInputClaims_iff`
 claims of `reduce.cycles` are claims before the tail, as on RV64I: no stage of this tail leaves
 any.
 
+## Main definitions
+
+* `M.UnreservedTailLaterClaims`: the claims before the tail that `memory.read` does not read.
+
 ## Main statements
 
 * `M.completeAt_unreservedTail`, `M.soundAt_unreservedTail`: the tail is complete and sound at
