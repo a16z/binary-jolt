@@ -506,3 +506,116 @@ fn prebuilt_dir_enforces_trust_and_verified_object_bytes() {
     let msg = err.to_string();
     assert!(msg.contains("native library load failed"), "{msg}");
 }
+
+// keep: (c) native segment 62-bit safegcd invmod, unrolled mulmod, and batched port logging match the interpreter across all five prime slots
+#[test]
+fn native_segment_bigint_all_slots_match_interpreter() {
+    let mut inputs = Fixture::new().inputs;
+    inputs.memory_config.heap_size = 1 << 16;
+    let base = RAM_START_ADDRESS + PAGE_WORDS * 8 - 48;
+    let mut words = vec![
+        (PAGE_WORDS as u32 * 8) | (10 << 7) | 0x17, // auipc x10, page
+        immediate(0x13, 0, 10, 10, -48),
+        immediate(0x13, 0, 11, 10, 32),
+        immediate(0x13, 0, 12, 10, 64),
+    ];
+    let mut cases = Vec::new();
+    for slot in 0..5 {
+        let p = BigintFlavour::from_slot(slot, true).unwrap().modulus();
+        let inv = BigintFlavour::from_slot(slot, true).unwrap().word();
+        let mul = BigintFlavour::from_slot(slot, false).unwrap().word();
+        let p_minus = |k: u64| [p[0] - k, p[1], p[2], p[3]];
+        let (lo, carry) = p[0].overflowing_add(7);
+        let p_plus_7 = [lo, p[1] + u64::from(carry), p[2], p[3]];
+        let mix = (slot as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        for operand in [
+            [1, 0, 0, 0],
+            [2, 0, 0, 0],
+            p_minus(1),
+            p_minus(2),
+            p_plus_7,
+            [u64::MAX; 4],
+            [
+                mix | 1,
+                mix.rotate_left(17),
+                mix ^ 0xa5a5_5a5a_f00d_cafe,
+                p[3] >> 1,
+            ],
+        ] {
+            cases.push(operand);
+            words.extend([
+                inv,
+                mul,
+                immediate(0x13, 0, 10, 10, 96),
+                immediate(0x13, 0, 11, 11, 96),
+                immediate(0x13, 0, 12, 12, 96),
+            ]);
+        }
+    }
+    words.push(JOLT_SUCCESS_WORD);
+
+    let configuration = Configuration::RV64I.with(Addon::Xbigint);
+    let mode = DecodeMode::Strict;
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let registered =
+        preprocess_with_configuration(&elf, inputs.memory_config, mode, configuration).unwrap();
+    inputs.memory_config = registered.memory_config;
+    let program =
+        BinaryJoltProgram::from_elf_bytes_with_profile(elf, configuration.source_profile());
+    let domains = RecordDomains::new(Vec::new(), [0; RecordType::STRADDLE_CLASSES], 1).unwrap();
+    let native = NativeSegmentProgram::compile(
+        &program,
+        mode,
+        &registered.bytecode,
+        None,
+        &domains,
+        NativeSegmentOptions::default(),
+    )
+    .unwrap();
+
+    let mut image = registered.image.clone();
+    for (idx, operand) in cases.iter().enumerate() {
+        for (lane, &word) in operand.iter().enumerate() {
+            image.push((base + (idx as u64) * 96 + (lane as u64) * 8, word));
+        }
+    }
+    let mut native_scout = native.start_with_ram(inputs.clone(), Some(&image)).unwrap();
+    let mut interp_scout = SourceTracerBackend::for_bytecode(&registered.bytecode, mode)
+        .start_interpreter_scout(&program, inputs.clone(), domains.clone(), Some(&image))
+        .unwrap();
+    while let Some(i_seg) = interp_scout.next_segment().unwrap() {
+        let n_seg = native_scout.next_segment().unwrap().unwrap();
+        assert_eq!(n_seg, i_seg);
+    }
+    assert!(native_scout.next_segment().unwrap().is_none());
+    assert_eq!(native_scout.checkpoint(), interp_scout.checkpoint());
+    assert_eq!(native_scout.data().tape, interp_scout.data().tape);
+    assert_eq!(
+        native_scout.data().post_words,
+        interp_scout.data().post_words
+    );
+    assert_eq!(
+        native_scout.take_dirty_pages(),
+        interp_scout.take_dirty_pages()
+    );
+    for pair in native_scout.data().post_words.chunks_exact(8) {
+        assert_eq!(&pair[4..8], &[1, 0, 0, 0]);
+    }
+
+    // Non-invertible input (equal to p, reducing to 0 mod p) fails identically.
+    let mut zero_image = registered.image.clone();
+    let p0 = BigintFlavour::from_slot(0, true).unwrap().modulus();
+    for (lane, &word) in p0.iter().enumerate() {
+        zero_image.push((base + (lane as u64) * 8, word));
+    }
+    let mut n_zero = native
+        .start_with_ram(inputs.clone(), Some(&zero_image))
+        .unwrap();
+    let mut i_zero = SourceTracerBackend::for_bytecode(&registered.bytecode, mode)
+        .start_interpreter_scout(&program, inputs, domains, Some(&zero_image))
+        .unwrap();
+    assert_eq!(
+        n_zero.next_segment().unwrap_err().to_string(),
+        i_zero.next_segment().unwrap_err().to_string(),
+    );
+}
