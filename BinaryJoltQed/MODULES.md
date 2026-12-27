@@ -2353,8 +2353,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
 | [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |
+| [`Piop/Stages/M/Bridge/SeamEval.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SeamEval.lean) | The verifier's checks of M registration, then `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/M/Bridge/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Slots.lean) | `router.slots` in prefix mode for RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode for RV64IM | hand-written |
+| [`Piop/Stages/M/Bridge/SparseClaims.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SparseClaims.lean) | The registered claims that the endpoint compiler builds from the hosted output | hand-written |
 | [`Piop/Stages/M/Chain.lean`](BinaryJoltQed/Piop/Stages/M/Chain.lean) | The middle of the reserved RV64IM verifier | hand-written |
 | [`Piop/Stages/M/Chain/Advice.lean`](BinaryJoltQed/Piop/Stages/M/Chain/Advice.lean) | The `Advice(r₃)` cell of `router.cycles` for RV64IM | hand-written |
 | [`Piop/Stages/M/Chain/Columns.lean`](BinaryJoltQed/Piop/Stages/M/Chain/Columns.lean) | The folded column claim of the RV64IM bridge | hand-written |
@@ -2556,10 +2558,14 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Port/Degree.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Degree.lean) | Functions of a point with bounded degree in each coordinate | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Drawn.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Drawn.lean) | The endpoint tables of the `RV64I_Zicclsm` tail at the port draw | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Geometry.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Geometry.lean) | The port geometry of the Zicclsm straddle families | hand-written |
+| [`Piop/Stages/Zicclsm/Port/HeadLane.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/HeadLane.lean) | The head read of a straddle record at a lane point | hand-written |
+| [`Piop/Stages/Zicclsm/Port/HeadPaths.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/HeadPaths.lean) | The carry paths of the head read of a straddle record | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Hooks.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Hooks.lean) | The port tables of the memory stages as the port sums | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Input.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Input.lean) | The port sums at the port input | hand-written |
 | [`Piop/Stages/Zicclsm/Port/InputCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/InputCert.lean) | The `RV64I_Zicclsm` tail certificate from the port tables on the cube | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Padded.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Padded.lean) | The padded endpoint tables of the `RV64I_Zicclsm` tail | hand-written |
+| [`Piop/Stages/Zicclsm/Port/Pointers.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Pointers.lean) | The affine pointer reads of a straddle record | hand-written |
+| [`Piop/Stages/Zicclsm/Port/PointersCube.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/PointersCube.lean) | The affine pointer reads of a straddle record on the cube | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Points.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Points.lean) | The port tables as equality-kernel reads of the batch points | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Quiet.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Quiet.lean) | The members that read no port value read no port point | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Route.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Route.lean) | The port values of the `RV64I_Zicclsm` tail | hand-written |
@@ -2590,6 +2596,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/Halting.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Halting.lean) | The input claims of a mask-2 proof give a halting Sail run | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/InstanceLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/InstanceLink.lean) | The admitted context of a mask-2 public instance | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/KeyLink.lean) | The key link of the Zicclsm records from the rank side family | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/OneHotDigits.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/OneHotDigits.lean) | One-hot base digits from the mirror check | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Replay.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Replay.lean) | The Sail replay of the mask-2 rows | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Represented.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Represented.lean) | The Sail run of the configured extraction carries the extracted states | hand-written |

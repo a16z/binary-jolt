@@ -20,11 +20,17 @@ may be zero. The certificate `M.RecordView.postCyclesMStage_cert` and the trace 
 file states what changes when the live prefix is empty: the honest prover sends the contribution
 zero, and the coverage identity at every cycle says that the advice selector is zero.
 
-The three coverage cases have separate errors, each in closed form, with $m$ the record dimension
-and $r$ the number of column reads: $(m + 2 + [r > 0])/|F|$ for a reserved table, whatever its
-live count (`M.bridgeRecordView_errBound`); $[r > 0]/|F|$ for a configuration with M and no
-reserved rank (`M.EmptyView.emptyPostCyclesMStage_errBound`); zero without M coverage
-(`M.absentPostCyclesStage_errBound`).
+Enabling M does not by itself keep the M coverage. The verifier keeps it only when the M
+placement has a pointer (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:368-374`,
+through `crates/binary-jolt-verifier/src/statement/integer.rs:21-26`); otherwise `router.cycles`
+checks the advice coverage with a zero M contribution and reads no column
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:776-781`). The errors, in closed form with
+$m$ the record dimension and $r$ the number of column reads, are $(m + 2 + [r > 0])/|F|$ for a
+reserved table, whatever its live count (`M.bridgeRecordView_errBound`), and zero when the
+coverage is dropped, whether M is enabled with no reserved rank or not enabled at all
+(`M.absentPostCyclesStage_errBound`). The charge $[r > 0]/|F|$ of
+`M.EmptyView.emptyPostCyclesMStage_errBound` belongs to a model that keeps an empty M table's
+coverage and draws its read-plan coefficients; Rust does not take that path.
 
 ## Main statements
 

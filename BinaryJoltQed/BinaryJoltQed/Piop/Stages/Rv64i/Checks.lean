@@ -78,7 +78,7 @@ each stage the round checks of its decoded rounds come first (they pass on every
    `c = (c_A, c_B)` and `β`, runs the rounds from `β (c_A az + c_B bz + cz + ϑ⁴ eq(ρ₁, 1))` to
    the slot point `x`, where `ϑ = X` is the fixed field element of the lane encoding
    (`Encoding.theta`), receives the five folds `f_ρ` and checks `v' = β ∑_ρ W_ρ(x) f_ρ`.
-3. `router.cycles` (`crates/binary-jolt-verifier/src/verifier.rs:136-139`): it draws `β_ρ`, runs
+3. `router.cycles` (`crates/binary-jolt-verifier/src/verifier.rs:137-140`): it draws `β_ρ`, runs
    the rounds from `∑_ρ β_ρ f_ρ` to the cycle point `r₃`, receives the 18 values `v` and checks
    `v' = ∑_ρ β_ρ eq(r₁, r₃) Source_ρ Select_ρ`, written out per router.
 4. `memory.read` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:45`): it draws `τ`,
@@ -99,14 +99,14 @@ each stage the round checks of its decoded rounds come first (they pass on every
    `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))`. Here `c_in = ∑_t γ_t c_t` combines the
    claimed values `c_t` of the bytecode terms (`inputClaim`), which `bc` collects from the
    fetched claims of `router.cycles`, the read values and the openings of `memory.value`.
-7. `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/openings.rs:92-93`): it draws `θ`
+7. `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/openings.rs:100-101`): it draws `θ`
    and `β_m`, runs the rounds from `∑_m β_m claim_m` on the record `cyc` to `r₆`, receives the
    column values `C` and checks `v' = ∑_m β_m term_m(r₆, C)`: no member defers on this shape.
    The members `m` are the bytecode read, the RAM address, the bits reduction and the chunk
    mirror; `claim_m` is the claim the member reduces (the address claim `z_bc`, the RAM address
    claims, the column claims and the mirror identities) and `term_m(r₆, C)` the value the
    verifier computes for it from `C` (`CycleBatchMember.claim`, `CycleBatchMember.term`).
-8. `open.columns` (`crates/binary-jolt-verifier/src/verifier/openings.rs:108`): it checks that no
+8. `open.columns` (`crates/binary-jolt-verifier/src/verifier/openings.rs:116`): it checks that no
    family endpoint is present, which holds on this shape, draws `π` and the column point
    `ρ_col = (ρ_0, …, ρ_7)`, and checks against the oracle of the packed trace rows that the
    partials at `ρ_7` of the packed rows at `r₆ ‖ rev π` are those of the columns `C` folded with

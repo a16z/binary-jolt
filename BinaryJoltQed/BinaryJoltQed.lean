@@ -2327,8 +2327,10 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.OuterSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
+import BinaryJoltQed.Piop.Stages.M.Bridge.SeamEval
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
+import BinaryJoltQed.Piop.Stages.M.Bridge.SparseClaims
 import BinaryJoltQed.Piop.Stages.M.Chain.Advice
 import BinaryJoltQed.Piop.Stages.M.Chain.Columns
 import BinaryJoltQed.Piop.Stages.M.Chain.Hosted
@@ -2530,10 +2532,14 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Decoded
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Degree
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Drawn
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Geometry
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.HeadLane
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.HeadPaths
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Hooks
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Input
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.InputCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Padded
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Pointers
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.PointersCube
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Points
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Quiet
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
@@ -2564,6 +2570,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FrontClaims
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Halting
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.KeyLink
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.OneHotDigits
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Represented

@@ -515,10 +515,19 @@ The five-row power batch has degree at most four and uses `(4,q)`.
 A single draw here does not justify a unit loss. Include the new sites in
 prime selection, the grinding schedule and the transcript certificate.
 
-Until this batch lands, the verifier checks the exponent target in the
-prime-field domain after the auxiliary commitment and the partial read and
-before it absorbs the partials, and the binary exponent circuit runs in the
-stage domain from the public coefficient tensors.
+The bit query carries the batch. Its value is the affine form
+`u_* - sum_i lambda_i P_i` in the pads, so the exponent target check records
+the batched equation as its one row, and no row D1 through D4 is recorded on
+its own. The batch nonce follows the endpoint event in the body, and `theta`
+is the next draw, with no tag between them. Prime selection and the ZK
+planner take the batch loss from the runtime's constant. No ZK transcript
+certificate exists yet, and a clear proof draws no `theta`, so the batch site
+joins that certificate when ZK admission adds it.
+
+Until the reduction to one column lands, the verifier checks the exponent
+target in the prime-field domain after the auxiliary commitment and the
+partial read and before it absorbs the partials, and the binary exponent
+circuit runs in the stage domain from the public coefficient tensors.
 Both halves of a shared tick run in the stage domain: the Keccak product,
 terminals and term are domain values, and the routed Keccak claims stay domain
 values. Hidden BitZ and Keccak claims enter the batched claim linearly because
