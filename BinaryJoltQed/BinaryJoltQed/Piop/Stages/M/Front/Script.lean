@@ -116,6 +116,33 @@ def integerFrontTranscript (trPrefix : OracleTranscript ctx.primeFieldPrefix.spe
   Generic.Transcript.append _ (fun _ => _) trPrefix <|
     Generic.Transcript.append _ (fun _ => _) ⟨payload, ⟨⟩⟩ trChecks
 
+/-- **The claim after the record rounds, as a formula**: from `0`, round `j` with words `a, b` and
+challenge `ρ_j` maps the claim `c` to `c - τ_j (a + b) + a ρ_j + b ρ_j²`. -/
+theorem FrontMessages.recordClaim_eq {system : IntegerSystem} (prime : ℕ)
+    (messages : FrontMessages system) (draws : FrontDraws system) :
+    messages.recordClaim prime draws = (List.finRange system.logRecords).foldl (fun c j =>
+      let a := decodeWordOrZero prime (messages.recordRounds j).1
+      let b := decodeWordOrZero prime (messages.recordRounds j).2
+      c - (initialRecordState system prime draws.joint).recordPoint j * (a + b) +
+        a * decodeWide prime (draws.recordRounds j) +
+        b * decodeWide prime (draws.recordRounds j) ^ 2) 0 :=
+  rfl
+
+/-- **The claim after the bit rounds, as a formula**: from the batched claim
+`∑_{e,side} λ_{3e+side} (v_{e,side} - const_{e,side}(ρ))`, round `j` with words `a, b` and
+challenge `r_j` maps the claim `c` to `a + (c - 2a - b) r_j + b r_j²`. -/
+theorem FrontMessages.bitClaim_eq {system : IntegerSystem} (prime : ℕ)
+    (messages : FrontMessages system) (draws : FrontDraws system) :
+    messages.bitClaim prime draws = (List.finRange system.logBits).foldl (fun c j =>
+      let a := decodeWordOrZero prime (messages.bitRounds j).1
+      let b := decodeWordOrZero prime (messages.bitRounds j).2
+      a + (c - 2 * a - b) * decodeWide prime (draws.bitRounds j) +
+        b * decodeWide prime (draws.bitRounds j) ^ 2)
+      (∑ e, ∑ side, decodeWide prime (draws.weights (system.claimIndex e side)) *
+        (decodeWordOrZero prime (messages.claims e side) -
+          system.formConstantAt prime e side fun j => decodeWide prime (draws.recordRounds j))) :=
+  rfl
+
 /-- **The verifier of the integer front, check by check.** On the trace data `d`, the input
 claims `x`, the raw draws `raw` of the prime, the prover's messages `messages`, the verifier's
 draws `draws` of the PIOP over `𝔽_q` and `exponentDraws` of the exponent argument, the payload
@@ -127,15 +154,22 @@ verifier checks, in order,
 * the checks of the PIOP over `𝔽_q` on the record bits of `d` (`eval_modularFront`;
   `front.rs:437`, `crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run`): the canonical
   words of each record round; the canonical claim words `v` and the outer check
-  `recordClaim = ∑ e, η_e (v_{e,left} v_{e,right} - v_{e,output})`; the canonical words of each
-  bit round; the canonical value word `u` and the inner check `bitClaim = W̃(r) · u`;
+  `c_rec = ∑ e, η_e (v_{e,left} v_{e,right} - v_{e,output})`, where `c_rec` is the claim that
+  the record rounds reach from `0` at the zero-check point `τ` and the challenges `ρ`; the
+  canonical words of each bit round; the canonical value word `u` and the inner check
+  `c_bit = W̃(r) · u`, where `c_bit` is the claim that the bit rounds reach from the batched claim
+  `∑_{e,side} λ_{3e+side} (v_{e,side} - const_{e,side}(ρ))` at the challenges `r`
+  (`crates/binary-jolt-verifier/src/bitz/piop/rounds.rs::reduce_stream`);
 * nothing on the payload (`front.rs:439`);
 * `"positive modulus"`: `0 < q` (`front.rs:441-447`);
 * the checks of the exponent argument at the bit query `(q, r, u)` on the record bits and the
   payload (`eval_bindRecordLeaves`; `front.rs::verify_exponent`): `"modulus admitted"`;
-  `"terminal target"`, `T(r, p) = u` for the terminal partials `p`; in each product layer from
-  the root claim at the column and slot points, one `"sum"` check per round and the
-  `"layer product"` check that the folded claim is the product of the four children; the
+  `"terminal target"`, `T(r, p) = u` for the terminal partials `p`; in each product layer, one
+  `"sum"` check per round and the `"layer product"` check that the claim folded through the
+  rounds is the product of the four children, where layer `0` starts at the root claim at the
+  column and slot points and layer `k + 1` at the child point of layer `k`, with the claim
+  `∑_h eq(s, h) V_h` at its selector `s` (`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs`,
+  `verify_layer`); the
   `"leaf claim"` at the final point `ρ`; and the `"split sum"` of the decoded split at the
   combination coefficients `α`.
 
@@ -150,17 +184,35 @@ theorem eval_integerFront (x : ctx.front.Stage) (d : ctx.Bundle.Data) (raw : Raw
       (argumentTranscript messages exponentDraws sent)) =
       let levels := ctx.front.levels
       let q := (ctx.source.choose raw).2
-      let η := (initialRecordState ctx.front.plan.system q draws.joint).equationWeight
-      let ρ : Fin ctx.front.plan.system.logRecords → ZMod q := fun j =>
-        decodeWide q (draws.recordRounds j)
+      let system := ctx.front.plan.system
+      let τ := (initialRecordState system q draws.joint).recordPoint
+      let η := (initialRecordState system q draws.joint).equationWeight
+      let ρ : Fin system.logRecords → ZMod q := fun j => decodeWide q (draws.recordRounds j)
       let v := fun e side => decodeWordOrZero q (messages.modular.claims e side)
       let claimWeight := fun f => decodeWide q (draws.weights f)
-      let r : Fin ctx.front.plan.system.logBits → ZMod q := fun j =>
-        decodeWide q (draws.bitRounds j)
+      let r : Fin system.logBits → ZMod q := fun j => decodeWide q (draws.bitRounds j)
       let u := decodeWordOrZero q messages.modular.value
+      -- the claim after the record rounds: from `0`, round `j` with words `a, b` and challenge
+      -- `ρ_j` maps the claim `c` to `c - τ_j (a + b) + a ρ_j + b ρ_j²`
+      let recordClaim := (List.finRange system.logRecords).foldl (fun c j =>
+        let a := decodeWordOrZero q (messages.modular.recordRounds j).1
+        let b := decodeWordOrZero q (messages.modular.recordRounds j).2
+        c - τ j * (a + b) + a * ρ j + b * ρ j ^ 2) 0
+      -- the claim after the bit rounds: from the batched claim
+      -- `∑_{e,side} λ_{3e+side} (v_{e,side} - const_{e,side}(ρ))`, round `j` with words `a, b`
+      -- and challenge `r_j` maps the claim `c` to `a + (c - 2a - b) r_j + b r_j²`
+      let bitClaim := (List.finRange system.logBits).foldl (fun c j =>
+        let a := decodeWordOrZero q (messages.modular.bitRounds j).1
+        let b := decodeWordOrZero q (messages.modular.bitRounds j).2
+        a + (c - 2 * a - b) * r j + b * r j ^ 2)
+        (∑ e, ∑ side, claimWeight (system.claimIndex e side) *
+          (v e side - system.formConstantAt q e side ρ))
       let root : LayerState levels 0 :=
         ⟨levels.rootPoint exponentDraws.columns exponentDraws.slots, levels.rootClaim
           exponentDraws.columns exponentDraws.slots messages.roots messages.partials⟩
+      -- the claim at the start of product layer `k`: the root claim at `k = 0`; after layer `k`,
+      -- the claim at the child point of its rounds and selector `s`, of value `∑_h eq(s, h) V_h`
+      -- over its four children `V_h` (`layerStateAfter`)
       let state := layerStateAfter root messages exponentDraws
       let leaf := state levels.layerCount le_rfl
       let α := exponentDraws.coefficients
@@ -174,15 +226,15 @@ theorem eval_integerFront (x : ctx.front.Stage) (d : ctx.Bundle.Data) (raw : Raw
                 Choreo.VerifierCheck)) ++
           ⟨"canonical claim words",
             decide (∀ e side, (decodeWord q (messages.modular.claims e side)).isSome)⟩ ::
-          ⟨"outer check", decide (messages.modular.recordClaim q draws =
+          ⟨"outer check", decide (recordClaim =
             ∑ e, η e * (v e .left * v e .right - v e .output))⟩ ::
           (List.ofFn (fun j => (⟨"canonical bit round words",
             decide ((decodeWord q (messages.modular.bitRounds j).1).isSome ∧
               (decodeWord q (messages.modular.bitRounds j).2).isSome)⟩ :
                 Choreo.VerifierCheck)) ++
           [⟨"canonical value word", decide (decodeWord q messages.modular.value).isSome⟩,
-            ⟨"inner check", decide (messages.modular.bitClaim q draws =
-              multilinearAt r (ctx.front.plan.system.queryWeight q ρ claimWeight) * u)⟩])) ++
+            ⟨"inner check", decide (bitClaim =
+              multilinearAt r (system.queryWeight q ρ claimWeight) * u)⟩])) ++
         ⟨"positive modulus", decide (0 < q)⟩ ::
         ⟨"modulus admitted", decide (levels.AdmitsModulus q)⟩ ::
         ⟨"terminal target", decide (levels.terminalTarget r messages.partials = u)⟩ ::
@@ -199,7 +251,7 @@ theorem eval_integerFront (x : ctx.front.Stage) (d : ctx.Bundle.Data) (raw : Raw
     (bitzFrontTranscript ctx.front.plan.system ctx.source raw messages.modular draws)
   rw [eval_bitzFront] at piop
   dsimp only at piop
-  rw [eval_modularFront] at piop
+  rw [eval_modularFront, FrontMessages.recordClaim_eq, FrontMessages.bitClaim_eq] at piop
   have checks := ctx.eval_exponentChecks (x, ⟨(ctx.source.choose raw).2,
       fun j => decodeWide _ (draws.bitRounds j), decodeWordOrZero _ messages.modular.value⟩)
     (d, payload) (argumentTranscript messages exponentDraws sent)
