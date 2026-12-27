@@ -9,7 +9,7 @@ reduction followed by the other tensor claims of the tail input
 (`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`: the integer claims first, then the
 arithmetic advice claims). Pointer claim $k$ is the linear functional on the committed cells that
 `RecordReduction::verifier_claims` builds from read $k$ at the record point $\rho$
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:370-377`, which calls
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`, which calls
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:182-206`): its cell weight is
 `M.pointerReadWeight` and its value is the sent read plus the read's public constant.
 
