@@ -1,0 +1,163 @@
+import BinaryJoltQed.Piop.Stages.M.Bridge.CoverageCert
+import BinaryJoltQed.Piop.Stages.OpeningsCert
+
+/-!
+# The M checks after `router.cycles` for an empty M table
+
+When the M table has no reserved ranks, its placement has no pointer, and the checks after
+`router.cycles` shrink. The verifier
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:771-777`)
+1. reads no coverage contribution: `read_coverage` reads a vector of length zero and binds no
+   event (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:136-156`). `check_coverage`
+   takes $\mathrm{count}_M = 0$, checks the advice coverage equation
+   $0 + \mathrm{Advice}(r_3) = 0$ and absorbs nothing
+   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:264-282`);
+2. draws no pointer certificate vector and returns no record reduction, so `memory.bytecode`
+   hosts no M record member (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:172-174`);
+3. still draws one coefficient $\gamma_k$ per column read and hands
+   $\sum_k \gamma_k\,\mathrm{read}_k$ to `reduce.cycles`
+   (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`,
+   lines 137-169). Without reads it draws nothing.
+
+`M.EmptyView` holds the values these two stages read and their true values. The coverage check
+is a stage with no message (`M.emptyCoverageCheckStage`), and the read coefficients are one draw
+(`M.emptyReadPlanStage`).
+
+## Main definitions
+
+* `M.EmptyView`: the column reads and $\mathrm{Advice}(r_3)$, and their true values.
+* `M.emptyCoverageCheckStage`, `M.emptyReadPlanStage`: the coverage check and the read
+  coefficients.
+* `M.emptyPostCyclesMStage`: the two in sequence.
+
+## Main statements
+
+* `M.EmptyView.emptyCoverageCheckStage_cert`: the coverage check is certified with error zero.
+* `M.EmptyView.emptyReadPlanStage_cert`: the read coefficients are certified with error
+  $[r > 0]/|F|$.
+* `M.EmptyView.emptyPostCyclesMStage_cert`, `M.EmptyView.emptyPostCyclesMStage_errBound`: the
+  checks are certified with error $[r > 0]/|F|$.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive OracleComp CoreDefinitions
+open BinaryJoltQed.Verifier.Transcript (F128)
+open scoped ENNReal ProbabilityTheory
+
+namespace M
+
+/-- **The values the M checks after `router.cycles` read for an empty M table**, for `r` column
+reads, from input claims of type `I`: the column reads and $\mathrm{Advice}(r_3)$ that the input
+carries, and their true values. -/
+structure EmptyView (O : OracleBundle) (I : Type) (r : ℕ) where
+  /-- The column reads, in read-plan order. -/
+  reads : I → Fin r → F128
+  /-- The cell $\mathrm{Advice}(r_3)$. -/
+  advice : I → F128
+  /-- The true column reads. -/
+  trueReads : I → O.Data → Fin r → F128
+  /-- The true $\mathrm{Advice}(r_3)$. -/
+  trueAdvice : I → O.Data → F128
+
+namespace EmptyView
+
+variable {O : OracleBundle} {I : Type} {r : ℕ} (V : EmptyView O I r)
+  (Rest : I → O.Data → Prop)
+
+/-- **The claims every stage passes on**: the claims `Rest` of other components and a true
+$\mathrm{Advice}(r_3)$. -/
+def Keep (x : I) (d : O.Data) : Prop := Rest x d ∧ V.advice x = V.trueAdvice x d
+
+/-- **The column reads are true.** -/
+def ReadsHold (x : I) (d : O.Data) : Prop := V.reads x = V.trueReads x d
+
+/-- **The input claims**: the carried claims, true column reads and the coverage identity
+$0 + \mathrm{Advice}(r_3) = 0$ with no M contribution. -/
+def CoveragePre (x : I) (d : O.Data) : Prop :=
+  V.Keep Rest x d ∧ V.ReadsHold x d ∧ 0 + V.trueAdvice x d = 0
+
+/-- **The claims after the coverage check**: the coverage identity is checked and dropped. -/
+def CheckedPost (x : I) (d : O.Data) : Prop := V.Keep Rest x d ∧ V.ReadsHold x d
+
+/-- **The output claims**: the carried claims and the folded column claim
+$\sum_k \gamma_k\,\mathrm{read}_k = \sum_k \gamma_k\,\overline{\mathrm{read}}_k$ that
+`reduce.cycles` reduces. -/
+def FoldedPost (u : WithValue I (Fin r → F128)) (d : O.Data) : Prop :=
+  V.Keep Rest u.claims d ∧
+    ∑ k, u.value k * V.reads u.claims k = ∑ k, u.value k * V.trueReads u.claims d k
+
+end EmptyView
+
+open EmptyView
+
+variable {O : OracleBundle} {I : Type} {r : ℕ} (V : EmptyView O I r)
+  (Rest : I → O.Data → Prop)
+
+/-- **The coverage check of an empty M table.** The prover sends nothing; the verifier checks
+$0 + \mathrm{Advice}(r_3) = 0$ and passes the input claims on. It draws nothing.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::read_coverage`
+(lines 136-156) and `check_coverage` (lines 264-282) -/
+def emptyCoverageCheckStage : Stage O I I :=
+  checkStage "advice coverage" (fun x => decide (0 + V.advice x = 0)) id (V.CoveragePre Rest)
+    (V.CheckedPost Rest)
+
+/-- **The draw of the read coefficients** $\gamma_k$ of an empty M table, which fold the column
+reads into one claim for `reduce.cycles`.
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` (lines 137-169) -/
+def emptyReadPlanStage : Stage O I (WithValue I (Fin r → F128)) :=
+  drawStage (Fin r → F128) (V.CheckedPost Rest) (V.FoldedPost Rest) (readPlanError r)
+
+/-- **The M checks after `router.cycles` for an empty M table**: the coverage check, then the
+read coefficients.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:771-777` -/
+def emptyPostCyclesMStage : Stage O I (WithValue I (Fin r → F128)) :=
+  (emptyCoverageCheckStage V Rest).seq (emptyReadPlanStage V Rest) id
+
+namespace EmptyView
+
+/-- **The coverage check of an empty M table is certified** with error zero: a true
+$\mathrm{Advice}(r_3)$ passes it from the coverage identity, and a passed check with a true
+$\mathrm{Advice}(r_3)$ gives the coverage identity. -/
+theorem emptyCoverageCheckStage_cert : (emptyCoverageCheckStage V Rest).Cert :=
+  checkStage_cert
+    (fun _ _ pre => ⟨decide_eq_true (by rw [pre.1.2]; exact pre.2.2), pre.1, pre.2.1⟩)
+    fun _ _ accept post =>
+      ⟨post.1, post.2, (congrArg (0 + ·) post.1.2).symm.trans (of_decide_eq_true accept)⟩
+
+/-- **The read coefficients of an empty M table are certified** with error $[r > 0]/|F|$: false
+reads survive the uniform coefficients with probability at most $1/|F|$, and without reads there
+is none. -/
+theorem emptyReadPlanStage_cert : (emptyReadPlanStage V Rest).Cert := by
+  refine drawStage_cert (fun x d γ pre => ⟨pre.1, by rw [pre.2]⟩) fun x d bad => ?_
+  by_cases keep : V.Keep Rest x d
+  · have hreads : ¬ V.ReadsHold x d := fun h => bad ⟨keep, h⟩
+    have hr : r ≠ 0 := by
+      rintro rfl
+      exact hreads (funext fun i => i.elim0)
+    simp only [readPlanError, hr, ↓reduceIte]
+    have hprob := prob_dotProduct_independentGenerator_eq_zero _ (sub_ne_zero.mpr hreads)
+    rw [one_div] at hprob
+    refine (prEvent_mono _ _ _ fun γ post => ?_).trans hprob.le
+    simp only [independentGenerator, dotProduct, Pi.sub_apply, mul_sub, Finset.sum_sub_distrib]
+    exact sub_eq_zero.mpr post.2
+  · exact (prEvent_eq_zero_of_forall_not _ _ fun γ post => keep post.1).trans_le bot_le
+
+/-- **The M checks after `router.cycles` for an empty M table are certified.** -/
+theorem emptyPostCyclesMStage_cert : (emptyPostCyclesMStage V Rest).Cert :=
+  (V.emptyCoverageCheckStage_cert Rest).seq (V.emptyReadPlanStage_cert Rest) fun _ _ => Iff.rfl
+
+/-- **The error of the M checks after `router.cycles` for an empty M table** is
+$[r > 0]/|F|$: zero for the coverage check and $[r > 0]/|F|$ for the read coefficients. -/
+theorem emptyPostCyclesMStage_errBound :
+    (emptyPostCyclesMStage V Rest).errBound = readPlanError r := by
+  change 0 + readPlanError r = _
+  rw [zero_add]
+
+end EmptyView
+
+end M
+
+end BinaryJoltQed.Piop.Stages
