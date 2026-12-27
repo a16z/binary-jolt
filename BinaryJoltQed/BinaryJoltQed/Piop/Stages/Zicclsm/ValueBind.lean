@@ -49,7 +49,7 @@ reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor cla
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227-247`: the families, in key
+* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:223-243`: the families, in key
   order.
 * `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-175` (`ValuePoint::draw`): the
   point $z_P$, drawn as `records[m] ++ theta`.
