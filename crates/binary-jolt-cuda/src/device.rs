@@ -565,7 +565,7 @@ impl Device {
                 // SAFETY: clear this thread's failed allocation status before another
                 // attempt so the successful device's first launcher cannot report it.
                 let _ = unsafe { cuda_get_last_error() };
-                Self::allocate(ordinal, || Ok(plan))
+                Self::with_plan(ordinal, plan)
             }
             result => result,
         }
@@ -610,6 +610,10 @@ impl Device {
             }
         };
         inner.release_resources()
+    }
+
+    fn with_plan(ordinal: usize, plan: ArenaPlan) -> Result<Self, GpuError> {
+        Self::allocate(ordinal, || Ok(plan))
     }
 
     fn allocate_from_handles(
