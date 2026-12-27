@@ -14,8 +14,9 @@ open Integer Integer.Records Spec Rv64i
 open private contains covered_span from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Packing
 open Integer.Records.Admission
 open private shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
-open private rank_record rank_lookup tileRecords mem_records records_nodup from
+open private rank_record rank_lookup mem_records records_nodup from
   BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 open private wideRecords wide_index from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Ranks
 open private grid_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
 open private slice_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Grid

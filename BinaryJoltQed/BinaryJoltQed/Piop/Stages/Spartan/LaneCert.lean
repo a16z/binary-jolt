@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.Spartan.Lane
+import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
 
 /-!
 # The certificate of `spartan.outer` over a lane witness
@@ -29,13 +30,6 @@ open scoped ENNReal
 
 variable {t : ℕ}
 
-/-- `eq` over a point of `m + n` coordinates is the product of `eq` over its low `m` and its high
-`n` coordinates. -/
-private theorem lane_eq_castAdd_mul_natAdd {m n : ℕ} (τ r : Fin (m + n) → F128) :
-    eq τ r = eq (fun i => τ (Fin.castAdd n i)) (fun i => r (Fin.castAdd n i)) *
-      eq (fun i => τ (Fin.natAdd m i)) (fun i => r (Fin.natAdd m i)) :=
-  Fin.prod_univ_add _
-
 /-- The weight table read at `(ρ, r)` is `eq(τ_{0..5}, ρ) eq(τ_{6..}, r)`. -/
 private theorem twoPartValue_laneEqTable (τ : Fin (6 + t) → F128) (ρ : Fin 6 → F128)
     (r : Fin t → F128) :
@@ -61,7 +55,7 @@ private theorem eval_laneSummand (τ r : Fin (6 + t) → F128) (Z : Fin 448 → 
     MvPolynomial.eval r (laneSummand τ Z) =
       let v := laneTrueValues Z (fun i => r (Fin.castAdd t i)) fun i => r (Fin.natAdd 6 i)
       eq τ r * (v.az * v.bz + v.cz) := by
-  rw [laneSummand, map_add, eval_twoPartProd, eval_twoPartProd, lane_eq_castAdd_mul_natAdd τ r]
+  rw [laneSummand, map_add, eval_twoPartProd, eval_twoPartProd, eq_castAdd_mul_natAdd τ r]
   simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
     twoPartValue_laneEqTable, laneTrueValues]
   ring
@@ -72,21 +66,6 @@ private theorem degreeOf_laneSummand_le (τ : Fin (6 + t) → F128)
   (MvPolynomial.degreeOf_add_le k _ _).trans
     (max_le (degreeOf_twoPartProd_le _ k) ((degreeOf_twoPartProd_le _ k).trans (Nat.le_succ 2)))
 
-/-- The residual read at `τ` is the multilinear extension of the flattened residual at `τ`. -/
-private theorem lane_twoPartValue_eq_mleAt (τ : Fin (6 + t) → F128)
-    (R : Fin (2 ^ 6) → Fin (2 ^ t) → F128) :
-    twoPartValue (fun i => τ (Fin.castAdd t i)) (fun i => τ (Fin.natAdd 6 i)) R =
-      EvalContext.mleAt τ fun k => twoPart R (finFunctionFinEquiv.symm k) :=
-  (eval_MLE_twoPart R τ).symm.trans (eval_MLE τ _)
-
-/-- A two-part table that does not vanish has a flattening that does not vanish. -/
-private theorem lane_twoPart_ne_zero {m n : ℕ} {R : Fin (2 ^ m) → Fin (2 ^ n) → F128}
-    (h : ¬ ∀ i j, R i j = 0) : ¬ ∀ k, twoPart R (finFunctionFinEquiv.symm k) = 0 :=
-  fun zero => h fun i j => by
-    simpa only [Equiv.symm_apply_apply, twoPart, Fin.append_left, Fin.append_right,
-      Equiv.apply_symm_apply] using zero (finFunctionFinEquiv
-        (Fin.append (finFunctionFinEquiv.symm i) (finFunctionFinEquiv.symm j)))
-
 /-- **A lane residual that does not vanish reads zero at a uniform `τ`** with probability at most
 `(6 + t) / |F|` (`prob_mleAt_eq_zero_le`): the bound of the draw of `τ`, for a draw beside other
 claims. -/
@@ -96,8 +75,8 @@ theorem prob_laneSumcheckClaim_le (Z : Fin 448 → Fin (2 ^ t) → F128)
       ((6 + t : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
   have bad' : ¬ ∀ (i : Fin (2 ^ 6)) (j : Fin (2 ^ t)),
       Tables.laneResidual Encoding.theta Z i j = 0 := bad
-  have bound := prob_mleAt_eq_zero_le _ (lane_twoPart_ne_zero bad')
-  simp only [← lane_twoPartValue_eq_mleAt] at bound
+  have bound := prob_mleAt_eq_zero_le _ (twoPart_ne_zero bad')
+  simp only [← twoPartValue_eq_mleAt] at bound
   exact bound
 
 variable (t)
@@ -114,8 +93,8 @@ theorem laneOuterDraw_cert : (laneOuterDraw t laneOf).Cert := by
       mul_zero, Finset.sum_const_zero]
   · have bad' : ¬ ∀ (i : Fin (2 ^ 6)) (j : Fin (2 ^ t)),
         Tables.laneResidual Encoding.theta (laneOf d) i j = 0 := bad
-    have bound := prob_mleAt_eq_zero_le _ (lane_twoPart_ne_zero bad')
-    simp only [← lane_twoPartValue_eq_mleAt] at bound
+    have bound := prob_mleAt_eq_zero_le _ (twoPart_ne_zero bad')
+    simp only [← twoPartValue_eq_mleAt] at bound
     exact bound
 
 /-- **The member facts of the outer batch**: degree at most three in each variable, the claim

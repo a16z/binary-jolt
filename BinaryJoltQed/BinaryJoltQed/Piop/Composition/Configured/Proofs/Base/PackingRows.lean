@@ -322,8 +322,9 @@ open Integer Integer.Records Spec Rv64i
 open private contains covered_span from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Packing
 open Integer.Records.Admission
 open private shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
-open private rank_record rank_lookup tileRecords mem_records records_nodup from
+open private rank_record rank_lookup mem_records records_nodup from
   BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 open private wideRecords wide_index from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Ranks
 open private rankLocation from BinaryJoltQed.Spec.Proofs.Integer
 open private wordOffsets paired_column shared_entry wide_entry from
@@ -463,8 +464,8 @@ section Widths
 open Integer Integer.Records Spec
 open Integer.Records.Admission
 open private shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
-open private tileRecords rank_lookup records_length from
-  BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open private rank_lookup records_length from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 open private filtered_range_index from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
 
