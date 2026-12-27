@@ -29,6 +29,7 @@ declared.
 
 ## Main definitions
 
+* `ReadOutput.valueInput`: the input of `memory.value` from the output of `memory.read`.
 * `portWriteTable`, `portWriteOpenings`: the summed port write table at `(a_ram, p)` and each
   writer's opening at `(a_ram, p, r₅)`.
 * `RamValuePortsIdentityAt`, `RamFinalPortsIdentityAt`, `valuePortsInputLanguageAt`: the claims
@@ -70,6 +71,14 @@ open Verifier.Transcript (F128)
 open scoped ENNReal
 
 variable {mem : MemoryView} {O : OracleBundle}
+
+/-- **The input of `memory.value` from the output `y` of `memory.read`** on a memory view: the
+value claims `registersVal`, `ramVal`, `ramFinal`, the points `a_ram`, `p`, `r₄` and the draw
+`γ_p`, as `valueInputOfRead` on an admitted RV64I proof. Rust takes the points of `memory.value`
+from `memory.read`'s output
+(`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs:134-148`). -/
+def ReadOutput.valueInput (y : ReadOutput mem) : ValueInput mem :=
+  ⟨y.values.registersVal, y.values.ramVal, y.values.ramFinal, y.aRam, y.p, y.r₄, y.γp⟩
 
 /-! ## The port tables -/
 
