@@ -774,9 +774,8 @@ pub(super) mod stream {
                 .is_err()
             {
                 if let Some(handle) = self.worker.take() {
-                    match handle.join() {
-                        Ok(Err(error)) => return Err(error),
-                        _ => return Err(ChunkingError::Dimension),
+                    if let Ok(Err(error)) = handle.join() {
+                        return Err(error);
                     }
                 }
                 return Err(ChunkingError::Dimension);

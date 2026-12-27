@@ -2354,10 +2354,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                                 }
                             }
                         }));
-                        let main_outcome = match handle.join() {
-                            Ok(outcome) => outcome,
-                            Err(_) => MainOutcome::WorkerPanicked,
-                        };
+                        let main_outcome = handle.join().unwrap_or(MainOutcome::WorkerPanicked);
                         Ok((main_outcome, commit_outcome))
                     })
                 };
@@ -2392,12 +2389,9 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                         }
                     }
                 };
-                let commit_outcome = match commit_outcome {
-                    Ok(outcome) => outcome,
-                    Err(_) => {
-                        restore_initial_ram(self, main_outcome);
-                        return Err(snapshot_worker_panic());
-                    }
+                let Ok(commit_outcome) = commit_outcome else {
+                    restore_initial_ram(self, main_outcome);
+                    return Err(snapshot_worker_panic());
                 };
                 match main_outcome {
                     MainOutcome::WorkerPanicked => {

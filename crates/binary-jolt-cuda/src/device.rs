@@ -298,7 +298,7 @@ impl Drop for DeviceHandles {
             let _ = cuda_set_device(self.ordinal);
             #[cfg(feature = "cuda")]
             {
-                let _ = self.staging.destroy_checked(None);
+                let _ = self.staging.destroy_checked();
             }
             for slot in &mut self.uploads {
                 if !slot.done.is_null() {
@@ -358,10 +358,7 @@ impl DeviceFaultLatch {
     }
 
     fn check(&self) -> Result<(), GpuError> {
-        match self.fault() {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+        self.fault().map_or(Ok(()), Err)
     }
 }
 
@@ -464,14 +461,13 @@ impl IngressStaging {
     }
 
     /// Destroys every allocated staging handle, returning `(drained, first_error)`.
-    /// Always checks any non-null staging stream unless `pre_synced` already ran
-    /// that fence, independently of `active`, and withholds pinned staging slabs
-    /// whenever staging synchronization fails.
+    /// Always checks any non-null staging stream independently of `active`, and
+    /// withholds pinned staging slabs whenever staging synchronization fails.
     /// Caller must have selected the owning device on the current thread.
-    unsafe fn destroy_checked(&mut self, pre_synced: Option<bool>) -> (bool, Option<GpuError>) {
+    unsafe fn destroy_checked(&mut self) -> (bool, Option<GpuError>) {
         let mut first_error = None;
-        let mut drained = pre_synced.unwrap_or(true);
-        if pre_synced.is_none() && !self.stream.is_null() {
+        let mut drained = true;
+        if !self.stream.is_null() {
             // SAFETY: caller selected the owning device; synchronize the staging stream
             // independently of `active` before freeing staging slabs or the arena.
             let status = unsafe { cuda_stream_synchronize(self.stream) };
@@ -1091,7 +1087,7 @@ impl DeviceInner {
                 }
                 #[cfg(feature = "cuda")]
                 let staging_drained = {
-                    let (drained, error) = self.staging.destroy_checked(None);
+                    let (drained, error) = self.staging.destroy_checked();
                     if let Some(error) = error {
                         let _ = first_error.get_or_insert(error);
                     }

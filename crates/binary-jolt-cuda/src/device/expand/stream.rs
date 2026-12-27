@@ -296,13 +296,15 @@ impl PendingPrebuild {
         let Some(worker) = self.worker.take() else {
             return Ok(None);
         };
-        match worker.join() {
-            Ok(built) => Ok(built.map(|mut prebuilt| {
-                prebuilt.backing = self.backing.clone();
-                prebuilt
-            })),
-            Err(_) => Err(PENDING_PREBUILD_PANIC),
-        }
+        worker
+            .join()
+            .map(|built| {
+                built.map(|mut prebuilt| {
+                    prebuilt.backing = self.backing.clone();
+                    prebuilt
+                })
+            })
+            .map_err(|_| PENDING_PREBUILD_PANIC)
     }
 }
 

@@ -452,10 +452,7 @@ impl ReleaseStream<'_> {
             let _ = first_error.get_or_insert(error);
         }
         drop(snapshots);
-        match first_error {
-            None => Ok(()),
-            Some(error) => Err(error),
-        }
+        first_error.map_or(Ok(()), Err)
     }
 
     fn oracle_budget(&self, role: Role) -> Result<u64, Refusal> {
