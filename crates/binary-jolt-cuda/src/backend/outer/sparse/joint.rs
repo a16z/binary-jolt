@@ -345,7 +345,7 @@ pub(super) struct Decoder {
     values: [F128; 2],
 }
 
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 impl Decoder {
     pub(super) fn new(member: &MemberShape, pieces: &[BoundPiece]) -> Result<Self, BitzError> {
         use binary_jolt_verifier::bitz::{

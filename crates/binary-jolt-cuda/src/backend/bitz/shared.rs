@@ -24,8 +24,16 @@ pub(in crate::backend) struct Shared<'a, 'k> {
     pub(super) receipt: &'a mut Option<Completed>,
 }
 
+#[cfg_attr(
+    not(feature = "cuda"),
+    expect(dead_code, reason = "read by the CUDA strict release tracker")
+)]
 pub(in crate::backend) struct Completed(usize);
 
+#[cfg_attr(
+    not(feature = "cuda"),
+    expect(dead_code, reason = "read by the CUDA strict release tracker")
+)]
 impl Completed {
     pub(in crate::backend) fn layers(self) -> usize {
         self.0

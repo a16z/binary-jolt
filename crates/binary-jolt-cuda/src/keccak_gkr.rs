@@ -16,6 +16,10 @@ mod layer;
 mod receipt;
 #[expect(unsafe_code, reason = "record producer and ordered device handoffs")]
 pub mod records;
+#[cfg_attr(
+    all(test, not(feature = "cuda")),
+    expect(dead_code, reason = "CUDA resident graph drives lease transitions")
+)]
 #[expect(
     unsafe_code,
     reason = "resident graph FFI and exclusive arena ownership"

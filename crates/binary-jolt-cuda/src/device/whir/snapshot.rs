@@ -558,18 +558,23 @@ pub(crate) mod resident;
 #[expect(clippy::unwrap_used, reason = "fixtures use canonical snapshot shapes")]
 pub(crate) mod tests {
     use binary_jolt_verifier::advice::AdviceRegion;
+    #[cfg(feature = "cuda")]
     use binary_jolt_verifier::whir::fold::FoldForm;
-    use binary_jolt_verifier::whir::params::{ParameterSet, Schedule, TraceOpening};
+    #[cfg(feature = "cuda")]
+    use binary_jolt_verifier::whir::params::Schedule;
+    use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
     use common::jolt_device::{MemoryConfig, MemoryLayout};
 
     use super::*;
     use crate::device::whir::levels::KeptLevels;
     use crate::device::{fits, DEVICE_BYTES};
 
+    #[cfg(feature = "cuda")]
     pub(crate) fn check_scalar_opening<T>(schedule: &Schedule, open: impl FnOnce() -> T) -> T {
         check_resident_opening(schedule, FoldForm::Scalar, open)
     }
 
+    #[cfg(feature = "cuda")]
     pub(crate) fn check_resident_opening<T>(
         schedule: &Schedule,
         form: FoldForm,

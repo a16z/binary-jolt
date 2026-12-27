@@ -477,10 +477,7 @@ impl CudaSession<'_> {
     /// Constructs a production `ResidentBridge` bound via `with_registration`
     /// to a move-only `RegistrationGate` and `CursorToken` so `register` emits
     /// independent receipt provenance verified against the strict binding.
-    #[cfg_attr(
-        not(all(test, feature = "test-utils", not(feature = "cuda"))),
-        expect(dead_code, reason = "I3/I4/T2 resident bridge registration seam")
-    )]
+    #[expect(dead_code, reason = "I3/I4/T2 resident bridge registration seam")]
     pub(crate) fn build_resident_bridge<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -505,10 +502,7 @@ impl CudaSession<'_> {
     /// Stages device-resident payload tables on this session so production
     /// `ProvingBackend::prepare_bigint_resident` installs the per-proof strict
     /// binding and scatters via `PayloadWriter::write_from_device`.
-    #[cfg_attr(
-        not(all(test, feature = "test-utils", not(feature = "cuda"))),
-        expect(dead_code, reason = "I3/I4/T2 resident payload staging seam")
-    )]
+    #[expect(dead_code, reason = "I3/I4/T2 resident payload staging seam")]
     pub(crate) fn stage_resident_bigint(
         &self,
         payloads: ResidentBigintPayloads,
@@ -1928,10 +1922,7 @@ impl CudaSession<'_> {
     /// Records a completed `BigintRegistrationReceipt` bound to its
     /// originating proof handle, generation (`source.epoch`), route-derived
     /// contiguous draw ranges, and exact membership field span.
-    #[cfg_attr(
-        not(all(test, feature = "test-utils", not(feature = "cuda"))),
-        expect(dead_code, reason = "I3/I4/T2 strict registration seam")
-    )]
+    #[expect(dead_code, reason = "I3/I4/T2 strict registration seam")]
     pub(crate) fn record_strict_bigint_registration(
         &self,
         proof: ProofScope,

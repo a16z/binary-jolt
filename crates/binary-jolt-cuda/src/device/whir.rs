@@ -976,6 +976,10 @@ mod grind_vectors;
 mod ingress;
 #[cfg(feature = "cuda")]
 mod kernels;
+#[cfg_attr(
+    all(test, not(feature = "cuda")),
+    expect(dead_code, reason = "CUDA kernels read ArenaLaunch fields")
+)]
 mod launch;
 mod layout;
 mod levels;

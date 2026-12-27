@@ -7,17 +7,13 @@ use std::cell::Cell;
 use super::*;
 use crate::device::Shape;
 use binary_jolt_arith::family::segments::Rect;
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(unused_imports, reason = "used by placement() for CUDA tests")
-)]
+#[cfg(feature = "cuda")]
 use binary_jolt_arith::integer::placement::RecordPlacement;
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(unused_imports, reason = "used by placement() for CUDA tests")
-)]
+#[cfg(feature = "cuda")]
 use binary_jolt_arith::integer::MOpcode;
-use binary_jolt_arith::{BitsRow, Configuration, Layout};
+#[cfg(feature = "cuda")]
+use binary_jolt_arith::Configuration;
+use binary_jolt_arith::{BitsRow, Layout};
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::reduce::cycles::family::FamilyProver;
@@ -25,10 +21,7 @@ use binary_jolt_transcript::schedule::{extract, BatchClaim, Channel, ClaimChanne
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::{run_host, OpSink, ProducerInputs, RoundMessage};
 use binary_jolt_transcript::sumcheck::BINARY_ROUND_ENCODING;
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(unused_imports, reason = "used by placement() for CUDA tests")
-)]
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::bridge::certificate::PointerCertificate;
 use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::reduce::cycles::family::{
@@ -174,6 +167,10 @@ pub(in crate::device::schedule) struct Case {
     pub(in crate::device::schedule) rows: Vec<BitsRow>,
     member: FamilyMember,
     schedule: Schedule,
+    #[cfg_attr(
+        not(feature = "cuda"),
+        expect(dead_code, reason = "CUDA tests run schedule with values")
+    )]
     values: Values,
 }
 
@@ -194,10 +191,12 @@ fn case(log_t: usize, log_sheets: usize, seed: u64) -> Case {
 /// The pointer-certificate claims of a record placement under the add-on
 /// `mask`, with `muls` MUL records: the read geometry a proof's family member
 /// sees for that configuration.
+#[cfg(feature = "cuda")]
 fn placement_case(log_t: usize, mask: u16, muls: u64) -> Case {
     placement(log_t, mask, muls).1
 }
 
+#[cfg(feature = "cuda")]
 pub(in crate::device::schedule) fn placement(log_t: usize, mask: u16, muls: u64) -> (Layout, Case) {
     let configuration = Configuration::from_mask(mask).unwrap();
     let base = Layout::new_with_configuration(6, 6, 0, configuration).unwrap();
