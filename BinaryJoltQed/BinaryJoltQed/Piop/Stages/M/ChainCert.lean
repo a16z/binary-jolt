@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.M.Chain.TailAux
+import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Header
 import BinaryJoltQed.Piop.Stages.M.Front.Published
 import BinaryJoltQed.Piop.Stages.M.Tail.PointerFamily
 
@@ -301,7 +302,10 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
     (sparse : M.SparseEndpointsAgree view ctx.hostedSteps split sparseOf
       (ctx.hostedTailClaims view sparseAdvice))
-    (adviceTrue : M.AdviceCellTrue view advice) (none : ∀ d, M.NoStraddleRecords view d)
+    (adviceTrue : M.AdviceCellTrue view advice) {rows : Spec.Shape} (inst : Spec.Instance rows)
+    (read : ctx.front.extended.Data → Spec.Instance.Sheets rows)
+    (decoded : view.straddles = inst.decodeStraddle ∘ read)
+    (noZicclsm : rows.configuration.zicclsm = false)
     (cells : PointerCellsAgree view tview)
     (ready : ctx.MiddleReadiesTail view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount cells.sheets size aux toTail)
@@ -318,7 +322,8 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
       (ctx.HonestTrace view certificate routes)).seq
       (ctx.reservedMiddle_cert view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice
-        sparse adviceTrue none).toOStage
+        sparse adviceTrue
+        (M.noStraddleRecords_of_rv64im view inst read decoded noZicclsm)).toOStage
       (fun y e post => ctx.hostedOuter_pre_of_front view certificate routes split endpointsOf agree
         post.1 (post.2 e rfl))
       fun y e pre => ctx.front_post_of_hostedOuter_pre view certificate routes split endpointsOf

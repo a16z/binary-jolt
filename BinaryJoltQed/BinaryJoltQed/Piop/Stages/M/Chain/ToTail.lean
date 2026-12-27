@@ -360,7 +360,8 @@ theorem tailChecksCycles_reservedTailInput
     ctx.TailChecksCycles view certificate advice tview shape otherCount sheets size aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others) :=
   fun w e tail facts same =>
-    ⟨⟨M.cyclesCarried_of_tailClaims view (router w e tail facts).1 same, (router w e tail facts).2⟩,
+    ⟨⟨M.cyclesCarried_of_tailClaims view (router w e tail facts).1 same,
+      (router w e tail facts).2⟩,
     M.recordClaim_eq_recordTotal view certificate advice w.2 e tail.record,
     ctx.foldedReads_reservedTailInput view certificate advice tview shape otherCount added others
       size aux sheets agree slot folded w e tail same⟩
@@ -551,8 +552,8 @@ end Cycles
 with `router` (`TailGivesRouterClaims`) in place of `checksCycles`, whose record part is proved
 and whose folded column claim follows from `tableAgree` and `folded` at outputs whose cycle
 points agree, which the verifier checks (`tailChecksCycles_reservedTailInput`), and with `rest`
-(`MiddleGivesTailCycles`) and `terms` (`MiddleGivesBytecodeTerms`) in place of `ready`, whose read, record, auxiliary, protected-write,
-output and halt parts are proved
+(`MiddleGivesTailCycles`) and `terms` (`MiddleGivesBytecodeTerms`) in place of `ready`, whose
+read, record, auxiliary, protected-write, output and halt parts are proved
 (`middleReadiesTail_reservedTailInput`). `TailChecksAdvice` holds when `others` lists the images
 of the advice claims (`listed`) under a tensor map that reads the record bits (`tensors`)
 (`othersGiveAdvice_of_listed`, `tailChecksAdvice_reservedTailInput`). -/
@@ -561,7 +562,10 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
     (sparse : M.SparseEndpointsAgree view ctx.hostedSteps split sparseOf
       (ctx.hostedTailClaims view sparseAdvice))
-    (adviceTrue : M.AdviceCellTrue view advice) (none : ∀ d, M.NoStraddleRecords view d)
+    (adviceTrue : M.AdviceCellTrue view advice) {rows : Spec.Shape} (inst : Spec.Instance rows)
+    (read : ctx.front.extended.Data → Spec.Instance.Sheets rows)
+    (decoded : view.straddles = inst.decodeStraddle ∘ read)
+    (noZicclsm : rows.configuration.zicclsm = false)
     (cells : PointerCellsAgree view tview)
     (rest : ctx.MiddleGivesTailCycles view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others size cells.sheets)
@@ -581,7 +585,8 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
       tview shape otherCount cells.sheets size oracle aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others)).Cert :=
   ctx.rv64imReserved_cert view certificate routes split endpointsOf sparseOf sparseAdvice advice
-    tview shape otherCount size oracle aux _ planned agree sparse adviceTrue none cells
+    tview shape otherCount size oracle aux _ planned agree sparse adviceTrue inst read decoded
+    noZicclsm cells
     (ctx.middleReadiesTail_reservedTailInput view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others size aux cells.sheets rest tableAgree
       terms tensors listed reads)
