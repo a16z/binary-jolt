@@ -92,7 +92,9 @@ def rowOpenings (w : Fin (2 ^ L.logT) → Fin 256 → F128) (x : Fin 17 → F128
 variable (x : Points L) (bits : L.BitTable)
 
 /-- **The true value of each fetched term is the opening of the same name** at `(x, r₃)`, on any
-row table `pub`: `∑_k ρ_t(k) ∑_j eq(r₃, j) BcRa[k, j]` with the two sums swapped. -/
+row table `pub`: `∑_k ρ_t(k) ∑_j eq(r₃, j) BcRa[k, j]` with the two sums swapped.
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressInputClaims` (lines
+150-170, the fetched claims from `router.cycles`) -/
 theorem nativeRow_router :
     let v := rowOpenings pub (bitsField bits) x.x x.r₃
     let R := readTable x bits .router
@@ -119,7 +121,8 @@ theorem nativeRow_router :
     sum_mul_weighted x.r₃ (fun k => Tables.ofBool (pub.branch k)) B⟩
 
 /-- One successor step of the PC table: the PC at cycle `j + 1`, and past the last cycle zero,
-is `NextPC` at `j` plus the final PC at the last cycle. -/
+is `NextPC` at `j` plus the final PC at the last cycle.
+No Rust counterpart: one step of the PC table. -/
 private theorem pc_succ_eq (p : Fin 6 → F128) (j : Fin (2 ^ L.logT)) :
     (∑ l : Fin (2 ^ L.logT), (if l.val = j.val + 1 then (1 : F128) else 0) *
       mleAt p (fun i => Tables.pc L.widths (bitsField bits) pub i l)) =
@@ -139,7 +142,9 @@ private theorem pc_succ_eq (p : Fin 6 → F128) (j : Fin (2 ^ L.logT)) :
 
 /-- **The true next term is `NextPC(p, r₃)` plus the final-PC term** `(∏_i r₃ᵢ) lift(final, p)`,
 on any row table `pub` and for every witness: `∑_j next(r₃, j) PC(p, j)` misses the last cycle of
-`NextPC`, whose value is the final PC and whose weight is `∏_i r₃ᵢ`. -/
+`NextPC`, whose value is the final PC and whose weight is `∏_i r₃ᵢ`.
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressInputClaims` (lines
+150-170, `next_pc`) -/
 theorem nativeRow_next :
     ∑ k, nativeRow pub x .next k * readTable x bits .next k =
       (rowOpenings pub (bitsField bits) x.x x.r₃).nextPC +
@@ -163,7 +168,9 @@ theorem nativeRow_next :
         exact (Finset.sum_congr rfl fun _ _ => mul_add _ _ _).trans Finset.sum_add_distrib
 
 /-- **The true entry term is `PC(p, 0)`** on any row table `pub`, the PC fetched at cycle zero
-read at `p`. -/
+read at `p`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:66` (the claim
+`lift(entry, p)`) -/
 theorem nativeRow_entry :
     ∑ k, nativeRow pub x .entry k * readTable x bits .entry k =
       mleAt (slice x.x 0 6) fun i =>
@@ -176,7 +183,9 @@ variable (V : BytecodeView)
 
 /-- **The configured lane sum of a row is its validity**: the configured variant lanes of a
 packed row sum to one at a valid row and to zero at an invalid one, since the configured rows
-are encoded (`Configured.sheetReading_valid`). -/
+are encoded (`Configured.sheetReading_valid`).
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:513-526` (`membership`, the sum of the
+variant lanes) -/
 theorem laneSum_eq_ofBool (k : Fin (2 ^ V.layout.logKBytecode)) :
     V.laneSum k = Tables.ofBool (V.pub.valid k) := by
   refine Eq.trans ?_ (Configured.sheetReading_valid (R := F128) _ _ _ V.encoded k)
@@ -184,7 +193,9 @@ theorem laneSum_eq_ofBool (k : Fin (2 ^ V.layout.logKBytecode)) :
   exact Finset.sum_congr rfl fun q _ => (Configured.sheetRow_lane _ _ _ k q.val _).symm
 
 /-- **The true membership term is the validity of the final row**, and zero when the final PC
-has no row. -/
+has no row.
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:500-532` (`membership` and
+`final_pc_membership`) -/
 theorem trueValue_kappa {A : Type} [Fintype A]
     (addedRow : A → Fin (2 ^ V.layout.logKBytecode) → F128) (x : Points V.layout)
     (bits : V.layout.BitTable) :
@@ -217,7 +228,9 @@ def ConfiguredFinalRowValid : Prop :=
   ∃ f, native.pub.finalRow = some f ∧ native.pub.valid f = true
 
 /-- **The claimed halt implies that the final configured row is valid**: `ConfiguredFinalRowHalts`
-names the final row and asks that it be valid. -/
+names the final row and asks that it be valid.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` (lines
+325-349) -/
 theorem configuredFinalRowValid_of_halts (halts : ConfiguredFinalRowHalts native) :
     ConfiguredFinalRowValid native :=
   let ⟨_, f, final, valid, _⟩ := halts
