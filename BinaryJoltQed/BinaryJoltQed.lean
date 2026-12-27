@@ -2368,6 +2368,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.OuterCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBind
 import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBindCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.ValueTables
 import BinaryJoltQed.Piop.Straddle.BitMap
 import BinaryJoltQed.Piop.Straddle.Defs.Columns
 import BinaryJoltQed.Piop.Straddle.Defs.Executable
