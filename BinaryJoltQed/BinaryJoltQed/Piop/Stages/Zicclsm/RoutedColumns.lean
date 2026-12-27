@@ -23,12 +23,15 @@ Only the cycle-`j` column of the routed witness is compared, so the records and 
 
 * `withInitialRam`: public rows with the initial RAM replaced.
 * `crossingParityRecords`: zero-increment records at one cycle with given family parities.
+* `ZicclsmCyclesStored`: every cycle fetches a stored row (unproved premise).
 
 ## Main statements
 
 * `zicclsmRoutedColumns_of_cycles`: `ZicclsmRoutedColumns` from Boolean counts and increments,
   one-hot chunks, a stored fetched row at every cycle and no crossing load without the load
   family.
+* `zicclsmRoutedColumns_of_pre`, `straddleCyclesQuiet_of_zicclsmPre`: the same under
+  `ZicclsmPre`, with the stored rows (`ZicclsmCyclesStored`) and the crossing loads as premises.
 -/
 
 noncomputable section
@@ -40,6 +43,7 @@ open BinaryJoltQed.Protocol.Tables (ofBool ofBool_xor PublicRows logKRam logKByt
 open BinaryJoltQed.Rv64i (StraddleRecord)
 open BinaryJoltQed.Bytecode (BytecodeRow)
 open BinaryJoltQed.Verifier.Transcript (F128)
+open Interactive (OracleBundle)
 
 /-- The public rows `pub` with initial RAM `M` and every other field unchanged. -/
 def withInitialRam {a b : ℕ} (pub : PublicRows a b) (M : Fin (2 ^ a) → BitVec 64) :
@@ -194,5 +198,79 @@ theorem zicclsmRoutedColumns_of_cycles {bits : adm.layout.BitTable}
   refine (witness c).trans ((col c).1.trans ?_)
   rw [corr]
   rfl
+
+/-- A list sum of Boolean field elements is Boolean in characteristic two. -/
+theorem list_sum_ofBool_exists (l : List F128) (h : ∀ x ∈ l, ∃ b, x = ofBool b) :
+    ∃ b, l.sum = ofBool b := by
+  induction l with
+  | nil => exact ⟨false, by simp [ofBool]⟩
+  | cons x l ih =>
+    obtain ⟨b, hb⟩ := ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+    obtain ⟨c, hc⟩ := h x (by simp)
+    exact ⟨c ^^ b, by rw [List.sum_cons, hc, hb, ofBool_xor]⟩
+
+/-- **The record counts of the decoded reading are Boolean**: each count is a sum of indicators
+$[\sigma(g) = j]$, which is $0$ or $1$ in characteristic two. -/
+theorem readingOf_count_bit (adm : ZicclsmAdmitted) (rows : StraddleRows) (family : Straddle.Family)
+    (j : Fin (2 ^ adm.layout.logT)) : ∃ b, (adm.readingOf rows).count family j = ofBool b := by
+  simp only [ZicclsmAdmitted.readingOf]
+  split_ifs
+  · simp only [KeyLink.countTable, KeyLink.pushWeight, VirtualOperands.RecordTable.push]
+    refine sum_ofBool_exists _ _ fun g => ?_
+    split_ifs
+    · exact ⟨true, by simp [ofBool]⟩
+    · exact ⟨false, by simp [ofBool]⟩
+  · exact ⟨false, by simp [ofBool]⟩
+
+/-- **The record increments of the decoded reading are Boolean**: each is a sum of increment
+bits of the store rows at the cycle (`rowIncrement`). -/
+theorem readingOf_increment_bit (adm : ZicclsmAdmitted) (rows : StraddleRows)
+    (k : Fin (2 ^ adm.layout.logKRam)) (i : Fin 64) (j : Fin (2 ^ adm.layout.logT)) :
+    ∃ b, (adm.readingOf rows).increment k i j = ofBool b := by
+  simp only [ZicclsmAdmitted.readingOf]
+  split_ifs
+  · refine list_sum_ofBool_exists _ fun x hx => ?_
+    obtain ⟨g, _, rfl⟩ := List.mem_map.mp hx
+    unfold rowIncrement
+    split_ifs
+    · exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
+    · exact ⟨false, by simp [ofBool]⟩
+  · exact ⟨false, by simp [ofBool]⟩
+
+/-- **Every cycle fetches a stored row** (unproved premise): at every cycle the bytecode chunks
+select a public row `k` that stores some bytecode row under mask 2. The vanishing residual makes
+the fetched row valid (`Constraints.Run.validSelection`); what is not proved yet is that a valid
+row of `RowsEncoded` public rows stores a bytecode row, which Rust's codec gives
+(`crates/binary-jolt-arith/src/codec.rs::Codec::encode`). -/
+def ZicclsmCyclesStored (adm : ZicclsmAdmitted) (bits : adm.layout.BitTable) : Prop :=
+  ∀ j, ∃ (k : Fin (2 ^ logKBytecode adm.widths)) (row : BytecodeRow),
+    Layout.bytecodeIndex adm.widths (bits j) = k.val ∧
+      Constraints.Run.StoresRow zicclsmConfiguration adm.pub k row
+
+variable {O : OracleBundle} (view : TableView adm.layout O)
+  (bitsOf : O.Data → adm.layout.BitTable)
+
+/-- **The mask-2 routing identity under the input claims of the Zicclsm PIOP**, given that every
+cycle fetches a stored row (`ZicclsmCyclesStored`) and that without the load family no cycle
+fetches a crossing load (`Constraints.Run.CrossingLoadsAdmitted`). The counts and increments of
+the decoded reading are Boolean, and one-hot chunks are a conjunct of `ZicclsmNativePre`. -/
+theorem zicclsmRoutedColumns_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (stored : ZicclsmCyclesStored adm (bitsOf d))
+    (admitted : Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration
+      adm.occupancy.hasLoad (bitsOf d) adm.widths adm.pub) :
+    ZicclsmRoutedColumns adm (bitsOf d) (adm.readingOf (adm.straddleRowsOf view d)) :=
+  zicclsmRoutedColumns_of_cycles (readingOf_count_bit adm _) (readingOf_increment_bit adm _)
+    pre.1.2.2.2.2.1 stored admitted
+
+/-- **No native store change at a straddling cycle under the input claims of the Zicclsm
+PIOP**, given `ZicclsmCyclesStored` and `Constraints.Run.CrossingLoadsAdmitted`. -/
+theorem straddleCyclesQuiet_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (stored : ZicclsmCyclesStored adm (bitsOf d))
+    (admitted : Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration
+      adm.occupancy.hasLoad (bitsOf d) adm.widths adm.pub) :
+    StraddleCyclesQuiet adm (bitsOf d) :=
+  straddleCyclesQuiet_of_routedColumns view bitsOf d pre
+    (zicclsmRoutedColumns_of_pre view bitsOf d pre stored admitted)
 
 end BinaryJoltQed.Piop.Stages
