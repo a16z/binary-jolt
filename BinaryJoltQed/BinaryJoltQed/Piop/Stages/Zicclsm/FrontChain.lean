@@ -24,6 +24,15 @@ carries the claims of `router.slots` that `router.cycles` does not read: `c_mem 
 and the value bind's claims, among them the store increment claim, the entry and output claims at
 `x`, and with no family the rank side claims at `x`, which then have no index.
 
+## Scope
+
+The carried claims include the whole accumulator `Acc.Holds` of the value bind
+(`zicclsmSlotsCarried`), with the true gather sum and the earlier claims, among them the outer
+values; with no family the chain also keeps it (`zicclsmCyclesCarry`). These are output
+obligations of the certificate, not claims reduced to the downstream openings, and the tail does
+not discharge them all. Only the store increment and the RAM exit claim are claims that no later
+stage of the front consumes; reducing the rest is open.
+
 ## The seam
 
 * **Folds.** The fold claims of `router.slots` are the fold claims of `router.cycles`
@@ -371,8 +380,10 @@ theorem slotsToCyclesZicclsmPlain_iff
     exact ⟨⟨hf.mp folds, hside.mpr ⟨acc, data, ranks, io⟩⟩, mirrors⟩
 
 /-- **The claims of `router.slots` that `router.cycles` does not read, with a family**: the exit
-field `c_mem = α G_R(r_bit)`, which `memory.read` reads, the value bind's claims, among them
-the store increment claim, and the entry and output claims at `x`. -/
+field `c_mem = α G_R(r_bit)`, which `memory.read` reads, the value bind's claims `Acc.Holds`,
+among them the store increment claim, and the entry and output claims at `x`. `Acc.Holds` also
+holds the true gather sum and the earlier claims, the outer values among them, so these stay
+output obligations instead of being reduced. -/
 def zicclsmSlotsCarried (y : ZicclsmSlotsOut adm) (d : O.Data) : Prop :=
   y.extra = y.alpha * MvPolynomial.eval y.bitPoint (G.ram y.input.gathers d) ∧
     Acc.Holds y.input.gathers d ∧ p.IoSideAt bitsOf y.x d
@@ -508,7 +519,9 @@ theorem frontChainZicclsm_cert_of_any_eq_false (h : adm.occupancy.any = false) :
 
 /-- **The error of the front chain** is `(9t + 64 + M + valGather)/|F|` with a declared family
 and `(9t + 62 + valGather)/|F|` without one: the front's `(4t + 61 + valGather)/|F|` and
-`router.cycles`' `(5t + M + 3)/|F|` or `(5t + 1)/|F|`. -/
+`router.cycles`' `(5t + M + 3)/|F|` or `(5t + 1)/|F|`. The admitted instance does not bound `M`
+or the value-bind dimensions, so this bound is below one only under a size bound that the model
+does not yet impose (see the scope of `Zicclsm/Admitted.lean`). -/
 theorem frontChainZicclsm_errBound :
     (frontChainZicclsm p view bitsOf CL CS).errBound =
       ((9 * adm.layout.logT + 62 + adm.occupancy.valGather +

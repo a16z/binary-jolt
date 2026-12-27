@@ -39,7 +39,7 @@ one, is the record's increment.
 
 * `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
   (lines 178-195): the value identity sums to zero.
-* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:234-240`: the old words are gathered
+* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:235-240`: the old words are gathered
   from `SourceId::RamPre`.
 -/
 

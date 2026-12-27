@@ -22,6 +22,16 @@ its output claim at the slot point $x$ is the agreement at the bit point $x_{0:6
 multilinear, and `router.slots` charges the same error for every side family
 (`routerSlotsZicclsmStage_errBound`), so the check adds no error term.
 
+## Scope
+
+The family checks the ranks below `D.live` of each family whose link is valid (`D.LinkValid`),
+with the pointer, codes and addresses of `D`. These are parameters here: nothing in this file
+ties `D.live`, `D.pointer`, `D.code`, `D.recordCode` or the address tables to the admitted
+census or the decoded cells, and `ZicclsmAddressBits` gives only the interpolation property of
+the addresses. A choice with `D.live = 0`, or with `LinkValid` false, makes the family zero and
+checks no rank. The agreement of every admitted live rank with its cycle needs these tables
+built from the admitted placement and census, which is open.
+
 ## Main statements
 
 * `ZicclsmAddressBits.rankSide_zero_iff`: the input claim.
@@ -86,7 +96,8 @@ variable {D : StraddleCycleTables O (SlotsPrefixOutput t Γ F128) occ t} (B : Zi
 open scoped Classical in
 /-- **The rank side family**: for a live rank `g` of a fitting family, the constant difference of
 the kind codes of `g` and of its cycle, and the difference of their address bits in the slot
-variables; zero otherwise. -/
+variables; zero otherwise. "Live" and "fitting" are read from `D` (`D.live`, `D.LinkValid`), not
+from the admitted census. -/
 def rankSide (d : O.Data) (i : ZicclsmRankIndex occ) : MvPolynomial (Fin 17) F128 :=
   if D.LinkValid i.1 d ∧ i.2.1 < D.live i.1 d then
     cond i.2.2

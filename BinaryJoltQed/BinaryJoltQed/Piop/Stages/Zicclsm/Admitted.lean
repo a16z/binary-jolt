@@ -21,6 +21,19 @@ that the pointer digits of every live record are one-hot. When no family is decl
 straddle part holds vacuously and the native part is the configured precondition with no records
 (`zicclsmPre_iff_of_any_eq_false`).
 
+## Scope
+
+The model bounds each family's ranks by $2^{m}$ (`ranks_le`) but bounds neither the record
+dimension $m$ nor requires it to be the canonical dimension of the reservation. Rust rejects a
+straddle family with $m_P$ above `LOG_T_MAX` = 31
+(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:163-173`). The front's error grows
+with the largest record dimension `M` and the value-bind dimensions
+(`frontChainZicclsm_errBound`), so this model admits instances, even with few live records and
+ranks, whose error bound is at least one and the certificate says nothing. Requiring the
+canonical record dimensions, or Rust's size bound, and proving the front and tail errors below
+one under it is open. This is a gap in the model, not a claim that Rust's parameters reach such an
+error.
+
 ## Main definitions
 
 * `zicclsmConfiguration`: the configuration of mask 2.
@@ -157,7 +170,8 @@ structure ZicclsmAdmitted where
   census : (family : Family) → Census (Fin family.flagCount)
   /-- The physical rank count $R$ of each family. -/
   ranks : Family → ℕ
-  /-- A declared table has $L \le R \le 2^{m}$.
+  /-- A declared table has $L \le R \le 2^{m}$. The dimension $m$ itself is not bounded here;
+  Rust bounds it by `LOG_T_MAX` (see the module's scope).
   `crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable::log_records` -/
   ranks_le : ∀ family m, occupancy.records family = some m →
     (census family).live ≤ ranks family ∧ ranks family ≤ 2 ^ m
@@ -174,7 +188,7 @@ structure ZicclsmAdmitted where
   pub_eq : pub = statementPublicRows statement io header.finalPc layout.logKRam
     layout.logKBytecode
   /-- `ImageOutsideRam` passed: the image region ends by $2^{\mathrm{log\_K\_ram}}$ words.
-  `crates/binary-jolt-verifier/src/statement.rs::Statement::check_memory` (lines 113-115) -/
+  `crates/binary-jolt-verifier/src/statement.rs::Statement::check_memory` (lines 114-116) -/
   imageInRam : statement.program.imageStart + 2 ^ statement.program.logImageWords ≤
     2 ^ header.logKRam.toNat
   /-- `check_final_pc` passed on the header's final PC: it is 4-aligned, at or above `pc_base`,

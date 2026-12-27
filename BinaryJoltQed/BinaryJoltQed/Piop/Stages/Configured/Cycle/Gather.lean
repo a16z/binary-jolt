@@ -40,7 +40,7 @@ native cell. The copy draws no challenge, so the error is the batch's.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-180): the
+* `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-177): the
   terminal pairs $(W_k, \alpha_k S_k)$; `CYCLE_DEGREE = 2` (line 145).
 * `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::members`
   (lines 138-147): the joined gather is one hosted member.
@@ -143,7 +143,7 @@ two, not deferred, with input claim `claim y`. Its output claims say that the se
 cells are the true ones at $r_3$.
 `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::plan`
 (lines 158-163) and `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`
-(lines 147-180) -/
+(lines 147-177) -/
 def group (claim : Γ → F128) : HostedGroup O Γ G.Out where
   Member := Unit
   rounds := t

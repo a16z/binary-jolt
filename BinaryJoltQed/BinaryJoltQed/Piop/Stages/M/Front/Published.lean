@@ -210,9 +210,12 @@ theorem bitzFrontOStage_cert_planned {hProth : ProthPrimesPrime}
     ctx.bitzFrontOStage.Cert :=
   ctx.bitzFrontOStage_cert planned.primePremise
 
-/-- **The prefix's soundness error at the planner's source**: at most the published prime share
-$1/P + 2^{-128}$, which is below one (`publishedPrimeShare_lt_one`), plus the atoms of the PIOP
-over $\mathbb{F}_q$. -/
+/-- **The prefix's soundness error at the planner's source** is at most the published prime share
+$1/P + 2^{-128}$ (below one, `publishedPrimeShare_lt_one`) plus the draws of the PIOP over
+$\mathbb{F}_q$: $(3m + [k > 1] + 1 + 2b) \cdot \mathrm{wideDrawAtom}(q_{\mathrm{low}})$, with $m$
+the record dimension (`logRecords`), $k$ the equation count, $b$ the bit dimension (`logBits`)
+and $q_{\mathrm{low}}$ the source's lower prime bound. The prime share alone is not a bound on the
+prefix error. -/
 theorem prefixErrorBound_le_planned {hProth : ProthPrimesPrime}
     {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount) :
     ctx.prefixErrorBound ≤

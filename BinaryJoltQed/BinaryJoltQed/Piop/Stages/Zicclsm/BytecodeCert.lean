@@ -205,7 +205,9 @@ theorem memoryBytecodeZicclsmPlainStage_errBound_eq (K : Type) [Inhabited K]
   rw [memoryBytecodeZicclsmPlainStage_errBound, memoryBytecodeStage_errBound, h]
 
 /-- **The error of the hosted stage** is at most `(M + 3 + 2 max(b, M + 1) + M (d + e)) / |F|`
-when the port model has degree bounds `d` and `e` (`StraddlePortModel.DegreeBounds`): zero for
+when the port model has degree bounds `d` and `e` (`StraddlePortModel.DegreeBounds`, a hypothesis
+here; `Geometry.degreeBounds` gives it for the concrete model when every family has at most `d`
+cycle chunks and `e` base chunks): zero for
 the halt check, `1 / |F|` for the draw of `γ`, `(M + 1) / |F|` for the port draw and at most
 `(1 + 2 max(b, M + 1) + M (d + e)) / |F|` for the batch with the port members. -/
 theorem memoryBytecodeZicclsmHostedStage_errBound_le {d e : ℕ}

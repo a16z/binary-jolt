@@ -32,6 +32,17 @@ checks (`M/Bridge/Coverage/Reserved.lean`); a configuration without M runs no M 
 is a stage with no message (`M.emptyCoverageCheckStage`), and the read coefficients are one draw
 (`M.emptyReadPlanStage`).
 
+## Scope
+
+These stages model the path where the M coverage is present and the placement has no pointer.
+A reserved table with no live record has a pointer and takes the pointer path
+(`reservedEmpty_coveragePre`, `Coverage/Reserved.lean`). When the coverage is absent, Rust skips
+both the coverage read and the column claim and checks the advice coverage with
+$\mathrm{count}_M = 0$ (`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-787`); that path
+has no read-plan draw and is `absentPostCyclesStage` (`Coverage/Absent.lean`). The error here,
+$[r > 0]/|F|$, is the bound of this path only; `bridgeRecordView_errBound` is the bound of the path
+with a pointer.
+
 ## Main definitions
 
 * `M.EmptyView`: the column reads and the rest of the advice residual, and their true values.

@@ -16,7 +16,7 @@ registered sources $j$ and the cycles $\tau$. `router.cycles` then
    native routers, with input claim the residual. At the cycle point $r_3$ it outputs the pushed
    weight $W_j(r_{\mathrm{bit}}, r_3)$ of every source and the column reads of the read plan, and
    its terminal is $\sum_j W_j(r_3)\,\alpha_j S_j(r_3)$
-   (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-180).
+   (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-177).
 
 There is no link phase and no bind: with no straddle family Rust draws nothing before or after
 the batch (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
@@ -42,12 +42,18 @@ routers with the `Advice(r_3)` cell, and the mirrors.
 
 `M/Bridge/CyclesCert.lean` certifies the stage and computes its error.
 
-## Implementation notes
+## Scope
 
-The gather member receives its own copy of the native cells it reads (see
-`Configured/Cycle/Gather.lean`): Rust reads them, `Advice(r_3)` among them, from the native
-router's cells. The column reads are sent cells in Rust too; the output claims say that they are
-the true column values at $r_3$, which `reduce.cycles` authenticates.
+The gather member receives its own copy of the native cells it reads (`Words`, see
+`Configured/Cycle/Gather.lean`), sent beside the native router's cells. Rust sends no second
+copy: it reads the native cells, `Advice(r_3)` among them, from the router's cycle values and
+derives each source from them, the planned column reads and the bit point before scaling it by
+`α_j` (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 165-173). The
+honest prover's copy equals the native values, but the model does not force a dishonest
+prover's copy to equal them, so the hosted terminal and Rust's differ as verifier messages.
+Reading the native router outputs in the hosted terminal, or checking the duplicated cells with a
+proof that the transcripts agree, is open. The column reads are sent cells in Rust too; the output
+claims say that they are the true column values at $r_3$, which `reduce.cycles` authenticates.
 
 ## References
 
@@ -136,7 +142,7 @@ theorem mleAt_source (y : RouterCyclesInput Γ n) (d : O.Data) (r : Fin t → F1
 
 /-- **The M terms as a gather**: term $j$ has weight $W_j$ and word $\alpha_j S_j$; the
 terminal reads $S_j(r_3)$ from the sent native cells and column reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-180) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-177) -/
 def gather : CycleGather O (RouterCyclesInput Γ n) t where
   Term := Fin n
   Words := (T.Cell → F128) × (Fin T.readCount → F128)

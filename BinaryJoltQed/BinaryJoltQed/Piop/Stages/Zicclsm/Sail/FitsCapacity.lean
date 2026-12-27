@@ -15,14 +15,20 @@ content of this file is the crossing census: a crossing class of a declared fami
 its live count of crossing steps, and an undeclared family has none.
 
 The argument follows one crossing step of class $h$ of family $P$ at cycle $j$. The trace row of
-cycle $j$ crosses a word with the same class (`ZicclsmAdmitted.SailCrossingsOnTrace`, the one
-unproved premise). The coverage identity then gives a live record of some declared family that
-points to cycle $j$ (`KeyLink.covered_of_straddling`). The key link fixes that record's class to
-the row's access kind and byte offset, which are those of $h$, so the record is a rank of class
-$h$ in the table of $P$. In particular $P$ is declared. The ranks of class $h$ therefore point to
-every crossing step of class $h$, and `Constraints.Run.Epoch1.countCoveredClass` bounds those
-steps by the live count of $h$, which admission reads from the header
+cycle $j$ crosses a word with the same class (`ZicclsmAdmitted.SailCrossingsOnTrace`, an
+unproved premise about the extraction of the Sail run). The coverage identity then gives a live
+record of some declared family that points to cycle $j$ (`KeyLink.covered_of_straddling`). The
+key link fixes that record's class to the row's access kind and byte offset, which are those of
+$h$, so the record is a rank of class $h$ in the table of $P$. In particular $P$ is declared.
+The ranks of class $h$ therefore point to every crossing step of class $h$, and
+`Constraints.Run.Epoch1.countCoveredClass` bounds those steps by the live count of $h$, which
+admission reads from the header
 (`ZicclsmAdmitted.CensusMatchesHeader`).
+
+`zicclsm_fitsCapacity` takes, besides the key link and the coverage identity of the trace, four
+premises: `SailCrossingsOnTrace`; `CensusMatchesHeader`, a statement about admission that is
+not proved here; `source.Admits false`, that the program lists no M instruction; and the
+trace-length bound $n \le 2^{\log T}$.
 
 The value identity of the records (`Zicclsm.StraddleValueHolds`) is not needed: it fixes the
 records' old words and increments, not their classes or cycles.
@@ -234,8 +240,11 @@ open ZicclsmAdmitted (CensusMatchesHeader SailCrossingsOnTrace)
 
 /-- **A mask-2 Sail run fits every record capacity.** Let the trace satisfy the key link and the
 coverage identity of the declared crossing families, let the admitted censuses be the header's
-live counts, and let every crossing step of the Sail run be a crossing trace row of the same
-class. Then the run fits the record tables of the header and every BitZ plan.
+live counts (`CensusMatchesHeader`), let every crossing step of the Sail run be a crossing trace
+row of the same class (`SailCrossingsOnTrace`), let the program list no M instruction
+(`source.Admits false`) and let the run have at most $2^{\log T}$ steps (`hn`). Then the run
+fits the record tables of the header and every BitZ plan. `CensusMatchesHeader` and
+`SailCrossingsOnTrace` are not proved here.
 
 Each bound mirrors one verifier check:
 * a crossing class: the Variant router's crossing toggle (coverage,

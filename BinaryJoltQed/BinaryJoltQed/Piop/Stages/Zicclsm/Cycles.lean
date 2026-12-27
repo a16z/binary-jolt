@@ -48,11 +48,18 @@ families. The trace and record tables of the straddle members are the fields of
 
 `Zicclsm/CyclesCert.lean` certifies the stage and computes its error.
 
-## Implementation notes
+## Scope
 
-Rust reads the trace word of each gather from the native router's cells; the hosted group here
-receives its own copy (`StraddleCells.gatherWord`), since a hosted member's term reads only the
-group's sent values (`hostExtend`). The honest prover sends the same value twice.
+The hosted group sends its own gathered word per family (`StraddleCells.gatherWord`), since a
+hosted member's term reads only the group's sent values (`hostExtend`). Rust sends no such word:
+it derives each source from the native router's cycle values, the planned column reads and the
+bit point, and pairs the pushed weight with `α` times that source
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 165-173). For the
+load family the source is `RdOut`, which Rust computes as `RdPre` plus the `Inc` read. The model's
+word is therefore an independent verifier message: the honest prover sends `α` times the source
+that Rust computes, but nothing here forces a dishonest prover's word to equal the native router's
+values and reads. Making the hosted terminal read the native outputs directly, or checking the
+duplicated value and proving that the two transcripts agree, is open.
 
 The key link is stated for a family whose record table fits: every live pointer names a cycle
 of the trace and the live count is at most $2^{m_P}$ (`StraddleCycleTables.LinkValid`). The

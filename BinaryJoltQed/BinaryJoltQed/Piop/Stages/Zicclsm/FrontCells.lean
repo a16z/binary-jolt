@@ -155,7 +155,7 @@ def valueRamCell (family : Family) (lane : Fin 2) (d : O.Data) (g i : ℕ) :
 
 /-- The RAM before each cycle with the record increments, by word bit, word and cycle: the RAM
 source of both old-word gathers (`SourceId::RamPre`,
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:234-240`). -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:235-240`). -/
 def valueRamSource (d : O.Data) (b : Fin (2 ^ 6))
     (k : Fin (2 ^ adm.layout.logKRam) × Fin (2 ^ adm.layout.logT)) : F128 :=
   zicclsmRamVal adm (bitsOf d) (adm.readingOf (adm.straddleRowsOf view d)) k.1 ⟨b.val, b.isLt⟩

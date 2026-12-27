@@ -38,6 +38,13 @@ from the configuration, and the RV64IM `Variant` selectors differ from RV64I's
 (`crates/binary-jolt-verifier/src/public/routes/template.rs:311-345`). `Rv64imContext.outerStage`
 passes the RV64IM ones.
 
+## Scope
+
+`hostedOuterKept` keeps only `prologueKept steps Rest` beside the hosted batch: the zero claims of
+the sign extensions, which no member hosts, and `Rest`. The comparison, decoder and auxiliary
+claims are the hosted members' input claims, which the batch reduces to their endpoint claims
+(`prologueHolds_iff_kept`).
+
 ## Main definitions
 
 * `comparisonStep`, `decoderStep`, `signExtStep`, `auxStep`: the draws of the prologue.
@@ -118,7 +125,7 @@ sign-extended destination words to the zero claim on `RdOut`, with error `(m + 6
 (`signExtDrawStage_cert`). No member hosts the claim: its group is empty and the zero claim is
 unhosted. Rust registers it as a native endpoint beside the members' endpoints
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs:830-841`).
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:802-814` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:804-814` -/
 def signExtStep (block : M.SignExtBlock O) : DrawStep O X where
   D := block.Draws
   blank := 0

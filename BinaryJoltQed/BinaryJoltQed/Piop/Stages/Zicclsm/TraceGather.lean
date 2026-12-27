@@ -19,7 +19,7 @@ gather weight of the value point $z_P$ that the value bind draws, $\lambda_P$ th
 coefficient and $S_P$ its trace source
 (`RdOut` for loads, `RdPreValue` for stores), indexed by word bit and cycle. Rust pairs each
 source's pushed weight with $\alpha$ times the source at $r_{\mathrm{bit}}$
-(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-180), so here
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-177), so here
 
 * the gather weight of $P$ at cycle $j$ is $W^{tr}_P(j) = (\lambda_P \omega_P(\cdot, j))^\sim
   (r_{\mathrm{bit}})$, which reads the value point and the coefficients of the value bind and the
@@ -44,6 +44,19 @@ belongs to the bind draw of `router.cycles`, not to these tables.
 * `ZicclsmFrontParams.gatherTablesRead_of_eq`: these tables satisfy `GatherTablesRead`.
 * `frontChainZicclsm_cert_withGathers`: the front chain at the cells of the admitted instance and
   these tables is certified, with no premise.
+
+## Scope
+
+`withGathers` fixes only the two gather tables. The other tables of the hosted members of
+`router.cycles` stay arbitrary fields of `p.D`: the live count, the pointer, the cycle code, the
+record code, the address and the record address (`StraddleCycleTables`). `ZicclsmAddressBits`
+only says that the addresses are word-bit tables read at the bit point; nothing here ties these
+tables to the admitted census or to the decoded cells. The certificate with no premise is
+therefore a statement about the abstract stage for every choice of these tables, not the
+agreement of every admitted live rank with its cycle: with `D.live = 0`, for instance, the rank
+side family is zero and no rank is checked (`ZicclsmAddressBits.rankSide`). Constructing these
+tables from the admitted placement, census and committed data, with their agreement proved, is
+open.
 -/
 
 noncomputable section
@@ -173,7 +186,7 @@ variable (adm : ZicclsmAdmitted) (view : TableView adm.layout O)
 /-- **The gather weight of `router.cycles`** for a declared slot, at a slots output `y`:
 $W^{tr}_P(j) = (\lambda_P \omega_P(\cdot, j))^\sim(r_{\mathrm{bit}})$, from the value point and
 coefficients that the value bind drew and the bit point of `router.slots`
-(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-180, the
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-177, the
 proof's pushed weight). -/
 def zicclsmGatherWeight (s : OccupiedSlot adm.occupancy) (y : ZicclsmSlotsOut adm)
     (d : O.Data) : ℕ → F128 :=
@@ -183,7 +196,7 @@ def zicclsmGatherWeight (s : OccupiedSlot adm.occupancy) (y : ZicclsmSlotsOut ad
 /-- **The gather word of `router.cycles`** for a declared slot, at a slots output `y`:
 $V_P(j) = \alpha\, S_P(\cdot, j)^\sim(r_{\mathrm{bit}})$, the gathers' coefficient times the
 family's trace source at the bit point
-(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-180,
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-177,
 `domain.scale(&source, alpha)`). -/
 def zicclsmGatherWord (s : OccupiedSlot adm.occupancy) (y : ZicclsmSlotsOut adm)
     (d : O.Data) : ℕ → F128 :=
@@ -219,7 +232,8 @@ theorem ZicclsmFrontParams.gatherTablesRead_of_eq
 
 /-- **The front parameters with the gather tables read from the value bind**: `D` keeps its
 record and address tables and takes `zicclsmGatherWeight` and `zicclsmGatherWord` as its gather
-tables. -/
+tables. The live count, pointer, code, record code, address and record address of `D` stay as
+`p` gives them, unconstrained by the admitted census. -/
 def ZicclsmFrontParams.withGathers : ZicclsmFrontParams adm O :=
   { p with
     D := { p.D with
@@ -235,7 +249,9 @@ theorem ZicclsmFrontParams.gatherTablesRead_withGathers :
   (p.withGathers view bitsOf).gatherTablesRead_of_eq view bitsOf rfl rfl
 
 /-- **The front chain of the `RV64I_Zicclsm` verifier is certified**, with no premise, at the
-cells of the admitted instance and the gather tables read from the value bind. -/
+cells of the admitted instance and the gather tables read from the value bind, for every choice
+of the remaining tables of `p.D` (live count, pointer, codes and addresses), which this statement
+does not tie to the admitted census. -/
 theorem frontChainZicclsm_cert_withGathers :
     (frontChainZicclsm (p.withGathers view bitsOf) view bitsOf (loadCells adm view bitsOf)
       (storeCells adm view bitsOf)).Cert :=

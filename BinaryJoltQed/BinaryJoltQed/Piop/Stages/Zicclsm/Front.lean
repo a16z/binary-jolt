@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBindCert
 
 The mask-2 verifier runs `spartan.outer` (stage 1), the straddle value bind (stage 1.5) and
 `router.slots` (stage 2) in this order
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:241-261` runs the value bind
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:242-262` runs the value bind
 after the outer stream, and `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`
 reads the slots after it). `outerToSlotsZicclsm` composes the three stages and
 `outerToSlotsZicclsm_cert` certifies it with the error `(4t + 61 + valGather) / |F|`: the
@@ -32,6 +32,19 @@ The seams:
   stages 1 and 1.5. No family carries the overlap of the port reads with the native protected
   stores, which only `memory.read` tests; it vanishes on the cube under the input claims
   (`portOverlapResidual_eq_zero_of_pre`).
+
+## Scope
+
+The certificate keeps earlier claims as output obligations instead of reducing them. The side
+family at `none` is the constant polynomial of the whole accumulator `Acc.Holds` of the value
+bind, and `Acc.Holds` holds the true gather sum and all earlier claims (`GatherAcc.rest`), among
+them the outer values. That proposition passes through `router.slots` unchanged and is part of
+the output claim, so the seam proof can recover the earlier claims from this copy without the
+routing reduction (`outerToSlotsZicclsm_cert`). The theorem therefore certifies the front under
+the condition that the original claims still hold at the output, not their reduction to the
+downstream openings, and the public tail does not discharge the whole accumulator. Carrying only
+the unconsumed claims (the store increment and the RAM exit claim) and recovering the outer and
+gather claims from the native and hosted reductions is open.
 
 ## Main definitions
 
@@ -103,7 +116,8 @@ variable {logT : ℕ} {Γ ι : Type}
 open scoped Classical in
 /-- **The side family of `router.slots` in the front**: at `none` the constant polynomial that is
 zero exactly when the value bind's claims `Acc.Holds` hold, so that they pass through the stage;
-at `some i` the side polynomial `dataSide d i` on the committed data. -/
+at `some i` the side polynomial `dataSide d i` on the committed data. `Acc.Holds` includes the
+earlier claims and the outer values, so they reach the output as obligations, not reduced. -/
 def frontSide (Acc : GatherAcc O Γ) (dataSide : O.Data → ι → MvPolynomial (Fin 17) F128) :
     SlotsPrefixInput logT Γ → O.Data → Option ι → MvPolynomial (Fin 17) F128
   | y, d, none => MvPolynomial.C (if Acc.Holds y.gathers d then 0 else 1)

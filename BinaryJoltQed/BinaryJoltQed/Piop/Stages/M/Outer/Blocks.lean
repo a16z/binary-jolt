@@ -85,7 +85,8 @@ abbrev FrontOutput : Type :=
 variable (inputOf : Block → ctx.front.Split → DecoderInput)
 
 /-- **The decoder steps of one block**: the decoder draw for `REM` and `REMW`, with the pieces
-`inputOf block` of the leaf split, and none for another class.
+`inputOf block` of the leaf split, and none for another class. The `DecoderBlock` carries the
+block's live count `block.records`, at which its member registers the advice bits.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:771-800` -/
 def blockDecoderSteps (block : Block) : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
   if h : block.opcode.shape = .rem then
@@ -114,7 +115,7 @@ opcode in opcode order, then the draw of the auxiliary coefficients on the front
 claims and the committed payload. Rust visits one block per reserved class, not the spans of a
 per-class layout (`IntegerLayout::m_blocks`,
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:611-615`, used at
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:736`). -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:737-815`, the class-block loop). -/
 def outerSteps : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
   ctx.front.plan.layout.classBlocks.flatMap (ctx.blockSteps inputOf) ++
     [auxStep ctx.front.levels ctx.frontAuxClaims Prod.snd]

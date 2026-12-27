@@ -66,7 +66,7 @@ def straddleIndicator (value width logBlock h : ℕ) : Bool :=
 /-- **The bit the honest writer puts in local cell `x` of `segment`** of a record: bit `x` of a
 store's increment, or the indicator of the pointer digit's value.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records`
-(lines 600-626 for the increment, 676-704 for the pointers) -/
+(lines 601-626 for the increment, 676-704 for the pointers) -/
 def straddleHonestBit (cycleWidths baseWidths : List ℕ) (row : Projected) :
     StraddleSegment → ℕ → Bool
   | .delta, x => (row.delta.getD 0).getLsbD x

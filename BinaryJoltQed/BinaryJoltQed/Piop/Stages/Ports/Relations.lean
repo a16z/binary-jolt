@@ -12,12 +12,36 @@ chunk-zero head depends on the lane
 the products gives `StraddlePortModel.DegreeBounds` for the concrete model
 (`Geometry.degreeBounds`).
 
+## Scope
+
+The model differs from Rust's port members in three ways, so a certificate built on it does not
+cover the corresponding Rust checks.
+
+* *Affine digit-zero constants.* The model's endpoint tables are homogeneous linear reads of
+  the committed cells. Rust adds a constant $\kappa_f$ per field: the virtual zero digit of an
+  affine pointer layout (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit`,
+  lines 54-76), added to the sent value in the terminal
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`).
+* *Draw-dependent padding.* Rust builds each pointer's unused-pointer read with the padding
+  coefficients drawn in the same port draw (`pointer.rs:511-515`); the model's padding field
+  does not take the draw. This changes the `OneHot` and `PortOneHot` claims, not only their
+  representation.
+* *The store increment.* The model sends one increment field per lane and combines them with
+  the lane variable (`readLane`), and its endpoint claims read only the record point. Rust opens
+  the two-word form at the sampled lane point, with the bit and lane weights inside the tensor
+  functional (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:247-256`
+  and `:273-279`), so Rust sends one lane-weighted value per word group, and that value depends on
+  the sampled lane even for a family of one record. The model's endpoint count and claims for the
+  increment differ from Rust's.
+
+The section below describes how a faithful model of the first two would keep the degree bounds.
+
 ## Affine reads
 
 The model reads every committed column as an endpoint field with no constant. Rust reads each
 column as an affine functional: the prover sends the linear part $s_f$ of each endpoint field,
 and the terminal uses $s_f + \kappa_f$ with a constant $\kappa_f$ per field
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:199-209`). A digit read of
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`). A digit read of
 an affine pointer layout moves its zero digit's coefficient into $\kappa_f$
 (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit`, lines 54-76); these
 constants depend only on earlier points. The exception is each pointer's unused-pointer read

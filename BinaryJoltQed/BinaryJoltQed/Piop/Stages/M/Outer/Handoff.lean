@@ -338,7 +338,7 @@ variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable ad
 /-- **The hosted `spartan.outer` of RV64IM at the decoder pieces read from the split** is
 certified, and on every true front output the claim before each of its decoder draws holds: the
 draws of the class blocks that `outerSteps` visits read pieces that hold on the blocks' records.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:736-800` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:737-815` (the decoder draws at 771-803) -/
 theorem outerStage_decoder_cert :
     (ctx.outerStage ctx.decoderInput bitsOf bytecode routes Rest).Cert ∧
     ∀ y ∈ ctx.front.outputLanguage, ∀ block ∈ ctx.front.plan.layout.classBlocks,

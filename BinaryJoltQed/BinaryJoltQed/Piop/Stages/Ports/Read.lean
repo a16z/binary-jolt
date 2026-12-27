@@ -28,7 +28,7 @@ After the draws the RAM claim reads (`PortSumsHold.ram`)
 with `B = P(p, r₃)` without a store family and `B = Σ_k eq(q, k) (P(p, r₃) + C[k] WA(k, p, r₃))`
 with one (`readProtectionValue`). The overlap `E(p)` enters with the product `γ_p γ_mem`
 (`sum_portRa_mul_protected`), so the draws test a polynomial of degree two in `(γ_p, γ_mem)`: one
-joint draw catches a false RAM claim with probability at most `2 / |F|` without a store family
+joint draw lets a false RAM claim pass with probability at most `2 / |F|` without a store family
 and `(a + 1) / |F|` with one, where the writer address `q` adds the degree `a`. Since `a ≥ 5`
 (`Admitted.dims`, from `check_layout`'s `RamExponentTooSmall` at
 `crates/binary-jolt-verifier/src/statement.rs:597`), the draw's error is `a / |F|` without a
@@ -36,6 +36,17 @@ store family and `(a + 1) / |F|` with one (`Ports/ReadCert.lean`).
 
 The batch keeps the three members, the `a + t` rounds of degree three and the mirror side
 family of `memoryReadStage`. The registers member is unchanged.
+
+## Scope
+
+The stage always draws the memory fold `γ_mem` (`ReadPortsDraws`) and always takes the virtual
+read `c_mem`. Rust does so only for a nonempty port plan: with an empty plan it draws only the
+protection challenge and no address point or fold
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`; the nonempty branch is
+lines 196-208). Run with no family, this stage therefore has a different challenge sequence and
+different input claims from Rust's; an equality of error bounds does not make the two protocols
+equal. Selecting the native read stage for an empty plan, or making the fold and its input claim
+conditional, is open.
 
 ## Main definitions
 
@@ -161,7 +172,7 @@ variable (admitted) in
 /-- **The input claims of `memory.read` with ports**: those of `memoryReadStage` and the virtual
 read `c_mem` of `router.slots`.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`
-(lines 359-378) -/
+(lines 356-378) -/
 structure ReadPortsInput where
   /-- The input claims of `memoryReadStage`. -/
   base : ReadInput admitted

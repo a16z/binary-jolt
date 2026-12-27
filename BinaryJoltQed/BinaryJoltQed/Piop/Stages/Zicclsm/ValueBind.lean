@@ -26,7 +26,7 @@ The output claims are that $G$ is the true gather sum and, for a store, that the
 $v_3$ is $\tilde T_3(z_S)$. `router.slots` scales every gather by one coefficient $\alpha$, so it
 reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor claim.
 
-Rust: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:241-261` runs the families;
+Rust: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:242-262` runs the families;
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-175` (`ValuePoint::draw`) draws
 $z_P$ as `records[m] ++ theta`, and `straddle.rs:177-254` (`ValuePoint::register`) checks the sum
 (lines 187-195), absorbs the fields (line 196), keeps the store increment as `delta_claim`
@@ -197,7 +197,7 @@ the store tables `TS m` are the field tables of a family of record dimension `m`
 those of the declared families. Its input claims are `A.Holds` and the value identity of each
 declared family, and its output claims are `(valueBindAcc A TL TS occ.load occ.store).Holds`.
 With no declared family it is the empty stage.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:241-261` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:242-262` -/
 def straddleValueBindStage (occ : ZicclsmOccupancy) :
     Stage O X (ValueBindOut X occ.load occ.store) :=
   valueBindStageAt A TL TS occ.load occ.store

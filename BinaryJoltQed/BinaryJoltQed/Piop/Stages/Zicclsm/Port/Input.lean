@@ -5,9 +5,15 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
 
 The port members `PortAccess` and `PortWrite` of `memory.bytecode` check the port values of
 `memory.read` and `memory.value` against sums of column products over the family's records.
-Their columns read the port input: the pushed weight `ω_{P,π}` reads the address point `a_ram`
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:80-104`, the prefix
-weights of the virtual view) and the cycle reads `Φ_{r_4}` and `Φ_{r_5}` read the batch points
+Their columns read the port input. The pushed weight `ω_{P,π}` is a prefix weight of the virtual
+view (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:86-106`): the prefix
+is built from the gather coefficient `α` and the router bit point `r_bit`
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:301-307`, with the low and high
+weights drawn at `straddle.rs:221-224`), and the weight is evaluated at the record and bit points
+(`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:276-285`). The address point `a_ram`
+enters through the equality kernel of the head read
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:206-212`). The cycle reads
+`Φ_{r_4}` and `Φ_{r_5}` read the batch points
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`, `CyclePoint::Read` and
 `CyclePoint::Value`). The public data `pubOf` and the field tables `table` of each family read
 the port points; this file proves the port sums `ZicclsmPortSumsHold` there from two facts.
@@ -20,10 +26,13 @@ statement is false: a family with no head path has `PortAccess` sum zero, while 
   tables of `PortMemoryHooks` are the port sums. In Rust `RA_P` and `WA_P` are virtual: the port
   members define them as these sums
   (`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingOutputClaims`,
-  lines 25-37).
+  lines 25-37). The premise is a modelling assumption: it equates the sums at every router input
+  to one table that reads neither, while Rust's read weights depend on the prefix (see the
+  docstring of `ZicclsmPortHooksOnCube`).
 * `ZicclsmPortSumsMultilinear`: each port sum is multilinear in the points it reads, so it is
-  the multilinear extension of its values on the cube. The pushed weights and the cycle reads
-  are reads through equality kernels, which gives this.
+  the multilinear extension of its values on the cube. The cycle reads and the head read are
+  reads through equality kernels; no proof yet constructs the port sums from those kernels, so
+  this premise is open.
 
 ## The fold `γ_mem`
 
@@ -266,9 +275,19 @@ def zicclsmGuardedSum (r : PortIn) (q : ZicclsmPortPoints admitted) (d : O.Data)
 /-- **On the cube, the port tables are the port sums.** The read table `RA_P[k, j]` of each
 family's accessor is its `PortAccess` sum at address `k` and cycle `j`; the write table
 `WA_P[k, b, j]` of the store family's writer is its `PortWrite` sum at `r₅ = j`, and, for a
-protected family, also at `r₄ = j`. Unproved: Rust's `RA_P` and `WA_P` are virtual, defined by
-the port members, and Lean's `PortMemoryHooks` names them as tables; this is the statement that
-the two agree on the cube.
+protected family, also at `r₄ = j`. Rust's `RA_P` and `WA_P` are virtual, defined by the port
+members, and Lean's `PortMemoryHooks` names them as tables; this is the statement that the two
+agree on the cube.
+
+This is a modelling assumption, unproved and not yet derived from Rust. Each field quantifies
+over every router input `r` and every port point `q`, but its right side is one hook table that
+reads neither. In Rust the read weights vary with the prefix: the low and high gather weights are
+drawn per family (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:221-224`), the prefix
+is built from `α` and `r_bit` (`straddle.rs:301-307`), and the pushed weight is evaluated at the
+record and bit points (`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:276-285`). A fixed
+hook table equal to the sums at every prefix therefore does not follow from defining the hook as
+the sums; the premise needs the read hook indexed by the prefix and the bit point, or a
+certificate for one prefix with its consistency with the router output proved.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`,
 `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingOutputClaims`
 (lines 25-37) -/
@@ -289,9 +308,10 @@ structure ZicclsmPortHooksOnCube : Prop where
 
 /-- **The port sums are multilinear in the points they read**: each is the multilinear extension
 of its values on the cube, in `(a_ram, r₄)` for `PortAccess`, in `(a_ram, p, r₅)` for the write
-at `r₅` and in `(a_ram, p, r₄)` for the write at `r₄`. Unproved: it holds when the pushed
-weights read `a_ram`, and the cycle chunks read `r₄` and `r₅`, through equality kernels on
-disjoint coordinates, as Rust's do.
+at `r₅` and in `(a_ram, p, r₄)` for the write at `r₄`. Unproved: it would hold if every column
+read `a_ram`, `p`, `r₄` and `r₅` through equality kernels on disjoint coordinates; Rust's head
+read and cycle chunks do, but the pushed weights read the prefix instead (see
+`ZicclsmPortHooksOnCube`), and no proof yet builds the sums from Rust's kernels.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:80-104`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213` -/
 structure ZicclsmPortSumsMultilinear : Prop where

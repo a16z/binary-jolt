@@ -36,6 +36,21 @@ the auxiliary oracle; it is empty when the exponent schedule has one level.
 * `auxOpeningStage_errBound`: the auxiliary opening draws nothing.
 * `rv64imTailErrBound_eq`: the error in closed form.
 
+## Scope
+
+This block is not yet Rust's RV64IM tail, and no certificate for it exists yet.
+
+* `memory.read` and `memory.value` run at `bview.admitted`, while `memory.bytecode` runs at the
+  configured view. When `bview.admitted` is the native metadata context of the configured
+  program (`Integer/Records/Proofs/NativeProgram.lean`, `metadataContext`), its public rows are
+  RV64I rows with a FENCE at each valid address and zero register selectors, and the two memory
+  stages read those rows for the register selectors and the store flag (`Memory/Read.lean`,
+  `InputHolds` and the read-address tables; `Memory/Value.lean`, `writeAddressTable`). A
+  configured instruction with a nonzero source register then gives different claims in this
+  block and in Rust, which reads the configured program's rows. The memory stages need the
+  configured public rows, with only the dimensions and memory metadata from the native admission.
+* `PointerTensorsHold` is the open premise for the pointer claims (see its docstring).
+
 ## Implementation notes
 
 The tensor claims of `reduce.cycles` are assembled by a parameter `family` from the tensor claims
@@ -318,7 +333,8 @@ abbrev rv64imTailSpec : OracleProtocolSpec :=
 
 /-- **The RV64IM tail**: `memory.read`, `memory.value`, `memory.bytecode` with the M record
 reduction, `reduce.cycles`, `open.columns` and the auxiliary opening, each on the input built
-from the tail input and the earlier outputs. -/
+from the tail input and the earlier outputs. The two memory stages read the public rows of
+`bview.admitted`, not those of the configured program (see the module's scope). -/
 def rv64imTail : Choreo.OracleScript (MTailInput bview certificate view shape levels otherCount)
     O Unit O (rv64imTailSpec bview certificate view shape levels weights bitsOf oracle aux)
     Unit Unit :=

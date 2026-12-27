@@ -63,9 +63,9 @@ The summand is `recordSummand` of the integer bridge, not the degree-capped poly
 The degree and evaluation lemmas come from `Integer/Bridge/Proofs/RecordPolynomials.lean`, which
 the integer record member shares, and not from `Integer/Bridge/Proofs/Record.lean`, because that
 file imports the bridge statements, which reach the memory stage definitions that this layer
-does not import. For the same reason the output claims are the read values at `ρ` and not the `TensorClaim`s of `pointerClaims`; the two say the same thing, since
-`pointerClaims` writes `multilinearAt ρ` of a read table as a linear functional on the committed
-cells.
+does not import. For the same reason the output claims are the read values at `ρ` and not the
+`TensorClaim`s of `pointerClaims`; the two say the same thing, since `pointerClaims` writes
+`multilinearAt ρ` of a read table as a linear functional on the committed cells.
 -/
 
 noncomputable section
@@ -86,7 +86,7 @@ coefficients `c_j`, coverage coefficient `β`, certificate point `τ`, mirror co
 the claim `c_rec = ∑_j c_j W_j(r_bit, r₃) + β count_M`.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction` (lines 287-296) -/
 structure MRecordInput where
-  /-- The word-bit point `r_bit` of `spartan.outer`. -/
+  /-- The word-bit point `r_bit` that `router.slots` draws. -/
   bitPoint : Fin wordBits → F128
   /-- The cycle point `r₃` of `router.cycles`. -/
   cyclePoint : Fin view.logT → F128

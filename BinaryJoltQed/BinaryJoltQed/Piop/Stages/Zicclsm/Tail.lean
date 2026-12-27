@@ -68,6 +68,18 @@ most the closed form of `zicclsmTailStage_errBound_le`.
   family, the closed form and the equality with the RV64I tail.
 * `zicclsmTailStage_errBound_le`: with a family, the closed-form bound.
 
+## Scope
+
+* With no family declared the tail still runs the port read stage, which draws the memory fold
+  `γ_mem` and takes `c_mem`; Rust's empty plan draws only the protection challenge
+  (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`). The no-family
+  statements are equalities of error bounds, not of protocols.
+* The closed-form bound with a family (`zicclsmTailStage_errBound_le`) needs a declared family
+  and the two geometry bounds `d` and `e` on the cycle and base chunks.
+* The port model of `memory.bytecode` differs from Rust's port members as the scope of
+  `Ports/Relations.lean` lists (affine constants, draw-dependent padding, the lane-weighted
+  store increment).
+
 ## Implementation notes
 
 `memory.read` and `memory.value` with ports are stated over an RV64I `Admitted` record, and
@@ -225,11 +237,11 @@ variable {admitted : Admitted} (view : TableView admitted O) (occ : ZicclsmOccup
 /-- **The input of the mask-2 tail**: the points and claims that the stages before the tail
 leave for it. Over the RV64I tail input (`TailInput`) it adds the virtual read `c_mem` of
 `router.slots`, the code claim `Code(r₃)` of `router.cycles` when a family is declared, the
-router data of the port members of `memory.bytecode`, and the store increment claim of the straddle value bind when the
-store family is declared. The added column claims are `IncLink` when the load family is declared
-and the straddle address claim when a family is.
+router data of the port members of `memory.bytecode`, and the store increment claim of the
+straddle value bind when the store family is declared. The added column claims are `IncLink`
+when the load family is declared and the straddle address claim when a family is.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`
-(lines 359-378), `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:221-240` -/
+(lines 356-378), `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs:221-240` -/
 structure ZicclsmTailInput where
   /-- The slot point `x_s` of `router.slots`; its first six coordinates are the bit point `p`. -/
   x : Fin 17 → F128
@@ -449,7 +461,11 @@ abbrev zicclsmTailSpec : OracleProtocolSpec :=
 
 /-- **The `RV64I_Zicclsm` tail**: `memory.read` with ports, `memory.value` with port writes,
 the mask-2 `memory.bytecode`, `reduce.cycles` and `open.columns`, each on the input built from
-the tail input and the earlier outputs. -/
+the tail input and the earlier outputs. With no family declared it still runs the port read
+stage, which draws `γ_mem` and takes `c_mem`; Rust's empty plan draws neither
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`), so in that case this
+script is not Rust's tail, although the error bounds agree (`zicclsmTailStage_errBound_eq_rv64i`).
+-/
 def zicclsmTail : Choreo.OracleScript (ZicclsmTailInput view adm.occupancy PortIn) O Unit O
     (zicclsmTailSpec view adm hL mirror G ports bitsOf H plan pubOf table oracle) Unit Unit :=
   protocol
@@ -514,7 +530,10 @@ theorem familyDeferred_zicclsmCycleShape_of_any_eq_false (h : adm.occupancy.any 
     Bool.false_and]
 
 /-- **With no family the error is that of the RV64I tail** on the same table, shape and opening
-oracle: the store family is absent, so `memory.read` charges `(4a + 3t + 1) / |F|`, and the
+oracle. This is an equality of numbers only: the scripts differ, since this tail still draws the
+memory fold of the port read stage, which Rust's empty plan does not
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`). The bounds agree
+because the store family is absent, so `memory.read` charges `(4a + 3t + 1) / |F|`, and the
 mask-2 `memory.bytecode` is the plain stage with the error `(2b + 2) / |F|`
 (`memoryBytecodeZicclsmPlainStage_errBound_eq`). -/
 theorem zicclsmTailStage_errBound_eq_rv64i (h : adm.occupancy.any = false) :
