@@ -104,8 +104,8 @@ the ordinary 17-round batch, not the prefix batch
 tensors (`stream.rs:204-208`). A trailing row argument on `routerSlotsDeferredStage` cannot give
 this, since its rows and routes come from `slotsDraw` and `slotsBatch` in `Router/Slots.lean`. The
 configured form is `routerSlotsOrdinaryStage` over `M.rv64imSlotsNative`
-(`Zicclsm/RouterSlots.lean`), certified from the route facts `SlotsNative.Facts` of the cycle
-routers' fold, which are proved so far only on a bridge view (`M.bridgeSlotsNative_facts`).
+(`Zicclsm/RouterSlots.lean`); `M/Unreserved/Slots.lean` builds it (`M.unreservedSlotsStage`) and
+proves its route facts with no premise.
 
 The path of `M/Bridge/Coverage/Empty.lean` (coverage kept, no pointer, a read-plan draw) is not
 taken by this verifier: `stream.rs:351-357` keeps the coverage only with integer records, and
