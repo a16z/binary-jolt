@@ -25,6 +25,13 @@ the whole verifier with no M record can be written out line by line (`M.eval_unr
   `∑_ρ β_ρ f_ρ` to the cycle point `r₃`, receives the cells `v` and checks
   `v' = ∑_ρ β_ρ eq(r₁, r₃) Source_ρ(x, v) ∏_ℓ v(Select_{ρ,ℓ})`; the coverage check then checks
   `0 + 0 = 0`.
+
+## Implementation notes
+
+Each statement is a copy, on the concrete RV64IM stage, of a private lemma stated over any slot
+configuration or any batch of cycle routers. Evaluating the concrete stages directly unfolds the
+RV64IM routes and exhausts the recursion depth, while the lemmas over variables do not unfold
+them.
 -/
 
 noncomputable section

@@ -1,4 +1,3 @@
-import BinaryJoltQed.Piop.Stages.M.Unreserved.TailCert
 import BinaryJoltQed.Piop.Stages.M.Unreserved.FrontChecks
 
 /-!
