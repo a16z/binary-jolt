@@ -17,25 +17,24 @@ link from committed admission to the matching honest RV64I admission context.
 ## Scope
 
 The model is a projection onto decoded, unpadded RV64I key metadata and single-execution devices
-with empty advice. It assumes that registration and static-key processing succeed, and it omits
-these Rust checks:
+with empty advice. `committedAdmit` starts after the registration checks of `admit_geometry`
+(`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which Rust runs before
+`check_header_geometry`
+(`crates/binary-jolt-verifier/src/statement/registration/native.rs:113-130`).
+`Piop/Stages/Sail/Registration.lean` models them for the committed RV64I row:
+`Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:184-191`), then
+`validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:173-205`)
+and `validate_statement_caps`
+(`crates/binary-jolt-verifier/src/admission/descriptor/production.rs:95-132`) of
+`validate_registration_header`
+(`crates/binary-jolt-verifier/src/statement/registration.rs:521-617`). It defines
+`committedAdmitRegistered`, which adds them to this check, and shows that the two accept the same
+inputs within the row's limits; outside them they differ, for example at a RAM exponent of 32,
+which `Verifier.admitLayout` admits and the row rejects
+(`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:48`).
 
-* the registration checks of `admit_geometry`
-  (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which Rust runs before
-  `check_header_geometry`
-  (`crates/binary-jolt-verifier/src/statement/registration/native.rs:113-130`):
-  `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:184-191`),
-  `check_header_continuation`
-  (`crates/binary-jolt-verifier/src/statement/registration.rs:369-407`) and, for a registered
-  row, `validate_registration_header`
-  (`crates/binary-jolt-verifier/src/statement/registration.rs:521-617`), which runs
-  `validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:173-205`;
-  trace exponent, metadata, parameter set, role and dimensions), `validate_statement_caps`
-  (`crates/binary-jolt-verifier/src/admission/descriptor/production.rs:95-132`; public I/O words,
-  advice size and horizon) and the exponent and record checks. These checks change both
-  acceptance and the order of errors: the general rows cap the RAM exponent at 31
-  (`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:48`), while
-  `Verifier.admitLayout` admits 32;
+This file assumes that static-key processing succeeds, and it omits these Rust checks:
+
 * in the key reader, the registration digest
   (`crates/binary-jolt-verifier/src/key/staged.rs:58-69`), the optional continuation padding
   (`crates/binary-jolt-verifier/src/key.rs:477-492`), the metadata and descriptor compatibility
