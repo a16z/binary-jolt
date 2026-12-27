@@ -4757,3 +4757,154 @@ fn pingpong_vector_bind_tails_match_host() -> Result<(), GpuError> {
     assert_eq!(data.to_host()?, state);
     Ok(())
 }
+
+// keep: (c) bottom-up eq and suffix pyramid fillers match eq_table across bit widths.
+#[test]
+fn bottom_up_eq_and_suffix_pyramid_match_eq_table() {
+    use super::super::lower::image::{fill_eq_table, fill_suffix_pyramid};
+
+    for n in 0..=12 {
+        let coords: Vec<F128> = (0..n).map(|i| f(100 + n as u64 * 31 + i as u64)).collect();
+        let mut fast_eq = Vec::new();
+        fill_eq_table(&coords, &mut fast_eq);
+        assert_eq!(
+            fast_eq,
+            eq_table(&coords, None),
+            "eq_table mismatch for n={n}"
+        );
+
+        let mut fast_pyr = Vec::new();
+        fill_suffix_pyramid(&coords, &mut fast_pyr);
+        assert_eq!(
+            fast_pyr,
+            build_suffix_pyramid(&coords),
+            "suffix pyramid mismatch for n={n}"
+        );
+    }
+}
+
+// keep: (c) cached schedule templates replay exact polynomial constants and fall back when guards break.
+#[test]
+fn schedule_template_replays_fresh_coeffs_and_fails_closed() {
+    use super::super::lower::schedule::schedule_member_dag_with_template;
+
+    let tables = vec![
+        SymbolicPortTable {
+            column: None,
+            slots: 0,
+            lane_start: 0,
+            lane_end: 0,
+            records: true,
+            factor: SymbolicPortFactor::Flag { flavour: 0 },
+        },
+        SymbolicPortTable {
+            column: None,
+            slots: 0,
+            lane_start: 0,
+            lane_end: 0,
+            records: true,
+            factor: SymbolicPortFactor::Flag { flavour: 1 },
+        },
+        SymbolicPortTable {
+            column: None,
+            slots: 0,
+            lane_start: 0,
+            lane_end: 0,
+            records: true,
+            factor: SymbolicPortFactor::Flag { flavour: 2 },
+        },
+        SymbolicPortTable {
+            column: None,
+            slots: 0,
+            lane_start: 0,
+            lane_end: 0,
+            records: true,
+            factor: SymbolicPortFactor::SplitEq {
+                record_point: vec![f(7)],
+                lane_weights: None,
+            },
+        },
+    ];
+    // 1. GroupFlags template: identical row coeffs replay, broken row equality falls back to None.
+    let gf_nodes = vec![
+        Node::Column(0),
+        Node::Column(1),
+        Node::Column(2),
+        Node::Column(3),
+        Node::Product(vec![3, 1, 0]),
+        Node::Product(vec![3, 2, 0]),
+        Node::Product(vec![3, 2, 1]),
+    ];
+    let gf_terms_a = vec![(f(11), 4), (f(17), 5), (f(17), 6)];
+    let (mut meta_a, mut pub_a) = (Meta::default(), Vec::new());
+    let (_, gf_tmpl) =
+        schedule_member_dag_with_template(&gf_nodes, &gf_terms_a, &tables, &mut meta_a, &mut pub_a)
+            .expect("group flags schedule");
+    let gf_terms_b = vec![(f(101), 4), (f(202), 5), (f(202), 6)];
+    let (mut meta_r, mut pub_r) = (Meta::default(), Vec::new());
+    let (mut meta_ref, mut pub_ref) = (Meta::default(), Vec::new());
+    let replayed = gf_tmpl
+        .try_emit(&gf_terms_b, &mut meta_r, &mut pub_r)
+        .expect("replay")
+        .expect("group flags hit");
+    let expected =
+        schedule_member_dag(&gf_nodes, &gf_terms_b, &tables, &mut meta_ref, &mut pub_ref)
+            .expect("ref");
+    assert_eq!(replayed, expected);
+    assert_eq!(pub_r, pub_ref);
+    let gf_broken = vec![(f(101), 4), (f(202), 5), (f(303), 6)];
+    let (mut meta_b, mut pub_b) = (Meta::default(), Vec::new());
+    assert!(gf_tmpl
+        .try_emit(&gf_broken, &mut meta_b, &mut pub_b)
+        .expect("broken check")
+        .is_none());
+
+    // 2. Factored-flag bytecode template: fresh coeffs replay, broken equality or zero fails closed.
+    let dag_nodes = vec![
+        Node::Column(0),
+        Node::Column(1),
+        Node::Column(2),
+        Node::Column(3),
+        Node::Product2(0, 3),
+        Node::Product2(1, 3),
+        Node::Product2(2, 3),
+    ];
+    let dag_terms_a = vec![(f(31), 4), (f(31), 5), (F128::one(), 6)];
+    let (mut meta_d, mut pub_d) = (Meta::default(), Vec::new());
+    let (_, dag_tmpl) = schedule_member_dag_with_template(
+        &dag_nodes,
+        &dag_terms_a,
+        &tables,
+        &mut meta_d,
+        &mut pub_d,
+    )
+    .expect("dag schedule");
+    let dag_terms_b = vec![(f(401), 4), (f(401), 5), (F128::one(), 6)];
+    let (mut meta_dr, mut pub_dr) = (Meta::default(), Vec::new());
+    let (mut meta_dref, mut pub_dref) = (Meta::default(), Vec::new());
+    let dr = dag_tmpl
+        .try_emit(&dag_terms_b, &mut meta_dr, &mut pub_dr)
+        .expect("dag replay")
+        .expect("dag hit");
+    let dref = schedule_member_dag(
+        &dag_nodes,
+        &dag_terms_b,
+        &tables,
+        &mut meta_dref,
+        &mut pub_dref,
+    )
+    .expect("dag ref");
+    assert_eq!(dr, dref);
+    assert_eq!(pub_dr, pub_dref);
+    let dag_broken = vec![(f(401), 4), (f(402), 5), (F128::one(), 6)];
+    let (mut meta_db, mut pub_db) = (Meta::default(), Vec::new());
+    assert!(dag_tmpl
+        .try_emit(&dag_broken, &mut meta_db, &mut pub_db)
+        .expect("dag broken")
+        .is_none());
+    let dag_non_unit = vec![(f(401), 4), (f(401), 5), (f(505), 6)];
+    assert!(dag_tmpl
+        .try_emit(&dag_non_unit, &mut meta_db, &mut pub_db)
+        .expect("dag non-unit")
+        .is_none());
+}
