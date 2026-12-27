@@ -19,10 +19,10 @@ on the mask-2 rows. Three things change.
   claim `Code(r₃)`, the kind code of the access of the instruction fetched at each cycle, weighted
   by `eq(r₃, ·)`. The stage reduces it as one more term of the router group, under an 18th
   coefficient `ĉ`: its row function is the kind code of the row's variant (`straddleCode`), and
-  its claimed value is the sent `Code(r₃)`.
-  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs` (`draw_challenges`,
-  lines 355-380, and the `StraddleFold` term of `input_in`, lines 285-297), with the row weight
-  of `crates/binary-jolt-verifier/src/public/bytecode.rs:463-470`.
+  its claimed value is the sent `Code(r₃)` (`draw_challenges`,
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:355-380`, and the
+  `StraddleFold` term of `input_in`, lines 285-297), with the row weight of
+  `crates/binary-jolt-verifier/src/public/bytecode.rs:463-470`.
 * **The port members.** When a family is declared, the verifier draws the port parameters
   (`portsDrawStage`) after `γ` and hosts the port members of the declared families beside the
   address batch (`hostExtend` with `straddlePortGroup`): Rust fuses `reduce.ports` into
