@@ -2278,6 +2278,8 @@ import BinaryJoltQed.Piop.Stages.HostedBatch
 import BinaryJoltQed.Piop.Stages.HostedBatchCert
 import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Layout
+import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
+import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.BlockCommitted
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode.ColumnFolds
