@@ -58,6 +58,7 @@ member's degree there.
 * `DecoderOutput`, `DecoderBlock.EndpointsHold`: the endpoint values at the member's point.
 * `decoderDrawStage`: the draw of the two coefficients.
 * `decoderGroup`: the member as a hosted group.
+* `decoderPart`: the part that each piece projects, the quotient then the remainder.
 * `DecoderHandoff`: the front's decoder claims are the blocks' pieces (proved in `Handoff.lean`).
 
 `DecoderCert.lean` proves the certificate of the draw and the member facts.

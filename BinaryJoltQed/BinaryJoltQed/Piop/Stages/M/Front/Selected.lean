@@ -5,12 +5,12 @@ import BinaryJoltQed.Piop.Stages.M.Front.Published
 
 `Rv64imContext.PlannedSource` fixes the prime source to the one Rust's planner gives a plan, for
 any plan. This file narrows it to a plan that the planner selected for admitted capacities: M
-record counts that sum to at most $2^{27}$, the bound that admission enforces, with
+record counts that sum to at most `2^27`, the bound that admission enforces, with
 `Spec.selectedPlan` returning the plan
 (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`).
 
 Every such plan with a sampled prime leaves room in the work budget for one sampler attempt. So
-the planner's source is affordable, and the completeness error of the front is at most $0.2555$
+the planner's source is affordable, and the completeness error of the front is at most `0.2555`
 with no premise on the plan's reservation.
 
 The proof of that room, `Integer.admittedSelectedPlanAllowanceCovers` applied to
@@ -30,7 +30,7 @@ premise.
 
 * `Rv64imContext.SelectedSource.affordable`: such a source is affordable.
 * `Rv64imContext.bitzFrontOStage_cErrBound_lt_one_of_covers`: the front's completeness error is
-  at most $0.2555$, so below one.
+  at most `0.2555`, so below one.
 -/
 
 noncomputable section
@@ -42,7 +42,7 @@ open BinaryJoltQed.Piop.Composition (sampledSchedule)
 open scoped ENNReal
 
 /-- **Every plan the planner selects for admitted capacities leaves room for one sampler
-attempt**: for M record counts that sum to at most $2^{27}$, a plan that `Spec.selectedPlan`
+attempt**: for M record counts that sum to at most `2^27`, a plan that `Spec.selectedPlan`
 returns with a sampled prime has a reservation at most the work budget minus 34,674 units
 (`Integer.AllowanceCovers`). Rust does not check this
 (`crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::ScheduleRequest::select`). It is
@@ -61,9 +61,9 @@ variable (ctx : Rv64imContext)
 
 /-- **The prime source is the planner's for a plan it selected over admitted capacities.**
 Besides the plan and cursor of `PlannedSource`, the M record counts `counts` sum to at most
-$2^{27}$ (`Full.Epoch1.mCapacity_le_of_admitted`) and the planner selects `plan` for them
+`2^27` (`Full.Epoch1.mCapacity_le_of_admitted`) and the planner selects `plan` for them
 (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`). The front's fixed-prime
-test $D < \lfloor \log_2 q_0 \rfloor$ holds exactly when the plan's prime is fixed: Rust's
+test `D < ⌊log₂ q₀⌋` holds exactly when the plan's prime is fixed: Rust's
 planner makes the same test on the same defect bound
 (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:289-296`). Without this field the front
 could sample while the plan's prime is fixed, and the reservation of a fixed plan is bounded
@@ -72,7 +72,7 @@ structure SelectedSource (hProth : ProthPrimesPrime) (hCount : PublishedPrimeCou
     extends PlannedSource ctx hProth hCount where
   /-- The M record counts of the plan. -/
   counts : Fin Verifier.mClassCount → ℕ
-  /-- The counts sum to at most $2^{27}$, as admission requires. -/
+  /-- The counts sum to at most `2^27`, as admission requires. -/
   counts_le : ∑ i, counts i ≤ 2 ^ 27
   /-- The planner selects the plan for the counts. -/
   selected : Spec.selectedPlan counts = some plan
@@ -97,7 +97,7 @@ theorem affordable (covers : SelectedPlansAffordable)
 
 end SelectedSource
 
-/-- **The integer front at a selected plan is complete with error at most $0.2555$**, so below
+/-- **The integer front at a selected plan is complete with error at most `0.2555`**, so below
 one, given that selected plans leave room for one sampler attempt
 (`SelectedPlansAffordable`). -/
 theorem bitzFrontOStage_cErrBound_lt_one_of_covers {hProth : ProthPrimesPrime}

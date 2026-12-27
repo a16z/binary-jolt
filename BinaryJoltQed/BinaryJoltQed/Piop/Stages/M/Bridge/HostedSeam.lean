@@ -39,6 +39,9 @@ member's output, which the tail tests), and `Rest` pass beside the bridge (`Stag
 ## Main definitions
 
 * `M.hostedEndpoints`: the registered endpoint values, the front's then the sparse ones.
+* `M.HostedOuterOutput`, `M.EndpointsHoldAt`: the hosted stage's output over the bridge's
+  dimensions, and the truth of endpoint values at chosen registration slots.
+* `M.hostedBridgeKept`: the hosted claims that the bridge does not read.
 * `M.hostedBridgeRest`: the carried claims of the hosted stage, the bridge's beside the rest.
 * `M.hostedBridgeInput`: the input claims of registration from the hosted stage's output.
 * `M.SparseEndpointsAgree`: the sparse endpoints are the hosted claims that registration tests.

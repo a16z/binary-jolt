@@ -4,17 +4,17 @@ import BinaryJoltQed.Piop.Integer.Proofs.Single
 /-!
 # The auxiliary commitment and the exponent checks of the RV64IM integer front
 
-After the PIOP over $\mathbb{F}_q$ the prover commits the auxiliary oracle, the bits of the
+After the PIOP over `𝔽_q` the prover commits the auxiliary oracle, the bits of the
 nonterminal partial sums of the exponent forest, and the verifier checks the pending query
-through the forest over $\mathbb{F}_{2^{128}}$
+through the forest over `𝔽_{2^128}`
 (`crates/binary-jolt-verifier/src/bitz/front.rs:437-456`):
 
 * the commitment, `auxiliary::commit_stream` (`front.rs:439`): the verifier reads a WHIR
   commitment and binds it to the transcript, and reads nothing when the schedule has one level
   (`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:204-221`);
 * the exponent checks (`front.rs:440-447` and `verify_exponent`, `front.rs:456`): the terminal
-  partials and their target, the column point $\kappa$, the nonterminal roots, the slot point
-  $\sigma$, the arity-four product layers, the leaf values, the combination coefficients and the
+  partials and their target, the column point `κ`, the nonterminal roots, the slot point
+  `σ`, the arity-four product layers, the leaf values, the combination coefficients and the
   source splits.
 
 `auxSendOStage` is the commitment as an oracle stage, with the script of the integer
@@ -58,9 +58,9 @@ theorem payload_subsingleton (single : ctx.front.levels.nonterminalCount = 0) :
     simp only [ExponentSchedule.payloadSize, single, ↓reduceIte]
   exact ⟨fun a b => funext fun i => (Fin.cast empty i).elim0⟩
 
-/-- **The auxiliary commitment.** After the PIOP over $\mathbb{F}_q$ the prover commits the
+/-- **The auxiliary commitment.** After the PIOP over `𝔽_q` the prover commits the
 auxiliary oracle: the bits of every nonterminal partial sum of the exponent forest at the point
-`r` of the pending query $(q, r, u)$, computed from the record bits. The verifier reads the
+`r` of the pending query `(q, r, u)`, computed from the record bits. The verifier reads the
 commitment and binds it to the transcript; it draws and checks nothing, and the claims pass on
 unchanged (`IntegerStage.sendPartials`). For soundness the output claim is the pending query on
 the original data, whatever the committed payload (`IntegerStage.sentLanguage`); for completeness
@@ -126,8 +126,8 @@ def exponentErrorBound : ℝ≥0∞ :=
     (logicalArgumentProtocolSpec ctx.front.levels ctx.front.sources) path,
       ctx.front.openingError c
 
-/-- **The exponent checks as an oracle stage.** From the pending query $(q, r, u)$ beside the
-committed payload, the verifier checks $q > 0$, runs the exponent forest and the leaf split, and
+/-- **The exponent checks as an oracle stage.** From the pending query `(q, r, u)` beside the
+committed payload, the verifier checks `q > 0`, runs the exponent forest and the leaf split, and
 outputs the split with its normalized claims on the record bits and the payload. For soundness
 the input claim is the true query whatever the payload (`IntegerStage.sentLanguage`); for
 completeness it is also that the payload is honest (`IntegerStage.honestLanguage`). The output

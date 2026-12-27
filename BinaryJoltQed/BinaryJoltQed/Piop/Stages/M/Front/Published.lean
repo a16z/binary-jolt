@@ -9,31 +9,31 @@ The certificate `Rv64imContext.bitzFrontSentOStage_cert` holds for every prime s
 the exponent levels, and its errors are those of that source. This file specializes it to the source
 that Rust's planner chooses for an admitted plan
 (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:278-303`, `PrimeSource::choose_by`): the
-published fixed prime when $D < \lfloor \log_2 q_0 \rfloor$, and otherwise a uniform draw from
+published fixed prime when `D < ⌊log₂ q₀⌋`, and otherwise a uniform draw from
 the published interval of the plan's choice, priced with the published prime-count floor and
 metered by the plan's work meter.
 
 At that source the certificate needs no premise on the fixed prime, its soundness error charges
-at most $1/P + 2^{-128}$ for the prime, where $P$ is the published floor of the interval, and
-$1/P + 2^{-128} < 1$. When the plan's reservation leaves room for one sampler attempt, the
-completeness error is at most $0.2555$.
+at most `1/P + 2^(-128)` for the prime, where `P` is the published floor of the interval, and
+`1/P + 2^(-128) < 1`. When the plan's reservation leaves room for one sampler attempt, the
+completeness error is at most `0.2555`.
 
 ## Main definitions
 
-* `publishedPrimeShare`: the prime's share $1/P + 2^{-128}$ at a published interval.
+* `publishedPrimeShare`: the prime's share `1/P + 2^(-128)` at a published interval.
 * `Rv64imContext.PlannedSource`: the source is the one Rust chooses for an admitted plan.
 * `Rv64imContext.PlannedSource.Affordable`: a sampled plan leaves room for one sampler attempt.
 
 ## Main statements
 
-* `primeShare_published_full`: at a full-width class ($D = 128$) the prime's share is exactly
+* `primeShare_published_full`: at a full-width class (`D = 128`) the prime's share is exactly
   `publishedPrimeShare`.
 * `publishedPrimeShare_lt_one`: that share is below one.
 * `Rv64imContext.bitzFrontSentOStage_cert_planned`: the front is certified at the planner's source.
 * `Rv64imContext.prefixErrorBound_le_planned`: its prime share is at most `publishedPrimeShare`.
 * `Rv64imContext.bitzFrontOStage_cErrBound_le_planned`,
   `Rv64imContext.bitzFrontOStage_cErrBound_lt_one_planned`: its completeness error is at most
-  $0.2555$ for an affordable plan, so below one.
+  `0.2555` for an affordable plan, so below one.
 -/
 
 noncomputable section
@@ -45,7 +45,7 @@ open BinaryJoltQed.Piop.Composition (sampledSchedule sampledWork)
 open scoped ENNReal
 
 /-- **A nonzero residual of at most 128 bits has at most one prime factor of 64 bits or more**:
-for $L \ge 2^{64}$ and $D \le 128$, the largest $k$ with $L^k < 2^D$ is at most one. -/
+for `L ≥ 2^64` and `D ≤ 128`, the largest `k` with `L^k < 2^D` is at most one. -/
 theorem primeFactorCap_le_one {low logBound : ℕ} (low_ge : 2 ^ 64 ≤ low)
     (bound : logBound ≤ 128) : primeFactorCap low logBound ≤ 1 := by
   by_contra more
@@ -60,16 +60,16 @@ theorem primeFactorCap_le_one {low logBound : ℕ} (low_ge : 2 ^ 64 ≤ low)
       _ ≤ low ^ primeFactorCap low logBound := Nat.pow_le_pow_right pos (by omega)
   omega
 
-/-- **At $D = 128$ exactly one prime factor counts**: for $2^{64} \le L < 2^{128}$ the largest
-$k$ with $L^k < 2^{128}$ is one. -/
+/-- **At `D = 128` exactly one prime factor counts**: for `2^64 ≤ L < 2^128` the largest
+`k` with `L^k < 2^128` is one. -/
 theorem primeFactorCap_full {low : ℕ} (low_ge : 2 ^ 64 ≤ low) (low_lt : low < 2 ^ 128) :
     primeFactorCap low 128 = 1 :=
   le_antisymm (primeFactorCap_le_one low_ge le_rfl)
     (Nat.le_findGreatest (by omega) (by rw [pow_one]; exact low_lt))
 
-/-- **The prime's share at a sampling interval, up to 128 bits**: for a defect bound $D \le 128$,
-a sampled prime charges at most $1/P_{\mathrm{lower}} + 2^{-128}$, since every interval starts at
-$2^{64}$ or above. -/
+/-- **The prime's share at a sampling interval, up to 128 bits**: for a defect bound `D ≤ 128`,
+a sampled prime charges at most `1/P_lower + 2^(-128)`, since every interval starts at
+`2^64` or above. -/
 theorem primeShare_sampled_le (interval : SamplingInterval) (work : SamplerWork) {logBound : ℕ}
     (bound : logBound ≤ 128) :
     primeShare (.sampled interval work) logBound ≤
@@ -85,14 +85,14 @@ theorem primeShare_sampled_le (interval : SamplingInterval) (work : SamplerWork)
     _ = _ := mul_one _
 
 /-- **The prime's share at the published interval** of row exponent `rank + 1` and choice
-`choice`: $1/P + 2^{-128}$ with the published floor $P$ of its prime count. Rust prices the sampled
+`choice`: `1/P + 2^(-128)` with the published floor `P` of its prime count. Rust prices the sampled
 branch with this floor (`prime_count_floor`,
 `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:297-303`). -/
 def publishedPrimeShare (rank : Fin 12) (choice : Fin 5) : ℝ≥0∞ :=
   (publishedPrimeCountFloor rank choice : ℝ≥0∞)⁻¹ + ((2 : ℝ≥0∞) ^ 128)⁻¹
 
-/-- **At a full-width class the prime's share is exactly the published one**: with $D = 128$, a
-prime drawn from a published interval has $k = 1$, so it charges $1/P + 2^{-128}$. -/
+/-- **At a full-width class the prime's share is exactly the published one**: with `D = 128`, a
+prime drawn from a published interval has `k = 1`, so it charges `1/P + 2^(-128)`. -/
 theorem primeShare_published_full (hCount : PublishedPrimeCountBound) (rank : Fin 12)
     (choice : Fin 5) (work : SamplerWork) :
     primeShare (.sampled (publishedInterval hCount rank choice) work) 128 =
@@ -106,7 +106,7 @@ theorem primeShare_published_full (hCount : PublishedPrimeCountBound) (rank : Fi
   rfl
 
 /-- **The published prime share is below one**: every published floor is at least two, so
-$1/P + 2^{-128} \le 1/2 + 2^{-128} < 1$. -/
+`1/P + 2^(-128) ≤ 1/2 + 2^(-128) < 1`. -/
 theorem publishedPrimeShare_lt_one (rank : Fin 12) (choice : Fin 5) :
     publishedPrimeShare rank choice < 1 := by
   have floor : 2 ≤ publishedPrimeCountFloor rank choice := by revert rank choice; decide
@@ -119,7 +119,7 @@ theorem publishedPrimeShare_lt_one (rank : Fin 12) (choice : Fin 5) :
   exact ENNReal.add_lt_add_of_le_of_lt (ENNReal.inv_ne_top.mpr (Nat.cast_ne_zero.mpr (by omega)))
     half small
 
-/-- **Every M class has a defect bound of at most 128 bits**: $D_c = 2w$ with $w \le 64$.
+/-- **Every M class has a defect bound of at most 128 bits**: `D_c = 2w` with `w ≤ 64`.
 `crates/binary-jolt-verifier/src/bitz/plan/catalog.rs::ClassDescriptor` (`defect_bits`) -/
 theorem layout_logBound_le (layout : Records.MLayout) : layout.logBound ≤ 128 := by
   have width : ∀ op : Records.MOpcode, Records.defectBits op ≤ 128 := by
@@ -140,7 +140,7 @@ variable (ctx : Rv64imContext)
 /-- **The prime source is the one Rust's planner chooses for an admitted plan.** `plan` is the
 admitted M plan and `cursor` the transcript lane cursor when the prime phase starts. The source is
 that of the plan's prime schedule (`Composition.sampledSchedule`): the published fixed prime when
-$D < \lfloor \log_2 q_0 \rfloor$, and otherwise the published interval of the plan's choice, with
+`D < ⌊log₂ q₀⌋`, and otherwise the published interval of the plan's choice, with
 its published prime-count floor, metered by the plan's work meter (`Composition.sampledWork`).
 `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:278-303` (`PrimeSource::choose_by`),
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
@@ -171,8 +171,8 @@ selected plan over admitted capacities it is proved above this layer
 def Affordable : Prop :=
   ¬ planned.schedule.UsesFixedPrime → AllowanceCovers planned.plan
 
-/-- **The planner's fixed prime is above the residual bound**: Rust takes $q_0$ only when
-$D < \lfloor \log_2 q_0 \rfloor$, so $2^D < q_0$ (`Integer.primeSchedule_fixed_lifts`). -/
+/-- **The planner's fixed prime is above the residual bound**: Rust takes `q₀` only when
+`D < ⌊log₂ q₀⌋`, so `2^D < q₀` (`Integer.primeSchedule_fixed_lifts`). -/
 theorem primePremise (planned : ctx.PlannedSource hProth hCount) : ctx.PrimePremise :=
   fun prime hPrime hLarge hFits fixed =>
     (primeSchedule_fixed_lifts planned.schedule hProth hCount prime hPrime hLarge hFits
@@ -188,7 +188,7 @@ theorem primeShare_le :
   · exact zero_le
   · exact primeShare_sampled_le _ _ (layout_logBound_le ctx.front.plan.layout)
 
-/-- **An affordable plan aborts with probability at most $0.2555$**
+/-- **An affordable plan aborts with probability at most `0.2555`**
 (`Integer.primeSchedule_abort_le_at`). A fixed prime never aborts. -/
 theorem abort_le (affordable : planned.Affordable) :
     primeAbortProbability ctx.source ≤ 2555 / 10000 := by
@@ -217,10 +217,10 @@ theorem bitzFrontOStage_cert_planned {hProth : ProthPrimesPrime}
   ctx.bitzFrontSentOStage_cert_planned planned
 
 /-- **The prefix's soundness error at the planner's source** is at most the published prime share
-$1/P + 2^{-128}$ (below one, `publishedPrimeShare_lt_one`) plus the draws of the PIOP over
-$\mathbb{F}_q$: $(3m + [k > 1] + 1 + 2b) \cdot \mathrm{wideDrawAtom}(q_{\mathrm{low}})$, with $m$
-the record dimension (`logRecords`), $k$ the equation count, $b$ the bit dimension (`logBits`)
-and $q_{\mathrm{low}}$ the source's lower prime bound. The prime share alone is not a bound on the
+`1/P + 2^(-128)` (below one, `publishedPrimeShare_lt_one`) plus the draws of the PIOP over
+`𝔽_q`: `(3m + [k > 1] + 1 + 2b) · wideDrawAtom(q_low)`, with `m`
+the record dimension (`logRecords`), `k` the equation count, `b` the bit dimension (`logBits`)
+and `q_low` the source's lower prime bound. The prime share alone is not a bound on the
 prefix error. -/
 theorem prefixErrorBound_le_planned {hProth : ProthPrimesPrime}
     {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount) :
@@ -232,7 +232,7 @@ theorem prefixErrorBound_le_planned {hProth : ProthPrimesPrime}
           ℝ≥0∞) * wideDrawAtom ctx.source.primeLow :=
   add_le_add planned.primeShare_le le_rfl
 
-/-- **The completeness error of the integer front for an affordable plan** is at most $0.2555$,
+/-- **The completeness error of the integer front for an affordable plan** is at most `0.2555`,
 so below one. -/
 theorem bitzFrontOStage_cErrBound_le_planned {hProth : ProthPrimesPrime}
     {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount)

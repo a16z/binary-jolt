@@ -28,13 +28,18 @@ errors (`prologueFrom_errBound`).
 * `DrawStep`: one draw of the prologue and the hosted group that reads it.
 * `PrologueState`, `prologueHolds`, `prologueStart`: the claims beside the draws, the claims after
   `k` steps, and the state before the first step.
+* `prologueCarry`, `prologueWrite`: the claims beside the draw of step `i`, and the state after
+  it.
 * `prologueFrom`: the last `m` steps in sequence.
+* `stepLoss`: the error of step `i`.
 * `prologueKept`: the claims after the draws that no hosted member reads.
 
 ## Main statements
 
 * `prologueFrom_cert`, `prologueFrom_pre`, `prologueFrom_post`: the steps in sequence are
   certified, from the claims before the first step to every claim after its draw.
+* `prologueHolds_start`, `prologueHolds_iff`, `prologueHolds_write`: the claims before the
+  first step, before step `i` and after step `i`.
 * `prologueFrom_errBound`: the error is the sum of the steps' errors.
 * `prologueHolds_iff_kept`: the claims after every draw are the hosted groups' input claims beside
   `prologueKept`.

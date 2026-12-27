@@ -31,6 +31,7 @@ are not claims of this stage: they pass beside it in the block that runs it.
 
 * `HostedOuterInput`, `hostedOuterInputOf`, `HostedOuterOutput`: the stage's input and output.
 * `hostedOuterGroup`, `spartanOuterHostedBatch`: the hosted members and the merged batch.
+* `HostedOuterPre`, `HostedOuterPost`: the stage's input and output claims.
 * `spartanOuterHostedStage`, `spartanOuterHostedTranscript`: the stage and its transcript.
 
 ## Main statements
@@ -98,6 +99,8 @@ def hostedOuterGroup :
     (auxHostGroup levels (fun i : HostedOuterInput steps levels => claims i.claims) payloadOf
       HostedOuterInput.auxDraws)).toGroup).comap fun i => (i, i)
 
+/-- **The hosted members of `spartan.outer` satisfy the member facts and defer nothing**: the
+sparse group and the auxiliary member do, and so does their tail-aligned extension. -/
 theorem hostedOuterGroup_facts : (hostedOuterGroup steps levels claims payloadOf).MemberFacts ∧
     (hostedOuterGroup steps levels claims payloadOf).deferred = none := by
   obtain ⟨facts, none⟩ := sparseGroup_facts steps

@@ -49,11 +49,16 @@ claims are the hosted members' input claims, which the batch reduces to their en
 
 * `comparisonStep`, `decoderStep`, `signExtStep`, `auxStep`: the draws of the prologue.
 * `outerTauStage`: the draw of `τ` beside carried claims.
+* `outerRest`: the claims that pass through the prologue, the vanishing of the lane residual
+  beside `Rest`.
+* `hostedOuterKept`: the hosted batch beside the claims of the prologue that no member reads.
 * `hostedOuterStage`, `hostedOuterOStage`: the hosted `spartan.outer`.
 
 ## Main statements
 
-* `eval_outerTau`: the verifier of the draw of `τ` outputs `τ` and checks nothing.
+* `eval_outerTau`, `outerTauStage_cert`: the verifier of the draw of `τ` outputs `τ` and checks
+  nothing, and the draw is certified with error `(6 + t) / |F|`.
+* `auxDrawStage_pre`, `auxDrawStage_post`: the claims before and after the draw of `γ`.
 * `hostedOuterStage_cert`, `hostedOuterOStage_cert`: the stage is certified.
 * `hostedOuterStage_pre`, `hostedOuterStage_post`: its input and output claims.
 * `hostedOuterStage_errBound`: its error, the sum of the prologue's errors, `(6 + t) / |F|` and
