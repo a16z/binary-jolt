@@ -38,8 +38,8 @@ def maxLogRows : ℕ := 32
 
 /-- `MAX_SIZE + 1`, with `MAX_SIZE = MAX_LOG_ROWS + LOG_SHEET_COLUMNS`: the counting order
 gives every exponent at least this one the same key, and the allocator requests this size for
-them. `crates/binary-jolt-arith/src/family/segments.rs:161-162`, `SegmentOrder::count`
-(lines 195-221) -/
+them. `crates/binary-jolt-arith/src/family/segments.rs::MAX_SIZE` (line 161) and
+`SegmentOrder::count` (lines 195-221) -/
 def sizeCap : ℕ := 41
 
 /-- The trailing zeros of `n` among its `k` low bits. -/
@@ -593,8 +593,8 @@ def advance (todo : List (ℕ × ℕ)) (size : ℕ) (p : StraddleRect × ℕ × 
 
 /-- **Place the remaining segments** `todo`, in order, with `fuel` steps: each step places at
 least one segment, so the number of segments suffices. Segments of size exponent `sizeCap` or
-more request `2^sizeCap` cells. `crates/binary-jolt-arith/src/family/segments.rs::
-Placement::allocate_until` (lines 377-445) -/
+more request `2^sizeCap` cells.
+`crates/binary-jolt-arith/src/family/segments.rs::Placement::allocate_until` (lines 377-445) -/
 def place (logT : ℕ) : ℕ → List (ℕ × ℕ) → State → Option State
   | _, [], s => some s
   | 0, _ :: _, _ => none
