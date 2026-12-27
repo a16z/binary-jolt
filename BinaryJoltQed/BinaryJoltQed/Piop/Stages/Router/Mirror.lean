@@ -28,7 +28,8 @@ them no added error.
 
 ## Main definitions
 
-* `MirrorMonomial`: a chunk and a monomial in its digit variables, the index of the side family.
+* `MirrorMonomialOf`, `MirrorMonomial`: a chunk and a monomial in its digit variables, the index
+  of the side family.
 * `cycleMirrorCoeff`: the side polynomial `h_{c,s}`.
 * `ChunkMirrorsRestricted`: every batched mirror residual vanishes at `r₃`.
 
@@ -64,30 +65,38 @@ open MvPolynomial CoreDefinitions
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier
 open BinaryJoltQed.Verifier.Transcript (F128)
 
-variable {admitted : Admitted}
+variable {L : StageLayout} {widths : Layout.ChunkWidths}
 
-variable (admitted) in
+variable (widths) in
+/-- A chunk `c` of the chunk partition `widths` and a monomial `U^s` in its `k_c` digit
+variables. -/
+abbrev MirrorMonomialOf : Type :=
+  Σ c : Fin (Layout.constraintChunks widths).length,
+    Fin ((Layout.constraintChunks widths)[c]).2 →₀ ℕ
+
+variable (L) in
 /-- **The index of the mirror side family**: a chunk `c` of the address layout and a monomial
 `U^s` in its `k_c` digit variables. -/
-abbrev MirrorMonomial : Type :=
-  Σ c : Fin (Layout.constraintChunks admitted.widths).length,
-    Fin ((Layout.constraintChunks admitted.widths)[c]).2 →₀ ℕ
+abbrev MirrorMonomial : Type := MirrorMonomialOf L.widths
 
 /-- **The side polynomial `h_{c,s}`** of the witness `bits`: the multilinear extension in the
 cycle variables of `j ↦ [U^s] M_{c,j}`, the coefficient of the digit monomial `s` in the mirror
-residual of chunk `c` at cycle `j`. -/
-def cycleMirrorCoeff (bits : BitTable admitted) (i : MirrorMonomial admitted) :
-    MvPolynomial (Fin admitted.logT) F128 :=
+residual of chunk `c` at cycle `j`. The row exponent `n` and the chunk widths are read off the
+table and the index, which carry the layout's at every use. -/
+def cycleMirrorCoeff {n : ℕ} (bits : Fin (2 ^ n) → Fin 256 → Bool)
+    (i : MirrorMonomialOf widths) :
+    MvPolynomial (Fin n) F128 :=
   MLE fun j =>
-    (OneHotMirror.mirrorResidual (mirrorFamily admitted.widths (fieldTable bits) i.1 j)).coeff i.2
+    (OneHotMirror.mirrorResidual (mirrorFamily widths (bitsField bits) i.1 j)).coeff i.2
 
-variable (admitted) in
+variable (L) in
 /-- **The batched mirror residual of every chunk vanishes at `r₃`**: for each chunk `c`,
 `Q_c(r₃, ·)`, the residual with its cycle variables set to `r₃`, is the zero polynomial in the
 digit variables. -/
-def ChunkMirrorsRestricted (r₃ : Fin admitted.logT → F128) (bits : BitTable admitted) : Prop :=
+def ChunkMirrorsRestricted {n : ℕ} (r₃ : Fin n → F128) (bits : Fin (2 ^ n) → Fin 256 → Bool) :
+    Prop :=
   ∀ c, bind₁ (Sum.elim (C ∘ r₃) X)
-    (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c)) = 0
+    (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c)) = 0
 
 /-- A batched residual with its cycle variables set to `r` is `∑_j eq(r, j) M_j`. -/
 private theorem bind₁_batchedResidual {m k : ℕ} (e : (Fin m → Fin 2) → (Fin k → Fin 2) → F128)
@@ -101,10 +110,10 @@ private theorem bind₁_batchedResidual {m k : ℕ} (e : (Fin m → Fin 2) → (
 
 /-- **`h_{c,s}(r)` is the coefficient of `U^s` in `Q_c(r, ·)`**: both are `∑_j eq(r, j) [U^s]
 M_{c,j}`. -/
-theorem eval_cycleMirrorCoeff (bits : BitTable admitted) (i : MirrorMonomial admitted)
-    (r : Fin admitted.logT → F128) :
+theorem eval_cycleMirrorCoeff {n : ℕ} (bits : Fin (2 ^ n) → Fin 256 → Bool)
+    (i : MirrorMonomialOf widths) (r : Fin n → F128) :
     eval r (cycleMirrorCoeff bits i) = (bind₁ (Sum.elim (C ∘ r) X)
-      (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) i.1))).coeff
+      (OneHotMirror.batchedResidual (mirrorFamily widths (bitsField bits) i.1))).coeff
         i.2 := by
   rw [bind₁_batchedResidual, coeff_sum, cycleMirrorCoeff, MLE_eval]
   exact Finset.sum_congr rfl fun j _ => by rw [coeff_C_mul, eqGenerator_eq_eval]; rfl
@@ -112,17 +121,19 @@ theorem eval_cycleMirrorCoeff (bits : BitTable admitted) (i : MirrorMonomial adm
 /-- **The side output claim is `ChunkMirrorsRestricted`**: every `h_{c,s}` vanishes at `r`
 exactly when every `Q_c(r, ·)` is the zero polynomial, since `h_{c,s}(r)` is its coefficient of
 `U^s`. -/
-theorem forall_eval_cycleMirrorCoeff_iff (bits : BitTable admitted)
-    (r : Fin admitted.logT → F128) :
-    (∀ i, eval r (cycleMirrorCoeff bits i) = 0) ↔ ChunkMirrorsRestricted admitted r bits := by
+theorem forall_eval_cycleMirrorCoeff_iff {n : ℕ} (bits : Fin (2 ^ n) → Fin 256 → Bool)
+    (r : Fin n → F128) :
+    (∀ i : MirrorMonomial L, eval r (cycleMirrorCoeff bits i) = 0) ↔
+      ChunkMirrorsRestricted L r bits := by
   simp only [eval_cycleMirrorCoeff, ChunkMirrorsRestricted, Sigma.forall, MvPolynomial.ext_iff,
     AddMonoidAlgebra.coeff_zero, Finsupp.zero_apply]
 
 /-- **The side claim is that every chunk is one-hot**: every `h_{c,s}` is the zero polynomial
 exactly when every cycle residual `M_{c,j}` is, which holds exactly when the digit vector of
 every chunk at every cycle is an indicator (`OneHotMirror.mirror_iff`). -/
-theorem cycleMirrorCoeff_eq_zero_iff (bits : BitTable admitted) :
-    (∀ i, cycleMirrorCoeff bits i = 0) ↔ ChunksOneHot admitted.widths (fieldTable bits) := by
+theorem cycleMirrorCoeff_eq_zero_iff {n : ℕ} (bits : Fin (2 ^ n) → Fin 256 → Bool) :
+    (∀ i : MirrorMonomial L, cycleMirrorCoeff bits i = 0) ↔
+      ChunksOneHot L.widths (bitsField bits) := by
   rw [chunksOneHot_iff_mirrorResidual]
   refine Sigma.forall.trans (forall_congr' fun c => ?_)
   simp only [cycleMirrorCoeff, MLE_eq_zero_iff, OneHotMirror.batchedResidual_eq_zero_iff]
@@ -133,31 +144,31 @@ theorem cycleMirrorCoeff_eq_zero_iff (bits : BitTable admitted) :
     Finsupp.zero_apply]
 
 /-- **Each side polynomial is multilinear** in the cycle variables. -/
-theorem degreeOf_cycleMirrorCoeff_le (bits : BitTable admitted) (i : MirrorMonomial admitted)
-    (k : Fin admitted.logT) : (cycleMirrorCoeff bits i).degreeOf k ≤ 1 :=
+theorem degreeOf_cycleMirrorCoeff_le {n : ℕ} (bits : Fin (2 ^ n) → Fin 256 → Bool)
+    (i : MirrorMonomialOf widths) (k : Fin n) : (cycleMirrorCoeff bits i).degreeOf k ≤ 1 :=
   MLE_degreeOf _ k
 
-variable {r₃ : Fin admitted.logT → F128} {bits : BitTable admitted}
+variable {r₃ : Fin L.logT → F128} {bits : L.BitTable}
 
 /-- **The restricted RAM mirror claim of `memory.read`** holds when every chunk's residual
 vanishes at `r₃`. -/
-theorem ChunkMirrorsRestricted.ram (h : ChunkMirrorsRestricted admitted r₃ bits) :
-    RamMirrorRestricted admitted r₃ bits :=
+theorem ChunkMirrorsRestricted.ram (h : ChunkMirrorsRestricted L r₃ bits) :
+    RamMirrorRestricted L r₃ bits :=
   fun c _ => h c
 
 /-- **The restricted bytecode mirror claim of `memory.bytecode`** holds when every chunk's
 residual vanishes at `r₃`. -/
-theorem ChunkMirrorsRestricted.bytecode (h : ChunkMirrorsRestricted admitted r₃ bits) :
-    BytecodeMirrorRestricted admitted r₃ bits :=
+theorem ChunkMirrorsRestricted.bytecode (h : ChunkMirrorsRestricted L r₃ bits) :
+    BytecodeMirrorRestricted L r₃ bits :=
   fun c _ => h c
 
 /-- **The residual of a chunk vanishes at `r₃` and every digit point `u`**: `Q_c(r₃, u)` is
 `Q_c(r₃, ·)` read at `u`. -/
-theorem ChunkMirrorsRestricted.eval_eq_zero (h : ChunkMirrorsRestricted admitted r₃ bits)
-    (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (u : Fin ((Layout.constraintChunks admitted.widths)[c]).2 → F128) :
+theorem ChunkMirrorsRestricted.eval_eq_zero (h : ChunkMirrorsRestricted L r₃ bits)
+    (c : Fin (Layout.constraintChunks L.widths).length)
+    (u : Fin ((Layout.constraintChunks L.widths)[c]).2 → F128) :
     eval (Sum.elim r₃ u)
-      (OneHotMirror.batchedResidual (mirrorFamily admitted.widths (fieldTable bits) c)) = 0 := by
+      (OneHotMirror.batchedResidual (mirrorFamily L.widths (bitsField bits) c)) = 0 := by
   have point : (fun i => aeval u (Sum.elim (C ∘ r₃) X i)) = Sum.elim r₃ u :=
     funext fun i => by cases i <;> simp
   have zero := congrArg (aeval u) (h c)

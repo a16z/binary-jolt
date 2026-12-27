@@ -70,7 +70,7 @@ protocol
 **Notation.**
 
 * `x_{s,a:b}` is coordinates `a` to `b − 1` of the slot point `x_s`.
-* `admitted` fixes `logT` and the chunk widths (`m_bc` bytecode chunks, `m_ram` RAM chunks).
+* `L` fixes `logT` and the chunk widths (`m_bc` bytecode chunks, `m_ram` RAM chunks).
 * `view` is the committed table, with `W_T` trace columns `Trace(j, y)` and the committed columns
   `Cells(j, z)`, the trace columns and then the *growth sheets*; the table *grows* when it has
   growth sheets.
@@ -191,8 +191,8 @@ open Interactive Interaction OracleComp
 open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
-  (shape : CycleBatchShape admitted)
+variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
+  (shape : CycleBatchShape L)
 
 /-- **The degree `D` of the rounds**: `D = max(3, 1 + m_bc, 1 + m_ram)`. The bytecode read member
 multiplies one factor per bytecode chunk with a cycle weight, the RAM address member one factor
@@ -205,23 +205,23 @@ the chunk mirror three. The member degrees are
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:34` (`FAMILY_DEGREE = 2`); the
 engine reads the degree of each round from the batch's degree schedule at
 `crates/binary-jolt-verifier/src/stages/engine.rs:734`. -/
-abbrev cycleDegree (admitted : Admitted) : ℕ :=
-  max 3 (max (1 + admitted.widths.bytecode.length) (1 + admitted.widths.ram.length))
+abbrev cycleDegree (L : StageLayout) : ℕ :=
+  max 3 (max (1 + L.widths.bytecode.length) (1 + L.widths.ram.length))
 
 /-- `cycleDegree` is the degree of the final Sum-check in the verifier's model. -/
-theorem cycleDegree_eq (admitted : Admitted) :
-    cycleDegree admitted = Verifier.Stages.Reduce.Cycles.degree admitted :=
+theorem cycleDegree_eq (L : StageLayout) :
+    cycleDegree L = Verifier.Stages.Reduce.Cycles.degreeFor L.widths :=
   rfl
 
 /-- The table `Bits₀`: `Bits₀(j, y)` is column `y` of sheet 0 of the trace at cycle `j`. -/
-def tableBits (d : O.Data) : Fin (2 ^ admitted.logT) → Fin 256 → F128 :=
+def tableBits (d : O.Data) : Fin (2 ^ L.logT) → Fin 256 → F128 :=
   fun j => sheetZero (view.traceRow d j)
 
 /-- **The member coefficients** that the verifier draws before the batch.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs::draw_challenges` (lines 98-115),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::bind`
 (lines 110-142) -/
-structure CycleCoefficients (shape : CycleBatchShape admitted) where
+structure CycleCoefficients (shape : CycleBatchShape L) where
   /-- `δ`, for the five column claims of the bits reduction. -/
   δ : Fin 5 → F128
   /-- `κ`, for the added column claims: IncLink, the bridge claim and the straddle claims. -/
@@ -256,7 +256,7 @@ variable {view shape} in
 /-- **The cycle weight of the bytecode read**, `W_bc(j) = h₀ eq(r₃, j) + h₁ eq(r₄, j) +
 h₂ eq(r₅, j) + h₃ eq(0, j) + h₄ next(r₃, j)`: the cycle weights `E_ℓ` with the folds `h_ℓ`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/bytecode_read_cycle.rs::BytecodeReadCycle` -/
-def bytecodeWeight (x : CycleInput view shape) (j : Fin (2 ^ admitted.logT)) : F128 :=
+def bytecodeWeight (x : CycleInput view shape) (j : Fin (2 ^ L.logT)) : F128 :=
   x.base.folds[0] * Protocol.eq (pointOf x.base.r₃) (Protocol.bits j) +
     x.base.folds[1] * Protocol.eq (pointOf x.base.r₄) (Protocol.bits j) +
     x.base.folds[2] * Protocol.eq (pointOf x.base.r₅) (Protocol.bits j) +
@@ -266,24 +266,24 @@ def bytecodeWeight (x : CycleInput view shape) (j : Fin (2 ^ admitted.logT)) : F
 variable {view shape} in
 /-- **The cycle weight of the RAM address member**, `γ₀ eq(r₄, j) + γ₁ eq(r₅, j)`.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/ram_ra_product.rs::RamRaProduct` -/
-def ramWeight (x : CycleInput view shape) (γ : Fin 2 → F128) (j : Fin (2 ^ admitted.logT)) :
+def ramWeight (x : CycleInput view shape) (γ : Fin 2 → F128) (j : Fin (2 ^ L.logT)) :
     F128 :=
   γ 0 * Protocol.eq (pointOf x.base.r₄) (Protocol.bits j) +
     γ 1 * Protocol.eq (pointOf x.base.r₅) (Protocol.bits j)
 
 /-- The chunk read `Chunk_c(u, j)` of chunk `c` at the digit point `u` on the trace row of cycle
 `j`. -/
-def chunkTable (d : O.Data) (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (u : Fin (digitWidth admitted.widths c) → F128) (j : Fin (2 ^ admitted.logT)) : F128 :=
-  chunkValueAt admitted.widths (tableBits view d j) c u
+def chunkTable (d : O.Data) (c : Fin (Layout.constraintChunks L.widths).length)
+    (u : Fin (digitWidth L.widths c) → F128) (j : Fin (2 ^ L.logT)) : F128 :=
+  chunkValueAt L.widths (tableBits view d j) c u
 
 /-- The flipped chunk read `Flip_c(u, j)` on the trace row of cycle `j`. -/
-def flipTable (d : O.Data) (c : Fin (Layout.constraintChunks admitted.widths).length)
-    (u : Fin (digitWidth admitted.widths c) → F128) (j : Fin (2 ^ admitted.logT)) : F128 :=
-  flippedChunkValueAt admitted.widths (tableBits view d j) c u
+def flipTable (d : O.Data) (c : Fin (Layout.constraintChunks L.widths).length)
+    (u : Fin (digitWidth L.widths c) → F128) (j : Fin (2 ^ L.logT)) : F128 :=
+  flippedChunkValueAt L.widths (tableBits view d j) c u
 
 /-- The combination `∑_y a_y Trace(j, y)` of the trace columns on the row of cycle `j`. -/
-def columnTable (d : O.Data) (a : Fin view.traceColumns → F128) (j : Fin (2 ^ admitted.logT)) :
+def columnTable (d : O.Data) (a : Fin view.traceColumns → F128) (j : Fin (2 ^ L.logT)) :
     F128 :=
   ∑ y, a y * view.traceRow d j y
 
@@ -380,7 +380,7 @@ The native terms are
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::FamilyHost::terminal`
 (lines 441-453). -/
 def term (x : CycleInput view shape) (θ : CycleCoefficients shape)
-    (r₆ : Fin admitted.logT → F128) (C : Fin view.traceColumns → F128) :
+    (r₆ : Fin L.logT → F128) (C : Fin view.traceColumns → F128) :
     CycleBatchMember live → F128
   | bytecodeRead =>
     (x.base.folds[0] * Protocol.eq (pointOf x.base.r₃) r₆ +
@@ -388,12 +388,12 @@ def term (x : CycleInput view shape) (θ : CycleCoefficients shape)
         x.base.folds[2] * Protocol.eq (pointOf x.base.r₅) r₆ +
         x.base.folds[3] * Protocol.eq (fun _ => 0) r₆ +
         x.base.folds[4] * Protocol.next (pointOf x.base.r₃) r₆) *
-      ∏ c, chunkValueAt admitted.widths (sheetZero C) (bytecodeChunk admitted.widths c)
-        (digitPoint x.base (bytecodeChunk admitted.widths c))
+      ∏ c, chunkValueAt L.widths (sheetZero C) (bytecodeChunk L.widths c)
+        (digitPoint x.base (bytecodeChunk L.widths c))
   | ramAddress =>
     (θ.γ 0 * Protocol.eq (pointOf x.base.r₄) r₆ + θ.γ 1 * Protocol.eq (pointOf x.base.r₅) r₆) *
-      ∏ c, chunkValueAt admitted.widths (sheetZero C) (ramChunk admitted.widths c)
-        (digitPoint x.base (ramChunk admitted.widths c))
+      ∏ c, chunkValueAt L.widths (sheetZero C) (ramChunk L.widths c)
+        (digitPoint x.base (ramChunk L.widths c))
   | bitsReduction =>
     ∑ y : Fin view.traceColumns,
       (bitsColumnWeight x.base θ.δ 1 0 y * Protocol.eq (pointOf x.base.r₃) r₆ +
@@ -401,9 +401,9 @@ def term (x : CycleInput view shape) (θ : CycleCoefficients shape)
       ∑ i, θ.κ i * ∑ y, (x.added i).columnWeight y * Protocol.eq (pointOf x.base.r₃) r₆ * C y
   | chunkMirror =>
     Protocol.eq (pointOf x.base.r₃) r₆ * ∑ k, θ.μ k *
-      chunkValueAt admitted.widths (sheetZero C) (mirrorIndex shape.mirror k)
+      chunkValueAt L.widths (sheetZero C) (mirrorIndex shape.mirror k)
         (digitPoint x.base (mirrorIndex shape.mirror k)) *
-      flippedChunkValueAt admitted.widths (sheetZero C) (mirrorIndex shape.mirror k)
+      flippedChunkValueAt L.widths (sheetZero C) (mirrorIndex shape.mirror k)
         (digitPoint x.base (mirrorIndex shape.mirror k))
   | family _ => familyTerm view x.family θ.γF r₆ C
 
@@ -417,13 +417,13 @@ its claim states: each is a sum of products of the extensions of cycle tables (`
 * chunk mirror: `∑_k μ_k eq(r₃, ·) Chunk_{c_k}(u_{c_k}, ·) Flip_{c_k}(u_{c_k}, ·)`;
 * family: `∑_i γ_{F,i} ∑_z ω_i(·, z) Cells(·, z)` over all committed columns. -/
 def summand (x : CycleInput view shape) (θ : CycleCoefficients shape) (d : O.Data) :
-    CycleBatchMember live → MvPolynomial (Fin admitted.logT) F128
+    CycleBatchMember live → MvPolynomial (Fin L.logT) F128
   | bytecodeRead => onePartProd (bytecodeWeight x :: List.ofFn fun c =>
-      chunkTable view d (bytecodeChunk admitted.widths c)
-        (digitPoint x.base (bytecodeChunk admitted.widths c)))
+      chunkTable view d (bytecodeChunk L.widths c)
+        (digitPoint x.base (bytecodeChunk L.widths c)))
   | ramAddress => onePartProd (ramWeight x θ.γ :: List.ofFn fun c =>
-      chunkTable view d (ramChunk admitted.widths c)
-        (digitPoint x.base (ramChunk admitted.widths c)))
+      chunkTable view d (ramChunk L.widths c)
+        (digitPoint x.base (ramChunk L.widths c)))
   | bitsReduction =>
     onePartProd [fun j => Protocol.eq (pointOf x.base.r₃) (Protocol.bits j),
         columnTable view d fun y => bitsColumnWeight x.base θ.δ 1 0 y] +
@@ -453,7 +453,7 @@ open CycleBatchMember
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadCycleInputClaims` -/
 def bytecodeAddressSum (x : CycleInput view shape) (d : O.Data) : F128 :=
   ∑ q, Protocol.eq (pointOf x.base.aBc) (Protocol.bits q) * ∑ j,
-    bytecodeWeight x j * Tables.bcRa admitted.widths (tableBits view d) q j
+    bytecodeWeight x j * Tables.bcRa L.widths (tableBits view d) q j
 
 /-- **The mirror sum** of the `k`-th chunk `c` of the mirror set at its digit point `u = u_c`:
 `∑_j eq(r₃, j) Chunk_c(u, j) Flip_c(u, j)`.
@@ -461,9 +461,9 @@ def bytecodeAddressSum (x : CycleInput view shape) (d : O.Data) : F128 :=
 def mirrorSum (x : CycleInput view shape) (d : O.Data) (k : Fin shape.mirror.chunks.card) :
     F128 :=
   ∑ j, Protocol.eq (pointOf x.base.r₃) (Protocol.bits j) *
-    chunkValueAt admitted.widths (tableBits view d j) (mirrorIndex shape.mirror k)
+    chunkValueAt L.widths (tableBits view d j) (mirrorIndex shape.mirror k)
       (digitPoint x.base (mirrorIndex shape.mirror k)) *
-    flippedChunkValueAt admitted.widths (tableBits view d j) (mirrorIndex shape.mirror k)
+    flippedChunkValueAt L.widths (tableBits view d j) (mirrorIndex shape.mirror k)
       (digitPoint x.base (mirrorIndex shape.mirror k))
 
 /-- **The input claims of `reduce.cycles`** about the committed data `d`: the claims that the
@@ -479,16 +479,16 @@ structure CycleInputClaims (x : CycleInput view shape) (d : O.Data) : Prop where
   address : x.base.claims.addressClaim = bytecodeAddressSum view shape x d
   /-- The RAM read-address claim: `RamRa(a_ram, r₄)`. -/
   ramRaRead : x.base.claims.ramRaRead =
-    tableAt (pointOf x.base.aRam) (pointOf x.base.r₄) (Tables.ramRa admitted.widths
+    tableAt (pointOf x.base.aRam) (pointOf x.base.r₄) (Tables.ramRa L.widths
       (tableBits view d))
   /-- The RAM value-address claim: `RamRa(a_ram, r₅)`. -/
   ramRaVal : x.base.claims.ramRaVal =
-    tableAt (pointOf x.base.aRam) (pointOf x.base.r₅) (Tables.ramRa admitted.widths
+    tableAt (pointOf x.base.aRam) (pointOf x.base.r₅) (Tables.ramRa L.widths
       (tableBits view d))
   /-- The instruction-variant claim: `VariantBits(x_{s,0:10}, r₃)`. -/
   variantBits : x.base.claims.variantBits =
     tableAt (EvalContext.slice (pointOf x.base.x) 0 10) (pointOf x.base.r₃)
-      (Tables.variantBits admitted.widths (tableBits view d))
+      (Tables.variantBits L.widths (tableBits view d))
   /-- The first position claim: `Pos₀(x_{s,6:9}, r₃)`, with digit zero restored as one plus
   the sum of the stored digits. -/
   pos₀ : x.base.claims.posRa0 =
@@ -577,12 +577,12 @@ with the tensor claims, `γ_F` and `β_F`.
 def cycleBatch : Batch O (WithValue (CycleInput view shape) (CycleCoefficients shape))
     (CycleOutput view shape) where
   Member := CycleBatchMember shape.familyCount.isSome
-  rounds := admitted.logT
+  rounds := L.logT
   window _ := .full
-  degree _ := cycleDegree admitted
+  degree _ := cycleDegree L
   degree_pos _ := le_trans (by decide) (le_max_left _ _)
   deferred := cycleDeferred view shape
-  Points := Fin admitted.logT → F128
+  Points := Fin L.logT → F128
   SentOut := Fin view.traceColumns → F128
   points _ r := r
   claim x m := m.claim x.claims x.value
@@ -629,14 +629,14 @@ theorem cycleReductionStage_post (y : CycleOutput view shape) (d : O.Data) :
 /-- **The error of `reduce.cycles`** is `(2 + logT · D) / |F|`: `1 / |F|` at `θ`, `1 / |F|` at
 `β` and `D / |F|` at each of the `logT` rounds. -/
 theorem cycleReductionStage_errBound : (cycleReductionStage view shape).errBound =
-    (2 + admitted.logT * cycleDegree admitted : ℝ≥0∞) / Fintype.card F128 := by
+    (2 + L.logT * cycleDegree L : ℝ≥0∞) / Fintype.card F128 := by
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  have degree (j) : (cycleBatch view shape).degree j = cycleDegree admitted := rfl
-  have rounds : (cycleBatch view shape).rounds = admitted.logT := rfl
+  have degree (j) : (cycleBatch view shape).degree j = cycleDegree L := rfl
+  have rounds : (cycleBatch view shape).rounds = L.logT := rfl
   simp only [cycleReductionStage, Stage.seq, cycleDraw, drawStage, Batch.stage, BatchSpec.errBound,
     degree, Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds, nsmul_eq_mul,
     ENNReal.coe_div q]
-  generalize cycleDegree admitted = D
+  generalize cycleDegree L = D
   push_cast [div_eq_mul_inv]
   ring
 

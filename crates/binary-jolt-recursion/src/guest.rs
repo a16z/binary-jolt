@@ -306,6 +306,7 @@ pub(crate) mod fixture {
                 log_T: self.trace_exponent,
                 ram: RamPlan::Automatic,
                 replay_cuts: None,
+                native_scout: None,
             }
         }
 
