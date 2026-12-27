@@ -2564,6 +2564,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Port/Degree.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Degree.lean) | Functions of a point with bounded degree in each coordinate | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Drawn.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Drawn.lean) | The endpoint tables of the `RV64I_Zicclsm` tail at the port draw | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Geometry.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Geometry.lean) | The port geometry of the Zicclsm straddle families | hand-written |
+| [`Piop/Stages/Zicclsm/Port/Grouping.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Grouping.lean) | The sent fields of the Zicclsm port geometry | hand-written |
 | [`Piop/Stages/Zicclsm/Port/HeadLane.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/HeadLane.lean) | The head read of a straddle record at a lane point | hand-written |
 | [`Piop/Stages/Zicclsm/Port/HeadPaths.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/HeadPaths.lean) | The carry paths of the head read of a straddle record | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Hooks.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Hooks.lean) | The port tables of the memory stages as the port sums | hand-written |
