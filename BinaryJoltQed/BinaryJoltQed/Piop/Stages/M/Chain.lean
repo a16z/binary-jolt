@@ -263,7 +263,8 @@ theorem reservedMiddle_cert (sparse : M.SparseEndpointsAgree view steps split sp
     fun y e pre kept => ⟨kept, (M.cyclesPost_iff_carried view certificate advice y.2 e).mpr
       ⟨pre.1.1, pre.2.2.1, pre.2.1⟩⟩
   have facts := (ctx.frontCarry_of_kept view certificate steps Left post.1).2
-  exact M.bridgeRecordView_coveragePre _ view certificate _ advice _ y.2 e post.2
+  exact M.bridgeRecordView_coveragePre _ view certificate _ advice _ y.2 e
+    (M.rv64imCyclesConcreteStage_post_routed view post.2)
     ⟨((M.cyclesPost_iff_carried view certificate advice y.2 e).mp post.2).1,
       adviceTrue y.2 e post.2⟩ facts.identities facts.hot facts.coverage
 
