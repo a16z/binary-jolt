@@ -2350,6 +2350,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/Cycles/Link.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Link.lean) | From prefix `router.slots` to `router.cycles` for RV64IM, and the bridge's cells | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles/Routers.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Routers.lean) | The cycle routers of RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CyclesCert.lean) | Certificate of `router.cycles` for RV64IM with registered M gathers | hand-written |
+| [`Piop/Stages/M/Bridge/FixedWeights.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/FixedWeights.lean) | The registered endpoint weights are fixed before the front's draws | hand-written |
 | [`Piop/Stages/M/Bridge/HostedSeam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/HostedSeam.lean) | The hosted `spartan.outer` of RV64IM, then the bridge | hand-written |
 | [`Piop/Stages/M/Bridge/OuterSeam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/OuterSeam.lean) | `spartan.outer` of RV64IM, then the bridge | hand-written |
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
@@ -2365,6 +2366,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Chain/TailInput.lean`](BinaryJoltQed/Piop/Stages/M/Chain/TailInput.lean) | The RV64IM tail input as Rust builds it | hand-written |
 | [`Piop/Stages/M/Chain/ToTail.lean`](BinaryJoltQed/Piop/Stages/M/Chain/ToTail.lean) | From the output of the reserved RV64IM middle to the input of the tail | hand-written |
 | [`Piop/Stages/M/ChainCert.lean`](BinaryJoltQed/Piop/Stages/M/ChainCert.lean) | The certificate of the reserved RV64IM verifier | hand-written |
+| [`Piop/Stages/M/Front/Carried.lean`](BinaryJoltQed/Piop/Stages/M/Front/Carried.lean) | The RV64IM front with no carried claim | hand-written |
 | [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/Context.lean`](BinaryJoltQed/Piop/Stages/M/Front/Context.lean) | The public context of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/M/Front/ErrorBound.lean) | The soundness error of the exponent checks in closed form | hand-written |
