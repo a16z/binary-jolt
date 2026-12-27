@@ -1,6 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Stage
 import BinaryJoltQed.Piop.Integer.Proofs.CompleteBind
-import Batteries.Tactic.OpenPrivate
 
 /-!
 # Stages that commit an oracle and may fail an honest run
@@ -110,12 +109,13 @@ theorem CompleteErrAt.bind [Choreo.HasUniformChallenges p] [Choreo.HasUniformCha
 
 /-- **An oracle stage** from the committed data `O₁` to the data `O₂`, from input claims of type
 `In` to output claims of type `Out`. The verifier and the honest prover run `script`. The output
-data extends the input data, which `keep` recovers. `Pre` and `Post` are the claims of soundness:
-they say nothing of an oracle that the stage commits, which a cheating prover chooses.
-`CompletePre` and `CompletePost` are the claims of completeness, which may say that a committed
-oracle holds its honest value. An honest run fails with probability at most `cErrBound`; the
-verifier charges `err c` at each challenge `c`, and the errors along any run sum to at most
-`errBound`. A `Stage` is the case `O₁ = O₂`, `keep = id`, equal claims and `cErrBound = 0`
+data extends the input data, which `keep` recovers. `Pre` and `Post` are the claims of soundness.
+At the commitment itself (`commitOracleStage`) `Post` says nothing of the new oracle, which a
+cheating prover chooses; a stage that later checks the oracle may constrain it in `Post`, as
+`Examples/CommitThenRead.lean` does. `CompletePre` and `CompletePost` are the claims of
+completeness, which may say that a committed oracle holds its honest value. An honest run fails
+with probability at most `cErrBound`; the verifier charges `err c` at each challenge `c`, and the
+errors along any run sum to at most `errBound`. A `Stage` is the case `O₁ = O₂`, `keep = id`, equal claims and `cErrBound = 0`
 (`OStage.ofStage`). -/
 structure OStage (O₁ O₂ : OracleBundle) (In Out : Type) where
   /-- The messages and challenges of the stage, in order. -/

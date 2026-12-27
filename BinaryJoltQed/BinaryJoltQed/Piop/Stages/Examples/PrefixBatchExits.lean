@@ -10,8 +10,10 @@ the degree of the gathers in `router.slots`. The input claims are `(v_N, v_G)`.
 * `oneFieldExit`: the exit message is `c_native` alone (`SentExit := F128`), the exit of a
   prefix batch whose exit shape has no memory.
 * `twoFieldExit`: the exit message is `(c_native, c_mem)` (`SentExit := F128 × F128`), where
-  `c_mem` claims the value `M(r_h)` of a third polynomial `M` at the head point, as an exit with
-  memory claims the memory value; the output claims pass `c_mem` on.
+  `c_mem` claims the value `α M(r_h)` of a third polynomial `M` at the head point, weighted by the
+  gathers' coefficient `α` as Rust weights each gather's memory share
+  (`crates/binary-jolt-prover/src/stages/hosted.rs`, lines 624-643); the output claims pass
+  `c_mem` on.
 
 In both, the prover sends `y = N(r)` after the tail, and the output claims say that `y = N(r)`
 and that the residual is `α G(r_h)`.
@@ -19,7 +21,8 @@ and that the residual is `α G(r_h)`.
 ## Main statements
 
 * `oneFieldExit_cert`, `twoFieldExit_cert`: both are certified.
-* `oneFieldExit_errBound`, `twoFieldExit_errBound`: both have the error `(1 + 2e + 2t) / |F|`.
+* `oneFieldExit_errBound`, `twoFieldExit_errBound`: both have the error `(1 + 2e + 2t) / |F|`;
+  the second follows from the first, since the two batches have the same rounds and degrees.
 -/
 
 noncomputable section
@@ -71,14 +74,14 @@ def oneFieldExit : PrefixBatch O (F128 × F128) (ExitOutput e t F128) where
   makeOutput _ r _ α ex y ρ := ⟨r, α, ex, y, ρ⟩
   natSummand _ d := N d
   gathSummand _ d := G d
-  honestExit _ r β d := β * Hosted.cubeSum (atHead r (N d))
+  honestExit _ r β _ d := β * Hosted.cubeSum (atHead r (N d))
   honestOut _ r d := MvPolynomial.eval r (N d)
   Pre x d := x.1 = Hosted.cubeSum (N d) ∧ x.2 = Hosted.cubeSum (G d)
   Post y d := y.value = MvPolynomial.eval y.point (N d) ∧
     y.residual = y.alpha * MvPolynomial.eval y.head (G d)
 
 /-- **The prefix batch with an exit of two fields**, `(c_native, c_mem)`, where `c_mem` claims
-`M(r_h)`. -/
+`α M(r_h)`. -/
 def twoFieldExit : PrefixBatch O (F128 × F128) (ExitOutput e t (F128 × F128)) where
   exit := e
   tail := t
@@ -94,12 +97,12 @@ def twoFieldExit : PrefixBatch O (F128 × F128) (ExitOutput e t (F128 × F128)) 
   makeOutput _ r _ α ex y ρ := ⟨r, α, ex, y, ρ⟩
   natSummand _ d := N d
   gathSummand _ d := G d
-  honestExit _ r β d := (β * Hosted.cubeSum (atHead r (N d)), MvPolynomial.eval r (M d))
+  honestExit _ r β α d := (β * Hosted.cubeSum (atHead r (N d)), α * MvPolynomial.eval r (M d))
   honestOut _ r d := MvPolynomial.eval r (N d)
   Pre x d := x.1 = Hosted.cubeSum (N d) ∧ x.2 = Hosted.cubeSum (G d)
   Post y d := y.value = MvPolynomial.eval y.point (N d) ∧
     y.residual = y.alpha * MvPolynomial.eval y.head (G d) ∧
-    y.exit.2 = MvPolynomial.eval y.head (M d)
+    y.exit.2 = y.alpha * MvPolynomial.eval y.head (M d)
 
 variable {N G M}
 
@@ -112,7 +115,7 @@ theorem oneFieldExit_cert (degN : ∀ d j, (N d).degreeOf j ≤ 2)
       gathDeg_le := fun _ d j => degG d j
       claims_of_pre := fun _ _ pre => pre
       pre_of_claims := fun _ _ nat gath => ⟨nat, gath⟩
-      honest_exit := fun _ _ _ _ _ => rfl
+      honest_exit := fun _ _ _ _ _ _ => rfl
       honest_term := fun _ _ _ _ => rfl
       honest_post := fun _ d rh rt _ α _ =>
         ⟨rfl, congrArg (fun z => α * MvPolynomial.eval z (G d))
@@ -130,12 +133,13 @@ theorem twoFieldExit_cert (degN : ∀ d j, (N d).degreeOf j ≤ 2)
       gathDeg_le := fun _ d j => degG d j
       claims_of_pre := fun _ _ pre => pre
       pre_of_claims := fun _ _ nat gath => ⟨nat, gath⟩
-      honest_exit := fun _ _ _ _ _ => rfl
+      honest_exit := fun _ _ _ _ _ _ => rfl
       honest_term := fun _ _ _ _ => rfl
       honest_post := fun _ d rh rt _ α _ =>
         ⟨rfl, congrArg (fun z => α * MvPolynomial.eval z (G d))
             (ExitOutput.head_mk rh rt _ _ _ _).symm,
-          congrArg (fun z => MvPolynomial.eval z (M d)) (ExitOutput.head_mk rh rt _ _ _ _).symm⟩
+          congrArg (fun z => α * MvPolynomial.eval z (M d))
+            (ExitOutput.head_mk rh rt _ _ _ _).symm⟩
       term_of_post := fun _ _ _ _ _ _ _ _ _ post => post.1
       residual_of_post := fun _ d rh rt _ α _ _ _ post => post.2.1.trans
         (congrArg (fun z => α * MvPolynomial.eval z (G d)) (ExitOutput.head_mk rh rt _ _ _ _)) }
@@ -149,13 +153,11 @@ theorem oneFieldExit_errBound :
   simp only [max_self, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
     Nat.cast_ofNat, mul_comm]
 
-/-- **The two-field example has the same closed-form error** `(1 + 2e + 2t) / |F|`. -/
+/-- **The two-field example has the same closed-form error** `(1 + 2e + 2t) / |F|`: its rounds
+and degrees are those of the one-field example. -/
 theorem twoFieldExit_errBound :
     (twoFieldExit N G M).stage.errBound = (1 + 2 * e + 2 * t) / Fintype.card F128 := by
   rw [PrefixBatch.stage_errBound]
-  change (1 + ∑ _j : Fin e, ((max 2 2 : ℕ) : ENNReal) + ∑ _k : Fin t, ((2 : ℕ) : ENNReal)) /
-    _ = _
-  simp only [max_self, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-    Nat.cast_ofNat, mul_comm]
+  exact (PrefixBatch.stage_errBound (oneFieldExit N G)).symm.trans oneFieldExit_errBound
 
 end BinaryJoltQed.Piop.Stages.Examples

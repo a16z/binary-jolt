@@ -39,8 +39,6 @@ family adds no message, no challenge and no check, and no error.
 
 ## Main statements
 
-* `PrefixBatch.sum_scheduledRbrError_le`: the errors of a Sum-check with a degree schedule sum to
-  at most `∑_j deg_j / |F|` along every path.
 * `PrefixBatch.eq_zero_of_atTail`: a polynomial of degree below `|F|` in each variable whose
   restriction to every tail point is zero is zero.
 * `PrefixBatch.completeAt_script`, `PrefixBatch.prob_combinedClaim_le`,
@@ -74,27 +72,9 @@ namespace PrefixBatch
 
 open PrefixBatchSpec
 
-/-! ## The errors of a scheduled Sum-check -/
-
 /-- **The errors of the Sum-check with a degree schedule** sum to at most `∑_j deg_j / |F|` along
-every path: round `j` charges `deg_j / |F|`. -/
-theorem sum_scheduledRbrError_le {n : ℕ} (degree : Fin n → ℕ)
-    (path : Path (Hosted.scheduledSumcheckProtocolSpec (Finset.univ.sup degree)
-      (degreeLeft degree) n)) :
-    ∑ c ∈ challengeNodesOn oracleRoles (Hosted.scheduledSumcheckProtocolSpec
-        (Finset.univ.sup degree) (degreeLeft degree) n) path,
-      Hosted.scheduledRbrError (Finset.univ.sup degree) (degreeLeft degree) n c ≤
-      ∑ j, (((degree j : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞) := by
-  refine (Choreo.sum_challengeNodesOn_repeatDownNodes_le n OracleProtocolSpec.done _ _
-    (fun k => (((Hosted.degreeLeftOf degree k : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞)) 0
-    (fun k => (Hosted.scheduledCodec (Finset.univ.sup degree)
-      (Hosted.degreeLeftOf degree k)).sum_challengeNodesOn_roundProtocolSpec_le _)
-    (fun tail => by rcases tail with ⟨⟩; simp) path).trans ?_
-  rw [add_zero]
-  refine le_of_eq (Fintype.sum_equiv Fin.revPerm _ _ fun k => ?_)
-  simp only [Hosted.degreeLeftOf, k.isLt, dite_true, Fin.revPerm_apply, Fin.rev]
-  congr 5
-  omega
+every path: the lemma `Stages.sum_scheduledRbrError_le` that the batch also uses. -/
+alias sum_scheduledRbrError_le := Stages.sum_scheduledRbrError_le
 
 /-- **A polynomial whose restrictions to every tail point vanish is zero**, when its degree in
 each variable is below `|F|`: it vanishes at every point of `F^{e+t}`. -/
@@ -155,14 +135,14 @@ structure MemberFacts : Prop where
   pre_of_claims : ∀ x d, B.natClaim x = Hosted.cubeSum (B.natSummand x d) →
     B.gathClaim x = Hosted.cubeSum (B.gathSummand x d) → B.Pre x d
   /-- The honest exit claim is the native running claim `β ∑_z N(r_h, z)`. -/
-  honest_exit : ∀ x d r β, B.Pre x d →
-    B.nativeClaim (B.honestExit x r β d) = β * Hosted.cubeSum (atHead r (B.natSummand x d))
+  honest_exit : ∀ x d r β α, B.Pre x d →
+    B.nativeClaim (B.honestExit x r β α d) = β * Hosted.cubeSum (atHead r (B.natSummand x d))
   /-- The honest values give `N(r)` as the native term. -/
   honest_term : ∀ x d r, B.Pre x d →
     B.natTerm x r (B.honestOut x r d) = MvPolynomial.eval r (B.natSummand x d)
   /-- The honest values give true output claims, with the residual `α G(r_h)`. -/
   honest_post : ∀ x d rh rt β α, B.Pre x d →
-    B.Post (B.makeOutput x (Fin.append rh rt) β α (B.honestExit x rh β d)
+    B.Post (B.makeOutput x (Fin.append rh rt) β α (B.honestExit x rh β α d)
       (B.honestOut x (Fin.append rh rt) d) (α * MvPolynomial.eval rh (B.gathSummand x d))) d
   /-- True output claims give `N(r)` as the native term. -/
   term_of_post : ∀ x d rh rt β α ex sent ρ,
@@ -220,14 +200,14 @@ theorem completeAt_script (h : B.MemberFacts) {x : In} {d : O.Data} (pre : B.Pre
   refine CompleteAt.bind (completeAt_sumcheckWithSchedule B.headDeg_pos
     (degreeOf_headPoly_le h x c) sum.symm) fun e o mid => ?_
   obtain ⟨rfl, value⟩ := mid
-  have exit := h.honest_exit x o e.point (c 0) pre
-  have tailSum : B.nativeClaim (B.honestExit x e.point (c 0) o) =
+  have exit := h.honest_exit x o e.point (c 0) (c 1) pre
+  have tailSum : B.nativeClaim (B.honestExit x e.point (c 0) (c 1) o) =
       Hosted.cubeSum (B.tailPoly x (c 0) e.point o) := by
     rw [exit, B.cubeSum_tailPoly]
   refine CompleteAt.send (CompleteAt.bind (completeAt_sumcheckWithSchedule B.tailDeg_pos
     (degreeOf_tailPoly_le h x (c 0) e.point) tailSum.symm) fun t o' mid => ?_)
   obtain ⟨rfl, tvalue⟩ := mid
-  have residual : e.value - B.nativeClaim (B.honestExit x e.point (c 0) o') =
+  have residual : e.value - B.nativeClaim (B.honestExit x e.point (c 0) (c 1) o') =
       c 1 * MvPolynomial.eval e.point (B.gathSummand x o') := by
     rw [value, B.eval_headPoly, exit, add_sub_cancel_left]
   refine CompleteAt.send (completeAt_finish_check (decide_eq_true ?_)
