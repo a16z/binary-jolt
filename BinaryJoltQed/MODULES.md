@@ -2502,6 +2502,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Tail/CommittedClaims.lean`](BinaryJoltQed/Piop/Stages/Tail/CommittedClaims.lean) | The claims that the stages of the committed RV64I tail pass to `reduce.cycles` | hand-written |
 | [`Piop/Stages/TailCert.lean`](BinaryJoltQed/Piop/Stages/TailCert.lean) | The certificate of the RV64I tail | hand-written |
 | [`Piop/Stages/TailClaims.lean`](BinaryJoltQed/Piop/Stages/TailClaims.lean) | The claims that the stages of the RV64I tail pass to each other | hand-written |
+| [`Piop/Stages/TwoPartSum.lean`](BinaryJoltQed/Piop/Stages/TwoPartSum.lean) | A cycle sum of products read at a field point | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
 | [`Piop/Stages/Zicclsm/Admitted.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Admitted.lean) | The admitted Zicclsm instance and its input claims | hand-written |
 | [`Piop/Stages/Zicclsm/AdmittedHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/AdmittedHonest.lean) | The honest straddle rows of the admitted instance | hand-written |
