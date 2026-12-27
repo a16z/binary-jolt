@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.Ports.Bounds
-import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
+import BinaryJoltQed.Piop.Stages.Zicclsm.Bytecode
+import BinaryJoltQed.Piop.Stages.Zicclsm.FieldTables
 
 /-!
 # The base word of a straddle record is not the last RAM word
@@ -16,14 +17,16 @@ lines 69-94), so the generate read of chunk zero and the propagate reads of the 
 ask for the chunk's top digit, and the final carry is their product, one carry product. The top
 digit $2^k - 1$ of a chunk of $k$ bits is the indicator of block zero.
 
-A vanishing `PortBounds` gap (`StraddlePort.bounds_eq_zero_of_gap`) then says that no live record
-has every base digit at its top, and a one-hot base pointer with one digit below its top is at
-most $K - 2$.
+A vanishing `PortBounds` gap (`StraddlePort.bounds_eq_zero_of_gap`) then says that every live
+record has a base digit whose top cell is zero, so not set, and a one-hot base pointer with one
+digit below its top is at most $K - 2$.
 
 ## Main definitions
 
-* `StraddleBoundsRead`: the bounds member reads the top indicators of the decoded base digits,
-  and the tile selects the live records. It is unproved here.
+* `liveTile`, `PortTilesLive`: the public tile of a family is the indicator of its live records.
+* `BoundsCarriesReadTopCells`: the bounds carry is one product over the base digits whose factor
+  tables are the committed top cells of the digits. It is unproved here.
+* `StraddleBoundsRead`: the per-record form of the two, which the bound reads.
 
 ## Main statements
 
@@ -32,6 +35,8 @@ most $K - 2$.
 * `ZicclsmAdmitted.straddleBase_succ_lt`: `PortBounds` gives $A + 1 < K$ for every live record.
 * `ZicclsmAdmitted.straddleTablesValid_of_portBounds`: one-hot digits and `PortBounds` give
   `StraddleTablesValid`.
+* `ZicclsmAdmitted.straddleTablesValid_of_zicclsm`: the same from the port claims of
+  `memory.bytecode`, the family tiles and the bounds carry link.
 -/
 
 noncomputable section
@@ -175,19 +180,81 @@ theorem ZicclsmOccupancy.dim_familySlot (occ : ZicclsmOccupancy) {family : Famil
 variable (adm : ZicclsmAdmitted) {O : OracleBundle} {counts : DrawCounts}
   (G : Geometry adm.occupancy counts)
 
-/-- **The bounds member reads the top indicators of the decoded base digits** (unproved here).
-For every declared family and every live record `g`: the family's tile is one at `g`, Rust's
+/-- **The committed cell of a record bit**: local cell `x` of `segment`, of $2^w$ cells per
+record, of rank `g` of `family`, the cell that `straddleRecordBit` tests. -/
+def straddleRecordCell (family : Family) (g : ℕ) (segment : StraddleSegment) (logWidth x : ℕ) :
+    Option (ℕ × ℕ) :=
+  recordCell (adm.placement.rects family) (adm.ranks family)
+    ((segmentOrder family (straddleDigitWidths adm.layout.logT)
+      (straddleDigitWidths adm.layout.logKRam)).idxOf segment) logWidth g x
+
+theorem straddleRecordBit_eq_cellSet (view : TableView adm.layout O) (d : O.Data)
+    (family : Family) (g : ℕ) (segment : StraddleSegment) (logWidth x : ℕ) :
+    straddleRecordBit adm.placement adm.ranks adm.layout.logKRam view d family g segment
+      logWidth x = view.cellSet d (straddleRecordCell adm family g segment logWidth x) :=
+  rfl
+
+/-- **A cell whose committed value is zero is not set**: a set cell holds one. -/
+theorem SizedTable.cellSet_eq_false_of_cellValue_eq_zero {logT : ℕ} (view : SizedTable logT O)
+    (d : O.Data) {cell : Option (ℕ × ℕ)} (h : view.cellValue d cell = 0) :
+    view.cellSet d cell = false := by
+  rcases cell with _ | ⟨column, row⟩
+  · rfl
+  · simp only [SizedTable.cellValue, SizedTable.cellIndex] at h
+    simp only [SizedTable.cellSet]
+    split_ifs at h ⊢ with hc
+    · simp only [Option.elim_some] at h
+      simp only [h, zero_ne_one, decide_false]
+    · rfl
+
+/-- **The public tile of a family**: record `g` is selected exactly when it is live, Rust's
 `tile_c(g) = [g < L]`
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs:173-191`); and the carries of the
-family's `PortBounds` member are one product over the base digits, whose factor of digit `i`
-has the committed table that is the indicator of block zero of digit `i` of the record's base
-pointer, its top value. Rust builds that product from the final carry of the base plus one
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::selects`,
+lines 172-175). -/
+def liveTile (live : ℕ) {n : ℕ} (g : Fin (2 ^ n)) : F128 :=
+  if g.val < live then 1 else 0
+
+/-- **The port publics carry the family tiles**: the tile of each declared family's slot is the
+indicator of its live records, as the verifier computes it from the census
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::selects`,
+lines 172-175). The composition leaves the public data `pub` a parameter, so this is the
+equation that the verifier's public data satisfies by its definition. -/
+def PortTilesLive
+    (pub : (s : OccupiedSlot adm.occupancy) →
+      Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1)) : Prop :=
+  ∀ family (h : (adm.occupancy.records family).isSome = true),
+    (pub (adm.occupancy.familySlot family h)).tile = liveTile (adm.census family).live
+
+/-- **The bounds carry reads the top cells of the base digits** (unproved here). For every
+declared family the carries of its `PortBounds` member are one product over the base digits,
+and at every live record `g` the committed table of digit `i`'s factor is the committed cell of
+block zero of digit `i` of the record's base pointer, the indicator of its top value. Rust
+builds that product from the final carry of the base plus one
 (`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs::ScalarPlan::carry_factors`,
-lines 206-219), with the generate and propagate reads of the top digit
+lines 206-219): the generate read of digit zero and the propagate reads of the digits above it,
+each a read of the one column of the top digit value
 (`crates/binary-jolt-verifier/src/stages/link/pointer/scalar.rs:109-135`); admission makes the
-pointer at least one bit wide (lines 46-56). What is missing is the link from the endpoint
-fields and the public tile to the committed cells, which the bits reduction and the tile
-evaluation make. -/
+pointer at least one bit wide (lines 46-56). The composition leaves the geometry `G` and the
+endpoint tables `table` parameters; this is the link from the endpoint fields to the committed
+cells that the pointer plan and the commitment layout make. -/
+def BoundsCarriesReadTopCells
+    (table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
+      Fin (2 ^ adm.occupancy.dim s.1) → F128)
+    (view : TableView adm.layout O) (d : O.Data) : Prop :=
+  ∀ family (h : (adm.occupancy.records family).isSome = true),
+    ∃ k f, (G.shape (adm.occupancy.familySlot family h)).carries = [⟨k, f⟩] ∧
+      k.val = (straddleDigitWidths adm.layout.logKRam).length ∧
+      ∀ g : Fin (2 ^ adm.occupancy.dim (adm.occupancy.familySlot family h).1),
+        g.val < (adm.census family).live → ∀ i,
+          table (adm.occupancy.familySlot family h) (f i) d g =
+            view.cellValue d (straddleRecordCell adm family g.val (.base i.val 0) 0 0)
+
+/-- **The bounds member reads the top cells of the decoded base digits.** For every declared
+family and every live record `g`: the family's tile is one at `g`; and the carries of the
+family's `PortBounds` member are one product over the base digits, whose factor of digit `i`
+has the committed table that is the cell of block zero of digit `i` of the record's base
+pointer, its top value. `straddleBoundsRead_of_tiles` derives it from `PortTilesLive` and
+`BoundsCarriesReadTopCells`. -/
 def StraddleBoundsRead
     (pub : (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
@@ -201,8 +268,22 @@ def StraddleBoundsRead
           ∃ k f, (G.shape (adm.occupancy.familySlot family h)).carries = [⟨k, f⟩] ∧
             k.val = (straddleDigitWidths adm.layout.logKRam).length ∧
             ∀ i, table (adm.occupancy.familySlot family h) (f i) d g =
-              if straddleRecordBit adm.placement adm.ranks adm.layout.logKRam view d family g.val
-                  (.base i.val 0) 0 0 then 1 else 0
+              view.cellValue d (straddleRecordCell adm family g.val (.base i.val 0) 0 0)
+
+variable {adm G} in
+/-- **The tiles and the bounds carries give the bounds read**: a live record's tile is one by
+the definition of the tile, and the carries read the top cells by `BoundsCarriesReadTopCells`. -/
+theorem straddleBoundsRead_of_tiles {view : TableView adm.layout O} {d : O.Data}
+    {pub : (s : OccupiedSlot adm.occupancy) →
+      Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1)}
+    {table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
+      Fin (2 ^ adm.occupancy.dim s.1) → F128}
+    (htile : PortTilesLive adm pub) (hcarry : BoundsCarriesReadTopCells adm G table view d) :
+    StraddleBoundsRead adm G pub table view d := by
+  intro family h g hg
+  obtain ⟨k, f, hc, hk, htab⟩ := hcarry family h
+  refine ⟨?_, k, f, hc, hk, htab g hg⟩
+  simp only [htile family h, liveTile, hg, ↓reduceIte]
 
 variable {adm G}
 
@@ -233,12 +314,10 @@ theorem ZicclsmAdmitted.straddleBase_succ_lt {view : TableView adm.layout O} {d 
     ⟨g, hlt⟩
   simp only [hc, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, htile,
     one_mul, List.prod_ofFn, htab] at hz
-  have hnot : ∃ i : Fin k.val, straddleRecordBit adm.placement adm.ranks adm.layout.logKRam
-      view d family g (.base i.val 0) 0 0 = false := by
-    by_contra hall
-    simp only [not_exists, Bool.not_eq_false] at hall
-    simp only [hall, ↓reduceIte, Finset.prod_const_one, one_ne_zero] at hz
-  obtain ⟨i, hi⟩ := hnot
+  obtain ⟨i, -, hi0⟩ := Finset.prod_eq_zero_iff.mp hz
+  have hi : straddleRecordBit adm.placement adm.ranks adm.layout.logKRam view d family g
+      (.base i.val 0) 0 0 = false :=
+    view.cellSet_eq_false_of_cellValue_eq_zero d hi0
   have hj : i.val < (straddleDigitWidths adm.layout.logKRam).length := hk ▸ i.isLt
   have := straddlePointer_add_two_le _ _ (hone family m hm g hg).2 hj
     (straddleDigitWidths_getD_pos hj) hi
@@ -261,5 +340,26 @@ theorem ZicclsmAdmitted.straddleTablesValid_of_portBounds {view : TableView adm.
     StraddleTablesValid adm (adm.straddleRowsOf view d) :=
   adm.straddleTablesValid_of_oneHot hone fun family m hm g hg =>
     adm.straddleBase_succ_lt hone hgap hread family m hm g hg
+
+/-- **The decoded tables are in range at the Zicclsm instance**: one-hot digits (a conjunct of
+`ZicclsmPre`), the port claims of `memory.bytecode` at port input `p` when a family is declared
+(`PortGapsVanish`), the family tiles of the port publics (`PortTilesLive`) and the bounds
+carries reading the top cells (`BoundsCarriesReadTopCells`) give `StraddleTablesValid` on the
+decoded rows. With no declared family it holds outright. -/
+theorem ZicclsmAdmitted.straddleTablesValid_of_zicclsm {view : TableView adm.layout O}
+    {d : O.Data} {PortIn : Type} {p : PortIn}
+    {pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
+      Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1)}
+    {table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
+      Fin (2 ^ adm.occupancy.dim s.1) → F128}
+    (hone : StraddleDigitsOneHot adm view d)
+    (hgap : adm.occupancy.any = true → PortGapsVanish adm G pubOf table p d)
+    (htile : PortTilesLive adm (pubOf p))
+    (hcarry : BoundsCarriesReadTopCells adm G table view d) :
+    StraddleTablesValid adm (adm.straddleRowsOf view d) := by
+  cases hany : adm.occupancy.any
+  · exact fun family m hm => absurd hm (adm.records_ne_some_of_any_eq_false hany family m)
+  · exact adm.straddleTablesValid_of_portBounds hone (hgap hany)
+      (straddleBoundsRead_of_tiles htile hcarry)
 
 end BinaryJoltQed.Piop.Stages
