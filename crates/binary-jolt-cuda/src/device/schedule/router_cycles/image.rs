@@ -196,7 +196,7 @@ impl Debug for ResidentProgram {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 impl ResidentProgram {
     /// `lift` and `plan` name the digit columns the images will read.
     pub(crate) fn new(
