@@ -54,7 +54,7 @@ The definitions are on the row type `StraddlePair × Projected` of the decoded f
 
 ## References
 
-* `crates/binary-jolt-prover/src/plane/replay.rs` (lines 182-211): the replay applies the native
+* `crates/binary-jolt-prover/src/plane/replay.rs:181-210`: the replay applies the native
   increment, then each port's $\Delta$ at its word.
 * `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/words.rs::delta_words`
   (lines 49-59): lane $\ell$ of $\Delta$ is the increment of word $A + \ell$.
@@ -89,14 +89,14 @@ def rowWrite (row : StraddlePair × Projected) (k : ℕ) : Word :=
 
 /-- **The committed update of RAM word `k` at `cycle`**: the XOR of the updates of every row
 naming `cycle`.
-`crates/binary-jolt-prover/src/plane/replay.rs` (lines 205-209) -/
+`crates/binary-jolt-prover/src/plane/replay.rs:204-208` -/
 def delta (rows : List (StraddlePair × Projected)) (cycle k : ℕ) : Word :=
   ((rows.filter fun row => row.2.cycle == cycle).map fun row => rowWrite row k).foldl (· ^^^ ·) 0
 
 /-- Bit `bit` of the committed update of RAM word `word` at `cycle`, as a field table: the sum of
 that bit over every row naming the cycle. This is the port share that the RAM value check adds to
 the native increment.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs` (lines 300-310): the value check adds
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:300-311`: the value check adds
 the port write shares to the native increment. -/
 def increment {R : Type*} [CommRing R] {T : ℕ} (widths : ChunkWidths)
     (rows : List (StraddlePair × Projected)) (word : Fin (2 ^ logKRam widths)) (bit : Fin 64)
@@ -127,7 +127,7 @@ zero past the window; before `j + 1`, the word before `j`, XOR the native increm
 `j` stores to word `k`, XOR the committed update of every row naming `j` (`Crossing.delta`).
 Past the trace the words stay. Words are indexed by `ℕ`, because the second word of a record
 may lie past the window.
-`crates/binary-jolt-prover/src/plane/replay.rs` (lines 182-211) -/
+`crates/binary-jolt-prover/src/plane/replay.rs:181-210` -/
 def scanWord : ℕ → ℕ → Word
   | 0 => fun k => if h : k < 2 ^ logKRam widths then pub.initialRam ⟨k, h⟩ else 0
   | j + 1 => fun k =>
@@ -166,7 +166,7 @@ private theorem scanWord_filter_of_le (n : ℕ) :
 
 /-- **The scan reads only earlier rows**: RAM before cycle `j` is the same when only the rows of
 cycles below `j` are kept.
-`crates/binary-jolt-prover/src/plane/replay.rs` (lines 182-211) -/
+`crates/binary-jolt-prover/src/plane/replay.rs:181-210` -/
 theorem scanWord_filter (j : ℕ) :
     scanWord boolBits widths pub rows j =
       scanWord boolBits widths pub (rows.filter fun row => row.2.cycle < j) j :=
@@ -174,7 +174,7 @@ theorem scanWord_filter (j : ℕ) :
 
 /-- **The committed RAM history** $\mathrm{RamVal}[k,i,j]$: the native history plus, for every
 earlier cycle $\ell < j$, bit `i` of the committed update of word `k` at $\ell$.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs` (lines 300-310): the value check adds
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:300-311`: the value check adds
 the port write shares to the native increment. -/
 def ramVal {R : Type*} [CommRing R] (bits : Fin T → Fin 256 → R) (k : Fin (2 ^ logKRam widths))
     (i : Fin 64) (j : Fin T) : R :=
@@ -221,7 +221,7 @@ private theorem scan_bits
 
 /-- **The scan is the committed RAM history**: on one-hot chunks, the word of `Crossing.ramVal`
 before each cycle is `Crossing.scanWord`. This holds for every list of rows.
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs` (lines 300-310): the value check adds
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:300-311`: the value check adds
 the port write shares to the native increment. -/
 theorem history_eq_scanWord
     (hot : ∀ j, ∀ c ∈ constraintChunks widths, Protocol.Tables.OneHot (boolBits j) c.1 c.2)
