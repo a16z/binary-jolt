@@ -2332,9 +2332,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/Cycles/Cells.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Cells.lean) | The bridge's cells without straddle records | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles/Concrete.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Concrete.lean) | `router.cycles` for RV64IM at its native batch and the bridge's sources | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles/Facts.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Facts.lean) | The route algebra of the RV64IM prefix `router.slots` | hand-written |
+| [`Piop/Stages/M/Bridge/Cycles/Header.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Header.lean) | No straddle slot without Zicclsm | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles/Link.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Link.lean) | From prefix `router.slots` to `router.cycles` for RV64IM, and the bridge's cells | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles/Routers.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Routers.lean) | The cycle routers of RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CyclesCert.lean) | Certificate of `router.cycles` for RV64IM with registered M gathers | hand-written |
+| [`Piop/Stages/M/Bridge/OuterSeam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/OuterSeam.lean) | `spartan.outer` of RV64IM, then the bridge | hand-written |
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
 | [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |
