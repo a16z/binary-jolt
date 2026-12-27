@@ -431,12 +431,17 @@ pub struct Front<'s> {
 
 impl<'s> Front<'s> {
     /// The front that `preprocessing` admits at `shape` with `reservations`.
+    /// The version-1 trace schedule prices a front without reserved classes,
+    /// so any reservation is refused (`specs/zk-whir.md`, "Ordinary layout").
     pub fn new(
         preprocessing: &'s VerifierPreprocessing<ZkBits>,
         statement: &'s Statement,
         shape: (TraceExponent, u8),
         reservations: Reservations,
     ) -> Result<Self, EntryError> {
+        if reservations.iter().next().is_some() {
+            return Err(DomainError::Context("reserved classes").into());
+        }
         let (header, checked) = shape_header(preprocessing, statement, shape, reservations, None)?;
         let row = checked.families().registration_digest();
         let row = row.ok_or(DomainError::NotAdmitted)?;
