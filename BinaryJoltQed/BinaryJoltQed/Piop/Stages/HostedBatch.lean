@@ -385,8 +385,8 @@ theorem hostExtend_point_inr (m : G.Member) (r : Fin (max base.rounds G.rounds) 
       (G.window m).point ((MemberWindow.last _ (le_max_right base.rounds _)).point r) :=
   rfl
 
-/-- **The weight of a hosted member over all rounds** is its idle factor in the group, at the
-group's point, times the idle factor `∏_{j < N − n_h} (1 − r_j)` of the group's block. For a
+/-- **The idle factor of a hosted member over all rounds** is its idle factor in the group, at
+the group's point, times the idle factor `∏_{j < N − n_h} (1 − r_j)` of the group's block. For a
 group of Rust's shape (`HostedGroup.TailAligned`), its coefficient times this factor is Rust's
 endpoint weight, the coefficient times the member's output scale
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 748-753 and 779-783). -/
@@ -396,7 +396,7 @@ theorem hostExtend_idleScale_inr (m : G.Member) (r : Fin (max base.rounds G.roun
         (G.window m).idleScale ((MemberWindow.last _ (le_max_right base.rounds _)).point r) :=
   MemberWindow.idleScale_comp _ _ _
 
-/-- **The weight of a native member over all rounds**, as for `hostExtend_idleScale_inr`, with
+/-- **The idle factor of a native member over all rounds**, as for `hostExtend_idleScale_inr`, with
 the native block's idle factor `∏_{j < N − n} (1 − r_j)`. -/
 theorem hostExtend_idleScale_inl (m : base.Member) (r : Fin (max base.rounds G.rounds) → F128) :
     ((hostExtend base G).window (.inl m)).idleScale r =

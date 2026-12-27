@@ -32,8 +32,9 @@ admits and for every fixed source that `fits` admits and that satisfies
 `Rv64imContext.PrimePremise`: `fits` bounds the prime from above, and `PrimePremise` bounds a
 fixed prime from below. It charges that source's errors: the prime share `primeShare` with the
 prime count the interval stores, and the abort probability `primeAbortProbability` of its meter.
-These bounds are useful only at the source the planner selects. `M/Front/Published.lean` adds that
-specialization beside the generic certificate.
+The certificate does not require the source to be the one the planner selects; the planner's
+choice is the source at which these errors are small. `M/Front/Published.lean` specializes the
+certificate to that source, beside the generic statement.
 
 * **Soundness at the published interval.** A context whose source is the one Rust chooses for an
   admitted plan (`Rv64imContext.PlannedSource`: the fixed prime when
