@@ -46,7 +46,8 @@ variable {O : OracleBundle} (admitted : Admitted) (native : NativeConfiguration 
 
 /-- **The input claims of `router.cycles` with no M record**: the fold claims of the cycle
 routers, the tested address chunks one-hot, no cycle fetches an `ADVICE` row, the
-protected-write residual vanishes at `x_{0:6}` at every cycle, and `PosMirrorAtSlot` at `x`. -/
+protected-write residual vanishes at `x_{0:6}` at every cycle, and `PosMirrorAtSlot` at `x`.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783` -/
 theorem unreservedPostCycles_pre_iff (c : CycleRoutersInput admitted.logT) (d : O.Data) :
     (unreservedPostCycles admitted native bitsOf).Pre c d ↔
       (unreservedCycleRouters admitted native bitsOf).FoldsHold c d ∧
@@ -64,7 +65,11 @@ theorem unreservedPostCycles_pre_iff (c : CycleRoutersInput admitted.logT) (d : 
       (h ()), fun h _ => (unreservedProtectedCyclePoly_zero_iff admitted native c.x _).mpr h⟩
 
 /-- **The input claims of the RV64IM verifier with no M record**, five claims about the committed
-bit table `bitsOf d` and the configured program. -/
+bit table `bitsOf d` and the configured program.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 structure UnreservedChainPre (d : O.Data) : Prop where
   /-- The lane residual vanishes at every row and cycle, on the configured rows and the RV64IM
   routes. -/
@@ -84,7 +89,11 @@ variable (view : TableView admitted O) (mirror : MirrorSet admitted.widths)
 
 /-- **The RV64IM verifier with no M record as a stage**: the block `M.unreservedChain`, from
 `M.UnreservedChainPre` to nothing pending, with the sum of the four stage errors as its error
-bound. -/
+bound.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 def unreservedChainStage : Stage O SpartanOuterInput Unit where
   spec := unreservedChainSpec admitted native bitsOf ctx view mirror oracle
   script := unreservedChain admitted native bitsOf ctx view mirror oracle
@@ -102,7 +111,11 @@ def unreservedChainStage : Stage O SpartanOuterInput Unit where
 variable {admitted native bitsOf ctx view mirror oracle}
 
 /-- **The verifier with no M record is complete**: from the five claims every honest run accepts
-and keeps the committed data. -/
+and keeps the committed data.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 theorem completeAt_unreservedChain (agrees : TableAgrees view bitsOf)
     {x : SpartanOuterInput} {d : O.Data} (pre : UnreservedChainPre admitted native bitsOf ctx d) :
     CompleteAt (unreservedChain admitted native bitsOf ctx view mirror oracle x) d
@@ -130,7 +143,11 @@ theorem completeAt_unreservedChain (agrees : TableAgrees view bitsOf)
 /-- **The verifier with no M record is sound**: from false claims a run accepts only through a bad
 challenge of one of its four stages. Each claim is carried past the `run` lines until the stage
 that tests it: the claims at the slot point that `router.cycles` does not carry pass through it
-at the kept slot point. -/
+at the kept slot point.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 theorem soundAt_unreservedChain (agrees : TableAgrees view bitsOf)
     (x : SpartanOuterInput) (d : O.Data) :
     SoundAt (unreservedChain admitted native bitsOf ctx view mirror oracle x) d
@@ -175,7 +192,11 @@ theorem soundAt_unreservedChain (agrees : TableAgrees view bitsOf)
 
 /-- **The certificate of the RV64IM verifier with no M record**, from the five claims
 `M.UnreservedChainPre` to nothing pending, at the sum of the four stage errors. It holds when the
-trace view and the bit table read the same committed data (`TableAgrees`). -/
+trace view and the bit table read the same committed data (`TableAgrees`).
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 theorem unreservedChainStage_cert (agrees : TableAgrees view bitsOf) :
     (unreservedChainStage admitted native bitsOf ctx view mirror oracle).Cert :=
   Stage.Cert.of_inputs
@@ -200,7 +221,8 @@ theorem unreservedChainStage_cert (agrees : TableAgrees view bitsOf) :
 
 /-- **The error of `router.cycles` with no M record** is `(5t + 1) / |F|`, with `t = log T`: one
 draw of `β` and `t` rounds of degree five. The side families are multilinear and add nothing, and
-the advice coverage check after it draws nothing (`M.unreservedPostCycles_errBound`). -/
+the advice coverage check after it draws nothing (`M.unreservedPostCycles_errBound`).
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:706-708` -/
 theorem unreservedCycleBatch_errBound :
     (unreservedPostCycles admitted native bitsOf).errBound =
       (5 * admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 := by
@@ -226,7 +248,11 @@ folds the `Advice` coefficient into its one linear draw, and the `ADVICE` side f
 adds to its own five-stage tail the prime-sampling and exponent errors of the BitZ front, the
 hosted `spartan.outer`, the registration before `router.cycles`, the
 `(log R + 2 + [readCount ≠ 0]) / |F|` of the M checks and the record reduction and auxiliary
-opening of its tail. -/
+opening of its tail.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 theorem unreservedChainStage_errBound :
     (unreservedChainStage admitted native bitsOf ctx view mirror oracle).errBound =
       (4 * admitted.logKRam + 2 * admitted.logKBytecode +
