@@ -1603,6 +1603,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Risk.lean`](BinaryJoltQed/Piop/Integer/Proofs/Risk.lean) | Exponential bounds for the remaining sampler work | hand-written |
 | [`Piop/Integer/Proofs/Sampler.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler.lean) | Proofs of the prime sampler and number-theory statements | hand-written |
 | [`Piop/Integer/Proofs/Sampler/Bounds.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Bounds.lean) | Conditional upper bounds for the sampler | hand-written |
+| [`Piop/Integer/Proofs/Sampler/Endpoints.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Endpoints.lean) | Rust's prime sampler reads only the endpoints of its interval | hand-written |
 | [`Piop/Integer/Proofs/Sampler/Estimates.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Estimates.lean) | Sampler event estimates | hand-written |
 | [`Piop/Integer/Proofs/Sampler/Prefix.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Prefix.lean) | The prime sampler depends only on the draws it reads | hand-written |
 | [`Piop/Integer/Proofs/Sampler/Run.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Run.lean) | Pathwise guarantees for the sampler | hand-written |

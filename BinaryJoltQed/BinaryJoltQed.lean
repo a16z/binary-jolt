@@ -1569,6 +1569,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Refinement
 import BinaryJoltQed.Piop.Integer.Proofs.ReplayBytes
 import BinaryJoltQed.Piop.Integer.Proofs.Risk
 import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Bounds
+import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Endpoints
 import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Estimates
 import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Prefix
 import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Run
