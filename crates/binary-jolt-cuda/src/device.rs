@@ -52,8 +52,8 @@ pub use error::{CudaFault, GpuError, OpError};
 #[cfg(all(test, feature = "cuda"))]
 pub(crate) use expand::CpuWords;
 pub(crate) use expand::{
-    expand, ConstantSuffix, EarlyPrebuildSlot, ExpandSource, HostScratch, PendingPrebuild,
-    Prebuilt, ProgramStatics, RamDigest, ReadPortScratch, StreamInputs,
+    expand, ConstantSuffix, EarlyPrebuildSlot, ExpandSource, HostScratch, ProgramStatics,
+    RamDigest, ReadPortScratch, StreamInputs,
 };
 pub use expand::{ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;
