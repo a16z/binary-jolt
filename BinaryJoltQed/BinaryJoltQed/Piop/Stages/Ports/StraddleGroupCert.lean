@@ -40,7 +40,7 @@ $2 \max(b, M + 1) + M (d + e)$ over the $\max(b, M + 1)$ rounds.
 * `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`
   (lines 33-85) and `parameter_groups` (lines 92-103): the port draw and its relations, one per
   family.
-* `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/tests.rs:229-259`
+* `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/tests.rs:227-258`
   (`unequal_record_windows_align_at_their_ends`): the members' lane and record
   degree bounds and tail alignment.
 -/
