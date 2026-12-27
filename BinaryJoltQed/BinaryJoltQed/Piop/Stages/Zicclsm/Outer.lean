@@ -50,46 +50,47 @@ open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal
 
-variable (adm : ZicclsmAdmitted) {O : OracleBundle} (bitsOf : O.Data → adm.layout.BitTable)
-  (rowsOf : O.Data → StraddleRows)
+variable (adm : ZicclsmAdmitted) {O : OracleBundle} (view : TableView adm.layout O)
+  (bitsOf : O.Data → adm.layout.BitTable)
 
 /-- **The mask-2 routed witness** of the committed data `d`: `zicclsmLaneWitness` on the bit
-table `bitsOf d` with the reading of the decoded straddle rows `rowsOf d`. -/
+table `bitsOf d` with the reading of the straddle rows `adm.straddleRowsOf view d` decoded from
+the committed cells. -/
 def zicclsmOuterWitness (d : O.Data) : Fin 448 → Fin (2 ^ adm.layout.logT) → F128 :=
-  zicclsmLaneWitness adm (bitsOf d) (adm.readingOf (rowsOf d))
+  zicclsmLaneWitness adm (bitsOf d) (adm.readingOf (adm.straddleRowsOf view d))
 
 /-- **`spartan.outer` for `RV64I_Zicclsm`**: the outer stage over the mask-2 routed witness, from
 the claim that its lane residual vanishes to the claims that `az`, `bz`, `cz` are its lane
 factors `A`, `B′`, `C″` at `(ρ₁, r₁)`.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream` (lines 126-136) -/
 def spartanOuterZicclsmStage : Stage O SpartanOuterInput (LaneOuterOutput adm.layout.logT) :=
-  laneOuterStage adm.layout.logT (zicclsmOuterWitness adm bitsOf rowsOf)
+  laneOuterStage adm.layout.logT (zicclsmOuterWitness adm view bitsOf)
 
 /-- **The input claim**: the lane residual of the mask-2 routed witness vanishes at every row and
 cycle, the first native claim of `ZicclsmNativePre`. -/
 theorem spartanOuterZicclsmStage_pre (x : SpartanOuterInput) (d : O.Data) :
-    (spartanOuterZicclsmStage adm bitsOf rowsOf).Pre x d ↔
-      ∀ i j, Tables.laneResidual Encoding.theta
-        (zicclsmLaneWitness adm (bitsOf d) (adm.readingOf (rowsOf d))) i j = 0 :=
+    (spartanOuterZicclsmStage adm view bitsOf).Pre x d ↔
+      ∀ i j, Tables.laneResidual Encoding.theta (zicclsmOuterWitness adm view bitsOf d) i j = 0 :=
   Iff.rfl
 
 /-- **The output claims**: `az`, `bz`, `cz` are `A`, `B′`, `C″` of the mask-2 routed witness at
 `(ρ₁, r₁)`. -/
 theorem spartanOuterZicclsmStage_post (y : LaneOuterOutput adm.layout.logT) (d : O.Data) :
-    (spartanOuterZicclsmStage adm bitsOf rowsOf).Post y d ↔
-      y.values = laneTrueValues (zicclsmOuterWitness adm bitsOf rowsOf d) y.ρ₁ y.r₁ :=
+    (spartanOuterZicclsmStage adm view bitsOf).Post y d ↔
+      y.values = laneTrueValues (zicclsmOuterWitness adm view bitsOf d) y.ρ₁ y.r₁ :=
   Iff.rfl
 
 /-- **The error of `spartan.outer` for `RV64I_Zicclsm`** is `(4t + 25) / |F|`, with
 `t = log T`. -/
-theorem spartanOuterZicclsmStage_errBound : (spartanOuterZicclsmStage adm bitsOf rowsOf).errBound =
-    (4 * adm.layout.logT + 25 : ℝ≥0∞) / Fintype.card F128 :=
+theorem spartanOuterZicclsmStage_errBound :
+    (spartanOuterZicclsmStage adm view bitsOf).errBound =
+      (4 * adm.layout.logT + 25 : ℝ≥0∞) / Fintype.card F128 :=
   laneOuterStage_errBound _ _
 
 /-- **The Zicclsm input claims give the stage's input claim.** -/
 theorem spartanOuterZicclsmStage_pre_of_zicclsmPre {d : O.Data}
-    (h : ZicclsmPre adm bitsOf rowsOf d) (x : SpartanOuterInput) :
-    (spartanOuterZicclsmStage adm bitsOf rowsOf).Pre x d :=
+    (h : ZicclsmPre adm view bitsOf d) (x : SpartanOuterInput) :
+    (spartanOuterZicclsmStage adm view bitsOf).Pre x d :=
   h.1.1
 
 /-! ## With no straddle family -/
@@ -97,7 +98,7 @@ theorem spartanOuterZicclsmStage_pre_of_zicclsmPre {d : O.Data}
 /-- With no straddle family the mask-2 routed witness is the configured witness with no records,
 under the routes of an absent load family. -/
 theorem zicclsmOuterWitness_of_any_eq_false (h : adm.occupancy.any = false) (d : O.Data) :
-    zicclsmOuterWitness adm bitsOf rowsOf d =
+    zicclsmOuterWitness adm view bitsOf d =
       Constraints.Run.routedWitness adm.widths (bitsField (bitsOf d)) [] adm.pub
         (Constraints.Run.laneRoute zicclsmConfiguration adm.widths adm.lowestAddress.toBitVec
           false) := by
@@ -110,19 +111,19 @@ records. Its claims are those of `laneOuterStage_pre` and `laneOuterStage_post` 
 and its error is `(4t + 25) / |F|`. The RV64I stage is the same construction at the RV64I
 witness (`spartanOuterStage_pre_iff_lane`, `spartanOuterStage_post_iff_lane`). -/
 theorem spartanOuterZicclsmStage_of_any_eq_false (h : adm.occupancy.any = false) :
-    spartanOuterZicclsmStage adm bitsOf rowsOf =
+    spartanOuterZicclsmStage adm view bitsOf =
       laneOuterStage adm.layout.logT fun d =>
         Constraints.Run.routedWitness adm.widths (bitsField (bitsOf d)) [] adm.pub
           (Constraints.Run.laneRoute zicclsmConfiguration adm.widths adm.lowestAddress.toBitVec
             false) :=
   congrArg (laneOuterStage adm.layout.logT)
-    (funext (zicclsmOuterWitness_of_any_eq_false adm bitsOf rowsOf h))
+    (funext (zicclsmOuterWitness_of_any_eq_false adm view bitsOf h))
 
 /-- **The error is the RV64I error**: for an RV64I instance with the same trace exponent, the two
 stages of `spartan.outer` have the same error `(4t + 25) / |F|`, for every occupancy. -/
 theorem spartanOuterZicclsmStage_errBound_eq {admitted : Admitted}
     (rv64iBitsOf : O.Data → BitTable admitted) (hT : admitted.logT = adm.layout.logT) :
-    (spartanOuterZicclsmStage adm bitsOf rowsOf).errBound =
+    (spartanOuterZicclsmStage adm view bitsOf).errBound =
       (spartanOuterStage admitted rv64iBitsOf).errBound := by
   rw [spartanOuterZicclsmStage_errBound, spartanOuterStage_errBound, hT]
 
