@@ -46,9 +46,9 @@ built on that stage does not cover the corresponding Rust checks.
   so the claims of `OneHot` and `PortOneHot` include the $\beta''$ terms of $G$. The chunk model
   of the tail still uses weights that do not read the draw (`zicclsmPortConstTables`).
   `zicclsmPaddedTables` builds Rust's tables, with the padding coefficients on $G$ and the
-  lane-indexed digit-zero constants, and `zicclsmPadded_gapDrawn` shows that every member other
-  than `OneHot` and `PortOneHot` keeps the gap of the full reads under them, given that the digit
-  reads agree with the full reads (`ZicclsmOneHotReads`); the tail does not use them yet.
+  lane-indexed digit-zero constants, and `zicclsmPaddedChunk_gapDrawn` shows that every member
+  other than `OneHot` and `PortOneHot` has under them the gap of the decoded reads, whose zero
+  digit is one plus the stored digits; the tail does not use them yet.
 
 A lane-scoped field, such as the store increment, is one lane-weighted endpoint field read at
 the family's lane coordinate, as Rust sends it (`zicclsmEndpointClaims`;
