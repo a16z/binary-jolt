@@ -25,7 +25,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
@@ -42,7 +41,7 @@ end StraddlePort
 
 section Empty
 
-variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
+variable {O : OracleBundle} {admitted : MemoryView} {occ : ZicclsmOccupancy} {counts : DrawCounts}
   {PortIn : Type} {H : PortMemoryHooks O admitted.logKRam admitted.logT}
   (plan : ZicclsmPortPlan occ H)
   (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot occ) →

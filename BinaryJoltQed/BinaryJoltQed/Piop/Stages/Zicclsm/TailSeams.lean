@@ -60,32 +60,36 @@ open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
-variable {admitted : Admitted} {O : OracleBundle}
+variable {O : OracleBundle}
 
 /-! ## `memory.read` with ports to `memory.value` with port writes -/
 
 section ReadValue
 
-variable (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT)
+variable {mem : MemoryView} (H : PortMemoryHooks O mem.logKRam mem.logT)
   (hasStore : Bool)
-  (bitsOf : O.Data → BitTable admitted)
+  (bitsOf : O.Data → mem.BitTable)
 
 /-- **The protected state with the port writes is the port history of the protected table**:
 `RamVal⁺ + γ_p C Store Inc` is `RamVal + γ_p C Store Inc` plus the earlier port writes. -/
-theorem readPortProtected_eq (bits : BitTable admitted) (d : O.Data) (γp : F128) :
-    readPortProtected H bits d γp = portRamVal H (Tables.protectedRamVal admitted.widths
-      (fieldTable bits) admitted.pub admitted.protectedWords γp) d := by
+theorem readPortProtected_eq (bits : mem.BitTable) (d : O.Data) (γp : F128) :
+    readPortProtected H bits d γp = portRamVal H (Tables.protectedRamVal mem.widths
+      (bitsField bits) mem.pub mem.protectedWords γp) d := by
   funext k i j
   simp only [readPortProtected, readPortRam, portRamVal, Tables.protectedRamVal]
   exact add_right_comm _ _ _
 
 /-- **The claims of `memory.read` with ports that `memory.value` does not read**: those of
-`memory.read` (`UntouchedReadClaims`: `rs1Ra`, `rs2Ra`, `rdWa`, `ramRa` and the RAM mirror
-claim), and the sent `port_ra` and `port_wa`, which are their true values. -/
+`memory.read` (`rs1Ra`, `rs2Ra`, `rdWa` and `ramRa` are the true openings
+`MemoryView.trueValues`, and the RAM mirror claim holds), and the sent `port_ra` and `port_wa`,
+which are their true values. -/
 def UntouchedReadPortsClaims
-    (y : ReadPortsOutput admitted hasStore H.accessors (cond hasStore H.writers 0))
+    (y : ReadPortsOutput mem hasStore H.accessors (cond hasStore H.writers 0))
     (d : O.Data) : Prop :=
-  UntouchedReadClaims y.toStage (bitsOf d) ∧
+  (let v := mem.trueValues (bitsOf d) y.openings.p y.openings.γp y.openings.aRam y.openings.r₄;
+    (y.openings.values.rs1Ra = v.rs1Ra ∧ y.openings.values.rs2Ra = v.rs2Ra ∧
+      y.openings.values.rdWa = v.rdWa ∧ y.openings.values.ramRa = v.ramRa) ∧
+      RamMirrorPending mem.layout y.r₃ y.openings.aRam (bitsOf d)) ∧
     y.portRa = readHonestRa H d y.γmem y.openings.aRam y.openings.r₄ ∧
     y.portWa = readHonestWa H d y.openings.p y.openings.aRam y.openings.r₄ hasStore
 
@@ -93,28 +97,27 @@ def UntouchedReadPortsClaims
 with ports**: at the input built from `y`, the identities with port writes hold exactly when
 `registersVal`, `ramVal` and `ramFinal` are the openings with the port writes
 (`valuePortsInputLanguage_iff`). -/
-theorem memoryValuePortsStage_pre_valueInputOfRead (y : ReadOutput admitted) (d : O.Data) :
-    (memoryValuePortsStage admitted bitsOf H).Pre (valueInputOfRead y) d ↔
+theorem memoryValuePortsStage_pre_valueInputOfRead (y : ReadOutput mem) (d : O.Data) :
+    (memoryValuePortsStage mem bitsOf H).Pre y.valueInput d ↔
       y.values.registersVal =
           (readPortTrueValues H (bitsOf d) d y.p y.γp y.aRam y.r₄).registersVal ∧
         y.values.ramVal = (readPortTrueValues H (bitsOf d) d y.p y.γp y.aRam y.r₄).ramVal ∧
         y.values.ramFinal =
           (readPortTrueValues H (bitsOf d) d y.p y.γp y.aRam y.r₄).ramFinal := by
-  refine (valuePortsInputLanguage_iff (mem := admitted) bitsOf H _ d).trans ?_
-  simp only [valueInputOfRead, readPortTrueValues, MemoryView.trueValues, readPortProtected_eq,
-    threePartValue, twoPartValue, mleAt, Finset.mul_sum, mul_assoc]
-  exact Iff.rfl
+  refine (valuePortsInputLanguage_iff (mem := mem) bitsOf H _ d).trans ?_
+  simp only [ReadOutput.valueInput, readPortTrueValues, MemoryView.trueValues,
+    readPortProtected_eq, threePartValue, twoPartValue, mleAt, Finset.mul_sum, mul_assoc]
 
 /-- **The output claims of `memory.read` with ports are the input claims of `memory.value` with
 port writes and the claims it does not read**, the port analogue of `memoryReadStage_post_iff`.
 Forward, for completeness: true openings give the identities with port writes at
-`valueInputOfRead`. Backward, for soundness: the identities and the untouched claims give all
+`ReadOutput.valueInput`. Backward, for soundness: the identities and the untouched claims give all
 the openings, the port values and the mirror claim. -/
 theorem memoryReadPortsStage_post_iff
-    (y : ReadPortsOutput admitted hasStore H.accessors (cond hasStore H.writers 0))
+    (y : ReadPortsOutput mem hasStore H.accessors (cond hasStore H.writers 0))
     (d : O.Data) :
     (memoryReadPortsStage H hasStore bitsOf).Post y d ↔
-      (memoryValuePortsStage admitted bitsOf H).Pre (valueInputOfRead y.openings) d ∧
+      (memoryValuePortsStage mem bitsOf H).Pre y.openings.valueInput d ∧
         UntouchedReadPortsClaims H hasStore bitsOf y d := by
   rw [memoryReadPortsStage_post, memoryValuePortsStage_pre_valueInputOfRead, ReadValues.ext_iff]
   exact ⟨fun ⟨⟨⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩, ra, wa⟩, m⟩ =>
@@ -128,93 +131,78 @@ end ReadValue
 
 section Terms
 
-variable (adm : ZicclsmAdmitted) (hL : adm.layout = admitted.layout)
+variable {adm : ZicclsmAdmitted}
 
 /-- **The register point of the mask-2 stage is that of `memory.read`**: both read the top five
-coordinates of `a_ram`, which exist since admission gives `log K_ram ≥ 5`. -/
-theorem zicclsmRegisterPoint_eq (aRam : Fin admitted.logKRam → F128) :
-    ZicclsmBytecode.registerPoint aRam = registerPoint aRam := by
+coordinates of `a_ram`, which exist since admission gives `log K_ram ≥ 5`
+(`ZicclsmAdmitted.ramFive`). -/
+theorem zicclsmRegisterPoint_eq (aRam : Fin adm.layout.logKRam → F128) :
+    ZicclsmBytecode.registerPoint aRam = adm.memoryView.registerPoint aRam := by
   funext i
-  have h5 : 5 ≤ admitted.logKRam := admitted.dims.ram.1
-  have h : admitted.logKRam - 5 + i.val < admitted.logKRam := by
+  have h5 : 5 ≤ adm.layout.logKRam := adm.ramFive
+  have h : adm.layout.logKRam - 5 + i.val < adm.layout.logKRam := by
     have := i.isLt
     omega
   simp only [ZicclsmBytecode.registerPoint, h, ↓reduceDIte]
   rfl
 
-/-- **The RV64I record of a mask-2 bytecode input**: the same points and claims, without the
-straddle code claim. -/
-def ZicclsmBytecodeInput.native (x : ZicclsmBytecodeInput (adm.onLayout admitted hL)) :
-    BytecodeInput admitted :=
-  ⟨x.x, x.aRam, x.r₃, x.r₄, x.r₅, x.claims⟩
+/-- **A register term of the mask-2 stage is an opening of the register column `col`** at
+`(a_reg, r)`, when its row reads `col` at the register point and its table is the bytecode table
+weighted by `eq(r, ·)`: `∑_k ρ̃_k(a_reg) ∑_j eq(r, j) BcRa[k, j]` is the two-part extension at
+`(a_reg, r)` of the fetched column (`sum_mle_mul_weighted`). -/
+theorem zicclsmTrueValue_register (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
+    {t : BytecodeTerm} (r : Fin adm.layout.logT → F128)
+    (col : Fin (2 ^ adm.layout.logKBytecode) → Fin (2 ^ 5) → Bool)
+    (hrow : ∀ k, ZicclsmBytecode.row x (.inl t) k =
+      mleAt (ZicclsmBytecode.registerPoint x.aRam) fun u => Tables.ofBool (col k u))
+    (htable : ∀ k, ZicclsmBytecode.table x bits (.inl t) k =
+      ∑ j, eq r (Protocol.bits j) * Tables.bcRa adm.widths (bitsField bits) k j) :
+    ZicclsmBytecode.trueValue x bits (.inl t) = twoPartValue (adm.memoryView.registerPoint x.aRam)
+      r fun u j => ∑ k, Tables.bcRa adm.widths (bitsField bits) k j * Tables.ofBool (col k u) := by
+  rw [ZicclsmBytecode.trueValue_eq_sum, ← zicclsmRegisterPoint_eq]
+  simp only [hrow, htable]
+  exact sum_mle_mul_weighted _ r (fun k u => Tables.ofBool (col k u))
+    (fun k j => Tables.bcRa adm.widths (bitsField bits) k j)
 
-/-- **A term of the mask-2 stage with the RV64I row is the RV64I term**: when the row functions
-agree, the tables are the same weighted bytecode table of the term's group. -/
-theorem zicclsmTrueValue_eq_native (x : ZicclsmBytecodeInput (adm.onLayout admitted hL))
-    (bits : BitTable admitted) {t : BytecodeTerm} {e : BytecodeGroup} (he : t.group = some e)
-    (hrow : ZicclsmBytecode.nativeRow x t = termRow (x.native adm hL) t) :
-    ZicclsmBytecode.trueValue x bits (.inl t) = termTrueValue (x.native adm hL) bits t := by
-  unfold termTrueValue
-  refine (ZicclsmBytecode.trueValue_eq_sum x bits _).trans (Finset.sum_congr rfl fun k _ => ?_)
-  refine congrArg₂ (· * ·) (congrFun hrow k)
-    (congrFun ((ZicclsmBytecode.table_eq x bits _).trans ?_) k)
-  unfold termTable
-  rw [ZicclsmBytecode.group_inl, he]
-  rfl
-
-variable {adm hL} (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
-include hpub
-
-/-- **The register rows of the mask-2 stage are the RV64I rows** when the two admitted records
-have the same public rows: both read the same register column at the same register point. -/
-theorem zicclsmNativeRow_register (x : ZicclsmBytecodeInput (adm.onLayout admitted hL))
-    (col : Tables.PublicRows admitted.logKRam admitted.logKBytecode →
-      Fin (2 ^ admitted.logKBytecode) → Fin (2 ^ 5) → Bool)
-    (k : Fin (2 ^ admitted.logKBytecode)) :
-    (mleAt (ZicclsmBytecode.registerPoint x.aRam) fun u =>
-        Tables.ofBool (col (adm.onLayout admitted hL).pub k u)) =
-      mleAt (registerPoint x.aRam) fun u => Tables.ofBool (col admitted.pub k u) := by
-  rw [hpub]
-  exact congrArg (fun r => mleAt r fun u => Tables.ofBool (col admitted.pub k u))
-    (zicclsmRegisterPoint_eq x.aRam)
-
-/-- **The true `Rs1Ra` term is the opening of `memory.read`**, as `termTrueValue_rs1Ra`. -/
-theorem zicclsmTrueValue_rs1Ra (x : ZicclsmBytecodeInput (adm.onLayout admitted hL))
-    (bits : BitTable admitted) (p : Fin 6 → F128) (γp : F128) :
-    ZicclsmBytecode.trueValue x bits (.inl .rs1Ra) = (trueValues bits p γp x.aRam x.r₄).rs1Ra :=
-  (zicclsmTrueValue_eq_native _ _ x bits (t := .rs1Ra) rfl (funext
-    (zicclsmNativeRow_register hpub x (·.rs1Ra)))).trans (termTrueValue_rs1Ra _ bits p γp)
+/-- **The true `Rs1Ra` term is the opening of `memory.read`**: at the register point of `a_ram`
+and `r₄`, `∑_k ρ_{rs1}(k) R_read[k]` is `Rs1Ra(a_reg, r₄)` (`MemoryView.trueValues`). -/
+theorem zicclsmTrueValue_rs1Ra (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
+    (p : Fin 6 → F128) (γp : F128) :
+    ZicclsmBytecode.trueValue x bits (.inl .rs1Ra) =
+      (adm.memoryView.trueValues bits p γp x.aRam x.r₄).rs1Ra :=
+  zicclsmTrueValue_register x bits x.r₄ adm.pub.rs1Ra (fun _ => rfl) fun _ => rfl
 
 /-- **The true `Rs2Ra` term is the opening of `memory.read`**. -/
-theorem zicclsmTrueValue_rs2Ra (x : ZicclsmBytecodeInput (adm.onLayout admitted hL))
-    (bits : BitTable admitted) (p : Fin 6 → F128) (γp : F128) :
-    ZicclsmBytecode.trueValue x bits (.inl .rs2Ra) = (trueValues bits p γp x.aRam x.r₄).rs2Ra :=
-  (zicclsmTrueValue_eq_native _ _ x bits (t := .rs2Ra) rfl (funext
-    (zicclsmNativeRow_register hpub x (·.rs2Ra)))).trans (termTrueValue_rs2Ra _ bits p γp)
+theorem zicclsmTrueValue_rs2Ra (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
+    (p : Fin 6 → F128) (γp : F128) :
+    ZicclsmBytecode.trueValue x bits (.inl .rs2Ra) =
+      (adm.memoryView.trueValues bits p γp x.aRam x.r₄).rs2Ra :=
+  zicclsmTrueValue_register x bits x.r₄ adm.pub.rs2Ra (fun _ => rfl) fun _ => rfl
 
 /-- **The true `RdWa` term at `r₄` is the opening of `memory.read`**. -/
-theorem zicclsmTrueValue_rdWaRead (x : ZicclsmBytecodeInput (adm.onLayout admitted hL))
-    (bits : BitTable admitted) (p : Fin 6 → F128) (γp : F128) :
+theorem zicclsmTrueValue_rdWaRead (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
+    (p : Fin 6 → F128) (γp : F128) :
     ZicclsmBytecode.trueValue x bits (.inl .rdWaRead) =
-      (trueValues bits p γp x.aRam x.r₄).rdWa :=
-  (zicclsmTrueValue_eq_native _ _ x bits (t := .rdWaRead) rfl (funext
-    (zicclsmNativeRow_register hpub x (·.rdWa)))).trans (termTrueValue_rdWaRead _ bits p γp)
+      (adm.memoryView.trueValues bits p γp x.aRam x.r₄).rdWa :=
+  zicclsmTrueValue_register x bits x.r₄ adm.pub.rdWa (fun _ => rfl) fun _ => rfl
 
-/-- **The true `RdWa` term at `r₅` is the opening of `memory.value`**. -/
-theorem zicclsmTrueValue_rdWaWrite (x : ZicclsmBytecodeInput (adm.onLayout admitted hL))
-    (bits : BitTable admitted) (p : Fin 6 → F128) :
+/-- **The true `RdWa` term at `r₅` is the opening of `memory.value`**: `∑_k ρ_{rd}(k)
+R_value[k]` is `RdWa(a_reg, r₅)` (`MemoryView.valueOpenings`). -/
+theorem zicclsmTrueValue_rdWaWrite (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
+    (p : Fin 6 → F128) :
     ZicclsmBytecode.trueValue x bits (.inl .rdWaWrite) =
-      (valueOpenings bits x.aRam p x.r₅).rdWa :=
-  (zicclsmTrueValue_eq_native _ _ x bits (t := .rdWaWrite) rfl (funext
-    (zicclsmNativeRow_register hpub x (·.rdWa)))).trans (termTrueValue_rdWaWrite _ bits p)
+      (adm.memoryView.valueOpenings bits x.aRam p x.r₅).rdWa :=
+  (zicclsmTrueValue_register x bits x.r₅ adm.pub.rdWa (fun _ => rfl) fun _ => rfl).trans
+    (mleAt_mleAt_eq_twoPartValue _ _ _).symm
 
-/-- **The true `Store` term is the opening of `memory.value`**. -/
-theorem zicclsmTrueValue_store (x : ZicclsmBytecodeInput (adm.onLayout admitted hL))
-    (bits : BitTable admitted) (p : Fin 6 → F128) :
-    ZicclsmBytecode.trueValue x bits (.inl .store) = (valueOpenings bits x.aRam p x.r₅).store :=
-  (zicclsmTrueValue_eq_native _ _ x bits (t := .store) rfl (funext fun k =>
-    congrArg (fun P => Tables.ofBool (Tables.PublicRows.store P k)) hpub)).trans
-    (termTrueValue_store _ bits p)
+/-- **The true `Store` term is the opening of `memory.value`**: `∑_k Store_k R_value[k]` is
+`Store(r₅)` (`MemoryView.valueOpenings`). -/
+theorem zicclsmTrueValue_store (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
+    (p : Fin 6 → F128) :
+    ZicclsmBytecode.trueValue x bits (.inl .store) =
+      (adm.memoryView.valueOpenings bits x.aRam p x.r₅).store :=
+  sum_mul_weighted x.r₅ (fun k => Tables.ofBool (adm.pub.store k))
+    (fun k j => Tables.bcRa adm.widths (bitsField bits) k j)
 
 end Terms
 
@@ -313,7 +301,7 @@ theorem zicclsmTrueValue_congr (hx : x₁.x = x₂.x) (hr : x₁.r₃ = x₂.r�
 
 end Congr
 
-variable {view : TableView admitted O} {adm : ZicclsmAdmitted} {hL : adm.layout = admitted.layout}
+variable {adm : ZicclsmAdmitted} {view : TableView adm.layout O}
   {PortIn : Type}
 
 /-- **The terms of the mask-2 `memory.bytecode` outside the read and value groups do not depend
@@ -321,22 +309,22 @@ on the memory stages**: their claimed and true values read only the slot point, 
 fetched claims and the code claim of the tail input, so a term that holds at the input built
 from one pair of outputs `(y, z)` holds at the input built from any other. -/
 theorem zicclsmBytecodeTerm_transport {x : ZicclsmTailInput view adm.occupancy PortIn}
-    {bits : BitTable admitted} {hs hs' : Bool} {a a' w w' wa wa' : ℕ}
-    {y : ReadPortsOutput admitted hs a w} {y' : ReadPortsOutput admitted hs' a' w'}
-    {z : ValuePortsOutput admitted wa} {z' : ValuePortsOutput admitted wa'}
-    (t : ZicclsmBytecodeTerm (adm.onLayout admitted hL))
+    {bits : adm.layout.BitTable} {hs hs' : Bool} {a a' w w' wa wa' : ℕ}
+    {y : ReadPortsOutput adm.memoryView hs a w} {y' : ReadPortsOutput adm.memoryView hs' a' w'}
+    {z : ValuePortsOutput adm.memoryView wa} {z' : ValuePortsOutput adm.memoryView wa'}
+    (t : ZicclsmBytecodeTerm adm)
     (h₁ : ZicclsmBytecode.group t ≠ some .read) (h₂ : ZicclsmBytecode.group t ≠ some .value)
-    (h : ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm hL x y z) t =
-      ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm hL x y z) bits t) :
-    ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm hL x y' z') t =
-      ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm hL x y' z') bits t := by
-  have hc : ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm hL x y' z') t =
-      ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm hL x y z) t := by
+    (h : ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm x y z) t =
+      ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm x y z) bits t) :
+    ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm x y' z') t =
+      ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm x y' z') bits t := by
+  have hc : ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm x y' z') t =
+      ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm x y z) t := by
     rcases t with t | i
     · cases t <;> first | exact absurd rfl h₁ | exact absurd rfl h₂ | rfl
     · rfl
-  have ht := zicclsmTrueValue_congr (zicclsmBytecodeInputOf adm hL x y z)
-    (zicclsmBytecodeInputOf adm hL x y' z') h₁ h₂ rfl rfl bits
+  have ht := zicclsmTrueValue_congr (zicclsmBytecodeInputOf adm x y z)
+    (zicclsmBytecodeInputOf adm x y' z') h₁ h₂ rfl rfl bits
   rw [hc, h]
   exact ht
 
@@ -382,10 +370,10 @@ private theorem sum_bytecodeGroup {M : Type} [AddCommMonoid M] (g : BytecodeGrou
   show ∑ e ∈ {.router, .read, .value, .entry, .next}, g e = _
   simp [add_assoc]
 
-variable {view : TableView admitted O} {adm : ZicclsmAdmitted} {hL : adm.layout = admitted.layout}
-  {PortIn : Type} (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
+variable {adm : ZicclsmAdmitted} {view : TableView adm.layout O}
+  {PortIn : Type} (mirror : MirrorSet adm.layout.widths) {counts : DrawCounts}
   {G : Geometry adm.occupancy counts} {ports : ℕ}
-  (endpointClaims : Endpoints counts (ZicclsmPortPoints admitted) G.Field → Fin ports →
+  (endpointClaims : Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field → Fin ports →
     TensorClaim view)
   {hs : Bool} {a w wa : ℕ}
 
@@ -394,30 +382,30 @@ variable {view : TableView admitted O} {adm : ZicclsmAdmitted} {hL : adm.layout 
 `Bits₀` is the committed bit table `bits`, as `addressClaim_of_bytecodePost`: the cycle record
 carries the folds `h_e` of `b`, and the code term is a router term. -/
 theorem zicclsmTrueAddressClaim_eq {x : ZicclsmTailInput view adm.occupancy PortIn}
-    {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
-    {b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) ×
-      Endpoints counts (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
-    {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
-    (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
+    {y : ReadPortsOutput adm.memoryView hs a w} {z : ValuePortsOutput adm.memoryView wa}
+    {b : ZicclsmBytecodeOutput adm ×
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field} {d : O.Data}
+    {bits : adm.layout.BitTable} (agrees : tableBits view d = bitsField bits)
+    (keep : b.1.input = zicclsmBytecodeInputOf adm x y z) :
     ZicclsmBytecode.trueAddressClaim b.1.input b.1.γ b.1.aBc bits =
-      bytecodeAddressSum view (zicclsmCycleShape adm.occupancy admitted mirror ports)
-        (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b) d := by
+      bytecodeAddressSum view (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
+        (zicclsmCycleInputOf adm mirror G endpointClaims x y z b) d := by
   obtain ⟨⟨input, γ, aBc, zBc⟩, e⟩ := b
   dsimp only at keep
   subst keep
-  have pr₃ : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z
-      (⟨zicclsmBytecodeInputOf adm hL x y z, γ, aBc, zBc⟩, e)).base.r₃ = x.r₃ := pointOf_ofFn _
-  have pr₄ : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z
-      (⟨zicclsmBytecodeInputOf adm hL x y z, γ, aBc, zBc⟩, e)).base.r₄ = y.openings.r₄ :=
+  have pr₃ : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z
+      (⟨zicclsmBytecodeInputOf adm x y z, γ, aBc, zBc⟩, e)).base.r₃ = x.r₃ := pointOf_ofFn _
+  have pr₄ : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z
+      (⟨zicclsmBytecodeInputOf adm x y z, γ, aBc, zBc⟩, e)).base.r₄ = y.openings.r₄ :=
     pointOf_ofFn _
-  have pr₅ : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z
-      (⟨zicclsmBytecodeInputOf adm hL x y z, γ, aBc, zBc⟩, e)).base.r₅ = z.native.r₅ :=
+  have pr₅ : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z
+      (⟨zicclsmBytecodeInputOf adm x y z, γ, aBc, zBc⟩, e)).base.r₅ = z.native.r₅ :=
     pointOf_ofFn _
-  have pb : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z
-      (⟨zicclsmBytecodeInputOf adm hL x y z, γ, aBc, zBc⟩, e)).base.aBc = aBc := pointOf_ofFn _
-  have weight (j) : bytecodeWeight (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z
-      (⟨zicclsmBytecodeInputOf adm hL x y z, γ, aBc, zBc⟩, e)) j =
-      ∑ e, ZicclsmBytecode.fold (zicclsmBytecodeInputOf adm hL x y z) γ aBc e *
+  have pb : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z
+      (⟨zicclsmBytecodeInputOf adm x y z, γ, aBc, zBc⟩, e)).base.aBc = aBc := pointOf_ofFn _
+  have weight (j) : bytecodeWeight (zicclsmCycleInputOf adm mirror G endpointClaims x y z
+      (⟨zicclsmBytecodeInputOf adm x y z, γ, aBc, zBc⟩, e)) j =
+      ∑ e, ZicclsmBytecode.fold (zicclsmBytecodeInputOf adm x y z) γ aBc e *
         Tables.bytecodeCycleWeight x.r₃ y.openings.r₄ z.native.r₅ e j := by
     rw [sum_bytecodeGroup]
     simp only [bytecodeWeight, pr₃, pr₄, pr₅, Tables.bytecodeCycleWeight]
@@ -436,12 +424,12 @@ with a family the port claims of `memory.bytecode`, its address and bytecode mir
 `RamRa` at `(a_ram, r₄)` and the RAM mirror claim of `memory.read`, and `RamRa`, `Inc` at `r₅` of
 `memory.value`. -/
 structure ZicclsmCycleClaimsOfMemory (x : ZicclsmTailInput view adm.occupancy PortIn)
-    (y : ReadPortsOutput admitted hs a w) (z : ValuePortsOutput admitted wa)
-    (b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) ×
-      Endpoints counts (ZicclsmPortPoints admitted) G.Field) (d : O.Data)
-    (bits : BitTable admitted) : Prop where
+    (y : ReadPortsOutput adm.memoryView hs a w) (z : ValuePortsOutput adm.memoryView wa)
+    (b : ZicclsmBytecodeOutput adm ×
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field) (d : O.Data)
+    (bits : adm.layout.BitTable) : Prop where
   /-- The claims of `reduce.cycles` that no stage of the tail leaves. -/
-  router : ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b)
+  router : ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm mirror G endpointClaims x y z b)
     x.delta d
   /-- With a family, the port claims that the endpoint values of `memory.bytecode` give. -/
   endpoints : adm.occupancy.any = true → ∀ i, (endpointClaims b.2 i).value =
@@ -449,76 +437,78 @@ structure ZicclsmCycleClaimsOfMemory (x : ZicclsmTailInput view adm.occupancy Po
   /-- The address claim of `memory.bytecode`. -/
   address : ZicclsmBytecode.Post b.1 bits
   /-- The bytecode mirror claim at `r₃` and `a_bc`. -/
-  bytecodeMirror : BytecodeMirrorPending admitted x.r₃ b.1.aBc bits
+  bytecodeMirror : BytecodeMirrorPending adm.layout x.r₃ b.1.aBc bits
   /-- `RamRa(a_ram, r₄)`, from `memory.read`. -/
   ramRaRead : y.openings.values.ramRa =
-    twoPartValue y.openings.aRam y.openings.r₄ (Tables.ramRa admitted.widths (fieldTable bits))
+    twoPartValue y.openings.aRam y.openings.r₄ (Tables.ramRa adm.layout.widths (bitsField bits))
   /-- The RAM mirror claim at `r₃` and `a_ram`, from `memory.read`. -/
-  ramMirror : RamMirrorPending admitted x.r₃ y.openings.aRam bits
+  ramMirror : RamMirrorPending adm.layout x.r₃ y.openings.aRam bits
   /-- `RamRa(a_ram, r₅)`, from `memory.value`. -/
   ramRaVal : z.native.values.ramRa =
-    (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa
+    (adm.memoryView.valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa
   /-- `Inc(p, r₅)`, from `memory.value`. -/
-  inc : z.native.values.inc = (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).inc
+  inc : z.native.values.inc =
+    (adm.memoryView.valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).inc
 
 /-- **The input claims of the mask-2 `reduce.cycles` are the claims that the earlier stages
 leave**, in both directions, as `cycleInputClaims_iff`, when `b` keeps its input and the two
 readings of the committed data agree. The family claims split into the store increment claims of
 the tail input and the port claims of `memory.bytecode` (`forall_zicclsmFamily_iff`). -/
 theorem zicclsmCycleInputClaims_iff {x : ZicclsmTailInput view adm.occupancy PortIn}
-    {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
-    {b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) ×
-      Endpoints counts (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
-    {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
-    (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
-    CycleInputClaims view (zicclsmCycleShape adm.occupancy admitted mirror ports)
-        (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b) d ↔
+    {y : ReadPortsOutput adm.memoryView hs a w} {z : ValuePortsOutput adm.memoryView wa}
+    {b : ZicclsmBytecodeOutput adm ×
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field} {d : O.Data}
+    {bits : adm.layout.BitTable} (agrees : tableBits view d = bitsField bits)
+    (keep : b.1.input = zicclsmBytecodeInputOf adm x y z) :
+    CycleInputClaims view (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
+        (zicclsmCycleInputOf adm mirror G endpointClaims x y z b) d ↔
       ZicclsmCycleClaimsOfMemory mirror endpointClaims x y z b d bits := by
-  have pr₃ : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.r₃ =
+  have pr₃ : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.r₃ =
       x.r₃ := pointOf_ofFn _
-  have pa : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.aRam =
+  have pa : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.aRam =
       y.openings.aRam := pointOf_ofFn _
-  have pr₄ : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.r₄ =
+  have pr₄ : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.r₄ =
       y.openings.r₄ := pointOf_ofFn _
-  have pr₅ : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.r₅ =
+  have pr₅ : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.r₅ =
       z.native.r₅ := pointOf_ofFn _
-  have px : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.x = x.x :=
+  have px : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.x = x.x :=
     pointOf_ofFn _
-  have pb : pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.aBc =
+  have pb : pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.aBc =
       b.1.aBc := pointOf_ofFn _
-  have ramRead : tableAt (pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z
-      b).base.aRam) (pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.r₄)
-      (Tables.ramRa admitted.widths (tableBits view d)) =
+  have ramRead : tableAt (pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z
+      b).base.aRam) (pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.r₄)
+      (Tables.ramRa adm.layout.widths (tableBits view d)) =
       twoPartValue y.openings.aRam y.openings.r₄
-        (Tables.ramRa admitted.widths (fieldTable bits)) := by
+        (Tables.ramRa adm.layout.widths (bitsField bits)) := by
     rw [pa, pr₄, agrees]
     rfl
-  have ramVal : tableAt (pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z
-      b).base.aRam) (pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.r₅)
-      (Tables.ramRa admitted.widths (tableBits view d)) =
-      (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa := by
+  have ramVal : tableAt (pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z
+      b).base.aRam) (pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.r₅)
+      (Tables.ramRa adm.layout.widths (tableBits view d)) =
+      (adm.memoryView.valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa := by
     rw [pa, pr₅, agrees]
     exact (mleAt_mleAt_eq_twoPartValue _ _ _).symm
-  have inc : tableAt (slice (pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z
-      b).base.x) 0 6) (pointOf (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z
+  have inc : tableAt (slice (pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z
+      b).base.x) 0 6) (pointOf (zicclsmCycleInputOf adm mirror G endpointClaims x y z
       b).base.r₅) (Tables.incTable (tableBits view d)) =
-      (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).inc := by
+      (adm.memoryView.valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).inc := by
     rw [px, pr₅, agrees]
     exact (mleAt_mleAt_eq_twoPartValue _ _ _).symm
   have address :
-      (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.claims.addressClaim =
-        bytecodeAddressSum view (zicclsmCycleShape adm.occupancy admitted mirror ports)
-        (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b) d ↔
+      (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.claims.addressClaim =
+        bytecodeAddressSum view (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
+        (zicclsmCycleInputOf adm mirror G endpointClaims x y z b) d ↔
       ZicclsmBytecode.Post b.1 bits := by
     rw [← zicclsmTrueAddressClaim_eq mirror endpointClaims agrees keep]
     exact Iff.rfl
-  have family := forall_zicclsmFamily_iff (L := admitted) (mirror := mirror) x.delta
+  have family := forall_zicclsmFamily_iff (L := adm.layout) (mirror := mirror) x.delta
     (endpointClaims b.2) fun t => t.value = ∑ j, ∑ k, t.weight j k * view.cells d j k
-  have ram := ramMirror_iff_pending view (zicclsmCycleShape adm.occupancy admitted mirror ports)
-    (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b) d bits agrees
+  have ram := ramMirror_iff_pending view (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
+    (zicclsmCycleInputOf adm mirror G endpointClaims x y z b) d bits agrees
   rw [pr₃, pa] at ram
-  have bc := bytecodeMirror_iff_pending view (zicclsmCycleShape adm.occupancy admitted mirror ports)
-    (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b) d bits agrees
+  have bc := bytecodeMirror_iff_pending view
+    (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
+    (zicclsmCycleInputOf adm mirror G endpointClaims x y z b) d bits agrees
   rw [pr₃, pb] at bc
   constructor
   · intro h
@@ -532,11 +522,11 @@ theorem zicclsmCycleInputClaims_iff {x : ZicclsmTailInput view adm.occupancy Por
       h.router.variantBits, h.router.pos₀, h.router.pos₁, h.router.shouldBranch,
       h.inc.trans inc.symm, h.router.added, family.mpr ⟨h.router.delta, h.endpoints⟩,
       fun k => ?_⟩
-    by_cases hr : mirrorIndex (zicclsmCycleShape adm.occupancy admitted mirror ports).mirror k ∈
-      ramMirrorChunks admitted
+    by_cases hr : mirrorIndex (zicclsmCycleShape adm.occupancy adm.layout mirror ports).mirror k ∈
+      ramMirrorChunks adm.layout
     · exact ram.mpr h.ramMirror k hr
-    by_cases hb : mirrorIndex (zicclsmCycleShape adm.occupancy admitted mirror ports).mirror k ∈
-      bytecodeMirrorChunks admitted
+    by_cases hb : mirrorIndex (zicclsmCycleShape adm.occupancy adm.layout mirror ports).mirror k ∈
+      bytecodeMirrorChunks adm.layout
     · exact bc.mpr h.bytecodeMirror k hb
     exact h.router.mirror k hr hb
 
@@ -544,27 +534,27 @@ theorem zicclsmCycleInputClaims_iff {x : ZicclsmTailInput view adm.occupancy Por
 the memory stages**, as `routerCycleClaims_transport`: they read the slot point, `r₃`, the
 router and added column claims of the tail input, and the untested mirror identities. -/
 theorem zicclsmTailRouterClaims_transport {x : ZicclsmTailInput view adm.occupancy PortIn}
-    {d : O.Data} {hs' : Bool} {a' w' wa' : ℕ} {y : ReadPortsOutput admitted hs a w}
-    {y' : ReadPortsOutput admitted hs' a' w'} {z : ValuePortsOutput admitted wa}
-    {z' : ValuePortsOutput admitted wa'}
-    {b b' : ZicclsmBytecodeOutput (adm.onLayout admitted hL) ×
-      Endpoints counts (ZicclsmPortPoints admitted) G.Field}
-    (h : ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b)
+    {d : O.Data} {hs' : Bool} {a' w' wa' : ℕ} {y : ReadPortsOutput adm.memoryView hs a w}
+    {y' : ReadPortsOutput adm.memoryView hs' a' w'} {z : ValuePortsOutput adm.memoryView wa}
+    {z' : ValuePortsOutput adm.memoryView wa'}
+    {b b' : ZicclsmBytecodeOutput adm ×
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field}
+    (h : ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm mirror G endpointClaims x y z b)
       x.delta d) :
-    ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b')
+    ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm mirror G endpointClaims x y' z' b')
       x.delta d := by
-  have px : (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.x =
-      (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b').base.x := rfl
-  have pr : (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.r₃ =
-      (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b').base.r₃ := rfl
-  have pc : (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.claims =
-      { (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b').base.claims with
+  have px : (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.x =
+      (zicclsmCycleInputOf adm mirror G endpointClaims x y' z' b').base.x := rfl
+  have pr : (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.r₃ =
+      (zicclsmCycleInputOf adm mirror G endpointClaims x y' z' b').base.r₃ := rfl
+  have pc : (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).base.claims =
+      { (zicclsmCycleInputOf adm mirror G endpointClaims x y' z' b').base.claims with
         addressClaim := b.1.zBc
         ramRaRead := y.openings.values.ramRa
         ramRaVal := z.native.values.ramRa
         inc := z.native.values.inc } := rfl
-  have pa : (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).added =
-      (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b').added := rfl
+  have pa : (zicclsmCycleInputOf adm mirror G endpointClaims x y z b).added =
+      (zicclsmCycleInputOf adm mirror G endpointClaims x y' z' b').added := rfl
   refine ⟨?_, ?_, ?_, ?_, ?_, h.delta, fun k h₁ h₂ =>
     untestedMirror_transport _ _ d k px pr h₁ h₂ (h.mirror k h₁ h₂)⟩
   · have := h.variantBits

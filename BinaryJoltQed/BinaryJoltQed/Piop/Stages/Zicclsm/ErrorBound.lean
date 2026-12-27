@@ -50,24 +50,21 @@ theorem natCast_div_fieldCard_mono {n c : ℕ} (h : n ≤ c) :
 
 /-- **The error of `memory.read` with ports is at most `226 / |F|`**: its numerator
 `4a + 3t + 1 + [store]` has $a = \log K_{\mathrm{ram}} \le 32$ and $t = \log T \le 32$. -/
-theorem zicclsmReadErr_le (admitted : Admitted) (hasStore : Bool) :
-    (4 * admitted.logKRam + 3 * admitted.logT + 1 + hasStore.toNat : ℝ≥0∞) /
+theorem zicclsmReadErr_le (L : StageLayout) (ha : L.logKRam ≤ 32) (ht : L.logT ≤ 32)
+    (hasStore : Bool) :
+    (4 * L.logKRam + 3 * L.logT + 1 + hasStore.toNat : ℝ≥0∞) /
         Fintype.card F128 ≤ ((226 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  have ha : admitted.logKRam ≤ 32 := admitted.dims.ram.2
-  have ht : admitted.logT ≤ 32 := admitted.dims.trace.2
   have hs : hasStore.toNat ≤ 1 := by cases hasStore <;> decide
   refine ENNReal.div_le_div_right ?_ _
-  exact_mod_cast (show 4 * admitted.logKRam + 3 * admitted.logT + 1 + hasStore.toNat ≤ 226 by
-    omega)
+  exact_mod_cast (show 4 * L.logKRam + 3 * L.logT + 1 + hasStore.toNat ≤ 226 by omega)
 
 /-- **The error of `memory.value` with port writes is at most `130 / |F|`**: its numerator is
 `4t + 2` with $t \le 32$. -/
-theorem zicclsmValueErr_le (admitted : Admitted) :
-    (4 * admitted.logT + 2 : ℝ≥0∞) / Fintype.card F128 ≤
+theorem zicclsmValueErr_le (L : StageLayout) (ht : L.logT ≤ 32) :
+    (4 * L.logT + 2 : ℝ≥0∞) / Fintype.card F128 ≤
       ((130 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  have ht : admitted.logT ≤ 32 := admitted.dims.trace.2
   refine ENNReal.div_le_div_right ?_ _
-  exact_mod_cast (show 4 * admitted.logT + 2 ≤ 130 by omega)
+  exact_mod_cast (show 4 * L.logT + 2 ≤ 130 by omega)
 
 /-- **The cycle degree is at most 13**: each address has at most 12 chunks
 (`Verifier.Admitted.widthsChecked`), and the degree is $\max(3, 1 + d_b, 1 + d_r)$. -/
@@ -79,20 +76,18 @@ theorem cycleDegree_le_thirteen (admitted : Admitted) : cycleDegree admitted ≤
 
 /-- **The error of `reduce.cycles` is at most `418 / |F|`**: its numerator is `2 + t D` with
 $t \le 32$ and the cycle degree $D \le 13$. -/
-theorem zicclsmCyclesErr_le (admitted : Admitted) :
-    (2 + admitted.logT * cycleDegree admitted : ℝ≥0∞) / Fintype.card F128 ≤
+theorem zicclsmCyclesErr_le (L : StageLayout) (ht : L.logT ≤ 32) (hD : cycleDegree L ≤ 13) :
+    (2 + L.logT * cycleDegree L : ℝ≥0∞) / Fintype.card F128 ≤
       ((418 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  have ht : admitted.logT ≤ 32 := admitted.dims.trace.2
-  have hD : admitted.logT * cycleDegree admitted ≤ 32 * 13 :=
-    Nat.mul_le_mul ht (cycleDegree_le_thirteen admitted)
+  have hD : L.logT * cycleDegree L ≤ 32 * 13 := Nat.mul_le_mul ht hD
   refine ENNReal.div_le_div_right ?_ _
-  exact_mod_cast (show 2 + admitted.logT * cycleDegree admitted ≤ 418 by omega)
+  exact_mod_cast (show 2 + L.logT * cycleDegree L ≤ 418 by omega)
 
 /-- **The error of `open.columns` is at most `82 / |F|`** when the committed table has at most
 $2^{32}$ sheets: `(2 + 2 n) / |F|` with $n = 8 + \log P_C$ rounds when the family defers, and
 `(s + 1) / |F|` with $s = \log P_T \le \log P_C$ otherwise. -/
-theorem zicclsmOpeningErr_le {O : OracleBundle} {admitted : Admitted}
-    (view : TableView admitted O) (deferred : Bool) (sheets : view.logCommittedSheets ≤ 32) :
+theorem zicclsmOpeningErr_le {O : OracleBundle} {L : StageLayout} (view : TableView L O)
+    (deferred : Bool) (sheets : view.logCommittedSheets ≤ 32) :
     (if deferred then (2 + 2 * openingRounds view : ℝ≥0∞) / Fintype.card F128
       else (view.logTraceSheets + 1 : ℝ≥0∞) / Fintype.card F128) ≤
       ((82 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
@@ -120,7 +115,8 @@ variable {O : OracleBundle} (A : ZicclsmAdmitted) (bitsOf : O.Data → A.layout.
 $\log K_{\mathrm{bytecode}} \le 28$; every family of the port geometry has at most 8 cycle
 chunks and at most 8 base chunks (`Geometry.cycle_chunks_le`, `Geometry.base_chunks_le`). With
 a family it is the hosted stage's `(M + 3 + 2 max(b, M + 1) + M (d + e)) / |F|`
-(`memoryBytecodeZicclsmHostedStage_errBound_le`) with $M \le 32$ and $d, e \le 8$; without one the plain stage's `(2b + 2) / |F|`. -/
+(`memoryBytecodeZicclsmHostedStage_errBound_le`) with $M \le 32$ and $d, e \le 8$; without one
+the plain stage's `(2b + 2) / |F|`. -/
 theorem memoryBytecodeZicclsmStage_errBound_le (hb : A.layout.logKBytecode ≤ 28) :
     (memoryBytecodeZicclsmStage A bitsOf G keyOf pubOf table).errBound ≤
       ((613 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
@@ -154,54 +150,57 @@ theorem frontChainZicclsm_numerator_le_of_logT (adm : ZicclsmAdmitted)
   cases adm.occupancy.any <;> simp only [Bool.cond_true, Bool.cond_false] <;> omega
 
 variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm O)
-  (viewF : TableView adm.layout O) (bitsOfF : O.Data → adm.layout.BitTable)
-  {admitted : Admitted} (view : ZicclsmCommittedTable admitted O)
-  (hL : adm.layout = admitted.layout) (mirror : MirrorSet admitted.widths)
-  (bitsOf : O.Data → BitTable admitted)
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT) {counts : DrawCounts}
+  (view : ZicclsmCommittedTable adm.memoryView O) (bitsOf : O.Data → adm.layout.BitTable)
+  (mirror : MirrorSet adm.widths)
+  (H : PortMemoryHooks O adm.memoryView.logKRam adm.memoryView.logT) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) (plan : ZicclsmPortPlan adm.occupancy H) {PortIn : Type}
-  {ports : ℕ} (K : ZicclsmChunkKeys G admitted.logT)
+  {ports : ℕ} (K : ZicclsmChunkKeys G adm.layout.logT)
   (ν : (s : OccupiedSlot adm.occupancy) → K.Key s → (w : ℕ) → Fin (2 ^ 1) →
-    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ admitted.logT) →
+    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ adm.layout.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (base : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (tile : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
   (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
-    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128) (r₀ : PortIn)
+    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ adm.layout.logKRam) → F128) (r₀ : PortIn)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
   (oracle : TraceOracle view.toSizedTable)
-  (tailOf : ZicclsmChainOut viewF bitsOfF adm.occupancy.any →
+  (tailOf : ZicclsmChainOut view.toSizedTable bitsOf adm.occupancy.any →
     ZicclsmTailInput view.toSizedTable adm.occupancy PortIn)
 
 /-- **The error of the `RV64I_Zicclsm` PIOP is at most $2^{11} / 2^{128}$**: the port geometry
 has at most 8 cycle chunks and 8 base chunks per family and the committed table at most $2^{32}$
 sheets (Rust's limits, fields of `Geometry` and `ZicclsmCommittedTable`). The numerators of
-`rv64iZicclsmStage_errBound` sum to at most 1932: 463 for the front chain and 226, 130, 613, 418 and 82 for the five tail
-stages. It excludes the soundness error of the WHIR opening. -/
-theorem rv64iZicclsmStage_errBound_le :
-    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
-        order oracle tailOf).errBound ≤ 2 ^ 11 / 2 ^ 128 := by
-  have ht : adm.layout.logT ≤ 32 := by
-    rw [hL]
-    exact admitted.dims.trace.2
-  have hb : (adm.onLayout admitted hL).layout.logKBytecode ≤ 28 := admitted.dims.bytecode.2
+`rv64iZicclsmStage_errBound` sum to at most 1932: 463 for the front chain and 226, 130, 613, 418
+and 82 for the five tail stages. The bounds $\log T, \log K_{\mathrm{ram}} \le 32$,
+$\log K_{\mathrm{bytecode}} \le 28$ and at most 12 chunks per address are Rust's range checks,
+which the admitted RV64I record `admitted` of the same layout (`hL`) carries
+(`Verifier.Admitted.dims`, `Verifier.Admitted.widthsChecked`) and the Zicclsm instance does not.
+It excludes the soundness error of the WHIR opening. -/
+theorem rv64iZicclsmStage_errBound_le {admitted : Admitted} (hL : adm.layout = admitted.layout) :
+    (rv64iZicclsmStage adm p view bitsOf mirror H G plan K ν base tile pushW r₀ order oracle
+        tailOf).errBound ≤ 2 ^ 11 / 2 ^ 128 := by
+  have ht : adm.layout.logT ≤ 32 := hL ▸ admitted.dims.trace.2
+  have ha : adm.layout.logKRam ≤ 32 := hL ▸ admitted.dims.ram.2
+  have hb : adm.layout.logKBytecode ≤ 28 := hL ▸ admitted.dims.bytecode.2
+  have hD : cycleDegree adm.layout ≤ 13 := hL ▸ cycleDegree_le_thirteen admitted
   rw [rv64iZicclsmStage_errBound, zicclsmTailStage_errBound]
   refine (add_le_add (natCast_div_fieldCard_mono (frontChainZicclsm_numerator_le_of_logT adm ht))
-    (add_le_add (add_le_add (add_le_add (add_le_add (zicclsmReadErr_le admitted _)
-      (zicclsmValueErr_le admitted))
-      (memoryBytecodeZicclsmStage_errBound_le (adm.onLayout admitted hL) bitsOf G _ _ _ hb))
-      (zicclsmCyclesErr_le admitted))
+    (add_le_add (add_le_add (add_le_add (add_le_add (zicclsmReadErr_le adm.layout ha ht _)
+      (zicclsmValueErr_le adm.layout ht))
+      (memoryBytecodeZicclsmStage_errBound_le adm bitsOf G _ _ _ hb))
+      (zicclsmCyclesErr_le adm.layout ht hD))
       (zicclsmOpeningErr_le view.toSizedTable _ view.sheets_le))).trans ?_
   simp only [ENNReal.div_add_div_same, ← Nat.cast_add]
   exact natCast_div_fieldCard_le (by norm_num)
 
 /-- **The error of the `RV64I_Zicclsm` PIOP is below one**, by `rv64iZicclsmStage_errBound_le`. -/
-theorem rv64iZicclsmStage_errBound_lt_one :
-    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
-        order oracle tailOf).errBound < 1 :=
-  (rv64iZicclsmStage_errBound_le adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile
-    pushW r₀ order oracle tailOf).trans_lt
+theorem rv64iZicclsmStage_errBound_lt_one {admitted : Admitted}
+    (hL : adm.layout = admitted.layout) :
+    (rv64iZicclsmStage adm p view bitsOf mirror H G plan K ν base tile pushW r₀ order oracle
+        tailOf).errBound < 1 :=
+  (rv64iZicclsmStage_errBound_le adm p view bitsOf mirror H G plan K ν base tile pushW r₀ order
+    oracle tailOf hL).trans_lt
     (two_pow_div_fieldCard_lt_one (by norm_num))
 
 end BinaryJoltQed.Piop.Stages

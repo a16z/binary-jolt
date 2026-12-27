@@ -28,7 +28,6 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive (OracleBundle)
 open BinaryJoltQed.Piop.Straddle (Family)
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
@@ -50,7 +49,7 @@ family. -/
 def zicclsmCensusTile (s : OccupiedSlot adm.occupancy) : Fin (2 ^ adm.occupancy.dim s.1) → F128 :=
   liveTile (adm.census (zicclsmSlotFamily s.1)).live
 
-variable {admitted : Admitted} {counts : DrawCounts} {PortIn : Type}
+variable {admitted : MemoryView} {counts : DrawCounts} {PortIn : Type}
   (base : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →

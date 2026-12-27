@@ -34,7 +34,6 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive MvPolynomial
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
@@ -90,7 +89,7 @@ end StraddlePort
 
 section Hooks
 
-variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
+variable {O : OracleBundle} {admitted : MemoryView} {occ : ZicclsmOccupancy} {counts : DrawCounts}
   {PortIn : Type} {H : PortMemoryHooks O admitted.logKRam admitted.logT}
   (plan : ZicclsmPortPlan occ H)
   (pubAt : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot occ) →
@@ -149,7 +148,7 @@ end Hooks
 
 section Chunks
 
-variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
+variable {O : OracleBundle} {admitted : MemoryView} {occ : ZicclsmOccupancy} {counts : DrawCounts}
   (view : TableView admitted O) (G : Geometry occ counts) (C : ZicclsmChunkReads G admitted.logT)
   (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
     Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →

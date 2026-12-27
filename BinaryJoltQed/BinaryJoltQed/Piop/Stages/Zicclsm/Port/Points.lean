@@ -35,7 +35,6 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive MvPolynomial
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
@@ -141,7 +140,7 @@ inductive ZicclsmCycleSide where
   | value
   deriving DecidableEq
 
-variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
+variable {O : OracleBundle} {admitted : MemoryView} {occ : ZicclsmOccupancy} {counts : DrawCounts}
 
 /-- The batch point a side reads; a quiet field reads the zero point, which no port point moves. -/
 def ZicclsmCycleSide.point : ZicclsmCycleSide → ZicclsmPortPoints admitted →

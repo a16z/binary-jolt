@@ -68,7 +68,6 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive MvPolynomial
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
 namespace StraddlePort
@@ -203,7 +202,7 @@ open StraddlePort
 
 /-! ## The port values -/
 
-variable {O : OracleBundle} {admitted : Admitted}
+variable {O : OracleBundle} {admitted : MemoryView}
 
 variable (admitted) in
 /-- **The points at which the port values are true openings**: the address point `a_ram` and
@@ -239,7 +238,7 @@ structure ZicclsmPortValues {a t : ℕ} (H : PortMemoryHooks O a t) (hasStore : 
 
 /-- **The port input of the mask-2 `memory.bytecode`**: the router data `router` of the port
 members, the points of the memory stages and the port values they send. -/
-structure ZicclsmPortInput (PortIn : Type) (admitted : Admitted)
+structure ZicclsmPortInput (PortIn : Type) (admitted : MemoryView)
     (H : PortMemoryHooks O admitted.logKRam admitted.logT) (hasStore : Bool) where
   /-- The router data. -/
   router : PortIn

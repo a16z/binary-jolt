@@ -73,67 +73,67 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 open scoped ENNReal
 
-variable {O : OracleBundle} {admitted : Admitted} (adm : ZicclsmAdmitted)
-  (hL : adm.layout = admitted.layout)
+variable {O : OracleBundle} {adm.layout : Admitted} (adm : ZicclsmAdmitted)
+  (hL : adm.layout = adm.layout.layout)
 
 /-! ## The claim that `memory.image` carries -/
 
 section Image
 
-variable (bitsOf : O.Data → BitTable admitted)
-  (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT)
-  (staticOf : O.Data → StaticTable (adm.onLayout admitted hL).committedMeta.shape)
+variable (bitsOf : O.Data → adm.layout.BitTable)
+  (H : PortMemoryHooks O adm.memoryView.logKRam adm.memoryView.logT)
+  (staticOf : O.Data → StaticTable adm.committedMeta.shape)
 
 /-- **The key's image and the statement's input words give the initial memory of the RV64I
 record**: at every point `(a_ram, p)`, `RamInitialInput(a_ram, p)` from the committed metadata
-plus the true image value of the static table is `M̃₀(a_ram, p)` of `admitted`. It holds when
-`admitted` and `adm` admit the same statement and the static table is the honest key
+plus the true image value of the static table is `M̃₀(a_ram, p)` of `adm.layout`. It holds when
+`adm.layout` and `adm` admit the same statement and the static table is the honest key
 (`zicclsmImageMatches_of_encodes`). The verifier adds the two to both RAM claims of
 `memory.value`
 (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284`), with `RamInitialInput` of
 `crates/binary-jolt-verifier/src/public/ram_init.rs::evaluate` (lines 10-17). -/
 def ZicclsmImageMatches : Prop :=
-  ∀ d (x : ImageInput (adm.onLayout admitted hL).committedMeta),
-    inputMemoryAtMeta (adm.onLayout admitted hL).committedMeta x.aRam x.rBit +
+  ∀ d (x : ImageInput adm.committedMeta),
+    inputMemoryAtMeta adm.committedMeta x.aRam x.rBit +
         trueImageEval _ (staticOf d) x =
-      initialMemoryAt (admitted := admitted) x.aRam x.rBit
+      initialMemoryAt (adm.layout := adm.layout) x.aRam x.rBit
 
 /-- **The claim that `memory.image` carries**: the input claims of `memory.value` with port
 writes at the image value `v`, the identities with port writes of the value claims of
 `memory.read` at `ι = RamInitialInput(a_ram, p) + v`. It is irreducible, so that matching the
 tail against the certificate of `memory.image` does not unfold it. -/
 @[irreducible] def zicclsmImageCarried {hasStore : Bool} {accessors writers : ℕ}
-    (y : ReadPortsOutput admitted hasStore accessors writers) :
-    ImageInput (adm.onLayout admitted hL).committedMeta → F128 → O.Data → Prop :=
-  fun _ v d => ((valueInputOfRead y.openings,
-    inputMemoryAtMeta (adm.onLayout admitted hL).committedMeta y.openings.aRam y.openings.p + v),
-      d) ∈ valuePortsInputLanguageAt (mem := admitted) bitsOf H
+    (y : ReadPortsOutput adm.memoryView hasStore accessors writers) :
+    ImageInput adm.committedMeta → F128 → O.Data → Prop :=
+  fun _ v d => ((y.openings.valueInput,
+    inputMemoryAtMeta adm.committedMeta y.openings.aRam y.openings.p + v),
+      d) ∈ valuePortsInputLanguageAt (mem := adm.layout) bitsOf H
 
 variable {hasStore : Bool} {accessors writers : ℕ}
 
 /-- **The carried claim at the sent value is the input claim of `memory.value`** at the value
 view `zicclsmValueViewOfImage`. -/
-theorem zicclsmImageCarried_iff (y : ReadPortsOutput admitted hasStore accessors writers)
-    (v : ImageOutput (adm.onLayout admitted hL).committedMeta) (d : O.Data) :
-    zicclsmImageCarried adm hL bitsOf H y v.input v.claim d ↔
-      (memoryValuePortsStageAt admitted bitsOf H id).Pre
-        (zicclsmValueViewOfImage adm hL y v) d := by
+theorem zicclsmImageCarried_iff (y : ReadPortsOutput adm.memoryView hasStore accessors writers)
+    (v : ImageOutput adm.committedMeta) (d : O.Data) :
+    zicclsmImageCarried adm bitsOf H y v.input v.claim d ↔
+      (memoryValuePortsStageAt adm.memoryView bitsOf H id).Pre
+        (zicclsmValueViewOfImage adm y v) d := by
   rw [zicclsmImageCarried]
   exact Iff.rfl
 
 /-- **At the true image value the carried claim is the input claim of the public `memory.value`
 with port writes** at the value claims of `memory.read`, when the key's image and the statement's
 inputs give the initial memory (`ZicclsmImageMatches`). -/
-theorem zicclsmImageCarried_true_iff (hm : ZicclsmImageMatches adm hL staticOf)
-    (y : ReadPortsOutput admitted hasStore accessors writers) (d : O.Data) :
-    zicclsmImageCarried adm hL bitsOf H y (zicclsmImageInputOf adm hL y)
-        (trueImageEval _ (staticOf d) (zicclsmImageInputOf adm hL y)) d ↔
-      (memoryValuePortsStage admitted bitsOf H).Pre (valueInputOfRead y.openings) d := by
+theorem zicclsmImageCarried_true_iff (hm : ZicclsmImageMatches adm staticOf)
+    (y : ReadPortsOutput adm.memoryView hasStore accessors writers) (d : O.Data) :
+    zicclsmImageCarried adm bitsOf H y (zicclsmImageInputOf adm y)
+        (trueImageEval _ (staticOf d) (zicclsmImageInputOf adm y)) d ↔
+      (memoryValuePortsStage adm.memoryView bitsOf H).Pre y.openings.valueInput d := by
   rw [zicclsmImageCarried]
-  exact iff_of_eq (congrArg (fun ι => ((valueInputOfRead y.openings, ι), d) ∈
-    valuePortsInputLanguageAt (mem := admitted) bitsOf H) (hm d (zicclsmImageInputOf adm hL y)))
+  exact iff_of_eq (congrArg (fun ι => ((y.openings.valueInput, ι), d) ∈
+    valuePortsInputLanguageAt (mem := adm.layout) bitsOf H) (hm d (zicclsmImageInputOf adm y)))
 
-variable {adm hL staticOf}
+variable {adm staticOf}
 
 /-- **For an honest mask-2 key, the true image value is the initial image of the RV64I record
 of the same statement** read at `(a_ram, r_bit)`, the mask-2 form of
@@ -142,36 +142,36 @@ of the same statement** read at `(a_ram, r_bit)`, the mask-2 form of
 (`Admitted.imageRam_eq_zero`). The key writes the image words so
 (`crates/binary-jolt-prover/src/key.rs:475-480`). -/
 theorem zicclsmTrueImageEval_eq_imageRam
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
-    (same : adm.statement.program.lowestAddress = admitted.program.lowestAddress ∧
-      adm.statement.program.image = admitted.program.image ∧
-      adm.statement.memoryLayout = admitted.statement.memoryLayout ∧
-      adm.statement.inputs = admitted.statement.inputs ∧
-      adm.statement.outputs = admitted.statement.outputs)
-    (x : ImageInput (adm.onLayout admitted hL).committedMeta) (d : O.Data) :
+    (encodes : StaticEncodesZicclsm adm staticOf)
+    (same : adm.statement.program.lowestAddress = adm.layout.program.lowestAddress ∧
+      adm.statement.program.image = adm.layout.program.image ∧
+      adm.statement.memoryLayout = adm.layout.statement.memoryLayout ∧
+      adm.statement.inputs = adm.layout.statement.inputs ∧
+      adm.statement.outputs = adm.layout.statement.outputs)
+    (x : ImageInput adm.committedMeta) (d : O.Data) :
     trueImageEval _ (staticOf d) x =
-      twoPartValue x.aRam x.rBit fun k i => Tables.wordBit (admitted.imageRam k) i := by
-  have hs : (adm.onLayout admitted hL).committedMeta.imageStart = admitted.program.imageStart :=
+      twoPartValue x.aRam x.rBit fun k i => Tables.wordBit (adm.layout.imageRam k) i := by
+  have hs : adm.committedMeta.imageStart = adm.layout.program.imageStart :=
     show Verifier.imageStartOf adm.statement.program.lowestAddress adm.statement.program.image =
-        Verifier.imageStartOf admitted.program.lowestAddress admitted.program.image by
+        Verifier.imageStartOf adm.layout.program.lowestAddress adm.layout.program.image by
       rw [same.1, same.2.1]
-  have hs' : (adm.onLayout admitted hL).committedMeta.imageStart =
-      (adm.onLayout admitted hL).statement.program.imageStart := rfl
-  have hm : 2 + (adm.onLayout admitted hL).committedMeta.shape.rowBits .image =
-      admitted.program.logImageWords :=
-    (Nat.add_sub_cancel' (adm.onLayout admitted hL).committedMeta.imageGeTwo).trans
+  have hs' : adm.committedMeta.imageStart =
+      adm.statement.program.imageStart := rfl
+  have hm : 2 + adm.committedMeta.shape.rowBits .image =
+      adm.layout.program.logImageWords :=
+    (Nat.add_sub_cancel' adm.committedMeta.imageGeTwo).trans
       (congrArg Verifier.logImageWordsOf same.2.1)
   have hw (n : ℕ) :
-      statementImageWord (adm.onLayout admitted hL).statement n = admitted.imageWord n := by
+      statementImageWord adm.statement n = adm.layout.imageWord n := by
     simp only [statementImageWord, Verifier.Admitted.imageWord, ZicclsmAdmitted.onLayout, same.2.1]
     rfl
-  have off (j : Fin (2 ^ (2 + (adm.onLayout admitted hL).committedMeta.shape.rowBits .image))) :
-      (adm.onLayout admitted hL).committedMeta.imageStart + j.val <
-        2 ^ Tables.logKRam (adm.onLayout admitted hL).committedMeta.widths := by
-    have hj : j.val < 2 ^ (adm.onLayout admitted hL).committedMeta.logImageWords :=
+  have off (j : Fin (2 ^ (2 + adm.committedMeta.shape.rowBits .image))) :
+      adm.committedMeta.imageStart + j.val <
+        2 ^ Tables.logKRam adm.committedMeta.widths := by
+    have hj : j.val < 2 ^ adm.committedMeta.logImageWords :=
       lt_of_lt_of_eq j.isLt
-        (congrArg (2 ^ ·) (Nat.add_sub_cancel' (adm.onLayout admitted hL).committedMeta.imageGeTwo))
-    have := (adm.onLayout admitted hL).committedMeta.imageInRam
+        (congrArg (2 ^ ·) (Nat.add_sub_cancel' adm.committedMeta.imageGeTwo))
+    have := adm.committedMeta.imageInRam
     omega
   rw [trueImageEval, ← mleAt_mleAt, mleAt]
   refine Fintype.sum_of_injective (fun j => ⟨_, off j⟩) (fun a b h => Fin.ext ?_) _ _
@@ -179,8 +179,8 @@ theorem zicclsmTrueImageEval_eq_imageRam
   · have := congrArg Fin.val h
     simp only at this
     omega
-  · rw [admitted.imageRam_eq_zero k fun ⟨h₁, h₂⟩ =>
-      hk ⟨⟨k.val - admitted.program.imageStart, by rw [hm]; omega⟩,
+  · rw [adm.layout.imageRam_eq_zero k fun ⟨h₁, h₂⟩ =>
+      hk ⟨⟨k.val - adm.layout.program.imageStart, by rw [hm]; omega⟩,
         Fin.ext (by simp only; omega)⟩]
     simp [mleAt, Tables.wordBit, Tables.ofBool]
   · rw [shiftTable, dite_eq_left_of_eq_true (eq_true (off j))]
@@ -189,46 +189,46 @@ theorem zicclsmTrueImageEval_eq_imageRam
     funext i
     congr 1
     have hj : j.val / 4 <
-        2 ^ ((adm.onLayout admitted hL).committedMeta.shape.logImageWords - 2) :=
+        2 ^ (adm.committedMeta.shape.logImageWords - 2) :=
       (Nat.div_lt_iff_lt_mul (by norm_num)).mpr (by
         have := lt_of_lt_of_eq j.isLt
-          (pow_add 2 2 ((adm.onLayout admitted hL).committedMeta.shape.rowBits .image))
+          (pow_add 2 2 (adm.committedMeta.shape.rowBits .image))
         rw [show (2 : ℕ) ^ 2 = 4 from rfl] at this
         exact lt_of_lt_of_eq this (mul_comm _ _))
     refine (encodes.image d (Tables.slice j 2 _) (Tables.slice j 0 2) i).trans ?_
     rw [hw]
-    refine congrArg (fun n => (admitted.imageWord n).toBitVec.getLsbD i.val) ?_
+    refine congrArg (fun n => (adm.layout.imageWord n).toBitVec.getLsbD i.val) ?_
     simp only [Tables.slice, Nat.reducePow, Nat.div_one, Nat.mod_eq_of_lt hj]
     omega
 
 /-- **The key's image and the statement's inputs give the initial memory**
 (`ZicclsmImageMatches`) when the static table is the honest mask-2 key and `adm` admits the
-statement of `admitted`: the input words of the committed metadata are those of `admitted`, the
+statement of `adm.layout`: the input words of the committed metadata are those of `adm.layout`, the
 true image value is its initial image (`zicclsmTrueImageEval_eq_imageRam`), and
 `M̃₀ = RamInitialInput + RamInitialImage` (`initialMemoryAt_eq_input_add_image`).
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284` adds the two terms. -/
 theorem zicclsmImageMatches_of_encodes
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
-    (same : adm.statement.program.lowestAddress = admitted.program.lowestAddress ∧
-      adm.statement.program.image = admitted.program.image ∧
-      adm.statement.memoryLayout = admitted.statement.memoryLayout ∧
-      adm.statement.inputs = admitted.statement.inputs ∧
-      adm.statement.outputs = admitted.statement.outputs) : ZicclsmImageMatches adm hL staticOf := by
-  have hio : adm.io = admitted.io := by
+    (encodes : StaticEncodesZicclsm adm staticOf)
+    (same : adm.statement.program.lowestAddress = adm.layout.program.lowestAddress ∧
+      adm.statement.program.image = adm.layout.program.image ∧
+      adm.statement.memoryLayout = adm.layout.statement.memoryLayout ∧
+      adm.statement.inputs = adm.layout.statement.inputs ∧
+      adm.statement.outputs = adm.layout.statement.outputs) : ZicclsmImageMatches adm staticOf := by
+  have hio : adm.io = adm.layout.io := by
     have h := adm.ioOf
-    rw [same.2.2.1, same.2.2.2.1, same.2.2.2.2, admitted.ioOf] at h
+    rw [same.2.2.1, same.2.2.2.1, same.2.2.2.2, adm.layout.ioOf] at h
     exact (Except.ok.inj h).symm
-  have hin : (adm.onLayout admitted hL).committedMeta.inputWord =
-      admitted.committedMeta.inputWord := by
+  have hin : adm.committedMeta.inputWord =
+      adm.layout.committedMeta.inputWord := by
     funext k
     show (if adm.io.inputIndex ≤ k ∧ k < adm.io.inputIndex + wordCount adm.statement.inputs then
         wordLE adm.statement.inputs (k - adm.io.inputIndex) else 0) =
-      (if admitted.io.inputIndex ≤ k ∧ k < admitted.io.inputIndex +
-          wordCount admitted.statement.inputs then
-        wordLE admitted.statement.inputs (k - admitted.io.inputIndex) else 0)
+      (if adm.layout.io.inputIndex ≤ k ∧ k < adm.layout.io.inputIndex +
+          wordCount adm.layout.statement.inputs then
+        wordLE adm.layout.statement.inputs (k - adm.layout.io.inputIndex) else 0)
     rw [hio, same.2.2.2.1]
   intro d x
-  refine Eq.trans ?_ (initialMemoryAt_eq_input_add_image admitted x.aRam x.rBit).symm
+  refine Eq.trans ?_ (initialMemoryAt_eq_input_add_image adm.layout x.aRam x.rBit).symm
   exact congrArg₂ (· + ·) (congrArg (fun W : ℕ → UInt64 => twoPartValue x.aRam x.rBit
     fun k i => Tables.wordBit (W k.val).toBitVec i) hin)
     (zicclsmTrueImageEval_eq_imageRam encodes same x d)
@@ -237,24 +237,24 @@ end Image
 
 /-! ## The input claims of committed `memory.bytecode` -/
 
-variable {view : TableView admitted O} {PortIn : Type} (bitsOf : O.Data → BitTable admitted)
-  {staticOf : O.Data → StaticTable (adm.onLayout admitted hL).committedMeta.shape}
+variable {view : TableView adm.layout O} {PortIn : Type} (bitsOf : O.Data → adm.layout.BitTable)
+  {staticOf : O.Data → StaticTable adm.committedMeta.shape}
 
 /-- **The input claims of committed mask-2 `memory.bytecode` at the tail** are, on the honest
 key, the claims of the public mask-2 stage other than `κ` and the claimed halt
 (`zicclsmCommittedInputHolds_iff`): the tail replaces the claim of `κ` by `FinalRowHalts`. -/
 theorem zicclsmCommittedTailBytecode_iff
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
+    (encodes : StaticEncodesZicclsm adm staticOf)
     (x : ZicclsmTailInput view adm.occupancy PortIn) {hasStore : Bool} {accessors writers wa : ℕ}
-    (y : ReadPortsOutput admitted hasStore accessors writers) (z : ValuePortsOutput admitted wa)
+    (y : ReadPortsOutput adm.memoryView hasStore accessors writers) (z : ValuePortsOutput adm.memoryView wa)
     (d : O.Data) :
-    ZicclsmCommittedBytecode.InputHolds (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d)
+    ZicclsmCommittedBytecode.InputHolds (zicclsmBytecodeInputOf adm x y z) (bitsOf d)
         (staticOf d) ↔
       (∀ t, t ≠ .inl .kappa →
-        ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm hL x y z) t =
-          ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) t) ∧
-        Constraints.Run.FinalRowHalts zicclsmConfiguration (adm.onLayout admitted hL).widths
-          (adm.onLayout admitted hL).pub adm.statement.panic :=
+        ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm x y z) t =
+          ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm x y z) (bitsOf d) t) ∧
+        Constraints.Run.FinalRowHalts zicclsmConfiguration adm.widths
+          adm.pub adm.statement.panic :=
   zicclsmCommittedInputHolds_iff encodes _ d
 
 /-- **The input claims of committed mask-2 `memory.bytecode` hold** at the outputs `y` of
@@ -262,24 +262,24 @@ theorem zicclsmCommittedTailBytecode_iff
 are true there (which those two stages leave), the other terms other than `κ` are true and the
 final row is the claimed halt. -/
 theorem zicclsmCommittedBytecodeInput_of
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
+    (encodes : StaticEncodesZicclsm adm staticOf)
     (x : ZicclsmTailInput view adm.occupancy PortIn) {hasStore : Bool} {accessors writers wa : ℕ}
-    (y : ReadPortsOutput admitted hasStore accessors writers) (z : ValuePortsOutput admitted wa)
+    (y : ReadPortsOutput adm.memoryView hasStore accessors writers) (z : ValuePortsOutput adm.memoryView wa)
     (d : O.Data)
     (left : ∀ t,
       ZicclsmBytecode.group t = some .read ∨ ZicclsmBytecode.group t = some .value →
-      ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm hL x y z) t =
-        ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) t)
+      ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm x y z) t =
+        ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm x y z) (bitsOf d) t)
     (rest : ∀ t,
       ZicclsmBytecode.group t ≠ some .read → ZicclsmBytecode.group t ≠ some .value →
       t ≠ .inl .kappa →
-      ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm hL x y z) t =
-        ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) t)
-    (halts : Constraints.Run.FinalRowHalts zicclsmConfiguration (adm.onLayout admitted hL).widths
-      (adm.onLayout admitted hL).pub adm.statement.panic) :
-    ZicclsmCommittedBytecode.InputHolds (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d)
+      ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm x y z) t =
+        ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm x y z) (bitsOf d) t)
+    (halts : Constraints.Run.FinalRowHalts zicclsmConfiguration adm.widths
+      adm.pub adm.statement.panic) :
+    ZicclsmCommittedBytecode.InputHolds (zicclsmBytecodeInputOf adm x y z) (bitsOf d)
       (staticOf d) := by
-  refine (zicclsmCommittedTailBytecode_iff adm hL bitsOf encodes x y z d).mpr
+  refine (zicclsmCommittedTailBytecode_iff adm bitsOf encodes x y z d).mpr
     ⟨fun t hk => ?_, halts⟩
   by_cases hr : ZicclsmBytecode.group t = some .read
   · exact left t (Or.inl hr)
@@ -289,15 +289,15 @@ theorem zicclsmCommittedBytecodeInput_of
 
 /-! ## The data and the error -/
 
-variable (view) (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
+variable (view) (mirror : MirrorSet adm.layout.widths) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) {ports : ℕ}
-  (endpointClaims : Endpoints counts (ZicclsmPortPoints admitted) G.Field → Fin ports →
+  (endpointClaims : Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field → Fin ports →
     TensorClaim view)
-  (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT)
+  (H : PortMemoryHooks O adm.memoryView.logKRam adm.memoryView.logT)
   (plan : ZicclsmPortPlan adm.occupancy H)
-  (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) →
+  (pubOf : PortIn → ZicclsmPortPoints adm.memoryView → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : G.DrawnTables O (ZicclsmPortPoints admitted))
+  (table : G.DrawnTables O (ZicclsmPortPoints adm.memoryView))
   (traceOracle : TraceOracle view) (staticOracle : StaticFaceOracle staticOf)
 
 /-- The public data of the port members, with the port values of the memory stages. -/
@@ -306,21 +306,21 @@ local notation "pubZ" => zicclsmPortPublics (hasStore := adm.occupancy.hasStore)
 /-- **The committed mask-2 tail keeps the committed data** on every transcript, on the honest
 key: so does each of its seven stages. -/
 theorem zicclsmCommittedTail_keeps
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
+    (encodes : StaticEncodesZicclsm adm staticOf)
     (x : ZicclsmTailInput view adm.occupancy PortIn) (d : O.Data)
-    (tr : OracleTranscript (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf
+    (tr : OracleTranscript (zicclsmCommittedTailStage adm view mirror G endpointClaims bitsOf
       H plan pubOf table staticOf traceOracle staticOracle).spec) :
-    (((zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H plan pubOf table
+    (((zicclsmCommittedTailStage adm view mirror G endpointClaims bitsOf H plan pubOf table
       staticOf traceOracle staticOracle).script x).eval d tr).2.2 = d := by
-  rw [show (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H plan pubOf table
-      staticOf traceOracle staticOracle).script x = zicclsmCommittedTail view adm hL mirror G
+  rw [show (zicclsmCommittedTailStage adm view mirror G endpointClaims bitsOf H plan pubOf table
+      staticOf traceOracle staticOracle).script x = zicclsmCommittedTail adm view mirror G
         endpointClaims bitsOf H plan pubOf table staticOf traceOracle staticOracle x from rfl,
     zicclsmCommittedTail_eq_bind]
   exact eval_bind_keeps ((memoryReadPortsStage_cert H _ bitsOf).keeps _ d)
     (fun _ => eval_bind_keeps (memoryImage_keeps _ staticOf _ d)
-      fun _ => eval_bind_keeps ((memoryValuePortsStageAt_cert admitted bitsOf H id).keeps _ d)
+      fun _ => eval_bind_keeps ((memoryValuePortsStageAt_cert adm.layout bitsOf H id).keeps _ d)
         fun _ => eval_bind_keeps ((memoryBytecodeZicclsmCommittedStage_cert
-          (adm.onLayout admitted hL) bitsOf G ZicclsmPortInput.points pubZ table
+          adm bitsOf G ZicclsmPortInput.points pubZ table
             encodes).keeps _ d)
           fun _ => eval_bind_keeps ((cycleReductionStage_cert view _).keeps _ d)
             fun _ => eval_bind_keeps ((columnOpeningStage_cert view _ traceOracle).keeps _ d)
@@ -330,17 +330,17 @@ theorem zicclsmCommittedTail_keeps
 /-- **The error of every path is at most the stage bound** `zicclsmCommittedTailStage_errBound`,
 on the honest key: each stage charges at most its bound on its part of the path. -/
 theorem zicclsmCommittedTail_sum_err_le
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf) :
-    ∀ path, ∑ c ∈ challengeNodesOn oracleRoles (zicclsmCommittedTailStage view adm hL mirror G
+    (encodes : StaticEncodesZicclsm adm staticOf) :
+    ∀ path, ∑ c ∈ challengeNodesOn oracleRoles (zicclsmCommittedTailStage adm view mirror G
         endpointClaims bitsOf H plan pubOf table staticOf traceOracle staticOracle).spec path,
-        (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H plan pubOf table
+        (zicclsmCommittedTailStage adm view mirror G endpointClaims bitsOf H plan pubOf table
           staticOf traceOracle staticOracle).err c ≤
-      (zicclsmCommittedTailStage view adm hL mirror G endpointClaims bitsOf H plan pubOf table
+      (zicclsmCommittedTailStage adm view mirror G endpointClaims bitsOf H plan pubOf table
         staticOf traceOracle staticOracle).errBound := fun path =>
   ((memoryReadPortsStage_cert H _ bitsOf).sum_errThen_le
     ((memoryImageBase_cert _ staticOf).sum_errThen_le
-      ((memoryValuePortsStageAt_cert admitted bitsOf H id).sum_errThen_le
-        ((memoryBytecodeZicclsmCommittedStage_cert (adm.onLayout admitted hL) bitsOf G
+      ((memoryValuePortsStageAt_cert adm.layout bitsOf H id).sum_errThen_le
+        ((memoryBytecodeZicclsmCommittedStage_cert adm bitsOf G
           ZicclsmPortInput.points pubZ table encodes).sum_errThen_le
           ((cycleReductionStage_cert view _).sum_errThen_le
             ((columnOpeningStage_cert view _ traceOracle).sum_errThen_le
@@ -427,10 +427,10 @@ end Bytecode
 
 section Cert
 
-variable (wOf : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
-    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
+variable (wOf : ZicclsmPortPoints adm.memoryView → (s : OccupiedSlot adm.occupancy) → G.Field s →
+    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ adm.layout.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → MvPolynomial (DrawIndex adm.occupancy counts) F128)
-  (κ : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
+  (κ : ZicclsmPortPoints adm.memoryView → (s : OccupiedSlot adm.occupancy) → G.Field s →
     MvPolynomial (DrawIndex adm.occupancy counts) F128)
   (wOf_le : ∀ q s f i k j z, (wOf q s f i k j z).totalDegree ≤ (G.drawn s f).toNat)
   (κ_le : ∀ q s f, (κ q s f).totalDegree ≤ (G.drawn s f).toNat)
@@ -444,10 +444,10 @@ local notation "tableZ" => zicclsmPortDrawnTables view G wOf κ wOf_le κ_le
 local notation "claimsZ" => zicclsmDrawnEndpointClaims view G wOf order
 
 /-- The cycle shape of the tail. -/
-local notation "shapeZ" => zicclsmCycleShape adm.occupancy admitted mirror ports
+local notation "shapeZ" => zicclsmCycleShape adm.occupancy adm.layout mirror ports
 
 /-- The committed mask-2 `memory.bytecode` of the tail. -/
-local notation "bytecodeZ" => memoryBytecodeZicclsmCommittedStage (adm.onLayout admitted hL) bitsOf
+local notation "bytecodeZ" => memoryBytecodeZicclsmCommittedStage adm bitsOf
   staticOf G ZicclsmPortInput.points pubZ tableZ
 
 /-- **The claims before the committed mask-2 tail that `memory.read` does not read**: the terms
@@ -457,22 +457,24 @@ value, and the claims of `reduce.cycles` that no stage of the tail leaves. -/
 def ZicclsmCommittedTailLaterClaims (x : ZicclsmTailInput view adm.occupancy PortIn)
     (d : O.Data) : Prop :=
   (∀ {hasStore : Bool} {accessors writers wa : ℕ}
-    (y : ReadPortsOutput admitted hasStore accessors writers) (z : ValuePortsOutput admitted wa) t,
+    (y : ReadPortsOutput adm.memoryView hasStore accessors writers)
+    (z : ValuePortsOutput adm.memoryView wa) t,
     ZicclsmBytecode.group t ≠ some .read → ZicclsmBytecode.group t ≠ some .value →
     t ≠ .inl .kappa →
-    ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm hL x y z) t =
-      ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) t) ∧
-  BytecodeMirrorRestricted admitted x.r₃ (bitsOf d) ∧
-  Constraints.Run.FinalRowHalts zicclsmConfiguration (adm.onLayout admitted hL).widths
-    (adm.onLayout admitted hL).pub adm.statement.panic ∧
+    ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm x y z) t =
+      ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm x y z) (bitsOf d) t) ∧
+  BytecodeMirrorRestricted adm.layout x.r₃ (bitsOf d) ∧
+  Constraints.Run.FinalRowHalts zicclsmConfiguration adm.widths
+    adm.pub adm.statement.panic ∧
   (adm.occupancy.any = true → ∀ q, ZicclsmRouterPortClaims pubOf G tableZ x.ports q d) ∧
   ∀ {hasStore : Bool} {accessors writers wa : ℕ}
-    (y : ReadPortsOutput admitted hasStore accessors writers) (z : ValuePortsOutput admitted wa) b,
-    ZicclsmTailRouterClaims view (zicclsmCommittedCycleInputOf adm hL mirror G claimsZ x y z b)
+    (y : ReadPortsOutput adm.memoryView hasStore accessors writers)
+    (z : ValuePortsOutput adm.memoryView wa) b,
+    ZicclsmTailRouterClaims view (zicclsmCommittedCycleInputOf adm mirror G claimsZ x y z b)
       x.delta d
 
 /-- The claims before the tail that `memory.read` does not read. -/
-local notation "laterZ" => ZicclsmCommittedTailLaterClaims adm hL view bitsOf mirror G pubOf wOf κ
+local notation "laterZ" => ZicclsmCommittedTailLaterClaims adm view bitsOf mirror G pubOf wOf κ
   wOf_le κ_le
   order
 
@@ -485,15 +487,14 @@ the tail input, the openings of the memory stages and the claimed halt
 (`zicclsmCommittedTailBytecode_iff`); those of `reduce.cycles` are the claims that the earlier
 stages leave (`zicclsmCommittedCycleInputClaims_iff`); the face claims that committed
 `memory.bytecode` and `memory.image` leave are those that the static openings check. -/
-theorem completeAt_zicclsmCommittedTail (agrees : TableAgrees view bitsOf)
-    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
-    (hm : ZicclsmImageMatches adm hL staticOf)
+theorem completeAt_zicclsmCommittedTail (agrees : LayoutTableAgrees view bitsOf)
+    (encodes : StaticEncodesZicclsm adm staticOf)
+    (hm : ZicclsmImageMatches adm staticOf)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (sums : ZicclsmPortSumsHold plan pubOf G tableZ)
     {x : ZicclsmTailInput view adm.occupancy PortIn} {d : O.Data}
-    (pre : ZicclsmCommittedTailInputHolds view adm hL mirror G claimsZ bitsOf H pubOf tableZ x d) :
-    CompleteAt (zicclsmCommittedTail view adm hL mirror G claimsZ bitsOf H plan pubOf tableZ
+    (pre : ZicclsmCommittedTailInputHolds adm view mirror G claimsZ bitsOf H pubOf tableZ x d) :
+    CompleteAt (zicclsmCommittedTail adm view mirror G claimsZ bitsOf H plan pubOf tableZ
       staticOf traceOracle staticOracle x) d fun _ e => e = d ∧ True := by
   rw [zicclsmCommittedTail_eq_bind]
   refine (memoryReadPortsStage_cert H adm.occupancy.hasStore bitsOf).bindCompleteKeeps
@@ -501,60 +502,60 @@ theorem completeAt_zicclsmCommittedTail (agrees : TableAgrees view bitsOf)
     fun y post₁ keep₁ => ?_
   obtain ⟨value, ⟨⟨rs1, rs2, rd, ramRa⟩, ramPending⟩, ra, wa⟩ :=
     (memoryReadPortsStage_post_iff H adm.occupancy.hasStore bitsOf y d).mp post₁
-  refine memoryImage_bindComplete _ staticOf (zicclsmImageCarried adm hL bitsOf H y)
-    ((zicclsmImageCarried_true_iff adm hL bitsOf H staticOf hm y d).mpr value)
+  refine memoryImage_bindComplete _ staticOf (zicclsmImageCarried adm bitsOf H y)
+    ((zicclsmImageCarried_true_iff adm bitsOf H staticOf hm y d).mpr value)
     fun v ⟨carried, image⟩ => ?_
-  refine (memoryValuePortsStageAt_cert admitted bitsOf H id).bindCompleteKeeps
+  refine (memoryValuePortsStageAt_cert adm.layout bitsOf H id).bindCompleteKeeps
     (memoryValuePortsStageAt_keeps H bitsOf id)
-    ((zicclsmImageCarried_iff adm hL bitsOf H y v d).mp carried) fun z post₂ keep₂ => ?_
+    ((zicclsmImageCarried_iff adm bitsOf H y v d).mp carried) fun z post₂ keep₂ => ?_
   have hz : z.native.values =
-      valueOpenings (bitsOf d) z.native.aRam z.native.p z.native.r₅ := post₂.1
+      adm.memoryView.valueOpenings (bitsOf d) z.native.aRam z.native.p z.native.r₅ := post₂.1
   have values := (zicclsmPortInputOf_values_iff x.ports y z d (congrArg Prod.fst keep₂)
     (congrArg Prod.snd keep₂)).mpr ⟨⟨ra, wa⟩, post₂.2⟩
   rw [show z.native.aRam = y.openings.aRam from congrArg Prod.fst keep₂,
     show z.native.p = y.openings.p from congrArg Prod.snd keep₂,
     show y.openings.p = slice x.x 0 6 from congrArg Prod.fst keep₁] at hz
   have holds : ∀ t, t ≠ .inl .kappa →
-      ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm hL x y z) t =
-        ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) t := by
+      ZicclsmBytecode.claimed (zicclsmBytecodeInputOf adm x y z) t =
+        ZicclsmBytecode.trueValue (zicclsmBytecodeInputOf adm x y z) (bitsOf d) t := by
     rintro (t | i) hk
     · cases t
       case rs1Ra =>
-        exact rs1.trans (zicclsmTrueValue_rs1Ra hpub (zicclsmBytecodeInputOf adm hL x y z)
+        exact rs1.trans (zicclsmTrueValue_rs1Ra (zicclsmBytecodeInputOf adm x y z)
           (bitsOf d) y.openings.p y.openings.γp).symm
       case rs2Ra =>
-        exact rs2.trans (zicclsmTrueValue_rs2Ra hpub (zicclsmBytecodeInputOf adm hL x y z)
+        exact rs2.trans (zicclsmTrueValue_rs2Ra (zicclsmBytecodeInputOf adm x y z)
           (bitsOf d) y.openings.p y.openings.γp).symm
       case rdWaRead =>
-        exact rd.trans (zicclsmTrueValue_rdWaRead hpub (zicclsmBytecodeInputOf adm hL x y z)
+        exact rd.trans (zicclsmTrueValue_rdWaRead (zicclsmBytecodeInputOf adm x y z)
           (bitsOf d) y.openings.p y.openings.γp).symm
       case rdWaWrite =>
-        exact (congrArg ValueValues.rdWa hz).trans (zicclsmTrueValue_rdWaWrite hpub
-          (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) (slice x.x 0 6)).symm
+        exact (congrArg ValueValues.rdWa hz).trans (zicclsmTrueValue_rdWaWrite
+          (zicclsmBytecodeInputOf adm x y z) (bitsOf d) (slice x.x 0 6)).symm
       case store =>
-        exact (congrArg ValueValues.store hz).trans (zicclsmTrueValue_store hpub
-          (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) (slice x.x 0 6)).symm
+        exact (congrArg ValueValues.store hz).trans (zicclsmTrueValue_store
+          (zicclsmBytecodeInputOf adm x y z) (bitsOf d) (slice x.x 0 6)).symm
       case kappa => exact absurd rfl hk
       all_goals exact pre.bytecode y z _ nofun nofun hk
     · exact pre.bytecode y z _ nofun nofun hk
-  refine (memoryBytecodeZicclsmCommittedStage_cert (adm.onLayout admitted hL) bitsOf G
+  refine (memoryBytecodeZicclsmCommittedStage_cert adm bitsOf G
     ZicclsmPortInput.points pubZ tableZ encodes).bindCompleteKeeps
-    (memoryBytecodeZicclsmCommittedStage_keeps (adm.onLayout admitted hL) bitsOf staticOf G
+    (memoryBytecodeZicclsmCommittedStage_keeps adm bitsOf staticOf G
       ZicclsmPortInput.points pubZ tableZ)
-    ((memoryBytecodeZicclsmCommittedStage_pre (adm.onLayout admitted hL) bitsOf staticOf G
+    ((memoryBytecodeZicclsmCommittedStage_pre adm bitsOf staticOf G
       ZicclsmPortInput.points pubZ tableZ _ (zicclsmPortInputOf x.ports y z) d).mpr
-      ⟨⟨(zicclsmCommittedTailBytecode_iff adm hL bitsOf encodes x y z d).mpr
+      ⟨⟨(zicclsmCommittedTailBytecode_iff adm bitsOf encodes x y z d).mpr
           ⟨holds, pre.halts⟩, pre.bytecodeMirror⟩,
         (zicclsmPortClaims_iff plan pubOf G tableZ sums protects _ d).mpr
           ⟨fun any => pre.ports any _, values⟩⟩) fun b post₃ keep₃ => ?_
   obtain ⟨⟨address, opening, pending⟩, endpoints⟩ :=
-    (memoryBytecodeZicclsmCommittedStage_post (adm.onLayout admitted hL) bitsOf staticOf G
+    (memoryBytecodeZicclsmCommittedStage_post adm bitsOf staticOf G
       ZicclsmPortInput.points pubZ tableZ b.1 b.2 d).mp post₃
-  have pending' : BytecodeMirrorPending admitted x.r₃ b.1.aBc (bitsOf d) := by
-    rw [show b.1.input = zicclsmBytecodeInputOf adm hL x y z from keep₃] at pending
+  have pending' : BytecodeMirrorPending adm.layout x.r₃ b.1.aBc (bitsOf d) := by
+    rw [show b.1.input = zicclsmBytecodeInputOf adm x y z from keep₃] at pending
     exact pending
-  have ramPending' : RamMirrorPending admitted x.r₃ y.openings.aRam (bitsOf d) := by
-    have h : RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d) := ramPending
+  have ramPending' : RamMirrorPending adm.layout x.r₃ y.openings.aRam (bitsOf d) := by
+    have h : RamMirrorPending adm.layout y.r₃ y.openings.aRam (bitsOf d) := ramPending
     rw [show y.r₃ = x.r₃ from congrArg Prod.snd keep₁] at h
     exact h
   have cycles := (zicclsmCommittedCycleInputClaims_iff mirror claimsZ (agrees d) keep₃).mpr
@@ -579,79 +580,78 @@ memory stages leave by `reduce.cycles` (`zicclsmCommittedCycleInputClaims_iff`),
 claims by the static openings. The claims that range over the outputs of the memory stages are
 rebuilt from their instance at the actual outputs (`zicclsmBytecodeTerm_transport`,
 `zicclsmCommittedTailRouterClaims_transport`). -/
-theorem soundAt_zicclsmCommittedTail (agrees : TableAgrees view bitsOf)
-    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
-    (hm : ZicclsmImageMatches adm hL staticOf)
+theorem soundAt_zicclsmCommittedTail (agrees : LayoutTableAgrees view bitsOf)
+    (encodes : StaticEncodesZicclsm adm staticOf)
+    (hm : ZicclsmImageMatches adm staticOf)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (sums : ZicclsmPortSumsHold plan pubOf G tableZ)
     (routerFixed : ZicclsmRouterReadsNoPoints pubOf G tableZ)
     (x : ZicclsmTailInput view adm.occupancy PortIn) (d : O.Data) :
-    SoundAt (zicclsmCommittedTail view adm hL mirror G claimsZ bitsOf H plan pubOf tableZ
+    SoundAt (zicclsmCommittedTail adm view mirror G claimsZ bitsOf H plan pubOf tableZ
         staticOf traceOracle staticOracle x) d
-      (ZicclsmCommittedTailInputHolds view adm hL mirror G claimsZ bitsOf H pubOf tableZ x d)
+      (ZicclsmCommittedTailInputHolds adm view mirror G claimsZ bitsOf H pubOf tableZ x d)
       (fun _ _ => True)
-      (zicclsmCommittedTailStage view adm hL mirror G claimsZ bitsOf H plan pubOf tableZ staticOf
+      (zicclsmCommittedTailStage adm view mirror G claimsZ bitsOf H plan pubOf tableZ staticOf
         traceOracle staticOracle).err := by
   rw [zicclsmCommittedTail_eq_bind]
   refine (memoryReadPortsStage_cert H adm.occupancy.hasStore bitsOf).bindScopeKeeps
     (memoryReadPortsStage_keeps H adm.occupancy.hasStore bitsOf) (frame := laterZ x d)
     (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩) fun y keep₁ => ?_
-  refine memoryImage_bindScope _ staticOf (zicclsmImageCarried adm hL bitsOf H y)
+  refine memoryImage_bindScope _ staticOf (zicclsmImageCarried adm bitsOf H y)
     (frame := UntouchedReadPortsClaims H adm.occupancy.hasStore bitsOf y d ∧ laterZ x d)
     (fun h => ⟨(memoryReadPortsStage_post_iff H adm.occupancy.hasStore bitsOf y d).mpr
-      ⟨(zicclsmImageCarried_true_iff adm hL bitsOf H staticOf hm y d).mp h.1, h.2.1⟩, h.2.2⟩)
+      ⟨(zicclsmImageCarried_true_iff adm bitsOf H staticOf hm y d).mp h.1, h.2.1⟩, h.2.2⟩)
     fun v => ?_
-  refine (memoryValuePortsStageAt_cert admitted bitsOf H id).bindScopeKeeps
+  refine (memoryValuePortsStageAt_cert adm.layout bitsOf H id).bindScopeKeeps
     (memoryValuePortsStageAt_keeps H bitsOf id)
     (frame := v.opening.Holds staticOf d ∧
       UntouchedReadPortsClaims H adm.occupancy.hasStore bitsOf y d ∧ laterZ x d)
-    (fun h => ⟨⟨(zicclsmImageCarried_iff adm hL bitsOf H y v d).mpr h.1, h.2.1⟩, h.2.2⟩)
+    (fun h => ⟨⟨(zicclsmImageCarried_iff adm bitsOf H y v d).mpr h.1, h.2.1⟩, h.2.2⟩)
     fun z keep₂ => ?_
   have hA : z.native.aRam = y.openings.aRam := congrArg Prod.fst keep₂
   have hp : z.native.p = slice x.x 0 6 :=
     (congrArg Prod.snd keep₂).trans (congrArg Prod.fst keep₁)
-  refine (memoryBytecodeZicclsmCommittedStage_cert (adm.onLayout admitted hL) bitsOf G
+  refine (memoryBytecodeZicclsmCommittedStage_cert adm bitsOf G
     ZicclsmPortInput.points pubZ tableZ encodes).bindScopeKeeps
-    (memoryBytecodeZicclsmCommittedStage_keeps (adm.onLayout admitted hL) bitsOf staticOf G
+    (memoryBytecodeZicclsmCommittedStage_keeps adm bitsOf staticOf G
       ZicclsmPortInput.points pubZ tableZ)
     (frame := v.opening.Holds staticOf d ∧
       (y.openings.values.ramRa = twoPartValue y.openings.aRam y.openings.r₄
-        (Tables.ramRa admitted.widths (fieldTable (bitsOf d))) ∧
-        RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d)) ∧
+        (Tables.ramRa adm.layout.widths (bitsField (bitsOf d))) ∧
+        RamMirrorPending adm.layout y.r₃ y.openings.aRam (bitsOf d)) ∧
       (z.native.values.ramRa =
-          (valueOpenings (bitsOf d) y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa ∧
+          (adm.memoryView.valueOpenings (bitsOf d) y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa ∧
         z.native.values.inc =
-          (valueOpenings (bitsOf d) y.openings.aRam (slice x.x 0 6) z.native.r₅).inc) ∧
+          (adm.memoryView.valueOpenings (bitsOf d) y.openings.aRam (slice x.x 0 6) z.native.r₅).inc) ∧
       ∀ {hasStore : Bool} {accessors writers wa : ℕ}
-        (y : ReadPortsOutput admitted hasStore accessors writers)
-        (z : ValuePortsOutput admitted wa) b,
-        ZicclsmTailRouterClaims view (zicclsmCommittedCycleInputOf adm hL mirror G claimsZ x y z b)
+        (y : ReadPortsOutput adm.memoryView hasStore accessors writers)
+        (z : ValuePortsOutput adm.memoryView wa) b,
+        ZicclsmTailRouterClaims view (zicclsmCommittedCycleInputOf adm mirror G claimsZ x y z b)
           x.delta d)
     (fun h => ?_) fun b keep₃ => ?_
   · obtain ⟨⟨⟨inputs, restricted⟩, portGaps⟩, image, ⟨ramRa, ramPending⟩,
       ⟨ramVal, inc⟩, router⟩ := And.imp_left (memoryBytecodeZicclsmCommittedStage_pre
-        (adm.onLayout admitted hL) bitsOf staticOf G ZicclsmPortInput.points pubZ tableZ _ _ d).mp h
+        adm bitsOf staticOf G ZicclsmPortInput.points pubZ tableZ _ _ d).mp h
     obtain ⟨holds, halts⟩ :=
-      (zicclsmCommittedTailBytecode_iff adm hL bitsOf encodes x y z d).mp inputs
+      (zicclsmCommittedTailBytecode_iff adm bitsOf encodes x y z d).mp inputs
     obtain ⟨routerPorts, values⟩ :=
       (zicclsmPortClaims_iff plan pubOf G tableZ sums protects _ d).mp portGaps
     obtain ⟨⟨ra, wa⟩, hwa⟩ := (zicclsmPortInputOf_values_iff x.ports y z d hA
       (congrArg Prod.snd keep₂)).mp values
-    have rd := (holds (.inl .rdWaWrite) nofun).trans (zicclsmTrueValue_rdWaWrite hpub
-      (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) (slice x.x 0 6))
-    have st := (holds (.inl .store) nofun).trans (zicclsmTrueValue_store hpub
-      (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) (slice x.x 0 6))
-    have rs1 := (holds (.inl .rs1Ra) nofun).trans (zicclsmTrueValue_rs1Ra hpub
-      (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) y.openings.p y.openings.γp)
-    have rs2 := (holds (.inl .rs2Ra) nofun).trans (zicclsmTrueValue_rs2Ra hpub
-      (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) y.openings.p y.openings.γp)
-    have rdRead := (holds (.inl .rdWaRead) nofun).trans (zicclsmTrueValue_rdWaRead hpub
-      (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) y.openings.p y.openings.γp)
+    have rd := (holds (.inl .rdWaWrite) nofun).trans (zicclsmTrueValue_rdWaWrite
+      (zicclsmBytecodeInputOf adm x y z) (bitsOf d) (slice x.x 0 6))
+    have st := (holds (.inl .store) nofun).trans (zicclsmTrueValue_store
+      (zicclsmBytecodeInputOf adm x y z) (bitsOf d) (slice x.x 0 6))
+    have rs1 := (holds (.inl .rs1Ra) nofun).trans (zicclsmTrueValue_rs1Ra
+      (zicclsmBytecodeInputOf adm x y z) (bitsOf d) y.openings.p y.openings.γp)
+    have rs2 := (holds (.inl .rs2Ra) nofun).trans (zicclsmTrueValue_rs2Ra
+      (zicclsmBytecodeInputOf adm x y z) (bitsOf d) y.openings.p y.openings.γp)
+    have rdRead := (holds (.inl .rdWaRead) nofun).trans (zicclsmTrueValue_rdWaRead
+      (zicclsmBytecodeInputOf adm x y z) (bitsOf d) y.openings.p y.openings.γp)
     refine ⟨And.intro ?_ hwa, image, ⟨⟨⟨rs1, rs2, rdRead, ramRa⟩, ramPending⟩, ra, wa⟩,
       fun _ _ t h₁ h₂ hk => zicclsmBytecodeTerm_transport t h₁ h₂ (holds t hk), restricted,
       halts, fun any q => routerFixed _ _ q d (routerPorts any), router⟩
-    show z.native.values = valueOpenings (bitsOf d) z.native.aRam z.native.p z.native.r₅
+    show z.native.values = adm.memoryView.valueOpenings (bitsOf d) z.native.aRam z.native.p z.native.r₅
     rw [hA, hp]
     exact congrArg₂ (fun a c => ValueValues.mk a c z.native.values.inc z.native.values.ramRa) rd
       st |>.trans (congrArg₂ (fun a c => ValueValues.mk _ _ a c) inc ramVal)
@@ -659,13 +659,13 @@ theorem soundAt_zicclsmCommittedTail (agrees : TableAgrees view bitsOf)
     (frame := v.opening.Holds staticOf d ∧ b.1.opening.Holds staticOf d) (fun h => ?_)
     fun c => ?_
   · have parts := (zicclsmCommittedCycleInputClaims_iff mirror claimsZ (agrees d) keep₃).mp h.1
-    have pending : BytecodeMirrorPending admitted b.1.input.r₃ b.1.aBc (bitsOf d) := by
-      rw [show b.1.input = zicclsmBytecodeInputOf adm hL x y z from keep₃]
+    have pending : BytecodeMirrorPending adm.layout b.1.input.r₃ b.1.aBc (bitsOf d) := by
+      rw [show b.1.input = zicclsmBytecodeInputOf adm x y z from keep₃]
       exact parts.bytecodeMirror
-    have ramMirror : RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d) := by
+    have ramMirror : RamMirrorPending adm.layout y.r₃ y.openings.aRam (bitsOf d) := by
       rw [show y.r₃ = x.r₃ from congrArg Prod.snd keep₁]
       exact parts.ramMirror
-    exact ⟨(memoryBytecodeZicclsmCommittedStage_post (adm.onLayout admitted hL) bitsOf staticOf G
+    exact ⟨(memoryBytecodeZicclsmCommittedStage_post adm bitsOf staticOf G
         ZicclsmPortInput.points pubZ tableZ b.1 b.2 d).mpr ⟨⟨parts.address, h.2.2, pending⟩,
           fun any => (zicclsmDrawnEndpointsHold_iff view G wOf κ wOf_le κ_le order b.2 d).mpr
             (parts.endpoints any)⟩,
@@ -682,30 +682,29 @@ theorem soundAt_zicclsmCommittedTail (agrees : TableAgrees view bitsOf)
 /-- **The certificate of the committed `RV64I_Zicclsm` tail**, with the error bound
 `zicclsmCommittedTailStage_errBound`, the sum of the seven stage errors. Its hypotheses are those
 of the public mask-2 tail (`zicclsmTail_cert_of_sums`): the trace view and the bit table read the
-same committed data (`TableAgrees`), the public rows of the mask-2 layout are those of the
-admitted statement, a store family is protected, which the verifier checks
+same committed data (`LayoutTableAgrees`), the public rows of the mask-2 layout are those of the
+adm.layout statement, a store family is protected, which the verifier checks
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-54`), the port
 products sum to the true port values (`ZicclsmPortSumsHold`) and the members that read no port
 value read no port point (`ZicclsmRouterReadsNoPoints`); and two about the key: the static table
 is the honest key (`StaticEncodesZicclsm`), and its image plus the statement's input words is the
 initial memory (`ZicclsmImageMatches`). -/
-theorem zicclsmCommittedTail_cert (agrees : TableAgrees view bitsOf)
-    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
-    (hm : ZicclsmImageMatches adm hL staticOf)
+theorem zicclsmCommittedTail_cert (agrees : LayoutTableAgrees view bitsOf)
+    (encodes : StaticEncodesZicclsm adm staticOf)
+    (hm : ZicclsmImageMatches adm staticOf)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (sums : ZicclsmPortSumsHold plan pubOf G tableZ)
     (routerFixed : ZicclsmRouterReadsNoPoints pubOf G tableZ) :
-    (zicclsmCommittedTailStage view adm hL mirror G claimsZ bitsOf H plan pubOf tableZ staticOf
+    (zicclsmCommittedTailStage adm view mirror G claimsZ bitsOf H plan pubOf tableZ staticOf
       traceOracle staticOracle).Cert :=
   Stage.Cert.of_inputs
-    (fun x d tr => zicclsmCommittedTail_keeps adm hL view bitsOf mirror G claimsZ H plan pubOf
+    (fun x d tr => zicclsmCommittedTail_keeps adm view bitsOf mirror G claimsZ H plan pubOf
       tableZ traceOracle staticOracle encodes x d tr)
-    (fun _ _ pre => completeAt_zicclsmCommittedTail adm hL view bitsOf mirror G H plan pubOf
-      traceOracle staticOracle wOf κ wOf_le κ_le order agrees hpub encodes hm protects sums pre)
-    (soundAt_zicclsmCommittedTail adm hL view bitsOf mirror G H plan pubOf traceOracle
-      staticOracle wOf κ wOf_le κ_le order agrees hpub encodes hm protects sums routerFixed)
-    (zicclsmCommittedTail_sum_err_le adm hL view bitsOf mirror G claimsZ H plan pubOf tableZ
+    (fun _ _ pre => completeAt_zicclsmCommittedTail adm view bitsOf mirror G H plan pubOf
+      traceOracle staticOracle wOf κ wOf_le κ_le order agrees encodes hm protects sums pre)
+    (soundAt_zicclsmCommittedTail adm view bitsOf mirror G H plan pubOf traceOracle
+      staticOracle wOf κ wOf_le κ_le order agrees encodes hm protects sums routerFixed)
+    (zicclsmCommittedTail_sum_err_le adm view bitsOf mirror G claimsZ H plan pubOf tableZ
       traceOracle staticOracle encodes)
 
 end Cert

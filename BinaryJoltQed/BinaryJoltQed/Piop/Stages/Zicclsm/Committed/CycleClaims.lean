@@ -42,20 +42,18 @@ open Interactive Interaction OracleComp
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (slice mleAt)
 open BinaryJoltQed.Protocol.Tables (BytecodeGroup)
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
-variable {admitted : Admitted} {O : OracleBundle}
-  {view : TableView admitted O} {adm : ZicclsmAdmitted} {hL : adm.layout = admitted.layout}
-  {PortIn : Type} (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
+variable {O : OracleBundle} {adm : ZicclsmAdmitted} {view : TableView adm.layout O}
+  {PortIn : Type} (mirror : MirrorSet adm.layout.widths) {counts : DrawCounts}
   {G : Geometry adm.occupancy counts} {ports : ℕ}
-  (endpointClaims : Endpoints counts (ZicclsmPortPoints admitted) G.Field → Fin ports →
+  (endpointClaims : Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field → Fin ports →
     TensorClaim view)
   {hs : Bool} {a w wa : ℕ}
 
 /-- The cycle input of `reduce.cycles` in the committed tail. -/
-local notation "cinZ" => zicclsmCommittedCycleInputOf adm hL mirror G endpointClaims
+local notation "cinZ" => zicclsmCommittedCycleInputOf adm mirror G endpointClaims
 
 /-- A sum over the five bytecode groups. -/
 private theorem sum_five_bytecodeGroups {M : Type} [AddCommMonoid M] (g : BytecodeGroup → M) :
@@ -69,12 +67,12 @@ input and `Bits₀` is the committed bit table `bits`, `∑_q eq(a_bc, q) ∑_j 
 is `∑_e h_e R̃_e(a_bc)` with the folds `h_e` of `b`, since `R_e[q] = ∑_j E_e(j) BcRa(q, j)` and
 `W_bc(j) = ∑_e h_e E_e(j)`. It holds for any folds, in particular those of false columns. -/
 theorem zicclsmCommittedAddressSum_eq {x : ZicclsmTailInput view adm.occupancy PortIn}
-    {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
-    {b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
-      Endpoints counts (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
-    {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
-    (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
-    bytecodeAddressSum view (zicclsmCycleShape adm.occupancy admitted mirror ports)
+    {y : ReadPortsOutput adm.memoryView hs a w} {z : ValuePortsOutput adm.memoryView wa}
+    {b : ZicclsmCommittedOutput adm ×
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field} {d : O.Data}
+    {bits : adm.layout.BitTable} (agrees : tableBits view d = bitsField bits)
+    (keep : b.1.input = zicclsmBytecodeInputOf adm x y z) :
+    bytecodeAddressSum view (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
         (cinZ x y z b) d =
       ZicclsmCommittedBytecode.addressClaimWithFolds b.1.input b.1.aBc b.1.folds bits := by
   have pr₃ : pointOf (cinZ x y z b).base.r₃ = x.r₃ := pointOf_ofFn _
@@ -100,10 +98,10 @@ with a family the port claims of `memory.bytecode`, its address and bytecode mir
 `RamRa` at `(a_ram, r₄)` and the RAM mirror claim of `memory.read`, and `RamRa`, `Inc` at `r₅`
 of `memory.value`. -/
 structure ZicclsmCommittedCycleClaimsOfMemory (x : ZicclsmTailInput view adm.occupancy PortIn)
-    (y : ReadPortsOutput admitted hs a w) (z : ValuePortsOutput admitted wa)
-    (b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
-      Endpoints counts (ZicclsmPortPoints admitted) G.Field) (d : O.Data)
-    (bits : BitTable admitted) : Prop where
+    (y : ReadPortsOutput adm.memoryView hs a w) (z : ValuePortsOutput adm.memoryView wa)
+    (b : ZicclsmCommittedOutput adm ×
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field) (d : O.Data)
+    (bits : adm.layout.BitTable) : Prop where
   /-- The claims of `reduce.cycles` that no stage of the tail leaves. -/
   router : ZicclsmTailRouterClaims view (cinZ x y z b)
     x.delta d
@@ -114,29 +112,30 @@ structure ZicclsmCommittedCycleClaimsOfMemory (x : ZicclsmTailInput view adm.occ
   address : b.1.zBc =
     ZicclsmCommittedBytecode.addressClaimWithFolds b.1.input b.1.aBc b.1.folds bits
   /-- The bytecode mirror claim at `r₃` and `a_bc`. -/
-  bytecodeMirror : BytecodeMirrorPending admitted x.r₃ b.1.aBc bits
+  bytecodeMirror : BytecodeMirrorPending adm.layout x.r₃ b.1.aBc bits
   /-- `RamRa(a_ram, r₄)`, from `memory.read`. -/
   ramRaRead : y.openings.values.ramRa =
-    twoPartValue y.openings.aRam y.openings.r₄ (Tables.ramRa admitted.widths (fieldTable bits))
+    twoPartValue y.openings.aRam y.openings.r₄ (Tables.ramRa adm.layout.widths (bitsField bits))
   /-- The RAM mirror claim at `r₃` and `a_ram`, from `memory.read`. -/
-  ramMirror : RamMirrorPending admitted x.r₃ y.openings.aRam bits
+  ramMirror : RamMirrorPending adm.layout x.r₃ y.openings.aRam bits
   /-- `RamRa(a_ram, r₅)`, from `memory.value`. -/
   ramRaVal : z.native.values.ramRa =
-    (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa
+    (adm.memoryView.valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa
   /-- `Inc(p, r₅)`, from `memory.value`. -/
-  inc : z.native.values.inc = (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).inc
+  inc : z.native.values.inc =
+    (adm.memoryView.valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).inc
 
 /-- **The input claims of the mask-2 `reduce.cycles` are the claims that the earlier stages
 leave**, in both directions, as `cycleInputClaims_iff`, when `b` keeps its input and the two
 readings of the committed data agree. The family claims split into the store increment claims of
 the tail input and the port claims of `memory.bytecode` (`forall_zicclsmFamily_iff`). -/
 theorem zicclsmCommittedCycleInputClaims_iff {x : ZicclsmTailInput view adm.occupancy PortIn}
-    {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
-    {b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
-      Endpoints counts (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
-    {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
-    (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
-    CycleInputClaims view (zicclsmCycleShape adm.occupancy admitted mirror ports)
+    {y : ReadPortsOutput adm.memoryView hs a w} {z : ValuePortsOutput adm.memoryView wa}
+    {b : ZicclsmCommittedOutput adm ×
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field} {d : O.Data}
+    {bits : adm.layout.BitTable} (agrees : tableBits view d = bitsField bits)
+    (keep : b.1.input = zicclsmBytecodeInputOf adm x y z) :
+    CycleInputClaims view (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
         (cinZ x y z b) d ↔
       ZicclsmCommittedCycleClaimsOfMemory mirror endpointClaims x y z b d bits := by
   have pr₃ : pointOf (cinZ x y z b).base.r₃ =
@@ -153,38 +152,38 @@ theorem zicclsmCommittedCycleInputClaims_iff {x : ZicclsmTailInput view adm.occu
       b.1.aBc := pointOf_ofFn _
   have ramRead : tableAt (pointOf (cinZ x y z
       b).base.aRam) (pointOf (cinZ x y z b).base.r₄)
-      (Tables.ramRa admitted.widths (tableBits view d)) =
+      (Tables.ramRa adm.layout.widths (tableBits view d)) =
       twoPartValue y.openings.aRam y.openings.r₄
-        (Tables.ramRa admitted.widths (fieldTable bits)) := by
+        (Tables.ramRa adm.layout.widths (bitsField bits)) := by
     rw [pa, pr₄, agrees]
     rfl
   have ramVal : tableAt (pointOf (cinZ x y z
       b).base.aRam) (pointOf (cinZ x y z b).base.r₅)
-      (Tables.ramRa admitted.widths (tableBits view d)) =
-      (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa := by
+      (Tables.ramRa adm.layout.widths (tableBits view d)) =
+      (adm.memoryView.valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).ramRa := by
     rw [pa, pr₅, agrees]
     exact (mleAt_mleAt_eq_twoPartValue _ _ _).symm
   have inc : tableAt (slice (pointOf (cinZ x y z
       b).base.x) 0 6) (pointOf (cinZ x y z
       b).base.r₅) (Tables.incTable (tableBits view d)) =
-      (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).inc := by
+      (adm.memoryView.valueOpenings bits y.openings.aRam (slice x.x 0 6) z.native.r₅).inc := by
     rw [px, pr₅, agrees]
     exact (mleAt_mleAt_eq_twoPartValue _ _ _).symm
   have address :
       (cinZ x y z b).base.claims.addressClaim =
-        bytecodeAddressSum view (zicclsmCycleShape adm.occupancy admitted mirror ports)
+        bytecodeAddressSum view (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
           (cinZ x y z b) d ↔
       b.1.zBc =
         ZicclsmCommittedBytecode.addressClaimWithFolds b.1.input b.1.aBc b.1.folds bits := by
     rw [zicclsmCommittedAddressSum_eq mirror endpointClaims agrees keep]
     exact Iff.rfl
-  have family := forall_zicclsmFamily_iff (L := admitted) (mirror := mirror) x.delta
+  have family := forall_zicclsmFamily_iff (L := adm.layout) (mirror := mirror) x.delta
     (endpointClaims b.2) fun t => t.value = ∑ j, ∑ k, t.weight j k * view.cells d j k
-  have ram := ramMirror_iff_pending view (zicclsmCycleShape adm.occupancy admitted mirror ports)
+  have ram := ramMirror_iff_pending view (zicclsmCycleShape adm.occupancy adm.layout mirror ports)
     (cinZ x y z b) d bits agrees
   rw [pr₃, pa] at ram
-  have bc := bytecodeMirror_iff_pending view (zicclsmCycleShape adm.occupancy admitted mirror ports)
-    (cinZ x y z b) d bits agrees
+  have bc := bytecodeMirror_iff_pending view
+    (zicclsmCycleShape adm.occupancy adm.layout mirror ports) (cinZ x y z b) d bits agrees
   rw [pr₃, pb] at bc
   constructor
   · intro h
@@ -198,11 +197,11 @@ theorem zicclsmCommittedCycleInputClaims_iff {x : ZicclsmTailInput view adm.occu
       h.router.variantBits, h.router.pos₀, h.router.pos₁, h.router.shouldBranch,
       h.inc.trans inc.symm, h.router.added, family.mpr ⟨h.router.delta, h.endpoints⟩,
       fun k => ?_⟩
-    by_cases hr : mirrorIndex (zicclsmCycleShape adm.occupancy admitted mirror ports).mirror k ∈
-      ramMirrorChunks admitted
+    by_cases hr : mirrorIndex (zicclsmCycleShape adm.occupancy adm.layout mirror ports).mirror k ∈
+      ramMirrorChunks adm.layout
     · exact ram.mpr h.ramMirror k hr
-    by_cases hb : mirrorIndex (zicclsmCycleShape adm.occupancy admitted mirror ports).mirror k ∈
-      bytecodeMirrorChunks admitted
+    by_cases hb : mirrorIndex (zicclsmCycleShape adm.occupancy adm.layout mirror ports).mirror k ∈
+      bytecodeMirrorChunks adm.layout
     · exact bc.mpr h.bytecodeMirror k hb
     exact h.router.mirror k hr hb
 
@@ -210,11 +209,11 @@ theorem zicclsmCommittedCycleInputClaims_iff {x : ZicclsmTailInput view adm.occu
 the memory stages**, as `routerCycleClaims_transport`: they read the slot point, `r₃`, the
 router and added column claims of the tail input, and the untested mirror identities. -/
 theorem zicclsmCommittedTailRouterClaims_transport {x : ZicclsmTailInput view adm.occupancy PortIn}
-    {d : O.Data} {hs' : Bool} {a' w' wa' : ℕ} {y : ReadPortsOutput admitted hs a w}
-    {y' : ReadPortsOutput admitted hs' a' w'} {z : ValuePortsOutput admitted wa}
-    {z' : ValuePortsOutput admitted wa'}
-    {b b' : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
-      Endpoints counts (ZicclsmPortPoints admitted) G.Field}
+    {d : O.Data} {hs' : Bool} {a' w' wa' : ℕ} {y : ReadPortsOutput adm.memoryView hs a w}
+    {y' : ReadPortsOutput adm.memoryView hs' a' w'} {z : ValuePortsOutput adm.memoryView wa}
+    {z' : ValuePortsOutput adm.memoryView wa'}
+    {b b' : ZicclsmCommittedOutput adm ×
+      Endpoints counts (ZicclsmPortPoints adm.memoryView) G.Field}
     (h : ZicclsmTailRouterClaims view (cinZ x y z b)
       x.delta d) :
     ZicclsmTailRouterClaims view (cinZ x y' z' b')
