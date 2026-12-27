@@ -1,5 +1,4 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.Cert
-import BinaryJoltQed.Piop.Straddle.Proofs.KeyLink.Agreement
 
 /-!
 # The key link of the Zicclsm records from the rank side family
@@ -17,7 +16,7 @@ the two sides gives `StraddleKeyLinkHolds`:
   cycle's relative byte address $8\cdot\mathrm{ramIndex} \oplus (\mathrm{pos} \wedge 7)$ is
   $8A + o$ (`KeyLink.ofNat_xor_offset`, `Zicclsm.lift_injective`);
 * with the RAM index and the base word below $2^{61}$ the 64-bit address does not wrap, so the
-  RAM index is $A$ and the byte offset is $o$ (`Straddle.keyAgreement_of_keyAgrees`).
+  RAM index is $A$ and the byte offset is $o$ (`Protocol.ramAddress_toNat`).
 
 The RAM index is below $K = 2^{\log K_{ram}}$ by its decoding, and the base word is below $K$ when
 its successor is; $K \le 2^{61}$ holds because the RAM words end by $2^{64}$.
@@ -36,7 +35,7 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive (OracleBundle)
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-open BinaryJoltQed.Piop.Straddle (Family Table kindCodeField linkCycleOf)
+open BinaryJoltQed.Piop.Straddle (Family Table kindCodeField)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort (OccupiedSlot)
 
@@ -60,6 +59,20 @@ theorem word_eq_of_wordBit_add {U : BitVec 64} {A o : ℕ} (ho : o < 8)
   rw [KeyLink.lift_xor_eq_add, lift_eq_mleAt_wordBit, lift_eq_mleAt_wordBit,
     lift_eq_mleAt_wordBit, h]
   exact mleAt_add q _ _
+
+/-- **The relative byte address of a RAM index and a position**: for a RAM index below $2^{61}$
+and a position below 64, $(\mathrm{ramIndex} \ll 3) \oplus (\mathrm{pos} \wedge 7)$ is
+$8\cdot\mathrm{ramIndex} + (\mathrm{pos} \bmod 8)$ (`Protocol.ramAddress_toNat`). -/
+theorem address_toNat_of_parts {R : BitVec 64} {P : BitVec 8} (hR : R.toNat < 2 ^ 61)
+    (hP : P.toNat < 64) :
+    ((R <<< 3) ^^^ (P.zeroExtend 64 &&& 7#64)).toNat = 8 * R.toNat + P.toNat % 8 := by
+  have eR : BitVec.ofNat 64 R.toNat = R :=
+    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt R.isLt])
+  have eP : BitVec.ofNat 8 P.toNat = P :=
+    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt P.isLt])
+  have h := ramAddress_toNat R.toNat P.toNat hR hP
+  rw [eR, eP] at h
+  exact h
 
 /-- **At most $2^{61}$ RAM words**: $2^{\log K_{ram}}$ words of eight bytes from some lowest
 address end by $2^{64}$ (`ZicclsmAdmittedMatchesInstance.ramFits`). -/
@@ -119,13 +132,14 @@ theorem keyLink_of_rankAgrees (fits : 2 ^ adm.layout.logKRam ≤ 2 ^ 61) {d : O.
   rw [zicclsmCycleAddress, dite_eq_left hj] at address
   have ram : (laneParts (bitsOf d) adm.widths j).ramIndex.toNat < 2 ^ 61 :=
     (laneParts_ramIndex_lt (bitsOf d) adm.widths j).trans_le fits
-  have agree : Straddle.KeyAgrees (linkCycleOf zicclsmConfiguration
-      (Constraints.Run.laneRow zicclsmConfiguration (bitsOf d) adm.widths adm.pub j)
-      (laneBase (bitsOf d) adm.widths adm.pub j) (laneParts (bitsOf d) adm.widths j)).key pair
-      (adm.straddleRowsOf view d (slotFamily s.1) g).baseWord :=
-    ⟨code, address⟩
-  obtain ⟨kind, base, off⟩ := Straddle.keyAgreement_of_keyAgrees member ram word agree
-  exact ⟨kind, base.symm, off.symm⟩
+  have small : 8 * (adm.straddleRowsOf view d (slotFamily s.1) g).baseWord + pair.offset <
+      2 ^ 64 := by omega
+  have value := congrArg BitVec.toNat address
+  rw [address_toNat_of_parts ram (laneParts_pos_lt (bitsOf d) adm.widths j), BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt small] at value
+  refine ⟨KeyLink.decode_kindCode (KeyLink.pair_kind_offset member).1
+    ((Constraints.Run.laneRow zicclsmConfiguration (bitsOf d) adm.widths adm.pub j).accessKind
+      zicclsmConfiguration) code, by omega, by omega⟩
 
 /-- **The rank side claim and the base-word bound give the key link**: when the rank side family
 vanishes, every live record's successor base word is a RAM word, and $K \le 2^{61}$, every live
