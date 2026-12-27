@@ -255,6 +255,11 @@ theorem prologueGroup_memberFacts :
     (fun i => (steps i).facts.comap _) fun i => (steps i).undeferred
   ⟨h.1.keepInput, h.2⟩
 
+/-- **The input claims of the joined groups**: those of every step's group at its challenge. -/
+theorem prologueGroup_pre_iff (s : PrologueState steps) (d : O.Data) :
+    (prologueGroup steps).Pre s d ↔ ∀ i, (steps i).group.Pre (s.1, s.2 i) d :=
+  HostedGroup.join_pre n _ s d
+
 /-- **The input claims of the joined groups** hold once every step's claim after its draw does. -/
 theorem prologueGroup_pre {s : PrologueState steps} {d : O.Data}
     (h : ∀ i, (steps i).After s.1 (s.2 i) d) : (prologueGroup steps).Pre s d :=

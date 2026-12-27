@@ -69,7 +69,8 @@ variable {O : OracleBundle} {X : Type}
 
 /-- **The comparison draw of a division block** as a step of the prologue: `τ, ξ, α, β`, from
 records that pass the comparison to the comparison claim at the draws, with error `(m + 7)/|F|`
-(`comparisonDrawStage_cert`). Its group is the comparison member.
+(`comparisonDrawStage_cert`). Its group is the comparison member, whose input claim is the whole
+claim after the draw, so nothing is left unhosted.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:738-768` -/
 def comparisonStep (block : M.ComparisonBlock O) : DrawStep O X where
   D := block.Draws
@@ -86,11 +87,13 @@ def comparisonStep (block : M.ComparisonBlock O) : DrawStep O X where
   group := block.comparisonGroup.comap Prod.snd
   facts := block.comparisonMemberFacts.comap _
   undeferred := rfl
-  group_pre _ _ _ h := h
+  Unhosted _ _ _ := True
+  after_iff _ _ _ := ⟨fun h => ⟨h, trivial⟩, And.left⟩
 
 /-- **The decoder draw of a `REM` or `REMW` block** as a step of the prologue: the coefficients
 `c_Q, c_G`, from true pieces `proj x` to the true input claim of the decoder member, with error
-`1 / |F|` (`decoderDrawStage_cert`). Its group is the decoder member.
+`1 / |F|` (`decoderDrawStage_cert`). Its group is the decoder member, whose input claim is the
+combined claim at the coefficients, so nothing is left unhosted.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:771-800` -/
 def decoderStep (B : DecoderBlock O) (proj : X → DecoderInput) : DrawStep O X where
   D := Fin 2 → F128
@@ -107,11 +110,14 @@ def decoderStep (B : DecoderBlock O) (proj : X → DecoderInput) : DrawStep O X 
   group := (decoderGroup B).comap fun p => ⟨proj p.1, p.2⟩
   facts := (decoderMemberFacts B).comap _
   undeferred := rfl
-  group_pre _ _ _ h := h
+  Unhosted _ _ _ := True
+  after_iff _ _ _ := ⟨fun h => ⟨h, trivial⟩, And.left⟩
 
 /-- **The sign-extension draw of a W block** as a step of the prologue: `τ, ξ`, from
 sign-extended destination words to the zero claim on `RdOut`, with error `(m + 6)/|F|`
-(`signExtDrawStage_cert`). No member hosts the claim: its group is empty.
+(`signExtDrawStage_cert`). No member hosts the claim: its group is empty and the zero claim is
+unhosted. Rust registers it as a native endpoint beside the members' endpoints
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:830-841`).
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:802-814` -/
 def signExtStep (block : M.SignExtBlock O) : DrawStep O X where
   D := block.Draws
@@ -128,7 +134,8 @@ def signExtStep (block : M.SignExtBlock O) : DrawStep O X where
   group := HostedGroup.empty
   facts := HostedGroup.empty_memberFacts
   undeferred := rfl
-  group_pre _ _ _ _ := trivial
+  Unhosted _ c d := block.claim d c = 0
+  after_iff _ _ _ := ⟨fun h => ⟨trivial, h⟩, And.right⟩
 
 section Aux
 
@@ -149,9 +156,18 @@ theorem auxDrawStage_post {S : Type} (cl : S → AuxClaims levels) (Carry : S �
   unfold auxDrawStage
   split <;> exact Iff.rfl
 
+/-- With one level the combined claim is true at every `γ`: both sides are empty sums. -/
+theorem auxCombined_eq_of_single (single : levels.nonterminalCount = 0) (cl : AuxClaims levels)
+    (γ : Fin levels.nonterminalCount → F128) (payload : levels.Payload) :
+    auxCombined levels cl γ = auxTrueSum levels cl γ payload := by
+  have : IsEmpty (Fin levels.nonterminalCount) := by rw [single]; infer_instance
+  simp only [auxCombined, auxTrueSum, Finset.univ_eq_empty, Finset.sum_empty]
+
 /-- **The draw of the auxiliary coefficients `γ`** as a step of the prologue, from true claims on
 the auxiliary tables to the true combined claim, with error `1 / |F|`, and none with one level
-(`auxDrawStage_cert`). Its group is the auxiliary member, with no member with one level.
+(`auxDrawStage_cert`). Its group is the auxiliary member, whose input claim is the combined claim;
+with one level it has no member and the combined claim holds at every `γ`
+(`auxCombined_eq_of_single`), so nothing is left unhosted.
 `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:167-190` -/
 def auxStep : DrawStep O X where
   D := Fin levels.nonterminalCount → F128
@@ -168,7 +184,10 @@ def auxStep : DrawStep O X where
   group := auxHostGroup levels (claims ∘ Prod.fst) payloadOf Prod.snd
   facts := auxHostMemberFacts levels _ _ _
   undeferred := rfl
-  group_pre _ _ _ h _ := h
+  Unhosted _ _ _ := True
+  after_iff _ γ _ := ⟨fun h => ⟨fun _ => h, trivial⟩, fun ⟨h, _⟩ =>
+    if single : levels.nonterminalCount = 0 then auxCombined_eq_of_single levels single _ γ _
+    else h single⟩
 
 end Aux
 
@@ -207,19 +226,27 @@ variable {n : ℕ} (steps : Fin n → DrawStep O X) (Rest : X → O.Data → Pro
 def outerRest (x : X) (d : O.Data) : Prop :=
   OuterResidualVanishes (bitsOf d) rows route ∧ Rest x d
 
-/-- **The hosted batch beside the prologue's claims**: the batch passes the prologue's state to
-its output, so the claims after every draw pass beside it. -/
+/-- **The hosted batch beside the prologue's unhosted claims**: the batch reads the claims after
+the comparison, decoder and auxiliary draws as its hosted members' input claims and reduces them to
+their output claims; it passes the prologue's state to its output, so the claims that no member
+reads (`prologueKept`: the zero claims of the sign extensions and `Rest`) pass beside it. Rust
+hosts one member per comparison and decoder block, whose input claims are `0` and the combined
+decoder claim (`crates/binary-jolt-verifier/src/bitz/sparse.rs:761-801`, read by
+`SparseHost::input` at lines 553-555), then the auxiliary member
+(`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241`); the sign-extension claims have no
+member and are registered as native endpoints
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:804-814` and 839-841). -/
 def hostedOuterKept :
     Stage O (WithValue SpartanOuterInput (Fin (6 + admitted.logT) → F128) × PrologueState steps)
       (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=
   (hostedOuterBatch steps (outerBatch admitted bitsOf rows route)).stage.besideKept Prod.snd
-    (fun y => y.2.1) (prologueHolds steps Rest n)
+    (fun y => y.2.1) (prologueKept steps Rest)
 
 /-- **The hosted `spartan.outer` of RV64IM**: the prologue's draws in order, the draw of `τ`, then
-the hosted batch beside the prologue's claims. The input is the claims `x` with the blank draws
-(`prologueStart`); the output is the native output claims `(ρ₁, r₁, az, bz, cz)`, the prologue's
-claims and draws, and the output claims of every hosted group: the sparse endpoint values at their
-members' points and the auxiliary partials at the auxiliary member's point
+the hosted batch beside the prologue's unhosted claims. The input is the claims `x` with the
+blank draws (`prologueStart`); the output is the native output claims `(ρ₁, r₁, az, bz, cz)`, the
+prologue's claims and draws, and the output claims of every hosted group: the sparse endpoint
+values at their members' points and the auxiliary partials at the auxiliary member's point
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-449`). The native member
 reads the lane witness that `route` routes from the bit table and the public rows `rows`. -/
 def hostedOuterStage :
@@ -236,16 +263,20 @@ theorem prologueHolds_outerRest (s : PrologueState steps) (d : O.Data) :
   ⟨fun ⟨a, b, v, r⟩ => ⟨v, a, b, r⟩, fun ⟨v, a, b, r⟩ => ⟨a, b, v, r⟩⟩
 
 /-- **The hosted `spartan.outer` is certified.** The prologue is certified step by step, the draw
-of `τ` from the vanishing residual it carries, and the hosted batch from its member facts; the
-claims after the draws give the input claims of the hosted groups, and pass beside the batch. -/
+of `τ` from the vanishing residual it carries, and the hosted batch from its member facts. At the
+seam the claims after the draws are exactly the hosted groups' input claims beside the unhosted
+claims (`prologueHolds_iff_kept`): the batch reduces the former and passes the latter beside it. -/
 theorem hostedOuterStage_cert : (hostedOuterStage bitsOf rows route steps Rest).Cert := by
   refine (prologueFrom_cert steps _ n le_rfl).seq
     ((outerTauStage_cert bitsOf rows route _).seq
       (((hostedOuterBatch steps _).stage_cert (hostedOuterBatch_memberFacts steps _
         (outerBatch_memberFacts admitted bitsOf rows route))).besideKept
           (Batch.stage_keeps _ fun _ _ _ _ _ => rfl) _) fun y d => ?_) fun s d => ?_
-  · exact ⟨fun ⟨claim, hold⟩ => ⟨⟨claim, prologueGroup_pre steps fun i => hold.1 i i.isLt⟩, hold⟩,
-      fun ⟨⟨claim, _⟩, hold⟩ => ⟨claim, hold⟩⟩
+  · refine ⟨fun ⟨claim, hold⟩ => ?_, fun ⟨⟨claim, group⟩, kept⟩ => ⟨claim, ?_⟩⟩
+    · obtain ⟨group, kept⟩ := (prologueHolds_iff_kept steps Rest y.claims d).mp hold
+      exact ⟨⟨claim, (prologueGroup_pre_iff steps y.claims d).mpr group⟩, kept⟩
+    · exact (prologueHolds_iff_kept steps Rest y.claims d).mpr
+        ⟨(prologueGroup_pre_iff steps y.claims d).mp group, kept⟩
   · exact (prologueFrom_post steps _ n le_rfl s d).trans
       (prologueHolds_outerRest bitsOf rows route steps Rest s d)
 
@@ -261,14 +292,16 @@ theorem hostedOuterStage_pre (x : X) (d : O.Data) :
 
 /-- **The output claims of the hosted `spartan.outer`**: the native values are `A`, `B′`, `C″` at
 `(ρ₁, r₁)`; the output claims of every step's group hold (the sparse endpoint values and the
-auxiliary partials are the honest ones at their points); every step's claim after its draw holds
-at its challenge, among them the zero claims of the sign extensions; and `Rest`. -/
+auxiliary partials are the honest ones at their points); the unhosted claim of every step holds at
+its challenge, which is the zero claim of each sign extension and nothing for the other steps; and
+`Rest`. The comparison, decoder and auxiliary claims are not output claims: the hosted groups
+reduce them to their endpoint claims. -/
 theorem hostedOuterStage_post
     (y : SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out))
     (d : O.Data) :
     (hostedOuterStage bitsOf rows route steps Rest).Post y d ↔
       (y.1.values = outerTrueValues (bitsOf d) y.1.ρ₁ y.1.r₁ rows route ∧
-        ∀ i, (steps i).group.Post (y.2.2.get i) d) ∧ prologueHolds steps Rest n y.2.1 d :=
+        ∀ i, (steps i).group.Post (y.2.2.get i) d) ∧ prologueKept steps Rest y.2.1 d :=
   and_congr (and_congr Iff.rfl (prologueGroup_post steps y.2 d)) Iff.rfl
 
 /-- **The error of the hosted `spartan.outer`**: the sum of the prologue's errors, `(6 + t) / |F|`
