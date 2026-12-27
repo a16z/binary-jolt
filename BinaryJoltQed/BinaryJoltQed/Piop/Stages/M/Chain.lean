@@ -103,7 +103,9 @@ fetched `ADVICE` row indicator (`rv64imAdviceTable`), the table that `BridgeView
 fetches, read at the native batch's cycle point (`M.adviceWire_eq`); Rust reads the one wire
 value for both (`crates/binary-jolt-verifier/src/claims/router_cycle.rs:72-76`). What is missing
 is that the native cycle point and the gather's are the same: both are the point of the one
-hosted batch in every run, but the output claims of `router.cycles` do not say so. Without that,
+hosted batch in every run, and Rust rejects a proof whose gather point is not the native branch's
+point (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`), but the output claims of
+`router.cycles` do not say so. Without that,
 output claims whose two points differ, with different advice extensions at them, satisfy the
 stage's output claims and not this one. -/
 def AdviceCellTrue (advice : CyclesNativeOut view → F128) : Prop :=
