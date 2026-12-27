@@ -35,16 +35,15 @@ pub use descriptor::PendingAdviceCommit;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 pub mod mutant;
 
+#[cfg(feature = "test-utils")]
+use crate::commitment::driver::VerifierSetup;
 use crate::key::ProverStatic;
 use crate::key::StaticBytecode;
 use crate::optimized::source::SourcePreparation;
 use crate::plane::clear_spare_columns;
 use crate::{
     backend::BinaryJoltBackend,
-    commitment::{
-        driver::{BitsCommitmentDriver, VerifierSetup},
-        BitsCommitmentProver, PcsDispatchError,
-    },
+    commitment::{driver::BitsCommitmentDriver, BitsCommitmentProver, PcsDispatchError},
     error::BinaryJoltProverError,
     family::{BigintRecordSource, FamilyWitness},
     plane::{BinaryJoltPlane, BinaryJoltWitness, DigitWord, InitialRam, TraceRef, WitnessTrace},
