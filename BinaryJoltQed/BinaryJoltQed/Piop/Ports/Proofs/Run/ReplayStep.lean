@@ -25,7 +25,7 @@ open BinaryJoltQed.Run.Sound (pcAt nextPc_eq regVal_eq_regAt setWidth_ofNat_reg
 open BinaryJoltQed.Rv64i hiding ofBool
 open BinaryJoltQed.Rv64i.StraddleRecord (recordsAt)
 open BinaryJoltQed.Verifier.Transcript (F128)
-open private registerReads zeroRegister registerHistory from
+open private discardAligned from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer
 
 /-- When Zicclsm is disabled, even a pair of matching records is impossible. Any member
@@ -78,18 +78,16 @@ private theorem replayRegisters {low : Word}
   have zero (t : Fin (2 ^ logT)) (i : Fin 64) :
       Protocol.Tables.regVal widths (boolTable B) pub 0 i t = 0 := by
     rw [regVal_eq_regAt]
-    exact zeroRegister ordinary hot selected lanes i t.val t.isLt.le
+    refine regAt_zero_of_discard hot selected (Constraints.Run.laneBase (records B widths pub rows)
+      B widths pub) (fun _ => rfl) lanes (fun lower pos lane dest store => ?_) i t.val t.isLt.le
+    cases hz : cfg.zicclsm with
+    | true => exact rdWriteValue_eq_zero_of_lowered ⟨hz, ordinary⟩ lower pos lane dest store
+    | false => exact discardAligned ⟨hz, ordinary⟩ lower pos lane dest store
   by_cases hr : r = 0
   · subst r
     simp only [zero j, wordOf_zero]
     exact read_zero _
-  have same := congrFun (extract_eq_of_deltasMatch cfg widths
-    (fun t c => (ofBool (B t c) : ZMod 2)) rows pub straddling
-    (by rw [Run.Sound.boolOf_embed]; exact deltas)) j.castSucc
-  unfold extract Run.extract at same
-  rw [Run.Sound.boolOf_embed, Fin.val_castSucc] at same
-  rw [same, registerHistory (records := records B widths pub rows) (registerReads hot selected)
-    zero storeAt j.val j.isLt.le r hr]
+  rw [extracted_read (registerReads_of_fetch hot selected) zero storeAt j.val j.isLt.le r hr]
   simp only [regVal_eq_regAt]
 
 /-- The native RAM read uses the committed scan before this cycle. The successor PC is
@@ -107,7 +105,7 @@ private theorem replayObligations
   have selected : Selected cfg w.lowestAddress widths B pub := fun t => (fetch t).1
   have storeAt := fun t => (fetch t).2.choose_spec.2.2
   have read := replayRegisters ordinary hot selected lanes storeAt straddling deltas j
-  obtain ⟨r₁, r₂, rd, h₁, h₂, h₃, reads⟩ := registerReads hot selected j
+  obtain ⟨r₁, r₂, rd, h₁, h₂, h₃, reads⟩ := registerReads_of_fetch hot selected j
   have regs : (laneRow cfg B widths pub j).rs1 = BitVec.ofNat 8 r₁.val ∧
       (laneRow cfg B widths pub j).rs2 = BitVec.ofNat 8 r₂.val ∧
       (laneRow cfg B widths pub j).rd = BitVec.ofNat 8 rd.val :=
