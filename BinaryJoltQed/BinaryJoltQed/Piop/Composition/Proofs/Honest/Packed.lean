@@ -12,7 +12,7 @@ namespace BinaryJoltQed.Piop.Composition
 
 open Integer Integer.Records Spec Rv64i
 open private unique_target positive_wide covered_span from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Packing
-open private grid_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
+open BinaryJoltQed.Piop.Composition (flatMap_grid_getElem)
 open private HonestPlacement.liveChecks from BinaryJoltQed.Piop.Integer.Proofs.Placement
 
 variable {shape : Spec.Shape} {inst : Instance shape} (live : Configured.LivePlan inst)

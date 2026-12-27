@@ -24,7 +24,7 @@ open Reduce.Cycles (TableView)
 open Reduce.Ports (wordLift wordLift_xor)
 open Router.Slots.Virtual (ConfiguredOutput RoutedGather VirtualOutput)
 open CrossingRegistration
-open private bridge_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 open private destination_lift increment_lift from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Links
 
@@ -43,7 +43,7 @@ private theorem source_word (family : Straddle.Family) (j : Fin (2 ^ a.logT)) :
     cases family <;> rfl
   unfold Join.atBit
   simp only [word]
-  exact bridge_mle b (fun i =>
+  exact bridge_weights_mleAt b (fun i =>
     Straddle.wordBits (Straddle.cycleValueWord family (cycle p prog data j.val)) i.val)
 
 private theorem pre_value (j : Fin (2 ^ a.logT)) :
@@ -62,7 +62,7 @@ private theorem increment_value (j : Fin (2 ^ a.logT)) :
 theorem store_source :
     multilinearAt x (Join.atBit a.logT b ((fixed p prog route).trace data .rdPreValue)) =
       tableAt a (Tables.rdPre a.widths (fieldTable (trace p data)) prog.pub) b x := by
-  rw [bridge_mle, tableAt]
+  rw [bridge_weights_mleAt, tableAt]
   apply congrArg (EvalContext.mleAt x)
   funext j
   exact (source_word p prog route data b .store j).trans (pre_value p prog data b j)
@@ -73,7 +73,7 @@ theorem load_source :
     multilinearAt x (Join.atBit a.logT b ((fixed p prog route).trace data .rdOut)) =
       tableAt a (Tables.rdPre a.widths (fieldTable (trace p data)) prog.pub) b x +
         tableAt a (Tables.incTable (fieldTable (trace p data))) b x := by
-  rw [bridge_mle]
+  rw [bridge_weights_mleAt]
   unfold tableAt EvalContext.mleAt
   rw [← Finset.sum_add_distrib]
   refine Finset.sum_congr rfl fun j _ => ?_

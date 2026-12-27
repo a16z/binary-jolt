@@ -26,9 +26,13 @@ straddle part holds vacuously and the native part is the configured precondition
 
 Every record dimension is at most 32 (`ZicclsmAdmitted.records_le`, so `ZicclsmAdmitted.M_le`):
 the dimension of a declared table is $m = \lceil \log_2 R \rceil$ (`records_clog`) and its rank
-count $R$ fits 32 bits (`ranks_lt`). The trace exponent is a byte (`ZicclsmAdmitted.logT_lt`).
-These bounds keep the front's error below one: at most $2^{12} / 2^{128}$
-(`frontChainZicclsm_errBound_le`, `frontChainZicclsm_errBound_lt_one`).
+count $R$ fits 32 bits (`ranks_lt`). The trace exponent is a byte (`ZicclsmAdmitted.logT_lt`),
+and `dims` bounds it and the RAM and bytecode exponents by Rust's ranges. The error lemmas use
+these bounds: `ZicclsmAdmitted.valueBindNumerator_le` bounds the value bind's numerator in the
+front's
+error `(4t + 61 + valueBindNumerator) / |F|` (`outerToSlotsZicclsmCells_errBound`), and
+`frontChainZicclsm_errBound_le` and `frontChainZicclsm_errBound_lt_one` keep the front chain's
+error at most $2^{12} / 2^{128}$, below one.
 
 ## Main definitions
 
@@ -46,7 +50,7 @@ These bounds keep the front's error below one: at most $2^{12} / 2^{128}$
 * `TableAgreesZicclsm`: the trace view and the bit table read the same committed data, and the
   placed rectangles hold bits.
 
-## Main results
+## Main statements
 
 * `ZicclsmAdmitted.encoded`, `ZicclsmAdmitted.sourceRows`: the public rows are encoded under
   mask 2, and every valid one is the mask-2 lowering of a source instruction.
@@ -72,6 +76,7 @@ open BinaryJoltQed.Bytecode (Configuration)
 open BinaryJoltQed.Protocol.Tables (LaneRouter PublicRows ofBool)
 open BinaryJoltQed.Records.PublicTiles (Census)
 open BinaryJoltQed.Piop.Straddle (Family Table Projected)
+open BinaryJoltQed.Piop.Integer.Records (dyadicRanges)
 open BinaryJoltQed.Verifier (PublicIo Statement protectedWordsOf wordCount wordLE)
 open BinaryJoltQed.Verifier.Decode (Header)
 open BinaryJoltQed.Verifier.Transcript (F128)
@@ -172,6 +177,16 @@ structure ZicclsmAdmitted where
   and `log_sheets` is zero exactly when the used columns fit one sheet
   (`crates/binary-jolt-arith/src/layout.rs:570-574`). -/
   admissible : Layout.Admissible layout.widths
+  /-- The exponents lie in Rust's ranges, checked for every configuration: $1 \le \log T \le 32$
+  (Rust's cap is `LOG_T_MAX` $= 31$, `crates/binary-jolt-arith/src/lib.rs:51`;
+  `crates/binary-jolt-arith/src/trace_exponent.rs:45-54`,
+  `crates/binary-jolt-verifier/src/proof.rs:329-351`), $\log K_{\mathrm{ram}} \le 32$ and
+  $1 \le \log K_{\mathrm{bytecode}} \le 28$ (`Layout::check_domain`,
+  `crates/binary-jolt-arith/src/layout.rs:450-471`). -/
+  dims : Protocol.ExponentRange layout.logT layout.widths
+  /-- Each address has 1 to 12 chunks of 1 to 6 bits (`Layout::from_widths`,
+  `crates/binary-jolt-arith/src/layout.rs:540-552`). -/
+  widthsChecked : Exec.WidthsChecked layout.widths
   /-- The protected RAM word intervals $[s, e)$ that `memory.read` weights. -/
   protectedWords : List (ℕ × ℕ)
   /-- `protectedWords` is the result of `ProtectedWords::new`. -/
@@ -193,10 +208,25 @@ structure ZicclsmAdmitted where
   /-- The rank count of a declared table fits 32 bits: the descriptor builds a family's table from
   its capacity with `u32::try_from` (`crates/binary-jolt-verifier/src/statement/straddle.rs:47`). -/
   ranks_lt : ∀ family m, occupancy.records family = some m → ranks family < 2 ^ 32
+  /-- A declared table has at least one rank: the descriptor builds each family's table with
+  `RecordTable::new` (`crates/binary-jolt-verifier/src/statement/straddle.rs:47`), which rejects a
+  zero rank count (`crates/binary-jolt-arith/src/family/capacity/table.rs:64-68`). -/
+  ranks_pos : ∀ family m, occupancy.records family = some m → 0 < ranks family
   /-- The placement of the families' rectangles. -/
   placement : ZicclsmPlacement
   /-- An absent family has no rectangle (`placed_straddles`, lines 117-122). -/
   rects_eq_nil : ∀ family, occupancy.records family = none → placement.rects family = []
+  /-- A declared family has one rectangle for each segment of its records and each span of its
+  ranks. `placed_straddles` splits off `family.segments(..).count() * table.piece_count(1)`
+  rectangles for it and rejects a placement with fewer
+  (`crates/binary-jolt-verifier/src/statement/straddle.rs:121-126`), with the digit widths of
+  $\log T$ and $\log K_{\mathrm{ram}}$ (lines 24-28, 74-75); `piece_count(1)` is the number of set
+  bits of $R$ (`crates/binary-jolt-arith/src/family/capacity/table.rs:95-97`), the number of
+  spans in `dyadicRanges R`. -/
+  rects_length : ∀ family m, occupancy.records family = some m →
+    (placement.rects family).length =
+      (segmentOrder family (straddleDigitWidths layout.logT)
+        (straddleDigitWidths layout.logKRam)).length * (dyadicRanges (ranks family)).length
   /-- The I/O mask and segment word indices. -/
   io : PublicIo
   /-- `io` is the record `PublicIoMemory::new` builds from the statement
@@ -220,6 +250,7 @@ namespace ZicclsmAdmitted
 
 variable (adm : ZicclsmAdmitted)
 
+/-- The admitted instance is read as its layout wherever a stage takes a `StageLayout`. -/
 instance : CoeOut ZicclsmAdmitted StageLayout := ⟨layout⟩
 
 /-- The lowest RAM byte address. -/
@@ -289,8 +320,8 @@ theorem logT_lt : adm.layout.logT < 256 := by
 
 end ZicclsmAdmitted
 
-/-- `m ≥ 2` for a configured program: `log_image_words` is at least `MIN_LOG_IMAGE_WORDS`
-(`logImageWordsOf`). -/
+/-- The log image word count of a configured program is at least two: `log_image_words` is at
+least `MIN_LOG_IMAGE_WORDS` (`logImageWordsOf`). -/
 theorem two_le_configuredLogImageWords {cfg : Configuration} (p : Spec.ConfiguredProgram cfg) :
     2 ≤ p.logImageWords :=
   le_max_right _ _

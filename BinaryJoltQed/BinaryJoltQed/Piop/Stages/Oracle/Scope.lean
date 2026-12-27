@@ -11,6 +11,8 @@ a block: its prime prefix fails an honest run with a small probability, and the 
 the auxiliary partial sums, which extend the committed data
 (`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:204`, `commit_stream`).
 
+## Implementation notes
+
 An oracle stage differs from a stage in two ways, and the steps differ accordingly.
 
 * The output data `e` extends the input data `d`, and `keep e = d` (`OStage.Cert.keeps`). The rest

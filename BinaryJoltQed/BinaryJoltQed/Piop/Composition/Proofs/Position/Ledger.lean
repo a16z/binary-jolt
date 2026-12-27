@@ -20,7 +20,7 @@ theorem header_ram_pos (inst : Spec.Instance shape) : 0 < Tables.logKRam (header
   exact lt_of_lt_of_le (by decide : 0 < 5) (nativeContext inst).dims.ram.1
 
 /-- Native addresses alone fit in sheet zero of the commitment. -/
-private theorem native_sheets (inst : Spec.Instance shape) :
+theorem native_addresses_sheet_zero (inst : Spec.Instance shape) :
     shape.placement.nativeLogSheets shape.logKBytecode shape.logKRam.toNat = 0 := by
   apply Nat.eq_zero_of_le_zero
   apply Nat.clog_le_of_le_pow
@@ -31,7 +31,7 @@ private theorem native_sheets (inst : Spec.Instance shape) :
 
 /-- Both family lists skip a family of zero capacity and give each other family the
 exponent of its capacity rounded up to a power of two. -/
-private theorem occupied_eq (shape : Spec.Shape) :
+theorem occupied_exponent_eq (shape : Spec.Shape) :
     occupiedStraddles shape = (occupiedFamilies (headerPorts shape)).map fun f =>
       (f.headerFamily, (headerPorts shape).recordBits f) := by
   suffices ∀ fs : List StraddleFamily,
@@ -50,7 +50,7 @@ private theorem occupied_eq (shape : Spec.Shape) :
         PortGeometry.recordExponent, zero, ih]
 
 /-- Without an arithmetic plan the selected candidate has no integer suffix. -/
-private theorem empty_candidate (inst : Spec.Instance shape) (absent : shape.bitzPlan = none) :
+theorem empty_ledger_candidate (inst : Spec.Instance shape) (absent : shape.bitzPlan = none) :
     ∃ choice candidate, Spec.placeCandidate inst.header choice none = some candidate ∧
       candidate.placement = shape.placement := by
   have valid := inst.admitted.bitzPlanValid
@@ -94,7 +94,7 @@ private theorem no_growth (inst : Spec.Instance shape) (absent : shape.bitzPlan 
     simp only [headerPorts, bne_eq_false_iff_eq] at off
     have zero : inst.header.familySlots family.headerFamily = 0 := off
     simp [Spec.Header.straddlePrefix, zero, Spec.straddleSegments, Spec.dyadicSpans]
-  obtain ⟨⟨key, b, r⟩, candidate, place, eq⟩ := empty_candidate inst absent
+  obtain ⟨⟨key, b, r⟩, candidate, place, eq⟩ := empty_ledger_candidate inst absent
   have segments : (Spec.Placement.mk b r 0 none []).segments inst.header = [] := by
     have load : inst.header.straddlePrefix .load = [] := empty .load
     have store : inst.header.straddlePrefix .store = [] := empty .store
@@ -127,7 +127,7 @@ private theorem port_lengths (shape : Spec.Shape) :
     ((occupiedStraddles shape).flatMap fun entry =>
       straddleDegrees shape entry.1 entry.2).map List.length =
       (plannedPorts (headerPorts shape)).map MemberShape.windowLength := by
-  rw [occupied_eq, List.flatMap_map]
+  rw [occupied_exponent_eq, List.flatMap_map]
   simp only [plannedPorts, portShapes, claimShapes, portMemberClaims, List.map_flatMap]
   apply List.flatMap_congr
   intro family _
@@ -142,7 +142,7 @@ private theorem port_lengths (shape : Spec.Shape) :
   rfl
 
 /-- The ledger prices the comparison and decoder windows in their host order. -/
-private theorem sparse_lengths (sparse : SparseShape) :
+theorem ledger_sparse_lengths (sparse : SparseShape) :
     (sparse.blocks.flatMap sparseDegrees ++
       (sparse.auxiliary.map AuxiliaryGeometry.variableCount).toList.map
         fun rounds => List.replicate rounds 2).map List.length =
@@ -158,22 +158,22 @@ private theorem sparse_lengths (sparse : SparseShape) :
   · cases sparse.auxiliary <;> simp
 
 /-- The leading linear coefficient of any occupied family requires one link draw. -/
-private theorem link_draws (shape : Spec.Shape) :
+theorem occupied_link_draws (shape : Spec.Shape) :
     let link := (ScheduleInputs.ofShape shape).link
     ((if link.isEmpty then [] else [groupDraw "router.cycles link" link]) ++
       [binaryDraw "router.cycles batching" 1]).length =
       1 + (linkPhase (headerPorts shape)).isSome.toNat := by
-  simp only [ScheduleInputs.ofShape, occupied_eq, linkPhase]
+  simp only [ScheduleInputs.ofShape, occupied_exponent_eq, linkPhase]
   cases occupiedFamilies (headerPorts shape) <;> rfl
 
 /-- Each occupied family has a flag coefficient in the late parameter draw. -/
-private theorem port_draws (shape : Spec.Shape) :
+theorem occupied_port_draws (shape : Spec.Shape) :
     let ports := (ScheduleInputs.ofShape shape).ports
     ([binaryDraw "memory.bytecode folding" 1] ++
       (if ports.isEmpty then [] else [groupDraw "reduce.ports parameters" ports]) ++
       [binaryDraw "memory.bytecode batching" 1]).length =
       2 + (!(occupiedFamilies (headerPorts shape)).isEmpty).toNat := by
-  simp only [ScheduleInputs.ofShape, occupied_eq]
+  simp only [ScheduleInputs.ofShape, occupied_exponent_eq]
   cases occupiedFamilies (headerPorts shape) with
   | nil => rfl
   | cons family rest => cases family <;> rfl
@@ -191,7 +191,8 @@ private theorem read_draws (shape : Spec.Shape) :
     induction fs with
     | nil => rfl
     | cons f fs ih => exact congrArg Nat.succ ih
-  simp only [ScheduleInputs.ofShape, occupied_eq, memoryPlan, Memory.Read.portComparisons, count]
+  simp only [ScheduleInputs.ofShape, occupied_exponent_eq, memoryPlan, Memory.Read.portComparisons,
+      count]
   cases occupiedFamilies (headerPorts shape) with
   | nil => rfl
   | cons family rest =>
@@ -230,14 +231,14 @@ private theorem repeated_rounds (rounds n : ℕ) (window : List ℕ) (length : w
   | succ n ih => rw [List.replicate_succ, List.map_cons, List.foldr_cons, ih, length, max_self]
 
 /-- The cycle router and the slot router each keep their native round count. -/
-private theorem router_ids (inst : Spec.Instance shape) :
+theorem native_router_ids (inst : Spec.Instance shape) :
     let schedule := ScheduleInputs.ofShape shape
     (routerSlotsPhases (schedule.hosted .routerSlots)).map Phase.id ++
       (routerCyclesPhases (BaseParameters.ofShape shape) schedule.link
         (schedule.hosted .routerCycles)).map Phase.id =
     (headerWindows shape ⟨inst⟩).routerIds := by
   intro schedule
-  rw [routerSlotsPhases, routerCyclesPhases, host_ids, host_ids, link_draws]
+  rw [routerSlotsPhases, routerCyclesPhases, host_ids, host_ids, occupied_link_draws]
   have slots : (List.replicate 6 2 ++ List.replicate 11 (1 : ℕ)).length = 17 := by decide
   simp only [schedule, ScheduleInputs.ofShape, BaseParameters.ofShape,
     repeated_rounds 17 _ _ slots, repeated_rounds _ _ _ (List.length_replicate ..)]
@@ -258,7 +259,7 @@ private theorem opening_ids (inst : Spec.Instance shape) (families : ℕ)
     · change (_ && decide (0 < shape.placement.logSheets)) = _
       simp [more]
   rw [deferred]
-  simp only [ScheduleInputs.ofShape, native_sheets inst, decide_eq_true_eq]
+  simp only [ScheduleInputs.ofShape, native_addresses_sheet_zero inst, decide_eq_true_eq]
   split
   · rw [Option.map_some, Option.getD_some, openColumnsPhases, batch_ids, List.length_replicate]
     rfl
@@ -275,7 +276,7 @@ private theorem bytecode_ids (inst : Spec.Instance shape) (records : List Member
     hostedIds .memoryBytecode (2 + (!(occupiedFamilies w.ports).isEmpty).toNat)
       (w.byteRounds records) := by
   intro schedule w
-  rw [memoryBytecodePhases, host_ids, port_draws]
+  rw [memoryBytecodePhases, host_ids, occupied_port_draws]
   have bytecode : Tables.logKBytecode w.widths = shape.logKBytecode :=
     (Spec.shapeLayout inst).2.1.2.2.2
   have lengths : (schedule.hosted .memoryBytecode).map List.length =
@@ -287,7 +288,7 @@ private theorem bytecode_ids (inst : Spec.Instance shape) (records : List Member
   rfl
 
 /-- The three memory batches and the cycle reduction end with the selected opening. -/
-private theorem memory_ids (inst : Spec.Instance shape) (records : List MemberShape) (integer : ℕ)
+theorem memory_batch_ids (inst : Spec.Instance shape) (records : List MemberShape) (integer : ℕ)
     (windows : ((ScheduleInputs.ofShape shape).bridge.toList.map BridgePlan.degrees).map
       List.length = records.map MemberShape.windowLength)
     (growth : 0 < shape.placement.logSheets → 0 < integer + (headerWindows shape ⟨inst⟩).portCount) :
@@ -312,7 +313,7 @@ private theorem memory_ids (inst : Spec.Instance shape) (records : List MemberSh
   rfl
 
 /-- The outer round count depends only on the lengths of the sparse windows. -/
-private theorem outer_ids (shape : Spec.Shape) (members : List MemberShape)
+theorem outer_round_ids (shape : Spec.Shape) (members : List MemberShape)
     (lengths : ((ScheduleInputs.ofShape shape).hosted .spartanOuter).map List.length =
       members.map MemberShape.windowLength) :
     (spartanOuterPhases (BaseParameters.ofShape shape)
@@ -327,7 +328,7 @@ theorem empty_ledger_ids (inst : Spec.Instance shape) (absent : shape.bitzPlan =
       (headerWindows shape ⟨inst⟩).emptyIds := by
   let schedule := ScheduleInputs.ofShape shape
   have integer : shape.placement.integer = none := by
-    obtain ⟨⟨key, b, r⟩, candidate, place, eq⟩ := empty_candidate inst absent
+    obtain ⟨⟨key, b, r⟩, candidate, place, eq⟩ := empty_ledger_candidate inst absent
     simp only [Spec.placeCandidate, Option.bind_eq_bind, Option.bind_eq_some_iff, pure] at place
     obtain ⟨_, _, place⟩ := place
     cases place
@@ -345,13 +346,13 @@ theorem empty_ledger_ids (inst : Spec.Instance shape) (absent : shape.bitzPlan =
     apply port_count_pos
     intro empty
     exact more.ne' (no_growth inst absent empty)
-  have memory := memory_ids inst [] 0 (by rw [bridge]; rfl) growth
+  have memory := memory_batch_ids inst [] 0 (by rw [bridge]; rfl) growth
   dsimp only [schedule] at bridge sparse
   unfold ledger
   simp only [List.map_append, List.append_assoc, absent, Option.map_none, Option.getD_none,
     sparse, bridge, Option.toList_none, List.flatMap_nil, List.nil_append,
-    outer_ids shape [] outer, memory, NativeWindows.emptyIds]
-  rw [← List.append_assoc ((routerSlotsPhases _).map Phase.id) _ _, router_ids inst]
+    outer_round_ids shape [] outer, memory, NativeWindows.emptyIds]
+  rw [← List.append_assoc ((routerSlotsPhases _).map Phase.id) _ _, native_router_ids inst]
   rfl
 
 /-- The front and both hosted windows agree with the live plan of the admitted header.
@@ -375,7 +376,7 @@ theorem LivePlan.ledger_ids (live : LivePlan inst)
       (sparseWindows live.sparse.shape).map MemberShape.windowLength := by
     simp only [schedule, ScheduleInputs.ofShape, live.selected, Option.map_some,
       Option.getD_some, Option.bind_some, ← blocks, aux]
-    exact sparse_lengths _
+    exact ledger_sparse_lengths _
   have covered : (schedule.bridge.toList.flatMap coveragePhases).map Phase.id =
       coverageIds records.logRecords := by
     rw [placed]
@@ -390,13 +391,13 @@ theorem LivePlan.ledger_ids (live : LivePlan inst)
     simp only [Option.toList_some, List.map_cons, List.map_nil, BridgePlan.degrees,
       List.length_replicate]
     rfl
-  have memory := memory_ids inst [records.member] (records.mirrors + 1 + records.advice)
+  have memory := memory_batch_ids inst [records.member] (records.mirrors + 1 + records.advice)
     windows (by intro; omega)
   dsimp only [schedule] at covered pointer
   unfold ledger LivePlan.ids NativeWindows.registeredIds
   simp only [List.map_append, List.append_assoc, live.selected, Option.map_some, Option.getD_some,
-    outer_ids shape _ outer, covered, pointer, memory]
-  rw [← List.append_assoc ((routerSlotsPhases _).map Phase.id) _ _, router_ids inst]
+    outer_round_ids shape _ outer, covered, pointer, memory]
+  rw [← List.append_assoc ((routerSlotsPhases _).map Phase.id) _ _, native_router_ids inst]
   rfl
 
 end BinaryJoltQed.Piop.Composition

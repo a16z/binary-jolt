@@ -35,7 +35,6 @@ open Protocol.Tables (OneHot ofBool)
 open Bytecode (Configuration BytecodeRow BaseWords SourceParts stores straddles)
 open Rv64i (Word Instr Program store_access_width)
 open Spec.Epoch1 (PlacedHeader familyKind)
-open private Rv64i.Configured.lower_of_base_instruction from BinaryJoltQed.Cycle.M
 open private reader_mem from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
 open private Native.digits_bound from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Native
 open private Memory.Read.Epoch1.charP_of_two from
@@ -94,7 +93,7 @@ private theorem split_idle {cfg : Configuration} {low pc : Word} {i : Instr}
     contradiction
   | true =>
     have ordinary : i.inM = false := by cases i <;> first | rfl | contradiction
-    rw [(Rv64i.Configured.lower_of_base_instruction _ _ _ _ ordinary).1] at lower
+    rw [(Rv64i.Configured.base_instruction_lowers _ _ _ _ ordinary).1] at lower
     cases lower
     cases i with
     | load => simp at gate

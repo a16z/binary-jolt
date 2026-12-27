@@ -12,8 +12,8 @@ with no continuation, where `memory.image` always runs
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:55`).
 
 * `memory.image` runs between `memory.read` and `memory.value`, and `memory.value` reads the
-  initial memory `RamInitialInput + v` with the image value `v` that `memory.image` sends. The
-  three stages run as the block `memoryReadImageValueStage` (`Memory/BlockCommitted.lean`).
+  initial memory `RamInitialInput + v` with the image value `v` that `memory.image` sends. Each of
+  the three stages is a `run` line of its own.
 * `memory.bytecode` is the committed stage `memoryBytecodeCommittedStage`: the prover sends the
   static bytecode columns at `a_bc`, and the verifier computes the folds `h_e` from them.
 * `reduce.cycles` reads these folds, the prover-sent ones, in its cycle record
@@ -30,14 +30,14 @@ The block `rv64iCommittedTail` is
 ```
 protocol
   input x
-  run w ← fun _ => (memoryReadImageValueStage admitted bitsOf staticOf).script (readInputOf x)
+  run y ← fun _ => (memoryReadStage admitted bitsOf).script (readInputOf x)
+  run v ← fun _ => memoryImage admitted.committedMeta staticOf (imageInputOfRead y.openings)
+  run z ← fun _ => (memoryValueStageAt admitted bitsOf id).script (valueViewOfImage y.openings v)
   run b ← fun _ => (memoryBytecodeCommittedStage admitted bitsOf staticOf).script
-    (bytecodeInputOf x w.read w.value)
-  run c ← fun _ => (cycleReductionStage view shape).script
-    (committedCycleInputOf x w.read w.value b)
+    (bytecodeInputOf x y z)
+  run c ← fun _ => (cycleReductionStage view shape).script (committedCycleInputOf x y z b)
   run _ ← fun _ => (columnOpeningStage view shape traceOracle).script c
-  run u, oracles o ← fun _ => (staticOpeningsStage staticOracle).script
-    (b.opening, w.image.opening)
+  run u, oracles o ← fun _ => (staticOpeningsStage staticOracle).script (b.opening, v.opening)
   output u, oracles o
 ```
 
@@ -52,14 +52,17 @@ protocol
 ```
 
 * `x` is the tail input `TailInput` of the public tail.
-* `w` holds the outputs of `memory.read`, `memory.image` and `memory.value`: the read openings at
-  `(a_ram, r₄)`, the image value and the face claim of the image face, and the value openings at
-  `r₅`.
+* `y` holds the read openings at `(a_ram, r₄)`, the bit point `p`, `γ_p` and `r₃` of
+  `memory.read`.
+* `v` holds the image value `v = RamInitialImage(a_ram, p)` and the face claim of the image face
+  that `memory.image` outputs at the point `imageInputOfRead y.openings = (a_ram, p)`.
+* `z` holds `r₅` and the value openings of `memory.value`, run at the value claims of `y` and
+  `ι = RamInitialInput(a_ram, p) + v` (`valueViewOfImage`).
 * `b` holds `a_bc`, `γ`, `z_bc`, the folds from the sent columns and the face claim of the
   bytecode face.
 * `c` holds `r₆`, the column values and the family endpoint, as in the public tail.
 * The static openings query the static oracle at exactly the two face claims `b.opening` and
-  `w.image.opening` (`eval_staticOpenings`).
+  `v.opening` (`eval_staticOpenings`).
 
 No script of the tail reads a bytecode row or an image word: the inputs of each stage are built
 from the tail input, the earlier outputs and the committed metadata. The scripts read four fields
@@ -69,8 +72,8 @@ the statement's I/O layout and words (`Verifier/Admit.lean:489-496` and `545-548
 (`Piop/Stages/Memory/Read.lean:642-643`), and the entry PC `entry` and the final PC `final` in
 the input claim of committed `memory.bytecode` (`claimedValue`,
 `Piop/Stages/Memory/Bytecode.lean:396-397`). The error of the block is the sum of
-the stage errors (`rv64iCommittedTailStage_errBound`):
-`(4a + 2m + 7t + 5)/|F| + (2b + 3)/|F| + (2 + t·D)/|F| + ε_open`, with `a = log K_ram`,
+the stage errors (`rv64iCommittedTailStage_errBound`): `(4a + 3t + 1)/|F| + (2m + 2)/|F| +
+(4t + 2)/|F| + (2b + 3)/|F| + (2 + t·D)/|F| + ε_open`, with `a = log K_ram`,
 `m = log` of the image words, `t = log T`, `b = log K_bc`, `D` the cycle degree and `ε_open` the
 error of `open.columns`. The static openings draw nothing and add no error.
 
@@ -88,7 +91,7 @@ error of `open.columns`. The static openings draw nothing and add no error.
 * `staticOpenings_eq_bind`, `eval_staticOpenings`, `staticOpeningsStage_errBound`: the static
   openings are two `run` lines, check the two face claims they are given and add no error.
 * `rv64iCommittedTail_eq_script`, `rv64iCommittedTail_eq_bind`: the block is the script of the
-  stage and the five stage scripts bound in order.
+  stage and the seven stage scripts bound in order.
 * `eval_rv64iCommittedTail`: the verifier's checks on a full transcript, in transcript order.
 * `rv64iCommittedTailStage_errBound`: the error is the sum of the stage errors.
 * `rv64iCommittedTail_cert` (`Piop/Stages/Tail/CommittedCert.lean`): the tail is certified.
@@ -284,48 +287,56 @@ structure CommittedTailInputHolds (x : TailInput view shape) (d : O.Data) : Prop
 variable (admitted) (staticOf : O.Data → StaticTable admitted.committedMeta.shape)
   (traceOracle : TraceOracle view) (staticOracle : StaticFaceOracle staticOf)
 
-/-- **The messages and challenges of the committed tail**: those of the block
-`memory.read -> memory.image -> memory.value`, of committed `memory.bytecode`, of
-`reduce.cycles`, of `open.columns` and of the static openings, and the output line. -/
+/-- **The messages and challenges of the committed tail**: those of `memory.read`, of
+`memory.image` (`memoryImageBase`, the same at every carried claim), of `memory.value`, of
+committed `memory.bytecode`, of `reduce.cycles`, of `open.columns` and of the static openings,
+and the output line. -/
 abbrev rv64iCommittedTailSpec : OracleProtocolSpec :=
-  (memoryReadImageValueStage admitted bitsOf staticOf).spec.append fun _ =>
-    (memoryBytecodeCommittedStage admitted bitsOf staticOf).spec.append fun _ =>
-      (cycleReductionStage view shape).spec.append fun _ =>
-        (columnOpeningStage view shape traceOracle).spec.append fun _ =>
-          (staticOpeningsStage staticOracle).specThenOutput
+  (memoryReadStage admitted bitsOf).spec.append fun _ =>
+    (memoryImageBase admitted.committedMeta staticOf).spec.append fun _ =>
+      (memoryValueStageAt admitted bitsOf id).spec.append fun _ =>
+        (memoryBytecodeCommittedStage admitted bitsOf staticOf).spec.append fun _ =>
+          (cycleReductionStage view shape).spec.append fun _ =>
+            (columnOpeningStage view shape traceOracle).spec.append fun _ =>
+              (staticOpeningsStage staticOracle).specThenOutput
 
-/-- **The RV64I tail of a committed program**: the memory block, committed `memory.bytecode`,
-`reduce.cycles`, `open.columns` and the static openings, each on the input built from the tail
-input and the earlier outputs. -/
+/-- **The RV64I tail of a committed program**: `memory.read`, `memory.image` at its point,
+`memory.value` at `ι = RamInitialInput + v`, committed `memory.bytecode`, `reduce.cycles`,
+`open.columns` and the static openings, each on the input built from the tail input and the
+earlier outputs (module docstring). -/
 def rv64iCommittedTail : Choreo.OracleScript (TailInput view shape) O Unit O
     (rv64iCommittedTailSpec admitted view shape bitsOf staticOf traceOracle staticOracle)
     Unit Unit :=
   protocol
     input x
-    run w ← fun _ => (memoryReadImageValueStage admitted bitsOf staticOf).script (readInputOf x)
+    run y ← fun _ => (memoryReadStage admitted bitsOf).script (readInputOf x)
+    run v ← fun _ => memoryImage admitted.committedMeta staticOf (imageInputOfRead y.openings)
+    run z ← fun _ => (memoryValueStageAt admitted bitsOf id).script (valueViewOfImage y.openings v)
     run b ← fun _ => (memoryBytecodeCommittedStage admitted bitsOf staticOf).script
-      (bytecodeInputOf x w.read w.value)
-    run c ← fun _ => (cycleReductionStage view shape).script
-      (committedCycleInputOf x w.read w.value b)
+      (bytecodeInputOf x y z)
+    run c ← fun _ => (cycleReductionStage view shape).script (committedCycleInputOf x y z b)
     run _ ← fun _ => (columnOpeningStage view shape traceOracle).script c
-    run u, oracles o ← fun _ => (staticOpeningsStage staticOracle).script
-      (b.opening, w.image.opening)
+    run u, oracles o ← fun _ => (staticOpeningsStage staticOracle).script (b.opening, v.opening)
     output u, oracles o
 
 /-- **The committed tail as a stage**, from the claims before the tail
 (`CommittedTailInputHolds`) to nothing pending. Each challenge is charged by the stage that draws
-it, and the error bound is the sum of the stage bounds. -/
+it, one `errThen` per `run` line, and the error bound is the sum of the stage bounds. -/
 def rv64iCommittedTailStage : Stage O (TailInput view shape) Unit where
   spec := rv64iCommittedTailSpec admitted view shape bitsOf staticOf traceOracle staticOracle
   script := rv64iCommittedTail admitted view shape bitsOf staticOf traceOracle staticOracle
   Pre x d := CommittedTailInputHolds view shape bitsOf x d
   Post _ _ := True
-  err := (memoryReadImageValueStage admitted bitsOf staticOf).errThen <|
-    (memoryBytecodeCommittedStage admitted bitsOf staticOf).errThen <|
-      (cycleReductionStage view shape).errThen <|
-        (columnOpeningStage view shape traceOracle).errThen
-          (staticOpeningsStage staticOracle).errThenOutput
-  errBound := (memoryReadImageValueStage admitted bitsOf staticOf).errBound +
+  err := (memoryReadStage admitted bitsOf).errThen <|
+    (memoryImageBase admitted.committedMeta staticOf).errThen <|
+      (memoryValueStageAt admitted bitsOf id).errThen <|
+        (memoryBytecodeCommittedStage admitted bitsOf staticOf).errThen <|
+          (cycleReductionStage view shape).errThen <|
+            (columnOpeningStage view shape traceOracle).errThen
+              (staticOpeningsStage staticOracle).errThenOutput
+  errBound := (memoryReadStage admitted bitsOf).errBound +
+    (memoryImageBase admitted.committedMeta staticOf).errBound +
+    (memoryValueStageAt admitted bitsOf id).errBound +
     (memoryBytecodeCommittedStage admitted bitsOf staticOf).errBound +
     (cycleReductionStage view shape).errBound +
     (columnOpeningStage view shape traceOracle).errBound +
@@ -338,35 +349,42 @@ theorem rv64iCommittedTail_eq_script :
         staticOracle).script :=
   rfl
 
-/-- **The block is five `run` lines and the output line**, by definition. -/
+/-- **The block is seven `run` lines and the output line**, by definition: each stage's script
+followed by the rest of the block at its output. -/
 theorem rv64iCommittedTail_eq_bind (x : TailInput view shape) :
     rv64iCommittedTail admitted view shape bitsOf staticOf traceOracle staticOracle x =
-      ((memoryReadImageValueStage admitted bitsOf staticOf).script (readInputOf x)).bind fun w =>
-        ((memoryBytecodeCommittedStage admitted bitsOf staticOf).script
-          (bytecodeInputOf x w.read w.value)).bind fun b =>
-          ((cycleReductionStage view shape).script
-            (committedCycleInputOf x w.read w.value b)).bind fun c =>
-            ((columnOpeningStage view shape traceOracle).script c).bind fun _ =>
-              ((staticOpeningsStage staticOracle).script (b.opening, w.image.opening)).bind
-                fun u => outputLine u :=
+      ((memoryReadStage admitted bitsOf).script (readInputOf x)).bind fun y =>
+      (memoryImage admitted.committedMeta staticOf (imageInputOfRead y.openings)).bind fun v =>
+      ((memoryValueStageAt admitted bitsOf id).script (valueViewOfImage y.openings v)).bind fun z =>
+      ((memoryBytecodeCommittedStage admitted bitsOf staticOf).script
+        (bytecodeInputOf x y z)).bind fun b =>
+      ((cycleReductionStage view shape).script (committedCycleInputOf x y z b)).bind fun c =>
+      ((columnOpeningStage view shape traceOracle).script c).bind fun _ =>
+      ((staticOpeningsStage staticOracle).script (b.opening, v.opening)).bind fun u =>
+      outputLine u :=
   rfl
 
-/-- **The transcript of the committed tail**: the transcripts of the memory block (`trBlock`),
-committed `memory.bytecode` (`trBytecode`), `reduce.cycles` (`trCycles`), `open.columns`
-(`trOpen`) and the static openings (`trStatic`), in order. -/
+/-- **The transcript of the committed tail**: the transcripts of `memory.read` (`trRead`),
+`memory.image` (`trImage`), `memory.value` (`trValue`), committed `memory.bytecode`
+(`trBytecode`), `reduce.cycles` (`trCycles`), `open.columns` (`trOpen`) and the static openings
+(`trStatic`), in order. -/
 def rv64iCommittedTailTranscript
-    (trBlock : OracleTranscript (memoryReadImageValueStage admitted bitsOf staticOf).spec)
+    (trRead : OracleTranscript (memoryReadStage admitted bitsOf).spec)
+    (trImage : OracleTranscript (memoryImageBase admitted.committedMeta staticOf).spec)
+    (trValue : OracleTranscript (memoryValueStageAt admitted bitsOf id).spec)
     (trBytecode : OracleTranscript (memoryBytecodeCommittedStage admitted bitsOf staticOf).spec)
     (trCycles : OracleTranscript (cycleReductionStage view shape).spec)
     (trOpen : OracleTranscript (columnOpeningStage view shape traceOracle).spec)
     (trStatic : OracleTranscript (staticOpeningsStage staticOracle).spec) :
     OracleTranscript
       (rv64iCommittedTailSpec admitted view shape bitsOf staticOf traceOracle staticOracle) :=
-  Generic.Transcript.append _ (fun _ => _) trBlock <|
-    Generic.Transcript.append _ (fun _ => _) trBytecode <|
-      Generic.Transcript.append _ (fun _ => _) trCycles <|
-        Generic.Transcript.append _ (fun _ => _) trOpen <|
-          Generic.Transcript.append _ (fun _ => _) trStatic ⟨⟩
+  Generic.Transcript.append _ (fun _ => _) trRead <|
+  Generic.Transcript.append _ (fun _ => _) trImage <|
+  Generic.Transcript.append _ (fun _ => _) trValue <|
+  Generic.Transcript.append _ (fun _ => _) trBytecode <|
+  Generic.Transcript.append _ (fun _ => _) trCycles <|
+  Generic.Transcript.append _ (fun _ => _) trOpen <|
+  Generic.Transcript.append _ (fun _ => _) trStatic ⟨⟩
 
 /-- **The checks of a `run` line followed by the rest of a block**, for a stage `s` that keeps
 the committed data on every transcript, as `Stage.Cert.eval_bind`. -/
@@ -381,17 +399,6 @@ private theorem eval_bind_of_keeps {In Out B : Type} {q : OracleProtocolSpec} {s
   dsimp only
   rw [keeps x d tr₁]
 
-/-- **The memory block keeps the committed data**: so does each of its stages. -/
-private theorem memoryReadImageValueStage_keepsData (x : ReadInput admitted) (d : O.Data)
-    (tr : OracleTranscript (memoryReadImageValueStage admitted bitsOf staticOf).spec) :
-    (((memoryReadImageValueStage admitted bitsOf staticOf).script x).eval d tr).2.2 = d := by
-  rw [show (memoryReadImageValueStage admitted bitsOf staticOf).script x =
-    memoryReadImageValue admitted bitsOf staticOf x from rfl, memoryReadImageValue_eq_bind]
-  exact eval_bind_keeps ((memoryReadStage_cert admitted bitsOf).keeps x d)
-    (fun y => eval_bind_keeps (memoryImage_keeps _ staticOf (imageInputOfRead y.openings) d)
-      fun _ => eval_bind_keeps ((memoryValueStageAt_cert admitted bitsOf id).keeps _ d)
-        fun _ _ => rfl) tr
-
 /-- **Committed `memory.bytecode` keeps the committed data**: so do the address reduction and the
 draw of `ρ_col`. -/
 private theorem memoryBytecodeCommittedStage_keepsData (x : BytecodeInput admitted) (d : O.Data)
@@ -402,61 +409,77 @@ private theorem memoryBytecodeCommittedStage_keepsData (x : BytecodeInput admitt
     (fun y => eval_bind_keeps (s := (bytecodeStaticColDrawStage admitted bitsOf staticOf).script y)
       (by rintro ⟨_, ⟨⟩⟩; rfl) fun _ _ => rfl) tr
 
-/-- **The verifier's checks**, in transcript order: those of the memory block
-(`eval_memoryReadImageValue`), of committed `memory.bytecode` on the input built from the read
-and value outputs (`eval_memoryBytecodeCommitted`), of `reduce.cycles` on the committed cycle
-input, whose folds are the output folds of `memory.bytecode` (`eval_cycleReduction`), of
-`open.columns` on its output (`eval_columnOpeningStage`), and of the static openings at the face
-claim of `memory.bytecode` and that of `memory.image` (`eval_staticOpenings`). The tail outputs
-nothing and keeps the committed data. -/
+/-- **The verifier's checks**, in transcript order: those of `memory.read` on the read input of
+`x` (`eval_memoryRead`), of `memory.image` at the point `(a_ram, p)` of `memory.read`
+(`eval_memoryImage`), of `memory.value` at the value claims of `memory.read` and
+`ι = RamInitialInput(a_ram, p) + v`, with `v` the image value (`eval_memoryValueAt`), of committed
+`memory.bytecode` on the input built from the read and value outputs
+(`eval_memoryBytecodeCommitted`), of `reduce.cycles` on the committed cycle input, whose folds
+are the output folds of `memory.bytecode` (`eval_cycleReduction`), of `open.columns` on its
+output (`eval_columnOpeningStage`), and of the static openings at the face claim of
+`memory.bytecode` and that of `memory.image` (`eval_staticOpenings`). The tail outputs nothing
+and keeps the committed data. -/
 theorem eval_rv64iCommittedTail (x : TailInput view shape) (d : O.Data)
-    (trBlock : OracleTranscript (memoryReadImageValueStage admitted bitsOf staticOf).spec)
+    (trRead : OracleTranscript (memoryReadStage admitted bitsOf).spec)
+    (trImage : OracleTranscript (memoryImageBase admitted.committedMeta staticOf).spec)
+    (trValue : OracleTranscript (memoryValueStageAt admitted bitsOf id).spec)
     (trBytecode : OracleTranscript (memoryBytecodeCommittedStage admitted bitsOf staticOf).spec)
     (trCycles : OracleTranscript (cycleReductionStage view shape).spec)
     (trOpen : OracleTranscript (columnOpeningStage view shape traceOracle).spec)
     (trStatic : OracleTranscript (staticOpeningsStage staticOracle).spec) :
     (rv64iCommittedTail admitted view shape bitsOf staticOf traceOracle staticOracle x).eval d
         (rv64iCommittedTailTranscript admitted view shape bitsOf staticOf traceOracle staticOracle
-          trBlock trBytecode trCycles trOpen trStatic) =
-      let block := ((memoryReadImageValueStage admitted bitsOf staticOf).script
-        (readInputOf x)).eval d trBlock
+          trRead trImage trValue trBytecode trCycles trOpen trStatic) =
+      let read := ((memoryReadStage admitted bitsOf).script (readInputOf x)).eval d trRead
+      let image := (memoryImage admitted.committedMeta staticOf
+        (imageInputOfRead read.2.1.openings)).eval d trImage
+      let value := ((memoryValueStageAt admitted bitsOf id).script
+        (valueViewOfImage read.2.1.openings image.2.1)).eval d trValue
       let bytecode := ((memoryBytecodeCommittedStage admitted bitsOf staticOf).script
-        (bytecodeInputOf x block.2.1.read block.2.1.value)).eval d trBytecode
+        (bytecodeInputOf x read.2.1 value.2.1)).eval d trBytecode
       let cycles := ((cycleReductionStage view shape).script
-        (committedCycleInputOf x block.2.1.read block.2.1.value bytecode.2.1)).eval d trCycles
+        (committedCycleInputOf x read.2.1 value.2.1 bytecode.2.1)).eval d trCycles
       let opening := ((columnOpeningStage view shape traceOracle).script cycles.2.1).eval d trOpen
       let statics := ((staticOpeningsStage staticOracle).script
-        (bytecode.2.1.opening, block.2.1.image.opening)).eval d trStatic
-      (block.1 ++ (bytecode.1 ++ (cycles.1 ++ (opening.1 ++ statics.1))), (), d) := by
+        (bytecode.2.1.opening, image.2.1.opening)).eval d trStatic
+      (read.1 ++ (image.1 ++ (value.1 ++ (bytecode.1 ++ (cycles.1 ++ (opening.1 ++
+        statics.1))))), (), d) := by
   rw [rv64iCommittedTail_eq_bind, rv64iCommittedTailTranscript,
-    eval_bind_of_keeps (memoryReadImageValueStage_keepsData admitted bitsOf staticOf),
+    show memoryImage admitted.committedMeta staticOf =
+      (memoryImageBase admitted.committedMeta staticOf).script from rfl,
+    Stage.Cert.eval_bind (memoryReadStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (memoryImageBase_cert _ staticOf),
+    Stage.Cert.eval_bind (memoryValueStageAt_cert admitted bitsOf id),
     eval_bind_of_keeps (memoryBytecodeCommittedStage_keepsData admitted bitsOf staticOf),
     Stage.Cert.eval_bind (cycleReductionStage_cert view shape),
     Stage.Cert.eval_bind (columnOpeningStage_cert view shape traceOracle),
     eval_bind_of_keeps (staticOpenings_keeps staticOracle)]
-  exact Prod.ext (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·)
-    (congrArg (_ ++ ·) (List.append_nil _))))) rfl
+  exact Prod.ext (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·)
+    (congrArg (_ ++ ·) (congrArg (_ ++ ·) (List.append_nil _))))))) rfl
 
-/-- **The error of the committed tail** is the sum of the stage errors: `(4a + 2m + 7t + 5) / |F|`
-for the memory block (`memoryReadImageValueStage_errBound`), `(2b + 3) / |F|` for committed
-`memory.bytecode`, `(2 + t D) / |F|` for `reduce.cycles` and, for `open.columns`,
-`(2 + 2 n) / |F|` when the family defers and `(s + 1) / |F|` otherwise, with `a = log K_ram`,
-`m` the log of the number of image words, `t = log T`, `b = log K_bc`, the cycle degree `D`, the
-`n` rounds of the deferred opening and `s = log P_T`. The static openings add nothing. -/
+/-- **The error of the committed tail** is the sum of the stage errors: `(4a + 3t + 1) / |F|` for
+`memory.read`, `(2m + 2) / |F|` for `memory.image`, `(4t + 2) / |F|` for `memory.value`,
+`(2b + 3) / |F|` for committed `memory.bytecode`, `(2 + t D) / |F|` for `reduce.cycles` and, for
+`open.columns`, `(2 + 2 n) / |F|` when the family defers and `(s + 1) / |F|` otherwise, with
+`a = log K_ram`, `m` the log of the number of image words, `t = log T`, `b = log K_bc`, the cycle
+degree `D`, the `n` rounds of the deferred opening and `s = log P_T`. The static openings add
+nothing. -/
 theorem rv64iCommittedTailStage_errBound :
     (rv64iCommittedTailStage admitted view shape bitsOf staticOf traceOracle
         staticOracle).errBound =
-      (4 * admitted.logKRam + 2 * admitted.program.logImageWords + 7 * admitted.logT + 5 :
-          ℝ≥0∞) / Fintype.card F128 +
+      (4 * admitted.logKRam + 3 * admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 +
+        (2 * admitted.program.logImageWords + 2 : ℝ≥0∞) / Fintype.card F128 +
+        (4 * admitted.logT + 2 : ℝ≥0∞) / Fintype.card F128 +
         (2 * admitted.logKBytecode + 3 : ℝ≥0∞) / Fintype.card F128 +
         (2 + admitted.logT * cycleDegree admitted : ℝ≥0∞) / Fintype.card F128 +
         if familyDeferred view shape then
           (2 + 2 * openingRounds view : ℝ≥0∞) / Fintype.card F128
         else (view.logTraceSheets + 1 : ℝ≥0∞) / Fintype.card F128 := by
   rw [show (rv64iCommittedTailStage admitted view shape bitsOf staticOf traceOracle
-      staticOracle).errBound = _ + _ + _ + _ + _ from rfl,
-    memoryReadImageValueStage_errBound, memoryBytecodeCommittedStage_errBound,
-    cycleReductionStage_errBound, columnOpeningStage_errBound, staticOpeningsStage_errBound,
-    add_zero]
+      staticOracle).errBound = _ + _ + _ + _ + _ + _ + _ from rfl,
+    memoryReadStage_errBound, memoryImageBase_errBound, memoryValueStageAt_errBound,
+    memoryBytecodeCommittedStage_errBound, cycleReductionStage_errBound,
+    columnOpeningStage_errBound, staticOpeningsStage_errBound, add_zero,
+    show admitted.committedMeta.logImageWords = admitted.program.logImageWords from rfl]
 
 end BinaryJoltQed.Piop.Stages

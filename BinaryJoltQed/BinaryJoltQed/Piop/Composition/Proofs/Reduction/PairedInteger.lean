@@ -19,7 +19,7 @@ open Integer.Bridge Hosted
 open Choreo (VerifierCheck)
 open Straddle (Family)
 open Reduce.Ports.Epoch1 (crossingShapes portProtocolSpec)
-open private tail_eq_of_append_eq from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (tail_eq_of_append_path)
 open private step_at from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PortTransport
 
 variable {B : OracleBundle}
@@ -56,7 +56,7 @@ private theorem split_step (first : Choreo .oracle (.base B) B Unit Unit X spec)
       (FreeM.append spec fun _ => tail) = (FreeM.append spec fun _ => t) ∧
       ∀ v, (k v).Follows t := run
   obtain ⟨t, eq, runs⟩ := schedule
-  have same : tail = t := tail_eq_of_append_eq pieces.1.path eq
+  have same : tail = t := tail_eq_of_append_path pieces.1.path eq
   subst t
   refine ⟨runs x.2.1, (congrArg (prependChecks prior)
     (step_at first phases id k runs d tr)).trans ?_⟩

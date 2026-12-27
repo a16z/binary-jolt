@@ -112,6 +112,7 @@ protocol
   `deferredOpening_eq_script` holds by the definition of `deferredOpeningStage`.
 * `eval_openingCheck`, `eval_bitsClaimCheck`, `eval_checkStage`: the checks of the two oracle
   checks and of a one-check stage.
+* `eval_bitsOpeningStage`: the one check of the opening of the trace claim.
 * `eval_directOpening`, `eval_deferredOpening`, `eval_columnOpeningStage`: the verifier's checks
   on a full transcript, in transcript order.
 
@@ -199,7 +200,15 @@ variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
 
 /-- `log W_C = 8 + log P_C`, the column variables within a sheet and then the sheet variables,
 low first: the number of rounds of the column Sum-check.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::round_count` (lines 35-37) -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::round_count` (lines 35-37)
+
+The opening with a deferred family has error `(2 + 2 · log W_C) / |F|`
+(`columnOpeningStage_errBound`), and the opening without one has error `(log P_T + 1) / |F|`.
+`TableView` bounds neither `log P_C` nor `log P_T`, so for an arbitrary view these terms have no
+bound below one: the opening term reaches one once `log P_C ≥ |F| / 2 - 9`. A view that models
+Rust has bounded exponents: the allocator rejects a committed table with `log T + log P_C > 32`
+(`crates/binary-jolt-arith/src/family/segments.rs:19`, the check at line 387), and then the
+deferred term is at most `82 / |F|`. -/
 abbrev openingRounds : ℕ := 8 + view.logCommittedSheets
 
 /-- The column cube has one vertex per committed column. -/
@@ -225,6 +234,10 @@ extension of the committed cells, first in the cycle variables and then in the c
 The bundle may hold other oracles, so the query selects the trace table. The oracle stands for
 the opening of the trace commitment; the WHIR opening that replaces it is outside the model.
 The opening with a deferred family queries it; the direct opening queries `BitsClaimOracle`.
+
+A value of this structure is an assumption about the opening, not something built from the
+table: its field `agrees` requires that every answer, read through `read`, is the committed-table
+evaluation `A_r(u)`. The certificate of the opening holds for every oracle that satisfies it.
 `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 188-195) -/
 structure ColumnOracle where
   /-- The query at a column point and a cycle point. -/
@@ -302,7 +315,9 @@ the last column coordinate and the 128 partials (`commitment.rs:270-276`), which
 The answers are those of the packed trace rows, not of the packed committed rows that the WHIR
 opening authenticates. Without growth sheets the two agree, and `BitsClaimOracle.ofCommitted`
 (`OpeningsCert.lean`) builds this oracle from an oracle of the packed committed rows
-(`CommittedBitsOracle`). -/
+(`CommittedBitsOracle`). As for `ColumnOracle`, a value of this structure is an assumption about
+the opening: its field `agrees` requires that every answer is the partials of the packed trace
+rows of the committed data. -/
 structure BitsClaimOracle where
   /-- The query at a row point and a column coordinate. -/
   query : (Fin (L.logT + view.logTraceSheets) → F128) → F128 → O.Query
@@ -343,7 +358,13 @@ opening with a deferred family queries, and the oracle of the packed trace rows,
 direct opening queries. The two paths open the trace commitment at different kinds of point, so
 the model has one oracle per path. On each path Rust opens the commitment once
 (`crates/binary-jolt-verifier/src/verifier/openings.rs:171-199`), and the oracle of that path
-stands for that opening. -/
+stands for that opening.
+
+A `TraceOracle` requires both query interfaces to return evaluations of the committed table:
+`columns.agrees` says that the oracle of the committed table answers `A_r(u)`, and `bits.agrees`
+says that the oracle of the packed trace rows answers their partials. Building the committed
+table does not build these interfaces; they are the assumption that the opening of the trace
+commitment is correct, and a certificate that takes a `TraceOracle` keeps that assumption. -/
 structure TraceOracle where
   /-- The oracle of the committed table. -/
   columns : ColumnOracle view
@@ -657,6 +678,27 @@ theorem eval_bitsClaimCheck (oracle : BitsClaimOracle view) (c : BitsClaim view)
   simp only [BitsClaimOracle.partialsAt, Choreo.VerifierComp.eval, List.nil_append,
     List.append_nil, ← oracle.agrees d]
   exact Prod.ext (List.cons_eq_cons.mpr ⟨congrArg _ (decide_eq_decide.mpr Iff.rfl), rfl⟩) rfl
+
+/-- **The verifier's checks of the opening of the trace claim**, on the sheet challenges `π` and
+`ρ_col`: the sheet fold and the draw of `ρ_col` make no check, and the one check is that the
+partials at `ρ_7` of the packed trace rows at the row point `r₆ ‖ rev π` are those of the folded
+columns `foldColumns π C`. It outputs nothing and keeps the committed data.
+`crates/binary-jolt-verifier/src/verifier/openings.rs:129-142` (the draws) and
+`openings.rs:169-197` (the check) -/
+theorem eval_bitsOpeningStage (oracle : BitsClaimOracle view)
+    (y : SheetFoldState L view.logTraceSheets) (d : O.Data) (π : Fin view.logTraceSheets → F128)
+    (ρ : Fin 8 → F128) :
+    ((bitsOpeningStage view oracle).script y).eval d
+        ((bitsFoldStage view).seqTranscript (bitsClaimCheck view oracle)
+          (bitsFoldTranscript view π ρ) ⟨⟩) =
+      ([⟨"trace opening", decide (∀ i, columnPartials
+          (foldedTrueColumns view (Fin.append y.cyclePoint (π ∘ Fin.rev)) d) (ρ 7) i =
+          columnPartials (foldColumns π y.columns) (ρ 7) i)⟩], (), d) := by
+  erw [Stage.eval_seq, eval_bitsFold]
+  dsimp only
+  erw [eval_bitsClaimCheck]
+  exact Prod.ext ((List.nil_append _).trans (List.cons_eq_cons.mpr
+    ⟨congrArg _ (decide_eq_decide.mpr Iff.rfl), rfl⟩)) rfl
 
 /-- **The check of a one-check stage**: on its one transcript the verifier makes the check
 `test x`, outputs `next x` and keeps the committed data. -/

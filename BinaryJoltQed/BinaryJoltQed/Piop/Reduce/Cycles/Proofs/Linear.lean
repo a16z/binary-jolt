@@ -15,7 +15,7 @@ namespace BinaryJoltQed.Piop.Reduce.Cycles
 
 open Interactive
 open BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript
-open private bits_sum from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
+open BinaryJoltQed.Piop.Reduce.Cycles (bits_member_cycle_sum)
 
 /-- A function preserving scalar multiples plus a second vector is linear. -/
 private def coefficientMap {n : ℕ} (f : (Fin n → F128) → F128)
@@ -55,7 +55,7 @@ private def bitsResidual : (Fin 5 → F128) →ₗ[F128] F128 :=
     bitsReductionInput input.base δ) (by
       intro a x y
       have hw : 256 ≤ view.traceColumns := Nat.le_mul_of_pos_right _ (Nat.two_pow_pos _)
-      simp only [bits_sum hw input.base (view.traceRow data), bitsReductionInput,
+      simp only [bits_member_cycle_sum hw input.base (view.traceRow data), bitsReductionInput,
         Pi.add_apply, Pi.smul_apply, smul_eq_mul]
       ring)
 

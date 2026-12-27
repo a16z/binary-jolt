@@ -16,15 +16,14 @@ and ArkLib's `eval_spartan` does for Spartan. The first three stages and `memory
 
 * `eval_rv64iCommitted`: the verifier's checks of the committed RV64I PIOP, stage by stage, as
   formulas.
-* `eval_memoryReadImageValueStage_of`: the checks of the memory block `memory.read`,
-  `memory.image`, `memory.value` when the checks of each of the three are written out.
 
 ## Implementation notes
 
 The proof is that of `eval_rv64i`: one `eval_run_of` step per `run` line (`ScopeBlock.lean`),
 each fed with that stage's `eval_` lemma, then `dsimp` on the input builders and `congr` for the
-remaining definitional differences. The memory block is one `run` line; its checks come from
-`eval_memoryReadImageValueStage_of`, stated over variables so that no rewrite walks the formulas.
+remaining definitional differences. The line of `memory.image` runs the script `memoryImage`,
+which is the script of `memoryImageBase` by definition; the proof rewrites it to that form so that
+`eval_run_of` applies.
 -/
 
 noncomputable section
@@ -38,35 +37,6 @@ open BinaryJoltQed.Protocol.Tables (LaneRouter)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Stages.Router.Cycles (Values)
 open BinaryJoltQed.Verifier.Transcript (F128)
-
-/-- **The checks of the memory block when each stage's evaluation is written out**: if
-`memory.read` evaluates to `(c₁, y, d)`, `memory.image` at its point to `(c₂, v, d)` and
-`memory.value` at `ι = RamInitialInput(a_ram, p) + v` to `(c₃, z, d)`, the block evaluates to the
-checks `c₁ ++ (c₂ ++ c₃)`, the three outputs and the data `d`. -/
-theorem eval_memoryReadImageValueStage_of {admitted : Admitted} {O : OracleBundle}
-    {bitsOf : O.Data → BitTable admitted}
-    {staticOf : O.Data → StaticTable admitted.committedMeta.shape} {x : ReadInput admitted}
-    {d : O.Data} {trRead : OracleTranscript (memoryReadStage admitted bitsOf).spec}
-    {trImage : OracleTranscript (memoryImageBase admitted.committedMeta staticOf).spec}
-    {trValue : OracleTranscript (memoryValueStageAt admitted bitsOf id).spec} {c₁ c₂ c₃}
-    {y : ReadStageOutput admitted} {v : ImageOutput admitted.committedMeta}
-    {z : ValueOutput admitted}
-    (h₁ : ((memoryReadStage admitted bitsOf).script x).eval d trRead = (c₁, y, d))
-    (h₂ : (memoryImage admitted.committedMeta staticOf (imageInputOfRead y.openings)).eval d
-      trImage = (c₂, v, d))
-    (h₃ : ((memoryValueStageAt admitted bitsOf id).script (valueViewOfImage y.openings v)).eval d
-      trValue = (c₃, z, d)) :
-    ((memoryReadImageValueStage admitted bitsOf staticOf).script x).eval d
-        (memoryReadImageValueTranscript admitted bitsOf staticOf trRead trImage trValue) =
-      (c₁ ++ (c₂ ++ c₃), ⟨y, v, z⟩, d) := by
-  refine (eval_memoryReadImageValue admitted bitsOf staticOf x d trRead trImage trValue).trans ?_
-  rw [memoryRead_eq_script]
-  dsimp only
-  rw [h₁]
-  dsimp only
-  rw [h₂]
-  dsimp only
-  rw [h₃, List.append_assoc]
 
 variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
@@ -240,7 +210,7 @@ theorem eval_rv64iCommitted (x₀ : SpartanOuterInput) (d : O.Data)
             βCycles .memory * (e₃ * routerSource x v .memory * v.pos0 * v.accessKind) +
             βCycles .compare * (e₃ * routerSource x v .compare * v.pos0 * v.pos1 * v.keyKind) +
             βCycles .branch * (e₃ * routerSource x v .branch * v.branch * v.shouldBranch))⟩]) ++
-        (((B_read.roundChecks claim_read tr_read ++
+        ((B_read.roundChecks claim_read tr_read ++
           [⟨"terminal", decide (B_read.finalValue claim_read tr_read =
             βRead .registers * s_R * (e₄ * (γRead 0 * sentRead.rs1Ra + γRead 1 * sentRead.rs2Ra +
               γRead 2 * sentRead.rdWa) * sentRead.registersVal) +
@@ -251,11 +221,11 @@ theorem eval_rv64iCommitted (x₀ : SpartanOuterInput) (d : O.Data)
         ((B_image.roundChecks claim_image tr_image ++
           [⟨"terminal", decide (B_image.finalValue claim_image tr_image =
             βImage () * imageTerm admitted.committedMeta ⟨aRam, p⟩ u cImage)⟩]) ++
-        (B_value.roundChecks claim_value tr_value ++
+        ((B_value.roundChecks claim_value tr_value ++
           [⟨"terminal", decide (B_value.finalValue claim_value tr_value =
             βValue .registers * (ℓ * rdWa * inc + ℓ * rdWa * store * inc) +
             βValue .ram * (γValue 0 * ℓ * ramRa * store * inc + γValue 1 * ramRa * store * inc +
-              γValue 0 * w_p * eq r₄ r₅ * store * inc))⟩]))) ++
+              γValue 0 * w_p * eq r₄ r₅ * store * inc))⟩]) ++
         ((B_bc.roundChecks claim_bc tr_bc ++
           [⟨"terminal", decide (B_bc.finalValue claim_bc tr_bc =
             βBc () * (zBc + γBc .kappa * eqFinalMeta admitted.committedMeta aBc *
@@ -272,7 +242,7 @@ theorem eval_rv64iCommitted (x₀ : SpartanOuterInput) (d : O.Data)
             columnPartials cBc (ρBc 7) i)⟩,
           ⟨"static opening", decide (∀ i, columnPartials
             (staticFaceColumns (staticOf d) .image (imageRowPoint u)) (ρImage 7) i =
-            columnPartials cImage (ρImage 7) i)⟩])))))), (), d) := by
+            columnPartials cImage (ρImage 7) i)⟩])))))))), (), d) := by
   have outer : ((spartanOuterStage admitted bitsOf).script x₀).eval d
       (outerTranscript admitted bitsOf (τ := τOuter) (β := βOuter) (rounds := roundsOuter)
         (sent := sentOuter)) = _ :=
@@ -286,21 +256,18 @@ theorem eval_rv64iCommitted (x₀ : SpartanOuterInput) (d : O.Data)
       (routerCyclesTranscript admitted bitsOf βCycles roundsCycles v) = _ :=
     eval_routerCycles (admitted := admitted) (bitsOf := bitsOf) (c := c) (d := d) (β := βCycles)
       (rounds := roundsCycles) (v := v)
-  have block (y) : ((memoryReadImageValueStage admitted bitsOf staticOf).script y).eval d
-      (memoryReadImageValueTranscript admitted bitsOf staticOf
-        (readTranscript admitted bitsOf τRead γRead γp βRead roundsRead sentRead)
-        (memoryImageTranscript admitted.committedMeta staticOf vImage βImage roundsImage cImage
-          ρImage)
-        (memoryValueTranscriptAt admitted bitsOf id γValue βValue roundsValue
-          ⟨rdWa, store, inc, ramRa⟩)) = _ :=
-    eval_memoryReadImageValueStage_of
-      (eval_memoryRead (mem := admitted) (bitsOf := bitsOf) (x := y) (d := d) (τ := τRead)
-        (γ := γRead) (γp := γp) (β := βRead) (rounds := roundsRead) (sent := sentRead))
-      (eval_memoryImage (cm := admitted.committedMeta) (staticOf := staticOf) (x := _) (d := d)
-        (v := vImage) (β := βImage) (rounds := roundsImage) (cols := cImage) (ρ := ρImage))
-      (eval_memoryValueAt (mem := admitted) (bitsOf := bitsOf) (view := id) (z := _) (d := d)
-        (γ := γValue) (β := βValue) (rounds := roundsValue) (rdWa := rdWa) (store := store)
-        (inc := inc) (ramRa := ramRa))
+  have read (y) : ((memoryReadStage admitted bitsOf).script y).eval d
+      (readTranscript admitted bitsOf τRead γRead γp βRead roundsRead sentRead) = _ :=
+    eval_memoryRead (mem := admitted) (bitsOf := bitsOf) (x := y) (d := d) (τ := τRead)
+      (γ := γRead) (γp := γp) (β := βRead) (rounds := roundsRead) (sent := sentRead)
+  have image (y) : ((memoryImageBase admitted.committedMeta staticOf).script y).eval d
+      (memoryImageTranscript admitted.committedMeta staticOf vImage βImage roundsImage cImage
+        ρImage) = _ :=
+    eval_memoryImage (cm := admitted.committedMeta) (staticOf := staticOf) (x := y) (d := d)
+      (v := vImage) (β := βImage) (rounds := roundsImage) (cols := cImage) (ρ := ρImage)
+  have value (y) := eval_memoryValueAt (mem := admitted) (bitsOf := bitsOf) (view := id) (z := y)
+    (d := d) (γ := γValue) (β := βValue) (rounds := roundsValue) (rdWa := rdWa) (store := store)
+    (inc := inc) (ramRa := ramRa)
   have bytecode (y) : ((memoryBytecodeCommittedStage admitted bitsOf staticOf).script y).eval d
       (bytecodeCommittedTranscript admitted bitsOf staticOf γBc βBc roundsBc zBc cBc ρBc) = _ :=
     eval_memoryBytecodeCommitted (admitted := admitted) (bitsOf := bitsOf) (staticOf := staticOf)
@@ -313,10 +280,12 @@ theorem eval_rv64iCommitted (x₀ : SpartanOuterInput) (d : O.Data)
     eval_directOpening (view := view) (shape := plainRv64iShape mirror)
       (oracle := traceOracle.bits) (x := y) (d := d) (π := π) (ρ := ρCol)
   have statics (y) := eval_staticOpenings (staticOracle := staticOracle) y d
-  rw [rv64iCommitted_eq_bind]
+  rw [rv64iCommitted_eq_bind, show memoryImage admitted.committedMeta staticOf =
+    (memoryImageBase admitted.committedMeta staticOf).script from rfl]
   refine (eval_run_of outer (eval_run_of (slots _) (eval_run_of (cycles _)
-    (eval_run_of (block _) (eval_run_of (bytecode _) (eval_run_of (reduce _)
-      (eval_run_of (opening _) (eval_output_of (statics _))))))))).trans ?_
+    (eval_run_of (read _) (eval_run_of (image _) (eval_run_of (value _) (eval_run_of (bytecode _)
+      (eval_run_of (reduce _) (eval_run_of (opening _) (eval_output_of (statics _))))))))))).trans
+    ?_
   dsimp only [RouterSlotsOutput.cyclesInput, tailInputOf, readInputOf, imageInputOfRead,
     valueViewOfImage, valueInputOfRead, bytecodeInputOf, committedCycleInputOf,
     committedCycleRecordOf, bytecodeColumnOutput, staticFaceClaimOf, sheetFoldStart,

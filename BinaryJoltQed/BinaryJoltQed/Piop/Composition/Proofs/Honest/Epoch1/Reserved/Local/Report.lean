@@ -19,8 +19,8 @@ open Integer Integer.Bridge
 open Integer.Records (SparseOutput SparseChecksHold)
 open private OuterSupport.zero_sum from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.OuterSupport
-open private sparse_claims outer_endpoints from
-  BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveOuter
+open private outer_endpoints from BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveOuter
+open BinaryJoltQed.Piop.Composition (stage_sparse_record_checks)
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
@@ -129,7 +129,8 @@ private theorem report_facts (earlier : front.stage.Stage) (split : front.stage.
       ∀ pending, front.stage.pendingOpening (nativeShape := outerShape setup.bridge.logT)
         split prologue.batch m.2.1.1.1 = some pending → pending.Holds (queries.extend d).2 := by
   intro prologue m hm result
-  have claims := sparse_claims front.stage split (queries.extend d) earlier valid checks prologue.draws
+  have claims := stage_sparse_record_checks front.stage split (queries.extend d) earlier valid
+    checks prologue.draws
   have reported := report_output d setup prologue lanes claims m hm
   refine ⟨report_slots setup.placed d same m.1.1 _ _ reported, ?_⟩
   exact outer_endpoints front.stage split (queries.extend d) earlier valid prologue.draws

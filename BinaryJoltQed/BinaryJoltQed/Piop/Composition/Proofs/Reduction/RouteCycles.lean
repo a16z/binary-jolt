@@ -28,7 +28,7 @@ open private build_one from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Oute
 open private PairedRuns on_wire from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RegistrationPair
 open private GroupedSlots.child_cases from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Exchange
-open private run_applyBatch from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 
 namespace RouteCycles
 
@@ -202,7 +202,7 @@ private theorem bind_on {B : OracleBundle} {X : Type} {u tail w : OracleProtocol
   subst w
   have bind : (Batches.step head phases k).run _ h =
       head.bind (fun z => (k z).run tail (runs z)) :=
-    run_applyBatch (fun _ : Unit => head) id phases (fun _ : Unit => k)
+    run_applyBatch_tail (fun _ : Unit => head) id phases (fun _ : Unit => k)
       (fun _ => runs) (fun _ => h) () tr
   rewrite [bind]
   rfl

@@ -17,14 +17,15 @@ open BinaryJoltQed.Protocol.Layout (ChunkWidths)
 open BinaryJoltQed.Protocol.Tables (PublicRows logKRam logKBytecode)
 
 open private cycle_exec aligned_even from BinaryJoltQed.Cycle.Sound
-open private lower_of_base_instruction cycleRelation_m_iff from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers m_row_cycleRelation_iff)
 
 /-- A mask-three machine uses the ordinary control flow and misaligned access lines. -/
 theorem lines_of_three {cfg : Configuration} (mask : cfg.mask = 3) : cfg.ZicclsmLines :=
   (Configuration.zicclsm_lines_iff_mask_mem cfg).mpr (by rw [mask]; decide)
 
 /-- Non-memory source instructions targeting x0 select lines with zero destination output. -/
-private theorem discard_result (low pc : Word) (i : Instr) (noAccess : i.isAccess = false)
+theorem discarded_destination_expected_zero (low pc : Word) (i : Instr)
+    (noAccess : i.isAccess = false)
     (zero : (rowOf low pc i).rd.setWidth 5 = 0) (s : Bytecode.Sources) :
     ((rowOf low pc i).outputs .rv64i s).rdExpected = 0 := by
   cases i <;> try contradiction
@@ -66,11 +67,11 @@ private theorem register_no_access (hap : cfg.ap = false)
     all_goals
       cases lower
       simp only [rowOf, sourceRow_rd]
-      exact ((cycleRelation_m_iff _ _ _ _ _ _ _ _ _ _ ob.pos).mp lane).2
+      exact ((m_row_cycleRelation_iff _ _ _ _ _ _ _ _ _ _ ob.pos).mp lane).2
   | false =>
     have width := Configured.access_width_eq_none_of_lower_of_no_access lower noAccess
     rw [Configured.lane_words_of_no_access hap width] at lane
-    rw [(lower_of_base_instruction _ _ _ _ hm).1] at lower
+    rw [(base_instruction_lowers _ _ _ _ hm).1] at lower
     cases lower
     have decoded := (laneWords_relation _ _ _ _ ob.pos).mp lane
     constructor
@@ -87,7 +88,7 @@ private theorem register_no_access (hap : cfg.ap = false)
       unfold DecodedRelation Configured.DecodedRelation at decoded
       split at decoded
       · contradiction
-      · exact decoded.2.1.trans (discard_result _ _ _ noAccess zero _)
+      · exact decoded.2.1.trans (discarded_destination_expected_zero _ _ _ noAccess zero _)
 
 /-- The location in a successful load is the address authenticated by the lane. -/
 private theorem load_location (lines : cfg.ZicclsmLines) (op : LoadOp) (rd a : Reg)
@@ -179,7 +180,7 @@ theorem register_step (lines : cfg.ZicclsmLines)
     exact Run.read_post ob (inc zero) r
   | true =>
     have hm : i.inM = false := by cases i <;> first | rfl | contradiction
-    rw [(lower_of_base_instruction _ _ _ _ hm).1] at lower
+    rw [(base_instruction_lowers _ _ _ _ hm).1] at lower
     cases lower
     have dec := (Configured.laneWords_relation _ _ _ _ _ ob.pos).mp lane
     cases i with

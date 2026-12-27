@@ -52,13 +52,17 @@ variable {O : OracleBundle} (admitted : Admitted) (native : NativeConfiguration 
 
 /-- **The fold of router `ρ` with no M record** at the cycle point `r₁` and the slot point `x`:
 the cube sum $\sum_j \mathrm{eq}(r_1, j)\,\mathrm{Source}_\rho(x, j) \prod_\ell
-\mathrm{Select}_{\rho,\ell}(x, j)$ of the router's member in `router.cycles`. -/
+\mathrm{Select}_{\rho,\ell}(x, j)$ of the router's member in `router.cycles`.
+`crates/binary-jolt-verifier/src/proof.rs::RouterFoldValues` (lines 176-182), read by
+`router.cycles` as its input claims
+(`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::input_values`, lines 122-139) -/
 def unreservedCycleFold (d : O.Data) (r₁ : Fin admitted.logT → F128) (x : Fin 17 → F128)
     (ρ : LaneRouter) : F128 :=
   ∑ j, (((unreservedCycleRouters admitted native bitsOf).factors d ⟨r₁, x, fun _ => 0⟩ ρ).map
     fun f => f j).prod
 
-/-- The product of the factors of the member of router `ρ` at cycle `j`. -/
+/-- The product of the factors of the member of router `ρ` at cycle `j`.
+No Rust counterpart: it unfolds the factors of a cycle router. -/
 private theorem unreservedFactors_prod (d : O.Data) (r₁ : Fin admitted.logT → F128)
     (x : Fin 17 → F128) (ρ : LaneRouter) (j : Fin (2 ^ admitted.logT)) :
     (((unreservedCycleRouters admitted native bitsOf).factors d ⟨r₁, x, fun _ => 0⟩ ρ).map
@@ -71,7 +75,8 @@ private theorem unreservedFactors_prod (d : O.Data) (r₁ : Fin admitted.logT �
 
 /-- **The fold is the general fold** on the configured rows: the extension of
 `Fold_ρ[s, h] = ∑_j eq(r₁, j) Source_ρ[s, j] Select_ρ[h, j]` read at the source slots, then the
-selector slots, of `x`. -/
+selector slots, of `x`.
+No Rust counterpart: it rewrites the fold as the general fold of the slot batch. -/
 theorem unreservedCycleFold_eq_slotFoldOf (d : O.Data) (r₁ : Fin admitted.logT → F128)
     (x : Fin 17 → F128) (ρ : LaneRouter) :
     unreservedCycleFold admitted native bitsOf d r₁ x ρ = slotFoldOf ρ.sourceSlot ρ.selectSlot
@@ -86,20 +91,26 @@ theorem unreservedCycleFold_eq_slotFoldOf (d : O.Data) (r₁ : Fin admitted.logT
   rfl
 
 /-- **The true lane values with no M record**: `A`, `B′` and `C″` at `(ρ₁, r₁)` of the routed
-witness of the RV64IM routes at `ctx` on the configured rows. -/
+witness of the RV64IM routes at `ctx` on the configured rows.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223,
+`lane_inputs(outer)`) -/
 def unreservedTrueValues (ctx : Routes.Context) (d : O.Data) (ρ₁ : Fin 6 → F128)
     (r₁ : Fin admitted.logT → F128) : SpartanOuterValues :=
   laneTrueValues (Tables.routedWitness admitted.widths (fieldTable (bitsOf d)) native.pub
     (rv64imRouteTensors ctx)) ρ₁ r₁
 
 /-- **The native data of `router.slots` with no M record**: the RV64IM lane routes at `ctx`, the
-fold of the cycle routers and the true lane values on the configured rows. -/
+fold of the cycle routers and the true lane values on the configured rows.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:204-208` (the route tensors of the
+configuration) -/
 abbrev unreservedSlotsNative (ctx : Routes.Context) : SlotsNative O admitted.logT :=
   rv64imSlotsNative ctx (unreservedCycleFold admitted native bitsOf)
     (unreservedTrueValues admitted native bitsOf ctx)
 
 /-- **The route facts hold with no M record**: the slot-routing identity at the true lane values,
-and the multilinearity of the route weight and of the fold in the slot point. -/
+and the multilinearity of the route weight and of the fold in the slot point.
+No Rust counterpart: the routing identity and the degree facts that the soundness proof of the
+slot batch reads. -/
 theorem unreservedSlotsNative_facts (ctx : Routes.Context) :
     (unreservedSlotsNative admitted native bitsOf ctx).Facts where
   routing d ρ₁ r₁ c := by
@@ -131,7 +142,8 @@ def unreservedSlotsStage (ctx : Routes.Context) :
     fun _ d i j => degreeOf_unreservedSidePoly_le native (bitsOf d) i j
 
 /-- **The input claims of `router.slots` with no M record**: `az`, `bz`, `cz` are the true lane
-values at `(ρ₁, r₁)` on the configured rows, and the four claims hold on the configured rows. -/
+values at `(ρ₁, r₁)` on the configured rows, and the four claims hold on the configured rows.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223) -/
 theorem unreservedSlotsStage_pre_iff (ctx : Routes.Context)
     (y : SlotsPrefixInput admitted.logT Unit) (d : O.Data) :
     (unreservedSlotsStage admitted native bitsOf ctx).Pre y d ↔
@@ -140,7 +152,9 @@ theorem unreservedSlotsStage_pre_iff (ctx : Routes.Context)
   and_congr Iff.rfl (unreservedSidePoly_zero_iff native (bitsOf d))
 
 /-- **The output claims of `router.slots` with no M record**: each sent fold is the fold of the
-cycle routers at `(r₁, x)`, and the four claims hold at the slot point `x`. -/
+cycle routers at `(r₁, x)`, and the four claims hold at the slot point `x`.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223),
+`crates/binary-jolt-verifier/src/proof.rs::RouterFoldValues` (lines 176-182) -/
 theorem unreservedSlotsStage_post_iff (ctx : Routes.Context)
     (y : SlotsOrdinaryOutput admitted.logT Unit) (d : O.Data) :
     (unreservedSlotsStage admitted native bitsOf ctx).Post y d ↔
@@ -149,12 +163,14 @@ theorem unreservedSlotsStage_post_iff (ctx : Routes.Context)
         UnreservedSlotsAt native y.x (bitsOf d) :=
   and_congr Iff.rfl (eval_unreservedSidePoly_iff native y.x (bitsOf d))
 
-/-- **`router.slots` with no M record is certified**, with no premise. -/
+/-- **`router.slots` with no M record is certified**, with no premise.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223) -/
 theorem unreservedSlotsStage_cert (ctx : Routes.Context) :
     (unreservedSlotsStage admitted native bitsOf ctx).Cert :=
   routerSlotsOrdinaryStage_cert _ (unreservedSlotsNative_facts admitted native bitsOf ctx) _ _
 
-/-- **The error of `router.slots` with no M record** is `36 / |F|`. -/
+/-- **The error of `router.slots` with no M record** is `36 / |F|`.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223) -/
 theorem unreservedSlotsStage_errBound (ctx : Routes.Context) :
     (unreservedSlotsStage admitted native bitsOf ctx).errBound =
       (36 : ℝ≥0∞) / Fintype.card F128 :=

@@ -24,6 +24,15 @@ is occupied (`any`) but has no straddle load.
 * `ZicclsmOccupancy.M`: the largest record dimension, which sets the loss of the key link.
 * `ZicclsmOccupancy.d`, `ZicclsmOccupancy.e`: the digit counts of a cycle and of a RAM word
   index in a straddle segment.
+
+## Main statements
+
+* `ZicclsmOccupancy.any_eq_false_iff`: no family is declared exactly when the occupancy is empty.
+* `ZicclsmOccupancy.le_M`, `ZicclsmOccupancy.M_le_of_records_le`: `M` bounds each record dimension
+  and is bounded by any common bound.
+* `ZicclsmOccupancy.empty_regime`, `loadOnly_regime`, `storeOnly_regime`, `both_regime`: the four
+  regimes on examples; a store-only proof is occupied but has no straddle load.
+* `ZicclsmOccupancy.one_le_d`, `ZicclsmOccupancy.two_le_e`: the digit counts at admitted sizes.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
@@ -111,9 +120,11 @@ def e (logKRam : ℕ) : ℕ :=
 /-- The empty regime: no straddle record. -/
 def empty : ZicclsmOccupancy := ⟨none, none⟩
 
+/-- The number of declared families is the length of the list of declared families. -/
 theorem count_eq_length : occ.count = occ.occupied.length := by
   rcases occ with ⟨_ | _, _ | _⟩ <;> rfl
 
+/-- Some family is declared exactly when at least one family counts. -/
 theorem any_eq_decide : occ.any = decide (0 < occ.count) := by
   rcases occ with ⟨_ | _, _ | _⟩ <;> rfl
 
@@ -121,8 +132,10 @@ theorem any_eq_decide : occ.any = decide (0 < occ.count) := by
 theorem any_eq_false_iff : occ.any = false ↔ occ = empty := by
   rcases occ with ⟨_ | _, _ | _⟩ <;> simp [any, hasLoad, hasStore, empty]
 
+/-- The record dimension of the load family. -/
 theorem records_load : occ.records .load = occ.load := rfl
 
+/-- The record dimension of the store family. -/
 theorem records_store : occ.records .store = occ.store := rfl
 
 /-- Each declared record dimension is at most $M$. -/
@@ -173,6 +186,8 @@ theorem one_le_d {logT : ℕ} (h : 1 ≤ logT) : 1 ≤ d logT := by
   unfold d
   omega
 
+/-- At the admitted RAM sizes ($5 \le \log K_{\mathrm{ram}}$) a RAM word index in a straddle
+segment has at least two digits. -/
 theorem two_le_e {logKRam : ℕ} (h : 5 ≤ logKRam) : 2 ≤ e logKRam := by
   unfold e
   omega

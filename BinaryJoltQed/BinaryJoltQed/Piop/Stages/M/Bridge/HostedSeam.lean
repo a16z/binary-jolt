@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.M.Bridge.OuterSeam
-import BinaryJoltQed.Piop.Stages.M.Outer.Cert
+import BinaryJoltQed.Piop.Stages.M.Outer.WithPrologue
 import BinaryJoltQed.Piop.Stages.Zicclsm.SeamCarry
 
 /-!

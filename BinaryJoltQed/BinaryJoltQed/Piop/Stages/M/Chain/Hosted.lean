@@ -103,7 +103,7 @@ with the decoder pieces read from the front's split, then the auxiliary draw.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:761-814`,
 `crates/binary-jolt-verifier/src/verifier/outer.rs:222-241` -/
 abbrev hostedSteps :
-    Fin (ctx.outerSteps ctx.decoderInput).length → DrawStep ctx.front.extended ctx.FrontOut :=
+    Fin (ctx.outerSteps ctx.decoderInput).length → DrawStep ctx.front.extended ctx.FrontOutput :=
   (ctx.outerSteps ctx.decoderInput).get
 
 /-- **The M records pass the comparisons and are sign-extended**: for every class block, the
@@ -125,10 +125,10 @@ variable {ctx}
 /-- **The claim before each step of a class block holds** on the front's true output and records
 that pass the class facts: the comparison and sign-extension claims are the class facts, and the
 decoder pieces hold by the decoder handoff (`decoderStep_before`). -/
-theorem blockStep_before {y : ctx.FrontOut} {e : ctx.front.extended.Data}
-    (post : ctx.bitzFrontOStage.Post y e) (honest : ctx.ClassRecordsHonest e) {block : Block}
+theorem blockStep_before {y : ctx.FrontOutput} {e : ctx.front.extended.Data}
+    (post : ctx.integerFront.Post y e) (honest : ctx.ClassRecordsHonest e) {block : Block}
     (hb : block ∈ ctx.front.plan.layout.classBlocks)
-    {s : DrawStep ctx.front.extended ctx.FrontOut}
+    {s : DrawStep ctx.front.extended ctx.FrontOutput}
     (hs : s ∈ ctx.blockSteps ctx.decoderInput block) : s.Before y e := by
   unfold blockSteps at hs
   rcases List.mem_append.mp hs with hs | hs
@@ -150,9 +150,9 @@ theorem blockStep_before {y : ctx.FrontOut} {e : ctx.front.extended.Data}
 /-- **The claim before every hosted step holds** on the front's true output and records that pass
 the class facts; the auxiliary claims are among the front's output claims
 (`auxClaimsHold_of_output`). -/
-theorem outerStep_before {y : ctx.FrontOut} {e : ctx.front.extended.Data}
-    (post : ctx.bitzFrontOStage.Post y e) (honest : ctx.ClassRecordsHonest e)
-    {s : DrawStep ctx.front.extended ctx.FrontOut} (hs : s ∈ ctx.outerSteps ctx.decoderInput) :
+theorem outerStep_before {y : ctx.FrontOutput} {e : ctx.front.extended.Data}
+    (post : ctx.integerFront.Post y e) (honest : ctx.ClassRecordsHonest e)
+    {s : DrawStep ctx.front.extended ctx.FrontOutput} (hs : s ∈ ctx.outerSteps ctx.decoderInput) :
     s.Before y e := by
   unfold outerSteps at hs
   rcases List.mem_append.mp hs with hs | hs
@@ -163,8 +163,8 @@ theorem outerStep_before {y : ctx.FrontOut} {e : ctx.front.extended.Data}
     exact ctx.auxClaimsHold_of_output post
 
 /-- The claim before the hosted step `i` holds (`outerStep_before`). -/
-theorem hostedStep_before {y : ctx.FrontOut} {e : ctx.front.extended.Data}
-    (post : ctx.bitzFrontOStage.Post y e) (honest : ctx.ClassRecordsHonest e)
+theorem hostedStep_before {y : ctx.FrontOutput} {e : ctx.front.extended.Data}
+    (post : ctx.integerFront.Post y e) (honest : ctx.ClassRecordsHonest e)
     (i : Fin (ctx.outerSteps ctx.decoderInput).length) : (ctx.hostedSteps i).Before y e :=
   outerStep_before post honest (List.get_mem _ i)
 
@@ -190,11 +190,11 @@ structure HostedTraceFacts (e : ctx.front.extended.Data) : Prop where
 honest trace. Completeness assumes it at the start of the chain; no stage reads it. When the
 bridge reads only the trace and not the auxiliary payload, it is a claim about `d` alone. -/
 def HonestTrace (d : ctx.Bundle.Data) : Prop :=
-  ∀ e, ctx.bitzFrontOStage.keep e = d → ctx.HostedTraceFacts view certificate routes e
+  ∀ e, ctx.integerFront.keep e = d → ctx.HostedTraceFacts view certificate routes e
 
 variable {frontCount sparseCount : ℕ}
   (split : frontCount + sparseCount = view.registration.endpointCount)
-  (endpointsOf : ctx.FrontOut → Fin frontCount → F128)
+  (endpointsOf : ctx.FrontOutput → Fin frontCount → F128)
 
 /-- **The front's endpoint values are its native claims**: the endpoint values `endpointsOf y`
 that registration reads in its first `frontCount` slots are true exactly when the front's native
@@ -232,10 +232,10 @@ claim before every hosted step, the vanishing lane residual, the bridge's carrie
 front's carried claims. Without the honest trace the front's output claims do not give them: the
 lane residual reads trace rows that the front does not read. -/
 theorem hostedOuter_pre_of_front (agree : ctx.FrontEndpointsAgree view split endpointsOf)
-    {y : ctx.FrontOut} {e : ctx.front.extended.Data} (post : ctx.bitzFrontOStage.Post y e)
+    {y : ctx.FrontOutput} {e : ctx.front.extended.Data} (post : ctx.integerFront.Post y e)
     (facts : ctx.HostedTraceFacts view certificate routes e) :
     (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes) ctx.hostedSteps
-        (M.hostedBridgeRest view split endpointsOf (ctx.frontCarry view certificate))).Pre
+        (M.hostedOuterCarried view split endpointsOf (ctx.frontCarry view certificate))).Pre
       (prologueStart ctx.hostedSteps y) e :=
   (hostedOuterStage_pre _ _ _ ctx.hostedSteps _ y e).mpr
     ⟨hostedStep_before post facts.classes, facts.residual,
@@ -248,12 +248,12 @@ of every class block before its decoder draw give the front's decoder claims
 the auxiliary claims before the auxiliary draw are its auxiliary claims, and the carried claims
 are the rest (`frontTailClaims`). -/
 theorem front_post_of_hostedOuter_pre (agree : ctx.FrontEndpointsAgree view split endpointsOf)
-    {y : ctx.FrontOut} {e : ctx.front.extended.Data}
+    {y : ctx.FrontOutput} {e : ctx.front.extended.Data}
     (pre : (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes)
         ctx.hostedSteps
-        (M.hostedBridgeRest view split endpointsOf (ctx.frontCarry view certificate))).Pre
+        (M.hostedOuterCarried view split endpointsOf (ctx.frontCarry view certificate))).Pre
       (prologueStart ctx.hostedSteps y) e) :
-    ctx.bitzFrontOStage.Post y e := by
+    ctx.integerFront.Post y e := by
   obtain ⟨before, -, ⟨endpoints, -, -⟩, ⟨carried, advice⟩, -⟩ :=
     (hostedOuterStage_pre _ _ _ ctx.hostedSteps _ y e).mp pre
   have step : ∀ s ∈ ctx.outerSteps ctx.decoderInput, s.Before y e := fun s hs => by

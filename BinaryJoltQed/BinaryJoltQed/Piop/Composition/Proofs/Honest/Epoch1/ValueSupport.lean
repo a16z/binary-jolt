@@ -20,7 +20,7 @@ open Protocol.EvalContext (mleAt)
 open Router.Cycles (ConfiguredOracles)
 open Integer.Bridge (JoinHost)
 open Reduce.Cycles (TableView perfect_of_complete)
-open private reported_read_values from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (read_reported_values)
 open private RecordValueChecked.register_point RecordValueChecked.cast_opening from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RecordValueChecked
 
@@ -204,7 +204,7 @@ theorem cycle_value_input (binary : ∀ i j, view.cells data i j = 0 ∨ view.ce
   intro g plan config src reads out point reported
   exact input_of_read g source.native view src reads (source.trace data) data
     (Read.ConfiguredOutput.native plan out) (RecordValueChecked.same_trace source cycle data binary)
-    point (reported_read_values reported)
+    point (read_reported_values reported)
 
 /-- Every supported value path accepts, retaining the native read and the original
 datum. The outgoing claims also retain the full configured read. -/
@@ -233,7 +233,8 @@ theorem cycle_value_honest (binary : ∀ i j, view.cells data i j = 0 ∨ view.c
     point o.2.1.1.1.2).mp pending
   have endpoints := reported_endpoints reported
   refine ⟨accepted, kept, retained, ?_⟩
-  refine ⟨rfl, rfl, point, reported, reported_read_values reported, endpoints, pending, openings, ?_⟩
+  refine ⟨rfl, rfl, point, reported, read_reported_values reported, endpoints, pending, openings,
+      ?_⟩
   exact store_endpoints source cycle data _ endpoints openings.2
 
 /-- The value continuation of the read batch, with the actual slot target and

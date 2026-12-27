@@ -20,8 +20,8 @@ open Integer.Records Spec Rv64i
 open private exponents from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Suffix
 open private contains covered_span from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Packing
 open private spanEnd from BinaryJoltQed.Spec.Proofs.Blocks
-open private grid_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
-open private familyBlocks family_sizes from BinaryJoltQed.Piop.Composition.Proofs.Honest.Segments
+open BinaryJoltQed.Piop.Composition
+  (flatMap_grid_getElem straddleFamilyBlocks straddleFamilyBlocks_sizes)
 
 /-- A local index in a dyadic block selects the same entry as the original list. -/
 theorem slice_entry {α : Type} (items : List α) {k i : ℕ} {x : α}
@@ -57,7 +57,8 @@ theorem span_entry {α β γ : Type} {rows : List α} {cols : List β} (name : �
   have size : ys.length = 2 ^ width := by
     simp only [ys, List.length_take, List.length_drop]
     omega
-  have hit := grid_entry xs ys name (slice_entry (k := height) rows row inside.1 inside.2.1)
+  have hit :=
+    flatMap_grid_getElem xs ys name (slice_entry (k := height) rows row inside.1 inside.2.1)
     (slice_entry (k := width) cols col inside.2.2.1 inside.2.2.2)
   rw [size, Nat.add_comm, Nat.mul_comm] at hit
   exact hit
@@ -133,11 +134,12 @@ theorem Configured.LivePlan.integer_suffix :
     (blocks inst).drop (Spec.StraddleFamily.all.flatMap inst.header.straddlePrefix).length =
       integerCells shape.logT live.integer (inst.integerRanks.map Prod.fst) := by
   have sizes (family : Spec.StraddleFamily) :
-      (inst.header.straddlePrefix family).length = (familyBlocks inst family).length := by
-    simpa only [List.length_map] using (congrArg List.length (family_sizes inst family)).symm
+      (inst.header.straddlePrefix family).length = (straddleFamilyBlocks inst family).length := by
+    simpa only [List.length_map] using
+      (congrArg List.length (straddleFamilyBlocks_sizes inst family)).symm
   simp only [blocks, live.placed, Option.toList_some, List.flatMap_cons, List.flatMap_nil,
     Spec.StraddleFamily.all, List.append_nil, List.length_append, sizes]
-  unfold familyBlocks
+  unfold straddleFamilyBlocks
   rw [← List.length_append, List.drop_left]
 
 /-- A hit in a named integer block reads the bit written there by the prover. -/

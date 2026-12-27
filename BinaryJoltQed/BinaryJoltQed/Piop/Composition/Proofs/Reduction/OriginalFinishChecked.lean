@@ -29,7 +29,7 @@ open Interactive Interaction PFunctor FreeM Verifier Verifier.Transcript
 open Reduce.Cycles Openings
 open Router.Slots (Checked Errors)
 open Memory.Bytecode.HostComposition (errors)
-open private run_applyBatch from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 open private Router.Slots.Checked.rejected from
   BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 open private lastMoves finishMoves columnCount column_count finish_follows from
@@ -53,7 +53,7 @@ private theorem checked_append {X : Type} {p q : OracleProtocolSpec}
   · obtain ⟨tr⟩ := available
     have bind : (Batches.step batch phases rest).run (FreeM.append p fun _ => q)
         ⟨q, rfl, runs⟩ = batch.bind (fun x => (rest x).run q (runs x)) :=
-      run_applyBatch (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
+      run_applyBatch_tail (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
         (fun _ => runs) (fun _ => ⟨q, rfl, runs⟩) () tr
     rw [bind]
     exact Router.Slots.Checked.bind (k := fun x => (rest x).run q (runs x))
