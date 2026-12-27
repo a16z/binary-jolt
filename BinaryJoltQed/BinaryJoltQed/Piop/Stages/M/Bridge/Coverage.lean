@@ -166,11 +166,51 @@ abbrev Mirrored := WithValue V.Pointed (Fin V.mirrors → F128)
 /-- The claims after the draw of the read coefficients $\gamma_k$. -/
 abbrev Folded := WithValue V.Mirrored (Fin r → F128)
 
+/-- The input claims under the claims after $(c, \beta)$. -/
+abbrev Combined.input (y : Combined I n) : I := y.claims.claims
+
+/-- The coverage contribution $\mathrm{count}_M$ the prover sent. -/
+abbrev Combined.count (y : Combined I n) : F128 := y.claims.value
+
+/-- The gather coefficient $c_j$. -/
+abbrev Combined.coeff (y : Combined I n) (j : Fin n) : F128 := y.value j.castSucc
+
+/-- The coverage coefficient $\beta$. -/
+abbrev Combined.beta (y : Combined I n) : F128 := y.value (Fin.last n)
+
+/-- The claims after $(c, \beta)$, under the claims after $\tau$. -/
+abbrev Pointed.combined {V : RecordView O I n r} (z : V.Pointed) : Combined I n := z.claims
+
+/-- The certificate point $\tau$. -/
+abbrev Pointed.point {V : RecordView O I n r} (z : V.Pointed) : Fin V.logRecords → F128 := z.value
+
+/-- The claims after $\tau$, under the claims after $\mu$. -/
+abbrev Mirrored.pointed {V : RecordView O I n r} (w : V.Mirrored) : V.Pointed := w.claims
+
+/-- The claims after $(c, \beta)$, under the claims after $\mu$. -/
+abbrev Mirrored.combined {V : RecordView O I n r} (w : V.Mirrored) : Combined I n := w.claims.claims
+
+/-- The input claims, under the claims after $\mu$. -/
+abbrev Mirrored.input {V : RecordView O I n r} (w : V.Mirrored) : I := w.claims.claims.claims.claims
+
+/-- The mirror coefficients $\mu$. -/
+abbrev Mirrored.mirror {V : RecordView O I n r} (w : V.Mirrored) : Fin V.mirrors → F128 := w.value
+
+/-- The claims after $\mu$, under the claims after $\gamma$. -/
+abbrev Folded.mirrored {V : RecordView O I n r} (u : V.Folded) : V.Mirrored := u.claims
+
+/-- The input claims, under the claims after $\gamma$. -/
+abbrev Folded.input {V : RecordView O I n r} (u : V.Folded) : I :=
+  u.claims.claims.claims.claims.claims
+
+/-- The read coefficients $\gamma_k$. -/
+abbrev Folded.readCoeffs {V : RecordView O I n r} (u : V.Folded) : Fin r → F128 := u.value
+
 /-- **The discrepancy of the record claim** at $(c, \beta)$:
 $\sum_j c_j (W_j - \bar W_j) + \beta (\mathrm{count}_M - \overline{\mathrm{count}})$. -/
 def gap (y : Combined I n) (d : O.Data) : F128 :=
-  ∑ j, y.value j.castSucc * (V.pushed y.claims.claims j - V.truePushed y.claims.claims d j) +
-    y.value (Fin.last n) * (y.claims.value - V.trueCount y.claims.claims d)
+  ∑ j, y.coeff j * (V.pushed y.input j - V.truePushed y.input d j) +
+    y.beta * (y.count - V.trueCount y.input d)
 
 /-- **The residual sum** $\sum_i \mathrm{eq}(\tau, i)\,\mathrm{res}_\mu(i)$. -/
 def mirrorSum (x : I) (d : O.Data) (τ : Fin V.logRecords → F128) (μ : Fin V.mirrors → F128) :
@@ -180,18 +220,17 @@ def mirrorSum (x : I) (d : O.Data) (τ : Fin V.logRecords → F128) (μ : Fin V.
 /-- **The input claim of the record member**, $\sum_j c_j W_j + \beta\,\mathrm{count}_M$.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:176-187` -/
 def recordClaim (w : V.Mirrored) : F128 :=
-  ∑ j, w.claims.claims.value j.castSucc * V.pushed w.claims.claims.claims.claims j +
-    w.claims.claims.value (Fin.last n) * w.claims.claims.claims.value
+  ∑ j, w.combined.coeff j * V.pushed w.input j + w.combined.beta * w.combined.count
 
 /-- The true part of the record member's sum, $\sum_j c_j \bar W_j + \beta\,
 \overline{\mathrm{count}}$. -/
 def recordBase (w : V.Mirrored) (d : O.Data) : F128 :=
-  ∑ j, w.claims.claims.value j.castSucc * V.truePushed w.claims.claims.claims.claims d j +
-    w.claims.claims.value (Fin.last n) * V.trueCount w.claims.claims.claims.claims d
+  ∑ j, w.combined.coeff j * V.truePushed w.input d j +
+    w.combined.beta * V.trueCount w.input d
 
 /-- **The sum the record member proves**: the true part plus the residual sum. -/
 def recordTotal (w : V.Mirrored) (d : O.Data) : F128 :=
-  V.recordBase w d + V.mirrorSum w.claims.claims.claims.claims d w.claims.value w.value
+  V.recordBase w d + V.mirrorSum w.input d w.pointed.point w.mirror
 
 /-- **The input claims of `postCyclesMStage`**: the carried claims `Rest`, a true
 $\mathrm{Advice}(r_3)$, true column reads, true pushed weights, a certified pointer and the
@@ -225,18 +264,17 @@ def CountedPost (y : Counted I) (d : O.Data) : Prop :=
 /-- **The claims after $(c, \beta)$**: the discrepancy is the residual sum at every
 $(\tau, \mu)$. -/
 def CombinedPost (y : Combined I n) (d : O.Data) : Prop :=
-  V.AdviceHolds y.claims.claims d ∧ V.ReadsHold y.claims.claims d ∧
-    ∀ τ μ, V.gap y d = V.mirrorSum y.claims.claims d τ μ
+  V.AdviceHolds y.input d ∧ V.ReadsHold y.input d ∧
+    ∀ τ μ, V.gap y d = V.mirrorSum y.input d τ μ
 
 /-- **The claims after $\tau$**: the discrepancy is the residual sum at every $\mu$. -/
 def PointedPost (z : V.Pointed) (d : O.Data) : Prop :=
-  V.AdviceHolds z.claims.claims.claims d ∧ V.ReadsHold z.claims.claims.claims d ∧
-    ∀ μ, V.gap z.claims d = V.mirrorSum z.claims.claims.claims d z.value μ
+  V.AdviceHolds z.combined.input d ∧ V.ReadsHold z.combined.input d ∧
+    ∀ μ, V.gap z.combined d = V.mirrorSum z.combined.input d z.point μ
 
 /-- **The claims after $\mu$**: the record member's input claim is the sum it proves. -/
 def MirroredPost (w : V.Mirrored) (d : O.Data) : Prop :=
-  V.AdviceHolds w.claims.claims.claims.claims d ∧ V.ReadsHold w.claims.claims.claims.claims d ∧
-    V.recordClaim w = V.recordTotal w d
+  V.AdviceHolds w.input d ∧ V.ReadsHold w.input d ∧ V.recordClaim w = V.recordTotal w d
 
 /-- The claims after all draws of the M checks, read flat. -/
 abbrev Output := MChecksOutput I n r V.logRecords V.mirrors
@@ -269,8 +307,7 @@ structure ChecksPost (u : V.Output) (d : O.Data) : Prop where
 /-- The flat output of the M checks from the claims after $\mu$ and the read coefficients
 $\gamma$. -/
 def outputOf (w : V.Mirrored) (γ : Fin r → F128) : V.Output :=
-  ⟨w.claims.claims.claims.claims, w.claims.claims.claims.value, w.claims.claims.value,
-    w.claims.value, w.value, γ⟩
+  ⟨w.input, w.combined.count, w.combined.value, w.pointed.point, w.mirror, γ⟩
 
 /-- The flat output of the M checks as the nested claims of `postCyclesMStage`. -/
 def toFolded (u : V.Output) : V.Folded :=
@@ -279,10 +316,8 @@ def toFolded (u : V.Output) : V.Folded :=
 /-- **The output claims of `postCyclesMStage`**: the carried claims `Rest` and `ChecksPost`, on
 the nested claims. -/
 def FoldedPost (u : V.Folded) (d : O.Data) : Prop :=
-  V.Keep Rest u.claims.claims.claims.claims.claims d ∧
-    V.recordClaim u.claims = V.recordTotal u.claims d ∧
-    ∑ k, u.value k * V.reads u.claims.claims.claims.claims.claims k =
-      ∑ k, u.value k * V.trueReads u.claims.claims.claims.claims.claims d k
+  V.Keep Rest u.input d ∧ V.recordClaim u.mirrored = V.recordTotal u.mirrored d ∧
+    ∑ k, u.readCoeffs k * V.reads u.input k = ∑ k, u.readCoeffs k * V.trueReads u.input d k
 
 end RecordView
 

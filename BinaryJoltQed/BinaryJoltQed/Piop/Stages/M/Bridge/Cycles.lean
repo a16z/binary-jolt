@@ -9,7 +9,7 @@ cycle claim $(r_{\mathrm{bit}}, \alpha, c)$ (`M.rv64imPending`): the residual
 $c = \sum_j \alpha_j \sum_\tau W_j(r_{\mathrm{bit}}, \tau)\,S_j(r_{\mathrm{bit}}, \tau)$ over the
 registered sources $j$ and the cycles $\tau$. `router.cycles` then
 
-1. sends one more native cell, `Advice(r_3)`, since the M presence flag is set
+1. sends one more native cell, $\mathrm{Advice}(r_3)$, since the M presence flag is set
    (`crates/binary-jolt-verifier/src/proof/router_cycle.rs::LinkPresence::advice`,
    lines 107-109);
 2. hosts one gather member of degree two over the $t = \log T$ cycle rounds beside the five
@@ -30,7 +30,7 @@ position digit is a combination of its seven stored indicators, and the one-hot 
 constant $\mathrm{eq}(r_{\mathrm{bit}}, 0)$. `CycleSources` records this form.
 
 The native batch and its side family are parameters (`N`, `S`): under RV64IM they are the five
-routers with the `Advice(r_3)` cell, and the mirrors.
+routers with the $\mathrm{Advice}(r_3)$ cell, and the mirrors.
 
 ## Main definitions
 
@@ -40,29 +40,36 @@ routers with the `Advice(r_3)` cell, and the mirrors.
 * `M.CycleSources.gather`: the M terms as a gather (`CycleGather`).
 * `M.RouterCyclesInput.atBit`, `M.cyclesGatherInput`: the gather's input at the native word-bit
   point.
-* `M.rv64imRouterCyclesStage`: the native batch hosted with the M gather member.
+* `M.rv64imRouterCyclesGroup`, `M.rv64imRouterCyclesBatch`: the M gather member, and the native
+  batch extended by it.
+* `M.rv64imRouterCyclesStage`: that batch with the native side family.
 
 `M/Bridge/CyclesCert.lean` certifies the stage and computes its error.
 
 ## What the verifier checks
 
-The gather member reads the native cells it needs, `Advice(r_3)` among them, from the values that
-the native routers send (`native`), as Rust reads them from `RouterCycleValues`
-(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`): the prover sends each cell
-once. Its word-bit point is $x_{0:6}$ of the native slot point (`bitOf`, `cyclesGatherInput`), as
-in Rust (`crates/binary-jolt-verifier/src/verifier/lanes.rs:617`), whose `router.slots` rejects a
-prefix that ends anywhere else
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:236-240`). The cell tables of
-`CycleSources` must therefore be the router's tables at that point (`CycleGather.ReadsNative`).
+The gather member reads the native cells it needs, $\mathrm{Advice}(r_3)$ among them, from the
+values that the native routers send (`native`), as Rust reads them from `RouterCycleValues`
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`): the prover sends each cell once.
+Its word-bit point is $x_{0:6}$ of the native slot point (`bitOf`, `cyclesGatherInput`), as in Rust
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:617`), whose `router.slots` rejects a prefix
+that ends anywhere else (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:236-240`). The
+cell tables of `CycleSources` must therefore be the router's tables at that point
+(`CycleGather.ReadsNative`).
 
 The column reads are sent cells in Rust too; the output claims say that they are the true column
-values at $r_3$, which `reduce.cycles` authenticates. After the batch Rust checks that the
-gather's endpoint point is the native branch point
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-685`). `M.rv64imRouterCyclesStage`, whose
-side family is a parameter, does not make this check. The RV64IM stage
-`M.rv64imCyclesConcreteStage` (`M/Bridge/Cycles/Concrete.lean`) makes it as a check of its side
-family (`M.rv64imCyclesSide`), and its output claims say that the routers and the gather read the
-same $r_3$ (`M.rv64imCyclesConcreteStage_pointsAgree`).
+values at $r_3$, which `reduce.cycles` authenticates.
+
+## What the stage leaves out
+
+After the batch Rust rejects the proof unless the gather's endpoint point equals the native branch
+point (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-688`). `M.rv64imRouterCyclesStage`
+does not make this check. Its certificate does not need it: the stage states each block's output
+claims at that block's own point, the last $t$ coordinates of the one batch point for the gather
+and the native batch's points for the routers, and each claim holds at its own point. The check
+only ties the two points together, which matters to a later stage that reads the routers' cells
+and the gather's reads at one $r_3$. With the RV64IM routers, whose rounds are the $t$ cycle
+rounds, both points are the last $t$ coordinates of the batch point.
 
 ## References
 
@@ -165,6 +172,18 @@ def gather : CycleGather O (RouterCyclesInput Γ n) t where
   honestWords y r d i := mleAt r (cycleTable t (T.read y d i))
   wordAt_honest y r d j := (T.mleAt_source y d r j _).symm
 
+/-- **The cycle point $r_3$** of the output claims `z` of `router.cycles`: the point of the M
+gather member's output claims. -/
+abbrev cyclePoint {NOut : Type} (z : NOut × T.gather.Out) : Fin t → F128 := z.2.r₃
+
+/-- **The gather member's input claims** in the output claims `z` of `router.cycles`. -/
+abbrev gatherState {NOut : Type} (z : NOut × T.gather.Out) : RouterCyclesInput Γ n := z.2.state
+
+/-- **The word-bit point $r_{\mathrm{bit}}$** at which the M gather member of `router.cycles`
+read its sources. -/
+abbrev bitPoint {NOut : Type} (z : NOut × T.gather.Out) : Fin Integer.Bridge.wordBits → F128 :=
+  z.2.state.pending.bitPoint
+
 end CycleSources
 
 /-- **The gather's input at the native word-bit point** `p`: the registration's claims and the
@@ -183,8 +202,23 @@ def cyclesGatherInput {NIn Γ : Type} {n : ℕ} (bitOf : NIn → Fin Integer.Bri
     (x : NIn × RouterCyclesInput Γ n) : RouterCyclesInput Γ n :=
   x.2.atBit (bitOf x.1)
 
+/-- **The M gather member of `router.cycles`**: the gather of `T` as a group of one member over
+the cycle rounds, hosted on the native batch `N`, with input claim the pending residual, reading
+the native cells `native s₀` from the routers' sent values and the word-bit point `bitOf`. -/
+abbrev rv64imRouterCyclesGroup {O : OracleBundle} {NIn NOut : Type} (N : Batch O NIn NOut)
+    {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n) (native : N.SentOut → T.Cell → F128)
+    (bitOf : NIn → Fin Integer.Bridge.wordBits → F128) :=
+  T.gather.groupOn N native (cyclesGatherInput bitOf) fun y => y.pending.residual
+
+/-- **The batch of `router.cycles` for RV64IM**: the native batch `N` extended by the M gather
+member (`rv64imRouterCyclesGroup`). -/
+abbrev rv64imRouterCyclesBatch {O : OracleBundle} {NIn NOut : Type} (N : Batch O NIn NOut)
+    {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n) (native : N.SentOut → T.Cell → F128)
+    (bitOf : NIn → Fin Integer.Bridge.wordBits → F128) :=
+  hostExtendOn N (rv64imRouterCyclesGroup N T native bitOf)
+
 /-- **`router.cycles` for RV64IM with registered M gathers**: the native batch, which sends
-`Advice(r_3)`, hosted with the M gather member, whose input claim is the residual of the
+$\mathrm{Advice}(r_3)$, hosted with the M gather member, whose input claim is the residual of the
 pending cycle claim. The terminal reads the native cells `native s₀` from the routers' sent
 values `s₀`, and the source coefficients at the word-bit point `bitOf` of the native input.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
