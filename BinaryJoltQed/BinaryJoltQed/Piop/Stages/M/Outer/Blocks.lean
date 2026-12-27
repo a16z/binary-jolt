@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
-import BinaryJoltQed.Piop.Stages.M.Outer.Cert
+import BinaryJoltQed.Piop.Stages.M.Outer.Draws
 
 /-!
 # The sparse blocks of the RV64IM front and the hosted `spartan.outer`
@@ -21,6 +21,9 @@ within a block, the comparison, the decoder and the sign extension that the opco
 * `Rv64imContext.blockRecords`: the records of a block, from the front's witness.
 * `Rv64imContext.blockDecoderSteps`: the decoder steps of a block.
 * `Rv64imContext.blockSteps`, `Rv64imContext.outerSteps`: the steps of the prologue.
+* `Rv64imContext.blockSparseDraws`, `Rv64imContext.sparseSteps`: the draws of the sparse prologue
+  as a list, without `γ`; `Rv64imContext.sparsePrologue` and `Rv64imContext.auxDraw` run them
+  and then `γ`.
 * `Rv64imContext.outerStage`: the hosted `spartan.outer` on the data after the front, at the
   configured public rows and the RV64IM lane routes.
 
@@ -40,6 +43,7 @@ open BinaryJoltQed.Piop.Integer
 open BinaryJoltQed.Piop.Integer.Records (MOpcode MRecord Block SparseShape SparseSources
   dummyRecord)
 open BinaryJoltQed.Verifier (Admitted)
+open BinaryJoltQed.Verifier.Transcript (F128)
 
 /-- **The sign bit of a class lies in the 64-bit word**: a class of width `w < 64` sign-extends
 from bit `w − 1`, and a class of width 64 does not sign-extend. -/
@@ -119,6 +123,55 @@ per-class layout (`IntegerLayout::m_blocks`,
 def outerSteps : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
   ctx.front.plan.layout.classBlocks.flatMap (ctx.blockSteps inputOf) ++
     [auxStep ctx.front.levels ctx.frontAuxClaims Prod.snd]
+
+/-- **The decoder draws of one block** as draws of the sparse prologue: the coefficients
+`c_Q, c_G` for `REM` and `REMW`, with the pieces `inputOf block` of the leaf split, and none for
+another class. `crates/binary-jolt-verifier/src/bitz/sparse.rs:771-800` -/
+def blockDecoderDraws (block : Block) : List (SparseDraw ctx.front.extended ctx.FrontOutput) :=
+  if h : block.opcode.shape = .rem then
+    [decoderDraw
+      (⟨block.opcode, h, block.logCapacity, block.records, ctx.blockRecords block⟩ : DecoderBlock _)
+      fun x => inputOf block x.2]
+  else []
+
+/-- **The draws of one block** of the sparse prologue, in Rust's order: the comparison draw when
+the opcode's class has a comparison, the decoder draws (`blockDecoderDraws`), and the
+sign-extension draw when the class sign-extends.
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:737-815` -/
+def blockSparseDraws (block : Block) : List (SparseDraw ctx.front.extended ctx.FrontOutput) :=
+  (match h : block.opcode.integerClass.comparison with
+    | some c => [comparisonDraw (⟨block.opcode, c, h, block.logCapacity, block.records,
+        ctx.blockRecords block⟩ : M.ComparisonBlock _)]
+    | none => []) ++
+  ctx.blockDecoderDraws inputOf block ++
+  (match h : block.opcode.integerClass.signExtension with
+    | some s => [signExtDraw (⟨block.opcode, s, h, signBit_lt_of_signExtension _ h,
+        block.logCapacity, ctx.blockRecords block⟩ : M.SignExtBlock _)]
+    | none => [])
+
+/-- **The draws of the sparse prologue of RV64IM**: those of every class block of the M layout,
+one per reserved opcode in opcode order (`IntegerLayout::m_blocks`,
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:611-615`). The draw of the auxiliary
+coefficients `γ` is not among them: it is its own stage (`auxDrawStage`), run after these. -/
+def sparseSteps : List (SparseDraw ctx.front.extended ctx.FrontOutput) :=
+  ctx.front.plan.layout.classBlocks.flatMap (ctx.blockSparseDraws inputOf)
+
+/-- **The sparse prologue of RV64IM**: the verifier draws the challenges of `sparseSteps` in
+order (`eval_sparsePrologue`). `crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823` -/
+abbrev sparsePrologue :
+    Stage ctx.front.extended ctx.FrontOutput
+      (WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf))) :=
+  sparsePrologueStage (ctx.sparseSteps inputOf)
+
+/-- **The draw of `γ` of RV64IM**, after the sparse prologue: the coefficients of the front's
+auxiliary claims over the committed payload, beside the claims `Carry`.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:414-426` -/
+abbrev auxDraw (Carry : WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)) →
+      ctx.front.extended.Data → Prop) :
+    Stage ctx.front.extended (WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)))
+      (WithValue (WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)))
+        (Fin ctx.front.levels.nonterminalCount → F128)) :=
+  auxDrawStage ctx.front.levels (fun y => ctx.frontAuxClaims y.claims) Prod.snd Carry
 
 variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable admitted)
   (bytecode : Memory.Bytecode.NativeConfiguration admitted) (routes : Protocol.Routes.Context)
