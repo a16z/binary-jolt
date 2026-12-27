@@ -836,8 +836,7 @@ private theorem control_count {t : ℕ} {w : Layout.ChunkWidths}
     unfold bits
     rw [Tables.embed_eq_mapTable, Router.Slots.Routing.witness_map]
     exact Tables.isBit_bitHom _
-  have zero := control.symm.trans (Composition.Configured.AccessProof.packedCrossing _ j bit
-    (lanes 4 j))
+  have zero := control.symm.trans (Constraints.Run.packedCrossing _ j bit (lanes 4 j))
   rw [crossingCorrection, ite_eq_left on, add_assoc, familyCount_sum] at zero
   exact zero
 

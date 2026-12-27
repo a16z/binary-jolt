@@ -82,8 +82,7 @@ private theorem crossing_clear {t : ℕ} {w : Layout.ChunkWidths}
       (routedWitness w (fun k u => (ofBool (B k u) : F128)) [] P (laneRoute cfg w low occ) c j) := by
     rw [Tables.embed_eq_mapTable, Router.Slots.Routing.witness_map]
     exact Tables.isBit_bitHom _
-  have zero := control.symm.trans (Composition.Configured.AccessProof.packedCrossing _ j bit
-    (lanes 4 j))
+  have zero := control.symm.trans (Constraints.Run.packedCrossing _ j bit (lanes 4 j))
   cases cross : crossingBit cfg B w P j
   · rfl
   · simp [crossingCorrection, on, familyCount, Rv64i.StraddleRecord.recordsAt, cross, ofBool] at zero
