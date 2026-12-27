@@ -78,7 +78,7 @@ holds on the committed payload, the claims are in `exponentClaimsLanguage` of th
 This is the `finish` premise of the lone Xbigint tail, with the endpoints and the auxiliary claims
 the end claim that the later openings check.
 `crates/binary-jolt-verifier/src/bitz/leaves.rs:270-354` (`normalize_endpoints`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:343-357` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:345-359` (`RegisteredBigint::register`) -/
 theorem claims_of_endpoints {schedule : ExponentSchedule base.system.logBits}
     {claims : ExponentClaims (layout.toSplitSources region pad) schedule}
     {output : (exponentOracles (layout.toSplitSources region pad) schedule).Data}

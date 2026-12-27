@@ -258,7 +258,8 @@ impl Emitted {
         ])
         .unwrap();
         let mut vectors = VectorProver::for_statement(phases.planned_phases());
-        let registered = RegisteredBigint::register(placement, &[], (&mut t, &mut vectors))?;
+        let registered =
+            RegisteredBigint::register(&ClearDomain, placement, &[], (&mut t, &mut vectors))?;
         registered.prepare(
             &ClearDomain,
             placement,

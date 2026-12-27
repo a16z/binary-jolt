@@ -119,14 +119,13 @@ impl StreamInputs {
         layout: &ExpandLayout,
         source: NarrowTraceSource,
         chunk: usize,
-        strict_teardown: bool,
     ) -> Option<PendingPrebuild> {
         let task = EarlyPrebuildTask {
             layout: layout.clone(),
             upload_bytes: layout.upload_bytes(),
             source,
         };
-        self.start_pending_with(chunk, strict_teardown, task)
+        self.start_pending_with(chunk, task)
     }
 }
 
@@ -138,7 +137,6 @@ pub(crate) struct EarlyPrebuildSlot {
     chunk: usize,
     inputs: Weak<StreamInputs>,
     layout: ExpandLayout,
-    strict_teardown: bool,
     started: Option<(NarrowTraceKey, PendingPrebuild)>,
 }
 
@@ -148,7 +146,6 @@ impl EarlyPrebuildSlot {
         chunk: usize,
         inputs: &Arc<StreamInputs>,
         layout: &ExpandLayout,
-        strict_teardown: bool,
     ) {
         let previous = slot
             .lock()
@@ -157,7 +154,6 @@ impl EarlyPrebuildSlot {
                 chunk,
                 inputs: Arc::downgrade(inputs),
                 layout: layout.clone(),
-                strict_teardown,
                 started: None,
             });
         drop(previous);
@@ -167,7 +163,7 @@ impl EarlyPrebuildSlot {
         slot: &Mutex<Option<Self>>,
         chunk: usize,
         witness: &BinaryJoltWitness,
-        fallback: Option<(&Arc<StreamInputs>, &ExpandLayout, bool)>,
+        fallback: Option<(&Arc<StreamInputs>, &ExpandLayout)>,
     ) {
         if chunk == 0 {
             return;
@@ -181,27 +177,24 @@ impl EarlyPrebuildSlot {
                 Some(entry) if entry.chunk == chunk && entry.started.is_none() => entry
                     .inputs
                     .upgrade()
-                    .map(|inputs| (inputs, entry.layout.clone(), entry.strict_teardown)),
+                    .map(|inputs| (inputs, entry.layout.clone())),
                 Some(_) => None,
-                None => fallback.map(|(inputs, layout, strict_teardown)| {
+                None => fallback.map(|(inputs, layout)| {
                     *guard = Some(Self {
                         chunk,
                         inputs: Arc::downgrade(inputs),
                         layout: layout.clone(),
-                        strict_teardown,
                         started: None,
                     });
-                    (Arc::clone(inputs), layout.clone(), strict_teardown)
+                    (Arc::clone(inputs), layout.clone())
                 }),
             }
         };
-        let Some((inputs, layout, strict_teardown)) = target else {
+        let Some((inputs, layout)) = target else {
             return;
         };
         let key = source.key();
-        let Some(pending) =
-            inputs.start_prebuild_from_trace(&layout, source, chunk, strict_teardown)
-        else {
+        let Some(pending) = inputs.start_prebuild_from_trace(&layout, source, chunk) else {
             return;
         };
         let discarded = {
@@ -271,7 +264,6 @@ mod tests {
     use binary_jolt_arith::Configuration;
     #[cfg(not(feature = "cuda"))]
     use binary_jolt_prover::continuation::ContinuationSnapshots;
-    use binary_jolt_prover::prover::{WarmFaultScope, WarmRequestFault};
     use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
     use binary_jolt_verifier::program::ProgramMode;
     use binary_jolt_verifier::whir::WhirBits;
@@ -313,36 +305,30 @@ mod tests {
         let code = witness.bytecode().rows();
         let origin = TraceOrigin::new(witness.layout(), code);
 
-        for strict_teardown in [false, true] {
-            let inputs = Arc::new(StreamInputs::new(Arc::from(code), &origin));
-            let slot = Mutex::new(None);
-            let rows = witness.bits();
-            let bits_before = (Arc::strong_count(rows), Arc::weak_count(rows));
-            EarlyPrebuildSlot::register(&slot, 1, &inputs, layout, strict_teardown);
-            EarlyPrebuildSlot::start_from_trace(&slot, 1, &witness, None);
-            assert_eq!(
-                (Arc::strong_count(rows), Arc::weak_count(rows)),
-                bits_before
-            );
-            assert!(EarlyPrebuildSlot::adopt(&slot, 1, &inputs, &witness));
-            let job = if strict_teardown {
-                inputs.take_pending_warm(witness.bits()).unwrap()
-            } else {
-                inputs.take_pending(witness.bits()).unwrap()
-            };
-            let early = job.finish().unwrap().unwrap();
-            inputs.prebuild(layout, layout.upload_bytes(), &witness);
-            let standard = inputs.take_prepared(witness.bits()).unwrap();
-            assert_eq!(early.input, standard.input);
-            assert_eq!(early.geometry, standard.geometry);
-            assert_eq!(early.limits, standard.limits);
+        let inputs = Arc::new(StreamInputs::new(Arc::from(code), &origin));
+        let slot = Mutex::new(None);
+        let rows = witness.bits();
+        let bits_before = (Arc::strong_count(rows), Arc::weak_count(rows));
+        EarlyPrebuildSlot::register(&slot, 1, &inputs, layout);
+        EarlyPrebuildSlot::start_from_trace(&slot, 1, &witness, None);
+        assert_eq!(
+            (Arc::strong_count(rows), Arc::weak_count(rows)),
+            bits_before
+        );
+        assert!(EarlyPrebuildSlot::adopt(&slot, 1, &inputs, &witness));
+        let job = inputs.take_pending(witness.bits()).unwrap();
+        let early = job.finish().unwrap().unwrap();
+        inputs.prebuild(layout, layout.upload_bytes(), &witness);
+        let standard = inputs.take_prepared(witness.bits()).unwrap();
+        assert_eq!(early.input, standard.input);
+        assert_eq!(early.geometry, standard.geometry);
+        assert_eq!(early.limits, standard.limits);
 
-            // Mismatched witness rejects adoption cleanly without installing pending state.
-            EarlyPrebuildSlot::register(&slot, 2, &inputs, layout, strict_teardown);
-            EarlyPrebuildSlot::start_from_trace(&slot, 2, &witness, None);
-            assert!(!EarlyPrebuildSlot::adopt(&slot, 2, &inputs, &other));
-            assert!(inputs.take_pending(other.bits()).is_none());
-        }
+        // Mismatched witness rejects adoption cleanly without installing pending state.
+        EarlyPrebuildSlot::register(&slot, 2, &inputs, layout);
+        EarlyPrebuildSlot::start_from_trace(&slot, 2, &witness, None);
+        assert!(!EarlyPrebuildSlot::adopt(&slot, 2, &inputs, &other));
+        assert!(inputs.take_pending(other.bits()).is_none());
     }
 
     // keep: (b) teardown clears and joins an aborted early prebuild while an earlier cut stays held
@@ -388,9 +374,7 @@ mod tests {
         let origin = TraceOrigin::new(witness.layout(), code);
         let key = witness.narrow_trace_source().unwrap().key();
 
-        for (strict_teardown, should_panic) in [(false, false), (true, false), (true, true)] {
-            let fault = Arc::new(WarmRequestFault::default());
-            let _scope = WarmFaultScope::enter(Arc::clone(&fault));
+        for should_panic in [false, true] {
             let stale = Arc::new(StreamInputs::new(Arc::from(code), &origin));
             let inputs = Arc::new(StreamInputs::new(Arc::from(code), &origin));
             let session_slot = Arc::new(Mutex::new(None));
@@ -402,12 +386,11 @@ mod tests {
                 finished: Arc::clone(&finished),
                 should_panic,
             };
-            let pending = inputs.start_pending_with(1, strict_teardown, task).unwrap();
+            let pending = inputs.start_pending_with(1, task).unwrap();
             *session_slot.lock().unwrap() = Some(EarlyPrebuildSlot {
                 chunk: 1,
                 inputs: Arc::downgrade(&inputs),
                 layout: layout.clone(),
-                strict_teardown,
                 started: Some((key.clone(), pending)),
             });
             let _ = started.wait();
@@ -421,13 +404,6 @@ mod tests {
             EarlyPrebuildSlot::clear(&session_slot);
             assert!(session_slot.lock().unwrap().is_none());
             assert!(finished.load(Ordering::Acquire));
-            assert_eq!(fault.is_faulted(), strict_teardown && should_panic);
-            if strict_teardown && should_panic {
-                assert_eq!(
-                    fault.take_error().as_deref(),
-                    Some("expansion prebuild worker panicked")
-                );
-            }
             drop(session_slot);
             assert!(cut0_early.upgrade().is_none());
             drop(cut0_early);
@@ -443,7 +419,7 @@ mod tests {
             let session = backend.session(&oracle_shape).unwrap();
             let cut0_early = session.early_prebuild_slot();
             let slot = cut0_early.upgrade().unwrap();
-            EarlyPrebuildSlot::register(&slot, 1, &inputs, layout, false);
+            EarlyPrebuildSlot::register(&slot, 1, &inputs, layout);
             drop(slot);
             session.on_trace_expanded(1, &witness);
             drop(inputs);
@@ -483,7 +459,7 @@ mod tests {
         let foreign = Arc::new(StreamInputs::new(Arc::from(code), &origin));
         let slot = Mutex::new(None);
 
-        EarlyPrebuildSlot::register(&slot, 1, &owner, layout, true);
+        EarlyPrebuildSlot::register(&slot, 1, &owner, layout);
 
         let foreign_adopted = EarlyPrebuildSlot::adopt(&slot, 1, &foreign, &witness);
         assert!(!foreign_adopted);
