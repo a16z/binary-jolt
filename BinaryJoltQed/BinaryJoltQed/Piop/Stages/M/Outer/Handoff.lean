@@ -150,7 +150,7 @@ abbrev DecoderClass : Type :=
 /-- The decoder block of a decoder class block, on the records of `blockRecords`, as in
 `Rv64imContext.blockSteps`. -/
 def decoderClassBlock (b : ctx.DecoderClass) : DecoderBlock ctx.front.extended :=
-  ⟨b.1.opcode, b.2.2, b.1.logCapacity, ctx.blockRecords b.1⟩
+  ⟨b.1.opcode, b.2.2, b.1.logCapacity, b.1.records, ctx.blockRecords b.1⟩
 
 variable {ctx} {split : ctx.front.Split}
 

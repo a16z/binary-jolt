@@ -89,7 +89,8 @@ variable (inputOf : Block → ctx.front.Split → DecoderInput)
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:771-800` -/
 def blockDecoderSteps (block : Block) : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
   if h : block.opcode.shape = .rem then
-    [decoderStep (⟨block.opcode, h, block.logCapacity, ctx.blockRecords block⟩ : DecoderBlock _)
+    [decoderStep
+      (⟨block.opcode, h, block.logCapacity, block.records, ctx.blockRecords block⟩ : DecoderBlock _)
       fun x => inputOf block x.2]
   else []
 

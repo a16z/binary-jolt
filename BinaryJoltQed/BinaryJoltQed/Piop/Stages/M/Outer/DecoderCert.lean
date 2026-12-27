@@ -44,13 +44,13 @@ namespace DecoderBlock
 theorem eval_poly (x : WithValue DecoderInput (Fin 2 → F128)) (d : O.Data)
     (r : Fin B.rounds → F128) : eval r (B.poly x d) = (B.member x d).summand r :=
   (Classical.choose_spec (Records.SparseProof.decoder_bound B.op B.logCapacity (B.records d)
-    (2 ^ B.logCapacity) (B.pieces x))).2 r
+    B.live (B.pieces x))).2 r
 
 /-- The member's polynomial has degree at most `degree j` in variable `j`. -/
 theorem degreeOf_poly_le (x : WithValue DecoderInput (Fin 2 → F128)) (d : O.Data)
     (j : Fin B.rounds) : (B.poly x d).degreeOf j ≤ B.degree j :=
   (Classical.choose_spec (Records.SparseProof.decoder_bound B.op B.logCapacity (B.records d)
-    (2 ^ B.logCapacity) (B.pieces x))).1 j
+    B.live (B.pieces x))).1 j
 
 /-- **The member's polynomial sums over the cube to the coefficient-weighted true projections**
 `c_Q p_Q + c_G p_G`, whatever the claimed values: the position chunks select the column
