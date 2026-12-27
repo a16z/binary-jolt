@@ -75,8 +75,9 @@ each stage the round checks of its decoded rounds come first (they pass on every
    `bz`, `cz` and checks `v' = β · eq(τ, r) · (az · bz + cz)`.
 2. `router.slots`
    (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:248-251`): it draws
-   `c = (c_A, c_B)` and `β`, runs the rounds from `β (c_A az + c_B bz + cz + θ⁴ eq(ρ₁, 1))` to the
-   slot point `x`, receives the five folds `f_ρ` and checks `v' = β ∑_ρ W_ρ(x) f_ρ`.
+   `c = (c_A, c_B)` and `β`, runs the rounds from `β (c_A az + c_B bz + cz + ϑ⁴ eq(ρ₁, 1))` to
+   the slot point `x`, where `ϑ = X` is the fixed field element of the lane encoding
+   (`Encoding.theta`), receives the five folds `f_ρ` and checks `v' = β ∑_ρ W_ρ(x) f_ρ`.
 3. `router.cycles` (`crates/binary-jolt-verifier/src/verifier.rs:136-139`): it draws `β_ρ`, runs
    the rounds from `∑_ρ β_ρ f_ρ` to the cycle point `r₃`, receives the 18 values `v` and checks
    `v' = ∑_ρ β_ρ eq(r₁, r₃) Source_ρ Select_ρ`, written out per router.
@@ -95,17 +96,25 @@ each stage the round checks of its decoded rounds come first (they pass on every
 6. `memory.bytecode` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-108`): it
    checks the public halt, draws `γ_t` for each bytecode term and `β`, runs the rounds from
    `β c_in` on the input `bc` to the address point `a_bc`, receives `z_bc` and checks
-   `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))`.
+   `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))`. Here `c_in = ∑_t γ_t c_t` combines the
+   claimed values `c_t` of the bytecode terms (`inputClaim`), which `bc` collects from the
+   fetched claims of `router.cycles`, the read values and the openings of `memory.value`.
 7. `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/openings.rs:92-93`): it draws `θ`
    and `β_m`, runs the rounds from `∑_m β_m claim_m` on the record `cyc` to `r₆`, receives the
    column values `C` and checks `v' = ∑_m β_m term_m(r₆, C)`: no member defers on this shape.
+   The members `m` are the bytecode read, the RAM address, the bits reduction and the chunk
+   mirror; `claim_m` is the claim the member reduces (the address claim `z_bc`, the RAM address
+   claims, the column claims and the mirror identities) and `term_m(r₆, C)` the value the
+   verifier computes for it from `C` (`CycleBatchMember.claim`, `CycleBatchMember.term`).
 8. `open.columns` (`crates/binary-jolt-verifier/src/verifier/openings.rs:108`): it checks that no
-   family endpoint is present, which holds on this shape, draws `π` and `ρ`, and checks against
-   the oracle of the packed trace rows that the partials at `ρ_7` of the packed rows at
-   `r₆ ‖ rev π` are those of the columns `C` folded with `π`.
+   family endpoint is present, which holds on this shape, draws `π` and the column point
+   `ρ_col = (ρ_0, …, ρ_7)`, and checks against the oracle of the packed trace rows that the
+   partials at `ρ_7` of the packed rows at `r₆ ‖ rev π` are those of the columns `C` folded with
+   `π`. The columns `C` are indexed by the trace columns, and the fold reads them through the
+   `2^{8+s}` cells of the sheet cube, of which there are exactly as many (`sheetCube_card`).
 
 The PIOP outputs nothing and keeps the committed data `d`. -/
-theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
+theorem eval_rv64i (x₀ : SpartanOuterInput) (d : O.Data)
     (τOuter : Fin (6 + admitted.logT) → F128) (βOuter : Unit → F128)
     (roundsOuter : OracleTranscript (outerBatch admitted bitsOf).roundsSpec)
     (sentOuter : SpartanOuterValues)
@@ -126,8 +135,8 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
     (βReduce : CycleBatchMember (plainRv64iShape mirror).familyCount.isSome → F128)
     (roundsReduce : OracleTranscript (cycleBatch view (plainRv64iShape mirror)).roundsSpec)
     (C : Fin view.traceColumns → F128)
-    (π : Fin view.logTraceSheets → F128) (ρ : Fin 8 → F128) :
-    (rv64i admitted view mirror bitsOf oracle x).eval d
+    (π : Fin view.logTraceSheets → F128) (ρCol : Fin 8 → F128) :
+    (rv64i admitted view mirror bitsOf oracle x₀).eval d
         (rv64iTranscript admitted view mirror bitsOf oracle
           (outerTranscript admitted bitsOf (τ := τOuter) (β := βOuter) (rounds := roundsOuter)
             (sent := sentOuter))
@@ -138,7 +147,7 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
             ⟨rdWa, store, inc, ramRa⟩)
           (bytecodeTranscript admitted bitsOf γBc βBc roundsBc zBc)
           (cycleTranscript view (plainRv64iShape mirror) θ βReduce roundsReduce C)
-          (directOpeningTranscript view (plainRv64iShape mirror) oracle.bits π ρ)) =
+          (directOpeningTranscript view (plainRv64iShape mirror) oracle.bits π ρCol)) =
       let mem : MemoryView := admitted
       -- `spartan.outer`: rounds from the claim 0, then `az`, `bz`, `cz` at `r = (ρ₁, r₁)`
       let B_outer := outerBatch admitted bitsOf
@@ -151,7 +160,7 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
       let claim_slots := βSlots () * (cSlots 0 * sentOuter.az + cSlots 1 * sentOuter.bz +
         sentOuter.cz + Encoding.theta ^ 4 * eq ρ₁ (bits (1 : Fin (2 ^ 6))))
       let tr_slots := B_slots.decode claim_slots roundsSlots
-      let xs := B_slots.point tr_slots
+      let x := B_slots.point tr_slots
       -- `router.cycles`: rounds to the cycle point `r₃`, then the 18 values `v`
       let B_cycles := routerCyclesBatch admitted bitsOf
       let claim_cycles := βCycles .variant * folds.variant + βCycles .shift * folds.shift +
@@ -161,7 +170,7 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
       let r₃ := B_cycles.point tr_cycles
       let e₃ := eq r₁ r₃
       -- `memory.read`: rounds to `(a_ram, r₄)` at the bit point `p = x_{0:6}`
-      let p := slice xs 0 6
+      let p := slice x 0 6
       let B_read := readBatch admitted bitsOf
       let claim_read := βRead .registers * (γRead 0 * v.rs1 + γRead 1 * v.rs2 +
         γRead 2 * v.rdPre) + βRead .ram * v.ramRead
@@ -184,7 +193,7 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
       -- `memory.bytecode`: the fetched claims of `v`, `rs1Ra`, `rs2Ra`, `rdWa` at `r₄` and
       -- `rdWa`, `store` at `r₅`; rounds to the address point `a_bc`
       let bc : BytecodeInput admitted :=
-        { x := xs, aRam := aRam, r₃ := r₃, r₄ := r₄, r₅ := r₅,
+        { x := x, aRam := aRam, r₃ := r₃, r₄ := r₄, r₅ := r₅,
           claims :=
             { imm := v.imm, fallThroughPC := v.fallThroughPC, pcPlusImm := v.pcPlusImm,
               pc := v.pc, nextPC := v.nextPC, variant := v.variant, shiftKind := v.shiftKind,
@@ -202,27 +211,31 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
               { addressClaim := zBc, ramRaRead := sentRead.ramRa, ramRaVal := ramRa,
                 variantBits := v.variantBits, posRa0 := v.pos0, posRa1 := v.pos1,
                 shouldBranch := v.shouldBranch, inc := inc },
-            x := Vector.ofFn xs, r₃ := Vector.ofFn r₃, r₄ := Vector.ofFn r₄,
+            x := Vector.ofFn x, r₃ := Vector.ofFn r₃, r₄ := Vector.ofFn r₄,
             r₅ := Vector.ofFn r₅, aRam := Vector.ofFn aRam, aBc := Vector.ofFn aBc,
             folds := #v[h .router, h .read, h .value, h .entry, h .next] },
+          -- the plain shape has no added column claim and no family: both lists are empty
           Fin.elim0, Fin.elim0⟩
       let B_reduce := cycleBatch view (plainRv64iShape mirror)
       let σ := ∑ m, βReduce m * m.claim cyc θ
       let tr_reduce := B_reduce.decode σ roundsReduce
       let r₆ := B_reduce.point tr_reduce
+      -- `open.columns`: the columns `C` read on the `2^{8+s}` cells of the sheet cube
+      let C_cube : Fin (2 ^ (8 + view.logTraceSheets)) → F128 :=
+        fun j => C (Fin.cast (sheetCube_card view) j)
       ((B_outer.roundChecks 0 tr_outer ++
           [⟨"terminal", decide (B_outer.finalValue 0 tr_outer =
             βOuter () * (eq τOuter r * (sentOuter.az * sentOuter.bz + sentOuter.cz)))⟩]) ++
         ((B_slots.roundChecks claim_slots tr_slots ++
           [⟨"terminal", decide (B_slots.finalValue claim_slots tr_slots =
-            βSlots () * ∑ ρ', slotWeight admitted ρ₁ cSlots xs ρ' * folds.get ρ')⟩]) ++
+            βSlots () * ∑ ρ, slotWeight admitted ρ₁ cSlots x ρ * folds.get ρ)⟩]) ++
         ((B_cycles.roundChecks claim_cycles tr_cycles ++
           [⟨"terminal", decide (B_cycles.finalValue claim_cycles tr_cycles =
-            βCycles .variant * (e₃ * routerSource xs v .variant * v.variant) +
+            βCycles .variant * (e₃ * routerSource x v .variant * v.variant) +
             βCycles .shift * (e₃ * v.rs2 * v.pos0 * v.pos1 * v.shiftKind) +
-            βCycles .memory * (e₃ * routerSource xs v .memory * v.pos0 * v.accessKind) +
-            βCycles .compare * (e₃ * routerSource xs v .compare * v.pos0 * v.pos1 * v.keyKind) +
-            βCycles .branch * (e₃ * routerSource xs v .branch * v.branch * v.shouldBranch))⟩]) ++
+            βCycles .memory * (e₃ * routerSource x v .memory * v.pos0 * v.accessKind) +
+            βCycles .compare * (e₃ * routerSource x v .compare * v.pos0 * v.pos1 * v.keyKind) +
+            βCycles .branch * (e₃ * routerSource x v .branch * v.branch * v.shouldBranch))⟩]) ++
         ((B_read.roundChecks claim_read tr_read ++
           [⟨"terminal", decide (B_read.finalValue claim_read tr_read =
             βRead .registers * s_R * (e₄ * (γRead 0 * sentRead.rs1Ra + γRead 1 * sentRead.rs2Ra +
@@ -244,13 +257,12 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
             ∑ m, βReduce m * m.term cyc θ r₆ C)⟩]) ++
         [⟨"no family endpoint", true⟩,
           ⟨"trace opening", decide (∀ i, columnPartials
-            (foldedTrueColumns view (Fin.append r₆ (π ∘ Fin.rev)) d) (ρ 7) i =
-            columnPartials (foldColumns π fun j => C (Fin.cast (sheetCube_card view) j))
-              (ρ 7) i)⟩])))))), (), d) := by
-  have outer : ((spartanOuterStage admitted bitsOf).script x).eval d
+            (foldedTrueColumns view (Fin.append r₆ (π ∘ Fin.rev)) d) (ρCol 7) i =
+            columnPartials (foldColumns π C_cube) (ρCol 7) i)⟩])))))), (), d) := by
+  have outer : ((spartanOuterStage admitted bitsOf).script x₀).eval d
       (outerTranscript admitted bitsOf (τ := τOuter) (β := βOuter) (rounds := roundsOuter)
         (sent := sentOuter)) = _ :=
-    eval_spartanOuter admitted bitsOf (x := x) (d := d) (τ := τOuter) (β := βOuter)
+    eval_spartanOuter admitted bitsOf (x := x₀) (d := d) (τ := τOuter) (β := βOuter)
       (rounds := roundsOuter) (sent := sentOuter)
   have slots (y) : ((routerSlotsDeferredStage admitted bitsOf).script y).eval d
       (routerSlotsTranscript admitted bitsOf cSlots βSlots roundsSlots folds) = _ :=
@@ -276,9 +288,9 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
       (β := βBc) (rounds := roundsBc) (z := zBc)
   have reduce (y) := eval_cycleReduction_plain admitted view mirror y d θ βReduce roundsReduce C
   have opening (y) : ((columnOpeningStage view (plainRv64iShape mirror) oracle).script y).eval d
-      (directOpeningTranscript view (plainRv64iShape mirror) oracle.bits π ρ) = _ :=
+      (directOpeningTranscript view (plainRv64iShape mirror) oracle.bits π ρCol) = _ :=
     eval_directOpening (view := view) (shape := plainRv64iShape mirror) (oracle := oracle.bits)
-      (x := y) (d := d) (π := π) (ρ := ρ)
+      (x := y) (d := d) (π := π) (ρ := ρCol)
   rw [rv64i_eq_bind]
   refine (eval_run_of outer (eval_run_of (slots _) (eval_run_of (cycles _)
     (eval_run_of (read _) (eval_run_of (value _) (eval_run_of (bytecode _)
@@ -287,6 +299,6 @@ theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
     bytecodeInputOf, cycleInputOf, cycleRecordOf, sheetFoldStart, SheetFoldInput.start,
     Option.isNone_none]
   refine Prod.ext ?_ rfl
-  congr 24
+  congr
 
 end BinaryJoltQed.Piop.Stages
