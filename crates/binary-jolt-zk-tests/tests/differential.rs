@@ -444,6 +444,10 @@ fn under_suite(
 // `verify` plans the front and before the front's rows read the frame. The
 // front's rows refuse a header of another trace exponent, and the finalizer
 // refuses swapped equations and a read off the clear span before any draw.
+// In every public configuration outside BitZ, a second seed changes the bytes
+// of one trace, a second trace of the same shape keeps every section's offset
+// through the start of the opening, whose length follows its distinct query
+// positions, both verify, and a guest that reserves a record class is refused.
 #[test]
 fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     let backend = BinaryJoltBackend::optimized();
@@ -591,6 +595,43 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         assert!(matches!(swapped, Some(OpeningError::Order)));
         let off = submit(list(Equation::SUFFIX), span + 1);
         assert!(matches!(off, Some(OpeningError::Row(n)) if n == span + 1));
+    }
+    let public = ProgramMode::Public;
+    let reserved = EntryError::from(DomainError::Context("reserved classes"));
+    for configuration in Configuration::ALL {
+        if configuration.m() || configuration.xbigint() {
+            continue;
+        }
+        let prove = |immediate, seed| {
+            let words = vec![asm::addi(5, 0, immediate), asm::jolt_success()];
+            let (statement, zk, witness, _) =
+                fixture(Program::ShiftXor, 1, words, 0, public, configuration);
+            let seed = Seed::new([seed; 32]);
+            let run = || binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
+            let (proof, mut items) = capture(run);
+            let (proof, verifier) = (proof.unwrap(), zk.verifier());
+            let digest = verifier.admission().selected_row().digest();
+            let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0);
+            verify(&proof, &context.unwrap(), verifier).unwrap();
+            let items = items.pop().unwrap().into_iter();
+            let layout = items.map(|item| (item.label, item.range.start));
+            (proof, layout.collect::<Vec<_>>())
+        };
+        let (proof, layout) = prove(1, 7);
+        assert_ne!(prove(1, 8).0, proof);
+        let (other, other_layout) = prove(2, 7);
+        assert_ne!(other, proof);
+        assert_eq!(other_layout, layout);
+        if configuration.zbc() || configuration.xgf128() || configuration.zicclsm() {
+            let admission = Admission::fixture::<ZkBits>(configuration, public);
+            let prepare = binary_fixture::prepare_with_scheme::<ZkDriver>;
+            let guest = prepare(configuration, public, (), &admission);
+            let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
+            let seed = Seed::new([7; 32]);
+            let refused = binary_jolt_zk_prover::prove(zk, statement, witness, &backend, seed);
+            let refused = format!("{:?}", refused.unwrap_err());
+            assert_eq!(refused, format!("Entry({reserved:?})"));
+        }
     }
 }
 
