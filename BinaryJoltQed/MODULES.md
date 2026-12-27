@@ -2407,6 +2407,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Ports/BaseMirror.lean`](BinaryJoltQed/Piop/Stages/Ports/BaseMirror.lean) | Address claims of `memory.read` with ports at the drawn `a_ram` | hand-written |
 | [`Piop/Stages/Ports/Bounds.lean`](BinaryJoltQed/Piop/Stages/Ports/Bounds.lean) | What the bounds member of a straddle port says per record | hand-written |
 | [`Piop/Stages/Ports/Degrees.lean`](BinaryJoltQed/Piop/Stages/Ports/Degrees.lean) | The degree bounds of the straddle port relations | hand-written |
+| [`Piop/Stages/Ports/IndexedHooks.lean`](BinaryJoltQed/Piop/Stages/Ports/IndexedHooks.lean) | Port hooks indexed by the port input and the bit point | hand-written |
 | [`Piop/Stages/Ports/Memory.lean`](BinaryJoltQed/Piop/Stages/Ports/Memory.lean) | The port tables that the RAM checks read | hand-written |
 | [`Piop/Stages/Ports/Products.lean`](BinaryJoltQed/Piop/Stages/Ports/Products.lean) | Members as sums of column products | hand-written |
 | [`Piop/Stages/Ports/Read.lean`](BinaryJoltQed/Piop/Stages/Ports/Read.lean) | `memory.read` with port families | hand-written |
