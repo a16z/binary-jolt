@@ -144,7 +144,7 @@ structure UnreservedChainMessages.Bytecode where
 
 /-- **The transcript of `reduce.cycles`** on the plain RV64I cycle shape.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-101` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-109` -/
 structure UnreservedChainMessages.Reduce (view : TableView admitted O)
     (mirror : MirrorSet admitted.widths) where
   /-- The coefficients `θ` of the reduced claims. -/
@@ -158,7 +158,7 @@ structure UnreservedChainMessages.Reduce (view : TableView admitted O)
 
 /-- **The challenges of `open.columns`** on the path with no deferred family.
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs:40-42` (one `π` per sheet bit),
-`crates/binary-jolt-verifier/src/verifier/openings.rs:130-139` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:138-147` -/
 structure UnreservedChainMessages.Opening (view : TableView admitted O) where
   /-- The sheet point `π`, one challenge per sheet bit, which folds the columns. -/
   π : Fin view.logTraceSheets → F128
@@ -171,7 +171,7 @@ structure UnreservedChainMessages.Opening (view : TableView admitted O) where
 stage following the given specification. `M.UnreservedTailMessages` fixes the specifications of
 the RV64IM batches. The halt check before `memory.bytecode` draws and receives nothing.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-117` (the memory stages),
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-139` (`reduce.cycles`, `open.columns`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-147` (`reduce.cycles`, `open.columns`) -/
 structure UnreservedTailMessagesOn (readSpec valueSpec bytecodeSpec reduceSpec : OracleProtocolSpec)
     (view : TableView admitted O) (mirror : MirrorSet admitted.widths) where
   /-- `memory.read`: `τ`, `γ`, `γ_p`, `β`, the rounds and the read values
@@ -188,7 +188,7 @@ structure UnreservedTailMessagesOn (readSpec valueSpec bytecodeSpec reduceSpec :
   (`crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`). -/
   reduce : UnreservedChainMessages.Reduce admitted reduceSpec view mirror
   /-- `open.columns`: the sheet point drawn in `SheetFold::fold` and the column point
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs:130-139`). -/
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs:138-147`). -/
   opening : UnreservedChainMessages.Opening admitted view
 
 /-- **A full transcript of the verifier with no M record, over any round specifications**: what
@@ -199,7 +199,7 @@ specifications of the RV64IM batches. The coverage check after `router.cycles` d
 nothing.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189` (`spartan.outer`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-117` (the memory stages),
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-139` (`reduce.cycles`, `open.columns`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-147` (`reduce.cycles`, `open.columns`) -/
 structure UnreservedChainMessagesOn
     (outerSpec slotsSpec cyclesSpec readSpec valueSpec bytecodeSpec reduceSpec : OracleProtocolSpec)
     {t : ℕ} (R : CycleRouters O t) (view : TableView admitted O)
@@ -216,7 +216,7 @@ structure UnreservedChainMessagesOn
   /-- The tail: `memory.read`, `memory.value`, the configured `memory.bytecode`,
   `reduce.cycles` and `open.columns`
   (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-117`,
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:92-139`). -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:100-147`). -/
   tail : UnreservedTailMessagesOn admitted readSpec valueSpec bytecodeSpec reduceSpec view mirror
 
 variable (native : NativeConfiguration admitted) (bitsOf : O.Data → BitTable admitted)
@@ -227,7 +227,7 @@ the round specifications of the RV64IM batches on the configured rows. The field
 what `memory.read` draws and receives, `m.value` what `memory.value` does, and so on, one field
 per stage in transcript order.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-117`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-139` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-147` -/
 abbrev UnreservedTailMessages : Type :=
   UnreservedTailMessagesOn admitted
     (readBatch admitted bitsOf native.pub).roundsSpec
@@ -241,7 +241,7 @@ routers. The field `m.outer` holds what `spartan.outer` draws and receives, `m.s
 `m.cycles` what `router.slots` and `router.cycles` do, and `m.tail` what the five stages of the
 tail do (`M.UnreservedTailMessages`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-139` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-147` -/
 abbrev UnreservedChainMessages : Type :=
   UnreservedChainMessagesOn admitted
     (outerBatch admitted bitsOf native.pub (rv64imRouteTensors ctx)).roundsSpec

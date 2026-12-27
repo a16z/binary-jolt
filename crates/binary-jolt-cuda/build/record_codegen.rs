@@ -1,12 +1,15 @@
-//! Logical record packing lowered from the arithmetic catalog's primitive reads.
+//! Logical M record packing lowered from the arithmetic catalog's primitive reads.
 
-use binary_jolt_arith::integer::{BitRead, MOpcode, RecordFlag, RecordWord, SourceBit};
+use binary_jolt_arith::integer::{
+    m_cuda_source, BitRead, MOpcode, RecordFlag, RecordWord, SourceBit,
+};
 use std::error::Error;
 use std::fmt::Write;
 use std::fs;
 use std::path::Path;
 
 pub(super) fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
+    fs::write(out.join("device_trace_m_generated.cuh"), m_cuda_source())?;
     let mut text = String::from(
         "#pragma once\nDEVICE_TRACE_FN unsigned device_trace_record_stride(unsigned opcode) {\n  switch(opcode) {\n",
     );
@@ -30,23 +33,25 @@ pub(super) fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
                     .kind
                     .read(class.width(), bit)
                     .ok_or("logical view has no primitive source read")?;
-                let expression =
-                    match read {
-                        BitRead::Source(source) => source_expression(source),
-                        BitRead::Sum(left, right) => {
-                            format!("({}^{})", source_expression(left), source_expression(right))
-                        }
-                        BitRead::Quotient { bit } => format!(
+                let expression = match read {
+                    BitRead::Source(source) => source_expression(source),
+                    BitRead::Sum(left, right) => {
+                        format!("({}^{})", source_expression(left), source_expression(right))
+                    }
+                    BitRead::Quotient { bit } => format!(
                         "(r.position<{} && {}+r.position<{} ? ((r.advice>>({}+r.position))&1) : 0)",
-                        class.width().bits(), bit, class.width().bits(), bit
+                        class.width().bits(),
+                        bit,
+                        class.width().bits(),
+                        bit
                     ),
-                        BitRead::Gap { bit } => format!(
-                            "(r.position<{} && {}<r.position ? ((r.advice>>{})&1) : 0)",
-                            class.width().bits(),
-                            bit,
-                            bit
-                        ),
-                    };
+                    BitRead::Gap { bit } => format!(
+                        "(r.position<{} && {}<r.position ? ((r.advice>>{})&1) : 0)",
+                        class.width().bits(),
+                        bit,
+                        bit
+                    ),
+                };
                 let target = bits
                     .get_mut((view.offset + bit) as usize)
                     .ok_or("logical view exceeds its record")?;

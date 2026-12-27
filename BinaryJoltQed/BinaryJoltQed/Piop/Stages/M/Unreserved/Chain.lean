@@ -92,7 +92,7 @@ sends are those that `router.cycles` reads. The seam into the tail is
 ## References
 
 * `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223` runs `router.slots`.
-* `crates/binary-jolt-verifier/src/verifier/openings.rs:92-101` runs `reduce.cycles` and lines
+* `crates/binary-jolt-verifier/src/verifier/openings.rs:100-109` runs `reduce.cycles` and lines
   119-125 `open.columns`.
 -/
 
@@ -191,7 +191,7 @@ then the output line.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 abbrev unreservedChainSpec : OracleProtocolSpec :=
   (spartanOuterStage admitted bitsOf native.pub (rv64imRouteTensors ctx)).spec.append fun _ =>
     (unreservedSlotsStage admitted native bitsOf ctx).spec.append fun _ =>
@@ -221,7 +221,7 @@ def unreservedChain : Choreo.OracleScript SpartanOuterInput O Unit O
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem unreservedChain_eq_bind (x : SpartanOuterInput) :
     unreservedChain admitted native bitsOf ctx view mirror oracle x =
       ((spartanOuterStage admitted bitsOf native.pub (rv64imRouteTensors ctx)).script x).bind
@@ -239,7 +239,7 @@ check, then the tail's (`M.UnreservedTailMessages.transcript`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 def UnreservedChainMessages.transcript
     (m : UnreservedChainMessages admitted native bitsOf ctx view mirror) :
     OracleTranscript (unreservedChainSpec admitted native bitsOf ctx view mirror oracle) :=
@@ -277,7 +277,7 @@ The block outputs nothing and keeps the committed data.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem eval_unreservedChain (x₀ : SpartanOuterInput) (d : O.Data)
     (m : UnreservedChainMessages admitted native bitsOf ctx view mirror) :
     (unreservedChain admitted native bitsOf ctx view mirror oracle x₀).eval d

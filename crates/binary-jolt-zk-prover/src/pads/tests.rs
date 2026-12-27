@@ -95,11 +95,11 @@ fn padding_walks_every_planned_step() {
     assert_eq!(passed.finish(), Err(RowError::Order { ordinal: 0 }));
 }
 
-// keep: (c) an M proof records D1-D4 in order, each zero at its sampled pads
-// and each broken by its own pad; a send off by one breaks a row; (e) the
-// recording refuses an omitted endpoint, two exchanged sends of equal width
-// and a modulus not below 2^b, and the shape refuses each log past
-// MAX_LOG_BITS and E outside 1..=12.
+// keep: (c) an M proof records one batched equation, zero at its sampled pads
+// and broken by each of P_u, the first residual pad, P_a and P_b; a send off
+// by one breaks it; (e) the recording refuses an omitted endpoint, two
+// exchanged sends of equal width and a modulus not below 2^b, and the shape
+// refuses each log past MAX_LOG_BITS, E outside 1..=12 and r_max of 128.
 #[test]
 fn prime_rows_hold_at_the_pads() {
     let mut witness = Witness::default();
@@ -115,18 +115,19 @@ fn prime_rows_hold_at_the_pads() {
         IntegerPads::new(m, e, n, r_max).unwrap()
     };
     let shape10 = shape(10);
-    let bound = |m, e, n| IntegerPads::new(m, e, n, 10).map(drop);
+    let bound = |(m, e, n, r): (usize, usize, usize, u8)| IntegerPads::new(m, e, n, r).map(drop);
     let (top, slots) = (MAX_LOG_BITS, RESIDUAL_SLOTS);
-    for (m, e, n) in [(top, 1, top), (0, slots, 0)] {
-        assert_eq!(bound(m, e, n), Ok(()));
+    for dims in [(top, 1, top, 10), (0, slots, 0, 10), (0, 1, 0, 127)] {
+        assert_eq!(bound(dims), Ok(()));
     }
-    for (m, e, n) in [
-        (top + 1, 1, 0),
-        (0, 1, top + 1),
-        (0, 0, 0),
-        (0, slots + 1, 0),
+    for dims in [
+        (top + 1, 1, 0, 10),
+        (0, 1, top + 1, 10),
+        (0, 0, 0, 10),
+        (0, slots + 1, 0, 10),
+        (0, 1, 0, 128),
     ] {
-        assert_eq!(bound(m, e, n), Err(PiopError::PadShape));
+        assert_eq!(bound(dims), Err(PiopError::PadShape));
     }
     let streams = Streams::new(Seed::new([7; 32]), DescriptorDigest([0x11; 32]));
     Modulus::new((1 << 118) - 5)
@@ -141,7 +142,7 @@ fn prime_rows_hold_at_the_pads() {
             let rows = |sent: &[_]| {
                 let (mut prover, mut output) = (recorded_fixture(b"zk-prime"), Output::default());
                 let transcript = prover.integer_prover_transcript();
-                let _ = prove_masked(
+                let proved = prove_masked(
                     &fq,
                     &pool,
                     (&layout, &witness),
@@ -153,10 +154,14 @@ fn prime_rows_hold_at_the_pads() {
                 let mut recording = PrimeRecording::new(fq, &shape10).unwrap();
                 let body = output.into_bytes();
                 let mut stream = Stream::new(&body, 0);
-                let _ = recorded_fixture(b"zk-prime")
+                let query = recorded_fixture(b"zk-prime")
                     .integer_query_stream(&fq, &layout, &mut stream, &mut recording)
                     .unwrap();
                 stream.finish().unwrap();
+                assert_eq!(query.point, proved.point);
+                recording
+                    .check_constant(&query.value, proved.value)
+                    .unwrap();
                 recording.finish().unwrap()
             };
             let at = |rows: &[AffineRow<_>], pads: &[_]| {
@@ -165,18 +170,17 @@ fn prime_rows_hold_at_the_pads() {
                     .collect::<Vec<_>>()
             };
             let honest = rows(pads.as_slice());
-            assert_eq!(at(&honest, &pads), [false; 4]);
+            assert_eq!(at(&honest, &pads), [false]);
             let [pa, pb] = shape10.free_cells();
             let u = pa - 2 * RESIDUAL_ROUNDS - 1;
-            for (row, pad) in [u, u + 1, pa, pb].into_iter().enumerate() {
+            for pad in [u, u + 1, pa, pb] {
                 let mut moved = pads.clone();
                 moved[pad] = fq.add(moved[pad], fq.one());
-                let broken = at(&honest, &moved);
-                assert!(broken.iter().enumerate().all(|(i, &b)| b == (i == row)));
+                assert_eq!(at(&honest, &moved), [true]);
             }
             let mut shifted = pads.clone();
             shifted[0] = fq.add(shifted[0], fq.one());
-            assert!(at(&rows(shifted.as_slice()), &pads).contains(&true));
+            assert_eq!(at(&rows(shifted.as_slice()), &pads), [true]);
 
             let replay = |events: &[(PiopSend, usize)]| {
                 let mut recording = PrimeRecording::new(fq, &shape10).unwrap();

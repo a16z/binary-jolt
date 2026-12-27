@@ -143,7 +143,8 @@ pub fn verify<'q, T: FieldTranscript<Residue<'q>>>(
 
 /// [`verify`] over a proof body in `domain`. A domain with
 /// [`PrimeDomain::free_cells`] checks the outer terminal by the prime-field
-/// residual after `u`, not by [`OuterChallenges::check_residual`].
+/// residual after `u`, not by [`OuterChallenges::check_residual`], and
+/// returns the query whose value batches the inner check and the residual.
 pub(crate) fn verify_stream<'q, T, P: PrimeDomain<'q>>(
     fq: &ProofPrime<'q>,
     layout: &IntegerLayout,
@@ -342,20 +343,22 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
     };
     let weight = coefficient_at(fq, layout, &weights, &rho, &lambdas, &point);
     let difference = domain.sub(&output, &domain.scale(&value, weight));
-    domain
-        .check_zero(difference)
-        .map_err(|error| P::error(error, || PiopError::InnerCheck.into()))?;
-    if let Some((output, free, window)) = residual {
-        let Input::Body(stream) = input else {
-            return Err(PiopError::Wire.into());
-        };
-        let terminal = Terminal {
-            eta: &challenges.eta,
-            claims: &claims,
-            output,
-            free,
-        };
-        residual::verify(fq, stream, (transcript, window), domain, terminal)?;
-    }
+    let Some((output, free, window)) = residual else {
+        domain
+            .check_zero(difference)
+            .map_err(|error| P::error(error, || PiopError::InnerCheck.into()))?;
+        return Ok(LogicalBitQuery { point, value });
+    };
+    let Input::Body(stream) = input else {
+        return Err(PiopError::Wire.into());
+    };
+    let terminal = Terminal {
+        eta: &challenges.eta,
+        claims: &claims,
+        output,
+        free,
+        inner: difference,
+    };
+    let value = residual::verify(fq, stream, (transcript, window), domain, (terminal, value))?;
     Ok(LogicalBitQuery { point, value })
 }

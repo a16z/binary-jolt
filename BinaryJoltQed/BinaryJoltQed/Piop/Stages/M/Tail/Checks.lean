@@ -19,8 +19,8 @@ run on the input built from the tail input and the earlier outputs.
 
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-54` runs `memory.read`, lines
   81-104 `memory.value` and lines 187-232 `memory.bytecode` with its hosted senders.
-* `crates/binary-jolt-verifier/src/verifier/openings.rs:92-101` runs `reduce.cycles`, lines
-  119-143 `open.columns`, and lines 203-225 the auxiliary opening.
+* `crates/binary-jolt-verifier/src/verifier/openings.rs:100-109` runs `reduce.cycles`, lines
+  119-143 `open.columns`, and lines 212-234 the auxiliary opening.
 -/
 
 noncomputable section

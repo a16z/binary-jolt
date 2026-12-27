@@ -68,7 +68,7 @@ apply here too).
 * **The deferred opening checks one scalar.** When a family is declared and the committed table
   grows, `open.columns` takes the deferred branch, which checks the scalar claim against an ideal
   oracle of the committed table (`ColumnOracle`). Rust's deferred `open.columns` reads the 128
-  endpoint partials (`crates/binary-jolt-verifier/src/verifier/openings.rs:119-122`, with
+  endpoint partials (`crates/binary-jolt-verifier/src/verifier/openings.rs:127-130`, with
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:47-51`); the error bound is
   the same, but the model does not check the 128-partial message.
 * **The column weights are not proved equal to Rust's.** The deferred branch weighs the columns
