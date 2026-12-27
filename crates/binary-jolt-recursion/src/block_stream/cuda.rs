@@ -20,12 +20,6 @@ use binary_jolt_isa::DecodeMode;
     any(target_arch = "aarch64", target_arch = "x86_64")
 ))]
 use binary_jolt_prover::continuation::RecordBudget;
-#[cfg(all(
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-use binary_jolt_prover::prover::enter_warm_teardown_lease;
 #[cfg(feature = "test-utils")]
 use binary_jolt_prover::{
     continuation::{
@@ -44,7 +38,10 @@ use binary_jolt_prover::{
     unix,
     any(target_arch = "aarch64", target_arch = "x86_64")
 ))]
-use binary_jolt_tracer::transpile::{NativeSegmentOptions, NativeSegmentProgram};
+use binary_jolt_tracer::{
+    segment::RecordDomains,
+    transpile::{NativeSegmentOptions, NativeSegmentProgram},
+};
 #[cfg(feature = "test-utils")]
 use binary_jolt_tracer::{BinaryJoltProgram, WorkerPanicContext, WorkerPanicScope};
 use binary_jolt_verifier::{
@@ -75,6 +72,8 @@ use std::ffi::OsStr;
 use std::mem;
 #[cfg(feature = "test-utils")]
 use std::panic::{self, catch_unwind, AssertUnwindSafe};
+#[cfg(feature = "test-utils")]
+use std::path::Path;
 #[cfg(all(not(unix), feature = "test-utils"))]
 use std::process;
 #[cfg(feature = "test-utils")]
@@ -96,180 +95,10 @@ use std::{
 use super::{
     check_guest_layout, monotonic_ns, AdmittedBlockProgram, BlockChunkTiming, BlockChunkWire,
     BlockProgram, BlockSource, CutPlanner, PreStartedScout, PreparedBlock, PreparedProgram,
-    RamPlan, ScoutRetentionOutcome, ScoutWorkerPanic, ScoutedBlock, StreamResult,
+    RamPlan, ScoutRetentionOutcome, ScoutSource, ScoutWorkerPanic, ScoutedBlock, StreamResult,
 };
-#[cfg(all(
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-use super::{load_native_scout_isolated, native_scout_enabled, NativeLoadOutcome};
 use super::{ProgramRequest, StreamEvent, StreamPurpose};
 use crate::{tree::check_chunks, ChunkSource, PipelineResult};
-
-#[cfg(all(
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-struct CancelAndJoin {
-    cancel: Arc<AtomicBool>,
-    handle: Option<JoinHandle<()>>,
-}
-
-#[cfg(all(
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-impl CancelAndJoin {
-    fn finish(mut self) -> Result<(), &'static str> {
-        self.cancel.store(true, Ordering::Release);
-        let Some(handle) = self.handle.take() else {
-            return Ok(());
-        };
-        handle.join().map_err(|payload| {
-            dispose_panic_payload(payload);
-            "native compiler warmup thread panicked"
-        })
-    }
-}
-
-#[cfg(all(
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-impl Drop for CancelAndJoin {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Release);
-        if let Some(handle) = self.handle.take() {
-            if let Err(payload) = handle.join() {
-                dispose_panic_payload(payload);
-            }
-        }
-    }
-}
-
-#[cfg(all(
-    test,
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-pub(super) mod key_prep_hook {
-    use std::sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-        Mutex, MutexGuard, PoisonError,
-    };
-
-    static LOCK: Mutex<()> = Mutex::new(());
-    static STARTS: AtomicUsize = AtomicUsize::new(0);
-    static PANIC_ON_PREP: AtomicBool = AtomicBool::new(false);
-
-    pub(in crate::block_stream) struct Guard<'a> {
-        _lock: MutexGuard<'a, ()>,
-        starts: &'static AtomicUsize,
-    }
-
-    impl Guard<'_> {
-        pub(in crate::block_stream) fn starts(&self) -> usize {
-            self.starts.load(Ordering::Acquire)
-        }
-    }
-
-    impl Drop for Guard<'_> {
-        fn drop(&mut self) {
-            PANIC_ON_PREP.store(false, Ordering::Release);
-            STARTS.store(0, Ordering::Release);
-        }
-    }
-
-    pub(in crate::block_stream) fn install(panic_on_prep: bool) -> Guard<'static> {
-        let lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        STARTS.store(0, Ordering::Release);
-        PANIC_ON_PREP.store(panic_on_prep, Ordering::Release);
-        Guard {
-            _lock: lock,
-            starts: &STARTS,
-        }
-    }
-
-    pub(super) fn on_prep_start() {
-        let _ = STARTS.fetch_add(1, Ordering::AcqRel);
-        assert!(
-            !PANIC_ON_PREP.load(Ordering::Acquire),
-            "injected native key-prep panic"
-        );
-    }
-}
-
-#[cfg(all(
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-struct KeyPrepJoinGuard<'s, T> {
-    handle: Option<ScopedJoinHandle<'s, Option<T>>>,
-    warm: bool,
-}
-
-#[cfg(all(
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-impl<T> KeyPrepJoinGuard<'_, T> {
-    fn join(&mut self) -> Result<Option<T>, &'static str> {
-        let Some(handle) = self.handle.take() else {
-            return Ok(None);
-        };
-        if !self.warm {
-            return handle.join().map_err(|payload| {
-                dispose_panic_payload(payload);
-                "native key-prep thread panicked"
-            });
-        }
-        let join_latch = latch_warm_teardown_join();
-        match handle.join() {
-            Ok(key) => {
-                if let Some(latch) = join_latch {
-                    latch.release();
-                }
-                Ok(key)
-            }
-            Err(payload) => {
-                latch_warm_teardown(true);
-                record_warm_teardown_fault(|| "native key-prep thread panicked".to_owned());
-                dispose_panic_payload(payload);
-                Err("native key-prep thread panicked")
-            }
-        }
-    }
-}
-
-#[cfg(all(
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-impl<T> Drop for KeyPrepJoinGuard<'_, T> {
-    fn drop(&mut self) {
-        if let Some(handle) = self.handle.take() {
-            if !self.warm {
-                if let Err(payload) = handle.join() {
-                    dispose_panic_payload(payload);
-                }
-                return;
-            }
-            let _lease = enter_warm_teardown_lease(thread::panicking());
-            if let Err(payload) = handle.join() {
-                record_warm_teardown_fault(|| "native key-prep thread panicked".to_owned());
-                dispose_panic_payload(payload);
-            }
-        }
-    }
-}
 
 #[cfg(feature = "test-utils")]
 struct PrecheckedReleaseStream {
@@ -618,13 +447,9 @@ pub(super) struct PrestartedScoutInput<'a> {
     pub(super) ram: RamPlan<'a>,
     pub(super) chunk_cap: u32,
     pub(super) log_t: u8,
+    pub(super) native_scout: ScoutSource<'a>,
     pub(super) stream_started: Instant,
     pub(super) cancel: Arc<AtomicBool>,
-}
-
-#[cfg(feature = "test-utils")]
-fn scout_worker_panic_error(message: &'static str) -> Box<dyn Error + Send + Sync> {
-    Box::new(ScoutWorkerPanic(message))
 }
 
 #[cfg(all(
@@ -662,239 +487,175 @@ fn run_prestarted_scout_with_mode(
         ram,
         chunk_cap,
         log_t,
+        native_scout: scout_source,
         stream_started,
         cancel,
     } = input;
-    let (result, worker_panic) = thread::scope(|_scout_scope| {
-        let scout_spawned = Instant::now();
-        let _span =
-            tracing::info_span!("continuation.block.trace", start_ns = monotonic_ns()).entered();
-        let preprocessing = &scout_ref.preprocessing;
-        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-        let mut key_prep = KeyPrepJoinGuard {
-            handle: native_scout_enabled()
-                .then(|| {
-                    let panic_context = WorkerPanicContext::current();
-                    Builder::new()
-                        .name("jolt-native-key-prep".into())
-                        .spawn_scoped(_scout_scope, move || {
-                            panic_context.in_scope(|| {
-                                #[cfg(test)]
-                                key_prep_hook::on_prep_start();
-                                let domains =
-                                    RecordBudget::scout_domains_for(preprocessing, log_t).ok()?;
-                                NativeSegmentProgram::prepare_key(
-                                    &scout_ref.source,
-                                    DecodeMode::DataHoles,
-                                    preprocessing.bytecode(),
-                                    Some(&scout_ref.protected),
-                                    domains,
-                                    NativeSegmentOptions::default(),
-                                )
-                                .ok()
-                            })
-                        })
-                        .ok()
-                })
-                .flatten(),
-            warm,
+    let scout_spawned = Instant::now();
+    let _span =
+        tracing::info_span!("continuation.block.trace", start_ns = monotonic_ns()).entered();
+    let preprocessing = &scout_ref.preprocessing;
+    let body_result = (|| -> StreamResult<()> {
+        let builder = ram
+            .builder(preprocessing, genesis, log_t, parameters)?
+            .with_scout_advice(advice, chunk_cap)?;
+        let cutter = builder
+            .into_scout_cutter()?
+            .with_chunk0_streaming()
+            .with_cancel(Arc::clone(&cancel));
+        let cutter = if warm {
+            cutter.with_warm_teardown()
+        } else {
+            cutter
         };
-        let body_result = (|| -> StreamResult<()> {
-            let builder = ram
-                .builder(preprocessing, genesis, log_t, parameters)?
-                .with_scout_advice(advice, chunk_cap)?;
-            let cutter = builder
-                .into_scout_cutter()?
-                .with_chunk0_streaming()
-                .with_cancel(Arc::clone(&cancel));
-            let cutter = if warm {
-                cutter.with_warm_teardown()
-            } else {
-                cutter
-            };
-            let source = BlockSource {
-                genesis,
-                source: &scout_ref.source,
-                preprocessing,
-                memory: scout_ref.memory,
-                protected: &scout_ref.protected,
-                advice,
-            };
-            let native_scout = Cell::new(false);
-            let chunk_start = Cell::new(Instant::now());
-            let chunk_cpu_start = Cell::new(0_u64);
-            let builder_ms = Cell::new(0.0_f64);
-            let native_load_ms = Cell::new(0.0_f64);
-            let interp_start_ms = Cell::new(0.0_f64);
-            let mut exec_elapsed = Duration::ZERO;
-            let mut total_cpu_ns = 0_u64;
-            let mut total_timings = ScoutTimings::default();
-            let _ = cutter.plan_execution(
-                |domains, image| {
-                    let b_ms = scout_spawned.elapsed().as_secs_f64() * 1e3;
-                    builder_ms.set(b_ms);
-                    if cancel.load(Ordering::Acquire) {
-                        return Err("scout cancelled".into());
-                    }
-                    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-                    let (scout, status) = {
-                        let load_started = Instant::now();
-                        let prepared_key = key_prep
-                            .join()
-                            .map_err(scout_worker_panic_error)?
-                            .filter(|key| key.domains() == &domains);
-                        let load_outcome = load_native_scout_isolated(
-                            source.source,
-                            source.preprocessing,
-                            source.protected,
-                            &domains,
-                            prepared_key,
-                        );
-                        let load_ms = if matches!(load_outcome, NativeLoadOutcome::Disabled) {
-                            0.0
-                        } else {
-                            load_started.elapsed().as_secs_f64() * 1e3
-                        };
-                        source.start_with_outcome(domains, image, load_outcome, load_ms)?
-                    };
-                    #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
-                    let (scout, status) = source.start_with_mode(domains, image)?;
-                    native_scout.set(status.used_native);
-                    native_load_ms.set(status.load_ms);
-                    interp_start_ms.set(status.interp_ms);
-                    tracing::info_span!(
-                        "continuation.block.pre.native_scout",
-                        used_native = status.used_native,
-                        reason = status.reason.as_str(),
-                        builder_ms = b_ms,
-                        load_ms = status.load_ms,
-                        interp_ms = status.interp_ms,
-                        since_stream_ms = stream_started.elapsed().as_secs_f64() * 1e3
-                    )
-                    .in_scope(|| {});
-                    chunk_start.set(Instant::now());
-                    chunk_cpu_start.set(thread_cpu_ns());
-                    Ok(scout)
-                },
-                |scout| source.check_halt(scout, None),
-                |cut| {
-                    let chunk_elapsed = chunk_start.get().elapsed();
-                    let chunk_cpu_ns = thread_cpu_ns().saturating_sub(chunk_cpu_start.get());
-                    exec_elapsed += chunk_elapsed;
-                    total_cpu_ns = total_cpu_ns.saturating_add(chunk_cpu_ns);
-                    let timings = cut.scout_timings();
-                    total_timings.cut_state_ms += timings.cut_state_ms;
-                    total_timings.next_seg_ms += timings.next_seg_ms;
-                    total_timings.try_seg_ms += timings.try_seg_ms;
-                    total_timings.boundary_ms += timings.boundary_ms;
-                    total_timings.publish_ms += timings.publish_ms;
-                    total_timings.stream_ms += timings.stream_ms;
-                    total_timings.segments += timings.segments;
-                    total_timings.boundary_replays += timings.boundary_replays;
-                    let chunk_idx = cut.index();
-                    let chunk_rows = cut.admitted_rows() as u64;
-                    let total_rows = cut.geometry().end;
-                    let is_last = cut.is_terminal();
-                    let chunk_ms = chunk_elapsed.as_secs_f64() * 1e3;
-                    let chunk_cpu_ms = chunk_cpu_ns as f64 / 1e6;
-                    let chunk_cps = if chunk_elapsed.is_zero() {
+        let source = BlockSource {
+            genesis,
+            source: &scout_ref.source,
+            preprocessing,
+            memory: scout_ref.memory,
+            protected: &scout_ref.protected,
+            advice,
+            native_scout: scout_source,
+        };
+        let native_scout = Cell::new(false);
+        let chunk_start = Cell::new(Instant::now());
+        let chunk_cpu_start = Cell::new(0_u64);
+        let builder_ms = Cell::new(0.0_f64);
+        let native_load_ms = Cell::new(0.0_f64);
+        let interp_start_ms = Cell::new(0.0_f64);
+        let mut exec_elapsed = Duration::ZERO;
+        let mut total_cpu_ns = 0_u64;
+        let mut total_timings = ScoutTimings::default();
+        let _ = cutter.plan_execution(
+            |domains, image| {
+                let b_ms = scout_spawned.elapsed().as_secs_f64() * 1e3;
+                builder_ms.set(b_ms);
+                if cancel.load(Ordering::Acquire) {
+                    return Err("scout cancelled".into());
+                }
+                let (scout, status) = source.start_with_mode(domains, image)?;
+                native_scout.set(status.used_native);
+                native_load_ms.set(status.load_ms);
+                interp_start_ms.set(status.interp_ms);
+                tracing::info_span!(
+                    "continuation.block.pre.native_scout",
+                    used_native = status.used_native,
+                    reason = status.reason,
+                    builder_ms = b_ms,
+                    load_ms = status.load_ms,
+                    interp_ms = status.interp_ms,
+                    since_stream_ms = stream_started.elapsed().as_secs_f64() * 1e3
+                )
+                .in_scope(|| {});
+                chunk_start.set(Instant::now());
+                chunk_cpu_start.set(thread_cpu_ns());
+                Ok(scout)
+            },
+            |scout| source.check_halt(scout, None),
+            |cut| {
+                let chunk_elapsed = chunk_start.get().elapsed();
+                let chunk_cpu_ns = thread_cpu_ns().saturating_sub(chunk_cpu_start.get());
+                exec_elapsed += chunk_elapsed;
+                total_cpu_ns = total_cpu_ns.saturating_add(chunk_cpu_ns);
+                let timings = cut.scout_timings();
+                total_timings.cut_state_ms += timings.cut_state_ms;
+                total_timings.next_seg_ms += timings.next_seg_ms;
+                total_timings.try_seg_ms += timings.try_seg_ms;
+                total_timings.boundary_ms += timings.boundary_ms;
+                total_timings.publish_ms += timings.publish_ms;
+                total_timings.stream_ms += timings.stream_ms;
+                total_timings.segments += timings.segments;
+                total_timings.boundary_replays += timings.boundary_replays;
+                let chunk_idx = cut.index();
+                let chunk_rows = cut.admitted_rows() as u64;
+                let total_rows = cut.geometry().end;
+                let is_last = cut.is_terminal();
+                let chunk_ms = chunk_elapsed.as_secs_f64() * 1e3;
+                let chunk_cpu_ms = chunk_cpu_ns as f64 / 1e6;
+                let chunk_cps = if chunk_elapsed.is_zero() {
+                    0.0
+                } else {
+                    chunk_rows as f64 / chunk_elapsed.as_secs_f64()
+                };
+                let since_stream_ms = stream_started.elapsed().as_secs_f64() * 1e3;
+                let is_native = native_scout.get();
+                tracing::info_span!(
+                    "continuation.block.pre.trace_chunk",
+                    chunk = chunk_idx,
+                    last = is_last,
+                    rows = chunk_rows,
+                    total_rows,
+                    chunk_trace_ms = chunk_ms,
+                    cpu_ms = chunk_cpu_ms,
+                    cut_state_ms = timings.cut_state_ms,
+                    next_seg_ms = timings.next_seg_ms,
+                    try_seg_ms = timings.try_seg_ms,
+                    boundary_ms = timings.boundary_ms,
+                    publish_ms = timings.publish_ms,
+                    stream_ms = timings.stream_ms,
+                    segments = timings.segments,
+                    boundary_replays = timings.boundary_replays,
+                    cycles_per_sec = chunk_cps,
+                    mips = chunk_cps / 1e6,
+                    since_stream_ms,
+                    native_scout = is_native,
+                    end_ns = monotonic_ns()
+                )
+                .in_scope(|| {});
+                if is_last {
+                    let trace_exec_ms = exec_elapsed.as_secs_f64() * 1e3;
+                    let trace_wall_ms = scout_spawned.elapsed().as_secs_f64() * 1e3;
+                    let total_cps = if exec_elapsed.is_zero() {
                         0.0
                     } else {
-                        chunk_rows as f64 / chunk_elapsed.as_secs_f64()
+                        total_rows as f64 / exec_elapsed.as_secs_f64()
                     };
-                    let since_stream_ms = stream_started.elapsed().as_secs_f64() * 1e3;
-                    let is_native = native_scout.get();
                     tracing::info_span!(
-                        "continuation.block.pre.trace_chunk",
-                        chunk = chunk_idx,
-                        last = is_last,
-                        rows = chunk_rows,
-                        total_rows,
-                        chunk_trace_ms = chunk_ms,
-                        cpu_ms = chunk_cpu_ms,
-                        cut_state_ms = timings.cut_state_ms,
-                        next_seg_ms = timings.next_seg_ms,
-                        try_seg_ms = timings.try_seg_ms,
-                        boundary_ms = timings.boundary_ms,
-                        publish_ms = timings.publish_ms,
-                        stream_ms = timings.stream_ms,
-                        segments = timings.segments,
-                        boundary_replays = timings.boundary_replays,
-                        cycles_per_sec = chunk_cps,
-                        mips = chunk_cps / 1e6,
+                        "continuation.block.pre.trace_done",
+                        chunks = chunk_idx + 1,
+                        rows = total_rows,
+                        trace_exec_ms,
+                        trace_wall_ms,
+                        cpu_ms = total_cpu_ns as f64 / 1e6,
+                        builder_ms = builder_ms.get(),
+                        load_ms = native_load_ms.get(),
+                        interp_ms = interp_start_ms.get(),
+                        cut_state_ms = total_timings.cut_state_ms,
+                        next_seg_ms = total_timings.next_seg_ms,
+                        try_seg_ms = total_timings.try_seg_ms,
+                        boundary_ms = total_timings.boundary_ms,
+                        publish_ms = total_timings.publish_ms,
+                        stream_ms = total_timings.stream_ms,
+                        segments = total_timings.segments,
+                        boundary_replays = total_timings.boundary_replays,
+                        cycles_per_sec = total_cps,
+                        mips = total_cps / 1e6,
                         since_stream_ms,
                         native_scout = is_native,
                         end_ns = monotonic_ns()
                     )
                     .in_scope(|| {});
-                    if is_last {
-                        let trace_exec_ms = exec_elapsed.as_secs_f64() * 1e3;
-                        let trace_wall_ms = scout_spawned.elapsed().as_secs_f64() * 1e3;
-                        let total_cps = if exec_elapsed.is_zero() {
-                            0.0
-                        } else {
-                            total_rows as f64 / exec_elapsed.as_secs_f64()
-                        };
-                        tracing::info_span!(
-                            "continuation.block.pre.trace_done",
-                            chunks = chunk_idx + 1,
-                            rows = total_rows,
-                            trace_exec_ms,
-                            trace_wall_ms,
-                            cpu_ms = total_cpu_ns as f64 / 1e6,
-                            builder_ms = builder_ms.get(),
-                            load_ms = native_load_ms.get(),
-                            interp_ms = interp_start_ms.get(),
-                            cut_state_ms = total_timings.cut_state_ms,
-                            next_seg_ms = total_timings.next_seg_ms,
-                            try_seg_ms = total_timings.try_seg_ms,
-                            boundary_ms = total_timings.boundary_ms,
-                            publish_ms = total_timings.publish_ms,
-                            stream_ms = total_timings.stream_ms,
-                            segments = total_timings.segments,
-                            boundary_replays = total_timings.boundary_replays,
-                            cycles_per_sec = total_cps,
-                            mips = total_cps / 1e6,
-                            since_stream_ms,
-                            native_scout = is_native,
-                            end_ns = monotonic_ns()
-                        )
-                        .in_scope(|| {});
-                    }
-                    tracing::info_span!(
-                        "continuation.block.trace_wait",
-                        chunk = chunk_idx,
-                        start_ns = monotonic_ns()
-                    )
-                    .in_scope(|| send.send(cut).map_err(|_| "chunk assembler stopped"))?;
-                    chunk_start.set(Instant::now());
-                    chunk_cpu_start.set(thread_cpu_ns());
-                    Ok::<_, Box<dyn Error + Send + Sync>>(true)
-                },
-            )?;
-            Ok(())
-        })();
-        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-        let key_prep_result = key_prep.join();
-        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
-        let key_prep_result: Result<Option<()>, &'static str> = Ok(None);
-        let body_panic = body_result
-            .as_ref()
-            .err()
-            .and_then(|error| error.downcast_ref::<ScoutWorkerPanic>())
-            .map(|panic| panic.0);
-        let key_prep_panic = key_prep_result.err();
-        let worker_panic = body_panic.or(key_prep_panic);
-        let result = match (body_result, key_prep_panic) {
-            (Ok(()), None) => Ok(()),
-            (Ok(()), Some(msg)) => Err(scout_worker_panic_error(msg)),
-            (Err(error), None) => Err(error),
-            (Err(error), Some(msg)) => Err(format!("{error}; {msg}").into()),
-        };
-        (result, worker_panic)
-    });
+                }
+                tracing::info_span!(
+                    "continuation.block.trace_wait",
+                    chunk = chunk_idx,
+                    start_ns = monotonic_ns()
+                )
+                .in_scope(|| send.send(cut).map_err(|_| "chunk assembler stopped"))?;
+                chunk_start.set(Instant::now());
+                chunk_cpu_start.set(thread_cpu_ns());
+                Ok::<_, Box<dyn Error + Send + Sync>>(true)
+            },
+        )?;
+        Ok(())
+    })();
+    let worker_panic = body_result
+        .as_ref()
+        .err()
+        .and_then(|error| error.downcast_ref::<ScoutWorkerPanic>())
+        .map(|panic| panic.0);
     drop(send);
-    (result, worker_panic)
+    (body_result, worker_panic)
 }
 
 /// Per-block inputs for one [`WarmProgramRunner::with_release_stream`] request.
@@ -1382,6 +1143,7 @@ impl RequestCleanupGuard<'_> {
         stream_started: Instant,
         trace: TraceExponent,
         max_log_words: u8,
+        native_scout: ScoutSource<'_>,
         input: WarmBlockInput<'_>,
         run: impl FnOnce(ScoutedBlock<'_>, &CudaSession<'_>) -> PipelineResult<T>,
     ) -> Result<PipelineResult<T>, Box<dyn Any + Send>> {
@@ -1416,6 +1178,7 @@ impl RequestCleanupGuard<'_> {
             log_T: log_t,
             ram: input.ram,
             replay_cuts: None,
+            native_scout: None,
         };
         let warm = &mut self.warm;
         let fault = &self.fault;
@@ -1437,6 +1200,7 @@ impl RequestCleanupGuard<'_> {
                 ram: request.ram,
                 chunk_cap: request.chunk_cap,
                 log_t,
+                native_scout,
                 stream_started,
                 cancel: Arc::clone(&cancel),
             };
@@ -1725,6 +1489,8 @@ pub struct WarmProgramRunner {
     admission: Admission,
     trace: TraceExponent,
     max_log_words: u8,
+    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+    native_scout: Option<(NativeSegmentProgram, RecordDomains)>,
 }
 
 #[cfg(feature = "test-utils")]
@@ -1759,8 +1525,8 @@ pub(super) fn check_vram_audit_disabled(value: Option<&OsStr>) -> Result<(), &'s
 
 #[cfg(feature = "test-utils")]
 impl WarmProgramRunner {
-    /// Admits `elf` once and pre-warms the CUDA device pool, compiler identity,
-    /// program-independent lazy tables, and process reference clocks.
+    /// Admits `elf` once and pre-warms the CUDA device pool, optional prebuilt
+    /// native scout, program-independent lazy tables, and process reference clocks.
     pub fn new(
         elf: Vec<u8>,
         memory: MemoryConfig,
@@ -1768,22 +1534,21 @@ impl WarmProgramRunner {
         admission: Admission,
         log_t: u8,
         max_log_words: u8,
+        native_scout: Option<&Path>,
     ) -> PipelineResult<Self> {
         check_vram_audit_disabled(env::var_os("BINARY_JOLT_VRAM_FILE").as_deref())?;
         if rayon::current_thread_index().is_some() {
             return Err("warm program-only runner must initialize outside a Rayon pool".into());
         }
+        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+        if native_scout.is_some() {
+            return Err(
+                "prebuilt native scout is only supported on unix x86_64 and aarch64 targets".into(),
+            );
+        }
         let host_threads = rayon::current_num_threads();
         let trace = TraceExponent::try_from(u64::from(log_t))?;
         let warmup = thread::spawn(move || WarmPool::for_warm_runner(0, log_t));
-        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-        let clang_warm = (native_scout_enabled()
-            && !NativeSegmentProgram::has_warm_compiler_identity(NativeSegmentOptions::default()))
-        .then(|| {
-            thread::spawn(|| {
-                NativeSegmentProgram::warm_compiler_identity(NativeSegmentOptions::default());
-            })
-        });
         let admitted = tracing::info_span!("continuation.block.pre.admit_program").in_scope(|| {
             AdmittedBlockProgram::admit_predecoded(elf, memory, configuration, &admission)
         });
@@ -1798,30 +1563,37 @@ impl WarmProgramRunner {
             swallow_cleanup_panic(payload);
             "CUDA device warmup thread panicked"
         });
-        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-        let clang_joined = clang_warm
-            .map(|handle| {
-                handle.join().map_err(|payload| {
-                    swallow_cleanup_panic(payload);
-                    "native compiler warmup thread panicked"
-                })
-            })
-            .transpose();
         primed?;
         prebuild_pool_ready?;
         staging_pool_ready?;
         watchdog_ready?;
         let program = admitted?;
         program.join_prebuilt_source()?;
-        let warm = warm??;
         #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-        let _ = clang_joined?;
+        let preloaded_scout = native_scout
+            .map(|dir| -> PipelineResult<_> {
+                let domains = RecordBudget::scout_domains_for(program.preprocessing(), log_t)?;
+                let loaded = NativeSegmentProgram::load_prebuilt_dir(
+                    dir,
+                    &program.program.source,
+                    DecodeMode::DataHoles,
+                    program.preprocessing().bytecode(),
+                    Some(program.program.protected.clone()),
+                    &domains,
+                    NativeSegmentOptions::default(),
+                )?;
+                Ok((loaded, domains))
+            })
+            .transpose()?;
+        let warm = warm??;
         reset_request_telemetry()?;
         Ok(Self {
             state: Some(RunnerState { program, warm }),
             admission,
             trace,
             max_log_words,
+            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            native_scout: preloaded_scout,
         })
     }
 
@@ -1901,8 +1673,22 @@ impl WarmProgramRunner {
             teardown_started: Cell::new(None),
             teardown_watchdog,
         };
+        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+        let scout_source = match self.native_scout.as_ref() {
+            Some((program, domains)) => ScoutSource::PrebuiltProgram(program, domains),
+            None => ScoutSource::Interpreter,
+        };
+        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+        let scout_source = ScoutSource::Interpreter;
         let run_outcome = catch_unwind(AssertUnwindSafe(|| {
-            guard.run_request(stream_started, trace, max_log_words, input, run)
+            guard.run_request(
+                stream_started,
+                trace,
+                max_log_words,
+                scout_source,
+                input,
+                run,
+            )
         }));
         let (run_result, callback_panic) = match run_outcome {
             Ok(Ok(value)) => (Some(value), None),
@@ -2035,184 +1821,157 @@ impl ProgramRequest<'_> {
             return run(block, session.oracles());
         }
 
-        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-        let clang_warm = {
-            let cancel = Arc::new(AtomicBool::new(false));
-            let handle = (native_scout_enabled()
-                && !NativeSegmentProgram::has_warm_compiler_identity(
-                    NativeSegmentOptions::default(),
-                ))
-            .then(|| {
-                let cancel = Arc::clone(&cancel);
-                Builder::new()
-                    .name("jolt-clang-warm".into())
-                    .spawn(move || {
-                        NativeSegmentProgram::warm_compiler_identity_until(
-                            NativeSegmentOptions::default(),
-                            &cancel,
-                        );
-                    })
-                    .ok()
-            })
-            .flatten();
-            CancelAndJoin { cancel, handle }
-        };
-
-        let stream_result = (|| -> PipelineResult<T> {
-            let prepared = tracing::info_span!("continuation.block.pre.admit_program")
-                .in_scope(|| -> StreamResult<(BlockProgram, _)> {
-                    let elf = self.program.clone();
-                    let memory = self.memory;
-                    let ((), (scout, pending, admitted)) = {
-                        let elf_ref = &elf;
-                        run_scoped_pair(
-                            "guest layout check thread panicked",
-                            "advice scout preparation panicked",
-                            move || check_guest_layout(elf_ref, memory),
-                            || {
-                                ProverPreprocessing::<WhirBits>::prepare_advice_scout(
-                                    elf_ref,
-                                    memory,
-                                    DecodeMode::DataHoles,
-                                    self.configuration.ap(),
-                                    self.configuration,
-                                    admission,
-                                )
-                                .map_err(Into::into)
-                            },
-                        )?
-                    };
-                    let _span = tracing::info_span!("continuation.block.pre.program").entered();
-                    let (mut decoded, memory, protected) = admitted.into_parts();
-                    decoded.memory_init = Vec::new();
-                    let source = BinaryJoltProgram::from_predecoded_with_mode(
-                        elf,
-                        decoded,
-                        scout.bytecode().configuration().source_profile(),
-                        DecodeMode::DataHoles,
-                    );
-                    Ok((
-                        BlockProgram {
-                            source,
-                            preprocessing: scout,
-                            memory,
-                            protected,
+        let prepared = tracing::info_span!("continuation.block.pre.admit_program")
+            .in_scope(|| -> StreamResult<(BlockProgram, _)> {
+                let elf = self.program.clone();
+                let memory = self.memory;
+                let ((), (scout, pending, admitted)) = {
+                    let elf_ref = &elf;
+                    run_scoped_pair(
+                        "guest layout check thread panicked",
+                        "advice scout preparation panicked",
+                        move || check_guest_layout(elf_ref, memory),
+                        || {
+                            ProverPreprocessing::<WhirBits>::prepare_advice_scout(
+                                elf_ref,
+                                memory,
+                                DecodeMode::DataHoles,
+                                self.configuration.ap(),
+                                self.configuration,
+                                admission,
+                            )
+                            .map_err(Into::into)
                         },
-                        pending,
-                    ))
-                })
-                .map_err(|error| -> Box<dyn Error> { error });
-            let (scout_program, pending) = prepared?;
-            let PrecheckedReleaseStream {
-                region,
-                trace,
-                genesis,
-                parameters,
-            } = match precheck_release_stream(
-                &scout_program,
-                &self.public_input,
-                &self.expected_output,
-                self.advice.len(),
-                self.chunk_cap,
-                log_t,
-            ) {
-                Ok(prechecked) => prechecked,
-                Err(error) => {
-                    return combine_worker_panic(
-                        Err(error),
-                        scout_program.source.join_prebuilt_segment_source(),
-                    );
-                }
-            };
-            thread::scope(|scope| {
-                let (send, receive) = sync_channel::<PlannedChunk>(Streaming::BUFFERED_CUTS);
-                let (done_tx, done_rx) = channel::<StreamResult<()>>();
-                let cancel = Arc::new(AtomicBool::new(false));
-                let scout_ref = &scout_program;
-                let scout_input = PrestartedScoutInput {
-                    scout: scout_ref,
-                    genesis: &genesis,
-                    parameters: &parameters,
-                    advice: self.advice,
-                    ram: self.ram,
-                    chunk_cap: self.chunk_cap,
-                    log_t,
-                    stream_started,
-                    cancel: Arc::clone(&cancel),
+                    )?
                 };
-                let dispatch = tracing::dispatcher::get_default(Clone::clone);
-                let panic_context = WorkerPanicContext::current();
-                let scout_handle = scope.spawn(move || {
-                    panic_context.in_scope(|| {
-                        tracing::dispatcher::with_default(&dispatch, || {
-                            let (result, worker_panic) =
-                                run_prestarted_scout_checked(scout_input, send);
-                            let _ = done_tx.send(result);
-                            worker_panic
-                        })
-                    })
-                });
-                let prestarted = Some(PreStartedScout {
-                    receive: Some(receive),
-                    cancel,
-                    done: done_rx,
-                    warm: false,
-                });
-                let run_result = (|| -> PipelineResult<T> {
-                    let preprocessing = match pending.finish(admission) {
-                        Ok(preprocessing) => preprocessing,
-                        Err(error) => {
-                            drop(prestarted);
-                            drop(warmup);
-                            return Err(error.into());
-                        }
-                    };
-                    let program = AdmittedBlockProgram {
-                        program: BlockProgram {
-                            source: scout_ref.source.clone(),
-                            preprocessing,
-                            memory: scout_ref.memory,
-                            protected: scout_ref.protected.clone(),
-                        },
-                        requested_memory: self.memory,
-                        configuration: self.configuration,
-                    };
-                    let warm = warmup
-                        .join()
-                        .map_err(|_| "CUDA device warmup thread panicked")??;
-                    let oracles =
-                        tracing::info_span!("continuation.block.pre.oracles").in_scope(|| {
-                            ReleaseOracles::new(program.preprocessing(), region, max_log_words)
-                        })?;
-                    let session = oracles.stream(warm)?;
-                    let planner = Streaming {
-                        session: &session,
-                        trace,
-                        #[cfg(all(test, feature = "cuda"))]
-                        hold_plan_until_assemble: HOLD_PLAN_UNTIL_ASSEMBLE.get(),
-                    };
-                    let block = ScoutedBlock {
-                        streaming: Some(planner),
-                        retention: ScoutRetentionOutcome::Disabled,
-                        request: self,
-                        prepared: PreparedBlock {
-                            admitted: PreparedProgram::Borrowed(&program),
-                            plans: None,
-                            prestarted,
-                        },
-                    };
-                    run(block, session.oracles())
-                })();
-                finish_fresh_release_stream(
-                    run_result,
-                    scout_handle.join(),
-                    scout_program.source.join_prebuilt_segment_source(),
-                )
+                let _span = tracing::info_span!("continuation.block.pre.program").entered();
+                let (mut decoded, memory, protected) = admitted.into_parts();
+                decoded.memory_init = Vec::new();
+                let source = BinaryJoltProgram::from_predecoded_with_mode(
+                    elf,
+                    decoded,
+                    scout.bytecode().configuration().source_profile(),
+                    DecodeMode::DataHoles,
+                );
+                Ok((
+                    BlockProgram {
+                        source,
+                        preprocessing: scout,
+                        memory,
+                        protected,
+                    },
+                    pending,
+                ))
             })
-        })();
-        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-        let stream_result = combine_worker_panic(stream_result, clang_warm.finish());
-        stream_result
+            .map_err(|error| -> Box<dyn Error> { error });
+        let (scout_program, pending) = prepared?;
+        let PrecheckedReleaseStream {
+            region,
+            trace,
+            genesis,
+            parameters,
+        } = match precheck_release_stream(
+            &scout_program,
+            &self.public_input,
+            &self.expected_output,
+            self.advice.len(),
+            self.chunk_cap,
+            log_t,
+        ) {
+            Ok(prechecked) => prechecked,
+            Err(error) => {
+                return combine_worker_panic(
+                    Err(error),
+                    scout_program.source.join_prebuilt_segment_source(),
+                );
+            }
+        };
+        thread::scope(|scope| {
+            let (send, receive) = sync_channel::<PlannedChunk>(Streaming::BUFFERED_CUTS);
+            let (done_tx, done_rx) = channel::<StreamResult<()>>();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let scout_ref = &scout_program;
+            let scout_input = PrestartedScoutInput {
+                scout: scout_ref,
+                genesis: &genesis,
+                parameters: &parameters,
+                advice: self.advice,
+                ram: self.ram,
+                chunk_cap: self.chunk_cap,
+                log_t,
+                native_scout: ScoutSource::from_dir(self.native_scout),
+                stream_started,
+                cancel: Arc::clone(&cancel),
+            };
+            let dispatch = tracing::dispatcher::get_default(Clone::clone);
+            let panic_context = WorkerPanicContext::current();
+            let scout_handle = scope.spawn(move || {
+                panic_context.in_scope(|| {
+                    tracing::dispatcher::with_default(&dispatch, || {
+                        let (result, worker_panic) =
+                            run_prestarted_scout_checked(scout_input, send);
+                        let _ = done_tx.send(result);
+                        worker_panic
+                    })
+                })
+            });
+            let prestarted = Some(PreStartedScout {
+                receive: Some(receive),
+                cancel,
+                done: done_rx,
+                warm: false,
+            });
+            let run_result = (|| -> PipelineResult<T> {
+                let preprocessing = match pending.finish(admission) {
+                    Ok(preprocessing) => preprocessing,
+                    Err(error) => {
+                        drop(prestarted);
+                        drop(warmup);
+                        return Err(error.into());
+                    }
+                };
+                let program = AdmittedBlockProgram {
+                    program: BlockProgram {
+                        source: scout_ref.source.clone(),
+                        preprocessing,
+                        memory: scout_ref.memory,
+                        protected: scout_ref.protected.clone(),
+                    },
+                    requested_memory: self.memory,
+                    configuration: self.configuration,
+                };
+                let warm = warmup
+                    .join()
+                    .map_err(|_| "CUDA device warmup thread panicked")??;
+                let oracles =
+                    tracing::info_span!("continuation.block.pre.oracles").in_scope(|| {
+                        ReleaseOracles::new(program.preprocessing(), region, max_log_words)
+                    })?;
+                let session = oracles.stream(warm)?;
+                let planner = Streaming {
+                    session: &session,
+                    trace,
+                    #[cfg(all(test, feature = "cuda"))]
+                    hold_plan_until_assemble: HOLD_PLAN_UNTIL_ASSEMBLE.get(),
+                };
+                let block = ScoutedBlock {
+                    streaming: Some(planner),
+                    retention: ScoutRetentionOutcome::Disabled,
+                    request: self,
+                    prepared: PreparedBlock {
+                        admitted: PreparedProgram::Borrowed(&program),
+                        plans: None,
+                        prestarted,
+                    },
+                };
+                run(block, session.oracles())
+            })();
+            finish_fresh_release_stream(
+                run_result,
+                scout_handle.join(),
+                scout_program.source.join_prebuilt_segment_source(),
+            )
+        })
     }
 }
 
@@ -2782,11 +2541,7 @@ mod watchdog_tests {
 
 #[cfg(all(test, feature = "test-utils"))]
 mod tests {
-    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    use super::CancelAndJoin;
     use super::{finish_fresh_release_stream, run_scoped_pair, StreamResult};
-    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    use std::sync::Arc;
     use std::{
         sync::{
             atomic::{AtomicBool, Ordering},
@@ -2845,18 +2600,6 @@ mod tests {
             scout_err.err().map(|err| err.to_string()).as_deref(),
             Some("block scout thread panicked")
         );
-
-        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-        {
-            let guard = CancelAndJoin {
-                cancel: Arc::new(AtomicBool::new(false)),
-                handle: Some(thread::spawn(|| panic!("injected warmup panic"))),
-            };
-            assert_eq!(
-                guard.finish(),
-                Err("native compiler warmup thread panicked")
-            );
-        }
     }
 
     // keep: (b) scoped pair joins its background worker before converting panics into errors

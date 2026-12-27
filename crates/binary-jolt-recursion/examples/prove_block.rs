@@ -46,8 +46,6 @@ use std::os::unix::{
 use std::panic::{catch_unwind, AssertUnwindSafe};
 #[cfg(any(feature = "cuda", test))]
 use std::path::Component;
-#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "cuda")]
 use std::time::Duration;
 use std::{
@@ -71,8 +69,6 @@ use binary_jolt_cuda::{
 };
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::profiling::{sample_proc, KIB};
-#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-use binary_jolt_prover::prover::dispose_panic_payload;
 use binary_jolt_prover::{
     profiling::{Profile, SpanProfiler},
     prover::{ClearSends, CpuBackend, ProvingBackend},
@@ -91,8 +87,6 @@ use binary_jolt_recursion::{
 };
 #[cfg(any(feature = "cuda", test))]
 use binary_jolt_recursion::{ScoutRetention, DEFAULT_SCOUT_RETENTION_MAX_BYTES};
-#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-use binary_jolt_tracer::transpile::{NativeSegmentOptions, NativeSegmentProgram};
 use binary_jolt_verifier::{
     admission::{
         descriptor::rows::{self, RV64IM_ALL_XBIGINT, RV64IM_ZICCLSM_XKECCAK},
@@ -248,6 +242,10 @@ fn run_recursive(
     let chunks = match (args.export.as_deref(), files) {
         (Some(directory), []) => ChunkSource::Export(directory),
         (None, [elf, input, expected]) => {
+            let native_scout = args
+                .native_scout
+                .as_deref()
+                .ok_or("missing --native-scout DIR")?;
             let program = fs::read(elf)?;
             let input = fs::read(input)?;
             let expected_output = fs::read(expected)?;
@@ -282,6 +280,7 @@ fn run_recursive(
                 replay_cuts: replay
                     .as_ref()
                     .map(|plan| (&plan.memory_layout, plan.chunks.as_slice())),
+                native_scout: Some(native_scout),
             };
             match &profile {
                 Some(profile) => ChunkSource::Profiled(request, profile),
@@ -475,6 +474,9 @@ struct FlatArgs {
     markers_out: Option<PathBuf>,
     #[arg(long, value_name = "PATH")]
     perfetto: Option<PathBuf>,
+    /// Directory holding the prebuilt native scout object and manifest.
+    #[arg(long, value_name = "DIR")]
+    native_scout: Option<PathBuf>,
     elf: PathBuf,
     input: PathBuf,
     expected: PathBuf,
@@ -512,6 +514,9 @@ struct WarmFlatArgs {
     markers_out: Option<PathBuf>,
     #[arg(long, value_name = "PATH")]
     perfetto: Option<PathBuf>,
+    /// Directory holding the prebuilt native scout object and manifest.
+    #[arg(long, value_name = "DIR")]
+    native_scout: Option<PathBuf>,
     /// Run sequential block requests in one persistent program-only CUDA runner.
     /// Format: `INPUT,EXPECTED[,OUTPUT]` per request; repeat the flag or separate
     /// requests with `;`.
@@ -1534,6 +1539,7 @@ struct WarmRunConfig {
     release: bool,
     log_t: u8,
     phase_bytes: usize,
+    native_scout: PathBuf,
 }
 
 #[cfg(feature = "cuda")]
@@ -1569,11 +1575,13 @@ fn run_flat_warm_cli(argv: Vec<OsString>) -> PipelineResult<()> {
         release,
         log_t,
         phase_bytes,
+        native_scout,
         warm_blocks,
         markers_out,
         perfetto,
         ..
     } = args;
+    let native_scout = native_scout.ok_or("missing --native-scout DIR")?;
     // Drop raw CLI path groups before runner setup and the request loop.
     drop(elf);
     drop(specs);
@@ -1585,6 +1593,7 @@ fn run_flat_warm_cli(argv: Vec<OsString>) -> PipelineResult<()> {
         release,
         log_t,
         phase_bytes,
+        native_scout,
     };
     run_flat_warm_cuda(config, configuration, reserved)?;
     Ok(())
@@ -1635,69 +1644,6 @@ fn read_framed_advice(path: &Path) -> Result<Vec<u8>, String> {
         .read_to_end(&mut input)
         .map_err(|error| error.to_string())?;
     postcard::to_stdvec(&input).map_err(|error| error.to_string())
-}
-
-#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-struct CancelAndJoin<'scope, 'a> {
-    cancel: &'a AtomicBool,
-    handle: Option<ScopedJoinHandle<'scope, ()>>,
-}
-
-#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-impl CancelAndJoin<'_, '_> {
-    fn finish(mut self) -> Result<(), &'static str> {
-        self.cancel.store(true, Ordering::Release);
-        let Some(handle) = self.handle.take() else {
-            return Ok(());
-        };
-        handle.join().map_err(|payload| {
-            dispose_panic_payload(payload);
-            "native compiler warmup thread panicked"
-        })
-    }
-}
-
-#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-impl Drop for CancelAndJoin<'_, '_> {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Release);
-        if let Some(handle) = self.handle.take() {
-            if let Err(payload) = handle.join() {
-                dispose_panic_payload(payload);
-            }
-        }
-    }
-}
-
-#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-fn run_with_compiler_warmup<T, W, F>(enabled: bool, warm_compiler: W, body: F) -> PipelineResult<T>
-where
-    W: FnOnce(&AtomicBool) + Send,
-    F: FnOnce() -> PipelineResult<T>,
-{
-    let cancel = AtomicBool::new(false);
-    thread::scope(|scope| {
-        let clang_warm = CancelAndJoin {
-            cancel: &cancel,
-            handle: enabled
-                .then(|| {
-                    let cancel = &cancel;
-                    Builder::new()
-                        .name("jolt-clang-warm".into())
-                        .spawn_scoped(scope, move || warm_compiler(cancel))
-                        .ok()
-                })
-                .flatten(),
-        };
-        let result = body();
-        let warm_result = clang_warm.finish();
-        match (result, warm_result) {
-            (Ok(value), Ok(())) => Ok(value),
-            (Ok(_), Err(msg)) => Err(msg.into()),
-            (Err(error), Ok(())) => Err(error),
-            (Err(error), Err(msg)) => Err(format!("{error}; {msg}").into()),
-        }
-    })
 }
 
 fn join_reader(
@@ -1760,55 +1706,42 @@ fn try_run_flat(argv: &[OsString], started: Instant) -> PipelineResult<bool> {
     let guard = startup.scoped_prefix("continuation.block.pre.");
     let cli = info_span!("continuation.block.pre.cli").entered();
     let args = FlatArgs::try_parse_from(argv)?;
+    let native_scout = args
+        .native_scout
+        .as_deref()
+        .ok_or("missing --native-scout DIR")?;
     let configuration = args.configuration()?;
     drop(cli);
 
     let dispatch = dispatcher::get_default(Clone::clone);
-    let load_inputs = || {
-        load_flat_inputs(
-            || {
-                dispatcher::with_default(&dispatch, || {
-                    info_span!("continuation.block.pre.elf_read")
-                        .in_scope(|| fs::read(&args.elf).map_err(|error| error.to_string()))
-                })
-            },
-            || {
-                dispatcher::with_default(&dispatch, || {
-                    info_span!("continuation.block.pre.advice")
-                        .in_scope(|| read_framed_advice(&args.input))
-                })
-            },
-            || {
-                dispatcher::with_default(&dispatch, || {
-                    info_span!("continuation.block.pre.expected")
-                        .in_scope(|| fs::read(&args.expected).map_err(|error| error.to_string()))
-                })
-            },
-            || {
-                #[cfg(feature = "cuda")]
-                if args.cuda {
-                    info_span!("continuation.block.pre.pool")
-                        .in_scope(pool::configure_cuda_pool)?;
-                }
-                info_span!("continuation.block.pre.admission")
-                    .in_scope(|| admit_flat(configuration, args.suite, args.release))
-            },
-        )
-    };
-    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    let loaded = run_with_compiler_warmup(
-        env::var_os("BINARY_JOLT_DISABLE_NATIVE_SCOUT")
-            .is_none_or(|value| value.is_empty() || value == "0"),
-        |cancel| {
-            NativeSegmentProgram::warm_compiler_identity_until(
-                NativeSegmentOptions::default(),
-                cancel,
-            );
+    let loaded = load_flat_inputs(
+        || {
+            dispatcher::with_default(&dispatch, || {
+                info_span!("continuation.block.pre.elf_read")
+                    .in_scope(|| fs::read(&args.elf).map_err(|error| error.to_string()))
+            })
         },
-        load_inputs,
+        || {
+            dispatcher::with_default(&dispatch, || {
+                info_span!("continuation.block.pre.advice")
+                    .in_scope(|| read_framed_advice(&args.input))
+            })
+        },
+        || {
+            dispatcher::with_default(&dispatch, || {
+                info_span!("continuation.block.pre.expected")
+                    .in_scope(|| fs::read(&args.expected).map_err(|error| error.to_string()))
+            })
+        },
+        || {
+            #[cfg(feature = "cuda")]
+            if args.cuda {
+                info_span!("continuation.block.pre.pool").in_scope(pool::configure_cuda_pool)?;
+            }
+            info_span!("continuation.block.pre.admission")
+                .in_scope(|| admit_flat(configuration, args.suite, args.release))
+        },
     )?;
-    #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
-    let loaded = load_inputs()?;
     let FlatInputs {
         program,
         advice,
@@ -1837,6 +1770,7 @@ fn try_run_flat(argv: &[OsString], started: Instant) -> PipelineResult<bool> {
         log_T: args.log_t,
         ram: Default::default(),
         replay_cuts: None,
+        native_scout: Some(native_scout),
     });
     let baseline = if args.verify_parity {
         let _span = info_span!("continuation.block.pre.parity").entered();
@@ -1906,7 +1840,9 @@ fn run_flat_warm_cuda(
         admission,
         config.log_t,
         25,
+        Some(&config.native_scout),
     )?;
+    drop(config.native_scout);
     let runner_init_ms = init_started.elapsed().as_secs_f64() * 1e3;
     struct ProfilerResetGuard<'a> {
         profiler: &'a SpanProfiler,
@@ -2981,7 +2917,51 @@ mod tests {
         words.push(0x0400_b423); // sd x0, 72(x1)
         words.resize(70, 0x0000_0013); // nop to span 2 chunks at log_T = 6
         words.push(0x0000_305b); // jolt.success
-        fs::write(&elf, build_elf64(&words, &[], StrtabOrder::GnuLd))?;
+        let elf_bytes = build_elf64(&words, &[], StrtabOrder::GnuLd);
+        fs::write(&elf, &elf_bytes)?;
+        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+        let scout_dir = {
+            use binary_jolt_isa::DecodeMode;
+            use binary_jolt_prover::{continuation::RecordBudget, prover::ProverPreprocessing};
+            use binary_jolt_tracer::{
+                transpile::{NativeSegmentOptions, NativeSegmentProgram},
+                BinaryJoltProgram,
+            };
+            use binary_jolt_verifier::whir::WhirBits;
+
+            let configuration = Configuration::from_mask(19).unwrap();
+            let admission = admit_flat(configuration, HashSuite::Sha3_256, false)?;
+            let (preprocessing, admitted) = ProverPreprocessing::<WhirBits>::new_advice_descriptor(
+                &elf_bytes,
+                ETHEREUM_BLOCK_MEMORY,
+                DecodeMode::DataHoles,
+                (),
+                configuration.ap(),
+                configuration,
+                &admission,
+            )?;
+            let (mut decoded, _, protected) = admitted.into_parts();
+            decoded.memory_init = Vec::new();
+            let source = BinaryJoltProgram::from_rv64_image_with_mode(
+                elf_bytes,
+                Vec::new(),
+                decoded,
+                preprocessing.bytecode().configuration().source_profile(),
+                DecodeMode::DataHoles,
+            );
+            let domains = RecordBudget::scout_domains_for(&preprocessing, 6)?;
+            let scout_dir = dir.path().join("scout");
+            let _ = NativeSegmentProgram::build_prebuilt_dir(
+                &scout_dir,
+                &source,
+                DecodeMode::DataHoles,
+                preprocessing.bytecode(),
+                Some(protected),
+                &domains,
+                NativeSegmentOptions::default(),
+            )?;
+            scout_dir
+        };
 
         let cli: Vec<OsString> = vec![
             "--flat".into(),
@@ -2990,6 +2970,10 @@ mod tests {
             "--configuration-mask".into(),
             "19".into(),
             "--verify-parity".into(),
+            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            "--native-scout".into(),
+            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            scout_dir.as_os_str().to_owned(),
             "--perfetto".into(),
             trace_path.as_os_str().to_owned(),
             "--markers-out".into(),
@@ -3176,38 +3160,5 @@ mod tests {
         .unwrap();
         assert_eq!(seen_both.load(Ordering::Acquire), 3);
         assert!(both.is_err());
-    }
-
-    // keep: (a) flat CLI compiler warmup panic is returned as an error instead of discarded
-    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    #[test]
-    #[expect(clippy::panic, reason = "test injects compiler warmup worker panic")]
-    fn flat_compiler_warmup_panic_returns_error() {
-        let error = run_with_compiler_warmup(
-            true,
-            |_| panic!("injected compiler warmup panic"),
-            || Ok(()),
-        )
-        .unwrap_err();
-        assert_eq!(error.to_string(), "native compiler warmup thread panicked");
-
-        let combined = run_with_compiler_warmup(
-            true,
-            |_| panic!("injected compiler warmup panic"),
-            || -> PipelineResult<()> { Err("input read failed".into()) },
-        )
-        .unwrap_err();
-        assert_eq!(
-            combined.to_string(),
-            "input read failed; native compiler warmup thread panicked"
-        );
-
-        let skipped = run_with_compiler_warmup(
-            false,
-            |_| panic!("disabled warmup must not run"),
-            || Ok(7_usize),
-        )
-        .unwrap();
-        assert_eq!(skipped, 7);
     }
 }

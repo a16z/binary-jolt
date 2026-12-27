@@ -17,8 +17,9 @@ let the honest prover commit `honest ρ d : X` at the challenge `ρ`.
 The certificate (`commitThenRead_cert`) is two uses of `OStage.Cert.seq`. The soundness link into
 the check asks only `Inv` of the earlier data and nothing of `aux`, and the completeness link
 passes `aux = honest ρ d` forward, where the check needs it. If the commitment's soundness claims
-said `aux = honest ρ d`, the soundness link would ask `Inv d → aux = honest ρ d` for every `aux`,
-which fails as soon as `X` has two values: the check must be sound whatever the prover committed.
+said `aux = honest ρ d`, the soundness link would ask `Inv d → aux = honest ρ d` for every `aux`.
+For any `d` with `Inv d` this fails as soon as `X` has two values: the check must be sound
+whatever the prover committed.
 
 ## Main definitions
 

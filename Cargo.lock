@@ -671,6 +671,7 @@ dependencies = [
  "num-bigint",
  "rand 0.8.7",
  "rayon",
+ "sha2 0.11.0",
  "thiserror",
  "tracer",
  "tracing",
