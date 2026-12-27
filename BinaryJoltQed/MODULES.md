@@ -1406,6 +1406,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Hosted/Members.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Members.lean) | Matching the reports of a sparse block | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Registration.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Registration.lean) | Registering the actual output of the hosted sparse checks | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Weights.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Weights.lean) | Matching the weights of the sparse reports | hand-written |
+| [`Piop/Integer/Bridge/Proofs/LiveReads.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/LiveReads.lean) | Registered claims read the bridge's live records | hand-written |
 | [`Piop/Integer/Bridge/Proofs/MirrorWindow.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/MirrorWindow.lean) | Polynomial windows of a scheduled Sum-check | hand-written |
 | [`Piop/Integer/Bridge/Proofs/PointerRelation.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerRelation.lean) | The affine pointer certificate characterizes one-hot pointers | hand-written |
 | [`Piop/Integer/Bridge/Proofs/PointerSoundness.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerSoundness.lean) | Soundness of the affine pointer certificate at one cycle point | hand-written |
@@ -2352,6 +2353,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CyclesCert.lean) | Certificate of `router.cycles` for RV64IM with registered M gathers | hand-written |
 | [`Piop/Stages/M/Bridge/FixedWeights.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/FixedWeights.lean) | The registered endpoint weights are fixed before the front's draws | hand-written |
 | [`Piop/Stages/M/Bridge/HostedSeam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/HostedSeam.lean) | The hosted `spartan.outer` of RV64IM, then the bridge | hand-written |
+| [`Piop/Stages/M/Bridge/MemberClaims.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/MemberClaims.lean) | The registered claims of the comparison and decoder members | hand-written |
 | [`Piop/Stages/M/Bridge/OuterSeam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/OuterSeam.lean) | `spartan.outer` of RV64IM, then the bridge | hand-written |
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |

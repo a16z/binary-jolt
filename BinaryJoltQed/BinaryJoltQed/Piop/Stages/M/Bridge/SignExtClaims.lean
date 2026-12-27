@@ -13,15 +13,21 @@ block's records are the records that the bridge places at the endpoint's slots
 (`SignExtBlock.ReadsView`), the registered claim, read on the virtual source of the endpoint, is
 the block's claim (`SignExtBlock.virtualClaim_registered`). So the sign-extension step meets the
 contract `StepClaimsAgree` at every committed data on which its records are the view's
-(`signExtStep_claimsAgree`).
+(`signExtStep_claimsAgree`). `ReadsView` follows from the block's records being the live records of
+its opcode, padded with the dummy (`SignExtBlock.readsView_of_live`), which
+`Integer/Bridge/Proofs/LiveReads.lean` discharges for the bridge's records.
 
 ## Main definitions
 
 * `M.SignExtBlock.registered`: the registered claim of a sign extension at its draws.
+* `M.EndpointReadsLive`: a claim registered at a slot reads the live records of its opcode.
 * `M.SignExtBlock.ReadsView`: the block's records are the records placed at the endpoint's slots.
 
 ## Main statements
 
+* `M.dummyRecord_rd_getLsbD`: the dummy's destination bits are all equal.
+* `M.SignExtBlock.readsView_of_live`: `ReadsView` holds when the block's records are the live
+  records and the claim at the slot reads them.
 * `M.sum_signExtensionTable_mul`: the sign-extension table read on a word is the sum of
   $\mathrm{eq}(\xi, b)(x_b + x_s)$ over the bits above the sign bit.
 * `M.SignExtBlock.virtualClaim_registered`: the registered claim read on the virtual source is the
@@ -36,7 +42,7 @@ namespace BinaryJoltQed.Piop.Stages.M
 open Interactive
 open Integer (cubeWeight)
 open Integer.Bridge (BridgeView virtualClaim wordBits)
-open Integer.Records (boolField signExtensionClaim)
+open Integer.Records (MOpcode MRecord boolField dummyRecord recordAt signExtensionClaim)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
 /-- **The sign-extension table read on a word** `x`: the weight $\sum_{b > s}
@@ -66,7 +72,31 @@ theorem sum_signExtensionTable_mul {s : ℕ} (hs : s < 64) (ξ : Fin wordBits �
   · exact fun b _ hb => ite_eq_right fun h => hb (Fin.ext h)
   · simp
 
+/-- **The public dummy's destination bits are all equal**: the dummy destination is zero or all
+ones, so it is sign-extended from every bit.
+`crates/binary-jolt-arith/src/integer/encoding.rs::Recipe::encode` -/
+theorem dummyRecord_rd_getLsbD (op : MOpcode) {b s : ℕ} (hb : b < 64) (hs : s < 64) :
+    (dummyRecord op).rd.getLsbD b = (dummyRecord op).rd.getLsbD s := by
+  unfold dummyRecord
+  cases op.shape <;> simp only [BitVec.getLsbD_allOnes, decide_eq_true hb, decide_eq_true hs] <;>
+    simp
+
 variable {O : OracleBundle} (view : BridgeView O)
+
+/-- **A claim registered at slot `k` reads `count` live records**: for every registered claim, its
+weighted sum on the virtual source of the endpoint at `k` is the sum, over the first `count`
+records `live i` of the endpoint's opcode, of the claim's weight times the bit `bitOf (live i) b`
+of the endpoint's source. On the bridge this is the reindexing of the record slots by
+class-local index (`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::Omega::on_tiles`);
+`Integer.Bridge.MachineProofs.endpointReadsLive_of_witness` proves it for the bridge's own
+records from one-hot pointers and selected positions. -/
+def EndpointReadsLive (k : Fin view.registration.endpointCount)
+    (bitOf : MRecord → Fin (2 ^ wordBits) → F128) (live : ℕ → MRecord) (count : ℕ)
+    (d : O.Data) : Prop :=
+  ∀ R : RegisteredClaim,
+    virtualClaim (endpointClaimWeight view k R)
+        (view.virtualSource (view.registration.endpointSource k) d) =
+      ∑ i ∈ Finset.range count, ∑ b : Fin (2 ^ wordBits), R.weight i b * bitOf (live i) b
 
 namespace SignExtBlock
 
@@ -102,6 +132,27 @@ def ReadsView (k : Fin view.registration.endpointCount) (count : ℕ) (d : O.Dat
           R.weight i b * boolField ((block.records d i).rd.getLsbD b)
 
 variable {view block}
+
+/-- **The block reads the view when its records are the view's records**: if the block's records
+are, on the data `d`, the live records `live` of its opcode below their count `counts opcode` and
+the public dummy past it (`Integer.Records.recordAt`), the live count fits the block's $2^m$
+slots, and the claim at slot `k` reads those live records' destination bits
+(`EndpointReadsLive`), then `ReadsView` holds at that count. Rust rejects a block whose live
+count exceeds its capacity, and the capacity is at most $2^m$
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:307-315`, `MemberBlock::from_block`). -/
+theorem readsView_of_live {k : Fin view.registration.endpointCount} {counts : MOpcode → ℕ}
+    {live : MOpcode → ℕ → MRecord} {d : O.Data}
+    (records_eq : ∀ i, block.records d i = recordAt counts live block.opcode i)
+    (fits : counts block.opcode ≤ 2 ^ block.logCapacity)
+    (reads : EndpointReadsLive view k (fun r b => boolField (r.rd.getLsbD b))
+      (live block.opcode) (counts block.opcode) d) :
+    block.ReadsView view k (counts block.opcode) d := by
+  refine ⟨fits, fun i hi b hb hsb => ?_, fun R => ?_⟩
+  · rw [records_eq, recordAt, ite_eq_right (Nat.not_lt.mpr hi)]
+    exact dummyRecord_rd_getLsbD block.opcode hb block.signBit_lt
+  · rw [reads R]
+    refine Finset.sum_congr rfl fun i hi => ?_
+    rw [records_eq, recordAt, ite_eq_left (Finset.mem_range.mp hi)]
 
 /-- **The registered claim of a sign extension, read on the virtual source, is the block's
 claim**: when the block's records are the view's (`ReadsView`), the weighted sum of the

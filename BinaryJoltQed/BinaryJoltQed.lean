@@ -1380,6 +1380,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Batch
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Members
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Registration
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Weights
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.LiveReads
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.MirrorWindow
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerRelation
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerSoundness
@@ -2326,6 +2327,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles
 import BinaryJoltQed.Piop.Stages.M.Bridge.CyclesCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.FixedWeights
 import BinaryJoltQed.Piop.Stages.M.Bridge.HostedSeam
+import BinaryJoltQed.Piop.Stages.M.Bridge.MemberClaims
 import BinaryJoltQed.Piop.Stages.M.Bridge.OuterSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
