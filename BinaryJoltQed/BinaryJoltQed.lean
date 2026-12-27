@@ -2329,6 +2329,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 import BinaryJoltQed.Piop.Stages.M.Chain.Advice
 import BinaryJoltQed.Piop.Stages.M.Chain.Hosted
+import BinaryJoltQed.Piop.Stages.M.Chain.TailAux
 import BinaryJoltQed.Piop.Stages.M.Chain
 import BinaryJoltQed.Piop.Stages.M.ChainCert
 import BinaryJoltQed.Piop.Stages.M.Front.Cert
