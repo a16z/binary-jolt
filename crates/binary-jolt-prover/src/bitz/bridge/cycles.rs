@@ -2,7 +2,7 @@ use super::failure;
 use super::sources::projection::cycle::{CycleScale, EndpointBatch};
 use super::sources::PushedRead;
 use crate::error::BinaryJoltProverError;
-use crate::optimized::routers::attached::{CycleCompletion, RegisterCycleTerms};
+use crate::optimized::routers::attached::{CycleCompletion, JoinedProjections, RegisterCycleTerms};
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::device::{
     missing_completion, CycleOutputSpec, CycleWeightOpening, DeviceCompletion, HostedDeviceSpec,
@@ -43,6 +43,7 @@ pub(crate) struct CycleRegistration {
     terms: RegisterCycleTerms,
     member: NativeCycles,
     reads: GatherReads,
+    joined_projections: Option<JoinedProjections>,
 }
 
 impl CycleRegistration {
@@ -51,16 +52,20 @@ impl CycleRegistration {
             terms,
             member,
             reads,
+            joined_projections: None,
         }
     }
 
     pub(crate) fn join(mut self, other: Self) -> Result<Self, BinaryJoltProverError> {
-        if self.member.degrees != other.member.degrees || !other.member.joined.is_empty() {
+        if self.member.degrees != other.member.degrees
+            || !other.member.joined.is_empty()
+            || other.joined_projections.is_some()
+        {
             return Err(ProverError::from(failure("joined cycle member shape")).into());
         }
         let (slots, left_reads) = self
             .terms
-            .join(other.terms)
+            .join_with_projections(other.terms, &mut self.joined_projections)
             .map_err(SumcheckError::backend)
             .map_err(ProverError::from)?;
         let mut right = other.member.output;
@@ -88,6 +93,13 @@ impl CycleRegistration {
         self,
         kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     ) -> Result<(), BinaryJoltProverError> {
+        if let Some(joined) = self.joined_projections {
+            self.terms
+                .completion
+                .publish_joined_projections(joined)
+                .map_err(SumcheckError::backend)
+                .map_err(ProverError::from)?;
+        }
         kernels
             .apply_state(self.terms)
             .map_err(SumcheckError::backend)
@@ -136,6 +148,13 @@ impl CycleRegistration {
         };
         if resident.exits() || self.member.degrees != resident.degrees() {
             return Err(ProverError::from(failure("joined resident cycle shape")).into());
+        }
+        if let Some(joined) = self.joined_projections {
+            self.terms
+                .completion
+                .publish_joined_projections(joined)
+                .map_err(SumcheckError::backend)
+                .map_err(ProverError::from)?;
         }
         kernels
             .apply_state(self.terms)
@@ -950,8 +969,12 @@ mod device_tests {
             &[(SourceId::RdOut, 1, 31), (SourceId::Rs2Value, 3, 40)],
             None,
         )?;
-        let _ = reg_a.join(reg_b)?;
-        let _ = reg_a.join(reg_s)?;
+        let mut joined_a = None;
+        let _ = reg_a.join_with_projections(reg_b, &mut joined_a)?;
+        let _ = reg_a.join_with_projections(reg_s, &mut joined_a)?;
+        reg_a
+            .completion
+            .publish_joined_projections(joined_a.ok_or("missing joined projections")?)?;
 
         assert!(reg_a.projection.is_none());
         let (regs, unproj) = reg_a
@@ -966,10 +989,10 @@ mod device_tests {
         assert_eq!(entries(unproj[0].1), vec![(1, F128::from_raw(31))]);
         assert_eq!(unproj[1].0, 2);
         assert_eq!(entries(unproj[1].1), vec![(3, F128::from_raw(40))]);
-        // Repeated read hits the frozen cache with identical contents.
+        // Repeated read returns identical contents from the published OnceLock.
         let (regs2, unproj2) = reg_a
             .device_projections()
-            .ok_or("frozen projections missing")?;
+            .ok_or("published projections missing")?;
         assert_eq!(regs2.len(), 3);
         assert_eq!(unproj2.len(), 2);
         // CPU prover weights remain the exact sum across all three registrations.
@@ -990,7 +1013,11 @@ mod device_tests {
             &[(SourceId::RdOut, 2, 60)],
             Some(make_proj(&[SourceId::RdOut], vec![2, 6], vec![7])?),
         )?;
-        let _ = reg_u.join(reg_p)?;
+        let mut joined_u = None;
+        let _ = reg_u.join_with_projections(reg_p, &mut joined_u)?;
+        reg_u
+            .completion
+            .publish_joined_projections(joined_u.ok_or("missing joined projections")?)?;
         let (regs_u, unproj_u) = reg_u
             .device_projections()
             .ok_or("unprojected+projected missing")?;
@@ -1002,7 +1029,11 @@ mod device_tests {
         // Case 3: unprojected + unprojected stays None.
         let mut reg_u1 = make_terms(&[(SourceId::RdOut, 1, 70)], None)?;
         let reg_u2 = make_terms(&[(SourceId::Rs2Value, 2, 80)], None)?;
-        let _ = reg_u1.join(reg_u2)?;
+        let mut joined_u1 = None;
+        let _ = reg_u1.join_with_projections(reg_u2, &mut joined_u1)?;
+        reg_u1
+            .completion
+            .publish_joined_projections(joined_u1.ok_or("missing joined projections")?)?;
         assert!(reg_u1.device_projections().is_none());
         Ok(())
     }
