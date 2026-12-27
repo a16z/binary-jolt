@@ -177,8 +177,18 @@ variable (adm) in
 native residual equally at every word, so only a word with $C(k) = 0$ isolates it: if every word
 were protected, a store and a record that both add the same increment to the one word of a
 one-word RAM would pass. The protected ranges are those of `ProtectedWords::new`
-(`ZicclsmAdmitted.protectedOf`), which cover the code hull, the stack canary, the input region
-and the advice regions, not the whole RAM. -/
+(`ZicclsmAdmitted.protectedOf`, `Verifier.protectedWordsOf`): the code hull from `pc_base`, the
+stack canary, the input region and the advice regions.
+
+Admission does not imply this premise. Rust bounds only the end of the code hull by the RAM
+size and its start by the lowest address
+(`crates/binary-jolt-verifier/src/statement.rs:117-125`,
+`crates/binary-jolt-verifier/src/statement/code_end.rs:5-8`), and the initial RAM is the
+program image plus the public inputs, so the program may start in the input region. Take advice
+regions of capacity zero, no outputs, `pc_base` at the input start, which is then the lowest
+address, and $4 \cdot \mathrm{extent} = 8 K$: the code hull covers every RAM word, the code
+range check passes with equality, and every word is protected. The statement checks read here
+do not exclude this layout. -/
 def ZicclsmUnprotectedWord : Prop :=
   ∃ k : Fin (2 ^ adm.layout.logKRam), Tables.protectedMask (R := F128) adm.protectedWords k = 0
 
