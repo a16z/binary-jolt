@@ -477,8 +477,15 @@ impl<'a> Chain<'a> {
             return unsafe { self.launch(stream, true) };
         }
         self.require(Stage::Native, stream)?;
-        // SAFETY: capture continues on the original stream with the same lease.
-        unsafe { self.native.record_next(stream, self.plan.lease_generation) }
+        #[cfg(feature = "cuda")]
+        {
+            // SAFETY: capture continues on the original stream with the same lease.
+            unsafe { self.native.record_next(stream, self.plan.lease_generation) }
+        }
+        #[cfg(not(feature = "cuda"))]
+        {
+            Err(BAD)
+        }
     }
 
     /// # Safety
