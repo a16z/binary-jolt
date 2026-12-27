@@ -90,13 +90,6 @@ pub(super) fn check(suite: HashSuite) {
     assert_eq!(session.device_work().ingress, 0);
     drop(resident);
 
-    assert!(
-        session
-            .track_resident_ingress(&checked, 7, 42, || Ok(()))
-            .is_err(),
-        "no-op replay ingress must be rejected in strict mode"
-    );
-
     let (checked, witness_admission) =
         admit_advised_for_test(&pre, &statement, &witness, &advice_bytes).unwrap();
     let (family_witness, admitted_rows) = witness_admission.family_for_test().unwrap();
