@@ -1,14 +1,41 @@
-//! The integer pads of a ZK proof (`specs/zk-bitz.md`, "Integer pads"): one
-//! pad per padded residue of the prime-field phase in send order, then the
-//! residual's two free cells.
+//! The prime-field sends of the integer PIOP and the integer pads of a ZK
+//! proof (`specs/zk-bitz.md`, "Integer pads"): one pad per padded residue in
+//! send order, then the residual's two free cells.
 
 use std::num::NonZeroU32;
 
-use super::layout::IntegerLayout;
+use binary_jolt_integer::ProofPrime;
+
 use super::residual::RESIDUAL_ROUNDS;
+use super::{PiopError, PiopSend};
 
 /// Pad bits above `b = 128 - r_max`.
 const PAD_MARGIN: u32 = 136;
+
+/// The prime-field sends of `m` zerocheck rounds, `E` triples and `n` bit
+/// query rounds, each with its lanes, in transcript order. A clear proof ends
+/// at `u`; a ZK proof adds the residual pairs and the endpoint `(a, d)`.
+pub fn prime_sends(
+    outer_rounds: usize,
+    equation_slots: usize,
+    inner_rounds: usize,
+    zk: bool,
+) -> impl Iterator<Item = (PiopSend, usize)> {
+    let pairs = move |inner| {
+        let rounds = if inner { inner_rounds } else { outer_rounds };
+        (0..rounds).map(move |round| (PiopSend::Round { inner, round }, 2))
+    };
+    let residual = (0..RESIDUAL_ROUNDS).map(|round| (PiopSend::Residual { round }, 2));
+    pairs(false)
+        .chain([(PiopSend::Claims, equation_slots.saturating_mul(3))])
+        .chain(pairs(true))
+        .chain([(PiopSend::Value, 1)])
+        .chain(
+            zk.then_some(residual.chain([(PiopSend::Endpoint, 2)]))
+                .into_iter()
+                .flatten(),
+        )
+}
 
 /// The padded events and pad width `b + 136` of one integer layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,35 +47,45 @@ pub struct IntegerPads {
 }
 
 impl IntegerPads {
-    /// The pads of `layout` under a schedule whose largest row exponent,
-    /// including the pad reduction and the merged terminal, is `r_max`.
-    /// `None` unless `r_max < 128`.
-    pub fn new(layout: &IntegerLayout, r_max: u8) -> Option<Self> {
+    /// The pads of the [`prime_sends`] of a ZK proof under a schedule whose
+    /// largest row exponent, including the pad reduction and the merged
+    /// terminal, is `r_max`. `None` unless `r_max < 128`.
+    pub fn new(
+        outer_rounds: usize,
+        equation_slots: usize,
+        inner_rounds: usize,
+        r_max: u8,
+    ) -> Option<Self> {
         let b = 128u32.checked_sub(r_max.into()).filter(|&b| b > 0)?;
         Some(Self {
-            outer_rounds: layout.log_slots(),
-            equation_slots: layout.equation_slots(),
-            inner_rounds: layout.log_bits(),
+            outer_rounds,
+            equation_slots,
+            inner_rounds,
             width: NonZeroU32::new(b + PAD_MARGIN)?,
         })
     }
 
-    /// The lanes of each padded event in send order: the outer pairs, the
-    /// triples, the inner pairs, `u`, the residual pairs, and last the
-    /// endpoint event, whose two pads are the free cells `P_a` and `P_b`.
-    pub fn events(&self) -> impl Iterator<Item = usize> {
-        let pairs = |rounds| std::iter::repeat_n(2, rounds);
-        pairs(self.outer_rounds)
-            .chain([3 * self.equation_slots])
-            .chain(pairs(self.inner_rounds))
-            .chain([1])
-            .chain(pairs(RESIDUAL_ROUNDS))
-            .chain([2])
+    /// Fails unless `q < 2^b`, which every pad draw and read requires first.
+    pub fn check_modulus(&self, fq: &ProofPrime<'_>) -> Result<(), PiopError> {
+        let b = self.width.get() - PAD_MARGIN;
+        let fits = fq.modulus().bits() <= b;
+        fits.then_some(()).ok_or(PiopError::PadModulus)
+    }
+
+    /// The padded events with their lanes in send order. The endpoint
+    /// event's two pads are the free cells `P_a` and `P_b`.
+    pub fn events(&self) -> impl Iterator<Item = (PiopSend, usize)> {
+        prime_sends(
+            self.outer_rounds,
+            self.equation_slots,
+            self.inner_rounds,
+            true,
+        )
     }
 
     /// `L`, the pads of all events.
     pub fn residues(&self) -> usize {
-        self.events().sum()
+        self.events().map(|(_, lanes)| lanes).sum()
     }
 
     /// The pad indices of `P_a` and `P_b`.

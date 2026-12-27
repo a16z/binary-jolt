@@ -14,6 +14,7 @@ mod pads;
 mod query;
 mod residual;
 mod rounds;
+mod sampler;
 mod verify;
 mod weight;
 #[cfg(feature = "fixture-generation")]
@@ -35,15 +36,14 @@ pub use layout::{
     BigintCounts, Block, ClassKind, IntegerLayout, LayoutError, RecordCounts, Rectangle,
     MAX_LOG_BITS,
 };
-pub use pads::IntegerPads;
+pub use pads::{prime_sends, IntegerPads};
 pub use query::{batched_claim, block_weight, block_weights};
-pub use residual::{
-    restricted_bits, restricted_challenge, FREE_CELLS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS,
-};
-pub(crate) use verify::verify_stream;
+pub use residual::{FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS};
+pub use sampler::{sample, Support, Window, WindowDraw};
 pub use verify::{
     draw_bits, require_lease, verify, OuterChallenges, PiopSend, INNER_DEGREE, OUTER_DEGREE,
 };
+pub(crate) use verify::{verify_clear_stream, verify_stream};
 pub use weight::coefficient_at;
 pub(crate) use weight::RectanglePlan;
 pub use wire::{PiopProof, SumcheckWire};
@@ -82,14 +82,16 @@ pub enum PiopError {
     InnerSumcheck,
     #[error("the bit query's final round does not equal W(r) u")]
     InnerCheck,
-    #[error("the layout has more product slots than the residual's cells")]
+    #[error("the layout has more product slots than the spec's limit for the residual")]
     ResidualSlots,
     #[error("the residual rounds were rejected")]
     ResidualSumcheck,
     #[error("the residual's endpoints do not match its final round or terminal")]
     ResidualCheck,
-    #[error("two draws of a residual challenge fell on zero or one")]
+    #[error("a ZK challenge rejected both of its windows")]
     ChallengeExhausted,
+    #[error("the modulus is not below 2^b of the integer pads")]
+    PadModulus,
     #[error("the proof bytes do not have the layout's shape")]
     Wire,
     #[error("the thread does not lease the modulus of this proof's prime")]

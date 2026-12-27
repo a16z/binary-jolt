@@ -1,13 +1,13 @@
 //! The prover of a ZK proof's prime-field residual, in the order of the
 //! verifier's residual check: four masked rounds over the 16 cells, then the
-//! endpoints `(a, d)` in the clear.
+//! endpoints `(a, d)` in the clear, each a `stage-send` after the block tag.
 
 use binary_jolt_integer::{ProofPrime, Residue};
 use binary_jolt_verifier::bitz::piop::{
-    restricted_bits, restricted_challenge, PiopError, FREE_CELLS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS,
+    PiopError, Support, FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS,
 };
-use binary_jolt_verifier::transcript::{absorb, Integers128};
-use jolt_transcript::{FieldTranscript, PrivateChannel, ProverTranscript};
+use binary_jolt_verifier::transcript::{absorb_send, absorb_tag};
+use jolt_transcript::{FieldTranscript, ProverTranscript};
 
 use super::{PiopTranscript, ProverError};
 
@@ -42,7 +42,10 @@ where
     for (cell, value) in FREE_CELLS.into_iter().zip(free) {
         *cells.get_mut(cell).ok_or(ProverError::Shape)? = value;
     }
-    let bits = restricted_bits(fq).map_err(ProverError::from)?;
+    let bits = Support::Restricted
+        .bits(fq, RESIDUAL_LOSS)
+        .map_err(ProverError::from)?;
+    absorb_tag(transcript.inner, "prime-residual");
     for _ in 0..RESIDUAL_ROUNDS {
         let (mut c0, mut c2) = (fq.zero(), fq.zero());
         for &[(a0, b0), (a1, b1)] in cells.as_chunks::<2>().0 {
@@ -53,9 +56,9 @@ where
         transcript.mask(fq, &mut sent)?;
         let wire = sent.map(|lane| fq.to_canonical(lane));
         transcript.values("integer.piop.residual", &wire);
-        transcript.inner.append_private(&sent);
+        absorb_send(transcript.inner, &wire);
         let _ = transcript.grind(bits)?;
-        let r = restricted_challenge(fq, transcript.inner).map_err(ProverError::from)?;
+        let r = transcript.challenge(fq, Support::Restricted)?;
         let fold = |x0, x1| fq.add(x0, fq.mul(r, fq.sub(x1, x0)));
         cells = cells
             .as_chunks::<2>()
@@ -69,10 +72,7 @@ where
     };
     let wire = [a, d].map(|end| fq.to_canonical(end));
     transcript.values("integer.piop.endpoints", &wire);
-    absorb(
-        transcript.inner,
-        &Integers128::new(&wire, 2).map_err(|_| ProverError::from(PiopError::ClaimCount))?,
-    );
+    absorb_send(transcript.inner, &wire);
     match &transcript.masks {
         Some(masks) if masks.used + 2 == masks.pads.len() => Ok(()),
         _ => Err(ProverError::Pads.into()),

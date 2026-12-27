@@ -1,10 +1,10 @@
 //! The recording domain of the integer PIOP over its prime field
 //! (`specs/zk-bitz.md`, "Integer pads"): the sent residue `v_hat_i` is the
 //! affine value `v_hat_i - P_i` of pad `i` in send order, and each check is
-//! an affine row in the pads.
+//! an affine row in the pads. The sends follow the shape's events in order.
 
 use binary_jolt_integer::{ProofPrime, Residue};
-use binary_jolt_verifier::bitz::piop::IntegerPads;
+use binary_jolt_verifier::bitz::piop::{IntegerPads, PiopError, PiopSend};
 use binary_jolt_verifier::domain::PrimeDomain;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::ClaimDomain;
@@ -15,40 +15,60 @@ use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar};
 pub enum PrimeError {
     #[error("the prime-field phase of a ZK proof takes no hidden product")]
     Product,
-    #[error("the proof reads {read} padded residues where the shape has {planned}")]
-    Sends { read: usize, planned: usize },
+    #[error(transparent)]
+    Pads(#[from] PiopError),
+    #[error("send {0} of the prime-field phase is not the shape's next event")]
+    Order(usize),
+    #[error("send {0} of the prime-field phase reads other than its planned lanes")]
+    Width(usize),
 }
 
 /// The rows of one prime-field phase over the pads of an [`IntegerPads`].
 pub struct PrimeRecording<'q> {
     fq: ProofPrime<'q>,
     free: [usize; 2],
+    events: Vec<(PiopSend, usize)>,
+    received: usize,
+    /// The private reads left to the last received event.
+    left: usize,
     next: usize,
+    fault: Option<PrimeError>,
     rows: Vec<AffineRow<Residue<'q>>>,
 }
 
 impl<'q> PrimeRecording<'q> {
-    pub fn new(fq: ProofPrime<'q>, pads: &IntegerPads) -> Self {
-        Self {
+    /// Fails unless the pads fit `fq`'s modulus.
+    pub fn new(fq: ProofPrime<'q>, pads: &IntegerPads) -> Result<Self, PrimeError> {
+        pads.check_modulus(&fq)?;
+        Ok(Self {
             fq,
             free: pads.free_cells(),
+            events: pads.events().collect(),
+            received: 0,
+            left: 0,
             next: 0,
+            fault: None,
             rows: Vec::new(),
-        }
+        })
     }
 
-    /// The recorded rows, once the sends have read every pad before the free
-    /// cells.
+    /// The recorded rows, once the proof has sent every event of the shape in
+    /// order with its planned reads.
     pub fn finish(self) -> Result<Vec<AffineRow<Residue<'q>>>, PrimeError> {
-        let [planned, _] = self.free;
-        if self.next == planned {
-            Ok(self.rows)
-        } else {
-            Err(PrimeError::Sends {
-                read: self.next,
-                planned,
-            })
+        if let Some(fault) = self.fault {
+            return Err(fault);
         }
+        if self.left != 0 {
+            return Err(PrimeError::Width(self.received.saturating_sub(1)));
+        }
+        if self.received != self.events.len() {
+            return Err(PrimeError::Order(self.received));
+        }
+        Ok(self.rows)
+    }
+
+    fn fail(&mut self, fault: PrimeError) {
+        self.fault = self.fault.or(Some(fault));
     }
 }
 
@@ -92,7 +112,27 @@ impl<'q> ClaimDomain<Residue<'q>> for PrimeRecording<'q> {
 }
 
 impl<'q> PrimeDomain<'q> for PrimeRecording<'q> {
+    /// The endpoint's two lanes are the free cells, so it takes no private
+    /// read.
+    fn receive(&mut self, send: PiopSend) {
+        if self.left != 0 {
+            self.fail(PrimeError::Width(self.received.saturating_sub(1)));
+        }
+        let planned = self.events.get(self.received).copied();
+        if let Some((_, lanes)) = planned.filter(|&(event, _)| event == send) {
+            self.left = if send == PiopSend::Endpoint { 0 } else { lanes };
+        } else {
+            self.fail(PrimeError::Order(self.received));
+        }
+        self.received += 1;
+    }
+
     fn private(&mut self, wire: Residue<'q>) -> Self::Value {
+        if let Some(left) = self.left.checked_sub(1) {
+            self.left = left;
+        } else {
+            self.fail(PrimeError::Width(self.received.saturating_sub(1)));
+        }
         let pad = PadIndex(self.next);
         self.next += 1;
         AffineRow::masked(wire, pad)

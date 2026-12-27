@@ -5,12 +5,12 @@ use binary_jolt_integer::Modulus;
 use binary_jolt_prover::bitz::piop::{prove_masked, Witness};
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
-use binary_jolt_verifier::bitz::piop::{IntegerLayout, IntegerPads};
-use binary_jolt_verifier::domain::StageDomain;
+use binary_jolt_verifier::bitz::piop::{IntegerLayout, IntegerPads, PiopSend, RESIDUAL_ROUNDS};
+use binary_jolt_verifier::domain::{PrimeDomain, StageDomain};
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript, SessionTranscript};
 use binary_jolt_zk_common::rows::RowError;
-use binary_jolt_zk_common::{Action, Encoding, EventId, Message, Role, Sends, F128};
+use binary_jolt_zk_common::{Action, AffineRow, Encoding, EventId, Message, Role, Sends, F128};
 use binary_jolt_zk_verifier::rows::Plan;
 use binary_jolt_zk_verifier::{Counting, PrimeRecording};
 
@@ -93,24 +93,34 @@ fn padding_walks_every_planned_step() {
     assert_eq!(passed.finish(), Err(RowError::Order { ordinal: 0 }));
 }
 
-// keep: (c) every prime-field row an M proof records holds at its sampled
-// pads, and a send whose coefficient is off by one breaks a row.
+// keep: (c) an M proof records D1-D4 in order, each zero at its sampled pads
+// and each broken by its own pad; a send off by one breaks a row; (e) the
+// recording refuses an omitted endpoint, two exchanged sends of equal width
+// and a modulus not below 2^b.
 #[test]
 fn prime_rows_hold_at_the_pads() {
     let mut witness = Witness::default();
     witness.records[MOpcode::MUL as usize] =
         vec![MOpcode::MUL.encode(17, 23), MOpcode::MUL.encode(29, 31)];
     let layout = IntegerLayout::new(&witness.counts()).unwrap();
-    let shape = IntegerPads::new(&layout, 10).unwrap();
+    let shape = |r_max| {
+        let (m, e, n) = (
+            layout.log_slots(),
+            layout.equation_slots(),
+            layout.log_bits(),
+        );
+        IntegerPads::new(m, e, n, r_max).unwrap()
+    };
+    let shape10 = shape(10);
     let streams = Streams::new(Seed::new([7; 32]), DescriptorDigest([0x11; 32]));
     Modulus::new((1 << 118) - 5)
         .unwrap()
         .with_lease(|fq| {
             let mut session = streams.session(Role::Single, 0).unwrap();
-            let ordinals: Vec<_> = (0..shape.events().count() as u64)
-                .map(EventOrdinal::new)
-                .collect();
-            let pads = integer_pads(&fq, &shape, &mut session, &ordinals).unwrap();
+            let events: Vec<_> = shape10.events().collect();
+            let ordinals: Vec<_> = (0..events.len() as u64).map(EventOrdinal::new).collect();
+            assert!(integer_pads(&fq, &shape(11), &mut session, &ordinals).is_err());
+            let pads = integer_pads(&fq, &shape10, &mut session, &ordinals).unwrap();
             let pool = fq.lease_pool(1).unwrap();
             let rows = |sent: &[_]| {
                 let (mut prover, mut output) = (recorded_fixture(b"zk-prime"), Output::default());
@@ -124,23 +134,49 @@ fn prime_rows_hold_at_the_pads() {
                     &mut output,
                 )
                 .unwrap();
-                let mut recording = PrimeRecording::new(fq, &shape);
+                let mut recording = PrimeRecording::new(fq, &shape10).unwrap();
                 let body = output.into_bytes();
                 let mut stream = Stream::new(&body, 0);
                 let _ = recorded_fixture(b"zk-prime")
                     .integer_query_stream(&fq, &layout, &mut stream, &mut recording)
                     .unwrap();
                 stream.finish().unwrap();
-                let rows = recording.finish().unwrap();
+                recording.finish().unwrap()
+            };
+            let at = |rows: &[AffineRow<_>], pads: &[_]| {
                 rows.iter()
-                    .map(|row| row.evaluate(&pads, &[]).unwrap())
+                    .map(|row| row.evaluate(pads, &[]).unwrap() != fq.zero())
                     .collect::<Vec<_>>()
             };
             let honest = rows(pads.as_slice());
-            assert!(honest.len() > 3 && honest.iter().all(|&row| row == fq.zero()));
+            assert_eq!(at(&honest, &pads), [false; 4]);
+            let [pa, pb] = shape10.free_cells();
+            let u = pa - 2 * RESIDUAL_ROUNDS - 1;
+            for (row, pad) in [u, u + 1, pa, pb].into_iter().enumerate() {
+                let mut moved = pads.clone();
+                moved[pad] = fq.add(moved[pad], fq.one());
+                let broken = at(&honest, &moved);
+                assert!(broken.iter().enumerate().all(|(i, &b)| b == (i == row)));
+            }
             let mut shifted = pads.clone();
             shifted[0] = fq.add(shifted[0], fq.one());
-            assert!(rows(shifted.as_slice()).iter().any(|&row| row != fq.zero()));
+            assert!(at(&rows(shifted.as_slice()), &pads).contains(&true));
+
+            let replay = |events: &[(PiopSend, usize)]| {
+                let mut recording = PrimeRecording::new(fq, &shape10).unwrap();
+                for &(send, lanes) in events {
+                    recording.receive(send);
+                    for _ in 0..lanes * usize::from(send != PiopSend::Endpoint) {
+                        let _ = recording.private(fq.zero());
+                    }
+                }
+                recording.finish().is_ok()
+            };
+            assert!(replay(&events));
+            assert!(!replay(&events[..events.len() - 1]));
+            let mut exchanged = events.clone();
+            exchanged.swap(events.len() - 5, events.len() - 4);
+            assert!(!replay(&exchanged));
         })
         .unwrap();
 }

@@ -5,49 +5,25 @@
 //! Cells 14 and 15 are the free cells `(P_a, 0)` and `(0, P_b)` of MORPS.
 
 use binary_jolt_integer::{ProofPrime, Residue};
-use jolt_transcript::{grind_bits_for_loss, ChallengeSetSize, FieldTranscript, SECURITY_BITS};
+use jolt_transcript::FieldTranscript;
 
 use super::claims::eq_at_index;
 use super::rounds::{reduce_stream, Format, Rounds};
-use super::PiopError;
+use super::sampler::WindowDraw;
+use super::{PiopError, PiopSend};
 use crate::domain::PrimeDomain;
 use crate::error::BinaryJoltVerifierError;
 use crate::proof::stream::Stream;
-use crate::transcript::{absorb, Integers128};
+use crate::transcript::{absorb_send, absorb_tag};
 
 /// The rounds over the 16 cells.
 pub const RESIDUAL_ROUNDS: usize = 4;
 /// The cells of `(P_a, 0)` and `(0, P_b)`.
 pub const FREE_CELLS: [usize; 2] = [14, 15];
-/// The most product slots the cells below the free cells hold.
+/// The spec's limit on product slots, which fill cells from zero.
 pub const RESIDUAL_SLOTS: usize = 12;
-/// The loss of a residual round's draw.
-const RESIDUAL_LOSS: u64 = 2;
-
-/// Proof-of-work bits of a residual round, whose challenge has the support
-/// `q - 2` of [`restricted_challenge`].
-pub fn restricted_bits(fq: &ProofPrime<'_>) -> Result<u32, PiopError> {
-    let support = fq.modulus().value().checked_sub(2);
-    let support = support
-        .and_then(|support| ChallengeSetSize::field_order(support, 1).ok())
-        .ok_or(PiopError::Difficulty)?;
-    grind_bits_for_loss(RESIDUAL_LOSS, support, SECURITY_BITS).map_err(|_| PiopError::Difficulty)
-}
-
-/// A residual round's challenge: uniform in `Fq` outside zero and one, from
-/// at most two draws.
-pub fn restricted_challenge<'q, T: FieldTranscript<Residue<'q>>>(
-    fq: &ProofPrime<'q>,
-    transcript: &mut T,
-) -> Result<Residue<'q>, PiopError> {
-    for _ in 0..2 {
-        let r = transcript.challenge().map_err(|_| PiopError::Transcript)?;
-        if r != fq.zero() && r != fq.one() {
-            return Ok(r);
-        }
-    }
-    Err(PiopError::ChallengeExhausted)
-}
+/// The soundness loss of a residual round's draw.
+pub const RESIDUAL_LOSS: u64 = 2;
 
 /// The outer terminal the residual checks.
 pub(super) struct Terminal<'a, 'q, V> {
@@ -64,7 +40,7 @@ pub(super) struct Terminal<'a, 'q, V> {
 pub(super) fn verify<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
     fq: &ProofPrime<'q>,
     stream: &mut Stream<'_>,
-    transcript: &mut T,
+    (transcript, window): (&mut T, WindowDraw<T>),
     domain: &mut P,
     terminal: Terminal<'_, 'q, P::Value>,
 ) -> Result<(), BinaryJoltVerifierError> {
@@ -80,23 +56,21 @@ pub(super) fn verify<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
         .fold(terminal.output, |sum, ([_, _, c], &eta)| {
             domain.add(&sum, &domain.scale(c, eta))
         });
+    absorb_tag(transcript, "prime-residual");
     let (point, claim) = reduce_stream(
         fq,
         Rounds::Body(stream),
-        transcript,
+        (&mut *transcript, Some(window)),
         (claim, &mut *domain),
         RESIDUAL_ROUNDS,
         Format::Residual,
     )?;
+    domain.receive(PiopSend::Endpoint);
     let endpoints = stream.residues(fq, 2)?;
     let &[a, d] = endpoints.as_slice() else {
         return Err(PiopError::ClaimCount.into());
     };
-    let wire = [a, d].map(|end| fq.to_canonical(end));
-    absorb(
-        transcript,
-        &Integers128::new(&wire, 2).map_err(|_| PiopError::ClaimCount)?,
-    );
+    absorb_send(transcript, &[a, d].map(|end| fq.to_canonical(end)));
     let [pa, pb] = terminal.free;
     let [a_cell, b_cell] = FREE_CELLS.map(|cell| eq_at_index(fq, &point, cell as u64));
     let (mut a_form, mut d_form) = (domain.scale(&pa, a_cell), domain.scale(&pb, b_cell));

@@ -6,10 +6,12 @@
 use binary_jolt_integer::{ProofPrime, Residue};
 use jolt_transcript::{FieldTranscript, PrivateChannel};
 
-use super::residual::{restricted_bits, restricted_challenge};
+use super::residual::RESIDUAL_LOSS;
+use super::sampler::{sample, Support, WindowDraw};
 use super::verify::{difficulty, draw_bits, PiopSend, INNER_DEGREE, OUTER_DEGREE};
 use super::wire::SumcheckWire;
 use super::PiopError;
+use crate::transcript::absorb_send;
 use crate::{domain::PrimeDomain, error::BinaryJoltVerifierError, proof::stream::Stream};
 
 pub(super) enum Rounds<'a, 'wire> {
@@ -23,23 +25,37 @@ pub(super) enum Format<'a, 'q> {
     /// The zerocheck's cofactor, eq-factored at `tau`.
     Outer(&'a [Residue<'q>]),
     Inner,
-    /// A residual round, whose challenge excludes zero and one.
+    /// A residual round: a `stage-send` frame, then a challenge outside zero
+    /// and one.
     Residual,
 }
 
-/// The challenges and the final claim of `rounds` rounds from `claim`.
+/// The challenges and the final claim of `rounds` rounds from `claim`. A ZK
+/// proof draws each challenge by [`sample`] through `window`.
 pub(super) fn reduce_stream<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
     fq: &ProofPrime<'q>,
     mut source: Rounds<'_, '_>,
-    transcript: &mut T,
+    (transcript, window): (&mut T, Option<WindowDraw<T>>),
     (mut claim, domain): (P::Value, &mut P),
     rounds: usize,
     format: Format<'_, 'q>,
 ) -> Result<(Vec<Residue<'q>>, P::Value), BinaryJoltVerifierError> {
-    let (bits, failure) = match format {
-        Format::Outer(_) => (draw_bits::<T>(OUTER_DEGREE)?, PiopError::OuterSumcheck),
-        Format::Inner => (draw_bits::<T>(INNER_DEGREE)?, PiopError::InnerSumcheck),
-        Format::Residual => (restricted_bits(fq)?, PiopError::ResidualSumcheck),
+    let (bits, failure, support) = match format {
+        Format::Outer(_) => (
+            draw_bits::<T>(OUTER_DEGREE)?,
+            PiopError::OuterSumcheck,
+            Support::Field,
+        ),
+        Format::Inner => (
+            draw_bits::<T>(INNER_DEGREE)?,
+            PiopError::InnerSumcheck,
+            Support::Field,
+        ),
+        Format::Residual => (
+            Support::Restricted.bits(fq, RESIDUAL_LOSS)?,
+            PiopError::ResidualSumcheck,
+            Support::Restricted,
+        ),
     };
     let grind = difficulty(bits)?;
     if let Rounds::Component(proof) = &source {
@@ -74,13 +90,17 @@ pub(super) fn reduce_stream<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<
             },
         });
         let [low, high] = wire.map(|lane| domain.private(lane));
-        transcript.append_private(&wire);
+        if let Format::Residual = format {
+            absorb_send(transcript, &wire.map(|lane| fq.to_canonical(lane)));
+        } else {
+            transcript.append_private(&wire);
+        }
         transcript
             .check_public_grind(bits, nonce)
             .map_err(|_| failure)?;
-        let r = match format {
-            Format::Residual => restricted_challenge(fq, transcript)?,
-            Format::Outer(_) | Format::Inner => transcript.challenge().map_err(|_| failure)?,
+        let r = match window {
+            Some(window) => sample(fq, support, || window(transcript))?,
+            None => transcript.challenge().map_err(|_| failure)?,
         };
         // `constant + (high x + linear) x` from the sent `[low, high]`: the
         // eq-factored cofactor sends its linear term, the compressed round its constant.
