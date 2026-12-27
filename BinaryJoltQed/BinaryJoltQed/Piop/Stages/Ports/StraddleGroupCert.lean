@@ -126,9 +126,9 @@ theorem roundDegree_le {j : Fin (occ.M + 1)} {B : ℕ} (one : 1 ≤ B)
 /-- **Rust's degree bounds of the straddle port members.** The lane variable of a member that
 spans the lane cube has degree at most two: the pushed weight and the head of the one port of
 two words, with no mask since the port fills the lane cube. Every record variable has degree at
-most $d + e + 2$, for the $d$ cycle chunks and $e$ base chunks of the family's pointers. This is
-a fact about Rust's computed degree vectors that no proof here establishes; Rust's test asserts
-the record bound and the bound three on lane variables for other port families.
+most $d + e + 2$, for the $d$ cycle chunks and $e$ base chunks of the family's pointers. The
+concrete model satisfies it (`StraddlePort.Geometry.degreeBounds`); Rust's test asserts the
+record bound and the bound three on lane variables for other port families.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::plan_access` (lines 131-156),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/tests.rs:236-245`
 -/
