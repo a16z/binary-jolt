@@ -168,10 +168,7 @@ pub(super) trait Driver: Send {
     }
     #[cfg_attr(
         not(any(feature = "cuda", test)),
-        expect(
-            dead_code,
-            reason = "CUDA backend and driver unit tests allocate"
-        )
+        expect(dead_code, reason = "CUDA backend and driver unit tests allocate")
     )]
     fn alloc(&mut self, bytes: usize) -> Result<Address, KeccakGkrError>;
     #[cfg(test)]
