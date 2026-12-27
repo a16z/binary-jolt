@@ -31,6 +31,8 @@ rounds whose degree is the native five, and the bind draws $\beta_P$.
 * `routerCyclesZicclsmStage_errBound`: its error is $(5t + M + 3)/|F|$.
 * `eval_straddleCycles`: the verifier's checks of the hosted batch, with the terminal check
   written out per member.
+* `eval_routerCyclesZicclsm`: the verifier's checks of the four stages, the link draw, the link
+  claims, the hosted batch and the bind draw, which are those of the hosted batch.
 
 ## References
 
@@ -421,6 +423,77 @@ theorem eval_straddleCycles (hD : N.deferred = none) (x : NIn × StraddleLinkSen
   refine ((hostExtendOn N (straddleCycleGroup N D word)).eval_stage x d β rounds sent).trans ?_
   simp only [hB, split, reduceCtorEq, ite_false, ne_eq, not_true_eq_false, false_or,
     Option.map_none]
+  rfl
+
+/-- **The transcript of `router.cycles` with a declared family**: the link draws, the link claims
+$z_P$, the hosted batch's coefficients, rounds and sent values, and the bind coefficients
+$\beta_P$, in this order. -/
+def routerCyclesZicclsmTranscript (link : StraddleLinkDraws occ) (z : OccupiedSlot occ → F128)
+    (β : (hostExtendOn N (straddleCycleGroup N D word)).Member → F128)
+    (rounds : OracleTranscript (hostExtendOn N (straddleCycleGroup N D word)).roundsSpec)
+    (sent : N.SentOut × StraddleCells occ) (bind : StraddleBindDraws occ) :
+    OracleTranscript (routerCyclesZicclsmStage N S D word).spec :=
+  (linkDrawStage N S D).seqTranscript _ ⟨link, ⟨⟩⟩ <|
+    (linkSendStage N S D).seqTranscript _ ⟨z, ⟨⟩⟩ <|
+      (straddleCyclesStage N S D word).seqTranscript (straddleBindDrawStage N S D word)
+        ((hostExtendOn N (straddleCycleGroup N D word)).transcript β rounds sent) ⟨bind, ⟨⟩⟩
+
+variable {N word} in
+/-- **The verifier's checks of `router.cycles` with a declared family**, in transcript order, when
+no native router defers. The verifier
+
+1. draws the link coefficients and record point of every family (`link`), with no check;
+2. reads the link claims $z_P$ (`z`), with no check;
+3. runs the hosted batch on the native input and the link state
+   $y = (x_{\mathrm{native}}, ((x, \mathrm{link}), z))$: the round checks, then the terminal
+   check of `eval_straddleCycles`,
+   $$v' = \sum_m \beta_m \iota_m(r)\, t_m(r, s_0)
+     + \beta_G \iota_G(r) \sum_P w_P\, V_P(s_0)
+     + \sum_P \beta_P \iota_P(r)\, W_P (\alpha_{K,P} C + \alpha_{A,P} A);$$
+4. draws the bind coefficients $\beta_P$ (`bind`), with no check.
+
+It outputs the hosted batch's output claims at the points of `r` with the bind coefficients, and
+keeps the committed data.
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links` (lines 212-222),
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::inputs` (lines 402-424),
+`crates/binary-jolt-verifier/src/stages/engine.rs:754-795` and
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::Straddles::bind` (lines 326-343) -/
+theorem eval_routerCyclesZicclsm (hD : N.deferred = none) (x : ZicclsmCycleInput NIn)
+    (d : O.Data) (link : StraddleLinkDraws occ) (z : OccupiedSlot occ → F128)
+    (β : (hostExtendOn N (straddleCycleGroup N D word)).Member → F128)
+    (rounds : OracleTranscript (hostExtendOn N (straddleCycleGroup N D word)).roundsSpec)
+    (sent : N.SentOut × StraddleCells occ) (bind : StraddleBindDraws occ) :
+    ((routerCyclesZicclsmStage N S D word).script x).eval d
+        (routerCyclesZicclsmTranscript N S D word link z β rounds sent bind) =
+      let y : NIn × StraddleLinkSent NIn occ := (x.native, ⟨⟨x, link⟩, z⟩)
+      let B := hostExtendOn N (straddleCycleGroup N D word)
+      let claim := B.combinedClaim y β
+      let tr := B.decode claim rounds
+      let r := B.point tr
+      let c := sent.2
+      let native := ∑ m, β (.inl m) * (B.window (.inl m)).idleScale r *
+        N.term x.native (N.points x.native ((MemberWindow.last _ (le_max_left _ t)).point r))
+          sent.1 m
+      let gather := ∑ P, c.gatherWeight P * word x.native sent.1 P
+      let keys := ∑ P, β (.inr (some P)) * (B.window (.inr (some P))).idleScale r *
+        (c.linkWeight P * (y.2.coeffs P).combine c.code c.address)
+      (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
+          native + (β (.inr none) * (B.window (.inr none)).idleScale r * gather + keys))⟩],
+        ⟨B.makeOutput y (B.points y r) β sent none, bind⟩, d) := by
+  have draw : ((linkDrawStage N S D).script x).eval d ⟨link, ⟨⟩⟩ = ([], ⟨x, link⟩, d) := rfl
+  have send : ((linkSendStage N S D).script ⟨x, link⟩).eval d ⟨z, ⟨⟩⟩ =
+      ([], ⟨⟨x, link⟩, z⟩, d) := rfl
+  have bound (o : NOut × StraddleCyclesOut NIn occ t) :
+      ((straddleBindDrawStage N S D word).script o).eval d ⟨bind, ⟨⟩⟩ = ([], ⟨o, bind⟩, d) := rfl
+  refine (Stage.eval_seq _ _ id x d _ _).trans ?_
+  erw [draw]
+  dsimp only [id]
+  erw [Stage.eval_seq, send]
+  dsimp only
+  erw [Stage.eval_seq, eval_straddleCycles S D hD]
+  dsimp only
+  erw [bound]
+  simp only [List.nil_append, List.append_nil]
   rfl
 
 end BinaryJoltQed.Piop.Stages
