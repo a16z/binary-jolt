@@ -20,10 +20,10 @@ the position where Rust runs it (`Full/Proofs/Bigint/StageChain.lean` lists the 
 2. **`router.slots` and `router.cycles`**: the four Xbigint gathers and their one provider, the
    cycle member, at the registration's draws (`BigintGathers.registrations`,
    `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:225`,
-   `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:406`).
+   `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:408`).
 3. **After `router.cycles`**: the record phase and the increment read
    (`BigintParts.recordsExchange`,
-   `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:743-752`).
+   `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:739-748`).
 4. **`memory.bytecode` and `reduce.cycles`**: the record members and their tensor claims.
 
 The registration and the record phase run only where the Xbigint family has records
@@ -135,7 +135,7 @@ How to read the fields:
   after the record phase, the record members, their tensor claims, and the class ports.
 * `Identities`: what the Xbigint checks establish on the committed data.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:747`
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:743`
 (`RegisteredBigint::prepare`) -/
 structure BigintParts (H : HostObjects) where
   /-- The ledger's input parts of the shape: the Keccak and Xbigint dimensions that no Lean

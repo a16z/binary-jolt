@@ -1992,12 +1992,14 @@ impl ResidentBridgeRun {
         let placement = families
             .bigint_placement()
             .ok_or(BigintScheduleError::Shape("missing bigint placement"))?;
+        let r_bit = pending.r_bit.as_slice();
         let reductions: Vec<Arc<_>> = self
             .registered
             .prepare(
+                &ClearDomain,
                 placement,
                 &cycle,
-                &pending.r_bit,
+                r_bit,
                 r_3,
                 (transcript, vectors),
             )?
@@ -2040,7 +2042,7 @@ impl ResidentBridgeRun {
                 })
                 .collect()
         };
-        let columns = increment_claim(cycle.inc, families, &pending.r_bit, transcript)
+        let columns = increment_claim(&ClearDomain, cycle.inc, families, r_bit, transcript)
             .map_err(BinaryJoltVerifierError::from)?;
         let port_exit = PortExit::from_fields(
             placement.ported().count() + families.keccak_ports().len(),

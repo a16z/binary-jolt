@@ -27,7 +27,7 @@ use binary_jolt_arith::bytecode::bigint_lane_tags;
 use binary_jolt_arith::family::pointer::Pointer;
 use binary_jolt_isa::{BigintFlavour, PortCall};
 use jolt_field::{One, F128};
-use jolt_transcript::{ClearDomain, FieldTranscript};
+use jolt_transcript::FieldTranscript;
 use jolt_verifier::VerifierError;
 use std::ops::Range;
 mod link;
@@ -61,12 +61,12 @@ pub struct BigintBridgeProof {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BigintCycleValues {
-    pub pushed: Vec<F128>,
-    pub inc: Option<F128>,
+pub struct BigintCycleValues<V = F128> {
+    pub pushed: Vec<V>,
+    pub inc: Option<V>,
     pub lane: F128,
     pub owned_tag: Option<F128>,
-    pub coverage: Vec<F128>,
+    pub coverage: Vec<V>,
 }
 
 impl BigintCycleValues {
@@ -79,7 +79,9 @@ impl BigintCycleValues {
         let placement = placement(families)?;
         Ok(pushed_count(placement)? + placement.classes().len() + 1)
     }
+}
 
+impl<V> BigintCycleValues<V> {
     pub(crate) fn lane_claims(&self) -> BigintLaneClaims {
         BigintLaneClaims {
             lane: self.lane,
@@ -88,7 +90,7 @@ impl BigintCycleValues {
     }
 
     /// The pushed weights, the increment and the coverage values of `fields`.
-    pub(crate) fn split<'v, V>(
+    pub(crate) fn split<'v>(
         fields: &'v [V],
         families: &FamilyDescriptor,
     ) -> Result<(&'v [V], &'v V, &'v [V]), ProofDecodeError> {
@@ -103,14 +105,14 @@ impl BigintCycleValues {
         Ok((pushed, inc, coverage))
     }
 
-    pub fn from_fields(
-        fields: &[F128],
-        families: &FamilyDescriptor,
-    ) -> Result<Self, ProofDecodeError> {
-        let (pushed, &inc, coverage) = Self::split(fields, families)?;
+    pub fn from_fields(fields: &[V], families: &FamilyDescriptor) -> Result<Self, ProofDecodeError>
+    where
+        V: Clone,
+    {
+        let (pushed, inc, coverage) = Self::split(fields, families)?;
         Ok(Self {
             pushed: pushed.to_vec(),
-            inc: Some(inc),
+            inc: Some(inc.clone()),
             lane: F128::default(),
             owned_tag: Some(F128::default()),
             coverage: coverage.to_vec(),
@@ -445,14 +447,15 @@ impl RegisteredBigint {
         Ok(pairs)
     }
 
-    pub fn prepare<T: FieldTranscript<F128>>(
+    pub fn prepare<D: StageDomain, T: FieldTranscript<F128>>(
         &self,
+        domain: &D,
         placement: &BigintPlacement,
-        cycle: &BigintCycleValues,
+        cycle: &BigintCycleValues<D::Value>,
         r_bit: &[F128],
         r_3: &[F128],
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-    ) -> Result<Vec<BigintRecordReduction>, BinaryJoltVerifierError> {
+    ) -> Result<Vec<BigintRecordReduction<D::Value>>, BinaryJoltVerifierError> {
         if cycle.coverage.len() != placement.classes().len() {
             return Err(failure("bigint coverage count").into());
         }
@@ -473,9 +476,9 @@ impl RegisteredBigint {
                 .iter()
                 .zip(&cycle.coverage)
                 .enumerate()
-                .map(|(index, (class, &coverage))| {
+                .map(|(index, (class, coverage))| {
                     let mut weights = Omega::with_capacity(MEMBERSHIP_SOURCES.len());
-                    let mut input = F128::default();
+                    let mut input = domain.constant(F128::default());
                     for (gather, slot) in [(advice, index), (imm, index + classes.len())] {
                         let weight = gather
                             .weights
@@ -487,11 +490,9 @@ impl RegisteredBigint {
                         let beta = *coefficients
                             .get(slot)
                             .ok_or_else(|| failure("missing bigint coefficient"))?;
-                        input += beta
-                            * *cycle
-                                .pushed
-                                .get(slot)
-                                .ok_or_else(|| failure("missing bigint push"))?;
+                        let pushed = (cycle.pushed.get(slot))
+                            .ok_or_else(|| failure("missing bigint push"))?;
+                        input = domain.add_scaled(&input, pushed, beta);
                         weights.add_scaled(beta, &weight.omega);
                     }
                     let beta = draws.scalar()?;
@@ -499,7 +500,7 @@ impl RegisteredBigint {
                         class,
                         weights,
                         beta,
-                        input + beta * coverage,
+                        domain.add_scaled(&input, coverage, beta),
                         r_bit,
                         r_3,
                         draws,
@@ -510,15 +511,16 @@ impl RegisteredBigint {
     }
 }
 
-pub fn increment_claim<T: FieldTranscript<F128>>(
-    value: Option<F128>,
+pub fn increment_claim<D: StageDomain, T: FieldTranscript<F128>>(
+    domain: &D,
+    value: Option<D::Value>,
     families: &FamilyDescriptor,
     r_bit: &[F128],
     transcript: &mut T,
-) -> Result<Option<BitsColumnClaim<F128>>, VerifierError> {
+) -> Result<Option<BitsColumnClaim<F128, D::Value>>, VerifierError> {
     value.map_or(Ok(None), |inc| {
         ReadPlan::new([SourceId::RamPost], families.layout())?.column_claim(
-            &ClearDomain,
+            domain,
             &[inc],
             r_bit,
             transcript,

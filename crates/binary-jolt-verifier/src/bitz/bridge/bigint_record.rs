@@ -122,15 +122,15 @@ impl BigintRecordReduction {
     }
 
     /// The caller binds the cycle outputs and draws the coefficients of `input` first.
-    pub fn prepare<T: FieldTranscript<F128>>(
+    pub fn prepare<T: FieldTranscript<F128>, V>(
         placement: &BigintClassPlacement,
         membership: Omega,
         beta_coverage: F128,
-        input: F128,
+        input: V,
         r_bit: &[F128],
         r_3: &[F128],
         draws: &mut PhaseDraws<'_, T>,
-    ) -> Result<Self, BinaryJoltVerifierError> {
+    ) -> Result<BigintRecordReduction<V>, BinaryJoltVerifierError> {
         let pointer = placement
             .pointer()
             .ok_or_else(|| failure("missing bigint pointer placement"))?;
@@ -159,7 +159,7 @@ impl BigintRecordReduction {
             &coefficients,
         )?;
         let degrees = vec![shape.relation().masked_degree(); shape.log_records()];
-        Ok(Self {
+        Ok(BigintRecordReduction {
             class: placement.ordinal(),
             shape,
             pointer: pointer.clone(),

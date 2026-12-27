@@ -437,7 +437,7 @@ theorem all_nodup : all.Nodup := by
 branch where the stage branches). The docstring of each constructor gives the called function's
 name too. -/
 def rust : Stage → String
-  | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace, :91"
+  | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace, :92"
   | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :142"
   | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :130"
   | bigintRegistration =>
@@ -457,15 +457,15 @@ def rust : Stage → String
   | routerCycles =>
     "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :707"
   | crossingWeights =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :739"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :735"
   | bigintRecords =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :747"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :743"
   | productReads =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :761"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :757"
   | coverage =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :773, :785"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :769, :781"
   | pointerCertificate =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :777"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :773"
   | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :45"
   | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :57"
   | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :67"
@@ -536,7 +536,7 @@ of another source has the empty list. A source with no records adds no member.
 * `routerCycles`: `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
   `:661`.
 * `coverage`: one term per source in a sum, so order does not matter,
-  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:14`.
+  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:15`.
 * `memoryRead`: the port families' protection draws, `Ledger.Full.FullShape.readEvents`.
 * `memoryBytecode`: `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`.
 * `reduceCycles`: by family code,
