@@ -751,9 +751,9 @@ Three cases fix the traversal and the endpoint encoding.
   the corrected gather with the sum over live ranks and match S4's split
   read indices, including a live pointer to cycle zero and an inactive slot.
   Process record prefixes before port members.
-  Until the split reads land, the verifier keeps the claim values in the
-  domain and clears only the digits that weight the mirrors, at one
-  crossing named for them.
+  The split reads have landed with the live prefix in place of the
+  capacity prefix, and without the activity correction. S4 records the
+  rulings.
 
 A hand trace of selected products computed the following example from source, assuming public capacity weights
 and no product reuse. The comparisons use the same host equalities.
