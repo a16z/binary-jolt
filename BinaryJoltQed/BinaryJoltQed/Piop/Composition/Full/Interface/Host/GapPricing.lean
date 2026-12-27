@@ -7,19 +7,19 @@ import BinaryJoltQed.Piop.Integer.Bridge.Defs.Configured.Join
 # Exact pricing of the cycle stages after the join
 
 After the cycle batch, `read_cycles` runs five more cycle stages before the memory stream, in
-Rust's order (`crates/binary-jolt-verifier/src/verifier/lanes.rs:739-787`,
+Rust's order (`crates/binary-jolt-verifier/src/verifier/lanes.rs:735-783`,
 `RouterSession::read_cycles`):
 
-1. the crossing weights: one coefficient per occupied crossing family (`:739`,
+1. the crossing weights: one coefficient per occupied crossing family (`:735`,
    `Straddles::bind`);
 2. the Xbigint records: the record phase, then the increment's column coefficient when the cycle
-   stage sends the increment (`:747`, `:750`);
+   stage sends the increment (`:743`, `:746`);
 3. the product reads: for each occupied binary product, the prover's count, then the product's
-   column-read coefficients (`:755-770`);
-4. the coverage check, which draws nothing (with M, `:773`, `read_coverage`; without M, `:783-785`,
+   column-read coefficients (`:751-766`);
+4. the coverage check, which draws nothing (with M, `:769`, `read_coverage`; without M, `:779-781`,
    `check_port_advice_coverage`);
 5. M's pointer certificate: the prover's coverage contribution, then one vector of certificate
-   and column-read coefficients (`:773`, `read_coverage`; `:777`, `prepare`; `:779`,
+   and column-read coefficients (`:769`, `read_coverage`; `:773`, `prepare`; `:775`,
    `column_claim`).
 
 Each stage runs the protocol of the configured join after its batch
@@ -180,7 +180,7 @@ def pointerGapSpec {O : OracleBundle} (view : BridgeView O)
 it takes no row, and the absorb of the coverage has no node. The pointer certificate's draw is
 one vector of the certificate and column-read coefficients, as in the protocol.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
-`:773` (`read_coverage`), `:777` (`prepare`) and `:779` (`column_claim`) -/
+`:769` (`read_coverage`), `:773` (`prepare`) and `:775` (`column_claim`) -/
 theorem pointerCertificateRows_exactlyPricedBy (full : FullShape) {O : OracleBundle}
     (view : BridgeView O) (certificate : PointerCertificateView view)
     (same : ∀ bridge ∈ full.base.reserved, PointerViewMatches view certificate bridge) :

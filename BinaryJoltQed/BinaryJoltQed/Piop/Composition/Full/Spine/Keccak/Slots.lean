@@ -159,7 +159,7 @@ structure KeccakParts (H : HostObjects) where
   routedClaim : (s : Shape) → RoutedClaim (keccak s) → Reduce.Cycles.TensorClaim (H.table s)
   /-- **The Keccak term of the advice coverage equation** at a cycle point: the partitions'
   flag link counts.
-  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19`
+  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20`
   (`check_port_advice_coverage`) -/
   adviceCount : (s : Shape) → H.Instance s → (H.Bundle s).Data → (Fin s.core.logT → F128) →
     F128

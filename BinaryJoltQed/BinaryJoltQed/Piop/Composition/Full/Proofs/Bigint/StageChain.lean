@@ -21,8 +21,8 @@ All paths are under `crates/binary-jolt-verifier/src/`.
 3. **Registration** (host: the Xbigint registration). The `BigintRegistration` phase draws one
    record point per class. Then one coefficient per native endpoint, then two per class for
    the membership gathers. It checks that every class has port tiles.
-   `verifier/commitments/stream.rs::read_body`, `:175-181`, `bitz/bridge/bigint.rs:294`
-   (`RegisteredBigint::register`), draws at `bitz/bridge/bigint.rs:299`, `:346` and `:363`.
+   `verifier/commitments/stream.rs::read_body`, `:175-181`, `bitz/bridge/bigint.rs:296`
+   (`RegisteredBigint::register`), draws at `bitz/bridge/bigint.rs:301`, `:348` and `:365`.
 4. **Sparse prologue** (host: `spartan.outer`). The outer batch hosts the front's sparse
    prologue. Its draws are the outer batch's.
    `verifier/commitments/stream.rs::outer_stream`.
@@ -39,15 +39,15 @@ All paths are under `crates/binary-jolt-verifier/src/`.
 7. **Record phase** (host: the Xbigint records). The verifier checks the coverage count and that
    the obsolete lane values are zero. The `BigintRecord` phase draws the pushed-weight
    coefficients, then per class one coefficient and the record reduction's draws.
-   `verifier/lanes.rs::RouterSession::read_cycles`, `:744-749`,
+   `verifier/lanes.rs::RouterSession::read_cycles`, `:740-744`,
    `bitz/bridge/bigint.rs::RegisteredBigint::prepare`.
 8. **Increment read** (host: the Xbigint records). When the cycle stage sends the increment, one
    coefficient reads it as a `RamPost` column claim.
-   `verifier/lanes.rs::RouterSession::read_cycles`, `:750`,
+   `verifier/lanes.rs::RouterSession::read_cycles`, `:746`,
    `bitz/bridge/bigint.rs::increment_claim`.
 9. **Advice coverage** (host: the coverage stage). The coverage equation has one term per
-   Xbigint class. `verifier/lanes.rs::RouterSession::read_cycles`, `:773` (`read_coverage`, with
-   M records), `:785` (`check_port_advice_coverage`, without).
+   Xbigint class. `verifier/lanes.rs::RouterSession::read_cycles`, `:769` (`read_coverage`, with
+   M records), `:781` (`check_port_advice_coverage`, without).
 10. **Port reads** (host: `memory.read`). Every Xbigint class is its own RAM port family. The
     read batch draws the port families' protection challenges.
     `stages/memory/read/ports.rs::RamPortPlan::of_configuration`,
@@ -279,17 +279,17 @@ def rust : BigintPart → String
   | adviceClaims =>
     "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :168"
   | registration =>
-    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register, :294"
+    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register, :296"
   | sparsePrologue =>
     "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :200"
   | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :236"
   | cycleMember =>
-    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs, :407"
+    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs, :409"
   | recordPhase =>
-    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare, :448"
-  | incrementRead => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim, :513"
+    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare, :450"
+  | incrementRead => "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim, :514"
   | adviceCoverage =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :773, :785"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :769, :781"
   | portReads =>
     "crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::" ++
       "RamPortPlan::of_configuration, :86"

@@ -95,7 +95,7 @@ def crossingValuesRows : List Ledger.Epoch1.Event :=
 
 /-- **M's pointer certificate**: for a reserved M table, the absorbed coverage, the record
 coefficients and the column reads.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:777` (`prepare`)
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:773` (`prepare`)
 -/
 def pointerCertificateRows : List Ledger.Epoch1.Event :=
   full.base.reserved.toList.flatMap fun bridge =>

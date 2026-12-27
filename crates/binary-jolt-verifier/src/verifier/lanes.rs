@@ -17,7 +17,7 @@ use crate::{
     },
     claims::router_short::RouterShortOutputClaims,
     commitment::BitsCommitmentScheme,
-    domain::{clear, Pairs, StageDomain, Sum},
+    domain::{Pairs, StageDomain, Sum},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     ids::OpeningId,
     proof::RouterCycleValues,
@@ -55,7 +55,7 @@ pub struct CycleSession<V = F128> {
     pub integer: Vec<RecordReduction<V>>,
     pub(super) products: Vec<(Vec<V>, V)>,
     pub bigint: Vec<BigintRecordReduction<V>>,
-    pub bigint_values: Option<BigintCycleValues>,
+    pub bigint_values: Option<BigintCycleValues<V>>,
     pub columns: Option<BitsColumnClaim<F128, V>>,
     pending: PrefixContinuation<V>,
     bound: Bound<V>,
@@ -726,13 +726,9 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
             reflected,
         };
         let families = checked.families();
-        let bigint_values = match bigint_fields {
-            Some(fields) => Some(BigintCycleValues::from_fields(
-                &clear::<_, Vec<F128>>(fields, "bigint cycle values")?,
-                families,
-            )?),
-            None => None,
-        };
+        let bigint_values = bigint_fields
+            .map(|fields| BigintCycleValues::from_fields(&fields, families))
+            .transpose()?;
         let r_bit = self.slots.x.get(..6).ok_or(ProofDecodeError::ProofShape)?;
         let r_3 = output.r_3();
         let channel = &mut self.channel;
@@ -741,14 +737,14 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
         let mut bigint = Vec::new();
         let classes = families.bigint_placement().zip(bigint_values.as_ref());
         if let Some(((placement, cycle), registered)) = classes.zip(self.bigint.as_ref()) {
-            let records =
-                self.phases
-                    .with(&mut channel.stream, &mut channel.transcript, |t, v| {
-                        registered.prepare(placement, cycle, r_bit, r_3, (t, v))
-                    })?;
-            bigint = clear(records, "bigint cycle values")?;
-            let claim = increment_claim(cycle.inc, families, r_bit, &mut channel.transcript)?;
-            columns = merge_columns(domain, columns, clear(claim, "Xbigint increment")?);
+            bigint = self
+                .phases
+                .with(&mut channel.stream, &mut channel.transcript, |t, v| {
+                    registered.prepare(&*domain, placement, cycle, r_bit, r_3, (t, v))
+                })?;
+            let inc = cycle.inc.clone();
+            let claim = increment_claim(&*domain, inc, families, r_bit, &mut channel.transcript)?;
+            columns = merge_columns(domain, columns, claim);
         }
         let mut residual = None;
         let mut products = Vec::with_capacity(product_reads.len());

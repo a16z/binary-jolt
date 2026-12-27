@@ -30,8 +30,8 @@ draw of `n` elements followed by `k`. The vector must fit one draw (`drawFits`),
 one node assumes.
 
 Rust draws the Xbigint gather coefficients one call at a time, with nothing between the calls.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:346` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:363` (`RegisteredBigint::register`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:348` (`RegisteredBigint::register`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:365` (`RegisteredBigint::register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/mod.rs::draw` -/
 theorem runDuplexFrom_drawScalars_bind {β : Type} :
     ∀ (n : Nat) (k : (Fin n → F128) → FS String β) (d : Duplex) (acc : Array F128),

@@ -98,6 +98,7 @@ fn prepared(placement: &BigintPlacement) -> (Vec<BigintRecordReduction>, BigintC
         coverage,
     };
     let reductions = registered.prepare(
+        &ClearDomain,
         placement,
         &cycle,
         &r_bit,

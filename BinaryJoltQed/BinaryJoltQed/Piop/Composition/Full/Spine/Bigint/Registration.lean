@@ -108,11 +108,11 @@ transcript after the phase, for the host).
 
 How to read the check: `classesOk` stands for Rust's shape checks between the two draws: every
 placed class has port tiles, and every native endpoint names a registered class.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:299` (the point phase),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:312` (the port tiles),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:327` (the endpoints' classes),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:346` and
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:363` (the coefficients) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:301` (the point phase),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:314` (the port tiles),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:329` (the endpoints' classes),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:348` and
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:365` (the coefficients) -/
 def registrationExchange {X T : Type} (P G : ℕ) (classesOk : Bool) (x : X)
     (after : (Fin P → F128) → (Fin G → F128) → T) :
     StageExchange O R ((((Fin P → F128) × (Fin G → F128)) × X) × T)
