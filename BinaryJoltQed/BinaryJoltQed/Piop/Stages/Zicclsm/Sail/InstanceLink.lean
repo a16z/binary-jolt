@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Sail.InstanceLink
+import BinaryJoltQed.Piop.Stages.Zicclsm.Encoding
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FitsCapacity
 
 /-!
@@ -30,6 +31,8 @@ entries and the selected placement, and the match says that the context holds ex
 * `ZicclsmAdmittedMatchesInstance.protectedWords_eq`: the protected words are the base's.
 * `ZicclsmAdmittedMatchesInstance.censusMatchesHeader_of_matches`: the census premise of
   `zicclsm_fitsCapacity`.
+* `ZicclsmAdmittedMatchesInstance.noWideZeroLoads`: a matched instance lists no wide
+  destination-zero load.
 
 ## Implementation notes
 
@@ -42,12 +45,12 @@ class 0 with capacity 1 and live count 1, and a context whose census is zero: th
 The statement is matched field by field (`ZicclsmStatementReads`) and not by equality with a
 statement built from the instance. `ZicclsmAdmitted.statement` is a `Verifier.Statement`, whose
 program must also be encoded as plain RV64I rows (`Verifier.TrustedProgram.encoded`), while
-`ZicclsmAdmitted.encoded` asks for the mask-2 encoding of the same rows. The two differ on a
-discarding load wider than one byte: at mask 2 the row of `lh x0, 0(x1)` (variant `LOAD2_X0`)
-selects access kind 11 (`Bytecode.Configuration.accessKinds`), while at mask 0 its line has no
-access kind and every access selector is zero. So no `ZicclsmAdmitted` carries a program that
-lists such a load, and a context can be built from an instance only when its rows are also plain
-RV64I rows.
+`ZicclsmAdmitted.encoded` asks for the mask-2 encoding of the same rows. The two disagree on a
+destination-zero load of two, four or eight bytes (`Zicclsm/Encoding.lean`): the row of
+`ld x0, 0(x1)` sets the access bit of `LOAD8_X0` at mask 2 and no access bit at mask 0. So a
+matching context exists only for an instance whose rows list no such load
+(`ZicclsmAdmittedMatchesInstance.noWideZeroLoads`), and a context built from an instance needs
+that as a premise.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
@@ -246,6 +249,13 @@ theorem censusMatchesHeader_of_matches : adm.CensusMatchesHeader i.header := by
   intro family _ _ h
   rw [m.census]
   rfl
+
+/-- **A matched instance lists no wide destination-zero load.** No valid public row of the base
+selects `LOAD2_X0`, `LOAD4_X0` or `LOAD8_X0`, since the admitted rows carry both the mask-0 and
+the mask-2 encoding (`ZicclsmAdmitted.noWideZeroLoads`).
+`crates/binary-jolt-arith/src/configuration.rs::Configuration::access_kinds` -/
+theorem noWideZeroLoads : NoWideZeroLoads i.base.pub :=
+  (m.pub_transport fun _ _ pub => NoWideZeroLoads pub).mp adm.noWideZeroLoads
 
 /-- The record dimension of each family of a matching context is the header's. -/
 theorem records_eq (family : Family) :
