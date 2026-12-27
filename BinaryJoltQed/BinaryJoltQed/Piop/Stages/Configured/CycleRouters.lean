@@ -44,6 +44,8 @@ the source table read at `r₃` is the verifier's source at the true cells
 
 * `CycleRouters.batch_memberFacts`: the member facts.
 * `CycleRouters.batch_rounds`, `CycleRouters.batch_degree`: `t` rounds of degree five.
+* `CycleRouters.bitPointSide_zero_iff`, `CycleRouters.keptSide_zero_iff`: the side claims of the
+  two side families.
 
 ## Implementation notes
 
