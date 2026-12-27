@@ -22,7 +22,7 @@ order (`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-823`,
 
 * `PrologueState`, `prologueHolds`, `prologueStart`: the claims beside the draws, the claims after
   `k` steps, and the state before the first step.
-* `prologueCarry`, `prologueWrite`: the claims beside the draw of step `i`, and the state after
+* `claimsBesideDraw`, `setDraw`: the claims beside the draw of step `i`, and the state after
   it.
 * `prologueFrom`: the last `m` steps in sequence; `prologueDrawError`: the error of step `i`.
 * `prologueUnhosted`: the claims after the draws that no hosted member reads.
@@ -100,12 +100,12 @@ theorem prologueHolds_iff_unhosted (s : PrologueState steps) (d : O.Data) :
 
 /-- **The claims beside the draw of step `i`**: those of `prologueHolds i` other than the claim
 before step `i`. -/
-def prologueCarry (i : Fin n) (s : PrologueState steps) (d : O.Data) : Prop :=
+def claimsBesideDraw (i : Fin n) (s : PrologueState steps) (d : O.Data) : Prop :=
   (∀ j : Fin n, j.val < i.val → (steps j).After s.1 (s.2 j) d) ∧
     (∀ j : Fin n, i.val < j.val → (steps j).Before s.1 d) ∧ Rest s.1 d
 
 /-- The state after step `i`: its challenge written into its slot. -/
-def prologueWrite (i : Fin n) (y : WithValue (PrologueState steps) (steps i).Challenge) :
+def setDraw (i : Fin n) (y : WithValue (PrologueState steps) (steps i).Challenge) :
     PrologueState steps :=
   (y.claims.1, Function.update y.claims.2 i y.value)
 
@@ -115,14 +115,14 @@ def prologueFrom : (m : ℕ) → m ≤ n → Stage O (PrologueState steps) (Prol
   | 0, _ => passStage (prologueHolds steps Rest n)
   | m + 1, h =>
     ((steps ⟨n - (m + 1), by omega⟩).stage Prod.fst
-      (prologueCarry steps Rest ⟨n - (m + 1), by omega⟩)).seq
-      (prologueFrom m (Nat.le_of_succ_le h)) (prologueWrite steps ⟨n - (m + 1), by omega⟩)
+      (claimsBesideDraw steps Rest ⟨n - (m + 1), by omega⟩)).seq
+      (prologueFrom m (Nat.le_of_succ_le h)) (setDraw steps ⟨n - (m + 1), by omega⟩)
 
 /-- **The claims before step `i`** are the claim before its draw beside the claims that the
-draw carries (`prologueCarry`). -/
+draw carries (`claimsBesideDraw`). -/
 theorem prologueHolds_iff (i : Fin n) (s : PrologueState steps) (d : O.Data) :
     prologueHolds steps Rest i.val s d ↔
-      (steps i).Before s.1 d ∧ prologueCarry steps Rest i s d := by
+      (steps i).Before s.1 d ∧ claimsBesideDraw steps Rest i s d := by
   refine ⟨fun ⟨a, b, r⟩ => ⟨b i le_rfl, a, fun j hj => b j hj.le, r⟩,
     fun ⟨bi, a, b, r⟩ => ⟨a, fun j hj => ?_, r⟩⟩
   rcases hj.lt_or_eq with hj | hj
@@ -133,11 +133,11 @@ theorem prologueHolds_iff (i : Fin n) (s : PrologueState steps) (d : O.Data) :
 draw at that challenge beside the claims that the draw carried. -/
 theorem prologueHolds_write (i : Fin n) (y : WithValue (PrologueState steps) (steps i).Challenge)
     (d : O.Data) :
-    prologueHolds steps Rest (i.val + 1) (prologueWrite steps i y) d ↔
-      (steps i).After y.claims.1 y.value d ∧ prologueCarry steps Rest i y.claims d := by
-  have other (j : Fin n) (hj : j ≠ i) : (prologueWrite steps i y).2 j = y.claims.2 j :=
+    prologueHolds steps Rest (i.val + 1) (setDraw steps i y) d ↔
+      (steps i).After y.claims.1 y.value d ∧ claimsBesideDraw steps Rest i y.claims d := by
+  have other (j : Fin n) (hj : j ≠ i) : (setDraw steps i y).2 j = y.claims.2 j :=
     Function.update_of_ne hj _ _
-  have same : (prologueWrite steps i y).2 i = y.value := Function.update_self _ _ _
+  have same : (setDraw steps i y).2 i = y.value := Function.update_self _ _ _
   refine ⟨fun ⟨a, b, r⟩ => ⟨same ▸ a i (Nat.lt_succ_self _), fun j hj => ?_,
     fun j hj => b j hj, r⟩,
     fun ⟨ai, a, b, r⟩ => ⟨fun j hj => ?_, fun j hj => b j hj, r⟩⟩
@@ -443,15 +443,15 @@ variable (ctx : Rv64imContext) (inputOf : Block → ctx.front.Split → DecoderI
 
 /-- What a step of the prologue says to the rest of the protocol: its claim before the draw, its
 error and the type of its hosted group's output claims. -/
-abbrev StepFace : Type 1 :=
+abbrev DrawProfile : Type 1 :=
   (ctx.FrontOutput → ctx.front.extended.Data → Prop) × ℝ≥0∞ × Type
 
 /-- **The steps of one block are its sparse draws**, read through their claims before the draws,
 errors and output types. -/
 theorem blockSteps_agree (block : Block) :
-    (ctx.blockSteps inputOf block).map (fun s => ((s.Before, s.loss, s.Out) : ctx.StepFace)) =
+    (ctx.blockSteps inputOf block).map (fun s => ((s.Before, s.loss, s.Out) : ctx.DrawProfile)) =
       (ctx.blockSparseDraws inputOf block).map
-        (fun t => ((t.Before, t.loss, t.Out) : ctx.StepFace)) := by
+        (fun t => ((t.Before, t.loss, t.Out) : ctx.DrawProfile)) := by
   unfold blockSteps blockSparseDraws blockDecoderSteps blockDecoderDraws
   simp only [List.map_append]
   congr 1
@@ -463,11 +463,11 @@ theorem blockSteps_agree (block : Block) :
 /-- **The old steps of the prologue are the sparse draws, then `γ`**, read through their claims
 before the draws, errors and output types. -/
 theorem outerSteps_agree :
-    (ctx.outerSteps inputOf).map (fun s => ((s.Before, s.loss, s.Out) : ctx.StepFace)) =
-      (ctx.sparseSteps inputOf).map (fun t => ((t.Before, t.loss, t.Out) : ctx.StepFace)) ++
+    (ctx.outerSteps inputOf).map (fun s => ((s.Before, s.loss, s.Out) : ctx.DrawProfile)) =
+      (ctx.sparseSteps inputOf).map (fun t => ((t.Before, t.loss, t.Out) : ctx.DrawProfile)) ++
         [((fun x d => AuxClaimsHold ctx.front.levels (ctx.frontAuxClaims x) d.2,
           if ctx.front.levels.nonterminalCount = 0 then 0 else (Fintype.card F128 : ℝ≥0∞)⁻¹,
-          AuxOpeningClaim ctx.front.levels) : ctx.StepFace)] := by
+          AuxOpeningClaim ctx.front.levels) : ctx.DrawProfile)] := by
   simp only [outerSteps, sparseSteps, List.map_append, List.map_flatMap, blockSteps_agree]
   rfl
 
@@ -477,7 +477,7 @@ theorem outerSteps_before_iff (x : ctx.FrontOutput) (d : ctx.front.extended.Data
     (∀ s ∈ ctx.outerSteps inputOf, s.Before x d) ↔
       SparseBefore (ctx.sparseSteps inputOf) x d ∧
         AuxClaimsHold ctx.front.levels (ctx.frontAuxClaims x) d.2 := by
-  have h := congrArg (List.map fun f : ctx.StepFace => f.1 x d) (ctx.outerSteps_agree inputOf)
+  have h := congrArg (List.map fun f : ctx.DrawProfile => f.1 x d) (ctx.outerSteps_agree inputOf)
   simp only [List.map_map, List.map_append, List.map_cons, List.map_nil, Function.comp_def] at h
   have lhs : (∀ s ∈ ctx.outerSteps inputOf, s.Before x d) ↔
       ∀ p ∈ (ctx.outerSteps inputOf).map fun s => s.Before x d, p :=
@@ -538,7 +538,7 @@ theorem outerSteps_loss_sum
       ctx.front.extended.Data → Prop) :
     ∑ i, ((ctx.outerSteps inputOf).get i).loss =
       (ctx.sparsePrologue inputOf).errBound + (ctx.auxDraw inputOf Carry).errBound := by
-  have h := congrArg (List.map fun f : ctx.StepFace => f.2.1) (ctx.outerSteps_agree inputOf)
+  have h := congrArg (List.map fun f : ctx.DrawProfile => f.2.1) (ctx.outerSteps_agree inputOf)
   simp only [List.map_map, List.map_append, List.map_cons, List.map_nil, Function.comp_def] at h
   refine (Fin.sum_univ_fun_getElem (ctx.outerSteps inputOf) fun s => s.loss).trans ?_
   rw [h, List.sum_append, List.sum_singleton, sparsePrologueStage_errBound, auxDrawStage_errBound]
