@@ -504,8 +504,8 @@ impl Capped {
 
     pub(super) fn accept_segment(&mut self, census: &Census, added: &[u64]) {
         self.access = self.access.max(census.highest_word.saturating_add(1));
-        let mut chunks = census.nonzero_delta.chunks_exact(8);
-        for (chunk_idx, chunk) in chunks.by_ref().enumerate() {
+        let (chunks, remainder) = census.nonzero_delta.as_chunks::<8>();
+        for (chunk_idx, chunk) in chunks.iter().enumerate() {
             if chunk.iter().fold(0_i64, |acc, &v| acc | v) != 0 {
                 let base = chunk_idx * 8;
                 for (offset, &delta) in chunk.iter().enumerate() {
@@ -513,8 +513,8 @@ impl Capped {
                 }
             }
         }
-        let tail_base = census.nonzero_delta.len() - chunks.remainder().len();
-        for (offset, &delta) in chunks.remainder().iter().enumerate() {
+        let tail_base = chunks.len() * 8;
+        for (offset, &delta) in remainder.iter().enumerate() {
             self.update_width(tail_base + offset, delta);
         }
         if let Some(tally) = &mut self.tally {
