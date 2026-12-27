@@ -65,7 +65,7 @@ heads. -/
 theorem accessColumns_map_congr (h : Field × (Fin Sh.rest → Field))
     (hpush : p.pushed = p'.pushed) (htile : p.tile = p'.tile)
     (hcyc : ∀ i, tab (Sh.cycleRead i) = tab' (Sh.cycleRead i))
-    (h₁ : ∀ i, tab (h.1 i) = tab' (h.1 i)) (h₂ : ∀ i, tab (h.2 i) = tab' (h.2 i)) :
+    (h₁ : tab h.1 = tab' h.1) (h₂ : ∀ i, tab (h.2 i) = tab' (h.2 i)) :
     (accessColumns Sh h).map (Column.poly p tab) =
       (accessColumns Sh h).map (Column.poly p' tab') := by
   simp only [accessColumns, reads, List.map_append, List.map_cons, List.map_nil, List.map_ofFn,
@@ -75,8 +75,8 @@ theorem accessColumns_map_congr (h : Field × (Fin Sh.rest → Field))
 chunks `cycle` and `cycle'` that read alike give the same columns. -/
 theorem writeColumns_map_congr {cycle cycle' : Fin Sh.d → Field} (w : Field)
     (h : Field × (Fin Sh.rest → Field)) (htile : p.tile = p'.tile)
-    (hw : ∀ i, tab (w i) = tab' (w i)) (hcyc : ∀ i, tab (cycle i) = tab' (cycle' i))
-    (h₁ : ∀ i, tab (h.1 i) = tab' (h.1 i)) (h₂ : ∀ i, tab (h.2 i) = tab' (h.2 i)) :
+    (hw : tab w = tab' w) (hcyc : ∀ i, tab (cycle i) = tab' (cycle' i))
+    (h₁ : tab h.1 = tab' h.1) (h₂ : ∀ i, tab (h.2 i) = tab' (h.2 i)) :
     (writeColumns Sh cycle w h).map (Column.poly p tab) =
       (writeColumns Sh cycle' w h).map (Column.poly p' tab') := by
   simp only [writeColumns, reads, List.map_append, List.map_cons, List.map_nil, List.map_ofFn,
@@ -151,7 +151,7 @@ section Chunks
 
 variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
   (view : TableView admitted O) (G : Geometry occ counts) (C : ZicclsmChunkReads G admitted.logT)
-  (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ occ.dim s.1) →
+  (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
     Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   {PortIn : Type}
@@ -197,7 +197,7 @@ theorem zicclsmPortTable_congr_cells
 theorem zicclsmChunkTable_point {s : OccupiedSlot occ} {f : G.Field s}
     {q q' : ZicclsmPortPoints admitted} (h : (C.side s f).point q = (C.side s f).point q')
     (d : O.Data) : T q s f d = T q' s f d := by
-  funext k
+  funext i k
   simp only [zicclsmPortTable, zicclsmChunkCells, h]
 
 theorem zicclsmChunkAccess_cube (r r' : PortIn) (q q' : ZicclsmPortPoints admitted) (d : O.Data)
@@ -206,7 +206,7 @@ theorem zicclsmChunkAccess_cube (r r' : PortIn) (q q' : ZicclsmPortPoints admitt
       zicclsmAccessSum Pub G T r' (q'.atRead k j) d s :=
   accessSum_congr fun h hh => accessColumns_map_congr h rfl rfl
     (fun i => zicclsmChunkTable_point view G C ω (by rw [C.cycleRead_side]; rfl) d)
-    (fun i => zicclsmChunkTable_quiet view G C ω ((C.heads_quiet s h hh).1 i) _ _ d)
+    (zicclsmChunkTable_quiet view G C ω (C.heads_quiet s h hh).1 _ _ d)
     (fun i => zicclsmChunkTable_quiet view G C ω ((C.heads_quiet s h hh).2 i) _ _ d)
 
 theorem zicclsmChunkWritten_cube (r r' : PortIn) (q q' : ZicclsmPortPoints admitted) (d : O.Data)
@@ -215,9 +215,9 @@ theorem zicclsmChunkWritten_cube (r r' : PortIn) (q q' : ZicclsmPortPoints admit
     zicclsmWrittenSum Pub G T r (q.atWritten k b j) d s =
       zicclsmWrittenSum Pub G T r' (q'.atWritten k b j) d s :=
   writeSum_congr fun w hw h hh => writeColumns_map_congr w h rfl
-    (fun i => zicclsmChunkTable_quiet view G C ω (C.words_quiet s w hw i) _ _ d)
+    (zicclsmChunkTable_quiet view G C ω (C.words_quiet s w hw) _ _ d)
     (fun i => zicclsmChunkTable_point view G C ω (by rw [C.cycleValue_side]; rfl) d)
-    (fun i => zicclsmChunkTable_quiet view G C ω ((C.heads_quiet s h hh).1 i) _ _ d)
+    (zicclsmChunkTable_quiet view G C ω (C.heads_quiet s h hh).1 _ _ d)
     (fun i => zicclsmChunkTable_quiet view G C ω ((C.heads_quiet s h hh).2 i) _ _ d)
 
 theorem zicclsmChunkGuarded_cube (twins : ZicclsmChunkTwins view G C ω) (r r' : PortIn)
@@ -226,10 +226,10 @@ theorem zicclsmChunkGuarded_cube (twins : ZicclsmChunkTwins view G C ω) (r r' :
     zicclsmGuardedSum Pub G T r (q.atGuarded k b j) d s =
       zicclsmWrittenSum Pub G T r' (q'.atWritten k b j) d s :=
   writeSum_congr fun w hw h hh => writeColumns_map_congr w h rfl
-    (fun i => zicclsmChunkTable_quiet view G C ω (C.words_quiet s w hw i) _ _ d)
+    (zicclsmChunkTable_quiet view G C ω (C.words_quiet s w hw) _ _ d)
     (fun i => zicclsmPortTable_congr_cells view G _
       (twins s i (q.atGuarded k b j) (q'.atWritten k b j) rfl) d)
-    (fun i => zicclsmChunkTable_quiet view G C ω ((C.heads_quiet s h hh).1 i) _ _ d)
+    (zicclsmChunkTable_quiet view G C ω (C.heads_quiet s h hh).1 _ _ d)
     (fun i => zicclsmChunkTable_quiet view G C ω ((C.heads_quiet s h hh).2 i) _ _ d)
 
 variable {H : PortMemoryHooks O admitted.logKRam admitted.logT} (plan : ZicclsmPortPlan occ H)

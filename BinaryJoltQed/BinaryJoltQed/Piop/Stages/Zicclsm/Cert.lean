@@ -104,7 +104,7 @@ variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm 
   (H : PortMemoryHooks O admitted.logKRam admitted.logT) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) (plan : ZicclsmPortPlan adm.occupancy H) {PortIn : Type}
   {ports : ℕ} (C : ZicclsmChunkReads G admitted.logT)
-  (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) →
+  (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
     Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (base : PortIn → (s : OccupiedSlot adm.occupancy) →

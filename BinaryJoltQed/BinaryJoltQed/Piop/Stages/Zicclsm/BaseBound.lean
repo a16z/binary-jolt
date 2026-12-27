@@ -246,7 +246,7 @@ def BoundsCarriesReadTopCells
       k.val = (straddleDigitWidths adm.layout.logKRam).length ∧
       ∀ g : Fin (2 ^ adm.occupancy.dim (adm.occupancy.familySlot family h).1),
         g.val < (adm.census family).live → ∀ i,
-          table (adm.occupancy.familySlot family h) (f i) d g =
+          table (adm.occupancy.familySlot family h) (f i) d 0 g =
             view.cellValue d (straddleRecordCell adm family g.val (.base i.val 0) 0 0)
 
 /-- **The bounds member reads the top cells of the decoded base digits.** For every declared
@@ -267,7 +267,7 @@ def StraddleBoundsRead
         (pub (adm.occupancy.familySlot family h)).tile g = 1 ∧
           ∃ k f, (G.shape (adm.occupancy.familySlot family h)).carries = [⟨k, f⟩] ∧
             k.val = (straddleDigitWidths adm.layout.logKRam).length ∧
-            ∀ i, table (adm.occupancy.familySlot family h) (f i) d g =
+            ∀ i, table (adm.occupancy.familySlot family h) (f i) d 0 g =
               view.cellValue d (straddleRecordCell adm family g.val (.base i.val 0) 0 0)
 
 variable {adm G} in

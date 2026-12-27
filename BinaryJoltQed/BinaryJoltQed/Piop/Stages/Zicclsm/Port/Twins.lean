@@ -65,7 +65,7 @@ structure ZicclsmChunkKeys (G : Geometry occ counts) (logT : ℕ)
 section Keyed
 
 variable {G : Geometry occ counts} {logT : ℕ} {Z : ℕ} (K : ZicclsmChunkKeys G logT)
-  (ν : (s : OccupiedSlot occ) → K.Key s → (w : ℕ) → Fin (2 ^ occ.dim s.1) →
+  (ν : (s : OccupiedSlot occ) → K.Key s → (w : ℕ) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
     Fin (2 ^ w) → Fin (2 ^ logT) → Fin Z → F128)
 
 /-- **The field weights read off weights indexed by the committed chunk**: field `f` of slot `s`
@@ -73,14 +73,14 @@ reads the weights `ν s κ w` of its committed chunk `κ` on its `w` digits. Rus
 a cycle chunk are those of the committed chunk, whatever the point it is read at
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`). -/
 def zicclsmKeyedWeights (s : OccupiedSlot occ) (f : G.Field s) :
-    Fin (2 ^ occ.dim s.1) → Fin (2 ^ K.width s f) → Fin (2 ^ logT) → Fin Z → F128 :=
+    Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → Fin (2 ^ K.width s f) → Fin (2 ^ logT) → Fin Z → F128 :=
   ν s (K.key s f) (K.width s f)
 
 /-- The equality-kernel weights of a field at batch point `x`, from its chunk `κ` and digits. -/
 def zicclsmKeyedCells {s : OccupiedSlot occ} (x : Fin logT → F128) (κ : K.Key s)
-    (D : (w : ℕ) × (Fin w → Fin logT)) (k : Fin (2 ^ occ.dim s.1)) (j : Fin (2 ^ logT))
-    (z : Fin Z) : F128 :=
-  ∑ v, eq (x ∘ D.2) (bits v) * ν s κ D.1 k v j z
+    (D : (w : ℕ) × (Fin w → Fin logT)) (i : Fin (2 ^ 1)) (k : Fin (2 ^ occ.dim s.1))
+    (j : Fin (2 ^ logT)) (z : Fin Z) : F128 :=
+  ∑ v, eq (x ∘ D.2) (bits v) * ν s κ D.1 i k v j z
 
 end Keyed
 
@@ -88,7 +88,7 @@ section Twins
 
 variable (view : TableView admitted O) (G : Geometry occ counts)
   (K : ZicclsmChunkKeys G admitted.logT)
-  (ν : (s : OccupiedSlot occ) → K.Key s → (w : ℕ) → Fin (2 ^ occ.dim s.1) →
+  (ν : (s : OccupiedSlot occ) → K.Key s → (w : ℕ) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
     Fin (2 ^ w) → Fin (2 ^ admitted.logT) → Fin (256 * 2 ^ view.logCommittedSheets) → F128)
 
 theorem zicclsmChunkCells_keyed (q : ZicclsmPortPoints admitted) (s : OccupiedSlot occ)
@@ -128,7 +128,7 @@ its hypotheses are the trace and bit tables reading the same committed data, the
 the admitted statement, and the protection of a store family
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-54`). -/
 theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
-    (ν : (s : OccupiedSlot adm.occupancy) → K.Key s → (w : ℕ) →
+    (ν : (s : OccupiedSlot adm.occupancy) → K.Key s → (w : ℕ) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ admitted.logT) →
       Fin (256 * 2 ^ view.logCommittedSheets) → F128)
     (base : PortIn → (s : OccupiedSlot adm.occupancy) →

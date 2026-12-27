@@ -110,7 +110,7 @@ holds for these tables as well (`zicclsmRouterReadsNoPoints_chunks`), and
 `zicclsmTail_cert_sumHooks` discharges `ZicclsmPortHooksOnCube` for memory tables read off the
 port sums. -/
 theorem zicclsmTail_cert_chunks (C : ZicclsmChunkReads G admitted.logT)
-    (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) →
+    (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
       Fin (256 * 2 ^ view.logCommittedSheets) → F128)
     (base : PortIn → (s : OccupiedSlot adm.occupancy) →
@@ -145,7 +145,7 @@ it the cube agreement fails for these tables: a protected family with one head p
 increment form and one cycle chunk whose weights at `r_4` and at `r_5` differ has different
 `PortWrite` sums at `r_4 = j` and at `r_5 = j`, while `WA_P[k, b, j]` is one table. -/
 theorem zicclsmTail_cert_sumHooks (C : ZicclsmChunkReads G admitted.logT)
-    (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) →
+    (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
       Fin (256 * 2 ^ view.logCommittedSheets) → F128)
     (base : PortIn → (s : OccupiedSlot adm.occupancy) →
