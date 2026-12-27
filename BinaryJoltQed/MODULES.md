@@ -1028,13 +1028,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Honest/Bytecode.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Bytecode.lean) | The bytecode input from honest router and memory openings | hand-written |
 | [`Piop/Composition/Proofs/Honest/Columns.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Columns.lean) | Honest added columns of the cycle reduction | hand-written |
 | [`Piop/Composition/Proofs/Honest/Comparison.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Comparison.lean) | Honest comparisons with RAM | hand-written |
-| [`Piop/Composition/Proofs/Honest/Coverage.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Coverage.lean) | The native arithmetic endpoints at registration | hand-written |
-| [`Piop/Composition/Proofs/Honest/CycleHost.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/CycleHost.lean) | Honest shared cycle openings | hand-written |
 | [`Piop/Composition/Proofs/Honest/Digits.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Digits.lean) | Pointers of live integer records | hand-written |
 | [`Piop/Composition/Proofs/Honest/Empty.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Empty.lean) | The empty integer branch | hand-written |
 | [`Piop/Composition/Proofs/Honest/Endpoints.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Endpoints.lean) | Port endpoints in the two memory reports | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/AlignedSupport.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/AlignedSupport.lean) | Honest support on the public epoch-1 wire | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/Commitment.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Commitment.lean) | The first honest epoch-1 commitment | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/CrossingResidual.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/CrossingResidual.lean) | Committed crossing records and the routed lane residual | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/CycleReturns.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/CycleReturns.lean) | Honest returns from the checked cycle batch | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/CycleSupport.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/CycleSupport.lean) | Honest support through the checked cycle terminal | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/EmptyComplete.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/EmptyComplete.lean) | Public completeness without integer or crossing reservations | hand-written |
@@ -1109,7 +1108,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Honest/Host.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Host.lean) | Honest reports from the joint bytecode batch | hand-written |
 | [`Piop/Composition/Proofs/Honest/Indicators.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Indicators.lean) | Pointer indicators in the straddle rectangles | hand-written |
 | [`Piop/Composition/Proofs/Honest/Links.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Links.lean) | The straddle links on honest records | hand-written |
-| [`Piop/Composition/Proofs/Honest/Live.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Live.lean) | Completeness of the live integer branch | hand-written |
 | [`Piop/Composition/Proofs/Honest/LiveOuter.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/LiveOuter.lean) | The joint outer report on a live integer plan | hand-written |
 | [`Piop/Composition/Proofs/Honest/LiveReports.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/LiveReports.lean) | Honest bytecode reports with live integer records | hand-written |
 | [`Piop/Composition/Proofs/Honest/Memory.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Memory.lean) | Honest read and value reports | hand-written |
@@ -1123,11 +1121,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Honest/Preparation.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Preparation.lean) | Preparing the honest record and column claims | hand-written |
 | [`Piop/Composition/Proofs/Honest/ReadInput.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/ReadInput.lean) | Honest input to the memory read batch | hand-written |
 | [`Piop/Composition/Proofs/Honest/Reduction.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Reduction.lean) | Honest memory reports and the last opening | hand-written |
-| [`Piop/Composition/Proofs/Honest/Registered.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Registered.lean) | The registered gathers through the shared record draw | hand-written |
 | [`Piop/Composition/Proofs/Honest/Segments.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Segments.lean) | Straddle segments in the honest commitment | hand-written |
 | [`Piop/Composition/Proofs/Honest/Selectors.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Selectors.lean) | Bytecode selectors on the honest trace | hand-written |
 | [`Piop/Composition/Proofs/Honest/Slots.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Slots.lean) | Honest slot and cycle router outputs | hand-written |
-| [`Piop/Composition/Proofs/Honest/Suffix.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Suffix.lean) | Memory and reduction after registration | hand-written |
 | [`Piop/Composition/Proofs/Honest/Tensors.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Tensors.lean) | Advice tensor claims on the original commitment | hand-written |
 | [`Piop/Composition/Proofs/Honest/Trace.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Trace.lean) | The native trace of an honest commitment | hand-written |
 | [`Piop/Composition/Proofs/Honest/Widths.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Widths.lean) | Word geometry of the live advice claims | hand-written |

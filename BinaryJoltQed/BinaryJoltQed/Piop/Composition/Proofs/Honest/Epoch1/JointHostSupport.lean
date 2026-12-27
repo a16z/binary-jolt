@@ -280,7 +280,6 @@ section Upstream
 open Memory
 open Protocol (EntryPc ChunksOneHot)
 open Verifier.Stages.Memory.Bytecode (Claims)
-open private registerPoint_eq_slice from BinaryJoltQed.Piop.Composition.Proofs.Honest.Bytecode
 open private Memory.Read.twoPart_right from BinaryJoltQed.Piop.Memory.Read.Proofs.Meaning
 
 /-- Only these ten native claims come from the cycle router. -/

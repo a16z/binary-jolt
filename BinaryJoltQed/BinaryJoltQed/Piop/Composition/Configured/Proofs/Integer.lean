@@ -25,7 +25,6 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Spec Ledger Protocol Constraints.Run
 open Integer.Records (live_configuration recovered_reserved)
-open private clipped collectedBound collectedAt from BinaryJoltQed.Piop.Composition.Proofs.Machine.Cycles
 open private acceptedPlan from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Packing
 open private empty_candidate from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
 open private candidateLayout from BinaryJoltQed.Spec.Proofs.Selection
@@ -177,7 +176,7 @@ private theorem encodedBase (ordinary : cfg.ap = false) {j : Fin (2 ^ logT)}
     cases stores bc <;> simp [Protocol.Tables.ofBool, CharTwo.add_self_eq_zero]
 
 /-- The selected public row and the record list agree on both the opcode and advice parity. -/
-private theorem adviceAt (j : Fin (2 ^ logT))
+theorem adviceAt (j : Fin (2 ^ logT))
     (prem : HonestPremises (logT := logT) cfg widths pub prog w panic final)
     (enc : HonestEncoding cfg encode widths pub prog w (initialState pub) (2 ^ logT)
       table straddle integer) :
@@ -308,7 +307,6 @@ open Run.Sound (regAt regAt_zero regAt_succ regVal_eq_regAt pcAt nextPc_eq
   wordOf_add wordOf_mul wordOf_eq_of_bits bitHom_injective)
 open private integerEntries loadsAdmitted from
   BinaryJoltQed.Piop.Composition.Proofs.Machine.Entries
-open private integerBound from BinaryJoltQed.Piop.Composition.Proofs.Machine.Replay
 open private classRepresentative from BinaryJoltQed.Spec.Proofs.RunHeader
 open private classOf from BinaryJoltQed.Spec.Proofs.Counts
 open private lower_of_base_instruction cycleRelation_m_iff from BinaryJoltQed.Cycle.M
@@ -391,7 +389,7 @@ private theorem replayCounts (base : BaseIdentities inst sheets) (integer : Inte
   classical
   obtain ⟨op, rfl⟩ := classRepresentative index
   rw [(acceptedFields inst).1]
-  refine le_trans ?_ (integerBound inst sheets op)
+  refine le_trans ?_ (MachineProof.integerBound inst sheets op)
   let bucket := (inst.decodeInteger sheets).filter fun r => decide (r.op = op)
   have bound : replay inst sheets ≤ 2 ^ shape.logT := by
     unfold replay
@@ -688,8 +686,8 @@ theorem m_placed : FamilyPlaced .m := by
   have aligned := (MachineProof.selectedRows inst).2.programAligned
   let produce := fun j => (honestCycle inst steps j).bind CycleWitness.integer
   unfold mCount honestIntegerRecords
-  rw [filter_length_by_index _ MRecord.cycle (collectedBound MRecord.cycle produce
-    (2 ^ shape.logT)), filter_range_count]
+  rw [filter_length_by_index _ MRecord.cycle
+    (MachineProof.collected_pointer_lt MRecord.cycle produce (2 ^ shape.logT)), filter_range_count]
   refine Finset.sum_congr rfl fun j hj => ?_
   have lt := Finset.mem_range.mp hj
   obtain ⟨state, before⟩ := Run.run_prefix _ _ _ _ prem.runs lt.le
@@ -697,9 +695,9 @@ theorem m_placed : FamilyPlaced .m := by
   have step := Run.run_step _ _ _ _ _ before after
   obtain ⟨_, instr, fetch, executed, _⟩ := (Rv64i.step_eq_some_iff ..).mp step
   obtain ⟨_, row, _, lowered, _⟩ := prem.rows _ _ fetch
-  rw [collectedAt MRecord.cycle produce ⟨j, lt⟩]
-  simp only [produce, honestCycle, clipped aligned reached halt, before, Option.bind_eq_bind,
-    Option.bind_some, fetch, step, lowered]
+  rw [MachineProof.collected_filter_pointer MRecord.cycle produce ⟨j, lt⟩]
+  simp only [produce, honestCycle, MachineProof.run_clipped_at_halt aligned reached halt, before,
+    Option.bind_eq_bind, Option.bind_some, fetch, step, lowered]
   cases made : cycleWords (Nat.two_pow_pos _) (machineWindow inst) state next instr row with
   | none =>
     have inactive : activeMOp instr = none := by

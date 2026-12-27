@@ -305,7 +305,6 @@ end Access
 section Input
 
 open Protocol
-open private read_residuals from BinaryJoltQed.Piop.Composition.Proofs.Honest.ReadInput
 open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
 open private MachineTail.table_value from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.MachineTail

@@ -20,7 +20,7 @@ open private rank_lookup records_length from BinaryJoltQed.Piop.Integer.Records.
 open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 
 /-- An entry of a filtered range has as many earlier retained indices as its position. -/
-private theorem filtered_range_index {n rank i : ℕ} {keep : ℕ → Bool}
+theorem filtered_range_index {n rank i : ℕ} {keep : ℕ → Bool}
     (entry : ((List.range n).filter keep)[i]? = some rank) :
     ((List.range rank).filter keep).length = i := by
   obtain ⟨member, kept⟩ := List.mem_filter.mp (List.mem_of_getElem? entry)
@@ -41,8 +41,10 @@ private theorem filtered_range_index {n rank i : ℕ} {keep : ℕ → Bool}
 
 variable {shape : Spec.Shape} {inst : Instance shape} (live : Configured.LivePlan inst)
 
-/-- Both counts are the same header projection, including classes with no active records. -/
-private theorem counts_eq :
+/-- The record placement of a live plan has the class counts of its arithmetic layout. Both are
+the projection of the header's live counts, including classes with no active records, so the
+writer's tiles and the verifier's rank scan start from the same counts. -/
+theorem Configured.LivePlan.counts_eq :
     live.front.packing.placement.counts = live.front.stage.plan.layout.counts :=
   funext fun op => (live.valid.census op).symm
 
@@ -50,7 +52,7 @@ private theorem counts_eq :
 theorem Configured.tiles_eq :
     recordTiles live.front.stage.plan.layout.counts =
       canonicalTiles live.front.packing.placement.counts := by
-  rw [← counts_eq live]
+  rw [← live.counts_eq]
   symm
   let p := live.front.packing.placement
   apply canonicalTiles_eq_recordTiles

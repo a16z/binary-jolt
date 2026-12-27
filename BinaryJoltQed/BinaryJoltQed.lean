@@ -1002,13 +1002,12 @@ import BinaryJoltQed.Piop.Composition.Proofs.Honest.Bridge
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Bytecode
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Columns
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Comparison
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Coverage
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.CycleHost
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Digits
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Empty
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Endpoints
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.AlignedSupport
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Commitment
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CrossingResidual
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CycleReturns
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CycleSupport
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.EmptyComplete
@@ -1083,7 +1082,6 @@ import BinaryJoltQed.Piop.Composition.Proofs.Honest.Grid
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Host
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Indicators
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Links
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Live
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveOuter
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveReports
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Memory
@@ -1097,11 +1095,9 @@ import BinaryJoltQed.Piop.Composition.Proofs.Honest.Ports
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Preparation
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.ReadInput
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Reduction
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Registered
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Segments
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Selectors
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Slots
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Suffix
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Tensors
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Trace
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths

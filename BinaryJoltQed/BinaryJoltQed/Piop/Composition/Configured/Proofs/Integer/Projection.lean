@@ -20,8 +20,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Configured.LivePlan
 
 open Interactive Hosted Integer Integer.Records Integer.Bridge Verifier.Transcript
-open private packed_source from BinaryJoltQed.Piop.Composition.Proofs.Honest.Tensors
-open private counts_eq from BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
 open private adviceSupport liveAdvice from BinaryJoltQed.Piop.Integer.Proofs.Physical
 open private rank_lookup placed_index records_length from
   BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge

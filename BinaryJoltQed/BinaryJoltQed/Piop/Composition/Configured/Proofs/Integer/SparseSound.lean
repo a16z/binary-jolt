@@ -19,7 +19,6 @@ open Interactive Interaction Hosted Integer Integer.Records Integer.Bridge Verif
 open Router Reduce.Ports Openings Reduce.Cycles
 open private bridge_tiles original_table from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Completion
-open private counts_eq from BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
 open private record_rank from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
 open private MachineProofs.native_record MachineProofs.native_record_eq MachineProofs.packed_native
   from BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
@@ -50,7 +49,7 @@ private theorem source (matched : live.Matches read view) (d : B.Data)
   let p := live.front.packing.placement
   let plan := live.front.stage.plan
   let w : ArithmeticWitness view :=
-    ⟨plan.layout, plan.admitted, (counts_eq live).symm.trans matched.commitment.counts.symm,
+    ⟨plan.layout, plan.admitted, live.counts_eq.symm.trans matched.commitment.counts.symm,
       live.front.stage.sparseShape split, rfl, fun x => p.advice (read x), fun _ _ => 0⟩
   have lookup : view.registration.placement.recordAt rank = some (op, i) := by
     rw [Bridge.RecordPlacement.recordAt, bridge_tiles live matched]
@@ -98,7 +97,7 @@ private theorem endpoints (matched : live.Matches read view) (d : B.Data)
   intro stage batch draws claims ord order input facts
   have reg := live.registered_matches matched order
   have count : view.live = (MOpcode.all.map stage.plan.layout.counts).sum := by
-    rw [view.live_eq, matched.commitment.counts, counts_eq live]
+    rw [view.live_eq, matched.commitment.counts, live.counts_eq]
   rw [MEndpoints.Holds, List.forall_mem_append]
   refine ⟨?_, (live.advice_tensors_iff reg d split _ draws batch
     (nativeShape := outerShape view.logT) result).mp facts.earlier.1⟩

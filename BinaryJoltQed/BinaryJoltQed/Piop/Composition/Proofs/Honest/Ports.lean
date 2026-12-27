@@ -22,7 +22,7 @@ variable {bundle : OracleBundle} {admitted : Verifier.Admitted}
   {shape : Shape} {inst : Instance shape} {sheets : Witness shape}
 
 /-- Discarding a load's source leaves the filtered store list unchanged. -/
-private theorem committed_stores (records : List Rv64i.StraddleRecord) :
+theorem committed_stores (records : List Rv64i.StraddleRecord) :
     ((records.map Rv64i.StraddleRecord.committed).filter fun r => r.kind.isStore) =
       records.filter fun r => r.kind.isStore := by
   induction records with
@@ -31,7 +31,7 @@ private theorem committed_stores (records : List Rv64i.StraddleRecord) :
     cases h : r.kind.isStore <;> simp [Rv64i.StraddleRecord.committed, h, ih]
 
 /-- When the store family is absent, its header reserves no slots. -/
-private theorem absent_stores (selected : geometry = PortGeometry.ofAdmitted inst.admitted)
+theorem absent_stores (selected : geometry = PortGeometry.ofAdmitted inst.admitted)
     (absent : geometry.occupied .store = false) : inst.header.familySlots .store = 0 := by
   subst geometry
   unfold PortGeometry.ofAdmitted at absent
@@ -47,94 +47,6 @@ def PortCensus (tables : PortTables geometry) (records : List Rv64i.StraddleReco
       entries.length ≤ 2 ^ geometry.recordBits family ∧
         TableDecodes (pointerReads geometry family) (tables family)
           (fun slot => entries[vertexIndex slot]?)
-
-/-- The port reader decodes each live slot to a record in the committed family permutation.
-`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records` -/
-theorem HonestProverInput.portRecords (honest : HonestProverInput inst sheets)
-    (mask : shape.configuration.mask = 3) (rows : NativeRows inst native)
-    (trace : BitTable admitted) (same : HEq trace (sheets ⟨0, Nat.two_pow_pos _⟩))
-    (placement : PortPlacement geometry view) (selected : geometry = PortGeometry.ofAdmitted inst.admitted)
-    (size : view.logCommittedSheets = shape.placement.logSheets)
-    (rectangles : placement.configured.placement.rects = shape.placement.rects)
-    (data : bundle.Data) (reads : ∀ j z, view.cells data j z =
-      if cell (shape := shape) sheets j.val z.val then 1 else 0) :
-    PortRecords (placement.tables data) (inst.decodeStraddle sheets) ∧
-      PortCensus (placement.tables data) (inst.decodeStraddle sheets) ∧
-      ∀ k bit j, Read.portWrites (readConfig native) (readHooks native placement) data k bit j =
-        Constraints.Run.recordIncrement admitted.widths (inst.decodeStraddle sheets) k bit j := by
-  have checks := (honest.nativeChecks mask rows trace same).equations 0
-  obtain ⟨_, counts, capacities, state, premises, _⟩ := honest.padded
-  obtain ⟨table, straddles, integer, encoding, placed⟩ := honest.table.encoding
-  obtain ⟨fits, projection⟩ := Constraints.Run.honest_witness_projects _ _ _ _ _ _ _ state _
-    table straddles integer _ (Integer.Records.selected_lawful inst)
-    (witnessGeometry_lawful shape inst).1 counts capacities premises.runs encoding
-  have present (r : Rv64i.StraddleRecord) (member : r ∈ straddles) :
-      r.committed ∈ inst.decodeStraddle sheets := by
-    rw [placed]
-    exact projection.straddle.mem_iff.mpr (List.mem_map_of_mem member)
-  have bounds (r : Rv64i.StraddleRecord) (member : r ∈ straddles) :
-      r.cycle < 2 ^ geometry.logCycles ∧ r.baseWord + 1 < 2 ^ geometry.logRamWords := by
-    obtain ⟨bound, agree⟩ := record_agrees native trace _ checks.straddleRecords r (present r member)
-    rw [congrArg PortGeometry.logCycles placement.dimensions, placement.ram]
-    exact ⟨bound, agree.inside⟩
-  rw [placed] at reads
-  refine ⟨?_, ?_, ?_⟩
-  · intro family occupied
-    have decoded := port_rows_decode inst placement data straddles integer family bounds
-      (straddle_segment placement selected rows.1 size rectangles data table straddles integer fits.2
-        reads family (List.mem_filter.mp occupied).2)
-    refine ⟨_, decoded, fun slot r found => present r ?_⟩
-    exact (List.mem_filter.mp (List.mem_iff_getElem?.mpr ⟨_, found⟩)).1
-  · refine ⟨straddles, by rw [placed]; exact projection.straddle, ?_⟩
-    intro family occupied
-    have active := (List.mem_filter.mp occupied).2
-    refine ⟨?_, port_rows_decode inst placement data straddles integer family bounds
-      (straddle_segment placement selected rows.1 size rectangles data table straddles integer fits.2
-        reads family active)⟩
-    apply le_trans _ ((family_geometry selected family).2.2 active)
-    let tag : Constraints.Run.StraddleFamily := if family = .load then .load else .store
-    have equal : (fun r : Rv64i.StraddleRecord =>
-        decide (Spec.headerFamily r.family = family.headerFamily)) =
-        (fun r => decide (r.family = tag)) := by
-      funext r
-      cases family <;> cases h : r.family <;> rfl
-    rw [equal]
-    have capacity := fits.2 tag
-    change _ ≤ inst.header.familySlots (Spec.headerFamily tag) at capacity
-    have sameFamily : Spec.headerFamily tag = family.headerFamily := by cases family <;> rfl
-    rw [sameFamily] at capacity
-    exact capacity
-  · let stores := straddles.filter fun r => r.kind.isStore
-    have test : (fun r : Rv64i.StraddleRecord => decide (r.family = .store)) =
-        (fun r => r.kind.isStore) := by
-      funext r
-      unfold Rv64i.StraddleRecord.family
-      cases r.kind.isStore <;> rfl
-    have selectedStore : (fun r : Rv64i.StraddleRecord =>
-        decide (Spec.headerFamily r.family = Reduce.Ports.StraddleFamily.store.headerFamily)) =
-        (fun r => r.kind.isStore) := by
-      funext r
-      unfold Rv64i.StraddleRecord.family
-      cases r.kind.isStore <;> rfl
-    have capacity : stores.length ≤ inst.header.familySlots .store := by
-      have bound := fits.2 .store
-      rw [test] at bound
-      exact bound
-    apply port_writes_eq native placement data _ stores
-    · rw [placed]
-      have order := projection.straddle.filter (fun r => r.kind.isStore)
-      rw [committed_stores] at order
-      exact order.symm
-    · intro absent
-      rw [absent_stores selected absent] at capacity
-      exact List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero capacity)
-    · intro occupied
-      have count := (family_geometry selected .store).2.2 occupied
-      have decoded := port_rows_decode inst placement data straddles integer .store bounds
-        (straddle_segment placement selected rows.1 size rectangles data table straddles integer fits.2
-          reads .store occupied)
-      rw [selectedStore] at decoded
-      exact ⟨capacity.trans count, decoded⟩
 
 /-- The memory table takes its first 256 columns from the original witness. -/
 theorem native_sheet (placement : PortPlacement geometry view) (rows : NativeRows inst native)

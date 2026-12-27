@@ -19,7 +19,6 @@ open private rank_record rank_lookup mem_records records_nodup from
 open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 open private wideRecords wide_index from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Ranks
 open private grid_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
-open private slice_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Grid
 open private rankLocation from BinaryJoltQed.Spec.Proofs.Integer
 
 /-- The indices of the advice bits in one row of the shared rectangle. -/

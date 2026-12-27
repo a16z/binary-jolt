@@ -18,7 +18,6 @@ open Reduce.Cycles (TableView)
 open Reduce.Ports (StraddleFamily Vertex vertexIndex)
 open Reduce.Ports.Epoch1 (Geometry PlacedBits placedIndicator placedIndicator_bit
   placedSheets placedRows RowDecodes RanksDecode)
-open private IdleMembers.digit_mem from BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.IdleMembers
 
 /-- Both words lie in RAM at a live rank. The indicator bits read by the
 port members are precisely those read by the frame decoder. -/

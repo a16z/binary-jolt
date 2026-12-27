@@ -25,8 +25,6 @@ open Constraints.Run.Epoch1 (atSelectedDimensions selectedRowsOfFrame startAndCo
 open Spec.Epoch1 (Shape Instance HaltingSailRun CapacityPolicy)
 open Spec.Epoch1.IndexedHonest (header records header_eq_iff fits_of_match)
 open private records_in_cycle_order from BinaryJoltQed.Piop.Composition.Proofs.Machine
-open private written collectedAt collectedBound clipped straddleProduced from
-  BinaryJoltQed.Piop.Composition.Proofs.Machine.Cycles
 open private configuredProduced noStraddleAt from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.EncodingCycles
 
@@ -117,7 +115,7 @@ theorem encodeCycle_spec (h : HaltingSailRun i n) (j : Fin (2 ^ s.logT)) :
   have program : Constraints.Run.ProgramRows s.configuration i.source (window i).lowestAddress
       (rows i) := valid.rows
   obtain ⟨bound, final, reached, halt⟩ := selectedHalt i n h valid.programAligned
-  have clip := clipped valid.programAligned reached halt
+  have clip := MachineProof.run_clipped_at_halt valid.programAligned reached halt
   have runs : run i.source (window i) (2 ^ s.logT) (Run.initialState (rows i)) = some final := by
     rw [← clip, min_eq_right bound, reached]
   obtain ⟨state, before⟩ := Run.run_prefix _ _ _ _ runs j.isLt.le
@@ -128,7 +126,7 @@ theorem encodeCycle_spec (h : HaltingSailRun i n) (j : Fin (2 ^ s.logT)) :
   have normal := MachineProof.noExpansion i.scope
   obtain ⟨b, raw, rs, made, ob, lane, integer, checks⟩ :=
     configuredProduced normal policy (Nat.two_pow_pos _) j.val fetch hs lowered
-  let p := written j.val instr b raw
+  let p := MachineProof.recordWrittenParts j.val instr b raw
   let index := (state.pc - (rows i).pcBase).toNat / 4
   have cycle : encodeCycle i n j.val = some
       ⟨Run.committedRow i.frame.widths index p, integerAt j.val instr b,
@@ -140,20 +138,22 @@ theorem encodeCycle_spec (h : HaltingSailRun i n) (j : Fin (2 ^ s.logT)) :
     ob, lane, integer, ?_, ?_, ?_⟩
   · rw [encodeNative, cycle]
     rfl
-  · have localRead := collectedAt MRecord.cycle
+  · have localRead := MachineProof.collected_filter_pointer MRecord.cycle
       (fun k => (encodeCycle i n k).bind CycleWitness.integer) j
     change mRecordsAt (encodeIntegers i n) j.val =
       (((encodeCycle i n j.val).bind CycleWitness.integer).map Subtype.val).toList at localRead
     rw [cycle] at localRead
-    simp only [localRead, Option.bind_some, p, written, integerAt]
+    simp only [localRead, Option.bind_some, p, MachineProof.recordWrittenParts, integerAt]
     cases activeMOp instr <;> simp [IntegerFields.writeTo]
-  · have localRead := collectedAt StraddleRecord.cycle
+  · have localRead := MachineProof.collected_filter_pointer StraddleRecord.cycle
       (fun k => (encodeCycle i n k).bind CycleWitness.straddle) j
     change recordsAt (encodeStraddles i n) j.val =
       (((encodeCycle i n j.val).bind CycleWitness.straddle).map Subtype.val).toList at localRead
     rw [cycle] at localRead
     cases enabled : s.configuration.zicclsm with
-    | true => exact straddleProduced ⟨enabled, normal⟩ lowered ob lane executed checks localRead
+    | true =>
+      exact MachineProof.straddle_record_produced ⟨enabled, normal⟩ lowered ob lane executed checks
+        localRead
     | false =>
       rw [MachineProof.noCrossingFamily (policy.trans enabled)]
       change recordsAt (encodeStraddles i n) j.val = []
@@ -169,9 +169,9 @@ theorem encodeSheets_encoding (h : HaltingSailRun i n) :
       i.frame.widths (rows i) i.source (window i) (Run.initialState (rows i))
       (2 ^ s.logT) (encodeNative i n) (encodeStraddles i n) (encodeIntegers i n) := by
   apply encoding_of_cycles i
-  refine ⟨?_, collectedBound StraddleRecord.cycle
+  refine ⟨?_, MachineProof.collected_pointer_lt StraddleRecord.cycle
     (fun j => (encodeCycle i n j).bind CycleWitness.straddle) (2 ^ s.logT),
-    collectedBound MRecord.cycle
+    MachineProof.collected_pointer_lt MRecord.cycle
       (fun j => (encodeCycle i n j).bind CycleWitness.integer) (2 ^ s.logT)⟩
   intro j state before
   obtain ⟨actual, reached, enc⟩ := (encodeCycle_spec i n h j).2

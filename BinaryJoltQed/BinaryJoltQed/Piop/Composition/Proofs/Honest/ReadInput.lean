@@ -60,7 +60,7 @@ private theorem folded_straddle_reads (config : ReadConfig)
     exact (Nat.not_lt_zero _ (lt_of_lt_of_eq target.isLt (no_virtual_reads geometry))).elim
 
 /-- Pointwise protection and output equations vanish after multilinear evaluation. -/
-private theorem read_residuals (config : ReadConfig) {plan : PortPlan}
+theorem read_residuals (config : ReadConfig) {plan : PortPlan}
     (hooks : PortHooks config bundle plan) (bits : ReadBits config) (data : bundle.Data)
     (p : Fin 6 → F128) (r : Fin config.logT → F128)
     (keep : ∀ i j, protectedResidual config bits i j = 0)

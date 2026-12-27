@@ -17,7 +17,6 @@ open CrossingRegistration CrossingRegistration.IntegerHost
 open CoveredCycles
 open Reduce.Cycles (TableView)
 open Memory.Read (ConfiguredInputHolds PortReadsDisjoint FoldedReadsHold twoPartValue)
-open private read_residuals from BinaryJoltQed.Piop.Composition.Proofs.Honest.ReadInput
 open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
 open private MachineTail.table_value from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.MachineTail
