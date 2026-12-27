@@ -2486,7 +2486,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Cycles.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Cycles.lean) | `router.cycles` for `RV64I_Zicclsm` with a declared straddle family | hand-written |
 | [`Piop/Stages/Zicclsm/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CyclesCert.lean) | Certificate of `router.cycles` for `RV64I_Zicclsm` with a declared straddle family | hand-written |
 | [`Piop/Stages/Zicclsm/CyclesConcrete.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CyclesConcrete.lean) | `router.cycles` for `RV64I_Zicclsm` at its native batch and side families | hand-written |
-| [`Piop/Stages/Zicclsm/Encoding.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Encoding.lean) | The mask-2 encoding of the statement's rows | hand-written |
+| [`Piop/Stages/Zicclsm/Encoding.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Encoding.lean) | Masks 0 and 2 on the same rows | hand-written |
 | [`Piop/Stages/Zicclsm/FieldTables.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FieldTables.lean) | The field tables of the straddle value bind | hand-written |
 | [`Piop/Stages/Zicclsm/FoldSeam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FoldSeam.lean) | The fold claims of `router.slots` are the fold claims of `router.cycles` under mask 2 | hand-written |
 | [`Piop/Stages/Zicclsm/FreeRects.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FreeRects.lean) | The free space of the segment allocator | hand-written |
@@ -2517,6 +2517,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/RouterSlotsCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlotsCert.lean) | The certificate of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Rows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Rows.lean) | The decoded rows of the straddle tables | hand-written |
 | [`Piop/Stages/Zicclsm/RowsHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RowsHonest.lean) | Decoding inverts the honest straddle writer | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/Aligned.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Aligned.lean) | Record capacity from the replay, with the admitted alignment | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/CensusCount.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/CensusCount.lean) | Counting the steps of a crossing class against its public tile | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Counts.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Counts.lean) | The record counts of the input claims are those of the rebuilt records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/CrossingRows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/CrossingRows.lean) | The crossing steps of a mask-2 Sail run are crossing rows of the trace | hand-written |

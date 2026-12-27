@@ -22,7 +22,6 @@ entries and the selected placement, and the match says that the context holds ex
   the record dimension of each crossing family, read off the header's record entries.
 * `straddlePlacementOf`: the rectangles of each crossing family, cut from the selected
   placement.
-* `ZicclsmStatementReads`: a verifier statement carries the data of a configured statement.
 * `ZicclsmAdmittedMatchesInstance`: a mask-2 admitted context matches a mask-2 instance.
 
 ## Main statements
@@ -31,8 +30,6 @@ entries and the selected placement, and the match says that the context holds ex
 * `ZicclsmAdmittedMatchesInstance.protectedWords_eq`: the protected words are the base's.
 * `ZicclsmAdmittedMatchesInstance.censusMatchesHeader_of_matches`: the census premise of
   `zicclsm_fitsCapacity`.
-* `ZicclsmAdmittedMatchesInstance.noWideZeroLoads`: a matched instance lists no wide
-  destination-zero load.
 
 ## Implementation notes
 
@@ -42,15 +39,10 @@ class 0 with capacity 1 and live count 1, and a context whose census is zero: th
 (`some 0`), the rank count (1), the placement and every statement field agree, and
 `0 ≤ 1 ≤ 2^0` holds, but the census differs from the header's.
 
-The statement is matched field by field (`ZicclsmStatementReads`) and not by equality with a
-statement built from the instance. `ZicclsmAdmitted.statement` is a `Verifier.Statement`, whose
-program must also be encoded as plain RV64I rows (`Verifier.TrustedProgram.encoded`), while
-`ZicclsmAdmitted.encoded` asks for the mask-2 encoding of the same rows. The two disagree on a
-destination-zero load of two, four or eight bytes (`Zicclsm/Encoding.lean`): the row of
-`ld x0, 0(x1)` sets the access bit of `LOAD8_X0` at mask 2 and no access bit at mask 0. So a
-matching context exists only for an instance whose rows list no such load
-(`ZicclsmAdmittedMatchesInstance.noWideZeroLoads`), and a context built from an instance needs
-that as a premise.
+The statement is matched by equality with the instance's configured statement, cast along the
+configuration equation (`ZicclsmAdmittedMatchesInstance.statement`). Both are mask-2 configured
+statements, so a matching context exists for every mask-2 instance, including one whose rows
+load into `x0` with two, four or eight bytes.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
@@ -61,7 +53,7 @@ open BinaryJoltQed.Records.PublicTiles (Census)
 open BinaryJoltQed.Piop.Straddle (Family)
 open BinaryJoltQed.Spec (ConfiguredStatement)
 open BinaryJoltQed.Spec.Epoch1 (Instance Shape classType crossingCells familyKind)
-open BinaryJoltQed.Verifier (Statement)
+open BinaryJoltQed.Verifier (protectedWordsOf)
 
 /-! ## The crossing tables of a header -/
 
@@ -122,31 +114,13 @@ def straddlePlacementOf (s : Shape) : ZicclsmPlacement where
 
 /-! ## The match -/
 
-/-- **A verifier statement carries the data of a configured statement**: the program's
-dimensions, addresses, rows and image, and the device fields. The remaining fields of a
-`Verifier.TrustedProgram` are propositions or follow from these (`digest_eq`, `extent_eq`). -/
-structure ZicclsmStatementReads (st : Statement) {cfg : Configuration}
-    (cst : ConfiguredStatement cfg) : Prop where
-  /-- The bytecode exponent. -/
-  logKBytecode : st.program.logKBytecode = cst.program.logKBytecode
-  /-- The PC base. -/
-  pcBase : st.program.pcBase = cst.program.pcBase
-  /-- The entry PC. -/
-  entryPc : st.program.entryPc = cst.program.entryPc
-  /-- The lowest RAM address. -/
-  lowestAddress : st.program.lowestAddress = cst.program.lowestAddress
-  /-- The packed rows. -/
-  rows : st.program.rows = cst.program.rows
-  /-- The image. -/
-  image : st.program.image = cst.program.image
-  /-- The memory layout. -/
-  memoryLayout : st.memoryLayout = cst.memoryLayout
-  /-- The public inputs. -/
-  inputs : st.inputs = cst.inputs
-  /-- The public outputs. -/
-  outputs : st.outputs = cst.outputs
-  /-- The panic bit. -/
-  panic : st.panic = cst.panic
+/-- A function of a configured statement takes the same value on a statement and on its cast to
+an equal configuration. -/
+private theorem configured_cast_apply {α : Sort _} {c d : Configuration} (h : c = d)
+    (f : ∀ e, ConfiguredStatement e → α) (st : ConfiguredStatement c) :
+    f d (h ▸ st) = f c st := by
+  subst h
+  rfl
 
 variable {s : Shape} (i : Instance s)
 
@@ -159,8 +133,8 @@ selected placement: the occupancy, the class census, the rank counts and the rec
 structure ZicclsmAdmittedMatchesInstance (adm : ZicclsmAdmitted) : Prop where
   /-- The configuration is `RV64I_Zicclsm`. -/
   configuration : s.configuration = zicclsmConfiguration
-  /-- The admitted statement carries the base's statement. -/
-  statement : ZicclsmStatementReads adm.statement i.base.statement
+  /-- The admitted statement is the base's statement. -/
+  statement : adm.statement = configuration ▸ i.base.statement
   /-- The admitted chunk widths are the base's. -/
   widths : adm.widths = i.base.widths
   /-- The admitted I/O word indices are the base's. -/
@@ -184,13 +158,18 @@ namespace ZicclsmAdmittedMatchesInstance
 variable {i} {adm : ZicclsmAdmitted} (m : ZicclsmAdmittedMatchesInstance i adm)
 include m
 
+/-- Every function of the configured statement agrees at a matching context and its base. -/
+private theorem statement_apply {α : Sort _} (f : ∀ c, ConfiguredStatement c → α) :
+    f _ adm.statement = f _ i.base.statement :=
+  (congrArg (f _) m.statement).trans (configured_cast_apply m.configuration f _)
+
 /-- A matching context has the base's lowest address. -/
 theorem lowestAddress_eq : adm.lowestAddress = i.base.lowestAddress :=
-  m.statement.lowestAddress
+  m.statement_apply fun _ st => st.program.lowestAddress
 
 /-- A matching context has the base's panic bit. -/
 theorem panic_eq : adm.statement.panic = i.base.statement.panic :=
-  m.statement.panic
+  m.statement_apply fun _ st => st.panic
 
 /-- A matching context has the base's final PC. -/
 theorem finalPc_eq_base : adm.header.finalPc = i.base.finalPc :=
@@ -202,20 +181,16 @@ theorem logKRam_eq : adm.layout.logKRam = i.base.logKRam :=
 
 /-- A matching context has the base's bytecode exponent. -/
 theorem logKBytecode_eq : adm.layout.logKBytecode = i.base.logKBytecode :=
-  adm.logKBytecode_eq.trans m.statement.logKBytecode
+  adm.logKBytecode_eq.trans (m.statement_apply fun _ st => st.program.logKBytecode)
 
 /-- The public rows of the admitted statement are the base's public rows, at the base's
 exponents. -/
 private theorem statementPublicRows_eq :
     statementPublicRows adm.statement adm.io adm.header.finalPc i.base.logKRam
       i.base.logKBytecode = i.base.pub := by
-  have st := m.statement
-  delta statementPublicRows statementImageWord statementInputWord statementOutputWord
-    Spec.BaseAdmitted.pub Spec.BaseAdmitted.initialRam Spec.BaseAdmitted.ioMask
-    Spec.BaseAdmitted.valIo Spec.BaseAdmitted.imageWord Spec.BaseAdmitted.inputWord
-    Spec.BaseAdmitted.outputWord
-  dsimp only
-  rw [st.rows, st.pcBase, st.entryPc, st.image, st.inputs, st.outputs, m.io, m.finalPc_eq_base]
+  refine (m.statement_apply fun _ st =>
+    statementPublicRows st adm.io adm.header.finalPc i.base.logKRam i.base.logKBytecode).trans ?_
+  rw [m.io, m.finalPc_eq_base]
   rfl
 
 /-- **Transport of the public rows.** Any statement about the public rows holds at a matching
@@ -235,11 +210,11 @@ same layout, PC base, extent and RAM size.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` -/
 theorem protectedWords_eq : adm.protectedWords = i.base.protectedWords := by
   have h := adm.protectedOf
-  have extent : adm.statement.program.rows.extent = i.base.statement.program.extent := by
-    rw [m.statement.rows]
-    rfl
-  rw [m.statement.memoryLayout, m.statement.pcBase, extent, m.logKRam_eq] at h
-  exact Except.ok.inj (h.symm.trans i.base.protectedOf)
+  rw [m.logKRam_eq] at h
+  have e := m.statement_apply fun _ st =>
+    protectedWordsOf st.memoryLayout st.program.pcBase.toNat st.program.rows.extent
+      (2 ^ i.base.logKRam)
+  exact Except.ok.inj ((e.symm.trans h).symm.trans i.base.protectedOf)
 
 /-- **The census premise of `zicclsm_fitsCapacity`.** A matching context's census of each
 declared crossing family is the header's: the live count of class `h` is the header's live count
@@ -249,13 +224,6 @@ theorem censusMatchesHeader_of_matches : adm.CensusMatchesHeader i.header := by
   intro family _ _ h
   rw [m.census]
   rfl
-
-/-- **A matched instance lists no wide destination-zero load.** No valid public row of the base
-selects `LOAD2_X0`, `LOAD4_X0` or `LOAD8_X0`, since the admitted rows carry both the mask-0 and
-the mask-2 encoding (`ZicclsmAdmitted.noWideZeroLoads`).
-`crates/binary-jolt-arith/src/configuration.rs::Configuration::access_kinds` -/
-theorem noWideZeroLoads : NoWideZeroLoads i.base.pub :=
-  (m.pub_transport fun _ _ pub => NoWideZeroLoads pub).mp adm.noWideZeroLoads
 
 /-- The record dimension of each family of a matching context is the header's. -/
 theorem records_eq (family : Family) :
