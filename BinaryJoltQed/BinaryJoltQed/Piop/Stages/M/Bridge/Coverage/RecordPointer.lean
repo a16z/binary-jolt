@@ -57,7 +57,7 @@ variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertific
 
 /-- **A committed Boolean cell** of the pointer layout, as $0$ or $1$, at a cycle and a
 committed column.
-`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs::TensorRead::lifted` -/
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:735-749` -/
 def pointerCell (d : O.Data) (cycle : Fin (2 ^ view.logT))
     (column : Fin (256 * 2 ^ view.pointer.committedSheetsLog)) : F128 :=
   if view.pointer.cell d cycle column then 1 else 0
