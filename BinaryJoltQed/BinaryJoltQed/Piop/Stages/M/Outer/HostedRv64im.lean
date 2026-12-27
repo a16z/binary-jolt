@@ -110,7 +110,11 @@ abbrev outerHostedStage :=
   spartanOuterHostedStage (ctx.sparseSteps inputOf) ctx.front.levels ctx.frontAuxClaims Prod.snd
     bitsOf bytecode.pub (rv64imRouteTensors routes)
 
-/-- **The hosted `spartan.outer` of RV64IM after its draws is certified.** -/
+/-- **The hosted `spartan.outer` of RV64IM after its draws is certified.** Its error is
+`spartanOuterHostedStage_errBound`: `(6 + t) / |F|` for `τ` and the batch's error over the hosted
+members `hostedOuterGroup`. The draws of the sparse prologue and of `γ` are not in it: they are the
+errors of `sparsePrologue` and `auxDraw`, which run before this stage. The error of the old
+composite, `hostedOuterStage_errBound`, includes them (`outerSteps_loss_sum`). -/
 theorem outerHostedStage_cert : (ctx.outerHostedStage inputOf bitsOf bytecode routes).Cert :=
   spartanOuterHostedStage_cert _ _ _ _ _ _ _
 
@@ -131,7 +135,7 @@ theorem outerStage_pre_iff (x : ctx.FrontOutput) (d : ctx.front.extended.Data) :
   exact h i
 
 /-- **The prologue error of the old composite is the error of the sparse prologue plus that of
-`γ`**: the sum of the steps' errors in `outerStage_errBound` is the sum over `sparseSteps` and
+`γ`**: the sum of the steps' errors in `hostedOuterStage_errBound` is the sum over `sparseSteps` and
 the error of the draw of `γ`, `1 / |F|` with two levels or more. -/
 theorem outerSteps_loss_sum
     (Carry : WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)) →

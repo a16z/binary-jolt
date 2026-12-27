@@ -162,7 +162,7 @@ abbrev sparsePrologue :
 
 /-- **The draw of `γ` of RV64IM**, after the sparse prologue: the coefficients of the front's
 auxiliary claims over the committed payload, beside the claims `Carry`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:410-422` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:414-425` -/
 abbrev auxDraw (Carry : WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)) →
       ctx.front.extended.Data → Prop) :
     Stage ctx.front.extended (WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)))

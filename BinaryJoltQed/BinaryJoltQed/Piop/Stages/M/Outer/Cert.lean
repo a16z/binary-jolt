@@ -17,12 +17,12 @@ On RV64IM with a reserved M table `spartan.outer` is, in Rust's order
    `τ, ξ, α, β`, the decoder coefficients and the sign-extension draws `τ, ξ`
    (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823`);
 2. the auxiliary coefficients `γ`, when the front committed the auxiliary payload
-   (`stream.rs:398-410`);
+   (`stream.rs:414-425`);
 3. the draw of the native point `τ ∈ F^{6+t}` (`Outer::draw`,
    `crates/binary-jolt-verifier/src/verifier/outer.rs:133`);
 4. the batch with the native member and the hosted members (`hostedOuterBatch`);
 5. the sparse endpoints and the pending auxiliary claim, which the verifier registers from the
-   batch's output (`stream.rs:416-438`): here they are the output claims of the hosted groups.
+   batch's output (`stream.rs:435-457`): here they are the output claims of the hosted groups.
 
 Steps 1 and 2 are the `DrawStep`s of `comparisonStep`, `decoderStep`, `signExtStep` and
 `auxStep`, run by `prologueFrom`; the claims that a step does not read pass beside it, and the
