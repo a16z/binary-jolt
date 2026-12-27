@@ -1,5 +1,7 @@
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Path
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Routers
+import BinaryJoltQed.Protocol.Bytecode.Configured
+import BinaryJoltQed.Piop.Stages.Router.Cycles.Deferred
 
 /-!
 # `router.cycles` and the checks after it when RV64IM reserves no M record
@@ -10,13 +12,19 @@ With no reserved M rank `router.cycles` hosts no M gather and sends no `Advice(r
 checks the advice coverage with $\mathrm{count}_M = 0$ and nothing else
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-787`). This file builds that piece: the
 RV64IM cycle routers on the configured rows without the `Advice` wire cell, with the mirror side
-family, followed by `M.absentPostCyclesStage` at the zero residual, which has no port flag and no
-`Advice(r₃)` to add. `M/Unreserved/Path.lean` traces the whole verifier.
+family and the `ADVICE` side family, followed by `M.absentPostCyclesStage` at the zero residual,
+which has no port flag and no `Advice(r₃)` to add. `M/Unreserved/Path.lean` traces the whole
+verifier.
 
 ## Main definitions
 
 * `M.unreservedCycleRouters`, `M.unreservedCycleBatch`, `M.unreservedMirrorSide`: the RV64IM
   routers without the `Advice` cell, their batch and its mirror side family.
+* `M.unreservedAdviceCycle`, `M.unreservedAdviceSide`: the `ADVICE` lane of each cycle, and the
+  side family that binds its extension at `r₃`.
+* `M.unreservedProtectedCyclePoly`, `M.unreservedProtectedSide`, `M.unreservedPosMirrorSide`: the
+  protected-write and position mirror side families, which carry the claims of `router.slots`
+  at the slot point `x` to `(x, r₃)`, as `routerCyclesDeferredStage` does on the admitted rows.
 * `M.unreservedCyclesStage`: `router.cycles` with no gather.
 * `M.unreservedPostCycles`: `router.cycles`, then the advice coverage check with
   $\mathrm{count}_M = 0$.
@@ -36,7 +44,9 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive (OracleBundle)
 open BinaryJoltQed.Protocol
-open BinaryJoltQed.Piop.Memory.Bytecode (NativeConfiguration)
+open BinaryJoltQed.Piop.Memory.Bytecode (NativeConfiguration adviceRowTable)
+open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
+open MvPolynomial (MLE MLE' MLE_degreeOf MLE_eq_zero_iff)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
@@ -72,12 +82,81 @@ def unreservedMirrorSide :
   post y d := ChunkMirrorsRestricted admitted y.r₃ (bitsOf d)
   post_iff _ d r _ _ _ := (forall_eval_cycleMirrorCoeff_iff (bitsOf d) r).symm
 
-/-- **`router.cycles` for RV64IM with no M record**: the native batch with the mirror side and no
-hosted member, since the cycle shape registers no M read.
+/-- **The `ADVICE` lane of cycle `j`**: `∑_k [row k is ADVICE] Ra_bc[k, j]`, which is 1 when the
+cycle fetches an `ADVICE` row of the configured program and 0 otherwise. -/
+def unreservedAdviceCycle (bits : BitTable admitted) (j : Fin (2 ^ admitted.logT)) : F128 :=
+  ∑ k, adviceRowTable native k * Tables.bcRa admitted.widths (fieldTable bits) k j
+
+/-- **The `ADVICE` side family**: the side claim is that the extension of the `ADVICE` lane is the
+zero polynomial, that is, no cycle fetches an `ADVICE` row, and the side output claim is that the
+extension vanishes at `r₃`. With no M record `memory.bytecode` tests the `Advice` term against the
+claim zero, a claim at `r₃` (`M.AdviceVanishes`); this family charges its Schwartz-Zippel error
+to `router.cycles`, where `r₃` is drawn, at no extra error since the lane is multilinear. -/
+def unreservedAdviceSide : (unreservedCycleBatch admitted native bitsOf).Side Unit where
+  poly _ d _ := MLE' (unreservedAdviceCycle admitted native (bitsOf d))
+  degree_le _ d _ k := by
+    show (MLE' _).degreeOf k ≤ 5
+    unfold MLE'
+    exact (MLE_degreeOf _ k).trans (by omega)
+  post y d := MvPolynomial.eval y.r₃ (MLE' (unreservedAdviceCycle admitted native (bitsOf d))) = 0
+  post_iff _ _ _ _ _ _ := ⟨fun h _ => h, fun h => h ()⟩
+
+/-- **The `ADVICE` lane vanishes exactly when its extension is the zero polynomial.** -/
+theorem unreservedAdviceCycle_zero_iff (bits : BitTable admitted) :
+    MLE' (unreservedAdviceCycle admitted native bits) = 0 ↔
+      ∀ j, unreservedAdviceCycle admitted native bits j = 0 := by
+  rw [MLE', MLE_eq_zero_iff]
+  exact (finFunctionFinEquiv.surjective.forall
+    (p := fun j => unreservedAdviceCycle admitted native bits j = 0)).symm
+
+/-- **The protected-write polynomial on the configured rows**: the extension of
+`j ↦ P(x_{0:6}, j)`, as `protectedCyclePoly` on the admitted rows. -/
+def unreservedProtectedCyclePoly (x : Fin 17 → F128) (bits : BitTable admitted) :
+    MvPolynomial (Fin admitted.logT) F128 :=
+  MLE fun j => mleAt (slice x 0 6) fun i =>
+    protectedResidual bits i (finFunctionFinEquiv j) native.pub
+
+/-- The protected-write polynomial on the configured rows is zero exactly when the residual
+vanishes at `x_{0:6}` at every cycle. -/
+theorem unreservedProtectedCyclePoly_zero_iff (x : Fin 17 → F128) (bits : BitTable admitted) :
+    unreservedProtectedCyclePoly admitted native x bits = 0 ↔
+      ∀ j, mleAt (slice x 0 6) (fun i => protectedResidual bits i j native.pub) = 0 := by
+  rw [unreservedProtectedCyclePoly, MLE_eq_zero_iff]
+  refine ⟨fun h j => ?_, fun h j => h _⟩
+  simpa only [Equiv.apply_symm_apply] using h (finFunctionFinEquiv.symm j)
+
+/-- **The protected-write side family on the configured rows**: the side claim is that the
+residual vanishes at `x_{0:6}` at every cycle, and the side output claim is that it vanishes at
+`(x_{0:6}, r₃)`. -/
+def unreservedProtectedSide : (unreservedCycleBatch admitted native bitsOf).Side Unit where
+  poly c d _ := unreservedProtectedCyclePoly admitted native c.x (bitsOf d)
+  degree_le _ _ _ k := (MLE_degreeOf _ k).trans (by show 1 ≤ 5; omega)
+  post y d :=
+    MvPolynomial.eval y.r₃ (unreservedProtectedCyclePoly admitted native y.input.x (bitsOf d)) = 0
+  post_iff _ _ _ _ _ _ := ⟨fun h _ => h, fun h => h ()⟩
+
+/-- **The position mirror side family**, as `posMirrorCycleSide`: the side claim is
+`PosMirrorAtSlot` at `x`, and the side output claim is `PosMirrorAtCycle` at `(x, r₃)`. -/
+def unreservedPosMirrorSide : (unreservedCycleBatch admitted native bitsOf).Side (Fin 2) where
+  poly c d δ := posMirrorCyclePoly c.x (bitsOf d) δ
+  degree_le _ _ _ k := (MLE_degreeOf _ k).trans (by show 1 ≤ 5; omega)
+  post y d := PosMirrorAtCycle admitted y.input.x y.r₃ (bitsOf d)
+  post_iff c d r _ _ _ := posMirrorAtCycle_iff_eval c.x (bitsOf d) r
+
+/-- **The four side families of `router.cycles` with no M record as one.** -/
+abbrev unreservedCyclesSide :=
+  ((unreservedMirrorSide admitted native bitsOf).prod
+      (unreservedAdviceSide admitted native bitsOf)).prod
+    ((unreservedProtectedSide admitted native bitsOf).prod
+      (unreservedPosMirrorSide admitted native bitsOf))
+
+/-- **`router.cycles` for RV64IM with no M record**: the native batch with the mirror, `ADVICE`,
+protected-write and position mirror side families and no hosted member, since the cycle shape
+registers no M read.
 `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs:265-273` -/
 def unreservedCyclesStage :=
   (unreservedCycleBatch admitted native bitsOf).stageWithSide
-    (unreservedMirrorSide admitted native bitsOf)
+    (unreservedCyclesSide admitted native bitsOf)
 
 /-- **`router.cycles` with no M record is certified.** -/
 theorem unreservedCyclesStage_cert : (unreservedCyclesStage admitted native bitsOf).Cert :=

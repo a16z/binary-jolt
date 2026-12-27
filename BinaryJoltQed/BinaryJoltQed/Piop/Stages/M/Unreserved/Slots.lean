@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Middle
+import BinaryJoltQed.Piop.Stages.M.Unreserved.Sides
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Facts
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlotsCert
 
@@ -12,19 +13,23 @@ ordinary 17-round slot batch, not the prefix batch
 (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:90-99`), with the route tensors of
 the configuration (`stream.rs:204-208`). This file builds that stage on the configured rows: the
 RV64IM lane routes, the fold of the cycle routers of `M/Unreserved/Middle.lean`, and the true lane
-values of the RV64IM routed witness.
+values of the RV64IM routed witness. The batch carries the four side families of
+`M/Unreserved/Sides.lean` on the configured rows, as the RV64I deferred stage carries them on
+`admitted.pub`.
 
 ## Main definitions
 
 * `M.unreservedCycleFold`: the fold of the cycle routers with no M record.
 * `M.unreservedTrueValues`, `M.unreservedSlotsNative`: the true lane values and the native data.
-* `M.unreservedSlotsStage`: `router.slots` in the ordinary form, with no side family.
+* `M.unreservedSlotsStage`: `router.slots` in the ordinary form, with the four side families.
 
 ## Main statements
 
 * `M.unreservedSlotsNative_facts`: the route facts hold, with no premise.
 * `M.unreservedSlotsStage_cert`, `M.unreservedSlotsStage_errBound`: the stage is certified with
   error `36 / |F|`.
+* `M.unreservedSlotsStage_pre_iff`, `M.unreservedSlotsStage_post_iff`: its input claims are the
+  outer values and the four claims, its output claims the folds and the four claims at `x`.
 -/
 
 noncomputable section
@@ -132,12 +137,33 @@ theorem unreservedSlotsNative_facts (ctx : Routes.Context) :
     exact mleAt_slotFoldOf (routerSlotMap_injective ρ) _ x
 
 /-- **`router.slots` with no M record**: the lane draw, then the ordinary 17-round batch, with no
-gather and no side family.
+gather. The batch carries the four side families on the configured rows
+(`M.unreservedSidePoly`), which add no message and no check.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223) -/
 def unreservedSlotsStage (ctx : Routes.Context) :
     Stage O (SlotsPrefixInput admitted.logT Unit) (SlotsOrdinaryOutput admitted.logT Unit) :=
-  routerSlotsOrdinaryStage (ι := Empty) (unreservedSlotsNative admitted native bitsOf ctx)
-    (fun _ _ i => i.elim) fun _ _ i => i.elim
+  routerSlotsOrdinaryStage (unreservedSlotsNative admitted native bitsOf ctx)
+    (fun _ d i => unreservedSidePoly native (bitsOf d) i)
+    fun _ d i j => degreeOf_unreservedSidePoly_le native (bitsOf d) i j
+
+/-- **The input claims of `router.slots` with no M record**: `az`, `bz`, `cz` are the true lane
+values at `(ρ₁, r₁)` on the configured rows, and the four claims hold on the configured rows. -/
+theorem unreservedSlotsStage_pre_iff (ctx : Routes.Context)
+    (y : SlotsPrefixInput admitted.logT Unit) (d : O.Data) :
+    (unreservedSlotsStage admitted native bitsOf ctx).Pre y d ↔
+      y.values = unreservedTrueValues admitted native bitsOf ctx d y.ρ₁ y.r₁ ∧
+        UnreservedSlotInvariants native (bitsOf d) :=
+  and_congr Iff.rfl (unreservedSidePoly_zero_iff native (bitsOf d))
+
+/-- **The output claims of `router.slots` with no M record**: each sent fold is the fold of the
+cycle routers at `(r₁, x)`, and the four claims hold at the slot point `x`. -/
+theorem unreservedSlotsStage_post_iff (ctx : Routes.Context)
+    (y : SlotsOrdinaryOutput admitted.logT Unit) (d : O.Data) :
+    (unreservedSlotsStage admitted native bitsOf ctx).Post y d ↔
+      y.folds =
+          RouterSlotsFolds.ofFn (unreservedCycleFold admitted native bitsOf d y.input.r₁ y.x) ∧
+        UnreservedSlotsAt native y.x (bitsOf d) :=
+  and_congr Iff.rfl (eval_unreservedSidePoly_iff native y.x (bitsOf d))
 
 /-- **`router.slots` with no M record is certified**, with no premise. -/
 theorem unreservedSlotsStage_cert (ctx : Routes.Context) :
