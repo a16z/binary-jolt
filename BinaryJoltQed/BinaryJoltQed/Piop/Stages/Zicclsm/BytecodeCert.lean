@@ -1,6 +1,5 @@
-import BinaryJoltQed.Piop.Stages.HostedBatchCert
+import BinaryJoltQed.Piop.Stages.Configured.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Keeps
-import BinaryJoltQed.Piop.Stages.Memory.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroupCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Bytecode
 
@@ -9,7 +8,8 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Bytecode
 
 The mask-2 stage is certified (`memoryBytecodeZicclsmStage_cert`), with the errors of the RV64I
 stage when no straddle family is declared and those of the port draw and the port members on top
-when one is.
+when one is. The halt check, the draw bound and the address batch are those of
+`Configured/BytecodeCert.lean` at the mask-2 view.
 
 * **The halt check** adds no error: it passes exactly when the final row is the claimed halt
   under the mask-2 selector (`zicclsmHaltCheck_iff`).
@@ -56,62 +56,8 @@ namespace ZicclsmBytecode
 /-- **The polynomial of the batch sums over the rows to the combined true values**. -/
 theorem cubeSum_summand (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
     (bits : adm.layout.BitTable) :
-    Hosted.cubeSum (summand x γ bits) = ∑ t, γ t * trueValue x bits t := by
-  simp only [summand, Hosted.cubeSum, map_sum, map_mul, MvPolynomial.eval_C]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun t _ => ?_
-  rw [← Finset.mul_sum]
-  have h := cubeSum_onePartProd [row x t, table x bits t]
-  simp only [Hosted.cubeSum, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil,
-    mul_one] at h
-  rw [h, trueValue]
-
-/-- Only the membership term has no cycle-weight group. -/
-private theorem group_eq_none {t : ZicclsmBytecodeTerm adm} :
-    group t = none ↔ t = .inl .kappa := by
-  rcases t with t | t
-  · cases t <;> simp only [group, Sum.elim_inl, BytecodeTerm.group, reduceCtorEq, Sum.inl.injEq,
-      iff_self]
-  · simp only [group, Sum.elim_inr, reduceCtorEq]
-
-/-- The extension of `eq(f, ·)` at `a` is `eq(f, a)`. -/
-private theorem mleAt_eqFinal (a : Fin adm.layout.logKBytecode → F128) :
-    mleAt a (fun k => eqFinalAt (adm := adm) (bits k)) = eqFinalAt a := by
-  unfold eqFinalAt
-  split
-  · exact mleAt_eq a _
-  · exact mleAt_const a 0
-
-/-- **Term `t` at the address point, split by group**: its value is its group's share of
-`∑_e h_e R̃_e(a)`, plus the membership term when `t = κ`. -/
-private theorem term_split (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
-    (a : Fin adm.layout.logKBytecode → F128) (bits : adm.layout.BitTable)
-    (t : ZicclsmBytecodeTerm adm) :
-    γ t * (mleAt a (row x t) * mleAt a (table x bits t)) =
-      (∑ e, if group t = some e then
-          γ t * mleAt a (row x t) * mleAt a (readTable x bits e) else 0) +
-      if t = .inl .kappa then γ (.inl .kappa) * eqFinalAt a * variantColumnSum a else 0 := by
-  cases h : group t with
-  | some e =>
-    have ne : t ≠ .inl .kappa := fun eq => by rw [eq] at h; exact nomatch h
-    simp only [table, h, Option.some.injEq, Finset.sum_ite_eq, Finset.mem_univ, ite_true,
-      ne, ite_false, add_zero, mul_assoc]
-  | none =>
-    obtain rfl := group_eq_none.mp h
-    simp only [h, reduceCtorEq, ite_false, Finset.sum_const_zero, ite_true, zero_add, table, row,
-      Sum.elim_inl, nativeRow, mleAt_eqFinal, mul_assoc]
-    exact congrArg (fun s => γ (.inl .kappa) * (eqFinalAt a * s)) (mleAt_sum a _)
-
-/-- The true address claim gives the member its value at the batch point as its term. -/
-private theorem term_honest (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
-    (a : Fin adm.layout.logKBytecode → F128) (bits : adm.layout.BitTable) :
-    eval a (summand x γ bits) =
-      trueAddressClaim x γ a bits + γ (.inl .kappa) * eqFinalAt a * variantColumnSum a := by
-  simp only [summand, map_sum, map_mul, MvPolynomial.eval_C, eval_onePartProd,
-    List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
-    term_split x γ a bits, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true,
-    trueAddressClaim, fold, Finset.sum_mul, ite_mul, zero_mul]
-  exact congrArg (· + _) Finset.sum_comm
+    Hosted.cubeSum (summand x γ bits) = ∑ t, γ t * trueValue x bits t :=
+  adm.view.cubeSum_summand straddleRow x.points γ bits
 
 /-- One false input claim makes the claim after the draw true with probability at most
 `1 / |F|`: the gap `∑_t γ_t (c_t − trueValue t)` is affine in `γ`, and `γ = 1_t` shows it is not
@@ -119,19 +65,8 @@ identically zero. -/
 theorem draw_bound (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
     (bad : ¬ InputHolds x bits) :
     Pr{let γ ← $ᵗ (ZicclsmBytecodeTerm adm → F128)}[SumHolds x γ bits] ≤
-      (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
-  let gap := fun γ : ZicclsmBytecodeTerm adm → F128 =>
-    ∑ t, γ t * (claimed x t - trueValue x bits t)
-  have single (t) : gap (Pi.single t 1) = claimed x t - trueValue x bits t := by
-    simp only [gap, Pi.single_apply, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq',
-      Finset.mem_univ, ite_true]
-  refine (prEvent_mono _ _ _ fun γ (h : SumHolds x γ bits) => (?_ : gap γ = 0)).trans
-    (prob_affine_zero gap (fun u v s => ?_) fun zero => bad fun t => ?_)
-  · rw [SumHolds, cubeSum_summand, inputClaim] at h
-    simp only [gap, mul_sub, Finset.sum_sub_distrib, h, sub_self]
-  · simp only [gap, Pi.add_apply, Pi.smul_apply, Pi.zero_apply, smul_eq_mul, zero_mul,
-      Finset.sum_const_zero, sub_zero, add_mul, Finset.sum_add_distrib, Finset.mul_sum, mul_assoc]
-  · exact sub_eq_zero.mp ((single t).symm.trans (zero _))
+      (Fintype.card F128 : ℝ≥0∞)⁻¹ :=
+  adm.view.draw_bound straddleRow x.toView bits bad
 
 end ZicclsmBytecode
 
@@ -146,12 +81,9 @@ it is its term at the true address claim. -/
 theorem zicclsmBytecodeBatch_memberFacts {Out : Type} (mk : ZicclsmBytecodeOutput adm → Out)
     (fst : Out → ZicclsmBytecodeOutput adm) (fst_mk : ∀ y, fst (mk y) = y) :
     (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn) mk fst).MemberFacts :=
-  .ofHonest _ rfl (fun _ _ => ⟨fun h _ => h, fun h => h ()⟩)
-    (fun _ _ _ _ _ _ => by
-      simp only [zicclsmBytecodeBatch, fst_mk, ZicclsmBytecode.Post, iff_self])
-    (fun _ _ _ k => (MvPolynomial.degreeOf_sum_le k _ _).trans (Finset.sup_le fun _ _ =>
-      (MvPolynomial.degreeOf_C_mul_le _ _ _).trans (degreeOf_onePartProd_le _ k)))
-    (fun x d r _ => (ZicclsmBytecode.term_honest x.claims.1 x.value r (bitsOf d)).symm)
+  adm.view.batch_memberFacts ZicclsmBytecode.straddleRow ZicclsmBytecodeInput.toView bitsOf
+    Prod.fst (fun y => mk (.ofView y)) (fun y => (fst y).toView) fun y =>
+      congrArg ZicclsmBytecodeOutput.toView (fst_mk (.ofView y))
 
 /-- **The draw of `γ` is certified** with error `1 / |F|`: true input claims give the claim after
 the draw at every draw (`cubeSum_summand`), and from false input claims the draw makes it true
@@ -159,9 +91,8 @@ with probability at most `1 / |F|` (`draw_bound`). The mirror claim and the port
 depend on the draw. -/
 theorem zicclsmBytecodeDraw_cert (PortPre : PortIn → O.Data → Prop) :
     (zicclsmBytecodeDraw adm bitsOf PortPre).Cert := by
-  refine drawStage_cert (fun x d γ ⟨⟨h, mirror⟩, port⟩ => ⟨port, ?_, mirror⟩) fun x d bad => ?_
-  · rw [ZicclsmBytecode.SumHolds, cubeSum_summand]
-    exact Finset.sum_congr rfl fun t _ => congrArg (γ t * ·) (h t)
+  refine drawStage_cert (fun x d γ ⟨⟨h, mirror⟩, port⟩ =>
+    ⟨port, adm.view.sumHolds_of_inputHolds _ h γ, mirror⟩) fun x d bad => ?_
   refine prob_le_of_not_imp (A := ZicclsmBytecode.InputHolds x.1 (bitsOf d))
     (B := BytecodeMirrorRestricted adm.layout x.1.r₃ (bitsOf d) ∧ PortPre x.2 d)
     (fun h => bad ⟨⟨h.1, h.2.1⟩, h.2.2⟩) (fun _ h => ⟨h.2.2, h.1⟩) fun h => ?_
@@ -172,8 +103,7 @@ succeeds (`zicclsmHaltCheck_iff`) and the stage forwards the other input claims 
 successful check gives `FinalRowHalts`. -/
 theorem zicclsmHaltCheckStage_cert (PortPre : PortIn → O.Data → Prop) :
     (zicclsmHaltCheckStage adm bitsOf PortPre).Cert :=
-  checkStage_cert (fun _ _ ⟨rest, halts⟩ => ⟨(zicclsmHaltCheck_iff adm).2 halts, rest⟩)
-    fun _ _ pass rest => ⟨rest, (zicclsmHaltCheck_iff adm).1 pass⟩
+  adm.view.haltCheckStage_cert id _
 
 /-- **The plain stage is certified**: the halt check, the draw of `γ`, then the batch with its
 mirror side, from the input claims, the mirror claim and the claimed halt to the true address
@@ -253,7 +183,8 @@ theorem memoryBytecodeZicclsmPlainStage_errBound (Field : OccupiedSlot adm.occup
   have rounds : (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn)
       (fun y => (y, ZicclsmBytecode.noEndpoints (Field := Field))) Prod.fst).rounds =
       adm.layout.logKBytecode := rfl
-  simp only [memoryBytecodeZicclsmPlainStage, zicclsmHaltCheckStage, checkStage,
+  simp only [memoryBytecodeZicclsmPlainStage, zicclsmHaltCheckStage,
+    BytecodeView.haltCheckStage, checkStage,
     zicclsmBytecodeDraw, Stage.seq, zero_add, drawStage, Batch.stageWithSide, BatchSpec.errBound,
     degree, Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds, nsmul_eq_mul,
     Nat.cast_ofNat, ENNReal.coe_div q]
