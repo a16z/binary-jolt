@@ -538,31 +538,6 @@ mod device {
     }
 }
 
-// keep: (a) Lowering refuses occupied Keccak links before inspecting the device kernel.
-#[test]
-fn occupied_keccak_links_are_refused_before_lowering() {
-    let column = ColumnTable {
-        values: vec![ZERO, ZERO],
-        variables: vec![true],
-    };
-    let kernel = RecordKernel::new(1, vec![column], vec![]).unwrap();
-    for (partition, short, sponge) in [
-        (KeccakPartition::Short, true, false),
-        (KeccakPartition::Sponge, false, true),
-    ] {
-        let spec = HostedDeviceSpec::KeccakLink(KeccakLinkSpec {
-            partition: Some(partition),
-            kernel: &kernel,
-            outputs: &[],
-            check: None,
-        });
-        assert_eq!(
-            RecordImage::lower(&spec, &[]).unwrap_err(),
-            HostedRecordError::Capability(CapabilityMiss::KeccakLink { short, sponge }),
-        );
-    }
-}
-
 // keep: (b) Declared hosted record arena caps match RecordImage::lower_strict across every verifier record family (Keccak sponge/short and binary, all senders and non-senders).
 #[test]
 fn declared_hosted_record_caps_cover_every_verifier_record_family() {

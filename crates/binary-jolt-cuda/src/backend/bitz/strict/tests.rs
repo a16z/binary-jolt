@@ -66,9 +66,9 @@ use crate::backend::bitz::{BitzLayouts, ResidentFault};
 use crate::backend::history::finish_proof_execution;
 use crate::backend::memory::replay_verifier;
 use crate::backend::ProofBinding;
-use crate::bitz::compact::folded::tests::SOURCE;
+use crate::bitz::compact::test_support::SOURCE;
 use crate::bitz::compact::{BigintPayloadLayout, CompactClassInput, PayloadLayout};
-use crate::capability::proof_capability;
+use crate::capability::strict_release_proof_capability;
 use crate::device::schedule::bigint::{
     KeccakSplitReceipt, RegistrationGate, RegistrationRoute, ResidentBigintPortView,
 };
@@ -537,7 +537,7 @@ fn strict_xbigint_private_binding_parity_both_suites() -> Result<(), Box<dyn Err
             )?
             .with_key_bigint_counts(header)?;
             assert_eq!(
-                proof_capability(&checked, checked.chains()?),
+                strict_release_proof_capability(&checked, checked.chains()?, false),
                 Err(CapabilityMiss::Configuration {
                     configuration: config
                 })
@@ -829,8 +829,6 @@ fn strict_xbigint_rejects_missing_stale_and_empty_bindings() -> Result<(), Box<d
         })),
     )?;
     session.install_strict_bigint(&checked, binding)?;
-    // Active strict binding forbids CPU fallback even on non-requires_device shapes.
-    assert!(session.allow_host("reduce.cycles").is_err());
     assert!(session.finish_strict_bigint(proof).is_err());
 
     let stale_binding = StrictBigintBinding::from_checked(
@@ -1595,10 +1593,6 @@ fn mixed_signed_div_with_two_x_defers_sparse_prologue() -> Result<(), Box<dyn Er
     }
     {
         let s = install_staged(after_arith.clone())?;
-        assert!(s.allow_host("cuda.outer.split").is_err());
-    }
-    {
-        let s = install_staged(after_arith.clone())?;
         let mut t = replay_verifier(&arith_t);
         let before = capture(&t)?;
         let mut vecs = VectorProver::for_statement(
@@ -1629,7 +1623,6 @@ fn mixed_signed_div_with_two_x_defers_sparse_prologue() -> Result<(), Box<dyn Er
         &x_case.plan,
         x_case.source.as_ref(),
         Vec::new(),
-        true,
     )?;
     let x_backend = CudaBackend::backed(&x_shape)?;
     let x_session = x_backend.session(&x_shape)?;

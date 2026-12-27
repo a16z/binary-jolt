@@ -27,19 +27,20 @@ pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-#[cfg(all(test, not(feature = "cuda")))]
+#[cfg(test)]
+pub(crate) use budget::mixed;
+#[cfg(test)]
 pub(crate) use budget::placed_reduce_program;
 pub use budget::{
     advice_identity_bytes, advice_slot_bytes, check_rule49_fit, fits, fits_rule49,
     role_external_ingress_bound, scheduled_identity_bytes, snapshot_identity_bytes,
-    snapshot_slot_bytes, ContinuationCapacity, ContinuationCut, ContinuationPlanError,
-    ExpandRefusal, Refusal, Rule49Bounds, Rule49Fit, Rv64iPlanError, Shape, StreamFitReceipt,
-    StrictReleaseCapacities, ADVICE_SLOT_BYTES, ARENA_RESERVE_BYTES, DEVICE_BYTES,
-    FORECAST_PROXY_BYTES, MAX_CHECKPOINTS_PER_CUT, MAX_SOURCE_COPY_NODES,
-    RAM25_SNAPSHOT_SLOT_BYTES, SOURCE_EXTENSION_BYTES, WARM_CONTROL_CAP_BYTES, WORKER_AUTH_BYTES,
-    X_WARM_CONTROL_SHARE_BYTES,
+    snapshot_slot_bytes, ContinuationPlanError, ExpandRefusal, Refusal, Rule49Bounds, Rule49Fit,
+    Rv64iPlanError, Shape, StreamFitReceipt, StrictReleaseCapacities, ADVICE_SLOT_BYTES,
+    ARENA_RESERVE_BYTES, DEVICE_BYTES, FORECAST_PROXY_BYTES, MAX_CHECKPOINTS_PER_CUT,
+    MAX_SOURCE_COPY_NODES, RAM25_SNAPSHOT_SLOT_BYTES, SOURCE_EXTENSION_BYTES,
+    WARM_CONTROL_CAP_BYTES, WORKER_AUTH_BYTES, X_WARM_CONTROL_SHARE_BYTES,
 };
-pub(crate) use budget::{family_prefix_shares, fits_regenerating, mixed, BITZ_FRONT};
+pub(crate) use budget::{family_prefix_shares, fits_regenerating, BITZ_FRONT};
 pub(crate) use budget::{
     MEMORY_BYTECODE, MEMORY_READ, MEMORY_VALUE, OUTER, ROUTER_CYCLES, ROUTER_SLOTS,
 };
@@ -1417,7 +1418,7 @@ impl DeviceInner {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "cuda")))]
 impl Device {
     /// A device that holds `shape`'s plan but no CUDA resources, for tests of
     /// code that names a device and never submits work to it.
@@ -1425,10 +1426,7 @@ impl Device {
         let inner = Arc::new(DeviceInner::empty(0, 0, fits(shape)?));
         Ok(Self { inner })
     }
-}
 
-#[cfg(all(test, not(feature = "cuda")))]
-impl Device {
     /// A device for host tests of sessions: this thread's runtime calls succeed
     /// ([`ffi::emulation`]), and the upload slots are leaked host memory. The
     /// arena starts at address zero and holds nothing.

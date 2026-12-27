@@ -4,7 +4,6 @@ use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
-use binary_jolt_integer::Modulus;
 use binary_jolt_transcript::schedule::{EndState, Failure, Op, Run, Schedule, ValueRange, Values};
 #[cfg(test)]
 use binary_jolt_verifier::whir::error::WhirError;
@@ -148,7 +147,6 @@ pub struct ProducerStep<'a> {
     data: &'a DeviceTable<F128>,
     value_slots: u32,
     challenges: &'a [u32],
-    modulus: Option<&'a Modulus>,
     inputs: &'a [&'a DeviceTable<F128>],
     dense: &'a mut Option<DenseTail>,
 }
@@ -162,8 +160,7 @@ impl<'a> ProducerStep<'a> {
         self.op
     }
 
-    /// Returns a prior draw in schedule order. Fq plans expose Montgomery
-    /// residues on device and canonical residues in the host receipt.
+    /// Returns a prior draw in schedule order.
     pub fn challenge(&self, draw: usize) -> Option<Scalar<'a>> {
         self.challenges
             .get(draw)
@@ -183,11 +180,6 @@ impl<'a> ProducerStep<'a> {
         }
         let offset = (FIELDS + range.start) as usize * size_of::<F128>();
         Ok(self.data.device().wrapping_byte_add(offset))
-    }
-
-    /// Runtime modulus for the round producer and its device challenges.
-    pub fn modulus(&self) -> Option<&'a Modulus> {
-        self.modulus
     }
 
     /// The schedule's status field, field 0 of its data table. A kernel that
@@ -260,6 +252,7 @@ struct Dispatch {
 
 impl SchedulePlan {
     /// Accounts for one BitZ launcher in the active stream capture or submission.
+    #[cfg(feature = "cuda")]
     pub(crate) fn bitz_launch(symbol: &'static str, submit: impl FnOnce() -> i32) -> i32 {
         telemetry::called(symbol);
         submit()
@@ -380,12 +373,6 @@ impl PreparedSchedule<'_> {
         mode: TailMode,
     ) -> Result<Dispatch, ScheduleError> {
         let plan = self.plan;
-        if dense.is_some() && plan.fq.is_some() {
-            return Err(ScheduleError::Unsupported {
-                op_index: 0,
-                op: "Dense F128 producer in Fq",
-            });
-        }
         let mut pairs = None;
         if let (Some(job), Some(&first)) = (dense, plan.rounds.first()) {
             let ctx = &self.commands.ctx;
@@ -526,8 +513,6 @@ impl PreparedSchedule<'_> {
     }
 
     /// Runs the commands on the compute stream. Only the batch boundary reads back.
-    /// Fq receipts carry canonical residue bits. Use [`SchedulePlan::replay_fq`]
-    /// before accepting those transcript effects.
     pub fn run(
         &self,
         start: &EndState,
@@ -535,10 +520,6 @@ impl PreparedSchedule<'_> {
         producer: &impl Producer,
         mode: TailMode,
     ) -> Result<Run, ScheduleError> {
-        let _fq_span = self
-            .plan
-            .fq
-            .map(|_| tracing::info_span!("cuda.bitz.fq_schedule").entered());
         self.submit_async(start, values, producer, mode)?.finish()
     }
 
@@ -784,7 +765,6 @@ impl PreparedSchedule<'_> {
                                 data: &data,
                                 value_slots: plan.schedule.slot_counts().0,
                                 challenges: &plan.challenges[..draws],
-                                modulus: plan.fq.as_ref(),
                                 inputs,
                                 dense,
                             };
@@ -963,6 +943,7 @@ fn launch_graph(
     }
 }
 
+#[cfg(feature = "cuda")]
 pub(crate) fn submit_graph(stream: Handle, enqueue: impl FnOnce() -> Status) -> Status {
     launch_graph(&mut None, None, stream, None, || Ok(enqueue())).unwrap_or(1) // cudaErrorInvalidValue
 }

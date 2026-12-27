@@ -14,7 +14,7 @@ use binary_jolt_verifier::{
     },
     transcript::BinaryJoltTranscript,
 };
-use jolt_transcript::{protocol_tag, session_id, ProverState};
+use jolt_transcript::{protocol_tag, session_id, PrivateChannel, ProverState};
 
 fn transcript() -> BinaryJoltTranscript {
     ProverState::<LaneKeccak>::new(&session_id(), &protocol_tag(b"batch-layer-tests"))

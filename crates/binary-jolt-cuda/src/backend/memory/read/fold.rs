@@ -1,4 +1,5 @@
 use super::*;
+use binary_jolt_prover::state::ProofScope;
 
 pub(super) struct ReadRegisters {
     banks: Banks<DeviceTable<F128>, 2, 4>,
@@ -114,17 +115,17 @@ impl ReadLayout {
         clippy::too_many_arguments,
         reason = "the admitted device batch and its inputs"
     )]
-    pub(super) fn fold<S: BitsCommitmentProver, D: DigitWord>(
+    pub(super) fn fold<S: BitsCommitmentProver>(
         &self,
         session: &CudaSession<'_>,
+        proof_scope: ProofScope,
         checked: &CheckedInputs<'_, S>,
-        kernels: &CpuKernels<'_, D>,
         witness: BinaryWitnessView<'_>,
         prepared: PreparedMemoryRead,
         built: Option<Built>,
         mut device: ReadSchedule,
         (transcript, out): (&mut BinaryJoltTranscript, &mut WireOutput),
-        expanded: Option<&ExpandedTrace>,
+        expanded: &ExpandedTrace,
     ) -> Result<Output, BinaryJoltProverError> {
         let ctx = session.context();
         let batch = &prepared.batch;
@@ -151,17 +152,15 @@ impl ReadLayout {
         let ranges = RamRanges::upload(ctx, self.ranges, ranges, ram_bits).map_err(device_error)?;
         let gamma = upload(ctx, self.gamma, &[gamma]).map_err(device_error)?;
         let cycle = self.cycle_tables.prepare(ctx, ram.r_3(), ram_bits)?;
-        let source = tracing::info_span!("cuda.memory.read.upload.source").in_scope(|| {
-            self.source
-                .prepare(session, kernels, witness, reg.r_bit(), expanded)
-        })?;
+        let source = tracing::info_span!("cuda.memory.read.upload.source")
+            .in_scope(|| self.source.prepare(session, witness, reg.r_bit(), expanded))?;
         let address = self
             .address
             .prepare(
                 ctx,
                 ram.r_3(),
                 AddressTables {
-                    expanded,
+                    expanded: Some(expanded),
                     ports: built.as_ref().map(|b| b.address(q.as_ref())),
                     trace: &source.trace,
                     initial: &initial,
@@ -206,7 +205,6 @@ impl ReadLayout {
                 tracing::info_span!("cuda.memory.read.upload.output").in_scope(|| {
                     self.prepare_output(
                         ctx,
-                        witness,
                         output,
                         (&source.trace, &initial),
                         expanded,
@@ -380,7 +378,7 @@ impl ReadLayout {
         let output = prepared.protection.output(ram, claims, points)?;
         if let Some((layout, built)) = self.ports.as_ref().zip(built.as_ref()) {
             layout
-                .publish(kernels.session().proof_scope(), built, output.a_ram()?)
+                .publish(proof_scope, built, output.a_ram()?)
                 .map_err(device_error)?;
         }
         Ok(output)
