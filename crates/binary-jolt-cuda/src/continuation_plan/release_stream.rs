@@ -636,9 +636,8 @@ impl ReleaseStream<'_> {
             LiveWorking::Parked(backend) => backend.replan(&cut.shape),
             LiveWorking::Handles(handles) => CudaBackend::from_handles(handles, &cut.shape),
         }
-        .map_err(|error| {
-            working.record_fault(&error);
-            error
+        .inspect_err(|error| {
+            working.record_fault(error);
         })?;
         enum CutRun<T, E> {
             Ran {
