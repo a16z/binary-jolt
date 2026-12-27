@@ -1424,6 +1424,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Statements.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Statements.lean) | Proofs of the statements about the BitZ bridge | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Statements/Coverage.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Statements/Coverage.lean) | Statements about the epoch-1 output of coverage registration | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Statements/Join.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Statements/Join.lean) | Statements about M's part of the epoch-1 cycle join | hand-written |
+| [`Piop/Integer/Bridge/Proofs/VertexReads.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/VertexReads.lean) | The record member at a record vertex | hand-written |
 | [`Piop/Integer/Bridge/ReplayStatements.lean`](BinaryJoltQed/Piop/Integer/Bridge/ReplayStatements.lean) | Agreement of the bridge verifier and its interactive protocols | hand-written |
 | [`Piop/Integer/Bridge/Statements.lean`](BinaryJoltQed/Piop/Integer/Bridge/Statements.lean) | Statements about the BitZ bridge | hand-written |
 | [`Piop/Integer/ConfiguredStatements.lean`](BinaryJoltQed/Piop/Integer/ConfiguredStatements.lean) | The configured integer argument and the machine | hand-written |

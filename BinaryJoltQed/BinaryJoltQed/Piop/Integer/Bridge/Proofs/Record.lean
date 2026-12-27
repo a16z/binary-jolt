@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RecordPolynomials
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.VertexReads
 import BinaryJoltQed.Piop.Integer.Bridge.Statements
 
 /-!
@@ -14,17 +14,6 @@ namespace BinaryJoltQed.Piop.Integer.Bridge
 
 open MvPolynomial Hosted Verifier.Transcript Interactive
 
-variable {n : ℕ}
-
-/-- **At a Boolean vertex the live mask is the live-record indicator.** The premise
-`live ≤ 2 ^ n` keeps every live record inside the cube. -/
-lemma liveMask_vertex (i : Fin (2 ^ n)) {live : ℕ} (h : live ≤ 2 ^ n) :
-    eval (bitVertex i) (liveMask n live) = if i.val < live then 1 else 0 := by
-  rw [eval_liveMask, liveMass_eq_sum _ h]
-  have hvertex := eval_tableExtension_vertex (fun j : Fin (2 ^ n) =>
-    if j.val < live then 1 else 0) i
-  simpa only [eval_tableExtension, multilinearAt, mul_ite, mul_one, mul_zero] using hvertex
-
 variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertificateView view)
   (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
   (bits : Fin wordBits → F128) (cycles : Fin view.logT → F128)
@@ -34,15 +23,8 @@ variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertific
 private lemma direct_read (mirror : Fin certificate.mirrorCount → F128)
     (u : Fin certificate.digitCount) (record : Fin (2 ^ view.logRecords)) :
     certificate.readTable data cycles mirror (certificate.digit u) record =
-      certificate.readTable data cycles 0 (certificate.digit u) record := by
-  have hne : certificate.digit u ≠ Fin.last certificate.mirrorCount := by
-    intro heq
-    have h := congrArg Fin.val heq
-    simp only [PointerCertificateView.digit_eq, Fin.val_castAdd, Fin.val_last,
-      PointerCertificateView.mirrorCount] at h
-    omega
-  simp only [PointerCertificateView.readTable_eq, PointerCertificateView.readConstant_eq,
-    PointerCertificateView.readWeight_eq, PointerCertificateView.valueWeight_eq, ite_eq_right hne]
+      certificate.readTable data cycles 0 (certificate.digit u) record :=
+  certificate.readTable_digit data cycles mirror u record
 
 /-- On certified records only the weighted digit product contributes to the sum. -/
 private lemma record_vertex (certified : PointerCertified certificate data cycles)
@@ -51,14 +33,7 @@ private lemma record_vertex (certified : PointerCertified certificate data cycle
       (recordWeightTable weights bits (gatherCoefficients draws) i +
         coverageCoefficient draws * (if i.val < view.live then 1 else 0)) *
         digitProduct certificate data cycles i := by
-  have hres := certified (mirrorCoefficients draws) i
-  unfold pointerResidual at hres
-  simp only [recordSummand, PointerCertificateView.residual_eq, map_add, map_mul, map_prod,
-    map_one, map_sum, aeval_X, aeval_C, algebraMap_eq, eval_C, eval_X, Option.elim,
-    eval_tableExtension_vertex, liveMask_vertex _ view.live_le] at hres ⊢
-  rw [hres, mul_zero, add_zero]
-  unfold digitProduct
-  simp only [direct_read view certificate cycles data (mirrorCoefficients draws)]
+  rw [eval_recordSummand_vertex, certified (mirrorCoefficients draws) i, mul_zero, add_zero]
 
 /-- The claim sent to the host is the sum over records when the pushed weights are true. -/
 lemma record_sum (pushed : Fin view.sourceCount → F128)

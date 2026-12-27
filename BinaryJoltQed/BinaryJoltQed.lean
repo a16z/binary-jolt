@@ -1394,6 +1394,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SoundnessTree
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Coverage
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.VertexReads
 import BinaryJoltQed.Piop.Integer.Bridge.ReplayStatements
 import BinaryJoltQed.Piop.Integer.Bridge.Statements
 import BinaryJoltQed.Piop.Integer.ConfiguredStatements
