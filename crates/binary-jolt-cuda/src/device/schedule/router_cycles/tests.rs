@@ -30,9 +30,7 @@ use binary_jolt_prover::plane::{BinaryJoltWitness, WitnessTraceRef};
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::test_programs::{program_facts_under, Program};
 #[cfg(feature = "cuda")]
-use binary_jolt_transcript::schedule::{
-    run_host, OpSink, ProducerInputs, RoundMessage, Run, Values,
-};
+use binary_jolt_transcript::schedule::{run_host, OpSink, ProducerInputs, RoundMessage, Values};
 use binary_jolt_transcript::schedule::{BatchClaim, Channel, RoundEncoding, ValueRange};
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::LaneKeccak;
@@ -51,8 +49,6 @@ use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 use super::state::FIELDS;
 use super::*;
 use crate::device::budget::ROUTER_CYCLES;
-#[cfg(feature = "cuda")]
-use crate::device::ConstantSuffix;
 use crate::device::{fits, ExpandCapacity, DEVICE_BYTES};
 
 /// A named change to a good set of regions.
@@ -580,7 +576,7 @@ fn resident_fixture_at(
             fixture.dense[COLUMNS - 1].clone(),
         ));
     }
-    let _ = (compress_suffix, ConstantSuffix::of_reader);
+    let _ = compress_suffix;
     fixture.resident = Some(ResidentOpenings { columns: openings });
     fixture
 }

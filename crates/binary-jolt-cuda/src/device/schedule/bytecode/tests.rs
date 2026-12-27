@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::convert::Infallible;
 
 use super::*;
+use crate::device::schedule::outer::equality;
 use binary_jolt_arith::{BitsRow, Bytecode, Configuration, Layout};
 use binary_jolt_kernels::memory::{CycleWeights, RowWeight};
 use binary_jolt_kernels::pair_sum::{BytecodePairs, PairSelector};

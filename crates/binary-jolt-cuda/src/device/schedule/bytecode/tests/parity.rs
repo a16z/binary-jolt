@@ -23,6 +23,7 @@ use binary_jolt_prover::prover::{
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::state::{Host, PublishHosted, TakeHosted};
 use binary_jolt_prover::test_programs::asm;
+use binary_jolt_transcript::event::Checked;
 use binary_jolt_transcript::schedule::{run_host_stream, EndState, Output as Wire};
 use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
 use binary_jolt_verifier::bitz::bridge::ports::OwnedPortPrefix;
