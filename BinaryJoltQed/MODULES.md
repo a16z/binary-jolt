@@ -2564,6 +2564,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/Entries.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Entries.lean) | The Zicclsm input claims on the reconstructed straddle records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Equations.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Equations.lean) | The straddle obligations of the rebuilt records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/FitsCapacity.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/FitsCapacity.lean) | A mask-2 Sail run fits every record capacity | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/FrontClaims.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/FrontClaims.lean) | The input claims of the Zicclsm PIOP from the claims of its front | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Halting.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Halting.lean) | The input claims of a mask-2 proof give a halting Sail run | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/InstanceLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/InstanceLink.lean) | The admitted context of a mask-2 public instance | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
