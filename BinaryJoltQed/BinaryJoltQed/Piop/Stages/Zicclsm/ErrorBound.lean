@@ -11,8 +11,9 @@ count over $|F| = 2^{128}$ and sums the counts: the whole error is at most $2^{1
 The counts come from Rust's range checks on the layout and the admission checks of the record
 tables. The exponents lie in Rust's ranges (`ExponentRange`: $\log T \le 32$,
 $\log K_{\mathrm{ram}} \le 32$, $\log K_{\mathrm{bytecode}} \le 28$) and the two addresses have
-at most 12 chunks each (`WidthsChecked`), so the cycle degree is at most 13. The last two theorems
-take these checks as premises. Every record dimension is at most 32 (`ZicclsmAdmitted.M_le`).
+at most 12 chunks each (`WidthsChecked`), so the cycle degree is at most 13. The admitted
+statement records these checks (`ZicclsmAdmitted.dims`, `ZicclsmAdmitted.widthsChecked`).
+Every record dimension is at most 32 (`ZicclsmAdmitted.M_le`).
 
 Two quantities are parameters of the tail, not fields of the admitted instance; the structures
 that carry them hold Rust's limits as fields. The port geometry `G` has at most
@@ -176,28 +177,26 @@ sheets (Rust's limits, fields of `Geometry` and `ZicclsmCommittedTable`). The nu
 `rv64iZicclsmStage_errBound` sum to at most 1932: 463 for the front chain and 226, 130, 613, 418
 and 82 for the five tail stages.
 
-The two premises are Rust's range checks on the layout, which it runs for every configuration,
-`RV64I_Zicclsm` included:
-* `range`: $1 \le \log T \le 32$ (Rust caps $\log T$ at `LOG_T_MAX` $= 31$ in
+Rust's range checks on the layout, which it runs for every configuration, `RV64I_Zicclsm`
+included, enter through two fields of `ZicclsmAdmitted`:
+* `dims`: $1 \le \log T \le 32$ (Rust caps $\log T$ at `LOG_T_MAX` $= 31$ in
   `TraceExponent::try_from` and rejects $0$ in `check_trace_exponent`,
   `crates/binary-jolt-arith/src/trace_exponent.rs:45-54`,
   `crates/binary-jolt-verifier/src/proof.rs:329-351`), $5 \le \log K_{\mathrm{ram}}$
   (`crates/binary-jolt-verifier/src/statement.rs:593-595`), $\log K_{\mathrm{ram}} \le 32$ and
   $1 \le \log K_{\mathrm{bytecode}} \le 28$ (`Layout::check_domain`,
   `crates/binary-jolt-arith/src/layout.rs:450-471`);
-* `chunks`: each address has between 1 and 12 chunks of 1 to 6 bits (`Layout::from_widths`,
+* `widthsChecked`: each address has between 1 and 12 chunks of 1 to 6 bits (`Layout::from_widths`,
   `crates/binary-jolt-arith/src/layout.rs:540-552`).
 
-`ZicclsmAdmitted` does not record them yet. It excludes the soundness error of the WHIR
-opening. -/
-theorem rv64iZicclsmStage_errBound_le (range : ExponentRange adm.layout.logT adm.layout.widths)
-    (chunks : WidthsChecked adm.layout.widths) :
+The bound excludes the soundness error of the WHIR opening. -/
+theorem rv64iZicclsmStage_errBound_le :
     (rv64iZicclsmStage adm p view bitsOf mirror H G plan K ν base tile pushW r₀ order oracle
         tailOf).errBound ≤ 2 ^ 11 / 2 ^ 128 := by
-  have ht : adm.layout.logT ≤ 32 := range.trace.2
-  have ha : adm.layout.logKRam ≤ 32 := range.ram.2
-  have hb : adm.layout.logKBytecode ≤ 28 := range.bytecode.2
-  have hD : cycleDegree adm.layout ≤ 13 := cycleDegree_le_thirteen adm.layout chunks
+  have ht : adm.layout.logT ≤ 32 := adm.dims.trace.2
+  have ha : adm.layout.logKRam ≤ 32 := adm.dims.ram.2
+  have hb : adm.layout.logKBytecode ≤ 28 := adm.dims.bytecode.2
+  have hD : cycleDegree adm.layout ≤ 13 := cycleDegree_le_thirteen adm.layout adm.widthsChecked
   rw [rv64iZicclsmStage_errBound, zicclsmTailStage_errBound]
   refine (add_le_add (natCast_div_fieldCard_mono (frontChainZicclsm_numerator_le_of_logT adm ht))
     (add_le_add (add_le_add (add_le_add (add_le_add (zicclsmReadErr_le adm.layout ha ht _)
@@ -209,14 +208,13 @@ theorem rv64iZicclsmStage_errBound_le (range : ExponentRange adm.layout.logT adm
   exact natCast_div_fieldCard_le (by norm_num)
 
 /-- **The error of the `RV64I_Zicclsm` PIOP is below one**, by `rv64iZicclsmStage_errBound_le`,
-under Rust's range checks on the layout (`range`, `chunks`). -/
-theorem rv64iZicclsmStage_errBound_lt_one
-    (range : ExponentRange adm.layout.logT adm.layout.widths)
-    (chunks : WidthsChecked adm.layout.widths) :
+under Rust's range checks on the layout (`ZicclsmAdmitted.dims`,
+`ZicclsmAdmitted.widthsChecked`). -/
+theorem rv64iZicclsmStage_errBound_lt_one :
     (rv64iZicclsmStage adm p view bitsOf mirror H G plan K ν base tile pushW r₀ order oracle
         tailOf).errBound < 1 :=
   (rv64iZicclsmStage_errBound_le adm p view bitsOf mirror H G plan K ν base tile pushW r₀ order
-    oracle tailOf range chunks).trans_lt
+    oracle tailOf).trans_lt
     (two_pow_div_fieldCard_lt_one (by norm_num))
 
 end BinaryJoltQed.Piop.Stages
