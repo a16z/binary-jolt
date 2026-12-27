@@ -367,7 +367,7 @@ SPARSE_HD Endpoint comparison_expand(const Args& a, const Member& m, Packed pack
 SPARSE_HD F128 comparison_record_prefix(const Args& a, const Member& m, uint64_t depth) {
   const F128* tau = fields(a);
   const F128* pt = bound_point(a) + record_start(m);
-  F128 prefix = one();
+  F128 prefix = guarded_one();
   for (uint64_t i = 0; i < depth; ++i)
     prefix = f128_mul_guarded(prefix, f128_add(one(), f128_add(tau[i], pt[i])));
   return prefix;

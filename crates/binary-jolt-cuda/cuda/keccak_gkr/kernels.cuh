@@ -10,7 +10,10 @@
 
 #ifdef __CUDACC__
 #define BJK_FN __host__ __device__ __forceinline__
+// Independent zero-initialized constants prevent nvcc from canceling
+// `lo ^ hi` (`(1 ^ z0) ^ z1`) or `guarded_one()` into `f128_mul_guarded()` back to 1.
 __constant__ uint64_t keccak_gkr_clmad_zero;
+__constant__ uint64_t keccak_gkr_clmad_one_zero[2];
 #else
 #define BJK_FN inline
 #endif
@@ -19,8 +22,23 @@ namespace bjk {
 using bjc::F128;
 using bjc::F128Accumulator;
 
+BJK_FN F128 guarded_one() {
+#ifdef __CUDA_ARCH__
+  return {uint64_t(1) ^ keccak_gkr_clmad_one_zero[0], keccak_gkr_clmad_one_zero[1]};
+#else
+  return {1, 0};
+#endif
+}
+
 BJK_FN F128 f128_mul_guarded(F128 a, F128 b) {
 #ifdef __CUDA_ARCH__
+  if ((__builtin_constant_p(a.lo) && a.lo == 0 && __builtin_constant_p(a.hi) && a.hi == 0) ||
+      (__builtin_constant_p(b.lo) && b.lo == 0 && __builtin_constant_p(b.hi) && b.hi == 0))
+    return {0, 0};
+  if (__builtin_constant_p(a.lo) && a.lo == 1 && __builtin_constant_p(a.hi) && a.hi == 0)
+    return b;
+  if (__builtin_constant_p(b.lo) && b.lo == 1 && __builtin_constant_p(b.hi) && b.hi == 0)
+    return a;
   return bjc::f128_mul(a, b, keccak_gkr_clmad_zero);
 #else
   return bjc::f128_mul(a, b);
@@ -282,10 +300,12 @@ BJK_FN uint32_t fold_pairs(const FoldLaunch& l) {
 
 // eq(point[first..first+vars], x).
 BJK_FN F128 eq_entry(const F128* point, uint32_t first, uint32_t vars, uint64_t x) {
-  F128 out{1, 0};
-  for (uint32_t i = 0; i < vars; ++i) {
+  if (vars == 0) return guarded_one();
+  const F128 r0 = point[first];
+  F128 out = (x & 1) ? r0 : F128{r0.lo ^ 1, r0.hi};
+  for (uint32_t i = 1; i < vars; ++i) {
     const F128 r = point[first + i];
-    out = f128_mul_guarded(out, (x >> i) & 1 ? r : F128{r.lo ^ 1, r.hi});
+    out = bjc::f128_mul(out, (x >> i) & 1 ? r : F128{r.lo ^ 1, r.hi});
   }
   return out;
 }
@@ -304,7 +324,7 @@ BJK_FN F128 fold_pair(F128 low, F128 high, F128 rho) {
 // threshold bit accepts the entire upper half.
 BJK_FN F128 tail_weight(const F128* point, uint32_t vars, uint32_t start) {
   if (start == (1u << vars)) return zero();
-  F128 weight{1, 0};
+  F128 weight = guarded_one();
   for (uint32_t i = 0; i < vars; ++i) {
     const F128 r = point[i];
     weight = (start >> i) & 1

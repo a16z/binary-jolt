@@ -11,13 +11,31 @@ using bjc::f128_mul;
 
 #ifdef __CUDACC__
 #define SPARSE_HD __host__ __device__ inline
+// Independent zero-initialized constants prevent nvcc from canceling
+// `lo ^ hi` (`(1 ^ z0) ^ z1`) or `guarded_one()` into `f128_mul_guarded()` back to 1.
 __constant__ uint64_t bitz_sparse_clmad_zero;
+__constant__ uint64_t bitz_sparse_clmad_one_zero[2];
 #else
 #define SPARSE_HD inline
 #endif
 
+SPARSE_HD F128 guarded_one() {
+#ifdef __CUDA_ARCH__
+    return {uint64_t(1) ^ bitz_sparse_clmad_one_zero[0], bitz_sparse_clmad_one_zero[1]};
+#else
+    return {1, 0};
+#endif
+}
+
 SPARSE_HD F128 f128_mul_guarded(F128 a, F128 b) {
 #ifdef __CUDA_ARCH__
+    if ((__builtin_constant_p(a.lo) && a.lo == 0 && __builtin_constant_p(a.hi) && a.hi == 0) ||
+        (__builtin_constant_p(b.lo) && b.lo == 0 && __builtin_constant_p(b.hi) && b.hi == 0))
+        return {0, 0};
+    if (__builtin_constant_p(a.lo) && a.lo == 1 && __builtin_constant_p(a.hi) && a.hi == 0)
+        return b;
+    if (__builtin_constant_p(b.lo) && b.lo == 1 && __builtin_constant_p(b.hi) && b.hi == 0)
+        return a;
     return bjc::f128_mul(a, b, bitz_sparse_clmad_zero);
 #else
     return f128_mul(a, b);
@@ -123,7 +141,7 @@ SPARSE_HD F128 f128_mul_x(F128 a) {
 }
 
 SPARSE_HD F128 eq_at(const F128* point, U depth, U index) {
-    if (depth == 0) return one();
+    if (depth == 0) return guarded_one();
     F128 value = (index & 1) ? point[0] : f128_add(one(), point[0]);
     for (U i = 1; i < depth; ++i) {
         const auto x = point[i];
@@ -133,8 +151,8 @@ SPARSE_HD F128 eq_at(const F128* point, U depth, U index) {
 }
 
 SPARSE_HD F128 eq_prefix_mass(const F128* point, U depth, U end) {
-    if (end >= (U(1) << depth)) return one();
-    F128 mass = zero(), prefix = one();
+    if (end >= (U(1) << depth)) return guarded_one();
+    F128 mass = zero(), prefix = guarded_one();
     while (depth != 0) {
         --depth;
         const auto x = point[depth], low = f128_add(one(), x);

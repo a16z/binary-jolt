@@ -131,9 +131,11 @@ SPARSE_HD void decoder_prepare(const Args& a, const Member& m, uint64_t index) {
 template <unsigned Count>
 SPARSE_HD void decoder_project_dot(F128 weight, const F128* source, U group,
                                    const F128* projection, F128 (&values)[Count]) {
+#pragma unroll 1
   for (unsigned side = 0; side < Count; ++side) {
     const F128* coefficients = projection + side * DecoderSources + group * 64;
     bjc::F128Accumulator dot;
+#pragma unroll 1
     for (unsigned bit = 0; bit < 64; ++bit) dot.add(coefficients[bit], source[bit]);
     values[side] = f128_add(values[side], f128_mul(weight, dot.reduce()));
   }
