@@ -2565,6 +2565,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Cert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Constraints
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Counts
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CrossingRows
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CycleOneHot
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Deltas
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Entries
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Equations

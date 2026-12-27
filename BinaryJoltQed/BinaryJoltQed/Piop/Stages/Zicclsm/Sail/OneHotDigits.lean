@@ -54,6 +54,9 @@ last to the port draw of `reduce.cycles`.
 * `ZicclsmBaseMirrorReads`: `PortOneHot` reads, at each live record, the mirror residual of each
   base digit at coordinates of the port points (unproved).
 * `ZicclsmBaseOneHotRead`: the port claims at every port point make the base digits one-hot.
+* `StraddleBaseDigitsOneHotAll`, `StraddleBaseDeadZero`: the base digits of every record are
+  one-hot, and those of the dead records blank; the round-by-round claims that replace the
+  claims at every port point.
 
 ## Main statements
 
@@ -65,6 +68,8 @@ last to the port draw of `reduce.cycles`.
   record, the mirror check of each draw coefficient.
 * `zicclsmBaseOneHotRead_of_mirrorReads`: the mirror reads and the census tiles give
   `ZicclsmBaseOneHotRead`.
+* `straddleBaseDigitsOneHot_of_all`: one-hot base digits at every record are one-hot at the live
+  ones.
 -/
 
 noncomputable section
@@ -390,5 +395,38 @@ theorem zicclsmBaseOneHotRead_of_mirrorReads (reads : ZicclsmBaseMirrorReads adm
   exact (hres p q d ⟨g, hlt⟩ hg c).symm.trans
     (portOneHot_coeff_eq_zero s (pubOf p q s) (fun f i k => eval c (table.affine q s f d i k))
       ⟨g, hlt⟩ j (G.shape s) htl e)
+
+/-! ## The one-hot claims on the base digits of every record -/
+
+/-- **The base digits of every record are one-hot**: at every record $g < 2^m$ of a declared
+family of record dimension $m$, live or dead, every digit of the base pointer sets at most one
+indicator. The `PortOneHot` member checks the mirror certificate of the base pointer over the whole
+record cube (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:285-355`), with the
+digit reads at the address point $a_{\mathrm{ram}}$
+(`crates/binary-jolt-verifier/src/stages/link/pointer.rs:495-528`). -/
+def StraddleBaseDigitsOneHotAll (adm : ZicclsmAdmitted) (view : TableView adm.layout O)
+    (d : O.Data) : Prop :=
+  ∀ family m, adm.occupancy.records family = some m → ∀ g < 2 ^ m,
+    PointerOneHot (straddleRecordBit adm.placement adm.ranks adm.layout.logKRam view d family g)
+      .base (straddleDigitWidths adm.layout.logKRam)
+
+/-- **Every base digit of every dead record is blank**: at every record $L \le g < 2^m$ of a
+declared family with live count $L$, no base digit sets an indicator. `PortOneHot` reads the
+unused-pointer read of each base digit, the sum of its stored cells, at the dead records
+(`crates/binary-jolt-verifier/src/stages/link/pointer.rs:124-159`). -/
+def StraddleBaseDeadZero (adm : ZicclsmAdmitted) (view : TableView adm.layout O)
+    (d : O.Data) : Prop :=
+  ∀ family m, adm.occupancy.records family = some m → ∀ g, (adm.census family).live ≤ g →
+    g < 2 ^ m → ∀ i < (straddleDigitWidths adm.layout.logKRam).length,
+      straddleDigitCount (straddleRecordBit adm.placement adm.ranks adm.layout.logKRam view d
+        family g) .base i (zicclsmBaseWidth adm i) = 0
+
+/-- **One-hot base digits at every record are one-hot at the live records**: the live count is at
+most $2^m$ (`ZicclsmAdmitted.ranks_le`). -/
+theorem straddleBaseDigitsOneHot_of_all {adm : ZicclsmAdmitted} {view : TableView adm.layout O}
+    {d : O.Data} (h : StraddleBaseDigitsOneHotAll adm view d) :
+    StraddleBaseDigitsOneHot adm view d :=
+  fun family m hm g hg =>
+    h family m hm g (hg.trans_le ((adm.ranks_le family m hm).1.trans (adm.ranks_le family m hm).2))
 
 end BinaryJoltQed.Piop.Stages
