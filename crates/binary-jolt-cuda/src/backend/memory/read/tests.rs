@@ -1157,7 +1157,7 @@ fn read_precompute_two_core_completes_on_one_worker_global_pool() {
         statement,
         witness,
         ..
-    } = build_fixture(&words, configuration, 8);
+    } = build_fixture(&words, configuration, 8, 0);
     let (tx, rx) = sync_channel(1);
     let helper = thread::spawn(move || {
         let (result, ()) = rayon::join(
