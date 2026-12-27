@@ -1007,6 +1007,7 @@ import BinaryJoltQed.Piop.Composition.Proofs.Honest.Empty
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Endpoints
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.AlignedSupport
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Commitment
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CrossingResidual
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CycleReturns
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CycleSupport
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.EmptyComplete

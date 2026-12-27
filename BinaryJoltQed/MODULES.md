@@ -1033,6 +1033,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Proofs/Honest/Endpoints.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Endpoints.lean) | Port endpoints in the two memory reports | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/AlignedSupport.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/AlignedSupport.lean) | Honest support on the public epoch-1 wire | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/Commitment.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/Commitment.lean) | The first honest epoch-1 commitment | hand-written |
+| [`Piop/Composition/Proofs/Honest/Epoch1/CrossingResidual.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/CrossingResidual.lean) | Committed crossing records and the routed lane residual | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/CycleReturns.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/CycleReturns.lean) | Honest returns from the checked cycle batch | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/CycleSupport.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/CycleSupport.lean) | Honest support through the checked cycle terminal | hand-written |
 | [`Piop/Composition/Proofs/Honest/Epoch1/EmptyComplete.lean`](BinaryJoltQed/Piop/Composition/Proofs/Honest/Epoch1/EmptyComplete.lean) | Public completeness without integer or crossing reservations | hand-written |
