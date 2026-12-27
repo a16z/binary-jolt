@@ -8,7 +8,8 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
 When a Zicclsm statement declares straddle records, `memory.bytecode` hosts the port members of
 each declared straddle family (loads, then stores) beside its own batch. Before them the verifier
 grinds once at `PhaseSite::Ports` and draws, for each declared family $P$ in key order, the
-cycle mirror coefficients, $\mu$ when the family writes, the record point $\tau_P$ of length
+cycle mirror coefficients, $\mu$ when the family writes and the read section checks its writes,
+the record point $\tau_P$ of length
 $m_P$, one $\eta$ for the family's one port, and the base mirror coefficients
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`,
 lines 33-85).
@@ -188,15 +189,22 @@ structure DrawCounts where
   cycle : Bool → ℕ
   /-- The base mirror coefficients of each slot. -/
   base : Bool → ℕ
+  /-- Whether batch `memory.read` opens the writers' `WA_P`, so that the writing family protects
+  its write with `μ`: Rust's `RamPortFields::read_writers > 0`
+  (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::fields`,
+  lines 202-212). -/
+  protects : Bool
 
 /-- **The parameters of one family**, in draw order: the cycle mirror coefficients, `μ` for the
-writing family, the record point `τ_P`, the one `η` of its port and the base mirror coefficients.
-No straddle family draws `μ′`.
+writing family when `memory.read` checks its writes (`PortParameters::protected`), the record
+point `τ_P`, the one `η` of its port and the base mirror coefficients. No straddle family draws
+`μ′`.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`
 (lines 46-81);
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::parameters` -/
 def FamilyDraw (counts : DrawCounts) (s : Bool) : Type :=
-  Fin (counts.cycle s) ⊕ Fin s.toNat ⊕ Fin (occ.dim s) ⊕ Fin 1 ⊕ Fin (counts.base s)
+  Fin (counts.cycle s) ⊕ Fin (s && counts.protects).toNat ⊕ Fin (occ.dim s) ⊕ Fin 1 ⊕
+    Fin (counts.base s)
 
 instance (counts : DrawCounts) (s : Bool) : Fintype (FamilyDraw (occ := occ) counts s) := by
   unfold FamilyDraw
