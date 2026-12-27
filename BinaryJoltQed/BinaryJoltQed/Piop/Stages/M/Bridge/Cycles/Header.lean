@@ -67,9 +67,16 @@ theorem Header.familySlots_eq_zero {registration : Registration} {logT : ℕ}
   | some e =>
     have mem : ty ∈ seen.toFinset := same ▸ keyOf ty (by simp only [hget, Option.isSome_some])
     have covered := (List.mem_filter.mp (List.mem_toFinset.mp mem)).1
-    exfalso
-    cases family <;> cases m : registration.configuration.m <;>
-      simp [Registration.recordTypes, noZicclsm, m, ty, StraddleFamily.recordType] at covered
+    have notM (c : Fin Verifier.mClassCount) : Full.RecordType.m c ≠ family.recordType := by
+      intro h
+      cases family <;> cases h
+    simp only [Registration.recordTypes, noZicclsm, Bool.false_eq_true, ↓reduceIte,
+      List.nil_append] at covered
+    cases m : registration.configuration.m
+    · simp only [m, Bool.false_eq_true, ↓reduceIte, List.not_mem_nil] at covered
+    · simp only [m, ↓reduceIte] at covered
+      obtain ⟨c, -, h⟩ := List.mem_map.mp covered
+      exact (notM c h).elim
 
 /-- **The admitted header of an instance is its header**: header admission returns the header
 it checked.
