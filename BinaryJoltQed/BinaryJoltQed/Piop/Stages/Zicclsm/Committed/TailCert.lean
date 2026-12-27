@@ -152,7 +152,9 @@ theorem zicclsmTrueImageEval_eq_imageRam
     trueImageEval _ (staticOf d) x =
       twoPartValue x.aRam x.rBit fun k i => Tables.wordBit (admitted.imageRam k) i := by
   have hs : (adm.onLayout admitted hL).committedMeta.imageStart = admitted.program.imageStart :=
-    show Verifier.imageStartOf _ _ = Verifier.imageStartOf _ _ by rw [same.1, same.2.1]
+    show Verifier.imageStartOf adm.statement.program.lowestAddress adm.statement.program.image =
+        Verifier.imageStartOf admitted.program.lowestAddress admitted.program.image by
+      rw [same.1, same.2.1]
   have hs' : (adm.onLayout admitted hL).committedMeta.imageStart =
       (adm.onLayout admitted hL).statement.program.imageStart := rfl
   have hm : 2 + (adm.onLayout admitted hL).committedMeta.shape.rowBits .image =
@@ -162,6 +164,7 @@ theorem zicclsmTrueImageEval_eq_imageRam
   have hw (n : ℕ) :
       statementImageWord (adm.onLayout admitted hL).statement n = admitted.imageWord n := by
     simp only [statementImageWord, Verifier.Admitted.imageWord, ZicclsmAdmitted.onLayout, same.2.1]
+    rfl
   have off (j : Fin (2 ^ (2 + (adm.onLayout admitted hL).committedMeta.shape.rowBits .image))) :
       (adm.onLayout admitted hL).committedMeta.imageStart + j.val <
         2 ^ Tables.logKRam (adm.onLayout admitted hL).committedMeta.widths := by
