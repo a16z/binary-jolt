@@ -527,7 +527,7 @@ __device__ __forceinline__ void pair_finish(const RamPairArgs& args, const F128M
   for (int k = 0; k < 4; ++k) args.out[k] = mul(message[k], coefficient);
 }
 
-__global__ void __launch_bounds__(kBlockThreads, 3)
+__global__ void __launch_bounds__(kBlockThreads, 2)
     pair_fused_kernel(RamPairArgs args, F128Mul mul) {
   const F128 r = scalar(args.challenge, F128{0, 0});
   PairSums sums;

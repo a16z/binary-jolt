@@ -1033,7 +1033,7 @@ __global__ void msd_pass2_prefix(RamArgs a, RawHistory raw, Pass2Plan plan) {
 }
 
 // Per-warp uint16 counts (16 KB) + mid_base (4 KB) = 20 KB SMEM, single read of src -> dst.
-__global__ void __launch_bounds__(kBlockThreads, 3)
+__global__ void __launch_bounds__(kBlockThreads, 2)
     msd_pass2_scatter(RamArgs a, RawHistory raw, Pass2Plan plan) {
   if (raw.families.failed()) return;
   const uint64_t total_m = pass2_total_m(a, plan);
