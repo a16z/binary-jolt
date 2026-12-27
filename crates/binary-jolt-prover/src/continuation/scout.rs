@@ -3187,6 +3187,7 @@ mod tests {
 )]
 mod stream_finish_tests {
     use std::{
+        mem,
         sync::{
             mpsc::{channel, sync_channel},
             Arc, Barrier, Mutex,
