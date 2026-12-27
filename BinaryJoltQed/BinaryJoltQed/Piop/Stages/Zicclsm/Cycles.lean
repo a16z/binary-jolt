@@ -442,7 +442,7 @@ def straddleBindDrawStage :
 4. the bind draw of $\beta_P$ (`straddleBindDrawStage`).
 
 The front chain runs this stage only with a declared family; with none it runs the native batch
-with its side families instead (`zicclsmCyclesCarry`). Its checks are those of the hosted batch
+with its side families instead (`zicclsmCyclesStage`). Its checks are those of the hosted batch
 (`eval_routerCyclesZicclsm`). -/
 def routerCyclesZicclsmStage :
     Stage O (ZicclsmCycleInput NIn)
