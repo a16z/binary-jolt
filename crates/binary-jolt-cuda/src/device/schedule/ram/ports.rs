@@ -682,7 +682,7 @@ pub(crate) struct Layout {
 enum Binding {
     Source(LiveSource),
     Ready {
-        projection: PortProjection,
+        projection: Box<PortProjection>,
         writes: Option<Projected>,
     },
 }
@@ -707,7 +707,7 @@ impl PortBinding<'_> {
         let slot = self.0.state.lock().map_err(|_| invalid())?;
         match slot.as_ref() {
             Some((scope, Binding::Ready { projection, .. })) if *scope == proof => {
-                Ok(projection.clone())
+                Ok(projection.as_ref().clone())
             }
             _ => Err(invalid()),
         }
@@ -1151,14 +1151,14 @@ impl Layout {
         let writes = (self.counts.writer_families != 0).then(|| built.projected());
         let source = &built.source;
         *binding = Binding::Ready {
-            projection: PortProjection {
+            projection: Box::new(PortProjection {
                 indices: built.records.clone().into_read_only(),
                 events: source.events.clone().into_read_only(),
                 call_deltas: source.call_deltas.clone().map(DeviceTable::into_read_only),
                 prefix: built.prefix.clone(),
                 address: address.to_vec(),
                 bit: built.bit.clone(),
-            },
+            }),
             writes,
         };
         Ok(())

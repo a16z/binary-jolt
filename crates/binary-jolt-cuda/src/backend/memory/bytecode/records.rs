@@ -697,24 +697,24 @@ fn declare_keccak_link_tables(
         let result_fields = size_of::<K2Endpoint>().div_ceil(size_of::<F128>());
         let workspace_fields = K2_WORKSPACE_BYTES.div_ceil(size_of::<F128>());
         let live = MEMORY_BYTECODE..=MEMORY_BYTECODE;
-        shape.table::<F128>(input_fields, live.clone())?;
-        shape.table::<F128>(result_fields, live.clone())?;
-        shape.table::<F128>(bank_fields[0], live.clone())?;
-        shape.table::<F128>(bank_fields[1], live.clone())?;
-        shape.table::<F128>(workspace_fields, live)?;
+        let _ = shape.table::<F128>(input_fields, live.clone())?;
+        let _ = shape.table::<F128>(result_fields, live.clone())?;
+        let _ = shape.table::<F128>(bank_fields[0], live.clone())?;
+        let _ = shape.table::<F128>(bank_fields[1], live.clone())?;
+        let _ = shape.table::<F128>(workspace_fields, live)?;
         total_header_rows = total_header_rows.saturating_add(capacity);
     }
     let live = MEMORY_BYTECODE..=MEMORY_BYTECODE;
     let cycle_fields = descriptor.log_T().max(1);
-    shape.table::<F128>(total_header_rows.max(1), live.clone())?;
-    shape.table::<F128>(1, live.clone())?;
-    shape.table::<F128>(3, live.clone())?;
-    shape.table::<F128>(6, live.clone())?;
-    shape.table::<F128>(cycle_fields, live.clone())?;
-    shape.table::<F128>(
+    let _ = shape.table::<F128>(total_header_rows.max(1), live.clone())?;
+    let _ = shape.table::<F128>(1, live.clone())?;
+    let _ = shape.table::<F128>(3, live.clone())?;
+    let _ = shape.table::<F128>(6, live.clone())?;
+    let _ = shape.table::<F128>(cycle_fields, live.clone())?;
+    let _ = shape.table::<F128>(
         size_of::<K2Progress>().div_ceil(size_of::<F128>()),
         live.clone(),
     )?;
-    shape.table::<F128>(size_of::<K2Invocation>().div_ceil(size_of::<F128>()), live)?;
+    let _ = shape.table::<F128>(size_of::<K2Invocation>().div_ceil(size_of::<F128>()), live)?;
     Ok(())
 }
