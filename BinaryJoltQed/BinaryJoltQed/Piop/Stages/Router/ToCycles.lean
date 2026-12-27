@@ -1,6 +1,7 @@
 import BinaryJoltQed.Piop.Stages.Beside
 import BinaryJoltQed.Piop.Stages.Router.CyclesCert
 import BinaryJoltQed.Piop.Stages.Router.SlotsCert
+import BinaryJoltQed.Piop.Stages.TwoPartSum
 
 /-!
 # From the output claims of `router.slots` to the input claims of `router.cycles`
@@ -102,24 +103,6 @@ def RouterSlotsOutput.cyclesInput (z : RouterSlotsOutput admitted) :
 
 /-! ## The fold as a cycle sum -/
 
-/-- **A cycle sum of products reads as a cycle sum of readings**: a two-part table
-`T[s, h] = ∑_j E(j) · S[s, j] · G[h, j]` reads at `(u, v)` as
-`∑_j E(j) · S(u, j) · G(v, j)`, the cycle sum of the weighted product of the readings of the low
-table at `u` and the high table at `v`. -/
-theorem twoPartValue_weightedSum {m n T : ℕ} (u : Fin m → F128) (v : Fin n → F128)
-    (E : Fin T → F128) (S : Fin (2 ^ m) → Fin T → F128) (G : Fin (2 ^ n) → Fin T → F128) :
-    twoPartValue u v (fun s h => ∑ j, E j * (S s j * G h j)) =
-      ∑ j, E j * mleAt u (fun s => S s j) * mleAt v (fun h => G h j) := by
-  have expand (j : Fin T) : E j * mleAt u (fun s => S s j) * mleAt v (fun h => G h j) =
-      ∑ s, ∑ h, eq u (bits s) * eq v (bits h) * (E j * (S s j * G h j)) := by
-    simp only [mleAt]
-    rw [mul_assoc (E j), Finset.sum_mul_sum, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun _ _ => ?_
-    rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun _ _ => by ring
-  simp only [expand, twoPartValue, Finset.mul_sum]
-  exact (Finset.sum_congr rfl fun _ _ => Finset.sum_comm).trans Finset.sum_comm
-
 variable (w : BitTable admitted) (r₁ : Fin admitted.logT → F128) (x : Fin 17 → F128)
 
 /-- **The fold of router `ρ` is a cycle sum**:
@@ -132,7 +115,7 @@ theorem slotFold_eq_sum (ρ : LaneRouter) :
     slotFold admitted w r₁ x ρ = ∑ j, eqFactor r₁ j * sourceFactor w x ρ j *
       atAddress (Tables.select admitted.widths (fieldTable w) admitted.pub ρ)
         (fun i => x (ρ.selectSlot i)) j :=
-  twoPartValue_weightedSum _ _ _ _ _
+  twoPartValue_sum_mul _ _ _ _ _
 
 /-! ## The selector factors -/
 

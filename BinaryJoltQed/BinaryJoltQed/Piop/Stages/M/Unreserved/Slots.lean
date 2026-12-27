@@ -50,22 +50,6 @@ namespace M
 variable {O : OracleBundle} (admitted : Admitted) (native : NativeConfiguration admitted)
   (bitsOf : O.Data → BitTable admitted)
 
-/-- A two-part table that is a cycle sum of a product of a low table and a high table reads at
-`(u, v)` as the cycle sum of the product of their readings. -/
-private theorem twoPartValue_sum_mul_mle {m n T : ℕ} (u : Fin m → F128) (v : Fin n → F128)
-    (E : Fin T → F128) (S : Fin (2 ^ m) → Fin T → F128) (G : Fin (2 ^ n) → Fin T → F128) :
-    twoPartValue u v (fun s h => ∑ j, E j * (S s j * G h j)) =
-      ∑ j, E j * mleAt u (fun s => S s j) * mleAt v (fun h => G h j) := by
-  have expand (j : Fin T) : E j * mleAt u (fun s => S s j) * mleAt v (fun h => G h j) =
-      ∑ s, ∑ h, eq u (bits s) * eq v (bits h) * (E j * (S s j * G h j)) := by
-    simp only [mleAt]
-    rw [mul_assoc (E j), Finset.sum_mul_sum, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun _ _ => ?_
-    rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun _ _ => by ring
-  simp only [expand, twoPartValue, Finset.mul_sum]
-  exact (Finset.sum_congr rfl fun _ _ => Finset.sum_comm).trans Finset.sum_comm
-
 /-- **The fold of router `ρ` with no M record** at the cycle point `r₁` and the slot point `x`:
 the cube sum $\sum_j \mathrm{eq}(r_1, j)\,\mathrm{Source}_\rho(x, j) \prod_\ell
 \mathrm{Select}_{\rho,\ell}(x, j)$ of the router's member in `router.cycles`. -/
@@ -93,7 +77,7 @@ theorem unreservedCycleFold_eq_slotFoldOf (d : O.Data) (r₁ : Fin admitted.logT
     unreservedCycleFold admitted native bitsOf d r₁ x ρ = slotFoldOf ρ.sourceSlot ρ.selectSlot
       (routerFoldOf (Tables.source admitted.widths (fieldTable (bitsOf d)) native.pub)
         (Tables.select admitted.widths (fieldTable (bitsOf d)) native.pub) r₁ ρ) x := by
-  refine Eq.trans ?_ (twoPartValue_sum_mul_mle (fun i => x (ρ.sourceSlot i))
+  refine Eq.trans ?_ (twoPartValue_sum_mul (fun i => x (ρ.sourceSlot i))
     (fun i => x (ρ.selectSlot i)) (fun j => eq r₁ (bits j))
     (Tables.source admitted.widths (fieldTable (bitsOf d)) native.pub ρ)
     (Tables.select admitted.widths (fieldTable (bitsOf d)) native.pub ρ)).symm
