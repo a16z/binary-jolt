@@ -19,6 +19,7 @@ use binary_jolt_prover::prover::{
 };
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::BitsWire;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
@@ -28,9 +29,11 @@ use super::proving::{spawn_prebuild, OverlapPrebuildGuard};
 use super::resident::ResidentTraceLease;
 use super::{device, CudaOracle, CudaResidentRows, CudaSession, DeviceOracle, ProofBinding};
 use crate::device::telemetry::Stage;
+#[cfg(feature = "cuda")]
+use crate::device::whir::PopulatedAuxiliaryRows;
 use crate::device::whir::{
-    self, FoldedAuxiliaryOracle, FoldedWhirError, PopulatedAuxiliaryRows, RecordRows,
-    RecordRowsLease, RowsClaim, WhirWorkspace,
+    self, FoldedAuxiliaryOracle, FoldedWhirError, RecordRows, RecordRowsLease, RowsClaim,
+    WhirWorkspace,
 };
 use crate::device::{
     expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, OpError, PendingPrebuild,
@@ -93,6 +96,7 @@ pub(super) struct CudaAuxiliaryCommitted {
     pub(super) oracle: FoldedAuxiliaryOracle,
 }
 
+#[cfg(feature = "cuda")]
 impl CudaAuxiliaryCommitted {
     pub(super) fn commit<T: PreparedTranscript>(
         source: &AuxSource,

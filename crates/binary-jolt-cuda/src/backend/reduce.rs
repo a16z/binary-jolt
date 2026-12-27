@@ -30,10 +30,9 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::proof::BitsColumns;
 use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
 use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyMember, TensorClaim};
-use binary_jolt_verifier::stages::reduce::cycles::verify::{
-    from_upstream, Inputs, Output, ReductionShape,
-};
-use binary_jolt_verifier::stages::reduce::cycles::ReduceCyclesBatchChallenges;
+use binary_jolt_verifier::stages::reduce::cycles::verify::{from_upstream, Output, ReductionShape};
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::stages::reduce::cycles::{verify::Inputs, ReduceCyclesBatchChallenges};
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
 use jolt_field::F128;

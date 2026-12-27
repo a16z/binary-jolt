@@ -12,8 +12,4 @@ pub enum BitzTreeError {
     Device(#[from] CudaError),
 }
 
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "host planning uses the table declarations")
-)]
 pub(crate) mod folded;

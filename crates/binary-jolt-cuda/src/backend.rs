@@ -8,10 +8,6 @@ pub(crate) mod memory;
 mod outer;
 mod pcs;
 mod proving;
-#[cfg(all(test, feature = "cuda"))]
-mod records {
-    mod tests;
-}
 mod reduce;
 mod release;
 pub(crate) mod resident;

@@ -15,7 +15,7 @@ pub(crate) use image::ImageLayout;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use binary_jolt_arith::{integer::placement::RecordPlacement, Layout, MemoryFamily};
+use binary_jolt_arith::{Layout, MemoryFamily};
 use binary_jolt_isa::PortCall;
 use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
@@ -185,23 +185,6 @@ impl Shape {
                 let stage = MEMORY_BYTECODE;
                 BytecodeLayout::declare_resident(shape, log_k, stage..=stage)
             },
-        )
-    }
-
-    pub(crate) fn declare_record_bytecode(
-        &mut self,
-        placement: &RecordPlacement,
-    ) -> Result<(), ScheduleError> {
-        let log_k = self
-            .memory_layouts()
-            .bytecode
-            .as_ref()
-            .map(BytecodeLayout::log_k)
-            .ok_or_else(composite::shape_error)?;
-        self.declare_memory(
-            "memory.bytecode:RecordCheck",
-            |slots| &mut slots.record_bytecode,
-            |shape| RecordBytecodeLayout::declare(shape, placement, log_k),
         )
     }
 

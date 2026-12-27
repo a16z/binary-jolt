@@ -13,7 +13,7 @@ use binary_jolt_prover::prover::{
     dispose_panic_payload, latch_warm_teardown, latch_warm_teardown_join,
     record_warm_teardown_fault,
 };
-use binary_jolt_prover::stages::link::keccak::port_link::{self, ShardDraws};
+use binary_jolt_prover::stages::link::keccak::port_link::ShardDraws;
 use binary_jolt_verifier::grinding::VectorChallenges;
 use std::io::Result as IoResult;
 use std::thread::ScopedJoinHandle;
@@ -134,6 +134,7 @@ impl CudaSession<'_> {
         #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
         {
             use super::bitz::shared::Kernels;
+            use binary_jolt_prover::stages::link::keccak::port_link;
             let mut receipt = None;
             let proof = port_link::prove_device_shards(
                 partitions,

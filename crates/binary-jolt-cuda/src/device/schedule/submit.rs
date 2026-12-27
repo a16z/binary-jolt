@@ -252,6 +252,7 @@ struct Dispatch {
 
 impl SchedulePlan {
     /// Accounts for one BitZ launcher in the active stream capture or submission.
+    #[cfg(feature = "cuda")]
     pub(crate) fn bitz_launch(symbol: &'static str, submit: impl FnOnce() -> i32) -> i32 {
         telemetry::called(symbol);
         submit()
@@ -942,6 +943,7 @@ fn launch_graph(
     }
 }
 
+#[cfg(feature = "cuda")]
 pub(crate) fn submit_graph(stream: Handle, enqueue: impl FnOnce() -> Status) -> Status {
     launch_graph(&mut None, None, stream, None, || Ok(enqueue())).unwrap_or(1) // cudaErrorInvalidValue
 }
