@@ -52,6 +52,7 @@ struct GpuNodePlan {
 
 pub struct GpuNodeRequest {
     prepared: PreparedNode,
+    #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
     records: RecordEntries,
     plan: GpuNodePlan,
 }
@@ -202,13 +203,15 @@ impl NodeProver for GpuNodeProver {
             }
         }
         let records = RecordEntries::new(entries)?;
+        #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+        let saved_records = records.clone();
         let pre = &node.preprocessing;
         let checked = CheckedInputs::of_record_header(
             pre,
             &prepared.statement,
             prepared.witness.trace_exponent()?,
             u8::try_from(prepared.witness.layout().log_K_ram())?,
-            records.clone(),
+            records,
             prepared.witness.final_pc(),
             true,
         )?;
@@ -228,7 +231,8 @@ impl NodeProver for GpuNodeProver {
         };
         Ok(GpuNodeRequest {
             prepared,
-            records,
+            #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            records: saved_records,
             plan,
         })
     }
@@ -246,7 +250,8 @@ impl NodeProver for GpuNodeProver {
                     advice,
                     expanded_rows,
                 },
-            records: _,
+            #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+                records: _,
             plan,
         } = request;
         let pre = &node.preprocessing;

@@ -474,7 +474,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     } else {
                         let id = dag.pick_next_ready().ok_or(PlanError::Order)?;
                         let job = dag.take_job(id)?;
-                        if allow_background && !job.can_split() {
+                        if allow_background && !job.can_split {
                             ahead = spawn_next_ahead::<P>(
                                 scope,
                                 &mut dag,
@@ -531,7 +531,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                             if let Some(handle) = ahead.take() {
                                 restore_ahead(&mut dag, handle);
                             }
-                            dag.fail_and_retry(id, children, error)?;
+                            dag.fail_and_retry(id, children, error as Box<dyn Error>)?;
                             continue;
                         }
                     };
@@ -585,7 +585,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                             if let Some(handle) = ahead.take() {
                                 restore_ahead(&mut dag, handle);
                             }
-                            dag.fail_and_retry(id, children, error)?;
+                            dag.fail_and_retry(id, children, error as Box<dyn Error>)?;
                         }
                     }
                 }
@@ -604,10 +604,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc, Barrier, Mutex,
-    };
+    use std::sync::{atomic::AtomicUsize, Arc, Barrier, Mutex};
 
     use binary_jolt_verifier::{
         admission::{descriptor::rows, Admission, DescriptorPolicy},
