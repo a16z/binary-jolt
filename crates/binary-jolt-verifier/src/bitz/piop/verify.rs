@@ -165,6 +165,7 @@ where
 }
 
 /// [`verify_stream`] in the clear, for a transcript without raw windows.
+#[cfg(feature = "test-utils")]
 pub(crate) fn verify_clear_stream<'q, T: FieldTranscript<Residue<'q>>>(
     fq: &ProofPrime<'q>,
     layout: &IntegerLayout,

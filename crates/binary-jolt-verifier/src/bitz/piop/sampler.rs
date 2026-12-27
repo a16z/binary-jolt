@@ -89,7 +89,9 @@ fn canonical(
 }
 
 /// `len` challenges on all of `Fq`: by [`sample`] through `window` in a ZK
-/// proof, else by the clear codec.
+/// proof, else by the clear codec. The test audit classifies a clear draw by
+/// its caller.
+#[cfg_attr(feature = "test-utils", track_caller)]
 pub(super) fn draws<'q, T: FieldTranscript<Residue<'q>>>(
     fq: &ProofPrime<'q>,
     transcript: &mut T,

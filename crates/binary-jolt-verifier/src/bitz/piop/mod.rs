@@ -40,10 +40,12 @@ pub use pads::{prime_sends, IntegerPads};
 pub use query::{batched_claim, block_weight, block_weights};
 pub use residual::{FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS};
 pub use sampler::{sample, Support, Window, WindowDraw};
+#[cfg(feature = "test-utils")]
+pub(crate) use verify::verify_clear_stream;
+pub(crate) use verify::verify_stream;
 pub use verify::{
     draw_bits, require_lease, verify, OuterChallenges, PiopSend, INNER_DEGREE, OUTER_DEGREE,
 };
-pub(crate) use verify::{verify_clear_stream, verify_stream};
 pub use weight::coefficient_at;
 pub(crate) use weight::RectanglePlan;
 pub use wire::{PiopProof, SumcheckWire};
