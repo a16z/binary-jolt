@@ -183,9 +183,11 @@ the claims of `TailInputHolds` with these changes:
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-114`,
 `crates/binary-jolt-verifier/src/verifier/openings.rs:92-101` -/
 structure UnreservedTailHolds (x : TailInput view shape) (d : O.Data) : Prop where
-  /-- The claims of `memory.read`. -/
-  read : InputHolds (readInputOf x) (bitsOf d) native.pub ∧
-    RamMirrorRestricted admitted (readInputOf x).r₃ (bitsOf d)
+  /-- The claims of `memory.read` on the configured rows: the register and RAM values, the
+  protected cycle claim and the output residuals. -/
+  read : InputHolds (readInputOf x) (bitsOf d) native.pub
+  /-- The RAM mirror claim of `memory.read` at `r₃`. -/
+  ramMirror : RamMirrorRestricted admitted (readInputOf x).r₃ (bitsOf d)
   /-- The terms of `memory.bytecode` that `memory.read` and `memory.value` do not leave. -/
   bytecode : ∀ y z s, configuredGroup s ≠ some .read → configuredGroup s ≠ some .value →
     configuredClaimedValue native (unreservedBytecodeInputOf x y z) s =

@@ -271,10 +271,10 @@ theorem unreservedCyclesFeedTail_iff (agree : TableAgrees view bitsOf)
   rw [unreservedPostCycles_post, sent_eq_honest_iff]
   constructor
   · rintro ⟨⟨h, ⟨⟨ram, bc⟩, adv⟩, prot, pos⟩, entry, outputs, halts⟩
-    refine ⟨⟨⟨congrArg Values.rs1 h, congrArg Values.rs2 h, congrArg Values.rdPre h,
+    refine ⟨⟨congrArg Values.rs1 h, congrArg Values.rs2 h, congrArg Values.rdPre h,
         congrArg Values.ramRead h,
         (eval_unreservedProtectedCyclePoly native _ _ _).symm.trans prot,
-        outputs⟩, ram⟩, fun r z s hr hv => ?_, bc, halts,
+        outputs⟩, ram, fun r z s hr hv => ?_, bc, halts,
       fun r z b => ⟨?_, ?_, ?_, ?_, fun i => i.elim0, fun i => i.elim0, fun k h₁ h₂ => ?_⟩⟩
     · rcases s with t | ⟨⟩
       · exact (unreservedBytecodeTerms_iff native
@@ -300,7 +300,7 @@ theorem unreservedCyclesFeedTail_iff (agree : TableAgrees view bitsOf)
       · obtain ⟨δ, hδ⟩ := eq_positionChunk_of_not_lt _ hc
         exact (mirrorSum_positionChunk_iff bitsOf agree _ (px r z b) (pr r z b) d k δ hδ).2
           (pos δ)
-  · rintro ⟨⟨⟨rs1, rs2, rdPre, ramRead, prot, outputs⟩, ram⟩, bytecode, bc, halts, cycles⟩
+  · rintro ⟨⟨rs1, rs2, rdPre, ramRead, prot, outputs⟩, ram, bytecode, bc, halts, cycles⟩
     let r : ReadStageOutput admitted := ⟨⟨0, 0, 0, 0, ⟨0, 0, 0, 0, 0, 0, 0⟩⟩, 0⟩
     let z : ValueOutput admitted := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩⟩
     let b : ConfiguredBytecodeOutput admitted Unit :=
