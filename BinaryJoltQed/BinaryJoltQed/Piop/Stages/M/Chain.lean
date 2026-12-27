@@ -162,7 +162,6 @@ theorem withTrueGather_eq {z : CyclesOut view} {d : O.Data}
   obtain ⟨n, s, r, w, c⟩ := z
   dsimp only at pushed reads
   simp only [withTrueGather, ← pushed, ← reads]
-  rfl
 
 /-- **The output claims of `router.cycles` are the carried claims with true weights and column
 reads**: the gather's output claim says that the sent weights and cells are the true ones, and
