@@ -2284,6 +2284,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 import BinaryJoltQed.Piop.Stages.M.Front.Cert
 import BinaryJoltQed.Piop.Stages.M.Front.Context
+import BinaryJoltQed.Piop.Stages.M.Front.ErrorBound
 import BinaryJoltQed.Piop.Stages.M.Front.Exponent
 import BinaryJoltQed.Piop.Stages.M.Front.Prefix
 import BinaryJoltQed.Piop.Stages.M.Outer.Decoder
