@@ -11,10 +11,16 @@ use crate::{
 };
 
 mod builder;
-pub use builder::{CensusGuestBuilder, GuestBuilder, PrebuiltGuest};
+pub use builder::CensusGuestBuilder;
 mod frame;
 pub(crate) use frame::ScopedFrameInput;
+mod prebuilt;
+pub use prebuilt::{
+    NodeGuestManifest, PrebuiltGuest, BUILD_RECORD_FILE, ELF_FILE, KEY_FILE, MANIFEST_FILE,
+    TRAPS_FILE,
+};
 
+#[derive(Clone)]
 pub struct GuestImage {
     pub elf: Vec<u8>,
     pub traps: String,
