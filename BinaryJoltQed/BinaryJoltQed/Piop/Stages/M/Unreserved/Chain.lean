@@ -113,7 +113,8 @@ variable {O : OracleBundle} (admitted : Admitted) (native : NativeConfiguration 
   (bitsOf : O.Data → BitTable admitted) (ctx : Routes.Context)
 
 /-- **The input of `router.slots` from the output of `spartan.outer`**: the point `(ρ₁, r₁)` and
-the claimed values `az`, `bz`, `cz`, with no gather. -/
+the claimed values `az`, `bz`, `cz`, with no gather.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223` -/
 def unreservedSlotsInputOf (y : SpartanOuterOutput admitted) :
     SlotsPrefixInput admitted.logT Unit :=
   ⟨y.ρ₁, y.r₁, y.values, ()⟩
@@ -122,7 +123,8 @@ def unreservedSlotsInputOf (y : SpartanOuterOutput admitted) :
 
 /-- **The values that `spartan.outer` claims are those that `router.slots` reads**: on the
 configured rows and the RV64IM routes, the outer stage's true values at `(ρ₁, r₁)` are the true
-lane values of `router.slots` with no M record, by definition. -/
+lane values of `router.slots` with no M record, by definition.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223` -/
 theorem outerTrueValues_unreserved (d : O.Data) (ρ₁ : Fin 6 → F128)
     (r₁ : Fin admitted.logT → F128) :
     outerTrueValues (bitsOf d) ρ₁ r₁ native.pub (rv64imRouteTensors ctx) =
@@ -130,7 +132,8 @@ theorem outerTrueValues_unreserved (d : O.Data) (ρ₁ : Fin 6 → F128)
   rfl
 
 /-- **The output claims of `spartan.outer` and the four claims of `router.slots` are its input
-claims**, at the input built from the outer output. -/
+claims**, at the input built from the outer output.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223` -/
 theorem spartanOuter_post_iff_unreservedSlots_pre (y : SpartanOuterOutput admitted)
     (d : O.Data) :
     (spartanOuterStage admitted bitsOf native.pub (rv64imRouteTensors ctx)).Post y d ∧
@@ -141,7 +144,8 @@ theorem spartanOuter_post_iff_unreservedSlots_pre (y : SpartanOuterOutput admitt
     d).symm
 
 /-- **The fold claims of `router.cycles` at the sent folds are the claim that the sent folds are
-the folds** of the cycle routers with no M record, as `M.bridgeFoldsHold_iff`. -/
+the folds** of the cycle routers with no M record, as `M.bridgeFoldsHold_iff`.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223` -/
 theorem unreservedFoldsHold_iff (d : O.Data) (r₁ : Fin admitted.logT → F128)
     (x : Fin 17 → F128) (folds : RouterSlotsFolds) :
     (unreservedCycleRouters admitted native bitsOf).FoldsHold ⟨r₁, x, folds.get⟩ d ↔
@@ -157,7 +161,8 @@ theorem unreservedFoldsHold_iff (d : O.Data) (r₁ : Fin admitted.logT → F128)
 
 /-- **The output claims of `router.slots` are the fold claims of `router.cycles` and the four
 claims at the slot point**, at the input `SlotsOrdinaryOutput.cyclesInput` that `router.cycles`
-reads. -/
+reads.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223` -/
 theorem unreservedSlots_post_iff_cycles_folds (y : SlotsOrdinaryOutput admitted.logT Unit)
     (d : O.Data) :
     (unreservedSlotsStage admitted native bitsOf ctx).Post y d ↔
@@ -167,7 +172,8 @@ theorem unreservedSlots_post_iff_cycles_folds (y : SlotsOrdinaryOutput admitted.
     (and_congr (unreservedFoldsHold_iff admitted native bitsOf d _ _ _).symm Iff.rfl)
 
 /-- **`router.cycles` and the check after it pass on their input**: the batch outputs the input
-it was given, and the check outputs its input. -/
+it was given, and the check outputs its input.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783` -/
 theorem unreservedPostCycles_keeps :
     (unreservedPostCycles admitted native bitsOf).Keeps id fun c => c.input :=
   Stage.Keeps.seq (g₁ := fun c => c.input) (f₂ := fun c => c.input)
@@ -179,7 +185,11 @@ variable (view : TableView admitted O) (mirror : MirrorSet admitted.widths)
   (oracle : TraceOracle view)
 
 /-- **The messages and challenges of the verifier with no M record**: those of the four stages,
-then the output line. -/
+then the output line.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 abbrev unreservedChainSpec : OracleProtocolSpec :=
   (spartanOuterStage admitted bitsOf native.pub (rv64imRouteTensors ctx)).spec.append fun _ =>
     (unreservedSlotsStage admitted native bitsOf ctx).spec.append fun _ =>
@@ -205,7 +215,11 @@ def unreservedChain : Choreo.OracleScript SpartanOuterInput O Unit O
         (unreservedTailInputOf mirror c)
     output u, oracles o
 
-/-- **The block is four `run` lines and the output line**, by definition. -/
+/-- **The block is four `run` lines and the output line**, by definition.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 theorem unreservedChain_eq_bind (x : SpartanOuterInput) :
     unreservedChain admitted native bitsOf ctx view mirror oracle x =
       ((spartanOuterStage admitted bitsOf native.pub (rv64imRouteTensors ctx)).script x).bind
@@ -218,7 +232,11 @@ theorem unreservedChain_eq_bind (x : SpartanOuterInput) :
 
 /-- **The transcript of the verifier with no M record**: the transcripts of `spartan.outer`
 (`trOuter`), `router.slots` (`trSlots`), `router.cycles` with the check after it (`trCycles`)
-and the tail (`trTail`), in order. -/
+and the tail (`trTail`), in order.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 def unreservedChainTranscript
     (trOuter : OracleTranscript
       (spartanOuterStage admitted bitsOf native.pub (rv64imRouteTensors ctx)).spec)
@@ -243,7 +261,11 @@ first makes the round checks of its decoded rounds, then:
   the checks of `memory.read`, `memory.value`, the configured `memory.bytecode` after its halt
   check, `reduce.cycles` and `open.columns`, as `eval_unreservedTail` writes them.
 
-The block outputs nothing and keeps the committed data. -/
+The block outputs nothing and keeps the committed data.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 theorem eval_unreservedChain (x₀ : SpartanOuterInput) (d : O.Data)
     (τOuter : Fin (6 + admitted.logT) → F128) (βOuter : Unit → F128)
     (roundsOuter : OracleTranscript
