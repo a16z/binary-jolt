@@ -2518,6 +2518,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
 import BinaryJoltQed.Piop.Stages.Zicclsm.Outer
 import BinaryJoltQed.Piop.Stages.Zicclsm.OuterCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Placement
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Decoded
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Degree
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Drawn
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Hooks
