@@ -25,6 +25,7 @@ use tracing::{span::EnteredSpan, Span};
 
 use super::fold::{record, ScalarFold};
 use super::levels::{KeptLevels, StoredOracle};
+use super::static_rows::StaticSpans;
 use super::stream::{QueryQueue, QueryReads};
 use super::{
     backend, geometry, grind_on, refuse, rows_offset, run, ArenaLaunch, DeviceFold, Failure,
@@ -149,6 +150,9 @@ impl ResidentLevelZero {
         arena: WhirArena,
         binding: OracleBinding,
     ) -> Self {
+        if let Some(ctx) = stream.context() {
+            StaticCache::reconcile_plan(ctx);
+        }
         Self {
             stream,
             arena,
@@ -366,7 +370,24 @@ impl LevelZeroQueries for ResidentLevelZero {
         {
             return refuse(FoldedWhirError::Binding);
         }
+        let spans = StaticSpans {
+            rows: arena.rows,
+            codeword: arena.codeword,
+            tree: arena.tree,
+        };
         let mut cache = lock(&layout.cache);
+        if let Some(ctx) = self.stream.context() {
+            let _ = StaticCache::try_reuse(
+                &mut cache,
+                &*self.stream,
+                &ctx.device().plan,
+                &key,
+                state.rows(),
+                arena.rows.offset,
+                Some(spans),
+            )
+            .map_err(backend)?;
+        }
         StaticCache::stage(
             &mut cache,
             &*self.stream,
@@ -390,8 +411,10 @@ impl LevelZeroQueries for ResidentLevelZero {
                 .map_err(backend)?;
             if root.map(u64::to_le_bytes).as_flattened() != key.root {
                 *cache = None;
+                StaticCache::evict_context(self.stream.context());
                 return refuse(FoldedWhirError::Binding);
             }
+            StaticCache::record_authenticated(&*self.stream, spans, &key).map_err(backend)?;
             *cache = Some(StaticCache::Authenticated(key));
         }
         let binding = layout.binding.clone();
