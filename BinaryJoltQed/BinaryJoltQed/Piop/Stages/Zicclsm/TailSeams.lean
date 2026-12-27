@@ -526,6 +526,48 @@ theorem zicclsmCycleInputClaims_iff {x : ZicclsmTailInput view adm.occupancy Por
     · exact bc.mpr h.bytecodeMirror k hb
     exact h.router.mirror k hr hb
 
+/-- **The claims of the mask-2 `reduce.cycles` that no stage of the tail leaves do not depend on
+the memory stages**, as `routerCycleClaims_transport`: they read the slot point, `r₃`, the
+router and added column claims of the tail input, and the untested mirror identities. -/
+theorem zicclsmTailRouterClaims_transport {x : ZicclsmTailInput view adm.occupancy PortIn}
+    {d : O.Data} {hs' : Bool} {a' w' wa' : ℕ} {y : ReadPortsOutput admitted hs a w}
+    {y' : ReadPortsOutput admitted hs' a' w'} {z : ValuePortsOutput admitted wa}
+    {z' : ValuePortsOutput admitted wa'}
+    {b b' : ZicclsmBytecodeOutput (adm.onLayout admitted hL) × Endpoints G.Field}
+    (h : ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b)
+      x.delta d) :
+    ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b')
+      x.delta d := by
+  have px : (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.x =
+      (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b').base.x := rfl
+  have pr : (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.r₃ =
+      (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b').base.r₃ := rfl
+  have pc : (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).base.claims =
+      { (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b').base.claims with
+        addressClaim := b.1.zBc
+        ramRaRead := y.openings.values.ramRa
+        ramRaVal := z.native.values.ramRa
+        inc := z.native.values.inc } := rfl
+  have pa : (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b).added =
+      (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b').added := rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, h.delta, fun k h₁ h₂ =>
+    untestedMirror_transport _ _ d k px pr h₁ h₂ (h.mirror k h₁ h₂)⟩
+  · have := h.variantBits
+    rw [px, pr, pc] at this
+    exact this
+  · have := h.pos₀
+    rw [px, pr, pc] at this
+    exact this
+  · have := h.pos₁
+    rw [px, pr, pc] at this
+    exact this
+  · have := h.shouldBranch
+    rw [pr, pc] at this
+    exact this
+  · have := h.added
+    rw [pr, pa] at this
+    exact this
+
 end Cycles
 
 end BinaryJoltQed.Piop.Stages
