@@ -519,9 +519,8 @@ theorem frontChainZicclsm_cert_of_any_eq_false (h : adm.occupancy.any = false) :
 
 /-- **The error of the front chain** is `(9t + 64 + M + valGather)/|F|` with a declared family
 and `(9t + 62 + valGather)/|F|` without one: the front's `(4t + 61 + valGather)/|F|` and
-`router.cycles`' `(5t + M + 3)/|F|` or `(5t + 1)/|F|`. The admitted instance does not bound `M`
-or the value-bind dimensions, so this bound is below one only under a size bound that the model
-does not yet impose (see the scope of `Zicclsm/Admitted.lean`). -/
+`router.cycles`' `(5t + M + 3)/|F|` or `(5t + 1)/|F|`. For the admitted instance the numerator is
+at most $2^{12}$, so the error is at most $2^{12}/2^{128}$ (`frontChainZicclsm_errBound_le`). -/
 theorem frontChainZicclsm_errBound :
     (frontChainZicclsm p view bitsOf CL CS).errBound =
       ((9 * adm.layout.logT + 62 + adm.occupancy.valGather +
@@ -531,5 +530,54 @@ theorem frontChainZicclsm_errBound :
   rw [outerToSlotsZicclsm_errBound, ENNReal.div_add_div_same]
   congr 1
   cases adm.occupancy.any <;> simp only [Bool.cond_true, Bool.cond_false] <;> push_cast <;> ring
+
+/-- A count of at most $2^k$ over the field size is at most $2^k / 2^{128}$. -/
+theorem natCast_div_fieldCard_le {n k : ℕ} (h : n ≤ 2 ^ k) :
+    (n : ℝ≥0∞) / Fintype.card F128 ≤ 2 ^ k / 2 ^ 128 := by
+  rw [show Fintype.card F128 = 2 ^ 128 from field_card_eq_two_pow_128, Nat.cast_pow,
+    Nat.cast_ofNat]
+  refine ENNReal.div_le_div_right ?_ _
+  have h' : (n : ℝ≥0∞) ≤ ((2 ^ k : ℕ) : ℝ≥0∞) := Nat.cast_le.mpr h
+  rwa [Nat.cast_pow, Nat.cast_ofNat] at h'
+
+/-- $2^k / 2^{128}$ is below one for $k < 128$. -/
+theorem two_pow_div_fieldCard_lt_one {k : ℕ} (hk : k < 128) :
+    (2 : ℝ≥0∞) ^ k / 2 ^ 128 < 1 := by
+  have h : ((2 ^ k : ℕ) : ℝ≥0∞) < ((2 ^ 128 : ℕ) : ℝ≥0∞) :=
+    Nat.cast_lt.mpr (Nat.pow_lt_pow_right (by norm_num) hk)
+  rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, ← one_mul ((2 : ℝ≥0∞) ^ 128)] at h
+  exact ENNReal.div_lt_of_lt_mul h
+
+/-- **The value bind's numerator is at most 79** for the admitted instance: every record
+dimension is at most 32 (`ZicclsmAdmitted.records_le`). -/
+theorem ZicclsmAdmitted.valGather_le (adm : ZicclsmAdmitted) : adm.occupancy.valGather ≤ 79 :=
+  adm.occupancy.valGather_le_of_records_le adm.records_le
+
+variable (adm) in
+/-- The numerator of the front's error is at most $2^{12}$: with $\log T \le 255$
+(`ZicclsmAdmitted.logT_lt`), `valGather` at most 79 and $M \le 32$ it is at most 2470. -/
+theorem frontChainZicclsm_numerator_le :
+    9 * adm.layout.logT + 62 + adm.occupancy.valGather +
+      cond adm.occupancy.any (adm.occupancy.M + 2) 0 ≤ 2 ^ 12 := by
+  have ht := adm.logT_lt
+  have hv := adm.valGather_le
+  have hM := adm.M_le
+  cases adm.occupancy.any <;> simp only [Bool.cond_true, Bool.cond_false] <;> omega
+
+/-- **The front chain's error is at most $2^{12}/2^{128}$** for every admitted instance: the
+numerator of `frontChainZicclsm_errBound` is at most $2^{12}$
+(`frontChainZicclsm_numerator_le`). The bound $2^{11}$ fails: at $\log T = 255$ with both
+families of dimension 32 the numerator is 2470. -/
+theorem frontChainZicclsm_errBound_le :
+    (frontChainZicclsm p view bitsOf CL CS).errBound ≤ 2 ^ 12 / 2 ^ 128 := by
+  rw [frontChainZicclsm_errBound]
+  exact natCast_div_fieldCard_le (frontChainZicclsm_numerator_le adm)
+
+/-- **The front chain's error is below one** for every admitted instance
+(`frontChainZicclsm_errBound_le`). -/
+theorem frontChainZicclsm_errBound_lt_one :
+    (frontChainZicclsm p view bitsOf CL CS).errBound < 1 :=
+  (frontChainZicclsm_errBound_le p view bitsOf CL CS).trans_lt
+    (two_pow_div_fieldCard_lt_one (by norm_num))
 
 end BinaryJoltQed.Piop.Stages
