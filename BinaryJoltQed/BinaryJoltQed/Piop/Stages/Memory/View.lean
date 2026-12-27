@@ -16,8 +16,7 @@ same stages serve plain RV64I (`Verifier.Admitted.memoryView`) and `RV64I_Ziccls
 
 * `MemoryView`: the layout, the public rows, the protected words and `log K_ram ≥ 5`.
 * `Verifier.Admitted.memoryView`: the view of an admitted RV64I proof, also a coercion.
-* `ZicclsmAdmitted.memoryView`: the view of an admitted `RV64I_Zicclsm` proof, given
-  `log K_ram ≥ 5`.
+* `ZicclsmAdmitted.memoryView`: the view of an admitted `RV64I_Zicclsm` proof.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
@@ -68,12 +67,9 @@ instance : CoeOut MemoryView StageLayout := ⟨MemoryView.layout⟩
 end MemoryView
 
 /-- **The memory view of an admitted `RV64I_Zicclsm` proof**: its layout, public rows and
-protected words, given `log K_ram ≥ 5`, which Rust checks at admission
-(`crates/binary-jolt-verifier/src/statement.rs:593-595`) and `ZicclsmAdmitted` does not
-record. -/
-abbrev ZicclsmAdmitted.memoryView (adm : ZicclsmAdmitted) (ramFive : 5 ≤ adm.layout.logKRam) :
-    MemoryView :=
-  ⟨adm.layout, ramFive, adm.pub, adm.protectedWords⟩
+protected words, with `log K_ram ≥ 5` from the admission check (`ZicclsmAdmitted.ramFive`). -/
+abbrev ZicclsmAdmitted.memoryView (adm : ZicclsmAdmitted) : MemoryView :=
+  ⟨adm.layout, adm.ramFive, adm.pub, adm.protectedWords⟩
 
 end BinaryJoltQed.Piop.Stages
 

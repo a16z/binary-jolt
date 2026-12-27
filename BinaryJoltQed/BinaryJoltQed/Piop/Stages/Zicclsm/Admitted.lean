@@ -154,6 +154,11 @@ structure ZicclsmAdmitted where
   logT_eq : layout.logT = header.logT.toNat
   /-- The RAM widths give the header's `log_K_ram`. -/
   logKRam_eq : layout.logKRam = header.logKRam.toNat
+  /-- `log K_ram ≥ 5`: `check_layout` rejects a smaller RAM exponent with `RamExponentTooSmall`
+  (`crates/binary-jolt-verifier/src/statement.rs:593-595`). The bound is `min_log_ram`, the
+  larger of the register exponent 5 and the straddle exponent 1
+  (`crates/binary-jolt-arith/src/configuration.rs:182-190`). -/
+  ramFive : 5 ≤ layout.logKRam
   /-- The bytecode widths give the program's `log_K_bytecode`. -/
   logKBytecode_eq : layout.logKBytecode = statement.program.logKBytecode
   /-- The public rows of the program, with its RAM and I/O data.

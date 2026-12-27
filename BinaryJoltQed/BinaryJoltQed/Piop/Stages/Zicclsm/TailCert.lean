@@ -27,11 +27,13 @@ lines 38-120), so every output claim of the memory stages has a reader. The port
 ## Main definitions
 
 * `ZicclsmTailLaterClaims`: the claims before the tail that `memory.read` does not read.
+* `zicclsmTailTranscript`: the transcript of the tail, the five stage transcripts in order.
 
 ## Main statements
 
 * `memoryReadPortsStage_keeps`, `memoryValuePortsStageAt_keeps`, `memoryBytecodeZicclsmStage_keeps`:
   each memory stage of the mask-2 tail outputs the points of its input.
+* `eval_zicclsmTail`: the verifier's checks, those of the five stages in transcript order.
 * `completeAt_zicclsmTail`, `soundAt_zicclsmTail`: the tail is complete and sound at each input.
 * `zicclsmTail_cert_of_sums`: the tail is certified, with the error `zicclsmTailStage_errBound`.
   Beyond the table agreement and the public rows, it assumes that a store family is protected,
@@ -149,6 +151,66 @@ theorem zicclsmTail_eq_bind (x : ZicclsmTailInput view adm.occupancy PortIn) :
               (zicclsmCycleInputOf adm hL mirror G claimsZ x y z b)).bind fun c =>
               ((columnOpeningStage view shapeZ oracle).script c).bind fun u => outputLine u :=
   rfl
+
+/-- **The transcript of the mask-2 tail**: the transcripts of `memory.read` with ports
+(`trRead`), `memory.value` with port writes (`trValue`), the mask-2 `memory.bytecode`
+(`trBytecode`), `reduce.cycles` (`trCycles`) and `open.columns` (`trOpen`), in order. -/
+def zicclsmTailTranscript
+    (trRead : OracleTranscript (memoryReadPortsStage H adm.occupancy.hasStore bitsOf).spec)
+    (trValue : OracleTranscript (memoryValuePortsStage admitted bitsOf H).spec)
+    (trBytecode : OracleTranscript (memoryBytecodeZicclsmStage (adm.onLayout admitted hL) bitsOf
+      G keyZ pubZ tableZ).spec)
+    (trCycles : OracleTranscript (cycleReductionStage view shapeZ).spec)
+    (trOpen : OracleTranscript (columnOpeningStage view shapeZ oracle).spec) :
+    OracleTranscript (zicclsmTailSpec view adm hL mirror G ports bitsOf H plan pubOf tableZ
+      oracle) :=
+  Generic.Transcript.append _ (fun _ => _) trRead <|
+    Generic.Transcript.append _ (fun _ => _) trValue <|
+      Generic.Transcript.append _ (fun _ => _) trBytecode <|
+        Generic.Transcript.append _ (fun _ => _) trCycles <|
+          Generic.Transcript.append _ (fun _ => _) trOpen ⟨⟩
+
+/-- **The verifier's checks of the mask-2 tail**, stage by stage in transcript order: those of
+`memory.read` with ports on the tail input's bit point, `r₃`, read claims and `c_mem`
+(`zicclsmReadInputOf`); of `memory.value` with port writes on the openings of `memory.read`; of
+the mask-2 `memory.bytecode` on the input record built from the tail input and both memory
+outputs (`zicclsmBytecodeInputOf`) beside the port values of both (`zicclsmPortInputOf`); of
+`reduce.cycles` on the cycle input with the port claims of the endpoint values
+(`zicclsmCycleInputOf`); and of `open.columns` on the output of `reduce.cycles`. The tail
+outputs nothing and keeps the committed data. Each stage's checks are given by its own
+evaluation lemma (`eval_memoryReadPorts` for `memory.read`).
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 42-240) -/
+theorem eval_zicclsmTail (x : ZicclsmTailInput view adm.occupancy PortIn) (d : O.Data)
+    (trRead : OracleTranscript (memoryReadPortsStage H adm.occupancy.hasStore bitsOf).spec)
+    (trValue : OracleTranscript (memoryValuePortsStage admitted bitsOf H).spec)
+    (trBytecode : OracleTranscript (memoryBytecodeZicclsmStage (adm.onLayout admitted hL) bitsOf
+      G keyZ pubZ tableZ).spec)
+    (trCycles : OracleTranscript (cycleReductionStage view shapeZ).spec)
+    (trOpen : OracleTranscript (columnOpeningStage view shapeZ oracle).spec) :
+    (zicclsmTail view adm hL mirror G claimsZ bitsOf H plan pubOf tableZ oracle x).eval d
+        (zicclsmTailTranscript H bitsOf adm G pubOf view hL mirror cellsOf plan oracle trRead
+          trValue trBytecode trCycles trOpen) =
+      let read := ((memoryReadPortsStage H adm.occupancy.hasStore bitsOf).script
+        (zicclsmReadInputOf x)).eval d trRead
+      let value := ((memoryValuePortsStage admitted bitsOf H).script
+        (valueInputOfRead read.2.1.openings)).eval d trValue
+      let bytecode := ((memoryBytecodeZicclsmStage (adm.onLayout admitted hL) bitsOf G keyZ pubZ
+        tableZ).script (zicclsmBytecodeInputOf adm hL x read.2.1 value.2.1,
+          zicclsmPortInputOf x.ports read.2.1 value.2.1)).eval d trBytecode
+      let cycles := ((cycleReductionStage view shapeZ).script
+        (zicclsmCycleInputOf adm hL mirror G claimsZ x read.2.1 value.2.1 bytecode.2.1)).eval d
+          trCycles
+      let opening := ((columnOpeningStage view shapeZ oracle).script cycles.2.1).eval d trOpen
+      (read.1 ++ (value.1 ++ (bytecode.1 ++ (cycles.1 ++ opening.1))), (), d) := by
+  rw [zicclsmTail_eq_bind, zicclsmTailTranscript,
+    eval_stage_bind (memoryReadPortsStage_cert H adm.occupancy.hasStore bitsOf),
+    eval_stage_bind (memoryValuePortsStage_cert admitted bitsOf H),
+    eval_stage_bind (memoryBytecodeZicclsmStage_cert (adm.onLayout admitted hL) bitsOf G keyZ
+      pubZ tableZ),
+    eval_stage_bind (cycleReductionStage_cert view shapeZ),
+    eval_stage_bind (columnOpeningStage_cert view shapeZ oracle)]
+  exact Prod.ext (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·)
+    (congrArg (_ ++ ·) (List.append_nil _))))) rfl
 
 /-- **The claims before the mask-2 tail that `memory.read` does not read**, as
 `TailLaterClaims`: the terms of `memory.bytecode` that no memory stage leaves, the bytecode

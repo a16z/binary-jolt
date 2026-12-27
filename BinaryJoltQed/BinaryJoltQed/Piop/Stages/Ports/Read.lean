@@ -57,11 +57,13 @@ in `readPortsBatch` is open.
   the sent values, the output and the true openings.
 * `readPortsBatch`, `readPortsMirror`, `readPortsDraw`, `memoryReadPortsStage`: the batch, its
   mirror side family, the draw and the stage.
+* `memoryReadPorts`, `readPortsTranscript`: the stage as a block and its transcript.
 
 ## Main statements
 
 * `memoryReadPortsStage_pre`, `memoryReadPortsStage_post`: the stage's claims.
 * `memoryReadPortsStage_errBound`: the error is `(4a + 3t + 1 + [store]) / |F|`.
+* `eval_memoryReadPorts`: the verifier's checks, the round checks and the terminal check.
 
 ## Implementation notes
 
@@ -98,7 +100,7 @@ open MvPolynomial (MLE)
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Verifier.Transcript (F128)
-open scoped ENNReal
+open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable {mem : MemoryView} {O : OracleBundle}
 
@@ -543,5 +545,91 @@ theorem memoryReadPortsStage_errBound : (memoryReadPortsStage H hasStore bitsOf)
     nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
   push_cast [div_eq_mul_inv]
   ring
+
+/-! ## The verifier's checks -/
+
+/-- **The block of `memory.read` with ports**: the draw of `(τ, γ, q, γ_p, γ_mem)`, then the
+batch. -/
+def memoryReadPorts : Choreo.OracleScript (ReadPortsInput mem H.readsVirtually) O
+    (ReadPortsOutput mem hasStore H.accessors (cond hasStore H.writers 0)) O
+    (memoryReadPortsStage H hasStore bitsOf).spec Unit Unit :=
+  protocol
+    input x
+    run drawn ← fun _ => (readPortsDraw H hasStore bitsOf).script x
+    run y, oracles o ← fun _ => (readPortsBatch H hasStore bitsOf).stage.script drawn
+    output y, oracles o
+
+/-- **The block is the script of the stage**, by definition. -/
+theorem memoryReadPorts_eq_script :
+    memoryReadPorts H hasStore bitsOf = (memoryReadPortsStage H hasStore bitsOf).script :=
+  rfl
+
+/-- **The transcript of `memory.read` with ports**, in transcript order: the draws
+`(τ, γ, q, γ_p, γ_mem)`, the batching coefficients `β`, the rounds and the sent values. -/
+def readPortsTranscript (draws : ReadPortsDraws mem H.readsVirtually hasStore)
+    (β : ReadMember → F128)
+    (rounds : OracleTranscript (readPortsBatch H hasStore bitsOf).roundsSpec)
+    (sent : ReadPortsValues H.accessors (cond hasStore H.writers 0)) :
+    OracleTranscript (memoryReadPortsStage H hasStore bitsOf).spec :=
+  (readPortsDraw H hasStore bitsOf).seqTranscript (input := id)
+    (readPortsBatch H hasStore bitsOf).stage ⟨draws, ⟨⟩⟩
+    ((readPortsBatch H hasStore bitsOf).transcript β rounds sent)
+
+/-- **The verifier's checks of `memory.read` with ports**, in transcript order. On the draws
+`(τ, γ, q, γ_p, γ_mem)` and `β`, the rounds and the sent values, the verifier makes the round
+checks of the decoded rounds from the combined claim
+`β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M (ramRead + γ_mem c_mem)`, which give `(a_ram, r₄)` and
+`v'`, then the terminal check, whose RAM term adds the port reads `(Σ_i port_ra[i]) ramVal` and,
+with a store family, the protected writes (`readWriteTerm`) to the native term. It outputs the
+native values as the openings at their points, with `r₃`, `q`, `γ_mem`, `port_ra` and `port_wa`.
+The round checks pass on every transcript, so the terminal check is the test.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 367-416),
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
+(lines 117-146) -/
+theorem eval_memoryReadPorts (x : ReadPortsInput mem H.readsVirtually) (d : O.Data)
+    (draws : ReadPortsDraws mem H.readsVirtually hasStore) (β : ReadMember → F128)
+    (rounds : OracleTranscript (readPortsBatch H hasStore bitsOf).roundsSpec)
+    (sent : ReadPortsValues H.accessors (cond hasStore H.writers 0)) :
+    (memoryReadPorts H hasStore bitsOf x).eval d
+        (readPortsTranscript H hasStore bitsOf draws β rounds sent) =
+      let B := readPortsBatch H hasStore bitsOf
+      let claim := β .registers * (draws.γ 0 * x.base.rs1Value + draws.γ 1 * x.base.rs2Value +
+          draws.γ 2 * x.base.rdPreValue) + β .ram * (x.base.ramReadValue + draws.γmem * x.cMem)
+      let tr := B.decode claim rounds
+      let r := B.point tr
+      let v' := B.finalValue claim tr
+      let a := mem.logKRam
+      let aRam : Fin a → F128 := fun i => r (Fin.castAdd mem.logT i)
+      let r₄ := fun i => r (Fin.natAdd a i)
+      let e := eq x.base.r₃ r₄
+      let s_R := ∏ j : Fin a with j.val < a - 5, (1 - aRam j)
+      let s_O := ∏ i, (1 - r₄ i)
+      (B.roundChecks claim tr ++
+          [⟨"terminal", decide (v' = β .registers * s_R * (e * (draws.γ 0 * sent.base.rs1Ra +
+              draws.γ 1 * sent.base.rs2Ra + draws.γ 2 * sent.base.rdWa) *
+                sent.base.registersVal) +
+            β .ram * (e * sent.base.ramRa * sent.base.ramVal +
+              (∑ i, sent.portRa i) * sent.base.ramVal +
+              readWriteTerm H x.base.r₃ draws.γp aRam r₄ hasStore draws.q sent.portWa) +
+            β .output * s_O * (eq draws.τ aRam *
+              mleAt aRam (Tables.ioMask mem.widths mem.pub) * (sent.base.ramFinal +
+                twoPartValue aRam x.base.p (Tables.valIo mem.widths mem.pub))))⟩],
+        ⟨⟨x.base.p, aRam, r₄, draws.γp, sent.base⟩, x.base.r₃, draws.q, draws.γmem, sent.portRa,
+          sent.portWa⟩, d) := by
+  have split (f : (readPortsBatch H hasStore bitsOf).Member → F128) :
+      ∑ m, f m = f .registers + f .ram + f .output :=
+    ReadMember.sum_univ f
+  rw [memoryReadPorts_eq_script]
+  dsimp -zeta only [memoryReadPortsStage, readPortsDraw, readPortsTranscript]
+  refine (eval_drawStage_seq (readPortsBatch H hasStore bitsOf) _ x d draws β rounds sent).trans
+    ?_
+  have output (y) : (readPortsBatch H hasStore bitsOf).claim y .output = 0 := rfl
+  simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, BatchSpec.expected,
+    split, output, show (readPortsBatch H hasStore bitsOf).deferred = none from rfl,
+    reduceCtorEq, ite_false, ne_eq, not_true_eq_false, false_or, Option.map_none, mul_zero,
+    add_zero]
+  erw [ReadMember.idleScale_registers, ReadMember.idleScale_ram, ReadMember.idleScale_output]
+  rw [mul_one]
+  rfl
 
 end BinaryJoltQed.Piop.Stages
