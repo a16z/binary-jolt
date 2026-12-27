@@ -22,6 +22,13 @@ carries the advice claims and the earlier stages' carried claims in its claims `
 (`Rv64imContext.frontTailClaims`, in `Rv64imContext.frontCarry`), and the tail must give them
 back.
 
+**Registration also reads the hosted stage's sparse endpoints.** Rust registers the front's
+native endpoints followed by the zero claims of the sign extensions, the sparse members' native
+endpoints and their digit positions (`stream.rs:324-342`, `append_sparse`), so registration tests
+the hosted groups' output claims (`M.SparseEndpointsAgree`). What it does not test, the sparse
+members' advice claims and the auxiliary member's output (`Left`), passes beside the M checks to
+the tail.
+
 **The trace facts pass beside the whole middle.** The M checks need, for completeness, facts of
 an honest trace that no stage tests: the pointer identities, one-hot pointer digits and the
 coverage identity at every cycle (`M.ReservedTraceFacts`). They ride in the same carried claims.
@@ -96,7 +103,9 @@ fetched `ADVICE` row indicator (`rv64imAdviceTable`), the table that `BridgeView
 fetches, read at the native batch's cycle point (`M.adviceWire_eq`); Rust reads the one wire
 value for both (`crates/binary-jolt-verifier/src/claims/router_cycle.rs:72-76`). What is missing
 is that the native cycle point and the gather's are the same: both are the point of the one
-hosted batch in every run, but the output claims of `router.cycles` do not say so. Without that,
+hosted batch in every run, and Rust rejects a proof whose gather point is not the native branch's
+point (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`), but the output claims of
+`router.cycles` do not say so. Without that,
 output claims whose two points differ, with different advice extensions at them, satisfy the
 stage's output claims and not this one. -/
 def AdviceCellTrue (advice : CyclesNativeOut view → F128) : Prop :=
@@ -131,7 +140,11 @@ def frontCarry (y : ctx.FrontOut) (e : ctx.front.extended.Data) : Prop :=
 
 variable {n : ℕ} (routes : Routes.Context)
   (steps : Fin n → DrawStep ctx.front.extended ctx.FrontOut)
-  (endpointsOf : ctx.FrontOut → Fin view.registration.endpointCount → F128)
+  {frontCount sparseCount : ℕ}
+  (split : frontCount + sparseCount = view.registration.endpointCount)
+  (endpointsOf : ctx.FrontOut → Fin frontCount → F128)
+  (sparseOf : M.HostedOuterOutput view steps → Fin sparseCount → F128)
+  (Left : M.HostedOuterOutput view steps → ctx.front.extended.Data → Prop)
 
 variable (advice : M.CyclesNativeOut view → F128)
 
@@ -140,41 +153,49 @@ abbrev reservedRecordView :=
   M.bridgeRecordView view certificate (M.bridgeCycleSources view) advice
 
 /-- **The middle of the reserved RV64IM verifier**: the hosted `spartan.outer` carrying the
-front's claims, then the bridge, then the M checks after `router.cycles` on the router's output.
-The M checks carry the output claims of `router.cycles`, and the hosted claims that the bridge
-leaves pass beside them.
+front's claims, then the bridge, which registers the front's endpoints `endpointsOf` followed by
+the hosted stage's sparse endpoints `sparseOf`, then the M checks after `router.cycles` on the
+router's output. The M checks carry the output claims of `router.cycles`, and the hosted claims
+that registration does not test (`Left`) and the carried front claims pass beside them.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:217-219` -/
 def reservedMiddle :=
-  (M.hostedOuterThenBridge view routes steps endpointsOf (ctx.frontCarry view certificate)).seqCarry
+  (M.hostedOuterThenBridge view routes steps split endpointsOf sparseOf
+      (ctx.frontCarry view certificate) Left).seqCarry
     (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
       (M.rv64imCyclesConcreteStage view).Post) Prod.snd
-    fun y e => M.hostedBridgeKept view steps endpointsOf (ctx.frontCarry view certificate) y.1 e
+    fun y e => M.hostedBridgeKept view steps (ctx.frontCarry view certificate) Left y.1 e
 
 /-- The carried front claims and trace facts in the hosted claims that the bridge leaves. -/
 theorem frontCarry_of_kept {y : M.HostedOuterOutput view steps} {e : ctx.front.extended.Data}
-    (kept : M.hostedBridgeKept view steps endpointsOf (ctx.frontCarry view certificate) y e) :
+    (kept : M.hostedBridgeKept view steps (ctx.frontCarry view certificate) Left y e) :
     ctx.frontCarry view certificate y.2.1.1 e :=
-  kept.2.2.2
+  kept.2
 
-/-- **The middle is certified** under `M.AdviceCellTrue`. The output claims of `router.cycles`,
-the carried trace facts and the advice cell give the M checks' input claims
-(`M.bridgeRecordView_coveragePre`); the M checks' input claims carry the router's output claims
-back. -/
-theorem reservedMiddle_cert (adviceTrue : M.AdviceCellTrue view advice) :
-    (ctx.reservedMiddle view certificate routes steps endpointsOf advice).Cert := by
-  refine (M.hostedOuterThenBridge_cert view routes steps endpointsOf _).seqCarry
+/-- **The middle is certified** under `M.SparseEndpointsAgree` and `M.AdviceCellTrue`. The
+sparse endpoints that registration tests are the hosted claims it does not carry; the output
+claims of `router.cycles`, the carried trace facts and the advice cell give the M checks' input
+claims (`M.bridgeRecordView_coveragePre`); the M checks' input claims carry the router's output
+claims back. -/
+theorem reservedMiddle_cert (sparse : M.SparseEndpointsAgree view steps split sparseOf Left)
+    (adviceTrue : M.AdviceCellTrue view advice) :
+    (ctx.reservedMiddle view certificate routes steps split endpointsOf sparseOf Left
+      advice).Cert := by
+  refine (M.hostedOuterThenBridge_cert view routes steps split endpointsOf sparseOf _ Left
+      sparse).seqCarry
     (M.RecordView.postCyclesMStage_cert _ _) (fun y e post => ⟨?_, post.1⟩)
     fun y e pre kept => ⟨kept, pre.1.1⟩
-  have facts := (ctx.frontCarry_of_kept view certificate steps endpointsOf post.1).2
+  have facts := (ctx.frontCarry_of_kept view certificate steps Left post.1).2
   exact M.bridgeRecordView_coveragePre _ view certificate _ advice _ y.2 e post.2
     ⟨post.2, adviceTrue y.2 e post.2⟩ facts.identities facts.hot facts.coverage
 
 /-- **The error of the middle**: the hosted `spartan.outer`'s, the bridge's (registration,
 prefix `router.slots`, `router.cycles`) and the M checks' $(m + 2 + [r > 0])/|F|$. -/
 theorem reservedMiddle_errBound :
-    (ctx.reservedMiddle view certificate routes steps endpointsOf advice).errBound =
+    (ctx.reservedMiddle view certificate routes steps split endpointsOf sparseOf Left
+        advice).errBound =
       (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes) steps
-          (M.hostedBridgeRest view endpointsOf (ctx.frontCarry view certificate))).errBound +
+          (M.hostedBridgeRest view split endpointsOf
+            (ctx.frontCarry view certificate))).errBound +
         (M.registerThenCycles view routes (M.bridgeTrueValues view routes)).errBound +
         ((view.logRecords + 2 +
           if (M.bridgeCycleSources view).readCount = 0 then 0 else 1 : ℕ) : ℝ≥0∞) /
