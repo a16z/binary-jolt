@@ -90,6 +90,11 @@ abbrev ReservedMiddleOut : Type :=
   (M.HostedOuterOutput view ctx.hostedSteps × M.CyclesOut view) ×
     (ctx.reservedRecordView view certificate advice).Folded
 
+/-- **The two cycle points of the middle's output agree**: the cycle point $r_3$ of the native
+batch of `router.cycles` that the M checks carry is the gather member's. -/
+def ReservedPointsAgree (w : ctx.ReservedMiddleOut view certificate advice) : Prop :=
+  w.2.claims.claims.claims.claims.claims.1.r₃ = w.2.claims.claims.claims.claims.claims.2.r₃
+
 /-- The tail at the RV64IM tensor claims (`M.pointerFamily`), on the bridge's trace. -/
 abbrev reservedTail :=
   rv64imTailOStage view certificate tview shape ctx.front.levels otherCount
@@ -126,7 +131,7 @@ that the tail tests. -/
 def TailChecksMiddle : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
       (M.pointerFamily view certificate tview sheets size) view.trace aux (toTail w) e →
-    M.ReservedTraceFacts view certificate e →
+    M.ReservedTraceFacts view certificate e → ctx.ReservedPointsAgree view certificate advice w →
     (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice).Post w e
 
@@ -177,7 +182,7 @@ built from the middle's output. -/
 def TailChecksCycles : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
       (M.pointerFamily view certificate tview sheets size) view.trace aux (toTail w) e →
-    M.ReservedTraceFacts view certificate e →
+    M.ReservedTraceFacts view certificate e → ctx.ReservedPointsAgree view certificate advice w →
     (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
       (M.CyclesCarried view)).Post w.2 e
 
@@ -195,24 +200,85 @@ theorem tailChecksMiddle_of_parts (carried : ctx.FrontCarriesNothing)
     (reads : ∀ e, aux.f e = e.2) :
     ctx.TailChecksMiddle view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount sheets size aux toTail := by
-  intro w e tail facts
+  intro w e tail facts agree
   have holds := tail.aux
   rw [toAux w] at holds
   exact (ctx.reservedMiddle_post_iff view certificate routes split endpointsOf sparseOf
     sparseAdvice advice w e).mpr
     ⟨⟨⟨(checksAdvice w e tail).2,
         (ctx.auxPost_iff_auxOpeningHolds view aux reads w.1.1 e).mpr holds⟩,
-      ⟨carried _, (checksAdvice w e tail).1⟩, facts⟩, checksCycles w e tail facts⟩
+      ⟨carried _, (checksAdvice w e tail).1⟩, facts⟩, checksCycles w e tail facts agree⟩
+
+/-- **The check that the two cycle points agree**, between the middle and the tail: the verifier
+checks `ReservedPointsAgree` and passes the middle's output on. Rust makes this check in
+`router.cycles`: it rejects a proof whose gather endpoint point is not the native branch's point
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`). The check reads only the two
+points, which the M checks do not change, so making it after them rejects the same runs. For
+completeness its output claims are the middle's. For soundness they are the middle's output
+claims for outputs whose points agree: the check tests the agreement, and the tail tests the
+rest (`TailChecksMiddle`). -/
+def cyclePointCheck :
+    OStage ctx.front.extended ctx.front.extended (ctx.ReservedMiddleOut view certificate advice)
+      (ctx.ReservedMiddleOut view certificate advice) :=
+  open Classical in
+  { OStage.ofStage (checkStage "cycle points"
+      (fun w => decide (ctx.ReservedPointsAgree view certificate advice w)) id
+      (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
+        (ctx.hostedTailClaims view sparseAdvice) advice).Post
+      fun w e => ctx.ReservedPointsAgree view certificate advice w →
+        (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
+          (ctx.hostedTailClaims view sparseAdvice) advice).Post w e) with
+    CompletePost := (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf
+      sparseOf (ctx.hostedTailClaims view sparseAdvice) advice).Post }
+
+/-- **The points agree on the middle's output claims**: the M checks carry the output claims of
+`router.cycles`, which record it (`M.rv64imCyclesConcreteStage_pointsAgree`). -/
+theorem reservedPointsAgree_of_post {w : ctx.ReservedMiddleOut view certificate advice}
+    {e : ctx.front.extended.Data}
+    (post : (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
+        (ctx.hostedTailClaims view sparseAdvice) advice).Post w e) :
+    ctx.ReservedPointsAgree view certificate advice w :=
+  M.rv64imCyclesConcreteStage_pointsAgree view
+    (z := M.withTrueGather view w.2.claims.claims.claims.claims.claims e) post.2.1.1
+
+/-- **The check of the cycle points is certified**: the middle's output claims pass it and stay
+true, and a passed check with the soundness claims gives the middle's output claims. -/
+theorem cyclePointCheck_cert :
+    (ctx.cyclePointCheck view certificate routes split endpointsOf sparseOf sparseAdvice
+      advice).Cert := by
+  classical
+  have keep := checkStage_cert (name := "cycle points")
+    (test := fun w => decide (ctx.ReservedPointsAgree view certificate advice w)) (next := id)
+    (Pre := (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
+      (ctx.hostedTailClaims view sparseAdvice) advice).Post)
+    (Post := (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
+      (ctx.hostedTailClaims view sparseAdvice) advice).Post)
+    (fun w e post => ⟨decide_eq_true (ctx.reservedPointsAgree_of_post view certificate routes
+      split endpointsOf sparseOf sparseAdvice advice post), post⟩) fun _ _ _ post => post
+  have test := checkStage_cert (name := "cycle points")
+    (test := fun w => decide (ctx.ReservedPointsAgree view certificate advice w)) (next := id)
+    (Pre := (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
+      (ctx.hostedTailClaims view sparseAdvice) advice).Post)
+    (Post := fun w e => ctx.ReservedPointsAgree view certificate advice w →
+      (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
+        (ctx.hostedTailClaims view sparseAdvice) advice).Post w e)
+    (fun w e post => ⟨decide_eq_true (ctx.reservedPointsAgree_of_post view certificate routes
+      split endpointsOf sparseOf sparseAdvice advice post), fun _ => post⟩)
+    fun _ _ passed post => post (of_decide_eq_true passed)
+  exact ⟨keep.toOStage.keeps, keep.toOStage.complete, test.toOStage.sound, keep.toOStage.bound⟩
 
 /-- **The reserved RV64IM verifier after the trace commitment**: the integer front beside the
 honest trace for completeness, then the middle at the hosted steps of RV64IM from the start of the
-hosted prologue, then the tail at `toTail` beside the trace facts. -/
+hosted prologue, the check that its two cycle points agree, then the tail at `toTail` beside the
+trace facts. -/
 def rv64imReservedOStage :=
-  ((ctx.bitzFrontOStage.besideHonest (ctx.HonestTrace view certificate routes)).seq
+  (((ctx.bitzFrontOStage.besideHonest (ctx.HonestTrace view certificate routes)).seq
       (OStage.ofStage
         (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice))
       (prologueStart ctx.hostedSteps)).seq
+    (ctx.cyclePointCheck view certificate routes split endpointsOf sparseOf sparseAdvice advice)
+      id).seq
     ((ctx.reservedTail view certificate tview shape otherCount sheets size oracle
       aux).beside (M.ReservedTraceFacts view certificate)) toTail
 
@@ -248,7 +314,7 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
     (reads : ∀ e, aux.f e = e.2) :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount cells.sheets size oracle aux toTail).Cert := by
-  refine ((((ctx.bitzFrontOStage_cert_planned planned).besideHonest
+  refine (((((ctx.bitzFrontOStage_cert_planned planned).besideHonest
       (ctx.HonestTrace view certificate routes)).seq
       (ctx.reservedMiddle_cert view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice
@@ -257,6 +323,8 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
         post.1 (post.2 e rfl))
       fun y e pre => ctx.front_post_of_hostedOuter_pre view certificate routes split endpointsOf
         agree pre).seq
+      (ctx.cyclePointCheck_cert view certificate routes split endpointsOf sparseOf sparseAdvice
+        advice) (fun _ _ post => post) fun _ _ pre => pre).seq
     ((M.rv64imTailOStage_cert_pointerFamily (oracle := oracle) (aux := aux)
       (agrees := cells.tableAgrees) (cells := cells) (size := size)).beside _)
     (fun w e post => ⟨ready w e post,
@@ -284,10 +352,10 @@ theorem rv64imReservedStage_errBound :
           oracle aux := by
   change ctx.bitzFrontOStage.errBound +
       (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
-        (ctx.hostedTailClaims view sparseAdvice) advice).errBound +
+        (ctx.hostedTailClaims view sparseAdvice) advice).errBound + 0 +
       rv64imTailErrBound view certificate tview shape ctx.front.levels view.trace
         oracle aux = _
-  rw [bitzFrontOStage_errBound, reservedMiddle_errBound]
+  rw [add_zero, bitzFrontOStage_errBound, reservedMiddle_errBound]
 
 /-- **The completeness error of the reserved RV64IM verifier** is the probability that the
 prime sampler aborts: the middle and the tail are perfectly complete. -/
@@ -295,8 +363,8 @@ theorem rv64imReservedStage_cErrBound :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount sheets size oracle aux toTail).cErrBound =
       Integer.primeAbortProbability ctx.source := by
-  change ctx.bitzFrontOStage.cErrBound + 0 + 0 = _
-  rw [add_zero, add_zero, bitzFrontOStage_cErrBound]
+  change ctx.bitzFrontOStage.cErrBound + 0 + 0 + 0 = _
+  rw [add_zero, add_zero, add_zero, bitzFrontOStage_cErrBound]
 
 end Rv64imContext
 

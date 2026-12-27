@@ -266,7 +266,6 @@ theorem rv64imReserved_cert_adviceTailInput {hProth : Integer.ProthPrimesPrime}
       (ctx.foldedAdded view certificate advice tview shape)
       (ctx.addressedOthers view certificate sparseAdvice advice tview otherCount address count)
       size aux cells.sheets)
-    (shared : ctx.MiddleCyclePointsShared view certificate advice)
     (columns : 0 < shape.addedCount) (reads : ∀ e, aux.f e = e.2) :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount cells.sheets size oracle aux
@@ -283,7 +282,7 @@ theorem rv64imReserved_cert_adviceTailInput {hProth : Integer.ProthPrimesPrime}
     (ctx.othersListAdvice_adviceOthers view certificate sparseAdvice advice tview otherCount
       (ctx.adviceTensor view tview address)
       (ctx.adviceCountFixed_of_sparse view certificate sparseAdvice advice otherCount count))
-    router cells.tableAgrees shared ⟨0, columns⟩
+    router cells.tableAgrees ⟨0, columns⟩
     (ctx.addedIsFolded_foldedAdded view certificate advice tview shape ⟨0, columns⟩) reads
 
 end Rv64imContext
