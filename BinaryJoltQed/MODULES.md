@@ -2318,8 +2318,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/Context.lean`](BinaryJoltQed/Piop/Stages/M/Front/Context.lean) | The public context of the RV64IM integer front | hand-written |
+| [`Piop/Stages/M/Front/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/M/Front/ErrorBound.lean) | The soundness error of the exponent checks in closed form | hand-written |
 | [`Piop/Stages/M/Front/Exponent.lean`](BinaryJoltQed/Piop/Stages/M/Front/Exponent.lean) | The auxiliary commitment and the exponent checks of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/Prefix.lean`](BinaryJoltQed/Piop/Stages/M/Front/Prefix.lean) | The prime-field prefix of the RV64IM integer front | hand-written |
+| [`Piop/Stages/M/Front/Script.lean`](BinaryJoltQed/Piop/Stages/M/Front/Script.lean) | The RV64IM integer front with the script of the integer development | hand-written |
 | [`Piop/Stages/M/Outer/AuxHost.lean`](BinaryJoltQed/Piop/Stages/M/Outer/AuxHost.lean) | The auxiliary member of `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Outer/AuxOpening.lean`](BinaryJoltQed/Piop/Stages/M/Outer/AuxOpening.lean) | The auxiliary opening | hand-written |
 | [`Piop/Stages/M/Outer/Decoder.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Decoder.lean) | The sparse decoder member of `spartan.outer` | hand-written |
