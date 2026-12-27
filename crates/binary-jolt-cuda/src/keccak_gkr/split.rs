@@ -10,7 +10,7 @@ use binary_jolt_verifier::stages::link::keccak::{ram::weight_offset, Routing};
 use super::{resident::Binding, KeccakGkrError};
 use crate::device::schedule::ram::ports::history::KeccakPartitionExt;
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 pub(super) mod tests;
 
 pub type Field = [u64; 2];
@@ -169,22 +169,15 @@ pub(super) enum Operation {
     Register,
 }
 
+#[cfg(feature = "cuda")]
 // SAFETY: the repr(C) argument layouts match split.cuh. The backend copies
 // the launch record and the immutable padding and port descriptors synchronously.
 unsafe extern "C" {
-    #[cfg(feature = "cuda")]
     fn bjk_cuda_split(
         binding: *const Binding,
         job: *const Split,
         pad: *const Padding,
         stream: u64,
-        registration: u32,
-    ) -> i32;
-    #[cfg(feature = "test-utils")]
-    fn bjk_host_split(
-        binding: *const Binding,
-        job: *const Split,
-        pad: *const Padding,
         registration: u32,
     ) -> i32;
 }
@@ -209,7 +202,7 @@ impl Padding {
 impl Split {
     /// # Safety
     /// Plan::bind checked the immutable ranges. Keep those leases through
-    /// the stream drain. Stream zero is reserved for synchronous host fixtures.
+    /// the stream drain.
     pub(super) unsafe fn dispatch(
         &self,
         binding: &Binding,
@@ -224,13 +217,10 @@ impl Split {
                 // SAFETY: the caller retains the device ranges through stream drain.
                 unsafe { bjk_cuda_split(binding, self, pad, stream, register) }
             }
-            #[cfg(feature = "test-utils")]
-            0 => {
-                // SAFETY: the fixture retains the GKR ranges during this synchronous call.
-                unsafe { bjk_host_split(binding, self, pad, register) }
+            _ => {
+                let _ = (binding, pad, register);
+                return Err(KeccakGkrError::Order("split backend unavailable"));
             }
-            #[cfg(not(all(feature = "cuda", feature = "test-utils")))]
-            _ => return Err(KeccakGkrError::Order("split backend unavailable")),
         };
         if status == 0 {
             Ok(())

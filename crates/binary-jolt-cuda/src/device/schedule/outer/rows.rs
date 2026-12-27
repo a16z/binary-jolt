@@ -179,10 +179,6 @@ impl RowPatches {
     }
 }
 
-#[cfg(test)]
-#[path = "lookup_tests.rs"]
-mod lookup_tests;
-
 /// The flags packed sixteen to a field, low byte first: the bytes of the flag
 /// table as [`RowPatches::upload`] stages them.
 #[cfg(test)]

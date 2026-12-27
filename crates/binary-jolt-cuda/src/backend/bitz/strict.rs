@@ -43,12 +43,12 @@ use rayon::prelude::*;
 #[cfg(feature = "cuda")]
 use super::native::writer::submit::Input as SubmitInput;
 use super::native::MissingPlacement;
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 use super::shared::Shared;
 use super::tree::{Front, JointPlan};
 use super::{device_error, BitzError};
 use crate::backend::CudaSession;
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 use crate::bitz::aux_reduce::records_projection::ScatterRows;
 use crate::bitz::compact::{CompactSource, PayloadWriter};
 use crate::bitz::pack::m_records::{MClassTable, MScatterPlan, M_CLASSES, M_STATUS_WORDS};
@@ -68,7 +68,7 @@ use crate::device::{
 pub(crate) type StrictScatter =
     Box<dyn FnMut(PayloadWriter<'_>, Option<PayloadWriter<'_>>) -> Result<(), BitzError> + Send>;
 
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 fn forward_scatter(
     scatter: &mut StrictScatter,
 ) -> impl FnMut(PayloadWriter<'_>, Option<PayloadWriter<'_>>) -> Result<(), BitzError> + '_ {
@@ -1363,11 +1363,11 @@ impl CudaSession<'_> {
         };
         drop(slot);
 
-        #[cfg(not(any(feature = "cuda", all(test, feature = "test-utils"))))]
+        #[cfg(not(feature = "cuda"))]
         let _ = (&keccak, &vectors);
-        #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+        #[cfg(feature = "cuda")]
         let mut receipt = None;
-        #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+        #[cfg(feature = "cuda")]
         let result = {
             let keccak = keccak.map(|driver| Shared {
                 session: self,
@@ -1414,7 +1414,6 @@ impl CudaSession<'_> {
                 }
             };
             let mut run_scatter = forward_scatter(&mut scatter);
-            #[cfg(feature = "cuda")]
             let res = layouts.submit_placed(
                 &self.context,
                 Some(SubmitInput {
@@ -1427,17 +1426,6 @@ impl CudaSession<'_> {
                     wire,
                 }),
             );
-            #[cfg(all(not(feature = "cuda"), test, feature = "test-utils"))]
-            let res = layouts.submit_placed_host(
-                &self.context,
-                source,
-                native,
-                transcript.integer_prover_transcript(),
-                &mut run_scatter,
-                keccak,
-                vectors,
-                wire,
-            );
             drop(expanded_guard);
             res.and_then(|run| {
                 if shared != receipt.is_some() {
@@ -1446,7 +1434,7 @@ impl CudaSession<'_> {
                 Ok(run)
             })
         };
-        #[cfg(all(not(feature = "cuda"), not(all(test, feature = "test-utils"))))]
+        #[cfg(not(feature = "cuda"))]
         let result: Result<IntegerRun, BinaryJoltProverError> = {
             let _ = (
                 proof,
@@ -1487,7 +1475,7 @@ impl CudaSession<'_> {
         let _ = self.bitz_runs.fetch_add(1, Ordering::Relaxed);
         drop(slot);
         self.note_front_completion();
-        #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+        #[cfg(feature = "cuda")]
         if let Some(receipt) = receipt {
             self.note_shared_ticks_completion(receipt);
         }

@@ -8,13 +8,8 @@ use placement::Declaration;
 pub use progress::Invocation;
 pub(crate) use progress::Progress;
 use progress::OFFSET as PROGRESS_OFFSET;
-#[cfg(feature = "test-utils")]
-#[path = "records/tests/host.rs"]
-mod host;
 pub mod links;
 pub mod placement;
-#[cfg(all(test, feature = "test-utils"))]
-pub(in crate::keccak_gkr) mod tests;
 use binary_jolt_arith::Layout;
 use binary_jolt_prover::stages::link::keccak::framework::ShardPlan;
 use binary_jolt_verifier::grinding::PhaseTable;
@@ -22,7 +17,7 @@ use binary_jolt_verifier::stages::link::keccak::{Routing, SplitTargets};
 #[cfg(feature = "cuda")]
 use std::cell::Cell;
 
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 pub mod replay;
 use super::resident::{AllocationSet, Binding, BoundPlan, Phase, ResidentPlan, CURSOR};
 use super::split::{padding, Operation, Padding, Receipt, Split};
@@ -418,7 +413,8 @@ impl<'a> Chain<'a> {
 
     /// # Safety
     /// Bind a live capture stream, exclusive GKR lease and indexed replay views
-    /// valid through their last consumers. Host tests use owned fixture slices.
+    /// valid through their last consumers.
+    #[cfg(feature = "cuda")]
     unsafe fn launch(&mut self, stream: u64, head: bool) -> Result<(), KeccakGkrError> {
         self.require(if head { Stage::Projected } else { Stage::Input }, stream)?;
         self.stage = Stage::Failed;
@@ -427,27 +423,17 @@ impl<'a> Chain<'a> {
         }
         self.native.stream = Some(stream);
         let binding = &raw const self.native.binding;
-        match stream {
-            #[cfg(feature = "test-utils")]
-            0 => {
-                // SAFETY: zero stream is reserved to the explicit host fixture methods.
-                unsafe { host::bjk_host_records(binding, &raw const self.records, head.into()) };
-            }
-            #[cfg(feature = "cuda")]
-            1.. => {
-                // SAFETY: caller retains the indexed source, checkpoint and GKR leases.
-                let status = unsafe {
-                    bjk_cuda_records(binding, &raw const self.records, stream, head.into())
-                };
-                if status != 0 {
-                    return Err(KeccakGkrError::Driver {
-                        operation: "Keccak records",
-                        status,
-                    });
-                }
-            }
-            #[cfg(not(all(feature = "cuda", feature = "test-utils")))]
-            _ => return Err(BAD),
+        if stream == 0 {
+            return Err(BAD);
+        }
+        // SAFETY: caller retains the indexed source, checkpoint and GKR leases.
+        let status =
+            unsafe { bjk_cuda_records(binding, &raw const self.records, stream, head.into()) };
+        if status != 0 {
+            return Err(KeccakGkrError::Driver {
+                operation: "Keccak records",
+                status,
+            });
         }
         if head {
             self.native.advance()?;
@@ -502,7 +488,7 @@ impl<'a> Chain<'a> {
         self.stage = Stage::Failed;
         self.split.vector = writer.vector;
         self.split.nonce = writer.nonce;
-        // SAFETY: only native_host completes on stream zero. The proof still owns the GKR graph.
+        // SAFETY: the proof retains the bound GKR graph and split ranges on the stream.
         unsafe {
             self.split
                 .dispatch(&self.native.binding, writer.stream, Operation::Split)

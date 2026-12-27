@@ -85,25 +85,6 @@ pub(super) fn pack_words(words: &[u64]) -> Vec<F128> {
 }
 
 #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-impl FoldedRecordLayout {
-    pub(crate) fn fixture_payloads(
-        &self,
-        ctx: &ProofContext,
-        source: CompactSource,
-    ) -> Result<Descriptors, RecordError> {
-        use crate::bitz::compact::test_support::SOURCE;
-        self.prepare_placed(ctx, source, 1, |primary, secondary, _, _| {
-            for writer in [Some(primary), secondary].into_iter().flatten() {
-                let fields = vec![F128::default(); writer.capacity()];
-                writer.write_payload(ctx, SOURCE, &fields)?;
-            }
-            Ok(())
-        })
-        .map(|(tables, _, _, _)| tables)
-    }
-}
-
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
 mod tests {
     use super::*;
     use crate::bitz::aux_reduce::records_projection::split_catalogue;

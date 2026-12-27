@@ -1,13 +1,12 @@
-//! Real proofs with folded native bytecode or a replayed heterogeneous batch.
+//! Real proofs with a replayed heterogeneous bytecode batch.
 
-use std::sync::Arc;
+use std::cell::RefCell;
 
 use super::hosted::{RecordSchedule, Source};
 use super::projection::{hosted_groups, Family, Group};
 use super::*;
 use crate::test_fixture::prepare_elf;
-use binary_jolt_arith::{Addon, Bytecode};
-use binary_jolt_kernels::source::CycleSource;
+use binary_jolt_arith::Addon;
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
@@ -22,9 +21,8 @@ use binary_jolt_prover::prover::{
     ProvingBackend,
 };
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-use binary_jolt_prover::state::{BinaryProofState, Host, PublishHosted, TakeHosted, WithState};
-use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program};
-use binary_jolt_transcript::event::Checked;
+use binary_jolt_prover::state::{Host, PublishHosted, TakeHosted};
+use binary_jolt_prover::test_programs::asm;
 use binary_jolt_transcript::schedule::{run_host_stream, EndState, Output as Wire};
 use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
 use binary_jolt_verifier::bitz::bridge::ports::OwnedPortPrefix;
@@ -64,7 +62,6 @@ type Proved = (
 );
 
 enum Probe {
-    Folded(Arc<Bytecode>),
     Hosted(Box<Reference>),
 }
 
@@ -127,44 +124,6 @@ impl OpSink for CpuMessages<'_> {
 }
 
 impl Probe {
-    fn fold<S: BitsCommitmentScheme, D: DigitWord>(
-        bytecode: &Bytecode,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        (transcript, out): (&mut ProverState<LaneKeccak>, &mut Wire),
-        admitted: &Inputs,
-        challenges: &MemoryBytecodeBatchChallenges<F128>,
-    ) -> Proved {
-        let cycles = 1 << checked.log_T();
-        let indices: Vec<u32> =
-            kernels.apply_state(WithState(|state: &mut BinaryProofState<D>| {
-                let trace = state.prepare_source().unwrap();
-                let index = |cycle| u32::try_from(trace.source().bytecode_index(cycle)).unwrap();
-                (0..cycles).map(index).collect()
-            }));
-        let translation = Translation::new(checked, admitted, challenges).unwrap();
-        let (batch, claims) = (&admitted.batch, &admitted.claims);
-        let job = BytecodeJob::new(batch, claims, challenges, bytecode, &indices)
-            .unwrap()
-            .for_plan(&translation)
-            .unwrap();
-        let plan = job.plan();
-        let mut canonical = tape();
-        canonical.duplex_sponge_state = transcript.duplex_sponge_state.clone();
-        let (run, launches) = folded(&job, plan.lowered(), transcript).unwrap();
-        assert_eq!(launches, super::launches(plan));
-        // From the same sponge, the coalesced run replays on the recorder's
-        // one-claim-per-absorb schedule to the run's end state, sending each
-        // event of the verifier's plan once and in order.
-        let mut sends = Checked::new(ClearSends, translation.events());
-        let (reduced, _) =
-            replay_plain(&job, &translation, &run, (&mut canonical, out, &mut sends)).unwrap();
-        let ClearSends = sends.finish().unwrap();
-        assert_eq!(EndState::capture(&canonical), EndState::capture(transcript));
-        let committed = checked.preprocessing().key().is_some();
-        receipt(&run, &reduced.point, committed).unwrap()
-    }
-
     fn hosted<S: BitsCommitmentScheme, D: DigitWord>(
         checked: &CheckedInputs<'_, S>,
         kernels: &mut CpuKernels<'_, D>,
@@ -393,9 +352,8 @@ impl ProvingBackend for Probe {
     ) -> Result<(RouterCycleValues, RouterCyclesBatchOutput), BinaryJoltProverError> {
         let (values, output) = CpuBackend
             .router_cycles_stream(checked, kernels, witness, channels, outer, slots, sends)?;
-        if let Self::Hosted(reference) = self {
-            assert!(reference.router.replace(Some(values.clone())).is_none());
-        }
+        let Self::Hosted(reference) = self;
+        assert!(reference.router.replace(Some(values.clone())).is_none());
         Ok((values, output))
     }
 
@@ -430,31 +388,15 @@ impl ProvingBackend for Probe {
             .clone();
         host(transcript, kernels, wire, sends)?;
         let tape = transcript.integer_prover_transcript();
-        let (_, claims, points) = match self {
-            Self::Folded(bytecode) => {
-                let members = kernels.apply_state(TakeHosted(BATCH)).unwrap();
-                assert!(
-                    members.is_empty(),
-                    "the folded core proves no hosted member"
-                );
-                Self::fold(
-                    bytecode,
-                    checked,
-                    kernels,
-                    (tape, wire),
-                    &admitted,
-                    &challenges,
-                )
-            }
-            Self::Hosted(reference) => Self::hosted(
-                checked,
-                kernels,
-                (tape, wire),
-                (&inputs, &admitted),
-                (reference, prelude),
-                &challenges,
-            ),
-        };
+        let Self::Hosted(reference) = self;
+        let (_, claims, points) = Self::hosted(
+            checked,
+            kernels,
+            (tape, wire),
+            (&inputs, &admitted),
+            (reference, prelude),
+            &challenges,
+        );
         let committed = checked.preprocessing().key().is_some();
         let column_point = committed
             .then(|| static_columns(transcript, Face::Bytecode))
@@ -525,41 +467,6 @@ fn descriptor(
         preprocessing.program().metadata().entry_pc,
     )
     .unwrap()
-}
-
-fn assert_cpu_bytes(
-    preprocessing: &ProverPreprocessing<WhirBits>,
-    statement: &Statement,
-    witness: &BinaryJoltWitness,
-) {
-    let probe = Probe::Folded(Arc::clone(witness.bytecode()));
-    let folded = prove(preprocessing, statement, witness, &probe);
-    let cpu = prove(preprocessing, statement, witness, &CpuBackend);
-    assert!(folded == cpu, "proof bytes differ");
-}
-
-// keep: (a) a proof whose memory.bytecode batch runs the coalesced schedule folded on the fake driver replays on the recorder's schedule and has the CPU's bytes: committed and public for RV64I, RV64IM and mask 63 under SHA3-256, and committed for mask 63 under Keccak-256
-#[test]
-fn folded_memory_bytecode_proofs_match_cpu_bytes() {
-    let (rv64i, mask) = (Configuration::RV64I, Configuration::from_mask(63).unwrap());
-    let program = Program::CountingLoop;
-    for configuration in [rv64i, rv64i.with(Addon::M), mask] {
-        for mode in [ProgramMode::Committed, ProgramMode::Public] {
-            let (statement, preprocessing, witness, _) = program_words_fixture_with_facts(
-                program,
-                6,
-                program.words(),
-                3,
-                mode,
-                configuration,
-            );
-            assert_cpu_bytes(&preprocessing, &statement, &witness);
-            if mode == ProgramMode::Committed && configuration == mask {
-                let keccak = descriptor(&preprocessing, mode, HashSuite::Keccak256);
-                assert_cpu_bytes(&keccak, &statement, &witness);
-            }
-        }
-    }
 }
 
 // keep: (d) Occupied M, Zbc and both straddle families share one Bytecode

@@ -1,21 +1,14 @@
 //! The device keeps one sliced state per segment. It seeds the committed
 //! boundaries once, walks forward to the first pre-chi layer, then inverts
 //! one round per layer and recovers the boundaries for the final opening.
-//! The transcript drives each operation through [`ProverBackend`]. The host
-//! test driver compiles the same arithmetic from `cuda/keccak_gkr/kernels.cuh`.
+//! The transcript drives each operation through [`ProverBackend`].
 
 mod arena;
 #[cfg(any(feature = "cuda", test))]
 #[expect(unsafe_code, reason = "the CUDA runtime FFI")]
 mod cuda;
-#[cfg_attr(
-    any(feature = "cuda", all(test, feature = "test-utils")),
-    expect(unsafe_code, reason = "early batch launch and parity fixture")
-)]
+#[cfg_attr(feature = "cuda", expect(unsafe_code, reason = "early batch launch"))]
 pub mod early;
-#[cfg(feature = "test-utils")]
-#[expect(unsafe_code, reason = "host reference kernels behind the C ABI")]
-mod host;
 mod input;
 mod launch;
 mod layer;
@@ -42,9 +35,9 @@ use jolt_field::F128;
 #[cfg(feature = "cuda")]
 use cuda::CudaDriver;
 use early::Error;
-#[cfg(feature = "test-utils")]
-use host::HostDriver;
-use input::{partition_counts, Lanes};
+use input::partition_counts;
+#[cfg(feature = "cuda")]
+use input::Lanes;
 use launch::{
     Address, BuildLaunch, Driver, EqLaunch, Extent, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
     ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
@@ -210,19 +203,12 @@ impl KeccakGkrBackend {
         Self::new(Box::new(CudaDriver::open(device)?), inputs)
     }
 
-    /// The same backend over the host reference build of the kernels.
-    ///
-    /// # Errors
-    /// Rejects invalid partition sizes, an oversized arena, or a failed driver operation.
-    #[cfg(feature = "test-utils")]
-    pub fn host(inputs: KeccakGkrInputs<'_>) -> Result<Self, KeccakGkrError> {
-        Self::new(Box::<HostDriver>::default(), inputs)
-    }
-
+    #[cfg(feature = "cuda")]
     fn new(driver: Box<dyn Driver>, inputs: KeccakGkrInputs<'_>) -> Result<Self, KeccakGkrError> {
         Self::seed(driver, inputs, None)
     }
 
+    #[cfg(feature = "cuda")]
     fn seed(
         mut driver: Box<dyn Driver>,
         inputs: KeccakGkrInputs<'_>,

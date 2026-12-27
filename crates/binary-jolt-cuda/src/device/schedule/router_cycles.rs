@@ -22,8 +22,6 @@ pub(crate) mod hosted;
 pub use hosted::{HostedCyclesCapacity, HostedCyclesProgram};
 mod image;
 #[cfg(test)]
-mod model;
-#[cfg(test)]
 mod tests;
 
 use std::ffi::c_void;

@@ -89,6 +89,3 @@ impl History {
         self.leases.as_ref().map_or(3, |l| l.failure.len()) * size_of::<u32>()
     }
 }
-
-#[cfg(all(test, feature = "test-utils"))]
-mod tests;

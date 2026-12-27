@@ -1,11 +1,9 @@
 //! One device transcript, interrupted only to commit the WHIR rows.
-#[cfg(feature = "cuda")]
 use self::submit::Launch;
 use super::messages::ForestWriter;
 use super::*;
 use crate::backend::bitz::shared::Shared;
 use crate::backend::memory::replay_verifier;
-#[cfg(feature = "cuda")]
 use crate::backend::{outer::sparse::JointOuter, CudaAuxiliaryCommitted};
 use crate::bitz::aux_reduce::records_projection::PlacedM;
 use crate::bitz::tree::folded::{writer_basis, BatchPlan, ForestLease};
@@ -14,9 +12,7 @@ use crate::device::encoding::{from_limbs, limbs};
 use crate::device::telemetry::{self, Producer, Stage};
 use binary_jolt_integer::SMALL_PRIMES;
 use binary_jolt_prover::bitz::exponent::lent;
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::bitz::front::PlacedGeometry;
-use binary_jolt_prover::bitz::front::{AuxiliaryCommitted, IntegerRun};
+use binary_jolt_prover::bitz::front::{AuxiliaryCommitted, IntegerRun, PlacedGeometry};
 use binary_jolt_prover::prover::bigint::SharedKeccakDriver;
 use binary_jolt_transcript::{
     event::ClearSends,
@@ -42,11 +38,6 @@ use jolt_sumcheck::{
     ClearSumcheckRecorder, ProveRounds, SumcheckError, SumcheckRecorder,
 };
 use jolt_transcript::{FieldTranscript, ProverTranscript};
-#[cfg(not(feature = "cuda"))]
-use std::ffi::c_void;
-#[cfg(not(feature = "cuda"))]
-use std::sync::Arc;
-#[cfg(feature = "cuda")]
 pub(in crate::backend) mod submit;
 #[cfg(all(test, feature = "test-utils"))]
 mod tests;
@@ -101,64 +92,12 @@ struct ForestArgs {
     basis: u64,
     bytes: u64,
 }
-#[expect(
-    unsafe_code,
-    reason = "native storage sizes and host numerical fixture"
-)]
+#[expect(unsafe_code, reason = "query compiled CUDA storage sizes")]
 unsafe extern "C" {
-    #[cfg_attr(not(feature = "cuda"), link_name = "binary_jolt_bitz_front_size_host")]
     fn binary_jolt_bitz_front_size() -> u64;
-    #[cfg_attr(not(feature = "cuda"), link_name = "binary_jolt_bitz_forest_size_host")]
     fn binary_jolt_bitz_forest_size(pieces: u32) -> u64;
-    #[cfg(not(feature = "cuda"))]
-    fn binary_jolt_bitz_front_host(
-        node: *mut c_void,
-        front: *mut c_void,
-        fault: *mut u32,
-        prime: &PrimeParameters,
-        plan: &FrontPlan,
-        batch: &BatchPlan,
-        leases: *const ForestLease,
-        args: &ForestArgs,
-    ) -> u32;
-    #[cfg(not(feature = "cuda"))]
-    fn binary_jolt_bitz_replay_forest_host(node: *mut c_void, fault: *mut u32) -> u32;
-    #[cfg(not(feature = "cuda"))]
-    fn binary_jolt_bitz_forest_step_host(
-        node: *mut c_void,
-        fault: *mut u32,
-        op: u32,
-        index: u64,
-    ) -> u32;
-    #[cfg(not(feature = "cuda"))]
-    fn binary_jolt_bitz_forest_bind_round_host(
-        node: *mut c_void,
-        fault: *mut u32,
-        round: u32,
-        rho_lo: u64,
-        rho_hi: u64,
-    ) -> u32;
-    #[cfg(not(feature = "cuda"))]
-    fn binary_jolt_bitz_forest_apply_selector_host(
-        node: *mut c_void,
-        fault: *mut u32,
-        s0_lo: u64,
-        s0_hi: u64,
-        s1_lo: u64,
-        s1_hi: u64,
-    ) -> u32;
-    #[cfg(not(feature = "cuda"))]
-    fn binary_jolt_bitz_complete_host(node: *mut c_void, fault: *mut u32) -> u32;
 }
 const OP_ROOTS: u32 = 2;
-#[cfg(not(feature = "cuda"))]
-const OP_ROUND: u32 = 3;
-#[cfg(not(feature = "cuda"))]
-const OP_COMPILE: u32 = 4;
-#[cfg(not(feature = "cuda"))]
-const OP_PROJECT: u32 = 5;
-#[cfg(not(feature = "cuda"))]
-const OP_NORMALIZE: u32 = 6;
 const SHARED_TICK_BIT: u64 = 1u64 << 63;
 type Table = DeviceTable<F128>;
 fn address(t: &Table) -> u64 {
@@ -395,13 +334,6 @@ impl ArithmeticWriter<'_, '_> {
         })
     }
 
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(
-            unsafe_code,
-            reason = "host replay pins the same checked leases as the device"
-        )
-    )]
     fn run(
         &mut self,
         (records, bits): (RecordTables<'_>, BitzBitViewArgs),
@@ -474,7 +406,6 @@ impl ArithmeticWriter<'_, '_> {
         if tables.iter().any(|t| !ctx.same_context(&t.ctx)) {
             return Err(BitzError::Shape);
         }
-        #[cfg(feature = "cuda")]
         let launch = Launch {
             ctx,
             tables,
@@ -486,25 +417,7 @@ impl ArithmeticWriter<'_, '_> {
             fault,
             completion: &workspace.partials[0],
         };
-        #[cfg(feature = "cuda")]
         let status = launch.front(&prepared.prime)?;
-        #[cfg(not(feature = "cuda"))]
-        let status = {
-            telemetry::called("binary_jolt_launch_bitz_resident");
-            // SAFETY: the backed test arena retains every table in this call through normalization.
-            unsafe {
-                binary_jolt_bitz_front_host(
-                    node.device_mut(),
-                    front.device_mut(),
-                    fault.device_mut().cast(),
-                    &prepared.prime,
-                    &prepared.config,
-                    &banks.schedule,
-                    banks.leases.as_ptr(),
-                    &prepared.args,
-                )
-            }
-        };
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }
@@ -541,14 +454,7 @@ impl ArithmeticWriter<'_, '_> {
         )
         .map_err(device_error)?;
         if let Some(shared) = self.keccak.take() {
-            let mut stepper = ForestStepper {
-                #[cfg(feature = "cuda")]
-                launch: &launch,
-                #[cfg(not(feature = "cuda"))]
-                node: &node,
-                #[cfg(not(feature = "cuda"))]
-                fault,
-            };
+            let mut stepper = ForestStepper { launch: &launch };
             let mut cursor = values.len();
             let read_delta = |cursor: &mut usize| -> Result<Vec<F128>, BitzError> {
                 let (_, all) = read()?;
@@ -753,13 +659,7 @@ impl ArithmeticWriter<'_, '_> {
             )
             .map_err(device_error);
         }
-        #[cfg(feature = "cuda")]
         let status = launch.forest(plan)?;
-        #[cfg(not(feature = "cuda"))]
-        // SAFETY: the same forest and all its inputs remain leased, including the committed rows.
-        let status = unsafe {
-            binary_jolt_bitz_replay_forest_host(node.device_mut(), fault.device_mut().cast())
-        };
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }
@@ -799,142 +699,39 @@ fn round_groups(batch: Batch<'_>, parent_vars: usize) -> impl Iterator<Item = (u
 }
 
 struct ForestStepper<'a> {
-    #[cfg(feature = "cuda")]
     launch: &'a Launch<'a>,
-    #[cfg(not(feature = "cuda"))]
-    node: &'a Table,
-    #[cfg(not(feature = "cuda"))]
-    fault: &'a Table,
 }
 
 impl ForestStepper<'_> {
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(
-            unsafe_code,
-            reason = "host replay pins the same checked leases as the device"
-        )
-    )]
     fn step(&mut self, op: u32, index: u64) -> Result<(), BitzError> {
-        #[cfg(feature = "cuda")]
         let status = self.launch.step_op(op, index)?;
-        #[cfg(not(feature = "cuda"))]
-        // SAFETY: `node` and `fault` remain exclusively leased on the backed host arena.
-        let status = unsafe {
-            binary_jolt_bitz_forest_step_host(
-                self.node.device_mut(),
-                self.fault.device_mut().cast(),
-                op,
-                index,
-            )
-        };
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }
         Ok(())
     }
 
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(
-            unsafe_code,
-            reason = "host replay pins the same checked leases as the device"
-        )
-    )]
     fn round(&mut self, index: u64, count: u32, bind: Option<F128>) -> Result<(), BitzError> {
         if bind.is_some() != (index & SHARED_TICK_BIT != 0 && index as u32 != 0) {
             return Err(BitzError::ScheduleReceipt);
         }
-        #[cfg(feature = "cuda")]
-        {
-            let status = self.launch.round(index, count, bind)?;
-            if status != 0 {
-                return Err(crate::backend::bitz::resident_fault(status));
-            }
-        }
-        #[cfg(not(feature = "cuda"))]
-        {
-            if let Some(rho) = bind {
-                let [lo, hi] = limbs(rho);
-                let prev = (index as u32).checked_sub(1).ok_or(BitzError::Shape)?;
-                // SAFETY: the node and fault remain exclusively leased on the host arena.
-                let status = unsafe {
-                    binary_jolt_bitz_forest_bind_round_host(
-                        self.node.device_mut(),
-                        self.fault.device_mut().cast(),
-                        prev,
-                        lo,
-                        hi,
-                    )
-                };
-                if status != 0 {
-                    return Err(crate::backend::bitz::resident_fault(status));
-                }
-            }
-            for offset in 0..count {
-                self.step(OP_ROUND, index + u64::from(offset))?;
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(
-            unsafe_code,
-            reason = "host replay pins the same checked leases as the device"
-        )
-    )]
-    fn apply_selector(&mut self, s0: F128, s1: F128) -> Result<(), BitzError> {
-        #[cfg(feature = "cuda")]
-        let status = self.launch.apply_selector(s0, s1)?;
-        #[cfg(not(feature = "cuda"))]
-        let status = {
-            let [s0_lo, s0_hi] = limbs(s0);
-            let [s1_lo, s1_hi] = limbs(s1);
-            // SAFETY: `node` and `fault` remain exclusively leased on the backed host arena.
-            unsafe {
-                binary_jolt_bitz_forest_apply_selector_host(
-                    self.node.device_mut(),
-                    self.fault.device_mut().cast(),
-                    s0_lo,
-                    s0_hi,
-                    s1_lo,
-                    s1_hi,
-                )
-            }
-        };
+        let status = self.launch.round(index, count, bind)?;
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }
         Ok(())
     }
 
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(
-            unsafe_code,
-            reason = "host replay pins the same checked leases as the device"
-        )
-    )]
+    fn apply_selector(&mut self, s0: F128, s1: F128) -> Result<(), BitzError> {
+        let status = self.launch.apply_selector(s0, s1)?;
+        if status != 0 {
+            return Err(crate::backend::bitz::resident_fault(status));
+        }
+        Ok(())
+    }
+
     fn finish_tail(&mut self, pieces: u64) -> Result<(), BitzError> {
-        #[cfg(feature = "cuda")]
         let status = self.launch.finish_shared_forest(pieces)?;
-        #[cfg(not(feature = "cuda"))]
-        let status = {
-            self.step(OP_COMPILE, 0)?;
-            for i in 0..pieces {
-                self.step(OP_PROJECT, i)?;
-            }
-            self.step(OP_NORMALIZE, 0)?;
-            // SAFETY: `node` and `fault` remain exclusively leased on the backed host arena.
-            unsafe {
-                binary_jolt_bitz_complete_host(
-                    self.node.device_mut(),
-                    self.fault.device_mut().cast(),
-                )
-            }
-        };
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }
@@ -1042,7 +839,6 @@ impl ProveRounds<F128> for SharedKeccakTickRounds<'_> {
             .map_err(SumcheckError::backend)
     }
 }
-#[cfg(feature = "cuda")]
 fn commit(
     source: &AuxSource,
     reduction: &FoldedReduction,
@@ -1067,21 +863,5 @@ fn commit(
                 .member(&rows, source, claims, gammas, input)
                 .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))
         }),
-    })
-}
-#[cfg(not(feature = "cuda"))]
-fn commit(
-    source: &AuxSource,
-    _: &FoldedReduction,
-    rows: AuxiliaryRows,
-    t: &mut BinaryJoltTranscript,
-) -> Result<AuxiliaryCommitted, BitzError> {
-    use binary_jolt_prover::bitz::auxiliary;
-    let data: Arc<[[u64; 4]]> = rows.table().to_host()?.into();
-    let (root, state) = auxiliary::commit(source.clone(), data.clone(), t).map_err(device_error)?;
-    Ok(AuxiliaryCommitted::Device {
-        commitment: root,
-        state: Box::new(state),
-        rows: data,
     })
 }

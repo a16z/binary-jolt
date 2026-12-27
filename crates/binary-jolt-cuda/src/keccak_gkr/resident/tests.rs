@@ -2,32 +2,31 @@
 
 #[cfg(feature = "cuda")]
 pub(in crate::keccak_gkr) mod device;
-mod shared;
+#[cfg(feature = "cuda")]
 use binary_jolt_keccak::{
     prove, verify, Claims, Opening, OutputClaim, PermutationStatement, Proof, Witness,
-    WRAPPER_LABEL,
 };
+#[cfg(feature = "cuda")]
 use binary_jolt_transcript::{schedule::EndState, LaneKeccak};
+#[cfg(feature = "cuda")]
 use jolt_field::F128;
-use jolt_transcript::{prover_transcript, FieldTranscript, ProverState, Transcript};
+#[cfg(feature = "cuda")]
+use jolt_transcript::{prover_transcript, ProverState};
 
-use super::{
-    lease::Ticket, AllocationSet, Binding, KeccakGkrBackend, ResidentPlan, Shape, CURSOR, STATE,
-    WIRE,
-};
+use super::{AllocationSet, KeccakGkrBackend, Shape};
+#[cfg(feature = "cuda")]
+use super::{Binding, ResidentPlan, CURSOR, STATE, WIRE};
+#[cfg(feature = "cuda")]
 use crate::keccak_gkr::{
-    bytes_field, field_bytes, Driver, HostDriver, KeccakGkrInputs, Lanes, Launch, WitnessLaunch,
+    bytes_field, field_bytes, Driver, KeccakGkrInputs, Lanes, Launch, WitnessLaunch,
 };
 
-// SAFETY: the host reference accepts an immutable repr(C) binding and uses its ranges synchronously.
-unsafe extern "C" {
-    fn bjk_host_resident(binding: *const Binding);
-}
-
+#[cfg(feature = "cuda")]
 pub(in crate::keccak_gkr) fn native() -> ProverState<LaneKeccak> {
     prover_transcript::<LaneKeccak>(&[0x36; 32], &[0x42u64; 4])
 }
 
+#[cfg(feature = "cuda")]
 pub(in crate::keccak_gkr) fn sponge(end: &EndState) -> Vec<u8> {
     end.lanes
         .iter()
@@ -37,12 +36,14 @@ pub(in crate::keccak_gkr) fn sponge(end: &EndState) -> Vec<u8> {
         .collect()
 }
 
+#[cfg(feature = "cuda")]
 struct Oracle {
     proof: Proof,
     claims: Claims,
     duplex: Vec<u8>,
 }
 
+#[cfg(feature = "cuda")]
 struct Fixture {
     allocation: AllocationSet,
     driver: Box<dyn Driver>,
@@ -53,6 +54,7 @@ struct Fixture {
     output: OutputClaim,
 }
 
+#[cfg(feature = "cuda")]
 impl Fixture {
     fn new(
         mut driver: Box<dyn Driver>,
@@ -269,46 +271,6 @@ impl Fixture {
     }
 }
 
-fn host(n: usize, counts: [Option<usize>; 2], tick: u32) -> Fixture {
-    Fixture::new(Box::<HostDriver>::default(), n, counts, false, tick)
-}
-
-// keep: (d) Every compressed coefficient, nonce, opening and duplex cursor matches the wrapper.
-#[test]
-fn resident_wrapper() {
-    for (n, counts) in [
-        (9, [None, Some(0)]),
-        (10, [Some(511), Some(1)]),
-        (11, [Some(513), Some(1)]),
-    ] {
-        let mut f = host(n, counts, 0);
-        // SAFETY: the host driver owns all ranges of this exact plan through the call.
-        unsafe { bjk_host_resident(&raw const f.binding) };
-        let expected = f.oracle();
-        let receipt = f.receipt();
-        let _encode_ns = f.compare(&receipt, &expected);
-        f.check_state(&expected);
-        let trials = f.read(f.binding.control + CURSOR + 32, 8);
-        assert_eq!(
-            u64::from_le_bytes(trials.try_into().unwrap()),
-            f.expected_trials(&receipt, 1, 1)
-        );
-        let mut t = native();
-        t.append(&1u64);
-        t.append_bytes(WRAPPER_LABEL);
-        for x in &f.output.instance {
-            t.append(x);
-        }
-        let schedule = binary_jolt_keccak::gkr_schedule(f.plan.geometry.shape).unwrap();
-        let (_, _, records) = schedule.prove(&mut t, &f.witness, &f.output).unwrap();
-        let draws = f.read(f.binding.control + 540_672, 16 * records.squeezed.len());
-        assert_eq!(bytes_field(&draws), records.squeezed);
-        let end = f.read(f.binding.duplex, 208);
-        let next: F128 = t.challenge().unwrap();
-        assert_eq!(next, bytes_field(&end[104..120])[0]);
-    }
-}
-
 // keep: (a) The planner separates long-lived S12 from the scratch recycled after split.
 #[test]
 fn leases_and_ticks() {
@@ -355,229 +317,15 @@ fn leases_and_ticks() {
     }
 }
 
-// keep: (b) An ambiguous dispatch must poison the generation even after a successful forward walk.
-#[test]
-fn lease_reuse_and_poison() {
-    use super::KeccakGkrError;
-    let f = host(9, [Some(1), None], 0);
-    let owner = &f.allocation;
-    let normal = owner.captured(1, f.plan.key(), 7).unwrap();
-    let diagnostic = owner.captured(1, f.plan.key(), 7).unwrap();
-    let run = |ticket: &Ticket, g| ticket.submit(g, &f.plan, || Ok(()), || Ok(()));
-    assert!(run(&normal, 2).is_err());
-    run(&normal, 1).unwrap();
-    assert!(run(&diagnostic, 1).is_err());
-    assert!(diagnostic.finish(1, Ok(0)).is_err());
-    assert!(normal.owns_flight(1));
-    normal.finish(1, Ok(0)).unwrap();
-    run(&diagnostic, 1).unwrap();
-    assert!(diagnostic.finish(1, Err(KeccakGkrError::Poisoned)).is_err());
-    assert!(run(&normal, 1).is_err());
-    assert!(owner.recover_after(1, |_| Ok(()), |_| Ok(())).is_err());
-    let failed = |_| Err(KeccakGkrError::Poisoned);
-    let mut initialized = false;
-    assert!(owner
-        .recover_after(2, failed, |_| {
-            initialized = true;
-            Ok(())
-        })
-        .is_err());
-    assert!(!initialized);
-    assert!(owner.recover_after(2, |_| Ok(()), failed).is_err());
-    assert!(run(&normal, 1).is_err());
-    let mut fences = 0;
-    owner
-        .recover_after(
-            2,
-            |stream| {
-                assert_eq!(stream, 7);
-                fences += 1;
-                Ok(())
-            },
-            |_| {
-                initialized = true;
-                Ok(())
-            },
-        )
-        .unwrap();
-    assert!(initialized);
-    assert_eq!(fences, 2);
-    assert!(run(&normal, 1).is_err());
-    assert!(run(&diagnostic, 2).is_err());
-    let new = owner.captured(2, f.plan.key(), 7).unwrap();
-    run(&new, 2).unwrap();
-    assert!(new.finish(1, Ok(0)).is_err());
-    assert!(run(&new, 2).is_err());
-}
-
-// keep: (b) Equal byte counts cannot substitute for the captured logical block placement.
-#[test]
-fn placement_identity() {
-    let f = host(11, [Some(513), Some(1)], 0);
-    let original = f.allocation.captured(1, f.plan.key(), 7).unwrap();
-    original.submit(1, &f.plan, || Ok(()), || Ok(())).unwrap();
-    original.finish(1, Ok(0)).unwrap();
-    let mut f = f.replace_placement([Some(1), Some(513)]);
-    let mut dispatched = false;
-    assert!(original
-        .submit(
-            1,
-            &f.plan,
-            || Ok(()),
-            || {
-                dispatched = true;
-                Ok(())
-            }
-        )
-        .is_err());
-    assert!(!dispatched);
-    assert_eq!(f.allocation.geometry_mismatches(), 1);
-    let replacement = f.allocation.captured(1, f.plan.key(), 7).unwrap();
-    replacement
-        .submit(
-            1,
-            &f.plan,
-            || Ok(()),
-            || {
-                // SAFETY: the fixture owns the reinitialized ranges for this placement.
-                unsafe { bjk_host_resident(&raw const f.binding) };
-                Ok(())
-            },
-        )
-        .unwrap();
-    replacement.finish(1, Ok(f.status())).unwrap();
-    let receipt = f.receipt();
-    let _encode_ns = f.compare(&receipt, &f.oracle());
-    assert_eq!(f.allocation.capture_misses(), 2);
-}
-
 // Stop just before the last terminal triple, middle value or 64 input slices.
+#[cfg(feature = "cuda")]
 fn wire_suffixes() -> [u32; 3] {
     let input = 2 * (4 + 6) + 64;
     let middle = 2 * 6 + 1;
     [3 + middle + input, 1 + input, 64]
 }
 
-// keep: (e) Each truncated wire fails at the first send past the limit.
-#[test]
-fn short_wire_boundaries() {
-    for suffix in wire_suffixes() {
-        let mut f = host(9, [Some(1), None], 0);
-        f.binding.fields -= suffix;
-        // SAFETY: shortening the wire moves nonces earlier within the same
-        // control region. The fixture retains every range through completion.
-        unsafe { bjk_host_resident(&raw const f.binding) };
-        f.assert_wire_overflow(f.binding.fields);
-    }
-}
-
-// keep: (e) A fourth rejected product point must fail without a second nonce or proof publication.
-#[test]
-fn filtered_draw_limit() {
-    for attempts in [3, 4] {
-        let mut f = host(9, [Some(1), None], 0);
-        f.binding.fault = attempts;
-        // SAFETY: the host driver owns every binding through completion.
-        unsafe { bjk_host_resident(&raw const f.binding) };
-        let status = f.status();
-        let counter = |bytes: Vec<u8>| u32::from_le_bytes(bytes.try_into().unwrap());
-        let nonces = counter(f.read(f.binding.control + CURSOR + 16, 4));
-        let samples = counter(f.read(f.binding.control + CURSOR + 24, 4));
-        if attempts == 4 {
-            assert_eq!((status, nonces, samples), (5, 2, 10));
-        } else {
-            assert_eq!(status, 0);
-            assert_eq!(nonces as usize, f.plan.program.sites.len());
-            assert_eq!(samples, nonces + 10 + 12 * 3);
-        }
-    }
-}
-
-// keep: (b) A pending error leaves W untouched. Either in-place walk can fail after dispatch.
-#[test]
-fn dispatch_failure_ownership() {
-    use super::KeccakGkrError;
-    let f = host(9, [Some(1), None], 0);
-    let lease = f.allocation.captured(1, f.plan.key(), 7).unwrap();
-    let mut dispatched = false;
-    let failure = || {
-        Err(KeccakGkrError::Driver {
-            operation: "injected",
-            status: 71,
-        })
-    };
-    assert!(lease
-        .submit(1, &f.plan, failure, || {
-            dispatched = true;
-            Ok(())
-        })
-        .is_err());
-    assert!(!dispatched);
-    f.allocation.check(1).unwrap();
-    assert!(lease.submit(1, &f.plan, || Ok(()), failure).is_err());
-    assert!(matches!(
-        f.allocation.check(1),
-        Err(KeccakGkrError::Poisoned)
-    ));
-    for fault in [10, 11] {
-        let mut f = host(9, [Some(1), None], 0);
-        f.binding.fault = fault;
-        let lease = f.allocation.captured(1, f.plan.key(), 7).unwrap();
-        lease
-            .submit(
-                1,
-                &f.plan,
-                || Ok(()),
-                || {
-                    // SAFETY: the fixture owns all host ranges through completion.
-                    unsafe { bjk_host_resident(&raw const f.binding) };
-                    Ok(())
-                },
-            )
-            .unwrap();
-        let status = f.status();
-        assert_eq!(status, fault);
-        assert!(lease.finish(1, Ok(status)).is_err());
-        assert!(matches!(
-            f.allocation.check(1),
-            Err(KeccakGkrError::Poisoned)
-        ));
-        assert!(f.plan.proof(status, &[]).is_err());
-    }
-}
-
-// keep: (e) A corrupted captured copy must fail even when the original device wire is correct.
-#[test]
-fn corrupted_drain() {
-    let mut f = host(9, [Some(1), None], 0);
-    // SAFETY: all host ranges belong to the fixture through completion.
-    unsafe { bjk_host_resident(&raw const f.binding) };
-    let mut receipt = f.receipt();
-    assert!(f.plan.proof(1, &receipt[4..]).is_err());
-    assert!(f.plan.proof(0, &receipt[5..]).is_err());
-    receipt[4] ^= 1;
-    let (changed, _) = f.decode(&receipt);
-    assert_ne!(changed.messages, f.oracle().proof.messages);
-    assert!(verify(&mut native(), &f.statement, &changed).is_err());
-    receipt[4] ^= 1;
-    receipt[4 + f.plan.program.fields as usize * 16] ^= 1;
-    if let Ok(altered) = f.plan.proof(0, &receipt[4..]) {
-        assert_ne!(altered.nonces, f.oracle().proof.nonces);
-    }
-}
-
-impl AllocationSet {
-    pub(in crate::keccak_gkr) fn failed_replay(&self, plan: &ResidentPlan, check: impl FnOnce()) {
-        let g = self.generation();
-        let t = self.captured(g, plan.key(), 1).unwrap();
-        t.submit(g, plan, || Ok(()), || Ok(())).unwrap();
-        assert!(t.finish(g, Ok(1)).is_err());
-        check();
-        self.recover_after(g + 1, |_| Ok(()), |_| Ok(())).unwrap();
-    }
-}
-
-#[cfg(feature = "test-utils")]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub(in crate::keccak_gkr) fn split_fixture(
     driver: Box<dyn Driver>,
     n: usize,

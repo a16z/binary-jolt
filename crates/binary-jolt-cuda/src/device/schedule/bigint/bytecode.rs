@@ -1,10 +1,6 @@
 //! Resident Bytecode projections for `Family::BigintRecord` and Xbigint `Family::Port`
 //! behind `hosted_groups`, `Sources`, `ProjectionPlan`, and `ResidentProjection`.
 
-#[cfg(all(test, feature = "test-utils"))]
-#[expect(clippy::expect_used, reason = "test fixture setup fails the test")]
-mod tests;
-
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::fmt::{Debug, Formatter, Result as FmtResult};

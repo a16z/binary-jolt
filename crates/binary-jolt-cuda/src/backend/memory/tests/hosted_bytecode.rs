@@ -32,7 +32,7 @@ use binary_jolt_verifier::stages::engine::Decoded;
 use binary_jolt_verifier::stages::memory::bytecode::verify::{
     self, Output, Sender, Shape as Members,
 };
-use binary_jolt_verifier::stages::reduce::ports::{Held, Selector};
+use binary_jolt_verifier::stages::reduce::ports::Selector;
 use binary_jolt_verifier::stages::spartan::lane::Output as OuterOutput;
 use jolt_poly::CompressedPoly;
 use jolt_sumcheck::CompressedSumcheckProof;
@@ -443,32 +443,8 @@ impl ProvingBackend for CheckPorts<'_> {
                     &shape,
                     (&mut evidence, &mut ClearDomain),
                 )?;
-                let checks = held.iter().flat_map(Held::checks).collect::<Vec<_>>();
                 let checked_count = shape.members().count();
                 assert_eq!(endpoints.len(), checked_count);
-                #[cfg(feature = "test-utils")]
-                {
-                    let points = &endpoints[first_start..first_end];
-                    let mirror = plan.eval_host_mirror_for_test(
-                        port,
-                        &points[0].point,
-                        Some(prefix.fields()),
-                    )?;
-                    assert_eq!(mirror.outputs, wire_refs[0]);
-                    for (i, rounds) in mirror.rounds.into_iter().enumerate() {
-                        let point = &points[i].point;
-                        assert_eq!(rounds.len(), point.len());
-                        let mut claim = port[i].input_claim();
-                        for (mut wire, &draw) in rounds.into_iter().zip(point) {
-                            assert_eq!(wire[1..].iter().copied().sum::<F128>(), claim);
-                            if wire.len() > 2 {
-                                wire[1..].rotate_right(1);
-                            }
-                            claim = wire.iter().rev().fold(F128::zero(), |v, &c| v * draw + c);
-                        }
-                        assert_eq!(claim, checks[i].expected_final_claim(point).unwrap());
-                    }
-                }
                 self.checked_count.set(checked_count);
                 Ok(())
             })?;

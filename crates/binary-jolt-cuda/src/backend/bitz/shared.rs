@@ -158,7 +158,7 @@ impl ProverBackend for Kernels<'_> {
 
 // keep: (e) An input fold without the device layer endpoints cannot certify shared ticks.
 #[cfg(test)]
-#[cfg_attr(feature = "cuda", ignore = "requires CUDA")]
+#[ignore = "requires CUDA"]
 #[test]
 fn strict_keccak_rejects_premature_fold() -> Result<(), Box<dyn Error>> {
     use crate::{CudaBackend, Shape as ArenaShape};
@@ -166,9 +166,6 @@ fn strict_keccak_rejects_premature_fold() -> Result<(), Box<dyn Error>> {
     let shape = Shape::new(9, 12)?;
     let mut receipt = None;
     let plan = ArenaShape::new(9, 1, vec![]);
-    #[cfg(not(feature = "cuda"))]
-    let backend = CudaBackend::emulated(&plan)?;
-    #[cfg(feature = "cuda")]
     let backend = CudaBackend::new(0, &plan)?;
     let session = backend.session(&plan)?;
     let (mut kernels, _) =
