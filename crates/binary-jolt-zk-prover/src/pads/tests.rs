@@ -5,7 +5,9 @@ use binary_jolt_integer::Modulus;
 use binary_jolt_prover::bitz::piop::{prove_masked, Witness};
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
-use binary_jolt_verifier::bitz::piop::{IntegerLayout, IntegerPads, PiopSend, RESIDUAL_ROUNDS};
+use binary_jolt_verifier::bitz::piop::{
+    IntegerLayout, IntegerPads, PiopError, PiopSend, MAX_LOG_BITS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS,
+};
 use binary_jolt_verifier::domain::{PrimeDomain, StageDomain};
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript, SessionTranscript};
@@ -96,7 +98,8 @@ fn padding_walks_every_planned_step() {
 // keep: (c) an M proof records D1-D4 in order, each zero at its sampled pads
 // and each broken by its own pad; a send off by one breaks a row; (e) the
 // recording refuses an omitted endpoint, two exchanged sends of equal width
-// and a modulus not below 2^b.
+// and a modulus not below 2^b, and the shape refuses each log past
+// MAX_LOG_BITS and E outside 1..=12.
 #[test]
 fn prime_rows_hold_at_the_pads() {
     let mut witness = Witness::default();
@@ -112,6 +115,19 @@ fn prime_rows_hold_at_the_pads() {
         IntegerPads::new(m, e, n, r_max).unwrap()
     };
     let shape10 = shape(10);
+    let bound = |m, e, n| IntegerPads::new(m, e, n, 10).map(drop);
+    let (top, slots) = (MAX_LOG_BITS, RESIDUAL_SLOTS);
+    for (m, e, n) in [(top, 1, top), (0, slots, 0)] {
+        assert_eq!(bound(m, e, n), Ok(()));
+    }
+    for (m, e, n) in [
+        (top + 1, 1, 0),
+        (0, 1, top + 1),
+        (0, 0, 0),
+        (0, slots + 1, 0),
+    ] {
+        assert_eq!(bound(m, e, n), Err(PiopError::PadShape));
+    }
     let streams = Streams::new(Seed::new([7; 32]), DescriptorDigest([0x11; 32]));
     Modulus::new((1 << 118) - 5)
         .unwrap()

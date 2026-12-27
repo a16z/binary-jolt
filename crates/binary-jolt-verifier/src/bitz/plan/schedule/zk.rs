@@ -124,7 +124,7 @@ impl ZkRequest {
     pub fn pads(&self, r_max: u8) -> Result<IntegerPads, PlanError> {
         let equations = usize::try_from(self.equations).map_err(|_| PlanError::Overflow)?;
         let (m, n) = (self.request.log_records.into(), self.request.log_N.into());
-        IntegerPads::new(m, equations, n, r_max).ok_or(PlanError::Overflow)
+        IntegerPads::new(m, equations, n, r_max).map_err(|_| PlanError::Overflow)
     }
 
     /// Steps 1 and 3: every `r_max` through `r_log_cap_for(n)`, not truncated at `n`, whose

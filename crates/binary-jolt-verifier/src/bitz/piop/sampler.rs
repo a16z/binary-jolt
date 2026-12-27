@@ -5,11 +5,11 @@
 
 use binary_jolt_integer::{ProofPrime, Residue};
 use jolt_transcript::{
-    grind_bits_for_loss, ChallengeSetSize, FieldTranscript, RuntimePrimeChallenge,
-    VerificationError, RUNTIME_PRIME_WIDE_BYTES, SECURITY_BITS,
+    FieldTranscript, RuntimePrimeChallenge, VerificationError, RUNTIME_PRIME_WIDE_BYTES,
 };
 
 use super::PiopError;
+use crate::bitz::plan::exact_q_grind;
 
 /// One squeezed window: 40 bytes, a little-endian integer below `2^320`.
 pub struct Window(pub [u8; RUNTIME_PRIME_WIDE_BYTES]);
@@ -49,13 +49,12 @@ impl Support {
         q.checked_sub(self.excluded())
     }
 
-    /// Proof-of-work bits that bring a draw of soundness loss `loss` on the
-    /// support to the security target.
+    /// Proof-of-work bits for a draw of soundness loss `loss` on the support,
+    /// as the planner prices it ([`exact_q_grind`]).
     pub fn bits(self, fq: &ProofPrime<'_>, loss: u64) -> Result<u32, PiopError> {
-        self.size(fq.modulus().value())
-            .and_then(|size| ChallengeSetSize::field_order(size, 1).ok())
-            .and_then(|size| grind_bits_for_loss(loss, size, SECURITY_BITS).ok())
-            .ok_or(PiopError::Difficulty)
+        let size = self.size(fq.modulus().value());
+        let bits = size.and_then(|size| exact_q_grind(loss, size).ok());
+        bits.map(u32::from).ok_or(PiopError::Difficulty)
     }
 }
 
@@ -78,7 +77,7 @@ fn canonical(
 ) -> Result<u128, PiopError> {
     let size = support.size(q).filter(|&size| size != 0);
     let size = size.ok_or(PiopError::Difficulty)?;
-    let cut = (remainder(&[u8::MAX; RUNTIME_PRIME_WIDE_BYTES], size) + 1) % size;
+    let cut = || (remainder(&[u8::MAX; RUNTIME_PRIME_WIDE_BYTES], size) + 1) % size;
     for _ in 0..2 {
         let Window(bytes) = window().map_err(|_| PiopError::Transcript)?;
         if below_cut(&bytes, cut) {
@@ -108,12 +107,14 @@ pub(super) fn draws<'q, T: FieldTranscript<Residue<'q>>>(
         .collect()
 }
 
-/// Whether `window < 2^320 - cut`, that is `2^320 - 1 - window >= cut`.
-fn below_cut(window: &[u8; RUNTIME_PRIME_WIDE_BYTES], cut: u128) -> bool {
+/// Whether `window < 2^320 - cut`, that is `2^320 - 1 - window >= cut`. The
+/// cut `2^320 mod S` is below `2^128`, so only a window whose top 24 bytes are
+/// all ff computes it.
+fn below_cut(window: &[u8; RUNTIME_PRIME_WIDE_BYTES], cut: impl FnOnce() -> u128) -> bool {
     let Some((low, high)) = window.split_first_chunk::<16>() else {
         return false;
     };
-    high.iter().any(|&byte| byte != u8::MAX) || !u128::from_le_bytes(*low) >= cut
+    high.iter().any(|&byte| byte != u8::MAX) || !u128::from_le_bytes(*low) >= cut()
 }
 
 /// The little-endian integer `bytes` modulo `size`, one bit at a time from
@@ -136,7 +137,8 @@ fn remainder(bytes: &[u8], size: u128) -> u128 {
 mod tests {
     use super::{canonical, PiopError, Support, VerificationError, Window};
 
-    // keep: (d) the formats spec's isolated restricted draw at test modulus 17.
+    // keep: (d) the formats spec's isolated restricted draw at test modulus 17,
+    // and the little-endian window 30 at modulus 31 on both supports.
     #[test]
     fn restricted_draw_matches_the_probe() {
         let draw = |bytes: [u8; 2]| {
@@ -147,5 +149,13 @@ mod tests {
         };
         assert_eq!(draw([u8::MAX, 0]), Ok(2));
         assert_eq!(draw([u8::MAX; 2]), Err(PiopError::ChallengeExhausted));
+        let thirty = |support| {
+            let bytes = std::array::from_fn(|i| if i == 0 { 30 } else { 0 });
+            canonical(31, support, || Ok(Window(bytes)))
+        };
+        assert_eq!(
+            [Support::Restricted, Support::Field].map(thirty),
+            [Ok(3), Ok(30)]
+        );
     }
 }

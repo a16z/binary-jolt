@@ -270,7 +270,7 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
     domain: &mut P,
 ) -> Result<LogicalBitQuery<'q, P::Value>, BinaryJoltVerifierError> {
     require_lease(fq)?;
-    let zk = window.and_then(|window| Some((domain.free_cells()?, window)));
+    let zk = domain.free_cells().zip(window);
     let window = zk.as_ref().map(|&(_, window)| window);
     let log_slots = layout.log_slots();
     let outer_rounds = layout.zerocheck_rounds();

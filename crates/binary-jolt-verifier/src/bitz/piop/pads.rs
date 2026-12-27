@@ -6,7 +6,8 @@ use std::num::NonZeroU32;
 
 use binary_jolt_integer::ProofPrime;
 
-use super::residual::RESIDUAL_ROUNDS;
+use super::layout::MAX_LOG_BITS;
+use super::residual::{RESIDUAL_ROUNDS, RESIDUAL_SLOTS};
 use super::{PiopError, PiopSend};
 
 /// Pad bits above `b = 128 - r_max`.
@@ -15,7 +16,7 @@ const PAD_MARGIN: u32 = 136;
 /// The prime-field sends of `m` zerocheck rounds, `E` triples and `n` bit
 /// query rounds, each with its lanes, in transcript order. A clear proof ends
 /// at `u`; a ZK proof adds the residual pairs and the endpoint `(a, d)`.
-pub fn prime_sends(
+pub(crate) fn prime_sends(
     outer_rounds: usize,
     equation_slots: usize,
     inner_rounds: usize,
@@ -47,21 +48,28 @@ pub struct IntegerPads {
 }
 
 impl IntegerPads {
-    /// The pads of the [`prime_sends`] of a ZK proof under a schedule whose
+    /// The pads of a ZK proof's prime-field sends under a schedule whose
     /// largest row exponent, including the pad reduction and the merged
-    /// terminal, is `r_max`. `None` unless `r_max < 128`.
+    /// terminal, is `r_max`. Fails unless both logs are at most
+    /// [`MAX_LOG_BITS`], `E` is in `1..=RESIDUAL_SLOTS` and `r_max < 128`, so
+    /// every width below is in range.
     pub fn new(
         outer_rounds: usize,
         equation_slots: usize,
         inner_rounds: usize,
         r_max: u8,
-    ) -> Option<Self> {
-        let b = 128u32.checked_sub(r_max.into()).filter(|&b| b > 0)?;
-        Some(Self {
+    ) -> Result<Self, PiopError> {
+        let logs = outer_rounds.max(inner_rounds) <= MAX_LOG_BITS;
+        let slots = (1..=RESIDUAL_SLOTS).contains(&equation_slots);
+        let b = 128u32
+            .checked_sub(r_max.into())
+            .filter(|&b| b > 0 && logs && slots);
+        let width = b.and_then(|b| NonZeroU32::new(b + PAD_MARGIN));
+        Ok(Self {
             outer_rounds,
             equation_slots,
             inner_rounds,
-            width: NonZeroU32::new(b + PAD_MARGIN)?,
+            width: width.ok_or(PiopError::PadShape)?,
         })
     }
 

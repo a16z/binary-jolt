@@ -36,7 +36,8 @@ pub use layout::{
     BigintCounts, Block, ClassKind, IntegerLayout, LayoutError, RecordCounts, Rectangle,
     MAX_LOG_BITS,
 };
-pub use pads::{prime_sends, IntegerPads};
+pub(crate) use pads::prime_sends;
+pub use pads::IntegerPads;
 pub use query::{batched_claim, block_weight, block_weights};
 pub use residual::{FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS};
 pub use sampler::{sample, Support, Window, WindowDraw};
@@ -94,6 +95,8 @@ pub enum PiopError {
     ChallengeExhausted,
     #[error("the modulus is not below 2^b of the integer pads")]
     PadModulus,
+    #[error("the integer pads' logs, product slots or r_max are outside their limits")]
+    PadShape,
     #[error("the proof bytes do not have the layout's shape")]
     Wire,
     #[error("the thread does not lease the modulus of this proof's prime")]

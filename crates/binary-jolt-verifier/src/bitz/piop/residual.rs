@@ -65,11 +65,11 @@ pub(super) fn verify<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
         RESIDUAL_ROUNDS,
         Format::Residual,
     )?;
-    domain.receive(PiopSend::Endpoint);
     let endpoints = stream.residues(fq, 2)?;
     let &[a, d] = endpoints.as_slice() else {
         return Err(PiopError::ClaimCount.into());
     };
+    domain.receive(PiopSend::Endpoint);
     absorb_send(transcript, &[a, d].map(|end| fq.to_canonical(end)));
     let [pa, pb] = terminal.free;
     let [a_cell, b_cell] = FREE_CELLS.map(|cell| eq_at_index(fq, &point, cell as u64));

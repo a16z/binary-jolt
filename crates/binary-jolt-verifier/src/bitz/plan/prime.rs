@@ -202,7 +202,7 @@ impl FqSites {
 }
 
 /// P4: the least `g >= 0` with `2^g q >= 2^128 c`. It exists below 256 for every `q >= 1`.
-pub(super) fn exact_q_grind(c: u64, q: u128) -> Result<u8, PlanError> {
+pub(crate) fn exact_q_grind(c: u64, q: u128) -> Result<u8, PlanError> {
     if c == 0 {
         return Ok(0);
     }
