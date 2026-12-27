@@ -49,7 +49,7 @@ open.
 * `report` gives the four honest children at a point. `term` is what the verifier computes.
 * `closing` draws the two-coordinate child selector and forms the next claim.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:342` (`Tick::verify`) -/
 structure BitzLayerSteps (O : OracleBundle) (X : Type) {bits : ℕ}
     (schedule : ExponentSchedule bits) (layer : ℕ) where
   /-- The layer run alone, with the integer protocol's messages. -/
@@ -79,8 +79,8 @@ The lone form has the integer protocol's messages and errors: `4 / 2 ^ 128` per 
 has `parentVars layer` rounds of degree `5`. The report is the four children. The closing
 draws the selector and costs `2 / 2 ^ 128`.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:390` (`Tick::verify`, the opening),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:464` (`Tick::verify`, the closing),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:383` (`Tick::verify`, the opening),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:453` (`Tick::verify`, the closing),
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:261` (`verify_layer`) -/
 def bitzLayer {layer : ℕ} (steps : BitzLayerSteps O X schedule layer) : Layer O X where
   aloneSpec := layerProtocolSpec schedule layer

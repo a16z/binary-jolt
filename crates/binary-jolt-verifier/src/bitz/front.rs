@@ -524,7 +524,6 @@ fn verify_exponent<'q, T: SessionTranscript, D: StageDomain>(
                 (&cursor, &mut *domain),
                 &mut adapter,
                 claim,
-                None,
             )?;
             let (normalized, decoder) = {
                 let mut bitz = exponent::gkr::borrow_cursor(&cursor)?;

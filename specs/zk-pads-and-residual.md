@@ -152,8 +152,10 @@ commitment, opening and seeded transcript vectors for the selected S3 rows.
 ### Testing Strategy
 
 Keep the verifier, wire and tamper suites green. Preserve the clear tests
-`crates/binary-jolt-prover/src/stages/hosted/tests.rs::stream_interleaves_prefix_exit_and_rounds`
-and `crates/binary-jolt-prover/src/bitz/exponent/batch/tests.rs::shared_ticks_match_the_cpu_prover`.
+`crates/binary-jolt-prover/src/stages/hosted/tests.rs::stream_interleaves_prefix_exit_and_rounds`,
+`crates/binary-jolt-prover/src/prover/tests/opaque.rs::stages_run_over_an_opaque_domain`,
+`crates/binary-jolt-prover/src/prover/tests/writers.rs::offset_keccak_sends_replay_event_by_event`
+and `crates/binary-jolt-prover/tests/e2e/bitz/exponent.rs::shared_ticks_keep_the_clear_products`.
 Run the clear wire fixtures with
 `cargo nextest run --locked --cargo-quiet -p binary-jolt-prover --features test-utils --test proof_golden`.
 The helper `crates/binary-jolt-prover/tests/proof_golden/fixtures.rs::golden`
@@ -482,9 +484,11 @@ first shared tick. The test verifier knew the offsets. The experiment tested eve
 on CPU only.
 
 **Separate fixtures.** Freeze the experiment's clear geometry for the committed mixed
-guest in `shared_ticks_match_the_cpu_prover`. Pin both lists below as ordered
-subsequences of complete, independently generated logs. Compare the prover
-and verifier logs within each fixture, including every intervening draw.
+guest in
+`crates/binary-jolt-prover/src/bitz/exponent/batch/tests.rs::shared_ticks_match_the_cpu_prover`
+at `6963a6019b`. Pin both lists below as ordered subsequences of complete,
+independently generated logs. Compare the prover and verifier logs within each
+fixture, including every intervening draw.
 Widths and multiplicities come from that experiment (measured) and the production skip
 from source. Recompute the ZK geometry separately under S5. `N × w` means
 `N` consecutive events of width `w`.

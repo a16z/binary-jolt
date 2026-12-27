@@ -230,7 +230,7 @@ outputs true claims with the errors `tailRoundError` at its nodes.
 
 Each sum-check round costs `2 / |F|` by `quad_round`, the middle word costs nothing, and the
 close costs `6 / |F|`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 theorem keccakTail_sound (htail : params.WordTailDefined) (committed : F) :
     (oracleVerifier (keccakTail params output head committed)).rbrSoundnessUsing
       (layerLanguage (tailSide params output head outSide committed) shape.depth)
