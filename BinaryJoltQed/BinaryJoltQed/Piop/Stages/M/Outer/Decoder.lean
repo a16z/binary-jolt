@@ -57,7 +57,7 @@ member's degree there.
 * `DecoderOutput`, `DecoderBlock.EndpointsHold`: the endpoint values at the member's point.
 * `decoderDrawStage`: the draw of the two coefficients.
 * `decoderGroup`: the member as a hosted group.
-* `DecoderHandoff`: the front's decoder claims are the blocks' pieces (not proved here).
+* `DecoderHandoff`: the front's decoder claims are the blocks' pieces (proved in `Handoff.lean`).
 
 `DecoderCert.lean` proves the certificate of the draw and the member facts.
 -/
@@ -219,12 +219,14 @@ def decoderGroup : HostedGroup O (WithValue DecoderInput (Fin 2 → F128)) (Deco
   Pre := B.SumHolds
   Post := B.EndpointsHold
 
-/-- **The front's decoder claims are the blocks' pieces** (not proved here). For a family of
+/-- **The front's decoder claims are the blocks' pieces.** For a family of
 decoder blocks on the data after the front, with the pieces `inputOf i split` that the verifier
 reads from the front's split for block `i`: the front's decoder claims on the logical record bits
 all hold exactly when every block's pieces hold on its records. The records layer proves this
-handoff on its sparse plan (`Records.ExponentHandoff`, `Records.ExponentWeights`); the transport
-to the configured front `IntegerStage` is open.
+handoff on its sparse plan (`Records.ExponentHandoff`, `Records.ExponentWeights`), and
+`Integer.configured_routing` transports it to the configured front `IntegerStage`. `Handoff.lean`
+proves it for the decoder class blocks, with the pieces read from the split, from the decoder part
+of that transport (`Rv64imContext.decoderHandoff_rv64im`, premise `DecoderRouting`).
 `crates/binary-jolt-verifier/src/bitz/leaves.rs::BoundLeaves::split_decoder`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:713-735` -/
 def DecoderHandoff (ctx : Rv64imContext) {ι : Type} (blocks : ι → DecoderBlock ctx.front.extended)
