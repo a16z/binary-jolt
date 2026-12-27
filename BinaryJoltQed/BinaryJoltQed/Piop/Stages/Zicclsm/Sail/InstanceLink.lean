@@ -11,9 +11,11 @@ public relation `Spec.Epoch1.HaltingSailRun` is stated over an epoch-1 instance
 (`ZicclsmAdmittedMatchesInstance`) and derives from that match the census premise of
 `zicclsm_fitsCapacity`.
 
-Beyond the fields of the plain RV64I match (`AdmittedMatchesInstance`), a mask-2 context carries
-the public tables of the crossing families: the occupancy, the class census, the rank count and
-the placement of each family's rectangles. Admission reads all four off the header's record
+Unlike the plain RV64I match (`AdmittedMatchesInstance`), the widths are the selected
+placement's, not the base's initial widths: a declared family can move the selection to other
+chunk counts with the same sums. Beyond the other fields of the plain match, a mask-2 context
+carries the public tables of the crossing families: the occupancy, the class census, the rank
+count and the placement of each family's rectangles. Admission reads all four off the header's record
 entries and the selected placement, and the match says that the context holds exactly these.
 
 ## Main definitions
@@ -28,6 +30,9 @@ entries and the selected placement, and the match says that the context holds ex
 
 * `ZicclsmAdmittedMatchesInstance.pub_transport`: the admitted public rows are the base's.
 * `ZicclsmAdmittedMatchesInstance.protectedWords_eq`: the protected words are the base's.
+* `ZicclsmAdmittedMatchesInstance.widthsAdmitted`: the selected widths pass the layout checks.
+* `ZicclsmAdmittedMatchesInstance.rects_clear_native`: the rectangles avoid the native columns of
+  the selected widths.
 * `ZicclsmAdmittedMatchesInstance.censusMatchesHeader_of_matches`: the census premise of
   `zicclsm_fitsCapacity`.
 
@@ -125,9 +130,13 @@ private theorem configured_cast_apply {α : Sort _} {c d : Configuration} (h : c
 variable {s : Shape} (i : Instance s)
 
 /-- **A mask-2 admitted context matches a mask-2 instance** when it carries the instance's
-statement, the base's chunk widths and I/O indices, the shape's trace exponent and the
-instance's final PC, and the crossing tables that admission reads off the header and the
-selected placement: the occupancy, the class census, the rank counts and the rectangles.
+statement, the selected placement's chunk widths, the base's I/O indices, the shape's trace
+exponent and the instance's final PC, and the crossing tables that admission reads off the
+header and the selected placement: the occupancy, the class census, the rank counts and the
+rectangles. The widths and the rectangles come from one placement: Rust selects the chunk counts
+together with the rectangles
+(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:742-750`) and keeps the
+selected layout for the trace (`crates/binary-jolt-verifier/src/statement.rs:466-470`).
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::check_finish`,
 `crates/binary-jolt-verifier/src/statement/straddle.rs:36-56` -/
 structure ZicclsmAdmittedMatchesInstance (adm : ZicclsmAdmitted) : Prop where
@@ -135,8 +144,9 @@ structure ZicclsmAdmittedMatchesInstance (adm : ZicclsmAdmitted) : Prop where
   configuration : s.configuration = zicclsmConfiguration
   /-- The admitted statement is the base's statement. -/
   statement : adm.statement = configuration ▸ i.base.statement
-  /-- The admitted chunk widths are the base's. -/
-  widths : adm.widths = i.base.widths
+  /-- The admitted chunk widths are the selected placement's. They can differ from the base's
+  initial widths, which have the same sums. -/
+  widths : adm.widths = s.widths
   /-- The admitted I/O word indices are the base's. -/
   io : adm.io = i.base.io
   /-- The admitted trace exponent is the shape's. -/
@@ -175,9 +185,11 @@ theorem panic_eq : adm.statement.panic = i.base.statement.panic :=
 theorem finalPc_eq_base : adm.header.finalPc = i.base.finalPc :=
   m.finalPc.trans (admitBase_fields i.checked).2.2.1.symm
 
-/-- A matching context has the base's RAM exponent. -/
+/-- A matching context has the base's RAM exponent: the selected widths sum to the header's
+`log_K_ram`, which base admission used. -/
 theorem logKRam_eq : adm.layout.logKRam = i.base.logKRam :=
-  congrArg Protocol.Tables.logKRam m.widths
+  (congrArg Protocol.Tables.logKRam m.widths).trans
+    (i.placement.2.1.2.2.1.trans (admitBase_fields i.checked).2.2.2.1.symm)
 
 /-- A matching context has the base's bytecode exponent. -/
 theorem logKBytecode_eq : adm.layout.logKBytecode = i.base.logKBytecode :=
@@ -215,6 +227,44 @@ theorem protectedWords_eq : adm.protectedWords = i.base.protectedWords := by
     protectedWordsOf st.memoryLayout st.program.pcBase.toNat st.program.rows.extent
       (2 ^ i.base.logKRam)
   exact Except.ok.inj ((e.symm.trans h).symm.trans i.base.protectedOf)
+
+/-- **The selected widths pass the base's layout checks**: the exponent ranges, which depend only
+on the sums, and the per-width checks of the selected layout.
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:745-750` -/
+theorem widthsAdmitted :
+    Protocol.ExponentRange adm.layout.logT adm.widths ∧ Exec.WidthsChecked adm.widths := by
+  obtain ⟨checked, -, ram, bytecode⟩ := i.placement.2.1
+  obtain ⟨hstatement, htrace, -⟩ := admitBase_fields i.checked
+  obtain ⟨range, -, -, -, base⟩ := i.base.layout
+  rw [hstatement, i.bytecode] at base
+  have hram : Protocol.Tables.logKRam adm.widths = Protocol.Tables.logKRam i.base.widths :=
+    m.logKRam_eq
+  have hbc : Protocol.Tables.logKBytecode adm.widths =
+      Protocol.Tables.logKBytecode i.base.widths := by
+    rw [m.widths, base]
+    exact bytecode
+  rw [htrace, ← m.logT] at range
+  refine ⟨⟨range.trace, ?_, ?_⟩, ?_⟩
+  · rw [hram]
+    exact range.ram
+  · rw [hbc]
+    exact range.bytecode
+  · rw [m.widths]
+    exact checked
+
+/-- **The crossing rectangles avoid the native columns of the same widths**: every rectangle of
+a matching context starts at or right of the last column that the selected widths use, or at or
+below row $2^t$. The native indicator columns and the rectangles therefore use one selected
+partition of the table.
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:742-750` -/
+theorem rects_clear_native (family : Family) {r : StraddleRect}
+    (hr : r ∈ adm.placement.rects family) :
+    Protocol.Layout.usedColumns adm.widths ≤ r.column ∨ 2 ^ adm.layout.logT ≤ r.row := by
+  rw [m.placement] at hr
+  obtain ⟨rect, hmem, rfl⟩ := List.mem_map.mp hr
+  have inPlacement := List.mem_of_mem_drop (List.mem_of_mem_take hmem)
+  rw [m.widths, m.logT]
+  exact (i.placement.2.2.2.2.1 rect inPlacement).2
 
 /-- **The census premise of `zicclsm_fitsCapacity`.** A matching context's census of each
 declared crossing family is the header's: the live count of class `h` is the header's live count
