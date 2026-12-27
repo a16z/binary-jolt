@@ -1,14 +1,6 @@
 #pragma once
 
 namespace bjg {
-// The verifier draws q for each plan with a writer, even if the only
-// populated stream is the crossing load (kind 1).
-inline bool declared_writer(const HistoryStreams& streams) {
-  for (unsigned i = 0; i < streams.count; ++i)
-    if (streams.streams[i].kind != 1) return true;
-  return false;
-}
-
 struct RamAddressControlArgs {
   const F128* draws[32];
   F128* phase_eq;

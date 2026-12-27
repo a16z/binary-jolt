@@ -41,16 +41,18 @@ enum DeviceRound {
     },
 }
 
+fn supported_address_bits(bits: usize) -> bool {
+    (2..=30).contains(&bits) && bits % 10 != 1
+}
+
 /// Number of address bits packed into one scan when `rem` bits remain in the phase.
 fn step_width(rem: usize, can_pack4: bool) -> usize {
     if rem == 4 && can_pack4 {
         4
     } else if rem >= 7 || matches!(rem, 3 | 5 | 6) {
         3
-    } else if rem >= 2 {
-        2
     } else {
-        1
+        2
     }
 }
 
@@ -61,6 +63,9 @@ fn device_round(
     occupied: bool,
     can_pack4: bool,
 ) -> Option<DeviceRound> {
+    if !supported_address_bits(address_bits) {
+        return None;
+    }
     let RamRound::Address {
         phase_start,
         phase_width,
@@ -130,7 +135,9 @@ pub(super) fn address_plan(
     bits: usize,
     counts: RamPortCounts,
 ) -> Result<RamAllocationPlan, ScheduleError> {
-    if counts.writer_families > counts.families
+    if bits == 0
+        || bits > 30
+        || counts.writer_families > counts.families
         || counts.protected && counts.writer_families == 0
         || counts.families == 0 && counts != RamPortCounts::default()
     {
@@ -250,7 +257,8 @@ impl AddressLayout {
     ) -> Result<FoldedAddress<'a>, ScheduleError> {
         let bits = self.plan.address_bits();
         let cycles = self.plan.cycles();
-        if tables.trace.address_bits() != bits
+        if !supported_address_bits(bits)
+            || tables.trace.address_bits() != bits
             || tables.initial.address_bits() != bits
             || tables.ranges.address_bits() != bits
             || tables.trace.log_t() != cycles.ilog2() as usize
@@ -260,9 +268,7 @@ impl AddressLayout {
             || tables.gamma.len() != 1
             || tables.lift.len() != 64
             || tables.compact_weights.is_some_and(|w| w.len() < cycles / 2)
-            || tables
-                .phase_scratch
-                .is_some_and(|banks| banks.iter().any(|b| b.is_empty()))
+            || tables.phase_scratch.iter().any(|b| b.is_empty())
             || tables
                 .ports
                 .as_ref()
@@ -416,9 +422,9 @@ pub(crate) struct AddressTables<'a> {
     /// cycle round 1) enabling idle/repeated-read compaction in `Ports` mode
     /// with zero extra VRAM.
     pub(crate) compact_weights: Option<&'a DeviceTable<F128>>,
-    /// Optional unused cycle banks (`[cycle.a[1], cycle.b[0], cycle.b[1]]`) for
+    /// Unused cycle banks (`[cycle.a[1], cycle.b[0], cycle.b[1]]`) for
     /// phase-level weight/delta materialization during address rounds at zero extra VRAM.
-    pub(crate) phase_scratch: Option<[&'a DeviceTable<F128>; 3]>,
+    pub(crate) phase_scratch: [&'a DeviceTable<F128>; 3],
 }
 
 /// Native and port scans pack adjacent bits within a phase. Cached rounds
@@ -450,7 +456,7 @@ impl FoldedAddress<'_> {
                     .flat_map(AddressPorts::address_inputs),
             )
             .chain(self.tables.compact_weights)
-            .chain(self.tables.phase_scratch.iter().flatten().copied())
+            .chain(self.tables.phase_scratch)
     }
 
     pub(crate) fn enqueue(
@@ -616,27 +622,15 @@ impl FoldedAddress<'_> {
             recent,
             status,
         )?;
-        let (buf_w0, buf_w1, buf_inc, cap_w0, cap_w1, cap_inc) =
-            if let Some([w0, w1, inc]) = self.tables.phase_scratch {
-                (
-                    step.input(w0)?.cast_mut(),
-                    step.input(w1)?.cast_mut(),
-                    step.input(inc)?.cast_mut(),
-                    w0.len() as u64,
-                    w1.len() as u64,
-                    inc.len() as u64,
-                )
-            } else {
-                (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)
-            };
+        let [w0, w1, inc] = self.tables.phase_scratch;
         Ok(AddressScan {
             scan,
-            buf_w0,
-            buf_w1,
-            buf_inc,
-            cap_w0,
-            cap_w1,
-            cap_inc,
+            buf_w0: step.input(w0)?.cast_mut(),
+            buf_w1: step.input(w1)?.cast_mut(),
+            buf_inc: step.input(inc)?.cast_mut(),
+            cap_w0: w0.len() as u64,
+            cap_w1: w1.len() as u64,
+            cap_inc: inc.len() as u64,
         })
     }
 
@@ -695,7 +689,6 @@ impl FoldedAddress<'_> {
         p[12] = field(eq_capacity).addr() as u64;
         p[13] = step.input(self.tables.lift)?.addr() as u64;
         let compact_ports = self.tables.ports.is_some()
-            && address_bits <= 30
             && raw.native_old == 0
             && self.tables.compact_weights.is_some();
         if let Some(weights) = self.tables.compact_weights.filter(|_| compact_ports) {
@@ -938,16 +931,21 @@ fn occupied_address_plan_prices_every_chronological_slot() -> Result<(), Schedul
         writer_families: 1,
         protected: true,
     };
-    let layout = AddressLayout::declare_with_ports(&mut shape, 12, 11, 0..=0, counts)?;
+    let layout = AddressLayout::declare_with_ports(&mut shape, 12, 12, 0..=0, counts)?;
     for slot in [Work::Records, Work::RankA, Work::RankB] {
         assert_eq!(layout.sizes[slot as usize], 2050);
     }
-    assert_eq!(layout.plan.blocks(), 4);
+    assert_eq!(layout.plan.blocks(), 6);
     assert_eq!(layout.sizes[Work::Weights as usize], 1);
+    for unsupported in [0, 31, 32] {
+        assert!(
+            AddressLayout::declare_with_ports(&mut shape, 12, unsupported, 0..=0, counts).is_err()
+        );
+    }
     assert!(AddressLayout::declare_with_ports(
         &mut shape,
         31,
-        11,
+        12,
         0..=0,
         RamPortCounts {
             occurrences: 1 << 31,
@@ -975,7 +973,7 @@ fn occupied_address_scan_uses_live_chunks() -> Result<(), ScheduleError> {
         writer_families: 1,
         protected: true,
     };
-    let layout = AddressLayout::declare_with_ports(&mut shape, 12, 11, 0..=0, capacity)?;
+    let layout = AddressLayout::declare_with_ports(&mut shape, 12, 12, 0..=0, capacity)?;
     let live = RamPortCounts {
         occurrences: 4,
         writers: 2,
@@ -1006,20 +1004,18 @@ fn occupied_address_scan_uses_live_chunks() -> Result<(), ScheduleError> {
     Ok(())
 }
 
-// keep: (c) every MSD sort buffer must fit the checkpoint and block banks, including T26/R31.
+// keep: (c) every MSD sort buffer must fit the checkpoint and block banks across supported widths.
 #[test]
 fn msd_passes_fit_checkpoints() -> Result<(), CudaError> {
-    use super::allocation::{ADDRESS_BITS, BLOCK_ENTRIES, PHASE_CELLS};
-    for bits in 1..=ADDRESS_BITS {
+    use super::allocation::{BLOCK_ENTRIES, PHASE_CELLS};
+    for bits in (2..=30).filter(|&b| supported_address_bits(b)) {
         for log in [1, 12, 13, 26, 31] {
             let plan = RamAllocationPlan::with_ports(1 << log, bits, 0, RamPortCounts::default())?;
             assert_eq!(plan.checkpoint_entries(), plan.blocks() * PHASE_CELLS);
             assert!(plan.checkpoint_entries() > plan.groups());
             let chunks = plan.cycles().div_ceil(BLOCK_ENTRIES);
             let ckpt_u32 = 4 * plan.checkpoint_entries();
-            let top_shift = if bits == 31 {
-                21
-            } else if bits > 20 {
+            let top_shift = if bits > 20 {
                 20
             } else if bits > 10 {
                 10
@@ -1035,13 +1031,11 @@ fn msd_passes_fit_checkpoints() -> Result<(), CudaError> {
             let pass1_u32 = 2 * (chunks + 1) + top_buckets * chunks + 3 * (top_buckets + 1);
             assert!(pass1_u32 <= ckpt_u32);
             if bits > 20 {
-                let p2_top = if bits == 31 { 2048 } else { top_buckets };
-                let max_m = chunks + p2_top;
-                let groups = p2_top * 1024;
+                let max_m = chunks + top_buckets;
+                let groups = top_buckets * 1024;
                 let pass2_u32 = 1024 * max_m + groups + 2 * (groups + 1);
                 assert!(pass2_u32 <= ckpt_u32);
-                let plan_u64 =
-                    chunks + 2 * (top_buckets + 1) + if bits == 31 { 2 * (p2_top + 1) } else { 0 };
+                let plan_u64 = chunks + 2 * (top_buckets + 1);
                 assert!(plan_u64 <= 3 * plan.blocks());
             }
         }

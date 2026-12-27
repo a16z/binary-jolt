@@ -1,7 +1,7 @@
-// Unified RAM address path: fused compaction + 2-pass MSD radix sort (bits 1..=31,
-// occupied and non-occupied, with optional raw-history validation), phase weight/delta
-// materialization in unused cycle banks, 1/2/3/4-bit packed parallel-store zero-atomic
-// scans, and decoupled protected-store settlement. Included at the end of `cuda/device/ram.cu`.
+// Unified RAM address path: fused compaction + 2-pass MSD radix sort (bits 2..=30,
+// bits % 10 != 1; occupied and non-occupied, with native raw-history validation), phase
+// weight/delta materialization in unused cycle banks, 2/3/4-bit packed parallel-store
+// zero-atomic scans, and decoupled protected-store settlement. Included in `cuda/device/ram.cu`.
 #pragma once
 
 namespace bjg::ram_address {
@@ -23,17 +23,6 @@ struct AddressArgs {
 };
 
 static_assert(sizeof(AddressArgs) == 1848 + 6 * 8);
-
-struct Pass2Plan {
-  uint64_t plan_offset;
-  uint64_t next_plan_offset;
-  uint32_t top_buckets;
-  uint32_t shift;
-  uint32_t pass_bits;
-  uint32_t src_slot;
-  uint32_t dst_slot;
-  uint32_t write_next_plan;
-};
 
 enum : uint32_t {
   kFlagWeightsMat = 1u << 0,
@@ -62,7 +51,6 @@ __device__ __forceinline__ uint64_t live_blocks(const RamArgs& a) {
 __device__ __forceinline__ uint64_t* records_mut(const RamArgs& a) {
   const uint32_t bits = a.x[24], phase = a.x[0], phase_end = phase + a.x[1];
   if (phase_end == bits) return u64(a, 0);
-  if (bits == 31) return phase == 10 ? u64(a, 1) : u64(a, 2);
   if (bits <= 20 || phase >= 10) return u64(a, 2);
   return u64(a, 1);
 }
@@ -78,10 +66,9 @@ __device__ __forceinline__ uint64_t make_rec(const RamArgs& a, uint64_t c, uint6
 }
 
 __device__ __forceinline__ bool history_failed(const RawHistory& raw) {
-  return raw.families.failed() || (raw.status && *reinterpret_cast<const uint64_t*>(raw.status));
+  return raw.status && *reinterpret_cast<const uint64_t*>(raw.status);
 }
 __device__ __forceinline__ void reject(const RamArgs& a, const RawHistory& raw) {
-  if (raw.families.fault) raw.families.reject();
   auto* fault = reinterpret_cast<unsigned long long*>(raw.status);
   if (atomicCAS(fault, 0ull, 1ull + a.x[21]) == 0) fault[1] = 4;
 }
@@ -92,14 +79,9 @@ __device__ __forceinline__ uint64_t native_old_at(const RawHistory& raw, uint64_
 __device__ __forceinline__ uint64_t native_delta_at(const RawHistory& raw, uint64_t c) {
   return reinterpret_cast<const uint64_t*>(raw.native_inc)[c];
 }
-__device__ __forceinline__ uint64_t raw_delta_at(const RawHistory& raw, uint64_t r) {
-  return raw.records && (r & TAGGED_ROW) ? raw.delta(rec_ref(r))
-                                         : native_delta_at(raw, rec_ref(r));
-}
-__device__ __forceinline__ uint64_t raw_old_at(const RamArgs& a, const RawHistory& raw,
-                                               uint64_t r) {
+__device__ __forceinline__ uint64_t native_old_for(const RamArgs& a, const RawHistory& raw,
+                                                   uint64_t r) {
   const uint64_t ref = rec_ref(r);
-  if (is_occupied(a)) return (r & TAGGED_ROW) ? raw.old(ref) : native_old_at(raw, ref);
   if (!rec_store(r) && (r & TAGGED_ROW)) {
     const auto* reps = reinterpret_cast<const uint16_t*>(a.p[24]);
     return native_old_at(raw, (ref / 2048) * 4096 + reps[ref]);
@@ -281,8 +263,7 @@ __device__ __forceinline__ F128 protected_mask_16(const RamArgs& a, uint64_t key
   return sum;
 }
 
-__device__ void protected_port_writes_16(const RamArgs& a, const RawHistory& raw,
-                                         const F128Mul& mul, F128 (&pw)[4]) {
+__device__ void protected_port_writes_16(const RamArgs& a, const F128Mul& mul, F128 (&pw)[4]) {
   if (!a.ports.q || !a.x[20]) return;
   const auto* occurrences = reinterpret_cast<const uint32_t*>(a.ports.occurrences);
   const auto* writers = reinterpret_cast<const uint32_t*>(a.ports.writers);
@@ -293,9 +274,7 @@ __device__ void protected_port_writes_16(const RamArgs& a, const RawHistory& raw
   const uint32_t suffix_lo = (a.x[24] - bound - 1) / 2;
   for (uint64_t w = global_thread(); w < a.ports.writer_count; w += grid_stride()) {
     const uint64_t occurrence = 2ull * writers[w];
-    const uint32_t owner = occurrences[occurrence], address = occurrences[occurrence + 1];
-    const uint32_t cycle =
-        raw.records ? reinterpret_cast<const uint32_t*>(a.ports.cycles)[4ull * owner] : owner;
+    const uint32_t cycle = occurrences[occurrence], address = occurrences[occurrence + 1];
     const F128 q_suffix = eq16(a, 10, suffix_lo, address >> (bound + 1), mul);
     const F128 weight = mul(eq16(a, 9, a.x[5], cycle, mul), global16(a, address, mul));
     const F128 scale = mul(deltas[w], mul(weight, q_suffix));
@@ -313,9 +292,8 @@ __device__ void protected_port_writes_16(const RamArgs& a, const RawHistory& raw
 }
 
 template <unsigned Slots, unsigned Stride>
-__device__ __forceinline__ void finish_scan_moments(const RamArgs& a, const RawHistory& raw,
-                                                    const F128Mul& mul, const F128* all_sums,
-                                                    F128* out) {
+__device__ __forceinline__ void finish_scan_moments(const RamArgs& a, const F128Mul& mul,
+                                                    const F128* all_sums, F128* out) {
   const unsigned tid = threadIdx.x;
   for (unsigned s = tid; s < Slots; s += blockDim.x) {
     F128 total = {0, 0};
@@ -324,7 +302,7 @@ __device__ __forceinline__ void finish_scan_moments(const RamArgs& a, const RawH
     out[s] = total;
   }
   F128 pw[4] = {};
-  protected_port_writes_16(a, raw, mul, pw);
+  protected_port_writes_16(a, mul, pw);
   block_reduce<4>(pw);
   if (tid == 0) {
 #pragma unroll
@@ -442,25 +420,13 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
   uint32_t* counts_out = ckpt_u32;
   uint32_t* stores_out = ckpt_u32 + (cycle_chunks + 1);
   uint32_t* hist_out = ckpt_u32 + 2 * (cycle_chunks + 1);
-  if (__syncthreads_or(raw.families.failed())) {
-    if (!blockIdx.x && !threadIdx.x) reject(a, raw);
-    for (uint64_t c = global_thread(); c < cycle_chunks; c += grid_stride()) {
-      counts_out[c] = 0;
-      stores_out[c] = 0;
-    }
-    if (top_buckets > 1) {
-      const uint64_t total_h = uint64_t(top_buckets) * cycle_chunks;
-      for (uint64_t i = global_thread(); i < total_h; i += grid_stride()) hist_out[i] = 0;
-    }
-    return;
-  }
   extern __shared__ uint32_t sh_hist[];
   constexpr unsigned full = 0xffffffffu;
   const unsigned lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
   const unsigned below = (1u << lane) - 1;
   uint32_t* w_hist = top_buckets > 1 ? sh_hist + warp * top_buckets : nullptr;
   const bool occ = is_occupied(a);
-  const bool do_compact = occ ? (a.x[22] != 0 && !raw.native_old) : true;
+  const bool do_compact = !occ || (a.x[22] != 0);
   const uint64_t compact_flag = occ ? COMPACT_ROW : TAGGED_ROW;
   const uint32_t* directory = reinterpret_cast<const uint32_t*>(a.ports.cycles);
   const auto* occurrences = reinterpret_cast<const uint32_t*>(a.ports.occurrences);
@@ -680,8 +646,7 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
   }
 }
 
-__global__ void msd_entries_prefix(RamArgs a, RawHistory raw, uint32_t top_buckets,
-                                   uint32_t write_pass2_plan) {
+__global__ void msd_entries_prefix(RamArgs a, uint32_t top_buckets, uint32_t write_pass2_plan) {
   auto grid = cooperative_groups::this_grid();
   const uint64_t cycle_chunks = (a.n[0] + 4095) / 4096;
   uint32_t* ckpt_u32 = reinterpret_cast<uint32_t*>(a.p[6]);
@@ -765,8 +730,7 @@ __global__ void msd_entries_prefix(RamArgs a, RawHistory raw, uint32_t top_bucke
   }
 }
 
-__global__ void msd_copy_records(RamArgs a, RawHistory raw) {
-  if (raw.families.failed()) return;
+__global__ void msd_copy_records(RamArgs a) {
   const uint64_t cycle_chunks = (a.n[0] + 4095) / 4096;
   const uint32_t* offsets = reinterpret_cast<const uint32_t*>(a.p[6]);
   for (uint64_t chunk = blockIdx.x; chunk < cycle_chunks; chunk += gridDim.x) {
@@ -780,8 +744,7 @@ __global__ void msd_copy_records(RamArgs a, RawHistory raw) {
 
 // Single-read scatter of RankA -> Records (chronological) and RankB (top-bucket sorted).
 __global__ void __launch_bounds__(kBlockThreads)
-    msd_scatter_pass1(RamArgs a, RawHistory raw, uint32_t top_shift, uint32_t top_buckets) {
-  if (raw.families.failed()) return;
+    msd_scatter_pass1(RamArgs a, uint32_t top_shift, uint32_t top_buckets) {
   extern __shared__ uint32_t starts[];
   constexpr unsigned full = 0xffffffffu;
   const unsigned lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
@@ -880,53 +843,45 @@ __device__ __forceinline__ uint32_t find_top_bucket(const uint64_t* bcs, uint32_
   return lo;
 }
 
-__device__ __forceinline__ void pass2_chunk_bounds(const RamArgs& a, const Pass2Plan& plan,
+__device__ __forceinline__ void pass2_chunk_bounds(const RamArgs& a, uint32_t top_buckets,
                                                    uint64_t m, uint64_t& st, uint64_t& en,
                                                    uint32_t& t) {
-  if (plan.plan_offset == ~0ull) {
-    const uint64_t live = live_entries(a);
-    t = 0;
-    st = m * 4096;
-    en = st + 4096 < live ? st + 4096 : live;
-    return;
-  }
-  const uint64_t* top_bases = u64(a, 4) + plan.plan_offset;
-  const uint64_t* bcs = top_bases + (uint64_t(plan.top_buckets) + 1);
-  t = find_top_bucket(bcs, plan.top_buckets, m);
+  const uint64_t cycle_chunks = (a.n[0] + 4095) / 4096;
+  const uint64_t* top_bases = u64(a, 4) + cycle_chunks;
+  const uint64_t* bcs = top_bases + (uint64_t(top_buckets) + 1);
+  t = find_top_bucket(bcs, top_buckets, m);
   st = top_bases[t] + (m - bcs[t]) * 4096;
   en = st + 4096 < top_bases[t + 1] ? st + 4096 : top_bases[t + 1];
 }
 
-__device__ __forceinline__ uint64_t pass2_total_m(const RamArgs& a, const Pass2Plan& plan) {
-  if (plan.plan_offset == ~0ull) return (live_entries(a) + 4095) / 4096;
-  const uint64_t* bcs = u64(a, 4) + plan.plan_offset + (uint64_t(plan.top_buckets) + 1);
-  return bcs[plan.top_buckets];
+__device__ __forceinline__ uint64_t pass2_total_m(const RamArgs& a, uint32_t top_buckets) {
+  const uint64_t cycle_chunks = (a.n[0] + 4095) / 4096;
+  const uint64_t* bcs = u64(a, 4) + cycle_chunks + (uint64_t(top_buckets) + 1);
+  return bcs[top_buckets];
 }
 
-__global__ void msd_pass2_counts(RamArgs a, RawHistory raw, Pass2Plan plan) {
-  if (raw.families.failed()) return;
-  const uint64_t total_m = pass2_total_m(a, plan);
+__global__ void msd_pass2_counts(RamArgs a, uint32_t top_buckets) {
+  const uint64_t total_m = pass2_total_m(a, top_buckets);
   if (total_m == 0) return;
 
   __shared__ uint32_t hist[1024];
   __shared__ uint64_t s_range[2];
   const unsigned lane = threadIdx.x & 31;
   const unsigned below = (1u << lane) - 1;
-  const uint32_t buckets = 1u << plan.pass_bits;
-  const uint32_t mask = buckets - 1u;
+  constexpr uint32_t buckets = 1024u, mask = 1023u, shift = 10u;
   uint32_t* p2_counts = reinterpret_cast<uint32_t*>(a.p[6]);
-  const uint64_t* src = u64(a, int(plan.src_slot));
+  const uint64_t* src = u64(a, 2);
 
   for (uint64_t m = blockIdx.x; m < total_m; m += gridDim.x) {
     if (threadIdx.x == 0) {
       uint32_t t;
-      pass2_chunk_bounds(a, plan, m, s_range[0], s_range[1], t);
+      pass2_chunk_bounds(a, top_buckets, m, s_range[0], s_range[1], t);
     }
     for (unsigned k = threadIdx.x; k < buckets; k += blockDim.x) hist[k] = 0;
     __syncthreads();
     const uint64_t start = s_range[0], end = s_range[1];
     for (uint64_t i = start + threadIdx.x; i < end; i += blockDim.x) {
-      const unsigned key = unsigned(rec_addr(a, src[i]) >> plan.shift) & mask;
+      const unsigned key = unsigned(rec_addr(a, src[i]) >> shift) & mask;
       const unsigned peers = __match_any_sync(__activemask(), key);
       if (!(peers & below)) atomicAdd(hist + key, unsigned(__popc(peers)));
     }
@@ -937,24 +892,22 @@ __global__ void msd_pass2_counts(RamArgs a, RawHistory raw, Pass2Plan plan) {
   }
 }
 
-__global__ void msd_pass2_prefix(RamArgs a, RawHistory raw, Pass2Plan plan) {
+__global__ void msd_pass2_prefix(RamArgs a, uint32_t top_buckets) {
   auto grid = cooperative_groups::this_grid();
-  if (raw.families.failed()) return;
-  const uint64_t total_m = pass2_total_m(a, plan);
-  const uint32_t buckets = 1u << plan.pass_bits;
-  const uint64_t groups = uint64_t(plan.top_buckets) * buckets;
-  const bool single = plan.plan_offset == ~0ull;
-  const uint64_t* top_bases = single ? nullptr : (u64(a, 4) + plan.plan_offset);
-  const uint64_t* bcs = single ? nullptr : (top_bases + (uint64_t(plan.top_buckets) + 1));
+  const uint64_t total_m = pass2_total_m(a, top_buckets);
+  constexpr uint32_t buckets = 1024u;
+  const uint64_t groups = uint64_t(top_buckets) * buckets;
+  const uint64_t cycle_chunks = (a.n[0] + 4095) / 4096;
+  const uint64_t* top_bases = u64(a, 4) + cycle_chunks;
+  const uint64_t* bcs = top_bases + (uint64_t(top_buckets) + 1);
   uint32_t* p2_counts = reinterpret_cast<uint32_t*>(a.p[6]);
   uint32_t* group_bases = p2_counts + uint64_t(buckets) * total_m;
   uint64_t* bounds_tail = u64(a, 6) + (2 * a.n[5] - (groups + 1));
 
   for (unsigned mid = blockIdx.x; mid < buckets; mid += gridDim.x) {
     uint32_t* row = p2_counts + uint64_t(mid) * total_m;
-    for (uint32_t t = 0; t < plan.top_buckets; ++t) {
-      const uint64_t c0 = single ? 0 : bcs[t];
-      const uint64_t c1 = single ? total_m : bcs[t + 1];
+    for (uint32_t t = 0; t < top_buckets; ++t) {
+      const uint64_t c0 = bcs[t], c1 = bcs[t + 1];
       if (c0 == c1) {
         if (threadIdx.x == 0) group_bases[uint64_t(t) * buckets + mid] = 0;
         continue;
@@ -981,37 +934,8 @@ __global__ void msd_pass2_prefix(RamArgs a, RawHistory raw, Pass2Plan plan) {
   }
   grid.sync();
 
-  if (plan.write_next_plan == 1) {
-    if (blockIdx.x != 0) return;
-    uint64_t* next_bases = u64(a, 4) + plan.next_plan_offset;
-    uint64_t* next_bcs = next_bases + (groups + 1);
-    uint32_t b_sum = 0, m_sum = 0;
-    for (uint64_t first = 0; first < groups; first += blockDim.x) {
-      const uint64_t k = first + threadIdx.x;
-      const uint32_t val = k < groups ? group_bases[k] : 0;
-      uint32_t b_tot;
-      const uint32_t b_before = block_exclusive_u32(val, b_tot);
-      const uint32_t chunks_k = k < groups ? ((val + 4095u) >> 12) : 0u;
-      uint32_t m_tot;
-      const uint32_t m_before = block_exclusive_u32(chunks_k, m_tot);
-      if (k < groups) {
-        const uint32_t pos = b_sum + b_before;
-        group_bases[k] = pos;
-        next_bases[k] = uint64_t(pos);
-        next_bcs[k] = uint64_t(m_sum + m_before);
-      }
-      b_sum += b_tot;
-      m_sum += m_tot;
-    }
-    if (threadIdx.x == 0) {
-      next_bases[groups] = uint64_t(b_sum);
-      next_bcs[groups] = uint64_t(m_sum);
-    }
-    return;
-  }
-
-  for (uint32_t t = blockIdx.x; t < plan.top_buckets; t += gridDim.x) {
-    const uint32_t t_base = single ? 0u : uint32_t(top_bases[t]);
+  for (uint32_t t = blockIdx.x; t < top_buckets; t += gridDim.x) {
+    const uint32_t t_base = uint32_t(top_bases[t]);
     uint32_t* g_row = group_bases + uint64_t(t) * buckets;
     uint64_t* b_row = bounds_tail + uint64_t(t) * buckets;
     uint32_t sum = 0;
@@ -1023,20 +947,18 @@ __global__ void msd_pass2_prefix(RamArgs a, RawHistory raw, Pass2Plan plan) {
       if (mid < buckets) {
         const uint32_t pos = t_base + sum + before;
         g_row[mid] = pos;
-        if (plan.write_next_plan == 0) b_row[mid] = uint64_t(pos);
+        b_row[mid] = uint64_t(pos);
       }
       sum += total;
     }
-    if (plan.write_next_plan == 0 && t + 1 == plan.top_buckets && threadIdx.x == 0)
-      bounds_tail[groups] = live_entries(a);
+    if (t + 1 == top_buckets && threadIdx.x == 0) bounds_tail[groups] = live_entries(a);
   }
 }
 
-// Per-warp uint16 counts (16 KB) + mid_base (4 KB) = 20 KB SMEM, single read of src -> dst.
+// Per-warp uint16 counts (16 KB) + mid_base (4 KB) = 20 KB SMEM, single read of RankB -> RankA.
 __global__ void __launch_bounds__(kBlockThreads, 2)
-    msd_pass2_scatter(RamArgs a, RawHistory raw, Pass2Plan plan) {
-  if (raw.families.failed()) return;
-  const uint64_t total_m = pass2_total_m(a, plan);
+    msd_pass2_scatter(RamArgs a, uint32_t top_buckets) {
+  const uint64_t total_m = pass2_total_m(a, top_buckets);
   if (total_m == 0) return;
 
   __shared__ uint16_t wcounts[kWarps][1024];
@@ -1045,26 +967,20 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   constexpr unsigned full = 0xffffffffu;
   const unsigned lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
   const unsigned below = (1u << lane) - 1;
-  const uint32_t buckets = 1u << plan.pass_bits;
-  const uint32_t mask = buckets - 1u;
+  constexpr uint32_t buckets = 1024u, mask = 1023u, shift = 10u;
   const uint32_t* p2_counts = reinterpret_cast<const uint32_t*>(a.p[6]);
   const uint32_t* group_bases = p2_counts + uint64_t(buckets) * total_m;
-  const uint64_t* src = u64(a, int(plan.src_slot));
-  uint64_t* dst = u64(a, int(plan.dst_slot));
+  const uint64_t* src = u64(a, 2);
+  uint64_t* dst = u64(a, 1);
 
   for (uint64_t m = blockIdx.x; m < total_m; m += gridDim.x) {
     if (threadIdx.x == 0) {
       uint32_t t;
-      pass2_chunk_bounds(a, plan, m, s_desc[0], s_desc[1], t);
+      pass2_chunk_bounds(a, top_buckets, m, s_desc[0], s_desc[1], t);
       s_desc[2] = uint64_t(t);
     }
-    if (buckets == 1024u) {
-      auto* wc_u64 = reinterpret_cast<uint64_t*>(wcounts);
-      for (unsigned i = threadIdx.x; i < 2048; i += blockDim.x) wc_u64[i] = 0;
-    } else {
-      for (unsigned w = 0; w < kWarps; ++w)
-        for (unsigned k = threadIdx.x; k < buckets; k += blockDim.x) wcounts[w][k] = 0;
-    }
+    auto* wc_u64 = reinterpret_cast<uint64_t*>(wcounts);
+    for (unsigned i = threadIdx.x; i < 2048; i += blockDim.x) wc_u64[i] = 0;
     __syncthreads();
 
     const uint64_t start = s_desc[0], end = s_desc[1];
@@ -1077,7 +993,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       const bool act = idx < end;
       const uint64_t r = act ? src[idx] : 0;
       recs[step] = r;
-      const unsigned key = act ? (unsigned(rec_addr(a, r) >> plan.shift) & mask) : ~0u;
+      const unsigned key = act ? (unsigned(rec_addr(a, r) >> shift) & mask) : ~0u;
       const unsigned peers = __match_any_sync(full, key);
       if (act && !(peers & below)) wcounts[warp][key] += uint16_t(__popc(peers));
       __syncwarp();
@@ -1102,7 +1018,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       const uint64_t idx = w_first + step * 32 + lane;
       const bool act = idx < end;
       const uint64_t r = recs[step];
-      const unsigned key = act ? (unsigned(rec_addr(a, r) >> plan.shift) & mask) : ~0u;
+      const unsigned key = act ? (unsigned(rec_addr(a, r) >> shift) & mask) : ~0u;
       const unsigned peers = __match_any_sync(full, key);
       if (act) {
         const uint32_t pos =
@@ -1122,7 +1038,6 @@ __global__ void phase_blocks_fast(AddressArgs ext, F128Mul mul) {
   const auto& a = ext.stage.args;
   const auto& raw = ext.stage.raw;
   const auto& controls = ext.stage.controls;
-  if (raw.families.failed()) return;
 
   const uint64_t groups = 1ull << (a.x[24] - a.x[0] - a.x[1]);
   const uint64_t live = live_entries(a);
@@ -1167,9 +1082,9 @@ __global__ void phase_blocks_fast(AddressArgs ext, F128Mul mul) {
       const bool raw_phase0 = (raw.native_old != 0) && (a.x[0] == 0);
       const uint64_t total_stores = uint64_t(meta[1]);
       const uint64_t prot_entries = (a.x[20] != 0 && a.x[0] > 0) ? (groups << a.x[1]) : 0;
-      const bool w_mat = !raw_phase0 && (ext.cap_w0 > 0) && (live <= ext.cap_w0 + ext.cap_w1);
-      const bool i_mat = w_mat && (ext.cap_inc > 0) && (total_stores < (1ull << 31)) &&
-                         (total_stores + prot_entries <= ext.cap_inc);
+      const bool w_mat = !raw_phase0 && (live <= ext.cap_w0 + ext.cap_w1);
+      const bool i_mat =
+          w_mat && (total_stores < (1ull << 31)) && (total_stores + prot_entries <= ext.cap_inc);
       const bool p_tab = (prot_entries > 0) && i_mat;
       meta[3] = (w_mat ? kFlagWeightsMat : 0u) | (i_mat ? kFlagIncMat : 0u) |
                 (p_tab ? kFlagProtTable : 0u);
@@ -1214,7 +1129,6 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
     deltas_materialize(const __grid_constant__ AddressArgs ext, F128Mul mul) {
   const auto& a = ext.stage.args;
   const auto& raw = ext.stage.raw;
-  if (raw.families.failed()) return;
 
   __shared__ F128 sums[1024];
   constexpr unsigned full = 0xffffffffu;
@@ -1271,8 +1185,10 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
           base_slot = __shfl_sync(full, base_slot, 0);
           store_slot = base_slot + unsigned(__popc(store_ballot & below));
         }
-        const F128 inc = stored ? (raw_phase0 ? F128{raw_delta_at(raw, rec), 0} : delta16(a, rec))
-                                : F128{0, 0};
+        const F128 inc = stored
+                             ? (raw_phase0 ? F128{native_delta_at(raw, rec_ref(rec)), 0}
+                                           : delta16(a, rec))
+                             : F128{0, 0};
         const F128 base_inc = (stored && a.x[0]) ? mul(inc, low_eq) : inc;
         if (stored && i_mat) {
           ext.buf_inc[store_slot] = base_inc;
@@ -1319,15 +1235,8 @@ __device__ void seeds_fast(const RamArgs& a, const F128Mul& mul, bool raw_phase0
 
   if (a.x[0] == 0) {
     for (uint64_t i = global_thread(); i < a.n[4]; i += grid_stride()) {
-      uint64_t address, word;
-      if (a.x[31]) {
-        address = i;
-        word = u64(a, 7)[i];
-      } else {
-        const F128 pair = f16(a, 7)[i];
-        address = pair.lo;
-        word = pair.hi;
-      }
+      const F128 pair = f16(a, 7)[i];
+      const uint64_t address = pair.lo, word = pair.hi;
       if (!word) continue;
       const uint64_t g = address >> a.x[1];
       const uint64_t first_b = u64(a, 5)[g];
@@ -1349,15 +1258,8 @@ __device__ void seeds_fast(const RamArgs& a, const F128Mul& mul, bool raw_phase0
     uint64_t cell = ~0ull;
     F128 value = {0, 0};
     if (i < a.n[4]) {
-      uint64_t address, word;
-      if (a.x[31]) {
-        address = i;
-        word = u64(a, 7)[i];
-      } else {
-        const F128 pair = f16(a, 7)[i];
-        address = pair.lo;
-        word = pair.hi;
-      }
+      const F128 pair = f16(a, 7)[i];
+      const uint64_t address = pair.lo, word = pair.hi;
       const uint64_t g = address >> (a.x[0] + a.x[1]);
       cell = address >> a.x[0];
       if (word && u64(a, 5)[g] != u64(a, 5)[g + 1])
@@ -1441,7 +1343,6 @@ __device__ void prefix_down_fast(const RamArgs& a, uint64_t stride) {
 
 __global__ void phase_checkpoints_fast(RamArgs a, RawHistory raw, F128Mul mul) {
   auto grid = cooperative_groups::this_grid();
-  if (raw.families.failed()) return;
   seeds_fast(a, mul, raw.native_old != 0 && a.x[0] == 0);
   grid.sync();
   uint64_t stride = 1;
@@ -1470,7 +1371,6 @@ __global__ void validate_history_fast(const __grid_constant__ RamArgs a,
   const unsigned width = 1u << a.x[1];
   const uint64_t live = live_blocks(a);
   const uint64_t* records = records_mut(a);
-  const bool occ = is_occupied(a);
 
   for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
     for (unsigned cell = tid; cell < width; cell += blockDim.x)
@@ -1483,11 +1383,10 @@ __global__ void validate_history_fast(const __grid_constant__ RamArgs a,
       const bool active = at + tid < end;
       const uint64_t r = active ? records[at + tid] : 0;
       const unsigned cell = unsigned(rec_addr(a, r)) & (width - 1u);
-      const uint64_t delta = (active && rec_store(r)) ? raw_delta_at(raw, r) : 0;
-      const bool check = active && !(occ && (r & TAGGED_ROW) && rec_store(r));
-      const uint64_t expected_old = check ? raw_old_at(a, raw, r) : 0;
+      const uint64_t delta = (active && rec_store(r)) ? native_delta_at(raw, rec_ref(r)) : 0;
+      const uint64_t expected_old = active ? native_old_for(a, raw, r) : 0;
       if (!__syncthreads_or(delta != 0)) {
-        if (check) mismatch |= (carry[cell] != expected_old);
+        if (active) mismatch |= (carry[cell] != expected_old);
         continue;
       }
       const bool has_delta = __any_sync(full, delta != 0);
@@ -1515,13 +1414,14 @@ __global__ void validate_history_fast(const __grid_constant__ RamArgs a,
       }
       __syncthreads();
       bool conflict = false;
-      if (check) {
+      if (active) {
         const unsigned bk = cell & 255u;
         const unsigned wbits = (bucket_warps[bk >> 2] >> ((bk & 3u) * 8u)) & 0xffu;
         conflict = (wbits & ((1u << warp) - 1u)) != 0;
         if (!conflict) mismatch |= ((carry[cell] ^ prefix ^ delta) != expected_old);
       }
-      if (lane == 0) warp_flags[warp] = __any_sync(full, conflict) ? 1 : 0;
+      const bool warp_conflict = __any_sync(full, conflict);
+      if (lane == 0) warp_flags[warp] = warp_conflict ? 1 : 0;
       __syncthreads();
       unsigned cmask = 0;
 #pragma unroll
@@ -1638,7 +1538,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       }
 
       F128 delta = {0, 0};
-      uint32_t fo_lo = 0xffffffffu, fo_hi = 0xffffffffu;
+      uint32_t first_lo = 0xffffffffu, first_hi = 0xffffffffu;
       if (store_lanes) {
         if (is_store) delta = load_row_delta(ext, a, rec, addr, i_mat, r_shift, 0, {1, 0}, mul);
         const unsigned neighbours = __match_any_sync(full, active ? base : ~0u) & rows & above;
@@ -1647,8 +1547,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
           const unsigned owners = __ballot_sync(full, active && own == k) & neighbours;
           if (owners) {
             const uint32_t f = unsigned(__ffs(owners)) - 1u;
-            if (k < 4) fo_lo = (fo_lo & ~(0xffu << (8 * k))) | (f << (8 * k));
-            else fo_hi = (fo_hi & ~(0xffu << (8 * (k - 4)))) | (f << (8 * (k - 4)));
+            if (k < 4) first_lo = (first_lo & ~(0xffu << (8 * k))) | (f << (8 * k));
+            else first_hi = (first_hi & ~(0xffu << (8 * (k - 4)))) | (f << (8 * (k - 4)));
           }
         }
       }
@@ -1668,10 +1568,10 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         const unsigned safe_src = has_s ? src : 0u;
         const unsigned st_target = __shfl_sync(full, target, safe_src);
         const F128 st_delta = lane_f128(delta, safe_src);
-        const uint32_t s_lo = __shfl_sync(full, fo_lo, safe_src);
-        const uint32_t s_hi = __shfl_sync(full, fo_hi, safe_src);
-        const uint32_t fo_w = k_lane < 4 ? s_lo : s_hi;
-        const unsigned owner_lane = (fo_w >> (8u * (k_lane & 3u))) & 0xffu;
+        const uint32_t s_lo = __shfl_sync(full, first_lo, safe_src);
+        const uint32_t s_hi = __shfl_sync(full, first_hi, safe_src);
+        const uint32_t first_word = k_lane < 4 ? s_lo : s_hi;
+        const unsigned owner_lane = (first_word >> (8u * (k_lane & 3u))) & 0xffu;
         const F128 tail = lane_f128(suffix, owner_lane < 32u ? owner_lane : lane);
         F128 prod = {0, 0};
         unsigned slot = 31u;
@@ -1736,7 +1636,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[26] = add(warp_sums[26], cross_v);
   __syncthreads();
-  finish_scan_moments<27, 27>(a, raw, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<27, 27>(a, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
 }
 
 // 3-bit warp-striped scan (`projected in {8, 16, 32, 64, 128}`).
@@ -1809,14 +1709,14 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         const F128 delta =
             store ? load_row_delta(ext, a, rec, addr, i_mat, r_shift, bit, beq, mul) : F128{0, 0};
         const unsigned neighbours = __match_any_sync(full, active ? base : ~0u) & rows_m & above;
-        uint32_t fo_lo = 0xffffffffu, fo_hi = 0xffffffffu;
+        uint32_t first_lo = 0xffffffffu, first_hi = 0xffffffffu;
 #pragma unroll
         for (unsigned k = 0; k < 8; ++k) {
           const unsigned owners = __ballot_sync(full, active && own == k) & neighbours;
           if (owners) {
             const uint32_t f = unsigned(__ffs(owners)) - 1u;
-            if (k < 4) fo_lo = (fo_lo & ~(0xffu << (8 * k))) | (f << (8 * k));
-            else fo_hi = (fo_hi & ~(0xffu << (8 * (k - 4)))) | (f << (8 * (k - 4)));
+            if (k < 4) first_lo = (first_lo & ~(0xffu << (8 * k))) | (f << (8 * k));
+            else first_hi = (first_hi & ~(0xffu << (8 * (k - 4)))) | (f << (8 * (k - 4)));
           }
         }
         unsigned rem = __ballot_sync(full, store && ((delta.lo | delta.hi) != 0));
@@ -1833,10 +1733,10 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
           const unsigned safe_src = has_s ? src : 0u;
           const unsigned st_target = __shfl_sync(full, target, safe_src);
           const F128 st_delta = lane_f128(delta, safe_src);
-          const uint32_t s_lo = __shfl_sync(full, fo_lo, safe_src);
-          const uint32_t s_hi = __shfl_sync(full, fo_hi, safe_src);
-          const uint32_t fo_w = k_lane < 4 ? s_lo : s_hi;
-          const unsigned owner_lane = (fo_w >> (8u * (k_lane & 3u))) & 0xffu;
+          const uint32_t s_lo = __shfl_sync(full, first_lo, safe_src);
+          const uint32_t s_hi = __shfl_sync(full, first_hi, safe_src);
+          const uint32_t first_word = k_lane < 4 ? s_lo : s_hi;
+          const unsigned owner_lane = (first_word >> (8u * (k_lane & 3u))) & 0xffu;
           const F128 tail = lane_f128(suffix, owner_lane < 32u ? owner_lane : lane);
           F128 prod = {0, 0};
           unsigned slot = 31u;
@@ -1916,7 +1816,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[26] = add(warp_sums[26], cross_v);
   __syncthreads();
-  finish_scan_moments<27, 27>(a, raw, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<27, 27>(a, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
 }
 
 // 4-bit warp-striped scan (`projected == 16`, 81 quadrilinear moments at stride 96 in Partials).
@@ -2072,24 +1972,21 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[80] = add(warp_sums[80], cross_v);
   __syncthreads();
-  finish_scan_moments<81, 81>(a, raw, mul, &s_sums[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 96);
+  finish_scan_moments<81, 81>(a, mul, &s_sums[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 96);
 }
 
-// 1-bit or 2-bit warp-striped scan (`projected <= 64`).
-template <bool Packed>
+// 2-bit warp-striped scan (`projected <= 64`, 9 bilinear moments).
 __global__ void __launch_bounds__(kBlockThreads, 3)
-    scan_stripes_small_fast(const __grid_constant__ AddressArgs ext, F128Mul mul,
-                            unsigned projected) {
+    scan_stripes2_fast(const __grid_constant__ AddressArgs ext, F128Mul mul, unsigned projected) {
   const auto& a = ext.stage.args;
   const auto& raw = ext.stage.raw;
   if (__syncthreads_or(history_failed(raw))) return;
 
   constexpr unsigned full = 0xffffffffu;
-  constexpr unsigned corners = Packed ? 4u : 2u;
-  constexpr unsigned batch_max = 32u / corners;
+  constexpr unsigned corners = 4u, batch_max = 8u;
   const unsigned tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
   const unsigned below = (1u << lane) - 1, above = above_mask(lane);
-  const unsigned s_idx = lane / corners, k_lane = lane & (corners - 1u);
+  const unsigned s_idx = lane >> 2, k_lane = lane & 3u;
   const unsigned span = kWarps * projected;
   const unsigned phase_start = a.x[0], r_shift = a.x[2];
   const unsigned bit = r_shift - phase_start;
@@ -2104,11 +2001,8 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   build_bit_eq(ext.stage.controls, a, mul, bit_eq);
 
   __shared__ F128 s_sums2[kWarps][9];
-  F128 sums1[3] = {};
-  if constexpr (Packed) {
-    if (lane < 9) s_sums2[warp][lane] = {0, 0};
-    __syncwarp();
-  }
+  if (lane < 9) s_sums2[warp][lane] = {0, 0};
+  __syncwarp();
   F128Accumulator opp_acc;
 
   const uint32_t flags = meta_ptr(a)[3];
@@ -2169,33 +2063,27 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
           const unsigned safe_src = has_s ? src : 0u;
           const unsigned st_target = __shfl_sync(full, target, safe_src);
           const F128 st_delta = lane_f128(delta, safe_src);
-          const unsigned cell = (st_target & ~(corners - 1u)) + k_lane;
+          const unsigned cell = (st_target & ~3u) + k_lane;
           const unsigned m = has_s ? (wmask[cell] & above_mask(safe_src)) : 0u;
           const unsigned owner_lane = m ? unsigned(__ffs(m)) - 1u : 32u;
           const F128 tail = lane_f128(suffix, owner_lane < 32u ? owner_lane : lane);
           F128 prod = {0, 0};
           unsigned slot = 15u;
           if (has_s) {
-            const unsigned st_own = st_target & (corners - 1u);
+            const unsigned st_own = st_target & 3u;
             const F128 after_k = add(later[cell], owner_lane < 32u ? tail : F128{0, 0});
             if (after_k.lo | after_k.hi) {
               const unsigned d = st_own ^ k_lane;
-              if (d == corners - 1u) {
+              if (d == 3u) {
                 opp_acc.add(st_delta, after_k, mul.zero);
-              } else if constexpr (Packed) {
+              } else {
                 prod = mul(st_delta, after_k);
                 slot = slot2(st_own, d);
-              } else {
-                const F128 p = mul(st_delta, after_k);
-                sums1[2] = add(sums1[2], p);
-                if (st_own == 0) sums1[0] = add(sums1[0], p);
               }
             }
           }
-          if constexpr (Packed) {
-            accumulate_warp_slots(s_sums2[warp], slot, 9u, prod, below);
-            __syncwarp();
-          }
+          accumulate_warp_slots(s_sums2[warp], slot, 9u, prod, below);
+          __syncwarp();
         }
         if (peers & stores) {
           const F128 change = peer_f128(delta, peers);
@@ -2219,7 +2107,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
     }
     __syncthreads();
 
-    const unsigned sub_base = lane & ~(corners - 1u);
+    const unsigned sub_base = lane & ~3u;
     for (unsigned y_base = 0; y_base < projected; y_base += 32) {
       const unsigned y = y_base + lane;
       const bool act_y = y < projected;
@@ -2237,22 +2125,16 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
         F128 prod = {0, 0};
         unsigned slot = 15u;
         if (has_init && (lat_k.lo | lat_k.hi)) {
-          if (d == corners - 1u) {
+          if (d == 3u) {
             opp_acc.add(initial, lat_k, mul.zero);
-          } else if constexpr (Packed) {
+          } else {
             prod = mul(initial, lat_k);
             slot = slot2(k_lane, d);
-          } else {
-            const F128 p = mul(initial, lat_k);
-            sums1[2] = add(sums1[2], p);
-            if (k_lane == 0) sums1[0] = add(sums1[0], p);
           }
         }
-        if constexpr (Packed) {
-          if (d < corners - 1u) {
-            accumulate_warp_slots(s_sums2[warp], slot, 9u, prod, below);
-            __syncwarp();
-          }
+        if (d < 3u) {
+          accumulate_warp_slots(s_sums2[warp], slot, 9u, prod, below);
+          __syncwarp();
         }
       }
     }
@@ -2260,38 +2142,18 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   }
 
   F128 opp_v = opp_acc.reduce();
-  F128* out = f16(a, 14) + uint64_t(blockIdx.x) * 32;
-  if constexpr (Packed) {
 #pragma unroll
-    for (unsigned offset = 16; offset; offset >>= 1) opp_v = add(opp_v, shuffle_xor(opp_v, offset));
-    if (lane == 0) s_sums2[warp][7] = add(s_sums2[warp][7], opp_v);
-    __syncthreads();
-    finish_scan_moments<9, 9>(a, raw, mul, &s_sums2[0][0], out);
-  } else {
-    sums1[1] = add(sums1[1], opp_v);
-    block_reduce<3>(sums1);
-    F128 pw[4] = {};
-    protected_port_writes_16(a, raw, mul, pw);
-    block_reduce<4>(pw);
-    if (tid == 0) {
-      out[0] = sums1[0];
-      out[1] = sums1[1];
-      out[2] = sums1[2];
-#pragma unroll
-      for (unsigned i = 0; i < 4; ++i) out[3 + i] = pw[i];
-    }
-  }
+  for (unsigned offset = 16; offset; offset >>= 1) opp_v = add(opp_v, shuffle_xor(opp_v, offset));
+  if (lane == 0) s_sums2[warp][7] = add(s_sums2[warp][7], opp_v);
+  __syncthreads();
+  finish_scan_moments<9, 9>(a, mul, &s_sums2[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 32);
 }
 
 __device__ __forceinline__ void add_prot_slot(F128* s_sums, unsigned pack_bits, unsigned own,
                                               unsigned d, F128 product) {
   if (pack_bits == 4u) xor_f128(s_sums + slot4(own, d), product);
   else if (pack_bits == 3u) xor_f128(s_sums + slot3(own, d), product);
-  else if (pack_bits == 2u) xor_f128(s_sums + slot2(own, d), product);
-  else {
-    xor_f128(s_sums + (d ? 1u : 2u), product);
-    if (d == 0 && own == 0) xor_f128(s_sums, product);
-  }
+  else xor_f128(s_sums + slot2(own, d), product);
 }
 
 // Decoupled native protected-store settlement (runs only when `a.x[20] > 0`).
@@ -2312,7 +2174,7 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
   __shared__ F128 s_sums[81];
   __shared__ F128 s_buf[1024];
   const unsigned tid = threadIdx.x;
-  const unsigned slots = pack_bits == 4u ? 81u : pack_bits == 3u ? 27u : pack_bits == 2u ? 9u : 3u;
+  const unsigned slots = pack_bits == 4u ? 81u : pack_bits == 3u ? 27u : 9u;
   const unsigned corners = 1u << pack_bits;
   if (tid < slots) s_sums[tid] = {0, 0};
   __syncthreads();
@@ -2414,7 +2276,7 @@ __global__ void port_writes_only_fast(const __grid_constant__ RamArgs a,
                                       const __grid_constant__ RawHistory raw, F128Mul mul) {
   if (__syncthreads_or(history_failed(raw))) return;
   F128 pw[4] = {};
-  protected_port_writes_16(a, raw, mul, pw);
+  protected_port_writes_16(a, mul, pw);
   block_reduce<4>(pw);
   if (threadIdx.x == 0) {
     F128* out = f16(a, 14) + uint64_t(blockIdx.x) * 32;
@@ -2423,14 +2285,11 @@ __global__ void port_writes_only_fast(const __grid_constant__ RamArgs a,
   }
 }
 
-static int run_pass2(const RamArgs& a, const RawHistory& raw, unsigned grid, const Pass2Plan& plan,
-                     cudaStream_t stream) {
-  msd_pass2_counts<<<grid, kBlockThreads, 0, stream>>>(a, raw, plan);
+static int run_pass2(const RamArgs& a, unsigned grid, uint32_t top_buckets, cudaStream_t stream) {
+  msd_pass2_counts<<<grid, kBlockThreads, 0, stream>>>(a, top_buckets);
   if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
-  const uint32_t buckets = 1u << plan.pass_bits;
-  const uint32_t p2_grid = buckets > plan.top_buckets ? buckets : plan.top_buckets;
-  if (int e = resident_ram(stream, msd_pass2_prefix, p2_grid, a, raw, plan)) return e;
-  msd_pass2_scatter<<<grid, kBlockThreads, 0, stream>>>(a, raw, plan);
+  if (int e = resident_ram(stream, msd_pass2_prefix, 1024u, a, top_buckets)) return e;
+  msd_pass2_scatter<<<grid, kBlockThreads, 0, stream>>>(a, top_buckets);
   return int(cudaGetLastError());
 }
 
@@ -2440,23 +2299,18 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
   const auto& controls = ext.stage.controls;
   const uint32_t bits = a.x[24], phase = a.x[0], width = a.x[1], bound = a.x[2];
   const bool occ = is_occupied(a);
-  const bool indexed = raw.families.count != 0;
-  if (indexed &&
-      (raw.families.count > 16 || !raw.families.fault ||
-       (!a.ports.writer_count && bool(a.ports.q) != declared_writer(raw.families)) ||
-       raw.families.groups != a.ports.occupied_cycles ||
-       bool(raw.records) != bool(raw.families.groups) ||
-       reinterpret_cast<uint64_t>(raw.directory) != a.ports.cycles ||
-       reinterpret_cast<uint64_t>(raw.occurrences) != a.ports.occurrences ||
-       (a.ports.writer_count && reinterpret_cast<uint64_t>(raw.writers) != a.ports.writers)))
-    return int(cudaErrorInvalidValue);
-  if (!raw.status || bool(raw.native_old) != bool(raw.native_inc) ||
-      (raw.records && !indexed) || (indexed && (!occ || !raw.native_old)) ||
-      (occ && indexed != bool(raw.native_old)) ||
-      a.x[22] > 1 || (a.x[22] && (!occ || bits > 30 || !a.p[17] || indexed)) ||
-      bits == 0 || bits > 31 || phase >= bits || width == 0 || width > 10 ||
-      width > bits - phase || bound < phase || bound >= phase + width || a.x[9] == 0 ||
-      a.x[9] > kMaxBlocks || a.x[9] > a.n[6] / 32 || a.x[7] > 3 || a.x[7] > bound - phase ||
+  const bool has_indexed = raw.families.count != 0 || raw.families.groups != 0 ||
+                           raw.families.fault != nullptr || raw.records != 0 ||
+                           raw.directory != nullptr || raw.occurrences != nullptr ||
+                           raw.writers != nullptr;
+  const bool missing_scratch = !ext.buf_w0 || !ext.buf_w1 || !ext.buf_inc || ext.cap_w0 == 0 ||
+                               ext.cap_w1 == 0 || ext.cap_inc == 0;
+  if (has_indexed || missing_scratch || a.x[31] != 0 || !raw.status ||
+      bool(raw.native_old) != bool(raw.native_inc) || (occ && raw.native_old != 0) ||
+      a.x[22] > 1 || (a.x[22] && (!occ || !a.p[17])) || bits < 2 || bits > 30 ||
+      (bits % 10 == 1) || phase >= bits || width < 2 || width > 10 || width > bits - phase ||
+      bound < phase || bound >= phase + width || a.x[9] == 0 || a.x[9] > kMaxBlocks ||
+      a.x[9] > a.n[6] / 32 || a.x[7] > 3 || a.x[7] > bound - phase ||
       controls.address_bits != bits || controls.phase != phase || controls.round != bound ||
       controls.recent != a.x[7] || reinterpret_cast<uint64_t>(controls.q) != a.ports.q)
     return int(cudaErrorInvalidValue);
@@ -2466,32 +2320,22 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
 
   if (kind == 0) {
     if (bound != 0) return int(cudaErrorInvalidValue);
-    const uint64_t cycle_chunks = (a.n[0] + 4095) / 4096;
-    const uint32_t top_shift = bits == 31 ? 21u : (bits > 20 ? 20u : (bits > 10 ? 10u : 0u));
+    const uint32_t top_shift = bits > 20 ? 20u : (bits > 10 ? 10u : 0u);
     const uint32_t top_buckets = top_shift ? (1u << (bits - top_shift)) : 1u;
     const size_t hist_smem = top_buckets > 1 ? size_t(kWarps) * top_buckets * sizeof(uint32_t) : 0;
     msd_entries_stage<<<grid, kBlockThreads, hist_smem, stream>>>(a, raw, m, top_shift,
                                                                   top_buckets);
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
     const uint32_t write_pass2 = bits > 20 ? 1u : 0u;
-    if (int e = resident_ram(stream, msd_entries_prefix, top_buckets, a, raw, top_buckets,
-                             write_pass2))
+    if (int e = resident_ram(stream, msd_entries_prefix, top_buckets, a, top_buckets, write_pass2))
       return e;
     if (bits <= 10) {
-      msd_copy_records<<<grid, kBlockThreads, 0, stream>>>(a, raw);
+      msd_copy_records<<<grid, kBlockThreads, 0, stream>>>(a);
       return int(cudaGetLastError());
     }
-    msd_scatter_pass1<<<grid, kBlockThreads, hist_smem, stream>>>(a, raw, top_shift, top_buckets);
+    msd_scatter_pass1<<<grid, kBlockThreads, hist_smem, stream>>>(a, top_shift, top_buckets);
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
-    if (bits == 31) {
-      const uint64_t next_off = cycle_chunks + 2 * (uint64_t(top_buckets) + 1);
-      if (int e = run_pass2(a, raw, grid, {cycle_chunks, next_off, 1024u, 20u, 1u, 2u, 1u, 1u},
-                            stream))
-        return e;
-      return run_pass2(a, raw, grid, {next_off, 0, 2048u, 10u, 10u, 1u, 2u, 0u}, stream);
-    }
-    if (bits > 20)
-      return run_pass2(a, raw, grid, {cycle_chunks, 0, top_buckets, 10u, 10u, 2u, 1u, 0u}, stream);
+    if (bits > 20) return run_pass2(a, grid, top_buckets, stream);
     return int(cudaSuccess);
   }
 
@@ -2501,9 +2345,6 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
       return int(cudaErrorInvalidValue);
     for (unsigned bit = 0; bit < controls.phase; ++bit)
       if (!controls.draws[bit]) return int(cudaErrorInvalidValue);
-    if (bits == 31 && phase == 20) {
-      if (int e = run_pass2(a, raw, grid, {~0ull, 0, 1u, 30u, 1u, 0u, 2u, 2u}, stream)) return e;
-    }
     if (int e = resident_ram(stream, phase_blocks_fast, grid, ext, m)) return e;
     deltas_materialize<<<grid, kBlockThreads, 0, stream>>>(ext, m);
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
@@ -2514,7 +2355,7 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
     const unsigned pack_bits = a.x[3] + 1u;
     const unsigned projected = 1u << (phase + width - bound);
     const unsigned bit = bound - phase;
-    if (pack_bits == 0 || pack_bits > 4 || bound + pack_bits > phase + width)
+    if (pack_bits < 2u || pack_bits > 4u || bound + pack_bits > phase + width)
       return int(cudaErrorInvalidValue);
     if (raw.native_old && bound == 0) {
       validate_history_fast<<<grid, kBlockThreads, 0, stream>>>(a, raw);
@@ -2535,14 +2376,10 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
       const size_t smem = size_t(kWarps) * (2 * size_t(projected) + 27) * sizeof(F128);
       scan_stripes3_fast<<<grid, kBlockThreads, smem, stream>>>(ext, m, projected);
     } else {
-      if (projected > 64u || bit > 9u) return int(cudaErrorInvalidValue);
+      if (projected > 64u || projected < 4u || bit > 8u) return int(cudaErrorInvalidValue);
       const size_t smem = (2 * size_t(kWarps) * projected + (size_t(1) << bit)) * sizeof(F128) +
                           size_t(kWarps) * projected * sizeof(uint32_t);
-      if (pack_bits == 2u) {
-        scan_stripes_small_fast<true><<<grid, kBlockThreads, smem, stream>>>(ext, m, projected);
-      } else {
-        scan_stripes_small_fast<false><<<grid, kBlockThreads, smem, stream>>>(ext, m, projected);
-      }
+      scan_stripes2_fast<<<grid, kBlockThreads, smem, stream>>>(ext, m, projected);
     }
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
 

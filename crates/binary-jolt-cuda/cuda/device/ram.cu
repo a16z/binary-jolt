@@ -1627,7 +1627,7 @@ __device__ void port_address_wire(const F128Mul& mul, F128* m, F128 prefix, F128
 }
 
 // Mode encoding: bit 3 = occupied (degree 3 + port writes), low 3 bits `sub`:
-//   0..3: 1/2/3/4-bit scan (3/9/27/81 moments + 4 port-write slots if occupied)
+//   1..3: 2/3/4-bit scan (9/27/81 moments + 4 port-write slots if occupied)
 //   4..6: cached contraction from 9 / 27 / 81 moments (+ 4 port-write slots if occupied).
 __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul mul) {
   const bool occupied = (args.mode & 8u) != 0;
@@ -1643,7 +1643,7 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
   const unsigned slot = tid & 31;
   const unsigned warp = tid >> 5;
   const unsigned nwarps = blockDim.x >> 5;
-  const unsigned base_slots = sub == 3 ? 81u : sub == 2 ? 27u : sub == 1 ? 9u : sub == 0 ? 3u : 0u;
+  const unsigned base_slots = sub == 3 ? 81u : sub == 2 ? 27u : sub == 1 ? 9u : 0u;
   const unsigned width = base_slots + (occupied ? 4u : 0u);
   if (width != 0) {
     if (args.grid == 0) {
@@ -1693,9 +1693,7 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
   if (tid != 0) return;
 
   F128 m[7] = {};
-  if (sub == 0) {
-    for (unsigned i = 0; i < 3; ++i) m[i] = s_moments[i];
-  } else if (sub == 1) {
+  if (sub == 1) {
     wire::first_port_bit(s_moments, m);
   } else if (sub == 2) {
     wire::first_port_bit_3(s_moments, m);
@@ -1739,7 +1737,9 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
 }  // namespace bjg
 
 extern "C" int bjg_ram_address_message(const RamAddressMessageArgs* args, void* stream) {
-  const unsigned threads = ((args->mode & 7u) >= 4u && args->grid == 0) ? 32 : kBlockThreads;
+  const unsigned sub = args->mode & 7u;
+  if (sub == 0 || sub > 6u) return int(cudaErrorInvalidValue);
+  const unsigned threads = (sub >= 4u && args->grid == 0) ? 32 : kBlockThreads;
   ram_address_message_kernel<<<1, threads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return cudaGetLastError();
 }
