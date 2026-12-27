@@ -83,7 +83,6 @@ variable (ctx : Rv64imContext) (view : BridgeView ctx.front.extended)
   (tview : TableView view.admitted ctx.front.extended) (shape : CycleBatchShape view.admitted)
   (otherCount : ℕ) (sheets : tview.logCommittedSheets = view.pointer.committedSheetsLog)
   (size : familySize shape = certificate.readCount + otherCount)
-  (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
   (oracle : TraceOracle tview) (aux : AuxClaimOracle ctx.front.levels ctx.front.extended)
 
 /-- The output claims of the middle: the hosted claims, the router's and the M checks'. -/
@@ -94,7 +93,7 @@ abbrev ReservedMiddleOut : Type :=
 /-- The tail at the RV64IM tensor claims (`M.pointerFamily`), on the bridge's trace. -/
 abbrev reservedTail :=
   rv64imTailOStage view certificate tview shape ctx.front.levels otherCount
-    (M.pointerFamily view certificate tview sheets size) weights view.trace oracle aux
+    (M.pointerFamily view certificate tview sheets size) view.trace oracle aux
 
 variable (toTail : ctx.ReservedMiddleOut view certificate advice →
   MTailInput view certificate tview shape ctx.front.levels otherCount)
@@ -109,7 +108,7 @@ def MiddleReadiesTail : Prop :=
     (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice).Post w e →
     MTailInputHolds view certificate tview shape ctx.front.levels otherCount
-      (M.pointerFamily view certificate tview sheets size) weights view.trace aux (toTail w) e
+      (M.pointerFamily view certificate tview sheets size) view.trace aux (toTail w) e
 
 /-- **The tail's input claims give back the middle's output claims** at `toTail`, beside the
 trace facts: every claim that the middle leaves is one that the tail tests. This is unproved
@@ -126,7 +125,7 @@ output claims. `tailChecksMiddle_of_parts` proves it from `FrontCarriesNothing` 
 that the tail tests. -/
 def TailChecksMiddle : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
-      (M.pointerFamily view certificate tview sheets size) weights view.trace aux (toTail w) e →
+      (M.pointerFamily view certificate tview sheets size) view.trace aux (toTail w) e →
     M.ReservedTraceFacts view certificate e →
     (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice).Post w e
@@ -162,7 +161,7 @@ of `reduce.cycles` (`front::advice_claims`,
 `extend_integer_advice`, `crates/binary-jolt-verifier/src/verifier/reduce.rs:100-104`). -/
 def TailChecksAdvice : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
-      (M.pointerFamily view certificate tview sheets size) weights view.trace aux (toTail w) e →
+      (M.pointerFamily view certificate tview sheets size) view.trace aux (toTail w) e →
     (∀ claim ∈ (ctx.front.claims w.1.1.2.1.1.2).normalized.advice,
       claim.Holds (ctx.front.bits e.1)) ∧
     ∀ claim ∈ sparseAdvice w.1.1, claim.Holds (ctx.front.bits e.1)
@@ -175,7 +174,7 @@ reads the record claim of the M checks
 (`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). -/
 def TailChecksCycles : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
-      (M.pointerFamily view certificate tview sheets size) weights view.trace aux (toTail w) e →
+      (M.pointerFamily view certificate tview sheets size) view.trace aux (toTail w) e →
     M.ReservedTraceFacts view certificate e →
     (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
       (M.rv64imCyclesConcreteStage view).Post).Post w.2 e
@@ -187,13 +186,13 @@ opening reads the committed payload (`reads`). The auxiliary part is proved
 (`auxPost_iff_auxOpeningHolds`). -/
 theorem tailChecksMiddle_of_parts (carried : ctx.FrontCarriesNothing)
     (checksAdvice : ctx.TailChecksAdvice view certificate sparseAdvice advice tview shape
-      otherCount sheets size weights aux toTail)
+      otherCount sheets size aux toTail)
     (checksCycles : ctx.TailChecksCycles view certificate advice tview shape otherCount sheets
-      size weights aux toTail)
+      size aux toTail)
     (toAux : ∀ w, (toTail w).aux = ctx.hostedAuxClaim view w.1.1)
     (reads : ∀ e, aux.f e = e.2) :
     ctx.TailChecksMiddle view certificate routes split endpointsOf sparseOf sparseAdvice advice
-      tview shape otherCount sheets size weights aux toTail := by
+      tview shape otherCount sheets size aux toTail := by
   intro w e tail facts
   have holds := tail.aux
   rw [toAux w] at holds
@@ -212,7 +211,7 @@ def rv64imReservedOStage :=
         (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice))
       (prologueStart ctx.hostedSteps)).seq
-    ((ctx.reservedTail view certificate tview shape otherCount sheets size weights oracle
+    ((ctx.reservedTail view certificate tview shape otherCount sheets size oracle
       aux).beside (M.ReservedTraceFacts view certificate)) toTail
 
 /-- **The reserved RV64IM verifier is certified**, at the hosted steps of RV64IM. Its premises
@@ -237,16 +236,16 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
     (adviceTrue : M.AdviceCellTrue view advice)
     (cells : PointerCellsAgree view tview)
     (ready : ctx.MiddleReadiesTail view certificate routes split endpointsOf sparseOf
-      sparseAdvice advice tview shape otherCount cells.sheets size weights aux toTail)
+      sparseAdvice advice tview shape otherCount cells.sheets size aux toTail)
     (carried : ctx.FrontCarriesNothing)
     (checksAdvice : ctx.TailChecksAdvice view certificate sparseAdvice advice tview shape
-      otherCount cells.sheets size weights aux toTail)
+      otherCount cells.sheets size aux toTail)
     (checksCycles : ctx.TailChecksCycles view certificate advice tview shape otherCount
-      cells.sheets size weights aux toTail)
+      cells.sheets size aux toTail)
     (toAux : ∀ w, (toTail w).aux = ctx.hostedAuxClaim view w.1.1)
     (reads : ∀ e, aux.f e = e.2) :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
-      tview shape otherCount cells.sheets size weights oracle aux toTail).Cert := by
+      tview shape otherCount cells.sheets size oracle aux toTail).Cert := by
   refine ((((ctx.bitzFrontOStage_cert_planned planned).besideHonest
       (ctx.HonestTrace view certificate routes)).seq
       (ctx.reservedMiddle_cert view certificate routes ctx.hostedSteps split endpointsOf sparseOf
@@ -256,12 +255,12 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
         post.1 (post.2 e rfl))
       fun y e pre => ctx.front_post_of_hostedOuter_pre view certificate routes split endpointsOf
         agree pre).seq
-    ((M.rv64imTailOStage_cert_pointerFamily (weights := weights) (oracle := oracle) (aux := aux)
+    ((M.rv64imTailOStage_cert_pointerFamily (oracle := oracle) (aux := aux)
       (agrees := cells.tableAgrees) (cells := cells) (size := size)).beside _)
     (fun w e post => ⟨ready w e post,
       (ctx.frontCarry_of_kept view certificate ctx.hostedSteps _ post.1).2⟩)
     fun w e pre => ctx.tailChecksMiddle_of_parts view certificate routes split endpointsOf
-      sparseOf sparseAdvice advice tview shape otherCount cells.sheets size weights aux toTail
+      sparseOf sparseAdvice advice tview shape otherCount cells.sheets size aux toTail
       carried checksAdvice checksCycles toAux reads w e pre.1 pre.2)
 
 /-- **The soundness error of the reserved RV64IM verifier** is the sum of the pieces' errors:
@@ -270,7 +269,7 @@ the front's prefix and exponent checks, the hosted `spartan.outer` (in closed fo
 $(m + 2 + [r > 0])/|F|$, and the tail (`rv64imTailErrBound_eq`). -/
 theorem rv64imReservedStage_errBound :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
-      tview shape otherCount sheets size weights oracle aux toTail).errBound =
+      tview shape otherCount sheets size oracle aux toTail).errBound =
       ctx.prefixErrorBound + ctx.exponentErrorBound +
         ((hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes) ctx.hostedSteps
             (M.hostedBridgeRest view split endpointsOf
@@ -279,12 +278,12 @@ theorem rv64imReservedStage_errBound :
           ((view.logRecords + 2 +
             if (M.bridgeCycleSources view).readCount = 0 then 0 else 1 : ℕ) : ℝ≥0∞) /
             Fintype.card F128) +
-        rv64imTailErrBound view certificate tview shape ctx.front.levels weights view.trace
+        rv64imTailErrBound view certificate tview shape ctx.front.levels view.trace
           oracle aux := by
   change ctx.bitzFrontOStage.errBound +
       (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice).errBound +
-      rv64imTailErrBound view certificate tview shape ctx.front.levels weights view.trace
+      rv64imTailErrBound view certificate tview shape ctx.front.levels view.trace
         oracle aux = _
   rw [bitzFrontOStage_errBound, reservedMiddle_errBound]
 
@@ -292,7 +291,7 @@ theorem rv64imReservedStage_errBound :
 prime sampler aborts: the middle and the tail are perfectly complete. -/
 theorem rv64imReservedStage_cErrBound :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
-      tview shape otherCount sheets size weights oracle aux toTail).cErrBound =
+      tview shape otherCount sheets size oracle aux toTail).cErrBound =
       Integer.primeAbortProbability ctx.source := by
   change ctx.bitzFrontOStage.cErrBound + 0 + 0 = _
   rw [add_zero, add_zero, bitzFrontOStage_cErrBound]

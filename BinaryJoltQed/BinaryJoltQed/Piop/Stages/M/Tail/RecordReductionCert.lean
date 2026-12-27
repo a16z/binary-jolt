@@ -53,22 +53,22 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal
 
 variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertificateView view)
-  (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
   (bitsOf : O.Data → BitTable view.admitted)
 
 /-- **The RV64IM `memory.bytecode` with the M record reduction**: the halt check on the
 configured rows, the draw of the 17 native coefficients and the `Advice` coefficient, then the
 native address batch extended by the record reduction (`hostExtend`), both blocks at the tail of
 `max b m` rounds. Its input claims are the configured input claims, with the claim `Advice(r₃)`
-of `router.cycles`, and the record reduction's input `c_rec`; its output claims are the true
-address claim, the vanishing bytecode mirror residuals and the pointer claims at the record
-point.
+of `router.cycles`, and the record reduction's input `c_rec` at the run's gather weights; its
+output claims are the true address claim, the vanishing bytecode mirror residuals and the
+pointer claims at the record point.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:187-232` -/
 def configuredBytecodeWithM :
-    Stage O (ConfiguredBytecodeInput view.admitted Unit × MRecordInput view certificate)
+    Stage O (ConfiguredBytecodeInput view.admitted Unit ×
+        (MRecordWeights view × MRecordInput view certificate))
       (ConfiguredBytecodeOutput view.admitted Unit × MRecordOutput view certificate) :=
   configuredHostedBytecodeStage view.bytecode (rv64imAdvice view.bytecode) bitsOf
-    (mRecordReductionGroup view certificate weights)
+    (mRecordReductionGroup view certificate)
 
 /-- **`memory.bytecode` with the M record reduction is certified**: from true input claims,
 `c_rec` included, every honest run passes the halt check and accepts with the true address claim,
@@ -77,9 +77,9 @@ an accepting run ends with true output claims only through a bad draw of the coe
 bad batch challenge. The record reduction's member facts hold with no premise
 (`mRecordReductionMemberFacts`). -/
 theorem configuredBytecodeWithM_cert :
-    (configuredBytecodeWithM view certificate weights bitsOf).Cert :=
+    (configuredBytecodeWithM view certificate bitsOf).Cert :=
   configuredHostedBytecodeStage_cert view.bytecode (rv64imAdvice view.bytecode) bitsOf _
-    (mRecordReductionMemberFacts view certificate weights)
+    (mRecordReductionMemberFacts view certificate)
 
 /-- **The degree `deg_bc j` of round `j`** of the merged batch of `max b m` rounds: the larger of
 the native degree `2`, from round `max b m − b` on, and the record degree `max(d + 1, 3)`, from
@@ -93,7 +93,7 @@ def mBytecodeDegree (j : Fin (max view.admitted.logKBytecode view.logRecords)) :
 `(2 + ∑_{j < n_bc} deg_bc j) / |F|` over the `n_bc = max b m` rounds: `1 / |F|` at the bytecode
 coefficients, `1 / |F|` at the batch coefficients and `deg_bc j / |F|` at round `j`. -/
 theorem configuredBytecodeWithM_errBound :
-    (configuredBytecodeWithM view certificate weights bitsOf).errBound =
+    (configuredBytecodeWithM view certificate bitsOf).errBound =
       (2 + ∑ j, (mBytecodeDegree view certificate j : ℝ≥0∞)) / Fintype.card F128 := by
   have split (S : ℝ≥0∞) : (Fintype.card F128 : ℝ≥0∞)⁻¹ + (1 + S) / Fintype.card F128 =
       (2 + S) / Fintype.card F128 := by
@@ -142,7 +142,7 @@ theorem sum_mBytecodeDegree :
 `(2 + 2 (n_bc − m) + m D) / |F|` for `n_bc = max b m` and `D = max(d + 1, 3)`: degree `2` in
 the `n_bc − m` rounds before the record block and `D` in its `m` rounds. -/
 theorem configuredBytecodeWithM_errBound_eq :
-    (configuredBytecodeWithM view certificate weights bitsOf).errBound =
+    (configuredBytecodeWithM view certificate bitsOf).errBound =
       ((2 + 2 * (max view.admitted.logKBytecode view.logRecords - view.logRecords) +
         view.logRecords * mRecordReductionDegree view certificate : ℕ) : ℝ≥0∞) /
         Fintype.card F128 := by
@@ -154,7 +154,7 @@ theorem configuredBytecodeWithM_errBound_eq :
 `m = 10` the native block starts at round 8 and the error is `(2 + 10 D) / |F|`. -/
 theorem configuredBytecodeWithM_errBound_of_le
     (h : view.admitted.logKBytecode ≤ view.logRecords) :
-    (configuredBytecodeWithM view certificate weights bitsOf).errBound =
+    (configuredBytecodeWithM view certificate bitsOf).errBound =
       ((2 + view.logRecords * mRecordReductionDegree view certificate : ℕ) : ℝ≥0∞) /
         Fintype.card F128 := by
   rw [configuredBytecodeWithM_errBound_eq, max_eq_right h, Nat.sub_self, Nat.mul_zero,

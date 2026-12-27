@@ -24,13 +24,11 @@ reserved verifier leaves abstract, so the map takes them as parameters.
 **The seam conditions of `Rv64imContext.rv64imReserved_cert` at this map.**
 
 * `toAux` holds by definition (`Rv64imContext.reservedTailInput_aux`).
-* The record claim holds at the gather weights that the registration drew
-  (`Rv64imContext.reservedTailInput_recordHolds`). The tail instead reads it at a fixed weight table
-  `weights`, so `MiddleReadiesTail` is false as stated: the registered weights depend on the
-  registration's challenges (`combine_gathers` draws one coefficient per registered endpoint,
-  `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`), and a run whose registered
-  weights differ from `weights` satisfies the middle's output claims and not the tail's record
-  claim. `MiddleReadiesTail` also asks for claims that no stage of the middle leaves: the
+* The tail input carries the gather weights that the registration drew in this run, and the
+  record claim holds at them (`Rv64imContext.reservedTailInput_recordHolds`): the registered
+  weights depend on the registration's challenges (`combine_gathers` draws one coefficient per
+  registered endpoint, `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`).
+  `MiddleReadiesTail` also asks for claims that no stage of the middle leaves: the
   protected-write and output claims of `memory.read`, the entry and membership terms of
   `memory.bytecode` and the claimed halt (`ConfiguredFinalRowHalts`, a fact of the public rows).
 * `TailChecksCycles` is false as stated: the M checks carry the whole output claim of
@@ -141,6 +139,7 @@ def reservedTailInput (w : ctx.ReservedMiddleOut view certificate advice) :
   shouldBranch := M.baseCell view (ctx.middleCycles view certificate advice w).1 .shouldBranch
   added := added w
   others := others w
+  weights := M.registeredGatherWeights view (ctx.middleCycles view certificate advice w).2.state
   record := M.recordInputOfCoverage view certificate (M.bridgeCycleSources view) advice w.2.claims
   aux := ctx.hostedAuxClaim view w.1.1
 
@@ -151,17 +150,17 @@ theorem reservedTailInput_aux (w : ctx.ReservedMiddleOut view certificate advice
       ctx.hostedAuxClaim view w.1.1 :=
   rfl
 
-/-- **On the middle's output claims the tail's record claim holds at the registered gather
-weights**: $c_{\mathrm{rec}}$ is the sum of the record summand over the record cube for the
-weights $\Omega_j$ that the registration drew in this run (`M.registeredGatherWeights`), not for a
-fixed table. Rust hands the record reduction the gathers that registration accumulated with drawn
-coefficients (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`). -/
+/-- **On the middle's output claims the tail's record claim holds**: $c_{\mathrm{rec}}$ is the
+sum of the record summand over the record cube for the weights $\Omega_j$ that the registration
+drew in this run (`M.registeredGatherWeights`), the weights the tail input carries. Rust hands the
+record reduction the gathers that registration accumulated with drawn coefficients
+(`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`). -/
 theorem reservedTailInput_recordHolds (w : ctx.ReservedMiddleOut view certificate advice)
     (e : ctx.front.extended.Data)
     (post : (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice).Post w e) :
     MRecordClaimHolds view certificate
-      (M.registeredGatherWeights view (ctx.middleCycles view certificate advice w).2.state)
+      (ctx.reservedTailInput view certificate advice tview shape otherCount added others w).weights
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others w).record
       e :=
   M.mRecordClaimHolds_of_bridgeCycles view certificate advice w.2 e post.2
@@ -193,14 +192,12 @@ theorem reservedTailInput_readValues (w : ctx.ReservedMiddleOut view certificate
     (congrFun cells (Sum.inl (Sum.inl .ramRead))).trans (mleAt_mleAt_eq_twoPartValue _ _ _)⟩
 
 variable (size : familySize shape = certificate.readCount + otherCount)
-  (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
   (oracle : TraceOracle tview) (aux : AuxClaimOracle ctx.front.levels ctx.front.extended)
 
 /-- **The reserved RV64IM verifier is certified at `reservedTailInput`**, under the premises of
 `rv64imReserved_cert` without `toAux`, which holds at this map (`reservedTailInput_aux`). The
 conditions `ready` and `checksCycles` are false as stated (see the module docstring); they stay
-premises until the tail reads the registered gather weights and the M checks carry only what the
-tail gives back. -/
+premises until the M checks carry only what the tail gives back. -/
 theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime}
     {hCount : Integer.PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount)
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
@@ -209,21 +206,21 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
     (adviceTrue : M.AdviceCellTrue view advice)
     (cells : PointerCellsAgree view tview)
     (ready : ctx.MiddleReadiesTail view certificate routes split endpointsOf sparseOf
-      sparseAdvice advice tview shape otherCount cells.sheets size weights aux
+      sparseAdvice advice tview shape otherCount cells.sheets size aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others))
     (carried : ctx.FrontCarriesNothing)
     (checksAdvice : ctx.TailChecksAdvice view certificate sparseAdvice advice tview shape
-      otherCount cells.sheets size weights aux
+      otherCount cells.sheets size aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others))
     (checksCycles : ctx.TailChecksCycles view certificate advice tview shape otherCount
-      cells.sheets size weights aux
+      cells.sheets size aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others))
     (reads : ∀ e, aux.f e = e.2) :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
-      tview shape otherCount cells.sheets size weights oracle aux
+      tview shape otherCount cells.sheets size oracle aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others)).Cert :=
   ctx.rv64imReserved_cert view certificate routes split endpointsOf sparseOf sparseAdvice advice
-    tview shape otherCount size weights oracle aux _ planned agree sparse adviceTrue cells ready
+    tview shape otherCount size oracle aux _ planned agree sparse adviceTrue cells ready
     carried checksAdvice checksCycles
     (ctx.reservedTailInput_aux view certificate advice tview shape otherCount added others) reads
 

@@ -106,13 +106,18 @@ structure MRecordOutput where
   /-- The `planned_read_count` certificate reads at `ρ`. -/
   reads : Fin certificate.readCount → F128
 
-variable
-  (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
+/-- **The gather weight tables** $\Omega_j$ of the record reduction, one per source: the weight of
+each record slot at each word bit. Rust combines them from the gathers that registration
+accumulated with drawn coefficients, so they change from run to run
+(`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`). -/
+abbrev MRecordWeights : Type :=
+  Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128
+
+variable (weights : MRecordWeights view)
 
 /-- **The summand of the M record reduction** in the record variables `X`:
 `(Ω̃_c(X, r_bit) + β livẽ(X)) ∏_u D̃_u(X) + eq(τ, X) res(X)` (`recordSummand`), at the
-challenges of the input. `weights` are the gather weight tables `Ω_j`, public data of the
-placement. -/
+challenges of the input and the gather weight tables `weights` (`MRecordWeights`). -/
 def mRecordReductionSummand (x : MRecordInput view certificate) (d : O.Data) :
     MvPolynomial (Fin view.logRecords) F128 :=
   recordSummand view certificate weights x.bitPoint x.cyclePoint x.draws d
@@ -152,13 +157,14 @@ def MRecordPointerClaims (y : MRecordOutput view certificate) (d : O.Data) : Pro
   ∀ k, y.reads k = mRecordTrueReads view certificate y.input d y.point k
 
 /-- **The M record reduction as a hosted group** of one member over the `log_records` record
-rounds, each of degree `max(d + 1, 3)`, that does not defer its terminal. Its input claim is
-`c_rec`, its term the verifier's terminal at the sent reads, and its output claims the pointer
-claims. `memory.bytecode` runs it among its hosted senders, after the Keccak partitions (none
-under RV64IM) and before the binary products, Xbigint records and Zicclsm port families
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:187-196`). -/
+rounds, each of degree `max(d + 1, 3)`, that does not defer its terminal. Its input is the run's
+gather weights beside the input claim `c_rec`, its term the verifier's terminal at the sent reads,
+and its output claims the pointer claims. `memory.bytecode` runs it among its hosted senders,
+after the Keccak partitions (none under RV64IM) and before the binary products, Xbigint records
+and Zicclsm port families (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:187-196`). -/
 def mRecordReductionGroup :
-    HostedGroup O (MRecordInput view certificate) (MRecordOutput view certificate) where
+    HostedGroup O (MRecordWeights view × MRecordInput view certificate)
+      (MRecordOutput view certificate) where
   Member := Unit
   rounds := view.logRecords
   window _ := MemberWindow.full
@@ -166,12 +172,12 @@ def mRecordReductionGroup :
   degree_pos _ := le_trans (by decide) (le_max_right _ _)
   deferred := none
   SentOut := Fin certificate.readCount → F128
-  claim x _ := x.claim
-  term x ρ v _ := mRecordTerminal view certificate weights x ρ v
-  makeOutput x ρ _ v _ := ⟨x, ρ, v⟩
-  summand x d _ := mRecordReductionSummand view certificate weights x d
-  honestSent x ρ d := mRecordTrueReads view certificate x d ρ
-  Pre := MRecordClaimHolds view certificate weights
+  claim x _ := x.2.claim
+  term x ρ v _ := mRecordTerminal view certificate x.1 x.2 ρ v
+  makeOutput x ρ _ v _ := ⟨x.2, ρ, v⟩
+  summand x d _ := mRecordReductionSummand view certificate x.1 x.2 d
+  honestSent x ρ d := mRecordTrueReads view certificate x.2 d ρ
+  Pre x := MRecordClaimHolds view certificate x.1 x.2
   Post := MRecordPointerClaims view certificate
 
 /-- **The summand has degree at most `max(d + 1, 3)`** in each record variable: the weight and
@@ -219,10 +225,10 @@ exactly when the sent reads are the true ones; its summand has at most the round
 variable (`degreeOf_mRecordReductionSummand_le`); and at the true reads its term is the summand
 at `ρ` (`eval_mRecordReductionSummand`). No premise is needed. -/
 theorem mRecordReductionMemberFacts :
-    (mRecordReductionGroup view certificate weights).MemberFacts :=
+    (mRecordReductionGroup view certificate).MemberFacts :=
   Batch.MemberFacts.ofHonest _ rfl (fun _ _ => ⟨fun h _ => h, fun h => h ()⟩)
     (fun _ _ _ _ _ _ => funext_iff)
-    (fun x d _ k => degreeOf_mRecordReductionSummand_le view certificate weights x d k)
-    (fun x d r _ => (eval_mRecordReductionSummand view certificate weights x d r).symm)
+    (fun x d _ k => degreeOf_mRecordReductionSummand_le view certificate x.1 x.2 d k)
+    (fun x d r _ => (eval_mRecordReductionSummand view certificate x.1 x.2 d r).symm)
 
 end BinaryJoltQed.Piop.Stages
