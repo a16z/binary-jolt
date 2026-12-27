@@ -12,7 +12,7 @@ the degree of the gathers in `router.slots`. The input claims are `(v_N, v_G)`.
 * `twoFieldExit`: the exit message is `(c_native, c_mem)` (`SentExit := F128 × F128`), where
   `c_mem` claims the value `α M(r_h)` of a third polynomial `M` at the head point, weighted by the
   gathers' coefficient `α` as Rust weights each gather's memory share
-  (`crates/binary-jolt-prover/src/stages/hosted.rs`, lines 624-643); the output claims pass
+  (`crates/binary-jolt-prover/src/stages/hosted.rs:624-643`); the output claims pass
   `c_mem` on.
 
 In both, the prover sends `y = N(r)` after the tail, and the output claims say that `y = N(r)`

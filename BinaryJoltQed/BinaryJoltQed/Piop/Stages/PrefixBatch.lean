@@ -49,8 +49,10 @@ it. `SentExit := F128` with `nativeClaim := id` is the exit of one field; `SentE
 with `nativeClaim := Prod.fst` is the exit `(c_native, c_mem)` of a batch whose exit also carries
 a memory claim, which the output claims pass on. The honest exit depends on both coefficients:
 `c_native` carries `β`, and Rust weights each gather's memory and increment shares by `α`
-(`crates/binary-jolt-prover/src/stages/hosted.rs`, lines 346-355 and 624-643, with
-`exit_fields` at lines 547-556), so the honest `c_mem` is `α M(r_h)` for a memory polynomial `M`.
+(`crates/binary-jolt-prover/src/stages/hosted.rs:346-355` draws `α`, and the exit message is
+sent at `crates/binary-jolt-prover/src/stages/hosted.rs:624-643` with the fields of
+`crates/binary-jolt-prover/src/stages/hosted.rs:547-556`), so the honest `c_mem` is `α M(r_h)`
+for a memory polynomial `M`.
 `Examples/PrefixBatchExits.lean` builds both.
 
 ## Main definitions
@@ -303,7 +305,7 @@ structure PrefixBatch (O : OracleBundle) (In Out : Type) extends PrefixBatchSpec
   gathSummand : In → O.Data → MvPolynomial (Fin exit) F128
   /-- The honest exit message, from the input claims, the head point, `β` and `α`: `c_native`
   carries `β`, and the gathers' shares after it carry `α`
-  (`crates/binary-jolt-prover/src/stages/hosted.rs`, lines 624-643). -/
+  (`crates/binary-jolt-prover/src/stages/hosted.rs:624-643`). -/
   honestExit : In → (Fin exit → F128) → F128 → F128 → O.Data → SentExit
   /-- The honest values after the tail, from the input claims and the batch point. -/
   honestOut : In → (Fin (exit + tail) → F128) → O.Data → SentOut

@@ -7,7 +7,10 @@ Under Zicclsm the verifier's branches depend on which straddle families the stat
 not on the configuration alone. Each family $P$ (loads, then stores) is either absent or declared
 with a record table of capacity $B_P$, whose record dimension is
 $m_P = \operatorname{bitwidth}(B_P - 1)$. A capacity of one gives $m_P = 0$: the family's record
-point is empty and its record-only members have no rounds.
+point is empty and its record-only members have no record-coordinate rounds. They keep their
+lane rounds: the first record-only member, `LinkWeights`, spans the lane cube with the lane mask
+$[\ell < 1]$ (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:36-39`).
+A capacity of one also admits zero live records.
 
 The four regimes are empty, load only, store only and both. Every step that Rust gates on
 `has_straddle_load()` (the `Inc` opening of the Memory router, the `IncLink` challenge of the
@@ -18,7 +21,7 @@ is occupied (`any`) but has no straddle load.
 
 * `ZicclsmOccupancy`: the record dimensions of the declared families.
 * `ZicclsmOccupancy.hasLoad`, `hasStore`, `any`, `count`, `occupied`: the regime.
-* `ZicclsmOccupancy.M`: the largest record dimension, which sets the link and port phases.
+* `ZicclsmOccupancy.M`: the largest record dimension, which sets the loss of the key link.
 * `ZicclsmOccupancy.d`, `ZicclsmOccupancy.e`: the digit counts of a cycle and of a RAM word
   index in a straddle segment.
 -/
@@ -76,11 +79,20 @@ def count : ℕ :=
 def occupied : List Family :=
   [Family.load, Family.store].filter fun family => (occ.records family).isSome
 
-/-- The largest record dimension $M = \max(m_L, m_S)$, zero when no family is declared. Each
-declared family draws its record point of length $m_P$ in its own relation of the link phase and
-of the port phase, so both phases are sound up to degree $M + 1$.
-`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleDraws::push_groups`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters` -/
+/-- The largest record dimension $M = \max(m_L, m_S)$, zero when no family is declared.
+
+In the link phase each declared family draws two linear coefficients and its record point of
+length $m_P$ in one relation, of loss $m_P + 1$; so the straddle groups of the link phase have
+loss $M + 1$, the degree of the key-link identity
+(`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:97-103`).
+
+The Ports phase is charged differently, and $M + 1$ is not its loss. Each port family is one
+relation, whose loss is the sum over its nonempty challenge groups: one for each nonempty linear
+group (the cycle mirrors, `μ` and `μ′`, the `η_π`, the port mirrors) and $m_P$ for its record
+point `τ_P` (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs:92-121`). The
+phase loss is the largest relation loss, or 1 when no group is drawn
+(`crates/binary-jolt-verifier/src/grinding/phase.rs:199-216`). A load family of capacity one has
+$m_P = 0$ but loss at least 3, from its cycle mirrors, its `η_π` and its port mirrors. -/
 def M : ℕ :=
   max (occ.load.getD 0) (occ.store.getD 0)
 

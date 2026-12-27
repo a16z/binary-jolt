@@ -115,8 +115,8 @@ cheating prover chooses; a stage that later checks the oracle may constrain it i
 `Examples/CommitThenRead.lean` does. `CompletePre` and `CompletePost` are the claims of
 completeness, which may say that a committed oracle holds its honest value. An honest run fails
 with probability at most `cErrBound`; the verifier charges `err c` at each challenge `c`, and the
-errors along any run sum to at most `errBound`. A `Stage` is the case `O₁ = O₂`, `keep = id`, equal claims and `cErrBound = 0`
-(`OStage.ofStage`). -/
+errors along any run sum to at most `errBound`. A `Stage` is the case `O₁ = O₂`, `keep = id`,
+equal claims and `cErrBound = 0` (`OStage.ofStage`). -/
 structure OStage (O₁ O₂ : OracleBundle) (In Out : Type) where
   /-- The messages and challenges of the stage, in order. -/
   spec : OracleProtocolSpec

@@ -8,6 +8,15 @@ import BinaryJoltQed.Verifier.Admit
 an admitted proof, the trace exponent `log_T` and the chunk widths of the bytecode index and the
 RAM address, and one fact about them: the columns of the Variant router lie in sheet 0. Their
 claims, error bounds and certificates hold for every value of these numbers.
+
+That fact bounds only the RAM chunks and the Variant router's columns. It does not place the
+bytecode chunks in sheet 0, though the native bytecode and mirror terms read them there: Rust
+moves a chunk that would cross a sheet boundary to the next sheet
+(`crates/binary-jolt-arith/src/layout.rs:614-631`), so RAM widths `[5,5,5,5,5]` end the Variant
+columns at 236 and a bytecode chunk of width 5 then starts at column 256. Connecting a
+`StageLayout` to Rust's chunk placement needs every used column in sheet 0
+(`Layout.Admissible`). That Rust's default chunk widths
+(`crates/binary-jolt-arith/src/layout.rs:427-449`) satisfy it is not proved here.
 `StageLayout` holds exactly these, so the same certified stages serve every configuration
 whose admission yields them: plain RV64I (`Verifier.Admitted.layout`) and the configurations with
 more sheets or growth columns, whose sheet counts the committed table (`SizedTable`) carries.
@@ -38,7 +47,7 @@ structure StageLayout where
   widths : Layout.ChunkWidths
   /-- The columns of the Variant router, which end after the last RAM chunk's indicators
   (`crates/binary-jolt-arith/src/layout.rs::Layout::variant_columns`, lines 772-777), lie in
-  sheet 0. -/
+  sheet 0. This says nothing of the bytecode chunks; `Layout.Admissible` places them too. -/
   variantEnd_le : Tables.variantEnd widths ≤ 256
 
 namespace StageLayout
