@@ -28,13 +28,13 @@ reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor cla
 
 Rust: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:241-261` runs the families;
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-175` (`ValuePoint::draw`) draws
-$z_P$ as `records[m] ++ theta`, and `straddle.rs:178-255` (`ValuePoint::register`) checks the sum
+$z_P$ as `records[m] ++ theta`, and `straddle.rs:177-254` (`ValuePoint::register`) checks the sum
 (lines 187-195), absorbs the fields (line 196), keeps the store increment as `delta_claim`
 (lines 199-208), draws $(\lambda, \mathrm{lo}, \mathrm{hi})$ (lines 221-224), adds $\lambda v_0$ to
 the trace gather (`MixedClaim::register_with`, `bitz/bridge/verify.rs:63`) and
 $\mathrm{lo}\, v_1 + \mathrm{hi}\, v_2$ to the RAM gather (lines 234-240). `router.slots` adds
-$\alpha G_j$ for every gather $G_j$ (`crates/binary-jolt-verifier/src/stages/engine/prefix.rs:
-99-109`).
+$\alpha G_j$ for every gather $G_j$
+(`crates/binary-jolt-verifier/src/stages/engine/prefix.rs:99-109`).
 
 ## Main definitions
 
@@ -51,11 +51,19 @@ $\alpha G_j$ for every gather $G_j$ (`crates/binary-jolt-verifier/src/stages/eng
 The error of step 1 is $n_P / |F|$: a false identity is a nonzero table on the cube, whose
 multilinear reading vanishes at a uniform point with at most that probability. Rust charges
 `GroupKind::Point { len }` the loss `len` (`crates/binary-jolt-verifier/src/grinding/phase.rs:73`)
-with `len = m + 6 + slot` (`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:
-101-106`). The error of step 3 is $1 / |F|$: the gather sum is affine in the three coefficients.
-The last family's gather phase in Rust also draws the lane pair and the slot multipliers of
-`router.slots` (`crates/binary-jolt-verifier/src/grinding/phase.rs:130-148`); here those draws
-belong to `router.slots`.
+with `len = m + 6 + slot`
+(`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:101-106`). The error of
+step 3 is $1 / |F|$: the gather sum is affine in the three coefficients.
+
+The last family's gather phase in Rust also accounts for the lane pair and the two slot
+multipliers of `router.slots`: `PhaseSite::StraddleGather` of the closing family holds the groups
+`Linear { len: 3 + 2 }` and `Linear { len: 2 }`
+(`crates/binary-jolt-verifier/src/grinding/phase.rs:130-148`), and `gather_lambdas` consumes both
+groups but squeezes only $(\lambda, \mathrm{lo}, \mathrm{hi})$; the slot reader squeezes the lane
+pair and the two multipliers right after it
+(`crates/binary-jolt-verifier/src/grinding/vector.rs:249-264`). Here those draws belong to
+`router.slots`, which must therefore draw the lane pair and the two slot multipliers after this
+stage, after the gather coefficients of the last family.
 -/
 
 noncomputable section
