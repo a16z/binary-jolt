@@ -27,8 +27,9 @@ with the port member `PortBounds`. Since the front chain is certified, its true 
 some true output claims (`Stage.Cert.exists_post`), the seam turns them into the tail's input
 claims, and the `PortBounds` gap among those gives the bound (`zicclsmBaseWords_of_frontPre`).
 The stage is stated at the tiles that the verifier computes from the census
-(`zicclsmCensusTile`). The step needs one-hot digits from the `OneHot` members
-(`ZicclsmOneHotMembersRead`, unproved) and the bounds carries reading the committed top cells,
+(`zicclsmCensusTile`). The step needs one-hot base digits from the `PortOneHot` claims at every
+port point (`ZicclsmBaseOneHotRead`, unproved) and the bounds carries reading the committed top
+cells,
 which follows from the carry reads of the chunk weights (`ZicclsmBoundsCarryReads`,
 `boundsCarriesReadTopCells_of_carryReads`). The protection
 claims need no unprotected word: at each cycle the key link leaves a RAM word with no record
@@ -126,13 +127,13 @@ family, those claims state the gaps of the port members other than `PortAccess` 
 at every port point, `PortBounds` among them. With the tiles that the verifier computes from the
 census (`zicclsmCensusTile`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::selects`), one-hot
-digits from the `OneHot` members (`ZicclsmOneHotMembersRead`) and the carry reads of the chunk
-weights (`ZicclsmBoundsCarryReads`), which make the bounds carries read the top cells
-(`boundsCarriesReadTopCells_of_carryReads`), the successor of every live record's base word is a RAM
-word (`ZicclsmAdmitted.straddleBase_succ_lt_of_routerGaps`). -/
+base digits from those claims at every port point (`ZicclsmBaseOneHotRead`) and the carry reads
+of the chunk weights (`ZicclsmBoundsCarryReads`), which make the bounds carries read the top
+cells (`boundsCarriesReadTopCells_of_carryReads`), the successor of every live record's base word
+is a RAM word (`ZicclsmAdmitted.straddleBase_succ_lt_of_routerGaps`). -/
 theorem zicclsmBaseWords_of_frontPre
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm)
-    (oneHot : ZicclsmOneHotMembersRead adm (pubZ) G (drawnZ) view.toSizedTable)
+    (oneHot : ZicclsmBaseOneHotRead adm (pubZ) G (drawnZ) view.toSizedTable)
     (carries : ZicclsmBoundsCarryReads adm view.toSizedTable G K ν)
     (halts : zicclsmHalts adm) {x : SpartanOuterInput} {d : O.Data} (pre : (frontZ).Pre x d)
     (family : Family) (m : ℕ) (hm : adm.occupancy.records family = some m)
@@ -142,8 +143,9 @@ theorem zicclsmBaseWords_of_frontPre
   · exact absurd hm (adm.records_ne_some_of_any_eq_false hany family m)
   obtain ⟨y, post⟩ := (frontChainZicclsm_cert_cells (p := pZ) (view := view.toSizedTable)
     (bitsOf := bitsOf)).exists_post pre
-  have claims := ZicclsmTailInputHolds.ports ((seam y d).mp ⟨post, halts⟩) hany default
-  refine adm.straddleBase_succ_lt_of_routerGaps (oneHot _ _ _ claims) (fun m ha hw => ?_)
+  have ports := ZicclsmTailInputHolds.ports ((seam y d).mp ⟨post, halts⟩) hany
+  have claims := ports default
+  refine adm.straddleBase_succ_lt_of_routerGaps (oneHot _ _ ports) (fun m ha hw => ?_)
     (straddleBoundsRead_of_tiles
       (portTilesLive_fixedPublics (admitted := adm.memoryView) adm base pushW
         (tailOf y).ports default)
@@ -168,8 +170,13 @@ each is still one:
 * `writes`: the front's port tables are the decoded store increments
   (`ZicclsmPortWritesDecoded`); the tail checks the port writes only through the `PortWrite`
   member at the drawn points, not at every word, bit and cycle;
-* `oneHot`: the `OneHot` members make the digits one-hot (`ZicclsmOneHotMembersRead`), a step
-  that is not proved;
+* `oneHot`: the port claims at every port point make the base digits one-hot
+  (`ZicclsmBaseOneHotRead`). `zicclsmBaseOneHotRead_of_mirrorReads` derives it from the mirror
+  reads of `PortOneHot` (`ZicclsmBaseMirrorReads`), which the fixed public data do not meet:
+  they take the base mirror targets from the router data, while Rust computes them at
+  $a_{\mathrm{ram}}$ (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:516`). A claim at
+  one port point would not do: the mirror check at one point passes digits that are not one-hot
+  (`mirrorCounterDigit_mirror_holds`);
 * `carries`: the bounds carries are the top-value reads of the base digits, as weights of their
   committed chunks (`ZicclsmBoundsCarryReads`), a fact about the geometry `G` and the chunk reads
   `K`, `ν`, which the composition leaves as parameters; it no longer refers to the port points
@@ -184,7 +191,7 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
     (agrees : LayoutTableAgrees view.toSizedTable bitsOf)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm)
     (writes : ZicclsmPortWritesDecoded (pZ) view.toSizedTable)
-    (oneHot : ZicclsmOneHotMembersRead adm (pubZ) G (drawnZ) view.toSizedTable)
+    (oneHot : ZicclsmBaseOneHotRead adm (pubZ) G (drawnZ) view.toSizedTable)
     (carries : ZicclsmBoundsCarryReads adm view.toSizedTable G K ν) :
     (Choreo.oracleVerifier (stageZ).script).rbrSoundness {_z | ∃ n, HaltingSailRun i n} Set.univ
         (stageZ).err ∧
