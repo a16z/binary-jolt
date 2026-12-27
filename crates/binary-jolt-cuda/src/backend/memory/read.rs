@@ -330,26 +330,6 @@ impl CudaSession<'_> {
     }
 }
 
-#[cfg(all(test, feature = "test-utils"))]
-impl Batch {
-    pub(crate) fn read_fixture(
-        shape: &mut Shape,
-        layout: &Layout,
-        ports: PortLayout,
-        counts: RamPortCounts,
-        output: bool,
-    ) -> Result<(Self, Program), ScheduleError> {
-        let read = ReadLayout::configured(shape, layout, None, Some((ports, counts)))?;
-        let (batch, program) = read
-            .batches
-            .into_iter()
-            .zip(read.programs)
-            .nth(usize::from(output))
-            .ok_or_else(shape_error)?;
-        Ok((batch, program.ok_or_else(shape_error)?))
-    }
-}
-
 impl ReadLayout {
     pub(super) fn declare(shape: &mut Shape, layout: &Layout) -> Result<Self, ScheduleError> {
         Self::configured(shape, layout, None, None)

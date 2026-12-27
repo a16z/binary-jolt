@@ -46,7 +46,7 @@ impl Shape {
         &self.memory
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(feature = "cuda")))]
     pub(crate) fn memory_layouts_mut(&mut self) -> &mut MemoryLayouts {
         &mut self.memory
     }

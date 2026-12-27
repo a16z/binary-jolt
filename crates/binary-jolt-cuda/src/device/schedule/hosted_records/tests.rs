@@ -886,11 +886,6 @@ fn run_program(
     (run, transcript, log)
 }
 
-pub(super) fn check_projection(member: Box<dyn HostedProver>) -> HostedOutcome {
-    let image = RecordImage::lower(&member.device_spec().unwrap(), member.degrees()).unwrap();
-    check_image(member, image)
-}
-
 // keep: (d) The product image must match CPU rounds, endpoint and transcript for every live prefix.
 #[test]
 fn outer_product_prefixes_match_cpu() {

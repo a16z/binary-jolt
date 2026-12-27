@@ -140,17 +140,6 @@ pub(super) struct ValueLayout {
     log_t: usize,
 }
 
-#[cfg(all(test, feature = "test-utils"))]
-impl Batch {
-    pub(crate) fn value_fixture(
-        shape: &mut Shape,
-        layout: &Layout,
-    ) -> Result<(Self, Program), ScheduleError> {
-        let value = ValueLayout::declare(shape, layout)?;
-        Ok((value.batch, value.program.ok_or_else(shape_error)?))
-    }
-}
-
 struct ValueRegisters {
     banks: Banks<DeviceTable<F128>, 3, 5>,
     constants: DeviceTable<F128>,
