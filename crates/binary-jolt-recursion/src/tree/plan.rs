@@ -1,8 +1,9 @@
 //! The merge tree over a block's chunks, and the queue that proves each node as soon as its
 //! inputs exist. Nothing here depends on the node programs.
 
+#[cfg(test)]
+use std::collections::VecDeque;
 use std::{
-    collections::VecDeque,
     error::Error,
     fmt::{Display, Formatter, Result as FmtResult},
     ops::Range,
@@ -10,7 +11,9 @@ use std::{
 
 use binary_jolt_verifier::join::union::{MAX_CHUNK_CHILDREN, MAX_NODE_CHILDREN};
 
-use crate::{block_stream::CHUNK_CAP, PipelineResult};
+use crate::block_stream::CHUNK_CAP;
+#[cfg(test)]
+use crate::PipelineResult;
 
 /// A merge tree over chunk indices.
 pub enum Tree {
@@ -88,10 +91,10 @@ pub(crate) fn check_chunks(chunks: usize) -> Result<(), PlanError> {
     }
 }
 
-struct PlanNode {
-    interval: Range<usize>,
-    children: Vec<usize>,
-    parent: Option<usize>,
+pub(super) struct PlanNode {
+    pub(super) interval: Range<usize>,
+    pub(super) children: Vec<usize>,
+    pub(super) parent: Option<usize>,
 }
 
 /// Per-chunk advice and row estimates used to size initial leaf groups without overflows.
@@ -186,6 +189,10 @@ impl Plan {
         self.leaves
     }
 
+    pub(super) fn into_nodes(self) -> Vec<PlanNode> {
+        self.nodes
+    }
+
     fn with_leaves(
         tree: &Tree,
         chunks: usize,
@@ -241,14 +248,15 @@ impl Plan {
 }
 
 /// Proves a leaf from its input, or a merge from its children's outputs in interval order.
+#[cfg(test)]
 pub(crate) trait NodeDispatch<L, N> {
-    fn set_next_leaf(&mut self, _interval: Option<Range<usize>>) {}
     fn leaf(&mut self, interval: Range<usize>, input: L) -> PipelineResult<N>;
     fn merge(&mut self, interval: Range<usize>, children: Vec<N>) -> PipelineResult<N>;
 }
 
 /// Proves each planned node once its inputs exist, one at a time. A merge holds exactly its
 /// children's outputs; each output is released when its parent is proved.
+#[cfg(test)]
 pub(crate) struct Schedule<L, N> {
     plan: Plan,
     queued: Vec<bool>,
@@ -259,6 +267,7 @@ pub(crate) struct Schedule<L, N> {
     root: Option<N>,
 }
 
+#[cfg(test)]
 impl<L, N> Schedule<L, N> {
     pub(crate) fn new(plan: Plan) -> Self {
         let waiting = plan.nodes.iter().map(|node| node.children.len()).collect();
@@ -297,11 +306,6 @@ impl<L, N> Schedule<L, N> {
                 (node, dispatch.merge(interval, children)?)
             } else if let Some((index, input)) = self.leaves.pop_front() {
                 let leaf = &self.plan.nodes[index];
-                let next = self.leaves.front().and_then(|&(next, _)| {
-                    let sibling = &self.plan.nodes[next];
-                    (leaf.parent == sibling.parent).then(|| sibling.interval.clone())
-                });
-                dispatch.set_next_leaf(next);
                 (index, dispatch.leaf(leaf.interval.clone(), input)?)
             } else {
                 return Ok(());

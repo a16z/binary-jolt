@@ -21,7 +21,7 @@ use crate::{
     continuation::KeyRoute,
     guest::ChunkRequest,
     memory::NODE_ADVICE_BYTES,
-    node::{NodeImage, NodeProof, NodeProver},
+    node::{NodeImage, NodeProof, NodeProver, NodeResult},
     node_rows::{host_row_cap, NodeRowsError},
     recursion_root::{self, RootError},
     verify_root, ChunkBackend, ChunkSource, PipelineResult, PrebuiltGuest, ProgramProof,
@@ -30,14 +30,13 @@ use crate::{
 
 pub use plan::Tree;
 pub(crate) use plan::{check_chunks, PlanError};
-use plan::{ChunkBudget, GroupBudget, NodeDispatch, Plan, Schedule, WidePlan};
+use plan::{ChunkBudget, GroupBudget, Plan, WidePlan};
 
 mod attempt;
 mod plan;
 mod retry;
 pub use attempt::NodeAttempt;
-use attempt::PrefetchedLeaf;
-use retry::{Output, Retry};
+use retry::{Output, TreeDag};
 
 #[cfg(feature = "scoped-eth")]
 pub(crate) use geometry::{base_shapes, fixture_advice, measured_node, node_case};
@@ -529,12 +528,10 @@ impl<I> Run<I> {
             driver,
             image: &self.image.prepared,
             context: self.context.as_deref().ok_or("missing node context")?,
-            next_leaf: None,
-            prefetched: None,
         };
         let flag = env::var("BINARY_JOLT_LEAF_ARITY").ok();
         if let Some(plan) = WidePlan::new(count as usize, flag.as_deref()) {
-            return Ok(nodes.wide_root(plan)?.proof);
+            return Ok(nodes.run_dag(TreeDag::from_wide(plan)?)?.proof);
         }
         let estimates: Vec<_> = nodes
             .driver
@@ -543,21 +540,15 @@ impl<I> Run<I> {
             .map(|chunk| estimate_chunk(chunk.request.len()))
             .collect();
         let plan = plan_leaves(estimates, base_group_budget())?;
-        let leaves = plan.leaf_count();
-        let mut schedule = Schedule::new(plan);
-        for index in 0..leaves {
-            schedule.queue(index, ())?;
-        }
-        schedule.run(&mut nodes)?;
-        Ok(schedule.root()?.proof)
+        Ok(nodes.run_dag(TreeDag::from_plan(plan))?.proof)
     }
 }
 
-pub(crate) fn node_input(
+pub(super) fn node_input_send(
     context: &[u8],
     interval: Range<usize>,
     advice: Vec<u8>,
-) -> PipelineResult<NodeInput> {
+) -> NodeResult<NodeInput> {
     let public = NodePublicInput {
         context,
         advice_bytes: u64::try_from(advice.len())?,
@@ -570,12 +561,27 @@ pub(crate) fn node_input(
     })
 }
 
+#[cfg(any(
+    feature = "scoped-eth",
+    all(
+        test,
+        feature = "cuda-plan",
+        unix,
+        any(target_arch = "aarch64", target_arch = "x86_64")
+    )
+))]
+pub(crate) fn node_input(
+    context: &[u8],
+    interval: Range<usize>,
+    advice: Vec<u8>,
+) -> PipelineResult<NodeInput> {
+    node_input_send(context, interval, advice).map_err(|error| -> Box<dyn Error> { error })
+}
+
 struct Nodes<'a, 'scope, P: NodeProver, F> {
     driver: &'a mut Driver<'scope, P, F>,
     image: &'a P::Image,
     context: &'a [u8],
-    next_leaf: Option<Range<usize>>,
-    prefetched: Option<PrefetchedLeaf<P::Request>>,
 }
 
 fn over_budget(error: &(dyn Error + 'static)) -> bool {
@@ -593,26 +599,6 @@ fn budget_midpoint(interval: &Range<usize>, error: &(dyn Error + 'static)) -> Op
         return interval.start.checked_add(interval.len() / 2);
     }
     None
-}
-
-impl<P, F> NodeDispatch<(), Output> for Nodes<'_, '_, P, F>
-where
-    P: NodeProver,
-    F: FnMut(ProofEvent<'_>) -> PipelineResult<()>,
-{
-    fn set_next_leaf(&mut self, interval: Option<Range<usize>>) {
-        self.next_leaf = interval;
-    }
-
-    fn leaf(&mut self, interval: Range<usize>, (): ()) -> PipelineResult<Output> {
-        self.base(interval, false)
-    }
-
-    fn merge(&mut self, interval: Range<usize>, children: Vec<Output>) -> PipelineResult<Output> {
-        let output = self.join(children, false)?;
-        output.proof.check_interval(&interval)?;
-        Ok(output)
-    }
 }
 
 struct Driver<'a, P: NodeProver, F> {
@@ -647,8 +633,9 @@ mod tests {
     use std::ops::Range;
 
     use super::{
-        base_group_budget, budget_midpoint, check_chunks, ChunkBudget, NodeDispatch, NodeRowsError,
-        Plan, PlanError, Schedule,
+        base_group_budget, budget_midpoint, check_chunks,
+        plan::{NodeDispatch, Schedule},
+        ChunkBudget, NodeRowsError, Plan, PlanError,
     };
     use crate::{block_stream::CHUNK_CAP, PipelineResult};
     use binary_jolt_verifier::join::union::{MAX_CHUNK_CHILDREN, MAX_NODE_CHILDREN};
