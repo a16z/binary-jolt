@@ -243,7 +243,7 @@ struct Tile {
   static constexpr unsigned HEAD_TWIDDLES = PHASE_ROWS - 1;
   static constexpr size_t SHARED = (ELEMENTS + ROWS - 1) * sizeof(F128);
   static_assert(SHARED <= 49152, "unfused tile stays within 48 KiB static shared memory");
-  // Blocks the 100 KiB SMEM per SM (sm_89, sm_120) holds with 1 KiB per-block
+  // Blocks the 100 KiB SMEM per SM (sm_120) holds with 1 KiB per-block
   // reservation, capped at 1024 threads/SM (64 regs/thread) to avoid spilling.
   static constexpr unsigned SMEM_BLOCKS = 101376 / (SHARED + 1024);
   static constexpr unsigned REG_BLOCKS = 1024 / THREADS;
@@ -725,16 +725,12 @@ __global__ void __launch_bounds__(THREADS) binary_jolt_whir_interleave(WhirInter
       e = z < args.even_len ? args.even[z] : F128{};
       o = z < args.odd_len ? args.odd[z] : F128{};
     }
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     if (target_aligned32) {
       asm volatile("st.global.v4.u64 [%0], {%1, %2, %3, %4};"
                    :: "l"(args.target + 2 * z), "l"(e.lo), "l"(e.hi), "l"(o.lo), "l"(o.hi)
                    : "memory");
       continue;
     }
-#else
-    (void)target_aligned32;
-#endif
     if (aligned16) {
       auto* const target = reinterpret_cast<TileField*>(args.target);
       target[2 * z] = {e.lo, e.hi};

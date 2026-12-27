@@ -173,6 +173,16 @@ __device__ void port_check_straddle(const PortBuild& a, const uint64_t* event, c
   } else if (event[4] || event[5]) __trap();
 }
 
+template<class Slot>
+__device__ unsigned stream_rule(const Slot& s, unsigned r, const uint32_t* rules) {
+  const unsigned code = s.code(r);
+  for (unsigned j = s.first_rule; j < s.first_rule + s.rule_count; ++j) {
+    const auto* rule = rules + 8ull*j;
+    if (rule[2] == s.category() && code == (s.crossing() ? rule[7] : rule[6]>>16)) return j;
+  }
+  return UINT32_MAX;
+}
+
 __device__ unsigned packed_rule(const PortBuild& a, unsigned i) {
   if (!a.indexed.local) return port_rule(a,a.events[6ull*i]);
   const uint64_t key=a.records[i];

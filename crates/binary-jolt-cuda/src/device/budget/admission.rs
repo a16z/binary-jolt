@@ -15,67 +15,12 @@ pub const DEVICE_BYTES: u64 = 31 << 30;
 /// Headroom the device fit check reserves outside the packed arena and paired external overhead.
 pub const ARENA_RESERVE_BYTES: u64 = 256 << 20;
 
-/// 29.5 GiB forecast proxy for reporting only; never rejects, splits, or slows admission.
-pub const FORECAST_PROXY_BYTES: u64 = 30_208 << 20;
-
-/// Paired external VRAM bounds for the single device fit decision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rule49Bounds {
-    /// Concurrent external VRAM outside the packed arena.
-    pub overhead: u64,
-    /// Available device free bytes before allocating the arena.
-    pub free: u64,
-    /// Measured peak VRAM across the active device session.
-    pub measured: u64,
-}
-
-/// Outcome of the single device fit check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rule49Fit {
-    pub packed: u64,
-    pub allowance: u64,
-    pub headroom: u64,
-    pub exceeds_forecast_proxy: bool,
-}
-
-/// Single owner of the device fit rule: rejects `measured >= 31 GiB` or
-/// `packed > min(31,744 MiB - overhead - 256 MiB, free)`.
-pub fn check_rule49_fit(packed: u64, bounds: Rule49Bounds) -> Result<Rule49Fit, Refusal> {
-    if bounds.measured >= DEVICE_BYTES {
-        return Err(Refusal::MeasuredPeak {
-            measured: bounds.measured,
-            limit: DEVICE_BYTES,
-        });
-    }
-    let budget = arena_budget(bounds.overhead)?;
-    let allowance = budget.min(bounds.free);
-    if packed > allowance {
-        return Err(Refusal::Exceeds {
-            peak: packed,
-            capacity: allowance,
-        });
-    }
-    Ok(Rule49Fit {
-        packed,
-        allowance,
-        headroom: allowance - packed,
-        exceeds_forecast_proxy: packed > FORECAST_PROXY_BYTES,
-    })
-}
-
 fn arena_budget(overhead: u64) -> Result<u64, Refusal> {
     let ceiling = DEVICE_BYTES - ARENA_RESERVE_BYTES;
     ceiling.checked_sub(overhead).ok_or(Refusal::Exceeds {
         peak: overhead,
         capacity: ceiling,
     })
-}
-
-/// Places `shape` and checks the resulting packed arena against [`check_rule49_fit`].
-pub fn fits_rule49(shape: &Shape, bounds: Rule49Bounds) -> Result<(ArenaPlan, Rule49Fit), Refusal> {
-    let plan = fits(shape)?;
-    let fit = check_rule49_fit(plan.bytes(), bounds)?;
-    Ok((plan, fit))
 }
 
 /// Estimated compact checkpoint and tape bytes per eight cycles (168 MiB at
