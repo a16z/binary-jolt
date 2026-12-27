@@ -630,40 +630,44 @@ pub(crate) struct NodeInput {
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "an invalid schedule fails the test")]
 mod tests {
-    use std::ops::Range;
-
     use super::{
-        base_group_budget, budget_midpoint, check_chunks,
-        plan::{NodeDispatch, Schedule},
-        ChunkBudget, NodeRowsError, Plan, PlanError,
+        base_group_budget, budget_midpoint, check_chunks, ChunkBudget, NodeRowsError, Plan,
+        PlanError,
     };
-    use crate::{block_stream::CHUNK_CAP, PipelineResult};
+    use crate::block_stream::CHUNK_CAP;
     use binary_jolt_verifier::join::union::{MAX_CHUNK_CHILDREN, MAX_NODE_CHILDREN};
 
-    struct CheckFanIn;
-
-    impl NodeDispatch<Range<usize>, Range<usize>> for CheckFanIn {
-        fn leaf(
-            &mut self,
-            interval: Range<usize>,
-            chunks: Range<usize>,
-        ) -> PipelineResult<Range<usize>> {
-            assert_eq!(interval, chunks);
-            assert!((1..=MAX_CHUNK_CHILDREN).contains(&interval.len()));
-            Ok(interval)
+    fn check_plan(plan: Plan, chunks: usize, expected_ends: Option<&[usize]>) {
+        let leaves = plan.leaf_count();
+        let nodes = plan.into_nodes();
+        assert!((1..=nodes.len()).contains(&leaves));
+        let mut cursor = 0;
+        for (index, node) in nodes.iter().enumerate() {
+            if index < leaves {
+                assert_eq!(node.children, [] as [usize; 0]);
+                assert!((1..=MAX_CHUNK_CHILDREN).contains(&node.interval.len()));
+                assert_eq!(node.interval.start, cursor);
+                if let Some(ends) = expected_ends {
+                    assert_eq!(node.interval.end, ends[index]);
+                }
+                cursor = node.interval.end;
+            } else {
+                assert!((2..=MAX_NODE_CHILDREN).contains(&node.children.len()));
+                assert_eq!(nodes[node.children[0]].interval.start, node.interval.start);
+                assert_eq!(
+                    nodes[*node.children.last().unwrap()].interval.end,
+                    node.interval.end
+                );
+                assert!(node
+                    .children
+                    .windows(2)
+                    .all(|pair| nodes[pair[0]].interval.end == nodes[pair[1]].interval.start));
+            }
         }
-
-        fn merge(
-            &mut self,
-            interval: Range<usize>,
-            children: Vec<Range<usize>>,
-        ) -> PipelineResult<Range<usize>> {
-            assert!((2..=MAX_NODE_CHILDREN).contains(&children.len()));
-            assert_eq!(children.first().unwrap().start, interval.start);
-            assert_eq!(children.last().unwrap().end, interval.end);
-            assert!(children.windows(2).all(|pair| pair[0].end == pair[1].start));
-            Ok(interval)
-        }
+        assert_eq!(cursor, chunks);
+        let root = nodes.last().unwrap();
+        assert_eq!(root.parent, None);
+        assert_eq!(root.interval, 0..chunks);
     }
 
     // keep: (a) the production budget planner applies the admission limits to leaves and merges
@@ -679,14 +683,7 @@ mod tests {
             let chunks = sizes.iter().copied().map(super::estimate_chunk).collect();
             let plan = super::plan_leaves(chunks, budget).unwrap();
             assert_eq!(plan.leaf_count(), ends.len());
-            let mut schedule = Schedule::new(plan);
-            let mut start = 0;
-            for (index, &end) in ends.iter().enumerate() {
-                schedule.queue(index, start..end).unwrap();
-                start = end;
-            }
-            schedule.run(&mut CheckFanIn).unwrap();
-            assert_eq!(schedule.root().unwrap(), 0..sizes.len());
+            check_plan(plan, sizes.len(), Some(ends));
         }
         let light_chunk = ChunkBudget {
             advice_bytes: 1_024,
@@ -705,16 +702,8 @@ mod tests {
         for chunks in 2..=CHUNK_CAP as usize {
             let inputs = vec![light_chunk; chunks];
             let plan = Plan::grouped(&inputs, budget).unwrap();
-            let width = MAX_CHUNK_CHILDREN;
-            assert_eq!(plan.leaf_count(), chunks.div_ceil(width));
-            let mut schedule = Schedule::new(plan);
-            for start in (0..chunks).step_by(width) {
-                schedule
-                    .queue(start / width, start..chunks.min(start + width))
-                    .unwrap();
-            }
-            schedule.run(&mut CheckFanIn).unwrap();
-            assert_eq!(schedule.root().unwrap(), 0..chunks);
+            assert_eq!(plan.leaf_count(), chunks.div_ceil(MAX_CHUNK_CHILDREN));
+            check_plan(plan, chunks, None);
         }
     }
 

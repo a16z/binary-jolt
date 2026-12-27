@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     panic::resume_unwind,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -26,16 +25,8 @@ use crate::{
     node_rows::host_row_cap,
 };
 
-/// Cap queued pre-packed base inputs so each ~1 MiB buffer stays negligible in memory.
+/// Cap queued pre-packed base inputs (at most 16 * NODE_ADVICE_BYTES = 128 MiB worst case).
 const MAX_PREPACK_AHEAD: usize = 16;
-
-type PackFn = fn(
-    &[ChunkRequest],
-    &NodeScopes<'_>,
-    &[u8],
-    &mut NodeAttempt,
-    &[Output],
-) -> NodeResult<NodeInput>;
 
 pub(super) fn native_key(
     row: &RegistrationDescriptor,
@@ -138,7 +129,6 @@ struct SharedInputs<'a, I> {
     scopes: &'a NodeScopes<'a>,
     context: &'a [u8],
     image: &'a I,
-    pack: PackFn,
 }
 
 impl<I> Clone for SharedInputs<'_, I> {
@@ -256,6 +246,13 @@ fn prepare_with_span<P: NodeProver>(
     .in_scope(|| prepare(image, &input.public, &input.advice))
 }
 
+fn take_prepacked(
+    prepacked: &mut [Option<Receiver<PrepackedLeaf>>],
+    id: NodeId,
+) -> Option<Receiver<PrepackedLeaf>> {
+    prepacked.get_mut(id).and_then(Option::take)
+}
+
 fn spawn_base_prepack<'scope, 'env, I: Sync + 'env>(
     scope: &'scope Scope<'scope, 'env>,
     dag: &TreeDag,
@@ -263,23 +260,21 @@ fn spawn_base_prepack<'scope, 'env, I: Sync + 'env>(
     tree: &Span,
     dispatcher: &Dispatch,
     stop: &'env AtomicBool,
-) -> HashMap<NodeId, Receiver<PrepackedLeaf>> {
-    let planned: Vec<_> = dag
-        .planned_base_leaves()
-        .into_iter()
-        .skip(1)
-        .take(MAX_PREPACK_AHEAD)
-        .collect();
-    if planned.is_empty() {
-        return HashMap::new();
-    }
-    let mut receivers = HashMap::with_capacity(planned.len());
-    let mut work: Vec<(Range<usize>, SyncSender<PrepackedLeaf>)> =
-        Vec::with_capacity(planned.len());
-    for (id, interval) in planned {
+) -> Vec<Option<Receiver<PrepackedLeaf>>> {
+    let mut receivers = Vec::new();
+    let mut work: Vec<(Range<usize>, SyncSender<PrepackedLeaf>)> = Vec::new();
+    for (id, interval) in dag.planned_base_leaves().skip(1).take(MAX_PREPACK_AHEAD) {
         let (tx, rx) = mpsc::sync_channel(1);
-        let _ = receivers.insert(id, rx);
+        if receivers.len() <= id {
+            receivers.resize_with(id + 1, || None);
+        }
+        if let Some(slot) = receivers.get_mut(id) {
+            *slot = Some(rx);
+        }
         work.push((interval, tx));
+    }
+    if work.is_empty() {
+        return Vec::new();
     }
     let tree = tree.clone();
     let dispatcher = dispatcher.clone();
@@ -302,7 +297,7 @@ fn spawn_base_prepack<'scope, 'env, I: Sync + 'env>(
                         end = interval.end,
                     )
                     .in_scope(|| {
-                        (shared.pack)(
+                        pack_input(
                             shared.chunks,
                             shared.scopes,
                             shared.context,
@@ -316,7 +311,7 @@ fn spawn_base_prepack<'scope, 'env, I: Sync + 'env>(
         })
         .is_err()
     {
-        return HashMap::new();
+        return Vec::new();
     }
     receivers
 }
@@ -345,7 +340,7 @@ fn prepare_job<P: NodeProver>(
             end = job.interval.end,
         )
         .in_scope(|| {
-            (shared.pack)(
+            pack_input(
                 shared.chunks,
                 shared.scopes,
                 shared.context,
@@ -390,7 +385,7 @@ fn prepare_job<P: NodeProver>(
 fn spawn_next_ahead<'scope, 'env, P: NodeProver>(
     scope: &'scope Scope<'scope, 'env>,
     dag: &mut TreeDag,
-    prepacked: &mut HashMap<NodeId, Receiver<PrepackedLeaf>>,
+    prepacked: &mut [Option<Receiver<PrepackedLeaf>>],
     shared: SharedInputs<'env, P::Image>,
     tree: &Span,
     dispatcher: &Dispatch,
@@ -406,7 +401,7 @@ where
         return Ok(None);
     };
     let next_job = dag.take_job(next_id)?;
-    let next_prepacked = prepacked.remove(&next_id);
+    let next_prepacked = take_prepacked(prepacked, next_id);
     let tree = tree.clone();
     let dispatcher = dispatcher.clone();
     let handle = ThreadBuilder::new()
@@ -428,22 +423,17 @@ where
 }
 
 impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_, P, F> {
-    pub(super) fn run_dag(&mut self, dag: TreeDag) -> PipelineResult<Output> {
-        self.run_dag_with(dag, pack_input)
-    }
-
     #[cfg(test)]
     pub(super) fn join(&mut self, children: Vec<Output>, retry: bool) -> PipelineResult<Output> {
         self.run_dag(TreeDag::from_join(children, retry)?)
     }
 
-    fn run_dag_with(&mut self, mut dag: TreeDag, pack: PackFn) -> PipelineResult<Output> {
+    pub(super) fn run_dag(&mut self, mut dag: TreeDag) -> PipelineResult<Output> {
         let shared = SharedInputs {
             chunks: self.driver.chunks.as_slice(),
             scopes: &self.driver.scopes,
             context: self.context,
             image: self.image,
-            pack,
         };
         let prover = &mut self.driver.prover;
         let observe = &mut self.driver.observe;
@@ -457,7 +447,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
             let mut prepacked = if allow_background {
                 spawn_base_prepack(scope, &dag, shared, &tree, &dispatcher, &stop_prepack)
             } else {
-                HashMap::new()
+                Vec::new()
             };
             let mut ahead: Option<ScopedJoinHandle<'_, PreparedJob<P::Request>>> = None;
 
@@ -493,7 +483,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                             end = job.interval.end,
                             retry = job.retry,
                         );
-                        let leaf_prepacked = prepacked.remove(&id);
+                        let leaf_prepacked = take_prepacked(&mut prepacked, id);
                         let prepared = node_span.in_scope(|| {
                             prepare_job::<P>(
                                 id,
@@ -608,19 +598,36 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
 mod tests {
     use std::sync::{atomic::AtomicUsize, Arc, Barrier, Mutex};
 
+    use binary_jolt_arith_test_support::asm;
     use binary_jolt_verifier::{
-        admission::{descriptor::rows, Admission, DescriptorPolicy},
-        join::group::NodeKind,
+        admission::{
+            descriptor::rows::{self, RV64IM_ALL_XBIGINT},
+            Admission, DescriptorPolicy,
+        },
+        continuation::Role,
+        join::group::{InteriorPort, NodeKind, Port, PredecessorPort},
+        proof::stream::list::List,
     };
+    use common::{constants::RAM_START_ADDRESS, jolt_device::MemoryConfig};
+    use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
     use super::{
         super::{
             plan::{ChunkBudget, GroupBudget, Plan},
+            retry::ValidChildFrame,
             Driver,
         },
         *,
     };
-    use crate::{guest::GuestImage, node::NodeImage};
+    use crate::{
+        aggregator::node_children,
+        block_stream::{ProgramRequest, RamPlan, StreamEvent, StreamPurpose, CHUNK_CAP},
+        envelope::Reader,
+        guest::GuestImage,
+        memory::NODE_ADVICE_BYTES,
+        node::NodeImage,
+        recursion_union::{padded_blob, Child},
+    };
 
     // keep: (b) a worker panic must reach the caller with its original payload.
     #[test]
@@ -633,8 +640,10 @@ mod tests {
         });
     }
 
+    type DispatchRecord = (Range<usize>, ChildKind, Vec<Range<usize>>);
+
     struct LiveRequest {
-        interval: Range<usize>,
+        record: DispatchRecord,
         live: Arc<AtomicUsize>,
     }
 
@@ -644,44 +653,81 @@ mod tests {
         }
     }
 
-    struct PipelineHarness {
+    struct PackedImage {
+        chunk_requests: Vec<Vec<u8>>,
+        left_ports: Vec<Port>,
+        frames: ValidChildFrame,
         live: Arc<AtomicUsize>,
-        max_live: Arc<AtomicUsize>,
-        rendezvous: Arc<Barrier>,
-        dispatched: Arc<Mutex<Vec<Range<usize>>>>,
-        reduced_cap_once: Arc<AtomicBool>,
-        full_prepare_calls: Arc<AtomicUsize>,
+        max_live: AtomicUsize,
+        rendezvous: Barrier,
+        dispatched: Mutex<Vec<DispatchRecord>>,
+        reduced_cap_once: AtomicBool,
+        full_prepare_calls: AtomicUsize,
     }
 
-    impl PipelineHarness {
-        fn record_live(&self) {
+    impl PackedImage {
+        fn make_request(&self, record: DispatchRecord) -> LiveRequest {
             let now = self.live.fetch_add(1, Ordering::AcqRel) + 1;
             let _ = self.max_live.fetch_max(now, Ordering::AcqRel);
+            LiveRequest {
+                record,
+                live: Arc::clone(&self.live),
+            }
         }
 
-        fn parse_interval(advice: &[u8]) -> NodeResult<Range<usize>> {
-            let start = usize::from_le_bytes(
-                advice
-                    .get(..8)
-                    .ok_or("missing start")?
-                    .try_into()
-                    .map_err(|_| "start bytes")?,
-            );
-            let end = usize::from_le_bytes(
-                advice
-                    .get(8..16)
-                    .ok_or("missing end")?
-                    .try_into()
-                    .map_err(|_| "end bytes")?,
-            );
-            Ok(start..end)
+        fn decode_advice(&self, advice: &[u8]) -> NodeResult<DispatchRecord> {
+            let header = node_children(advice).map_err(|code| format!("bad advice ({code})"))?;
+            let kind = header.kind();
+            let mut items = List::read(advice, 0, MAX_GROUP_SIZE, NODE_ADVICE_BYTES)
+                .map_err(|_| "invalid packed advice list")?;
+            let mut children = Vec::with_capacity(header.get());
+            for index in 0..header.get() {
+                let (_, item) = items.item().map_err(|_| "truncated packed child")?;
+                let mut reader = Reader::new(item);
+                let tag = reader.word().map_err(|_| "missing child tag")?;
+                let expected_tag = if kind == ChildKind::Base { 1 } else { 2 };
+                if tag != expected_tag {
+                    return Err("child tag disagrees with advice kind".into());
+                }
+                if kind == ChildKind::Base && index == 0 {
+                    let _ = padded_blob(&mut reader).map_err(|_| "missing base descriptor")?;
+                }
+                let body = padded_blob(&mut reader).map_err(|_| "missing child body")?;
+                let _ = padded_blob(&mut reader).map_err(|_| "missing verifier advice")?;
+                if !reader.empty() {
+                    return Err("trailing child bytes".into());
+                }
+                let range = match kind {
+                    ChildKind::Base => {
+                        let chunk = self
+                            .chunk_requests
+                            .iter()
+                            .position(|request| request.as_slice() == body)
+                            .ok_or("packed base body does not match any chunk request")?;
+                        chunk..chunk + 1
+                    }
+                    ChildKind::Recursive => {
+                        let receipt = Child::public_receipt(body)
+                            .map_err(|_| "invalid recursive child frame")?;
+                        receipt.start as usize..receipt.end as usize
+                    }
+                };
+                children.push(range);
+            }
+            items.finish().map_err(|_| "trailing packed advice bytes")?;
+            if children.windows(2).any(|pair| pair[0].end != pair[1].start) {
+                return Err("non-contiguous packed children".into());
+            }
+            let start = children.first().ok_or("missing first child")?.start;
+            let end = children.last().ok_or("missing last child")?.end;
+            Ok((start..end, kind, children))
         }
     }
 
-    struct MockPipelineProver;
+    struct PackedDagProver;
 
-    impl NodeProver for MockPipelineProver {
-        type Image = PipelineHarness;
+    impl NodeProver for PackedDagProver {
+        type Image = PackedImage;
         type Request = LiveRequest;
         type Proof = Range<usize>;
 
@@ -700,10 +746,9 @@ mod tests {
             _public: &[u8],
             advice: &[u8],
         ) -> NodeResult<Self::Request> {
-            let interval = PipelineHarness::parse_interval(advice)?;
-            // Simulate block 26437503: initial [0, 3] overflows before dispatch, while the
-            // split children and merge succeed.
-            if interval == (0..3) && advice.get(16) == Some(&0) {
+            let record = image.decode_advice(advice)?;
+            // Simulate block 26437503: initial base [0, 3] overflows before dispatch.
+            if record.0 == (0..3) && record.1 == ChildKind::Base {
                 return Err(NodeRowsError::AboveCap {
                     rows: host_row_cap() + 1,
                     cap: host_row_cap(),
@@ -711,34 +756,25 @@ mod tests {
                 .into());
             }
             let _ = image.full_prepare_calls.fetch_add(1, Ordering::AcqRel);
-            image.record_live();
-            Ok(LiveRequest {
-                interval,
-                live: Arc::clone(&image.live),
-            })
+            Ok(image.make_request(record))
         }
 
         fn prepare_ahead(
             _active: Option<&Self::Request>,
         ) -> Option<LeafPreparation<Self::Image, Self::Request>> {
             Some(|image, _public, advice| {
-                let interval = PipelineHarness::parse_interval(advice)?;
-                if interval == (3..4) {
-                    // Rendezvous proves [3, 4] prepares concurrently with [1, 3] dispatch.
+                let record = image.decode_advice(advice)?;
+                if record.0 == (3..4) {
                     let _ = image.rendezvous.wait();
                 }
-                if interval == (1..3) && image.reduced_cap_once.swap(false, Ordering::AcqRel) {
+                if record.0 == (1..3) && image.reduced_cap_once.swap(false, Ordering::AcqRel) {
                     return Err(NodeRowsError::AboveCap {
                         rows: 101,
                         cap: 100,
                     }
                     .into());
                 }
-                image.record_live();
-                Ok(LiveRequest {
-                    interval,
-                    live: Arc::clone(&image.live),
-                })
+                Ok(image.make_request(record))
             })
         }
 
@@ -747,49 +783,121 @@ mod tests {
             image: &Self::Image,
             request: Self::Request,
         ) -> NodeResult<Self::Proof> {
-            if request.interval == (1..3) {
+            if request.record.0 == (1..3) {
                 let _ = image.rendezvous.wait();
             }
+            let interval = request.record.0.clone();
             image
                 .dispatched
                 .lock()
                 .map_err(|_| "poisoned dispatch log")?
-                .push(request.interval.clone());
-            Ok(request.interval.clone())
+                .push(request.record.clone());
+            Ok(interval)
         }
 
-        fn verify(_image: &Self::Image, interval: Self::Proof) -> NodeResult<NodeProof> {
+        fn verify(image: &Self::Image, interval: Self::Proof) -> NodeResult<NodeProof> {
+            let left = image
+                .left_ports
+                .get(interval.start)
+                .ok_or("missing left port")?
+                .clone();
+            let frame = image.frames.frame(interval.clone(), left)?;
             Ok(NodeProof {
                 interval,
-                frame: Vec::new(),
+                frame,
                 context: Vec::new(),
                 expanded_rows: 1,
             })
         }
     }
 
-    fn mock_pack(
-        _chunks: &[ChunkRequest],
-        _scopes: &NodeScopes<'_>,
-        context: &[u8],
-        attempt: &mut NodeAttempt,
-        nodes: &[Output],
-    ) -> NodeResult<NodeInput> {
-        let mut advice = Vec::with_capacity(17);
-        advice.extend_from_slice(&attempt.interval.start.to_le_bytes());
-        advice.extend_from_slice(&attempt.interval.end.to_le_bytes());
-        advice.push(u8::from(!nodes.is_empty()));
-        node_input_send(context, attempt.interval.clone(), advice)
+    fn four_base_chunks(
+        base_row: &RegistrationDescriptor,
+        admission: &Admission,
+    ) -> PipelineResult<Vec<ChunkRequest>> {
+        const LOG_T: u8 = 6;
+        let mut words = vec![asm::addi(0, 0, 0); (3 << LOG_T) + 2];
+        words.push(asm::jolt_success());
+        let request = ProgramRequest {
+            program: build_elf64(&words, &[], StrtabOrder::GnuLd),
+            public_input: Vec::new(),
+            advice: b"advised",
+            chunk_cap: CHUNK_CAP,
+            expected_output: Vec::new(),
+            memory: MemoryConfig {
+                max_input_size: 0,
+                max_output_size: 32,
+                max_trusted_advice_size: 0,
+                max_untrusted_advice_size: 256,
+                stack_size: 256,
+                heap_size: 0x20000,
+                program_size: Some(0),
+            },
+            configuration: base_row.fields().configuration,
+            log_T: LOG_T,
+            ram: RamPlan::Automatic,
+            replay_cuts: None,
+            native_scout: None,
+        };
+        let mut chunks = Vec::new();
+        request.run_admitted(admission, StreamPurpose::Recursive, |event| {
+            if let StreamEvent::Chunk(publication) = event {
+                if publication.last {
+                    let count = u32::try_from(publication.chunks.len())?;
+                    for index in 0..publication.chunks.len() {
+                        chunks.push(publication.encode_in_scope(index, count, base_row)?);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        assert_eq!(chunks.len(), 4);
+        Ok(chunks)
     }
 
-    // keep: (a) pipelined DAG overlaps prepare with dispatch, bounds ahead to one node,
-    // and falls back to full prepare on reduced-cap overflow without splitting
+    // keep: (a) pipelined DAG packs real children, overlaps prepare with dispatch, bounds live
+    // prepared requests, and falls back to full prepare on reduced-cap overflow without splitting
     #[test]
     fn pipelined_dag_overlaps_bounds_memory_and_falls_back_on_reduced_cap() -> PipelineResult<()> {
+        let base_row = rows::scoped_eth_block(RV64IM_ALL_XBIGINT)?;
+        let base_admission = Admission::admit(
+            DescriptorPolicy::with_continuations(CHUNK_CAP),
+            &base_row.encode(),
+        )?;
         let node_row = rows::node()?;
-        let admission = Admission::admit(DescriptorPolicy::release(), &node_row.encode())?;
-        let scopes = NodeScopes::new(&admission, &node_row)
+        let node_admission = Admission::admit(DescriptorPolicy::release(), &node_row.encode())?;
+        let scopes = NodeScopes::new(&base_admission, &node_row)
             .map_err(|code| format!("NodeScopes::new failed ({code})"))?;
+        let chunks = four_base_chunks(&base_row, &base_admission)?;
+        let left_ports: Vec<Port> = chunks
+            .iter()
+            .enumerate()
+            .map(|(index, chunk)| {
+                if index == 0 {
+                    return Ok(Port::Genesis {
+                        entry_pc: RAM_START_ADDRESS,
+                    });
+                }
+                let parsed = chunk
+                    .parse()
+                    .map_err(|code| format!("chunk {index} parse failed ({code})"))?;
+                let incoming = parsed.incoming.ok_or("missing incoming seam port")?;
+                let prev = u32::try_from(index - 1)?;
+                Ok(Port::Interior(Box::new(InteriorPort {
+                    pc: incoming.exit_pc,
+                    registers: incoming.registers,
+                    predecessor: PredecessorPort {
+                        index: prev,
+                        role: if prev == 0 { Role::First } else { Role::Middle },
+                        log_ram: incoming.log_ram,
+                        request: incoming.request,
+                        seal: incoming.seal,
+                    },
+                })))
+            })
+            .collect::<PipelineResult<_>>()?;
+        let chunk_requests = chunks.iter().map(|chunk| chunk.request.clone()).collect();
+        let frames = ValidChildFrame::new(&node_row, &node_admission)?;
 
         let plan = Plan::grouped(
             &[ChunkBudget {
@@ -806,18 +914,21 @@ mod tests {
         )?;
         assert_eq!(plan.leaf_count(), 2);
 
-        let image = PipelineHarness {
+        let image = PackedImage {
+            chunk_requests,
+            left_ports,
+            frames,
             live: Arc::new(AtomicUsize::new(0)),
-            max_live: Arc::new(AtomicUsize::new(0)),
-            rendezvous: Arc::new(Barrier::new(2)),
-            dispatched: Arc::new(Mutex::new(Vec::new())),
-            reduced_cap_once: Arc::new(AtomicBool::new(true)),
-            full_prepare_calls: Arc::new(AtomicUsize::new(0)),
+            max_live: AtomicUsize::new(0),
+            rendezvous: Barrier::new(2),
+            dispatched: Mutex::new(Vec::new()),
+            reduced_cap_once: AtomicBool::new(true),
+            full_prepare_calls: AtomicUsize::new(0),
         };
         let mut driver = Driver {
-            prover: MockPipelineProver,
+            prover: PackedDagProver,
             observe: |_: ProofEvent<'_>| Ok(()),
-            chunks: Vec::new(),
+            chunks,
             scopes,
         };
         let mut nodes = Nodes {
@@ -825,8 +936,11 @@ mod tests {
             image: &image,
             context: b"ctx",
         };
-        let root = nodes.run_dag_with(TreeDag::from_plan(plan), mock_pack)?;
+        let root = nodes.run_dag(TreeDag::from_plan(plan))?;
         assert_eq!(root.proof.interval, 0..4);
+        let receipt = Child::public_receipt(&root.proof.frame)
+            .map_err(|code| format!("root receipt failed ({code})"))?;
+        assert_eq!((receipt.start, receipt.end), (0, 4));
         assert_eq!(image.live.load(Ordering::Acquire), 0);
         assert!(image.max_live.load(Ordering::Acquire) <= 2);
         // [0, 1], [1, 3] (reduced-cap fallback), [0, 4] used full prepare; [3, 4] and [0, 3]
@@ -836,7 +950,16 @@ mod tests {
             .dispatched
             .lock()
             .map_err(|_| "poisoned dispatch log")?;
-        assert_eq!(*dispatched, [0..1, 1..3, 3..4, 0..3, 0..4]);
+        assert_eq!(
+            *dispatched,
+            [
+                (0..1, ChildKind::Base, std::iter::once(0..1).collect()),
+                (1..3, ChildKind::Base, vec![1..2, 2..3]),
+                (3..4, ChildKind::Base, std::iter::once(3..4).collect()),
+                (0..3, ChildKind::Recursive, vec![0..1, 1..3]),
+                (0..4, ChildKind::Recursive, vec![0..3, 3..4]),
+            ]
+        );
         Ok(())
     }
 }
