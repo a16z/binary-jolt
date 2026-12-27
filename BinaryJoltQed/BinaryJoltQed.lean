@@ -174,6 +174,7 @@ import BinaryJoltQed.Machine.Run.Full.Defs
 import BinaryJoltQed.Machine.Run.Full.Embedding
 import BinaryJoltQed.Machine.Run.Full.Rv64imRun
 import BinaryJoltQed.Machine.Run.Proofs.BaseSail
+import BinaryJoltQed.Machine.Run.Proofs.BaseZero
 import BinaryJoltQed.Machine.Run.Proofs.Complete
 import BinaryJoltQed.Machine.Run.Proofs.History
 import BinaryJoltQed.Machine.Run.Proofs.Replay
@@ -2384,6 +2385,7 @@ import BinaryJoltQed.Piop.Stages.M.Unreserved.FrontChecks
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Messages
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Middle
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Path
+import BinaryJoltQed.Piop.Stages.M.Unreserved.Registers
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Sail
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Seam
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Sides

@@ -2409,6 +2409,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Unreserved/Messages.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Messages.lean) | The transcript of the RV64IM verifier when it reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Middle.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Middle.lean) | `router.cycles` and the checks after it when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Path.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Path.lean) | What the verifier runs when RV64IM reserves no M record | hand-written |
+| [`Piop/Stages/M/Unreserved/Registers.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Registers.lean) | Fetched rows and register reads of the RV64IM verifier with no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Sail.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Sail.lean) | Soundness of the RV64IM verifier with no M record for halting Sail runs | hand-written |
 | [`Piop/Stages/M/Unreserved/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Seam.lean) | The seam from `router.cycles` to the tail when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Sides.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Sides.lean) | The side claims of `router.slots` on the configured rows | hand-written |
@@ -2662,6 +2663,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Machine/Run/Full/Embedding.lean`](BinaryJoltQed/Machine/Run/Full/Embedding.lean) | A set that renames `rv64im` has today's runs | hand-written |
 | [`Machine/Run/Full/Rv64imRun.lean`](BinaryJoltQed/Machine/Run/Full/Rv64imRun.lean) | At the base set `rv64im`, a run is today's Sail run | hand-written |
 | [`Machine/Run/Proofs/BaseSail.lean`](BinaryJoltQed/Machine/Run/Proofs/BaseSail.lean) | The Sail lift of configured soundness under the base lines | hand-written |
+| [`Machine/Run/Proofs/BaseZero.lean`](BinaryJoltQed/Machine/Run/Proofs/BaseZero.lean) | Register `x0` stays zero under the base lines | hand-written |
 | [`Machine/Run/Proofs/Complete.lean`](BinaryJoltQed/Machine/Run/Proofs/Complete.lean) | The configured entries on the replayed honest witness | hand-written |
 | [`Machine/Run/Proofs/History.lean`](BinaryJoltQed/Machine/Run/Proofs/History.lean) | Reading the configured RAM scan and its two protection equations | hand-written |
 | [`Machine/Run/Proofs/Replay.lean`](BinaryJoltQed/Machine/Run/Proofs/Replay.lean) | Replaying any honest encoding, including protected stores | hand-written |
