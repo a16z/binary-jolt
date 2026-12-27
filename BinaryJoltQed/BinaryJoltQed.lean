@@ -1382,6 +1382,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerRelation
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerSoundness
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Record
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RecordIdentities
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RecordPolynomials
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RegisteredFront
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SlotTransfer
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SoundnessTree
@@ -2325,6 +2326,7 @@ import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReduction
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReductionCert
+import BinaryJoltQed.Piop.Stages.M.Tail.Tail
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.BlockCommitted
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode.ColumnFolds

@@ -1415,6 +1415,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/PointerSoundness.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerSoundness.lean) | Soundness of the affine pointer certificate at one cycle point | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Record.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Record.lean) | Evaluation and degree of the record member | hand-written |
 | [`Piop/Integer/Bridge/Proofs/RecordIdentities.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/RecordIdentities.lean) | The pointer identities of the M certificate | hand-written |
+| [`Piop/Integer/Bridge/Proofs/RecordPolynomials.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/RecordPolynomials.lean) | Polynomials of the record member | hand-written |
 | [`Piop/Integer/Bridge/Proofs/RegisteredFront.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/RegisteredFront.lean) | Registering the claims of a committed front | hand-written |
 | [`Piop/Integer/Bridge/Proofs/SlotTransfer.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/SlotTransfer.lean) | Transport of the configured slot verifier to the full oracle bundle | hand-written |
 | [`Piop/Integer/Bridge/Proofs/SoundnessTree.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/SoundnessTree.lean) | Recovering a soundness tree from a state function | hand-written |
@@ -2358,6 +2359,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Tail/BytecodeDefs.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeDefs.lean) | The configured bytecode stage `memory.bytecode` | hand-written |
 | [`Piop/Stages/M/Tail/RecordReduction.lean`](BinaryJoltQed/Piop/Stages/M/Tail/RecordReduction.lean) | The M record reduction hosted in `memory.bytecode` | hand-written |
 | [`Piop/Stages/M/Tail/RecordReductionCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/RecordReductionCert.lean) | `memory.bytecode` with the M record reduction is certified | hand-written |
+| [`Piop/Stages/M/Tail/Tail.lean`](BinaryJoltQed/Piop/Stages/M/Tail/Tail.lean) | The RV64IM tail | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
 | [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The block `memory.read`, `memory.image`, `memory.value` of a committed program | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
