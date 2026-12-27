@@ -18,7 +18,7 @@ use std::ffi::c_void;
 use std::ptr;
 
 use crate::device::StaticInput;
-pub use program::{route_weights, FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
+pub use program::{FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 use program::{shards, Addresses, MAX_TRACE_WORDS};
 pub(crate) use program::{FoldArgs, SelectorProgram};
 
@@ -436,16 +436,16 @@ impl RouterSlotsPlan {
     }
 }
 
-/// Device storage of one run. The fold writes `fold` and zeroes the scratch
-/// counter; the rounds bind `fold` and `weight` into their half tables and
-/// back, so none may be read-only.
+/// Device storage of one run. The fold writes `fold` and `weight` and zeroes
+/// the scratch counter; the rounds bind `fold` and `weight` into their half
+/// tables and back, so none may be read-only.
 #[derive(Clone, Copy)]
 pub(crate) struct RouterSlotsTables<'a> {
     /// The five folds, [`RouterSlotsPlan::fold_fields`] fields in shape order.
     pub(crate) fold: &'a DeviceTable<F128>,
     /// [`RouterSlotsPlan::half_fields`] fields.
     pub(crate) fold_half: &'a DeviceTable<F128>,
-    /// [`route_weights`], laid out as `fold`.
+    /// Route weights scattered across the five folds, laid out as `fold`.
     pub(crate) weight: &'a DeviceTable<F128>,
     /// [`RouterSlotsPlan::half_fields`] fields.
     pub(crate) weight_half: &'a DeviceTable<F128>,
@@ -1036,7 +1036,7 @@ impl CrossingMaps {
 /// The device `router.slots` producer. Either its fold (see
 /// [`RouterSlots::with_fold`]) writes [`RouterSlotsTables::fold`] and
 /// [`RouterSlotsTables::weight`] on round 0's stream, or the caller must
-/// upload both (using [`route_weights`] for the weights) before round 0.
+/// upload both before round 0.
 pub(crate) struct RouterSlots<'a> {
     core: SlotsCore<'a, &'a DeviceTable<F128>>,
     inputs: Vec<&'a DeviceTable<F128>>,

@@ -983,11 +983,12 @@ __global__ void router_gather_exit(const __grid_constant__ RouterGatherExit a, F
 template <typename Kernel>
 static cudaError_t set_dynamic_smem(Kernel kernel, size_t bytes) {
   cudaStreamCaptureMode mode = cudaStreamCaptureModeRelaxed;
-  (void)cudaThreadExchangeStreamCaptureMode(&mode);
-  const cudaError_t e =
+  const cudaError_t enter = cudaThreadExchangeStreamCaptureMode(&mode);
+  if (enter != cudaSuccess) return enter;
+  const cudaError_t attr =
       cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, int(bytes));
-  (void)cudaThreadExchangeStreamCaptureMode(&mode);
-  return e;
+  const cudaError_t leave = cudaThreadExchangeStreamCaptureMode(&mode);
+  return attr != cudaSuccess ? attr : leave;
 }
 
 // Zeroes partials and weight, expands `eq` and route weights, then runs the

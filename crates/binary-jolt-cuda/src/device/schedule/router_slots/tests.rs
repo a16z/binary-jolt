@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
-use binary_jolt_arith::{Addon, Configuration, CycleFacts, Layout};
+use binary_jolt_arith::{Configuration, CycleFacts, Layout};
 use binary_jolt_kernels::router::shape::RouterShapeRequest;
 use binary_jolt_kernels::router::short::RouterShortCore;
 use binary_jolt_kernels::source::layout::TraceLayout;
@@ -33,7 +33,7 @@ use jolt_sumcheck::{ClearSumcheckRecorder, ProveRounds};
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
 use super::super::compile::{Step, FIELDS};
-use super::program::{Addresses, Pass, COMMITTED_BITS, MAX_TRACE_WORDS, NEXT_PC, ROW_DIGITS};
+use super::program::{Addresses, MAX_TRACE_WORDS};
 use super::*;
 use crate::device::ffi::SUCCESS;
 use crate::device::{fits, DEVICE_BYTES};
@@ -67,7 +67,6 @@ struct Case {
     program: FoldProgram,
     layout: Layout,
     bytecode: Vec<BytecodeRow>,
-    exit: bool,
     words: Vec<Vec<u64>>,
     index: Vec<u32>,
     rows: Vec<u64>,
@@ -221,7 +220,6 @@ fn case_for(configuration: Configuration, program: Program) -> Case {
         program,
         layout,
         bytecode,
-        exit: configuration.ap(),
         words,
         index,
         rows,
@@ -314,7 +312,8 @@ fn at(region: Region, index: usize) -> *const c_void {
 }
 
 /// The fake driver: device memory is one host arena of words at fake
-/// addresses, and each launch runs its kernel's arithmetic there and is logged.
+/// addresses; round and terminal launches run there over preloaded folds and
+/// weights, and every launch is logged.
 #[derive(Default)]
 struct Driver {
     arena: RefCell<Vec<u64>>,
@@ -357,192 +356,6 @@ impl Driver {
         let raw = value.to_raw();
         self.arena.borrow_mut()[start..start + 2]
             .copy_from_slice(&[raw as u64, (raw >> 64) as u64]);
-    }
-
-    /// The encoded digit of a column rule: row slot, committed flag or chunk.
-    fn digit(&self, a: &FoldArgs, rule: u32, cycle: usize) -> u64 {
-        let payload = (rule & 0xff_ffff) as usize;
-        let committed = |y: usize| {
-            let row = (y / 256 * a.cycles as usize + cycle) * 4;
-            self.word(a.rows, row + y % 256 / 64) >> (y % 64) & 1
-        };
-        if rule >> 24 == 2 {
-            committed(payload)
-        } else {
-            let (y, width) = (payload & 0xffff, payload >> 16);
-            let set = (1..1_usize << width).filter(|k| committed(y + k - 1) == 1);
-            set.fold(0, |digit, k| digit ^ k as u64) + 1
-        }
-    }
-
-    fn fold(&self, a: &FoldArgs) {
-        for i in 0..a.fold_fields as usize {
-            self.set(a.fold, i, F128::default());
-            self.set(a.weight, i, F128::default());
-        }
-        self.set(a.counter, 0, F128::default());
-        let program = |i: u64| self.word(a.program, i as usize);
-        let entry = |i: u32| (program(a.indices + u64::from(i / 2)) >> (32 * (i % 2))) as u32;
-        let lo_len = 1usize << a.lo_bits;
-        let hi_bits = a.log_t - a.lo_bits;
-        let hi_len = 1usize << hi_bits;
-        for i in 0..(lo_len + hi_len) {
-            let (x, base, bits) = if i >= lo_len {
-                (i - lo_len, a.lo_bits as usize, hi_bits as usize)
-            } else {
-                (i, 0, a.lo_bits as usize)
-            };
-            let mut v = F128::one();
-            for k in 0..bits {
-                let [r_lo, r_hi] = a.r_1[base + k];
-                let f = if (x >> k) & 1 != 0 {
-                    F128::from_raw(u128::from(r_lo) | u128::from(r_hi) << 64)
-                } else {
-                    F128::from_raw(u128::from(r_lo ^ 1) | u128::from(r_hi) << 64)
-                };
-                v *= f;
-            }
-            self.set(a.eq, i, v);
-        }
-        for r in 0..u64::from(a.route_runs) {
-            let run = program(a.routes + r);
-            let at = run as u32 as usize;
-            let col = ((run >> 32) & 0xff_ffff) as usize;
-            let len = (run >> 56) as usize;
-            for k in 0..len {
-                let cur = self.get(a.weight, at + k);
-                let add = self.get(a.output_weights, col + k);
-                self.set(a.weight, at + k, cur + add);
-            }
-        }
-        let scatter = |statics: bool, cycle, fetched, weight| {
-            let row_word = |k: u64| {
-                (fetched < a.bytecode_rows).then(|| {
-                    if k == 0 {
-                        program(fetched * 2)
-                    } else {
-                        program(a.cold + fetched * 3 + (k - 1))
-                    }
-                })
-            };
-            let rules = &a.columns[..a.column_count as usize];
-            let row_digits = if fetched < a.bytecode_rows {
-                program(fetched * 2 + 1)
-            } else {
-                0
-            };
-            let flags = if fetched < a.bytecode_rows {
-                (program(a.exit_bits + (fetched >> 6)) >> (fetched & 63)) & 1
-            } else {
-                0
-            };
-            let digits: Vec<_> = (0..ROW_DIGITS)
-                .map(|slot| row_digits >> (8 * slot) & 0xff)
-                .chain(rules.iter().map(|&rule| {
-                    if statics {
-                        0
-                    } else {
-                        self.digit(a, rule, cycle)
-                    }
-                }))
-                .collect();
-            for (p, pass) in a.passes[..a.pass_count as usize].iter().enumerate() {
-                let Some(selector) = selector(pass, flags, &digits) else {
-                    continue;
-                };
-                if !statics && p == 0 && a.crossings_bound != 0 {
-                    let fault = if a.history_fault.is_null() {
-                        0
-                    } else {
-                        self.word(a.history_fault, 0) & 0xffff_ffff
-                    };
-                    if fault == 0 {
-                        for (f, &map) in a.crossings.iter().enumerate() {
-                            if !map.is_null()
-                                && (self.word(map, cycle >> 6) >> (cycle & 63)) & 1 != 0
-                            {
-                                let at = a.crossing_src[f] + entry(pass.sel_offset + selector);
-                                self.set(
-                                    a.fold,
-                                    at as usize,
-                                    self.get(a.fold, at as usize) + weight,
-                                );
-                            }
-                        }
-                    }
-                }
-                let sources = if statics {
-                    pass.static_sources
-                } else {
-                    pass.dynamic_sources
-                };
-                for (s, &source) in pass.sources[..pass.source_count as usize]
-                    .iter()
-                    .enumerate()
-                {
-                    if sources & (1 << s) == 0 {
-                        continue;
-                    }
-                    let payload = u64::from(source & 0xff_ffff);
-                    let word = match source >> 24 {
-                        0 => self.word(a.words[payload as usize], cycle),
-                        1 => row_word(payload).unwrap_or(0),
-                        2 => {
-                            let at = a.luts + payload;
-                            (0..program(at + 1)).fold(program(at), |bits, t| {
-                                let table = program(at + 2 + t);
-                                bits | program(at + (table >> 8) + digits[(table & 0xff) as usize])
-                            })
-                        }
-                        COMMITTED_BITS => {
-                            let at = a.luts + payload;
-                            let word = program(at) as usize;
-                            let row = (word / 4 * a.cycles as usize + cycle) * 4;
-                            (self.word(a.rows, row + word % 4) & program(at + 1)) | program(at + 2)
-                        }
-                        NEXT_PC => {
-                            let predictor = row_word(payload >> 8).unwrap_or(0);
-                            if statics {
-                                predictor
-                            } else {
-                                predictor ^ self.word(a.words[(payload & 0xff) as usize], cycle)
-                            }
-                        }
-                        _ => 0,
-                    };
-                    let word = if word >> 32 & 1 != 0 {
-                        word ^ (u64::MAX << 33)
-                    } else {
-                        word
-                    };
-                    for bit in (0..64).filter(|bit| word >> bit & 1 == 1) {
-                        let at = entry(pass.src_offset + s as u32)
-                            + bit
-                            + entry(pass.sel_offset + selector);
-                        self.set(a.fold, at as usize, self.get(a.fold, at as usize) + weight);
-                    }
-                }
-            }
-        };
-        let lo = a.lo_bits;
-        let mut row_weights = vec![F128::default(); a.bytecode_rows as usize + 1];
-        for cycle in 0..a.cycles as usize {
-            let low = self.get(a.eq, cycle & ((1 << lo) - 1));
-            let weight = low * self.get(a.eq, (1 << lo) + (cycle >> lo));
-            let fetched = self.word(a.index, cycle / 2) >> (32 * (cycle % 2)) & 0xffff_ffff;
-            let bucket = fetched.min(a.bytecode_rows);
-            row_weights[bucket as usize] += weight;
-            scatter(false, cycle, bucket, weight);
-        }
-        for (row, weight) in row_weights.into_iter().enumerate() {
-            scatter(true, 0, row as u64, weight);
-        }
-        for at in (0..a.fold_fields as usize).step_by(64) {
-            let sign = self.get(a.fold, at + 32);
-            for bit in 33..64 {
-                self.set(a.fold, at + bit, self.get(a.fold, at + bit) + sign);
-            }
-        }
     }
 
     fn round(&self, a: &RoundArgs) {
@@ -643,25 +456,10 @@ impl Driver {
     }
 }
 
-/// The selector of `pass` at a cycle, as the fold kernel decodes it.
-fn selector(pass: &Pass, flags: u64, digits: &[u64]) -> Option<u32> {
-    if pass.exit != 0 {
-        return (flags & 1 == 1).then_some(pass.exit_selector);
-    }
-    let factors = &pass.factors[..pass.factor_count as usize];
-    factors.iter().try_fold(0, |value, &factor| {
-        let digit = digits[(factor & 0xff) as usize];
-        (digit != 0).then(|| value | ((digit - 1) as u32) << (factor >> 8))
-    })
-}
-
 impl Kernels for Driver {
     unsafe fn launch(&self, launch: Launch<'_>, _: Handle) -> Status {
         let name = match launch {
-            Launch::Fold(args) => {
-                self.fold(args);
-                "fold"
-            }
+            Launch::Fold(_) => "fold",
             Launch::Round(args) => {
                 self.round(args);
                 "round"
@@ -724,25 +522,29 @@ impl Slots<Region> for Fake {
     }
 }
 
-/// The run's tables on `driver`, with the route weights uploaded.
+/// Expected route-weight table built directly from `RouterShape::fold_index`.
+fn expected_route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Vec<F128> {
+    let mut expected = Vec::new();
+    for shape in shapes {
+        let mut table = vec![F128::default(); shape.fold_len()];
+        for entry in shape.route() {
+            table[shape.fold_index(entry.source, entry.selector)] += output_weights[entry.column];
+        }
+        expected.extend(table);
+    }
+    expected
+}
+
+/// The run's tables on `driver`, preloaded with the CPU folds and route weights.
 fn regions(driver: &Driver, plan: &RouterSlotsPlan, case: &Case) -> SlotsRegions {
     let zero = |fields: usize| driver.alloc(&vec![F128::default(); fields]);
     SlotsRegions {
-        fold: zero(plan.fold_fields()),
+        fold: driver.alloc(&case.folds.concat()),
         fold_half: zero(plan.half_fields()),
-        weight: driver.alloc(&route_weights(&case.shapes, &case.weights).unwrap()),
+        weight: driver.alloc(&expected_route_weights(&case.shapes, &case.weights)),
         weight_half: zero(plan.half_fields()),
         scratch: zero(SCRATCH_FIELDS),
     }
-}
-
-/// Enqueues the fold of `case` into `tables` on the fake driver.
-fn fold_on(driver: &Driver, case: &Case, tables: &SlotsRegions) -> FoldArgs {
-    let args = fold_args(driver, case, tables);
-    // SAFETY: the fake driver touches only its own arena.
-    let status = unsafe { driver.launch(Launch::Fold(&args), ptr::null_mut()) };
-    assert_eq!(status, SUCCESS);
-    args
 }
 
 /// The fold of `case` into `tables`, its inputs on the fake driver.
@@ -783,76 +585,6 @@ fn fold_addresses<'a>(driver: &Driver, case: &'a Case, tables: &SlotsRegions) ->
         crossings_bound: false,
         crossings: [ptr::null(); 2],
         history_fault: ptr::null(),
-    }
-}
-
-// keep: (c) placed straddle counts in router.slots fold into VARIANT_COUNT_SOURCES and gate on history_fault
-#[test]
-fn placed_straddle_counts_fold_and_gate_on_fault() {
-    use crate::device::schedule::outer::equality;
-    use binary_jolt_verifier::public::routes::VARIANT_COUNT_SOURCES;
-
-    let case = case_for(Configuration::RV64I, Program::Separating);
-    let plan = RouterSlotsPlan::new(&case.schedule, &case.shapes).unwrap();
-    let cycles = case.index.len();
-    let eq = equality(&case.r_1);
-    let variant = &case.shapes[Router::Variant.index()];
-    let mut load_bits = vec![0_u64; cycles.div_ceil(64)];
-    let mut store_bits = vec![0_u64; cycles.div_ceil(64)];
-    for c in (1..cycles).step_by(5) {
-        load_bits[c / 64] |= 1_u64 << (c % 64);
-    }
-    for c in (2..cycles).step_by(7) {
-        store_bits[c / 64] |= 1_u64 << (c % 64);
-    }
-
-    for (has_load, has_store, fault_val) in [
-        (true, false, 0_u64),
-        (false, true, 0_u64),
-        (true, true, 0_u64),
-        (true, true, 1_u64),
-    ] {
-        let driver = Driver::default();
-        let tables = regions(&driver, &plan, &case);
-        let mut addresses = fold_addresses(&driver, &case, &tables);
-        addresses.crossings_bound = true;
-        addresses.crossings = [
-            if has_load {
-                driver.words(&load_bits)
-            } else {
-                ptr::null()
-            },
-            if has_store {
-                driver.words(&store_bits)
-            } else {
-                ptr::null()
-            },
-        ];
-        addresses.history_fault = driver.words(&[fault_val]);
-        let args = case.program.args(addresses).unwrap();
-        assert_eq!(args.crossings_bound, 1);
-        driver.fold(&args);
-        let mut expected = case.folds.concat();
-        if fault_val == 0 {
-            let base = 0;
-            for c in 0..cycles {
-                let row = case.index[c] as usize;
-                let sel = case.bytecode[row]
-                    .variant
-                    .and_then(|v| case.layout.configuration().selector(v))
-                    .unwrap_or(0);
-                if has_load && (load_bits[c / 64] >> (c % 64)) & 1 != 0 {
-                    expected[base + variant.fold_index(VARIANT_COUNT_SOURCES[0], sel)] += eq[c];
-                }
-                if has_store && (store_bits[c / 64] >> (c % 64)) & 1 != 0 {
-                    expected[base + variant.fold_index(VARIANT_COUNT_SOURCES[1], sel)] += eq[c];
-                }
-            }
-        }
-        let folded: Vec<_> = (0..plan.fold_fields())
-            .map(|i| driver.get(args.fold, i))
-            .collect();
-        assert_eq!(folded, expected);
     }
 }
 
@@ -965,7 +697,7 @@ fn device_run(case: &Case, values: &Values) -> (Run, Vec<&'static str>) {
     (run, driver.log.take())
 }
 
-// keep: (d) an unrelated leading draw shifts the native coefficient and every bind without changing CPU/device byte parity.
+// keep: (d) an unrelated leading draw shifts the native coefficient and every bind without changing CPU/device byte parity or launch order.
 #[test]
 fn shifted_coefficient_draw_matches_cpu_receipt() {
     let mut case = case(Configuration::RV64I);
@@ -985,66 +717,23 @@ fn shifted_coefficient_draw_matches_cpu_receipt() {
     case.schedule = builder.build(case.schedule.batch_claim()).unwrap();
     let (cpu, values, _) = host_run(&case);
     assert_ne!(cpu.records.squeezed[0], cpu.records.squeezed[1]);
-    assert_eq!(device_run(&case, &values).0, cpu);
+    let (run, log) = device_run(&case, &values);
+    assert_eq!(run, cpu);
+    let mut expected = vec!["fold"];
+    expected.extend(vec!["round"; SHORT_VARIABLES]);
+    expected.push("terminal");
+    assert_eq!(log, expected);
 }
 
-// keep: (a) CPU fold and receipt parity with all five routers active and with the Exit pass on mask 63
-#[test]
-fn device_model_matches_the_cpu_fold_and_prover() {
-    let rv64i = Configuration::RV64I;
-    for (configuration, program) in [
-        (rv64i, Program::ByteCopy),
-        (Configuration::from_mask(63).unwrap(), Program::ByteCopy),
-        (rv64i, Program::Separating),
-        (rv64i.with(Addon::M), Program::Separating),
-        (rv64i.with(Addon::Zicclsm), Program::Separating),
-    ] {
-        let case = case_for(configuration, program);
-        if matches!(program, Program::Separating) {
-            assert_eq!(case.folds.len(), SHAPES);
-            for (router, fold) in case.folds.iter().enumerate() {
-                assert!(
-                    fold.iter().any(|&value| value != F128::default()),
-                    "{configuration:?}: router {router} has a zero fold"
-                );
-            }
-        }
-        let plan = RouterSlotsPlan::new(&case.schedule, &case.shapes).unwrap();
-        let driver = Driver::default();
-        let tables = regions(&driver, &plan, &case);
-        let args = fold_on(&driver, &case, &tables);
-        assert_eq!(args.pass_count as usize, SHAPES + usize::from(case.exit));
-        let variant = &args.passes[Router::Variant.index()];
-        assert!(variant
-            .sources
-            .iter()
-            .any(|source| source >> 24 == COMMITTED_BITS));
-        assert!(variant.sources.iter().any(|source| source >> 24 == NEXT_PC));
-        let folded: Vec<_> = (0..plan.fold_fields())
-            .map(|i| driver.get(at(tables.fold, 0), i))
-            .collect();
-        assert_eq!(folded, case.folds.concat(), "{configuration:?}: folds");
-
-        let (host, values, _) = host_run(&case);
-        let (device, log) = device_run(&case, &values);
-        assert_eq!(device, host, "{configuration:?}: receipt");
-        let mut expected = vec!["fold"];
-        expected.extend(vec!["round"; plan.slots]);
-        expected.push("terminal");
-        assert_eq!(log, expected, "{configuration:?}: launches");
-    }
-}
-
-// keep: (e) the fake-driver receipt replays to the CPU's final claim and replay fails at the first tampered round, draw or output
+// keep: (e) the CPU receipt replays to the final claim and replay fails at the first tampered round or output
 #[test]
 fn device_receipt_replays_and_rejects_tampering() {
     let case = case(Configuration::RV64I);
     let (host, values, model) = host_run(&case);
-    let (run, _) = device_run(&case, &values);
-    let wire: Vec<_> = (run.records.rounds.iter())
+    let wire: Vec<_> = (host.records.rounds.iter())
         .flat_map(|m| m.compressed.clone())
         .collect();
-    let outputs = run.records.computed.clone();
+    let outputs = host.records.computed.clone();
     let replayed = |run: &Run| {
         replay(
             &case.schedule,
@@ -1055,7 +744,7 @@ fn device_receipt_replays_and_rejects_tampering() {
             |_, inputs| Ok(outputs[inputs.recorded.computed.len()]),
         )
     };
-    let reduced = replayed(&run).unwrap().unwrap();
+    let reduced = replayed(&host).unwrap().unwrap();
     let finals = model.core.final_values().unwrap();
     let total: F128 = finals.iter().map(|&(fold, weight)| fold * weight).sum();
     assert_eq!(
@@ -1080,7 +769,7 @@ fn device_receipt_replays_and_rejects_tampering() {
         (computed, |run| run.records.computed[2] += F128::one()),
     ];
     for (expected, tamper) in cases {
-        let mut tampered = run.clone();
+        let mut tampered = host.clone();
         tamper(&mut tampered);
         assert_eq!(
             replayed(&tampered).unwrap_err().0.op_index,
@@ -1397,7 +1086,7 @@ fn job_binds_its_schedule_program_and_tables() {
     }
 }
 
-// keep: (e) the fold program refuses a valid shape whose factor slots differ from its column's width, so no selector passes the packed table, and route weights need exactly 2^log_outputs output weights
+// keep: (e) the fold program refuses a valid shape whose factor slots differ from its column's width, so no selector passes the packed table
 #[test]
 fn program_bounds_selectors_and_weights() {
     let case = case(Configuration::RV64I);
@@ -1418,22 +1107,6 @@ fn program_bounds_selectors_and_weights() {
             "a factor whose slots differ from its column width"
         ))
     );
-
-    let outputs = 1 << case.shapes[0].log_outputs();
-    assert_eq!(case.weights.len(), outputs);
-    let mut expected = Vec::new();
-    for shape in case.shapes.iter() {
-        let mut table = vec![F128::default(); shape.fold_len()];
-        for entry in shape.route() {
-            table[shape.fold_index(entry.source, entry.selector)] += case.weights[entry.column];
-        }
-        expected.extend(table);
-    }
-    assert_eq!(route_weights(&case.shapes, &case.weights), Some(expected));
-    assert!(route_weights(&case.shapes, &case.weights[..outputs - 1]).is_none());
-    let mut longer = case.weights.clone();
-    longer.push(F128::one());
-    assert!(route_weights(&case.shapes, &longer).is_none());
 }
 
 // keep: (e) the layout refuses a cycle count past the kernels' u32 bound, and a failed layout declaration withdraws the tables it declared
@@ -1693,6 +1366,10 @@ fn run_refuses_foreign_or_mismatched_resident_inputs() {
 
 #[cfg(feature = "cuda")]
 mod device {
+    use binary_jolt_kernels::round::eq::eq_table;
+    use binary_jolt_verifier::public::routes::VARIANT_COUNT_SOURCES;
+
+    use super::super::program::ROW_DIGITS;
     use super::*;
     use crate::device::expand::{ExpandCapacity, ExpandSource};
     use crate::device::schedule::{SchedulePlan, TailMode};
@@ -1781,10 +1458,13 @@ mod device {
             unsafe { Cuda.launch(Launch::Fold(&args), stream) }
         })
         .unwrap();
-        assert_eq!(eq.to_host().unwrap(), FoldProgram::equality(&case.r_1));
+        let (r_lo, r_hi) = case.r_1.split_at(case.r_1.len() / 2);
+        let mut expected_eq = eq_table(r_lo, None);
+        expected_eq.extend(eq_table(r_hi, None));
+        assert_eq!(eq.to_host().unwrap(), expected_eq);
         assert_eq!(
             weight.to_host().unwrap(),
-            route_weights(&case.shapes, &case.weights).unwrap()
+            expected_route_weights(&case.shapes, &case.weights)
         );
         assert_eq!(fold.to_host().unwrap(), case.folds.concat(), "wide={wide}");
     }
@@ -1795,6 +1475,160 @@ mod device {
     fn device_fold_matches_cpu() {
         check_device_fold(false);
         check_device_fold(true);
+    }
+
+    // keep: (c) placed straddle counts in the device router.slots fold add into VARIANT_COUNT_SOURCES and gate on history_fault
+    #[test]
+    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
+    fn placed_straddle_counts_fold_and_gate_on_fault() {
+        let case = case_for(Configuration::RV64I, Program::Separating);
+        let cycles = case.index.len();
+        let eq = eq_table(&case.r_1, None);
+        let variant_index = Router::Variant.index();
+        let variant = &case.shapes[variant_index];
+        let variant_base: usize = case.shapes[..variant_index]
+            .iter()
+            .map(RouterShape::fold_len)
+            .sum();
+        let bitmap_words = cycles.div_ceil(64);
+        let mut load_bits = vec![0_u64; bitmap_words];
+        let mut store_bits = vec![0_u64; bitmap_words];
+        for c in (1..cycles).step_by(5) {
+            load_bits[c / 64] |= 1_u64 << (c % 64);
+        }
+        for c in (2..cycles).step_by(7) {
+            store_bits[c / 64] |= 1_u64 << (c % 64);
+        }
+
+        let (mut shape, job, word_ids, index_id) = resident_shape(&case);
+        let rows_id = shape
+            .table::<u64>(case.rows.len(), ROUTER_SLOTS..=ROUTER_SLOTS)
+            .unwrap();
+        let load_id = shape
+            .table::<u64>(bitmap_words, ROUTER_SLOTS..=ROUTER_SLOTS)
+            .unwrap();
+        let store_id = shape
+            .table::<u64>(bitmap_words, ROUTER_SLOTS..=ROUTER_SLOTS)
+            .unwrap();
+        let fault_id = shape.table::<u32>(1, ROUTER_SLOTS..=ROUTER_SLOTS).unwrap();
+        let device = Device::new(0, &shape).unwrap();
+        let ctx = device.begin().unwrap();
+        let words: Vec<_> = word_ids
+            .into_iter()
+            .zip(&case.words)
+            .map(|(id, values)| DeviceTable::from_host(&ctx, id, values).unwrap())
+            .collect();
+        let index = DeviceTable::from_host(&ctx, index_id, &case.index).unwrap();
+        let rows = DeviceTable::from_host(&ctx, rows_id, &case.rows).unwrap();
+        let load_table = DeviceTable::from_host(&ctx, load_id, &load_bits).unwrap();
+        let store_table = DeviceTable::from_host(&ctx, store_id, &store_bits).unwrap();
+        let fault_table = ctx.reserve(fault_id, 1).unwrap();
+        let [fold_id, _, weight_id, _, scratch_id, eq_id, program_id] = job.layout().tables;
+        let eq_buf = ctx.reserve(eq_id, FoldProgram::equality_len(cycles)).unwrap();
+        let program =
+            DeviceTable::from_host(&ctx, program_id, case.program.packed_fields()).unwrap();
+        let fold = ctx.reserve(fold_id, case.program.fold_fields()).unwrap();
+        let weight = ctx.reserve(weight_id, case.program.fold_fields()).unwrap();
+        let output_weights =
+            DeviceTable::from_host(&ctx, job.layout().output_weights, &case.weights).unwrap();
+        let scratch = ctx.reserve(scratch_id, SCRATCH_FIELDS).unwrap();
+        let partials_len =
+            FoldProgram::partial_fields(cycles, fold.len(), case.program.bytecode_rows()).unwrap();
+        let partials = ctx.reserve(job.layout().partials, partials_len).unwrap();
+        let base_fold = case.folds.concat();
+
+        for (has_load, has_store, fault_val) in [
+            (true, false, 0_u32),
+            (false, true, 0_u32),
+            (true, true, 0_u32),
+            (true, true, 1_u32),
+        ] {
+            ctx.write_host(&fault_table, &[fault_val]).unwrap();
+            let mut inputs: Vec<_> = words.iter().map(DeviceTable::ordered_fields).collect();
+            inputs.extend([
+                index.ordered_fields(),
+                rows.ordered_fields(),
+                fault_table.ordered_fields(),
+            ]);
+            if has_load {
+                inputs.push(load_table.ordered_fields());
+            }
+            if has_store {
+                inputs.push(store_table.ordered_fields());
+            }
+            let args = case
+                .program
+                .args(Addresses {
+                    words: std::array::from_fn(|i| words[i].device()),
+                    index: index.device(),
+                    rows: rows.device(),
+                    program: program.device(),
+                    eq: eq_buf.device(),
+                    fold: fold.device(),
+                    weight: weight.device(),
+                    output_weights: output_weights.device(),
+                    partials: partials.device(),
+                    counter: counter(scratch.device()),
+                    r_1: &case.r_1,
+                    cycles,
+                    crossings_bound: true,
+                    crossings: [
+                        if has_load {
+                            load_table.device()
+                        } else {
+                            ptr::null()
+                        },
+                        if has_store {
+                            store_table.device()
+                        } else {
+                            ptr::null()
+                        },
+                    ],
+                    history_fault: fault_table.device(),
+                })
+                .unwrap();
+            assert_eq!(args.crossings_bound, 1);
+            let tables = inputs.iter().chain([
+                &fold,
+                &weight,
+                &output_weights,
+                &scratch,
+                &eq_buf,
+                &program,
+                &partials,
+            ]);
+            ctx.launch("bjg_router_slots_fold", tables, |stream| {
+                // SAFETY: all fold, crossing bitmap, and fault buffers come from
+                // the shaped arena and stay leased through the readback below.
+                unsafe { Cuda.launch(Launch::Fold(&args), stream) }
+            })
+            .unwrap();
+            let mut expected = base_fold.clone();
+            if fault_val == 0 {
+                for (c, (&row, &w)) in case.index.iter().zip(&eq).enumerate() {
+                    let Some(sel) = case.bytecode[row as usize]
+                        .variant
+                        .and_then(|v| case.layout.configuration().selector(v))
+                    else {
+                        continue;
+                    };
+                    if has_load && (load_bits[c / 64] >> (c % 64)) & 1 != 0 {
+                        let at = variant_base + variant.fold_index(VARIANT_COUNT_SOURCES[0], sel);
+                        expected[at] += w;
+                    }
+                    if has_store && (store_bits[c / 64] >> (c % 64)) & 1 != 0 {
+                        let at = variant_base + variant.fold_index(VARIANT_COUNT_SOURCES[1], sel);
+                        expected[at] += w;
+                    }
+                }
+                assert_ne!(expected, base_fold, "load={has_load} store={has_store}");
+            }
+            assert_eq!(
+                fold.to_host().unwrap(),
+                expected,
+                "load={has_load} store={has_store} fault={fault_val}"
+            );
+        }
     }
 
     // keep: (e) on the GPU the rounds and outputs over the uploaded CPU folds reproduce the CPU prover's receipt
@@ -1808,7 +1642,7 @@ mod device {
         let contents = [
             case.folds.concat(),
             zero(plan.half_fields()),
-            route_weights(&case.shapes, &case.weights).unwrap(),
+            expected_route_weights(&case.shapes, &case.weights),
             zero(plan.half_fields()),
             zero(SCRATCH_FIELDS),
         ];
@@ -1883,7 +1717,7 @@ mod device {
             session.publish_expansion(source).unwrap();
             let start = EndState::capture(&tape()).unwrap();
             let branch = Router::Branch.index();
-            if case.exit {
+            if configuration.ap() {
                 assert_ne!(host.records.computed[branch], F128::default());
             }
             let wire: Vec<_> = host

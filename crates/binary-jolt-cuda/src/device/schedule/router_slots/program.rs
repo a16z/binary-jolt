@@ -16,7 +16,6 @@ use binary_jolt_verifier::public::routes::VARIANT_COUNT_SOURCES;
 use jolt_field::F128;
 use thiserror::Error;
 
-use super::super::outer::equality;
 use super::SHAPES;
 use crate::device::expand::{bytecode_words, TraceOrigin};
 
@@ -46,8 +45,8 @@ const TRACE: u32 = 0;
 const BYTECODE: u32 = 1;
 const BITS: u32 = 2;
 const ZERO: u32 = 3;
-pub(super) const COMMITTED_BITS: u32 = 4;
-pub(super) const NEXT_PC: u32 = 5;
+const COMMITTED_BITS: u32 = 4;
+const NEXT_PC: u32 = 5;
 
 const fn rule(kind: u32, payload: usize) -> u32 {
     kind << 24 | payload as u32
@@ -353,17 +352,8 @@ impl FoldProgram {
         self.trace_words
     }
 
-    /// The fold's split equality table of `r_1`: `eq` of its low half of
-    /// coordinates, then of its high half, so cycle `j` weighs
-    /// `lo[j mod 2^lo] hi[j >> lo]`.
-    pub fn equality(r_1: &[F128]) -> Vec<F128> {
-        let (lo, hi) = r_1.split_at(r_1.len() / 2);
-        let mut table = equality(lo);
-        table.extend(equality(hi));
-        table
-    }
-
-    /// The length of [`Self::equality`] at `cycles` cycles.
+    /// The length of the fold's split equality table (`2^(log_t/2) + 2^(log_t - log_t/2)`)
+    /// at `cycles` cycles.
     pub fn equality_len(cycles: usize) -> usize {
         let bits = cycles.max(1).ilog2();
         (1 << (bits / 2)) + (1 << (bits - bits / 2))
@@ -600,34 +590,6 @@ impl SelectorProgram {
             origin: TraceOrigin::new(layout.layout(), bytecode),
         })
     }
-}
-
-/// Each shape's route weights, scattered over its fold entries as
-/// `RouterShortCore::with_output_weights` scatters them, in shape order.
-/// Returns `None` unless `output_weights` holds exactly `2^log_outputs`
-/// weights for every shape, as `RouterShortCore` requires.
-pub fn route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Option<Vec<F128>> {
-    let mut fields = 0usize;
-    for shape in shapes {
-        if 1_usize.checked_shl(shape.log_outputs() as u32) != Some(output_weights.len()) {
-            return None;
-        }
-        fields = fields.checked_add(shape.fold_len())?;
-    }
-    let mut out = vec![F128::default(); fields];
-    let mut remaining = out.as_mut_slice();
-    for shape in shapes {
-        let table = remaining.split_off_mut(..shape.fold_len())?;
-        let words: Vec<_> = word_offsets(shape).collect();
-        let selectors: Vec<_> = selector_offsets(shape).collect();
-        for entry in shape.route() {
-            let at = words[entry.source >> SOURCE_BITS]
-                | selectors[entry.selector]
-                | (entry.source & 0x3f);
-            table[at] += output_weights[entry.column];
-        }
-    }
-    Some(out)
 }
 
 fn word_offsets(shape: &RouterShape) -> impl Iterator<Item = usize> + '_ {
