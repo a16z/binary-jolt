@@ -1392,7 +1392,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     let before = device.arena_state_for_test();
     assert!(matches!(
         device.replan_in_place(&large, large_plan.clone()),
-        Err(GpuError::Budget(Refusal::Exceeds { peak, capacity }))
+        Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
             if peak == large_plan.bytes() && capacity == small_plan.bytes()
     ));
     assert_eq!(device.arena_state_for_test(), before);
@@ -1417,7 +1417,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     );
     assert!(matches!(
         select_in_place_plan(&committed, preferred, regen.bytes() - 1),
-        Err(GpuError::Budget(Refusal::Exceeds { peak, capacity }))
+        Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
             if peak == regen.bytes() && capacity == regen.bytes() - 1
     ));
 }

@@ -618,7 +618,7 @@ impl Device {
                 .in_scope(|| fits(shape).map_err(GpuError::from))
         };
         retry_regenerating(shape, None, Self::allocate(ordinal, plan), |plan| {
-            Self::allocate(ordinal, || Ok(plan))
+            Self::with_plan(ordinal, plan)
         })
     }
 
@@ -659,6 +659,10 @@ impl Device {
             }
         };
         inner.release_resources()
+    }
+
+    fn with_plan(ordinal: usize, plan: ArenaPlan) -> Result<Self, GpuError> {
+        Self::allocate(ordinal, || Ok(plan))
     }
 
     fn allocate_from_handles(
@@ -1354,10 +1358,19 @@ mod tests {
         assert_eq!(upload_slot_bytes(&plan), 16 << 20);
     }
 
+    struct EmulationGuard;
+
+    impl Drop for EmulationGuard {
+        fn drop(&mut self) {
+            super::ffi::emulation::disable();
+        }
+    }
+
     // keep: (a) replanning an idle device to a fitting shape keeps allocations and swaps the plan
     #[test]
     #[expect(clippy::unwrap_used, reason = "emulated setup and replan must succeed")]
     fn replan_reuses_fitting_buffers_and_rejects_busy() {
+        let _guard = EmulationGuard;
         let large = Shape::new(10, 4, Vec::new());
         let small = Shape::new(8, 2, Vec::new());
         let device = Device::emulated(&large).unwrap();
@@ -1389,7 +1402,7 @@ mod tests {
         super::ffi::emulation::enable();
         assert!(matches!(
             device.replan_in_place(&large, large_plan),
-            Err(GpuError::Budget(_))
+            Err(GpuError::Refused(_))
         ));
         assert_eq!(super::ffi::emulation::calls(), Some(0));
     }
@@ -1407,13 +1420,6 @@ mod tests {
         assert_eq!(release_free_policy(false, true, false), (true, false));
         assert_eq!(release_free_policy(true, true, true), (false, false));
         assert_eq!(release_free_policy(false, false, true), (false, false));
-
-        struct EmulationGuard;
-        impl Drop for EmulationGuard {
-            fn drop(&mut self) {
-                ffi::emulation::disable();
-            }
-        }
 
         let _guard = EmulationGuard;
         let shape = Shape::new(8, 2, Vec::new());
