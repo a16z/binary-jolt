@@ -23,7 +23,8 @@ port members of `memory.bytecode` read the sent `port_ra` and `port_wa` of `memo
 port writes of `memory.value` (`zicclsmPortInputOf`), as Rust's port batch does
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::PortBatchInputs::new`,
 lines 38-120), so every output claim of the memory stages has a reader. The port claims of
-`reduce.cycles` are the tensor claims that the endpoint values give (`zicclsmEndpointClaims`).
+`reduce.cycles` are the tensor claims that the endpoint values give, with the weights at the
+port draw (`zicclsmDrawnEndpointClaims`).
 
 ## Main definitions
 
@@ -243,7 +244,7 @@ def ZicclsmTailLaterClaims (x : ZicclsmTailInput view adm.occupancy PortIn) (d :
 the port members hold at the true port values that the memory stages send
 (`zicclsmPortClaims_iff`), and the input claims of `reduce.cycles` are the claims that the
 earlier stages leave (`zicclsmCycleInputClaims_iff`), the port claims through
-`zicclsmEndpointsHold_iff`. -/
+`zicclsmDrawnEndpointsHold_iff`. -/
 theorem completeAt_zicclsmTail (agrees : TableAgrees view bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
