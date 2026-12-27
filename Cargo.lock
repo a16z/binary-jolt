@@ -570,6 +570,7 @@ dependencies = [
  "postcard",
  "rand 0.8.7",
  "rayon",
+ "rustc-demangle",
  "serde",
  "serde_json",
  "sha2 0.11.0",
