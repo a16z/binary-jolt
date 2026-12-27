@@ -50,8 +50,6 @@ mod profile;
 mod prove;
 mod resources;
 mod scout;
-#[cfg(feature = "test-utils")]
-pub(crate) use scout::expand_table_caches_empty;
 mod seal;
 pub mod stream;
 mod validate;

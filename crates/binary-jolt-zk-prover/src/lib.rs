@@ -13,7 +13,7 @@ mod seed;
 
 pub use body::{prove, BodyError, ZkDriver};
 pub use hiding::{Hiding, HidingError, RecordError};
-pub use pads::{pads, PadError, Padding};
+pub use pads::{integer_pads, pads, PadError, Padding};
 pub use seed::{
     Boundary, CommitmentOrdinal, Event, EventOrdinal, Seed, Session, StateSalt, StreamError,
     Streams, TreeLevel, BRIDGE_CELLS,

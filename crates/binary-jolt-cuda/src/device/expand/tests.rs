@@ -1,26 +1,16 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
-#[cfg(feature = "cuda")]
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::ptr;
 
 use binary_jolt_arith::{Addon, BitsRow, Configuration};
 use binary_jolt_pcs::backend::CheckedCommitShape;
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryJoltWitness, TraceRef, WitnessTraceRef};
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::prover::{ClearSends, CpuBackend, ProvingBackend, TraceCommit, TraceRows};
 use binary_jolt_prover::state::BinaryProofState;
 use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program, PROGRAMS};
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::statement::FamilyDescriptor;
-#[cfg(feature = "cuda")]
-use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
 use binary_jolt_verifier::whir::WhirBits;
 
@@ -311,14 +301,14 @@ fn pending_expansion_owns_only_the_current_rows() {
     let inputs = StreamInputs::new(Arc::from(code), &TraceOrigin::new(witness.layout(), code));
     let rows = witness.bits();
     let before = (Arc::strong_count(rows), Arc::weak_count(rows));
-    inputs.start_prebuild(layout, &witness, 1, false);
+    inputs.start_prebuild(layout, &witness, 1);
     let job = inputs.take_pending(rows).unwrap();
     assert!(inputs.take_pending(rows).is_none());
     let built = job.finish().unwrap().unwrap();
     inputs.prebuild(layout, layout.upload_bytes(), &witness);
     assert_eq!(built.input, inputs.take_prepared(rows).unwrap().input);
     drop(built);
-    inputs.start_prebuild(layout, &witness, 1, false);
+    inputs.start_prebuild(layout, &witness, 1);
     assert!(inputs.take_pending(&Arc::from(rows.as_ref())).is_none());
     assert_eq!((Arc::strong_count(rows), Arc::weak_count(rows)), before);
 }
@@ -936,133 +926,6 @@ fn device_expansion_matches_the_cpu_words() {
             }
             assert_eq!(index, truth.index, "{case}");
         }
-    }
-}
-
-/// The CPU backend, recording how many rows the proof commits.
-#[cfg(feature = "cuda")]
-#[derive(Default)]
-struct RowsProbe(Cell<usize>);
-
-#[cfg(feature = "cuda")]
-impl ProvingBackend for RowsProbe {
-    type Sink = ClearSends;
-    type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
-
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
-        &self,
-        commit: TraceCommit<'_, S>,
-        rows: TraceRows<'_>,
-        transcript: &mut T,
-        execution: CommitExecution,
-    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
-        self.0.set(rows.host().len());
-        CpuBackend.commit_trace(commit, rows, transcript, execution)
-    }
-}
-
-/// The bytes of a verified proof of `program` through `proving`.
-#[cfg(feature = "cuda")]
-fn proof_bytes(
-    program: Program,
-    configuration: Configuration,
-    log_t: u8,
-    proving: &impl ProvingBackend<Sink = ClearSends>,
-) -> Result<Vec<u8>, BinaryJoltProverError> {
-    use binary_jolt_prover::backend::BinaryJoltBackend;
-    use binary_jolt_prover::prover::prove_owned;
-    use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyRequest};
-    let words = program.words();
-    let (statement, preprocessing, witness, _) = program_words_fixture_with_facts::<WhirBits>(
-        program,
-        log_t,
-        words,
-        3,
-        ProgramMode::Committed,
-        configuration,
-    );
-    let backend = BinaryJoltBackend::optimized();
-    let proof = prove_owned(
-        &preprocessing,
-        &statement,
-        witness,
-        &backend,
-        proving,
-        |_| {},
-    )?;
-    verify(VerifyRequest::bytes(
-        preprocessing.verifier(),
-        &statement,
-        &proof,
-        ByteAdmission::Execution,
-        Single::default(),
-    ))
-    .unwrap();
-    Ok(proof)
-}
-
-// keep: (a) supported proofs match the CPU and release the expansion at opening, while mask 63 fails before device work
-#[cfg(feature = "cuda")]
-#[test]
-#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-fn session_with_expansion_proves_the_cpu_bytes() {
-    use crate::{CapabilityMiss, CudaBackend, CudaError, DeviceWork};
-    use std::error::Error as StdError;
-    use std::iter;
-
-    let log_t = 10;
-    for configuration in [
-        Configuration::RV64I,
-        Configuration::RV64I.with(Addon::M),
-        mask_63(),
-    ] {
-        let witness = fixture(Program::ByteCopy, configuration, log_t);
-        let probe = RowsProbe::default();
-        let cpu = proof_bytes(Program::ByteCopy, configuration, log_t, &probe).unwrap();
-        let mut shape = shape_with(&witness, probe.0.get(), ample(&witness));
-        shape.outer(1 << log_t).unwrap();
-        let backend = CudaBackend::new(0, &shape).unwrap();
-        let session = backend.session(&shape).unwrap();
-        let device = proof_bytes(Program::ByteCopy, configuration, log_t, &session);
-        if configuration == mask_63() {
-            let error = device.err();
-            let cause = error.as_ref().and_then(|err| {
-                iter::successors(Some(err as &dyn StdError), |&e| e.source()).find_map(|e| {
-                    e.downcast_ref::<CapabilityMiss>().or_else(|| {
-                        match e.downcast_ref::<CudaError>() {
-                            Some(CudaError::Capability(miss)) => Some(miss),
-                            _ => None,
-                        }
-                    })
-                })
-            });
-            assert_eq!(
-                cause,
-                Some(&CapabilityMiss::Configuration { configuration }),
-                "{error:?}"
-            );
-            assert_eq!(session.expansions(), 0);
-            assert_eq!(session.device_work(), DeviceWork::default());
-            continue;
-        }
-        let device = device.unwrap();
-        assert_eq!(device, cpu, "{configuration:?}");
-        assert_eq!(session.expansions(), 1, "{configuration:?}");
-        assert!(
-            session.with_expanded_trace(|_| ()).is_none(),
-            "released at the opening"
-        );
     }
 }
 

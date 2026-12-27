@@ -16,7 +16,6 @@ use binary_jolt_verifier::{
     snapshot::SnapshotCertificate, statement::Statement,
 };
 use jolt_field::F128;
-use std::io::Result as IoResult;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -267,16 +266,8 @@ pub struct OverlappedStream {
 impl OverlappedStream {
     /// Starts the private certificate worker outside Rayon.
     pub fn new() -> Result<Self, ChunkingError> {
-        Self::new_with_worker(CertificateWorker::new())
-    }
-
-    /// Starts the private certificate worker outside Rayon with warm teardown policy.
-    pub fn new_warm() -> Result<Self, ChunkingError> {
-        Self::new_with_worker(CertificateWorker::new_warm())
-    }
-
-    fn new_with_worker(worker: IoResult<CertificateWorker>) -> Result<Self, ChunkingError> {
-        let worker = worker.map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))?;
+        let worker = CertificateWorker::new()
+            .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))?;
         Ok(Self {
             worker,
             pending: None,
@@ -370,9 +361,6 @@ impl OverlappedStream {
         &mut self,
         sealer: &mut ChunkSealer<'_, S, B>,
     ) {
-        if self.worker.is_warm() {
-            crate::prover::latch_warm_teardown(true);
-        }
         self.failed = true;
         self.pending = None;
         sealer.close();
@@ -408,9 +396,6 @@ impl OverlappedStream {
 impl Drop for OverlappedStream {
     fn drop(&mut self) {
         if self.pending.take().is_some() || self.failed {
-            if self.worker.is_warm() {
-                crate::prover::latch_warm_teardown(true);
-            }
             self.worker.cancel_and_drain();
         }
     }
