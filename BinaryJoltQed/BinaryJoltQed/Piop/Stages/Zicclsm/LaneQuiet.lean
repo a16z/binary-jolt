@@ -25,12 +25,14 @@ change to RAM (`StraddleCyclesQuiet`). The two halves have different sources.
 
 The store half needs the lane relation of every cycle as Boolean words
 (`ZicclsmLaneRowsHold`). The first conjunct of `ZicclsmNativePre` states it as a field identity
-of the mask-2 routed witness; the step from that identity to the Boolean relation, with the
-record sources in the routed witness, is not proved yet.
+of the mask-2 routed witness. This file takes the Boolean relation as a hypothesis; under the
+input claims of the PIOP (`ZicclsmPre`) it is proved downstream, by `zicclsmLaneRowsHold_of_pre`
+with the routing identity `zicclsmRoutedColumns_of_pre` (`Zicclsm/RoutedColumns.lean`).
 
 ## Main definitions
 
-* `ZicclsmLaneRowsHold`: the lane relation of every cycle, under mask 2 (unproved premise).
+* `ZicclsmLaneRowsHold`: the lane relation of every cycle, under mask 2 (a hypothesis here,
+  proved under `ZicclsmPre` downstream).
 
 ## Main statements
 
@@ -137,7 +139,9 @@ variable (adm : ZicclsmAdmitted)
 
 /-- **The lane relation holds at every cycle under mask 2**: for some base words, the lane words
 of cycle `j` (row fetched by `laneRow`, source parts read by `laneParts`) satisfy
-`Lane.CycleRelation`. This premise is unproved here. The first conjunct of `ZicclsmNativePre`
+`Lane.CycleRelation`. Lemmas here take it as a hypothesis; `zicclsmLaneRowsHold_of_pre` proves it
+under `ZicclsmPre`, with the routing identity from `zicclsmRoutedColumns_of_pre`. The first
+conjunct of `ZicclsmNativePre`
 states the lane relation as the vanishing of the field rows of the mask-2 routed witness; the
 step to the Boolean relation is the mask-2 form of `laneRowsHold_iff_laneResidual`, with the
 record counts and increments among the sources. Rust computes the lane witness per cycle from

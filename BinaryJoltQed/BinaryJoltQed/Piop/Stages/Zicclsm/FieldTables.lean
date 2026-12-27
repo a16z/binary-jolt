@@ -51,7 +51,7 @@ and `straddle.rs::backwards` (lines 50-78) the bits each output bit reads.
   every declared family.
 * `storeDeltaWeight`, `storeDeltaClaim`: the store's increment claim as a tensor claim.
 
-## Main results
+## Main statements
 
 * `forward_eq_sum`, `valueEntry_sum_load`, `valueEntry_sum_store`: the parts sum to the residual.
 * `valueHolds_load_iff`, `valueHolds_store_iff`, `straddleValuesHold_iff`: the tables' value

@@ -135,8 +135,6 @@ open Rv64i
 open Constraints.Run (crossingPair crossingFamily_eq_map_crossingPair)
 open Reduce.Ports (StraddlePair)
 open private Machine.Run.honest_records from BinaryJoltQed.Machine.Run.Proofs.Replay
-open private Constraints.Run.Epoch1.recordOfPair from
-  BinaryJoltQed.Piop.Ports.Proofs.Run.CrossingCensus
 
 /-- A crossing class witnesses a successful address lookup. This suffices to
 execute the access itself, without assuming success of a subsequent fetch. -/
@@ -186,7 +184,8 @@ theorem encoding_of_cycles (i : Instance s) {table : Fin (2 ^ s.logT) → Fin 25
   obtain ⟨τ, executed⟩ := crossing_exec hit
   have checked := (Machine.Run.honest_records lines lower ob lane executed ports).1
   obtain ⟨r, member, paired⟩ :=
-    Constraints.Run.Epoch1.recordOfPair (w := window i) lines enabled lower ob lane checked hit
+    Constraints.Run.Epoch1.straddle_record_of_pair (w := window i) lines enabled lower ob lane
+      checked hit
   rw [family] at ports
   obtain ⟨_, single, _, _⟩ := ports
   rw [single, List.mem_singleton] at mem member

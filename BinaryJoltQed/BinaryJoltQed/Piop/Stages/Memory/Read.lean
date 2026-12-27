@@ -201,7 +201,9 @@ def MemoryView.protectedResidual (bits : mem.BitTable) (bit : Fin 64)
 variable (mem) in
 /-- **The output residual at the bit point `p`**:
 `IoMask(k) (RamFinal(k, p) + ValIo(k, p))` at the RAM word `k`. It vanishes at every word when
-the final RAM agrees with the public outputs on the I/O region. -/
+the final RAM agrees with the public outputs on the I/O region. Rust states the output term
+`eq(τ, k) IoMask (RamFinal + ValIo)` in `RamOutputCheckSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/ram/output_check.rs:69-79`). -/
 def MemoryView.outputResidual (bits : mem.BitTable) (p : Fin 6 → F128)
     (k : Fin (2 ^ mem.logKRam))
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) : F128 :=
@@ -212,7 +214,9 @@ def MemoryView.outputResidual (bits : mem.BitTable) (p : Fin 6 → F128)
 /-- **The input claims hold** for the witness `bits`: the read claims are the tables
 `Tables.rs1`, `Tables.rs2`, `Tables.rdPre` and `Tables.ramRead` at `(p, r₃)`, the
 protected-write residual vanishes at `(p, r₃)`, and the output residual at `p` vanishes at every
-RAM word. -/
+RAM word. Rust takes the read claim as the input opening `RamReadValue`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:15-18`), and the output check claims
+zero (`crates/binary-jolt-verifier/src/claims/ram/output_check.rs:66-68`). -/
 structure InputHolds (x : ReadInput mem) (bits : mem.BitTable)
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) : Prop where
   /-- `rs1 = Rs1(p, r₃)`. -/
@@ -292,7 +296,8 @@ structure ReadDraws where
   /-- The protection coefficient `γ_p`, drawn in `RamProtection::draw`. -/
   γp : F128
 
-/-- The draws are the triple `(τ, γ, γ_p)`. -/
+/-- The draws are the triple `(τ, γ, γ_p)`. No Rust counterpart: the encoding of the draws as a
+tuple, used to sample them uniformly. -/
 def ReadDraws.equiv :
     (Fin mem.logKRam → F128) × (Fin 3 → F128) × F128 ≃ ReadDraws mem where
   toFun d := ⟨d.1, d.2.1, d.2.2⟩
@@ -300,7 +305,8 @@ def ReadDraws.equiv :
   left_inv _ := rfl
   right_inv _ := rfl
 
-/-- The verifier draws the triple `(τ, γ, γ_p)` uniformly. -/
+/-- The verifier draws the triple `(τ, γ, γ_p)` uniformly. No Rust counterpart: the uniform model of
+the transcript challenges. -/
 instance : SampleableType (ReadDraws mem) :=
   .ofEquiv (ReadDraws.equiv mem)
 
@@ -335,7 +341,8 @@ inductive ReadMember
   | output
   deriving DecidableEq
 
-/-- The members form a finite type, as `BatchSpec.Member` asks. -/
+/-- The members form a finite type, as `BatchSpec.Member` asks. No Rust counterpart: the finiteness
+that the batch needs. -/
 instance : Fintype ReadMember :=
   ⟨{.registers, .ram, .output}, fun m => by cases m <;> simp⟩
 
@@ -416,7 +423,12 @@ def MemoryView.outputFactors (bits : mem.BitTable) (p : Fin 6 → F128) (τ : Fi
 /-- **The polynomial of each member on its window**: the product of the multilinear extensions
 of its factor tables. The registers member's window has the five register coordinates,
 then the `t` cycle coordinates; the RAM member's, the `a` address coordinates, then the cycle
-coordinates; the output check's, the address coordinates. -/
+coordinates; the output check's, the address coordinates. Rust states the value of the RAM
+polynomial at the batch point, `eq(r₃, r₄) RamRa RamVal`, in
+`RamReadCheckingSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:127-146`), and that of the output
+check in `RamOutputCheckSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/ram/output_check.rs:69-79`). -/
 def ReadMember.summand (x : WithValue (ReadInput mem) (ReadDraws mem))
     (bits : mem.BitTable)
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
@@ -435,7 +447,8 @@ over the cube, which `Memory/ReadCert.lean` computes as the table values below
 (`cubeSum_registers`, `cubeSum_ram`, `cubeSum_output`). The registers claim
 `γ₀ rs1 + γ₁ rs2 + γ₂ rdPre` is the same combination of `Rs1(p, r₃)`, `Rs2(p, r₃)` and
 `RdPre(p, r₃)`, the RAM claim `ramRead` is `RamRead(p, r₃) + γ_p P(p, r₃)`, and the output
-residual vanishes at `τ`. -/
+residual vanishes at `τ`. No Rust counterpart: the relation after the draws, which the soundness
+proof of the draw establishes. -/
 structure ReadSumsHold (x : WithValue (ReadInput mem) (ReadDraws mem))
     (bits : mem.BitTable)
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) : Prop where
@@ -727,13 +740,15 @@ open BinaryJoltQed.Verifier (Admitted)
 
 variable {admitted : Admitted}
 
-/-- `MemoryView.protectedResidual` on an admitted RV64I proof. -/
+/-- `MemoryView.protectedResidual` on an admitted RV64I proof. No Rust counterpart: an alias used by
+the statements about admitted RV64I proofs. -/
 abbrev protectedResidual (bits : BitTable admitted) (bit : Fin 64)
     (cycle : Fin (2 ^ admitted.logT))
     (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : F128 :=
   admitted.memoryView.protectedResidual bits bit cycle rows
 
-/-- `MemoryView.outputResidual` on an admitted RV64I proof. -/
+/-- `MemoryView.outputResidual` on an admitted RV64I proof. No Rust counterpart: an alias used by
+the statements about admitted RV64I proofs. -/
 def outputResidual (bits : BitTable admitted) (p : Fin 6 → F128)
     (k : Fin (2 ^ admitted.logKRam))
     (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : F128 :=
@@ -741,12 +756,14 @@ def outputResidual (bits : BitTable admitted) (p : Fin 6 → F128)
     Tables.ramFinal admitted.widths (fieldTable bits) rows k bit +
       Tables.valIo admitted.widths rows k bit
 
-/-- `MemoryView.registerPoint` on an admitted RV64I proof. -/
+/-- `MemoryView.registerPoint` on an admitted RV64I proof. No Rust counterpart: an alias used by the
+statements about admitted RV64I proofs. -/
 abbrev registerPoint (aRam : Fin admitted.logKRam → F128) : Fin 5 → F128 :=
   fun i => aRam (Fin.cast (Nat.sub_add_cancel admitted.dims.ram.1)
     (Fin.natAdd (admitted.logKRam - 5) i))
 
-/-- `MemoryView.trueValues` on an admitted RV64I proof. -/
+/-- `MemoryView.trueValues` on an admitted RV64I proof. No Rust counterpart: an alias used by the
+statements about admitted RV64I proofs. -/
 def trueValues (bits : BitTable admitted) (p : Fin 6 → F128) (γp : F128)
     (aRam : Fin admitted.logKRam → F128) (r₄ : Fin admitted.logT → F128)
     (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :

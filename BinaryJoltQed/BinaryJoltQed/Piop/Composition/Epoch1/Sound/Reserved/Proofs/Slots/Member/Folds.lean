@@ -25,8 +25,7 @@ open Router.Slots (Checked)
 open Router.Slots.Virtual (RoutedGather VirtualOutput honestPortFields)
 open private IntegerHost.routers IntegerHost.factors from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerHost
-open private cycle_sum selector_product from
-  BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (cycleProduct_boolean_sum configured_selector_product)
 open private Native.trace_fits Native.ram_fits from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeJoin
 open private CrossingRegistration.virtual_projection from
@@ -80,7 +79,7 @@ private theorem reported_fold (linked : LinkedStatement (SlotResult b.admitted p
   change (∑ v : Fin b.admitted.logT → Fin 2,
     (Router.Cycles.cycleProduct (FixedCycleCoordinates.initial b.admitted) col).eval
       (![0, 1] ∘ v)) = slots.claims.folds router at claim
-  rw [← claim, cycle_sum, fold p slots data trace]
+  rw [← claim, cycleProduct_boolean_sum, fold p slots data trace]
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [Fin.prod_univ_five]
   let sel := selectors b.bytecode slots.claims.slotPoint (b.trace data) router.toLane
@@ -88,7 +87,7 @@ private theorem reported_fold (linked : LinkedStatement (SlotResult b.admitted p
     col 0 j * col 1 j * mleAt (fun i => slots.claims.slotPoint (router.toLane.selectSlot i))
       (fun a => Tables.select b.admitted.widths (fieldTable (b.trace data))
         b.bytecode.pub router.toLane a j)
-  rw [selector_product b.bytecode]
+  rw [configured_selector_product b.bytecode]
   simp only [sel, mul_assoc]
 
 /-- The catalogue covers every native router. -/

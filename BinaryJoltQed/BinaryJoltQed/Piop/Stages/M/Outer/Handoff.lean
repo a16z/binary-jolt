@@ -42,9 +42,7 @@ Rust visits (`IntegerLayout::m_blocks`,
 * `Rv64imContext.decoderRouting`: the decoder routing holds.
 * `Rv64imContext.decoderHandoff_rv64im`: `DecoderHandoff` at the decoder class blocks.
 * `Rv64imContext.decoderInput_holds`: the front's output gives every class block's pieces.
-* `Rv64imContext.decoderStep_before`: the claim before every decoder draw of `outerStage` holds.
-* `Rv64imContext.outerStage_decoder_cert`: the stage at `decoderInput` is certified, and the
-  claim before each decoder draw holds.
+* `Rv64imContext.decoderStep_before`: the claim before every decoder draw of `outerSteps` holds.
 -/
 
 noncomputable section
@@ -314,8 +312,8 @@ theorem decoderInput_holds
     (ctx.decoderInput b.1 y.1.2).Holds (ctx.decoderClassBlock b) y.2 :=
   decoderHandoff_holds ctx.decoderHandoff_rv64im hy b
 
-/-- **The claim before every decoder draw of `outerStage` holds** on a true front output. The
-decoder draws of `outerStage` are the steps `blockDecoderSteps decoderInput block` of the class
+/-- **The claim before every decoder draw of `outerSteps` holds** on a true front output. The
+decoder draws of `outerSteps` are the steps `blockDecoderSteps decoderInput block` of the class
 blocks `block` that `outerSteps` visits; before each, the pieces that `decoderInput` reads from
 the split hold on the block's records.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:771-787` -/
@@ -333,20 +331,6 @@ theorem decoderStep_before
     exact ctx.decoderInput_holds hy ⟨block, hb, h⟩
   · exact absurd hs List.not_mem_nil
 
-variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable admitted)
-  (bytecode : Memory.Bytecode.NativeConfiguration admitted) (routes : Protocol.Routes.Context)
-  (Rest : ctx.FrontOutput → ctx.front.extended.Data → Prop)
-
-/-- **The hosted `spartan.outer` of RV64IM at the decoder pieces read from the split** is
-certified, and on every true front output the claim before each of its decoder draws holds: the
-draws of the class blocks that `outerSteps` visits read pieces that hold on the blocks' records.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:737-815` (the decoder draws at 771-803) -/
-theorem outerStage_decoder_cert :
-    (ctx.outerStage ctx.decoderInput bitsOf bytecode routes Rest).Cert ∧
-    ∀ y ∈ ctx.front.outputLanguage, ∀ block ∈ ctx.front.plan.layout.classBlocks,
-      ∀ s ∈ ctx.blockDecoderSteps ctx.decoderInput block, s.Before y.1 y.2 :=
-  ⟨ctx.outerStage_cert _ bitsOf bytecode routes Rest,
-    fun _ hy _ hb _ hs => ctx.decoderStep_before hy hb hs⟩
 
 end Rv64imContext
 

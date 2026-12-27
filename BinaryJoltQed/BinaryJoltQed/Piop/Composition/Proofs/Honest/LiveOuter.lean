@@ -18,7 +18,7 @@ open Interactive Hosted Integer Integer.Records Router.Slots Verifier.Transcript
 variable (stage : IntegerStage) (split : stage.Split) (data : stage.extended.Data)
 
 /-- Correct comparisons and sign extensions supply the record checks omitted by the front. -/
-private theorem sparse_claims (earlier : stage.Stage)
+theorem stage_sparse_record_checks (earlier : stage.Stage)
     (valid : ((earlier, split), data) ∈ stage.outputLanguage)
     (checks : ∀ opcode index, index < stage.plan.layout.counts opcode →
       SparseChecksHold opcode (stage.plan.recordsOf (stage.witness data.1) opcode index))
@@ -102,7 +102,7 @@ theorem Configured.LivePlan.outer_complete (live : Configured.LivePlan inst)
   have represents := (sparseBatch_exists stage.extended (stage.sparseShape split)
     (stage.sparseInput split) (stage.sourcesForSparse (stage.sparseShape split)) draws
     wellFormed).choose_spec
-  have claims := sparse_claims stage split (extend data) () valid checks draws
+  have claims := stage_sparse_record_checks stage split (extend data) () valid checks draws
   have reports := outer_sparse_honest tables load data lanes (extended := stage.extended)
     extend (stage.sparseShape split) (stage.sparseInput split)
     (stage.sourcesForSparse (stage.sparseShape split)) draws batch wellFormed represents claims

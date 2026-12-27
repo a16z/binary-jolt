@@ -39,7 +39,9 @@ open scoped ENNReal
 /-- **The integer front at a plan the planner selected for admitted capacities is complete with
 error at most $0.2555$**, so below one. The plan leaves room for one sampler attempt
 (`Integer.selectedPlansAffordable`), so the meter covers an attempt at every lane cursor and the
-sampler aborts with probability at most $0.2555$ (`Integer.primeSchedule_abort_le_at`).
+sampler aborts with probability at most $0.2555$ (`Integer.primeSchedule_abort_le_at`). The bound
+takes no premise on the plan's reservation; it takes the selected source and the published prime
+facts `hProth`, `hCount`.
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
 theorem integerFront_cErrBound_lt_one_selected (ctx : Rv64imContext)
     {hProth : ProthPrimesPrime} {hCount : PublishedPrimeCountBound}

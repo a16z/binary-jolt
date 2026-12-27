@@ -18,12 +18,16 @@ point (`routeSlotWeight_mle`).
 * The prefix batch: its member facts (`slotsPrefixBatch_memberFacts`) come from the cube sum and
   the value at `x` of the native polynomial, and from the gathers' record.
 
-The side family (`prefixRouterSlotsSideStage`) adds polynomials in all 17 rounds that the input
-claims say are zero; it is certified at the same error (`prefixRouterSlotsSideStage_cert`,
-`prefixRouterSlotsSideStage_errBound`).
+The side family (`prefixRouterSlotsSideStage`, in `Configured/Slots.lean`) adds polynomials in
+all 17 rounds that the input claims say are zero; it is certified at the same error
+(`prefixRouterSlotsSideStage_cert`, `prefixRouterSlotsSideStage_errBound`).
 
 At the RV64I routes the native facts are RV64I's proved route algebra
 (`rv64iSlotsNative_facts`), so there the stage is certified with no premise on the native data.
+
+## Main definitions
+
+* `rv64iSlotsNative`: the native data of RV64I, its lane route weight, folds and lane values.
 
 ## Main statements
 
@@ -184,26 +188,6 @@ theorem prefixRouterSlotsStage_cert (N : SlotsNative O logT) (h : N.Facts)
   Stage.Cert.seq (input := id) (slotsPrefixDraw_cert N h _)
     ((slotsPrefixBatch N G).stage_cert (slotsPrefixBatch_memberFacts N h G)) fun _ _ => Iff.rfl
 
-/-- **The side family of a prefix `router.slots`** at the polynomials `side y d i` in all 17
-rounds, of degree at most two in each: the input claims say each is zero, and the output claims
-say each vanishes at the slot point. -/
-def slotsPrefixSide (N : SlotsNative O logT) (G : SlotsGathers O Γ) {ι : Type}
-    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
-    (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) : (slotsPrefixBatch N G).Side ι where
-  poly z d i := side z.claims d i
-  degree_le z d i j := degree_le z.claims d i j
-  post y d := ∀ i, MvPolynomial.eval y.x (side y.input d i) = 0
-  post_iff _ _ _ _ _ _ _ _ _ := Iff.rfl
-
-/-- **`router.slots` in prefix mode with a side family**: the lane draw passes the side claims
-on, and the prefix batch carries the side family (`PrefixBatch.stageWithSide`). -/
-def prefixRouterSlotsSideStage (N : SlotsNative O logT) (G : SlotsGathers O Γ) {ι : Type}
-    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
-    (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
-    Stage O (SlotsPrefixInput logT Γ) (SlotsPrefixOutput logT Γ G.Extra) :=
-  (slotsPrefixDraw N fun y d => G.Holds y.gathers d ∧ ∀ i, side y d i = 0).seq
-    ((slotsPrefixBatch N G).stageWithSide (slotsPrefixSide N G side degree_le)) id
-
 /-- **`router.slots` in prefix mode with a side family is certified**, at the same errors as the
 stage without it. -/
 theorem prefixRouterSlotsSideStage_cert (N : SlotsNative O logT) (h : N.Facts)
@@ -218,7 +202,6 @@ theorem prefixRouterSlotsSideStage_cert (N : SlotsNative O logT) (h : N.Facts)
   change 2 < Fintype.card F128
   rw [card]
   norm_num
-
 
 /-- **The error of a prefix `router.slots` with a side family** is `36 / |F|`, the error without
 it: the side family adds no draw and does not raise the degree of a round. -/

@@ -20,8 +20,22 @@ the true folds, by the two multilinearity facts.
 
 ## Main statements
 
+* `RouterSlotsFolds.get_ofFn`: the fold claims built from one value per router read it back.
 * `slotsDraw_cert`, `slotsBatch_memberFacts`: the draw and the batch.
 * `routerSlotsStage_cert`: the stage.
+
+## Implementation notes
+
+The lane coefficients `c = (c_A, c_B)` are one challenge `c : Fin 2 → F128`, with `c_A = c 0` and
+`c_B = c 1`, as in `Router/SlotsRoute.lean`; Rust draws them together, before the batch
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:212`). The lemmas about the
+member's polynomial are private: they serve only `slotsBatch_memberFacts`.
+
+## References
+
+* The paper, §4, the slot-routing identity (`eq:piop-2a`).
+* `crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::slot_batch` (lines 123-143):
+  the batch of `router.slots`.
 -/
 
 noncomputable section
@@ -84,21 +98,26 @@ private theorem slotTerm_honest (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128)
     RouterSlotsFolds.get_ofFn]
 
 /-- **The member's input claim at false values**: by the slot-routing identity
-(`slotRoutingIdentity`), the drawn claim fails by `c_A (az − A) + c_B (bz − B′) + (cz − C″)`. -/
+(`slotRoutingIdentity`), the drawn claim fails by `c_A (az − A) + c_B (bz − B′) + (cz − C″)`,
+with `(A, B′, C″)` the true values at `(ρ₁, r₁)`. -/
 private theorem slotSumcheckClaim_iff (y : SpartanOuterOutput admitted) (w : BitTable admitted)
     (c : Fin 2 → F128) :
     SlotSumcheckClaim admitted y c w ↔
+      let cA := c 0
+      let cB := c 1
       let t := outerTrueValues w y.ρ₁ y.r₁
-      c 0 * (y.values.az - t.az) + c 1 * (y.values.bz - t.bz) + (y.values.cz - t.cz) = 0 := by
+      cA * (y.values.az - t.az) + cB * (y.values.bz - t.bz) + (y.values.cz - t.cz) = 0 := by
   rw [SlotSumcheckClaim, ← slotRoutingIdentity admitted w y.ρ₁ y.r₁ c]
   simp only [slotClaim]
   constructor <;> intro h <;> linear_combination h
 
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
-/-- **The draw of `c` is certified** with error `1 / |F|`, by the slot-routing identity: true
-values make the drawn claim hold at every `c`, and from false values the drawn claim is a nonzero
-affine function of `c` that vanishes, with probability at most `1 / |F|` (`prob_affine_zero`). -/
+/-- **The draw of `c = (c_A, c_B)` is certified** with error `1 / |F|`, by the slot-routing
+identity: true values make the drawn claim hold at every `c`, and from false values the drawn
+claim is a nonzero affine function of `c` that vanishes, with probability at most `1 / |F|`
+(`prob_affine_zero`).
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:212` -/
 theorem slotsDraw_cert : (slotsDraw admitted bitsOf).Cert := by
   refine drawStage_cert (fun y d c pre => ?_) fun y d bad => ?_
   · change slotClaim y.ρ₁ c y.values = _
@@ -123,9 +142,9 @@ theorem slotsDraw_cert : (slotsDraw admitted bitsOf).Cert := by
         (prob_affine_zero f aff nonzero)
 
 /-- **The member facts of the slot batch**, by the multilinearity of the route weight and of the
-fold: the member's polynomial has degree at most two in each variable, the claim is its sum
-over the cube exactly when the Sum-check claim holds, and the true folds give its value at the
-slot point as its term. -/
+fold: the member's polynomial `∑_ρ W̃_ρ F̃old_ρ` has degree at most two in each variable, the claim
+is its sum over the cube exactly when the Sum-check claim holds, and the true folds give its value
+at the slot point as its term `∑_ρ W_ρ(x) Fold_ρ(x)`. -/
 theorem slotsBatch_memberFacts : (slotsBatch admitted bitsOf).MemberFacts :=
   Batch.MemberFacts.ofHonest _ rfl
     (fun _ _ => ⟨fun h _ => h.trans (cubeSum_slotSummand admitted _ _ _ _).symm,

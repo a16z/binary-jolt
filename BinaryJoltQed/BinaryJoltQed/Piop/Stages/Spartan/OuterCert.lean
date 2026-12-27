@@ -14,8 +14,20 @@ values.
 
 ## Main statements
 
+* `eq_castAdd_mul_natAdd`: `eq(τ, r)` over the row and cycle variables is the product of a row
+  part and a cycle part.
+* `twoPartValue_eq_mleAt`, `outerTwoPartValue_eq_mleAt`, `twoPart_ne_zero`: a two-part table read
+  at `τ` is the multilinear extension of its flattening, which is nonzero when the table is.
+* `prob_outerSumcheckClaim_le`: a residual that does not vanish reads `0` at a uniform `τ` with
+  probability at most `(6 + t) / |F|`.
 * `outerDraw_cert`, `outerBatch_memberFacts`: the draw and the batch.
 * `spartanOuterStage_cert`: the stage.
+
+## Implementation notes
+
+The lemmas about the member's polynomial `eq(τ, ·) (A B′ + C″)` are private: they serve only
+`outerBatch_memberFacts`. The statements take the public rows and the route tensor as arguments,
+so that the RV64IM stage, whose rows and `Variant` selectors differ, uses the same certificate.
 -/
 
 noncomputable section
@@ -94,7 +106,9 @@ theorem twoPartValue_eq_mleAt {t : ℕ} (τ : Fin (6 + t) → F128)
       EvalContext.mleAt τ fun k => twoPart R (finFunctionFinEquiv.symm k) :=
   (eval_MLE_twoPart R τ).symm.trans (eval_MLE τ _)
 
-/-- The residual read at `τ` is the multilinear extension of the residual on the cube at `τ`. -/
+/-- **The Sum-check claim is a zero test of one multilinear extension**: a table on the `2^6` lane
+rows and the `2^t` cycles, read at the two parts of `τ ∈ F^{6+t}`, is the extension of its
+flattening at `τ`. -/
 theorem outerTwoPartValue_eq_mleAt (τ : Fin (6 + admitted.logT) → F128)
     (R : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128) :
     twoPartValue (fun i => τ (Fin.castAdd admitted.logT i)) (fun i => τ (Fin.natAdd 6 i)) R =
@@ -129,7 +143,8 @@ variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
 /-- **The draw of `τ` is certified** with error `(6 + t) / |F|`: a vanishing residual reads `0`
 at every `τ`, and a residual that does not vanish reads `0` at a uniform `τ` with probability at
-most `(6 + t) / |F|` (`prob_mleAt_eq_zero_le`). -/
+most `(6 + t) / |F|` (`prob_mleAt_eq_zero_le`).
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 69-86) -/
 theorem outerDraw_cert : (outerDraw admitted bitsOf rows route).Cert := by
   refine drawStage_cert (fun x d τ h => ?_) fun x d bad => ?_
   · change twoPartValue _ _ _ = 0

@@ -32,7 +32,12 @@ unchanged (`Stage.Keeps`) by the same argument (`Stage.besideKept`, `Stage.Cert.
 
 ## Main statements
 
+* `Stage.eval_assuming`, `Stage.eval_beside`, `Stage.eval_besideKept`: the verifier's checks, the
+  output claims and the data of the three stages are those of `s`.
 * `Stage.Cert.beside`: a certified stage is certified beside any claim about the committed data.
+* `Stage.Cert.soundAt_besideKept`: soundness at one input of a stage beside a claim about a part
+  of its claims that it passes on.
+* `Stage.beside_eq_besideKept`: `Stage.beside` is `Stage.besideKept` with a trivial kept part.
 * `Stage.Cert.besideKept`: a certified stage that passes a part of its input claims on to its
   output claims (`Stage.Keeps`) is certified beside any claim about that part and the data.
 * `Stage.Cert.seq_assuming`: two certified stages in sequence are certified under a claim `Inv`
@@ -72,6 +77,22 @@ def Stage.beside (s : Stage O In Out) (Inv : O.Data → Prop) : Stage O In Out w
   Post y d := s.Post y d ∧ Inv d
   err := s.err
   errBound := s.errBound
+
+/-- **The verifier's checks of a stage under a claim about the committed data** are those of
+the stage `s` on the same transcript, with the same output claims and data: the claim `Inv` is
+not checked by the verifier, it only adds to the input claims. -/
+theorem Stage.eval_assuming (s : Stage O In Out) (Inv : O.Data → Prop) (x : In) (d : O.Data)
+    (tr : OracleTranscript s.spec) :
+    ((s.assuming Inv).script x).eval d tr = (s.script x).eval d tr :=
+  rfl
+
+/-- **The verifier's checks of a stage beside a claim about the committed data** are those of
+the stage `s` on the same transcript: the claim `Inv` adds to the input and output claims and is
+not checked by the verifier. -/
+theorem Stage.eval_beside (s : Stage O In Out) (Inv : O.Data → Prop) (x : In) (d : O.Data)
+    (tr : OracleTranscript s.spec) :
+    ((s.beside Inv).script x).eval d tr = (s.script x).eval d tr :=
+  rfl
 
 /-- **A certified stage is certified beside any claim about the committed data**: every run
 keeps the data, so a true claim stays true for completeness, and a false claim stays false, so
@@ -130,6 +151,14 @@ def Stage.besideKept {K : Type} (s : Stage O In Out) (f : In → K) (g : Out →
   Post y d := s.Post y d ∧ Inv (g y) d
   err := s.err
   errBound := s.errBound
+
+/-- **The verifier's checks of a stage beside a claim about a kept part** are those of the
+stage `s` on the same transcript: the claim `Inv` adds to the input and output claims and is not
+checked by the verifier. -/
+theorem Stage.eval_besideKept {K : Type} (s : Stage O In Out) (f : In → K) (g : Out → K)
+    (Inv : K → O.Data → Prop) (x : In) (d : O.Data) (tr : OracleTranscript s.spec) :
+    ((s.besideKept f g Inv).script x).eval d tr = (s.script x).eval d tr :=
+  rfl
 
 /-- **A stage beside a claim about the committed data is beside a claim about a trivial kept
 part**: `Stage.beside` is `Stage.besideKept` with the kept part in `Unit`. -/

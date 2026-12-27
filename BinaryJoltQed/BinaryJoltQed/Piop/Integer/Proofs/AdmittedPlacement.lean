@@ -23,7 +23,7 @@ logical layout check is independent of the choice of physical rectangles.
 namespace BinaryJoltQed.Piop.Integer
 
 open Interactive _root_.BinaryJoltQed.Piop.Integer.Records
-open private rank_record rank_none from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (atRank_recordRanks atRank_eq_none_iff)
 
 /-- The shared layout uses the same tile order as the configured rank decoder.
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs::IntegerLayout::from_shared` -/
@@ -74,7 +74,7 @@ theorem admittedPlacement_bridge : AdmittedPlacementBridge := by
       counts_le_ranks p fun op => Spec.capacityBound inst op.index
     obtain ⟨witness, kept, reads⟩ := packed_witness p admitted table template cycles
       (fun op i => (words op i).setWidth 64) (fun op i _ => advice_limit op (words op i))
-      p.atRank fits (rank_record p) (rank_none p) (upper_lookup p admitted)
+      p.atRank fits (atRank_recordRanks p) (atRank_eq_none_iff p) (upper_lookup p admitted)
     exact ⟨witness, kept, preservesPrefix witness template table kept, reads⟩
   have valid := logical.1
   let plan : ConfiguredLayout :=

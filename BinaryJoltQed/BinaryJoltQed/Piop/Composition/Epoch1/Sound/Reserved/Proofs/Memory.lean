@@ -37,7 +37,7 @@ open Reduce.Ports (HostedClaim claimShapes occupiedFamilies)
 open Reduce.Ports.Epoch1 (Geometry placedRows crossingShapes portProtocol portProtocolSpec
   portDrawSpec portDrawProtocol hostMembers hostTargets)
 open Verifier.Stages.Reduce.Cycles (degree)
-open private bridge_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 open private CrossingRegistration.jointWire CrossingRegistration.bytecode_read from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PortTransport
 open private IntegerHost.finishMoves IntegerHost.integer_finish from
@@ -72,7 +72,7 @@ private theorem advice_checked (d : B.Data)
     rw [enabled]
     rfl
   rw [same, s.same_advice] at h
-  rw [bridge_mle]
+  rw [bridge_weights_mleAt]
   exact h
 
 /-- Neither the late port draw nor the joint sumcheck replaces the commitment. -/

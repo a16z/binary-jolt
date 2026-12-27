@@ -20,7 +20,7 @@ open scoped ENNReal
 open private forall_append from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Adapter
 open private link_terminal_without_advice from BinaryJoltQed.Piop.Composition.Proofs.Honest.Slots
 open private live_router_terminal from BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Router
-open private cycle_sum selector_product from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (cycleProduct_boolean_sum configured_selector_product)
 
 variable {shape : Spec.Shape} {inst : Spec.Instance shape}
   {admitted : Verifier.Admitted} {bundle : OracleBundle}
@@ -172,7 +172,7 @@ theorem slots_of_routers (load advice store : Bool)
     (Cycles.cycleProduct (Cycles.FixedCycleCoordinates.initial admitted)
       (factors native trace records projected load index data)).eval (![0, 1] ∘ v)) =
     slots.claims.folds (Cycles.memberCatalogueRouter index) at claim
-  rw [cycle_sum] at claim
+  rw [cycleProduct_boolean_sum] at claim
   rw [← claim]
   unfold Slots.MachineTables.foldAt
   refine Finset.sum_congr rfl fun j _ => ?_
@@ -183,7 +183,7 @@ theorem slots_of_routers (load advice store : Bool)
   change col 0 j * col 1 j * selected 0 j * selected 1 j * selected 2 j =
     col 0 j * col 1 j * EvalContext.mleAt (fun i => slots.claims.slotPoint (r.toLane.selectSlot i))
       (fun a => Tables.select admitted.widths (fieldTable (trace data)) native.pub r.toLane a j)
-  rw [selector_product native]
+  rw [configured_selector_product native]
   simp only [selected, mul_assoc]
 
 /-- Project the native slot claims and the all-draw link identities in the empty M plan. -/

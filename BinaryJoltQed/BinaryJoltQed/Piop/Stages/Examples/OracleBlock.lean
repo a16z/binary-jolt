@@ -79,8 +79,10 @@ def oracleBlock : Choreo.OracleScript F128 O (F128 × F128) (O.sum (auxBundle X)
     output (ρ₂, r), oracles o
 
 /-- **The block as an oracle stage**, from `Inv` of the committed data to `Inv` of the earlier
-data and the test of `aux`. Each challenge is charged by the line that draws it, and an honest run
-fails only if one of the two oracle stages fails. -/
+data and the test of `aux`. The extended data `e` is the pair of the earlier data `e.1` and the
+committed `aux = e.2`, and `keep` returns the earlier data; the output `y` is `(ρ₂, r)`, so the
+output claims are `Inv e.1` and `test ρ₂ aux`. Each challenge is charged by the line that draws
+it, and an honest run fails only if one of the two oracle stages fails. -/
 def oracleBlockStage : OStage O (O.sum (auxBundle X)) F128 (F128 × F128) where
   spec := oracleBlockSpec X Inv honest test
   script := oracleBlock X Inv honest test

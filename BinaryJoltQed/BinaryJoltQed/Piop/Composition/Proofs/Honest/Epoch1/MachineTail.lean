@@ -29,8 +29,8 @@ open CrossingRegistration
 open Memory.Read
 open Constraints.Run.Epoch1 (CrossingRow scanRam scanRead scanFinal)
 open Protocol.Tables (bitHom wordBit)
-open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
-open private sum_table from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
+open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
 
 variable {a : Admitted} {O : OracleBundle} {q : PortPlan}
 
@@ -252,7 +252,7 @@ private theorem input_iff (n : Memory.Bytecode.NativeConfiguration a)
 private theorem table_value (a : Admitted) (x : Fin 6 → F128) (r : Fin a.logT → F128)
     (b : Fin 64 → Fin (2 ^ a.logT) → F128) :
     twoPartValue x r b = Router.Cycles.tableAt a b x r :=
-  (sum_table x r b).symm
+  (sum_row_extensions_tableAt x r b).symm
 
 section Cycle
 
@@ -289,7 +289,7 @@ private theorem opening_iff
     InputAt plan y d ↔ FourOpenings plan y d := by
   let r := (y.reads plan.program).toInput
   have point : r.p = EvalContext.slice (plan.source.slotPoint y) 0 6 :=
-    low_bits (plan.source.slotPoint y)
+    slot_low_bits_slice (plan.source.slotPoint y)
   refine (input_iff plan.program plan.trace (plan.rows d) (hooksAt plan y) d facts r
     (slotTarget (portGeometry placement.frame) y.fields)).trans ?_
   have cell (v : F128) (b : Fin 64 → Fin (2 ^ a.logT) → F128) :

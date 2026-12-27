@@ -24,7 +24,7 @@ a record of an access spanning two consecutive RAM words.
 namespace BinaryJoltQed.Rv64i.Configured
 
 open BinaryJoltQed.Bytecode StraddleRecord
-open private lower_of_base_instruction from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers)
 
 /-- Every checked cycle gives a machine step to the update using the first
 matching record. As specified by `CycleSoundZicclsm`, program alignment validates
@@ -48,7 +48,7 @@ theorem cycle_sound_zicclsm : CycleSoundZicclsm := by
       hLower base parts authenticated (by rw [laneWords_of_baseLines hBase]; exact hLane) hInteger
   | true =>
     have hBaseInstr : instr.inM = false := by cases instr <;> first | rfl | contradiction
-    rw [(lower_of_base_instruction _ _ _ _ hBaseInstr).1] at hLower
+    rw [(base_instruction_lowers _ _ _ _ hBaseInstr).1] at hLower
     cases hLower
     have hDecoded := (laneWords_relation _ _ _ _ _ authenticated.pos).mp hLane
     cases hEnabled : config.zicclsm with
@@ -92,7 +92,7 @@ theorem cycle_complete_zicclsm : CycleCompleteZicclsm := by
         exact cycle_of_exec_m config (hAdmitted hInteger) program window hNonempty
           state successor instr hInteger hExec hListed
       | false =>
-        obtain ⟨hLower, hMode⟩ := lower_of_base_instruction config window.lowestAddress state.pc
+        obtain ⟨hLower, hMode⟩ := base_instruction_lowers config window.lowestAddress state.pc
           instr hInteger
         have hWidth := access_width_eq_none_of_lower_of_no_access hLower hAccess
         have hBase : ∃ base parts, ∃ authenticated : Obligations program window state
@@ -117,7 +117,8 @@ theorem cycle_complete_zicclsm : CycleCompleteZicclsm := by
     · simp [recordsAt]
   | true =>
     have hBase : instr.inM = false := by cases instr <;> first | rfl | contradiction
-    obtain ⟨hLower, hMode⟩ := lower_of_base_instruction config window.lowestAddress state.pc instr hBase
+    obtain ⟨hLower, hMode⟩ :=
+      base_instruction_lowers config window.lowestAddress state.pc instr hBase
     cases instr with
     | load operation destination baseRegister immediate =>
       cases hLocate : window.locate (state.read baseRegister + sext immediate) operation.width with

@@ -33,7 +33,7 @@ open LayoutProof (tileRecords records_perm)
 /-! ### Live ranks -/
 
 /-- Each opcode and live local index occurs exactly once in the packed list. -/
-private theorem records_nodup (counts : MOpcode → ℕ) :
+theorem canonical_records_nodup (counts : MOpcode → ℕ) :
     ((canonicalTiles counts).flatMap tileRecords).Nodup := by
   apply (records_perm counts).nodup_iff.mpr
   refine List.nodup_flatMap.mpr ⟨fun op _ => List.nodup_range.map (by
@@ -47,13 +47,13 @@ private theorem records_nodup (counts : MOpcode → ℕ) :
   exact h (congrArg Prod.fst heq.symm)
 
 /-- Membership in the packed list is the local count bound. -/
-private theorem mem_records (counts : MOpcode → ℕ) (op : MOpcode) (i : ℕ) :
+theorem mem_canonical_records (counts : MOpcode → ℕ) (op : MOpcode) (i : ℕ) :
     (op, i) ∈ (canonicalTiles counts).flatMap tileRecords ↔ i < counts op := by
   rw [(records_perm counts).mem_iff]
   simp [MOpcode.mem_all]
 
 /-- The length of the packed list is the total live count. -/
-private theorem records_length (counts : MOpcode → ℕ) :
+theorem canonical_records_length (counts : MOpcode → ℕ) :
     ((canonicalTiles counts).flatMap tileRecords).length = (MOpcode.all.map counts).sum := by
   rw [(records_perm counts).length_eq, List.length_flatMap]
   simp
@@ -77,7 +77,7 @@ private theorem lookup_placed (tiles : List SharedTile) (start rank : ℕ) (h : 
       simpa [hEnd, tileRecords] using ih (start + 2 ^ tile.logSize) (by omega)
 
 /-- A local record in a placed tile is found at its assigned offset. -/
-private theorem placed_index (tiles : List SharedTile) (start : ℕ) (tile : SharedTile)
+theorem placed_record_index (tiles : List SharedTile) (start : ℕ) (tile : SharedTile)
     (ht : tile ∈ placeTiles start tiles) (i : ℕ) (hi : i < 2 ^ tile.logSize) :
     start ≤ tile.offset ∧
     ((placeTiles start tiles).flatMap tileRecords)[tile.offset + i - start]? =
@@ -100,21 +100,21 @@ private theorem placed_index (tiles : List SharedTile) (start : ℕ) (tile : Sha
 variable (p : RecordPlacement)
 
 /-- The rank lookup is the optional index into the packed list. -/
-private theorem rank_lookup (r : ℕ) :
+theorem atRank_eq_canonical_get (r : ℕ) :
     p.atRank r = ((canonicalTiles p.counts).flatMap tileRecords)[r]? := by
   unfold RecordPlacement.atRank canonicalTiles
   exact lookup_placed _ 0 r (Nat.zero_le _)
 
 /-- The forward placement of a live record inverts the global lookup. -/
-private theorem rank_record (op : MOpcode) (i : ℕ) (hi : i < p.counts op) :
+theorem atRank_recordRanks (op : MOpcode) (i : ℕ) (hi : i < p.counts op) :
     p.atRank (p.recordRanks op i).1 = some (op, i) := by
   let contains := fun t : SharedTile =>
     decide (t.opcode = op ∧ t.localStart ≤ i ∧ i < t.localStart + 2 ^ t.logSize)
-  rw [rank_lookup]
+  rw [atRank_eq_canonical_get]
   unfold RecordPlacement.recordRanks
   cases h : (canonicalTiles p.counts).find? contains with
   | none =>
-    obtain ⟨t, ht, hit⟩ := List.mem_flatMap.mp ((mem_records _ _ _).mpr hi)
+    obtain ⟨t, ht, hit⟩ := List.mem_flatMap.mp ((mem_canonical_records _ _ _).mpr hi)
     obtain ⟨j, hj, heq⟩ := List.mem_map.mp hit
     simp only [Prod.mk.injEq] at heq
     have hj' := List.mem_range.mp hj
@@ -124,40 +124,47 @@ private theorem rank_record (op : MOpcode) (i : ℕ) (hi : i < p.counts op) :
     simp only [contains, decide_eq_true_eq] at hcontains
     obtain ⟨hop, hlo, hhi⟩ := hcontains
     have ht := List.mem_of_find?_eq_some h
-    have hget := (placed_index _ 0 t ht (i - t.localStart) (by omega)).2
+    have hget := (placed_record_index _ 0 t ht (i - t.localStart) (by omega)).2
     simp only [Nat.sub_zero, Nat.add_sub_of_le hlo, hop] at hget
     simp only [contains] at h
     simp only [h]
     exact hget
 
 /-- A successful lookup determines both the live bound and the original rank. -/
-private theorem record_rank {r i : ℕ} {op : MOpcode} (h : p.atRank r = some (op, i)) :
+theorem recordRanks_of_atRank {r i : ℕ} {op : MOpcode} (h : p.atRank r = some (op, i)) :
     i < p.counts op ∧ (p.recordRanks op i).1 = r := by
-  rw [rank_lookup] at h
-  have hi := (mem_records _ _ _).mp (List.mem_of_getElem? h)
-  have inv := rank_record p op i hi
-  rw [rank_lookup] at inv
+  rw [atRank_eq_canonical_get] at h
+  have hi := (mem_canonical_records _ _ _).mp (List.mem_of_getElem? h)
+  have inv := atRank_recordRanks p op i hi
+  rw [atRank_eq_canonical_get] at inv
   obtain ⟨_, h₁⟩ := List.getElem?_eq_some_iff.mp inv
   obtain ⟨_, h₂⟩ := List.getElem?_eq_some_iff.mp h
-  exact ⟨hi, (records_nodup _).getElem_inj_iff.mp (h₁.trans h₂.symm)⟩
+  exact ⟨hi, (canonical_records_nodup _).getElem_inj_iff.mp (h₁.trans h₂.symm)⟩
 
 /-- A rank lookup finds only used records. The index of the record it finds lies below the count of
 its opcode. -/
 theorem index_lt_counts_of_atRank {r i : ℕ} {op : MOpcode} (h : p.atRank r = some (op, i)) :
     i < p.counts op :=
-  (record_rank p h).1
+  (recordRanks_of_atRank p h).1
 
 /-- A rank is unused exactly when it lies beyond the live prefix. -/
-private theorem rank_none (r : ℕ) :
+theorem atRank_eq_none_iff (r : ℕ) :
     p.atRank r = none ↔ (MOpcode.all.map p.counts).sum ≤ r := by
-  rw [rank_lookup, List.getElem?_eq_none_iff, records_length]
+  rw [atRank_eq_canonical_get, List.getElem?_eq_none_iff, canonical_records_length]
+
+/-- Private name of `atRank_eq_canonical_get`, which `Projection.lean` opens. -/
+private alias rank_lookup := atRank_eq_canonical_get
+/-- Private name of `placed_record_index`, which `Projection.lean` opens. -/
+private alias placed_index := placed_record_index
+/-- Private name of `canonical_records_length`, which `Projection.lean` opens. -/
+private alias records_length := canonical_records_length
 
 /-- The rank of each live record fits the bridge domain without reduction. -/
 private theorem rank_lt (hLive : (MOpcode.all.map p.counts).sum ≤ 2 ^ Nat.clog 2 p.ranks)
     {op : MOpcode} {i : ℕ} (hi : i < p.counts op) :
     (p.recordRanks op i).1 < 2 ^ Nat.clog 2 p.ranks := by
   apply lt_of_lt_of_le _ hLive
-  rw [← not_le, ← rank_none, rank_record p op i hi]
+  rw [← not_le, ← atRank_eq_none_iff, atRank_recordRanks p op i hi]
   simp
 
 /-- Source codes distinguish the flags and both position digits. -/
@@ -245,7 +252,7 @@ theorem bridge_registration_exists : BridgeRegistrationExists := by
         (Nat.pow_lt_pow_right (by decide) (by omega))
     have packed (slot : ℕ) : slot < live ↔ ∃ tile ∈ canonicalTiles placement.counts,
         tile.offset ≤ slot ∧ slot < tile.offset + 2 ^ tile.logSize := by
-      rw [← not_le, ← rank_none placement slot]
+      rw [← not_le, ← atRank_eq_none_iff placement slot]
       simp only [RecordPlacement.atRank, Option.map_eq_none_iff, List.find?_eq_none,
         Bool.not_eq_true, decide_eq_false_iff_not]
       push Not
@@ -261,7 +268,7 @@ theorem bridge_registration_exists : BridgeRegistrationExists := by
     refine ⟨ordered_sources endpoints, table, rfl, rfl, ?_⟩
     intro count sources index rank bit out
     change (endpoints.get index).onTiles placement rank.val bit = 0
-    rw [NativeEndpoint.onTiles, (rank_none placement _).mpr out]
+    rw [NativeEndpoint.onTiles, (atRank_eq_none_iff placement _).mpr out]
 
 /-! ### Pointer digits -/
 
@@ -449,13 +456,13 @@ theorem RecordPlacement.reads_bridge (chunks : 0 < p.pointerChunks)
     let rank := Fin.ofNat (2 ^ context.logRecords) (p.recordRanks opcode index).1
     have bound : (p.recordRanks opcode index).1 < 2 ^ context.logRecords := by
       apply lt_of_lt_of_le _ context.live_le
-      rw [live, ← not_le, ← rank_none, rank_record p opcode index localBound]
+      rw [live, ← not_le, ← atRank_eq_none_iff, atRank_recordRanks p opcode index localBound]
       simp
     have rankValue : rank.val = (p.recordRanks opcode index).1 := Nat.mod_eq_of_lt bound
     have lookup : context.registration.placement.recordAt rank = some (opcode, index) := by
       unfold Bridge.RecordPlacement.recordAt
       rw [context.registration.placement.admitted.2.2.2, same.counts, rankValue]
-      exact rank_record p opcode index localBound
+      exact atRank_recordRanks p opcode index localBound
     constructor
     · change context.registration.recordCode rank = _
       rw [Bridge.Registration.recordCode, lookup]
@@ -801,10 +808,11 @@ private theorem claim_on_tiles {logRecords : ℕ} (endpoint : NativeEndpoint)
   let rank := fun index => Fin.ofNat (2 ^ logRecords) (p.recordRanks endpoint.opcode index).1
   have inverse (index : ℕ) (live : index ∈ Finset.range endpoint.records) :
       p.atRank (rank index).val = some (endpoint.opcode, index) := by
-    have lookup := rank_record p endpoint.opcode index ((Finset.mem_range.mp live).trans_eq count)
+    have lookup :=
+      atRank_recordRanks p endpoint.opcode index ((Finset.mem_range.mp live).trans_eq count)
     have fits : (p.recordRanks endpoint.opcode index).1 < 2 ^ logRecords := by
       apply lt_of_lt_of_le _ bound
-      rw [← not_le, ← rank_none, lookup]
+      rw [← not_le, ← atRank_eq_none_iff, lookup]
       simp
     exact (congrArg p.atRank (Nat.mod_eq_of_lt fits)).trans lookup
   unfold Bridge.virtualClaim
@@ -821,7 +829,7 @@ private theorem claim_on_tiles {logRecords : ℕ} (endpoint : NativeEndpoint)
       obtain ⟨opcode, index⟩ := pair
       by_cases matchesOpcode : opcode = endpoint.opcode
       · subst opcode
-        obtain ⟨live, placed⟩ := record_rank p lookup
+        obtain ⟨live, placed⟩ := recordRanks_of_atRank p lookup
         apply False.elim
         apply outside
         refine ⟨index, Finset.mem_range.mpr (live.trans_eq count.symm), Fin.ext ?_⟩

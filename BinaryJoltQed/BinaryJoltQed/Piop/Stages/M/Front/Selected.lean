@@ -17,7 +17,8 @@ The proof of that room, `Integer.admittedSelectedPlanAllowanceCovers` applied to
 `Integer.primaryProductsWithin`, prices the planner's published chains through modules that a
 stage module does not import. This file takes it as the named premise `SelectedPlansAffordable`;
 `Piop/Integer/Proofs/SelectedFront.lean` discharges it and states the front's bound with no
-premise.
+premise on the plan's reservation; that bound still takes the selected source and the published
+prime facts (`ProthPrimesPrime`, `PublishedPrimeCountBound`).
 
 ## Main definitions
 

@@ -305,7 +305,7 @@ end Access
 section Input
 
 open Protocol
-open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 open private MachineTail.table_value from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.MachineTail
 
@@ -320,7 +320,7 @@ private theorem native_values (four : FourOpenings plan y d) :
       (Constraints.Run.Epoch1.ramRead a.widths b (plan.rows d) pub) := by
   intro r b pub
   have point : r.p = EvalContext.slice (plan.source.slotPoint y) 0 6 :=
-    low_bits (plan.source.slotPoint y)
+    slot_low_bits_slice (plan.source.slotPoint y)
   have cell (v : F128) (t : Fin 64 → Fin (2 ^ a.logT) → F128) :
       v = twoPartValue r.p r.r₃ t ↔
         v = Router.Cycles.tableAt a t (EvalContext.slice (plan.source.slotPoint y) 0 6) r.r₃ := by

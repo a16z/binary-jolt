@@ -100,13 +100,17 @@ private theorem extend_nonzero {m k : ℕ} (a : Fin (2 ^ m) → F) (h : m ≤ k)
   have he := congrFun hz (finFunctionFinEquiv.symm j)
   simpa [extend, j, Nat.mod_eq_of_lt i.isLt, pointAt] using he
 
-variable (s : SplitSources) (a : ExponentSchedule s.system.logBits) {q : ℕ}
-    (p : Fin s.system.logBits → ZMod q) (l : ℕ)
-    (v : (exponentOracles s a).Data → Fin (2 ^ a.maxColumnLog) → F)
+section Generic
 
-/-- A nonzero parity table passes the column test only after a bad draw. -/
-private theorem parity_rounds :
-    (Choreo.oracleVerifier (layerRounds a (exponentOracles s a) (frontTables s a) p l)).rbrSoundnessUsing
+variable (bundle : OracleBundle) (bits : bundle.Data → ℕ → ℕ → Bool) {m q : ℕ}
+  (a : ExponentSchedule m) (p : Fin m → ZMod q) (l : ℕ)
+  (v : bundle.Data → Fin (2 ^ a.maxColumnLog) → F)
+
+/-- **Parity test in the layer rounds.** Over any bundle, a nonzero parity table `v` has a
+vanishing multilinear extension at the bound column coordinates only after a bad draw in the
+layer rounds, within the Sum-check round error. -/
+theorem layerRounds_parity_sound :
+    (Choreo.oracleVerifier (layerRounds a bundle bits p l)).rbrSoundnessUsing
       {x | ∀ i, v x.2 i = 0}
       {x | multilinearAt (pointSegment x.1.point 0 a.maxColumnLog) (v x.2) = 0}
       ⟨Choreo.uniformDraw (layerCodec.sumcheckProtocolSpec (a.parentVars l))⟩
@@ -116,11 +120,37 @@ private theorem parity_rounds :
   refine (parityTree _ (extend (v d) _)).weaken (fun _ => extend_nonzero (v d) h hx) ?_
   intro tr ht
   have ho := ((Choreo.oracleVerifier_validAcceptance_iff _ x d tr _).mp ht).2
-  have hr := rounds_info (exponentOracles s a) a (frontTables s a) p l x d tr
+  have hr := rounds_info bundle a bits p l x d tr
   rw [eval_extend _ h]
   simp only [Set.mem_ofPred_eq] at ho
   erw [hr.1,hr.2] at ho
   exact ho
+
+/-- **Parity through the child check.** The selector only inserts row bits, so a parity
+discrepancy that vanishes at the parent point vanishes at the child point. -/
+theorem layerChildren_parity_sound :
+    (Choreo.oracleVerifier (layerChildren bundle bits a p l)).rbrSoundnessUsing
+      {x | multilinearAt (pointSegment x.1.point 0 a.maxColumnLog) (v x.2) = 0}
+      {x | multilinearAt (pointSegment x.1.point 0 a.maxColumnLog) (v x.2) = 0}
+      ⟨Choreo.uniformDraw (PFunctor.FreeM.append layerChildrenProtocolSpec fun _ =>
+        selectorProtocolSpec)⟩
+      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles layerChildrenProtocolSpec
+        (fun _ => selectorProtocolSpec) (fun _ => 0) fun _ _ => 2 * fieldAtom) := by
+  refine RBRSoundnessTree.oracleVerifier_rbrSoundnessUsing _ _ _ _ _ fun ⟨x,d⟩ hx => ?_
+  refine .messageKeep fun msg => ?_
+  refine .oracleChallenge (fun _ => False) (fun _ => ?_) fun u => .done fun _ ha => hx ?_
+  · exact (prEvent_eq_zero_of_forall_not _ _ fun _ ht => ht).trans_le bot_le
+  · have ho := ((Choreo.oracleVerifier_validAcceptance_iff _ x d _ _).mp ha).2
+    change multilinearAt (pointSegment (a.childPoint l x.point u) 0 a.maxColumnLog) (v d) = 0
+      at ho
+    rw [columns_childPoint] at ho
+    exact ho
+
+end Generic
+
+variable (s : SplitSources) (a : ExponentSchedule s.system.logBits) {q : ℕ}
+    (p : Fin s.system.logBits → ZMod q) (l : ℕ)
+    (v : (exponentOracles s a).Data → Fin (2 ^ a.maxColumnLog) → F)
 
 /-- The selector only inserts row bits, so it leaves the tested parity unchanged. -/
 theorem parity_sound :
@@ -130,14 +160,8 @@ theorem parity_sound :
       ⟨Choreo.uniformDraw (layerProtocolSpec a l)⟩ (layerRoundError a l) := by
   unfold layerProtocolSpec layerRoundError
   erw [Choreo.uniformDraw_append]
-  refine Choreo.rbrSoundnessUsing_bind _ (children s a p l) (parity_rounds s a p l v) ?_
-  refine RBRSoundnessTree.oracleVerifier_rbrSoundnessUsing _ _ _ _ _ fun ⟨x,d⟩ hx => ?_
-  refine .messageKeep fun msg => ?_
-  refine .oracleChallenge (fun _ => False) (fun _ => ?_) fun u => .done fun _ ha => hx ?_
-  · exact (prEvent_eq_zero_of_forall_not _ _ fun _ ht => ht).trans_le bot_le
-  · have ho := ((Choreo.oracleVerifier_validAcceptance_iff _ x d _ _).mp ha).2
-    change multilinearAt (pointSegment (a.childPoint l x.point u) 0 a.maxColumnLog) (v d) = 0 at ho
-    rw [columns_childPoint] at ho
-    exact ho
+  exact Choreo.rbrSoundnessUsing_bind _ (children s a p l)
+    (layerRounds_parity_sound (exponentOracles s a) (frontTables s a) a p l v)
+    (layerChildren_parity_sound (exponentOracles s a) (frontTables s a) a p l v)
 
 end BinaryJoltQed.Piop.Integer.LayerProof

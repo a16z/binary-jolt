@@ -166,7 +166,7 @@ theorem memberOpening_secure (hl : l < a.layerCount) (extra : (exponentOracles s
       restrict {c | c.1.claim = Hosted.cubeSum (memberSummand a p l (table c.2) c.1.point)}
         extra := by
     ext c
-    simp only [restrict, correct, Set.mem_ofPred_eq, cubeSum_memberSummand a p l hl]
+    simp only [restrict, correct, layerCorrect, Set.mem_ofPred_eq, cubeSum_memberSummand a p l hl]
   rw [← hset]
   exact doneSecure _
 

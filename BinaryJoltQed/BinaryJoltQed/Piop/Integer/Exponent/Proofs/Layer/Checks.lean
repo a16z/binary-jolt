@@ -18,45 +18,43 @@ local notation "F" => ConcreteBF128Ghash
 
 attribute [local instance] fieldComparison lawfulFieldComparison
 
-variable (s : SplitSources) (a : ExponentSchedule s.system.logBits) {q : ℕ}
-    (p : Fin s.system.logBits → ZMod q)
+section Generic
 
-local notation "B" => exponentOracles s a
-local notation "bits" => frontTables s a
+variable (bundle : OracleBundle) (bits : bundle.Data → ℕ → ℕ → Bool) {n q : ℕ}
+  (a : ExponentSchedule n) (p : Fin n → ZMod q)
 
-/-- The claim evaluated on the parent table at the specified depth. -/
-def correct (table : (exponentOracles s a).Data → ℕ → ℕ → F) (l : ℕ) :
-    Set (LayerState a l × (exponentOracles s a).Data) :=
+/-- The parent claim of depth `l` is the multilinear extension of the parent table at the
+claimed point. The exponent bundle and the logical bundle of the integer stage share it.
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::LayerVerifier::verify` -/
+def layerCorrect (table : bundle.Data → ℕ → ℕ → F) (l : ℕ) :
+    Set (LayerState a l × bundle.Data) :=
   {x | x.1.claim = multilinearAt x.1.point (nodeTable a p (table x.2) l)}
-
-/-- The corresponding relation in the honest run with an invariant carried on the data. -/
-def honest (P : (exponentOracles s a).Data → Prop) (l : ℕ) :
-    Set ((LayerState a l × (exponentOracles s a).Data) × Unit) :=
-  {x | P x.1.2 ∧ x.1.1.claim = multilinearAt x.1.1.point
-    (a.nodeTable p (frontTables s a x.1.2) l)}
 
 variable (l : ℕ)
 
-/-- The tail after all parent coordinates have been bound. -/
-def children :
-    Choreo.OracleScript (LayerState a l) (exponentOracles s a)
-      (LayerState a (l + 1)) (exponentOracles s a)
+/-- After all parent coordinates are bound, the prover sends the four child values, the
+verifier checks their product against the parent claim and draws two selector coordinates.
+`bits` reads the Boolean forest of the bundle.
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::LayerVerifier::verify` -/
+def layerChildren :
+    Choreo.OracleScript (LayerState a l) bundle (LayerState a (l + 1)) bundle
       (PFunctor.FreeM.append layerChildrenProtocolSpec fun _ => selectorProtocolSpec) :=
   protocol
     input finalRound, oracles tables
     prover sends values : Fin 4 → ConcreteBF128Ghash := fun child =>
-      multilinearAt finalRound.point
-        (a.childTable p (frontTables s a tables) l child)
+      multilinearAt finalRound.point (a.childTable p (bits tables) l child)
     verifier checks "layer product" : finalRound.claim = ∏ child, values child
     verifier sends challenge selector : Fin 2 → ConcreteBF128Ghash
     output ⟨a.childPoint l finalRound.point selector,
         ∑ child : Fin 4, cubeWeight selector child * values child⟩, oracles tables
 
-/-- A wrong child passes the selector only on a multilinear collision. -/
-private theorem children_sound (table : (exponentOracles s a).Data → ℕ → ℕ → F) :
-    (Choreo.oracleVerifier (children s a p l)).rbrSoundnessUsing
+/-- **Child check soundness.** Over any bundle, a false parent claim survives the product
+check and the selector only when the sent child values differ from the true ones but agree
+with them at the two drawn coordinates, which has probability at most `2 * fieldAtom`. -/
+theorem layerChildren_sound (table : bundle.Data → ℕ → ℕ → F) :
+    (Choreo.oracleVerifier (layerChildren bundle bits a p l)).rbrSoundnessUsing
       {x | (product a p (table x.2) l).val.eval x.1.point = x.1.claim}
-      (correct s a p table (l+1))
+      (layerCorrect bundle a p table (l+1))
       ⟨Choreo.uniformDraw (PFunctor.FreeM.append layerChildrenProtocolSpec fun _ =>
         selectorProtocolSpec)⟩
       (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles layerChildrenProtocolSpec
@@ -81,6 +79,34 @@ private theorem children_sound (table : (exponentOracles s a).Data → ℕ → �
     refine ⟨of_decide_eq_true (hc _ (List.mem_singleton_self _)), ?_⟩
     exact ho.trans (child_interpolation a p (table d) l x.point u)
 
+end Generic
+
+variable (s : SplitSources) (a : ExponentSchedule s.system.logBits) {q : ℕ}
+    (p : Fin s.system.logBits → ZMod q)
+
+local notation "B" => exponentOracles s a
+local notation "bits" => frontTables s a
+
+/-- The claim evaluated on the parent table at the specified depth. -/
+def correct (table : (exponentOracles s a).Data → ℕ → ℕ → F) (l : ℕ) :
+    Set (LayerState a l × (exponentOracles s a).Data) :=
+  layerCorrect B a p table l
+
+/-- The corresponding relation in the honest run with an invariant carried on the data. -/
+def honest (P : (exponentOracles s a).Data → Prop) (l : ℕ) :
+    Set ((LayerState a l × (exponentOracles s a).Data) × Unit) :=
+  {x | P x.1.2 ∧ x.1.1.claim = multilinearAt x.1.1.point
+    (a.nodeTable p (frontTables s a x.1.2) l)}
+
+variable (l : ℕ)
+
+/-- The tail after all parent coordinates have been bound. -/
+def children :
+    Choreo.OracleScript (LayerState a l) (exponentOracles s a)
+      (LayerState a (l + 1)) (exponentOracles s a)
+      (PFunctor.FreeM.append layerChildrenProtocolSpec fun _ => selectorProtocolSpec) :=
+  layerChildren B bits a p l
+
 /-- A false parent claim can become true only at a bad round or selector. -/
 theorem layer_sound (hl : l < a.layerCount)
     (table : (exponentOracles s a).Data → ℕ → ℕ → F) :
@@ -94,7 +120,7 @@ theorem layer_sound (hl : l < a.layerCount)
     Set.ext fun x => parent_iff a p l hl B table x.1 x.2
   erw [hi] at hr
   have res := Choreo.rbrSoundnessUsing_bind (layerRounds a B bits p l)
-    (children s a p l) hr (children_sound s a p l table)
+    (children s a p l) hr (layerChildren_sound B bits a p l table)
   unfold layerProtocolSpec
   erw [Choreo.uniformDraw_append]
   exact res
@@ -109,7 +135,7 @@ private theorem children_complete (P : (exponentOracles s a).Data → Prop) :
   simp only [product_bits, childTable_bits] at he
   have ht := hx.symm.trans he
   dsimp only at ht
-  simp only [Choreo.jointRun, children, Choreo.withInputOracles] at hobs
+  simp only [Choreo.jointRun, children, layerChildren, Choreo.withInputOracles] at hobs
   rw [Choreo.jointRunAux_send, Choreo.liftUnif_pure, pure_bind] at hobs
   dsimp only at hobs
   rw [Choreo.jointRunAux_check, Choreo.jointRunAux_challenge] at hobs

@@ -46,9 +46,10 @@ protocol
 
 The verifier draws `β_ρ` for each router, the `t = log T` rounds of degree five reduce
 `∑_ρ β_ρ Fold_ρ` to `v'` at the cycle point `r₃`, the prover sends the 18 factor values `v`, and
-the verifier checks `v' = eq(r₁, r₃) · ∑_ρ β_ρ Source_ρ Select_ρ` (`eval_routerCycles`). The side families
-add no line. The error is that of `router.cycles`, `(5t + 1) / |F|`. The input claims are the fold
-claims, `AddressChunksOneHot`, and `ProtectedAtSlot`, `PosMirrorAtSlot`, `EntryAt`, `OutputsAt`
+the verifier checks `v' = eq(r₁, r₃) · ∑_ρ β_ρ Source_ρ Select_ρ`
+(`eval_routerCyclesDeferredStage`). The side families add no line. The error is that of
+`router.cycles`, `(5t + 1) / |F|`. The input claims are the fold claims, `AddressChunksOneHot`,
+and `ProtectedAtSlot`, `PosMirrorAtSlot`, `EntryAt`, `OutputsAt`
 at `x`. The output claims, at the slot point `x` and the cycle point `r₃`, are the openings of the
 router factors, the restricted address mirror claims, `P(x_{0:6}, r₃) = 0`, the position mirror
 claims, and `EntryAt`, `OutputsAt` at `x`: the claims about the witness that the tail reads at
@@ -88,6 +89,8 @@ address one-hot claim (`frontChain_cert`).
 * `protectedCyclePoly_eq_zero_iff`, `posMirrorCyclePoly_eq_zero_iff`: the polynomials in the
   cycle variables are zero exactly when the claims at `x` hold.
 * `cyclesDeferredSide_keeps`: the batch passes `x` on.
+* `eval_routerCyclesDeferredStage`: the verifier's checks on a full transcript, those of
+  `router.cycles`.
 * `routerCyclesDeferredStage_script`, `routerCyclesDeferredStage_errBound`,
   `routerCyclesDeferredStage_pre`, `routerCyclesDeferredStage_post`,
   `routerCyclesDeferredStage_cert`.
@@ -124,8 +127,10 @@ open Interactive Interaction OracleComp
 open MvPolynomial
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
+open BinaryJoltQed.Protocol.Tables (LaneRouter)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
+open BinaryJoltQed.Verifier.Stages.Router.Cycles (Values)
 open scoped ENNReal
 
 /-! ## Reading lemmas -/
@@ -449,6 +454,33 @@ theorem routerCyclesDeferredStage_script :
     (routerCyclesDeferredStage admitted bitsOf).script =
       (routerCyclesStage admitted bitsOf).script :=
   rfl
+
+/-- **The verifier's checks**, in transcript order, those of `router.cycles`
+(`eval_routerCycles`): on the coefficients `β`, the rounds and the sent values `v`, the round
+checks of the rounds decoded from `∑_ρ β_ρ Fold_ρ`, which give `r₃` and `v'`, then the terminal
+check `v' = eq(r₁, r₃) · ∑_ρ β_ρ Source_ρ Select_ρ` written out per router. The side families
+and the claims at `x` add no check.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 723-799) -/
+theorem eval_routerCyclesDeferredStage (c : RouterCyclesInput admitted) (d : O.Data)
+    (β : LaneRouter → F128)
+    (rounds : OracleTranscript (routerCyclesBatch admitted bitsOf).roundsSpec) (v : Values) :
+    ((routerCyclesDeferredStage admitted bitsOf).script c).eval d
+        (routerCyclesTranscript admitted bitsOf β rounds v) =
+      let B := routerCyclesBatch admitted bitsOf
+      let claim := β .variant * c.variantFold + β .shift * c.shiftFold +
+        β .memory * c.memoryFold + β .compare * c.compareFold + β .branch * c.branchFold
+      let tr := B.decode claim rounds
+      let r₃ := B.point tr
+      let e := eq c.r₁ r₃
+      (B.roundChecks claim tr ++
+          [⟨"terminal", decide (B.finalValue claim tr =
+            β .variant * (e * routerSource c.x v .variant * v.variant) +
+            β .shift * (e * v.rs2 * v.pos0 * v.pos1 * v.shiftKind) +
+            β .memory * (e * routerSource c.x v .memory * v.pos0 * v.accessKind) +
+            β .compare * (e * routerSource c.x v .compare * v.pos0 * v.pos1 * v.keyKind) +
+            β .branch * (e * routerSource c.x v .branch * v.branch * v.shouldBranch))⟩],
+        ⟨c.x, r₃, v⟩, d) :=
+  eval_routerCycles bitsOf c d β rounds v
 
 /-- **The error is that of `router.cycles`**, `(5t + 1) / |F|` with `t = log T`: the side
 families are multilinear, below the degree five of the rounds. -/

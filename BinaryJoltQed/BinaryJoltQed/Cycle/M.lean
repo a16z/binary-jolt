@@ -25,7 +25,7 @@ open BinaryJoltQed.Bytecode
 
 /-- An RV64I instruction lowers to its row `rowOf` in every configuration, and that row has no
 mode, so its integer record holds trivially. -/
-private theorem lower_of_base_instruction (config : Configuration) (lowestAddress programCounter : Word)
+theorem base_instruction_lowers (config : Configuration) (lowestAddress programCounter : Word)
     (instr : Instr) (hBase : instr.inM = false) :
     lower config lowestAddress programCounter instr = some (rowOf lowestAddress programCounter instr) ∧
       (rowOf lowestAddress programCounter instr).mode = none := by
@@ -38,7 +38,8 @@ private theorem lower_of_base_instruction (config : Configuration) (lowestAddres
 a `NOOP` row when the destination is `x0`) holds exactly when the next program counter is the
 fall-through address and, for destination `x0`, the write value is zero. The position bound lets
 the lane relation be read as its decoded equations. -/
-private theorem cycleRelation_m_iff (config : Configuration) (lowestAddress programCounter immediate : Word)
+theorem m_row_cycleRelation_iff (config : Configuration)
+    (lowestAddress programCounter immediate : Word)
     (firstSource secondSource destination : Reg) (mode : Option Mode)
     (base : BaseWords) (parts : SourceParts) (hPosition : parts.pos.toNat < 64) :
     Lane.CycleRelation (laneWords config lowestAddress
@@ -69,7 +70,7 @@ theorem exec_of_cycle_m : ExecOfCycleM := by
     rename_i operation destination firstSource secondSource
     dsimp only [rowOf] at hLower
     cases hLower
-    have hNext := ((cycleRelation_m_iff _ _ _ _ _ _ _ _ _ _ authenticated.pos).mp hLane).1
+    have hNext := ((m_row_cycleRelation_iff _ _ _ _ _ _ _ _ _ _ authenticated.pos).mp hLane).1
     have hFirst := authenticated.rs1
     have hSecond := authenticated.rs2
     simp [sourceRow] at hFirst hSecond
@@ -84,7 +85,7 @@ theorem cycle_sound_rv64im : CycleSoundRv64im := by
     base parts authenticated hLane hRecord
   cases hInteger : instr.inM with
   | false =>
-    rw [(lower_of_base_instruction _ _ _ _ hInteger).1] at hLower
+    rw [(base_instruction_lowers _ _ _ _ hInteger).1] at hLower
     cases hLower
     exact Configured.cycle_sound_all config hBaseLines program hAligned window state instr
       hFetch hInteger base parts authenticated hLane
@@ -119,7 +120,7 @@ theorem cycle_of_exec_m : CycleOfExecM := by
     · simp [base, shiftBase, sourceRow]
     · by_cases hDiscard : destination = 0#5 <;>
         simp [parts, shiftParts, stores, sourceRow, hDiscard, withRdX0]
-    · apply (cycleRelation_m_iff _ _ _ _ _ _ _ _ _ _ hPosition).mpr
+    · apply (m_row_cycleRelation_iff _ _ _ _ _ _ _ _ _ _ hPosition).mpr
       exact ⟨rfl, fun hDiscard => by simp [base, shiftBase, hDiscard]⟩
     · by_cases hDiscard : destination = 0#5 <;>
         simp [IntegerRecord, base, shiftBase, read_next, read_write, hDiscard, result]
@@ -134,7 +135,7 @@ theorem cycle_complete_rv64im : CycleCompleteRv64im := by
     instr hFetch hAdmitted hStep
   cases hInteger : instr.inM with
   | false =>
-    obtain ⟨hLower, hMode⟩ := lower_of_base_instruction config window.lowestAddress state.pc
+    obtain ⟨hLower, hMode⟩ := base_instruction_lowers config window.lowestAddress state.pc
       instr hInteger
     obtain ⟨base, parts, authenticated, hLane, hPost⟩ :=
       Configured.cycle_complete_all config hBaseLines program window hRequiresAlignment hNonempty
