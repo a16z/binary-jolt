@@ -1400,6 +1400,7 @@ import BinaryJoltQed.Piop.Integer.Defs.Catalogue
 import BinaryJoltQed.Piop.Integer.Defs.Composition
 import BinaryJoltQed.Piop.Integer.Defs.Configured
 import BinaryJoltQed.Piop.Integer.Defs.Cycle
+import BinaryJoltQed.Piop.Integer.Defs.DecoderEntries
 import BinaryJoltQed.Piop.Integer.Defs.Endpoints
 import BinaryJoltQed.Piop.Integer.Defs.Execution
 import BinaryJoltQed.Piop.Integer.Defs.HostedReplay
@@ -1421,6 +1422,7 @@ import BinaryJoltQed.Piop.Integer.Defs.Routing
 import BinaryJoltQed.Piop.Integer.Defs.SampledArithmetic
 import BinaryJoltQed.Piop.Integer.Defs.SharedCycle
 import BinaryJoltQed.Piop.Integer.Defs.Single
+import BinaryJoltQed.Piop.Integer.Defs.SparseBatch
 import BinaryJoltQed.Piop.Integer.Defs.Stage
 import BinaryJoltQed.Piop.Integer.Defs.StageReplay
 import BinaryJoltQed.Piop.Integer.Defs.Version
@@ -1538,6 +1540,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Configured.Weights
 import BinaryJoltQed.Piop.Integer.Proofs.Configured
 import BinaryJoltQed.Piop.Integer.Proofs.Credit
 import BinaryJoltQed.Piop.Integer.Proofs.Cycle
+import BinaryJoltQed.Piop.Integer.Proofs.DecoderPairs
 import BinaryJoltQed.Piop.Integer.Proofs.Endpoint.Batch
 import BinaryJoltQed.Piop.Integer.Proofs.Endpoint.Front
 import BinaryJoltQed.Piop.Integer.Proofs.Endpoint.Members
