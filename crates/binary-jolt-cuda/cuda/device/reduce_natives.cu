@@ -129,6 +129,7 @@ struct Source {
   uint16_t chunk[kMirrorChunks + 1];
   // Offsets in groups of four fields, the smallest possible pair table.
   uint16_t pairs4[kMirrorChunks + 1];
+  uint16_t adjacent[kProjectedDegree - 1];
 };
 static_assert(sizeof(Source) <= (kMirrorEndpoints - kSource) * sizeof(F128), "source metadata");
 
@@ -339,9 +340,37 @@ __device__ __forceinline__ uint64_t mirror_capacity(const Args& a) {
 
 #include "reduce/mirror_pairs.cuh"
 
+// Only slot zero of each nibble leg is live. For adjacent digit counts x,y,
+// xy <= kChunkTable * (x + y) / 2 and sum(digits) <= columns + chunks.
+constexpr uint64_t kAdjacent = kNibbleDecode + kNibbleTable;
+static_assert(kChunkTable * (kColumnsPerSheet + kMirrorChunks) / 2 <=
+              kNibbleLegFields - kNibbleTable);
+
+__device__ void prepare_adjacent_digits(const Args& a, F128Mul mul) {
+  auto& s = *reinterpret_cast<Source*>(a.scratch + kSource);
+  const F128* direct = chunk_decode(a, 1);
+  unsigned offset = 0;
+  for (unsigned side = 0; side < 2; ++side) {
+    const unsigned begin = side ? a.bytecode : 0;
+    const unsigned end = side ? a.bytecode + a.ram : a.bytecode;
+    for (unsigned c = begin; c + 1 < end; c += 2) {
+      if (global_thread() == 0) s.adjacent[c / 2] = offset;
+      const unsigned bits = a.widths[c + 1], entries = 1u << (a.widths[c] + bits);
+      const F128* left = direct + s.chunk[c];
+      const F128* right = direct + s.chunk[c + 1];
+      for (unsigned j = global_thread(); j < entries; j += grid_stride())
+        a.scratch[kAdjacent + offset + j] = mul(left[j >> bits], right[j & ((1u << bits) - 1)]);
+      offset += entries;
+    }
+  }
+}
+
 __global__ void equality_kernel(Args a, F128Mul mul) {
   prepare_equality(a, mul);
-  if (a.round == 0) prepare_mirror_pairs<false>(a, mul);
+  if (a.round == 0) {
+    prepare_mirror_pairs<false>(a, mul);
+    if (a.degree == kProjectedDegree && has_mirror_pairs<false>(a)) prepare_adjacent_digits(a, mul);
+  }
 }
 
 template <bool Initial>
@@ -894,7 +923,7 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
   } else {
     constexpr int kMaxSmemPoly = (N <= 10) ? 7 : 10;
     constexpr int kSmemPoly = (N - 1) < kMaxSmemPoly ? (N - 1) : kMaxSmemPoly;
-    constexpr bool kHalfTop = (N == 10 && Decoded == 1);
+    constexpr bool kHalfTop = (N == 10 && (Decoded == 0 || Decoded == 1));
     __shared__ F128 poly_smem[kSmemPoly][kBlockThreads];
     __shared__ uint64_t half_lo[kHalfTop ? kBlockThreads : 1];
     __shared__ F128 block_acc[N][kWarps];
@@ -915,9 +944,57 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
         if (active) {
 #pragma unroll 1
           for (unsigned c = begin; c < end; ++c) {
-            F128 c0, c1;
-            chunk_direct<Decoded, projected>(a, c, i, mul, c0, c1);
-            poly.push_linear(c0, c1, mul, poly_smem, half_lo);
+            unsigned steps = 1;
+            bool have_linear = false;
+            F128 lin0 = zero(), lin_delta = zero();
+            if constexpr (projected && Decoded == 0) {
+              if (c + 1 < end) {
+                const InitialDigits l = initial_digits<true>(a, c, i);
+                const unsigned lx = l.x, ly = l.y;
+                const InitialDigits r = initial_digits<true>(a, c + 1, i);
+                const unsigned rx = r.x, ry = r.y;
+                if (lx != kMultiple && ly != kMultiple && rx != kMultiple && ry != kMultiple &&
+                    has_mirror_pairs<false>(a)) {
+                  const F128* table = a.scratch + kAdjacent + source(a).adjacent[c / 2];
+                  const unsigned x = lx << a.widths[c + 1], y = ly << a.widths[c + 1];
+                  const F128 q0 = table[x + rx];
+                  F128 q1 = zero(), q2 = zero();
+                  if (x != y || rx != ry) {
+                    const F128 delta = f128_add(q0, table[y + ry]);
+                    if (x == y || rx == ry) {
+                      q1 = delta;
+                    } else {
+                      q1 = f128_add(table[x + ry], table[y + rx]);
+                      q2 = f128_add(delta, q1);
+                    }
+                  }
+                  ++c;
+                  if (nonzero(q2)) {
+                    poly.push_quadratic(q0, q1, q2, mul, poly_smem, half_lo);
+                    continue;
+                  }
+                  lin0 = q0;
+                  lin_delta = q1;
+                  have_linear = true;
+                } else {
+                  steps = 2;
+                }
+              }
+            }
+#pragma unroll 1
+            for (unsigned s = 0; s < steps; ++s) {
+              F128 c0, delta;
+              if (have_linear) {
+                c0 = lin0;
+                delta = lin_delta;
+              } else {
+                F128 v1;
+                chunk_direct<Decoded, projected>(a, c + s, i, mul, c0, v1);
+                delta = f128_add(c0, v1);
+              }
+              poly.push_linear_form(c0, delta, mul, poly_smem, half_lo);
+            }
+            if constexpr (projected && Decoded == 0) c += steps - 1;
           }
           read_equality<Decoded>(a, 4 + side, i, mul, w0, w1);
         }
@@ -1063,9 +1140,9 @@ extern "C" int bjg_natives_round(const Args* args, void* stream) {
     case 7: return launch_native_round<8>(*args, cudaStream_t(stream));
     case 8: return launch_native_round<9>(*args, cudaStream_t(stream));
     case 9: return launch_native_round<10>(*args, cudaStream_t(stream));
-    case 10: return launch_native_round<11>(*args, cudaStream_t(stream));
-    case 11: return launch_native_round<12>(*args, cudaStream_t(stream));
-    case 12: return launch_native_round<13>(*args, cudaStream_t(stream));
+    case 10:
+    case 11:
+    case 12:
     case 13: return launch_native_round<14>(*args, cudaStream_t(stream));
     default: return cudaErrorInvalidValue;
   }
