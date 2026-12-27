@@ -303,7 +303,8 @@ are a draw index `j`, coordinates `coord q` of the port points, and the digit's 
 
 The model's fixed public data (`zicclsmFixedPublics`) take the base targets from the router data
 alone, while Rust computes them at $a_{\mathrm{ram}}$ (`pointer.rs:516`), so the third condition
-does not hold for them. -/
+does not hold for them. `zicclsmBaseMirrorReads_of_targets` splits the property into the public
+targets at $a_{\mathrm{ram}}$ and the base pairs reading the digits there. -/
 def ZicclsmBaseMirrorReads : Prop :=
   ∀ family (h : (adm.occupancy.records family).isSome = true),
     ∀ i < (straddleDigitWidths adm.layout.logKRam).length,

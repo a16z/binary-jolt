@@ -240,8 +240,9 @@ each is still one:
   word, bit and cycle, and the premise is false for the model's chunk tables, whose heads and
   increment forms read no batch point;
 * `oneHot`: the port claims at every port point make the base digits one-hot
-  (`ZicclsmBaseOneHotRead`). `zicclsmBaseOneHotRead_of_mirrorReads` derives it from the mirror
-  reads of `PortOneHot` (`ZicclsmBaseMirrorReads`), which the fixed public data do not meet:
+  (`ZicclsmBaseOneHotRead`). `zicclsmBaseOneHotRead_of_targets` derives it from public base
+  targets read at $a_{\mathrm{ram}}$ (`ZicclsmBaseTargetsAtAram`) and base pairs that read the
+  digits there (`ZicclsmBasePairsRead`, unproved). The fixed public data do not meet the first:
   they take the base mirror targets from the router data, while Rust computes them at
   $a_{\mathrm{ram}}$ (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:516`). A claim at
   one port point would not do: the mirror check at one point passes digits that are not one-hot

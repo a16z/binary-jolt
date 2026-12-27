@@ -2563,6 +2563,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FrontClaims
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Halting
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.KeyLink
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.MirrorTargets
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.OneHotDigits
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
