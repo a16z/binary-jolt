@@ -22,6 +22,7 @@ use super::{
 };
 
 const REGIONS_PER_UNIT: usize = 64;
+const SEGMENT_REGIONS_PER_UNIT: usize = 16;
 const COMPILER_WORKING_DIR: &str = "/";
 pub(super) const SEGMENT_COMPILER: &str = "clang";
 const RTLD_NOW: c_int = 2;
@@ -382,15 +383,20 @@ impl Source {
             } else {
                 Optimization::O1
             };
-            [(hot, optimization, true), (cold, cold_level, false)]
+            [(hot, optimization, false), (cold, cold_level, false)]
         } else {
             [
                 (hot, Optimization::O1, true),
                 (cold, optimization, matches!(optimization, Optimization::O1)),
             ]
         };
+        let per_unit = if segment {
+            SEGMENT_REGIONS_PER_UNIT
+        } else {
+            REGIONS_PER_UNIT
+        };
         for (regions, level, inline_access) in groups {
-            for unit in regions.chunks(REGIONS_PER_UNIT) {
+            for unit in regions.chunks(per_unit) {
                 let ((id, _), _) = unit[0];
                 let mut code = String::with_capacity(
                     preamble.len()

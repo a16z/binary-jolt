@@ -1,9 +1,9 @@
 use std::fmt::Write;
 
-use super::{literal, BASE_REGION_SHIFT, REGION_PARAMETERS, TEXT_ALIGN_MASK};
+use super::{literal, REGION_PARAMETERS, TEXT_ALIGN_MASK};
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-pub(super) fn write_base_dispatch(output: &mut String, ids: &[u64], segment: bool) {
+pub(super) fn write_base_dispatch(output: &mut String, ids: &[u64], shift: u32, segment: bool) {
     writeln!(output, "typedef int (*Region)({REGION_PARAMETERS});").unwrap();
     match ids {
         [first, .., last] if last - first < 2 * ids.len() as u64 => {
@@ -48,7 +48,7 @@ pub(super) fn write_base_dispatch(output: &mut String, ids: &[u64], segment: boo
         "int jolt_execute({REGION_PARAMETERS}){{\n\
          uint64_t count=0;\n\
          for(;;){{\n\
-         Region run=find_region(s->pc>>{BASE_REGION_SHIFT});\n\
+         Region run=find_region(s->pc>>{shift});\n\
          if(!run){{s->count=count;return count>=budget{aligned}?1:2;}}\n\
          int status=run(s,count<budget?budget-count:0,out,ctx,memory);\n\
          count+=s->count;\n\

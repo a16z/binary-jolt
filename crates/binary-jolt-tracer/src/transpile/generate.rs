@@ -29,6 +29,7 @@ const TEXT_SLOT_BYTES: u64 = Stride::FULL.bytes();
 const TEXT_ALIGN_MASK: u64 = TEXT_SLOT_BYTES - 1;
 const EXECUTION_REGION_SHIFT: u32 = 10;
 pub(super) const BASE_REGION_SHIFT: u32 = 8;
+pub(super) const SEGMENT_REGION_SHIFT: u32 = 10;
 const BASE_MEMORY: &str = include_str!("generate/base_memory.c");
 
 pub(super) struct Source {
@@ -191,7 +192,9 @@ _Static_assert(sizeof(Mem)=={memory_bytes},"native memory ABI");
     }
     let mut shards = None;
     if let Some(table) = execution_plan {
-        let shift = if base {
+        let shift = if segment.is_some() {
+            SEGMENT_REGION_SHIFT
+        } else if base {
             BASE_REGION_SHIFT
         } else {
             EXECUTION_REGION_SHIFT
@@ -252,7 +255,7 @@ _Static_assert(sizeof(Mem)=={memory_bytes},"native memory ABI");
             if segment.is_some() {
                 write_segment_ports(&mut output, emitted().map(|(_, instruction)| instruction));
             }
-            dispatch::write_base_dispatch(&mut output, &region_ids, segment.is_some());
+            dispatch::write_base_dispatch(&mut output, &region_ids, shift, segment.is_some());
         } else {
             writeln!(
                 output,
@@ -301,6 +304,7 @@ fn write_functions<'a>(
     let mut ordinary = Vec::new();
     let mut labels = HashMap::new();
     let mut registers = 0_u32;
+    let mut written_registers = 0_u32;
     let profile = Configuration::RV64I.with(Addon::M).source_profile();
     for (index, instruction) in instructions {
         let source = instruction.source_instruction();
@@ -352,6 +356,9 @@ fn write_functions<'a>(
                     registers |= 1 << register;
                 }
             }
+            if let Some(rd) = operands.rd.filter(|&rd| rd != 0 && rd < 32) {
+                written_registers |= 1 << rd;
+            }
             if region.is_some_and(|region| {
                 region.segment.is_some()
                     && source
@@ -365,6 +372,9 @@ fn write_functions<'a>(
                     .flatten()
                 {
                     registers |= 1 << (register + 1);
+                }
+                if let Some(rd) = operands.rd.filter(|&rd| rd + 1 < 32) {
+                    written_registers |= 1 << (rd + 1);
                 }
             }
         }
@@ -385,6 +395,8 @@ fn write_functions<'a>(
         let base = capture.and_then(CaptureAbi::base);
         let scalar_registers = trace_log || base.is_some();
         let locals = || (0..32).filter(|&r| trace_log || (r != 0 && registers & (1 << r) != 0));
+        let written_locals =
+            || (0..32).filter(|&r| trace_log || (r != 0 && written_registers & (1 << r) != 0));
         let name = region.map_or_else(
             || ["jolt_execute", "jolt_emit", "jolt_trace_log"][mode].to_owned(),
             |region| format!("jolt_region_{}", region.id),
@@ -462,7 +474,29 @@ fn write_functions<'a>(
             output.push_str("uint64_t *x=s->x;\n");
         }
         if segment.is_some() {
-            output.push_str("BaseLog*base=(BaseLog*)(void*)out;BaseMemory base_mem={base,ctx,memory};SegmentLog*segment=base->segment;\n");
+            output.push_str(
+                "BaseLog *const base=(BaseLog*)(void*)out;\
+                 BaseMemory base_mem={base,ctx,memory};\
+                 NodeLog *const node=&base->common;\
+                 SegmentLog *const segment=base->segment;\
+                 Census *const census=segment->census;\
+                 uint64_t *ram=node->ram;\
+                 const uint64_t ram_end=node->ram_end;\
+                 const uint64_t store_lo=node->store_floor>BASE_RAM_START?node->store_floor:BASE_RAM_START;\
+                 const uint64_t ram_span=ram_end>BASE_RAM_START?ram_end-BASE_RAM_START:0;\
+                 const uint64_t store_span=ram_end>store_lo?ram_end-store_lo:0;\
+                 const uint64_t ram_word_bias=(BASE_RAM_START-base->lowest)>>3;\
+                 const uint64_t *const tape_start=segment->tape_start;\
+                 uint64_t *tape=segment->tape;\
+                 Undo *undo=segment->undo;\
+                 uint64_t *dirty_pages=segment->dirty_pages;\
+                 uint64_t *const dirty_bits=segment->dirty_bits;\
+                 uint64_t *const counts=segment->counts;\
+                 uint64_t fast_min_idx=UINT64_MAX,fast_max_idx=0,last_dirty_page=UINT64_MAX;\
+                 uint64_t rem=budget;\
+                 (void)ram_span;(void)store_span;(void)store_lo;(void)tape_start;\
+                 (void)dirty_bits;(void)counts;(void)last_dirty_page;\n",
+            );
         } else if base.is_some() {
             output.push_str("BaseLog*base=(BaseLog*)(void*)out;BaseMemory base_mem={base,ctx,memory};uint32_t*indices=base->next_index;\n");
         } else if capture.is_some() {
@@ -488,12 +522,15 @@ fn write_functions<'a>(
             )
             .unwrap();
         }
-        let aligned = if segment.is_some() {
-            format!("&& !(ip&{TEXT_ALIGN_MASK})")
+        if segment.is_some() {
+            write!(
+                output,
+                "if(rem==0 && !(ip&{TEXT_ALIGN_MASK})){{switch(ip){{"
+            )
+            .unwrap();
         } else {
-            String::new()
-        };
-        write!(output, "if(count{reached}budget{aligned}){{switch(ip){{").unwrap();
+            write!(output, "if(count{reached}budget){{switch(ip){{").unwrap();
+        }
         for (index, instruction) in &halts {
             write!(
                 output,
@@ -531,7 +568,7 @@ fn write_functions<'a>(
             if segment.is_some() {
                 writeln!(
                     output,
-                    "uint64_t rows=({}-ip)/{INSTRUCTION_BYTES};rows=rows<budget-count?rows:budget-count;count+=rows;ip+={INSTRUCTION_BYTES}*rows;goto dispatch;}}",
+                    "uint64_t rows=({}-ip)/{INSTRUCTION_BYTES};rows=rows<rem?rows:rem;rem-=rows;ip+={INSTRUCTION_BYTES}*rows;goto dispatch;}}",
                     literal(end)
                 )
                 .unwrap();
@@ -555,43 +592,154 @@ fn write_functions<'a>(
             let kind = source.kind();
             let o = source.row().operands;
             let pc = instruction.address();
+            let pc_lit = literal(pc);
             let imm = literal(o.imm as u64);
             if matches!(kind, Kind::JoltSuccess | Kind::EBREAK) {
-                writeln!(output, "i{index}: ip={}; RETURN(0);", literal(pc)).unwrap();
+                writeln!(output, "i{index}: ip={pc_lit}; RETURN(0);").unwrap();
                 continue;
             }
-            let tick = if segment.is_some() {
-                "if(__builtin_expect(count>=budget,0))RETURN(1);"
-            } else if base.is_some() {
+            if let Some(segment) = segment {
+                let fallthrough = pc.wrapping_add(INSTRUCTION_BYTES);
+                let fallthrough_lit = literal(fallthrough);
+                let target = pc.wrapping_add(o.imm as u64);
+                let seg_edge = |dest: u64| -> String {
+                    if let Some(next_idx) = labels.get(&dest) {
+                        format!("goto i{next_idx};")
+                    } else if region.is_some_and(|region| (dest >> region.shift) != region.id) {
+                        format!("ip={};RETURN(5);", literal(dest))
+                    } else {
+                        format!("ip={};goto dispatch;", literal(dest))
+                    }
+                };
+                writeln!(
+                    output,
+                    "i{index}: if(__builtin_expect(rem==0,0)){{ip={pc_lit};RETURN(1);}}"
+                )
+                .unwrap();
+                if region.is_some_and(|region| region.native_call(instruction)) {
+                    if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key) {
+                        segment.binary(output, binary, pc, o, &seg_edge(fallthrough))?;
+                    } else if let Some(call) = source.row().inline.and_then(PortCall::from_key) {
+                        let call_field = match call {
+                            PortCall::Keccak(flavour) => format!("keccak[{}]", flavour as usize),
+                            PortCall::Bigint(_) => "bigint".to_owned(),
+                        };
+                        writeln!(
+                            output,
+                            "{{const uint64_t bases[3]={{r10,r11,r12}};\
+                             segment->tape=tape;segment->undo=undo;segment->dirty_pages=dirty_pages;\
+                             const int port_rc=jolt_segment_port(&base_mem,{pc_lit},base->source_row+(budget-rem),bases,{});\
+                             ram=node->ram;tape=segment->tape;undo=segment->undo;dirty_pages=segment->dirty_pages;\
+                             if(__builtin_expect(port_rc!=0,0)){{ip={pc_lit};RETURN(4);}}\
+                             ++segment->calls->{call_field};}}",
+                            call.advice_code(),
+                        )
+                        .unwrap();
+                        segment.count(output, pc);
+                        writeln!(output, "{}", seg_edge(fallthrough)).unwrap();
+                    } else {
+                        writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                    }
+                    continue;
+                }
+                if kind == Kind::ECALL {
+                    writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                    continue;
+                }
+                let load = matches!(
+                    kind,
+                    Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
+                );
+                let store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
+                let condition = branch_condition(kind);
+                let expr = instruction_expr(kind, pc, o.imm as u64, &imm);
+                if expr.is_none() && !load && !store && condition.is_none() && kind != Kind::FENCE {
+                    writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                    continue;
+                }
+                if let Some(rs1) = o.rs1 {
+                    writeln!(output, "a={};", register(rs1)).unwrap();
+                }
+                if let Some(rs2) = o.rs2 {
+                    writeln!(output, "b={};", register(rs2)).unwrap();
+                }
+                let repeats = instruction
+                    .try_jolt_instruction_row()
+                    .is_ok_and(|row| row.self_jump_repeats());
+                if load || store {
+                    let size = width(kind);
+                    let signed = u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW));
+                    let site = index as u64
+                        | (u64::from(size.trailing_zeros()) << 32)
+                        | (u64::from(signed) << 34)
+                        | (u64::from(store) << 35);
+                    let store_val = if store { "b" } else { "UINT64_C(0)" };
+                    writeln!(
+                        output,
+                        "SEGMENT_ACCESS({size},{signed},{},{},a,{store_val},{imm},{pc_lit},{});",
+                        u8::from(store),
+                        literal(site),
+                        literal(segment.access_metadata(pc, kind, o.rd.unwrap_or(0))),
+                    )
+                    .unwrap();
+                    if load {
+                        if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                            writeln!(output, "{}=m.loaded;", register(rd)).unwrap();
+                        }
+                    }
+                    writeln!(output, "--rem;\n{}", seg_edge(fallthrough)).unwrap();
+                } else if let Some(condition) = condition {
+                    if repeats && target == pc {
+                        writeln!(output, "if({condition}){{ip={pc_lit};RETURN(6);}}").unwrap();
+                        segment.count(output, pc);
+                        writeln!(output, "{}", seg_edge(fallthrough)).unwrap();
+                    } else {
+                        segment.count(output, pc);
+                        writeln!(
+                            output,
+                            "if({condition}){{{}}}{}",
+                            seg_edge(target),
+                            seg_edge(fallthrough),
+                        )
+                        .unwrap();
+                    }
+                } else if kind == Kind::JAL {
+                    if repeats && target == pc {
+                        writeln!(output, "ip={pc_lit};RETURN(6);").unwrap();
+                    } else {
+                        if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                            writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
+                        }
+                        segment.count(output, pc);
+                        writeln!(output, "{}", seg_edge(target)).unwrap();
+                    }
+                } else if kind == Kind::JALR {
+                    writeln!(output, "next=(a+{imm})&~UINT64_C(1);").unwrap();
+                    if repeats {
+                        writeln!(output, "if(next=={pc_lit}){{ip={pc_lit};RETURN(6);}}").unwrap();
+                    }
+                    if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                        writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
+                    }
+                    segment.count(output, pc);
+                    output.push_str("ip=next;goto dispatch;\n");
+                } else {
+                    if let Some(expr) = expr {
+                        if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                            writeln!(output, "{}=(uint64_t)({expr});", register(rd)).unwrap();
+                        }
+                    }
+                    segment.count(output, pc);
+                    writeln!(output, "{}", seg_edge(fallthrough)).unwrap();
+                }
+                continue;
+            }
+            let tick = if base.is_some() {
                 "if(__builtin_expect(count==budget,0))RETURN(1);"
             } else {
                 "TICK();"
             };
-            writeln!(output, "i{index}: {tick} pc={}; ip=pc;", literal(pc)).unwrap();
-            if let (Some(segment), Some(region)) = (segment, region) {
-                if region.native_call(instruction) {
-                    if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key) {
-                        segment.binary(output, binary, pc, o)?;
-                    } else if let Some(call) = source.row().inline.and_then(PortCall::from_key) {
-                        writeln!(
-                            output,
-                            "{{const uint64_t bases[3]={{r10,r11,r12}};if(jolt_segment_port(&base_mem,pc,base->source_row+count,bases,{}))RETURN(4);++segment->calls->{};}}",
-                            call.advice_code(), match call { PortCall::Keccak(flavour) => format!("keccak[{}]", flavour as usize), PortCall::Bigint(_) => "bigint".to_owned() },
-                        )
-                        .unwrap();
-                        segment.count(output, pc);
-                        writeln!(
-                            output,
-                            "ip={};goto dispatch;",
-                            literal(pc.wrapping_add(INSTRUCTION_BYTES))
-                        )
-                        .unwrap();
-                    } else {
-                        output.push_str("RETURN(3);\n");
-                    }
-                    continue;
-                }
-            }
+            writeln!(output, "i{index}: {tick} pc={pc_lit}; ip=pc;").unwrap();
             if region.is_some_and(|region| region.native_call(instruction)) {
                 if base.is_some_and(|plan| plan.is_fixture())
                     && source.row().inline.and_then(MemoryCall::from_key).is_some()
@@ -628,80 +776,11 @@ fn write_functions<'a>(
                 Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
             );
             let store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
-            let expr = match kind {
-                Kind::MUL => Some("a*b".into()),
-                Kind::MULH => Some("(uint64_t)(((__int128)(int64_t)a*(__int128)(int64_t)b)>>64)".into()),
-                Kind::MULHSU => Some("(uint64_t)(((__int128)(int64_t)a*(__int128)b)>>64)".into()),
-                Kind::MULHU => Some("(uint64_t)(((unsigned __int128)a*b)>>64)".into()),
-                Kind::MULW => Some("(uint64_t)(int64_t)(int32_t)(uint32_t)(a*b)".into()),
-                // Guard exceptional signed operands before a C division. Word
-                // operands widen to i64 so MIN32 / -1 is representable.
-                Kind::DIV => Some("!b?UINT64_MAX:(b==UINT64_MAX?UINT64_C(0)-a:(uint64_t)((int64_t)a/(int64_t)b))".into()),
-                Kind::DIVU => Some("b?a/b:UINT64_MAX".into()),
-                Kind::REM => Some("!b?a:(b==UINT64_MAX?UINT64_C(0):(uint64_t)((int64_t)a%(int64_t)b))".into()),
-                Kind::REMU => Some("b?a%b:a".into()),
-                Kind::DIVW => Some("(uint64_t)(int64_t)(int32_t)((uint32_t)b?(int64_t)(int32_t)a/(int64_t)(int32_t)b:-1)".into()),
-                Kind::DIVUW => Some("(uint64_t)(int64_t)(int32_t)((uint32_t)b?(uint32_t)a/(uint32_t)b:UINT32_MAX)".into()),
-                Kind::REMW => Some("(uint64_t)(int64_t)(int32_t)((uint32_t)b?(int64_t)(int32_t)a%(int64_t)(int32_t)b:(int64_t)(int32_t)a)".into()),
-                Kind::REMUW => Some("(uint64_t)(int64_t)(int32_t)((uint32_t)b?(uint32_t)a%(uint32_t)b:(uint32_t)a)".into()),
-                Kind::ADD => Some("a+b".into()),
-                Kind::ADDI => Some(format!("a+{imm}")),
-                Kind::SUB => Some("a-b".into()),
-                Kind::ADDW => Some("(uint64_t)(int64_t)(int32_t)(uint32_t)(a+b)".into()),
-                Kind::ADDIW => Some(format!("(uint64_t)(int64_t)(int32_t)(uint32_t)(a+{imm})")),
-                Kind::SUBW => Some("(uint64_t)(int64_t)(int32_t)(uint32_t)(a-b)".into()),
-                Kind::AND => Some("a&b".into()),
-                Kind::ANDI => Some(format!("a&{imm}")),
-                Kind::OR => Some("a|b".into()),
-                Kind::ORI => Some(format!("a|{imm}")),
-                Kind::XOR => Some("a^b".into()),
-                Kind::XORI => Some(format!("a^{imm}")),
-                Kind::SLT => Some("(int64_t)a<(int64_t)b".into()),
-                Kind::SLTI => Some(format!("(int64_t)a<(int64_t){imm}")),
-                Kind::SLTU => Some("a<b".into()),
-                Kind::SLTIU => Some(format!("a<{imm}")),
-                Kind::SLL => Some("a<<(b&63)".into()),
-                Kind::SLLI => Some(format!("a<<({imm}&63)")),
-                Kind::SRL => Some("a>>(b&63)".into()),
-                Kind::SRLI => Some(format!("a>>({imm}&63)")),
-                Kind::SRA => Some("(uint64_t)((int64_t)a>>(b&63))".into()),
-                Kind::SRAI => Some(format!("(uint64_t)((int64_t)a>>({imm}&63))")),
-                Kind::SLLW => Some("(uint64_t)(int64_t)(int32_t)((uint32_t)a<<(b&31))".into()),
-                Kind::SLLIW => Some(format!(
-                    "(uint64_t)(int64_t)(int32_t)((uint32_t)a<<({imm}&31))"
-                )),
-                Kind::SRLW => Some("(uint64_t)(int64_t)(int32_t)((uint32_t)a>>(b&31))".into()),
-                Kind::SRLIW => Some(format!(
-                    "(uint64_t)(int64_t)(int32_t)((uint32_t)a>>({imm}&31))"
-                )),
-                Kind::SRAW => Some("(uint64_t)(int64_t)((int32_t)a>>(b&31))".into()),
-                Kind::SRAIW => Some(format!("(uint64_t)(int64_t)((int32_t)a>>({imm}&31))")),
-                Kind::LUI => Some(imm.clone()),
-                Kind::AUIPC => Some(format!("pc+{imm}")),
-                Kind::JAL | Kind::JALR => Some(format!("pc+{INSTRUCTION_BYTES}")),
-                _ if load
-                    || store
-                    || matches!(
-                        kind,
-                        Kind::BEQ
-                            | Kind::BNE
-                            | Kind::BLT
-                            | Kind::BGE
-                            | Kind::BLTU
-                            | Kind::BGEU
-                            | Kind::FENCE
-                    ) =>
-                {
-                    None
-                }
-                _ if segment.is_some() => {
-                    output.push_str("RETURN(3);\n");
-                    continue;
-                }
-                _ => {
-                    return Err(SourceTraceError::UnsupportedInstruction { pc, kind }.into());
-                }
-            };
+            let condition = branch_condition(kind);
+            let expr = instruction_expr(kind, pc, o.imm as u64, &imm);
+            if expr.is_none() && !load && !store && condition.is_none() && kind != Kind::FENCE {
+                return Err(SourceTraceError::UnsupportedInstruction { pc, kind }.into());
+            }
             if load || store {
                 if let (true, Some(straddles)) = (trace_log, straddles) {
                     expanded_access(
@@ -728,9 +807,7 @@ fn write_functions<'a>(
                         output,
                         "if(BASE_ACCESS(&base_mem,{},a,b,{imm},count,{},&m.loaded))RETURN(BASE_ACCESS_ERROR);",
                         literal(site),
-                        literal(segment.map_or(pc.wrapping_add(INSTRUCTION_BYTES), |segment| {
-                            segment.access_metadata(pc, kind, o.rd.unwrap_or(0))
-                        })),
+                        literal(pc.wrapping_add(INSTRUCTION_BYTES)),
                     )
                     .unwrap();
                 } else if capture.is_some() {
@@ -751,15 +828,6 @@ fn write_functions<'a>(
                     writeln!(output, "{}=(uint64_t)({expr});", register(rd)).unwrap();
                 }
             }
-            let condition = match kind {
-                Kind::BEQ => Some("a==b"),
-                Kind::BNE => Some("a!=b"),
-                Kind::BLT => Some("(int64_t)a<(int64_t)b"),
-                Kind::BGE => Some("(int64_t)a>=(int64_t)b"),
-                Kind::BLTU => Some("a<b"),
-                Kind::BGEU => Some("a>=b"),
-                _ => None,
-            };
             if let Some(condition) = condition {
                 writeln!(output, "if({condition})next=pc+{imm};").unwrap();
             }
@@ -803,24 +871,7 @@ fn write_functions<'a>(
             if capture.is_some() && base.is_none() && (load || store) {
                 output.push_str("if(words)*words++=m.pre;\n");
             }
-            if segment.is_some()
-                && instruction
-                    .try_jolt_instruction_row()
-                    .is_ok_and(|row| row.self_jump_repeats())
-            {
-                output.push_str("if(next==pc){");
-                if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
-                    write!(output, "{}=d;", register(rd)).unwrap();
-                }
-                output.push_str("RETURN(6);}\n");
-            }
-            if let Some(segment) = segment {
-                if load || store {
-                    output.push_str("++count;");
-                } else {
-                    segment.count(output, pc);
-                }
-            } else if let Some(bytecode) = base {
+            if let Some(bytecode) = base {
                 let index = bytecode
                     .index_of_pc(pc)
                     .and_then(|index| u32::try_from(index).ok())
@@ -831,10 +882,9 @@ fn write_functions<'a>(
                 output.push_str("count++;");
             }
             output.push_str("ip=next;\n");
-            if segment.is_none()
-                && instruction
-                    .try_jolt_instruction_row()
-                    .is_ok_and(|row| row.self_jump_repeats())
+            if instruction
+                .try_jolt_instruction_row()
+                .is_ok_and(|row| row.self_jump_repeats())
             {
                 output.push_str("if(next==pc)RETURN(6);\n");
             }
@@ -879,8 +929,14 @@ fn write_functions<'a>(
             straddle_completion(output);
         }
         if scalar_registers {
-            for r in locals() {
-                write!(output, "s->x[{r}]=r{r};").unwrap();
+            if segment.is_some() {
+                for r in written_locals() {
+                    write!(output, "s->x[{r}]=r{r};").unwrap();
+                }
+            } else {
+                for r in locals() {
+                    write!(output, "s->x[{r}]=r{r};").unwrap();
+                }
             }
         }
         if trace_log {
@@ -895,7 +951,17 @@ fn write_functions<'a>(
             output.push_str("node->next=words;node->ram=ram;node->min_address=min_address;node->max_address=max_address;");
         }
         if segment.is_some() {
-            output.push_str("base->source_row+=count;");
+            output.push_str(
+                "segment->tape=tape;segment->undo=undo;segment->dirty_pages=dirty_pages;\
+                 if(fast_min_idx<=fast_max_idx){\
+                 const uint64_t lo=BASE_RAM_START+(fast_min_idx<<3);\
+                 const uint64_t hi=BASE_RAM_START+(fast_max_idx<<3);\
+                 const uint64_t hi_word=fast_max_idx+ram_word_bias;\
+                 if(lo<node->min_address)node->min_address=lo;\
+                 if(hi>node->max_address)node->max_address=hi;\
+                 if(hi_word>census->highest_word)census->highest_word=hi_word;}\
+                 count=budget-rem;base->source_row+=count;",
+            );
         } else if base.is_some() {
             output.push_str("base->source_row+=count;base->next_index=indices;");
         }
@@ -909,4 +975,84 @@ fn write_functions<'a>(
         }
     }
     Ok(())
+}
+
+fn branch_condition(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::BEQ => Some("a==b"),
+        Kind::BNE => Some("a!=b"),
+        Kind::BLT => Some("(int64_t)a<(int64_t)b"),
+        Kind::BGE => Some("(int64_t)a>=(int64_t)b"),
+        Kind::BLTU => Some("a<b"),
+        Kind::BGEU => Some("a>=b"),
+        _ => None,
+    }
+}
+
+fn instruction_expr(kind: Kind, pc: u64, raw_imm: u64, imm: &str) -> Option<String> {
+    match kind {
+        Kind::MUL => Some("a*b".into()),
+        Kind::MULH => Some("(uint64_t)(((__int128)(int64_t)a*(__int128)(int64_t)b)>>64)".into()),
+        Kind::MULHSU => Some("(uint64_t)(((__int128)(int64_t)a*(__int128)b)>>64)".into()),
+        Kind::MULHU => Some("(uint64_t)(((unsigned __int128)a*b)>>64)".into()),
+        Kind::MULW => Some("(uint64_t)(int64_t)(int32_t)(uint32_t)(a*b)".into()),
+        // Guard exceptional signed operands before a C division. Word
+        // operands widen to i64 so MIN32 / -1 is representable.
+        Kind::DIV => {
+            Some("!b?UINT64_MAX:(b==UINT64_MAX?UINT64_C(0)-a:(uint64_t)((int64_t)a/(int64_t)b))".into())
+        }
+        Kind::DIVU => Some("b?a/b:UINT64_MAX".into()),
+        Kind::REM => {
+            Some("!b?a:(b==UINT64_MAX?UINT64_C(0):(uint64_t)((int64_t)a%(int64_t)b))".into())
+        }
+        Kind::REMU => Some("b?a%b:a".into()),
+        Kind::DIVW => {
+            Some("(uint64_t)(int64_t)(int32_t)((uint32_t)b?(int64_t)(int32_t)a/(int64_t)(int32_t)b:-1)".into())
+        }
+        Kind::DIVUW => {
+            Some("(uint64_t)(int64_t)(int32_t)((uint32_t)b?(uint32_t)a/(uint32_t)b:UINT32_MAX)".into())
+        }
+        Kind::REMW => {
+            Some("(uint64_t)(int64_t)(int32_t)((uint32_t)b?(int64_t)(int32_t)a%(int64_t)(int32_t)b:(int64_t)(int32_t)a)".into())
+        }
+        Kind::REMUW => {
+            Some("(uint64_t)(int64_t)(int32_t)((uint32_t)b?(uint32_t)a%(uint32_t)b:(uint32_t)a)".into())
+        }
+        Kind::ADD => Some("a+b".into()),
+        Kind::ADDI => Some(format!("a+{imm}")),
+        Kind::SUB => Some("a-b".into()),
+        Kind::ADDW => Some("(uint64_t)(int64_t)(int32_t)(uint32_t)(a+b)".into()),
+        Kind::ADDIW => Some(format!("(uint64_t)(int64_t)(int32_t)(uint32_t)(a+{imm})")),
+        Kind::SUBW => Some("(uint64_t)(int64_t)(int32_t)(uint32_t)(a-b)".into()),
+        Kind::AND => Some("a&b".into()),
+        Kind::ANDI => Some(format!("a&{imm}")),
+        Kind::OR => Some("a|b".into()),
+        Kind::ORI => Some(format!("a|{imm}")),
+        Kind::XOR => Some("a^b".into()),
+        Kind::XORI => Some(format!("a^{imm}")),
+        Kind::SLT => Some("(int64_t)a<(int64_t)b".into()),
+        Kind::SLTI => Some(format!("(int64_t)a<(int64_t){imm}")),
+        Kind::SLTU => Some("a<b".into()),
+        Kind::SLTIU => Some(format!("a<{imm}")),
+        Kind::SLL => Some("a<<(b&63)".into()),
+        Kind::SLLI => Some(format!("a<<({imm}&63)")),
+        Kind::SRL => Some("a>>(b&63)".into()),
+        Kind::SRLI => Some(format!("a>>({imm}&63)")),
+        Kind::SRA => Some("(uint64_t)((int64_t)a>>(b&63))".into()),
+        Kind::SRAI => Some(format!("(uint64_t)((int64_t)a>>({imm}&63))")),
+        Kind::SLLW => Some("(uint64_t)(int64_t)(int32_t)((uint32_t)a<<(b&31))".into()),
+        Kind::SLLIW => Some(format!(
+            "(uint64_t)(int64_t)(int32_t)((uint32_t)a<<({imm}&31))"
+        )),
+        Kind::SRLW => Some("(uint64_t)(int64_t)(int32_t)((uint32_t)a>>(b&31))".into()),
+        Kind::SRLIW => Some(format!(
+            "(uint64_t)(int64_t)(int32_t)((uint32_t)a>>({imm}&31))"
+        )),
+        Kind::SRAW => Some("(uint64_t)(int64_t)((int32_t)a>>(b&31))".into()),
+        Kind::SRAIW => Some(format!("(uint64_t)(int64_t)((int32_t)a>>({imm}&31))")),
+        Kind::LUI => Some(imm.to_owned()),
+        Kind::AUIPC => Some(literal(pc.wrapping_add(raw_imm))),
+        Kind::JAL | Kind::JALR => Some(literal(pc.wrapping_add(INSTRUCTION_BYTES))),
+        _ => None,
+    }
 }

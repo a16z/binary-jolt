@@ -3,17 +3,11 @@ int jolt_base_access(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b,
     return jolt_base_access_inline(mem, site, a, b, imm, row, metadata, loaded);
 }
 
-#if defined(JOLT_SEGMENT) && !defined(JOLT_BASE_INLINE)
-int jolt_segment_ld(BaseMemory *mem, uint32_t index, uint64_t a, uint64_t imm,
-                    uint64_t row, uint64_t metadata, uint64_t *loaded) {
-    return jolt_base_access_inline(mem, (BASE_SITE_LOAD64 << 32) | (uint64_t)index, a, 0,
-                                   imm, row, metadata, loaded);
-}
-
-int jolt_segment_sd(BaseMemory *mem, uint32_t index, uint64_t a, uint64_t b, uint64_t imm,
-                    uint64_t row, uint64_t metadata, uint64_t *loaded) {
-    return jolt_base_access_inline(mem, (BASE_SITE_STORE64 << 32) | (uint64_t)index, a, b,
-                                   imm, row, metadata, loaded);
+#ifdef JOLT_SEGMENT
+SEGMENT_COLD_CALL
+int jolt_segment_access_cold(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b,
+                             uint64_t imm, uint64_t row, uint64_t metadata, uint64_t *loaded) {
+    return jolt_base_access_inline(mem, site, a, b, imm, row, metadata, loaded);
 }
 #endif
 

@@ -1,4 +1,3 @@
-use binary_jolt_isa::INSTRUCTION_BYTES;
 use std::{collections::BTreeMap, fmt::Write};
 
 use binary_jolt_arith::{
@@ -65,9 +64,9 @@ impl SegmentCodegen {
     #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
     pub(super) fn count(&self, out: &mut String, pc: u64) {
         if let Some(domain) = self.domain(pc) {
-            writeln!(out, "++segment->counts[{domain}];").unwrap();
+            writeln!(out, "++counts[{domain}];").unwrap();
         }
-        out.push_str("++count;\n");
+        out.push_str("--rem;\n");
     }
 
     #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
@@ -77,6 +76,7 @@ impl SegmentCodegen {
         binary: BinaryMultiply,
         pc: u64,
         operands: NormalizedOperands,
+        fallthrough: &str,
     ) -> Result<(), TranspileError> {
         let (Some(rd), Some(rs1), Some(rs2)) = (operands.rd, operands.rs1, operands.rs2) else {
             return Err(TranspileError::TraceLog("native segment binary operands"));
@@ -105,12 +105,7 @@ impl SegmentCodegen {
                     .unwrap();
                 }
                 self.count(out, pc);
-                writeln!(
-                    out,
-                    "ip={};goto dispatch;",
-                    literal(pc.wrapping_add(INSTRUCTION_BYTES))
-                )
-                .unwrap();
+                writeln!(out, "{fallthrough}").unwrap();
             }
             BinaryMultiply::Fmul128 | BinaryMultiply::Fmacc128 | BinaryMultiply::Fhorner128 => {
                 let (a0, a1, b0, b1) = match binary {
@@ -133,12 +128,7 @@ impl SegmentCodegen {
                 )
                 .unwrap();
                 self.count(out, pc);
-                writeln!(
-                    out,
-                    "ip={};goto dispatch;",
-                    literal(pc.wrapping_add(INSTRUCTION_BYTES))
-                )
-                .unwrap();
+                writeln!(out, "{fallthrough}").unwrap();
             }
         }
         Ok(())
