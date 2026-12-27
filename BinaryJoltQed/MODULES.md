@@ -2491,6 +2491,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CyclesCert.lean) | Certificate of `router.cycles` for `RV64I_Zicclsm` with a declared straddle family | hand-written |
 | [`Piop/Stages/Zicclsm/CyclesConcrete.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CyclesConcrete.lean) | `router.cycles` for `RV64I_Zicclsm` at its native batch and side families | hand-written |
 | [`Piop/Stages/Zicclsm/Encoding.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Encoding.lean) | Masks 0 and 2 on the same rows | hand-written |
+| [`Piop/Stages/Zicclsm/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ErrorBound.lean) | The error of the `RV64I_Zicclsm` PIOP is below one | hand-written |
 | [`Piop/Stages/Zicclsm/FieldTables.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FieldTables.lean) | The field tables of the straddle value bind | hand-written |
 | [`Piop/Stages/Zicclsm/FoldSeam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FoldSeam.lean) | The fold claims of `router.slots` are the fold claims of `router.cycles` under mask 2 | hand-written |
 | [`Piop/Stages/Zicclsm/FreeRects.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FreeRects.lean) | The free space of the segment allocator | hand-written |

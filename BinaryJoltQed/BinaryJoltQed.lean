@@ -2461,6 +2461,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Cycles
 import BinaryJoltQed.Piop.Stages.Zicclsm.CyclesCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.CyclesConcrete
 import BinaryJoltQed.Piop.Stages.Zicclsm.Encoding
+import BinaryJoltQed.Piop.Stages.Zicclsm.ErrorBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.FieldTables
 import BinaryJoltQed.Piop.Stages.Zicclsm.FoldSeam
 import BinaryJoltQed.Piop.Stages.Zicclsm.FreeRects
