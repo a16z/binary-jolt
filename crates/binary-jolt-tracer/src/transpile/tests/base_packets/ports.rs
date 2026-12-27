@@ -600,7 +600,7 @@ fn native_segment_bigint_all_slots_match_interpreter() {
         native_scout.take_dirty_pages(),
         interp_scout.take_dirty_pages()
     );
-    for pair in native_scout.data().post_words.chunks_exact(8) {
+    for pair in native_scout.data().post_words.as_chunks::<8>().0 {
         assert_eq!(&pair[4..8], &[1, 0, 0, 0]);
     }
 
