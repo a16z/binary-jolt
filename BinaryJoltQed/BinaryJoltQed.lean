@@ -2291,6 +2291,7 @@ import BinaryJoltQed.Piop.Stages.M.Front.Prefix
 import BinaryJoltQed.Piop.Stages.M.Front.Script
 import BinaryJoltQed.Piop.Stages.M.Outer.AuxHost
 import BinaryJoltQed.Piop.Stages.M.Outer.AuxOpening
+import BinaryJoltQed.Piop.Stages.M.Outer.Batch
 import BinaryJoltQed.Piop.Stages.M.Outer.Comparison
 import BinaryJoltQed.Piop.Stages.M.Outer.ComparisonCert
 import BinaryJoltQed.Piop.Stages.M.Outer.Decoder
