@@ -149,7 +149,7 @@ def zicclsmCommittedCycleRecordOf (x : ZicclsmTailInput view adm.occupancy PortI
 
 variable (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) {ports : ℕ}
-  (endpointClaims : Endpoints (ZicclsmPortPoints admitted) G.Field → Fin ports →
+  (endpointClaims : Endpoints counts (ZicclsmPortPoints admitted) G.Field → Fin ports →
     TensorClaim view)
 
 /-- **The input of `reduce.cycles` for a committed mask-2 program**: the committed cycle record,
@@ -161,7 +161,7 @@ def zicclsmCommittedCycleInputOf (x : ZicclsmTailInput view adm.occupancy PortIn
     (y : ReadPortsOutput admitted hasStore accessors writers) {wa : ℕ}
     (z : ValuePortsOutput admitted wa)
     (b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
-      Endpoints (ZicclsmPortPoints admitted) G.Field) :
+      Endpoints counts (ZicclsmPortPoints admitted) G.Field) :
     CycleInput view (zicclsmCycleShape adm.occupancy admitted mirror ports) :=
   ⟨zicclsmCommittedCycleRecordOf adm hL x y z b.1, x.added,
     zicclsmFamily x.delta (endpointClaims b.2)⟩

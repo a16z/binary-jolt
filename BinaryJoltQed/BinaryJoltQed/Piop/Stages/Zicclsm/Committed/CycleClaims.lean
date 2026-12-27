@@ -50,7 +50,7 @@ variable {admitted : Admitted} {O : OracleBundle}
   {view : TableView admitted O} {adm : ZicclsmAdmitted} {hL : adm.layout = admitted.layout}
   {PortIn : Type} (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
   {G : Geometry adm.occupancy counts} {ports : ℕ}
-  (endpointClaims : Endpoints (ZicclsmPortPoints admitted) G.Field → Fin ports →
+  (endpointClaims : Endpoints counts (ZicclsmPortPoints admitted) G.Field → Fin ports →
     TensorClaim view)
   {hs : Bool} {a w wa : ℕ}
 
@@ -71,7 +71,7 @@ is `∑_e h_e R̃_e(a_bc)` with the folds `h_e` of `b`, since `R_e[q] = ∑_j E_
 theorem zicclsmCommittedAddressSum_eq {x : ZicclsmTailInput view adm.occupancy PortIn}
     {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
     {b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
-      Endpoints (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
+      Endpoints counts (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
     {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
     (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
     bytecodeAddressSum view (zicclsmCycleShape adm.occupancy admitted mirror ports)
@@ -102,7 +102,7 @@ of `memory.value`. -/
 structure ZicclsmCommittedCycleClaimsOfMemory (x : ZicclsmTailInput view adm.occupancy PortIn)
     (y : ReadPortsOutput admitted hs a w) (z : ValuePortsOutput admitted wa)
     (b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
-      Endpoints (ZicclsmPortPoints admitted) G.Field) (d : O.Data)
+      Endpoints counts (ZicclsmPortPoints admitted) G.Field) (d : O.Data)
     (bits : BitTable admitted) : Prop where
   /-- The claims of `reduce.cycles` that no stage of the tail leaves. -/
   router : ZicclsmTailRouterClaims view (cinZ x y z b)
@@ -133,7 +133,7 @@ the tail input and the port claims of `memory.bytecode` (`forall_zicclsmFamily_i
 theorem zicclsmCommittedCycleInputClaims_iff {x : ZicclsmTailInput view adm.occupancy PortIn}
     {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
     {b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
-      Endpoints (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
+      Endpoints counts (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
     {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
     (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
     CycleInputClaims view (zicclsmCycleShape adm.occupancy admitted mirror ports)
@@ -214,7 +214,7 @@ theorem zicclsmCommittedTailRouterClaims_transport {x : ZicclsmTailInput view ad
     {y' : ReadPortsOutput admitted hs' a' w'} {z : ValuePortsOutput admitted wa}
     {z' : ValuePortsOutput admitted wa'}
     {b b' : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
-      Endpoints (ZicclsmPortPoints admitted) G.Field}
+      Endpoints counts (ZicclsmPortPoints admitted) G.Field}
     (h : ZicclsmTailRouterClaims view (cinZ x y z b)
       x.delta d) :
     ZicclsmTailRouterClaims view (cinZ x y' z' b')
