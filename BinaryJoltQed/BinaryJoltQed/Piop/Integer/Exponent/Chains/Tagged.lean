@@ -98,7 +98,7 @@ def taggedTerm (l : ℕ) :
 * `report` is the four children at the round point. `term` is `eq(ζ, r) · ∏_h v_h`.
 * `closing` is `memberClosing`, with its output tagged `l + 1`.
 
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:342` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:261` (`verify_layer`) -/
 def taggedLayerSteps (l : ℕ) : BitzLayerSteps J (TaggedLayerState s a) a l where
   alone := Chains.atIndex l (fallbackState s a l) (widenStep route (exponentLayer s a p l))

@@ -294,9 +294,7 @@ pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>, D: StageDomai
     (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut D),
     adapter: &mut Adapter<'_, T, D::Value>,
     mut keccak: VerificationClaim<'p, D::Value>,
-    ticks: Option<&[u8]>,
 ) -> Result<ChainEnds<'p, D::Value>, BitzError> {
-    let mut shared = ticks.map(|bytes| Stream::new(bytes, 0));
     let mut scratch = Scratch::default();
     for tick in plan.ticks() {
         match (tick.bitz, tick.keccak) {
@@ -308,7 +306,6 @@ pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>, D: StageDomai
                     (bitz, &mut *domain),
                     adapter,
                     &mut keccak,
-                    shared.as_mut(),
                     &mut scratch,
                 )?;
             }
@@ -334,9 +331,6 @@ pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>, D: StageDomai
             (None, None) => return Err(BitzError::PointShape),
         }
     }
-    if let Some(shared) = shared {
-        shared.finish().map_err(BitzError::wire)?;
-    }
     Ok((root, keccak))
 }
 
@@ -353,7 +347,6 @@ impl Tick {
         (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut D),
         adapter: &mut Adapter<'_, T, D::Value>,
         keccak: &mut VerificationClaim<'_, D::Value>,
-        shared: Option<&mut Stream<'_>>,
         scratch: &mut Scratch<D::Value>,
     ) -> Result<ForestClaim<D::Value>, BitzError> {
         if root.point.len() != layer.parent_vars() {
@@ -392,19 +385,15 @@ impl Tick {
             value = domain.add(&domain.scale(&root.value, alpha_b), &value);
             value = domain.add(&domain.scale(&product_value, alpha_k), &value);
         }
-        let mut verify_rounds = |stream: &mut Stream<'_>| {
-            let reads = (stream, &mut *domain, (layer.index(), true));
+        {
+            let mut stream = borrow_cursor(bitz)?;
+            let reads = (&mut *stream, &mut *domain, (layer.index(), true));
             let mut rounds = LayerVerifier::new(reads, adapter.transcript(), scratch, grind);
             for (round, degree) in self.shared_degrees().enumerate() {
                 let challenge;
                 (challenge, value) = rounds.fold(round, degree, WireFormat::Compressed, &value)?;
                 point.push(challenge);
             }
-            Ok::<_, BitzError>(())
-        };
-        match shared {
-            Some(shared) => verify_rounds(shared)?,
-            None => verify_rounds(&mut *borrow_cursor(bitz)?)?,
         }
 
         let mismatch = || BitzError::TickProduct {

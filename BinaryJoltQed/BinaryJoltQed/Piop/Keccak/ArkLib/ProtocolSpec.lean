@@ -93,7 +93,7 @@ abbrev layerProtocolSpec (params : Params F) (shape : Shape) : OracleProtocolSpe
         closeLayerProtocolSpec F
 
 /-- The middle word, sent only for more than one segment, after which the verifier checks it.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 abbrev middleWordProtocolSpec (shape : Shape) (F : Type) : OracleProtocolSpec :=
   FreeM.append (valuesProtocolSpec F shape.middleCount) fun _ => OracleProtocolSpec.done
 
@@ -105,7 +105,7 @@ abbrev closeTailProtocolSpec (F : Type) : OracleProtocolSpec :=
 /-- **The tail**: the middle slot rounds and the middle word, both empty for one segment. Four
 low instance rounds follow, then `slotLog` input slot rounds and the closing part. Every round
 has two coefficients.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 abbrev tailProtocolSpec (shape : Shape) (F : Type) : OracleProtocolSpec :=
   FreeM.append (roundsProtocolSpec (Fin 2 → F) F shape.middleRoundCount) fun _ =>
     FreeM.append (middleWordProtocolSpec shape F) fun _ =>
