@@ -1623,6 +1623,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Sieve.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sieve.lean) | Trial division and strong tests on the published intervals | hand-written |
 | [`Piop/Integer/Proofs/Single.lean`](BinaryJoltQed/Piop/Integer/Proofs/Single.lean) | Proofs for erasing the empty commitment from a one-level front | hand-written |
 | [`Piop/Integer/Proofs/Stage.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage.lean) | Proofs for the configured front and its intermediate claims | hand-written |
+| [`Piop/Integer/Proofs/Stage/Argument.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Argument.lean) | The checks of the exponent argument, as formulas | hand-written |
 | [`Piop/Integer/Proofs/Stage/Binding.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Binding.lean) | Transferring the exponent checks to the configured binding | hand-written |
 | [`Piop/Integer/Proofs/Stage/Checks.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Checks.lean) | Exponent argument on the configured source split | hand-written |
 | [`Piop/Integer/Proofs/Stage/Exponent.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Exponent.lean) | Security of the exponent argument on the projected payload | hand-written |

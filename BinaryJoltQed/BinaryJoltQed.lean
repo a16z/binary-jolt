@@ -1596,6 +1596,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Shared.Digits
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Draws
 import BinaryJoltQed.Piop.Integer.Proofs.Sieve
 import BinaryJoltQed.Piop.Integer.Proofs.Single
+import BinaryJoltQed.Piop.Integer.Proofs.Stage.Argument
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Binding
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Checks
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Exponent

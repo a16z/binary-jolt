@@ -122,7 +122,8 @@ variable {system : IntegerSystem} (prime : ℕ) (messages : FrontMessages system
   (draws : FrontDraws system)
 
 /-- **The check named `name` that both words of a round are canonical**, that is, that each
-decodes to a residue modulo `q`. `crates/binary-jolt-verifier/src/bitz/piop/rounds.rs::reduce_stream` -/
+decodes to a residue modulo `q`.
+`crates/binary-jolt-verifier/src/bitz/piop/rounds.rs::reduce_stream` -/
 def roundWordCheck (name : String) (words : Word × Word) : VerifierCheck :=
   ⟨name, decide ((decodeWord prime words.1).isSome ∧ (decodeWord prime words.2).isSome)⟩
 
