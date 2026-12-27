@@ -2497,6 +2497,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLinkBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.LaneQuiet
 import BinaryJoltQed.Piop.Stages.Zicclsm.LaneRows
+import BinaryJoltQed.Piop.Stages.Zicclsm.LinkTables
 import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
 import BinaryJoltQed.Piop.Stages.Zicclsm.Outer
 import BinaryJoltQed.Piop.Stages.Zicclsm.OuterCert

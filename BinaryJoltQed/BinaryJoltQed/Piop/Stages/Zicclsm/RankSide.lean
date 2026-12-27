@@ -22,15 +22,11 @@ its output claim at the slot point $x$ is the agreement at the bit point $x_{0:6
 multilinear, and `router.slots` charges the same error for every side family
 (`routerSlotsZicclsmStage_errBound`), so the check adds no error term.
 
-## Scope
-
-The family checks the ranks below `D.live` of each family whose link is valid (`D.LinkValid`),
-with the pointer, codes and addresses of `D`. These are parameters here: nothing in this file
-ties `D.live`, `D.pointer`, `D.code`, `D.recordCode` or the address tables to the admitted
-census or the decoded cells, and `ZicclsmAddressBits` gives only the interpolation property of
-the addresses. A choice with `D.live = 0`, or with `LinkValid` false, makes the family zero and
-checks no rank. The agreement of every admitted live rank with its cycle needs these tables
-built from the admitted placement and census, which is open.
+The family checks every rank below `D.live` of every declared family, whether or not its record
+table fits the trace (`D.LinkValid`): the front states that fit as an input claim on the
+committed data. With the guard on the fit, a table whose pointer leaves the trace would make the
+family zero and check no rank. The front reads `D` from the admitted census and decoded rows
+(`zicclsmLinkTables`).
 
 ## Main statements
 
@@ -94,12 +90,11 @@ namespace ZicclsmAddressBits
 variable {D : StraddleCycleTables O (SlotsPrefixOutput t Γ F128) occ t} (B : ZicclsmAddressBits D)
 
 open scoped Classical in
-/-- **The rank side family**: for a live rank `g` of a fitting family, the constant difference of
-the kind codes of `g` and of its cycle, and the difference of their address bits in the slot
-variables; zero otherwise. "Live" and "fitting" are read from `D` (`D.live`, `D.LinkValid`), not
-from the admitted census. -/
+/-- **The rank side family**: for a live rank `g`, the constant difference of the kind codes of
+`g` and of its cycle, and the difference of their address bits in the slot variables; zero past
+the live count `D.live`. -/
 def rankSide (d : O.Data) (i : ZicclsmRankIndex occ) : MvPolynomial (Fin 17) F128 :=
-  if D.LinkValid i.1 d ∧ i.2.1 < D.live i.1 d then
+  if i.2.1 < D.live i.1 d then
     cond i.2.2
       (bitSlotPoly fun b => B.cycle d (D.pointer i.1 d i.2.1) b - B.record i.1 d i.2.1 b)
       (C (D.code d (D.pointer i.1 d i.2.1) - D.recordCode i.1 d i.2.1))
@@ -115,50 +110,49 @@ theorem degreeOf_rankSide_le (d : O.Data) (i : ZicclsmRankIndex occ) (j : Fin 17
     · exact (degreeOf_bitSlotPoly_le _ j).trans one_le_two
   · exact (degreeOf_zero j).trans_le (Nat.zero_le 2)
 
-/-- **The side input claim**: the rank side family is zero exactly when every live rank of a
-fitting family has the kind code and the address bits of the cycle it names. -/
+/-- **The side input claim**: the rank side family is zero exactly when every live rank has the
+kind code and the address bits of the cycle it names. -/
 theorem rankSide_zero_iff (d : O.Data) :
-    (∀ i, B.rankSide d i = 0) ↔ ∀ s, D.LinkValid s d → ∀ g < D.live s d,
+    (∀ i, B.rankSide d i = 0) ↔ ∀ s, ∀ g < D.live s d,
       D.code d (D.pointer s d g) = D.recordCode s d g ∧
         B.cycle d (D.pointer s d g) = B.record s d g := by
   constructor
-  · intro h s hv g hg
+  · intro h s g hg
     have h0 := h (s, g, false)
     have h1 := h (s, g, true)
-    simp only [rankSide, hv, hg, and_self, ite_true, Bool.cond_false, Bool.cond_true,
+    simp only [rankSide, hg, ite_true, Bool.cond_false, Bool.cond_true,
       C_eq_zero, sub_eq_zero, bitSlotPoly_eq_zero_iff] at h0 h1
     exact ⟨h0, funext h1⟩
   · rintro h ⟨s, g, c⟩
     unfold rankSide
     split_ifs with hc
-    · obtain ⟨code, bits⟩ := h s hc.1 g hc.2
+    · obtain ⟨code, bits⟩ := h s g hc
       cases c
       · simp only [Bool.cond_false, code, sub_self, map_zero]
       · simp only [Bool.cond_true, bits, sub_self, bitSlotPoly_eq_zero_iff, implies_true]
     · rfl
 
 /-- **The side output claim at the slot point**: the rank side family vanishes at the slot point
-`y.x` exactly when every live rank of a fitting family agrees with its cycle at the slots output
-`y`, the claim that the link draw of `router.cycles` reads. -/
+`y.x` exactly when every live rank agrees with its cycle at the slots output `y`, which gives
+the claim that the link draw of `router.cycles` reads. -/
 theorem rankSide_eval_iff (y : SlotsPrefixOutput t Γ F128) (d : O.Data) :
-    (∀ i, eval y.x (B.rankSide d i) = 0) ↔ ∀ s, D.LinkValid s d → D.RanksAgree y s d := by
+    (∀ i, eval y.x (B.rankSide d i) = 0) ↔ ∀ s, D.RanksAgree y s d := by
   have addr (s : OccupiedSlot occ) (g : ℕ) :
       eval y.x (bitSlotPoly fun b => B.cycle d (D.pointer s d g) b - B.record s d g b) =
         D.address y d (D.pointer s d g) - D.recordAddress s y d g := by
     rw [eval_bitSlotPoly, mleAt_sub_tables, SlotsPrefixOutput.slice_x_eq_bitPoint,
       B.address_eq, B.recordAddress_eq]
   constructor
-  · intro h s hv g hg
+  · intro h s g hg
     have h0 := h (s, g, false)
     have h1 := h (s, g, true)
-    simp only [rankSide, hv, hg, and_self, ite_true, Bool.cond_false, Bool.cond_true,
-      eval_C] at h0 h1
+    simp only [rankSide, hg, ite_true, Bool.cond_false, Bool.cond_true, eval_C] at h0 h1
     rw [addr] at h1
     exact ⟨sub_eq_zero.mp h0, sub_eq_zero.mp h1⟩
   · rintro h ⟨s, g, c⟩
     unfold rankSide
     split_ifs with hc
-    · obtain ⟨code, address⟩ := h s hc.1 g hc.2
+    · obtain ⟨code, address⟩ := h s g hc
       cases c
       · simp only [Bool.cond_false, eval_C, code, sub_self]
       · simp only [Bool.cond_true, addr, address, sub_self]
@@ -166,9 +160,8 @@ theorem rankSide_eval_iff (y : SlotsPrefixOutput t Γ F128) (d : O.Data) :
 
 /-- **The side input claim gives the agreement at every slots output.** -/
 theorem ranksAgree_of_rankSide_zero (d : O.Data) (h : ∀ i, B.rankSide d i = 0)
-    (y : SlotsPrefixOutput t Γ F128) (s : OccupiedSlot occ) (hv : D.LinkValid s d) :
-    D.RanksAgree y s d :=
-  (B.rankSide_eval_iff y d).mp (fun i => by rw [h i, map_zero]) s hv
+    (y : SlotsPrefixOutput t Γ F128) (s : OccupiedSlot occ) : D.RanksAgree y s d :=
+  (B.rankSide_eval_iff y d).mp (fun i => by rw [h i, map_zero]) s
 
 end ZicclsmAddressBits
 

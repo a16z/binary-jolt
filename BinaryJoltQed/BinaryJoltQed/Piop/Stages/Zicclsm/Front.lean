@@ -25,31 +25,27 @@ The seams:
   the cells of the field tables (`Zicclsm.valueBindPolys`), so their polynomial sums over the
   word-bit cube to the value bind's true gather sum by construction (`GatherPolys.holds_iff`):
   the claim that flows into `router.slots` is the summed claim and no premise links the two.
-* **The side family of `router.slots`** (`frontSide`): the value bind's output claims (the gather
-  sum and, for a store family, the increment field that `reduce.cycles` reads) pass through as a
-  constant side polynomial, zero exactly when they hold; and a family of side polynomials on the
-  committed data (for the protection tables, `bitSlotSide`), whose zero claims pass beside
-  stages 1 and 1.5. No family carries the overlap of the port reads with the native protected
-  stores, which only `memory.read` tests; it vanishes on the cube under the input claims
-  (`portOverlapResidual_eq_zero_of_pre`).
+* **The side family of `router.slots`** (`frontSide`): the one claim of the value bind that
+  `router.slots` does not consume, the store increment claim (`Zicclsm.ValueBindDeltaHolds`),
+  passes through as a constant side polynomial, zero exactly when it holds; and a family of side
+  polynomials on the committed data (for the protection tables, `bitSlotSide`), whose zero claims
+  pass beside stages 1 and 1.5. No family carries the overlap of the port reads with the native
+  protected stores, which only `memory.read` tests; it vanishes on the cube under the input
+  claims (`portOverlapResidual_eq_zero_of_pre`).
 
-## Scope
-
-The certificate keeps earlier claims as output obligations instead of reducing them. The side
-family at `none` is the constant polynomial of the whole accumulator `Acc.Holds` of the value
-bind, and `Acc.Holds` holds the true gather sum and all earlier claims (`GatherAcc.rest`), among
-them the outer values. That proposition passes through `router.slots` unchanged and is part of
-the output claim, so the seam proof can recover the earlier claims from this copy without the
-routing reduction (`outerToSlotsZicclsm_cert`). The theorem therefore certifies the front under
-the condition that the original claims still hold at the output, not their reduction to the
-downstream openings, and the public tail does not discharge the whole accumulator. Carrying only
-the unconsumed claims (the store increment and the RAM exit claim) and recovering the outer and
-gather claims from the native and hosted reductions is open.
+The other claims of the value bind are consumed by `router.slots`, as in Rust, where the slots
+reader takes the outer claims and the summed gather claim and the value bind hands on only the
+store's `delta_claim` (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:199-208`). The
+seam proof recovers them from the input claims of `router.slots`: the outer values from its
+value claim, and the summed gather claim from its gathers' claim (`GatherPolys.holds_iff`), or,
+with no family, from the empty gather sum (`Zicclsm.valueBindAcc_start_claimed`).
 
 ## Main definitions
 
 * `Zicclsm.ValueBindOut.base`, `zicclsmFrontInput`: the outer claims under the value bind's, and
   the input claims of `router.slots`.
+* `Zicclsm.ValueBindDeltaHolds`, `zicclsmFrontDelta`: the store increment claim, which the front
+  carries.
 * `frontSide`: the side family of `router.slots`.
 * `outerToSlotsZicclsm`: the three stages in sequence.
 
@@ -91,14 +87,52 @@ def ValueBindOut.base : {load store : Option ℕ} → ValueBindOut X load store 
 variable (TL : (m : ℕ) → O.Data → Fin (3 + 0) → Fin (2 ^ (m + 6)) → F128)
   (TS : (m : ℕ) → O.Data → Fin (3 + 1) → Fin (2 ^ (m + 7)) → F128)
 
-/-- **The value bind keeps the claims before it**: its other claims include those of its input. -/
-theorem valueBindAcc_rest_base (A : GatherAcc O X) :
+/-- **The store increment claim after the value bind**: with a declared store family of record
+dimension `m`, its increment field $v_3$ is the true reading $\tilde T_3(z_S)$ of its increment
+table at its value point; with none, no claim. This is the one claim of the value bind that no
+later stage of the front consumes: Rust pushes it as the committed `delta_claim` of the store
+family (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:199-208`), which `memory.read`
+reduces. -/
+def ValueBindDeltaHolds : {load store : Option ℕ} → ValueBindOut X load store → O.Data → Prop
+  | _, none, _, _ => True
+  | none, some m, y, d =>
+    (ValueDraws.ofGathered (show Gathered X (m + 7) 1 from y)).IncrementTrue (TS m) d
+  | some mL, some m, y, d =>
+    (ValueDraws.ofGathered (show Gathered (Gathered X (mL + 6) 0) (m + 7) 1 from y)).IncrementTrue
+      (TS m) d
+
+/-- With no declared store family the increment claim holds. -/
+theorem valueBindDeltaHolds_of_store_eq_none :
+    ∀ {load store : Option ℕ}, store = none → ∀ (y : ValueBindOut X load store) (d : O.Data),
+      ValueBindDeltaHolds TS y d
+  | _, none, _, _, _ => trivial
+  | _, some _, h, _, _ => nomatch h
+
+/-- **The claims after the value bind, split**: the summed gather claim, the claims before the
+value bind apart from their gather sum, and the store increment claim. -/
+theorem valueBindAcc_holds_iff (A : GatherAcc O X) :
     ∀ {load store : Option ℕ} (y : ValueBindOut X load store) (d : O.Data),
-      (valueBindAcc A TL TS load store).rest y d → A.rest y.base d
-  | none, none, _, _, h => h
-  | some _, none, _, _, h => h.1
-  | none, some _, _, _, h => h.1
-  | some _, some _, _, _, h => h.1.1
+      (valueBindAcc A TL TS load store).Holds y d ↔
+        ((valueBindAcc A TL TS load store).claimed y =
+            (valueBindAcc A TL TS load store).actual y d) ∧
+          A.rest y.base d ∧ ValueBindDeltaHolds TS y d
+  | none, none, _, _ => and_congr_right' ⟨fun h => ⟨h, trivial⟩, fun h => h.1⟩
+  | some _, none, _, _ =>
+    and_congr_right' ⟨fun h => ⟨h.1, trivial⟩, fun h => ⟨h.1, fun j => j.elim0⟩⟩
+  | none, some _, _, _ => Iff.rfl
+  | some _, some _, _, _ =>
+    and_congr_right' ⟨fun h => ⟨h.1.1, h.2⟩, fun h => ⟨⟨h.1, fun j => j.elim0⟩, h.2⟩⟩
+
+/-- **With no declared family the summed gather claim holds**: the value bind starts from an empty
+gather sum and adds nothing. -/
+theorem valueBindAcc_start_claimed (Pre : X → O.Data → Prop) :
+    ∀ {load store : Option ℕ}, load = none → store = none →
+      ∀ (y : ValueBindOut X load store) (d : O.Data),
+        (valueBindAcc (GatherAcc.start Pre) TL TS load store).claimed y =
+          (valueBindAcc (GatherAcc.start Pre) TL TS load store).actual y d
+  | none, none, _, _, _, _ => rfl
+  | some _, _, h, _, _, _ => nomatch h
+  | none, some _, _, h, _, _ => nomatch h
 
 end Zicclsm
 
@@ -115,44 +149,45 @@ variable {logT : ℕ} {Γ ι : Type}
 
 open scoped Classical in
 /-- **The side family of `router.slots` in the front**: at `none` the constant polynomial that is
-zero exactly when the value bind's claims `Acc.Holds` hold, so that they pass through the stage;
-at `some i` the side polynomial `dataSide d i` on the committed data. `Acc.Holds` includes the
-earlier claims and the outer values, so they reach the output as obligations, not reduced. -/
-def frontSide (Acc : GatherAcc O Γ) (dataSide : O.Data → ι → MvPolynomial (Fin 17) F128) :
+zero exactly when the claim `Carry` of the value bind's output holds, so that it passes through
+the stage; at `some i` the side polynomial `dataSide d i` on the committed data. In the front
+`Carry` is the store increment claim (`Zicclsm.ValueBindDeltaHolds`), the one claim of the value
+bind that `router.slots` does not consume. -/
+def frontSide (Carry : Γ → O.Data → Prop) (dataSide : O.Data → ι → MvPolynomial (Fin 17) F128) :
     SlotsPrefixInput logT Γ → O.Data → Option ι → MvPolynomial (Fin 17) F128
-  | y, d, none => MvPolynomial.C (if Acc.Holds y.gathers d then 0 else 1)
+  | y, d, none => MvPolynomial.C (if Carry y.gathers d then 0 else 1)
   | _, d, some i => dataSide d i
 
-variable (Acc : GatherAcc O Γ) (dataSide : O.Data → ι → MvPolynomial (Fin 17) F128)
+variable (Carry : Γ → O.Data → Prop) (dataSide : O.Data → ι → MvPolynomial (Fin 17) F128)
 
 /-- The side family has degree at most two in each slot variable when the data family has. -/
 theorem degreeOf_frontSide_le (deg : ∀ d i j, (dataSide d i).degreeOf j ≤ 2) :
-    ∀ (y : SlotsPrefixInput logT Γ) d i j, (frontSide Acc dataSide y d i).degreeOf j ≤ 2
+    ∀ (y : SlotsPrefixInput logT Γ) d i j, (frontSide Carry dataSide y d i).degreeOf j ≤ 2
   | _, _, none, j => (MvPolynomial.degreeOf_C _ j).trans_le (Nat.zero_le 2)
   | _, d, some i, j => deg d i j
 
-/-- The constant side polynomial is zero, and vanishes at `x`, exactly when `Acc.Holds` holds. -/
+/-- The constant side polynomial is zero, and vanishes at `x`, exactly when `Carry` holds. -/
 theorem frontSide_none_iff (y : SlotsPrefixInput logT Γ) (d : O.Data) (x : Fin 17 → F128) :
-    (frontSide Acc dataSide y d none = 0 ↔ Acc.Holds y.gathers d) ∧
-      (MvPolynomial.eval x (frontSide Acc dataSide y d none) = 0 ↔ Acc.Holds y.gathers d) := by
+    (frontSide Carry dataSide y d none = 0 ↔ Carry y.gathers d) ∧
+      (MvPolynomial.eval x (frontSide Carry dataSide y d none) = 0 ↔ Carry y.gathers d) := by
   unfold frontSide
   rw [MvPolynomial.C_eq_zero, MvPolynomial.eval_C]
   split_ifs with h <;> simp only [h, one_ne_zero, and_self]
 
-/-- **The side input claims**: the value bind's claims and the data side claims. -/
+/-- **The side input claims**: the carried claim and the data side claims. -/
 theorem frontSide_zero_iff (y : SlotsPrefixInput logT Γ) (d : O.Data) :
-    (∀ i, frontSide Acc dataSide y d i = 0) ↔
-      Acc.Holds y.gathers d ∧ ∀ i, dataSide d i = 0 :=
-  ⟨fun h => ⟨((frontSide_none_iff Acc dataSide y d 0).1.mp (h none)), fun i => h (some i)⟩,
-    fun h i => i.casesOn ((frontSide_none_iff Acc dataSide y d 0).1.mpr h.1) h.2⟩
+    (∀ i, frontSide Carry dataSide y d i = 0) ↔
+      Carry y.gathers d ∧ ∀ i, dataSide d i = 0 :=
+  ⟨fun h => ⟨((frontSide_none_iff Carry dataSide y d 0).1.mp (h none)), fun i => h (some i)⟩,
+    fun h i => i.casesOn ((frontSide_none_iff Carry dataSide y d 0).1.mpr h.1) h.2⟩
 
-/-- **The side output claims at the slot point `x`**: the value bind's claims, passed on, and
-each data side polynomial vanishing at `x`. -/
+/-- **The side output claims at the slot point `x`**: the carried claim, passed on, and each
+data side polynomial vanishing at `x`. -/
 theorem frontSide_post_iff (y : SlotsPrefixInput logT Γ) (d : O.Data) (x : Fin 17 → F128) :
-    (∀ i, MvPolynomial.eval x (frontSide Acc dataSide y d i) = 0) ↔
-      Acc.Holds y.gathers d ∧ ∀ i, MvPolynomial.eval x (dataSide d i) = 0 :=
-  ⟨fun h => ⟨((frontSide_none_iff Acc dataSide y d x).2.mp (h none)), fun i => h (some i)⟩,
-    fun h i => i.casesOn ((frontSide_none_iff Acc dataSide y d x).2.mpr h.1) h.2⟩
+    (∀ i, MvPolynomial.eval x (frontSide Carry dataSide y d i) = 0) ↔
+      Carry y.gathers d ∧ ∀ i, MvPolynomial.eval x (dataSide d i) = 0 :=
+  ⟨fun h => ⟨((frontSide_none_iff Carry dataSide y d x).2.mp (h none)), fun i => h (some i)⟩,
+    fun h i => i.casesOn ((frontSide_none_iff Carry dataSide y d x).2.mpr h.1) h.2⟩
 
 /-! ## The three stages -/
 
@@ -172,6 +207,11 @@ def zicclsmFrontAcc : GatherAcc O (ZicclsmFrontOut adm) :=
   Zicclsm.valueBindAcc (zicclsmFrontStart adm view bitsOf) (Zicclsm.loadValueTables adm view bitsOf)
     (Zicclsm.storeValueTables adm view bitsOf) adm.occupancy.load adm.occupancy.store
 
+/-- **The claim that the front carries out of the value bind**: the store increment claim of the
+declared store family (`Zicclsm.ValueBindDeltaHolds`). -/
+def zicclsmFrontDelta : ZicclsmFrontOut adm → O.Data → Prop :=
+  Zicclsm.ValueBindDeltaHolds (Zicclsm.storeValueTables adm view bitsOf)
+
 variable (CL : (m : ℕ) → FamilyCells O (m + 6) 0 (Zicclsm.loadValueTables adm view bitsOf m))
   (CS : (m : ℕ) → FamilyCells O (m + 7) 1 (Zicclsm.storeValueTables adm view bitsOf m))
 
@@ -186,7 +226,7 @@ and the data side claims, then the value bind beside the data side claims, then 
 with the gathers of the field tables' cells and the side family `frontSide`. From a vanishing
 mask-2 lane residual, true value identities and zero data side polynomials, it reduces to the
 claims of `router.slots`: the folds at the slot point `x`, the data side polynomials vanishing at
-`x`, the value bind's claims and, with a straddle family, the pending straddle claims. -/
+`x`, the store increment claim and, with a straddle family, the pending straddle claims. -/
 def outerToSlotsZicclsm :
     Stage O SpartanOuterInput
       (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) adm.occupancy.any) :=
@@ -198,7 +238,7 @@ def outerToSlotsZicclsm :
           (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
           adm.occupancy).beside fun d => ∀ i, dataSide d i = 0) id).seq
     (routerSlotsZicclsmStage adm view bitsOf (zicclsmFrontPolys adm view bitsOf CL CS).slotGathers
-      (frontSide (zicclsmFrontAcc adm view bitsOf) dataSide)
+      (frontSide (zicclsmFrontDelta adm view bitsOf) dataSide)
       (degreeOf_frontSide_le _ dataSide deg))
     zicclsmFrontInput
 
@@ -217,8 +257,9 @@ theorem outerToSlotsZicclsm_errBound :
 `(4t + 61 + valGather) / |F|` (`outerToSlotsZicclsm_errBound`), for every occupancy, every cell
 map of the field tables and every data side family of degree at most two, with no further
 premise. The seams are exact: the outer claims and the value identities are the value bind's
-input claims, and the value bind's claims are the input claims of `router.slots`, its summed
-gather claim being the gathers' input claim by the construction of the gathers. -/
+input claims, and the value bind's claims are the input claims of `router.slots` with the store
+increment claim: the outer values are its value claim and the summed gather claim is its gathers'
+input claim by the construction of the gathers. -/
 theorem outerToSlotsZicclsm_cert :
     (outerToSlotsZicclsm dataSide adm view bitsOf CL CS deg).Cert := by
   refine Stage.Cert.seq (Stage.Cert.seq ((spartanOuterZicclsmStage_cert adm view bitsOf).beside _)
@@ -230,18 +271,19 @@ theorem outerToSlotsZicclsm_cert :
       fun h => ⟨h.1.1.2, h.1.2, h.2⟩⟩
   · dsimp only [Stage.beside]
     rw [Zicclsm.straddleValueBindNested_post]
-    have base := Zicclsm.valueBindAcc_rest_base (Zicclsm.loadValueTables adm view bitsOf)
-      (Zicclsm.storeValueTables adm view bitsOf) (zicclsmFrontStart adm view bitsOf) y d
     unfold routerSlotsZicclsmStage
-    cases adm.occupancy.any
+    cases h : adm.occupancy.any
     · dsimp only [zicclsmSlotsForm, routerSlotsOrdinaryStage, Stage.seq, slotsPrefixDraw,
         drawStage]
-      rw [frontSide_zero_iff]
-      exact ⟨fun h => ⟨base h.1.2, h⟩, fun h => h.2⟩
+      rw [frontSide_zero_iff, Zicclsm.valueBindAcc_holds_iff]
+      obtain ⟨hl, hs⟩ := adm.records_eq_none_of_any_eq_false h
+      exact ⟨fun h => ⟨h.1.2.1, h.1.2.2, h.2⟩, fun h => ⟨⟨Zicclsm.valueBindAcc_start_claimed _ _ _
+        hl hs y d, h.1, h.2.1⟩, h.2.2⟩⟩
     · dsimp only [zicclsmSlotsForm, prefixRouterSlotsSideStage, Stage.seq, slotsPrefixDraw,
         drawStage]
-      rw [frontSide_zero_iff, ZicclsmSlotGathers.toSlotsGathers_holds, GatherPolys.holds_iff]
-      exact ⟨fun h => ⟨base h.1.2, h.1.1, h⟩, fun h => h.2.2⟩
+      rw [frontSide_zero_iff, ZicclsmSlotGathers.toSlotsGathers_holds, GatherPolys.holds_iff,
+        Zicclsm.valueBindAcc_holds_iff]
+      exact ⟨fun h => ⟨h.1.2.1, h.1.1, h.1.2.2, h.2⟩, fun h => ⟨⟨h.2.1, h.1, h.2.2.1⟩, h.2.2.2⟩⟩
 
 /-! ## The pending claims at the bit point -/
 
