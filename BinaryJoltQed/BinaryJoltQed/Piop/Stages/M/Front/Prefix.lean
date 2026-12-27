@@ -36,8 +36,6 @@ share and the atoms of the PIOP over $\mathbb{F}_q$ (`Rv64imContext.prefixErrorB
 
 noncomputable section
 
-open private prime_path modular_path from BinaryJoltQed.Piop.Integer.Proofs.Bigint.FrontError
-
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
@@ -101,7 +99,7 @@ theorem sum_bitzFrontRoundError (path) :
     ∑ c ∈ challengeNodesOn oracleRoles (bitzFrontProtocolSpec ctx.source ctx.front.plan.system)
       path, bitzFrontRoundError ctx.source ctx.front.plan.system c = ctx.prefixErrorBound := by
   refine (sum_challengeNodesOn_combineDraw _ _ _ _ path).trans ?_
-  rw [prime_path, modular_path]
+  rw [sum_primeError_path, sum_modularFrontRoundError_path]
   rfl
 
 /-- **The prime-field prefix is certified** when a fixed prime is at least `2 ^ logBound`

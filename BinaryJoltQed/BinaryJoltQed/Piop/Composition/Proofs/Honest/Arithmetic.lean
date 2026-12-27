@@ -16,7 +16,7 @@ the actual auxiliary message, retaining the sheets as the first component.
 namespace BinaryJoltQed.Piop.Composition
 
 open Interactive Interaction OracleComp Integer Integer.Records Spec
-open private Integer.terminal_complete Integer.finish_eval Integer.eval_keep
+open private Integer.terminal_complete Integer.finish_eval
   from BinaryJoltQed.Piop.Integer.Proofs.Single
 open private Integer.Records.acceptedPlan
   from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Packing
@@ -153,7 +153,7 @@ private theorem multiple_complete (correct : PrefixCorrect stage first) (earlier
     rw [Choreo.eval_bind]
     simp only [correct.kept]
     erw [Integer.finish_eval stage _ data payload rest]
-    simp only [IntegerStage.openPartials, Choreo.eval_check, Integer.eval_keep, OracleMap.id]
+    simp only [IntegerStage.openPartials, Choreo.eval_check, Integer.eval_keepOracles, OracleMap.id]
   have same : o.2.1.1.2.1 = data :=
     (congrArg Prod.fst (congrArg Prod.snd (Choreo.jointRunAux_claim_eq_evalClaim
       ((first earlier).bind stage.finishFront) () data true o ho))).trans (preserved o.1)

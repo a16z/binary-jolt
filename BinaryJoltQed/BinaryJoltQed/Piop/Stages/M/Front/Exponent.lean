@@ -39,8 +39,6 @@ level the payload has no bit (`payload_subsingleton`), which matches Rust's abse
 
 noncomputable section
 
-open private eval_keep from BinaryJoltQed.Piop.Integer.Proofs.Single
-
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
@@ -116,7 +114,7 @@ def exponentOStage :
 theorem openPartials_keeps (x : ctx.front.Stage × BitQuery ctx.front.plan.system)
     (e : ctx.front.extended.Data) (tr) : ((ctx.front.openPartials x).eval e tr).2.2 = e := by
   dsimp only [IntegerStage.openPartials]
-  rw [Choreo.eval_check, eval_keep]
+  rw [Choreo.eval_check, eval_keepOracles]
   rfl
 
 /-- **The exponent checks are certified.** They keep the committed data. From an honest payload
