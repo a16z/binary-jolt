@@ -163,7 +163,8 @@ def spartanOuterHostedStage :
     Stage O (HostedOuterInput steps levels) (HostedOuterOutput steps levels admitted) :=
   ((outerTauStage bitsOf rows route (hostedOuterGroup steps levels claims payloadOf).Pre).seq
       (spartanOuterHostedBatch steps levels claims payloadOf bitsOf rows route).stage
-      fun y => (⟨⟨⟩, y.value⟩, y.claims)).mapOut (fun z => ⟨z.1, z.2.1, z.2.2⟩)
+      fun y => (⟨⟨⟩, y.value⟩, y.claims)).mapOut
+    (fun z => { lane := z.1, sparseEndpoints := z.2.1, auxEndpoint := z.2.2 })
     (HostedOuterPre steps levels claims payloadOf bitsOf rows route)
     (HostedOuterPost steps levels payloadOf bitsOf rows route)
 
@@ -182,7 +183,8 @@ record. -/
 theorem hostedOuterPost_iff
     (y : SpartanOuterOutput admitted × (SparseOut steps × AuxOpeningClaim levels)) (d : O.Data) :
     (spartanOuterHostedBatch steps levels claims payloadOf bitsOf rows route).Post y d ↔
-      HostedOuterPost steps levels payloadOf bitsOf rows route ⟨y.1, y.2.1, y.2.2⟩ d :=
+      HostedOuterPost steps levels payloadOf bitsOf rows route
+        { lane := y.1, sparseEndpoints := y.2.1, auxEndpoint := y.2.2 } d :=
   and_congr Iff.rfl (and_congr (sparseGroup_post steps y.2.1 d) Iff.rfl)
 
 /-- The draw of `τ` then the batch is certified: the claim after the draw is the batch's input
@@ -235,13 +237,21 @@ def spartanOuterHostedTranscript (τ : Fin (6 + admitted.logT) → F128)
       β rounds sent))
 
 /-- **The verifier of the hosted `spartan.outer`.** On the point `τ` and the batch's coefficients
-`β`, rounds and sent values, with the batch input `x = (τ, i)`, let `gᵢ, rᵢ` be the rounds decoded
-from the combined claim `∑_m β_m v_m`, `r` the batch point and `v' = g_{N−1}(r_{N−1})`. The
-verifier makes the round checks `gᵢ(0) + gᵢ(1) = targetᵢ` and the terminal check
-`v' = ∑_m β_m s_m(r) t_m`, over the native member and the hosted members, none of which defers;
-it outputs the native claims, the sparse endpoints and the auxiliary point and partials at `r`, and
-keeps the committed data. Rust: `crates/binary-jolt-verifier/src/verifier/outer.rs:126-136` for
-the draw of `τ` and `crates/binary-jolt-verifier/src/stages/engine.rs:598-628` for the batch. -/
+`β`, rounds and sent values, let `gᵢ, rᵢ` be the rounds decoded from the combined claim
+`∑_m β_m v_m`, `r` the batch point over `N = max (6 + t) n_h` rounds, `r₀` its last `6 + t`
+coordinates (the native point), `r₁` its last `n_h` (the hosted members' point), and
+`v' = g_{N−1}(r_{N−1})`. The verifier makes the round checks `gᵢ(0) + gᵢ(1) = targetᵢ` and the
+terminal check
+`v' = s₀(r) · ∑_m β_m s_m(r₀) eq(τ, r₀) (az bz + cz) + s₁(r) · ∑_m β_m s_m(r₁) t_m(r₁)`,
+where the first sum is over the one native member, on all `6 + t` rounds, whose idle factor is
+`1` (`MemberWindow.idleScale_full`), and `az, bz, cz` are the sent native values, `s₀`, `s₁` the
+idle factors `∏_{j < N − n}(1 − r_j)` of the native block and of the hosted block, and, for
+each hosted member `m` (the comparison and decoder members of the blocks, then the auxiliary
+member), `s_m` its idle factor and `t_m` its term at its sent endpoint values. None of the
+members defers. It outputs the native claims, the sparse endpoints and the auxiliary point and
+partials at `r`, and keeps the committed data.
+Rust: `crates/binary-jolt-verifier/src/verifier/outer.rs:126-136` for the draw of `τ` and
+`crates/binary-jolt-verifier/src/stages/engine.rs:748-753` for the terminal sum. -/
 theorem eval_spartanOuterHosted (i : HostedOuterInput steps levels) (d : O.Data)
     (τ : Fin (6 + admitted.logT) → F128)
     (β : (spartanOuterHostedBatch steps levels claims payloadOf bitsOf rows route).Member → F128)
@@ -252,26 +262,29 @@ theorem eval_spartanOuterHosted (i : HostedOuterInput steps levels) (d : O.Data)
         (spartanOuterHostedTranscript steps levels claims payloadOf bitsOf rows route τ β rounds
           sent) =
       let B := spartanOuterHostedBatch steps levels claims payloadOf bitsOf rows route
+      let G := hostedOuterGroup steps levels claims payloadOf
       let x : WithValue SpartanOuterInput _ × _ := (⟨⟨⟩, τ⟩, i)
       let claim := B.combinedClaim x β
       let tr := B.decode claim rounds
       let r := B.point tr
-      let v' := B.finalValue claim tr
-      let expected := ∑ m, β m * (B.window m).idleScale r * B.term x (B.points x r) sent m
+      let r₀ := (MemberWindow.last _ (le_max_left (6 + admitted.logT) G.rounds)).point r
+      let r₁ := (MemberWindow.last _ (le_max_right (6 + admitted.logT) G.rounds)).point r
       let z := B.makeOutput x (B.points x r) β sent none
-      (B.roundChecks claim tr ++ [⟨"terminal", decide (v' = expected)⟩], ⟨z.1, z.2.1, z.2.2⟩,
-        d) := by
-  have none : (spartanOuterHostedBatch steps levels claims payloadOf bitsOf rows route).deferred =
-      none := (hostExtend_deferred_eq_none _ _).mpr
-    ⟨rfl, (hostedOuterGroup_facts steps levels claims payloadOf).2⟩
+      (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
+          (MemberWindow.last _ (le_max_left _ G.rounds)).idleScale r *
+              ∑ m, β (.inl m) *
+                (MemberWindow.full : MemberWindow (6 + admitted.logT)).idleScale r₀ *
+                  (eq τ r₀ * (sent.1.az * sent.1.bz + sent.1.cz)) +
+            (MemberWindow.last _ (le_max_right _ G.rounds)).idleScale r *
+              ∑ m, β (.inr m) * (G.window m).idleScale r₁ * G.term i r₁ sent.2 m)⟩],
+        { lane := z.1, sparseEndpoints := z.2.1, auxEndpoint := z.2.2 }, d) := by
   refine (Stage.eval_mapOut _ _ _ _ i d _).trans ?_
   dsimp only
   erw [Stage.eval_seq]
   dsimp only
   erw [eval_outerTau]
   dsimp only
-  erw [Batch.eval_stage]
-  simp only [none, List.nil_append, ne_eq, not_true_eq_false, false_or, Option.map_none,
-    reduceCtorEq, ite_false]
+  erw [eval_hostExtend _ _ rfl (hostedOuterGroup_facts steps levels claims payloadOf).2]
+  rfl
 
 end BinaryJoltQed.Piop.Stages
