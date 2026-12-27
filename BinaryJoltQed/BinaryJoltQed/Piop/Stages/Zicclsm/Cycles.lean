@@ -263,10 +263,12 @@ end StraddleLinkSent
 terminal reads $V_P(r_3)$ from the sent copy of the word (`StraddleCells.gatherWord`). -/
 def StraddleCycleTables.gather : CycleGather O (StraddleLinkSent NIn occ) t where
   Term := OccupiedSlot occ
+  Native := Unit
   Words := OccupiedSlot occ → F128
   weight y d s := D.gatherWeight s y.native d
   word y d s := D.gatherWord s y.native d
-  wordAt _ v s := v s
+  wordAt _ _ v s := v s
+  honestNative _ _ _ := ()
   honestWords y r d s := mleAt r (cycleTable t (D.gatherWord s y.native d))
   wordAt_honest _ _ _ _ := rfl
 
@@ -355,7 +357,7 @@ def straddleCycleGroup :
     | none => y.claims.claims.pending
     | some s => y.value s
   term y _ c
-    | none => D.gather.term y c.gatherWeight c.gatherWord
+    | none => D.gather.term y () c.gatherWeight c.gatherWord
     | some s => c.linkWeight s * (y.coeffs s).combine c.code c.address
   makeOutput y r _ c _ := ⟨y, r, c⟩
   summand y d

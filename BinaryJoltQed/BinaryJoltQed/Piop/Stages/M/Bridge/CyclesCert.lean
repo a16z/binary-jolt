@@ -76,7 +76,9 @@ variable {O : OracleBundle} {NIn NOut : Type} {N : Batch O NIn NOut} {ι : Type}
 satisfy their member facts. -/
 theorem rv64imRouterCyclesStage_cert (hN : N.MemberFacts) :
     (rv64imRouterCyclesStage N S T).Cert :=
-  T.gather.stage_cert S _ hN
+  CycleGather.stageOn_cert S hN (by
+    have : Subsingleton T.gather.Native := inferInstanceAs (Subsingleton Unit)
+    exact T.gather.readsNative_of_subsingleton) _
 
 /-- **The error of `router.cycles` for RV64IM with registered M gathers** is $(5t + 1)/|F|$ when
 the native batch has $t$ rounds of degree five: $1/|F|$ at the batch coefficients and $5/|F|$ at
@@ -86,7 +88,7 @@ theorem rv64imRouterCyclesStage_errBound (rounds : N.rounds = t)
     (degree : ∀ j, N.degree j = 5) :
     (rv64imRouterCyclesStage N S T).errBound =
       ((5 * t + 1 : ℕ) : ℝ≥0∞) / Fintype.card F128 :=
-  hostExtend_errBound_five N _ rounds degree rfl fun _ => show 2 ≤ 5 by decide
+  hostExtendOn_errBound_five N _ rounds degree rfl fun _ => show 2 ≤ 5 by decide
 
 end M
 

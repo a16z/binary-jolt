@@ -44,16 +44,18 @@ routers with the `Advice(r_3)` cell, and the mirrors.
 
 ## Scope
 
-The gather member receives its own copy of the native cells it reads (`Words`, see
-`Configured/Cycle/Gather.lean`), sent beside the native router's cells. Rust sends no second
-copy: it reads the native cells, `Advice(r_3)` among them, from the router's cycle values and
-derives each source from them, the planned column reads and the bit point before scaling it by
-`α_j` (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 165-173). The
-honest prover's copy equals the native values, but the model does not force a dishonest
-prover's copy to equal them, so the hosted terminal and Rust's differ as verifier messages.
-Reading the native router outputs in the hosted terminal, or checking the duplicated cells with a
-proof that the transcripts agree, is open. The column reads are sent cells in Rust too; the output
-claims say that they are the true column values at $r_3$, which `reduce.cycles` authenticates.
+The gather member still receives its own copy of the native cells it reads: its `Native` is
+`Unit` (see `Configured/Cycle/Gather.lean`). Rust sends no second copy: it reads them,
+`Advice(r_3)` among them, from the native router's cells
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`). The honest prover's copy
+equals the native values, but the model does not force a dishonest prover's copy to equal them,
+so the hosted terminal and Rust's differ as verifier messages. Reading the native cells needs
+the cell tables over the native input claims: the cells of `CycleSources` are the bridge's
+sources at $r_{\mathrm{bit}}$, which agree with the router cells only at
+$x_{0:6} = r_{\mathrm{bit}}$ and with no straddle record (`M.bridgeCell_eq_router`).
+
+The column reads are sent cells in Rust too; the output claims say that they are the true column
+values at $r_3$, which `reduce.cycles` authenticates.
 
 ## References
 
@@ -145,11 +147,13 @@ terminal reads $S_j(r_3)$ from the sent native cells and column reads.
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-177) -/
 def gather : CycleGather O (RouterCyclesInput Γ n) t where
   Term := Fin n
+  Native := Unit
   Words := (T.Cell → F128) × (Fin T.readCount → F128)
   weight := T.weight
   word y d j τ :=
     y.pending.alphas j * T.sourceAt y (fun e => T.cell y d e τ) (fun i => T.read y d i τ) j
-  wordAt y v j := y.pending.alphas j * T.sourceAt y v.1 v.2 j
+  wordAt y _ v j := y.pending.alphas j * T.sourceAt y v.1 v.2 j
+  honestNative _ _ _ := ()
   honestWords y r d :=
     (fun e => mleAt r (cycleTable t (T.cell y d e)), fun i => mleAt r (cycleTable t (T.read y d i)))
   wordAt_honest y r d j := (T.mleAt_source y d r j _).symm
@@ -164,7 +168,7 @@ pending cycle claim.
 def rv64imRouterCyclesStage {O : OracleBundle} {NIn NOut : Type} (N : Batch O NIn NOut)
     {ι : Type} (S : N.Side ι) {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n) :
     Stage O (NIn × RouterCyclesInput Γ n) (NOut × T.gather.Out) :=
-  T.gather.stage N S fun y => y.pending.residual
+  T.gather.stageOn N S (fun _ => ()) Prod.snd fun y => y.pending.residual
 
 end M
 
