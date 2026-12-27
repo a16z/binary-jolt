@@ -2412,6 +2412,7 @@ import BinaryJoltQed.Piop.Stages.OpeningsCert
 import BinaryJoltQed.Piop.Stages.Oracle.Scope
 import BinaryJoltQed.Piop.Stages.OracleStage
 import BinaryJoltQed.Piop.Stages.OracleStageSeq
+import BinaryJoltQed.Piop.Stages.Ports.AffineMirror
 import BinaryJoltQed.Piop.Stages.Ports.BaseMirror
 import BinaryJoltQed.Piop.Stages.Ports.BaseReads
 import BinaryJoltQed.Piop.Stages.Ports.Bounds
