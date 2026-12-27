@@ -209,8 +209,8 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
     };
     let launch = |round: usize| -> Result<(), ScheduleError> {
         let scan = build_scan(round)?;
-        let inputs = read.inputs().chain([&fault, &draws]);
-        ctx.launch("RAM history", inputs, |stream| {
+        let inputs: Vec<_> = read.inputs().chain([&fault, &draws]).collect();
+        ctx.launch("RAM history", inputs.iter().copied(), |stream| {
             // SAFETY: the scan includes its bound draws, counters and all input leases.
             unsafe { scan.enqueue(stream) }
         })?;
@@ -355,8 +355,8 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
                 fault.device_mut(),
             )
             .map_err(|e| ScheduleError::at(7, e))?;
-        let inputs = read.inputs().chain([&fault]);
-        ctx.launch("RAM warp vote", inputs, |stream| {
+        let inputs: Vec<_> = read.inputs().chain([&fault]).collect();
+        ctx.launch("RAM warp vote", inputs.iter().copied(), |stream| {
             // SAFETY: all input leases and the status counter remain live through stream completion.
             unsafe { scan.enqueue(stream) }
         })?;
