@@ -180,7 +180,7 @@ variable (ctx : Rv64imContext) (view : BridgeView ctx.front.extended)
   (certificate : PointerCertificateView view) (routes : Routes.Context)
   {frontCount sparseCount : ℕ}
   (split : frontCount + sparseCount = view.registration.endpointCount)
-  (endpointsOf : ctx.FrontOut → Fin frontCount → F128)
+  (endpointsOf : ctx.FrontOutput → Fin frontCount → F128)
   (sparseOf : M.HostedOuterOutput view ctx.hostedSteps → Fin sparseCount → F128)
   (sparseAdvice : M.HostedOuterOutput view ctx.hostedSteps →
     List (Integer.LogicalClaim ctx.front.plan.system.logBits))

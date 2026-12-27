@@ -14,7 +14,7 @@ and the tail (`memory.read` to the auxiliary opening)
 oracle stages
 
 ```
-bitzFrontOStage   (prime choice, auxiliary commitment, exponent checks)
+integerFront      (prime choice, auxiliary commitment, exponent checks)
 reservedMiddle    (hosted spartan.outer, bridge, M checks after router.cycles)
 rv64imTailOStage  (memory.read, memory.value, memory.bytecode, reduce.cycles, open.columns,
                    auxiliary opening)
@@ -87,7 +87,7 @@ variable (ctx : Rv64imContext) (view : BridgeView ctx.front.extended)
   (certificate : PointerCertificateView view) (routes : Routes.Context)
   {frontCount sparseCount : ℕ}
   (split : frontCount + sparseCount = view.registration.endpointCount)
-  (endpointsOf : ctx.FrontOut → Fin frontCount → F128)
+  (endpointsOf : ctx.FrontOutput → Fin frontCount → F128)
   (sparseOf : M.HostedOuterOutput view ctx.hostedSteps → Fin sparseCount → F128)
   (sparseAdvice : M.HostedOuterOutput view ctx.hostedSteps →
     List (Integer.LogicalClaim ctx.front.plan.system.logBits))
@@ -284,7 +284,7 @@ honest trace for completeness, then the middle at the hosted steps of RV64IM fro
 hosted prologue, the check that its two cycle points agree, then the tail at `toTail` beside the
 trace facts. -/
 def rv64imReservedOStage :=
-  (((ctx.bitzFrontOStage.besideHonest (ctx.HonestTrace view certificate routes)).seq
+  (((ctx.integerFront.besideHonest (ctx.HonestTrace view certificate routes)).seq
       (OStage.ofStage
         (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice))
@@ -329,7 +329,7 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
     (reads : ∀ e, aux.f e = e.2) :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount cells.sheets size oracle aux toTail).Cert := by
-  refine (((((ctx.bitzFrontOStage_cert_planned planned).besideHonest
+  refine (((((ctx.integerFront_cert_planned planned).besideHonest
       (ctx.HonestTrace view certificate routes)).seq
       (ctx.reservedMiddle_cert view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice
@@ -358,7 +358,7 @@ theorem rv64imReservedStage_errBound :
       tview shape otherCount sheets size oracle aux toTail).errBound =
       ctx.prefixErrorBound + ctx.exponentErrorBound +
         ((hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes) ctx.hostedSteps
-            (M.hostedBridgeRest view split endpointsOf
+            (M.hostedOuterCarried view split endpointsOf
               (ctx.frontCarry view certificate))).errBound +
           (M.registerThenCycles view routes (M.bridgeTrueValues view routes)).errBound +
           ((view.logRecords + 2 +
@@ -366,12 +366,12 @@ theorem rv64imReservedStage_errBound :
             Fintype.card F128) +
         rv64imTailErrBound view certificate tview shape ctx.front.levels view.trace
           oracle aux := by
-  change ctx.bitzFrontOStage.errBound +
+  change ctx.integerFront.errBound +
       (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
         (ctx.hostedTailClaims view sparseAdvice) advice).errBound + 0 +
       rv64imTailErrBound view certificate tview shape ctx.front.levels view.trace
         oracle aux = _
-  rw [add_zero, bitzFrontOStage_errBound, reservedMiddle_errBound]
+  rw [add_zero, integerFront_errBound, reservedMiddle_errBound]
 
 /-- **The completeness error of the reserved RV64IM verifier** is the probability that the
 prime sampler aborts: the middle and the tail are perfectly complete. -/
@@ -379,8 +379,8 @@ theorem rv64imReservedStage_cErrBound :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount sheets size oracle aux toTail).cErrBound =
       Integer.primeAbortProbability ctx.source := by
-  change ctx.bitzFrontOStage.cErrBound + 0 + 0 + 0 = _
-  rw [add_zero, add_zero, add_zero, bitzFrontOStage_cErrBound]
+  change ctx.integerFront.cErrBound + 0 + 0 + 0 = _
+  rw [add_zero, add_zero, add_zero, integerFront_cErrBound]
 
 end Rv64imContext
 
