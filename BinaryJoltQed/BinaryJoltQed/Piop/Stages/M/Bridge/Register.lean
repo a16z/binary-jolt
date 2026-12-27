@@ -13,7 +13,8 @@ verifier registers them in two draws
 `RegisteredCoverage::register`):
 1. it draws the membership point $\tau \in \mathbb{F}^m$ with $m = \log$ of the reserved ranks
    and computes the `Advice` and `Imm` membership claims at $\tau$
-   (`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:21-42`, `draw_membership`);
+   (`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:21-30`, `draw_membership`, and
+   lines 32-42, `membership_at`);
 2. it draws one gather coefficient per endpoint and per membership claim and sums the weighted
    claims of each source into one gather per source
    (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`, `combine_gathers`).
