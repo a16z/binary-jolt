@@ -45,12 +45,23 @@ stage tests, so `TailChecksMiddle` is false without it), and the tail's input cl
 the advice claims (`Rv64imContext.TailChecksAdvice`) and the M checks' output claims
 (`Rv64imContext.TailChecksCycles`). `MiddleReadiesTail` stays one premise.
 
+**The verifier checks that the two cycle points agree before the tail.** The middle's output
+claims say that the native and gather cycle points of `router.cycles` agree, and no stage of the
+tail tests that. Rust rejects a proof whose gather point is not the native branch's point in
+`router.cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`); the reserved
+verifier makes the same check between the middle and the tail
+(`Rv64imContext.cyclePointCheck`), so the tail's seam premises may assume the agreement.
+
 ## Main definitions
 
+* `Rv64imContext.ReservedPointsAgree`: the two cycle points of the middle's output agree.
+* `Rv64imContext.cyclePointCheck`: the check of that agreement between the middle and the tail.
 * `Rv64imContext.rv64imReservedOStage`: the reserved RV64IM verifier after the trace commitment.
 
 ## Main statements
 
+* `Rv64imContext.reservedPointsAgree_of_post`: the points agree on the middle's output claims.
+* `Rv64imContext.cyclePointCheck_cert`: the check is certified.
 * `Rv64imContext.tailChecksMiddle_of_parts`: the tail's input claims give back the middle's
   output claims, from the parts of the seam.
 * `Rv64imContext.rv64imReserved_cert`: it is certified at the planner's prime source, under the

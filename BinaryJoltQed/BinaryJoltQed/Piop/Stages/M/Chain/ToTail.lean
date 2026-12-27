@@ -47,13 +47,18 @@ reserved verifier leaves abstract, so the map takes them as parameters.
   leaves every input claim of the tail true. The M checks now carry only the claims of
   `router.cycles` that they do not test (`M.CyclesCarried`) and give back the weights and the
   column reads from their own input claims (`M.cyclesPost_iff_carried`). In that form the record
-  part is proved (`Rv64imContext.tailChecksCycles_reservedTailInput`); the carried claims, the
-  advice cell and the folded column claim stay one premise
+  part and the folded column claim are proved
+  (`Rv64imContext.tailChecksCycles_reservedTailInput`). The agreement of the native and gather
+  cycle points, which the tail does not test, the verifier checks before the tail
+  (`Rv64imContext.cyclePointCheck`, as Rust's router check,
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`). The other carried claims
+  (`M.CyclesTailClaims`) and the advice cell stay one premise
   (`Rv64imContext.TailGivesRouterClaims`).
 
 ## Main definitions
 
 * `M.baseCell`: a native cell of the output of `router.cycles` for RV64IM.
+* `M.CyclesTailClaims`: the claims of `router.cycles` that the tail tests.
 * `Rv64imContext.reservedTailInput`: the tail input from the middle's output.
 * `Rv64imContext.TailGivesRouterClaims`: the tail's input claims give back the carried claims of
   `router.cycles`, the advice cell and the folded column claim (unproved).
@@ -69,6 +74,8 @@ reserved verifier leaves abstract, so the map takes them as parameters.
 
 ## Main statements
 
+* `M.cyclesCarried_of_tailClaims`: those claims and the agreement of the cycle points are the
+  carried claims.
 * `Rv64imContext.reservedTailInput_aux`: its auxiliary claim is the auxiliary member's output.
 * `Rv64imContext.reservedTailInput_recordHolds`: on the middle's output claims, its record claim
   holds at the registered gather weights.

@@ -52,6 +52,8 @@ verifier and instantiates `Rv64imContext.rv64imReserved_cert_reservedTailInput` 
 * `Rv64imContext.addedIsFolded_foldedAdded`: `AddedIsFolded` holds by definition at every slot.
 * `Rv64imContext.rv64imReserved_cert_adviceTailInput`: the reserved verifier is certified at the
   tail input with these claims.
+* `Rv64imContext.rv64imReserved_cert_withNothingCarried`: the same at the context whose front
+  carries no earlier claim, without the premise `carried`.
 -/
 
 noncomputable section
