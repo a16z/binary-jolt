@@ -133,6 +133,10 @@ abbrev outerStage :=
   hostedOuterStage bitsOf bytecode.pub (rv64imRouteTensors routes) (ctx.outerSteps inputOf).get
     Rest
 
+/-- **The hosted `spartan.outer` of RV64IM is certified**, from the claims before the prologue's
+draws and the vanishing lane residual to the native output claims at `(ρ₁, r₁)`, the endpoint
+claims of the hosted groups and the zero claims of the sign extensions, with the carried claims
+`Rest` on both sides (`hostedOuterStage_cert`). -/
 theorem outerStage_cert : (ctx.outerStage inputOf bitsOf bytecode routes Rest).Cert :=
   hostedOuterStage_cert bitsOf _ _ _ Rest
 
