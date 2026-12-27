@@ -1407,6 +1407,7 @@ import BinaryJoltQed.Piop.Integer.Defs.Bigint.Front
 import BinaryJoltQed.Piop.Integer.Defs.Bigint.Layout
 import BinaryJoltQed.Piop.Integer.Defs.Carriers
 import BinaryJoltQed.Piop.Integer.Defs.Catalogue
+import BinaryJoltQed.Piop.Integer.Defs.CellRead
 import BinaryJoltQed.Piop.Integer.Defs.Composition
 import BinaryJoltQed.Piop.Integer.Defs.Configured
 import BinaryJoltQed.Piop.Integer.Defs.Cycle

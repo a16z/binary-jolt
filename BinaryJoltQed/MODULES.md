@@ -1433,6 +1433,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Defs/Bigint/Layout.lean`](BinaryJoltQed/Piop/Integer/Defs/Bigint/Layout.lean) | The per-class layout of the Xbigint plan | hand-written |
 | [`Piop/Integer/Defs/Carriers.lean`](BinaryJoltQed/Piop/Integer/Defs/Carriers.lean) | Fixed-width carriers of residues modulo the sampled prime | hand-written |
 | [`Piop/Integer/Defs/Catalogue.lean`](BinaryJoltQed/Piop/Integer/Defs/Catalogue.lean) | The class catalogue of the integer argument | hand-written |
+| [`Piop/Integer/Defs/CellRead.lean`](BinaryJoltQed/Piop/Integer/Defs/CellRead.lean) | Weights that read addressed cells | hand-written |
 | [`Piop/Integer/Defs/Composition.lean`](BinaryJoltQed/Piop/Integer/Defs/Composition.lean) | The prime-field prefix inside the verifier’s stages | hand-written |
 | [`Piop/Integer/Defs/Configured.lean`](BinaryJoltQed/Piop/Integer/Defs/Configured.lean) | The M equations on a configured witness | hand-written |
 | [`Piop/Integer/Defs/Cycle.lean`](BinaryJoltQed/Piop/Integer/Defs/Cycle.lean) | The cycle gather with the router's native values | hand-written |
