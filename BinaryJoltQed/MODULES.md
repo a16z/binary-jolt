@@ -2433,6 +2433,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/OracleStage.lean`](BinaryJoltQed/Piop/Stages/OracleStage.lean) | Stages that commit an oracle and may fail an honest run | hand-written |
 | [`Piop/Stages/OracleStageSeq.lean`](BinaryJoltQed/Piop/Stages/OracleStageSeq.lean) | Oracle stages in sequence | hand-written |
 | [`Piop/Stages/Ports/BaseMirror.lean`](BinaryJoltQed/Piop/Stages/Ports/BaseMirror.lean) | Address claims of `memory.read` with ports at the drawn `a_ram` | hand-written |
+| [`Piop/Stages/Ports/BaseReads.lean`](BinaryJoltQed/Piop/Stages/Ports/BaseReads.lean) | The alias classes of the base-pointer reads | hand-written |
 | [`Piop/Stages/Ports/Bounds.lean`](BinaryJoltQed/Piop/Stages/Ports/Bounds.lean) | What the bounds member of a straddle port says per record | hand-written |
 | [`Piop/Stages/Ports/Degrees.lean`](BinaryJoltQed/Piop/Stages/Ports/Degrees.lean) | The degree bounds of the straddle port relations | hand-written |
 | [`Piop/Stages/Ports/DrawTables.lean`](BinaryJoltQed/Piop/Stages/Ports/DrawTables.lean) | Member gaps with tables in the draw | hand-written |
@@ -2545,6 +2546,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Outer.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Outer.lean) | `spartan.outer` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/OuterCert.lean) | The certificate of `spartan.outer` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Placement.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Placement.lean) | The segment allocator | hand-written |
+| [`Piop/Stages/Zicclsm/Port/Decoded.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Decoded.lean) | The decoded reads of the straddle chunks | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Degree.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Degree.lean) | Functions of a point with bounded degree in each coordinate | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Drawn.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Drawn.lean) | The endpoint tables of the `RV64I_Zicclsm` tail at the port draw | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Hooks.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Hooks.lean) | The port tables of the memory stages as the port sums | hand-written |
