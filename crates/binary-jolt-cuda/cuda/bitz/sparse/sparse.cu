@@ -770,10 +770,6 @@ static int launch_sparse(void* stream, const Args& a, Terminal terminal = {}, co
     return int(cudaGetLastError());
 }
 
-extern "C" int binary_jolt_launch_bitz_sparse(void* stream, const Packet* args) {
-    return launch_sparse(stream, Args{*args, Source::Separate, {}, 0, 0});
-}
-
 extern "C" int binary_jolt_launch_bitz_sparse_placed(void* stream, const Packet* args,
         const bjc_records::PlacedM* placed, U first, U pointers, const Terminal* terminal, const FactorPlan* plan) {
     if (!plan || !args || !placed || !placed->fault || !args->p[0] || !args->p[7] ||
