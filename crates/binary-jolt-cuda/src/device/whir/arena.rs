@@ -35,6 +35,12 @@ pub fn trace_retains_codeword(plan: &ArenaPlan) -> bool {
         .any(|(region, _)| region.name == CODEWORD && region.last >= OPEN_STAGE)
 }
 
+fn auxiliary_retains_codeword(plan: &ArenaPlan) -> bool {
+    plan.regions()
+        .iter()
+        .any(|(region, _)| region.name == AUX_CODEWORD && region.last >= OPEN_STAGE)
+}
+
 /// The arena offset at which the plan admits `rows` committed rows.
 pub(crate) fn rows_offset(plan: &ArenaPlan, rows: usize) -> Option<u64> {
     let needed = bytes(rows, size_of::<BitsRow>() as u64).ok()?;
@@ -227,10 +233,14 @@ impl WhirArena {
             [CODEWORD, TREE, GROUPS, OPEN]
         };
         let codeword = region(codeword_name, bytes(shape.codeword_len(), 16)?, exact)?;
-        let retain_codeword = auxiliary || trace_retains_codeword(plan);
-        let commit_samples = if retain_codeword && !auxiliary && commit.commit_samples() != 0 {
+        let retain_codeword = if auxiliary {
+            auxiliary_retains_codeword(plan)
+        } else {
+            trace_retains_codeword(plan)
+        };
+        let commit_samples = if retain_codeword && commit.commit_samples() != 0 {
             let needed = commit_sample_bytes(shape).ok_or(FoldedWhirError::Geometry)?;
-            Some(region(COMMIT_SAMPLES, needed, exact)?)
+            Some(region(COMMIT_SAMPLES, needed, false)?)
         } else {
             None
         };
@@ -254,13 +264,9 @@ impl WhirArena {
         let groups = region(groups_name, opening.groups(), exact)?;
         let parts = OpenLayout::new(shape, 0, &opening)?;
         let open = region(open_name, parts.bytes, false)?;
-        let scratch = if auxiliary {
-            open
-        } else {
-            Span {
-                offset: 0,
-                bytes: SCRATCH_PARTIALS * 16,
-            }
+        let scratch = Span {
+            offset: 0,
+            bytes: SCRATCH_PARTIALS * 16,
         };
         let mut arena = Self::with_regions(
             shape,

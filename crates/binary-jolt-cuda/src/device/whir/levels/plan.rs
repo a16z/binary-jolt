@@ -12,7 +12,9 @@ use crate::device::launch::blocks_for;
 use crate::device::plan::{align_up, WhirReadbackOracle};
 use crate::device::whir::launch::{RECORD_BYTES, SCALAR_RECORD_BYTES};
 use crate::device::whir::layout::{AffineTiling, OracleLayout};
-use crate::device::whir::{FoldedWhirError, Span, WhirArena, DIGEST_BYTES, OOD_SAMPLES};
+use crate::device::whir::{
+    FoldedWhirError, Span, WhirArena, DIGEST_BYTES, MAX_POSITION_BITS, OOD_SAMPLES,
+};
 
 /// Objects placed in a span with their live steps.
 struct Placer {
@@ -491,6 +493,16 @@ impl OpeningPlan {
 
     pub(in crate::device) fn replies(&self) -> u64 {
         self.needs.replies
+    }
+
+    pub(in crate::device) fn supports_level_zero_regeneration(&self) -> bool {
+        self.context
+            .schedule()
+            .levels()
+            .first()
+            .is_some_and(|level| {
+                level.k == 5 && (1..=MAX_POSITION_BITS as usize).contains(&level.c)
+            })
     }
 }
 
