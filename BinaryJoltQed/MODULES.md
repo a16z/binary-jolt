@@ -2391,6 +2391,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Tail/TailCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/TailCert.lean) | The certificate of the RV64IM tail | hand-written |
 | [`Piop/Stages/M/Tail/TailClaims.lean`](BinaryJoltQed/Piop/Stages/M/Tail/TailClaims.lean) | The claims that the stages of the RV64IM tail pass to each other | hand-written |
 | [`Piop/Stages/M/Unreserved/Chain.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Chain.lean) | The RV64IM verifier when it reserves no M record | hand-written |
+| [`Piop/Stages/M/Unreserved/ChainCert.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/ChainCert.lean) | The certificate of the RV64IM verifier when it reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Middle.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Middle.lean) | `router.cycles` and the checks after it when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Path.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Path.lean) | What the verifier runs when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Sides.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Sides.lean) | The side claims of `router.slots` on the configured rows | hand-written |
