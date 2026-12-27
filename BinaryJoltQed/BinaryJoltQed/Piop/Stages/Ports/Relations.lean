@@ -15,17 +15,27 @@ the products gives `StraddlePortModel.DegreeBounds` for the concrete model
 
 ## Scope
 
-The port members of the mask-2 stage differ from Rust's in two ways that the model here can
-express, so a certificate built on that stage does not cover the corresponding Rust checks.
+The port members of the mask-2 stage differ from Rust's in the following ways, so a certificate
+built on that stage does not cover the corresponding Rust checks.
 
-* *Affine digit-zero constants.* Rust adds a constant $\kappa_f$ per field: the virtual zero
+* *Affine digit-zero constants.* Rust adds a constant per logical functional: the virtual zero
   digit of an affine pointer layout
   (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit`, lines 54-76), added
   to the sent value in the terminal
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`). The model
-  takes the constants (`Geometry.DrawnTables.const`), the mask-2 stage and the tail take any
-  drawn tables, and `zicclsmPortDrawnTables` builds them from constants per field. The chunk
-  model of the tail still passes zero constants (`zicclsmPortConstTables`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`). On a chunk
+  that holds lane bits this constant depends on the lane: it is a dot product of the lane and
+  address equality tables (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:165-181`,
+  `:231-235`). `Geometry.model` cannot express that: its constants (`Geometry.DrawnTables.const`)
+  are one per field and the same on both lanes. `Geometry.modelLane` in `Ports/SentFields.lean`
+  takes constants on the lane vertices and interpolates them at the lane coordinate. The mask-2
+  stage and the tail use `Geometry.model`, `zicclsmPortDrawnTables` builds its tables from
+  constants per field, and the chunk model of the tail passes zero constants
+  (`zicclsmPortConstTables`).
+* *Sent fields.* `Geometry.model` sends one value per field. Rust groups the logical functionals
+  into sent fields, aliasing the normalized reads of an affine binary digit, and sends a
+  value-point cycle field only for a writing family
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:223-258`, `:407-420`).
+  `Geometry.modelLane` sends one value per group of a `Grouping`.
 * *Draw-dependent padding.* Rust builds each pointer's unused-pointer read with the padding
   coefficients drawn in the same port draw (`pointer.rs:511-515`). The model's tables and
   constants may be affine in the draw (`Geometry.drawn`), the endpoint output carries the draw
@@ -34,8 +44,11 @@ express, so a certificate built on that stage does not cover the corresponding R
   the weights evaluated at the draw (`zicclsmDrawnEndpointsHold_iff`). The mask-2 stage's port
   claims (`PortGapsVanish`) and the tail's route claims are the polynomial gaps of these tables,
   so the claims of `OneHot` and `PortOneHot` include the $\beta''$ terms of $G$. The chunk model
-  of the tail still uses weights that do not read the draw (`zicclsmPortConstTables`): the
-  padding weights of Rust's chunks are not yet built.
+  of the tail still uses weights that do not read the draw (`zicclsmPortConstTables`).
+  `zicclsmPaddedTables` builds Rust's tables, with the padding coefficients on $G$ and the
+  lane-indexed digit-zero constants, and `zicclsmPadded_gapDrawn` shows that every member other
+  than `OneHot` and `PortOneHot` keeps the gap of the full reads under them, given that the digit
+  reads agree with the full reads (`ZicclsmOneHotReads`); the tail does not use them yet.
 
 A lane-scoped field, such as the store increment, is one lane-weighted endpoint field read at
 the family's lane coordinate, as Rust sends it (`zicclsmEndpointClaims`;
@@ -67,10 +80,10 @@ for tables constant in the draw (`MemberProducts.gapDrawn_C`).
 `Geometry.model` reads the tables at the drawn parameters: `StraddlePortModel.table` takes the
 draw, `Endpoints` carries it so that `honestSent` and `EndpointsHold` evaluate the tables there,
 and the gap is `gapDrawn` of the affine tables, within the budget `Geometry.budget`. What is left
-is the concrete tables: the mask-2 stage and the tail take drawn tables, but the chunk model
-passes weights constant in the draw with zero constants; the table of $G$ linear in $\beta''$
-and the digit-zero constants come next, and then the bits reduction opens a claim on $G$ whose
-functional depends on $\beta''$.
+is to use the concrete tables: the mask-2 stage and the tail take drawn tables, but the chunk
+model passes weights constant in the draw with zero constants. The table of $G$ linear in
+$\beta''$ and the digit-zero constants exist (`zicclsmPaddedTables`); next the tail takes them,
+and then the bits reduction opens a claim on $G$ whose functional depends on $\beta''$.
 
 ## Main definitions
 
@@ -339,6 +352,14 @@ structure Geometry (occ : ZicclsmOccupancy) (counts : DrawCounts) where
     (p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1)),
     ∀ t ∈ (relation s (shape s) r).terms,
       (t.coef p).totalDegree + (t.factors.map (Column.drawDeg fun f => (drawn s f).toNat)).sum ≤ 1
+  /-- Only the mirror certificates read a field whose table depends on the draw. The drawn fields
+  are the unused-pointer reads $G$, and Rust reads $G$ only in `mirror_summand`, the summand of
+  `OneHot` and `PortOneHot` (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:345-371`,
+  the reads at lines 511-514); the link and port members read digit reads, heads and increment
+  forms. -/
+  drawn_mirror : ∀ (s : OccupiedSlot occ) (r : Relation), r ≠ .oneHot → r ≠ .portOneHot →
+    ∀ t ∈ (relation s (shape s) r).terms, ∀ col ∈ t.factors,
+      Column.drawDeg (fun f => (drawn s f).toNat) col = 0
 
 attribute [instance] Geometry.fieldFintype Geometry.fieldDecEq
 

@@ -105,7 +105,6 @@ variable {bundle : OracleBundle} {admitted : Verifier.Admitted}
   {native : Bytecode.NativeConfiguration admitted}
   {shape : Shape} {inst : Instance shape} {sheets : Witness shape}
 
-open private committed_stores absent_stores from BinaryJoltQed.Piop.Composition.Proofs.Honest.Ports
 
 /-- The port reader decodes each live slot to a record in the committed family permutation.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records` -/

@@ -11,7 +11,7 @@ A mask-2 proof commits each store crossing record's increment $\Delta$ and no ol
 extractor rebuilds each record from the scan of committed increments (`Crossing.reconstruct`), and
 the whole-run entries need every committed $\Delta$ to be the increment of its rebuilt record
 (`Crossing.DeltasMatch`). This file derives that from the value bind's input identity
-`Zicclsm.StraddleValueHolds` and the input claims `ZicclsmPre`.
+`Zicclsm.StraddleValueHolds` and the input claims `ZicclsmDecodedPre`.
 
 The value identity of a live store rank of class $h$ says, bit by bit, that the committed cell plus
 the masked part of $D_h$ on the rank's old words and source vanishes in $\mathbb{F}_{2^{128}}$.
@@ -32,8 +32,8 @@ one, is the record's increment.
 * `ZicclsmAdmitted.straddleRowsOf_delta_getLsbD`: a decoded increment bit is whether its cell is
   one.
 * `deltasMatch_of_valueHolds`: the value identity gives `Crossing.DeltasMatch`.
-* `zicclsmPre_runEntries_of_valueHolds`: `ZicclsmPre` and the value identity give the whole-run
-  entries `ZicclsmRunEntries`.
+* `zicclsmPre_runEntries_of_valueHolds`: `ZicclsmDecodedPre` and the value identity give the
+  whole-run entries `ZicclsmRunEntries`.
 
 ## References
 
@@ -219,7 +219,7 @@ private theorem load_pair_isStore (h : Fin Family.load.flagCount) :
 /-- **The committed increment of a live store rank is its rebuilt record's increment**, under the
 value identity: the residual of the rank is the store equation of the rebuilt record, whose old
 words and source are what the identity reads. -/
-theorem storeRow_delta_eq (pre : ZicclsmPre adm view bitsOf d)
+theorem storeRow_delta_eq (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) {m g x : ℕ}
     {h : Fin Family.store.flagCount} (hm : adm.occupancy.records .store = some m)
     (hu : (adm.census .store).unrank g = some (h, x)) {record : StraddleRecord}
@@ -229,7 +229,7 @@ theorem storeRow_delta_eq (pre : ZicclsmPre adm view bitsOf d)
     (adm.straddleRowsOf view d .store g).delta.getD 0 = deltaPair record := by
   have hg : g < (adm.census .store).live :=
     ((adm.census .store).unrank_isSome_iff g).mp (by rw [hu]; rfl)
-  obtain ⟨hc, hbase, -⟩ := pre.2.1.1 .store m hm g hg
+  obtain ⟨hc, hbase, -⟩ := pre.2.1 .store m hm g hg
   obtain ⟨fcycle, fpair, fbase⟩ := Crossing.reconstruct_fields _ _ _ _ hrec
   obtain ⟨low, high, source⟩ := Crossing.reconstruct_agrees_history (bitsOf d) adm.widths
     adm.pub _ (zicclsmNativePre_oneHot adm (bitsOf d) pre.1) _ record hrec ⟨_, hc⟩ fcycle
@@ -284,7 +284,7 @@ decoded $\Delta$ is the increment of both lanes of its rebuilt record. A load ro
 constrained.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
 (lines 178-195) -/
-theorem deltasMatch_of_valueHolds (pre : ZicclsmPre adm view bitsOf d)
+theorem deltasMatch_of_valueHolds (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) :
     Crossing.DeltasMatch (bitsOf d) adm.widths adm.pub
       (adm.crossingRows (adm.straddleRowsOf view d)) := by
@@ -302,7 +302,7 @@ rebuilt records: the value identity supplies `Crossing.DeltasMatch`
 (`deltasMatch_of_valueHolds`), which `zicclsmPre_runEntries` takes.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
 (lines 178-195) -/
-theorem zicclsmPre_runEntries_of_valueHolds (pre : ZicclsmPre adm view bitsOf d)
+theorem zicclsmPre_runEntries_of_valueHolds (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) :
     ZicclsmRunEntries adm view bitsOf d :=
   zicclsmPre_runEntries adm view bitsOf d pre

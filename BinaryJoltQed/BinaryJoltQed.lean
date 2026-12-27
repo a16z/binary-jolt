@@ -1002,13 +1002,12 @@ import BinaryJoltQed.Piop.Composition.Proofs.Honest.Bridge
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Bytecode
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Columns
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Comparison
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Coverage
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.CycleHost
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Digits
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Empty
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Endpoints
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.AlignedSupport
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Commitment
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CrossingResidual
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CycleReturns
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.CycleSupport
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.EmptyComplete
@@ -1083,7 +1082,6 @@ import BinaryJoltQed.Piop.Composition.Proofs.Honest.Grid
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Host
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Indicators
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Links
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Live
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveOuter
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveReports
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Memory
@@ -1097,11 +1095,9 @@ import BinaryJoltQed.Piop.Composition.Proofs.Honest.Ports
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Preparation
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.ReadInput
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Reduction
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Registered
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Segments
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Selectors
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Slots
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Suffix
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Tensors
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Trace
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
@@ -2375,6 +2371,8 @@ import BinaryJoltQed.Piop.Stages.M.Tail.TailCert
 import BinaryJoltQed.Piop.Stages.M.Tail.TailClaims
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Chain
 import BinaryJoltQed.Piop.Stages.M.Unreserved.ChainCert
+import BinaryJoltQed.Piop.Stages.M.Unreserved.Checks
+import BinaryJoltQed.Piop.Stages.M.Unreserved.FrontChecks
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Middle
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Path
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Seam
@@ -2414,11 +2412,13 @@ import BinaryJoltQed.Piop.Stages.Ports.DrawTables
 import BinaryJoltQed.Piop.Stages.Ports.IndexedHooks
 import BinaryJoltQed.Piop.Stages.Ports.LaneEndpoint
 import BinaryJoltQed.Piop.Stages.Ports.Memory
+import BinaryJoltQed.Piop.Stages.Ports.Padding
 import BinaryJoltQed.Piop.Stages.Ports.Products
 import BinaryJoltQed.Piop.Stages.Ports.Read
 import BinaryJoltQed.Piop.Stages.Ports.ReadCert
 import BinaryJoltQed.Piop.Stages.Ports.Records
 import BinaryJoltQed.Piop.Stages.Ports.Relations
+import BinaryJoltQed.Piop.Stages.Ports.SentFields
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroup
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroupCert
 import BinaryJoltQed.Piop.Stages.Ports.Value
@@ -2523,6 +2523,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Drawn
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Hooks
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Input
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.InputCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Padded
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Points
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Quiet
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
@@ -2547,8 +2548,10 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Deltas
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Entries
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Equations
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FitsCapacity
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FrontClaims
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Halting
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.KeyLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Represented

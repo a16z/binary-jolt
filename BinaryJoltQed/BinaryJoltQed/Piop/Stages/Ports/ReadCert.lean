@@ -27,6 +27,12 @@ With read hooks indexed by the port input and the bit point (`memoryReadPortsInd
 batch at each input is `readPortsBatch` at that input's hooks, so its member facts are those of
 `readPortsBatch` there, and the draw's completeness and bound are the ones above at those hooks.
 
+## Main definitions
+
+None. The stages `memoryReadPortsStage` (`Ports/Read.lean`) and `memoryReadPortsIndexedStage`
+(`Ports/IndexedHooks.lean`) are defined beside their draws and batches; this file proves that
+they are certified.
+
 ## Main statements
 
 * `prob_protect_quad_zero`: the degree-two bound with the writer address.

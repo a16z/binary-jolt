@@ -2,9 +2,9 @@ import BinaryJoltQed.Piop.Straddle.Projection
 import BinaryJoltQed.Records.PublicTiles.Proofs.Rank
 
 /-!
-# Counting the steps of a crossing class against its public tile
+# Counting the steps of a crossing class against its live count
 
-A crossing table holds the live records of class $h$ in the ranks of its public tile, and each
+A crossing table holds the live records of class $h$ in the ranks of its public tiles, and each
 such rank has a class-local index below the class's live count. If every step of a set is the
 cycle that some rank of class $h$ points to, the set has at most as many steps as the class has
 live records: distinct steps have distinct cycle numbers, so the map from local indices to
@@ -19,7 +19,7 @@ may point to the same step; the bound only gets looser.
 ## References
 
 * `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntries::class_tiles`: the
-  public tile of each class, sized by its live count.
+  public tiles of a family: the live count of each class, cut into dyadic tiles.
 -/
 
 namespace BinaryJoltQed.Constraints.Run.Epoch1

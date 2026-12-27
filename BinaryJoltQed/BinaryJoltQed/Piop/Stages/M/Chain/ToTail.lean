@@ -47,13 +47,18 @@ reserved verifier leaves abstract, so the map takes them as parameters.
   leaves every input claim of the tail true. The M checks now carry only the claims of
   `router.cycles` that they do not test (`M.CyclesCarried`) and give back the weights and the
   column reads from their own input claims (`M.cyclesPost_iff_carried`). In that form the record
-  part is proved (`Rv64imContext.tailChecksCycles_reservedTailInput`); the carried claims, the
-  advice cell and the folded column claim stay one premise
+  part and the folded column claim are proved
+  (`Rv64imContext.tailChecksCycles_reservedTailInput`). The agreement of the native and gather
+  cycle points, which the tail does not test, the verifier checks before the tail
+  (`Rv64imContext.cyclePointCheck`, as Rust's router check,
+  `crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`). The other carried claims
+  (`M.CyclesTailClaims`) and the advice cell stay one premise
   (`Rv64imContext.TailGivesRouterClaims`).
 
 ## Main definitions
 
 * `M.baseCell`: a native cell of the output of `router.cycles` for RV64IM.
+* `M.CyclesTailClaims`: the claims of `router.cycles` that the tail tests.
 * `Rv64imContext.reservedTailInput`: the tail input from the middle's output.
 * `Rv64imContext.TailGivesRouterClaims`: the tail's input claims give back the carried claims of
   `router.cycles`, the advice cell and the folded column claim (unproved).
@@ -69,6 +74,8 @@ reserved verifier leaves abstract, so the map takes them as parameters.
 
 ## Main statements
 
+* `M.cyclesCarried_of_tailClaims`: those claims and the agreement of the cycle points are the
+  carried claims.
 * `Rv64imContext.reservedTailInput_aux`: its auxiliary claim is the auxiliary member's output.
 * `Rv64imContext.reservedTailInput_recordHolds`: on the middle's output claims, its record claim
   holds at the registered gather weights.
@@ -112,6 +119,23 @@ the eighteen RV64I cells (`RouterBaseCell`).
 `crates/binary-jolt-verifier/src/claims/router_cycle.rs:58-78` -/
 def baseCell (z : CyclesNativeOut view) (k : RouterBaseCell) : F128 :=
   z.values (Sum.inl (Sum.inl k))
+
+/-- **The claims of `router.cycles` that the tail tests**: the carried claims
+(`M.CyclesCarried`) without the claim that the native and gather cycle points agree, that is the
+output claims of `router.cycles` without that claim (`rv64imRouterCyclesStage`), once the
+gather's weights and column reads are made true. The tail reads the native cells, the mirror side
+and the gather's record claim; it does not test the agreement, which Rust's router check
+rejects (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`). -/
+def CyclesTailClaims (z : CyclesOut view) (d : O.Data) : Prop :=
+  (rv64imRouterCyclesStage (rv64imCycleBatch view.admitted view.bytecode view.trace)
+    (rv64imMirrorSide view.admitted view.bytecode view.trace) (bridgeCycleSources view)
+    (fun v e => v (BridgeGatherCell.routerCell e)) fun c => EvalContext.slice c.x 0 6).Post
+      (withTrueGather view z d) d
+
+/-- **The carried claims are the tail's claims with the agreement of the cycle points.** -/
+theorem cyclesCarried_of_tailClaims {z : CyclesOut view} {d : O.Data}
+    (tail : CyclesTailClaims view z d) (same : z.1.r₃ = z.2.r₃) : CyclesCarried view z d :=
+  ⟨tail.1, tail.2, same⟩
 
 variable (certificate : PointerCertificateView view)
 
@@ -272,32 +296,25 @@ section Cycles
 
 variable (sheets : tview.logCommittedSheets = view.pointer.committedSheetsLog)
 
-/-- **The tail's input claims give back the claims of `router.cycles` that the M checks carry**,
-at `reservedTailInput`: on true input claims of the tail and the trace facts, the carried claims
-of `router.cycles` (`M.CyclesCarried`: the native cells, the mirror side and the gather's cells)
-and the `Advice(r₃)` cell are true. This is unproved here. `memory.read`, `memory.bytecode` and
-`reduce.cycles` read the native cells and the `Advice` term of `memory.bytecode` reads the advice
-cell (`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). The folded column claim, which
-this premise carried before, is proved (`foldedReads_reservedTailInput`). -/
+/-- **The tail's input claims give back the claims of `router.cycles` that the tail tests**, at
+`reservedTailInput`: on true input claims of the tail and the trace facts, the claims of
+`router.cycles` that the tail tests (`M.CyclesTailClaims`: the native cells, the mirror side and
+the gather's cells) and the `Advice(r₃)` cell are true. This is unproved here. `memory.read`,
+`memory.bytecode` and `reduce.cycles` read the native cells and the `Advice` term of
+`memory.bytecode` reads the advice cell
+(`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). The agreement of the two cycle
+points is not part of it: the verifier checks it (`cyclePointCheck`). The record claim and the
+folded column claim are proved (`tailChecksCycles_reservedTailInput`). -/
 def TailGivesRouterClaims : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
       (M.pointerFamily view certificate tview sheets size) view.trace aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others w) e →
     M.ReservedTraceFacts view certificate e →
-    (ctx.reservedRecordView view certificate advice).Keep (M.CyclesCarried view)
-      (ctx.middleCycles view certificate advice w) e
-
-/-- **The native and gather cycle points of the middle's output agree**: the cycle point $r_3$
-of the native batch of `router.cycles` that the M checks carry is the gather member's. This is
-unproved here; it is `M.CyclePointsAgree` without the output claims of `router.cycles`, which
-the tail does not give back. Rust runs one hosted batch, whose single point both read, and
-rejects a gather point that is not the native branch's
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`); a model of `router.cycles` with
-one shared $r_3$ in its output gives it by definition. -/
-def MiddleCyclePointsShared : Prop :=
-  ∀ w : ctx.ReservedMiddleOut view certificate advice,
-    (ctx.middleCycles view certificate advice w).1.r₃ =
-      (ctx.middleCycles view certificate advice w).2.r₃
+    M.CyclesTailClaims view (ctx.middleCycles view certificate advice w) e ∧
+      (ctx.reservedRecordView view certificate advice).advice
+          (ctx.middleCycles view certificate advice w) =
+        (ctx.reservedRecordView view certificate advice).trueAdvice
+          (ctx.middleCycles view certificate advice w) e
 
 /-- **The added column claim at `slot` is the M checks' folded column claim**: the column claim
 that the M checks hand `reduce.cycles`, built from the read coefficients and the sent column
@@ -313,12 +330,13 @@ added column claim at `slot` is the folded column claim of the M checks, so the 
 $\sum_k \gamma_k\,\mathrm{read}_k = \sum_k \gamma_k\,\overline{\mathrm{read}}_k$
 (`M.foldedReads_of_added`). -/
 theorem foldedReads_reservedTailInput (agree : TableAgrees tview view.trace)
-    (shared : ctx.MiddleCyclePointsShared view certificate advice) (slot : Fin shape.addedCount)
+    (slot : Fin shape.addedCount)
     (folded : ctx.AddedIsFolded view certificate advice tview shape added slot)
     (w : ctx.ReservedMiddleOut view certificate advice) (e : ctx.front.extended.Data)
     (tail : MTailInputHolds view certificate tview shape ctx.front.levels otherCount
       (M.pointerFamily view certificate tview sheets size) view.trace aux
-      (ctx.reservedTailInput view certificate advice tview shape otherCount added others w) e) :
+      (ctx.reservedTailInput view certificate advice tview shape otherCount added others w) e)
+    (same : ctx.ReservedPointsAgree view certificate advice w) :
     ∑ k, w.2.value k * (ctx.reservedRecordView view certificate advice).reads
         (ctx.middleCycles view certificate advice w) k =
       ∑ k, w.2.value k * (ctx.reservedRecordView view certificate advice).trueReads
@@ -332,7 +350,7 @@ theorem foldedReads_reservedTailInput (agree : TableAgrees tview view.trace)
   change (added w slot).value = ∑ j, Protocol.eq
       (pointOf (Vector.ofFn (ctx.middleCycles view certificate advice w).1.r₃)) (Protocol.bits j) *
     ∑ y, (added w slot).columnWeight y * tview.traceRow e j y at h
-  rw [pointOf_ofFn, shared w, folded w] at h
+  rw [pointOf_ofFn, same, folded w] at h
   exact M.foldedReads_of_added view tview agree _ _ e h
 
 /-- **The tail's input claims give back the M checks' output claims** at `reservedTailInput`,
@@ -344,15 +362,16 @@ and the two cycle points agree (`foldedReads_reservedTailInput`). -/
 theorem tailChecksCycles_reservedTailInput
     (router : ctx.TailGivesRouterClaims view certificate advice tview shape otherCount added others
       size aux sheets)
-    (agree : TableAgrees tview view.trace)
-    (shared : ctx.MiddleCyclePointsShared view certificate advice) (slot : Fin shape.addedCount)
+    (agree : TableAgrees tview view.trace) (slot : Fin shape.addedCount)
     (folded : ctx.AddedIsFolded view certificate advice tview shape added slot) :
     ctx.TailChecksCycles view certificate advice tview shape otherCount sheets size aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others) :=
-  fun w e tail facts => ⟨router w e tail facts,
+  fun w e tail facts same =>
+    ⟨⟨M.cyclesCarried_of_tailClaims view (router w e tail facts).1 same,
+      (router w e tail facts).2⟩,
     M.recordClaim_eq_recordTotal view certificate advice w.2 e tail.record,
     ctx.foldedReads_reservedTailInput view certificate advice tview shape otherCount added others
-      size aux sheets agree shared slot folded w e tail⟩
+      size aux sheets agree slot folded w e tail same⟩
 
 /-- **True tensor claims of `reduce.cycles` give the advice claims**: whenever the tensor claims
 `others w` hold of the committed table, the front's advice claims and the sparse members' advice
@@ -451,22 +470,23 @@ theorem reservedTailInput_mirrors (w : ctx.ReservedMiddleOut view certificate ad
     RamMirrorRestricted view.admitted (mReadInputOf x).r₃ (view.trace e) ∧
       BytecodeMirrorRestricted view.admitted x.r₃ (view.trace e) := by
   have side : ChunkMirrorsRestricted view.admitted (ctx.middleCycles view certificate advice w).1.r₃
-      (view.trace e) := post.2.1.1.2
+      (view.trace e) := post.2.1.1.2.1
   exact ⟨side.ram, side.bytecode⟩
 
 /-- **The middle's output claims give the tail's router claims** at `reservedTailInput`: the
 router claims of `reduce.cycles` other than its tensor claims (`MRouterCycleClaims`). This is
 unproved here. In RV64I the output claims of `router.cycles` give them
 (`routerCyclesDeferred_post_iff_tailPre`); here the native cells give the `VariantBits`, `Pos` and
-`ShouldBranch` claims only on a table that agrees with the bridge's trace, and the folded column
-claim, which the M checks prove at the gather's cycle point, gives the added column claims at the
-native cycle point only if the two agree; so the premise assumes both. Without the first it is
-false: on the zero table, a run whose true `VariantBits` cell is nonzero breaks it.
+`ShouldBranch` claims only on a table that agrees with the bridge's trace, so the premise assumes
+it. Without it the statement is false: on the zero table, a run whose true `VariantBits` cell is
+nonzero breaks it. The folded column claim, which the M checks prove at the gather's cycle point,
+gives the added column claims at the native cycle point, which is the same point on the middle's
+output claims (`reservedPointsAgree_of_post`).
 The restricted mirror claims are proved (`reservedTailInput_mirrors`), and the bytecode terms
 (`MiddleGivesBytecodeTerms`) and the tensor claims `others` (`others_of_listed`) are separate.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104` -/
 def MiddleGivesTailCycles : Prop :=
-  TableAgrees tview view.trace → ctx.MiddleCyclePointsShared view certificate advice →
+  TableAgrees tview view.trace →
   ∀ w e, (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
       (ctx.hostedTailClaims view sparseAdvice) advice).Post w e →
     ∀ y z b, MRouterCycleClaims tview shape (mCycleInputOf (M.pointerFamily view certificate tview
@@ -508,7 +528,6 @@ theorem middleReadiesTail_reservedTailInput
     (rest : ctx.MiddleGivesTailCycles view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others size sheets)
     (agree : TableAgrees tview view.trace)
-    (shared : ctx.MiddleCyclePointsShared view certificate advice)
     (terms : ctx.MiddleGivesBytecodeTerms view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others)
     {toTensor : Integer.LogicalClaim ctx.front.plan.system.logBits → TensorClaim tview}
@@ -530,7 +549,7 @@ theorem middleReadiesTail_reservedTailInput
     ctx.reservedTailInput_recordHolds view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others w e post,
     ctx.others_of_listed view certificate routes split endpointsOf sparseOf sparseAdvice advice
-      tview otherCount others tensors listed w e post, rest agree shared w e post,
+      tview otherCount others tensors listed w e post, rest agree w e post,
     (ctx.auxPost_iff_auxOpeningHolds view aux reads w.1.1 e).mp post.1.1.2⟩
 
 end Cycles
@@ -538,10 +557,10 @@ end Cycles
 /-- **The reserved RV64IM verifier is certified at `reservedTailInput`**, under the premises of
 `rv64imReserved_cert` without `toAux`, which holds at this map (`reservedTailInput_aux`), and
 with `router` (`TailGivesRouterClaims`) in place of `checksCycles`, whose record part is proved
-and whose folded column claim follows from `tableAgree`, `shared` and `folded`
-(`tailChecksCycles_reservedTailInput`), and with `rest` (`MiddleGivesTailCycles`) and `terms`
-(`MiddleGivesBytecodeTerms`) in place of `ready`, whose read, record, auxiliary, protected-write,
-output and halt parts are proved
+and whose folded column claim follows from `tableAgree` and `folded` at outputs whose cycle
+points agree, which the verifier checks (`tailChecksCycles_reservedTailInput`), and with `rest`
+(`MiddleGivesTailCycles`) and `terms` (`MiddleGivesBytecodeTerms`) in place of `ready`, whose
+read, record, auxiliary, protected-write, output and halt parts are proved
 (`middleReadiesTail_reservedTailInput`). `TailChecksAdvice` holds when `others` lists the images
 of the advice claims (`listed`) under a tensor map that reads the record bits (`tensors`)
 (`othersGiveAdvice_of_listed`, `tailChecksAdvice_reservedTailInput`). -/
@@ -550,7 +569,10 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
     (sparse : M.SparseEndpointsAgree view ctx.hostedSteps split sparseOf
       (ctx.hostedTailClaims view sparseAdvice))
-    (adviceTrue : M.AdviceCellTrue view advice) (none : ∀ d, M.NoStraddleRecords view d)
+    (adviceTrue : M.AdviceCellTrue view advice) {rows : Spec.Shape} (inst : Spec.Instance rows)
+    (read : ctx.front.extended.Data → Spec.Instance.Sheets rows)
+    (decoded : view.straddles = inst.decodeStraddle ∘ read)
+    (noZicclsm : rows.configuration.zicclsm = false)
     (cells : PointerCellsAgree view tview)
     (rest : ctx.MiddleGivesTailCycles view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others size cells.sheets)
@@ -563,25 +585,25 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
       toTensor)
     (router : ctx.TailGivesRouterClaims view certificate advice tview shape otherCount added
       others size aux cells.sheets)
-    (tableAgree : TableAgrees tview view.trace)
-    (shared : ctx.MiddleCyclePointsShared view certificate advice) (slot : Fin shape.addedCount)
+    (tableAgree : TableAgrees tview view.trace) (slot : Fin shape.addedCount)
     (folded : ctx.AddedIsFolded view certificate advice tview shape added slot)
     (reads : ∀ e, aux.f e = e.2) :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount cells.sheets size oracle aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others)).Cert :=
   ctx.rv64imReserved_cert view certificate routes split endpointsOf sparseOf sparseAdvice advice
-    tview shape otherCount size oracle aux _ planned agree sparse adviceTrue none cells
+    tview shape otherCount size oracle aux _ planned agree sparse adviceTrue inst read decoded
+    noZicclsm cells
     (ctx.middleReadiesTail_reservedTailInput view certificate routes split endpointsOf sparseOf
       sparseAdvice advice tview shape otherCount added others size aux cells.sheets rest tableAgree
-      shared terms tensors listed reads)
+      terms tensors listed reads)
     carried
     (ctx.tailChecksAdvice_reservedTailInput view certificate sparseAdvice advice tview shape
       otherCount added others size aux cells.sheets
       (ctx.othersGiveAdvice_of_listed view certificate sparseAdvice advice tview otherCount others
         tensors listed))
     (ctx.tailChecksCycles_reservedTailInput view certificate advice tview shape otherCount added
-      others size aux cells.sheets router tableAgree shared slot folded)
+      others size aux cells.sheets router tableAgree slot folded)
     (ctx.reservedTailInput_aux view certificate advice tview shape otherCount added others) reads
 
 end Rv64imContext

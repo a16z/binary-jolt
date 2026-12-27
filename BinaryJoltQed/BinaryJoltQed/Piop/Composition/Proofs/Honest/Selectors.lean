@@ -7,86 +7,17 @@ import BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
 /-!
 # Bytecode selectors on the honest trace
 
-An empty BitZ plan excludes every active M instruction. A live plan opens the advice
-selector in the cycle router. The port families share a single straddle code opening.
+A live plan opens the advice selector in the cycle router. The port families share a single
+straddle code opening.
 -/
 
 namespace BinaryJoltQed.Piop.Composition
 
 open Interactive Protocol Verifier.Transcript Memory Integer.Bridge Reduce.Ports
-open private Integer.Records.acceptedPlan from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Packing
-open private Integer.Records.lowered_opcode from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Trace
 
 variable {shape : Spec.Shape} {inst : Spec.Instance shape} {sheets : Witness shape}
   {bundle : OracleBundle} {admitted : Verifier.Admitted} {geometry : PortGeometry}
   {view : Reduce.Cycles.TableView admitted bundle}
-
-/-- An empty plan excludes all M reservations. Each live count fits its reservation,
-so the padded execution has no active M instruction.
-`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`
-`crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntry::new` -/
-private theorem empty_variant (honest : HonestProverInput inst sheets)
-    (mask : shape.configuration.mask = 3) (empty : shape.bitzPlan = none)
-    (j : Fin (2 ^ shape.logT)) :
-    (Constraints.Run.laneRow shape.configuration (sheets ⟨0, Nat.two_pow_pos _⟩)
-      inst.admitted.widths (publicRows inst) j).variant ≠ some .ADVICE := by
-  have valid := inst.admitted.bitzPlanValid
-  rw [(Spec.acceptedFields inst).1, Integer.Records.acceptedPlan inst, empty] at valid
-  change (Spec.presentClasses inst.header.integerCapacity).isEmpty = true at valid
-  have noClasses := List.isEmpty_iff.mp valid
-  have absent (op : Constraints.Run.MOp) : inst.witnessGeometry.integerLive op = 0 := by
-    refine Nat.eq_zero_of_le_zero ((Spec.headerLive inst.header (Spec.headerEntries inst)
-      (Integer.Records.MOpcode.index op)).trans ?_)
-    by_contra nonzero
-    have member : Integer.Records.MOpcode.index op ∈ Spec.presentClasses inst.header.integerCapacity :=
-      List.mem_filter.mpr ⟨List.mem_finRange _, decide_eq_true (by omega)⟩
-    rw [noClasses] at member
-    exact List.not_mem_nil member
-  obtain ⟨_, counts, _, state, premises, _⟩ := honest.padded
-  obtain ⟨table, integer, encoding, agree⟩ := honest.projected
-  obtain ⟨σ, τ, instr, bc, base, parts, k, cycle⟩ :=
-    Machine.Run.Replay.cycle (Constraints.Run.lines_of_three mask) premises encoding j
-  rw [agree.row (publicRows inst) shape.configuration,
-    (Machine.Run.Replay.selection premises cycle).1]
-  have opcode := Integer.Records.lowered_opcode cycle.lower
-  cases active : Constraints.Run.activeMOp instr with
-  | none =>
-    simpa only [active] using opcode
-  | some op =>
-    have zero := (counts op).trans (absent op)
-    unfold Constraints.Run.mCount at zero
-    have emptyList := List.length_eq_zero_iff.mp zero
-    have member : j.val ∈ (List.range (2 ^ shape.logT)).filter (fun n =>
-        ((Rv64i.run inst.source (machineWindow inst) n (Run.initialState (publicRows inst))).bind
-          fun s => (inst.source s.pc).bind Constraints.Run.activeMOp) = some op) := by
-      refine List.mem_filter.mpr ⟨List.mem_range.mpr j.isLt, ?_⟩
-      simp [cycle.before, cycle.fetch, active]
-    rw [emptyList] at member
-    exact False.elim (List.not_mem_nil member)
-
-/-- An empty plan permits the bytecode verifier to use zero for the missing advice claim. -/
-theorem HonestProverInput.empty_advice (honest : HonestProverInput inst sheets)
-    (mask : shape.configuration.mask = 3) (empty : shape.bitzPlan = none)
-    {native : Bytecode.NativeConfiguration admitted} (rows : NativeRows inst native)
-    (trace : BitTable admitted) (same : HEq trace (sheets ⟨0, Nat.two_pow_pos _⟩))
-    (selected : BytecodeRowSelected admitted.widths (fieldTable trace))
-    (j : Fin (2 ^ admitted.logT)) :
-    Tables.fetch admitted.widths (fieldTable trace) (Bytecode.adviceRowTable native) j = 0 := by
-  have noAdvice (t : ℕ) (w : Layout.ChunkWidths)
-      (p : Tables.PublicRows (Tables.logKRam w) (Tables.logKBytecode w))
-      (table : Fin (2 ^ t) → Fin 256 → Bool)
-      (ht : t = shape.logT) (hw : w = inst.admitted.widths)
-      (hp : HEq p (publicRows inst)) (hh : HEq table (sheets ⟨0, Nat.two_pow_pos _⟩)) :
-      ∀ i, (Constraints.Run.laneRow shape.configuration table w p i).variant ≠ some .ADVICE := by
-    subst t w
-    obtain rfl := eq_of_heq hp
-    obtain rfl := eq_of_heq hh
-    exact empty_variant honest mask empty
-  obtain ⟨time, widths, cfg, pub, _⟩ := rows
-  have inactive := noAdvice _ _ _ _ time widths (pub.trans (cast_heq _ _).symm) same j
-  refine (variant_fetch native trace selected j
-    (fun variant => Tables.ofBool (decide (variant = some .ADVICE)))).trans ?_
-  simp [cfg, inactive, Tables.ofBool]
 
 /-- A present bytecode consumer receives the router's reported field element. -/
 private theorem added_value (present : Bool) (value : F128) :

@@ -126,17 +126,13 @@ abbrev CyclesOut : Type := CyclesNativeOut view × (bridgeCycleSources view).gat
 
 /-- **The `Advice(r₃)` claim of `router.cycles` is the advice selector's extension**: on the
 output claims of `router.cycles`, the native cell `advice z` is the advice selector
-`view.adviceTable` at the gather's cycle point $r_3$, which the M checks read. This is unproved
-here. The native value that gives it is the wire cell `M.adviceWire`: its output claim is the
-fetched `ADVICE` row indicator (`rv64imAdviceTable`), the table that `BridgeView.adviceTable`
-fetches, read at the native batch's cycle point (`M.adviceWire_eq`); Rust reads the one wire
-value for both (`crates/binary-jolt-verifier/src/claims/router_cycle.rs:72-76`). What is missing
-is that the native cycle point and the gather's are the same: both are the point of the one
-hosted batch in every run, and Rust rejects a proof whose gather point is not the native branch's
-point (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`), but the output claims of
-`router.cycles` do not say so. Without that,
-output claims whose two points differ, with different advice extensions at them, satisfy the
-stage's output claims and not this one. -/
+`view.adviceTable` at the gather's cycle point $r_3$, which the M checks read. It is a fact of
+the map `advice`, false for a general one. It holds for the wire cell `M.adviceWire`
+(`M.adviceCellTrue_adviceWire`): its output claim is the fetched `ADVICE` row indicator
+(`rv64imAdviceTable`), the table that `BridgeView.adviceTable` fetches, read at the native
+batch's cycle point (`M.adviceWire_eq`), and the output claims of `router.cycles` say that the
+native and gather cycle points agree (`M.rv64imCyclesConcreteStage_pointsAgree`). Rust reads the
+one wire value for both (`crates/binary-jolt-verifier/src/claims/router_cycle.rs:72-76`). -/
 def AdviceCellTrue (advice : CyclesNativeOut view → F128) : Prop :=
   ∀ z d, (rv64imCyclesConcreteStage view).Post z d →
     advice z.1 = multilinearAt z.2.r₃ (view.adviceTable d)

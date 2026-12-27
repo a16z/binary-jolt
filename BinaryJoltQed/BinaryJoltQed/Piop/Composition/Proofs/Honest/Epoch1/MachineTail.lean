@@ -29,7 +29,6 @@ open CrossingRegistration
 open Memory.Read
 open Constraints.Run.Epoch1 (CrossingRow scanRam scanRead scanFinal)
 open Protocol.Tables (bitHom wordBit)
-open private read_residuals from BinaryJoltQed.Piop.Composition.Proofs.Honest.ReadInput
 open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
 open private sum_table from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
 

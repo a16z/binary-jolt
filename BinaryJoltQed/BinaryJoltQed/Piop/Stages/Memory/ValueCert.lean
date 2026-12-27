@@ -22,6 +22,11 @@ The file also proves that the identities say that the value claims of `memory.re
 are the openings of the register value, protected RAM value and final RAM tables
 (`valueInputLanguage_iff`), which the block `Memory/Block.lean` uses to join the two stages.
 
+## Main definitions
+
+None. The stages `memoryValueStage` and `memoryValueStageAt`, their draws and their batches are
+defined in `Memory/Value.lean`; this file proves that they are certified.
+
 ## Main statements
 
 * `valueBatch_memberFacts`, `valueBatchAt_memberFacts`: the members of the batch satisfy

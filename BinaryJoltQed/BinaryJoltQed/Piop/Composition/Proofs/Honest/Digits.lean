@@ -14,7 +14,6 @@ open Integer Integer.Records Spec Rv64i Protocol
 open private padding_of_ranks from BinaryJoltQed.Piop.Composition.Proofs.Front
 open private exponents from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Suffix
 open private covered_span from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Packing
-open private flattened_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Indicators
 open private rankLocation from BinaryJoltQed.Spec.Proofs.Integer
 
 variable {shape : Spec.Shape} {inst : Instance shape} (live : Configured.LivePlan inst)
