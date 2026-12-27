@@ -28,7 +28,7 @@ use super::{
     },
     BlockChunkTiming, BlockProgram, BlockSource, ChunkCut, ChunkPublication, CutPlanner,
     CutRefusal, PreparedBlock, PreparedChunk, PreparedProgram, ProgramRequest, RamPlan,
-    StreamEvent, StreamPurpose, StreamResult,
+    ScoutSource, StreamEvent, StreamPurpose, StreamResult,
 };
 
 type MarkerSink<'m> = &'m mut dyn FnMut(Value) -> Result<(), String>;
@@ -85,6 +85,7 @@ pub(super) fn prove_inner<'m>(
         log_T,
         ram,
         replay_cuts,
+        native_scout,
     } = request;
     #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
     let prestarted;
@@ -414,6 +415,7 @@ pub(super) fn prove_inner<'m>(
             memory,
             protected,
             advice,
+            native_scout: ScoutSource::from_dir(native_scout),
         };
         let builder = builder.with_untrusted_advice_with_backend(advice, chunk_cap, proving)?;
         let builder = if let StreamPurpose::Profiled(profile) = purpose {
