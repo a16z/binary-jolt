@@ -2268,6 +2268,8 @@ import BinaryJoltQed.Piop.Stages.Configured.Bytecode
 import BinaryJoltQed.Piop.Stages.Configured.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Configured.CycleGather
 import BinaryJoltQed.Piop.Stages.Configured.CycleGatherCert
+import BinaryJoltQed.Piop.Stages.Configured.Slots
+import BinaryJoltQed.Piop.Stages.Configured.SlotsCert
 import BinaryJoltQed.Piop.Stages.Cycles.Defs
 import BinaryJoltQed.Piop.Stages.Cycles.Mirror
 import BinaryJoltQed.Piop.Stages.Cycles.Reduce
