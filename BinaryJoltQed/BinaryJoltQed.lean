@@ -2263,6 +2263,7 @@ import BinaryJoltQed.Piop.Stages.BatchSide
 import BinaryJoltQed.Piop.Stages.Beside
 import BinaryJoltQed.Piop.Stages.ColFold
 import BinaryJoltQed.Piop.Stages.ColFoldCert
+import BinaryJoltQed.Piop.Stages.Configured.CycleRouters
 import BinaryJoltQed.Piop.Stages.Cycles.Defs
 import BinaryJoltQed.Piop.Stages.Cycles.Mirror
 import BinaryJoltQed.Piop.Stages.Cycles.Reduce
