@@ -187,10 +187,8 @@ theorem zicclsmCommittedInputHolds_iff (encodes : StaticEncodesZicclsm adm stati
     cases he : ZicclsmBytecode.group t with
     | none => exact absurd (eq_kappa_of_group_eq_none he) ht
     | some e =>
-      have he' : BytecodeView.group t = some e := he
-      simp only [ZicclsmCommittedBytecode.trueValue, ZicclsmBytecode.trueValue,
-        BytecodeView.trueValue, ZicclsmCommittedBytecode.table, BytecodeView.table, he, he']
-      rfl
+      simp only [ZicclsmCommittedBytecode.trueValue, ZicclsmBytecode.trueValue_eq_sum,
+        ZicclsmCommittedBytecode.table, ZicclsmBytecode.table_eq, he]
   have halt : ZicclsmCommittedBytecode.trueValue x (bitsOf d) (staticOf d) (.inl .kappa) =
       committedHaltTerm adm.statement.panic
         (Configured.sheetRow zicclsmConfiguration adm.lowestAddress.toBitVec adm.pub

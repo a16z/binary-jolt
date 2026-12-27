@@ -163,10 +163,6 @@ end ZicclsmAdmitted
 
 variable {adm : ZicclsmAdmitted}
 
-private theorem row_inr (x : ZicclsmBytecodeInput adm) (q : Fin adm.occupancy.any.toNat) :
-    ZicclsmBytecode.row x (.inr q) = ZicclsmBytecode.straddleCode :=
-  rfl
-
 /-- **On the honest key the folds from the true columns are the public mask-2 folds**: when the
 static table encodes the admitted mask-2 rows (`StaticEncodesZicclsm`), the folds that the
 verifier computes from the bytecode face's columns at `a_bc` are `ZicclsmBytecode.fold x γ a_bc`,
@@ -278,7 +274,7 @@ theorem foldsFromColumnsZicclsm_eq_fold {O : Interactive.OracleBundle}
   rw [hc]
   cases e <;> rw [ZicclsmBytecode.fold_eq_sum, Fintype.sum_sum_type, sum_bytecodeTerm] <;>
     simp only [ZicclsmBytecode.group_inl, ZicclsmBytecode.group_inr,
-      ZicclsmBytecode.row_inl, row_inr,
+      ZicclsmBytecode.row_inl, ZicclsmBytecode.row_inr,
       BytecodeTerm.group, Option.some.injEq, reduceCtorEq, ↓reduceIte, add_zero,
       zero_add, Finset.sum_const_zero] <;> dsimp only [foldsFromColumnsZicclsm]
   case router =>

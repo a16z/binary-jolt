@@ -119,14 +119,6 @@ private theorem term_split (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeT
       ZicclsmBytecode.row_inl, ZicclsmBytecode.nativeRow_kappa, mleAt_eqFinal, mleAt_haltRow,
       mul_assoc]
 
-/-- The true address claim, written as its sum over the groups. -/
-private theorem trueAddressClaim_eq_sum (x : ZicclsmBytecodeInput adm)
-    (γ : ZicclsmBytecodeTerm adm → F128) (a : Fin adm.layout.logKBytecode → F128)
-    (bits : adm.layout.BitTable) :
-    ZicclsmBytecode.trueAddressClaim x γ a bits =
-      ∑ e, ZicclsmBytecode.fold x γ a e * mleAt a (readTable x bits e) :=
-  rfl
-
 /-- The honest sent values give the member its value at the batch point as its term. -/
 theorem term_honest (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
     (a : Fin adm.layout.logKBytecode → F128) (bits : adm.layout.BitTable)
@@ -138,8 +130,8 @@ theorem term_honest (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm
   simp only [summand, map_sum, map_mul, MvPolynomial.eval_C, eval_onePartProd,
     List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
     term_split x γ a bits tbl, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ,
-    ite_true, trueAddressClaim_eq_sum, ZicclsmBytecode.fold_eq_sum, Finset.sum_mul, ite_mul,
-    zero_mul]
+    ite_true, ZicclsmBytecode.trueAddressClaim_eq_sum, ZicclsmBytecode.fold_eq_sum,
+    Finset.sum_mul, ite_mul, zero_mul]
   exact congrArg (· + _) Finset.sum_comm
 
 /-- The combined input claim, written as its sum over the terms. -/
