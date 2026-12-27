@@ -24,6 +24,7 @@ about the kept slot point (`M.unreservedPostCycles_keeps`).
 * `M.unreservedPostCycles_pre_iff`: the input claims of `router.cycles` with no M record.
 * `M.completeAt_unreservedChain`, `M.soundAt_unreservedChain`: completeness and soundness.
 * `M.unreservedChainStage_cert`: the certificate.
+* `M.unreservedChainStage_errBound`: the error in closed form, equal to that of plain RV64I.
 -/
 
 noncomputable section
@@ -213,6 +214,54 @@ theorem unreservedChainStage_cert (agrees : TableAgrees view bitsOf)
         ((unreservedPostCycles_cert admitted native bitsOf).sum_errThen_le
           (unreservedTailStage_cert native bitsOf oracle agrees).sum_errThenOutput_le))
         path).trans_eq (by simp only [unreservedChainStage, add_assoc])
+
+/-- **The error of `router.cycles` with no M record** is `(5t + 1) / |F|`, with `t = log T`: one
+draw of `β` and `t` rounds of degree five. The side families are multilinear and add nothing, and
+the advice coverage check after it draws nothing (`M.unreservedPostCycles_errBound`). -/
+theorem unreservedCycleBatch_errBound :
+    (unreservedPostCycles admitted native bitsOf).errBound =
+      (5 * admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 := by
+  have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+  have degree (j) : (unreservedCycleBatch admitted native bitsOf).degree j = 5 := rfl
+  have rounds : (unreservedCycleBatch admitted native bitsOf).rounds = admitted.logT := rfl
+  rw [unreservedPostCycles_errBound]
+  simp only [BatchSpec.errBound, degree, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+    rounds, nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
+  push_cast [div_eq_mul_inv]
+  ring
+
+/-- **The error of the RV64IM verifier with no M record** in closed form,
+`(4a + 2b + (16 + D) t + s + 70) / |F|`, the sum of
+`(4t + 25) / |F|` for `spartan.outer`, `36 / |F|` for `router.slots`, `(5t + 1) / |F|` for
+`router.cycles` and the check after it, and the five tail stages
+`(4a + 3t + 1) + (4t + 2) + (2b + 2) + (2 + t D) + (s + 1)` over `|F|`
+(`M.unreservedTailStage_errBound`), for `a = log K_ram`, `b = log K_bc`, `t = log T`,
+`s = log P_T` and the cycle degree `D` (`cycleDegree`). It is exactly the error of plain RV64I
+(`rv64iStage_errBound`): each stage draws the same challenges, the configured `memory.bytecode`
+folds the `Advice` coefficient into its one linear draw, and the `ADVICE` side family of
+`router.cycles` is multilinear. The reserved chain (`Rv64imContext.rv64imReservedStage_errBound`)
+adds to its own five-stage tail the prime-sampling and exponent errors of the BitZ front, the
+hosted `spartan.outer`, the registration before `router.cycles`, the
+`(log R + 2 + [readCount ≠ 0]) / |F|` of the M checks and the record reduction and auxiliary
+opening of its tail. -/
+theorem unreservedChainStage_errBound :
+    (unreservedChainStage admitted native bitsOf ctx view mirror oracle).errBound =
+      (4 * admitted.logKRam + 2 * admitted.logKBytecode +
+        (16 + cycleDegree admitted) * admitted.logT + view.logTraceSheets + 70 : ℝ≥0∞) /
+        Fintype.card F128 := by
+  rw [show (unreservedChainStage admitted native bitsOf ctx view mirror oracle).errBound =
+      (spartanOuterStage admitted bitsOf native.pub (rv64imRouteTensors ctx)).errBound +
+        (unreservedSlotsStage admitted native bitsOf ctx).errBound +
+        (unreservedPostCycles admitted native bitsOf).errBound +
+        (unreservedTailStage native view (plainRv64iShape mirror) bitsOf oracle).errBound
+      from rfl,
+    spartanOuterStage_errBound admitted bitsOf native.pub (rv64imRouteTensors ctx),
+    unreservedSlotsStage_errBound, unreservedCycleBatch_errBound,
+    unreservedTailStage_errBound, show familyDeferred view (plainRv64iShape mirror) = false
+      from rfl]
+  simp only [Bool.false_eq_true, ite_false, ENNReal.div_add_div_same]
+  congr 1
+  ring
 
 end M
 
