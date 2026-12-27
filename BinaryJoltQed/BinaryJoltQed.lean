@@ -372,8 +372,6 @@ import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.EncodingReplay
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Extraction
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Links
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Native
-import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Packing
-import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.PackingRows
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Products
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Residuals
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Router

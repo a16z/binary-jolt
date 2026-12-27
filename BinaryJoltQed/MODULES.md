@@ -399,8 +399,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Configured/Proofs/Base/Extraction.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Extraction.lean) | Base steps and replay for the configured machine | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Links.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Links.lean) | Checking the five router claims and the crossing records at the same cycle point | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Native.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Native.lean) | Native checks and port projections for the configured batches | hand-written |
-| [`Piop/Composition/Configured/Proofs/Base/Packing.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Packing.lean) | Honest integer claims for a configured plan | hand-written |
-| [`Piop/Composition/Configured/Proofs/Base/PackingRows.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/PackingRows.lean) | Reading the configured integer placement | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Products.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Products.lean) | Native products at the configured Memory width | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Residuals.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Residuals.lean) | Base checks through the shared router draws | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Router.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Router.lean) | The cycle host with a live gather | hand-written |
