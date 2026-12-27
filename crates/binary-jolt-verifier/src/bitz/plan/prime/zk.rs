@@ -7,7 +7,7 @@ use num_bigint::BigUint;
 
 use super::super::arith::ceil_shift;
 use super::{fixed_charge, minimum_modulus, FqSites, PlanError, PrimeSource, Site};
-use crate::bitz::piop::{Support, RESIDUAL_LOSS, RESIDUAL_ROUNDS};
+use crate::bitz::piop::{Support, BATCH_LOSS, RESIDUAL_LOSS, RESIDUAL_ROUNDS};
 
 impl Site {
     /// The least modulus whose grind is at most `g`, or `None` above `u128::MAX`.
@@ -51,7 +51,8 @@ impl ZkSites {
             support: Support::Restricted,
             ..Site::new(RESIDUAL_LOSS, RESIDUAL_ROUNDS as u64)
         };
-        [joint, outer, lambda, inner, residual, Site::new(4, 1)]
+        let batch = Site::new(BATCH_LOSS, 1);
+        [joint, outer, lambda, inner, residual, batch]
     }
 }
 
