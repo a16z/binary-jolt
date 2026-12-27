@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Beside
+import BinaryJoltQed.Piop.Stages.Configured.CycleGather
 import BinaryJoltQed.Piop.Stages.HostedBatch
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroup
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
@@ -38,6 +39,8 @@ overlap families. The trace and record tables of the straddle members are the fi
 * `StraddleCycleTables`: the record tables and the trace tables that the hosted members read.
 * `StraddleLinkDraws`, `StraddleBindDraws`: the draws of the link phase and of the bind.
 * `linkDrawStage`, `linkSendStage`: the link draw and the link claims.
+* `StraddleCycleTables.gather`: the gather terms, one per family, as a `CycleGather`
+  (`Configured/CycleGather.lean`), whose member the M terms share under mask 3.
 * `straddleCycleGroup`: the gather member and the straddle members, as a hosted group.
 * `straddleCyclesStage`: the native batch hosted with the group, with the record claims beside.
 * `straddleBindDrawStage`: the draw of $\beta_P$.
@@ -126,10 +129,6 @@ structure StraddleCycleTables (O : OracleBundle) (NIn : Type) (occ : ZicclsmOccu
   gatherWeight : OccupiedSlot occ → O.Data → ℕ → F128
   /-- The trace word $V_P(j)$ that the value check gathers, at the bit point. -/
   gatherWord : OccupiedSlot occ → NIn → O.Data → ℕ → F128
-
-/-- A table on the naturals read on the $2^t$ cycles. -/
-def cycleTable (t : ℕ) (f : ℕ → F128) : Fin (2 ^ t) → F128 :=
-  fun j => f j.val
 
 variable {O : OracleBundle} {NIn NOut : Type} {occ : ZicclsmOccupancy} {t : ℕ}
 
@@ -251,6 +250,17 @@ abbrev point (s : OccupiedSlot occ) : Fin (s.recordDim) → F128 :=
 
 end StraddleLinkSent
 
+/-- **The gather terms**: one per declared family, with weight $W^{tr}_P$ and word $V_P$; the
+terminal reads $V_P(r_3)$ from the sent copy of the word (`StraddleCells.gatherWord`). -/
+def StraddleCycleTables.gather : CycleGather O (StraddleLinkSent NIn occ) t where
+  Term := OccupiedSlot occ
+  Words := OccupiedSlot occ → F128
+  weight _ d s := D.gatherWeight s d
+  word y d s := D.gatherWord s y.native d
+  wordAt _ v s := v s
+  honestWords y r d s := mleAt r (cycleTable t (D.gatherWord s y.native d))
+  wordAt_honest _ _ _ _ := rfl
+
 /-- **The link claims are true**: $z_P$ is the trace side of the key link, as the sum over the
 cycles that the straddle member reduces. -/
 def StraddleCycleTables.LinkSumHolds (y : StraddleLinkSent NIn occ) (d : O.Data) : Prop :=
@@ -336,12 +346,11 @@ def straddleCycleGroup :
     | none => y.claims.claims.pending
     | some s => y.value s
   term y _ c
-    | none => ∑ s, c.gatherWeight s * c.gatherWord s
+    | none => D.gather.term y c.gatherWeight c.gatherWord
     | some s => c.linkWeight s * (y.coeffs s).combine c.code c.address
   makeOutput y r _ c _ := ⟨y, r, c⟩
   summand y d
-    | none => ∑ s, onePartProd [cycleTable t (D.gatherWeight s d),
-        cycleTable t (D.gatherWord s y.native d)]
+    | none => D.gather.summand y d
     | some s => onePartProd [D.linkWeight s d (y.point s), D.keyTable y.native d (y.coeffs s)]
   honestSent y r d := D.honestCells y r d
   Pre y d := D.GatherHolds y.native d y.claims.claims.pending ∧ D.LinkSumHolds y d

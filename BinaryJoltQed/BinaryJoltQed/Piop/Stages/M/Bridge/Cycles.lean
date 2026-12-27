@@ -1,0 +1,165 @@
+import BinaryJoltQed.Piop.Integer.Bridge.Defs.Gather
+import BinaryJoltQed.Piop.Stages.Configured.CycleGather
+
+/-!
+# `router.cycles` for RV64IM with registered M gathers
+
+When the M registration is not empty, `router.slots` runs in prefix mode and leaves the pending
+cycle claim $(r_{\mathrm{bit}}, \alpha, c)$ (`M.rv64imPending`): the residual
+$c = \sum_j \alpha_j \sum_\tau W_j(r_{\mathrm{bit}}, \tau)\,S_j(r_{\mathrm{bit}}, \tau)$ over the
+registered sources $j$ and the cycles $\tau$. `router.cycles` then
+
+1. sends one more native cell, `Advice(r_3)`, since the M presence flag is set
+   (`crates/binary-jolt-verifier/src/proof/router_cycle.rs::LinkPresence::advice`,
+   lines 107-109);
+2. hosts one gather member of degree two over the $t = \log T$ cycle rounds beside the five
+   native routers, with input claim the residual. At the cycle point $r_3$ it outputs the pushed
+   weight $W_j(r_{\mathrm{bit}}, r_3)$ of every source and the column reads of the read plan, and
+   its terminal is $\sum_j W_j(r_3)\,\alpha_j S_j(r_3)$
+   (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-180).
+
+There is no link phase and no bind: with no straddle family Rust draws nothing before or after
+the batch (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
+lines 592-686).
+
+The value of source $j$ at $r_3$ is affine in the native cells and in the column reads, with
+coefficients that depend on $r_{\mathrm{bit}}$
+(`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value`, lines 296-346):
+a register value or `Advice` is one native cell, `RdOut` is `RdPre` plus the `Inc` read, a
+position digit is a combination of its seven stored indicators, and the one-hot digit adds the
+constant $\mathrm{eq}(r_{\mathrm{bit}}, 0)$. `CycleSources` records this form.
+
+The native batch and its side family are parameters (`N`, `S`): under RV64IM they are the five
+routers with the `Advice(r_3)` cell, and the mirrors.
+
+## Main definitions
+
+* `M.RouterCyclesInput`: the registration's claims and the pending cycle claim.
+* `M.CycleSources`: the weight tables, the native cell and read tables, and the affine form of each
+  source.
+* `M.CycleSources.gather`: the M terms as a gather (`CycleGather`).
+* `M.rv64imRouterCyclesStage`: the native batch hosted with the M gather member.
+
+`M/Bridge/CyclesCert.lean` certifies the stage and computes its error.
+
+## Implementation notes
+
+The gather member receives its own copy of the native cells it reads (see
+`Configured/CycleGather.lean`): Rust reads them, `Advice(r_3)` among them, from the native
+router's cells. The column reads are sent cells in Rust too; the output claims say that they are
+the true column values at $r_3$, which `reduce.cycles` authenticates.
+
+## References
+
+* `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::members`
+  (lines 138-147) and `CyclesShape::plan` (lines 158-163).
+* `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::SourceId::reads` (lines 37-77): the
+  column reads of each source.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive
+open BinaryJoltQed.Protocol
+open BinaryJoltQed.Protocol.EvalContext (mleAt)
+open BinaryJoltQed.Verifier.Transcript (F128)
+
+namespace M
+
+open Integer.Bridge (PendingCycleClaim)
+
+/-- **The input claims of the M gather member**: the claims of the registration, which fix the
+gather weights, and the pending cycle claim that the prefix of `router.slots` leaves.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced` (lines 127-141):
+without a memory exit the trace share is the residual, and it goes to the M gather. -/
+structure RouterCyclesInput (Γ : Type) (n : ℕ) where
+  /-- The claims of the registration. -/
+  registered : Γ
+  /-- The pending cycle claim $(r_{\mathrm{bit}}, \alpha, c)$. -/
+  pending : PendingCycleClaim n
+
+/-- **The tables of the M gather member** over the cycles, for `n` registered sources: each
+source's pushed weight $W_j(r_{\mathrm{bit}}, \cdot)$, the native cells and the column reads
+that the source values read (both at $r_{\mathrm{bit}}$), and the affine form of each source,
+$S_j = o_j + \sum_e a_{j,e}\,\mathrm{cell}_e + \sum_i b_{j,i}\,\mathrm{read}_i$. -/
+structure CycleSources (O : OracleBundle) (Γ : Type) (t n : ℕ) where
+  /-- The native cells that the sources read. -/
+  Cell : Type
+  /-- The cells are finitely many. -/
+  [fintype : Fintype Cell]
+  /-- The number of column reads of the read plan. -/
+  readCount : ℕ
+  /-- The pushed weight $W_j(r_{\mathrm{bit}}, \tau)$ of each source. -/
+  weight : RouterCyclesInput Γ n → O.Data → Fin n → ℕ → F128
+  /-- The native cell tables at $r_{\mathrm{bit}}$. -/
+  cell : RouterCyclesInput Γ n → O.Data → Cell → ℕ → F128
+  /-- The column read tables at $r_{\mathrm{bit}}$, in plan order. -/
+  read : RouterCyclesInput Γ n → O.Data → Fin readCount → ℕ → F128
+  /-- The constant term $o_j$ of each source. -/
+  offset : RouterCyclesInput Γ n → Fin n → F128
+  /-- The coefficient $a_{j,e}$ of each native cell. -/
+  cellCoeff : RouterCyclesInput Γ n → Fin n → Cell → F128
+  /-- The coefficient $b_{j,i}$ of each column read. -/
+  readCoeff : RouterCyclesInput Γ n → Fin n → Fin readCount → F128
+
+attribute [instance] CycleSources.fintype
+
+namespace CycleSources
+
+variable {O : OracleBundle} {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n)
+
+/-- **The value of source `j`** from native cells `c` and column reads `v`: the verifier's
+`SourceId::native_value`. -/
+def sourceAt (y : RouterCyclesInput Γ n) (c : T.Cell → F128) (v : Fin T.readCount → F128)
+    (j : Fin n) : F128 :=
+  T.offset y j + ∑ e, T.cellCoeff y j e * c e + ∑ i, T.readCoeff y j i * v i
+
+/-- Reading at a point commutes with a finite sum of tables. -/
+private theorem mleAt_fintype_sum {κ : Type} [Fintype κ] (r : Fin t → F128)
+    (f : κ → Fin (2 ^ t) → F128) : mleAt r (fun j => ∑ k, f k j) = ∑ k, mleAt r (f k) := by
+  simp only [mleAt, Finset.mul_sum]
+  exact Finset.sum_comm
+
+/-- **The source table read at a point** is the source value of the read cells and reads. -/
+theorem mleAt_source (y : RouterCyclesInput Γ n) (d : O.Data) (r : Fin t → F128) (j : Fin n)
+    (α : F128) :
+    mleAt r (cycleTable t fun τ =>
+        α * T.sourceAt y (fun e => T.cell y d e τ) (fun i => T.read y d i τ) j) =
+      α * T.sourceAt y (fun e => mleAt r (cycleTable t (T.cell y d e)))
+        (fun i => mleAt r (cycleTable t (T.read y d i))) j := by
+  change mleAt r (fun τ => α * (T.offset y j + ∑ e, T.cellCoeff y j e * cycleTable t
+    (T.cell y d e) τ + ∑ i, T.readCoeff y j i * cycleTable t (T.read y d i) τ)) = _
+  rw [mleAt_const_mul, mleAt_add, mleAt_add, mleAt_const, mleAt_fintype_sum, mleAt_fintype_sum]
+  simp only [mleAt_const_mul, sourceAt]
+
+/-- **The M terms as a gather**: term $j$ has weight $W_j$ and word $\alpha_j S_j$; the
+terminal reads $S_j(r_3)$ from the sent native cells and column reads.
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-180) -/
+def gather : CycleGather O (RouterCyclesInput Γ n) t where
+  Term := Fin n
+  Words := (T.Cell → F128) × (Fin T.readCount → F128)
+  weight := T.weight
+  word y d j τ :=
+    y.pending.alphas j * T.sourceAt y (fun e => T.cell y d e τ) (fun i => T.read y d i τ) j
+  wordAt y v j := y.pending.alphas j * T.sourceAt y v.1 v.2 j
+  honestWords y r d :=
+    (fun e => mleAt r (cycleTable t (T.cell y d e)), fun i => mleAt r (cycleTable t (T.read y d i)))
+  wordAt_honest y r d j := (T.mleAt_source y d r j _).symm
+
+end CycleSources
+
+/-- **`router.cycles` for RV64IM with registered M gathers**: the native batch, which sends
+`Advice(r_3)`, hosted with the M gather member, whose input claim is the residual of the
+pending cycle claim.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
+(lines 592-686) -/
+def rv64imRouterCyclesStage {O : OracleBundle} {NIn NOut : Type} (N : Batch O NIn NOut)
+    {ι : Type} (S : N.Side ι) {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n) :
+    Stage O (NIn × RouterCyclesInput Γ n) (NOut × T.gather.Out) :=
+  T.gather.stage N S fun y => y.pending.residual
+
+end M
+
+end BinaryJoltQed.Piop.Stages
